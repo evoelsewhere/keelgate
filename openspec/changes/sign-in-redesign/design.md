@@ -3,11 +3,11 @@
 ### Shell
 
 - Background `--color-background`, no gradient. Logo component centered above the card, 32 px. Card: surface, hairline, radius 8, padding 24 (20 on phones). Card starts at 18vh, at least 32 px from the top; on phones 24 px from the logo.
-- The slogan stays as one line under the logo on the sign-in page only, 14 px muted. It is brand text from `useBrand()`; do not write it in the page.
+- The slogan stays as one line under the logo on the sign-in page only, 14 px muted. The shared shell holds the text; `useBrand()` has no slogan.
 
 ### Sign-in
 
-Title "Sign in"; "Enter your work email. Your organisation's sign-in page opens next."; Email; Continue (primary, full width); footer text "Single sign-on" goes, because the sentence above says it. While looking up: button "Looking up your organisation". Field errors under the field with `aria-describedby`; other errors as an error callout above it: "Access was denied by your identity provider. Try again, or ask your admin for access." Already signed in: name, tenant, "Continue to the console" primary, "Use another account" outline.
+Title "Sign in"; "Enter your work email. Your organisation's sign-in page opens next."; Email; Continue (primary, full width); footer text "Single sign-on" goes, because the sentence above says it. While looking up: button "Looking up your organisation". Field errors under the field with `aria-describedby`; other errors as an error callout above it: "Access was denied by your identity provider. Try again, or ask your admin for access." A visitor who is already signed in is redirected by the server, so there is no screen for it; the unused `AlreadySignedIn` goes. A provider that answers `access_denied` leads to the access text, any other provider error to the general one; the provider's own text is never shown.
 
 ### Tenant choice
 

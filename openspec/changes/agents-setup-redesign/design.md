@@ -26,7 +26,7 @@ Rows in one card with dividers: switch left, name and one sentence, inputs right
 
 - Header: "New agent", state "Draft saved" at the right, close. No draft id.
 - Steps from the shared `Wizard`. The rail's "Identity-first" box goes; its sentence moves to the Identity step's description: "Every agent has its own identity. Access is checked before each action."
-- Review: five groups, each with an "Edit" that opens the step owning its fields. "Who it is" (Identity): name, slug, acts as. "How it behaves" (Behaviour): model, framework, then the instructions, first 6 lines with "Show all". "What it can use" (Tools & access): tools with their scopes, connections, hosts, environments. "Skills" (Skills). "Limits" (Guardrails): budgets, capacity, loop limits.
+- Review: five groups, each with an "Edit" that opens the step owning its fields. "Who it is" (Identity): name, slug, acts as. "How it behaves" (Behaviour): model, framework, then the instructions, first 6 lines with "Show all". "Skills" (Skills). "What it can use" (Tools & access): tools with their scopes, connections, hosts, environments. "Limits" (Guardrails): budgets, capacity, loop limits.
 - Primary at the end: "Create agent".
 
 ### Phone
