@@ -31,8 +31,8 @@ export function RoutedTarget({
 }: {
   routing: TriggerRoutingRow;
   agents: RoutingAgentName[];
-  /** The parallel and overflow line shown beside the first candidate. */
-  limits: string;
+  /** The parallel and overflow line shown beside the first candidate, where nothing else says it. */
+  limits?: string;
 }) {
   const { productName } = useBrand();
   const fallbackName = (id: string) => {
@@ -48,9 +48,11 @@ export function RoutedTarget({
           </IconTile>
         }
         actions={
-          <Text size="micro" color="subtle">
-            {limits}
-          </Text>
+          limits === undefined ? undefined : (
+            <Text size="micro" color="subtle">
+              {limits}
+            </Text>
+          )
         }
       >
         <Stack gap="none">

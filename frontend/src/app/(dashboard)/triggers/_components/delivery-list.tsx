@@ -8,6 +8,7 @@
 
 import { useMemo } from 'react';
 import {
+  Anchor,
   Button,
   DataTable,
   EmptyState,
@@ -19,6 +20,7 @@ import {
   StatusDot,
   Text,
 } from '@keelgate/hades';
+import Link from 'next/link';
 import type { DataTableColumn } from '@keelgate/hades';
 import { deliveryDotStatus, deliveryFrom, dispatchDuration } from '../_types';
 import { DeliveryFrom } from './delivery-from';
@@ -30,6 +32,9 @@ import { DeliveryDetail } from './delivery-detail';
 import { RecordCardView } from './record-card-view';
 import { StatusChip } from './status-chip';
 import { NextPageError } from './next-page-error';
+import { deliveryResult, deliveryStatusLabel } from '../_types/delivery-words';
+import type { DeliveryResult } from '../_types/delivery-words';
+import type { DeliveryRunRow } from '../_types';
 import type { RedeliverAction } from './delivery-detail';
 import type { RoutingAgentName } from './delivery-routing';
 
@@ -49,6 +54,42 @@ const FILTERS = [
 ] as const;
 
 export type DeliveryFilter = (typeof FILTERS)[number]['value'];
+
+/** The outcomes that are failures of this trigger. */
+export const FAILED_OUTCOMES = new Set(['failed', 'denied', 'dropped']);
+
+/** What an outcome of one trigger means, where the delivery as a whole has no word for it. */
+const OUTCOME_REASONS: Record<string, string> = {
+  filtered: 'Filtered out',
+  superseded: 'Replaced by a newer event',
+  dropped: 'Dropped at the limit',
+  denied: 'Denied by policy',
+  unrouted: 'No agent was chosen',
+  paused: 'The trigger was paused',
+  cancelled: 'The trigger was deleted',
+  joined: 'Joined a run',
+};
+
+/** This trigger's row in a delivery's fan-out, if it has one. */
+export function outcomeOf(d: DeliveryRow, triggerId: string): DeliveryRunRow | undefined {
+  return d.runs.find((r) => r.triggerId === triggerId);
+}
+
+/** What came of a delivery for one trigger, in the words the Deliveries tab uses. */
+export function outcomeResult(d: DeliveryRow, outcome: DeliveryRunRow | undefined): DeliveryResult {
+  const scoped: DeliveryRow = {
+    ...d,
+    runs: [],
+    ...(outcome !== undefined && {
+      status: outcome.status,
+      runId: outcome.runId,
+      error: outcome.error,
+    }),
+  };
+  const result = deliveryResult(scoped);
+  if (result.runId !== undefined || result.title !== undefined) return result;
+  return { text: OUTCOME_REASONS[scoped.status] ?? result.text };
+}
 
 /** How the range reads in the list's text. All history has no counts. */
 function rangeText(range: StatsRange): { suffix: string; caption: string | null; aria: string } {
@@ -105,6 +146,8 @@ interface DeliveryListProps {
 interface DeliveryTableRow {
   d: DeliveryRow;
   status: string;
+  label: string;
+  result: DeliveryResult;
   tone: ReturnType<typeof deliveryDotStatus>;
   duration: string;
 }
@@ -125,6 +168,30 @@ function emptyDescription(sourceName?: string, eventType?: string): string {
   return sourceName !== undefined && eventType !== undefined && eventType !== ''
     ? `Deliveries appear here when ${sourceName} sends a ${eventType} event.`
     : 'Deliveries appear here the moment this trigger fires.';
+}
+
+/** What came of a delivery; its run is a link where the run's agent is known. */
+function ResultText({
+  result,
+  runHref,
+}: {
+  result: DeliveryResult;
+  runHref: DeliveryListProps['runHref'];
+}) {
+  return (
+    <Text as="span" size="supporting" color="muted" truncate title={result.title ?? result.text}>
+      {result.runId !== undefined && runHref !== undefined ? (
+        // A click on the link goes to the run, not into the row.
+        <Anchor asChild>
+          <Link href={runHref(result.runId)} onClick={(e) => e.stopPropagation()}>
+            {result.text}
+          </Link>
+        </Anchor>
+      ) : (
+        result.text
+      )}
+    </Text>
+  );
 }
 
 export function DeliveryList({
@@ -155,11 +222,13 @@ export function DeliveryList({
   const rows = useMemo<DeliveryTableRow[]>(
     () =>
       deliveries.map((d) => {
-        const outcome = d.runs.find((r) => r.triggerId === triggerId);
+        const outcome = outcomeOf(d, triggerId);
         const status = outcome?.status ?? d.status;
         return {
           d,
           status,
+          label: deliveryStatusLabel(status),
+          result: outcomeResult(d, outcome),
           tone: deliveryDotStatus(status),
           duration: dispatchDuration(d.receivedAt, outcome?.createdAt ?? null),
         };
@@ -177,16 +246,16 @@ export function DeliveryList({
   const columns = useMemo<DataTableColumn<DeliveryTableRow>[]>(
     () => [
       {
-        id: 'delivery',
-        header: 'Delivery',
-        gridWidth: 'minmax(0, 1.4fr)',
-        minWidth: '8rem',
+        id: 'status',
+        header: 'Status',
+        gridWidth: '7rem',
+        minWidth: '6rem',
         locked: true,
-        cell: ({ d, tone }) => (
-          <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
-            <StatusDot status={tone} size="sm" />
-            <Text mono size="caption" weight="strong" truncate>
-              {d.id}
+        cell: ({ tone, label }) => (
+          <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+            <StatusDot status={tone} size="sm" aria-hidden />
+            <Text as="span" size="supporting" truncate>
+              {label}
             </Text>
           </Stack>
         ),
@@ -201,51 +270,47 @@ export function DeliveryList({
       {
         id: 'event',
         header: 'Event',
-        gridWidth: 'minmax(0, 1fr)',
+        gridWidth: '8rem',
         minWidth: '6rem',
         cell: ({ d }) => (
-          <Text mono size="caption" color="muted" truncate>
+          <Text mono size="supporting" truncate title={d.eventType || d.kind}>
             {d.eventType || d.kind}
           </Text>
         ),
       },
       {
-        id: 'status',
-        header: 'Status',
-        gridWidth: '96px',
-        minWidth: '6rem',
-        cell: ({ status }) => (
-          <Text mono size="caption" weight="emphasis">
-            {status}
-          </Text>
-        ),
+        id: 'result',
+        header: 'Result',
+        gridWidth: 'minmax(0, 1.4fr)',
+        minWidth: '9rem',
+        cell: ({ result }) => <ResultText result={result} runHref={runHref} />,
       },
       {
         id: 'time',
         header: 'Time',
-        gridWidth: '72px',
+        gridWidth: '5rem',
         minWidth: '4rem',
         align: 'right',
         cell: ({ duration }) => (
-          <Text mono size="caption" weight="strong" align="end">
+          <Text mono tabular size="supporting" color="muted" align="end">
             {duration}
           </Text>
         ),
       },
       {
-        id: 'age',
-        header: 'Age',
-        gridWidth: '56px',
-        minWidth: '3.5rem',
+        id: 'received',
+        header: 'Received',
+        gridWidth: '5rem',
+        minWidth: '4.5rem',
         align: 'right',
         cell: ({ d }) => (
-          <Text size="caption" color="muted" align="end">
+          <Text size="supporting" color="muted" align="end">
             {shortAgo(d.receivedAt)}
           </Text>
         ),
       },
     ],
-    [],
+    [runHref],
   );
 
   // A filtered list keeps its toolbar while it loads or comes back empty, so the filter can be changed back.
@@ -268,6 +333,7 @@ export function DeliveryList({
       <Stack gap="snug">
         <SectionLabel>Deliveries</SectionLabel>
         <EmptyState
+          bare
           icon="triangle-alert"
           title="Could not load deliveries"
           description={error}
@@ -288,6 +354,7 @@ export function DeliveryList({
       <Stack gap="snug">
         <SectionLabel>Deliveries</SectionLabel>
         <EmptyState
+          bare
           icon="clock"
           title={`No deliveries${text.suffix}`}
           description={emptyDescription(sourceName, eventType)}
@@ -296,11 +363,13 @@ export function DeliveryList({
     );
   }
 
-  const searchRow = ({ d, status }: DeliveryTableRow, q: string) =>
+  const searchRow = ({ d, status, label, result }: DeliveryTableRow, q: string) =>
     d.id.toLowerCase().includes(q) ||
     (d.eventType || d.kind).toLowerCase().includes(q) ||
     (deliveryFrom(d)?.toLowerCase().includes(q) ?? false) ||
-    status.toLowerCase().includes(q);
+    status.toLowerCase().includes(q) ||
+    label.toLowerCase().includes(q) ||
+    result.text.toLowerCase().includes(q);
 
   if (!isDesktop) {
     return (
@@ -330,7 +399,7 @@ export function DeliveryList({
                 ))}
               </NativeSelect>
               {text.caption !== null && (
-                <Stack shrink={false}>
+                <Stack shrink>
                   <Text size="caption" color="muted">
                     {text.caption}
                   </Text>
@@ -339,13 +408,14 @@ export function DeliveryList({
             </Stack>
           }
           more={{ hasMore, loadingMore, onLoadMore: onLoadOlder }}
-          renderCard={({ d, status, tone, duration }) => (
+          renderCard={({ d, label, tone, duration, result }) => (
             <Stack gap="snug">
               <RecordCard
                 title={d.id}
                 mono
                 subtitle={d.eventType || d.kind}
-                trailing={<StatusChip status={tone}>{status}</StatusChip>}
+                trailing={<StatusChip status={tone}>{label}</StatusChip>}
+                footer={<ResultText result={result} runHref={runHref} />}
                 fields={[
                   { label: 'Age', value: shortAgo(d.receivedAt) },
                   { label: 'Time', value: duration },
@@ -387,12 +457,7 @@ export function DeliveryList({
         maxHeight={TABLE_MAX_HEIGHT}
         emptyMessage={loading ? 'Loading deliveries…' : `No ${filter} deliveries${text.suffix}.`}
         searchPlaceholder="Search deliveries…"
-        searchFn={({ d, status }, q) =>
-          d.id.toLowerCase().includes(q) ||
-          (d.eventType || d.kind).toLowerCase().includes(q) ||
-          (deliveryFrom(d)?.toLowerCase().includes(q) ?? false) ||
-          status.toLowerCase().includes(q)
-        }
+        searchFn={searchRow}
         rowLabel={({ d }) => `Show payload for delivery ${d.id}`}
         quickFilters={
           <Stack direction="horizontal" align="center" gap="cozy">

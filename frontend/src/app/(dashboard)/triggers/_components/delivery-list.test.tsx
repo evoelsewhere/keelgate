@@ -122,6 +122,15 @@ describe('DeliveryList', () => {
   });
 });
 
+describe('DeliveryList words', () => {
+  it('writes each outcome and what came of it in sentence case', () => {
+    renderList();
+    expect(screen.getAllByText('Failed').length).toBeGreaterThan(0);
+    expect(screen.getByText('Replaced by a newer event')).toBeInTheDocument();
+    expect(screen.queryByText('dispatched')).toBeNull();
+  });
+});
+
 describe('DeliveryList on a narrow screen', () => {
   beforeEach(() => mockViewport(false));
 

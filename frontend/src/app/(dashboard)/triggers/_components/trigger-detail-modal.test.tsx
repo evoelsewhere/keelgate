@@ -1403,3 +1403,92 @@ describe('generic source attribution', () => {
     expect(screen.queryByRole('button', { name: /^Attribution/ })).toBeNull();
   });
 });
+
+describe('the Overview', () => {
+  const fired = { ...makeTrigger().stats, lastFiredAt: '2026-07-28T00:00:00Z' };
+  it('leaves the focus off the switch, which is labelled "On" beside close', async () => {
+    renderDetailModal(trigger({ id: 't1' }));
+    const toggle = screen.getByRole('switch', { name: /^Disable/ });
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(document.activeElement).not.toBe(toggle);
+    expect(screen.getByText('On')).toBeTruthy();
+  });
+
+  it('shows the figures on one strip, and consecutive failures only in the callout', () => {
+    renderDetailModal(trigger({ id: 't1', stats: fired }));
+    const strip = document.querySelector('[data-slot="metric-strip"]')!;
+    for (const label of ['Deliveries', 'Started', 'Failed', 'Waiting now', 'Last fired']) {
+      expect(strip.textContent).toContain(label);
+    }
+    expect(strip.textContent).not.toContain('Consecutive');
+    expect(screen.queryByRole('button', { name: 'See failed deliveries' })).toBeNull();
+  });
+
+  it('says first why a failing trigger needs attention, and leads to its failures', async () => {
+    // As the API answers, before the hook turns it into a row.
+    const failed = {
+      id: 'd-bad',
+      kind: 'webhook',
+      status: 'failed',
+      received_at: '2026-07-28T00:00:00Z',
+      runs: [{ trigger_id: 't1', status: 'failed', error: 'start run: sandbox pool exhausted' }],
+    };
+    api.listDeliveryPage.mockResolvedValue({ deliveries: [failed], nextCursor: null, error: null });
+    renderDetailModal(trigger({ id: 't1', consecutiveFailures: 3, stats: fired }));
+    const callout = await screen.findByRole('alert');
+    expect(callout.textContent).toContain('3 failures in a row');
+    await waitFor(() => expect(callout.textContent).toContain('Sandbox pool exhausted'));
+    fireEvent.click(screen.getByRole('button', { name: 'See failed deliveries' }));
+    await waitFor(() =>
+      expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'failed' }),
+      ),
+    );
+  });
+
+  it('turns a paused trigger on again from the callout', () => {
+    const onToggleEnabled = vi.fn();
+    const paused = trigger({
+      id: 't1',
+      enabled: false,
+      autoPausedAt: '2026-07-28T00:00:00Z',
+      consecutiveFailures: 10,
+    });
+    renderWithProviders(
+      <TriggerDetailModal
+        window="24h"
+        canRunAgent
+        trigger={paused}
+        sources={SOURCES}
+        ingestHost="local.keelgate.test:8443"
+        onClose={vi.fn()}
+        onToggleEnabled={onToggleEnabled}
+        onDelete={vi.fn()}
+        onEdit={vi.fn().mockResolvedValue(null)}
+      />,
+    );
+    expect(screen.getByRole('alert').textContent).toContain('paused this trigger');
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    expect(onToggleEnabled).toHaveBeenCalledWith(paused, true);
+  });
+
+  it('lists the endpoint, source, agent and capacity as facts', () => {
+    renderDetailModal(trigger({ id: 't1', maxParallel: 6, overflow: 'wait' }));
+    const facts = document.querySelector('[data-slot="fact-list"]')!;
+    expect([...facts.querySelectorAll('dt')].map((d) => d.textContent)).toEqual([
+      'Endpoint',
+      'Source',
+      'Agent',
+      'Capacity',
+    ]);
+    expect(facts.textContent).toContain('6 at a time, then wait');
+    expect(screen.getByRole('button', { name: 'Copy Endpoint' })).toBeTruthy();
+  });
+
+  it('puts "Run now" first for a manual trigger', () => {
+    renderDetailModal(trigger({ id: 't1', kind: 'manual', sourceId: '', canFire: true }));
+    const overview = screen.getByRole('tabpanel').textContent ?? '';
+    expect(overview.indexOf('Run this agent')).toBeLessThan(overview.indexOf('Capacity'));
+    expect(overview.indexOf('Run this agent')).toBeLessThan(overview.indexOf('Last fired'));
+  });
+});

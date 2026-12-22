@@ -11,19 +11,20 @@
  */
 
 import Link from 'next/link';
-import { useCallback, useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   CopyButton,
-  CopyField,
   Alert,
+  FactList,
+  MetricStrip,
+  type Fact,
+  type Metric,
   Button,
   Card,
   DangerZone,
-  CardContent,
   ConfirmDialog,
   Heading,
-  Grid,
   Icon,
   Input,
   SectionLabel,
@@ -66,7 +67,8 @@ import { ConfigurationRail } from './configuration-rail';
 import type { ConfigurationSection } from './configuration-rail';
 import type { CoalesceDraft } from './coalesce-editor';
 import { DataBlockPreview } from './data-block-preview';
-import { DeliveryList } from './delivery-list';
+import { DeliveryList, FAILED_OUTCOMES, outcomeOf, outcomeResult } from './delivery-list';
+import { TriggerAttention } from './trigger-attention';
 import type { DeliveryFilter } from './delivery-list';
 import { useTriggerDeliveries } from './use-trigger-deliveries';
 import type { RoutingAgentName } from './delivery-routing';
@@ -364,46 +366,6 @@ function SigningInfo({ note }: { note?: string }) {
   );
 }
 
-/** A small figure in the modal's stat trio. */
-function DetailStat({
-  label,
-  value,
-  tone,
-  prose = false,
-}: {
-  label: string;
-  value: string;
-  /** A small status dot beside the label; the figure itself stays neutral. */
-  tone?: 'healthy' | 'error';
-  /**
-   * Set for values that are words rather than figures. A phrase set in the
-   * numeric style reads as a shout; prose values step down to supporting sans.
-   */
-  prose?: boolean;
-}) {
-  return (
-    <Card subtle border="subtle">
-      <CardContent padded compact>
-        <Stack gap="tight" minWidth="none">
-          <Stack direction="horizontal" align="center" gap="snug">
-            {tone !== undefined && <StatusDot status={tone} size="sm" />}
-            <SectionLabel>{label}</SectionLabel>
-          </Stack>
-          <Text
-            mono={!prose}
-            size={prose ? 'supporting' : undefined}
-            weight={prose ? 'emphasis' : 'strong'}
-            truncate
-            title={value}
-          >
-            {value}
-          </Text>
-        </Stack>
-      </CardContent>
-    </Card>
-  );
-}
-
 function TriggerDetailModalBody({
   trigger,
   sources,
@@ -447,6 +409,7 @@ function TriggerDetailModalBody({
   // This trigger's history, fetched in the background when the modal opens and
   // again whenever the filter changes.
   const [deliveryFilter, setDeliveryFilter] = useState<DeliveryFilter>('all');
+  const deliveriesRef = useRef<HTMLDivElement>(null);
   const history = useTriggerDeliveries(
     trigger === null ? null : { triggerId: trigger.id, status: deliveryFilter, window: range },
   );
@@ -707,6 +670,102 @@ function TriggerDetailModalBody({
           ? `Platform event · ${firesOn}`
           : 'Manual · run on demand';
 
+  const canTurn = canShapeRuns && triggerToggleOpen(trigger, tenantLocked);
+
+  // The newest failure in the history in hand, for the callout: the trigger carries no reason.
+  const failedDelivery = history.deliveries.find((d) =>
+    FAILED_OUTCOMES.has(outcomeOf(d, trigger.id)?.status ?? d.status),
+  );
+  const lastFailure =
+    failedDelivery === undefined
+      ? null
+      : {
+          reason: outcomeResult(failedDelivery, outcomeOf(failedDelivery, trigger.id)).text,
+          at: failedDelivery.receivedAt,
+        };
+  const seeFailed = () => {
+    setDeliveryFilter('failed');
+    // jsdom has no layout, and so no scrollIntoView.
+    deliveriesRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  };
+
+  const figures: Metric[] = [
+    // All history has no window counts.
+    ...(range === 'all'
+      ? []
+      : [
+          { id: 'deliveries', label: 'Deliveries', value: deliveries, hint: `last ${range}` },
+          { id: 'started', label: 'Started', value: started },
+          { id: 'failed', label: 'Failed', value: failed },
+        ]),
+    { id: 'waiting', label: 'Waiting now', value: trigger.pendingCount },
+    { id: 'fired', label: 'Last fired', value: relativeTime(trigger.stats.lastFiredAt) },
+  ];
+
+  const capacity = `${trigger.maxParallel} at a time, then ${trigger.overflow}`;
+  const onWebhook = trigger.kind === 'webhook' && !trigger.sourceMissing;
+  const facts: Fact[] = [
+    // The address to paste into a provider.
+    ...(onWebhook
+      ? [
+          {
+            label: kind === 'chat' ? 'Request URL' : 'Endpoint',
+            value: endpoint,
+            mono: true,
+            copy: endpoint,
+          },
+        ]
+      : []),
+    ...(onWebhook
+      ? [
+          {
+            label: 'Source',
+            value: (
+              <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
+                {/* The integration's mark already names a source called after it. */}
+                {(source?.integration === undefined || source.integration !== source.name) && (
+                  <Text as="span" size="supporting">
+                    {source?.name ?? trigger.sourceId}
+                  </Text>
+                )}
+                {source?.integration ? (
+                  <IntegrationMark
+                    integration={source.integration}
+                    provider={isIntegrationProvider(source.provider) ? source.provider : undefined}
+                    displayName={integrations.get(source.integration)?.displayName}
+                  />
+                ) : (
+                  source?.declared && <ManagedInGitBadge repository={source.repository} />
+                )}
+              </Stack>
+            ),
+          },
+        ]
+      : []),
+    // A routed trigger's candidates are listed under the facts.
+    ...(trigger.routing === null
+      ? [
+          {
+            label: 'Agent',
+            value: (
+              <Stack asChild direction="horizontal" align="center" gap="snug">
+                <Link
+                  href={APP_ROUTES.agents.detail(trigger.agentSlug)}
+                  aria-label={`Open agent ${trigger.agentSlug}`}
+                >
+                  <AgentAvatar slug={trigger.agentSlug} size={20} />
+                  <Text as="span" size="supporting" color="accent">
+                    {trigger.agentSlug}
+                  </Text>
+                </Link>
+              </Stack>
+            ),
+          },
+        ]
+      : []),
+    { label: 'Capacity', value: capacity },
+  ];
+
   const managedMessage = managedFooterMessage(trigger.declared, trigger.repository);
   // One notice covers every disabled edit control in the modal.
   const notice = managed ? (
@@ -847,23 +906,28 @@ function TriggerDetailModalBody({
       <ModalHeader
         title={trigger.name}
         description={subtitle}
-        titleAccessory={
-          <Toggle
-            checked={trigger.enabled}
-            onChange={(next) => onToggleEnabled(trigger, next)}
-            disabled={!canShapeRuns || !triggerToggleOpen(trigger, tenantLocked)}
-            aria-label={`${trigger.enabled ? 'Disable' : 'Enable'} ${trigger.name}`}
-          />
-        }
         actions={
-          configSections.some((x) => x.dirty) ? (
+          <Stack direction="horizontal" align="center" gap="comfortable">
+            {configSections.some((x) => x.dirty) && (
+              <Stack direction="horizontal" align="center" gap="snug">
+                <StatusDot status="degraded" size="sm" />
+                <Text as="span" size="caption" color="subtle">
+                  Unsaved changes
+                </Text>
+              </Stack>
+            )}
             <Stack direction="horizontal" align="center" gap="snug">
-              <StatusDot status="degraded" size="sm" />
-              <Text as="span" size="caption" color="subtle">
-                Unsaved changes
+              <Text as="span" size="supporting" color="muted">
+                On
               </Text>
+              <Toggle
+                checked={trigger.enabled}
+                onChange={(next) => onToggleEnabled(trigger, next)}
+                disabled={!canTurn}
+                aria-label={`${trigger.enabled ? 'Disable' : 'Enable'} ${trigger.name}`}
+              />
             </Stack>
-          ) : undefined
+          </Stack>
         }
         borderless={false}
       />
@@ -872,7 +936,10 @@ function TriggerDetailModalBody({
           header with its own full-bleed border, and only the body scrolls. */}
       <Tabs value={tab} onValueChange={setTab} size="compact" fill>
         <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
+          {/* The dialog opens with the focus here, not on the switch, which one key press flips. */}
+          <TabsTrigger value="overview" autoFocus>
+            Overview
+          </TabsTrigger>
           <TabsTrigger value="configuration">Configuration</TabsTrigger>
         </TabsList>
 
@@ -1331,89 +1398,16 @@ function TriggerDetailModalBody({
             {/* ── Overview: what this is and how it is doing ─────────────── */}
             <TabsContent value="overview">
               <Stack gap="comfortable" padding="relaxed">
+                <TriggerAttention
+                  trigger={trigger}
+                  failure={lastFailure}
+                  canTurnOn={canTurn}
+                  onTurnOn={() => onToggleEnabled(trigger, true)}
+                  onSeeFailed={seeFailed}
+                />
                 {notice}
-                {/* One row once the modal is wide enough; two columns below that. */}
-                <Grid
-                  cols={trigger.pendingCount > 0 ? { base: 2, sm: 3, md: 5 } : { base: 2, md: 4 }}
-                  gap="snug"
-                >
-                  <DetailStat
-                    label="Last fired"
-                    value={relativeTime(trigger.stats.lastFiredAt)}
-                    prose
-                  />
-                  {/* All history has no window counts. */}
-                  {range !== 'all' && (
-                    <>
-                      <DetailStat label={`Deliveries ${range}`} value={String(deliveries)} />
-                      <DetailStat
-                        label={`Succeeded ${range}`}
-                        value={String(started)}
-                        tone={started > 0 ? 'healthy' : undefined}
-                      />
-                      <DetailStat
-                        label={`Failed ${range}`}
-                        value={String(failed)}
-                        tone={failed > 0 ? 'error' : undefined}
-                      />
-                    </>
-                  )}
-                  <DetailStat
-                    label="Consecutive failures"
-                    value={String(trigger.consecutiveFailures)}
-                    tone={trigger.consecutiveFailures > 0 ? 'error' : undefined}
-                  />
-                  {/* Only when something is actually waiting: a permanent
-                    "0 waiting" would read as a queue that exists rather than
-                    as a trigger keeping up. */}
-                  {trigger.pendingCount > 0 && (
-                    <DetailStat label="Waiting now" value={String(trigger.pendingCount)} />
-                  )}
-                </Grid>
 
-                {trigger.autoPausedAt !== null && (
-                  <Alert variant="error">
-                    The platform disabled this trigger after {trigger.consecutiveFailures}{' '}
-                    consecutive failures. Fix the cause, then re-enable it above.
-                  </Alert>
-                )}
-
-                {trigger.sourceMissing && (
-                  <Alert variant="error">
-                    The source of this trigger was deleted. It no longer fires and can only be
-                    turned off or deleted.
-                  </Alert>
-                )}
-
-                {/* Webhook: the address to paste into a provider, and the secret
-                  that proves deliveries came from it. */}
-                {trigger.kind === 'webhook' && !trigger.sourceMissing && (
-                  <>
-                    <Stack gap="snug">
-                      <Stack direction="horizontal" gap="snug" align="center">
-                        <SectionLabel>{kind === 'chat' ? 'Request URL' : 'Endpoint'}</SectionLabel>
-                        {source?.integration ? (
-                          <IntegrationMark
-                            integration={source.integration}
-                            provider={
-                              isIntegrationProvider(source.provider) ? source.provider : undefined
-                            }
-                            displayName={integrations.get(source.integration)?.displayName}
-                          />
-                        ) : (
-                          source?.declared && <ManagedInGitBadge repository={source.repository} />
-                        )}
-                      </Stack>
-                      <Card subtle border="subtle">
-                        <Stack paddingInline="cozy">
-                          <CopyField value={endpoint} mono bordered={false} />
-                        </Stack>
-                      </Card>
-                    </Stack>
-                  </>
-                )}
-
-                {/* Manual: the form this trigger publishes, and the way to run it. */}
+                {/* A manual trigger is opened to be run, so running it comes first. */}
                 {trigger.kind === 'manual' && (
                   <Stack gap="snug">
                     <SectionLabel>Run this agent</SectionLabel>
@@ -1435,13 +1429,19 @@ function TriggerDetailModalBody({
                               {f.name} · {f.type}
                             </Text>
                           </Stack>
-                          <Text size="micro" color={f.required === true ? 'accent' : 'subtle'}>
+                          <Text size="micro" color="subtle">
                             {f.required === true ? 'required' : 'optional'}
                           </Text>
                         </Stack>
                       ))}
-                      <Stack direction="horizontal" justify="between" align="center" padding="cozy">
-                        <Text mono size="micro" color="accent" truncate>
+                      <Stack
+                        direction="horizontal"
+                        justify="between"
+                        align="center"
+                        gap="snug"
+                        padding="cozy"
+                      >
+                        <Text mono size="micro" color="subtle" truncate>
                           POST /api/v1/trigger-fires/{trigger.id}
                         </Text>
                         {fireAction !== undefined && (
@@ -1460,70 +1460,43 @@ function TriggerDetailModalBody({
                   </Stack>
                 )}
 
-                {/* Target: what gets started, and how many at once. */}
-                <Stack gap="snug">
-                  <SectionLabel>Target</SectionLabel>
-                  {trigger.routing !== null ? (
-                    <RoutedTarget
-                      routing={trigger.routing}
-                      agents={agents}
-                      limits={`${trigger.maxParallel} parallel · ${trigger.overflow}`}
-                    />
-                  ) : (
-                    <Stack asChild>
-                      <Link
-                        href={APP_ROUTES.agents.detail(trigger.agentSlug)}
-                        aria-label={`Open agent ${trigger.agentSlug}`}
-                      >
-                        <PlainRow
-                          leading={<AgentAvatar slug={trigger.agentSlug} size={32} />}
-                          actions={
-                            <Text size="micro" color="subtle">
-                              {trigger.maxParallel} parallel · {trigger.overflow}
-                            </Text>
-                          }
-                        >
-                          <Stack gap="none">
-                            <Text size="supporting" weight="emphasis">
-                              {trigger.agentSlug}
-                            </Text>
-                            <Text mono size="micro" color="subtle">
-                              agt/{trigger.agentSlug}
-                            </Text>
-                          </Stack>
-                        </PlainRow>
-                      </Link>
-                    </Stack>
-                  )}
-                </Stack>
+                <MetricStrip aria-label="Trigger figures" metrics={figures} />
+
+                <FactList facts={facts} />
+
+                {trigger.routing !== null && (
+                  <RoutedTarget routing={trigger.routing} agents={agents} />
+                )}
 
                 {/* Deliveries: what it has actually done, newest first, older on request. */}
-                <DeliveryList
-                  deliveries={history.deliveries}
-                  filter={deliveryFilter}
-                  onFilterChange={setDeliveryFilter}
-                  stats={trigger.stats}
-                  window={range}
-                  loading={history.loading}
-                  hasMore={history.hasMore}
-                  loadingMore={history.loadingMore}
-                  error={history.error}
-                  onLoadOlder={history.loadOlder}
-                  onRetry={history.retry}
-                  triggerId={trigger.id}
-                  expandedId={expanded}
-                  onToggleExpanded={setExpanded}
-                  onRedeliver={redeliverAction}
-                  redeliverAllowed={canShapeRuns}
-                  agents={agents}
-                  runHref={
-                    trigger.routing === null && trigger.agentSlug !== ''
-                      ? (runId) => APP_ROUTES.agents.run(trigger.agentSlug, runId)
-                      : undefined
-                  }
-                  sourceName={source?.name}
-                  eventType={eventName}
-                />
+                <Stack ref={deliveriesRef}>
+                  <DeliveryList
+                    deliveries={history.deliveries}
+                    filter={deliveryFilter}
+                    onFilterChange={setDeliveryFilter}
+                    stats={trigger.stats}
+                    window={range}
+                    loading={history.loading}
+                    hasMore={history.hasMore}
+                    loadingMore={history.loadingMore}
+                    error={history.error}
+                    onLoadOlder={history.loadOlder}
+                    onRetry={history.retry}
+                    triggerId={trigger.id}
+                    expandedId={expanded}
+                    onToggleExpanded={setExpanded}
+                    onRedeliver={redeliverAction}
+                    redeliverAllowed={canShapeRuns}
+                    agents={agents}
+                    runHref={
+                      trigger.routing === null && trigger.agentSlug !== ''
+                        ? (runId) => APP_ROUTES.agents.run(trigger.agentSlug, runId)
+                        : undefined
+                    }
+                    sourceName={source?.name}
+                    eventType={eventName}
+                  />
+                </Stack>
               </Stack>
             </TabsContent>
           </Stack>

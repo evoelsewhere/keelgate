@@ -56,7 +56,8 @@ export function ConfigurationRail({ label, sections, current, onSelect }: Config
     return (
       <Button
         key={s.id}
-        variant="ghost"
+        // The chosen section is outlined: a selection is neutral, not the accent.
+        variant={isCurrent ? 'outline' : 'ghost'}
         size="tile"
         fullWidth
         onClick={() => onSelect(s.id)}
@@ -69,12 +70,8 @@ export function ConfigurationRail({ label, sections, current, onSelect }: Config
           paddingBlock={isolated ? 'snug' : 'tight'}
         >
           <Stack align="center" gap="none" shrink={false}>
-            <StepDot size="lg" state={isCurrent ? 'current' : 'pending'}>
-              <Icon
-                name={s.icon}
-                size="xs"
-                color={danger && !isCurrent ? 'status-error' : undefined}
-              />
+            <StepDot size="lg" state="pending">
+              <Icon name={s.icon} size="xs" color={danger ? 'status-error' : undefined} />
             </StepDot>
             {connected && <StepConnector complete={false} />}
           </Stack>
