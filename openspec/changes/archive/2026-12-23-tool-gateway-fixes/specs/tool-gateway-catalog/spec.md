@@ -16,7 +16,7 @@ The publisher SHALL store the tools of each server on their own. When it cannot 
 
 ### Requirement: Bad tool text is cleaned
 
-The publisher SHALL remove NUL characters from tool descriptions and input schemas before it stores or registers them. It MUST leave out a tool whose name repeats an earlier one of the same server, and log a warning.
+The publisher SHALL remove NUL characters from tool descriptions and input schemas before it stores or registers them. It MUST leave out a tool whose name repeats an earlier one of the same server, holds a NUL character or is longer than 256 bytes, or whose input schema is not valid JSON, and log a warning.
 
 #### Scenario: NUL in a description
 - **WHEN** a server offers a tool whose description holds a NUL character
