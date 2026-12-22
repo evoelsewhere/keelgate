@@ -7,8 +7,7 @@ import { ChartContainer, Stack, Text, donutSegmentColor } from '@keelgate/hades'
 import { formatDuration } from '../../_types';
 import type { AgentRunStats } from '@keelgate/shared/api';
 
-/** Sized so the tile, with its single axis line, is as tall as the tiles beside it. */
-const CHART_HEIGHT = 62;
+const CHART_HEIGHT = 96;
 
 /** The histogram has this many bars; a bar after them holds the overflow. */
 const BUCKETS = 10;
@@ -114,7 +113,7 @@ export function DurationHistogram({
           </Text>
         )}
       </Stack>
-      {/* The figures sit under the chart: a tile is 140 to 190px wide, where labels inside it met. */}
+      {/* The figures sit under the chart, where labels inside a narrow card would meet. */}
       {capped && <Figure label="p95" value={compact(p95Ms)} />}
       <Figure label="Longest" value={finished > 0 ? compact(longestMs) : '–'} />
     </Stack>

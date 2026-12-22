@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 
-const nav = vi.hoisted(() => ({ search: '', push: vi.fn() }));
+const nav = vi.hoisted(() => ({ search: '', push: vi.fn(), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: nav.push, replace: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: nav.push, replace: vi.fn(), refresh: nav.refresh }),
   usePathname: () => '/agents/code-reviewer',
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
@@ -101,12 +101,86 @@ describe('AgentDetailPage URL', () => {
     expect(replace).toHaveBeenCalledWith(null, '', '/agents/code-reviewer?tab=runs');
   });
 
-  it('opens the chat page with this agent from Start Run', async () => {
+  it('opens the chat page with this agent from Start run', async () => {
     serve();
     nav.search = '';
     nav.push.mockReset();
     renderWithProviders(page());
-    await userEvent.click(screen.getByRole('button', { name: 'Start Run' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Start run' }));
     expect(nav.push).toHaveBeenCalledWith('/chat?agent=code-reviewer');
+  });
+});
+
+describe('AgentDetailPage load error', () => {
+  it('asks the server for the page again and shows the agent it returns', async () => {
+    serve();
+    nav.search = '';
+    nav.refresh.mockReset();
+    const failed = (
+      <AgentDetailShell
+        initialAgent={null}
+        initialRuns={[]}
+        initialNextCursor={null}
+        initialError="Request failed"
+        initialStatus="error"
+        initialOverview={null}
+      />
+    );
+    const { rerender } = renderWithProviders(failed);
+    expect(screen.getByRole('alert')).toHaveTextContent('Agent did not load');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(nav.refresh).toHaveBeenCalled();
+
+    rerender(page());
+    expect(await screen.findByRole('heading', { name: agent.name })).toBeInTheDocument();
+  });
+});
+
+describe('AgentDetailPage header', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('says who the agent is once, with a copy button for the slug', () => {
+    serve();
+    nav.search = '';
+    renderWithProviders(page());
+    expect(screen.getAllByRole('heading', { level: 1, name: agent.name })).toHaveLength(1);
+    expect(screen.getAllByText(agent.modelId)).toHaveLength(1);
+    expect(screen.getAllByText('Autonomous')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Copy Slug' })).toBeInTheDocument();
+  });
+
+  it('keeps Start run disabled, and says why, while the agent is being provisioned', () => {
+    serve();
+    nav.search = '';
+    renderWithProviders(
+      <AgentDetailShell
+        initialAgent={{ ...agent, state: 'provisioning', canRun: true }}
+        initialRuns={[]}
+        initialNextCursor={null}
+        initialError={null}
+        initialStatus="success"
+      />,
+    );
+    const start = screen.getAllByRole('button', { name: 'Start run' })[0]!;
+    expect(start).toBeDisabled();
+    expect(start).toHaveAttribute('title', 'This agent is not ready');
+  });
+
+  it('says that an agent was not found, with a way back', () => {
+    serve();
+    nav.search = '';
+    renderWithProviders(
+      <AgentDetailShell
+        initialAgent={null}
+        initialRuns={[]}
+        initialNextCursor={null}
+        initialError={null}
+        initialStatus="not_found"
+      />,
+    );
+    expect(
+      screen.getByText('It may have been deleted, or you may not have access.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to agents' })).toHaveAttribute('href', '/agents');
   });
 });

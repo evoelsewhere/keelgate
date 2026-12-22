@@ -5,22 +5,18 @@
  * Runs tab `grader`, `question` and `verdict` filter runs by grade, and on the Grades tab
  * `grader` opens that Grader. */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useTransition } from 'react';
 import type { AgentOverviewResponse } from '@keelgate/shared/api';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
-  Badge,
   Button,
   Callout,
-  Heading,
   Icon,
-  SegmentedControl,
   Stack,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-  Text,
   EmptyState,
 } from '@keelgate/hades';
 import Link from 'next/link';
@@ -28,6 +24,7 @@ import {
   AGENT_AVATAR_STATE,
   AgentAvatar,
   ManagedInGitBadge,
+  PageHeader,
   PermissionHint,
   StatusBadge,
   useIsWide,
@@ -36,7 +33,7 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
 import { AgentOverviewTab } from './agent-overview-tab';
 import { useAgentOverview } from '../_hooks/use-agent-overview';
-import { DEFAULT_PERIOD, PERIOD_OPTIONS, isPeriod } from '../../_lib/spend';
+import { DEFAULT_PERIOD } from '../../_lib/spend';
 import type { Period } from '../../_lib/spend';
 import { AgentRunsTab } from './agent-runs-tab';
 import { AgentConfigureModal } from './agent-configure-modal';
@@ -45,6 +42,7 @@ import { useHasScope } from '../../../_components/permissions-provider';
 import { AgentGradesTab } from './agent-grades';
 import { gradeFilterOf } from '../../_lib/grades';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS } from '../../_types';
+import { canStartRun } from '../../_components/agent-actions';
 
 /** The tab, the open Grader and the runs' grade filter a URL names. Triggers needs `triggers:read`. */
 function viewOf(params: URLSearchParams, canReadTriggers: boolean) {
@@ -66,9 +64,10 @@ interface AgentDetailPageProps {
 export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
   const { agent, status, error, stateCounts, setGradeFilter } = useAgentDetailContext();
   const router = useRouter();
-  // Narrow screens get touch-sized buttons and tabs without icons, so all four tabs fit.
+  // Without an agent there is nothing to reload here: the server reads the page again.
+  const [retrying, startRetry] = useTransition();
+  // On a phone the primary action takes the width the secondary one leaves.
   const wide = useIsWide();
-  const buttonSize = wide ? 'sm' : 'lg';
   const pathname = usePathname();
   const search = useSearchParams()?.toString() ?? '';
 
@@ -105,28 +104,20 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
 
   // ── Not found ──────────────────────────────────────────────────────────────
 
+  const back = (
+    <Button variant="outline" asChild>
+      <Link href={APP_ROUTES.agents.list}>Back to agents</Link>
+    </Button>
+  );
+
   if (status === 'not_found') {
     return (
-      <Stack gap="comfortable">
-        <Stack direction="horizontal">
-          <Button variant="ghost" size="sm" asChild>
-            <Link href={APP_ROUTES.agents.list}>
-              <Icon name="arrow-left" size="xs" />
-              Agents
-            </Link>
-          </Button>
-        </Stack>
-        <EmptyState
-          icon="search-x"
-          title="Agent not found"
-          description="This agent definition does not exist or may have been deleted."
-          action={
-            <Button asChild>
-              <Link href={APP_ROUTES.agents.list}>Back to Agents</Link>
-            </Button>
-          }
-        />
-      </Stack>
+      <EmptyState
+        icon="search-x"
+        title="Agent not found"
+        description="It may have been deleted, or you may not have access."
+        action={back}
+      />
     );
   }
 
@@ -134,23 +125,18 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
 
   if (status === 'error' && !agent) {
     return (
-      <Stack gap="comfortable">
-        <Stack direction="horizontal">
-          <Button variant="ghost" size="sm" asChild>
-            <Link href={APP_ROUTES.agents.list}>
-              <Icon name="arrow-left" size="xs" />
-              Agents
-            </Link>
-          </Button>
-        </Stack>
+      <Stack role="alert">
         <EmptyState
           icon="triangle-alert"
-          title="Failed to load agent"
-          description={error ?? 'An unexpected error occurred.'}
+          title="Agent did not load"
+          description={error ?? 'Something went wrong.'}
           action={
-            <Button asChild>
-              <Link href={APP_ROUTES.agents.list}>Back to Agents</Link>
-            </Button>
+            <Stack direction="horizontal" gap="snug" wrap justify="center">
+              <Button disabled={retrying} onClick={() => startRetry(() => router.refresh())}>
+                Try again
+              </Button>
+              {back}
+            </Stack>
           }
         />
       </Stack>
@@ -158,6 +144,11 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
   }
 
   if (!agent) return null;
+
+  const openConfigure = (section?: string) => {
+    setConfigureSection(section);
+    setConfigureOpen(true);
+  };
 
   return (
     <Stack gap="comfortable">
@@ -168,127 +159,74 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
         </Callout>
       )}
 
-      {/* ── Identity header (builder motif) ─────────────────────────────────── */}
-      <Stack direction={{ base: 'vertical', lg: 'horizontal' }} justify="between" gap="comfortable">
-        <Stack direction="horizontal" align="start" gap="cozy" minWidth="none">
+      <PageHeader
+        title={agent.name}
+        leading={
           <AgentAvatar
             slug={agent.slug}
-            size={wide ? 64 : 48}
+            size={40}
             state={stateCounts?.by_state.active ? 'working' : AGENT_AVATAR_STATE[agent.state]}
             live
           />
-          <Stack gap="tight" minWidth="none">
-            <Stack direction="horizontal" align="center" gap="snug" wrap>
-              <Heading variant="title">{agent.name}</Heading>
-              <StatusBadge
-                status={AGENT_STATE_STATUS[agent.state] ?? 'unknown'}
-                label={AGENT_STATE_LABEL[agent.state]}
-              />
-              {agent.declared && <ManagedInGitBadge repository={agent.repository} />}
-            </Stack>
-            {/* Each fact is one item that wraps whole, so a narrow screen breaks between them. */}
-            <Stack direction="horizontal" align="center" gap="cozy" wrap>
-              <Text as="span" mono size="supporting" color="subtle" truncate title={agent.slug}>
-                {agent.slug}
-              </Text>
-              <Stack direction="horizontal" align="center" gap="tight" minWidth="none">
-                <Icon name="cpu" size="xs" color="subtle" label="" />
-                <Text
-                  as="span"
-                  mono
-                  size="supporting"
-                  color="subtle"
-                  truncate
-                  title={agent.modelId}
-                >
-                  {agent.modelId}
-                </Text>
-              </Stack>
-              <Stack direction="horizontal" align="center" gap="tight">
-                <Icon name="square-terminal" size="xs" color="subtle" label="" />
-                <Text as="span" size="supporting" color="subtle">
-                  {agent.framework}
-                </Text>
-              </Stack>
-              {/* Identity model — always shown; delegated gets badge emphasis
-                  because it changes who can start the agent and who sees runs. */}
-              {agent.identityMode === 'delegated' ? (
-                <Badge variant="default" size="sm">
-                  Delegated
-                </Badge>
-              ) : (
-                <Stack direction="horizontal" align="center" gap="tight">
-                  <Icon name="bot" size="xs" color="subtle" label="" />
-                  <Text as="span" size="supporting" color="subtle">
-                    Autonomous
-                  </Text>
-                </Stack>
-              )}
-            </Stack>
-          </Stack>
-        </Stack>
-        {/* The actions keep one line beside the title; the agent's facts wrap instead. */}
-        <Stack direction="horizontal" align="center" gap="snug" wrap shrink>
-          {tab === 'overview' && (
-            <SegmentedControl
-              aria-label="Period"
-              value={period}
-              onChange={(value) => isPeriod(value) && setPeriod(value)}
-              options={PERIOD_OPTIONS}
+        }
+        status={
+          <Stack direction="horizontal" align="center" gap="snug" wrap>
+            <StatusBadge
+              status={AGENT_STATE_STATUS[agent.state] ?? 'unknown'}
+              label={AGENT_STATE_LABEL[agent.state]}
             />
-          )}
-          <Button
-            variant="outline"
-            size={buttonSize}
-            onClick={() => {
-              setConfigureSection(undefined);
-              setConfigureOpen(true);
-            }}
-          >
+            {agent.declared && <ManagedInGitBadge repository={agent.repository} />}
+          </Stack>
+        }
+        facts={[
+          { label: 'Slug', value: agent.slug, mono: true, copy: agent.slug },
+          { label: 'Model', value: agent.modelId, mono: true },
+          { label: 'Runtime', value: agent.framework },
+          {
+            label: 'Identity',
+            value: agent.identityMode === 'delegated' ? 'Delegated' : 'Autonomous',
+          },
+        ]}
+        primaryAction={
+          <PermissionHint allowed={agent.canRun} action="start runs of this agent">
+            <Button
+              fullWidth={!wide}
+              onClick={startRun}
+              disabled={!canStartRun(agent)}
+              {...(agent.canRun &&
+                agent.state !== 'active' && { title: 'This agent is not ready' })}
+            >
+              <Icon name="play" size="xs" />
+              Start run
+            </Button>
+          </PermissionHint>
+        }
+        actions={
+          <Button variant="outline" onClick={() => openConfigure()}>
             <Icon name="sliders-horizontal" size="xs" />
             Configure
           </Button>
-          <PermissionHint allowed={agent.canRun} action="start runs of this agent">
-            <Button
-              variant="default"
-              size={buttonSize}
-              onClick={startRun}
-              disabled={!agent.canRun || agent.state !== 'active'}
-            >
-              <Icon name="play" size="xs" />
-              Start Run
-            </Button>
-          </PermissionHint>
-        </Stack>
-      </Stack>
+        }
+      />
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="overview" icon={wide ? 'activity' : undefined}>
-            Overview
-          </TabsTrigger>
-          <TabsTrigger value="runs" icon={wide ? 'play' : undefined}>
-            Runs
-          </TabsTrigger>
-          <TabsTrigger value="grades" icon={wide ? 'file-check' : undefined}>
-            Grades
-          </TabsTrigger>
-          {canReadTriggers && (
-            <TabsTrigger value="triggers" icon={wide ? 'zap' : undefined}>
-              Triggers
-            </TabsTrigger>
-          )}
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="runs">Runs</TabsTrigger>
+          <TabsTrigger value="grades">Grades</TabsTrigger>
+          {canReadTriggers && <TabsTrigger value="triggers">Triggers</TabsTrigger>}
         </TabsList>
         <TabsContent value="overview">
           <AgentOverviewTab
             overview={overview}
             status={overviewStatus}
-            onEditInstructions={() => {
-              setConfigureSection('behaviour');
-              setConfigureOpen(true);
-            }}
+            period={period}
+            onPeriodChange={setPeriod}
+            onEditInstructions={() => openConfigure('behaviour')}
+            onAddAccess={() => openConfigure('tools')}
             onViewAllRuns={() => setTab('runs')}
+            onStartRun={startRun}
           />
         </TabsContent>
         <TabsContent value="runs">

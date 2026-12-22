@@ -35,6 +35,13 @@ function rowTime(row: RunRow, time: 'started' | 'elapsed'): { text: string; titl
   return { text: shortRelativeTime(row.startedAt), title: formatRelativeTime(row.startedAt) };
 }
 
+/** What started a run, in words: the first source, and how many more there are. */
+function sourceText(sources: RunRow['sources']): string {
+  const [first, ...rest] = sources;
+  if (!first) return '';
+  return rest.length > 0 ? `${first.label} +${rest.length}` : first.label;
+}
+
 /** Ends text at its second line with an ellipsis, for a title on a phone. */
 const CLAMP_2 = {
   display: '-webkit-box',
@@ -70,9 +77,9 @@ export function RunListRow({
     ...(row.costUsd != null ? [fmtUsd(row.costUsd)] : []),
   ];
   const when = rowTime(row, time);
-  // Beside the title the chips take a share of the row that a phone cannot spare, so they move under it.
+  // A phone has no room for chips beside the title, and links under it would be targets too small to
+  // hit apart from the row: what started the run is named in text there.
   const wide = useIsWide();
-  const chips = <RunSourceChips sources={row.sources} max={maxChips} />;
   return (
     // The end padding keeps a trailing control's focus ring inside the cell, which clips overflow.
     <Stack
@@ -125,15 +132,15 @@ export function RunListRow({
           </Text>
         </Stack>
         {!wide && row.sources.length > 0 && (
-          <Stack direction="horizontal" minWidth="none" overflow="hidden">
-            {chips}
-          </Stack>
+          <Text size="caption" color="subtle" truncate title={sourceText(row.sources)}>
+            {sourceText(row.sources)}
+          </Text>
         )}
       </Stack>
       <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
         {wide && (
           <Stack direction="horizontal" justify="end" minWidth="none" maxWidth="form-field">
-            {chips}
+            <RunSourceChips sources={row.sources} max={maxChips} />
           </Stack>
         )}
         <Stack direction="horizontal" align="center" gap="tight" shrink={false}>

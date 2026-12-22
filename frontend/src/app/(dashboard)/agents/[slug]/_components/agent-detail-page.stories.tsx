@@ -8,6 +8,7 @@ import type { RunsData } from './agent-detail-page-mock-data';
 import { LONG_INSTRUCTIONS, mockOverview, mockRunStatsOnly } from './agent-overview-mock-data';
 import { graderFleet } from './agent-grades-mock-data';
 import { AgentDetailShell } from './agent-detail-shell';
+import AgentDetailLoading from '../loading';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 
 type OverviewFor = (slug: string, period: Period) => AgentOverviewResponse;
@@ -92,6 +93,57 @@ export const OverviewSingleRun: Story = overviewStory(mockOverview, SINGLE_RUN);
 
 /** A caller without agents:usage:read: the tokens, spend, budget and token usage cards are absent. */
 export const OverviewWithoutUsageScope: Story = overviewStory(mockRunStatsOnly);
+
+/** The usage figures did not load: the strip says so and the runs' figures stay. */
+export const OverviewPartialFigures: Story = overviewStory((slug, period) => ({
+  ...mockRunStatsOnly(slug, period),
+  failed: ['insights'],
+}));
+
+/** An agent nobody has given access to yet, with the way to add it. */
+export const OverviewNoAccess: Story = {
+  ...Overview,
+  args: { ...Overview.args, initialAgent: { ...rowFor(CODE_REVIEWER), grantScopes: [] } },
+};
+
+/** A person who may neither run nor change the agent. */
+export const OverviewReadOnly: Story = {
+  ...Overview,
+  args: {
+    ...Overview.args,
+    initialAgent: { ...rowFor(CODE_REVIEWER), canRun: false, canEdit: false },
+  },
+};
+
+/** A name far longer than the header. */
+export const OverviewLongName: Story = {
+  ...Overview,
+  args: {
+    ...Overview.args,
+    initialAgent: {
+      ...rowFor(CODE_REVIEWER),
+      name: 'Code reviewer for the platform, billing and identity repositories of every team',
+    },
+  },
+};
+
+/** What stands in while the route loads. */
+export const Loading: Story = {
+  decorators: withRoutes(CODE_REVIEWER),
+  render: () => <AgentDetailLoading />,
+};
+
+/** The agent could not be read. */
+export const LoadError: Story = {
+  decorators: withRoutes(CODE_REVIEWER),
+  args: {
+    initialAgent: null,
+    initialRuns: [],
+    initialError: 'The agent service did not answer.',
+    initialStatus: 'error',
+    initialOverview: null,
+  },
+};
 
 /** A long markdown prompt: the Instructions card clamps it and offers Expand. */
 export const OverviewLongInstructions: Story = {
@@ -246,6 +298,25 @@ export const RunsManySources: Story = runsStory('many');
 export const RunsNoSources: Story = runsStory('none');
 
 export const RunsEmpty: Story = runsStory('empty');
+
+/** The runs could not be read. */
+export const RunsLoadError: Story = {
+  ...runsStory('empty'),
+  args: {
+    initialRuns: [],
+    initialStatus: 'error',
+    initialError: 'The agent service did not answer.',
+  },
+};
+
+/** A person who may not run the agent: no delete on a phone, a disabled one on a wide screen. */
+export const RunsReadOnly: Story = {
+  ...runsStory('default'),
+  args: {
+    initialAgent: { ...rowFor(CODE_REVIEWER), canRun: false },
+    initialRuns: runRowsFor(CODE_REVIEWER),
+  },
+};
 
 /**
  * Runs an integration's events started: a linked sender and one matched by email show as the

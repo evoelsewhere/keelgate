@@ -9,13 +9,12 @@ import {
   CardContent,
   CardHeader,
   SegmentedControl,
-  Separator,
   Stack,
   Text,
 } from '@keelgate/hades';
 import { fmtUsd } from '@keelgate/utils';
 import { AgentBudgets, Breakdown, TrendChart } from '../../_components/agents-spend-card';
-import { SPEND_ALERT_PCT, changeText, usedShare } from '../../_lib/spend';
+import { usedShare } from '../../_lib/spend';
 import type { BudgetRow, SpendRow } from '../../_lib/spend';
 
 /** A model id without its vendor prefix, which would otherwise truncate in the narrow rail. */
@@ -25,27 +24,11 @@ export interface AgentSpendCardProps {
   models: SpendRow[];
   trend: { labels: string[]; values: number[] };
   total: number;
-  previousTotal: number;
-  /** Change on the previous window as a percentage; null when that window had no spend. */
-  change: number | null;
-  /** The window the card covers, for example "last 7 days". */
-  periodText: string;
-  /** The window before it, for example "previous 7 days". */
-  previousText: string;
   /** The agent's own budget; null hides the Budget view. */
   budget: BudgetRow | null;
 }
 
-export function AgentSpendCard({
-  models,
-  trend,
-  total,
-  previousTotal,
-  change,
-  periodText,
-  previousText,
-  budget,
-}: AgentSpendCardProps) {
+export function AgentSpendCard({ models, trend, total, budget }: AgentSpendCardProps) {
   const windows = budget?.windows ?? [];
   const perRunLimit = budget?.perRunLimit ?? 0;
   const hasBudget = windows.length > 0 || perRunLimit > 0;
@@ -69,11 +52,8 @@ export function AgentSpendCard({
       <CardHeader
         compact
         title="Spend"
-        description={
-          view === 'budget'
-            ? 'Limits'
-            : `${periodText.charAt(0).toUpperCase()}${periodText.slice(1)}`
-        }
+        // The period is named above the figures; only the budget's limits are not of that period.
+        {...(view === 'budget' && { description: 'Limits' })}
         divider
         action={
           <SegmentedControl
@@ -110,34 +90,13 @@ export function AgentSpendCard({
             <Text size="supporting" color="muted">
               No spend in this window yet.
             </Text>
+          ) : view === 'trend' ? (
+            <TrendChart labels={trend.labels} values={trend.values} />
           ) : (
-            <>
-              {view === 'trend' ? (
-                <TrendChart labels={trend.labels} values={trend.values} />
-              ) : (
-                <Breakdown
-                  rows={models.map((m) => ({ ...m, name: shortModel(m.name) }))}
-                  total={total}
-                />
-              )}
-              {change !== null && (
-                <>
-                  <Separator />
-                  <Stack direction="horizontal" align="baseline" justify="between">
-                    <Text size="caption" color="muted">
-                      Versus {previousText}
-                    </Text>
-                    <Text
-                      mono
-                      size="caption"
-                      color={change > SPEND_ALERT_PCT ? 'status-degraded' : 'foreground'}
-                    >
-                      {changeText(change)} · {fmtUsd(previousTotal)}
-                    </Text>
-                  </Stack>
-                </>
-              )}
-            </>
+            <Breakdown
+              rows={models.map((m) => ({ ...m, name: shortModel(m.name) }))}
+              total={total}
+            />
           )}
         </Stack>
       </CardContent>

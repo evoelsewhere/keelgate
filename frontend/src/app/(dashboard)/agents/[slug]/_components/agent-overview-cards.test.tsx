@@ -39,7 +39,7 @@ describe('RecentRunsCard', () => {
         initialError={null}
         initialStatus="success"
       >
-        <RecentRunsCard onViewAll={onViewAll} />
+        <RecentRunsCard onViewAll={onViewAll} onStartRun={() => {}} />
       </AgentDetailProvider>,
     );
   }

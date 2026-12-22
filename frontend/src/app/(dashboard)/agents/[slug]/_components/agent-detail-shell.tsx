@@ -29,6 +29,8 @@ export function AgentDetailShell({
 }: AgentDetailShellProps) {
   return (
     <AgentDetailProvider
+      // A page read again after a failed load starts over from what the server now says.
+      key={initialStatus}
       initialAgent={initialAgent}
       initialRuns={initialRuns}
       initialNextCursor={initialNextCursor}
