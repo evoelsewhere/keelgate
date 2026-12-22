@@ -631,14 +631,17 @@ func MapOpenAIError(provider inferencegw.ProviderName, err error) error {
 }
 
 // credentialRefused is what a caller, a log and the usage record get instead
-// of the body of a 401 or 403: a provider can echo part of the key there.
+// of the body of a 401: a provider can echo part of the key there. A 403 keeps
+// its message, which names the permission that Bedrock or Vertex AI misses. The
+// compatible connector, whose endpoints can echo a key in any answer, removes
+// the body of its own 403 before the SDK reads it.
 const credentialRefused = "the provider refused the gateway's credential"
 
 func refusedCredential(status int) bool {
-	return status == http.StatusUnauthorized || status == http.StatusForbidden
+	return status == http.StatusUnauthorized
 }
 
-// credentialError is the error of a 401 or 403. It does not wrap the SDK
+// credentialError is the error of a refused credential. It does not wrap the SDK
 // error, which holds the body.
 func credentialError(provider inferencegw.ProviderName, status int) error {
 	return &inferencegw.ConnectorError{
@@ -650,7 +653,7 @@ func credentialError(provider inferencegw.ProviderName, status int) error {
 	}
 }
 
-// LogMessage is err as a log may carry it: an SDK error of a 401 or 403 without
+// LogMessage is err as a log may carry it: an SDK error of a 401 without
 // its body. Every log of an SDK error that is not mapped yet goes through it.
 func LogMessage(err error) string {
 	var status int

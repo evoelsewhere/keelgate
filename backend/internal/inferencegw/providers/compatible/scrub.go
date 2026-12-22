@@ -22,7 +22,7 @@ const (
 )
 
 const (
-	refusedBody = `{"error":{"type":"authentication_error","message":"the provider refused the credential"}}`
+	refusedBody = `{"error":{"type":"authentication_error","message":"the provider refused the gateway's credential"}}`
 	removedBody = `{"error":{"type":"api_error","message":"the provider's error message was removed"}}`
 )
 
