@@ -97,9 +97,6 @@ export const LEGEND_ROWS = 6;
 /** The most budget rows the card shows. */
 export const BUDGET_ROWS = 8;
 
-/** The most live runs the Running now table lists. Its header counts them all. */
-export const RUNNING_ROWS = 10;
-
 /** Folds rows past LEGEND_ROWS, largest first, into one "Other" row. The total is unchanged. */
 export function groupTail(rows: SpendRow[]): SpendRow[] {
   if (rows.length <= LEGEND_ROWS) return rows;

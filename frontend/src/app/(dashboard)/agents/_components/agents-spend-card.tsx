@@ -57,12 +57,6 @@ export function TrendChart({ labels, values }: { labels: string[]; values: numbe
   return (
     <ChartContainer config={CHART_CONFIG} height={170}>
       <AreaChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-        <defs>
-          <linearGradient id="agents-spend-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--color-accent)" stopOpacity={0.35} />
-            <stop offset="100%" stopColor="var(--color-accent)" stopOpacity={0} />
-          </linearGradient>
-        </defs>
         <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-subtle)" vertical={false} />
         <XAxis
           dataKey="label"
@@ -100,7 +94,8 @@ export function TrendChart({ labels, values }: { labels: string[]; values: numbe
           dataKey="cost"
           stroke="var(--color-accent)"
           strokeWidth={2}
-          fill="url(#agents-spend-fill)"
+          fill="var(--color-accent)"
+          fillOpacity={0.08}
           dot={{ r: 3, fill: 'var(--color-accent)', strokeWidth: 0 }}
           activeDot={{ r: 5 }}
         />
@@ -305,12 +300,8 @@ export function AgentsSpendCard({
   return (
     <Card column>
       <CardHeader
-        title="Spend"
-        description={
-          view === 'budgets'
-            ? 'Against each limit'
-            : `${periodText.charAt(0).toUpperCase()}${periodText.slice(1)}`
-        }
+        title={`Spend, ${periodText}`}
+        {...(view === 'budgets' && { description: 'Against each limit' })}
         divider
         action={views.length > 1 && wide ? viewControl : undefined}
       />
@@ -318,19 +309,22 @@ export function AgentsSpendCard({
         <Stack gap="comfortable" align="stretch" justify="center" style={{ minHeight: '100%' }}>
           {/* The header has no room beside its title on a phone, so the control leads the body. */}
           {views.length > 1 && !wide && viewControl}
-          {view === 'budgets' && budgets ? (
-            <AgentBudgets rows={budgets} />
-          ) : agents.length === 0 && !deletedCost ? (
-            <Text size="supporting" color="muted">
-              {emptyText ?? 'No spend in this window yet.'}
-            </Text>
-          ) : view === 'trend' && trend ? (
-            <TrendChart labels={trend.labels} values={trend.values} />
-          ) : view === 'model' && models ? (
-            <Breakdown rows={models} total={total} />
-          ) : (
-            <Breakdown rows={agents} total={total} deleted={deletedCost ?? 0} />
-          )}
+          {/* On a wide card the ring and its legend keep to a readable width. */}
+          <Stack align="stretch" style={{ maxWidth: '40rem' }}>
+            {view === 'budgets' && budgets ? (
+              <AgentBudgets rows={budgets} />
+            ) : agents.length === 0 && !deletedCost ? (
+              <Text size="supporting" color="muted">
+                {emptyText ?? 'No spend in this window yet.'}
+              </Text>
+            ) : view === 'trend' && trend ? (
+              <TrendChart labels={trend.labels} values={trend.values} />
+            ) : view === 'model' && models ? (
+              <Breakdown rows={models} total={total} />
+            ) : (
+              <Breakdown rows={agents} total={total} deleted={deletedCost ?? 0} />
+            )}
+          </Stack>
           {change !== null && view !== 'budgets' && (
             <>
               <Separator />

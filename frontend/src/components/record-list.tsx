@@ -29,6 +29,8 @@ export interface RecordListProps<T> {
   renderItem: (row: T) => ReactNode;
   /** What the rows are, plural, for the count: "agents". */
   noun: string;
+  /** Says how many rows show. Turn it off where another control already does. */
+  showCount?: boolean;
   searchPlaceholder?: string;
   /** Filters the rows by the search text. Leave it out for a list with no search box. */
   searchFn?: (row: T, query: string) => boolean;
@@ -50,6 +52,7 @@ export function RecordList<T>({
   sortBy,
   renderItem,
   noun,
+  showCount = true,
   searchPlaceholder = 'Search…',
   searchFn,
   toolbar,
@@ -72,7 +75,7 @@ export function RecordList<T>({
     setQuery('');
     onClearFilters?.();
   };
-  const showCount = bodyState === undefined && rows.length > 0;
+  const counted = showCount && bodyState === undefined && rows.length > 0;
 
   return (
     <Stack gap="cozy" data-slot="record-list">
@@ -86,14 +89,14 @@ export function RecordList<T>({
           startAdornment={<Icon name="search" size="2xs" label="" />}
         />
       )}
-      {(toolbar !== undefined || showCount) && (
+      {(toolbar !== undefined || counted) && (
         <Stack direction="horizontal" align="center" justify="between" gap="cozy" wrap>
           {toolbar !== undefined && (
             <Stack minWidth="none" maxWidth="full">
               {toolbar}
             </Stack>
           )}
-          {showCount && (
+          {counted && (
             <Text size="caption" color="subtle" tabular>
               {rows.length === data.length ? rows.length : `${rows.length} of ${data.length}`}{' '}
               {noun}

@@ -36,6 +36,12 @@ describe('RecordList', () => {
     expect(screen.getByText('3 agents')).toBeInTheDocument();
   });
 
+  it('leaves the count out where another control has it', () => {
+    list({ showCount: false });
+    expect(screen.getByText('Triage bot')).toBeInTheDocument();
+    expect(screen.queryByText('3 agents')).toBeNull();
+  });
+
   it('narrows the cards by the search text and says how many are left', () => {
     list();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search agents' }), {

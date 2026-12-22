@@ -50,14 +50,16 @@ export interface DraftsButtonProps {
   count: number;
   open: boolean;
   onToggle: () => void;
+  /** Left out where the header has no room for it. */
+  icon?: boolean;
 }
 
 /** Renders nothing when there are no drafts. */
-export function DraftsButton({ count, open, onToggle }: DraftsButtonProps) {
+export function DraftsButton({ count, open, onToggle, icon = true }: DraftsButtonProps) {
   if (count === 0) return null;
   return (
     <Button variant="ghost" aria-expanded={open} onClick={onToggle}>
-      <Icon name="file-text" size="xs" />
+      {icon && <Icon name="file-text" size="xs" />}
       Drafts
       <Badge variant="secondary" size="sm">
         {count}

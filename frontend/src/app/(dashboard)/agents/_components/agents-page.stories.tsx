@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
-import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
+import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
 import { AgentsShell } from './agents-shell';
 import { AgentBuilderRoot } from './builder/agent-builder-root';
@@ -73,15 +73,15 @@ export const Default: Story = {
   },
 };
 
-/** The insights route fails: the figures that need it say they are unavailable. */
-export const WithoutInsights: Story = {
+/** The period's figures cannot be read: the spend column and figure show a dash. */
+export const SpendUnavailable: Story = {
   decorators: withRoutes(
     listRoutes({ 'GET /api/agents/insights': new Response(null, { status: 503 }) }),
   ),
   args: { initialAgentTypes: AGENT_ROWS, ...mockRunArgs(RUN_ROWS), initialError: null },
 };
 
-/** The page header's period control set to 30 days. */
+/** The period control set to 30 days. */
 export const ThirtyDays: Story = {
   ...Default,
   play: async ({ canvasElement }) => {
@@ -115,7 +115,7 @@ export const SpendBudgets: Story = {
   },
 };
 
-/** No runs in flight: the Running now card shows its empty line. */
+/** No runs in flight: the figure says so and offers no link. */
 export const NothingRunning: Story = {
   ...Default,
   args: {
@@ -137,12 +137,21 @@ export const FewAgents: Story = {
   },
 };
 
-/** The table layout behind the list toggle. */
-export const ListView: Story = {
+/** The card view behind the view toggle. */
+export const CardView: Story = {
   ...Default,
   play: async ({ canvasElement }) => {
-    const toggle = await within(canvasElement).findByRole('button', { name: 'List view' });
+    const toggle = await within(canvasElement).findByRole('button', { name: 'Card view' });
     await userEvent.click(toggle);
+  },
+};
+
+/** A person who may read agents and no more: create and run are off, and say why. */
+export const ReadOnly: Story = {
+  decorators: withRoutes(listRoutes(sessionRoutes(['agents:types:read']))),
+  args: {
+    ...Default.args,
+    initialAgentTypes: AGENT_ROWS.map((a) => ({ ...a, canRun: false, canEdit: false })),
   },
 };
 
@@ -159,10 +168,15 @@ export const Empty: Story = {
   decorators: withRoutes(emptyRoutes),
 };
 
-/** The server could not load agents. The page shows the error in the table, so this opens the list view. */
+/** An empty tenant for a person who may not create: nothing to offer but whom to ask. */
+export const NoneShared: Story = {
+  args: { initialAgentTypes: [], ...mockRunArgs([]), initialError: null },
+  decorators: withRoutes({ ...emptyRoutes, ...sessionRoutes(['agents:types:read']) }),
+};
+
+/** The server could not load the agents. */
 export const ErrorState: Story = {
   decorators: withRoutes(emptyRoutes),
-  play: ListView.play,
   args: {
     initialAgentTypes: [],
     ...mockRunArgs([]),
@@ -176,7 +190,7 @@ const manyRoutes = listRoutes({
   'GET /api/agents/runs/stats': { data: mockRunStats(MANY_RUN_ROWS) },
 });
 
-/** Twenty-plus agents, to check the grid and table at scale. */
+/** Twenty-plus agents, to check the table and the cards at scale. */
 export const ManyAgents: Story = {
   args: {
     initialAgentTypes: MANY_AGENT_ROWS,
@@ -187,9 +201,28 @@ export const ManyAgents: Story = {
   decorators: withRoutes(manyRoutes),
 };
 
-export const ManyAgentsListView: Story = {
+export const ManyAgentsCardView: Story = {
   ...ManyAgents,
-  play: ListView.play,
+  play: CardView.play,
+};
+
+/** A long name, slug and repository end in an ellipsis. */
+export const LongNames: Story = {
+  decorators: withRoutes(listRoutes()),
+  args: {
+    ...Default.args,
+    initialAgentTypes: AGENT_ROWS.map((a, i) =>
+      i === 0
+        ? {
+            ...a,
+            name: 'Platform dependency upgrade and database migration coder',
+            slug: 'platform-dependency-upgrade-and-database-migration-coder',
+            declared: true,
+            repository: 'github.com/example-org/example-agents-with-a-long-name',
+          }
+        : a,
+    ),
+  },
 };
 
 const scaleInsights = (period: Period) =>
@@ -267,24 +300,6 @@ export const BuilderSkillsStepChosen: Story = skillsStep([
 
 export const BuilderSkillsStepNoBundles: Story = skillsStep([], []);
 
-/** A declared agent whose repository is too long for the card header. */
-export const ManagedInGitLongRepository: Story = {
-  decorators: withRoutes(listRoutes()),
-  args: {
-    ...Default.args,
-    initialAgentTypes: AGENT_ROWS.slice(0, 3).map((a, i) =>
-      i === 0
-        ? {
-            ...a,
-            slug: 'pr-summariser',
-            declared: true,
-            repository: 'github.com/example-org/example-agents-with-a-long-name',
-          }
-        : a,
-    ),
-  },
-};
-
 /** The Agents page at a phone width. */
 export const DefaultPhone: Story = {
   ...Default,
@@ -297,18 +312,4 @@ export const DefaultTablet: Story = {
   ...Default,
   ...TABLET,
   parameters: { ...Default.parameters, ...TABLET.parameters },
-};
-
-/** The Agents page in list view at a phone width. */
-export const ListViewPhone: Story = {
-  ...ListView,
-  ...PHONE,
-  parameters: { ...ListView.parameters, ...PHONE.parameters },
-};
-
-/** The Agents page in list view at a tablet width. */
-export const ListViewTablet: Story = {
-  ...ListView,
-  ...TABLET,
-  parameters: { ...ListView.parameters, ...TABLET.parameters },
 };

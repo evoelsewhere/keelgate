@@ -69,7 +69,7 @@ export async function fetchRead<T>(url: string): Promise<{ data: T | null; error
 export const fetchAgentInsights = (period: AgentInsightsPeriod) =>
   fetchRead<AgentInsightsResponse>(ApiRoute.agentInsights.window(period));
 
-// ── fetchRuns ─────────────────────────────────────────────────────────────────
+// ── Run pages ─────────────────────────────────────────────────────────────────
 
 /** Runs graded on a Grader's current version; with `question`, by that question's answer verdict. */
 export interface GradeFilter {
@@ -135,10 +135,6 @@ export async function fetchRunPage(
     error: null,
   };
 }
-
-/** One page of the runs of every agent the caller may read. */
-export const fetchRuns = (agentTypes: AgentTypeRow[], query: RunPageQuery = {}) =>
-  fetchRunPage(`${ApiRoute.runs.list()}${runPageSearch(query)}`, agentTypes);
 
 // ── fetchRunStats ─────────────────────────────────────────────────────────────
 

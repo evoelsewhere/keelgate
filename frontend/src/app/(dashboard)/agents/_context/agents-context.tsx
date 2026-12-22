@@ -10,34 +10,24 @@ import { createContext, useContext } from 'react';
 import { useAgents } from '../_hooks/use-agents';
 import type { AgentsStateShape } from '../_hooks/use-agents';
 import type { AgentRunStats } from '@keelgate/shared/api';
-import type { AgentListRow, RunRow } from '../_types';
+import type { AgentListRow } from '../_types';
 
 const AgentsContext = createContext<AgentsStateShape | null>(null);
 
 interface AgentsProviderProps {
   initialAgentTypes: AgentListRow[];
-  initialLiveRuns: RunRow[];
   initialRunStats: AgentRunStats | null;
   initialError: string | null;
-  initialRunsError?: string | null;
   children: React.ReactNode;
 }
 
 export function AgentsProvider({
   initialAgentTypes,
-  initialLiveRuns,
   initialRunStats,
   initialError,
-  initialRunsError = null,
   children,
 }: AgentsProviderProps) {
-  const state = useAgents(
-    initialAgentTypes,
-    initialLiveRuns,
-    initialRunStats,
-    initialError,
-    initialRunsError,
-  );
+  const state = useAgents(initialAgentTypes, initialRunStats, initialError);
   return <AgentsContext.Provider value={state}>{children}</AgentsContext.Provider>;
 }
 

@@ -19,7 +19,6 @@ import type {
   RunSource,
   RunWithAttribution,
 } from '@keelgate/shared/api';
-import { RUNNING_ROWS } from '../_lib/spend';
 import { LIVE_RUN_STATES, indexAgentTypes, toAgentTypeRow, toRunRow } from '../_types';
 import type { AgentTypeRow, RunRow } from '../_types';
 
@@ -799,8 +798,7 @@ export function mockRunStats(rows: RunRow[]): AgentRunStats {
   };
 }
 
-/** The Agents page's run props for these rows: the first live runs and their stats. */
+/** The Agents page's run props for these rows: their stats. */
 export const mockRunArgs = (rows: RunRow[]) => ({
-  initialLiveRuns: rows.filter((r) => LIVE_RUN_STATES.includes(r.state)).slice(0, RUNNING_ROWS),
   initialRunStats: mockRunStats(rows),
 });

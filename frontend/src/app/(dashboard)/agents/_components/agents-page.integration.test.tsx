@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
 import { VIEWPORT, setViewportWidth } from '@keelgate/test-utils/viewport';
+import { fmtUsd } from '@keelgate/utils';
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({
@@ -17,150 +18,233 @@ import { AGENT_ROWS, RUN_ROWS, mockRunArgs, mockRunStats } from './agents-mock-d
 import { mockInsightsResponse } from './agents-insights-mock-data';
 import type { Period } from '../_lib/spend';
 
-describe('Agents page insights', () => {
-  it('renders the window it was given without fetching it, then fetches another period when selected', async () => {
-    const requested: string[] = [];
-    server.use(
-      http.get('/api/agents/types/drafts', () => HttpResponse.json({ data: [] })),
-      http.get('/api/agents/insights', ({ request }) => {
-        const period = new URL(request.url).searchParams.get('period') ?? '';
-        requested.push(period);
-        return HttpResponse.json(mockInsightsResponse(period as Period));
-      }),
-    );
-    renderWithProviders(
-      <AgentsShell
-        initialAgentTypes={AGENT_ROWS}
-        {...mockRunArgs(RUN_ROWS)}
-        initialError={null}
-        initialInsights={mockInsightsResponse('7d')}
-      />,
-    );
+const VIEWER_SCOPES = ['agents:types:read', 'agents:environments:read', 'triggers:read'];
+const CREATOR_SCOPES = [...VIEWER_SCOPES, 'agents:types:autonomous:write'];
 
-    // First paint has the figures: the control and the spend are there at once.
+type ShellProps = Parameters<typeof AgentsShell>[0];
+
+function renderAgents(
+  props: Partial<ShellProps> = {},
+  { scopes = CREATOR_SCOPES, apiAuthoring = true } = {},
+) {
+  return renderWithProviders(
+    <AgentsShell
+      initialAgentTypes={AGENT_ROWS}
+      {...mockRunArgs(RUN_ROWS)}
+      initialError={null}
+      initialInsights={mockInsightsResponse('7d')}
+      {...props}
+    />,
+    { scopes, apiAuthoring },
+  );
+}
+
+const spendOf = (slug: string, period: Period = '7d') =>
+  mockInsightsResponse(period).usage.find((u) => u.agent_slug === slug)?.estimated_cost_usd ?? 0;
+
+/** The agents' names in the order the table's rows show them. */
+const rowNames = () =>
+  screen
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => AGENT_ROWS.find((a) => within(row).queryByText(a.name))?.name);
+
+/** A figure's cell: its label, value and hint. */
+const figure = (label: string) => {
+  const strip = screen.getByLabelText('Agent figures');
+  return within(strip).getByText(label).closest('[data-slot="metric"]') as HTMLElement;
+};
+
+const search = () => screen.getByPlaceholderText('Search agents…');
+
+beforeEach(() => {
+  push.mockReset();
+  server.use(
+    http.get('/api/agents/types/drafts', () => HttpResponse.json({ data: [] })),
+    http.get('/api/agents/insights', ({ request }) => {
+      const period = new URL(request.url).searchParams.get('period') as Period;
+      return HttpResponse.json(mockInsightsResponse(period));
+    }),
+  );
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe('Agents page on a wide screen', () => {
+  beforeEach(() => setViewportWidth(VIEWPORT.desktop));
+
+  it('opens on the table, with running runs and spend for the chosen period', () => {
+    renderAgents();
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Spend, 7d/ })).toBeInTheDocument();
+    const agent = AGENT_ROWS[0]!;
+    const row = screen.getByRole('row', { name: `Open ${agent.name}` });
+    expect(row).toHaveTextContent(fmtUsd(spendOf(agent.slug)));
+    expect(screen.queryByRole('columnheader', { name: /Created/ })).toBeNull();
+  });
+
+  it('sorts the agents by their spend', async () => {
+    renderAgents();
+    await userEvent.click(screen.getByRole('button', { name: /Spend, 7d/ }));
+    const ascending = [...AGENT_ROWS].sort((a, b) => spendOf(a.slug) - spendOf(b.slug));
+    expect(rowNames().map((n) => spendOf(AGENT_ROWS.find((a) => a.name === n)!.slug))).toEqual(
+      ascending.map((a) => spendOf(a.slug)),
+    );
+  });
+
+  it('drives the spend column and figure from the period control', async () => {
+    renderAgents();
     expect(screen.getByText('Last 7 days')).toBeInTheDocument();
-    expect(requested).toEqual([]);
-
     await userEvent.click(screen.getByRole('button', { name: '30d' }));
     await waitFor(() => expect(screen.getByText('Last 30 days')).toBeInTheDocument());
-    expect(requested).toEqual(['30d']);
+    expect(screen.getByRole('columnheader', { name: /Spend, 30d/ })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(figure('Spend')).toHaveTextContent(fmtUsd(mockInsightsResponse('30d').total_cost_usd)),
+    );
+  });
+
+  it('keeps the search and the filter when the view changes', async () => {
+    renderAgents();
+    const [first, second] = AGENT_ROWS;
+    await userEvent.type(search(), first!.name);
+    await userEvent.click(screen.getByRole('button', { name: 'Card view' }));
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(search()).toHaveValue(first!.name);
+    expect(screen.getByRole('link', { name: first!.name })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: second!.name })).toBeNull();
+
+    await userEvent.clear(search());
+    await userEvent.click(screen.getByRole('button', { name: /^Delegated/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'List view' }));
+    const delegated = AGENT_ROWS.filter((a) => a.identityMode === 'delegated');
+    expect(rowNames()).toHaveLength(delegated.length);
+  });
+
+  it('says when nothing matches in the card view, and clears both filters', async () => {
+    renderAgents();
+    await userEvent.click(screen.getByRole('button', { name: 'Card view' }));
+    await userEvent.type(search(), 'no such agent');
+    expect(screen.getByText('No agents match')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(search()).toHaveValue('');
+    expect(screen.getByRole('link', { name: AGENT_ROWS[0]!.name })).toBeInTheDocument();
+  });
+
+  it('starts a run from a row and from its menu, and says why it cannot', async () => {
+    renderAgents({ initialAgentTypes: AGENT_ROWS.map((a) => ({ ...a, canRun: true })) });
+    const active = AGENT_ROWS.find((a) => a.state === 'active')!;
+    const waiting = AGENT_ROWS.find((a) => a.state !== 'active')!;
+    await userEvent.click(screen.getByRole('button', { name: `Start run for ${active.name}` }));
+    expect(push).toHaveBeenLastCalledWith(`/chat?agent=${active.slug}`);
+    expect(screen.getByRole('button', { name: `Start run for ${waiting.name}` })).toBeDisabled();
+
+    push.mockReset();
+    await userEvent.click(screen.getByRole('button', { name: `More actions for ${active.name}` }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Start run' }));
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenLastCalledWith(`/chat?agent=${active.slug}`);
   });
 });
 
-describe('Agents page run figures', () => {
-  it('takes live counts from the server stats rather than the runs it lists', async () => {
-    server.use(http.get('/api/agents/types/drafts', () => HttpResponse.json({ data: [] })));
+describe('Agents page figures', () => {
+  it('counts the agents and the live runs, and links the running figure to Runs', () => {
+    setViewportWidth(VIEWPORT.desktop);
     const stats = mockRunStats([]);
-    const agent = AGENT_ROWS[0];
-    stats.current = {
-      total: 900,
-      by_state: { active: 40, completing: 2, starting: 3, pending: 5, completed: 850 },
-      live: 50,
-      live_by_agent_type: { [agent.id]: 50 },
-      longest_live_ms: 3_600_000,
-    };
-    const live = RUN_ROWS.filter((r) =>
-      ['active', 'starting', 'pending', 'completing'].includes(r.state),
+    stats.current = { ...stats.current, live: 50, longest_live_ms: 29 * 60_000 };
+    renderAgents({ initialRunStats: stats });
+    expect(figure('Agents')).toHaveTextContent(String(AGENT_ROWS.length));
+    expect(figure('Running now')).toHaveTextContent('50');
+    expect(figure('Running now')).toHaveTextContent('longest 29m');
+    expect(screen.getByRole('link', { name: 'Open runs' })).toHaveAttribute(
+      'href',
+      '/runs?quick=active',
     );
-    renderWithProviders(
-      <AgentsShell
-        initialAgentTypes={AGENT_ROWS}
-        initialLiveRuns={live}
-        initialRunStats={stats}
-        initialError={null}
-        initialInsights={mockInsightsResponse('7d')}
-      />,
-    );
+  });
 
-    expect(screen.getByText('50 runs in progress')).toBeInTheDocument();
-    expect(screen.getByText('42 running · 3 starting · 5 queued')).toBeInTheDocument();
-    expect(screen.getByText('50 running now')).toBeInTheDocument();
-    expect(screen.getByText(`+${50 - live.length} more runs not shown`)).toBeInTheDocument();
+  it('says that nothing runs, with no link', () => {
+    renderAgents({ initialRunStats: mockRunStats([]) });
+    expect(figure('Running now')).toHaveTextContent('nothing running');
+    expect(screen.queryByRole('link', { name: 'Open runs' })).toBeNull();
+  });
+
+  it('shows a dash for figures that cannot be read, and keeps the list', async () => {
+    setViewportWidth(VIEWPORT.desktop);
+    server.use(http.get('/api/agents/insights', () => new HttpResponse(null, { status: 503 })));
+    renderAgents({ initialRunStats: null, initialInsights: null });
+    expect(figure('Running now')).toHaveTextContent('–');
+    await waitFor(() => expect(figure('Spend')).toHaveTextContent('unavailable'));
+    expect(figure('Spend')).toHaveTextContent('–');
+    const row = screen.getByRole('row', { name: `Open ${AGENT_ROWS[0]!.name}` });
+    expect(within(row).getAllByText('–').length).toBeGreaterThan(0);
   });
 });
 
-describe('Agents page without run stats', () => {
-  it('shows the run counts as unavailable rather than zero', () => {
-    server.use(http.get('/api/agents/types/drafts', () => HttpResponse.json({ data: [] })));
-    renderWithProviders(
-      <AgentsShell
-        initialAgentTypes={AGENT_ROWS}
-        initialLiveRuns={[]}
-        initialRunStats={null}
-        initialError={null}
-        initialInsights={mockInsightsResponse('7d')}
-      />,
-    );
-    expect(screen.getByText('Unavailable')).toBeInTheDocument();
-    expect(screen.getAllByText('Run count unavailable')).toHaveLength(AGENT_ROWS.length);
-    expect(screen.queryByText('Nothing running')).not.toBeInTheDocument();
+describe('Agents page on a narrow screen', () => {
+  it('shows a row per agent, with no view switch', async () => {
+    setViewportWidth(VIEWPORT.phone);
+    renderAgents();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Card view' })).toBeNull();
+    const rows = () => screen.getAllByRole('button', { name: /^Open / });
+    expect(rows()).toHaveLength(AGENT_ROWS.length);
+    // The filter's "All" says how many there are.
+    expect(screen.queryByText(`${AGENT_ROWS.length} agents`)).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: /^Delegated/ }));
+    const delegated = AGENT_ROWS.filter((a) => a.identityMode === 'delegated');
+    expect(rows()).toHaveLength(delegated.length);
+
+    await userEvent.click(screen.getByRole('button', { name: `Open ${delegated[0]!.name}` }));
+    expect(push).toHaveBeenLastCalledWith(`/agents/${delegated[0]!.slug}`);
+  });
+});
+
+describe('Agents page with nothing to show', () => {
+  it('offers New agent once, with no figures, filters or spend', () => {
+    renderAgents({ initialAgentTypes: [] });
+    expect(screen.getByText('No agents yet')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /new agent/i })).toHaveLength(1);
+    expect(screen.queryByLabelText('Agent figures')).toBeNull();
+    expect(screen.queryByPlaceholderText('Search agents…')).toBeNull();
+    expect(screen.queryByText(/^Spend,/)).toBeNull();
+  });
+
+  it('tells a viewer that no agent is shared with them', () => {
+    renderAgents({ initialAgentTypes: [] }, { scopes: VIEWER_SCOPES });
+    expect(screen.getByText('No agents are shared with you yet')).toBeInTheDocument();
+    expect(screen.getByText('Ask an admin for access.')).toBeInTheDocument();
+  });
+
+  it('says that the agents did not load, and offers a retry', () => {
+    renderAgents({ initialAgentTypes: [], initialError: 'The agents service is not reachable.' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Agents did not load');
+    expect(screen.getByRole('alert')).toHaveTextContent('The agents service is not reachable.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Agent figures')).toBeNull();
   });
 });
 
 describe('Agents page permissions', () => {
-  const VIEWER_SCOPES = ['agents:types:read', 'agents:environments:read', 'triggers:read'];
-
-  function renderAgents(
-    scopes: string[],
-    agentTypes = AGENT_ROWS,
-    runsError: string | null = null,
-    apiAuthoring = true,
-  ) {
-    server.use(http.get('/api/agents/types/drafts', () => HttpResponse.json({ data: [] })));
-    return renderWithProviders(
-      <AgentsShell
-        initialAgentTypes={agentTypes}
-        {...(runsError ? { initialLiveRuns: [], initialRunStats: null } : mockRunArgs(RUN_ROWS))}
-        initialError={null}
-        initialRunsError={runsError}
-        initialInsights={mockInsightsResponse('7d')}
-      />,
-      { scopes, apiAuthoring },
-    );
-  }
+  beforeEach(() => setViewportWidth(VIEWPORT.desktop));
 
   it('shows a viewer the agents with create and run controls disabled and explained', () => {
     renderAgents(
-      VIEWER_SCOPES,
-      AGENT_ROWS.map((a) => ({ ...a, canRun: false, canEdit: false })),
+      { initialAgentTypes: AGENT_ROWS.map((a) => ({ ...a, canRun: false, canEdit: false })) },
+      { scopes: VIEWER_SCOPES },
     );
-    expect(screen.getAllByText(AGENT_ROWS[0].name).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /new agent/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /new run/i })).toBeDisabled();
-    for (const run of screen.getAllByRole('button', { name: /^run$/i })) {
+    for (const run of screen.getAllByRole('button', { name: /^Start run for/ })) {
       expect(run).toBeDisabled();
     }
     expect(
       screen.getByLabelText("You don't have permission to create agents."),
     ).toBeInTheDocument();
-    expect(
-      screen.getAllByLabelText("You don't have permission to start runs of this agent.").length,
-    ).toBe(AGENT_ROWS.length);
-  });
-
-  it('enables Run only on the agents the caller may run', () => {
-    renderAgents(
-      VIEWER_SCOPES,
-      AGENT_ROWS.map((a, i) => ({ ...a, canRun: i === 0 })),
-    );
-    const enabled = screen
-      .getAllByRole('button', { name: /^run$/i })
-      .filter((b) => !(b as HTMLButtonElement).disabled);
-    expect(enabled).toHaveLength(AGENT_ROWS[0].state === 'active' ? 1 : 0);
-    expect(screen.getByRole('button', { name: /new run/i })).toBeEnabled();
-  });
-
-  it('enables New Agent for a delegated-only creator', () => {
-    renderAgents([...VIEWER_SCOPES, 'agents:types:delegated:write']);
-    expect(screen.getByRole('button', { name: /new agent/i })).toBeEnabled();
   });
 
   it('hides create in a locked tenant and keeps runs', () => {
     renderAgents(
-      [...VIEWER_SCOPES, 'agents:types:delegated:write'],
-      AGENT_ROWS.map((a) => ({ ...a, canRun: true })),
-      null,
-      false,
+      { initialAgentTypes: AGENT_ROWS.map((a) => ({ ...a, canRun: true })) },
+      { apiAuthoring: false },
     );
     expect(screen.queryByRole('button', { name: /new agent/i })).not.toBeInTheDocument();
     expect(screen.getByText(/Agents in this tenant are managed in git/)).toBeInTheDocument();
@@ -168,69 +252,7 @@ describe('Agents page permissions', () => {
   });
 
   it('marks a declared agent as managed in git', () => {
-    renderAgents(
-      VIEWER_SCOPES,
-      AGENT_ROWS.map((a, i) => ({ ...a, declared: i === 0 })),
-    );
+    renderAgents({ initialAgentTypes: AGENT_ROWS.map((a, i) => ({ ...a, declared: i === 0 })) });
     expect(screen.getAllByText('Managed in git')).toHaveLength(1);
-  });
-
-  it('keeps the agents on screen when the runs are refused', () => {
-    renderAgents(VIEWER_SCOPES, AGENT_ROWS, 'You do not have access to runs.');
-    expect(screen.getAllByText(AGENT_ROWS[0].name).length).toBeGreaterThan(0);
-    expect(screen.getByText('You do not have access to runs.')).toBeInTheDocument();
-  });
-
-  it('opens the chat page from New Run, and with the agent from a card and a row', async () => {
-    push.mockReset();
-    const user = userEvent.setup();
-    const runnable = AGENT_ROWS.map((a) => ({ ...a, canRun: true }));
-    const active = runnable.find((a) => a.state === 'active')!;
-    const provisioning = runnable.find((a) => a.state !== 'active')!;
-    renderAgents(VIEWER_SCOPES, runnable);
-
-    await user.click(screen.getByRole('button', { name: /new run/i }));
-    expect(push).toHaveBeenLastCalledWith('/chat');
-
-    await user.click(screen.getAllByRole('button', { name: /^run$/i })[0]!);
-    expect(push).toHaveBeenLastCalledWith(`/chat?agent=${runnable[0]!.slug}`);
-
-    await user.click(screen.getByRole('button', { name: 'List view' }));
-    await user.click(screen.getByRole('button', { name: `Start run for ${active.name}` }));
-    expect(push).toHaveBeenLastCalledWith(`/chat?agent=${active.slug}`);
-    expect(
-      screen.getByRole('button', { name: `Start run for ${provisioning.name}` }),
-    ).toBeDisabled();
-  });
-
-  describe('list view by width', () => {
-    afterEach(() => vi.restoreAllMocks());
-
-    it('is a table with sortable columns on a desktop', async () => {
-      setViewportWidth(VIEWPORT.desktop);
-      renderAgents(VIEWER_SCOPES);
-      await userEvent.click(screen.getByRole('button', { name: 'List view' }));
-      expect(screen.getByRole('table')).toBeInTheDocument();
-      expect(screen.getByRole('columnheader', { name: /Framework/i })).toBeInTheDocument();
-    });
-
-    it('is a card per agent on a phone, with the same search, filter and open action', async () => {
-      setViewportWidth(VIEWPORT.phone);
-      push.mockReset();
-      const user = userEvent.setup();
-      renderAgents(VIEWER_SCOPES);
-      await user.click(screen.getByRole('button', { name: 'List view' }));
-      expect(screen.queryByRole('table')).toBeNull();
-      expect(screen.getByText(`${AGENT_ROWS.length} agents`)).toBeInTheDocument();
-
-      // The identity filter narrows the cards.
-      await user.click(screen.getByRole('button', { name: /^Delegated/ }));
-      const delegated = AGENT_ROWS.filter((a) => a.identityMode === 'delegated');
-      expect(screen.getByText(`${delegated.length} agents`)).toBeInTheDocument();
-
-      // A tap on the card opens the agent.
-      await user.click(screen.getByRole('button', { name: `Open ${delegated[0]!.name}` }));
-      expect(push).toHaveBeenLastCalledWith(`/agents/${delegated[0]!.slug}`);
-    });
   });
 });

@@ -1,34 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
+const stats = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock('@keelgate/server/agents-client', () => ({
   agentsClient: () => ({ get: vi.fn().mockResolvedValue({ agent_types: [] }) }),
-  fetchTenantRunStats: vi.fn().mockResolvedValue(null),
-}));
-vi.mock('@keelgate/server/services/runs-server', () => ({
-  listRunsWithNames: vi.fn().mockResolvedValue({
-    data: [
-      {
-        id: 'run-1',
-        tenant_id: 't-1',
-        agent_type_id: 'agent-1',
-        state: 'active',
-        created_by: 'CgNkZXYSBWxvY2Fs',
-        created_by_name: 'Dev',
-        started_at: '2026-11-11T00:00:00Z',
-        created_at: '2026-11-11T00:00:00Z',
-        updated_at: '2026-11-11T00:00:00Z',
-      },
-    ],
-    next_cursor: null,
-  }),
+  fetchTenantRunStats: stats.fetch,
 }));
 
 import { fetchAgentsFromBFF } from './agents-server';
 
 describe('fetchAgentsFromBFF', () => {
-  it('names the person who started each run', async () => {
-    const result = await fetchAgentsFromBFF('token', 't-1', new URLSearchParams());
-    expect(result.runs.ok && result.runs.data[0].createdByName).toBe('Dev');
+  it('returns the agents even when the run stats cannot be read', async () => {
+    stats.fetch.mockRejectedValue(new Error('down'));
+    const result = await fetchAgentsFromBFF('token', 't-1');
+    expect(result.agentTypes).toEqual({ ok: true, data: [] });
+    expect(result.runStats).toBeNull();
   });
 });

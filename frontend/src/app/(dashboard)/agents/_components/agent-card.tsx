@@ -1,73 +1,75 @@
 'use client';
 
-/** @tier 3 — agents-scoped. One agent in the grid: identity, status, description, spend share and run controls. */
+/** @tier 3 — agents-scoped. One agent in the card view: identity, status, description and facts. */
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  Button,
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-  Icon,
-  Progress,
-  Stack,
-  Text,
-} from '@keelgate/hades';
-import { AgentAvatar, ManagedInGitBadge, PermissionHint, StatusBadge } from '@keelgate/components';
+import { Card, CardContent, CardFooter, Stack, Text } from '@keelgate/hades';
+import { AgentAvatar, ManagedInGitBadge, StatusBadge } from '@keelgate/components';
 import { fmtUsd } from '@keelgate/utils';
-import type { AgentTypeUsage } from '@keelgate/shared/api';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS, type AgentListRow } from '../_types';
+import { StartRunButton } from './agent-actions';
 
 export interface AgentCardProps {
   agent: AgentListRow;
-  usage: AgentTypeUsage | undefined;
-  /** Spend across every agent, so the bar shows this agent's share of it. */
-  totalCost: number;
-  /** Null when the run counts could not be read. */
+  /** Runs live now, or null when the counts could not be read. */
   liveRuns: number | null;
-  /** Short name for the window the cost covers, for example "7d". */
-  period: string;
-  /** Shown in place of the usage line while the figures are loading or unavailable. */
-  usageNote?: string | undefined;
+  /** Spend in the period, or null when it could not be read. */
+  spend: number | null;
   onRun: (agent: AgentListRow) => void;
 }
 
-export function AgentCard({
-  agent,
-  usage,
-  totalCost,
-  liveRuns,
-  period,
-  usageNote,
-  onRun,
-}: AgentCardProps) {
+/** Ends the description at its second line with an ellipsis. */
+const CLAMP_2 = {
+  display: '-webkit-box',
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+} as const;
+
+export function AgentCard({ agent, liveRuns, spend, onRun }: AgentCardProps) {
   const router = useRouter();
-  const cost = usage?.estimated_cost_usd ?? 0;
-  const share = totalCost > 0 ? (cost / totalCost) * 100 : 0;
-  const runnable = agent.state === 'active';
+  const href = APP_ROUTES.agents.detail(agent.slug);
+  const facts = [
+    agent.framework,
+    liveRuns === null ? 'running –' : `${liveRuns} running`,
+    spend === null ? 'spend –' : fmtUsd(spend),
+  ];
 
   return (
-    // The whole card is a mouse target; the settings link is the keyboard route to the same page,
-    // so the card is not given a button role that would nest the buttons inside it.
-    <Card
-      column
-      onClick={() => router.push(APP_ROUTES.agents.detail(agent.slug))}
-      style={{ cursor: 'pointer' }}
-    >
-      <CardHeader divider>
-        <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
-          {/* It works while a run of the agent does; the footer says how many. */}
-          <AgentAvatar slug={agent.slug} size={40} state={liveRuns ? 'working' : 'idle'} />
-          <Stack gap="tight" grow minWidth="none">
-            <CardTitle>{agent.name}</CardTitle>
-            <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
-              <Text mono size="caption" color="muted" truncate>
+    // The whole card is a mouse target; the name is the keyboard route to the same page, so the
+    // card takes no button role that would nest the run button inside it.
+    <Card column onClick={() => router.push(href)} style={{ cursor: 'pointer' }}>
+      <CardContent padded grow>
+        <Stack gap="cozy">
+          <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
+            {/* It works while a run of the agent does. */}
+            <AgentAvatar slug={agent.slug} size={40} state={liveRuns ? 'working' : 'idle'} />
+            <Stack gap="none" grow minWidth="none">
+              <Text size="supporting" weight="emphasis" truncate title={agent.name}>
+                {/* The name reads as a title; it underlines to show that it opens the agent. */}
+                <Link
+                  href={href}
+                  onClick={(e) => e.stopPropagation()}
+                  className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  {agent.name}
+                </Link>
+              </Text>
+              <Text mono size="caption" color="muted" truncate title={agent.slug}>
                 {agent.slug}
               </Text>
+            </Stack>
+            <Stack shrink>
+              <StatusBadge
+                status={AGENT_STATE_STATUS[agent.state] ?? 'unknown'}
+                label={AGENT_STATE_LABEL[agent.state]}
+              />
+            </Stack>
+          </Stack>
+          {(agent.identityMode === 'delegated' || agent.declared) && (
+            <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
               {agent.identityMode === 'delegated' && (
                 <Text size="caption" color="subtle">
                   Delegated
@@ -75,81 +77,20 @@ export function AgentCard({
               )}
               {agent.declared && <ManagedInGitBadge repository={agent.repository} />}
             </Stack>
-          </Stack>
-          <Stack shrink>
-            <StatusBadge
-              status={AGENT_STATE_STATUS[agent.state] ?? 'unknown'}
-              label={AGENT_STATE_LABEL[agent.state]}
-            />
-          </Stack>
+          )}
+          <Text size="supporting" color="muted" style={CLAMP_2}>
+            {agent.description || 'No description.'}
+          </Text>
         </Stack>
-      </CardHeader>
-
-      <CardContent padded grow>
-        <Text
-          size="supporting"
-          color="muted"
-          style={{
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-          }}
-        >
-          {agent.description || 'No description.'}
-        </Text>
       </CardContent>
 
-      <CardFooter onClick={(e) => e.stopPropagation()}>
-        <Stack grow gap="cozy">
-          <Stack gap="snug">
-            <Stack direction="horizontal" align="baseline" justify="between">
-              <Text size="caption" color="muted">
-                {agent.framework}
-              </Text>
-              <Text size="caption" color="muted" mono tabular>
-                {usageNote ?? (usage ? `${fmtUsd(cost)} · ${period}` : 'No usage yet')}
-              </Text>
-            </Stack>
-            <Progress
-              size="sm"
-              value={share}
-              label={`${agent.name} share of total spend`}
-              showValue
-            />
-          </Stack>
-          <Stack direction="horizontal" align="center" justify="between">
-            <Text size="caption" color="subtle">
-              {liveRuns === null
-                ? 'Run count unavailable'
-                : liveRuns > 0
-                  ? `${liveRuns} running now`
-                  : 'Idle'}
-            </Text>
-            <Stack direction="horizontal" align="center" gap="tight">
-              <PermissionHint allowed={agent.canRun} action="start runs of this agent">
-                <Button
-                  size="sm"
-                  disabled={!runnable || !agent.canRun}
-                  onClick={() => onRun(agent)}
-                >
-                  <Icon name="play" size="xs" />
-                  Run
-                </Button>
-              </PermissionHint>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Settings for ${agent.name}`}
-                asChild
-              >
-                <Link href={APP_ROUTES.agents.detail(agent.slug)}>
-                  <Icon name="settings" size="xs" />
-                </Link>
-              </Button>
-            </Stack>
-          </Stack>
+      <CardFooter compact justify="between" onClick={(e) => e.stopPropagation()}>
+        <Stack grow minWidth="none">
+          <Text size="caption" color="muted" tabular truncate title={facts.join(', ')}>
+            {facts.join(', ')}
+          </Text>
         </Stack>
+        <StartRunButton agent={agent} onRun={onRun} />
       </CardFooter>
     </Card>
   );
