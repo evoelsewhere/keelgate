@@ -204,6 +204,8 @@ A run that does not find a Secret says so and exits with `1`. What happens to th
 - **It is already in service and its declaration has not changed:** it stays in service with the credential of the last apply, and its line is `Pending`. A secrets directory that was not mounted therefore takes nothing down.
 - **It is new, or its declaration changed:** it is refused and is not served.
 
+A tenant's OIDC client secret follows the same rule while the tenant's `issuerURL` and `clientID` are unchanged. With another of either, the old secret is not kept, so it never reaches a new provider. One line break at the end of the secret's file is not part of the secret.
+
 To withdraw a credential, delete the resource that uses it, or take the label off its Secret. Removing only the Secret does not withdraw it.
 
 ## Declare a tenant
@@ -451,7 +453,7 @@ spec:
 
 `budget` gives each holder the limit, or one shared limit with `pooled: true`.
 
-A tenant's own role cannot hold `platform:` scopes. Declare such a role as a platform resource and name the tenant in `spec.tenant`:
+A tenant's own role cannot hold `platform:` scopes. Declare such a role as a platform resource and name the tenant in `spec.tenant`. The directory must declare that tenant, or the files do not load:
 
 ```yaml
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1

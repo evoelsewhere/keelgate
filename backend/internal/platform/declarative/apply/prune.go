@@ -32,27 +32,49 @@ func (h held) holds(tenantID string, d declarative.Declared) bool {
 	return e.uids[d.UID] || e.names[d.Name]
 }
 
-// prune deletes the items the directory no longer declares. The services list
-// only the items whose source is the declarative one, so an item built through
-// the API is never named. Deletes run from the kinds that reference to the
-// kinds referenced, and a delete a service refuses for now (an environment an
-// agent still uses) is retried once the others are done.
-func (rn *run) prune(ctx context.Context, previous []string) {
+// prune deletes the items the directory no longer declares, and returns the
+// removed tenants that still have something left. The services list only the
+// items whose source is the declarative one, so an item built through the API
+// is never named. Deletes run from the kinds that reference to the kinds
+// referenced, and a delete a service refuses for now (an environment an agent
+// still uses) is retried once the others are done. A tenant's network goes
+// after its last item.
+func (rn *run) prune(ctx context.Context, removed []string) []string {
 	tenants := map[string]bool{declarative.PlatformTenant: true}
 	for _, t := range rn.set.Tenants() {
 		tenants[t.Name] = true
 	}
-	for _, id := range previous {
+	for _, id := range removed {
 		tenants[id] = true
 	}
 
-	pending := rn.undeclaredItems(ctx, tenants)
-	// Tenants last: their network goes after the items that ran on it.
-	pending = append(pending, rn.undeclaredTenants(ctx)...)
+	items, unclean := rn.undeclaredItems(ctx, tenants)
+	items = rn.deleteWithRetries(ctx, items)
+	for _, tg := range items {
+		unclean[tg.tenantID] = true
+	}
+	networks, err := rn.undeclaredTenants(ctx)
+	if err != nil {
+		rn.report.Errors = append(rn.report.Errors, fmt.Errorf("list declared tenants: %w", err))
+		for _, id := range removed {
+			unclean[id] = true
+		}
+	}
+	networks = slices.DeleteFunc(networks, func(tg pruneTarget) bool { return unclean[tg.name] })
+	networks = rn.deleteWithRetries(ctx, networks)
+	for _, tg := range networks {
+		unclean[tg.name] = true
+	}
+	rn.report.PruneDeferred = len(items) + len(networks)
+	return slices.DeleteFunc(slices.Clone(removed), func(id string) bool { return !unclean[id] })
+}
+
+// deleteWithRetries deletes the items in passes and returns those still refused.
+func (rn *run) deleteWithRetries(ctx context.Context, pending []pruneTarget) []pruneTarget {
 	for pass := 0; len(pending) > 0 && pass <= rn.r.opts.Retries; pass++ {
 		pending = rn.deleteItems(ctx, pending)
 	}
-	rn.report.PruneDeferred = len(pending)
+	return pending
 }
 
 // pruneTarget is one item to delete.
@@ -79,10 +101,10 @@ func (rn *run) holders() map[string]held {
 }
 
 // undeclaredItems lists the tenants' items the directory does not declare, from the kinds that reference to the kinds
-// referenced.
-func (rn *run) undeclaredItems(ctx context.Context, tenants map[string]bool) []pruneTarget {
+// referenced, and the tenants a list failed for.
+func (rn *run) undeclaredItems(ctx context.Context, tenants map[string]bool) (out []pruneTarget, unlisted map[string]bool) {
 	holders := rn.holders()
-	var out []pruneTarget
+	unlisted = map[string]bool{}
 	for _, t := range slices.Backward(tiers) {
 		client := t.client(rn.r.opts.Clients)
 		if client == nil {
@@ -98,6 +120,7 @@ func (rn *run) undeclaredItems(ctx context.Context, tenants map[string]bool) []p
 			items, err := client.List(ctx, t.name, tenantID)
 			if err != nil {
 				rn.report.Errors = append(rn.report.Errors, fmt.Errorf("list declared %s for tenant %q: %w", t.name, tenantID, err))
+				unlisted[tenantID] = true
 				continue
 			}
 			for _, d := range items {
@@ -107,26 +130,23 @@ func (rn *run) undeclaredItems(ctx context.Context, tenants map[string]bool) []p
 			}
 		}
 	}
-	return out
+	return out, unlisted
 }
 
 // undeclaredTenants lists the tenants the directory does not declare.
-func (rn *run) undeclaredTenants(ctx context.Context) []pruneTarget {
+func (rn *run) undeclaredTenants(ctx context.Context) ([]pruneTarget, error) {
 	client := tenantKind.client(rn.r.opts.Clients)
 	if client == nil {
-		return nil
+		return nil, nil
 	}
 	items, err := client.List(ctx, tenantKind.name, declarative.PlatformTenant)
-	if err != nil {
-		rn.report.Errors = append(rn.report.Errors, fmt.Errorf("list declared tenants: %w", err))
-	}
 	var out []pruneTarget
 	for _, d := range items {
 		if rn.set.Get(manifest.Key{Kind: v1.KindKeelgateTenant, Name: d.Name}) == nil {
 			out = append(out, pruneTarget{tenantKind, d.Name, d.Name})
 		}
 	}
-	return out
+	return out, err
 }
 
 // deleteItems deletes the items and returns those a service refused for now.
@@ -214,8 +234,7 @@ func (rn *run) sweepLinks(ctx context.Context) {
 	}
 	for _, tenantID := range sortedKeys(keep) {
 		if err := rn.r.opts.SweepLinks(ctx, tenantID, keep[tenantID]); err != nil {
-			rn.r.opts.Logger.Warn(ctx, "integration account link sweep failed",
-				logging.Field{Key: "tenant_id", Value: tenantID}, logging.Field{Key: "error", Value: err.Error()})
+			rn.report.Errors = append(rn.report.Errors, fmt.Errorf("remove the account links of tenant %q: %w", tenantID, err))
 		}
 	}
 }

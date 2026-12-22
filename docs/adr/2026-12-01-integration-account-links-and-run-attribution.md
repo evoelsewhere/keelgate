@@ -1,6 +1,6 @@
 # Integration Account Links and Run Attribution
 
-**Status:** Accepted (Amended 2026-12-02)  
+**Status:** Accepted (Amended 2026-12-02, 2026-12-22)  
 **Date:** 2026-12-01  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Integrations PRD](../prd/integrations.md). A person links their GitHub or Slack account to their keelgate account, and a run started by that person's event records them.
@@ -575,6 +575,10 @@ The local cluster checks use a stand-in provider reached through `spec.endpoints
 
 *   The sender restriction and budgets do not change.
 *   A delivery from a source with no integration records no sender.
+
+## Amendment (2026-12-22): A failed removal of links is reported
+
+Section 10 describes the loop of the operator, which sent the list again on its next render. `keelgate apply` sends it now, and a single run has no next one. A removal that fails is therefore an error of the run: it names the tenant, the other tenants are still handled, and the run exits with 1. Running `keelgate apply` again sends the list again.
 
 ---
 

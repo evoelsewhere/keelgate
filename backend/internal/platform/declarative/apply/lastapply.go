@@ -66,3 +66,9 @@ func (rn *run) keep(res *manifest.Resource, problem string) {
 func keptMessage(problem string) string {
 	return fmt.Sprintf("%s The version of the last apply stays in service.", problem)
 }
+
+// trimLineBreak removes the one line break that an editor or echo puts at the
+// end of a Secret's file. Other white space is part of the value.
+func trimLineBreak(v []byte) []byte {
+	return bytes.TrimSuffix(bytes.TrimSuffix(v, []byte("\n")), []byte("\r"))
+}

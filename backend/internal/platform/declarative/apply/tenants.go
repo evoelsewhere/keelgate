@@ -2,6 +2,7 @@ package apply
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -23,6 +24,9 @@ import (
 const (
 	// RegistryFile is the tenant registry every service reads.
 	RegistryFile = "tenants.yaml"
+	// RemovedTenantsFile lists the removed or suspended tenants whose items are
+	// not all deleted yet. Only the command reads it.
+	RemovedTenantsFile = "removed-tenants.json"
 	// ClientSecretsDir holds client-secrets.yaml, the OIDC client secret of each
 	// confidential tenant, which identity reads.
 	ClientSecretsDir  = "tenant-oidc-secrets"
@@ -32,8 +36,8 @@ const (
 )
 
 // projectTenants writes the tenant registry and the client secrets, and returns
-// the tenant ids the previous registry listed: they stay in prune scope so a
-// tenant removed from the directory loses its items.
+// the ids of the removed tenants: they stay in prune scope so a tenant removed
+// from the directory loses its items.
 func (rn *run) projectTenants(ctx context.Context) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -42,8 +46,15 @@ func (rn *run) projectTenants(ctx context.Context) ([]string, error) {
 	if dir == "" {
 		return nil, nil
 	}
-	known := previousTenants(filepath.Join(dir, RegistryFile))
+	last := lastRegistry(filepath.Join(dir, RegistryFile))
+	// Before the registry drops any of them, so that a run that stops between
+	// the two still knows them.
+	removed, err := rn.keepRemovedTenants(last)
+	if err != nil {
+		return nil, err
+	}
 
+	lastSecrets := rn.lastClientSecrets()
 	var entries []declarative.RegistryEntry
 	secrets := map[string]string{}
 	for _, t := range rn.set.Tenants() {
@@ -52,24 +63,92 @@ func (rn *run) projectTenants(ctx context.Context) ([]string, error) {
 			continue // a suspended tenant leaves the registry, as it did under the operator
 		}
 		entries = append(entries, registryEntry(t, spec))
-		if ref := spec.OIDC.ClientSecretRef; ref != nil {
-			ns := ref.Namespace
-			if ns == "" {
-				ns = v1.SystemNamespace
-			}
-			data, _, ok := rn.set.SecretData(ns, ref.Name)
-			if !ok || len(data[OIDCSecretKey]) == 0 {
-				rn.report.Errors = append(rn.report.Errors, fmt.Errorf("tenant %q: Secret %s/%s has no key %s", t.Name, ns, ref.Name, OIDCSecretKey))
-				continue
-			}
-			secrets[t.Name] = string(data[OIDCSecretKey])
+		if secret := rn.clientSecret(t.Name, spec, last, lastSecrets); secret != "" {
+			secrets[t.Name] = secret
 		}
 	}
-	if err := rn.write(RegistryFile, func() ([]byte, error) { return declarative.MarshalRegistry(entries) }, 0o644); err != nil {
-		return known, err
+	err = rn.write(RegistryFile, func() ([]byte, error) { return declarative.MarshalRegistry(entries) }, 0o644)
+	if err != nil {
+		return removed, err
 	}
-	err := rn.write(filepath.Join(ClientSecretsDir, ClientSecretsFile), func() ([]byte, error) { return yaml.Marshal(secrets) }, 0o600)
-	return known, err
+	err = rn.write(filepath.Join(ClientSecretsDir, ClientSecretsFile), func() ([]byte, error) { return yaml.Marshal(secrets) }, 0o600)
+	return removed, err
+}
+
+// clientSecret returns a confidential tenant's client secret, or "". A Secret
+// that is missing keeps the secret of the last apply while the tenant's issuer
+// and client id are the same, under the rule of lastapply.go: an old secret
+// never goes to a new provider.
+func (rn *run) clientSecret(tenantID string, spec v1.KeelgateTenantSpec, last map[string]declarative.RegistryOIDC, lastSecrets map[string]string) string {
+	ref := spec.OIDC.ClientSecretRef
+	if ref == nil {
+		return ""
+	}
+	ns := ref.Namespace
+	if ns == "" {
+		ns = v1.SystemNamespace
+	}
+	data, _, ok := rn.set.SecretData(ns, ref.Name)
+	if ok {
+		if secret := trimLineBreak(data[OIDCSecretKey]); len(secret) > 0 {
+			return string(secret)
+		}
+	}
+	problem := fmt.Sprintf("tenant %q: Secret %s/%s has no key %s.", tenantID, ns, ref.Name, OIDCSecretKey)
+	before, had := last[tenantID]
+	kept := ""
+	if had && before.IssuerURL == spec.OIDC.IssuerURL && before.ClientID == spec.OIDC.ClientID {
+		kept = string(trimLineBreak([]byte(lastSecrets[tenantID])))
+	}
+	if kept != "" {
+		problem = keptMessage(problem)
+	}
+	rn.report.Errors = append(rn.report.Errors, errors.New(problem))
+	return kept
+}
+
+// lastClientSecrets reads the client secrets the last apply wrote.
+func (rn *run) lastClientSecrets() map[string]string {
+	var secrets map[string]string
+	if yaml.Unmarshal(rn.lastSecret(ClientSecretsDir, ClientSecretsFile), &secrets) != nil {
+		return nil
+	}
+	return secrets
+}
+
+// keepRemovedTenants records the ids of the tenants that the last registry or
+// the file of an earlier run names and the directory does not declare, and
+// returns them. A suspended tenant counts as one: it leaves the registry too,
+// and its items are deleted.
+func (rn *run) keepRemovedTenants(last map[string]declarative.RegistryOIDC) ([]string, error) {
+	path := filepath.Join(rn.r.opts.OutDir, RemovedTenantsFile)
+	var ids []string
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	default:
+		if err := json.Unmarshal(data, &ids); err != nil {
+			return nil, fmt.Errorf("read %s: %w", path, err)
+		}
+	}
+	listed := len(ids) > 0
+	ids = append(ids, sortedKeys(last)...)
+	ids = slices.DeleteFunc(ids, func(id string) bool {
+		t := rn.set.Get(manifest.Key{Kind: v1.KindKeelgateTenant, Name: id})
+		return id == "" || t != nil && t.TenantSpec().IsActive()
+	})
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if len(ids) == 0 && !listed {
+		return nil, nil
+	}
+	return ids, rn.writeRemovedTenants(ids)
+}
+
+func (rn *run) writeRemovedTenants(ids []string) error {
+	return rn.write(RemovedTenantsFile, func() ([]byte, error) { return json.Marshal(append([]string{}, ids...)) }, 0o644)
 }
 
 func registryEntry(t *manifest.Resource, spec v1.KeelgateTenantSpec) declarative.RegistryEntry {
@@ -96,25 +175,24 @@ func registryEntry(t *manifest.Resource, spec v1.KeelgateTenantSpec) declarative
 	return e
 }
 
-// previousTenants lists the tenant ids in the registry file at path, or none.
-func previousTenants(path string) []string {
+// lastRegistry returns the sign-in settings of each tenant in the registry file
+// at path, or none.
+func lastRegistry(path string) map[string]declarative.RegistryOIDC {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
 	var file struct {
-		Tenants []struct {
-			ID string `json:"id"`
-		} `json:"tenants"`
+		Tenants []declarative.RegistryEntry `json:"tenants"`
 	}
 	if yaml.Unmarshal(data, &file) != nil {
 		return nil
 	}
-	var ids []string
+	out := make(map[string]declarative.RegistryOIDC, len(file.Tenants))
 	for _, t := range file.Tenants {
-		ids = append(ids, t.ID)
+		out[t.ID] = t.OIDC
 	}
-	return ids
+	return out
 }
 
 // applyTenants asks keelgate-agents to make sure each active tenant has its

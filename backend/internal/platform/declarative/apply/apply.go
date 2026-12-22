@@ -201,7 +201,7 @@ func (r *Reconciler) Run(ctx context.Context, set *manifest.Set) (*Report, error
 	rn := &run{r: r, set: set, ids: map[manifest.Key]state{}, report: &Report{}}
 	rn.igs = r.expandIntegrations(set)
 
-	known, err := rn.projectTenants(ctx)
+	removed, err := rn.projectTenants(ctx)
 	if err != nil {
 		return rn.report, err
 	}
@@ -211,7 +211,12 @@ func (r *Reconciler) Run(ctx context.Context, set *manifest.Set) (*Report, error
 	// of the source the service has just created.
 	rn.project()
 	if r.opts.Prune {
-		rn.prune(ctx, known)
+		left := rn.prune(ctx, removed)
+		if len(removed) > 0 {
+			if err := rn.writeRemovedTenants(left); err != nil {
+				rn.report.Errors = append(rn.report.Errors, err)
+			}
+		}
 	}
 	rn.sweepLinks(ctx)
 	if r.opts.Out != nil {

@@ -55,6 +55,8 @@ The client secret belongs to the platform, under the key `OIDC_CLIENT_SECRET`. P
 
 [Give a resource a secret](declarative-resources.md#give-a-resource-a-secret) describes the layout and the other way to supply it.
 
+One line break at the end of the file is not part of the secret. When a run does not find the secret of a tenant that could sign in before, it keeps the last one while `issuerURL` and `clientID` are unchanged, names the tenant and the Secret, and exits with `1`.
+
 ## Apply it
 
 ```powershell
@@ -83,9 +85,11 @@ Next, give people access with [policy and roles](policy-and-roles.md), and defin
 | Change | Happens |
 | --- | --- |
 | Set `active: false` | Nobody can sign in to the tenant. Its declared items are deleted, and its network stays. Set `active: true` to declare them again. |
-| Remove the `KeelgateTenant` and its resources | The tenant's declared items are deleted, then its network. The network stays while an agent or sandbox container still runs. The command then reports a deferred delete. Run it again later. |
+| Remove the `KeelgateTenant` and its resources | The tenant's declared items are deleted, then its network. The network stays while an item is left or an agent or sandbox container still runs. The command then reports the error or a deferred delete. Run it again later. |
 
 Run `keelgate apply` after either change.
+
+A run remembers a removed or suspended tenant in `removed-tenants.json`, in its output directory, until none of its items is left. A later run finishes the clean-up, also after a service was away or a run with `--prune=false`.
 
 ## Share an email domain
 
