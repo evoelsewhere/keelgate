@@ -6,7 +6,7 @@ const figures = (labels: string[]) => labels.map((label) => ({ id: label, label,
 /**
  * The Triggers page loads sources, triggers and agent types in one server pass, so the skeleton
  * stands in for the whole surface in the page's own order: header, tabs, figures, then the rows.
- * The figures keep their labels, so nothing moves when the values arrive; a phone shows four.
+ * The figures keep their labels, so nothing moves when the values arrive; a phone shows two.
  */
 export default function TriggersLoading() {
   return (
@@ -27,7 +27,7 @@ export default function TriggersLoading() {
         <Show below="md">
           <MetricStrip
             aria-label="Trigger figures"
-            metrics={figures(FIGURES.slice(0, 4))}
+            metrics={figures(['Needs attention', 'Success'])}
             loading
           />
         </Show>
