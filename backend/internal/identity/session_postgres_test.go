@@ -219,3 +219,52 @@ func TestPostgres_SwitchSession_RacesRefresh(t *testing.T) {
 		t.Errorf("switch err = %v, want ErrRefreshTokenNotFound", switchErr)
 	}
 }
+
+func TestPostgres_RenewSession_RollsBack(t *testing.T) {
+	_, sessions, refresh, principal := testSwitchRepos(t)
+	ctx := context.Background()
+	old, oldRT := seedSwitchSession(t, sessions, refresh, principal, "eng")
+
+	// Reusing the old session's ID makes the insert fail after the token was consumed.
+	next, nextRT := testSessionRows(principal, "eng")
+	next.ID, nextRT.SessionID = old.ID, old.ID
+
+	if err := sessions.RenewSession(ctx, next, nextRT, oldRT, time.Now()); err == nil {
+		t.Fatal("RenewSession with a taken session ID succeeded")
+	}
+	got, err := refresh.GetRefreshTokenByHash(ctx, oldRT.TokenHash)
+	if err != nil || got.RevokedAt != nil {
+		t.Errorf("the used token = %+v, %v; want it still live", got, err)
+	}
+}
+
+func TestPostgres_RenewSession_OneOfTwoAtOnceWins(t *testing.T) {
+	pool, sessions, refresh, principal := testSwitchRepos(t)
+	ctx := context.Background()
+	_, oldRT := seedSwitchSession(t, sessions, refresh, principal, "eng")
+
+	errs := make([]error, 2)
+	var renewals sync.WaitGroup
+	for i := range errs {
+		next, nextRT := testSessionRows(principal, "eng")
+		renewals.Go(func() { errs[i] = sessions.RenewSession(ctx, next, nextRT, oldRT, time.Now()) })
+	}
+	renewals.Wait()
+
+	won := 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			won++
+		case !errors.Is(err, ErrRefreshTokenNotFound):
+			t.Errorf("RenewSession = %v", err)
+		}
+	}
+	var stored int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM identity_sessions WHERE principal_id = $1`, principal).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if won != 1 || stored != 2 {
+		t.Errorf("renewals that won = %d, sessions stored = %d; want 1 and 2", won, stored)
+	}
+}

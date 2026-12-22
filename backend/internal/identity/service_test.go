@@ -1042,3 +1042,33 @@ func TestDiscoverTenantByEmail_EmptyDomain(t *testing.T) {
 		t.Errorf("expected ErrInvalidEmailFormat, got %v", err)
 	}
 }
+
+func TestRefreshSession_AFailedRenewalKeepsTheSession(t *testing.T) {
+	sessions, refresh := newMockSessionRepo(), newMockRefreshTokenRepo()
+	svc := newTestService(t, sessions, refresh, newMockBlocklistRepo(), newMockPATRepo())
+	ctx := context.Background()
+	first, err := svc.createSession(ctx, &Principal{ID: "u", Type: PrincipalTypeHuman, TenantID: "t"}, nil, true)
+	if err != nil {
+		t.Fatalf("createSession: %v", err)
+	}
+
+	sessions.createErr = errors.New("database restarting")
+	if _, err := svc.RefreshSession(ctx, SessionRequest{RefreshToken: first.RefreshToken}); err == nil {
+		t.Fatal("RefreshSession succeeded while the session could not be stored")
+	}
+	sessions.createErr = nil
+
+	next, err := svc.RefreshSession(ctx, SessionRequest{RefreshToken: first.RefreshToken})
+	if err != nil {
+		t.Fatalf("the same refresh token no longer works: %v", err)
+	}
+	if _, err := svc.RefreshSession(ctx, SessionRequest{RefreshToken: first.RefreshToken}); !errors.Is(err, ErrRefreshTokenRevoked) {
+		t.Errorf("a used refresh token = %v, want ErrRefreshTokenRevoked", err)
+	}
+	if next.RefreshToken == first.RefreshToken {
+		t.Error("the refresh token was not rotated")
+	}
+	if len(sessions.started) != 1 {
+		t.Errorf("sessions recorded as a sign-in = %d, want only the first", len(sessions.started))
+	}
+}

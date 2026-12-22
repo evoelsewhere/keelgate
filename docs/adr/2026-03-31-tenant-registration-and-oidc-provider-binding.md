@@ -617,4 +617,17 @@ The `claimBinding` mechanism is an escape hatch for shared-IdP deployments. It i
 
 The absence of a `tenants` DB table is intentional at this stage. Tenant configuration is deployment-time infrastructure configuration. The DB is introduced when features requiring at-scale tenant queries arrive — at that point, the CRD controller model writes a DB-cached copy of the CRD state.
 
-**Last Updated:** 2026-06-10
+## Amendment 1 (2026-12-22): Providers are retried in the background
+
+This replaces the lazy re-init of the decision that provider failures are per tenant.
+
+- The identity service starts when a provider cannot be reached. The tenant is off: its sign-in requests answer 503 with the code `oidc_provider_unavailable`. A tenant that the registry does not name, or that has no issuer, still answers 400 `oidc_not_configured`.
+- While a tenant is off, the service tries its provider again every 15 seconds. No request has to arrive for it to recover.
+- A tenant whose issuer did not change keeps its loaded provider. A tenant whose issuer changed does not keep the old one, also when the new one is down.
+- One reload of the tenant file and the client secrets runs at a time, and each reads both files when it starts.
+
+### Role names with a comma are left out
+
+Roles travel as one comma-separated text in tokens, sessions and policy. A `roles` or `groups` value that holds a comma would become several roles, so the service leaves it out and logs a warning with the tenant and the count.
+
+**Last Updated:** 2026-12-22 (Amendment 1: providers are retried in the background)

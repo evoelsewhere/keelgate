@@ -68,33 +68,6 @@ func (s *Service) initClientSecrets(ctx context.Context) error {
 	return nil
 }
 
-// reloadClientSecrets re-reads the client secrets file and swaps in
-// the new map under a write lock. After updating clientSecrets it triggers a
-// full tenant OIDC provider reload so that rotated secrets are picked up by
-// in-flight device-auth and token-poll requests without a restart.
-func (s *Service) reloadClientSecrets(ctx context.Context) {
-	path := s.cfg.Registry.ClientSecretsPath
-	secrets, err := loadClientSecrets(path)
-	if err != nil {
-		s.logger.Error(ctx, "client secrets reload failed — keeping current secrets",
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-		return
-	}
-
-	s.mu.Lock()
-	s.clientSecrets = secrets
-	s.mu.Unlock()
-
-	s.logger.Info(ctx, "client secrets reloaded",
-		logging.Field{Key: "tenant_count", Value: len(secrets)},
-	)
-
-	// Re-run OIDC provider reload so that tenantOIDCState.cfg.ClientSecret
-	// reflects the freshly loaded values without requiring a restart.
-	s.reloadTenantOIDCProviders(ctx)
-}
-
 // watchClientSecrets watches the directory containing the client
 // secrets file for changes and triggers a live reload whenever the file is
 // updated. It follows the same fsnotify directory-watch pattern as
@@ -164,7 +137,7 @@ func (s *Service) watchClientSecrets(ctx context.Context, secretsPath string) {
 		case <-debounceC:
 			debounce = nil
 			debounceC = nil
-			s.reloadClientSecrets(ctx)
+			s.reloadTenantOIDCProviders(ctx)
 
 		case watchErr, ok := <-watcher.Errors:
 			if !ok {

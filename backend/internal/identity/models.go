@@ -430,6 +430,7 @@ var (
 	ErrInstanceNotBound            = errors.New("runtime instance holds no agent identity")
 	ErrRegistryUnavailable         = errors.New("instance registry unavailable")
 	ErrOIDCNotConfigured           = errors.New("federated authentication not configured")
+	ErrOIDCProviderUnavailable     = errors.New("identity provider unavailable")
 	ErrAuthorizationPending        = errors.New("authorization_pending")
 	ErrSlowDown                    = errors.New("slow_down")
 	ErrAccessDenied                = errors.New("access_denied")

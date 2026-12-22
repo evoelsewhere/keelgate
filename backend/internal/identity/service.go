@@ -92,6 +92,10 @@ type Service struct {
 	// sensible default in NewService and can be replaced in tests.
 	httpClient *http.Client
 
+	// reloadMu lets one reload of the tenant registry and client secrets run at
+	// a time.
+	reloadMu sync.Mutex
+
 	// mu protects oidcTenants — readers acquire RLock, the file-watcher
 	// goroutine acquires Lock when it swaps in a freshly loaded map.
 	mu sync.RWMutex
@@ -214,6 +218,7 @@ func NewService(
 	// (SIGTERM), so the caller must pass a context tied to the process lifetime.
 	go svc.watchTenantRegistry(ctx, cfg.Registry.TenantsPath)
 	go svc.watchClientSecrets(ctx, cfg.Registry.ClientSecretsPath)
+	go svc.retryUnavailableProviders(ctx, providerRetryInterval)
 
 	// Load or generate the RSA signing key.
 	if err := svc.initSigningKey(ctx); err != nil {
@@ -426,7 +431,7 @@ func (s *Service) PollDeviceAuth(ctx context.Context, req SessionRequest) (*Sess
 		return nil, err
 	}
 
-	principal := claims.principal(tenantID, idToken.Issuer)
+	principal := s.federatedPrincipal(ctx, claims, tenantID, idToken.Issuer)
 
 	session, err := s.createSession(ctx, principal, nil, true)
 	if err != nil {
@@ -447,12 +452,35 @@ type idTokenClaims struct {
 	Groups            []string `json:"groups"`
 }
 
+// holdsComma reports a role or group name that cannot be carried: roles travel as
+// one comma-separated text in tokens, sessions and policy, where such a name
+// would become several roles.
+func holdsComma(name string) bool { return strings.Contains(name, ",") }
+
+// federatedPrincipal is the principal claims sign in to tenantID. It warns of the
+// role and group names it leaves out.
+func (s *Service) federatedPrincipal(ctx context.Context, claims idTokenClaims, tenantID, issuer string) *Principal {
+	left := 0
+	for _, name := range slices.Concat(claims.Roles, claims.Groups) {
+		if holdsComma(name) {
+			left++
+		}
+	}
+	if left > 0 {
+		s.logger.Warn(ctx, "left out role or group names that hold a comma",
+			logging.Field{Key: "tenant_id", Value: tenantID},
+			logging.Field{Key: "count", Value: left},
+		)
+	}
+	return claims.principal(tenantID, issuer)
+}
+
 // principal returns the human principal these claims sign in to tenantID.
 func (c idTokenClaims) principal(tenantID, issuer string) *Principal {
 	claims := map[string]string{"email": c.Email, "issuer": issuer}
 	// OIDC providers use either "roles" (Auth0, Entra) or "groups" (Dex, Okta)
 	// for role-like claims. Merge both into a single roles string.
-	if roles := slices.Concat(c.Roles, c.Groups); len(roles) > 0 {
+	if roles := slices.DeleteFunc(slices.Concat(c.Roles, c.Groups), holdsComma); len(roles) > 0 {
 		claims["roles"] = strings.Join(roles, ",")
 	}
 	return &Principal{
@@ -498,8 +526,8 @@ func (s *Service) ExchangeIDToken(ctx context.Context, req SessionRequest) (*Ses
 
 	tenant, err := s.tenantOIDC(req.TenantID)
 	if err != nil {
-		observability.RecordFailure(span, err, ErrOIDCNotConfigured)
-		return nil, fmt.Errorf("%w: tenant %q", ErrOIDCNotConfigured, req.TenantID)
+		observability.RecordFailure(span, err, err)
+		return nil, fmt.Errorf("%w: tenant %q", err, req.TenantID)
 	}
 
 	// Verify the id_token signature and standard claims (iss, aud, exp) via JWKS.
@@ -548,7 +576,7 @@ func (s *Service) ExchangeIDToken(ctx context.Context, req SessionRequest) (*Ses
 		}
 	}
 
-	principal := claims.principal(tenantID, idToken.Issuer)
+	principal := s.federatedPrincipal(ctx, claims, tenantID, idToken.Issuer)
 
 	resp, err := s.createSession(ctx, principal, replacedRefresh, true)
 	if refreshNotLive(err) {
@@ -595,12 +623,6 @@ func (s *Service) RefreshSession(ctx context.Context, req SessionRequest) (*Sess
 		observability.PrincipalIdentitySourceKey.String(string(session.IdentitySource)),
 	)
 
-	// Revoke the used refresh token (rotation).
-	if err := s.refreshTokens.RevokeRefreshToken(ctx, rt.ID, time.Now()); err != nil {
-		observability.RecordFailure(span, err, errSpanRefreshTokenRotationFailed)
-		return nil, fmt.Errorf("rotate refresh token: %w", err)
-	}
-
 	principal := &Principal{
 		ID:             session.PrincipalID,
 		Type:           session.PrincipalType,
@@ -610,7 +632,12 @@ func (s *Service) RefreshSession(ctx context.Context, req SessionRequest) (*Sess
 		Claims:         session.Claims,
 	}
 
-	return s.createSession(ctx, principal, nil, false)
+	resp, err := s.createSession(ctx, principal, rt, false)
+	if errors.Is(err, ErrRefreshTokenNotFound) {
+		// Another request renewed with the same token since it was read.
+		return nil, ErrRefreshTokenRevoked
+	}
+	return resp, err
 }
 
 // liveRefreshSession returns a refresh token and its session when both are
@@ -919,9 +946,10 @@ func (s *Service) buildSession(principal *Principal) (*Session, string, error) {
 }
 
 // createSession issues a human session with a refresh token. A non-nil replaced
-// commits it as a tenant switch through SwitchSession. signIn records the
-// session as a sign-in, which a refresh does not. For federated principals it
-// also upserts the user profile, logging rather than returning a failure.
+// is the refresh token it consumes: with signIn in a tenant switch, through
+// SwitchSession, and without it in a refresh, through RenewSession. signIn
+// records the session as a sign-in, which a refresh does not. For federated
+// principals it also upserts the user profile, logging rather than returning a failure.
 func (s *Service) createSession(ctx context.Context, principal *Principal, replaced *RefreshToken, signIn bool) (*SessionResponse, error) {
 	ctx, span := s.tracer.Start(observability.WithTenant(ctx, principal.TenantID), "identity.createSession",
 		trace.WithAttributes(
@@ -960,26 +988,9 @@ func (s *Service) createSession(ctx context.Context, principal *Principal, repla
 		observability.RefreshTokenTTLDaysKey.Int64(int64(s.cfg.Token.RefreshTokenTTLDays)),
 	)
 
-	switch {
-	case replaced != nil:
-		if err := s.sessions.SwitchSession(ctx, session, rt, replaced, session.CreatedAt); err != nil {
-			observability.RecordFailure(span, err, errSpanSessionPersistenceFailed)
-			return nil, fmt.Errorf("persist switched session: %w", err)
-		}
-	case signIn:
-		if err := s.sessions.StartSession(ctx, session, rt); err != nil {
-			observability.RecordFailure(span, err, errSpanSessionPersistenceFailed)
-			return nil, fmt.Errorf("persist session: %w", err)
-		}
-	default:
-		if err := s.sessions.CreateSession(ctx, session); err != nil {
-			observability.RecordFailure(span, err, errSpanSessionPersistenceFailed)
-			return nil, fmt.Errorf("persist session: %w", err)
-		}
-		if err := s.refreshTokens.CreateRefreshToken(ctx, rt); err != nil {
-			observability.RecordFailure(span, err, errSpanRefreshTokenPersistenceFailed)
-			return nil, fmt.Errorf("persist refresh token: %w", err)
-		}
+	if err := s.storeSession(ctx, session, rt, replaced, signIn); err != nil {
+		observability.RecordFailure(span, err, errSpanSessionPersistenceFailed)
+		return nil, fmt.Errorf("persist session: %w", err)
 	}
 
 	// Downstream systems (policy dashboard, audit logs) resolve user_id to a
@@ -1004,6 +1015,19 @@ func (s *Service) createSession(ctx context.Context, principal *Principal, repla
 		RefreshTokenExpiresIn: int(refreshTTL.Seconds()),
 		APIAuthoring:          s.authoring.APIAuthoringEnabled(principal.TenantID),
 	}, nil
+}
+
+// storeSession writes a new session in the one transaction that fits how it
+// came about. See createSession.
+func (s *Service) storeSession(ctx context.Context, session *Session, rt, replaced *RefreshToken, signIn bool) error {
+	switch {
+	case replaced == nil:
+		return s.sessions.StartSession(ctx, session, rt)
+	case signIn:
+		return s.sessions.SwitchSession(ctx, session, rt, replaced, session.CreatedAt)
+	default:
+		return s.sessions.RenewSession(ctx, session, rt, replaced, session.CreatedAt)
+	}
 }
 
 // createAgentSession creates an agent session with no refresh token and
@@ -1280,15 +1304,19 @@ func (s *Service) parseToken(tokenString string) (*PlatformClaims, error) {
 }
 
 // tenantOIDC returns the resolved OIDC state for a given tenant ID.
-// Returns ErrOIDCNotConfigured if the tenant is unknown or has no OIDC provider.
+// Returns ErrOIDCNotConfigured if the tenant is unknown or has no issuer, and
+// ErrOIDCProviderUnavailable while its provider cannot be reached.
 func (s *Service) tenantOIDC(tenantID string) (*tenantOIDCState, error) {
 	s.mu.RLock()
 	ts, ok := s.oidcTenants[tenantID]
 	s.mu.RUnlock()
-	if ok {
-		return ts, nil
+	if !ok {
+		return nil, ErrOIDCNotConfigured
 	}
-	return nil, ErrOIDCNotConfigured
+	if ts.provider == nil {
+		return nil, ErrOIDCProviderUnavailable
+	}
+	return ts, nil
 }
 
 // DiscoverTenantByEmail resolves the tenant for a given email address by matching
@@ -1524,11 +1552,12 @@ func (s *Service) discoverTenantOIDC(ctx context.Context, tenantID string, cfg T
 	return &tenantOIDCState{cfg: cfg, provider: provider, meta: &meta}, nil
 }
 
-// initTenantOIDCProviders loads the tenant registry and performs OIDC discovery
-// for every active tenant that has an issuer URL configured. Tenants without
-// an issuer URL are skipped with an info log (federated auth disabled for that
-// tenant). A discovery failure for any tenant is fatal — misconfigured
-// providers should be caught at startup, not at first login.
+// providerRetryInterval is how often a tenant whose provider is down is tried again.
+const providerRetryInterval = 15 * time.Second
+
+// initTenantOIDCProviders loads the tenant registry and every active tenant's
+// OIDC provider. A tenant without an issuer URL has federated auth disabled. A
+// provider that cannot be reached turns off its own tenant only.
 func (s *Service) initTenantOIDCProviders(ctx context.Context) error {
 	tenants, err := loadTenantRegistry(s.cfg.Registry.TenantsPath, s.clientSecrets)
 	if err != nil {
@@ -1538,43 +1567,86 @@ func (s *Service) initTenantOIDCProviders(ctx context.Context) error {
 		s.logger.Info(ctx, "no tenants in registry — federated authentication disabled")
 		return nil
 	}
-
 	for tenantID, cfg := range tenants {
 		if cfg.IssuerURL == "" {
 			s.logger.Info(ctx, "tenant has no OIDC issuer URL — skipping",
 				logging.Field{Key: "tenant_id", Value: tenantID},
 			)
-			continue
 		}
-
-		state, err := s.discoverTenantOIDC(ctx, tenantID, cfg)
-		if err != nil {
-			return err
-		}
-		s.oidcTenants[tenantID] = state
-		s.logger.Info(ctx, "OIDC provider initialized",
-			logging.Field{Key: "tenant_id", Value: tenantID},
-			logging.Field{Key: "issuer", Value: cfg.IssuerURL},
-		)
 	}
+
+	next := s.loadTenants(ctx, tenants, nil)
+	s.mu.Lock()
+	s.oidcTenants = next
+	s.mu.Unlock()
 	return nil
 }
 
-// reloadTenantOIDCProviders re-reads the tenant registry file and performs OIDC
-// discovery for any tenant whose issuer URL has changed or that is newly active.
-// Existing providers whose issuer URL is unchanged are reused — this avoids
-// unnecessary outbound discovery calls on every file-change event.
-//
-// The updated map is swapped in atomically under a write lock so in-flight
-// requests using the old map are not interrupted.
-func (s *Service) reloadTenantOIDCProviders(ctx context.Context) {
-	// Snapshot both maps under a single read lock to keep them consistent.
-	s.mu.RLock()
-	current := s.oidcTenants
-	clientSecrets := s.clientSecrets
-	s.mu.RUnlock()
+// loadTenants returns the state of every tenant with an issuer URL. A provider
+// already loaded for the same issuer is reused, with the fresh cfg, so that a
+// rotated client secret takes effect without a discovery. The others are
+// discovered at once, so that one slow provider does not delay the rest. A
+// tenant whose discovery fails has a state without a provider.
+func (s *Service) loadTenants(ctx context.Context, tenants map[string]TenantOIDCConfig, current map[string]*tenantOIDCState) map[string]*tenantOIDCState {
+	next := make(map[string]*tenantOIDCState, len(tenants))
+	var mu sync.Mutex
+	var discoveries sync.WaitGroup
+	set := func(tenantID string, state *tenantOIDCState) {
+		mu.Lock()
+		defer mu.Unlock()
+		next[tenantID] = state
+	}
+	for tenantID, cfg := range tenants {
+		if cfg.IssuerURL == "" {
+			continue
+		}
+		if had := current[tenantID]; had != nil && had.provider != nil && had.cfg.IssuerURL == cfg.IssuerURL {
+			set(tenantID, &tenantOIDCState{cfg: cfg, provider: had.provider, meta: had.meta})
+			continue
+		}
+		discoveries.Go(func() {
+			state, err := s.discoverTenantOIDC(ctx, tenantID, cfg)
+			if err != nil {
+				s.logger.Error(ctx, "OIDC discovery failed — sign-in is off for the tenant until its provider answers",
+					logging.Field{Key: "tenant_id", Value: tenantID},
+					logging.Field{Key: "error", Value: err.Error()},
+				)
+				set(tenantID, &tenantOIDCState{cfg: cfg})
+				return
+			}
+			s.logger.Info(ctx, "OIDC provider initialized",
+				logging.Field{Key: "tenant_id", Value: tenantID},
+				logging.Field{Key: "issuer", Value: cfg.IssuerURL},
+			)
+			set(tenantID, state)
+		})
+	}
+	discoveries.Wait()
+	return next
+}
 
-	tenants, err := loadTenantRegistry(s.cfg.Registry.TenantsPath, clientSecrets)
+// reloadTenantOIDCProviders reads the client secrets and the tenant registry and
+// swaps the tenants in. One reload runs at a time and reads both files when it
+// starts, so the last one ends on the newest of both. The swap is under a write
+// lock, so in-flight requests keep the map they read.
+func (s *Service) reloadTenantOIDCProviders(ctx context.Context) {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+
+	secrets, err := loadClientSecrets(s.cfg.Registry.ClientSecretsPath)
+	s.mu.Lock()
+	if err == nil {
+		s.clientSecrets = secrets
+	}
+	current, secrets := s.oidcTenants, s.clientSecrets
+	s.mu.Unlock()
+	if err != nil {
+		s.logger.Error(ctx, "client secrets reload failed — keeping current secrets",
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+	}
+
+	tenants, err := loadTenantRegistry(s.cfg.Registry.TenantsPath, secrets)
 	if err != nil {
 		s.logger.Error(ctx, "tenant registry reload failed — keeping current config",
 			logging.Field{Key: "error", Value: err.Error()},
@@ -1582,39 +1654,7 @@ func (s *Service) reloadTenantOIDCProviders(ctx context.Context) {
 		return
 	}
 
-	// Build the new map, reusing existing providers where the issuer URL is
-	// unchanged. Always take the freshly resolved cfg so that rotated client
-	// secrets are picked up without a full OIDC discovery round-trip.
-	next := make(map[string]*tenantOIDCState, len(tenants))
-	for tenantID, cfg := range tenants {
-		if cfg.IssuerURL == "" {
-			continue
-		}
-
-		if existing, had := current[tenantID]; had && existing.cfg.IssuerURL == cfg.IssuerURL {
-			next[tenantID] = &tenantOIDCState{
-				cfg:      cfg,
-				provider: existing.provider,
-				meta:     existing.meta,
-			}
-			continue
-		}
-
-		state, err := s.discoverTenantOIDC(ctx, tenantID, cfg)
-		if err != nil {
-			s.logger.Error(ctx, "OIDC discovery failed during reload — skipping tenant",
-				logging.Field{Key: "tenant_id", Value: tenantID},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-			continue
-		}
-		next[tenantID] = state
-		s.logger.Info(ctx, "OIDC provider reloaded",
-			logging.Field{Key: "tenant_id", Value: tenantID},
-			logging.Field{Key: "issuer", Value: cfg.IssuerURL},
-		)
-	}
-
+	next := s.loadTenants(ctx, tenants, current)
 	s.mu.Lock()
 	s.oidcTenants = next
 	s.mu.Unlock()
@@ -1622,6 +1662,34 @@ func (s *Service) reloadTenantOIDCProviders(ctx context.Context) {
 	s.logger.Info(ctx, "tenant registry reloaded",
 		logging.Field{Key: "tenant_count", Value: len(next)},
 	)
+}
+
+// retryUnavailableProviders reloads every interval while a tenant's provider is
+// down, until ctx ends.
+func (s *Service) retryUnavailableProviders(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if s.hasUnavailableProvider() {
+				s.reloadTenantOIDCProviders(ctx)
+			}
+		}
+	}
+}
+
+func (s *Service) hasUnavailableProvider() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, state := range s.oidcTenants {
+		if state.provider == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // resetDebounceTimer stops and drains an in-flight debounce timer (if any),

@@ -221,6 +221,10 @@ func (c *Controller) handleInitiateDeviceAuth(w http.ResponseWriter, r *http.Req
 
 	resp, err := c.svc.InitiateDeviceAuth(ctx, req)
 	if err != nil {
+		if errors.Is(err, ErrOIDCProviderUnavailable) {
+			api.ErrorResponse(ctx, w, c.logger, providerUnavailableError(), err)
+			return
+		}
 		if errors.Is(err, ErrOIDCNotConfigured) {
 			apiErr := api.BadRequestError("oidc_not_configured",
 				"federated authentication is not configured for this environment", nil)
@@ -567,6 +571,9 @@ func (c *Controller) handleSessionError(w http.ResponseWriter, r *http.Request, 
 		})
 		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 
+	case errors.Is(err, ErrOIDCProviderUnavailable):
+		api.ErrorResponse(ctx, w, c.logger, providerUnavailableError(), err)
+
 	case errors.Is(err, ErrOIDCNotConfigured):
 		apiErr := api.BadRequestError("oidc_not_configured",
 			"federated authentication is not configured for this environment", nil)
@@ -610,6 +617,13 @@ func (c *Controller) handleSessionError(w http.ResponseWriter, r *http.Request, 
 		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to create session", nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 	}
+}
+
+// providerUnavailableError answers for a known tenant whose identity provider
+// cannot be reached.
+func providerUnavailableError() *api.APIError {
+	return api.ServiceUnavailableError("oidc_provider_unavailable",
+		"the identity provider of this tenant cannot be reached; try again shortly", nil)
 }
 
 // eligibleDetails renders the eligible set a binding or switch error carries as

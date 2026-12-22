@@ -40,6 +40,12 @@ type SessionRepository interface {
 	// RefreshTokenRepository.RevokeAllForSession before or after.
 	RevokeSession(ctx context.Context, id string, revokedAt time.Time) error
 
+	// RenewSession commits a refresh in one transaction: it consumes the used
+	// refresh token and inserts the next session and refresh token. A token
+	// already consumed is ErrRefreshTokenNotFound and writes nothing. It records
+	// no event.
+	RenewSession(ctx context.Context, next *Session, nextRefresh, used *RefreshToken, at time.Time) error
+
 	// SwitchSession commits a tenant switch in one transaction: it consumes the
 	// replaced refresh token, revokes its session and that session's other
 	// refresh tokens, and inserts the next session and refresh token. A replaced
@@ -80,6 +86,18 @@ func (r *postgresSessionRepository) StartSession(ctx context.Context, s *Session
 		return events.Publish(actingAs(ctx, s), r.pool, events.Event{
 			Type: events.SessionCreated, Tenant: s.TenantID, Subject: "sessions/" + s.ID, Entity: newSessionEntity(s),
 		})
+	})
+}
+
+func (r *postgresSessionRepository) RenewSession(ctx context.Context, next *Session, nextRefresh, used *RefreshToken, at time.Time) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		if err := revokeRefreshToken(ctx, tx, used.ID, at); err != nil {
+			return err
+		}
+		if err := insertSession(ctx, tx, next); err != nil {
+			return err
+		}
+		return insertRefreshToken(ctx, tx, nextRefresh)
 	})
 }
 
