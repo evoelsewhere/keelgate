@@ -175,7 +175,12 @@ func newAdmissionTrigger(t *testing.T, deps *testDeps, overflow string, maxParal
 	if err := deps.repo.CreateTrigger(context.Background(), trig); err != nil {
 		t.Fatalf("create trigger: %v", err)
 	}
-	return *trig
+	// The stored row, as an edit reads it: a write is refused without its updated_at.
+	stored, err := deps.repo.GetTrigger(context.Background(), testTenant, trig.ID)
+	if err != nil {
+		t.Fatalf("read trigger: %v", err)
+	}
+	return *stored
 }
 
 // enqueue records a delivery and admits it, returning the delivery id.

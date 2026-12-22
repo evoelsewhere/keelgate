@@ -327,6 +327,25 @@ func modelUseScope(family, name string) string {
 	return "inference:" + family + ":" + name + ":use"
 }
 
+// model is the agent's model id, empty when it has none.
+func (at AgentType) model() string {
+	if at.ModelID == nil {
+		return ""
+	}
+	return *at.ModelID
+}
+
+// inferenceScopes returns the inference:* scopes among scopes.
+func inferenceScopes(scopes []string) []string {
+	var out []string
+	for _, s := range scopes {
+		if strings.HasPrefix(s, "inference:") {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // hasInferenceScope reports whether any scope is an inference:* scope. An explicit
 // inference scope on a create/update suppresses auto-derivation (caller override).
 func hasInferenceScope(scopes []string) bool {

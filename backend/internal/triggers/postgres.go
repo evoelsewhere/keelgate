@@ -191,6 +191,10 @@ func (r *postgresRepository) UpdateSource(ctx context.Context, s *WebhookSource)
 		if err != nil {
 			return err
 		}
+		// The write is of the whole row, so it must be of the row the caller read.
+		if !before.UpdatedAt.Equal(s.UpdatedAt) {
+			return ErrSourceConflict
+		}
 		if _, err = r.pool.Exec(ctx, `
 			UPDATE webhook_sources
 			SET    name = $1, secret_ciphertext = $2, grant_id = $3, config = $4, enabled = $5, repository = $8, integration = $9,
@@ -598,6 +602,9 @@ func (r *postgresRepository) UpdateDeclaredTrigger(ctx context.Context, t *Trigg
 		if err != nil {
 			return err
 		}
+		if !before.UpdatedAt.Equal(t.UpdatedAt) {
+			return ErrTriggerConflict
+		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE triggers
 			SET    source_id = $1, agent_type_id = $2, agent_slug = $3, event_type = $4, match_condition = $5,
@@ -714,6 +721,10 @@ func (r *postgresRepository) updateTrigger(ctx context.Context, t *Trigger, writ
 		before, err := r.lockTrigger(ctx, t.TenantID, t.ID)
 		if err != nil {
 			return err
+		}
+		// The write is of the whole row, so it must be of the row the caller read.
+		if !before.UpdatedAt.Equal(t.UpdatedAt) {
+			return ErrTriggerConflict
 		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE triggers

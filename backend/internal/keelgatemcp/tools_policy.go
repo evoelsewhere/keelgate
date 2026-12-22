@@ -3,6 +3,7 @@ package keelgatemcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strconv"
 
@@ -108,12 +109,9 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 
 	addTool(srv, "policy.roles.upsert",
 		"Create or update a role bundling a set of scopes. Like grants, you can only bundle scopes you hold "+
-			"yourself (call policy.scopes).",
+			"yourself (call policy.scopes). Leaving budget out keeps the role's budget.",
 		func(ctx context.Context, a upsertRoleArgs) (*sdk.CallToolResult, error) {
-			if a.Role == "" || len(a.Scopes) == 0 {
-				return toolError(errors.New("role and scopes are required")), nil
-			}
-			return jsonResult(jc.Put(ctx, caller(ctx), base, "/roles", a))
+			return upsertRole(ctx, jc, base, a)
 		})
 
 	addTool(srv, "policy.roles.delete",
@@ -150,6 +148,29 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
 			return jsonResult(jc.Get(ctx, caller(ctx), base, "/routes", nil))
 		})
+}
+
+// upsertRole saves a role, and first takes its budget away when asked to.
+func upsertRole(ctx context.Context, jc *keelgatejson.Client, base string, a upsertRoleArgs) (*sdk.CallToolResult, error) {
+	if a.Role == "" || len(a.Scopes) == 0 {
+		return toolError(errors.New("role and scopes are required")), nil
+	}
+	if a.RemoveBudget && a.Budget != nil {
+		return toolError(errors.New("set budget or remove_budget, not both")), nil
+	}
+	// The budget goes first: it needs its own permission, so a refusal there saves nothing.
+	if a.RemoveBudget {
+		if _, err := jc.Patch(ctx, caller(ctx), base, "/roles/{role}/budget", map[string]any{"budget": nil}, a.Role); err != nil {
+			return jsonResult(nil, err)
+		}
+	}
+	role := a
+	role.RemoveBudget = false // Not a field of the role.
+	saved, err := jc.Put(ctx, caller(ctx), base, "/roles", role)
+	if err != nil && a.RemoveBudget {
+		err = fmt.Errorf("the budget is already removed, but the role was not saved: %w", err)
+	}
+	return jsonResult(saved, err)
 }
 
 // scopeArgs identifies a single scope-vocabulary entry.
@@ -216,5 +237,7 @@ type roleNameArgs struct {
 type upsertRoleArgs struct {
 	Role   string     `json:"role" jsonschema:"the role name"`
 	Scopes []string   `json:"scopes" jsonschema:"the scopes the role bundles — only scopes you hold yourself are allowed; call the policy.scopes tool"`
-	Budget *budgetArg `json:"budget,omitempty" jsonschema:"optional budget for the role"`
+	Budget *budgetArg `json:"budget,omitempty" jsonschema:"optional budget for the role; leave out to keep the stored one"`
+	// RemoveBudget takes the budget from a role that exists. It needs platform:budgets:write.
+	RemoveBudget bool `json:"remove_budget,omitempty" jsonschema:"remove the budget of an existing role"`
 }

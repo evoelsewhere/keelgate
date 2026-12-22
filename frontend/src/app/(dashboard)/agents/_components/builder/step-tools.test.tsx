@@ -8,7 +8,8 @@ vi.mock('../../[slug]/_services/agent-detail-api', () => ({
   previewEffectiveAccess: () => new Promise(() => {}),
 }));
 
-vi.mock('@keelgate/components', () => ({
+vi.mock('@keelgate/components', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keelgate/components')>()),
   ConnectionCards: () => null,
   EffectiveAccessPanel: () => null,
 }));

@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -32,11 +33,11 @@ func TestPostgres_SetRunAgentConfig(t *testing.T) {
 	}{{false, "first", "first"}, {false, "second", "first"}, {true, "second", "second"}, {false, "third", "second"}} {
 		write := r.InitRunAgentConfig
 		if step.replace {
-			write = func(ctx context.Context, runID, digest string) error {
-				return r.SetRunAgentConfig(ctx, runID, digest, json.RawMessage(`{"bundles":[],"skills":[{"marketplace":"m","path":"p","commit":"c","bundles":["b"]}]}`))
+			write = func(ctx context.Context, runID, digest, model string) error {
+				return r.SetRunAgentConfig(ctx, runID, digest, model, json.RawMessage(`{"bundles":[],"skills":[{"marketplace":"m","path":"p","commit":"c","bundles":["b"]}]}`))
 			}
 		}
-		if err := write(ctx, run.ID, step.digest); err != nil {
+		if err := write(ctx, run.ID, step.digest, ""); err != nil {
 			t.Fatalf("write agent_config %q: %v", step.digest, err)
 		}
 		got, err := r.GetRun(ctx, run.ID)
@@ -60,7 +61,62 @@ func TestPostgres_SetRunAgentConfig(t *testing.T) {
 	if err := json.Unmarshal(listed[0].Skills, &skills); err != nil || len(skills.Skills) != 1 || skills.Skills[0].Commit != "c" {
 		t.Errorf("run skills = %s, %v, want the stored record", listed[0].Skills, err)
 	}
-	if err := r.SetRunAgentConfig(ctx, uuid.NewString(), "x", nil); err != nil {
+	if err := r.SetRunAgentConfig(ctx, uuid.NewString(), "x", "", nil); err != nil {
 		t.Errorf("SetRunAgentConfig on a missing run: %v", err)
 	}
+}
+
+// The open runs of an agent name the models its grant must keep.
+func TestPostgres_ListOpenRunModels(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	other := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	start := func(agentTypeID, model string) string {
+		t.Helper()
+		id := uuid.NewString()
+		if _, _, err := r.CreateRun(ctx, Run{ID: id, TenantID: tenant, AgentTypeID: agentTypeID}); err != nil {
+			t.Fatalf("CreateRun: %v", err)
+		}
+		if err := r.InitRunAgentConfig(ctx, id, "d", model); err != nil {
+			t.Fatalf("InitRunAgentConfig: %v", err)
+		}
+		return id
+	}
+	want := func(step string, models ...string) {
+		t.Helper()
+		got, err := r.ListOpenRunModels(ctx, at.ID)
+		if err != nil {
+			t.Fatalf("ListOpenRunModels: %v", err)
+		}
+		if !slices.Equal(got, models) {
+			t.Errorf("%s: models = %v, want %v", step, got, models)
+		}
+	}
+
+	first := start(at.ID, "anthropic/sonnet")
+	start(at.ID, "anthropic/sonnet")
+	start(at.ID, "")
+	ended := start(at.ID, "anthropic/haiku")
+	start(other.ID, "anthropic/opus")
+	want("open runs", "anthropic/haiku", "anthropic/sonnet")
+
+	if _, err := r.TerminateRun(ctx, ended); err != nil {
+		t.Fatalf("TerminateRun: %v", err)
+	}
+	want("after a run ended", "anthropic/sonnet")
+
+	// A second attempt keeps the recorded model until its session is created.
+	if err := r.InitRunAgentConfig(ctx, first, "d2", "anthropic/opus"); err != nil {
+		t.Fatalf("InitRunAgentConfig: %v", err)
+	}
+	want("a later attempt", "anthropic/sonnet")
+	if err := r.SetRunAgentConfig(ctx, first, "d2", "anthropic/opus", nil); err != nil {
+		t.Fatalf("SetRunAgentConfig: %v", err)
+	}
+	want("the session that won", "anthropic/opus", "anthropic/sonnet")
+	if err := r.SetRunAgentConfig(ctx, first, "d3", "", nil); err != nil {
+		t.Fatalf("SetRunAgentConfig: %v", err)
+	}
+	want("a session that names no model", "anthropic/opus", "anthropic/sonnet")
 }

@@ -73,7 +73,12 @@ func seedSource(t *testing.T, r *postgresRepository, tenant string) *WebhookSour
 	if err := r.CreateSource(context.Background(), s); err != nil {
 		t.Fatalf("CreateSource: %v", err)
 	}
-	return s
+	// The stored row, as an edit reads it: a write is refused without its updated_at.
+	stored, err := r.GetSource(context.Background(), tenant, s.ID)
+	if err != nil {
+		t.Fatalf("GetSource: %v", err)
+	}
+	return stored
 }
 
 func TestPostgres_SourceCRUD(t *testing.T) {
@@ -182,7 +187,7 @@ func TestPostgres_TriggerCRUD(t *testing.T) {
 	}
 
 	tr.Enabled = false
-	if err := r.UpdateTrigger(ctx, tr, true, false); err != nil {
+	if err := r.UpdateTrigger(ctx, asRead(ctx, t, r, tr), true, false); err != nil {
 		t.Fatalf("UpdateTrigger: %v", err)
 	}
 	if got, _ := r.ListMatchableTriggersForSource(ctx, s.ID); len(got) != 0 {
@@ -204,7 +209,7 @@ func TestPostgres_TriggerCRUD(t *testing.T) {
 	// by admission forever while showing as enabled.
 	tr.Enabled = true
 	tr.AutoPausedAt = nil
-	if err := r.UpdateTrigger(ctx, tr, true, false); err != nil {
+	if err := r.UpdateTrigger(ctx, asRead(ctx, t, r, tr), true, false); err != nil {
 		t.Fatalf("UpdateTrigger(re-enable): %v", err)
 	}
 	if got, _ := r.GetTrigger(ctx, tenant, tr.ID); got.AutoPausedAt != nil {
@@ -212,7 +217,7 @@ func TestPostgres_TriggerCRUD(t *testing.T) {
 	}
 
 	tr.Enabled = false
-	if err := r.UpdateTrigger(ctx, tr, true, false); err != nil {
+	if err := r.UpdateTrigger(ctx, asRead(ctx, t, r, tr), true, false); err != nil {
 		t.Fatalf("UpdateTrigger(disable): %v", err)
 	}
 }
@@ -1164,7 +1169,7 @@ func TestPostgres_DrainOrphanedPending(t *testing.T) {
 	live := seedPendingTrigger(t, r, tenant, s.ID, "pending", 4)
 	off := seedPendingTrigger(t, r, tenant, s.ID, "pending", 4)
 	off.Enabled = false
-	if err := r.UpdateTrigger(ctx, off, true, false); err != nil {
+	if err := r.UpdateTrigger(ctx, asRead(ctx, t, r, off), true, false); err != nil {
 		t.Fatalf("UpdateTrigger: %v", err)
 	}
 
@@ -2496,7 +2501,7 @@ func TestPostgres_DeclaredColumns(t *testing.T) {
 		t.Fatalf("AutoPause: %v", err)
 	}
 	tr.AgentTypeID, tr.AgentSlug, tr.SourceID, tr.Enabled, tr.Repository = "at-2", "fixer", apiSrc.ID, true, ""
-	if err := r.UpdateDeclaredTrigger(ctx, tr); err != nil {
+	if err := r.UpdateDeclaredTrigger(ctx, asRead(ctx, t, r, tr)); err != nil {
 		t.Fatalf("UpdateDeclaredTrigger: %v", err)
 	}
 	got, _ := r.GetTrigger(ctx, tenant, tr.ID)
@@ -2975,4 +2980,85 @@ func TestPostgres_TickWithAFailedAdmissionIsFoundMissed(t *testing.T) {
 	if status != StatusMissed {
 		t.Errorf("status = %q, want %q", status, StatusMissed)
 	}
+}
+
+// The write is of the whole row, so one made from an earlier read is refused.
+func TestPostgres_UpdateSource_RefusesAStaleRow(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	s := seedSource(t, r, tenant)
+	read := func() *WebhookSource {
+		got, err := r.GetSource(ctx, tenant, s.ID)
+		if err != nil {
+			t.Fatalf("GetSource: %v", err)
+		}
+		return got
+	}
+	stale, current := read(), read()
+	current.SecretCiphertext = "rotated"
+	if err := r.UpdateSource(ctx, current); err != nil {
+		t.Fatalf("UpdateSource: %v", err)
+	}
+
+	stale.Enabled = false
+	err := r.UpdateSource(ctx, stale)
+
+	if !errors.Is(err, ErrSourceConflict) {
+		t.Errorf("UpdateSource with a stale row = %v, want ErrSourceConflict", err)
+	}
+	if got := read(); !got.Enabled || got.SecretCiphertext != "rotated" {
+		t.Errorf("after the refused write: enabled = %v, secret = %q", got.Enabled, got.SecretCiphertext)
+	}
+}
+
+// Both writes of a whole trigger row are refused from an earlier read.
+func TestPostgres_UpdateTrigger_RefusesAStaleRow(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	src := seedSource(t, r, tenant)
+	tr := &Trigger{
+		ID: uuid.NewString(), TenantID: tenant, Kind: KindWebhook, SourceID: src.ID, Name: "review",
+		AgentTypeID: "at-1", AgentSlug: "code-reviewer", PromptTemplate: "p", Enabled: true,
+	}
+	admissionDefaults(tr)
+	if err := r.CreateTrigger(ctx, tr); err != nil {
+		t.Fatalf("CreateTrigger: %v", err)
+	}
+	read := func() *Trigger {
+		got, err := r.GetTrigger(ctx, tenant, tr.ID)
+		if err != nil {
+			t.Fatalf("GetTrigger: %v", err)
+		}
+		return got
+	}
+	stale, current := read(), read()
+	current.MatchCondition = map[string][]string{"env": {"staging"}}
+	if err := r.UpdateTrigger(ctx, current, false, false); err != nil {
+		t.Fatalf("UpdateTrigger: %v", err)
+	}
+
+	stale.Name = "renamed"
+	for name, write := range map[string]func() error{
+		"UpdateTrigger":         func() error { return r.UpdateTrigger(ctx, stale, false, false) },
+		"UpdateDeclaredTrigger": func() error { return r.UpdateDeclaredTrigger(ctx, stale) },
+	} {
+		if err := write(); !errors.Is(err, ErrTriggerConflict) {
+			t.Errorf("%s with a stale row = %v, want ErrTriggerConflict", name, err)
+		}
+	}
+	if got := read(); got.Name != "review" || len(got.MatchCondition["env"]) != 1 {
+		t.Errorf("after the refused writes: name = %q, filter = %v", got.Name, got.MatchCondition)
+	}
+}
+
+// asRead gives tr the updated_at of its row, as an edit that has just read it
+// holds. A write of a row changed since is refused.
+func asRead(ctx context.Context, t *testing.T, r *postgresRepository, tr *Trigger) *Trigger {
+	t.Helper()
+	stored, err := r.GetTrigger(ctx, tr.TenantID, tr.ID)
+	if err != nil {
+		t.Fatalf("GetTrigger: %v", err)
+	}
+	tr.UpdatedAt = stored.UpdatedAt
+	return tr
 }

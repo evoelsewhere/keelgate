@@ -2,8 +2,10 @@ package keelgatemcp
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -109,5 +111,64 @@ func TestVirtualModelTools_SayThatEnabledIsOffByDefault(t *testing.T) {
 	}
 	if seen != 2 {
 		t.Fatalf("found %d of the 2 virtual model tools", seen)
+	}
+}
+
+func TestRolesUpsert_RemovesABudgetBeforeItSavesTheRole(t *testing.T) {
+	var (
+		calls  []string
+		refuse string
+	)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent, _ := json.Marshal(body)
+		calls = append(calls, r.Method+" "+r.URL.Path+" "+string(sent))
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == refuse {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer backend.Close()
+	srv := NewServer(Backends{Policy: backend.URL}, keelgatejson.NewClient(logging.NewLogger()), testBrand)
+	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
+	defer gw.Close()
+	call := mcpCaller(t, gw.URL)
+	call("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "0"}})
+
+	patch := `PATCH /api/v1/policy/roles/ops/budget {"budget":null}`
+	put := `PUT /api/v1/policy/roles {"role":"ops","scopes":["a:b:read"]}`
+	tests := []struct {
+		name      string
+		extra     map[string]any
+		refuse    string
+		wantCalls []string
+		wantSays  string
+	}{
+		{"no budget sends none", nil, "", []string{put}, ""},
+		{"remove_budget", map[string]any{"remove_budget": true}, "", []string{patch, put}, ""},
+		{"both budget and remove_budget", map[string]any{"remove_budget": true, "budget": map[string]any{"limit_usd": 5}}, "", nil, "not both"},
+		{"the removal is refused", map[string]any{"remove_budget": true}, http.MethodPatch, []string{patch}, "Error"},
+		{"the role is refused after it", map[string]any{"remove_budget": true}, http.MethodPut, []string{patch, put}, "budget is already removed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls, refuse = nil, tt.refuse
+			args := map[string]any{"role": "ops", "scopes": []string{"a:b:read"}}
+			maps.Copy(args, tt.extra)
+
+			answer, err := json.Marshal(call("tools/call", map[string]any{"name": "policy.roles.upsert", "arguments": args}))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !slices.Equal(calls, tt.wantCalls) {
+				t.Errorf("calls %q, want %q", calls, tt.wantCalls)
+			}
+			if failed := strings.Contains(string(answer), `"isError":true`); failed != (tt.wantSays != "") || !strings.Contains(string(answer), tt.wantSays) {
+				t.Errorf("answer %s, want an error that says %q", answer, tt.wantSays)
+			}
+		})
 	}
 }

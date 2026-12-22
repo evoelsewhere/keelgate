@@ -4,10 +4,7 @@
 
 import { useState } from 'react';
 import {
-  Badge,
   Button,
-  Card,
-  CardContent,
   Checkbox,
   Collapsible,
   CollapsibleContent,
@@ -16,8 +13,8 @@ import {
   Grid,
   Icon,
   Input,
-  RadioCard,
   RadioGroup,
+  RadioGroupItem,
   Separator,
   Stack,
   Text,
@@ -28,6 +25,7 @@ import type {
   Connector,
 } from '@keelgate/shared/api';
 import { useIntegrationSummaries } from './integration-mark';
+import { OptionRow } from './option-row';
 
 /** Pluralizes a qualifier dimension name — deliberately dumb ("y" → "ies", else
  * append "s"), which covers the dimensions in play: repository, namespace. */
@@ -89,6 +87,10 @@ function ResourceScopeBlock({
   const [draft, setDraft] = useState('');
 
   const mode = selectedMode || resources.length > 0 ? 'selected' : 'all';
+  const allResources = () => {
+    setSelectedMode(false);
+    onResourcesChange([]);
+  };
   const addResource = (raw: string) => {
     const v = raw.trim().toLowerCase();
     if (v && !resources.includes(v)) {
@@ -106,37 +108,37 @@ function ResourceScopeBlock({
       </Stack>
       <RadioGroup
         value={mode}
-        onValueChange={(v) => {
-          if (v === 'all') {
-            setSelectedMode(false);
-            onResourcesChange([]);
-          } else {
-            setSelectedMode(true);
-          }
-        }}
+        onValueChange={(v) => (v === 'all' ? allResources() : setSelectedMode(true))}
         aria-label={`${connection} resource scope`}
       >
-        <Grid cols={2} gap="cozy">
-          <RadioCard
-            disabled={disabled}
-            value="all"
-            selected={mode === 'all'}
-            onSelect={() => {
-              setSelectedMode(false);
-              onResourcesChange([]);
-            }}
-            icon="globe"
+        <Grid cols={{ base: 1, sm: 2 }} gap="snug">
+          <OptionRow
             title={`All ${plural(qualifier.name)}`}
-            description={`Everything the connection reaches, including ${plural(qualifier.name)} added later`}
-          />
-          <RadioCard
+            detail={`Everything the connection reaches, including ${plural(qualifier.name)} added later`}
+            selected={mode === 'all'}
             disabled={disabled}
-            value="selected"
-            selected={mode === 'selected'}
-            onSelect={() => setSelectedMode(true)}
-            icon="filter"
+            onSelect={allResources}
+            control={
+              <RadioGroupItem
+                value="all"
+                aria-label={`All ${plural(qualifier.name)}`}
+                disabled={disabled}
+              />
+            }
+          />
+          <OptionRow
             title={`Selected ${plural(qualifier.name)}`}
-            description={`Only the ${plural(qualifier.name)} you pick below`}
+            detail={`Only the ${plural(qualifier.name)} you pick below`}
+            selected={mode === 'selected'}
+            disabled={disabled}
+            onSelect={() => setSelectedMode(true)}
+            control={
+              <RadioGroupItem
+                value="selected"
+                aria-label={`Selected ${plural(qualifier.name)}`}
+                disabled={disabled}
+              />
+            }
           />
         </Grid>
       </RadioGroup>
@@ -261,148 +263,140 @@ export function ConnectionCards({
             : actionsSummary
           : '';
         return (
-          <Card key={conn.name} selected={on} selectedVariant="outline">
-            <Collapsible
-              open={isOpen}
-              onOpenChange={(next) => setExpanded((e) => ({ ...e, [conn.name]: next }))}
-            >
-              <CardContent flush>
-                <Stack direction="horizontal" align="center" gap="cozy" padding="cozy">
-                  <Checkbox
-                    disabled={disabled}
-                    size="md"
-                    checked={whole}
-                    indeterminate={on && !whole}
-                    onChange={(checked) =>
-                      setConnectorActions(conn.name, checked ? [...conn.actions] : [])
-                    }
-                    aria-label={`Grant all ${conn.name} actions`}
-                  />
-                  <Icon
-                    name="key"
-                    size="sm"
-                    color={on ? 'accent' : 'muted'}
-                    container
-                    containerVariant={on ? 'accent' : 'surface-subtle'}
-                    label=""
-                  />
-                  <Stack grow gap="tight">
-                    <Stack direction="horizontal" align="center" gap="snug">
-                      <Text as="span" size="supporting" weight="heavy">
-                        {conn.name}
+          <Collapsible
+            key={conn.name}
+            open={isOpen}
+            onOpenChange={(next) => setExpanded((e) => ({ ...e, [conn.name]: next }))}
+          >
+            <OptionRow
+              title={conn.name}
+              detail={
+                <Stack direction="horizontal" gap="snug" wrap>
+                  {[
+                    conn.adapter,
+                    `connection:${conn.name}`,
+                    conn.integration &&
+                      `from ${integrations.get(conn.integration)?.displayName ?? conn.integration}`,
+                  ]
+                    .filter(Boolean)
+                    .map((part) => (
+                      <Text key={String(part)} as="span" size="caption" color="muted">
+                        {part}
                       </Text>
-                      <Badge variant="outline" size="sm">
-                        {conn.adapter}
-                      </Badge>
-                      {conn.integration && (
-                        <Text as="span" size="micro" color="subtle">
-                          from {integrations.get(conn.integration)?.displayName ?? conn.integration}
-                        </Text>
-                      )}
-                    </Stack>
-                    <Text as="span" size="micro" mono color="subtle">
-                      connection:{conn.name}
-                    </Text>
-                  </Stack>
-                  <Text as="span" size="micro" weight="heavy" color={whole ? 'accent' : 'muted'}>
-                    {summary}
-                  </Text>
-                  <CollapsibleTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${conn.name} actions`}
-                    >
-                      <Icon name="chevron-down" rotate={isOpen ? 180 : 0} />
-                    </Button>
-                  </CollapsibleTrigger>
-                </Stack>
-                <CollapsibleContent>
-                  {qualifier && (
-                    <Stack gap="none">
-                      <Separator />
-                      <ResourceScopeBlock
-                        connection={conn.name}
-                        qualifier={qualifier}
-                        resources={resources}
-                        onResourcesChange={(next) => setConnectorResources(conn.name, next)}
-                        disabled={disabled}
-                      />
-                    </Stack>
-                  )}
-                  {conn.actions.map((action) => {
-                    const actionOn = current.includes(action);
-                    return (
-                      <Stack key={action} gap="none">
-                        <Separator />
-                        <Stack
-                          direction="horizontal"
-                          align="center"
-                          gap="cozy"
-                          padding="cozy"
-                          paddingInline="relaxed"
-                        >
-                          <Checkbox
-                            disabled={disabled}
-                            checked={actionOn}
-                            onChange={(checked) =>
-                              setConnectorActions(
-                                conn.name,
-                                checked
-                                  ? [...current, action]
-                                  : current.filter((a) => a !== action),
-                              )
-                            }
-                            aria-label={`Grant ${conn.name} ${action}`}
-                          />
-                          <Stack gap="tight" grow minWidth="none">
-                            <Text as="span" size="caption" mono weight="heavy">
-                              {action}
-                            </Text>
-                            <Text as="span" size="micro" mono color="subtle" truncate>
-                              {actionScopePreview(conn.name, action, resources)}
-                            </Text>
-                          </Stack>
-                        </Stack>
-                      </Stack>
-                    );
-                  })}
-                  {on &&
-                    conn.baseline.map((fragment) => (
-                      <Stack key={`baseline-${fragment}`} gap="none">
-                        <Separator />
-                        <Stack
-                          direction="horizontal"
-                          align="center"
-                          gap="cozy"
-                          padding="cozy"
-                          paddingInline="relaxed"
-                        >
-                          <Checkbox
-                            checked
-                            disabled
-                            aria-label={`${conn.name} ${fragment} is added automatically`}
-                          />
-                          <Stack gap="tight" grow minWidth="none">
-                            <Stack direction="horizontal" align="center" gap="cozy">
-                              <Text as="span" size="caption" mono weight="heavy">
-                                {fragment}
-                              </Text>
-                              <Text as="span" size="micro" color="subtle">
-                                Added automatically
-                              </Text>
-                            </Stack>
-                            <Text as="span" size="micro" mono color="subtle" truncate>
-                              connection:{conn.name}:{fragment}
-                            </Text>
-                          </Stack>
-                        </Stack>
-                      </Stack>
                     ))}
-                </CollapsibleContent>
-              </CardContent>
-            </Collapsible>
-          </Card>
+                </Stack>
+              }
+              meta={summary || undefined}
+              selected={on}
+              disabled={disabled}
+              onSelect={() => setConnectorActions(conn.name, whole ? [] : [...conn.actions])}
+              control={
+                <Checkbox
+                  disabled={disabled}
+                  size="md"
+                  checked={whole}
+                  indeterminate={on && !whole}
+                  onChange={(checked) =>
+                    setConnectorActions(conn.name, checked ? [...conn.actions] : [])
+                  }
+                  aria-label={`Grant all ${conn.name} actions`}
+                />
+              }
+              trailing={
+                <CollapsibleTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${conn.name} actions`}
+                  >
+                    <Icon name="chevron-down" rotate={isOpen ? 180 : 0} />
+                  </Button>
+                </CollapsibleTrigger>
+              }
+            >
+              <CollapsibleContent>
+                {qualifier && (
+                  <Stack gap="none">
+                    <Separator />
+                    <ResourceScopeBlock
+                      connection={conn.name}
+                      qualifier={qualifier}
+                      resources={resources}
+                      onResourcesChange={(next) => setConnectorResources(conn.name, next)}
+                      disabled={disabled}
+                    />
+                  </Stack>
+                )}
+                {conn.actions.map((action) => {
+                  const actionOn = current.includes(action);
+                  return (
+                    <Stack key={action} gap="none">
+                      <Separator />
+                      <Stack
+                        direction="horizontal"
+                        align="center"
+                        gap="cozy"
+                        padding="cozy"
+                        paddingInline="relaxed"
+                      >
+                        <Checkbox
+                          disabled={disabled}
+                          checked={actionOn}
+                          onChange={(checked) =>
+                            setConnectorActions(
+                              conn.name,
+                              checked ? [...current, action] : current.filter((a) => a !== action),
+                            )
+                          }
+                          aria-label={`Grant ${conn.name} ${action}`}
+                        />
+                        <Stack gap="tight" grow minWidth="none">
+                          <Text as="span" size="caption" mono weight="heavy">
+                            {action}
+                          </Text>
+                          <Text as="span" size="micro" mono color="subtle" truncate>
+                            {actionScopePreview(conn.name, action, resources)}
+                          </Text>
+                        </Stack>
+                      </Stack>
+                    </Stack>
+                  );
+                })}
+                {on &&
+                  conn.baseline.map((fragment) => (
+                    <Stack key={`baseline-${fragment}`} gap="none">
+                      <Separator />
+                      <Stack
+                        direction="horizontal"
+                        align="center"
+                        gap="cozy"
+                        padding="cozy"
+                        paddingInline="relaxed"
+                      >
+                        <Checkbox
+                          checked
+                          disabled
+                          aria-label={`${conn.name} ${fragment} is added automatically`}
+                        />
+                        <Stack gap="tight" grow minWidth="none">
+                          <Stack direction="horizontal" align="center" gap="cozy">
+                            <Text as="span" size="caption" mono weight="heavy">
+                              {fragment}
+                            </Text>
+                            <Text as="span" size="micro" color="subtle">
+                              Added automatically
+                            </Text>
+                          </Stack>
+                          <Text as="span" size="micro" mono color="subtle" truncate>
+                            connection:{conn.name}:{fragment}
+                          </Text>
+                        </Stack>
+                      </Stack>
+                    </Stack>
+                  ))}
+              </CollapsibleContent>
+            </OptionRow>
+          </Collapsible>
         );
       })}
     </Stack>

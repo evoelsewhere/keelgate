@@ -708,3 +708,26 @@ func TestHandleStreamEvents_ClosesOnRevocation(t *testing.T) {
 	blocklist.mu.Unlock()
 	ended(t, done, "the stream stayed open after its token was revoked")
 }
+
+// The recorded text of a paragraph reaches a live stream, with the id a reconnect resumes from.
+func TestHandleStreamEvents_SendsRecordedTextLive(t *testing.T) {
+	facade, repo, _, _ := newTestServiceWithEval(t, &allowAllEvaluator{})
+	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "triage"})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive})
+	c := NewController(facade.at, facade.run, nil, nil, nil, nil, nil, &allowAllEvaluator{}, nil, "", logging.NewLoggerWithOutput(io.Discard))
+	ctx, cancel := context.WithCancel(context.Background())
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/run-1/events", nil).WithContext(token.WithClaims(ctx, t1Claims()))
+	req.SetPathValue("id", "run-1")
+	rec := &streamRecorder{header: http.Header{}}
+	done := make(chan struct{})
+	go func() { c.handleStreamEvents(rec, req); close(done) }()
+	defer func() { cancel(); <-done }()
+	// The stream subscribes before its first byte.
+	waitFor(t, time.Second, func() bool { return rec.String() != "" })
+
+	if err := facade.run.PublishEvent(context.Background(), "run-1", PushedEvent{Type: "text_block", Payload: json.RawMessage(`{"content":"hi"}`)}); err != nil {
+		t.Fatal(err)
+	}
+
+	waitFor(t, time.Second, func() bool { return strings.Contains(rec.String(), "id: 1\nevent: text_block\n") })
+}

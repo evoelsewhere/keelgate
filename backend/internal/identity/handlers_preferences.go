@@ -80,7 +80,7 @@ func (c *Controller) handlePutPreferences(w http.ResponseWriter, r *http.Request
 	}
 
 	start := time.Now()
-	if err := c.svc.UpsertPreferences(ctx, claims.Subject, claims.Keelgate.TenantID, api.StripNULEscapes(body)); err != nil {
+	if err := c.svc.UpsertPreferences(ctx, claims.Subject, claims.Keelgate.TenantID, api.StorableJSON(body)); err != nil {
 		if errors.Is(err, ErrPreferencesDocumentTooLarge) {
 			api.ErrorResponse(ctx, w, c.logger,
 				api.ValidationError(api.ErrCodeInvalidField, "preferences document exceeds the 64 KB size limit", map[string]any{

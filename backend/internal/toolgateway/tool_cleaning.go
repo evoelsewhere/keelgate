@@ -17,13 +17,14 @@ const maxToolNameBytes = 256
 // cleanTools makes what a server offers storable. A server's text reaches the
 // catalog of its tenant and a scope registration that covers every server, and
 // the database refuses a NUL character, so one bad tool would stop both. NUL is
-// removed from descriptions, input schemas and requires. A tool that still
+// removed from descriptions, input schemas and requires, and half a surrogate
+// pair in a schema is replaced. A tool that still
 // cannot be stored, or that repeats an earlier name, is left out with a warning.
 func (i *Introspector) cleanTools(ctx context.Context, srv Server, tools []Tool) []Tool {
 	seen := make(map[string]bool, len(tools))
 	kept := make([]Tool, 0, len(tools))
 	for _, t := range tools {
-		schema := api.StripNULEscapes(t.InputSchema)
+		schema := api.StorableJSON(t.InputSchema)
 		var why string
 		switch {
 		case strings.ContainsRune(t.Name, 0):

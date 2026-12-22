@@ -105,7 +105,9 @@ describe('CallbackPage', () => {
     );
     render(<CallbackPage />);
 
-    expect(await screen.findByText('Switch failed')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'The tenant did not open' }),
+    ).toBeInTheDocument();
     expect(sent[0]).toEqual({
       id_token: 'idt',
       tenant_id: 'example',
@@ -114,6 +116,55 @@ describe('CallbackPage', () => {
     });
     expect(replace).not.toHaveBeenCalled();
     expect(announceTenantSwitch).not.toHaveBeenCalled();
+  });
+
+  it('names the tenant that refused and the one the person is still in', async () => {
+    callbackReturns({ state: SWITCH_STATE });
+    sessionReplies(HttpResponse.json({ error: 'tenant_switch_denied' }, { status: 403 }));
+    server.use(
+      http.get(ApiRoute.session.GET(), () =>
+        HttpResponse.json({
+          tenants: [
+            { id: 'example', displayName: 'Example Platform', active: true },
+            { id: 'example-data', displayName: 'Example Data', active: false },
+          ],
+        }),
+      ),
+    );
+    render(<CallbackPage />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'You cannot open Example Data' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Your access to it may have been removed. You are still signed in to Example Platform.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to Example Platform' })).toBeInTheDocument();
+  });
+
+  it('says the sign-in service is not responding when a switch cannot reach it', async () => {
+    callbackReturns({ state: SWITCH_STATE });
+    sessionReplies(HttpResponse.json({ error: 'oidc_provider_unavailable' }, { status: 503 }));
+    render(<CallbackPage />);
+
+    expect(
+      await screen.findByText(
+        "Your organisation's sign-in service is not responding. Try again in a few minutes.",
+      ),
+    ).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('sends a sign-in that cannot reach the provider to the login page saying so', async () => {
+    callbackReturns({ state: { next: '/agents', tenantId: 'example' } });
+    sessionReplies(HttpResponse.json({ error: 'oidc_provider_unavailable' }, { status: 503 }));
+    render(<CallbackPage />);
+
+    await vi.waitFor(() =>
+      expect(replace).toHaveBeenCalledWith('/login?error=oidc_provider_unavailable'),
+    );
   });
 
   it('tells the other tabs and reloads into the return path when a switch succeeds', async () => {
@@ -142,6 +193,27 @@ describe('CallbackPage', () => {
     // Two arguments: the retry carries the same state and no prompt=none.
     expect(vi.mocked(redirectToSignIn).mock.calls[0]).toEqual([CONFIG, SWITCH_STATE]);
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('says access was denied when the provider answers access_denied', async () => {
+    callbackReturns({
+      error: new ErrorResponse({
+        error: 'access_denied',
+        error_description: 'Text of the provider',
+        userState: { next: '/agents', tenantId: 'example' },
+      }),
+    });
+    render(<CallbackPage />);
+
+    // A fixed address: nothing the provider wrote goes into it.
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/login?error=access_denied'));
+  });
+
+  it('keeps the general error for any other answer of the provider', async () => {
+    callbackReturns({ error: new ErrorResponse({ error: 'temporarily_unavailable' }) });
+    render(<CallbackPage />);
+
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/login?error=server_error'));
   });
 
   it('sends a failed sign-in that is not a switch to the login page', async () => {

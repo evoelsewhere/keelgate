@@ -36,6 +36,8 @@ const (
 type Event struct {
 	Type    EventType       `json:"type"`
 	Payload json.RawMessage `json:"payload,omitempty"`
+	// pushed, when set, is closed once the event has been pushed to keelgate-agents.
+	pushed chan struct{}
 }
 
 // MessageCompletePayload carries the trailing text and thinking for one completed
@@ -51,10 +53,10 @@ type MessageCompletePayload struct {
 	Interrupted bool   `json:"interrupted,omitempty"`
 }
 
-// TextBlockPayload carries a segment of assistant text that preceded a tool call.
-// Persisted to run_events so replay can reconstruct the original interleaved order
-// of text and tool events. Not pushed to live SSE subscribers — live clients
-// already receive the same content incrementally via text_delta events.
+// TextBlockPayload carries a segment of assistant text that preceded a tool call
+// or a message. It is persisted to run_events, so a replay keeps the order of text
+// and tool events, and sent to live streams, where it replaces the text_delta
+// pieces of the paragraph: a stream can have lost some of them.
 type TextBlockPayload struct {
 	Content string `json:"content"`
 }

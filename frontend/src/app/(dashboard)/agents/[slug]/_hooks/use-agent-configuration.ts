@@ -165,11 +165,16 @@ export function useAgentConfiguration() {
   }>({ data: null, error: null });
 
   useBundleCatalogue(setBundleCatalogue);
+  const reloadModels = useCallback(
+    () =>
+      fetchModels().then(({ data, error }) => {
+        setModels(data);
+        setModelsError(error);
+      }),
+    [],
+  );
   useEffect(() => {
-    void fetchModels().then(({ data, error }) => {
-      setModels(data);
-      setModelsError(error);
-    });
+    void reloadModels();
     void fetchConnections().then(({ data }) => setAvailableConnections(data));
     void fetchMcpCatalogue().then(({ data, error }) => {
       setMcpServers(data.servers);
@@ -179,7 +184,7 @@ export function useAgentConfiguration() {
     void fetchEnvironments().then(({ data, error }) =>
       setEnvironmentCatalogue({ data, status: error ? 'error' : 'success', error }),
     );
-  }, []);
+  }, [reloadModels]);
 
   // ── Effective access (live, draft-driven preview) ───────────────────────────
   const [effectiveAccess, setEffectiveAccess] = useState<EffectiveAccess | null>(null);
@@ -440,6 +445,7 @@ export function useAgentConfiguration() {
     // catalogues
     models,
     modelsError,
+    reloadModels,
     availableConnections,
     mcpServers,
     mcpCatalog,

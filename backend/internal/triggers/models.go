@@ -231,6 +231,8 @@ var (
 	// ErrTriggerConflict is returned when a concurrent update replaced a routed
 	// trigger's grant first. The caller retries against the stored trigger.
 	ErrTriggerConflict = errors.New("the trigger was changed by another request; retry the update")
+	// ErrSourceConflict is returned when a source kept changing under an edit.
+	ErrSourceConflict = errors.New("the source was changed by another request; retry the update")
 	// ErrGrantRevokeFailed is returned, inside a GrantRevokeError, when an
 	// update stored a routed trigger's new grant but could not revoke the grant
 	// it replaced.

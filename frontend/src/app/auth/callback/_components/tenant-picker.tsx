@@ -2,8 +2,12 @@
 'use client';
 
 import { Button, Card, Icon, Input, Stack, Text } from '@keelgate/hades';
-import { AuthCardShell, NO_TENANTS_MATCH, useTenantSearch } from '@keelgate/components';
+import { AuthShell } from '@keelgate/app/(auth)/_components/auth-shell';
+import { NO_TENANTS_MATCH, useTenantSearch } from '@keelgate/components';
 import type { SessionTenant } from '@keelgate/server/auth-config';
+
+/** From this many tenants on, the picker has a search field. */
+const SEARCH_FROM = 8;
 
 export interface TenantPickerProps {
   /** The tenants the person's claims matched. */
@@ -15,14 +19,15 @@ export interface TenantPickerProps {
 
 /** Lists the matching tenants in the sign-in card when a sign-in matches more than one. */
 export function TenantPicker({ tenants, pickingId, onPick }: TenantPickerProps) {
-  const { query, setQuery, searchable, shown } = useTenantSearch(tenants);
+  const { query, setQuery, shown } = useTenantSearch(tenants);
+  const searchable = tenants.length >= SEARCH_FROM;
 
   return (
-    <AuthCardShell
+    <AuthShell
       title="Choose a tenant"
       description="Your account can sign in to more than one tenant."
       footer={
-        <Text size="micro" color="subtle">
+        <Text size="supporting" color="muted">
           You can switch tenant later from the account menu.
         </Text>
       }
@@ -37,39 +42,48 @@ export function TenantPicker({ tenants, pickingId, onPick }: TenantPickerProps) 
             aria-label="Search tenants"
           />
         ) : null}
-        <Card divide>
-          {shown.map((t) => (
-            <Button
-              key={t.id}
-              variant="ghost"
-              shape="square"
-              fullWidth
-              disabled={Boolean(pickingId)}
-              title={t.displayName}
-              onClick={() => onPick(t.id)}
-            >
-              <Stack
-                direction="horizontal"
-                align="center"
-                justify="between"
-                gap="snug"
-                grow
-                minWidth="none"
+        <Card>
+          {/* The space around each row is where its focus ring draws; the card would clip it. */}
+          <Stack gap="tight" padding="tight">
+            {shown.map((t) => (
+              <Button
+                key={t.id}
+                variant="ghost"
+                size="tile"
+                fullWidth
+                // The row that is opening stays at full strength, so its spinner can be seen.
+                disabled={Boolean(pickingId) && pickingId !== t.id}
+                aria-busy={pickingId === t.id}
+                onClick={() => (pickingId ? undefined : onPick(t.id))}
               >
-                <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
-                  <Icon name="building" size="xs" color="subtle" />
-                  <Text as="span" truncate>
-                    {t.displayName}
-                  </Text>
+                {/* A long name wraps, so that two tenants never read the same. */}
+                <Stack
+                  direction="horizontal"
+                  align="center"
+                  justify="between"
+                  gap="snug"
+                  grow
+                  minWidth="none"
+                  paddingInline="comfortable"
+                  paddingBlock="cozy"
+                  style={{ minHeight: 48 }}
+                >
+                  <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+                    <Icon name="building" size="xs" color="subtle" />
+                    <Stack minWidth="none" textAlign="start" style={{ overflowWrap: 'anywhere' }}>
+                      <Text as="span">{t.displayName}</Text>
+                    </Stack>
+                  </Stack>
+                  <Icon
+                    name={pickingId === t.id ? 'loader' : 'chevron-right'}
+                    spin={pickingId === t.id}
+                    size="xs"
+                    color="subtle"
+                  />
                 </Stack>
-                <Icon
-                  name={pickingId === t.id ? 'loader' : 'chevron-right'}
-                  size="xs"
-                  color="subtle"
-                />
-              </Stack>
-            </Button>
-          ))}
+              </Button>
+            ))}
+          </Stack>
         </Card>
         {shown.length === 0 ? (
           <Text size="caption" color="subtle">
@@ -77,6 +91,6 @@ export function TenantPicker({ tenants, pickingId, onPick }: TenantPickerProps) 
           </Text>
         ) : null}
       </Stack>
-    </AuthCardShell>
+    </AuthShell>
   );
 }

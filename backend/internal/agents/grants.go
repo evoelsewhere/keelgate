@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"go.opentelemetry.io/otel/trace"
 
@@ -13,11 +14,17 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
+// openRunModels lists the models that an agent's runs that have not ended were started with.
+type openRunModels interface {
+	ListOpenRunModels(ctx context.Context, agentTypeID string) ([]string, error)
+}
+
 // grantManager reconciles the policy-service grant of each agent type. It owns no container: the Docker runtime and
 // the grants are independent halves of provisioning an agent.
 type grantManager struct {
 	policyClient  *policyclient.Client
 	scopeResolver *ScopeResolver
+	openRuns      openRunModels
 	logger        logging.Logger
 }
 
@@ -59,20 +66,10 @@ func (g *grantManager) ensureAgentGrant(ctx context.Context, at AgentType) error
 		return fmt.Errorf("list agent grants for %s: %w", principalID, err)
 	}
 
-	// The reconciled scope set is the agent's capability scopes PLUS the egress
-	// scopes compiled from its connectivity posture, so egress survives every
-	// re-provision (a hand-added egress grant would be deleted as "stale" here).
-	// When a scope resolver is wired it also folds in the referenced
-	// environment's egress/connectors and each connector's adapter-declared
-	// auto-egress; without one it falls back to the agent's own scopes.
-	effectiveScopes := at.EffectiveGrantScopes()
-	if g.scopeResolver != nil {
-		resolved, rErr := g.scopeResolver.EffectiveScopes(ctx, at)
-		if rErr != nil {
-			observability.RecordFailure(span, rErr, errSpanResolveEffectiveScopes)
-			return fmt.Errorf("resolve effective scopes for %s: %w", principalID, rErr)
-		}
-		effectiveScopes = resolved
+	effectiveScopes, err := g.desiredScopes(ctx, at)
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanResolveEffectiveScopes)
+		return fmt.Errorf("resolve effective scopes for %s: %w", principalID, err)
 	}
 
 	// The delegation_required marker mirrors the agent's identity mode: a
@@ -116,6 +113,44 @@ func (g *grantManager) ensureAgentGrant(ctx context.Context, at AgentType) error
 	}
 	staleErr := g.deleteStaleGrants(ctx, principalID, stale)
 	return errors.Join(staleErr, g.reconcileBudget(ctx, at, principalID, keepID, keptBudget))
+}
+
+// desiredScopes is the scope set the agent's grant must hold: the agent's capability scopes PLUS the egress scopes
+// compiled from its connectivity posture, so egress survives every re-provision (a hand-added egress grant would be
+// deleted as "stale"). When a scope resolver is wired it also folds in the referenced environment's
+// egress/connectors and each connector's adapter-declared auto-egress; without one it falls back to the agent's own
+// scopes. The models of the agent's open runs come on top.
+func (g *grantManager) desiredScopes(ctx context.Context, at AgentType) ([]string, error) {
+	scopes := at.EffectiveGrantScopes()
+	if g.scopeResolver != nil {
+		resolved, err := g.scopeResolver.EffectiveScopes(ctx, at)
+		if err != nil {
+			return nil, err
+		}
+		scopes = resolved
+	}
+	return g.withOpenRunModels(ctx, at, scopes)
+}
+
+// withOpenRunModels adds the model scopes of the agent's open runs, so that a run keeps the model it was started
+// with until it ends. An agent whose inference scopes are not those of its model had them named by a person, and
+// keeps exactly those.
+func (g *grantManager) withOpenRunModels(ctx context.Context, at AgentType, scopes []string) ([]string, error) {
+	if g.openRuns == nil || !scopeSetsEqual(inferenceScopes(at.GrantScopes), deriveInferenceScopes(at.model())) {
+		return scopes, nil
+	}
+	models, err := g.openRuns.ListOpenRunModels(ctx, at.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list the models of open runs: %w", err)
+	}
+	for _, model := range models {
+		for _, scope := range deriveInferenceScopes(model) {
+			if !slices.Contains(scopes, scope) {
+				scopes = append(scopes, scope)
+			}
+		}
+	}
+	return scopes, nil
 }
 
 // reconcileBudget brings the budget of the grant the agent keeps to the desired one.

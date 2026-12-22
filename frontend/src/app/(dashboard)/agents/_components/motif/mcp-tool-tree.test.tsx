@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { McpCatalogTool, McpServer } from '@keelgate/shared/api';
 import { McpToolTree } from './mcp-tool-tree';
 
@@ -24,6 +24,23 @@ const tool = (slug: string): McpCatalogTool => ({
   tool_name: 'issues.list',
   scope: `mcp:${slug}:issues.list:use`,
   description: '',
+});
+
+describe('McpToolTree rows', () => {
+  it('grants every tool from the row, and says in words when the tools are old', () => {
+    const onChange = vi.fn();
+    render(
+      <McpToolTree
+        servers={[{ ...server('alpha'), status: 'stale' }]}
+        catalog={[tool('alpha')]}
+        granted={[]}
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByText('Not synced recently')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('mcp:alpha:use'));
+    expect(onChange).toHaveBeenCalledWith(['mcp:alpha:issues.list:use']);
+  });
 });
 
 describe('McpToolTree with an Integration server', () => {

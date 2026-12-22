@@ -39,8 +39,10 @@ type mockRepository struct {
 	lostInstances []string
 	// failureCodes holds the run_error code each MarkRunFailed carried in its context.
 	failureCodes map[string]string
-	agentTypes   map[string]*AgentType
-	slugIndex    map[string]*AgentType // tenantID+":"+slug → AgentType
+	// runModels holds the model each run was started with.
+	runModels  map[string]string
+	agentTypes map[string]*AgentType
+	slugIndex  map[string]*AgentType // tenantID+":"+slug → AgentType
 	// deleted holds soft-deleted agent types. They leave agentTypes and slugIndex.
 	deleted map[string]*AgentType
 	runs    map[string]*Run
@@ -613,7 +615,7 @@ func (m *mockRepository) SetRunEnvironment(_ context.Context, runID string, envi
 	return nil
 }
 
-func (m *mockRepository) InitRunAgentConfig(_ context.Context, runID, digest string) error {
+func (m *mockRepository) InitRunAgentConfig(_ context.Context, runID, digest, model string) error {
 	if m.initRunAgentConfigErr != nil {
 		return m.initRunAgentConfigErr
 	}
@@ -622,10 +624,23 @@ func (m *mockRepository) InitRunAgentConfig(_ context.Context, runID, digest str
 	if r, ok := m.runs[runID]; ok && r.AgentConfig == nil {
 		r.AgentConfig = &digest
 	}
+	if m.runModels[runID] == "" {
+		m.setRunModelLocked(runID, model)
+	}
 	return nil
 }
 
-func (m *mockRepository) SetRunAgentConfig(_ context.Context, runID, digest string, skills json.RawMessage) error {
+func (m *mockRepository) setRunModelLocked(runID, model string) {
+	if _, ok := m.runs[runID]; !ok || model == "" {
+		return
+	}
+	if m.runModels == nil {
+		m.runModels = map[string]string{}
+	}
+	m.runModels[runID] = model
+}
+
+func (m *mockRepository) SetRunAgentConfig(_ context.Context, runID, digest, model string, skills json.RawMessage) error {
 	if m.setRunAgentConfigErr != nil {
 		return m.setRunAgentConfigErr
 	}
@@ -634,7 +649,21 @@ func (m *mockRepository) SetRunAgentConfig(_ context.Context, runID, digest stri
 	if r, ok := m.runs[runID]; ok {
 		r.AgentConfig, r.Skills = &digest, skills
 	}
+	m.setRunModelLocked(runID, model)
 	return nil
+}
+
+func (m *mockRepository) ListOpenRunModels(_ context.Context, agentTypeID string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var models []string
+	for id, model := range m.runModels {
+		if r, ok := m.runs[id]; ok && r.AgentTypeID == agentTypeID && !r.State.Terminal() && !slices.Contains(models, model) {
+			models = append(models, model)
+		}
+	}
+	slices.Sort(models)
+	return models, nil
 }
 
 func (m *mockRepository) SetRunDelegationJTI(_ context.Context, runID, jti string) error {

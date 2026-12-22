@@ -72,6 +72,8 @@ type SourceStore interface {
 	GetSourceByName(ctx context.Context, tenantID, name string) (*WebhookSource, error)
 	// ListDeclaredSources returns the tenant's sources projected from a resource.
 	ListDeclaredSources(ctx context.Context, tenantID string) ([]declarative.Declared, error)
+	// UpdateSource writes the source only while its updated_at is
+	// s.UpdatedAt, and returns ErrSourceConflict otherwise.
 	UpdateSource(ctx context.Context, s *WebhookSource) error
 	DeleteSource(ctx context.Context, tenantID, id string) error
 
@@ -131,6 +133,10 @@ type TriggerStore interface {
 	// back the stale enabled/auto_paused_at it read at the start of the request
 	// and silently revert a concurrent auto-pause. writeRouting gates the
 	// routing rows on the same reasoning.
+	//
+	// It writes only while the row's updated_at is t.UpdatedAt, and returns
+	// ErrTriggerConflict otherwise, as UpdateTriggerGrant and
+	// UpdateDeclaredTrigger do.
 	UpdateTrigger(ctx context.Context, t *Trigger, writeEnablement, writeRouting bool) error
 	// UpdateTriggerGrant is UpdateTrigger for an edit that replaced the
 	// trigger's grant: it writes only while the stored grant is still

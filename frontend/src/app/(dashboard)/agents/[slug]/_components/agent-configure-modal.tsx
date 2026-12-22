@@ -47,6 +47,7 @@ import { managedInGit as isManagedInGit, repositoryUrl } from '@keelgate/lib/dec
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
 import { BUNDLES_WRITE_SCOPE } from '../../../skills/_types';
 import { AgentSkillsSection } from '../../_components/agent-skills-section';
+import { ModelsFailed } from '../../_components/motif/models-failed';
 import { CONFIG_SECTIONS, ConfigurationRail } from './configuration-rail';
 import { useAgentConfiguration } from '../_hooks/use-agent-configuration';
 import { isFactSection, ReadOnlyConfig } from './read-only-config';
@@ -341,12 +342,17 @@ function ConfigureBody({
                       Model
                     </Text>
                     <Stack grow />
-                    <Text as="span" size="micro" color="subtle">
-                      {cfg.models.length} enabled by your platform
-                    </Text>
+                    {!cfg.modelsError && (
+                      <Text as="span" size="micro" color="subtle">
+                        {cfg.models.length} enabled by your platform
+                      </Text>
+                    )}
                   </Stack>
                   {cfg.modelsError && (
-                    <Alert variant="error">Models failed to load: {cfg.modelsError}</Alert>
+                    <ModelsFailed
+                      message={cfg.modelsError}
+                      onRetry={() => void cfg.reloadModels()}
+                    />
                   )}
                   <ModelPicker
                     models={modelOptions}

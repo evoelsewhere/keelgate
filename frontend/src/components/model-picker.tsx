@@ -3,19 +3,9 @@
 /** @tier 2 — keelgate-domain-aware: governed model selection (family groups, pricing, threshold search). Used by: agents builder, agents configuration, model-gateway routes (planned). */
 
 import { useMemo, useState } from 'react';
-import {
-  Card,
-  CardContent,
-  Icon,
-  Input,
-  RadioGroup,
-  RadioGroupItem,
-  Stack,
-  StatusDot,
-  Text,
-  SectionLabel,
-} from '@keelgate/hades';
+import { Input, RadioGroup, RadioGroupItem, Stack, Text, SectionLabel } from '@keelgate/hades';
 import type { ModelObject } from '@keelgate/shared/api';
+import { OptionRow } from './option-row';
 
 function formatPrice(pricing?: {
   effective_input_cost_per_1m?: number;
@@ -29,8 +19,13 @@ function formatPrice(pricing?: {
   return `$${f(inp)} / $${f(out)} · Mtok`;
 }
 
-// From this many models up the list gets a filter box, as the chat page's agent picker does.
+// A list longer than this gets a filter box.
 const MODEL_SEARCH_THRESHOLD = 8;
+
+/** The vendors' own spelling; another family gets a capital letter. */
+const VENDORS: Record<string, string> = { openai: 'OpenAI', deepseek: 'DeepSeek' };
+const vendorName = (family: string) =>
+  VENDORS[family] ?? `${family.charAt(0).toUpperCase()}${family.slice(1)}`;
 
 export function ModelPicker({
   models,
@@ -68,7 +63,7 @@ export function ModelPicker({
 
   return (
     <Stack gap="cozy">
-      {models.length >= MODEL_SEARCH_THRESHOLD && (
+      {models.length > MODEL_SEARCH_THRESHOLD && (
         <Input
           value={modelSearch}
           onChange={(e) => setModelSearch(e.target.value)}
@@ -82,7 +77,7 @@ export function ModelPicker({
         <Stack gap="cozy">
           {modelFamilies.map(([family, familyModels]) => (
             <Stack key={family} gap="snug">
-              <SectionLabel>{family}</SectionLabel>
+              <SectionLabel>{vendorName(family)}</SectionLabel>
               <ModelRows
                 models={familyModels}
                 selectedId={value}
@@ -115,55 +110,21 @@ function ModelRows({
 }) {
   return (
     <Stack gap="snug">
-      {models.map((m) => {
-        const selected = selectedId === m.id;
-        const price = formatPrice(m.pricing);
-        return (
-          <Card
-            key={m.id}
-            interactive={!disabled}
-            selected={selected}
-            onClick={disabled ? undefined : () => onSelect(m.id)}
-          >
-            <CardContent padded compact>
-              <Stack direction="horizontal" align="center" gap="cozy">
-                <Icon
-                  name="cpu"
-                  size="sm"
-                  color="muted"
-                  container
-                  containerVariant="surface-subtle"
-                  label=""
-                />
-                <Stack grow gap="tight">
-                  <Stack direction="horizontal" align="center" gap="snug">
-                    <Text as="span" size="supporting" weight="heavy">
-                      {m.display_name || m.id}
-                    </Text>
-                    <StatusDot size="sm" status={m.family === 'anthropic' ? 'accent' : 'idle'} />
-                    <Text as="span" size="micro" color="subtle">
-                      {m.owned_by}
-                    </Text>
-                  </Stack>
-                  <Text as="span" size="micro" mono color="subtle">
-                    {m.id}
-                  </Text>
-                </Stack>
-                {price && (
-                  <Text as="span" size="micro" mono color="subtle">
-                    {price}
-                  </Text>
-                )}
-                <RadioGroupItem
-                  value={m.id}
-                  aria-label={m.display_name || m.id}
-                  disabled={disabled}
-                />
-              </Stack>
-            </CardContent>
-          </Card>
-        );
-      })}
+      {models.map((m) => (
+        <OptionRow
+          key={m.id}
+          title={m.display_name || m.id}
+          detail={`${m.owned_by} · ${m.id}`}
+          meta={formatPrice(m.pricing) ?? undefined}
+          selected={selectedId === m.id}
+          disabled={disabled}
+          onSelect={() => onSelect(m.id)}
+          unavailable={m.status === 'unavailable' ? 'Not reachable' : undefined}
+          control={
+            <RadioGroupItem value={m.id} aria-label={m.display_name || m.id} disabled={disabled} />
+          }
+        />
+      ))}
     </Stack>
   );
 }

@@ -18,11 +18,32 @@ describe('ModelPicker filter', () => {
       owned_by: 'bedrock',
     })) as ModelObject[];
 
-  it('shows the filter from 8 models up, as the agent picker does', () => {
-    const { rerender } = render(<ModelPicker models={many(7)} value="m-0" onChange={vi.fn()} />);
+  it('shows the filter only when there are more than 8 models', () => {
+    const { rerender } = render(<ModelPicker models={many(8)} value="m-0" onChange={vi.fn()} />);
     expect(screen.queryByLabelText('Filter models')).toBeNull();
-    rerender(<ModelPicker models={many(8)} value="m-0" onChange={vi.fn()} />);
+    rerender(<ModelPicker models={many(9)} value="m-0" onChange={vi.fn()} />);
     expect(screen.getByLabelText('Filter models')).toBeInTheDocument();
+  });
+});
+
+describe('ModelPicker rows', () => {
+  it('names the vendor in sentence case and chooses a model from its row', () => {
+    const onChange = vi.fn();
+    render(<ModelPicker models={MODELS} value="m-1" onChange={onChange} />);
+    expect(screen.getByText('Anthropic')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('bedrock · m-2'));
+    expect(onChange).toHaveBeenCalledWith('m-2');
+  });
+
+  it('says that a model is not reachable', () => {
+    render(
+      <ModelPicker
+        models={[{ ...MODELS[0]!, status: 'unavailable' }]}
+        value="m-1"
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Not reachable')).toBeInTheDocument();
   });
 });
 

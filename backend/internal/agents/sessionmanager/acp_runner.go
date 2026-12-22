@@ -876,8 +876,18 @@ func (r *acpRunner) SessionID() string {
 	return string(r.sessionID)
 }
 
-// TakeText hands over the text streamed so far; see Runner.
-func (r *acpRunner) TakeText() string { return r.tr.text.take() }
+// RecordText emits the text streamed so far; see Runner.
+func (r *acpRunner) RecordText() <-chan struct{} {
+	var pushed chan struct{}
+	r.tr.recordText(func(text string) {
+		if ev, err := newEvent(EventTypeTextBlock, TextBlockPayload{Content: text}); err == nil {
+			pushed = make(chan struct{})
+			ev.pushed = pushed
+			r.out.push(ev)
+		}
+	})
+	return pushed
+}
 
 // NewResumeRunner returns an unstarted runner that resumes this session, or nil
 // if no session was opened.

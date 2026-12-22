@@ -755,8 +755,8 @@ func TestClaudeProfile_TakenTextIsNotAnEmptyResponse(t *testing.T) {
 	r := startACP(t, a, testClaudeProfile(), nil)
 	prompt(t, r, "go")
 	nextACPEvent(t, r)
-	if got := r.TakeText(); got != "Everything so far." {
-		t.Fatalf("TakeText = %q", got)
+	if got := recordedText(t, r); got != "Everything so far." {
+		t.Fatalf("recorded text = %q", got)
 	}
 	close(release)
 	if types := typesOf(eventsUntilStop(t, r)); slices.Contains(types, EventTypeRunError) {

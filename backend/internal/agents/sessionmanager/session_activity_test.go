@@ -26,7 +26,7 @@ type scriptRunner struct {
 	mu      sync.Mutex
 	sendErr error
 	sent    []string
-	partial string // text the turn has streamed, for TakeText
+	partial string // text the turn has streamed, for RecordText
 	// survives makes Interrupt leave the process running, as Codex and OpenCode do.
 	survives bool
 	resume   *scriptRunner
@@ -58,12 +58,20 @@ func (r *scriptRunner) Start(ctx context.Context, _ string) error {
 }
 func (r *scriptRunner) SendToolResult(context.Context, string, string) error { return nil }
 func (r *scriptRunner) Events() <-chan Event                                 { return r.events }
-func (r *scriptRunner) TakeText() string {
+func (r *scriptRunner) RecordText() <-chan struct{} {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	t := r.partial
+	if r.partial == "" {
+		return nil
+	}
+	ev, err := newEvent(EventTypeTextBlock, TextBlockPayload{Content: r.partial})
+	if err != nil {
+		return nil
+	}
+	ev.pushed = make(chan struct{})
 	r.partial = ""
-	return t
+	r.events <- ev
+	return ev.pushed
 }
 func (r *scriptRunner) SessionID() string { return "sess-1" }
 func (r *scriptRunner) Send(_ context.Context, text string) error {

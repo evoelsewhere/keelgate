@@ -2,7 +2,8 @@
 
 /** @tier 3 — agents-scoped motif: shared between the builder wizard and the detail Configuration tab. */
 
-import { Grid, RadioCard, RadioGroup } from '@keelgate/hades';
+import { RadioGroup, RadioGroupItem, Stack } from '@keelgate/hades';
+import { OptionRow } from '@keelgate/components';
 import { AGENT_FRAMEWORKS, FRAMEWORK_LABELS } from '@keelgate/shared/agent-frameworks';
 import type { AgentFramework } from '@keelgate/shared/api';
 
@@ -24,20 +25,19 @@ export function FrameworkCards({
       onValueChange={(v) => onChange(v as AgentFramework)}
       aria-label="Framework"
     >
-      <Grid cols={{ base: 1, sm: 2, lg: 3 }} gap="cozy">
+      <Stack gap="snug">
         {AGENT_FRAMEWORKS.map((f) => (
-          <RadioCard
+          <OptionRow
             key={f.id}
-            value={f.id}
-            selected={value === f.id}
-            onSelect={(v) => onChange(v as AgentFramework)}
-            icon="square-terminal"
             title={f.label}
-            description={f.description}
+            detail={f.description}
+            selected={value === f.id}
             disabled={disabled}
+            onSelect={() => onChange(f.id)}
+            control={<RadioGroupItem value={f.id} aria-label={f.label} disabled={disabled} />}
           />
         ))}
-      </Grid>
+      </Stack>
     </RadioGroup>
   );
 }

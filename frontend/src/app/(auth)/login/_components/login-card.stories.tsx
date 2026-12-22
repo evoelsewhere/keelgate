@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { expect, userEvent, within } from 'storybook/test';
 import { mockApi } from '@keelgate/storybook/mock-api';
-import { AlreadySignedIn } from './already-signed-in';
 import { LoginCard } from './login-card';
 
 /** The sign-in screen, centred on the page the way the auth layout does it. */
@@ -88,10 +87,4 @@ export const AccessDenied: Story = {
       'Access was denied by your identity provider. Try again, or ask your admin for access.',
     next: '/',
   },
-};
-
-/** Shown instead of the card when the visitor already has a session. */
-export const AlreadySignedInCard: Story = {
-  name: 'Already signed in',
-  render: () => <AlreadySignedIn />,
 };

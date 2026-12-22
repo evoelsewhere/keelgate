@@ -39,9 +39,6 @@ func TestActivityEventTypes_Persistence(t *testing.T) {
 		if !durableEventType(typ) {
 			t.Errorf("%s should be recorded in run_events", typ)
 		}
-		if replayOnlyEventType(typ) {
-			t.Errorf("%s should reach live subscribers", typ)
-		}
 	}
 	if durableEventType("tool_progress") {
 		t.Error("tool_progress is a heartbeat and must not be recorded")

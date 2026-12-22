@@ -3,6 +3,7 @@ package triggers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -229,11 +230,27 @@ func (s *SourceService) present(src *WebhookSource) *WebhookSource {
 	return &cp
 }
 
+// editAttempts is how often an edit is applied to a row that changed under it
+// before the caller is told of the conflict.
+const editAttempts = 3
+
 // UpdateSource toggles enablement, replaces a generic source's attribution and
-// optionally rotates the signing secret. A source of an issued-secret provider
+// optionally rotates the signing secret. An edit that lands on a row changed
+// since it was read is applied again to the new row, permission checks
+// included, so that it keeps what the other write stored. A source of an issued-secret provider
 // that has no secret yet takes its first one without rotate_secret; once a
 // secret is set, a change needs rotate_secret.
 func (s *SourceService) UpdateSource(ctx context.Context, tenantID, id string, req UpdateSourceRequest) (*SourceResponse, error) {
+	for attempt := 1; ; attempt++ {
+		resp, err := s.updateSource(ctx, tenantID, id, req)
+		if !errors.Is(err, ErrSourceConflict) || attempt == editAttempts {
+			return resp, err
+		}
+	}
+}
+
+// updateSource is one attempt at an edit.
+func (s *SourceService) updateSource(ctx context.Context, tenantID, id string, req UpdateSourceRequest) (*SourceResponse, error) {
 	src, err := s.repo.GetSource(ctx, tenantID, id)
 	if err != nil {
 		return nil, err

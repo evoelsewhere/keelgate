@@ -258,6 +258,8 @@ The SSE `id` field allows browsers to send `Last-Event-ID` on reconnect. `keelga
 
 **Lifetime.** A stream ends when the reader's token expires, within one heartbeat of its revocation, and 60 minutes after it opened. It starts with `retry: 1000`, so a browser reconnects after one second, and a `: open` comment, and sends `: keepalive` every 30 seconds, so a quiet run's stream is not cut by an idle timeout on the way. These are the rules of the [runs list stream](2026-11-25-runs-list-live-stream.md). The browser reconnects by itself, with the session's current token.
 
+**Recorded text.** A `text_block` is the text of a paragraph before a tool call, or before a message that arrives in the middle of it. It was recorded and withheld from live streams, so a stream that had lost a `text_delta` could not repair the paragraph. It is now sent live too, and the chat page shows it in place of the pieces. A session-manager that records it for a message sends it through its event queue, behind the pieces it replaces, and delivers the message after that.
+
 **Order.** A reader resumes from the last id it got, so a stream must get recorded events in the order of their sequence numbers. Two of them written at once could be sent the other way round, and a reader that dropped in between lost the earlier one. `keelgate-agents` holds a lock per run while it stores a recorded event and sends it. The lock is in the process, like the subscribers: it assumes one replica.
 
 **Event types.** `keelgate-agents` writes the type into the stream's `event:` line, so a pushed type with a line break could forge other events. A type is 1 to 64 characters of `a` to `z`, `0` to `9` and `_`. Any other is refused with a 400. The list of types stays open, so a session-manager can add one without a release of `keelgate-agents`.
@@ -272,4 +274,4 @@ The SSE `id` field allows browsers to send `Last-Event-ID` on reconnect. `keelga
 
 ---
 
-**Last Updated:** 2026-12-23 (Amendment 1: delivery, order, lifetime and event types)
+**Last Updated:** 2026-12-23 (Amendment 1: delivery, recorded text, order, lifetime and event types)

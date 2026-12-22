@@ -209,7 +209,11 @@ func (m *mockRepository) UpdateSource(_ context.Context, s *WebhookSource) error
 	if !ok {
 		return ErrSourceNotFound
 	}
+	if !prev.UpdatedAt.Equal(s.UpdatedAt) {
+		return ErrSourceConflict
+	}
 	cp := *s
+	cp.UpdatedAt = laterThan(prev.UpdatedAt)
 	// Mirrors the SQL: the date moves only when the stored secret changes, so
 	// an ordinary enable/disable cannot invalidate every older replay.
 	cp.SecretRotatedAt = prev.SecretRotatedAt
@@ -237,6 +241,15 @@ func (m *mockRepository) DeleteSource(_ context.Context, tenantID, id string) er
 		}
 	}
 	return nil
+}
+
+// laterThan is the time of a write after prev. Two writes within one tick of a
+// coarse clock must still differ.
+func laterThan(prev time.Time) time.Time {
+	if now := time.Now(); now.After(prev) {
+		return now
+	}
+	return prev.Add(time.Microsecond)
 }
 
 // openTenants accepts API writes in every tenant except the locked ones.
@@ -312,8 +325,11 @@ func (m *mockRepository) UpdateDeclaredTrigger(_ context.Context, t *Trigger) er
 	if !ok || stored.TenantID != t.TenantID {
 		return ErrTriggerNotFound
 	}
+	if !stored.UpdatedAt.Equal(t.UpdatedAt) {
+		return ErrTriggerConflict
+	}
 	cp := *t
-	cp.CreatedAt, cp.UpdatedAt = stored.CreatedAt, time.Now()
+	cp.CreatedAt, cp.UpdatedAt = stored.CreatedAt, laterThan(stored.UpdatedAt)
 	cp.ConsecutiveFailures, cp.AutoPausedAt = stored.ConsecutiveFailures, stored.AutoPausedAt
 	cp.SourceMissing = cp.Kind == KindWebhook && cp.SourceID == ""
 	if stored.AutoPausedAt != nil {
@@ -436,7 +452,17 @@ func (m *mockRepository) InTransaction(ctx context.Context, fn func(ctx context.
 	if m.txErr != nil {
 		return m.txErr
 	}
-	return fn(ctx)
+	m.mu.Lock()
+	deliveries, outcomes := len(m.deliveries), len(m.deliveryRuns)
+	m.mu.Unlock()
+	err := fn(ctx)
+	if err != nil {
+		// The rows fn inserted go with its transaction.
+		m.mu.Lock()
+		m.deliveries, m.deliveryRuns = m.deliveries[:deliveries], m.deliveryRuns[:outcomes]
+		m.mu.Unlock()
+	}
+	return err
 }
 
 // InSavepoint runs fn with no savepoint.
@@ -516,7 +542,11 @@ func (m *mockRepository) updateLocked(t *Trigger, writeEnablement, writeRouting,
 	if !ok {
 		return ErrTriggerNotFound
 	}
+	if !stored.UpdatedAt.Equal(t.UpdatedAt) {
+		return ErrTriggerConflict
+	}
 	cp := *t
+	cp.UpdatedAt = laterThan(stored.UpdatedAt)
 	if !writeGrant {
 		cp.GrantID = stored.GrantID
 	}
