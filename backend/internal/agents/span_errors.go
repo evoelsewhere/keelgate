@@ -9,6 +9,7 @@ var (
 	errSpanAuthorizeTriggerAttribution    = errors.New("authorize trigger attribution")
 	errSpanAuthorizeRunSources            = errors.New("authorize run sources")
 	errSpanAuthorizeRunEvent              = errors.New("authorize run event")
+	errSpanDeleteStaleAgentGrant          = errors.New("delete stale agent grant")
 	errSpanLinkRun                        = errors.New("link run")
 	errSpanCancelRunsForAgentType         = errors.New("cancel runs for agent type")
 	errSpanCountRunOutcomes               = errors.New("count run outcomes")

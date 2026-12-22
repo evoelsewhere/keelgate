@@ -4,13 +4,13 @@ Run Go commands from `backend/` with `GOMAXPROCS=4`. Each group starts with test
 
 ## 1. The lock and the edit
 
-- [ ] 1.1 Add tests: two edits at once, an edit with the policy service away, two edits in a row, an edit of an agent in `deleting`, and a rename with the policy service away. Verify that all but the last fail today
-- [ ] 1.2 Add `WithGrantLock` with a Postgres test that a second caller waits and that it does not wait for the agent lock
-- [ ] 1.3 Move the edit into the lock and write the grant before the row. Remove `reconcileGrantIfNeeded`. Answer 503 with its own code for the grant, and 409 for a deletion. Verify the tests of 1.1
+- [x] 1.1 Add tests: two edits at once, an edit with the policy service away, two edits in a row, an edit of an agent in `deleting`, and a rename with the policy service away. Verify that all but the last fail today
+- [x] 1.2 Add `WithGrantLock` with a Postgres test that a second caller waits and that it does not wait for the agent lock
+- [x] 1.3 Move the edit into the lock and write the grant before the row. Remove `reconcileGrantIfNeeded`. Answer 503 with its own code for the grant, and 409 for a deletion. Verify the tests of 1.1
 
 ## 2. The grant write
 
-- [ ] 2.1 Add a test for a failing delete of the old grant. Verify that it fails today, then return the errors
+- [x] 2.1 Add a test for a failing delete of the old grant. Verify that it fails today, then return the errors
 - [ ] 2.2 Add `syncGrant` and use it for environment edits, the startup pass and `ProvisionMissing`. Test that it reads the agent again and skips a deleted one
 - [ ] 2.3 Take the lock in the deletion and in the end of the provisioning. Test both orders of a creation and a deletion that overlap
 
