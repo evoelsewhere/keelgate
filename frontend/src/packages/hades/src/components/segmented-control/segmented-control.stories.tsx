@@ -9,8 +9,8 @@ import type { SegmentedControlOption } from './segmented-control';
 /**
  * SegmentedControl
  *
- * A row of filters that split one list, where only one is chosen at a time.
- * The chosen option is filled with the accent colour.
+ * A row of choices where only one holds at a time: filters that split one list, or views of it.
+ * The chosen option is an outlined surface.
  */
 const meta: Meta<typeof SegmentedControl> = {
   title: 'Hades/Molecules/SegmentedControl',
@@ -62,7 +62,7 @@ export const Options: Story = {
     <div className="max-w-5xl">
       <OptionTable
         title="Options"
-        note="Every sample is live. The chosen option keeps the same width as the others."
+        note="Every sample is live. An option keeps its width when it is chosen."
       >
         <Option name="label only" use="The plainest form: text options.">
           <Controlled
@@ -96,6 +96,36 @@ export const Options: Story = {
             ]}
           />
         </Option>
+        <Option name="hideLabel" use="Icon only. The label is the accessible name and the tooltip.">
+          <Controlled
+            label="View"
+            initial="cards"
+            options={[
+              {
+                value: 'cards',
+                label: 'Card view',
+                hideLabel: true,
+                icon: <Icon name="layout-grid" size="2xs" />,
+              },
+              {
+                value: 'list',
+                label: 'List view',
+                hideLabel: true,
+                icon: <Icon name="list" size="2xs" />,
+              },
+            ]}
+          />
+        </Option>
+        <Option name="mono" use="An identifier a person copies or types.">
+          <Controlled
+            label="Filter by resource"
+            initial="agents"
+            options={[
+              { value: 'agents', label: 'agents', mono: true, count: 6 },
+              { value: 'models', label: 'models', mono: true, count: 4 },
+            ]}
+          />
+        </Option>
         <Option
           name="two options"
           use="The smallest useful set. For one choice, use a toggle button."
@@ -112,4 +142,35 @@ export const Options: Story = {
       </OptionTable>
     </div>
   ),
+};
+
+/** Longer than the row: the control keeps one line, so put it in a box that scrolls. */
+export const LongText: Story = {
+  render: () => (
+    <div className="max-w-xs overflow-x-auto">
+      <Controlled
+        label="Filter by marketplace"
+        initial="all"
+        options={[
+          { value: 'all', label: 'All', count: 124 },
+          { value: 'a', label: 'example-organisation/engineering-handbook-skills', count: 48 },
+          { value: 'b', label: 'another-organisation/incident-response-skills', count: 12 },
+        ]}
+      />
+    </div>
+  ),
+};
+
+export const Phone: Story = {
+  render: () => (
+    <div className="overflow-x-auto">
+      <Controlled label="Filter runs by trigger" initial="all" options={RUN_FILTERS} />
+    </div>
+  ),
+  parameters: {
+    viewport: {
+      options: { phone: { name: 'Phone 375', styles: { width: '375px', height: '812px' } } },
+    },
+  },
+  globals: { viewport: { value: 'phone' } },
 };

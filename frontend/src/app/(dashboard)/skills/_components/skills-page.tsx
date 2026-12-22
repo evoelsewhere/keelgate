@@ -10,6 +10,7 @@ import {
   EmptyState,
   Icon,
   Input,
+  SegmentedControl,
   Stack,
   Tabs,
   TabsContent,
@@ -17,7 +18,7 @@ import {
   TabsTrigger,
   Text,
 } from '@keelgate/hades';
-import { FilterChip, PageHeader, ScrollRow, ViewToggle, type ViewMode } from '@keelgate/components';
+import { PageHeader, ScrollRow, ViewToggle, type ViewMode } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useHasScope } from '../../_components/permissions-provider';
 import { useBundlesContext } from '../_context/bundles-context';
@@ -141,29 +142,15 @@ function Browse({ allSkills }: { allSkills: number | null }) {
   const isDesktop = useSyncExternalStore(subscribeDesktop, getDesktop, getServerDesktop);
   const view: ViewMode = isDesktop ? preferredView : 'cards';
   const toggle = <ViewToggle viewMode={view} onToggle={setView} />;
+  // One choice among all skills, one Marketplace's and the favourites.
   const chips = [
-    {
-      key: 'all',
-      label: 'All',
-      count: allSkills,
-      active: !browse.favourites && !browse.marketplace,
-      select: () => selectChip(''),
-    },
-    ...marketplaces.map((m) => ({
-      key: m.slug,
-      label: m.repository,
-      count: m.skillCount,
-      active: !browse.favourites && browse.marketplace === m.slug,
-      select: () => selectChip(m.slug),
-    })),
-    {
-      key: 'favourites',
-      label: 'Favourites',
-      count: favourites.size,
-      active: browse.favourites,
-      select: () => selectChip(null),
-    },
-  ];
+    { value: 'all', label: 'All', count: allSkills },
+    ...marketplaces.map((m) => ({ value: m.slug, label: m.repository, count: m.skillCount })),
+    { value: 'favourites', label: 'Favourites', count: favourites.size },
+  ].map(({ count, ...chip }) => ({ ...chip, ...(count !== null && { count }) }));
+  const chip = browse.favourites ? 'favourites' : browse.marketplace || 'all';
+  const selectValue = (value: string) =>
+    selectChip(value === 'favourites' ? null : value === 'all' ? '' : value);
   // The search row and the table stay while a search matches nothing, to let it change.
   const searchable = total > 0 || !!browse.search;
 
@@ -175,20 +162,14 @@ function Browse({ allSkills }: { allSkills: number | null }) {
         justify="between"
         gap="snug"
       >
-        {/* The Marketplace chips wrap on a desktop; on a phone they are one row that scrolls, so
-            five chips do not stack into a column taller than the results' first screen. */}
+        {/* One row that scrolls in its own box, however many Marketplaces there are. */}
         <ScrollRow>
-          <Stack direction="horizontal" align="center" gap="snug" wrap={isDesktop}>
-            {chips.map((chip) => (
-              <FilterChip
-                key={chip.key}
-                label={chip.label}
-                count={chip.count}
-                active={chip.active}
-                onClick={chip.select}
-              />
-            ))}
-          </Stack>
+          <SegmentedControl
+            aria-label="Filter by Marketplace"
+            value={chip}
+            onChange={selectValue}
+            options={chips}
+          />
         </ScrollRow>
         <Stack shrink noWrap>
           <Text size="caption" color="subtle">

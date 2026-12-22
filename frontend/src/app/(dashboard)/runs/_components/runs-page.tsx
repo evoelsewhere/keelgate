@@ -17,6 +17,7 @@ import {
   EmptyState,
   Icon,
   NativeSelect,
+  SegmentedControl,
   Skeleton,
   Stack,
   Text,
@@ -24,10 +25,10 @@ import {
 } from '@keelgate/hades';
 import {
   AgentAvatar,
-  FilterChip,
   PageHeader,
   RunSourceChips,
   RunStateIcon,
+  ScrollRow,
   StarterMark,
   useIsWide,
 } from '@keelgate/components';
@@ -50,6 +51,7 @@ import {
   RUN_URL_KEYS,
   runFiltersFromUrl,
   runFiltersToUrl,
+  type QuickFilter,
   type RunFilters,
   type RunSourceFilter,
 } from '../_types';
@@ -406,17 +408,14 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
             ) : undefined
           }
           quickFilters={
-            <Stack direction="horizontal" gap="snug" wrap>
-              {QUICK_FILTERS.map((q) => (
-                <FilterChip
-                  key={q.value}
-                  label={q.label}
-                  count={null}
-                  active={filters.quick === q.value}
-                  onClick={() => setFilters((f) => ({ ...f, quick: q.value }))}
-                />
-              ))}
-            </Stack>
+            <ScrollRow>
+              <SegmentedControl
+                aria-label="Filter runs"
+                value={filters.quick}
+                onChange={(quick) => setFilters((f) => ({ ...f, quick: quick as QuickFilter }))}
+                options={QUICK_FILTERS.map(({ value, label }) => ({ value, label }))}
+              />
+            </ScrollRow>
           }
           toolbarActions={
             <Stack direction="horizontal" align="center" gap="snug" wrap>

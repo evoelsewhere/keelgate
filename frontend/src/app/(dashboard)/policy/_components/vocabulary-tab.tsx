@@ -11,16 +11,17 @@ import {
   Heading,
   Icon,
   Input,
+  SegmentedControl,
   Stack,
   Text,
 } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
 import {
-  FilterChip,
   PageHeader,
   RecordCard,
   RecordCardList,
   ScopeChip,
+  ScrollRow,
   useIsDesktop,
 } from '@keelgate/components';
 import type { ScopeEntryWithUsage } from '../_types';
@@ -174,26 +175,24 @@ export function VocabularyTab({ initialScopes, initialError }: VocabularyTabProp
         />
       </Stack>
 
-      {/* Filter chips */}
+      {/* Resource type filter */}
       <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-        <Stack direction="horizontal" align="center" gap="snug" wrap>
-          <FilterChip
-            label="All"
-            count={initialScopes.length}
-            active={activeFilter === 'all'}
-            onClick={() => setActiveFilter('all')}
+        <ScrollRow>
+          <SegmentedControl
+            aria-label="Filter by resource type"
+            value={activeFilter}
+            onChange={setActiveFilter}
+            options={[
+              { value: 'all', label: 'All', count: initialScopes.length },
+              ...resourceTypes.map(([type, count]) => ({
+                value: type,
+                label: type,
+                count,
+                mono: true,
+              })),
+            ]}
           />
-          {resourceTypes.map(([type, count]) => (
-            <FilterChip
-              key={type}
-              label={type}
-              count={count}
-              mono
-              active={activeFilter === type}
-              onClick={() => setActiveFilter(type)}
-            />
-          ))}
-        </Stack>
+        </ScrollRow>
         <Text size="caption" color="subtle" tabular>
           {filtered.length} of {initialScopes.length} scopes
         </Text>

@@ -54,10 +54,6 @@ export type { PermissionHintProps } from './permission-hint';
 export { ViewToggle } from './view-toggle';
 export type { ViewToggleProps, ViewMode } from './view-toggle';
 
-/** Pill filter button with a trailing count, for a row of filters above a card view. */
-export { FilterChip } from './filter-chip';
-export type { FilterChipProps } from './filter-chip';
-
 /** The limits of a budget as switchable rows, laid out like the agent builder's Guardrails. */
 export {
   BudgetLimitFields,

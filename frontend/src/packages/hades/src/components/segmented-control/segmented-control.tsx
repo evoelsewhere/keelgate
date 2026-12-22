@@ -5,20 +5,21 @@ import { TOUCH_HEIGHT } from '../../touch-target';
 
 /** @tier 1 — Zero keelgate domain knowledge. A row of mutually exclusive filters on one track. */
 
-/** The recessed track the options sit on. */
+/** The faint track the options sit on. */
 const segmentedControlVariants = cva([
   'inline-flex',
-  'gap-1',
+  // The track is as wide as its options, also in a box that scrolls them.
+  'w-max',
+  'gap-0.5',
   'rounded-md',
-  'border',
-  'border-border-subtle',
-  'bg-surface',
-  'p-[3px]',
+  'bg-foreground/[0.04]',
+  'p-0.5',
 ]);
 
 /**
- * One option on the track; `selected` fills it with the accent, like a primary button.
- * Its radius is the track's medium step minus border and padding, so it sits concentric.
+ * One option on the track; `selected` draws it as an outlined surface, so the accent fill stays
+ * with the primary action. Its radius is the track's less the padding, so it sits concentric.
+ * The weight does not change with the choice, so no option changes width.
  */
 const segmentedControlOptionVariants = cva(
   [
@@ -27,12 +28,14 @@ const segmentedControlOptionVariants = cva(
     TOUCH_HEIGHT,
     'cursor-pointer',
     'items-center',
+    'justify-center',
     'gap-1.5',
-    'rounded-[calc(var(--radius-md)_-_4px)]',
+    'whitespace-nowrap',
+    'rounded-[calc(var(--radius-md)_-_2px)]',
     'border-none',
-    'px-[11px]',
     'font-sans',
     'text-xs',
+    'font-medium',
     'transition-colors',
     'focus-visible:outline-2',
     'focus-visible:-outline-offset-2',
@@ -41,40 +44,33 @@ const segmentedControlOptionVariants = cva(
   {
     variants: {
       selected: {
-        true: 'bg-accent font-semibold text-accent-foreground',
-        false: 'bg-transparent font-medium text-muted hover:text-foreground',
+        true: 'bg-surface text-foreground shadow-[inset_0_0_0_1px_var(--color-border)]',
+        false: 'bg-transparent text-muted hover:text-foreground',
+      },
+      iconOnly: {
+        true: ['w-7', 'px-0', 'pointer-coarse:min-w-10'],
+        false: 'px-[11px]',
       },
     },
-    defaultVariants: { selected: false },
+    defaultVariants: { selected: false, iconOnly: false },
   },
 );
 
-/** The trailing count. Monospaced so numbers align down the row. */
-const segmentedControlCountVariants = cva([
-  'font-mono',
-  'text-[10px]',
-  'font-medium',
-  'text-subtle',
-]);
-
-/**
- * Reserves the width of the bold text with an invisible copy in `::after`, so an
- * item keeps the same width whether or not it is selected.
- */
-const reserveBold =
-  'inline-flex flex-col after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-text)]';
+/** The trailing count, in the label's font and dimmed. */
+const segmentedControlCountVariants = cva(['tabular-nums', 'text-subtle']);
 
 export interface SegmentedControlOption {
   /** Stable value passed to `onChange`. */
   value: string;
   /** Visible label. */
   label: string;
+  /** Draws only the icon; the label becomes the accessible name and the tooltip. */
+  hideLabel?: boolean;
+  /** Draws the label in the monospace font, for an identifier such as a resource type. */
+  mono?: boolean;
   /** Optional leading icon, e.g. `<Icon name="clock" size="2xs" />`. */
   icon?: React.ReactNode;
-  /**
-   * Optional trailing count. Monospaced and dimmed so the numbers align down a
-   * row of options without competing with the labels.
-   */
+  /** Optional trailing count, dimmed so it does not compete with the label. */
   count?: number | string;
 }
 
@@ -93,9 +89,8 @@ export interface SegmentedControlProps extends Omit<
 /**
  * SegmentedControl
  *
- * A row of mutually exclusive filters sharing one recessed track. Use when the
- * options partition a single list and their relative sizes matter — the counts
- * are part of the answer, not decoration.
+ * A row of mutually exclusive choices sharing one track: a filter over one list, or a view of it.
+ * The chosen option is an outlined surface.
  *
  * Prefer `Tabs` when the options swap between genuinely different views rather
  * than filtering one.
@@ -139,24 +134,13 @@ const SegmentedControl = React.forwardRef<HTMLDivElement, SegmentedControlProps>
             data-slot="segmented-control-option"
             data-state={selected ? 'active' : 'inactive'}
             onClick={() => onChange(o.value)}
-            className={cn(segmentedControlOptionVariants({ selected }))}
+            className={cn(segmentedControlOptionVariants({ selected, iconOnly: !!o.hideLabel }))}
+            {...(o.hideLabel && { 'aria-label': o.label, title: o.label })}
           >
             {o.icon}
-            <span data-text={o.label} className={cn(reserveBold, 'after:font-semibold')}>
-              {o.label}
-            </span>
-            {o.count !== undefined && (
-              <span
-                data-text={o.count}
-                className={cn(
-                  segmentedControlCountVariants(),
-                  reserveBold,
-                  'after:font-sans after:text-xs after:font-semibold after:tabular-nums',
-                  selected && 'font-sans text-xs font-semibold tabular-nums text-accent-foreground',
-                )}
-              >
-                {o.count}
-              </span>
+            {!o.hideLabel && <span className={cn(o.mono && 'font-mono')}>{o.label}</span>}
+            {!o.hideLabel && o.count !== undefined && (
+              <span className={cn(segmentedControlCountVariants())}>{o.count}</span>
             )}
           </button>
         );

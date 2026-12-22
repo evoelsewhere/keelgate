@@ -27,8 +27,8 @@ import {
 import type { IconName } from '@keelgate/hades';
 import {
   ClampedList,
-  FilterChip,
   IntegrationMark,
+  ScrollRow,
   SmartTable,
   ViewToggle,
   useIsDesktop,
@@ -225,6 +225,14 @@ export function McpServersPage({
     tenant: servers.filter((s) => !s.global).length,
   };
   const filters = Object.keys(FILTER_LABELS) as Filter[];
+  const accessFilter = (
+    <SegmentedControl
+      aria-label="Filter by access"
+      value={filter}
+      onChange={(v) => setFilter(v as Filter)}
+      options={filters.map((f) => ({ value: f, label: FILTER_LABELS[f], count: filterCounts[f] }))}
+    />
+  );
 
   return (
     <Stack gap="comfortable">
@@ -259,17 +267,7 @@ export function McpServersPage({
                 {isDesktop ? <ViewToggle viewMode={viewMode} onToggle={setViewMode} /> : null}
               </Stack>
 
-              <Stack direction="horizontal" align="center" gap="snug" wrap>
-                {filters.map((f) => (
-                  <FilterChip
-                    key={f}
-                    label={FILTER_LABELS[f]}
-                    count={filterCounts[f]}
-                    active={filter === f}
-                    onClick={() => setFilter(f)}
-                  />
-                ))}
-              </Stack>
+              <ScrollRow>{accessFilter}</ScrollRow>
 
               {filtered.length === 0 ? (
                 <EmptyState
@@ -301,18 +299,7 @@ export function McpServersPage({
               onOpen={open}
               query={query}
               onQueryChange={setQuery}
-              quickFilters={
-                <SegmentedControl
-                  aria-label="Filter by access"
-                  value={filter}
-                  onChange={(v) => setFilter(v as Filter)}
-                  options={filters.map((f) => ({
-                    value: f,
-                    label: FILTER_LABELS[f],
-                    count: filterCounts[f],
-                  }))}
-                />
-              }
+              quickFilters={accessFilter}
               toolbarActions={<ViewToggle viewMode={viewMode} onToggle={setViewMode} />}
             />
           )}

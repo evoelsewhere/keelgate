@@ -12,12 +12,13 @@ import {
   Grid,
   Icon,
   Input,
+  SegmentedControl,
   Stack,
   Text,
   EmptyState,
   ConfirmDialog,
 } from '@keelgate/hades';
-import { PageHeader, SmartTable, useIsDesktop } from '@keelgate/components';
+import { PageHeader, ScrollRow, SmartTable, useIsDesktop } from '@keelgate/components';
 import type { DataTableColumn, ScopeOption } from '@keelgate/components';
 import type {
   PATAttributionEntry,
@@ -49,7 +50,6 @@ import {
   ScopeChipList,
   scopeColumnFilter,
 } from '@keelgate/components';
-import { FilterChip } from '@keelgate/components';
 import { CreateGrantWizard } from './create-grant-wizard';
 import { GrantDetailModal } from './grant-detail-modal';
 import { GrantOwnerLink } from './grant-owner-link';
@@ -233,23 +233,21 @@ export function GrantsTab({
           </Stack>
 
           <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-            <Stack direction="horizontal" align="center" gap="snug" wrap>
-              <FilterChip
-                label="All"
-                count={grants.length}
-                active={typeFilter === 'all'}
-                onClick={() => setTypeFilter('all')}
+            <ScrollRow>
+              <SegmentedControl
+                aria-label="Filter by principal type"
+                value={typeFilter}
+                onChange={(value) => setTypeFilter(value as typeof typeFilter)}
+                options={[
+                  { value: 'all', label: 'All', count: grants.length },
+                  ...PRINCIPAL_TYPES.map((type) => ({
+                    value: type,
+                    label: principalLabel(type),
+                    count: typeCounts[type] ?? 0,
+                  })),
+                ]}
               />
-              {PRINCIPAL_TYPES.map((type) => (
-                <FilterChip
-                  key={type}
-                  label={principalLabel(type)}
-                  count={typeCounts[type] ?? 0}
-                  active={typeFilter === type}
-                  onClick={() => setTypeFilter(type)}
-                />
-              ))}
-            </Stack>
+            </ScrollRow>
             <Text size="caption" color="subtle">
               {filtered.length} shown, {total} total
             </Text>
