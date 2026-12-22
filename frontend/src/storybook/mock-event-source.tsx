@@ -9,7 +9,10 @@
 import * as React from 'react';
 import type { Decorator } from '@storybook/react';
 
-/** One SSE event: its name and the JSON body the server would send as `data`. */
+/**
+ * One SSE event: its name and the JSON body the server would send as `data`. An event named
+ * `error` stands for a dropped connection that the browser is still retrying.
+ */
 export interface MockStreamEvent {
   type: string;
   data: unknown;
@@ -47,6 +50,11 @@ function fakeEventSource(stream: MockStream) {
         for (const { type, data, id, delayMs } of events) {
           const send = () => {
             if (this.readyState === FakeEventSource.CLOSED) return;
+            if (type === 'error') {
+              this.readyState = FakeEventSource.CONNECTING;
+              this.onerror?.();
+              return;
+            }
             const event = new MessageEvent(type, { data: JSON.stringify(data), lastEventId: id });
             (this.listeners[type] ?? []).forEach((listener) => listener(event));
           };

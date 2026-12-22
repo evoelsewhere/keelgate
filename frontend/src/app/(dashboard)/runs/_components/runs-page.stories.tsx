@@ -18,7 +18,7 @@ import {
 } from './runs-mock-data';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 
-/** The Runs tab: every run the viewer can see as one line, newest first, kept live. */
+/** The Runs tab: how many runs wait, run and failed, and every run the viewer can see, kept live. */
 const meta: Meta<typeof RunsPage> = {
   title: 'Pages/Runs',
   component: RunsPage,
@@ -45,15 +45,34 @@ export const Senders: Story = {
   decorators: [dashboardPage(runsRoutes(buildRunsWithSenders())), quiet],
 };
 
-/** The Mine chip: runs the signed-in person created, and runs an integration's trigger started for them. */
-export const Mine: Story = {
+const at = (query: Record<string, string>) => ({
+  nextjs: { appDirectory: true, navigation: { pathname: '/runs', query } },
+});
+
+/** The Waiting figure is picked. */
+export const WaitingFilter: Story = {
+  decorators: [dashboardPage(runsRoutes(buildRuns())), quiet],
+  parameters: at({ quick: 'waiting' }),
+};
+
+/**
+ * Mine with Failed: the failed runs the signed-in person created, or that an integration's trigger
+ * started for them.
+ */
+export const MineAndFailed: Story = {
   decorators: [dashboardPage(runsRoutes(buildRunsWithSenders())), quiet],
-  parameters: {
-    nextjs: {
-      appDirectory: true,
-      navigation: { pathname: '/runs', query: { quick: 'mine' } },
-    },
-  },
+  parameters: at({ quick: 'failed', mine: 'true' }),
+};
+
+/** The run stats cannot be read: each figure shows a dash and still filters. */
+export const CountsUnavailable: Story = {
+  decorators: [
+    dashboardPage({
+      ...runsRoutes(buildRuns()),
+      'GET /api/agents/runs/stats': () => new Response(null, { status: 502 }),
+    }),
+    quiet,
+  ],
 };
 
 /** Two pages of runs, with Newer and Older below the list. */
@@ -80,11 +99,21 @@ export const AgentsLoadError: Story = {
   ],
 };
 
-/** A long agent name truncates in its badge, with the full name as its tooltip. */
-export const LongAgentName: Story = {
+/** A long agent name and a long title end in an ellipsis, with the full text as their tooltip. */
+export const LongNames: Story = {
   decorators: [
     dashboardPage({
-      ...runsRoutes(buildRuns()),
+      ...runsRoutes(
+        buildRuns().map((r, i) =>
+          i === 0
+            ? {
+                ...r,
+                summary:
+                  'Implementing KEEL-318: paginate the audit log endpoint, add the cursor to the API reference and backfill the index without locking the table',
+              }
+            : r,
+        ),
+      ),
       'GET /api/agents/types': {
         data: AGENT_TYPES.map((a) =>
           a.id === 'at_coder'
@@ -126,6 +155,14 @@ export const ReloadError: Story = {
 
 export const Loading: Story = {
   decorators: [dashboardPage(pendingRunsRoutes), quiet],
+};
+
+/** The live stream drops: the list stays, and a line says that updates stopped. */
+export const Reconnecting: Story = {
+  decorators: [
+    dashboardPage(runsRoutes(buildRuns())),
+    mockEventSource([{ type: 'error', data: {}, delayMs: 1500 }]),
+  ],
 };
 
 /** On the first page, a new run appears at the top, then starts and gets its title. */

@@ -15,7 +15,7 @@ import type { AnalyticsDays } from '../../_types';
 const STARTED_FOR_ME_LIMIT = 200;
 
 /** The Mine chip: every run I started, a superset of the integration-started runs counted here. */
-const MY_RUNS = `${APP_ROUTES.runs}?quick=mine`;
+const MY_RUNS = `${APP_ROUTES.runs}?mine=true`;
 
 type Count =
   { days: AnalyticsDays; runs: number; more: boolean } | { days: AnalyticsDays; failed: true };

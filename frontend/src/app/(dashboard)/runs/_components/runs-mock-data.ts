@@ -7,6 +7,7 @@
 import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
 import type { MockStreamEvent } from '@keelgate/storybook/mock-event-source';
 import type {
+  AgentRunStats,
   RunSender,
   RunSource,
   RunState,
@@ -231,6 +232,9 @@ function passes(r: RunWithAttribution, q: URLSearchParams): boolean {
   const text = q.get('q')?.toLowerCase();
   return (
     (!states || states.includes(r.state)) &&
+    (q.get('mine') !== 'true' ||
+      r.created_by === ME.id ||
+      r.started_by?.sender?.user_id === ME.id) &&
     (q.get('created_by') !== 'me' || r.created_by === ME.id) &&
     (q.get('started_by_user') !== 'me' || r.started_by?.sender?.user_id === ME.id) &&
     (!q.get('agent_type_id') || r.agent_type_id === q.get('agent_type_id')) &&
@@ -261,17 +265,56 @@ const failedRuns = (status: number) =>
     },
   );
 
-/** The run list route over `runs`. */
+const LIVE_STATES = ['pending', 'starting', 'active', 'completing'];
+
+/** The run stats of `runs`, as GET /api/v1/runs/stats counts them. */
+export function statsFor(runs: RunWithAttribution[], now = Date.now()): AgentRunStats {
+  const byState: AgentRunStats['current']['by_state'] = {};
+  for (const r of runs) byState[r.state] = (byState[r.state] ?? 0) + 1;
+  const live = runs.filter((r) => LIVE_STATES.includes(r.state));
+  const recentFailures = runs.filter(
+    (r) => r.state === 'failed' && now - Date.parse(r.completed_at ?? r.updated_at) < 86_400_000,
+  );
+  return {
+    total: runs.length,
+    triggered: runs.filter((r) => r.started_by).length,
+    completed: byState.completed ?? 0,
+    failed: recentFailures.length,
+    durations: {
+      median_ms: 0,
+      p95_ms: 0,
+      p99_ms: 0,
+      longest_ms: 0,
+      capped: false,
+      buckets: [],
+      overflow: 0,
+    },
+    current: {
+      total: runs.length,
+      by_state: byState,
+      live: live.length,
+      live_by_agent_type: {},
+      longest_live_ms: Math.max(
+        0,
+        ...live.map((r) => (r.started_at ? now - Date.parse(r.started_at) : 0)),
+      ),
+    },
+  };
+}
+
+/** The run list and run stats routes over `runs`. */
 export function runsRoutes(runs: RunWithAttribution[]): MockRoutes {
   return {
     'GET /api/agents/types': { data: AGENT_TYPES },
+    'GET /api/agents/runs/stats': { data: statsFor(runs) },
     'GET /api/agents/runs': (request: MockRequest) => runsPage(runs, request),
   };
 }
 
-/** A route that answers every run list request with `status`. */
+/** A route that answers every run list request with `status`; the counts still read. */
 export const failingRunsRoutes = (status: number): MockRoutes => ({
   'GET /api/agents/types': { data: AGENT_TYPES },
+  'GET /api/agents/runs/stats': { data: statsFor(buildRuns()) },
   'GET /api/agents/runs': () => failedRuns(status),
 });
 
@@ -288,6 +331,7 @@ export function failingReloadRoutes(runs: RunWithAttribution[]): MockRoutes {
 /** A run list route that never answers, for the loading state. */
 export const pendingRunsRoutes: MockRoutes = {
   'GET /api/agents/types': { data: AGENT_TYPES },
+  'GET /api/agents/runs/stats': () => new Promise(() => {}),
   'GET /api/agents/runs': () => new Promise(() => {}),
 };
 

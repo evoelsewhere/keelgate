@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '@keelgate/test-utils';
 import type { RunWithAttribution } from '@keelgate/shared/api';
 import type { RunsFeed } from '../_hooks/use-runs-feed';
+import type { RunCounts } from '../_hooks/use-run-counts';
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), search: '' }));
 vi.mock('next/navigation', () => ({
@@ -15,6 +16,8 @@ vi.mock('../../agents/_services/agents-api', () => ({
 }));
 const feed = vi.hoisted(() => ({ current: {} as RunsFeed }));
 vi.mock('../_hooks/use-runs-feed', () => ({ useRunsFeed: () => feed.current }));
+const counts = vi.hoisted(() => ({ current: {} as RunCounts }));
+vi.mock('../_hooks/use-run-counts', () => ({ useRunCounts: () => counts.current }));
 
 import { RunsPage } from './runs-page';
 
@@ -56,6 +59,31 @@ const withFeed = (over: Partial<RunsFeed> = {}) => {
   };
 };
 
+const STATS = {
+  total: 0,
+  triggered: 0,
+  completed: 0,
+  failed: 2,
+  durations: {
+    median_ms: 0,
+    p95_ms: 0,
+    p99_ms: 0,
+    longest_ms: 0,
+    capped: false,
+    buckets: [],
+    overflow: 0,
+  },
+  current: {
+    total: 148,
+    by_state: { idle: 3, failed: 9, budget_exhausted: 2 },
+    live: 4,
+    live_by_agent_type: {},
+    longest_live_ms: 0,
+  },
+};
+
+const figure = (name: RegExp) => screen.getByRole('button', { name });
+
 let replaceState: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
@@ -65,17 +93,17 @@ beforeEach(() => {
   replaceState.mockClear();
   nav.search = '';
   withFeed();
+  counts.current = { status: 'ready', stats: STATS };
 });
 
 describe('RunsPage', () => {
   it('offers Clear filters when the filters match nothing, and clearing resets them', () => {
+    nav.search = 'trigger_kind=webhook';
     renderWithProviders(<RunsPage />);
-    expect(screen.getByText('No runs yet')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Filter by source'), { target: { value: 'webhook' } });
     expect(screen.getByText('No runs match these filters')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByText('No runs yet')).toBeInTheDocument();
-    expect(screen.getByLabelText('Filter by source')).toHaveValue('');
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs');
   });
 
   it('shows a failed first page as an error with a retry', () => {
@@ -83,7 +111,7 @@ describe('RunsPage', () => {
     renderWithProviders(<RunsPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(feed.current.retry).toHaveBeenCalled();
-    expect(screen.getByText('Could not load runs')).toBeInTheDocument();
+    expect(screen.getByText('Runs did not load')).toBeInTheDocument();
   });
 
   it('keeps loaded rows under a reload error and marks live runs New', () => {
@@ -108,7 +136,7 @@ describe('RunsPage', () => {
     expect(screen.getByLabelText('Filter by source')).toHaveValue('webhook');
     expect(screen.getByPlaceholderText('Search runs…')).toHaveValue('flaky');
     // The unknown quick filter reads as All; the URL is left as it is until a filter changes.
-    expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument();
+    expect(figure(/^All runs/)).toHaveAttribute('aria-pressed', 'true');
     expect(replaceState).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Fix the flaky test'));
     expect(nav.push).toHaveBeenCalledWith(
@@ -117,6 +145,7 @@ describe('RunsPage', () => {
   });
 
   it('writes a filter change to the URL with a history replace', () => {
+    withFeed({ runs: [run] });
     renderWithProviders(<RunsPage />);
     expect(replaceState).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Filter by source'), { target: { value: 'event' } });
@@ -124,16 +153,9 @@ describe('RunsPage', () => {
     expect(nav.push).not.toHaveBeenCalled();
   });
 
-  it('offers Mine and no Started by me chip', () => {
-    renderWithProviders(<RunsPage />);
-    expect(screen.getByRole('button', { name: /^Mine/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Started by me/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Mine/ }));
-    expect(replaceState).toHaveBeenCalledWith(null, '', '/runs?quick=mine');
-  });
-
   it('keeps query params it does not own', () => {
     nav.search = 'agent=new';
+    withFeed({ runs: [run] });
     renderWithProviders(<RunsPage />);
     fireEvent.change(screen.getByLabelText('Filter by source'), { target: { value: 'event' } });
     expect(replaceState).toHaveBeenCalledWith(null, '', '/runs?agent=new&trigger_kind=event');
@@ -141,11 +163,83 @@ describe('RunsPage', () => {
 
   it('follows a link to bare /runs instead of putting the filters back', () => {
     nav.search = 'trigger_kind=webhook';
+    withFeed({ runs: [run] });
     const { rerender } = renderWithProviders(<RunsPage />);
     nav.search = '';
     rerender(<RunsPage />);
     expect(screen.getByLabelText('Filter by source')).toHaveValue('');
     expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  it('shows each figure from the run stats and filters the list by the one picked', () => {
+    withFeed({ runs: [run] });
+    renderWithProviders(<RunsPage />);
+    expect(figure(/^Waiting/)).toHaveTextContent('3');
+    expect(figure(/^Running/)).toHaveTextContent('4');
+    expect(figure(/^Failed/)).toHaveTextContent('11');
+    expect(figure(/^All runs/)).toHaveTextContent('148');
+    fireEvent.click(figure(/^Waiting/));
+    expect(figure(/^Waiting/)).toHaveAttribute('aria-pressed', 'true');
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs?quick=waiting');
+  });
+
+  it('removes the filter when the picked figure is activated again', () => {
+    nav.search = 'quick=waiting';
+    withFeed({ runs: [run] });
+    renderWithProviders(<RunsPage />);
+    fireEvent.click(figure(/^Waiting/));
+    expect(figure(/^All runs/)).toHaveAttribute('aria-pressed', 'true');
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs');
+  });
+
+  it('shows a dash for each figure that cannot be read, and still filters', () => {
+    counts.current = { status: 'unavailable', stats: null };
+    withFeed({ runs: [run] });
+    renderWithProviders(<RunsPage />);
+    expect(figure(/^Waiting/)).toHaveTextContent('–');
+    expect(figure(/^All runs/)).toHaveTextContent('–');
+    fireEvent.click(figure(/^Failed/));
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs?quick=failed');
+  });
+
+  it('limits to my runs together with a state', () => {
+    withFeed({ runs: [run] });
+    renderWithProviders(<RunsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mine' }));
+    fireEvent.click(figure(/^Failed/));
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs?quick=failed&mine=true');
+  });
+
+  it('reads an older quick=mine link as Mine', () => {
+    nav.search = 'quick=mine';
+    withFeed({ runs: [run] });
+    renderWithProviders(<RunsPage />);
+    expect(screen.getByRole('button', { name: 'Mine' })).toHaveAttribute('aria-pressed', 'true');
+    expect(figure(/^All runs/)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('clears every filter, the search too, when nothing matches', () => {
+    nav.search = 'quick=failed&mine=true&q=flaky';
+    renderWithProviders(<RunsPage />);
+    expect(screen.getByPlaceholderText('Search runs…')).toHaveValue('flaky');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs');
+    expect(screen.getByText('No runs yet')).toBeInTheDocument();
+  });
+
+  it('offers Start work, with no figures or filters, when there is no run', () => {
+    renderWithProviders(<RunsPage />);
+    expect(screen.getByText('Start work with an agent, or let a trigger start it.')).toBeVisible();
+    expect(screen.getAllByRole('link', { name: 'Start work' })).toHaveLength(2);
+    expect(screen.queryByRole('group', { name: 'Runs by state' })).toBeNull();
+    expect(screen.queryByPlaceholderText('Search runs…')).toBeNull();
+  });
+
+  it('names a run state in words and does not read the icon twice', () => {
+    withFeed({ runs: [{ ...run, state: 'budget_exhausted' }] });
+    renderWithProviders(<RunsPage />);
+    expect(screen.getByText('Stopped at budget')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Budget exhausted' })).toBeNull();
   });
 
   it('drops an agent from the URL that the viewer cannot read', async () => {
@@ -177,6 +271,6 @@ describe('RunsPage', () => {
   it('says when the live stream is reconnecting', () => {
     withFeed({ reconnecting: true });
     renderWithProviders(<RunsPage />);
-    expect(screen.getByText(/live stream dropped and is reconnecting/)).toBeInTheDocument();
+    expect(screen.getByText('Live updates stopped. Reconnecting.')).toBeInTheDocument();
   });
 });

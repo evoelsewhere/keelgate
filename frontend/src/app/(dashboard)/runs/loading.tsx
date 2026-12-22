@@ -1,6 +1,7 @@
-import { Card, CardContent, Skeleton, Stack } from '@keelgate/hades';
+import { Card, CardContent, MetricStrip, Skeleton, Stack } from '@keelgate/hades';
+import { QUICK_FILTERS } from './_types';
 
-/** Stands in for the Runs page header and its first rows while the route loads. */
+/** Stands in for the Runs page header, its figures and its first rows while the route loads. */
 export default function RunsLoading() {
   return (
     <Stack gap="comfortable">
@@ -11,11 +12,23 @@ export default function RunsLoading() {
         </Stack>
         <Skeleton shape="block" width="quarter" size="sm" />
       </Stack>
+      <MetricStrip
+        aria-label="Runs by state"
+        loading
+        metrics={QUICK_FILTERS.map(({ value, label }) => ({
+          id: value,
+          label,
+          value: null,
+          ...((value === 'waiting' || value === 'active') && { hint: ' ' }),
+        }))}
+      />
       <Card column>
         <CardContent padded>
-          <Stack gap="cozy">
+          <Stack gap="none">
             {Array.from({ length: 8 }, (_, i) => (
-              <Skeleton key={i} shape="block" width="full" size="lg" />
+              <Stack key={i} justify="center" style={{ height: 44 }}>
+                <Skeleton shape="block" width="full" size="md" />
+              </Stack>
             ))}
           </Stack>
         </CardContent>

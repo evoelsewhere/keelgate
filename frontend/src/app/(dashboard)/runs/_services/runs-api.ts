@@ -1,8 +1,8 @@
-// Client-side calls to the run list BFF routes. Never calls keelgate-agents directly.
+// Client-side calls to the run list and run stats BFF routes. Never calls keelgate-agents directly.
 
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
-import type { RunsPageResponse } from '@keelgate/shared/api';
+import type { AgentRunStats, RunsPageResponse } from '@keelgate/shared/api';
 import type { FeedPage } from '../_lib/runs-feed';
 
 /** One page of runs for the query. Returns the error as a sentence, never throws. */
@@ -24,6 +24,17 @@ export async function fetchRunsPage(
     return { page: { runs: body.data ?? [], nextCursor: body.next_cursor ?? null }, error: null };
   } catch {
     return { page: null, error: 'The server sent a response the page could not read.' };
+  }
+}
+
+/** The counts of the runs the viewer may read, or null when they cannot be read. */
+export async function fetchRunCounts(): Promise<AgentRunStats | null> {
+  try {
+    const res = await fetch(ApiRoute.runs.stats('24h'), { cache: 'no-store' });
+    if (!res.ok) return null;
+    return ((await res.json()) as { data: AgentRunStats | null }).data;
+  } catch {
+    return null;
   }
 }
 
