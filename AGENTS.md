@@ -20,6 +20,8 @@ The architecture overview is in [ARCHITECTURE.md](ARCHITECTURE.md), the binary a
 
 keelgate follows a **PRD → ADR → implementation** process for new features and significant changes: write a PRD (`docs/prd/`, from `docs/prd/template.md`) defining the problem and solution; then, once it's agreed, an ADR (`docs/adr/`, Context → Options → Decision → Consequences) capturing the technical approach and the "why"; then implement against the agreed docs, referencing them in commits and the PR. Bug fixes and minor changes skip the PRD/ADR. **An ADR before significant implementation is a hard rule**: architectural decisions are captured in an ADR the PR references, never inline in a PR.
 
+Changes to an existing feature are specified with [OpenSpec](https://github.com/Fission-AI/OpenSpec): `openspec/changes/<name>/` holds the proposal, the spec deltas, the design and the tasks, and `openspec/specs/` holds the agreed behavior once a change is archived. `openspec validate <name> --strict` must pass before the implementation starts. [`openspec/config.yaml`](openspec/config.yaml) holds this repository's rules for the artifacts.
+
 Setup, conventions, and the quality gate: [CONTRIBUTING.md](CONTRIBUTING.md#2-development-workflow).
 
 **The three questions are the spine of every architectural decision.** Be explicit about which one a change touches (_Who is this agent? What can it access? How does it connect?_) and how it preserves the others.

@@ -1,0 +1,33 @@
+schema: spec-driven
+
+context: |
+  Read AGENTS.md first. Its conventions bind every change. UI changes also follow DESIGN.md.
+  Name which of the three questions a change touches (who is this agent, what can it access, how does it connect) and
+  how it keeps the other two.
+  One change covers one feature. Start its name with the area: agents-, runs-, chat-, triggers-, model-gateway-.
+  A change proposal takes the place of a PRD. A change that makes an architectural decision also gets an ADR in docs/adr/.
+  Write artifacts in plain English. Describe behavior a user or a caller can observe, and leave file layouts to design.md.
+
+rules:
+  proposal:
+    - Give the evidence for each problem, such as a failing test, a request and its response, or a screenshot.
+    - Say what is out of scope.
+  specs:
+    - Give each requirement a scenario that a test can check.
+    - Cover the error, empty and permission-denied cases, not only the success case.
+  design:
+    - Skip design.md when the fix is local to one package.
+    - For UI changes, cover loading, empty, error and read-only states, light and dark themes, keyboard use, and the
+      widths 375, 768 and 1280.
+  tasks:
+    - Order the tasks so that the failing test comes before its fix.
+    - End with the checks to run and the docs to update.
+
+operations:
+  apply:
+    guidance:
+      - Tick a task only after its check passed.
+      - Return to the proposal when the code shows that the plan is wrong. Do not change the scope silently.
+  archive:
+    guidance:
+      - Archive only after the change is reviewed and its checks pass. Commit the archive with the code.

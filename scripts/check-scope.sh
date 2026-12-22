@@ -51,9 +51,9 @@ while IFS= read -r path; do
     # The check machinery: the Makefile, the tool pins and the scripts make check runs.
     Makefile | versions.hcl | .githooks/* | .gitignore | scripts/check-* | scripts/docs/*) every=$path ;;
     # docs-check reads every shell script for the make targets it names.
-    docs/* | tools/diagrams/* | scripts/* | *.md) docs=$path ;;
+    docs/* | openspec/* | tools/diagrams/* | scripts/* | *.md) docs=$path ;;
     # Only the always-run checks (check-versions, secrets) read these.
-    .github/* | .claude/* | tools/* | docker-bake*.hcl \
+    .github/* | .agents/* | .claude/* | tools/* | docker-bake*.hcl \
       | Dockerfile.* | .dockerignore | .env.example | .gitleaks.toml | .gitleaksignore | .mcp.json | LICENSE) ;;
     *) every=$path ;;
   esac
