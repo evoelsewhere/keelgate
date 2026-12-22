@@ -20,6 +20,11 @@ describe('needsAttention', () => {
     expect(needsAttention(makeTrigger({ enabled: false }))).toBe(false);
     expect(needsAttention(makeTrigger())).toBe(false);
   });
+
+  it('flags a trigger whose source is gone, on or off', () => {
+    expect(needsAttention(makeTrigger({ sourceMissing: true }))).toBe(true);
+    expect(needsAttention(makeTrigger({ sourceMissing: true, enabled: false }))).toBe(true);
+  });
 });
 
 describe('successRate', () => {

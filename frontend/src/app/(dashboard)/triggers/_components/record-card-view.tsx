@@ -40,6 +40,12 @@ interface RecordCardViewProps<T> {
   quickFilters?: ReactNode;
   /** Actions such as New trigger, rendered beside the filters. */
   toolbarActions?: ReactNode;
+  /** A filter the caller holds is narrowing the items. */
+  filtered?: boolean;
+  /** What the list says when a caller's filter leaves nothing. */
+  filteredEmptyMessage?: string;
+  /** Clears the caller's filters. "Clear filters" calls it after clearing the search. */
+  onClearFilters?: () => void;
   more?: RecordCardMore;
 }
 
@@ -54,6 +60,9 @@ export function RecordCardView<T>({
   emptyIcon,
   quickFilters,
   toolbarActions,
+  filtered = false,
+  filteredEmptyMessage = 'Nothing matches',
+  onClearFilters,
   more,
 }: RecordCardViewProps<T>) {
   const [query, setQuery] = useState('');
@@ -66,6 +75,19 @@ export function RecordCardView<T>({
   const visible = matches.slice(0, shown);
   const hidden = matches.length - visible.length;
   const canLoadServerPage = hidden === 0 && more?.hasMore === true && more.onLoadMore !== undefined;
+  const clearButton = (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={() => {
+        setQuery('');
+        setShown(PAGE);
+        onClearFilters?.();
+      }}
+    >
+      Clear filters
+    </Button>
+  );
 
   return (
     <Stack gap="snug">
@@ -87,13 +109,21 @@ export function RecordCardView<T>({
         </Stack>
       )}
 
-      {items.length === 0 ? (
+      {items.length === 0 && filtered ? (
+        <EmptyState
+          icon="search-x"
+          title={filteredEmptyMessage}
+          description="Try a different filter."
+          action={onClearFilters === undefined ? undefined : clearButton}
+        />
+      ) : items.length === 0 ? (
         <EmptyState icon={emptyIcon} title={emptyMessage} description="Nothing to show here yet." />
       ) : matches.length === 0 ? (
         <EmptyState
           icon="search"
           title="No matches"
           description={`No ${noun} match "${query.trim()}".`}
+          action={clearButton}
         />
       ) : (
         <RecordCardList>

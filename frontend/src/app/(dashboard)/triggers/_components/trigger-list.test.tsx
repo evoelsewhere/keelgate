@@ -120,16 +120,85 @@ describe('pagination', () => {
   });
 });
 
-describe('auto-paused', () => {
-  it('says so on the row, because only the platform pausing it needs looking into', () => {
-    render(list({ triggers: [makeTrigger({ autoPausedAt: '2026-07-28T00:00:00Z' })] }));
-    expect(screen.getByText('Auto-paused')).toBeTruthy();
+describe('state', () => {
+  const fired = { ...makeTrigger().stats, lastFiredAt: '2026-07-28T00:00:00Z' };
+
+  it('names each row by one state, in words', () => {
+    render(
+      list({
+        triggers: [
+          makeTrigger({ id: 'a', name: 'a-working', stats: fired }),
+          makeTrigger({ id: 'b', name: 'b-new' }),
+          makeTrigger({ id: 'c', name: 'c-off', enabled: false, stats: fired }),
+          makeTrigger({ id: 'd', name: 'd-paused', autoPausedAt: '2026-07-28T00:00:00Z' }),
+        ],
+      }),
+    );
+    for (const word of ['Working', 'Never fired', 'Off', 'Paused after failures']) {
+      expect(screen.getByText(word)).toBeTruthy();
+    }
   });
 
-  it('says nothing extra for a trigger a person turned off', () => {
-    // The toggle already reports that one.
-    render(list({ triggers: [makeTrigger({ enabled: false })] }));
-    expect(screen.queryByText('Auto-paused')).toBeNull();
+  it('keeps a trigger working after a failure that a success followed, and counts it', () => {
+    const recovered = {
+      ...fired,
+      failed: 4,
+      buckets: [{ start: '', started: 1, failed: 4, other: 0 }],
+    };
+    render(list({ triggers: [makeTrigger({ stats: recovered })] }));
+    expect(screen.getByText('Working')).toBeTruthy();
+    expect(screen.getByText('4 failed')).toBeTruthy();
+  });
+
+  it('lists the triggers that need attention first, then by name', () => {
+    render(
+      list({
+        triggers: [
+          makeTrigger({ id: 'z', name: 'zeta', stats: fired }),
+          makeTrigger({ id: 'a', name: 'alpha', stats: fired }),
+          makeTrigger({ id: 'm', name: 'mid', consecutiveFailures: 2, stats: fired }),
+        ],
+      }),
+    );
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual([
+      'Open mid',
+      'Open alpha',
+      'Open zeta',
+    ]);
+  });
+
+  it('lets a column sort replace that order', () => {
+    render(
+      list({
+        triggers: [
+          makeTrigger({ id: 'a', name: 'alpha' }),
+          makeTrigger({ id: 'm', name: 'mid', consecutiveFailures: 2 }),
+        ],
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Trigger' }));
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows[0]?.getAttribute('aria-label')).toBe('Open alpha');
+  });
+});
+
+describe('filtered to nothing', () => {
+  it('says that nothing matches and offers to clear the filters', () => {
+    const onClearFilters = vi.fn();
+    render(list({ filtered: true, onClearFilters }));
+    expect(screen.getByText('No triggers match')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onClearFilters).toHaveBeenCalledOnce();
+  });
+
+  it('offers it on a phone too', () => {
+    mockViewport(false);
+    const onClearFilters = vi.fn();
+    render(list({ filtered: true, onClearFilters }));
+    expect(screen.getByText('No triggers match')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onClearFilters).toHaveBeenCalledOnce();
   });
 });
 
@@ -234,17 +303,19 @@ describe('on a narrow screen', () => {
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'f1' }));
   });
 
-  it('leads with the failure count and keeps the last fire time in the fields', () => {
-    render(list({ triggers: [failing] }));
-    expect(screen.getByText('3 failed')).toBeTruthy();
-    expect(screen.getByText('Last fired')).toBeTruthy();
+  it('puts the name and state first, then what it starts on and the agent', () => {
+    render(list({ triggers: [{ ...failing, consecutiveFailures: 2 }] }));
+    expect(screen.getByText('Failing')).toBeTruthy();
+    expect(screen.getByText('push')).toBeTruthy();
+    expect(screen.getByText('coder')).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Disable nightly-sync' })).toBeTruthy();
   });
 
   it('switches a trigger without opening it', () => {
     const onOpen = vi.fn();
     const onToggle = vi.fn();
     render(list({ triggers: [failing], onOpen, onToggle }));
-    fireEvent.click(screen.getByRole('button', { name: 'Disable nightly-sync' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Disable nightly-sync' }));
     expect(onToggle).toHaveBeenCalledTimes(1);
     expect(onOpen).not.toHaveBeenCalled();
   });

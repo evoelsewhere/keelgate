@@ -115,9 +115,10 @@ export function firedPerBucket(s: TriggerStatsRow): number[] {
 }
 
 /**
- * A trigger wants a person: auto-paused, or enabled and part-way to the pause.
- * A trigger someone turned off does not count.
+ * A trigger wants a person: its source is gone, the platform paused it, or it is
+ * enabled and part-way to the pause. A trigger someone turned off does not count
+ * for its failures.
  */
 export function needsAttention(t: TriggerRow): boolean {
-  return t.autoPausedAt !== null || (t.enabled && t.consecutiveFailures > 0);
+  return t.sourceMissing || t.autoPausedAt !== null || (t.enabled && t.consecutiveFailures > 0);
 }

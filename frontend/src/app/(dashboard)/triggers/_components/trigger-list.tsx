@@ -7,12 +7,12 @@
  * (kinds, trigger stats, admission state) that promotion would drag into
  * `src/components/`.
  *
- * The trigger list: one row per way work starts. A table from 768px up, stacked cards below.
+ * The trigger list: one row per way work starts, with its state in words. A table where the columns
+ * fit (see `useIsWide`), rows in one card below. Triggers that need attention come first.
  */
 
 import { useMemo } from 'react';
 import {
-  Button,
   DataTable,
   Icon,
   IconTile,
@@ -21,20 +21,20 @@ import {
   StatusDot,
   Text,
   Toggle,
-  Badge,
 } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
 import { consoleKindOf, KIND_ICON, relativeTime, runTargets, triggerToggleOpen } from '../_types';
 import type { ConsoleKind, SourceCategory, TriggerRow } from '../_types';
 import { chatEventLabel } from '../_lib/chat';
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '@keelgate/lib/pagination';
-import { firedPerBucket } from '../_types/stats';
+import { firedPerBucket, needsAttention } from '../_types/stats';
+import { triggerState } from '../_types/trigger-state';
+import type { TriggerState } from '../_types/trigger-state';
 import type { TriggerStatsWindow } from '@keelgate/shared/api';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { AgentAvatar, ManagedInGitBadge, PermissionHint, RecordCard } from '@keelgate/components';
 import { RecordCardView } from './record-card-view';
 import { useIsWide } from './use-is-wide';
-import { StatusChip } from './status-chip';
 
 // ── View-model type ───────────────────────────────────────────────────────────
 
@@ -56,6 +56,8 @@ interface TriggerDisplayRow extends TriggerRow {
   firesOnLabel: string;
   /** Chat command for a webhook trigger on a chat source, else the stored kind. */
   consoleKind: ConsoleKind;
+  /** The one word the trigger is in. */
+  state: TriggerState;
 }
 
 /** What this trigger fires on, in its own vocabulary. */
@@ -87,15 +89,74 @@ function targetLabel(row: TriggerRow): string {
     : row.agentSlug;
 }
 
-/** The flags a trigger carries, most urgent first: failures, source gone, auto-paused, managed in git. */
-function TriggerFlags({ row }: { row: TriggerDisplayRow }) {
+/** The trigger's state as a dot and a word; the tooltip says what the word leaves out. */
+function StateLabel({ state }: { state: TriggerState }) {
   return (
-    <>
-      {row.failures > 0 && <StatusChip status="error">{row.failures} failed</StatusChip>}
-      {row.sourceMissing && <StatusChip status="error">Source deleted</StatusChip>}
-      {row.autoPausedAt !== null && <StatusChip status="degraded">Auto-paused</StatusChip>}
-      {row.declared && <ManagedInGitBadge repository={row.repository} />}
-    </>
+    <Stack direction="horizontal" align="center" gap="snug" minWidth="none" title={state.detail}>
+      <StatusDot status={state.tone} size="sm" aria-hidden />
+      <Text as="span" size="supporting">
+        {state.label}
+      </Text>
+    </Stack>
+  );
+}
+
+/** What the trigger starts on: an event type or a cron expression in mono, else words. */
+function StartsOn({ row, size }: { row: TriggerDisplayRow; size: 'supporting' | 'caption' }) {
+  const mono =
+    row.consoleKind === 'scheduled'
+      ? row.scheduleConfig !== undefined
+      : (row.consoleKind === 'webhook' || row.consoleKind === 'event') && row.eventType !== '';
+  return (
+    <Text as="span" size={size} mono={mono} truncate title={row.firesOnLabel}>
+      {row.firesOnLabel}
+    </Text>
+  );
+}
+
+/** Who the trigger starts: a routed set of agents, or one agent. */
+function Target({ row, size }: { row: TriggerRow; size: 'supporting' | 'caption' }) {
+  return (
+    <Stack direction="horizontal" gap="snug" align="center" minWidth="none">
+      {row.routing !== null ? (
+        <Icon name="route" size="2xs" color="subtle" />
+      ) : (
+        <AgentAvatar slug={row.agentSlug} size={20} />
+      )}
+      <Text as="span" size={size} truncate title={targetLabel(row)}>
+        {targetLabel(row)}
+      </Text>
+    </Stack>
+  );
+}
+
+/** The on or off switch. A click or key on it is its own, not the row's. */
+function EnabledSwitch({
+  row,
+  rules,
+  onToggle,
+}: {
+  row: TriggerRow;
+  rules: ToggleRules;
+  onToggle: (t: TriggerRow) => void;
+}) {
+  const state = toggleState(row, rules);
+  return (
+    <Stack
+      direction="horizontal"
+      justify="end"
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <PermissionHint allowed={state.allowed} action={state.action}>
+        <Toggle
+          checked={row.enabled}
+          onChange={() => onToggle(row)}
+          disabled={state.disabled}
+          aria-label={`${row.enabled ? 'Disable' : 'Enable'} ${row.name}`}
+        />
+      </PermissionHint>
+    </Stack>
   );
 }
 
@@ -129,32 +190,63 @@ function makeColumns(
       id: 'trigger',
       header: 'Trigger',
       gridWidth: 'minmax(0, 1.4fr)',
-      minWidth: '11rem',
+      minWidth: '13rem',
       locked: true,
+      sortable: true,
+      sortAccessor: (row) => row.name,
       cell: (row) => (
         <Stack direction="horizontal" gap="cozy" align="center" minWidth="none">
           <IconTile tone="muted">
             <Icon name={KIND_ICON[row.consoleKind]} size="xs" />
           </IconTile>
           <Stack gap="tight" minWidth="none">
-            <Text mono size="supporting" weight="emphasis" truncate title={row.name}>
-              {row.name}
-            </Text>
-            <Stack direction="horizontal" gap="snug" align="center" minWidth="none">
-              <Text size="caption" color="subtle" truncate title={triggerSubtitle(row, sourceName)}>
-                {triggerSubtitle(row, sourceName)}
+            {/* The badge wraps under a name that needs the width, rather than cutting it. */}
+            <Stack direction="horizontal" gap="snug" align="center" wrap minWidth="none">
+              <Text as="span" size="supporting" weight="emphasis" truncate title={row.name}>
+                {row.name}
               </Text>
-              <TriggerFlags row={row} />
+              {row.declared && <ManagedInGitBadge repository={row.repository} />}
             </Stack>
+            <Text size="caption" color="subtle" truncate title={triggerSubtitle(row, sourceName)}>
+              {triggerSubtitle(row, sourceName)}
+            </Text>
           </Stack>
         </Stack>
       ),
     },
     {
+      id: 'fires',
+      header: 'Starts on',
+      gridWidth: '9rem',
+      minWidth: '6rem',
+      cell: (row) => <StartsOn row={row} size="supporting" />,
+    },
+    {
+      id: 'agent',
+      header: 'Agent',
+      gridWidth: '10rem',
+      minWidth: '6.5rem',
+      sortable: true,
+      sortAccessor: targetLabel,
+      cell: (row) => <Target row={row} size="supporting" />,
+    },
+    {
+      id: 'state',
+      header: 'State',
+      gridWidth: '8rem',
+      minWidth: '6.5rem',
+      wrap: true,
+      sortable: true,
+      sortAccessor: (row) => row.state.label,
+      cell: (row) => <StateLabel state={row.state} />,
+    },
+    {
       id: 'lastFired',
       header: 'Last fired',
-      gridWidth: '118px',
-      minWidth: '5.5rem',
+      gridWidth: '6rem',
+      minWidth: '5rem',
+      sortable: true,
+      sortAccessor: (row) => row.lastFiredAt ?? '',
       cell: (row) => (
         <Text size="supporting" color="muted" title={row.lastFiredAt ?? undefined}>
           {relativeTime(row.lastFiredAt)}
@@ -164,15 +256,21 @@ function makeColumns(
     {
       id: 'activity',
       header: range,
-      gridWidth: '96px',
+      gridWidth: '6rem',
       minWidth: '4.5rem',
       cell: (row) =>
         row.hasActivity ? (
-          <Sparkline
-            values={row.activity}
-            tone={row.enabled ? 'accent' : 'muted'}
-            label={`${row.name}: runs started and failed over the last ${range}`}
-          />
+          <Stack gap="tight">
+            <Sparkline
+              values={row.activity}
+              label={`${row.name}: runs started and failed over the last ${range}`}
+            />
+            {row.failures > 0 && (
+              <Text size="micro" color="subtle">
+                {row.failures} failed
+              </Text>
+            )}
+          </Stack>
         ) : (
           <Text size="caption" color="subtle">
             —
@@ -180,158 +278,49 @@ function makeColumns(
         ),
     },
     {
-      id: 'fires',
-      header: 'Fires',
-      gridWidth: 'minmax(0, 168px)',
-      minWidth: '7rem',
-      cell: (row) => (
-        <Stack direction="horizontal" minWidth="none">
-          <Badge variant="elevated" size="sm" mono title={row.firesOnLabel}>
-            {row.firesOnLabel}
-          </Badge>
-        </Stack>
-      ),
-    },
-    {
-      id: 'agent',
-      header: 'Target agent',
-      gridWidth: 'minmax(0, 148px)',
-      minWidth: '7rem',
-      cell: (row) =>
-        row.routing !== null ? (
-          <Stack direction="horizontal" gap="snug" align="center" minWidth="none">
-            <IconTile size="sm">
-              <Icon name="route" size="2xs" label="" />
-            </IconTile>
-            <Text size="supporting" color="muted" truncate title={targetLabel(row)}>
-              {targetLabel(row)}
-            </Text>
-          </Stack>
-        ) : (
-          <Stack direction="horizontal" gap="snug" align="center" minWidth="none">
-            <AgentAvatar slug={row.agentSlug} size={24} />
-            <Text size="supporting" color="muted" truncate title={row.agentSlug}>
-              {row.agentSlug}
-            </Text>
-          </Stack>
-        ),
-    },
-    {
       id: 'enabled',
-      header: 'Enabled',
-      gridWidth: '74px',
-      minWidth: '4.5rem',
+      header: 'On',
+      gridWidth: '4rem',
+      minWidth: '3.5rem',
       align: 'right',
       locked: true,
-      cell: (row) => {
-        const state = toggleState(row, rules);
-        return (
-          <Stack
-            direction="horizontal"
-            justify="end"
-            onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <PermissionHint allowed={state.allowed} action={state.action}>
-              <Toggle
-                checked={row.enabled}
-                onChange={() => onToggle(row)}
-                disabled={state.disabled}
-                aria-label={`${row.enabled ? 'Disable' : 'Enable'} ${row.name}`}
-              />
-            </PermissionHint>
-          </Stack>
-        );
-      },
+      cell: (row) => <EnabledSwitch row={row} rules={rules} onToggle={onToggle} />,
     },
   ];
 }
 
-// ── Card ──────────────────────────────────────────────────────────────────────
+// ── Narrow row ────────────────────────────────────────────────────────────────
 
 /**
- * One trigger on a narrow screen. The header leads with the figure that decides whether to open
- * it (failures, else when it last fired); the on or off switch is a full-height button in the
- * footer, so it is a real touch target rather than a 20px track.
+ * One trigger on a narrow screen: the name and state, then what it starts on and the agent, with
+ * the switch at the right.
  */
 function TriggerCard({
   row,
-  sourceName,
   onOpen,
   onToggle,
   rules,
 }: {
   row: TriggerDisplayRow;
-  sourceName: (id: string) => string;
   onOpen: (t: TriggerRow) => void;
   onToggle: (t: TriggerRow) => void;
   rules: ToggleRules;
 }) {
-  const state = toggleState(row, rules);
   return (
     <RecordCard
       title={row.name}
-      mono
-      subtitle={triggerSubtitle(row, sourceName)}
       trailing={
-        row.failures > 0 ? (
-          <StatusChip status="error">{row.failures} failed</StatusChip>
-        ) : (
-          <Text size="caption" color="muted">
-            {relativeTime(row.lastFiredAt)}
-          </Text>
-        )
+        <Stack direction="horizontal" align="center" gap="cozy">
+          <StateLabel state={row.state} />
+          <EnabledSwitch row={row} rules={rules} onToggle={onToggle} />
+        </Stack>
       }
-      fields={[
-        ...(row.failures > 0
-          ? [{ label: 'Last fired', value: relativeTime(row.lastFiredAt) }]
-          : []),
-        { label: 'Fires', value: row.firesOnLabel },
-        {
-          label: 'Target',
-          value:
-            row.routing !== null ? (
-              targetLabel(row)
-            ) : (
-              <Stack direction="horizontal" align="center" gap="tight" minWidth="none">
-                <AgentAvatar slug={row.agentSlug} size={20} />
-                <Text size="caption" truncate title={row.agentSlug}>
-                  {row.agentSlug}
-                </Text>
-              </Stack>
-            ),
-        },
-      ]}
+      // The second line is the footer, so that it has the row's full width.
       footer={
-        <Stack
-          direction="horizontal"
-          wrap
-          align="center"
-          justify="between"
-          gap="snug"
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          <Stack direction="horizontal" wrap align="center" gap="snug" minWidth="none">
-            <StatusDot status={row.enabled ? 'healthy' : 'idle'} size="sm" />
-            <Text size="caption" color="muted">
-              {row.enabled ? 'Enabled' : 'Disabled'}
-            </Text>
-            {row.autoPausedAt !== null && <StatusChip status="degraded">Auto-paused</StatusChip>}
-            {row.sourceMissing && <StatusChip status="error">Source deleted</StatusChip>}
-            {row.declared && <ManagedInGitBadge repository={row.repository} />}
-          </Stack>
-          <PermissionHint allowed={state.allowed} action={state.action}>
-            <Button
-              variant="outline"
-              size="lg"
-              disabled={state.disabled}
-              onClick={() => onToggle(row)}
-              aria-label={`${row.enabled ? 'Disable' : 'Enable'} ${row.name}`}
-            >
-              {row.enabled ? 'Disable' : 'Enable'}
-            </Button>
-          </PermissionHint>
+        <Stack direction="horizontal" align="center" gap="cozy" wrap minWidth="none">
+          <StartsOn row={row} size="caption" />
+          <Target row={row} size="caption" />
+          {row.declared && <ManagedInGitBadge repository={row.repository} />}
         </Stack>
       }
       onClick={() => onOpen(row)}
@@ -377,6 +366,10 @@ interface TriggerListProps {
    * DataTable, resetting all internal state including the current page.
    */
   resetKey?: string;
+  /** A filter the page holds is narrowing the rows. */
+  filtered?: boolean;
+  /** Clears the page's filters, offered as "Clear filters" when they leave no rows. */
+  onClearFilters?: () => void;
   /** The window the activity column and failures cover. */
   window: TriggerStatsWindow;
 }
@@ -392,30 +385,36 @@ export function TriggerList({
   quickFilters,
   toolbarActions,
   resetKey = '',
+  filtered = false,
+  onClearFilters,
   window: range,
 }: TriggerListProps) {
   const isWide = useIsWide();
   // Pre-compute per-row derived values once. Multiple cells reference the same
   // values (failures, activity) — the view model ensures one computation, not
   // one per cell per render.
-  const rows = useMemo<TriggerDisplayRow[]>(
-    () =>
-      triggers.map((t) => {
-        const activity = firedPerBucket(t.stats);
-        const failures = t.stats.failed;
-        const consoleKind = consoleKindOf(t, sourceCategory);
-        return {
-          ...t,
-          failures,
-          activity,
-          hasActivity: activity.some((v) => v > 0),
-          lastFiredAt: t.stats.lastFiredAt,
-          firesOnLabel: firesOn(t, consoleKind),
-          consoleKind,
-        };
-      }),
-    [triggers, sourceCategory],
-  );
+  const rows = useMemo<TriggerDisplayRow[]>(() => {
+    const shown = triggers.map((t) => {
+      const activity = firedPerBucket(t.stats);
+      const failures = t.stats.failed;
+      const consoleKind = consoleKindOf(t, sourceCategory);
+      return {
+        ...t,
+        failures,
+        activity,
+        hasActivity: activity.some((v) => v > 0),
+        lastFiredAt: t.stats.lastFiredAt,
+        firesOnLabel: firesOn(t, consoleKind),
+        consoleKind,
+        state: triggerState(t),
+      };
+    });
+    // The default order, which a column sort replaces: what needs attention, then by name.
+    return shown.sort(
+      (a, b) =>
+        Number(needsAttention(b)) - Number(needsAttention(a)) || a.name.localeCompare(b.name),
+    );
+  }, [triggers, sourceCategory]);
 
   const canWrite = useHasScope('triggers:write');
   const tenantLocked = useTenantLocked();
@@ -439,16 +438,13 @@ export function TriggerList({
         searchPlaceholder="Search triggers…"
         emptyMessage={emptyMessage}
         emptyIcon="zap"
+        filtered={filtered}
+        filteredEmptyMessage="No triggers match"
+        {...(onClearFilters !== undefined && { onClearFilters })}
         quickFilters={quickFilters}
         toolbarActions={toolbarActions}
         renderCard={(row) => (
-          <TriggerCard
-            row={row}
-            sourceName={sourceName}
-            onOpen={onOpen}
-            onToggle={onToggle}
-            rules={rules}
-          />
+          <TriggerCard row={row} onOpen={onOpen} onToggle={onToggle} rules={rules} />
         )}
       />
     );
@@ -462,6 +458,9 @@ export function TriggerList({
       getRowKey={(row) => row.id}
       noun="triggers"
       emptyMessage={emptyMessage}
+      filtered={filtered}
+      filteredEmptyMessage="No triggers match"
+      {...(onClearFilters !== undefined && { onClearFilters })}
       onRowClick={onOpen}
       rowLabel={(row) => `Open ${row.name}`}
       searchFn={triggerMatchesSearch}
