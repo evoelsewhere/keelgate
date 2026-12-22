@@ -23,9 +23,9 @@ import {
   StatusDot,
   Text,
 } from '@keelgate/hades';
+import { TimeAgo } from '@keelgate/components';
 import Link from 'next/link';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import { relativeTime } from '@keelgate/lib/relative-time';
 import {
   bareType,
   deliveryIdOf,
@@ -193,7 +193,7 @@ export function EventDetail({
             <Text size="supporting">{formatUtc(event.time)}</Text>
             <Stack shrink={false}>
               <Text size="caption" color="subtle">
-                {relativeTime(event.time)}
+                <TimeAgo at={event.time} />
               </Text>
             </Stack>
           </Fact>

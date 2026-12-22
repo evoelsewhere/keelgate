@@ -6,7 +6,7 @@
  * 1100 px, one stacked row per run below it.
  */
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -33,6 +33,8 @@ import {
   RunStateIcon,
   StarterMark,
   useFitsTable,
+  useNow,
+  useTimeZone,
 } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { fetchAgentTypes } from '../../agents/_services/agents-api';
@@ -44,6 +46,7 @@ import {
   type AgentTypeRow,
   type RunRow,
 } from '../../agents/_types';
+import { fmtDate, fmtTime } from '@keelgate/utils';
 import { useRunCounts, type RunCounts } from '../_hooks/use-run-counts';
 import { useRunsFeed, type InitialRunsPage } from '../_hooks/use-runs-feed';
 import {
@@ -127,25 +130,19 @@ function AgentName({ run }: { run: Row }) {
 /** How long ago the run started, with the date and time as its tooltip. */
 function Started({ run }: { run: Row }) {
   const at = run.startedAt ?? run.createdAt;
-  // The server does not know the reader's locale or time zone, so the tooltip is set in the browser.
-  const mounted = useSyncExternalStore(
-    subscribeNothing,
-    () => true,
-    () => false,
-  );
+  const now = useNow();
+  const timeZone = useTimeZone();
   return (
     <Text
       size="caption"
       color="muted"
       tabular
-      {...(mounted && { title: new Date(at).toLocaleString() })}
+      title={`${fmtDate(at, timeZone)}, ${fmtTime(at, timeZone)}`}
     >
-      {shortRelativeTime(at)}
+      {shortRelativeTime(at, now)}
     </Text>
   );
 }
-
-const subscribeNothing = () => () => {};
 
 /** The same run on a narrow screen: the title first, then its state, agent, source and starter. */
 function RunStack({ run }: { run: Row }) {
@@ -272,7 +269,7 @@ function RunFigures({
         return {
           id: value,
           label,
-          value: figures ? figures[value].value.toLocaleString() : '–',
+          value: figures ? figures[value].value.toLocaleString('en-US') : '–',
           ...(hint !== undefined && { hint }),
           selected: selected === value,
           onSelect: () => onSelect(selected === value ? 'all' : value),

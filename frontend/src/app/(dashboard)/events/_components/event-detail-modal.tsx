@@ -17,7 +17,7 @@ import {
   StatusDot,
   Text,
 } from '@keelgate/hades';
-import { relativeTime } from '@keelgate/lib/relative-time';
+import { TimeAgo } from '@keelgate/components';
 import { eventSummary, eventTone, tabLabelOf } from '../_types';
 import type { KeelgateEvent, SeenPrincipal } from '../_types';
 import { effectsOf, findEvent } from './event-parts';
@@ -87,7 +87,7 @@ export function EventDetailModal({
           <Text size="supporting">{category}</Text>
         </Stack>
         <Text size="caption" color="subtle">
-          {relativeTime(event.time)}
+          <TimeAgo at={event.time} />
         </Text>
       </Stack>
       <Separator />

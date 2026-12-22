@@ -2,13 +2,10 @@
 
 /** @tier 3 — skills/[marketplace]/[...path]-scoped. Where the skill comes from, and its frontmatter's tags and tools. */
 
-import { useSyncExternalStore } from 'react';
 import { Anchor, Badge, Card, CardContent, CardHeader, Stack, Text } from '@keelgate/hades';
-import { relativeTime } from '@keelgate/lib/relative-time';
+import { TimeAgo } from '@keelgate/components';
 import type { Marketplace, Skill } from '@keelgate/shared/api';
 import { SHORT_COMMIT, folderUrl, refLabel, repoUrl } from './skill-header';
-
-const noSubscription = () => () => {};
 
 export function SkillDetailsCard({
   skill,
@@ -17,12 +14,6 @@ export function SkillDetailsCard({
   skill: Skill;
   marketplace?: Marketplace;
 }) {
-  // Synced is relative to now; it renders after hydration to match the server's HTML.
-  const hydrated = useSyncExternalStore(
-    noSubscription,
-    () => true,
-    () => false,
-  );
   const link = (href: string, text: string) => (
     <Anchor href={href} target="_blank" rel="noopener noreferrer">
       {text}
@@ -59,7 +50,7 @@ export function SkillDetailsCard({
         ]
       : []),
     ...(marketplace?.syncedAt
-      ? [{ label: 'Synced', value: hydrated ? relativeTime(marketplace.syncedAt) : '' }]
+      ? [{ label: 'Synced', value: <TimeAgo at={marketplace.syncedAt} /> }]
       : []),
   ];
 

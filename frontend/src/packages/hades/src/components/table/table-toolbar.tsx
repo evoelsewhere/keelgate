@@ -157,7 +157,7 @@ function ToolbarCount({
 }) {
   return (
     <div className="text-sm text-subtle whitespace-nowrap">
-      Showing {showing.toLocaleString()} of {total.toLocaleString()} {label}
+      Showing {showing.toLocaleString('en-US')} of {total.toLocaleString('en-US')} {label}
     </div>
   );
 }

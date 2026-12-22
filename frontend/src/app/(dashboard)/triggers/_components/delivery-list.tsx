@@ -27,7 +27,7 @@ import { DeliveryFrom } from './delivery-from';
 import type { DeliveryRow } from '../_types';
 import { rangeSuffix } from '../_types/stats';
 import type { StatsRange, TriggerStatsRow } from '../_types/stats';
-import { RecordCard, useIsDesktop } from '@keelgate/components';
+import { RecordCard, TimeAgo, useIsDesktop } from '@keelgate/components';
 import { DeliveryDetail } from './delivery-detail';
 import { RecordCardView } from './record-card-view';
 import { StatusChip } from './status-chip';
@@ -165,8 +165,8 @@ interface DeliveryTableRow {
 }
 
 /** Compact relative time, so a column of these stays scannable. */
-function shortAgo(iso: string): string {
-  const ms = Date.now() - Date.parse(iso);
+function shortAgo(iso: string, now: number): string {
+  const ms = now - Date.parse(iso);
   if (!Number.isFinite(ms)) return '—';
   const mins = Math.floor(ms / 60000);
   if (mins < 1) return 'now';
@@ -317,7 +317,7 @@ export function DeliveryList({
         align: 'right',
         cell: ({ d }) => (
           <Text size="supporting" color="muted" align="end">
-            {shortAgo(d.receivedAt)}
+            <TimeAgo at={d.receivedAt} format={shortAgo} />
           </Text>
         ),
       },
@@ -435,7 +435,14 @@ export function DeliveryList({
                 trailing={<StatusChip status={tone}>{label}</StatusChip>}
                 footer={<ResultText result={result} runHref={runHref} />}
                 fields={[
-                  { label: 'Age', value: shortAgo(d.receivedAt) },
+                  {
+                    label: 'Age',
+                    value: (
+                      <Text as="span" size="caption" truncate>
+                        <TimeAgo at={d.receivedAt} format={shortAgo} />
+                      </Text>
+                    ),
+                  },
                   { label: 'Time', value: duration },
                   ...(deliveryFrom(d) === null
                     ? []

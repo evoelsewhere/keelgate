@@ -3,6 +3,7 @@
 /** @tier 3 — catalog-scoped. Promote to src/components/ if a second feature needs this. */
 
 import { Badge, Stack, StatusDot, Text } from '@keelgate/hades';
+import { useTimeZone } from '@keelgate/components';
 import { fmtDate } from '@keelgate/utils';
 
 export interface SyncSummary {
@@ -42,6 +43,7 @@ function SyncLine({
 }
 
 export function SyncStatusBanner({ sync }: SyncStatusBannerProps) {
+  const timeZone = useTimeZone();
   if (sync.pricingFetchFailed) {
     return (
       <SyncLine status="degraded">
@@ -61,14 +63,14 @@ export function SyncStatusBanner({ sync }: SyncStatusBannerProps) {
   if (sync.isStale) {
     return (
       <SyncLine status="degraded" models={sync.modelsWithPricing}>
-        {`Pricing data may be stale. Last synced ${fmtDate(sync.lastSyncedAt)}`}
+        {`Pricing data may be stale. Last synced ${fmtDate(sync.lastSyncedAt, timeZone)}`}
       </SyncLine>
     );
   }
 
   return (
     <SyncLine status="healthy" models={sync.modelsWithPricing}>
-      {`Pricing in sync. Last synced ${fmtDate(sync.lastSyncedAt)}`}
+      {`Pricing in sync. Last synced ${fmtDate(sync.lastSyncedAt, timeZone)}`}
     </SyncLine>
   );
 }

@@ -27,14 +27,14 @@ import {
   ConfirmDialog,
 } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
-import { PageHeader, SmartTable, useIsDesktop } from '@keelgate/components';
+import { LocalTime, PageHeader, SmartTable, useIsDesktop } from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
 import type { RoleEntry } from '../_types';
 import { upsertRoleAction, deleteRoleAction } from '../_actions/roles';
 import { CreateRoleWizard } from './create-role-wizard';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { isDeclared, managedInGit } from '@keelgate/lib/declarative';
-import { fmtDate, fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
+import { fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
 import { ScopeChipList, scopeColumnFilter } from '@keelgate/components';
 import { ScopePicker } from '@keelgate/components';
 import type { ScopeOption } from '@keelgate/components';
@@ -321,7 +321,7 @@ function RoleCardGrid({
                 <Stack direction="horizontal" align="center" gap="snug" wrap>
                   {role.created_at && (
                     <Text size="caption" color="subtle">
-                      Created {fmtDate(role.created_at)}
+                      Created <LocalTime at={role.created_at} />
                     </Text>
                   )}
                   {editable && (
@@ -444,7 +444,7 @@ function RoleTable({
           const isReserved = r.reserved === true;
           return (
             <Text size="caption" color="subtle">
-              {!isReserved && r.created_at ? fmtDate(r.created_at) : '—'}
+              {!isReserved && r.created_at ? <LocalTime at={r.created_at} /> : '—'}
             </Text>
           );
         },

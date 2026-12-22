@@ -20,8 +20,8 @@ import {
   Text,
   Toggle,
 } from '@keelgate/hades';
-import { PermissionHint, useIsDesktop } from '@keelgate/components';
-import { fmtCost, fmtDate } from '@keelgate/utils';
+import { LocalTime, PermissionHint, useIsDesktop } from '@keelgate/components';
+import { fmtCost } from '@keelgate/utils';
 import { ApiRoute } from '@keelgate/lib/routing';
 import { BadgeList } from '../../_components/badge-list';
 import type { ProviderModel, PricingEntry } from '../_types/catalog';
@@ -258,7 +258,7 @@ export function PricingOverlay({
                   Last synced
                 </Text>
                 <Text size="supporting" color="muted">
-                  {fmtDate(p.last_synced_at)}
+                  <LocalTime at={p.last_synced_at} />
                 </Text>
               </Stack>
               {hasTokenPricing(p) && (

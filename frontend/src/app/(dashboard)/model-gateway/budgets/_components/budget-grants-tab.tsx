@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Button, DataTable, Icon, Stack, Text } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
 import {
+  LocalTime,
   PermissionHint,
   PrincipalBadge,
   principalLabel,
@@ -15,7 +16,7 @@ import {
 } from '@keelgate/components';
 import { StatusNotice } from '../../_components/analytics/status-notice';
 import { useHasScope } from '../../../_components/permissions-provider';
-import { fmtDate, fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
+import { fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
 import { updateGrantBudgetAction } from '../../../policy/_actions/grants';
 import { isGrantEditable } from '../../../policy/_utils/grant-owner';
 import type { Grant } from '../../../policy/_types/api';
@@ -133,7 +134,7 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
         sortAccessor: (g) => g.created_at,
         cell: (g) => (
           <Text size="caption" color="subtle">
-            {fmtDate(g.created_at)}
+            <LocalTime at={g.created_at} />
           </Text>
         ),
       },
@@ -237,7 +238,14 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
                     ? [{ label: 'Per run', value: fmtUsd(g.budget.per_run_limit_usd) }]
                     : []),
                   { label: 'Scopes', value: String((g.scopes ?? []).length) },
-                  { label: 'Created', value: fmtDate(g.created_at) },
+                  {
+                    label: 'Created',
+                    value: (
+                      <Text as="span" size="caption" truncate>
+                        <LocalTime at={g.created_at} />
+                      </Text>
+                    ),
+                  },
                 ]}
                 footer={
                   isGrantEditable(g) ? (

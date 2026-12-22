@@ -13,8 +13,9 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
+import { LocalTime } from '@keelgate/components';
 import { StatusLabel } from '../../_components/analytics/status-label';
-import { fmtDate, fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
+import { fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
 import type { BudgetCategoryStatus, BudgetPrincipalRow } from '../../_types';
 import { principalDisplay } from './principal-display';
 import { principalStatus } from './budget-principal-format';
@@ -181,7 +182,15 @@ export function BudgetPrincipalDetailModal({
               <StatRow label="Spend (month-to-date)" value={fmtUsd(principal.current_spend_usd)} />
               <StatRow
                 label="Last Active"
-                value={principal.last_active_at ? fmtDate(principal.last_active_at) : '—'}
+                value={
+                  principal.last_active_at ? (
+                    <Text size="supporting" mono>
+                      <LocalTime at={principal.last_active_at} />
+                    </Text>
+                  ) : (
+                    '—'
+                  )
+                }
               />
             </Stack>
 

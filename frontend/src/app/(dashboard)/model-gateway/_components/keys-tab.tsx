@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ConfirmDialog, Text } from '@keelgate/hades';
+import { useTimeZone } from '@keelgate/components';
 import type { ScopeOption } from '@keelgate/components';
 import type { PAT } from '@keelgate/shared/api';
 import { fmtDate } from '@keelgate/utils';
@@ -31,6 +32,7 @@ export function KeysTab({
   scopeOptions,
   usageStats,
 }: KeysTabProps) {
+  const timeZone = useTimeZone();
   const keys = useMemo<PATViewModel[]>(() => {
     const statsById = Object.fromEntries(usageStats.map((s) => [s.token_id, s]));
     return initialTokens.map((pat) => {
@@ -38,10 +40,10 @@ export function KeysTab({
       return {
         ...pat,
         requests: stat?.request_count,
-        lastUsed: stat ? fmtDate(stat.last_used) : undefined,
+        lastUsed: stat ? fmtDate(stat.last_used, timeZone) : undefined,
       };
     });
-  }, [initialTokens, usageStats]);
+  }, [initialTokens, usageStats, timeZone]);
   const router = useRouter();
 
   const [createOpen, setCreateOpen] = useState(false);

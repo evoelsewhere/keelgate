@@ -12,12 +12,12 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
-import { RecordCard, SmartTable, useIsDesktop } from '@keelgate/components';
+import { useTimeZone, LocalTime, RecordCard, SmartTable, useIsDesktop } from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
 import type { PAT } from '@keelgate/shared/api';
 import { useLogsContext } from '../_context/logs-context';
 import type { InferenceUsageRecord } from '../_types';
-import { fmtCost, fmtDate, fmtTime, fmtNum, isExpired } from '@keelgate/utils';
+import { fmtDate, fmtCost, fmtTime, fmtNum, isExpired } from '@keelgate/utils';
 import { getInferenceStatusVariant, fmtInferenceStatus } from '../_utils';
 import { GatewayPageHeader } from './gateway-page-header';
 import { InferenceLogDetailModal } from './inference-log-detail-modal';
@@ -109,6 +109,7 @@ export interface LogsTabProps {
 export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
   const { records, hasNextPage, hasPrevPage, pats, error, status, refresh, goNext, goPrev } =
     useLogsContext();
+  const timeZone = useTimeZone();
   const isDesktop = useIsDesktop();
   const wide = useWideLayout();
   const buttonSize = isDesktop ? 'sm' : 'lg';
@@ -200,10 +201,10 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
       cell: (row) => (
         <Stack gap="none">
           <Text size="supporting" color="muted" mono>
-            {fmtDate(row.created_at)}
+            <LocalTime at={row.created_at} />
           </Text>
           <Text size="caption" color="subtle" mono>
-            {fmtTime(row.created_at)}
+            <LocalTime at={row.created_at} format={fmtTime} />
           </Text>
         </Stack>
       ),
@@ -475,7 +476,7 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
             <RecordCard
               title={modelOf(row)}
               mono
-              subtitle={`${fmtDate(row.created_at)} ${fmtTime(row.created_at)} · ${row.id}`}
+              subtitle={`${fmtDate(row.created_at, timeZone)} ${fmtTime(row.created_at, timeZone)} · ${row.id}`}
               label={`View request ${row.id}`}
               onClick={() => setSelectedRecord(row)}
               trailing={<RequestStatus record={row} size="caption" />}

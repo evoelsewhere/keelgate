@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   fmtNum,
   fmtNumCompact,
@@ -13,6 +13,8 @@ import {
   isExpired,
   plural,
 } from './format';
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe('fmtNum', () => {
   it('formats integers with locale separators', () => {
@@ -94,28 +96,28 @@ describe('fmtDateAxis', () => {
     expect(fmtDateAxis('not-a-date')).toBe('Invalid Date');
   });
 
-  it('uses UTC midnight to avoid off-by-one errors', () => {
-    // 2025-03-01 must not become Feb 28 due to timezone shift
+  it('is the same day west of UTC', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles');
     const result = fmtDateAxis('2025-03-01');
     expect(result).toBe('Mar 1');
   });
 });
 
 describe('fmtDate', () => {
-  it('formats an ISO timestamp as a short date', () => {
-    const result = fmtDate('2025-01-01T00:00:00.000Z');
-    expect(typeof result).toBe('string');
-    expect(result).toContain('2025');
-    expect(result).toContain('Jan');
+  it('writes the UTC day, whatever the time zone of the machine', () => {
+    vi.stubEnv('TZ', 'Asia/Ho_Chi_Minh');
+    expect(fmtDate('2026-12-22T18:30:00Z')).toBe('Dec 22, 2026');
+  });
+
+  it('writes the day in the time zone it is given', () => {
+    expect(fmtDate('2026-12-22T18:30:00Z', 'Asia/Ho_Chi_Minh')).toBe('Dec 23, 2026');
   });
 });
 
 describe('fmtTime', () => {
-  it('formats an ISO timestamp as a time string', () => {
-    const result = fmtTime('2025-01-01T12:34:56.000Z');
-    expect(typeof result).toBe('string');
-    // Should contain digits separated by colons
-    expect(result).toMatch(/\d{1,2}:\d{2}:\d{2}/);
+  it('writes the time in the time zone it is given, UTC by default', () => {
+    expect(fmtTime('2025-01-01T12:34:56Z')).toBe('12:34:56 PM');
+    expect(fmtTime('2025-01-01T12:34:56Z', 'Asia/Ho_Chi_Minh')).toBe('07:34:56 PM');
   });
 });
 
@@ -140,11 +142,9 @@ describe('fmtExpiry', () => {
 });
 
 describe('fmtDateTime', () => {
-  it('formats an ISO timestamp as date + time without year', () => {
-    const result = fmtDateTime('2025-06-15T14:30:00.000Z');
-    expect(typeof result).toBe('string');
-    // Should not contain the year
-    expect(result).not.toContain('2025');
+  it('writes the date and time without the year', () => {
+    expect(fmtDateTime('2025-06-15T14:30:00Z')).toBe('Jun 15, 02:30 PM');
+    expect(fmtDateTime('2025-06-15T18:30:00Z', 'Asia/Ho_Chi_Minh')).toBe('Jun 16, 01:30 AM');
   });
 });
 

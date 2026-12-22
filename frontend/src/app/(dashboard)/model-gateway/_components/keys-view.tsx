@@ -19,7 +19,7 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
-import { ScopeChipList, useIsDesktop } from '@keelgate/components';
+import { ScopeChipList, useIsDesktop, useTimeZone } from '@keelgate/components';
 import type { PAT } from '@keelgate/shared/api';
 import { fmtExpiry, fmtNumCompact, isExpired } from '@keelgate/utils';
 import { GatewayPageHeader } from './gateway-page-header';
@@ -68,6 +68,7 @@ interface KeyCardProps {
 }
 
 function KeyCard({ pat, onRevoke, onEditScopes, revoking, touch }: KeyCardProps) {
+  const timeZone = useTimeZone();
   const revoked = !!pat.revoked_at;
   const expired = !revoked && isExpired(pat.expires_at);
   const iconSize = touch ? 'icon' : 'icon-sm';
@@ -132,8 +133,8 @@ function KeyCard({ pat, onRevoke, onEditScopes, revoking, touch }: KeyCardProps)
                 {pat.requests !== undefined ? fmtNumCompact(pat.requests) : '—'}
               </KeyField>
               <KeyField label="Last used">{pat.lastUsed ?? '—'}</KeyField>
-              <KeyField label="Created">{fmtExpiry(pat.created_at)}</KeyField>
-              <KeyField label="Expires">{fmtExpiry(pat.expires_at)}</KeyField>
+              <KeyField label="Created">{fmtExpiry(pat.created_at, timeZone)}</KeyField>
+              <KeyField label="Expires">{fmtExpiry(pat.expires_at, timeZone)}</KeyField>
             </Grid>
 
             {pat.scopes && pat.scopes.length > 0 && (

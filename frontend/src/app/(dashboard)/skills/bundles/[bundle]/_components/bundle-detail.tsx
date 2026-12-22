@@ -23,8 +23,13 @@ import {
   TabsTrigger,
   Text,
 } from '@keelgate/hades';
-import { ManagedInGitNotice, PageHeader, StatusBadge, useIsWide } from '@keelgate/components';
-import { relativeTime } from '@keelgate/lib/relative-time';
+import {
+  ManagedInGitNotice,
+  PageHeader,
+  StatusBadge,
+  TimeAgo,
+  useIsWide,
+} from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { BundleSkill, Marketplace, SkillBundle } from '@keelgate/shared/api';
 import { useHasScope } from '../../../../_components/permissions-provider';
@@ -87,7 +92,13 @@ function AgentRow({ agent }: { agent: BundleAgent }) {
         </Text>
         {agent.lastRunAt !== undefined && (
           <Text as="span" size="caption" color="muted">
-            {agent.lastRunAt ? `Last run ${relativeTime(agent.lastRunAt)}` : 'No runs yet'}
+            {agent.lastRunAt ? (
+              <>
+                Last run <TimeAgo at={agent.lastRunAt} />
+              </>
+            ) : (
+              'No runs yet'
+            )}
           </Text>
         )}
       </Stack>

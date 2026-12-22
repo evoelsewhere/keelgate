@@ -40,7 +40,7 @@ function needsAttentionFirst(integrations: Integration[]): Integration[] {
 function Count({ value }: { value: number }) {
   return (
     <Text size="supporting" tabular color={value === 0 ? 'subtle' : 'foreground'}>
-      {value === 0 ? '–' : value.toLocaleString()}
+      {value === 0 ? '–' : value.toLocaleString('en-US')}
     </Text>
   );
 }
@@ -233,8 +233,8 @@ export function IntegrationsPage() {
                 title={row.display_name}
                 subtitle={<FaultOrKind row={row} />}
                 fields={[
-                  { label: 'Triggers', value: row.triggers.toLocaleString() },
-                  { label: 'Agents', value: row.agents.toLocaleString() },
+                  { label: 'Triggers', value: row.triggers.toLocaleString('en-US') },
+                  { label: 'Agents', value: row.agents.toLocaleString('en-US') },
                   ...(linkCounts && linkedText(row, linkCounts)
                     ? [{ label: 'Linked', value: linkedText(row, linkCounts) ?? '' }]
                     : []),

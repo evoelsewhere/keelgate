@@ -612,9 +612,9 @@ export function shortId(id: string): string {
  * not. Shared, so the trigger list and the delivery list cannot phrase the same
  * gap two ways.
  */
-export function relativeTime(iso: string | null): string {
+export function relativeTime(iso: string | null, now = Date.now()): string {
   if (iso === null) return 'Never';
-  const ms = Date.now() - Date.parse(iso);
+  const ms = now - Date.parse(iso);
   if (!Number.isFinite(ms)) return 'Never';
   const mins = Math.floor(ms / 60000);
   if (mins < 1) return 'just now';

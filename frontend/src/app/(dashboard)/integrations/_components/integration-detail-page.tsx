@@ -27,7 +27,8 @@ import { fetchIntegration } from '../_services/integrations-api';
 import { faultVariant } from '../_types';
 import { IntegrationPeopleTab } from './integration-people-tab';
 
-const plural = (n: number, noun: string) => `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`;
+const plural = (n: number, noun: string) =>
+  `${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`;
 
 /**
  * A link in the header's meta line, with a button's hit area (40px tall below `lg`). The one-column

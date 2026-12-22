@@ -132,6 +132,9 @@ export { RecordCard, RecordCardList } from './record-card';
 export type { RecordCardProps, RecordCardField } from './record-card';
 export { useIsDesktop } from './use-is-desktop';
 
+/** Dates and "4m ago" in the reader's time zone, without a difference between server and browser. */
+export { LocalTime, RenderedAtProvider, TimeAgo, useNow, useTimeZone } from './local-time';
+
 /** The title, description and wrapping actions every dashboard page opens with. */
 export { PageHeader } from './page-header';
 export type { PageHeaderProps, PageFact } from './page-header';

@@ -17,7 +17,7 @@ import {
   Wizard,
   useWizardSteps,
 } from '@keelgate/hades';
-import { ScopeChipList, ScopePicker, useIsDesktop } from '@keelgate/components';
+import { LocalTime, ScopeChipList, ScopePicker, useIsDesktop } from '@keelgate/components';
 import type { ScopeOption } from '@keelgate/components';
 import type { CreatePATResponse } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
@@ -47,8 +47,13 @@ const MAX_NAME = 128;
 const MAX_EXPIRY_DAYS = 365;
 const DEFAULT_EXPIRY_DAYS = '90';
 
-const fmtLongDate = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+const fmtLongDate = (iso: string, timeZone: string) =>
+  new Date(iso).toLocaleDateString('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
 
 /** An empty expiry means the server default; anything else must be a whole number of days in range. */
 function expiryProblem(expiresInDays: string): string | null {
@@ -291,9 +296,13 @@ export function CreateApiKeyWizard({
                 mono
               />
               <Text size="caption" color="subtle">
-                {created.expires_at
-                  ? `Expires ${fmtLongDate(created.expires_at)}`
-                  : 'Never expires'}
+                {created.expires_at ? (
+                  <>
+                    Expires <LocalTime at={created.expires_at} format={fmtLongDate} />
+                  </>
+                ) : (
+                  'Never expires'
+                )}
               </Text>
             </Stack>
           </Stack>

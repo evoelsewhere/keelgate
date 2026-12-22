@@ -23,8 +23,9 @@ import {
   StatusDot,
   Text,
 } from '@keelgate/hades';
-import { IntegrationMark, useIntegrationSummaries } from '@keelgate/components';
+import { IntegrationMark, useIntegrationSummaries, useNow } from '@keelgate/components';
 import { APP_ROUTES, CONNECTION_PARAM } from '@keelgate/lib/routing';
+import { relativeTime } from '@keelgate/lib/relative-time';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import {
   MCP_CLIENTS,
@@ -35,7 +36,6 @@ import {
   type McpClient,
 } from '@keelgate/lib/mcp';
 import type { DomainGroup, McpServer } from '../_types';
-import { relativeTime } from '@keelgate/lib/relative-time';
 import { buildDomainGroups, serverRollupScope } from '../_types';
 import { ServerAvatar } from './server-avatar';
 import { ConfigBlock } from './config-block';
@@ -320,11 +320,12 @@ function MintedCredential({ integration }: { integration: string }) {
 
 function TrustCard({ server }: { server: McpServer }) {
   const { productName } = useBrand();
+  const now = useNow();
   const delegated = server.caller_identity === 'forward';
   const meta: { k: string; v: string }[] = [
     { k: 'Transport', v: server.transport },
     { k: 'Scope', v: server.global ? 'All workspaces' : 'Tenant-scoped' },
-    { k: 'Last synced', v: relativeTime(server.last_synced) },
+    { k: 'Last synced', v: relativeTime(server.last_synced, now) },
   ];
 
   return (

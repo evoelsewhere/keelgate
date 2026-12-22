@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Badge, Button, Card, CardContent, SectionLabel, Icon, Stack, Text } from '@keelgate/hades';
+import { TimeAgo } from '@keelgate/components';
 import type { AgentTypeDraft } from '@keelgate/shared/api';
 import { deleteDraft, fetchDrafts } from '../_services/agents-api';
 import { openBuilder } from '../_lib/builder-url';
@@ -18,8 +19,8 @@ function draftName(draft: AgentTypeDraft): string {
   return name?.trim() ? name : 'Untitled agent';
 }
 
-function since(iso: string): string {
-  const ms = Date.now() - new Date(iso).getTime();
+function since(iso: string, now: number): string {
+  const ms = now - new Date(iso).getTime();
   const mins = Math.floor(ms / 60_000);
   if (mins < 1) return 'just now';
   if (mins < 60) return `${mins}m ago`;
@@ -100,7 +101,7 @@ export function DraftsList({ drafts, onChanged }: DraftsListProps) {
                     {draftName(draft)}
                   </Text>
                   <Text as="span" size="micro" color="subtle">
-                    draft · edited {since(draft.updated_at)}
+                    draft · edited <TimeAgo at={draft.updated_at} format={since} />
                   </Text>
                 </Stack>
                 <Button variant="secondary" size="sm" onClick={() => openBuilder(draft.id)}>

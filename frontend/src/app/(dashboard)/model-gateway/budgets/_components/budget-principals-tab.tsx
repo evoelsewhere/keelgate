@@ -18,12 +18,13 @@ import {
 import type { DataTableColumn } from '@keelgate/hades';
 import {
   ClampedList,
+  LocalTime,
   principalLabel,
   RecordCard,
   RecordList,
   useIsDesktop,
 } from '@keelgate/components';
-import { fmtDate, fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
+import { fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
 import type { BudgetCategoryStatus, BudgetPrincipalRow, BudgetPrincipalsView } from '../../_types';
 import { StatusLabel } from '../../_components/analytics/status-label';
 import { StatusNotice } from '../../_components/analytics/status-notice';
@@ -83,7 +84,7 @@ type NarrowSort = keyof typeof NARROW_SORTS;
  */
 function fmtSpendFigure(usd: number): string {
   if (usd >= 1_000_000) return `$${(usd / 1_000_000).toFixed(1)}M`;
-  if (usd >= 10_000) return `$${Math.round(usd).toLocaleString()}`;
+  if (usd >= 10_000) return `$${Math.round(usd).toLocaleString('en-US')}`;
   return fmtUsd(usd);
 }
 
@@ -124,7 +125,16 @@ function PrincipalCard({ p, onOpen }: { p: BudgetPrincipalRow; onOpen: () => voi
             ? `${fmtUsd(p.effective_limit_usd)}${fmtWindowSuffix(p.effective_reset_cadence ?? 'monthly')}`
             : 'No budget',
         },
-        { label: 'Last active', value: p.last_active_at ? fmtDate(p.last_active_at) : '—' },
+        {
+          label: 'Last active',
+          value: p.last_active_at ? (
+            <Text as="span" size="caption" truncate>
+              <LocalTime at={p.last_active_at} />
+            </Text>
+          ) : (
+            '—'
+          ),
+        },
       ]}
       footer={
         p.has_limit ? (
@@ -309,7 +319,7 @@ export function BudgetPrincipalsTab({ principals, capDeclared = false }: BudgetP
         sortAccessor: (p) => p.last_active_at ?? '',
         cell: (p) => (
           <Text size="caption" color="subtle">
-            {p.last_active_at ? fmtDate(p.last_active_at) : '—'}
+            {p.last_active_at ? <LocalTime at={p.last_active_at} /> : '—'}
           </Text>
         ),
       },

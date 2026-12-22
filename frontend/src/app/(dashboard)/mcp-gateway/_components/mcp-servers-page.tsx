@@ -30,8 +30,9 @@ import {
   IntegrationMark,
   ScrollRow,
   SmartTable,
-  ViewToggle,
   useIsDesktop,
+  useNow,
+  ViewToggle,
 } from '@keelgate/components';
 import type { DataTableColumn, IntegrationSummary, ViewMode } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
@@ -116,7 +117,8 @@ function HealthSummary({ servers }: { servers: McpServer[] }) {
       data-slot="mcp-health-summary"
     >
       <Text size="supporting" color="muted" tabular>
-        {servers.length} server{servers.length === 1 ? '' : 's'}, {tools.toLocaleString()} tools
+        {servers.length} server{servers.length === 1 ? '' : 's'}, {tools.toLocaleString('en-US')}{' '}
+        tools
       </Text>
       <Stack direction="horizontal" align="center" gap="tight">
         <StatusDot status="healthy" size="sm" />
@@ -343,7 +345,7 @@ function ServerCard({
   selected: boolean;
   onToggle: () => void;
 }) {
-  const synced = relativeTime(server.last_synced);
+  const synced = relativeTime(server.last_synced, useNow());
   const healthy = server.status === 'healthy';
   return (
     <Card column interactive selected={selected} selectedVariant="outline" onClick={onToggle}>

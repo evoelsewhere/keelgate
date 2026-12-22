@@ -23,6 +23,7 @@ import {
 import type { DataTableColumn } from '@keelgate/hades';
 import {
   ACCOUNT_KIND,
+  LocalTime,
   PROVIDER_LABEL,
   ProviderLogo,
   ScopeChipList,
@@ -389,11 +390,11 @@ const KEY_COLUMNS: DataTableColumn<PAT>[] = [
     cell: (pat) =>
       isExpired(pat.expires_at) ? (
         <Text size="supporting" color="status-error">
-          Expired {fmtExpiry(pat.expires_at)}
+          Expired <LocalTime at={pat.expires_at} format={fmtExpiry} />
         </Text>
       ) : (
         <Text size="supporting" color="muted">
-          {fmtExpiry(pat.expires_at)}
+          <LocalTime at={pat.expires_at} format={fmtExpiry} />
         </Text>
       ),
   },

@@ -28,7 +28,7 @@ import {
   Text,
   donutSegmentColor,
 } from '@keelgate/hades';
-import { useIsWide, useMinWidth } from '@keelgate/components';
+import { useIsWide, useMinWidth, useTimeZone } from '@keelgate/components';
 import { AppLink } from '@keelgate/components/links';
 import { fmtDate, fmtUsd } from '@keelgate/utils';
 import {
@@ -187,6 +187,7 @@ export function Breakdown({
  * those past BUDGET_ROWS are counted.
  */
 export function AgentBudgets({ rows: allRows }: { rows: BudgetRow[] }) {
+  const timeZone = useTimeZone();
   const rows = allRows.slice(0, BUDGET_ROWS);
   const hidden = allRows.length - rows.length;
   return (
@@ -221,7 +222,7 @@ export function AgentBudgets({ rows: allRows }: { rows: BudgetRow[] }) {
               </Stack>
               <Progress
                 value={Math.min(used, 100)}
-                label={`${row.name} ${w.cadence} budget used, resets ${fmtDate(w.resetsAt)}`}
+                label={`${row.name} ${w.cadence} budget used, resets ${fmtDate(w.resetsAt, timeZone)}`}
                 variant={budgetTone(used)}
                 size="hairline"
               />

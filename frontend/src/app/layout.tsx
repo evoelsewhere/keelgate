@@ -5,6 +5,7 @@ import { Geist, Geist_Mono } from 'next/font/google';
 import { connection } from 'next/server';
 import { ThemeProvider } from 'next-themes';
 import { TooltipProvider } from '@keelgate/hades';
+import { RenderedAtProvider } from '@keelgate/components/local-time';
 import { getTheme } from '@keelgate/server/theme';
 import { BrandProvider } from '@keelgate/theme/brand-provider';
 import type { IdentityTheme } from '@keelgate/theme/default';
@@ -65,6 +66,8 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
+const clock = () => Date.now();
+
 export default async function RootLayout({
   children,
 }: Readonly<{
@@ -73,6 +76,7 @@ export default async function RootLayout({
   // Opt out of prerendering: the theme is mounted at runtime, and a build would ship the default.
   await connection();
   const { brand, css, fontPreloads } = await getTheme();
+  const renderedAt = clock();
 
   return (
     // suppressHydrationWarning: next-themes sets data-theme pre-hydration.
@@ -97,7 +101,9 @@ export default async function RootLayout({
       <body className="antialiased bg-background text-foreground">
         <ThemeProvider attribute="data-theme" defaultTheme="system" enableSystem>
           <BrandProvider brand={brand}>
-            <TooltipProvider>{children}</TooltipProvider>
+            <RenderedAtProvider value={renderedAt}>
+              <TooltipProvider>{children}</TooltipProvider>
+            </RenderedAtProvider>
           </BrandProvider>
         </ThemeProvider>
       </body>

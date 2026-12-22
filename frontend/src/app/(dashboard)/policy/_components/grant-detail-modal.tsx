@@ -16,8 +16,8 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
-import { ScopeChip } from '@keelgate/components';
-import { fmtDate, fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
+import { LocalTime, ScopeChip } from '@keelgate/components';
+import { fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
 import type { BudgetAssignment, Grant } from '../_types';
 import type { GrantIdentity, GrantSource } from '../_utils/grant-identity';
 import { isGrantEditable } from '../_utils/grant-owner';
@@ -120,7 +120,9 @@ export function GrantDetailModal({ grant, identity, source, onClose }: GrantDeta
             <Separator />
 
             <Section label="Created">
-              <Text size="supporting">{fmtDate(grant.created_at)}</Text>
+              <Text size="supporting">
+                <LocalTime at={grant.created_at} />
+              </Text>
             </Section>
 
             <Separator />

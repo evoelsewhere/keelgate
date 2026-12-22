@@ -22,7 +22,7 @@ import {
   StatusDot,
   Text,
 } from '@keelgate/hades';
-import { useIsDesktop } from '@keelgate/components';
+import { LocalTime, useIsDesktop } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { fmtTime } from '@keelgate/utils';
 import { fmtSpend } from './analytics/chart-format';
@@ -217,7 +217,7 @@ export function RecentRequestsCard({ records }: { records: InferenceUsageRecord[
                   {/* The time is secondary; below 640 px the model name gets the room. */}
                   <Show above="sm">
                     <Text size="caption" color="subtle" mono tabular>
-                      {fmtTime(record.created_at)}
+                      <LocalTime at={record.created_at} format={fmtTime} />
                     </Text>
                   </Show>
                 </Stack>

@@ -1,6 +1,7 @@
 'use client';
 
 import { CopyField, Modal, ModalBody, ModalHeader, Text } from '@keelgate/hades';
+import { useTimeZone } from '@keelgate/components';
 import type { InferenceUsageRecord } from '../_types';
 import { fmtCost, fmtDate, fmtNum, fmtTime } from '@keelgate/utils';
 import { getInferenceStatusVariant, fmtInferenceStatus } from '../_utils';
@@ -29,13 +30,14 @@ export function InferenceLogDetailModal({
   keyName,
   onClose,
 }: InferenceLogDetailModalProps) {
+  const timeZone = useTimeZone();
   return (
     <Modal open={!!record} onClose={onClose} size="lg">
       {record && (
         <>
           <ModalHeader
             title="Request detail"
-            description={`${fmtDate(record.created_at)} at ${fmtTime(record.created_at)} · click any field to copy`}
+            description={`${fmtDate(record.created_at, timeZone)} at ${fmtTime(record.created_at, timeZone)} · click any field to copy`}
           />
 
           <ModalBody flush gapless constrained>

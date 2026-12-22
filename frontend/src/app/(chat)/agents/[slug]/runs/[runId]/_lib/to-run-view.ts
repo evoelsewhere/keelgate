@@ -13,7 +13,7 @@ import type {
   RunSource,
   RunWithAttribution,
 } from '@keelgate/shared/api';
-import { fmtDateTime } from '@keelgate/utils';
+import { fmtDateTime, localTimeZone } from '@keelgate/utils';
 import { relativeTime } from '@keelgate/lib/relative-time';
 import { isSafeUrl } from '@keelgate/lib/safe-url';
 import type { HumanTurn, RunChatState, ToolCall } from '../_types';
@@ -476,7 +476,7 @@ export function toRunView(s: UseRunReturn): RunView {
           budgetStop: {
             whose: budgetWhose(b),
             limitUsd: b.limit_usd,
-            resets: b.resets_at ? fmtDateTime(b.resets_at) : '',
+            resets: b.resets_at ? fmtDateTime(b.resets_at, localTimeZone()) : '',
           },
         }
       : {}),

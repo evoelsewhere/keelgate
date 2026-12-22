@@ -15,9 +15,14 @@ import {
   Text,
 } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
-import { PROVIDER_LABEL, RecordCard, RecordCardList, useIsDesktop } from '@keelgate/components';
+import {
+  PROVIDER_LABEL,
+  RecordCard,
+  RecordCardList,
+  TimeAgo,
+  useIsDesktop,
+} from '@keelgate/components';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
-import { relativeTime } from '@keelgate/lib/relative-time';
 import type { IntegrationMember, IntegrationProvider } from '@keelgate/shared/api';
 import { useIntegrationPeople } from '../_hooks/use-integration-people';
 import type { IntegrationPeopleState } from '../_hooks/use-integration-people';
@@ -79,7 +84,7 @@ function memberColumns(
       cell: (m) =>
         m.method === null || !m.linked_at ? null : (
           <Text size="supporting" color="muted">
-            {relativeTime(m.linked_at)}
+            <TimeAgo at={m.linked_at} />
             {m.method === 'email' ? ' by email' : ''}
           </Text>
         ),
@@ -235,7 +240,7 @@ function PeopleCards({ people }: { people: IntegrationPeopleState }) {
                 trailing={
                   m.method === null || !m.linked_at ? undefined : (
                     <Text size="caption" color="muted">
-                      {relativeTime(m.linked_at)}
+                      <TimeAgo at={m.linked_at} />
                       {m.method === 'email' ? ' by email' : ''}
                     </Text>
                   )

@@ -24,16 +24,17 @@ import {
 } from '@keelgate/hades';
 import type { DataTableColumn, StatusDotProps } from '@keelgate/hades';
 import {
+  LocalTime,
   PageHeader,
   PrincipalBadge,
+  principalLabel,
   RecordCard,
   RecordCardList,
   ScopeChipList,
-  principalLabel,
   useIsDesktop,
 } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import { fmtDate, fmtDateTime } from '@keelgate/utils';
+import { fmtDateTime } from '@keelgate/utils';
 import type {
   Grant,
   RoleEntry,
@@ -127,7 +128,7 @@ const GRANT_COLUMNS: DataTableColumn<Grant>[] = [
     minWidth: '5.5rem',
     cell: (g) => (
       <Text size="caption" color="subtle">
-        {fmtDate(g.created_at)}
+        <LocalTime at={g.created_at} />
       </Text>
     ),
   },
@@ -219,7 +220,11 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
                     </Stack>
                     <Stack direction="horizontal" align="center" gap="snug">
                       <Text size="caption" color="subtle">
-                        {tenant.last_compiled_at ? fmtDateTime(tenant.last_compiled_at) : 'never'}
+                        {tenant.last_compiled_at ? (
+                          <LocalTime at={tenant.last_compiled_at} format={fmtDateTime} />
+                        ) : (
+                          'never'
+                        )}
                       </Text>
                       <Stack direction="horizontal" align="center" gap="tight">
                         <StatusDot status={bundleBadge(tenant.status).dot} size="sm" />
@@ -342,7 +347,16 @@ export function OverviewTab({ stats, recentGrants, roles, vocabulary, routes }: 
                   title={shortId(grant.principal_id)}
                   mono
                   trailing={<PrincipalBadge type={grant.principal_type} />}
-                  fields={[{ label: 'Created', value: fmtDate(grant.created_at) }]}
+                  fields={[
+                    {
+                      label: 'Created',
+                      value: (
+                        <Text as="span" size="caption" truncate>
+                          <LocalTime at={grant.created_at} />
+                        </Text>
+                      ),
+                    },
+                  ]}
                   footer={<ScopeChipList scopes={grant.scopes} maxRows={2} />}
                 />
               ))}

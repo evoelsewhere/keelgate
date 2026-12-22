@@ -10,9 +10,9 @@ import {
   ManagedInGitBadge,
   RecordCard,
   RecordList,
+  TimeAgo,
   useFitsTable,
 } from '@keelgate/components';
-import { relativeTime } from '@keelgate/lib/relative-time';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { BundleSkill } from '@keelgate/shared/api';
 import { useBundlesContext } from '../_context/bundles-context';
@@ -100,7 +100,7 @@ function columns(open: (b: BundleRow) => void): DataTableColumn<BundleRow>[] {
       align: 'right',
       cell: (b) => (
         <Text as="span" size="caption" color="muted" tabular>
-          {relativeTime(b.updatedAt)}
+          <TimeAgo at={b.updatedAt} />
         </Text>
       ),
     },
@@ -190,7 +190,16 @@ export function BundleTable({ newBundle }: { newBundle?: React.ReactNode }) {
                   : `${b.agentCount} ${b.agentCount === 1 ? 'agent' : 'agents'}`}
               </Text>
             }
-            fields={[{ label: 'Updated', value: relativeTime(b.updatedAt) }]}
+            fields={[
+              {
+                label: 'Updated',
+                value: (
+                  <Text as="span" size="caption" truncate>
+                    <TimeAgo at={b.updatedAt} />
+                  </Text>
+                ),
+              },
+            ]}
             footer={
               <Stack minWidth="none" onClick={(e) => e.stopPropagation()}>
                 <SkillChipList skills={b.skills} />

@@ -23,7 +23,7 @@ import {
   Text,
 } from '@keelgate/hades';
 import Link from 'next/link';
-import { RecordCard } from '@keelgate/components';
+import { RecordCard, TimeAgo } from '@keelgate/components';
 import { useIsWide } from './use-is-wide';
 import { RecordCardView } from './record-card-view';
 import { StatusChip } from './status-chip';
@@ -35,7 +35,6 @@ import {
   deliveryDuration,
   deliveryTriggerIdentity,
   formatTimestampUtc,
-  relativeTime,
   shortId,
 } from '../_types';
 import type { DeliveryRow } from '../_types';
@@ -200,7 +199,7 @@ function makeColumns(runHref: DeliveryGridProps['runHref']): DataTableColumn<Del
           align="end"
           title={formatTimestampUtc(row.receivedAt)}
         >
-          {relativeTime(row.receivedAt)}
+          <TimeAgo at={row.receivedAt} />
         </Text>
       ),
     },
@@ -228,7 +227,14 @@ function DeliveryCard({
       subtitle={[row.arrivedVia, row.eventType].filter((x) => x !== '').join(', ')}
       trailing={<StatusChip status={row.dot}>{row.label}</StatusChip>}
       fields={[
-        { label: 'Received', value: relativeTime(row.receivedAt) },
+        {
+          label: 'Received',
+          value: (
+            <Text as="span" size="caption" truncate>
+              <TimeAgo at={row.receivedAt} />
+            </Text>
+          ),
+        },
         { label: 'Time', value: deliveryDuration(row) },
         ...(from === null ? [] : [{ label: 'From', value: from }]),
       ]}

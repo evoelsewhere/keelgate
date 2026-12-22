@@ -8,13 +8,12 @@
 
 import { useMemo } from 'react';
 import { DataTable, Icon, Stack, StatusDot, Text } from '@keelgate/hades';
-import { useFitsTable } from '@keelgate/components';
+import { TimeAgo, useFitsTable } from '@keelgate/components';
 import type {
   DataTableColumn,
   DataTableFilterOption,
   DataTableServerFilter,
 } from '@keelgate/hades';
-import { relativeTime } from '@keelgate/lib/relative-time';
 import {
   categoryOf,
   eventSummary,
@@ -96,7 +95,7 @@ function columns(
       minWidth: '5.5rem',
       cell: ({ e }) => (
         <Text size="supporting" color="muted" title={formatUtc(e.time)}>
-          {relativeTime(e.time)}
+          <TimeAgo at={e.time} />
         </Text>
       ),
     },
@@ -239,7 +238,7 @@ function columns(
                 </Text>
                 <Text size="caption" color="muted" truncate title={e.keelgateprincipal}>
                   {principalName(e)}
-                  {delegator !== undefined && ` for ${delegator}`} · {relativeTime(e.time)}
+                  {delegator !== undefined && ` for ${delegator}`} · <TimeAgo at={e.time} />
                 </Text>
                 {e.keelgatechaindepth > 0 && (
                   <Text size="caption" color="subtle" truncate>

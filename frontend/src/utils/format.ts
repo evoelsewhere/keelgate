@@ -41,7 +41,7 @@ export function fmtNum(n: number): string {
 export function fmtNumCompact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return n.toLocaleString();
+  return fmtNum(n);
 }
 
 // ── Cost ──────────────────────────────────────────────────────────────────────
@@ -71,14 +71,22 @@ export function fmtBudget(usd: number | null): string {
 }
 
 // ── Dates & times ─────────────────────────────────────────────────────────────
+//
+// The locale is pinned to 'en-US', and the time zone is UTC unless the caller names one, so that the
+// server and the browser write the same text. A component shows the reader's own time with
+// `LocalTime` or `useTimeZone` from '@keelgate/components'.
+
+/** The time zone of this browser. Only for code that never runs on the server. */
+export function localTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+}
 
 /**
  * Formats a date-only string (e.g. "2025-01-15") as a compact "Mon D" label,
  * e.g. "Jan 15". Intended for Recharts X-axis tick labels where space is limited
  * and the year is implied by context.
  *
- * Appends T00:00:00Z before parsing to force UTC midnight and avoid ±1-day
- * off-by-one errors from local-timezone interpretation.
+ * The day is read and written in UTC, so it is the same day in every time zone.
  *
  * 'en-US' is intentional: chart axis labels are data, not prose — abbreviated
  * English month names ("Jan", "Feb") are universally readable in technical
@@ -87,7 +95,7 @@ export function fmtBudget(usd: number | null): string {
 export function fmtDateAxis(dateStr: string): string {
   try {
     const d = new Date(dateStr + 'T00:00:00Z');
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   } catch {
     return dateStr;
   }
@@ -97,11 +105,12 @@ export function fmtDateAxis(dateStr: string): string {
  * Formats a non-nullable ISO timestamp as a short date, e.g. "Jan 1, 2025".
  * Intended for table cells where a date is always present (e.g. log rows).
  */
-export function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, {
+export function fmtDate(iso: string, timeZone = 'UTC'): string {
+  return new Date(iso).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
+    timeZone,
   });
 }
 
@@ -109,11 +118,12 @@ export function fmtDate(iso: string): string {
  * Formats a non-nullable ISO timestamp as a time string, e.g. "12:34:56 PM".
  * Paired with fmtDate to show stacked date + time in log table cells.
  */
-export function fmtTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, {
+export function fmtTime(iso: string, timeZone = 'UTC'): string {
+  return new Date(iso).toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    timeZone,
   });
 }
 
@@ -122,13 +132,9 @@ export function fmtTime(iso: string): string {
  * Returns "Never expires" when the value is absent, rather than a blank or
  * placeholder, so the UI always has a readable string to render.
  */
-export function fmtExpiry(iso: string | null | undefined): string {
+export function fmtExpiry(iso: string | null | undefined, timeZone = 'UTC'): string {
   if (!iso) return 'Never expires';
-  return new Date(iso).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  return fmtDate(iso, timeZone);
 }
 
 /**
@@ -136,12 +142,13 @@ export function fmtExpiry(iso: string | null | undefined): string {
  * e.g. "Jan 5, 12:34 PM". Year is omitted — use for recent/current events
  * where the year is implied. Paired with fmtDate when year context is needed.
  */
-export function fmtDateTime(iso: string): string {
-  return new Date(iso).toLocaleString(undefined, {
+export function fmtDateTime(iso: string, timeZone = 'UTC'): string {
+  return new Date(iso).toLocaleString('en-US', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone,
   });
 }
 
@@ -156,7 +163,7 @@ export function fmtTokens(n: number): string {
   if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B`;
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return n.toLocaleString();
+  return fmtNum(n);
 }
 
 // ── Billing amounts ───────────────────────────────────────────────────────────
@@ -168,7 +175,7 @@ export function fmtTokens(n: number): string {
  */
 export function fmtUsd(usd: number | null | undefined): string {
   if (usd === null || usd === undefined || Number.isNaN(usd)) return '—';
-  return `$${usd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `$${usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 /**
