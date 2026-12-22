@@ -57,12 +57,9 @@ runtime:
     skip: []
 
 policy:
-  # Shorter than the platform default (30s): triggers.createScheduledTrigger /
-  # createManualTrigger mint a brand-new SERVICE principal and its grant, then
-  # immediately resolve the agent type through this bundle in the same
-  # request. A 30s poll window made that resolution fail every time; 3s bounds
-  # the wait to something a synchronous admin request can retry through (see
-  # resolveAgentType's bounded retry in internal/triggers/service.go).
+  # Shorter than the platform default (30s), so a revoked grant stops working
+  # sooner. A new grant does not wait for the poll: the evaluator refreshes the
+  # bundle before it refuses.
   bundlePollIntervalSecs: 3
 
 # Agent type draft reaper: sweep hourly, delete drafts untouched for 30 days.

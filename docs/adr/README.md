@@ -53,6 +53,7 @@ keelgate records every significant technical decision as an ADR. This index is t
 - [Run policy-service at Two Replicas with Shared Bundle State](2026-12-09-policy-service-replicas-shared-bundle-state.md) — `Accepted` · 2026-12-09
 - [Policy Gateway and Authorisation Model](2026-04-14-policy-gateway-and-authorisation-model.md) — `Accepted (Amended 2026-11-08, 2026-12-09)` · 2026-04-14
 - [Dynamic Route-Scope Registration](2026-04-14-dynamic-route-scope-registration.md) — `Accepted (Amended 2026-10-01, 2026-12-09)` · 2026-04-14
+- [Refresh the Policy Bundle Before Refusing](2026-12-23-refresh-policy-before-refusing.md) — `Accepted` · 2026-12-23
 - [Frontend Policy Projection via BFF](2026-04-14-frontend-policy-projection.md) — `Accepted` · 2026-04-14
 - [Policy Administration Dashboard](2026-04-15-policy-administration-dashboard.md) — `Accepted (Amended 2026-10-22, 2026-12-09)` · 2026-04-15
 - [PAT Scope Assignment via Explicit Grants](2026-04-19-pat-scope-assignment-via-explicit-grants.md) — `Accepted (Amended 2026-12-22)` · 2026-04-19
@@ -394,4 +395,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-11 | [Run Chain View](2026-12-11-run-chain-view.md) | Accepted | — |
 | 2026-12-14 | [Skill and Bundle Usage](2026-12-14-skill-usage.md) | Accepted | — |
 | 2026-12-15 | [Docker Runtime](2026-12-15-docker-runtime.md) | Accepted (Amended 2026-12-22) | — |
+| 2026-12-23 | [Refresh the Policy Bundle Before Refusing](2026-12-23-refresh-policy-before-refusing.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

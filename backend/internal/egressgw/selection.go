@@ -329,13 +329,24 @@ func (b *Broker) openOwnerScoped(c *credentials.Connection) (ownerScoped, bool) 
 // heldCandidates returns the candidates the caller holds any scope on. A
 // two-part connection:<verb> scope covers every connection, so it holds them all.
 func (b *Broker) heldCandidates(ctx context.Context, claims *token.PlatformClaims, candidates []*credentials.Connection) ([]*credentials.Connection, []string, error) {
-	scopes, err := b.policy.Scopes(ctx, policy.ScopesInput{Claims: claims})
+	input := policy.ScopesInput{Claims: claims}
+	scopes, err := b.policy.Scopes(ctx, input)
+	if err == nil && len(holding(candidates, scopes)) == 0 {
+		// Holding none ends in a refusal, and the grant may be newer than the copy.
+		input.Current = true
+		scopes, err = b.policy.Scopes(ctx, input)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("read caller scopes: %w", err)
 	}
+	return holding(candidates, scopes), scopes, nil
+}
+
+// holding returns the candidates the scopes hold any scope on.
+func holding(candidates []*credentials.Connection, scopes []string) []*credentials.Connection {
 	for _, s := range scopes {
 		if parts := strings.Split(s, ":"); len(parts) == 2 && parts[0] == resourceType {
-			return candidates, scopes, nil
+			return candidates
 		}
 	}
 	var held []*credentials.Connection
@@ -348,7 +359,7 @@ func (b *Broker) heldCandidates(ctx context.Context, claims *token.PlatformClaim
 			}
 		}
 	}
-	return held, scopes, nil
+	return held
 }
 
 // parentCategory stands for a scope that names no category, which holds every

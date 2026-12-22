@@ -257,6 +257,8 @@ The bundle endpoint `GET /api/v1/policy/bundles/{tenant_id}` requires a platform
 
 Grant writes, role writes, and route registrations trigger a bundle rebuild. The policy service also rebuilds all bundles from Postgres every 5 seconds. Each enforcement point then picks the new bundle up at its next poll: `agents` and `triggers` within 3 seconds, the other services within 30 seconds, and the enforcement proxy within 60 seconds.
 
+A new grant does not wait for the poll. Before an enforcement point refuses a request on a bundle it last confirmed more than a second ago, it asks the policy service for a newer one, at most once a second for each tenant, and decides again. It waits 2 seconds at most, and the refusal stands if the service does not answer. A removed grant or role takes effect at the next poll. See [refresh-policy-before-refusing](../adr/2026-12-23-refresh-policy-before-refusing.md).
+
 A tenant whose rebuild keeps failing keeps its last bundles for `bundle.failClosedAfterSecs` (300 seconds), and from then on every request from the tenant is denied with `deny:tenant_denied` until a rebuild succeeds. A rebuild reads up to four tenants at once and stops at `bundle.rebuildTimeoutSecs` (30 seconds). A hung read fails its own tenant. A tenant whose read has not started by the deadline also fails, whether reads hang or are slow. The next rebuild starts with the first queued tenant whose read the deadline interrupted or prevented. The timeout must be below the fail-closed limit. Set these keys and the rebuild interval, `bundle.rebuildIntervalSecs` (5 seconds), in `config/cmd.policy-service.yaml` of the bundle.
 
 ## API Reference

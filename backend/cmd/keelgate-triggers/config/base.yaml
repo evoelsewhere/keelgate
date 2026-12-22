@@ -13,8 +13,9 @@ server:
 # The Compose bundle renders the identity, agents, inference gateway, keelgate-events,
 # egress gateway and policy service URLs, and the console URL.
 policy:
-  # Short: a trigger's run grant is created moments before its first delivery,
-  # so a long poll interval shows up as a spurious first-fire denial.
+  # Short, so a revoked grant stops working soon. A new grant, such as the one
+  # created moments before a trigger's first delivery, does not wait for the
+  # poll: the evaluator refreshes the bundle before it refuses.
   bundlePollIntervalSecs: 3
 
 observability:

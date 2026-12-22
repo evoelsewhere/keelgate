@@ -80,8 +80,8 @@ type Config struct {
 		// in-process evaluator polls for authorization decisions.
 		BundleEndpoint string `yaml:"bundleEndpoint"`
 		// BundlePollIntervalSecs is how often the evaluator polls for bundles.
-		// Kept short so a grant created alongside a trigger is visible to the
-		// next delivery rather than up to a poll interval later.
+		// Kept short so a removed grant stops working soon. A new one does not
+		// wait for the poll: the evaluator refreshes before it refuses.
 		BundlePollIntervalSecs int `yaml:"bundlePollIntervalSecs"`
 	} `yaml:"policy"`
 
