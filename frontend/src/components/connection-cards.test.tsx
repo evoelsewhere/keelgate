@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { ConnectionCatalogEntry } from '@keelgate/shared/api';
 
 import { ConnectionCards, ownedFirst } from './connection-cards';
@@ -13,6 +13,19 @@ describe('ConnectionCards read-only', () => {
     render(<ConnectionCards available={AVAILABLE} value={[]} onChange={vi.fn()} disabled />);
     expect(screen.getByRole('checkbox', { name: 'Grant all github actions' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Expand github actions' })).toBeEnabled();
+  });
+});
+
+describe('ConnectionCards rows', () => {
+  it('grants every action from anywhere on the row, and opens from the chevron', () => {
+    const onChange = vi.fn();
+    render(<ConnectionCards available={AVAILABLE} value={[]} onChange={onChange} />);
+    fireEvent.click(screen.getByText('connection:github'));
+    expect(onChange).toHaveBeenCalledWith([{ connection: 'github', actions: ['issues:read'] }]);
+    onChange.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand github actions' }));
+    expect(screen.getByRole('checkbox', { name: 'Grant github issues:read' })).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 
