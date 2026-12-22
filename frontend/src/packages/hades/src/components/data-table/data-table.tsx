@@ -1201,7 +1201,9 @@ function DataTableHeader<TData>({
               hasSort && sortDir ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined
             }
             className={cn(
-              'group/column flex min-w-0 items-center gap-1 overflow-hidden break-words',
+              // Clipped sideways only: the buttons, their focus ring and their touch margin reach
+              // into the row's own padding, so they need no taller header.
+              'group/column flex min-w-0 items-center gap-1 overflow-x-clip break-words',
               alignClass,
               isPinned &&
                 `${PINNED_FILL_HEADER} -ml-4 pl-4 sticky left-0 ${pinnedEdge('start', overlap.start)}`,
@@ -1320,7 +1322,7 @@ function FilterButton({
           type="button"
           aria-label="Filter"
           className={cn(
-            'inline-flex items-center justify-center rounded-sm p-0.5 transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+            '-my-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent',
             TOUCH_MARGIN,
             active
               ? 'text-accent bg-accent/10 hover:bg-accent/20'
