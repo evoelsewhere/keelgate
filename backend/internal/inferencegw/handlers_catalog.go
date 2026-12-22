@@ -66,6 +66,7 @@ func NewCatalogController(store *CatalogStore, providers providerStatuses, admin
 // providerStatuses is the admin view of the configured providers.
 type providerStatuses interface {
 	ProviderStatuses() []ProviderStatus
+	PriceVendor(ProviderName) ProviderName
 }
 
 func (c *CatalogController) GroupedBy() string { return "/catalog" }
@@ -436,7 +437,11 @@ func (c *CatalogController) buildCatalogPricingIndex(ctx context.Context) (*pric
 	for i := range entries {
 		rows[i] = toPricingEntryJSON(&entries[i])
 	}
-	return newCatalogPricingIndex(rows), nil
+	index := newCatalogPricingIndex(rows)
+	if c.providers != nil {
+		index.vendorOf = c.providers.PriceVendor
+	}
+	return index, nil
 }
 
 func (c *CatalogController) handleListProviderModels(w http.ResponseWriter, r *http.Request) {
@@ -824,9 +829,13 @@ func (c *CatalogController) handleListPricing(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	items := make([]pricingEntryJSON, len(entries))
+	items := make([]pricingEntryJSON, 0, len(entries))
 	for i := range entries {
-		items[i] = *toPricingEntryJSON(&entries[i])
+		// A vendor's rows belong to no provider and take no override.
+		if isPriceVendor(entries[i].Provider) {
+			continue
+		}
+		items = append(items, *toPricingEntryJSON(&entries[i]))
 	}
 
 	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"data": items})

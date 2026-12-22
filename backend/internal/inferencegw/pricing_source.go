@@ -98,6 +98,19 @@ var liteLLMProviderToKeelgate = map[string]ProviderName{
 	"vertex_ai-language-models":  ProviderVertexAI,
 	"azure":                      ProviderAzure,
 	"azure_ai":                   ProviderAzure,
+	"anthropic":                  priceVendorAnthropic,
+	"openai":                     priceVendorOpenAI,
+}
+
+// The vendors whose own price rows price a console provider of their preset.
+// They are no provider types: no route and no override names them.
+const (
+	priceVendorAnthropic ProviderName = "anthropic"
+	priceVendorOpenAI    ProviderName = "openai"
+)
+
+func isPriceVendor(p ProviderName) bool {
+	return p == priceVendorAnthropic || p == priceVendorOpenAI
 }
 
 // resolveProvider maps a LiteLLM provider field value to a keelgate ProviderName.
@@ -318,6 +331,17 @@ func stripProviderPrefix(key string) string {
 	return key
 }
 
+// vendorModelID is the model id of a vendor's row, whose key may start with the
+// vendor name. It reports false for a prefixed key that repeats a bare one, so
+// that the bare row is the one that counts.
+func vendorModelID(key string, vendor ProviderName, raw map[string]json.RawMessage) (string, bool) {
+	bare, prefixed := strings.CutPrefix(key, string(vendor)+"/")
+	if _, repeated := raw[bare]; prefixed && repeated {
+		return "", false
+	}
+	return bare, true
+}
+
 // derefFloat64 dereferences a *float64, returning 0 for nil.
 func derefFloat64(p *float64) float64 {
 	if p == nil {
@@ -341,7 +365,8 @@ func applyNonTokenCosts(e *ModelPriceEntry, src liteLLMEntry) {
 }
 
 // Fetch retrieves the LiteLLM price file and returns entries for keelgate's
-// supported providers (bedrock, vertexai, azure) only.
+// supported providers (bedrock, vertexai, azure) and of the anthropic and
+// openai vendors only.
 func (s *LiteLLMPricingSource) Fetch(ctx context.Context) ([]ModelPriceEntry, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url, nil)
 	if err != nil {
@@ -379,6 +404,12 @@ func (s *LiteLLMPricingSource) Fetch(ctx context.Context) ([]ModelPriceEntry, er
 		}
 
 		modelID := stripProviderPrefix(key)
+		if isPriceVendor(provider) {
+			var keep bool
+			if modelID, keep = vendorModelID(key, provider, raw); !keep {
+				continue
+			}
+		}
 		if modelID == "" {
 			continue
 		}

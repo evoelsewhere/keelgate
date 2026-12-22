@@ -27,6 +27,8 @@ type DatabasePricingCache struct {
 	// warned holds the provider/model pairs already logged as priced by a
 	// fallback row, so a hot route logs once rather than once per request.
 	warned sync.Map
+	// vendorOf is given to each snapshot. See SetVendorLookup.
+	vendorOf func(ProviderName) ProviderName
 }
 
 // NewDatabasePricingCache constructs a DatabasePricingCache.
@@ -41,6 +43,12 @@ func NewDatabasePricingCache(catalog PricingCatalogRepository, interval time.Dur
 	// Seed with an empty snapshot so Price() never panics before Start().
 	c.snap.Store(&pricingSnapshot{index: newModelPricingIndex(nil)})
 	return c
+}
+
+// SetVendorLookup names the vendor whose rows price a provider, "" for none.
+// Call it before Start.
+func (c *DatabasePricingCache) SetVendorLookup(vendorOf func(ProviderName) ProviderName) {
+	c.vendorOf = vendorOf
 }
 
 // Start loads the cache immediately and then spawns a background goroutine that
@@ -129,6 +137,8 @@ func (c *DatabasePricingCache) Refresh(ctx context.Context) error {
 		priced = append(priced, mp)
 	}
 
-	c.snap.Store(&pricingSnapshot{index: newModelPricingIndex(priced)})
+	index := newModelPricingIndex(priced)
+	index.vendorOf = c.vendorOf
+	c.snap.Store(&pricingSnapshot{index: index})
 	return nil
 }

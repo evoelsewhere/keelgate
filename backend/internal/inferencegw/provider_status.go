@@ -63,6 +63,24 @@ type ProviderStatus struct {
 	LastDiscoveredAt *time.Time `json:"last_discovered_at,omitempty"`
 }
 
+// PriceVendor names the vendor whose price rows price provider: that of a
+// console provider of the anthropic or openai preset, "" for every other.
+func (r *RoutingEngine) PriceVendor(provider ProviderName) ProviderName {
+	for _, info := range r.providers.Load().infos {
+		if info.Name != provider {
+			continue
+		}
+		switch info.Preset {
+		case PresetAnthropic:
+			return priceVendorAnthropic
+		case PresetOpenAI:
+			return priceVendorOpenAI
+		}
+		break
+	}
+	return ""
+}
+
 // ProviderStatuses returns every configured provider with its health, sorted by
 // name. A build error or a failed discovery marks it as an error.
 func (r *RoutingEngine) ProviderStatuses() []ProviderStatus {

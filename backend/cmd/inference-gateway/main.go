@@ -147,7 +147,6 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	// Prices a compatible upstream publishes with its models are stored on each discovery.
 	pricingCatalogRepo := inferencegw.NewPostgresPricingCatalogRepository(db.Pool())
 	pricingCache := inferencegw.NewDatabasePricingCache(pricingCatalogRepo, igc.Current.Pricing.RefreshInterval(), logger)
-	go pricingCache.Start(ctx)
 	prices := inferencegw.NewDiscoveredPrices(pricingCatalogRepo, pricingCache, logger)
 
 	conns, infos, err := providers.Load(ctx)
@@ -156,6 +155,9 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 		logger.Error(ctx, "inference providers not loaded", logging.Field{Key: "error", Value: err.Error()})
 	}
 	router := inferencegw.NewRoutingEngine(conns, infos, prices.Record)
+	// A console provider of a preset is priced by its vendor's rows.
+	pricingCache.SetVendorLookup(router.PriceVendor)
+	go pricingCache.Start(ctx)
 	go func() {
 		if _, discoverErr := router.ListModels(ctx); discoverErr != nil {
 			logger.Warn(ctx, "provider model discovery failed", logging.Field{Key: "error", Value: discoverErr.Error()})

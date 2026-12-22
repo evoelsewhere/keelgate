@@ -14,6 +14,8 @@ const (
 	matchRegion
 	// matchBare is the same model priced under another provider: an approximation.
 	matchBare
+	// matchVendor is the row of the vendor whose API the provider is.
+	matchVendor
 )
 
 func (m priceMatch) String() string {
@@ -26,6 +28,8 @@ func (m priceMatch) String() string {
 		return "region"
 	case matchBare:
 		return "bare"
+	case matchVendor:
+		return "vendor"
 	}
 	return "unknown"
 }
@@ -39,6 +43,9 @@ type pricingIndex[T any] struct {
 	region map[string]T // key: pricingKey, every row (last-resort fallback across regions)
 	bare   map[string]T // key: pricingBareKey (cross-provider fallback)
 	priced func(T) bool
+	// vendorOf names the vendor whose rows price a provider, "" for none. Set
+	// it before the first Resolve.
+	vendorOf func(ProviderName) ProviderName
 }
 
 // newPricingIndex indexes pricing rows. provOf and idOf extract the provider and
@@ -64,7 +71,9 @@ func newPricingIndex[T any](rows []T, provOf func(T) ProviderName, idOf func(T) 
 	for _, r := range rows {
 		if !hasRegionPrefix(provOf(r), idOf(r)) || isGlobalProfile(provOf(r), idOf(r)) {
 			shared = append(shared, r)
-			if priced(r) {
+			// A vendor's row prices its own preset only, so it stays out of the
+			// cross-provider fallback of everyone else.
+			if priced(r) && !isPriceVendor(provOf(r)) {
 				sharedPriced = append(sharedPriced, r)
 			}
 		}
@@ -99,7 +108,8 @@ func newPricingIndex[T any](rows []T, provOf func(T) ProviderName, idOf func(T) 
 }
 
 // Resolve returns the row pricing provider+modelID and how it was found. The
-// exact inference profile wins. A route with no row of its own is priced by the
+// exact inference profile wins. A provider with a vendor, and no price of its
+// own, takes the vendor's row before any borrowed one. A route with no row of its own is priced by the
 // model's own ID, then its global profile, then another region's row of the same
 // model, then the same model under another provider. The last two are
 // deliberately approximate, like the cross-provider fallback before them, and
@@ -122,6 +132,13 @@ func (x *pricingIndex[T]) Resolve(provider ProviderName, modelID string) (T, pri
 	other, haveOther := lookupWithInstructAlias(x.region, provider, baseKey)
 	if haveOther && x.priced(other) {
 		return other, matchRegion, true
+	}
+	if x.vendorOf != nil {
+		if vendor := x.vendorOf(provider); vendor != "" {
+			if row, ok := x.exact[pricingExactKey(vendor, modelID)]; ok && x.priced(row) {
+				return row, matchVendor, true
+			}
+		}
 	}
 	switch {
 	case haveExact:
