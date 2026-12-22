@@ -161,7 +161,7 @@ func (c *Console) updatedSpec(before *Stored, req inferencegw.ProviderUpdate, ne
 		if before.SealedAPIKey != "" && !newKey {
 			return ip.Spec{}, inferencegw.ErrCredentialRequired
 		}
-		if err = c.checkScheme(baseURL); err != nil {
+		if err := c.checkScheme(baseURL); err != nil {
 			return ip.Spec{}, err
 		}
 	}
