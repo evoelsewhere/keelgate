@@ -13,7 +13,7 @@ The change touches **what can it access**: a budget belongs to the tenant that s
 ## What Changes
 
 - The counters of a person or an agent are held per tenant.
-- Counters with the old key are no longer read. They expire by themselves, and the new ones are filled from the usage log.
+- Counters with the old key are no longer read. They expire by themselves. The new budget counters are filled from the usage log. The spend shown per role and grant is not in the log, so it starts from zero for the current period.
 
 ## Capabilities
 
