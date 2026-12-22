@@ -896,6 +896,43 @@ describe('DataTable rows loaded on demand', () => {
   });
 });
 
+describe('DataTable resetKey', () => {
+  const columns: DataTableColumn<Row>[] = [{ id: 'name', header: 'Name', cell: (r) => r.name }];
+  const rows = (prefix: string, count: number): Row[] =>
+    Array.from({ length: count }, (_, i) => ({ name: `${prefix}-${i}`, rank: i, status: 'ok' }));
+
+  function Filtered() {
+    const [filter, setFilter] = React.useState('all');
+    return (
+      <DataTable
+        data={rows(filter, 5)}
+        columns={columns}
+        getRowKey={(r) => r.name}
+        resetKey={filter}
+        searchFn={(r, q) => r.name.includes(q)}
+        searchPlaceholder="Search rows"
+        quickFilters={<button onClick={() => setFilter('failed')}>Failed</button>}
+        pagination={{ pageSizeOptions: [2], defaultPageSize: 2 }}
+      />
+    );
+  }
+
+  it('goes back to the first page and keeps the search and the focus', () => {
+    render(<Filtered />);
+    fireEvent.change(screen.getByPlaceholderText('Search rows'), { target: { value: '-' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    expect(screen.getByText('all-2')).toBeInTheDocument();
+
+    const failed = screen.getByRole('button', { name: 'Failed' });
+    failed.focus();
+    fireEvent.click(failed);
+
+    expect(screen.getByText('failed-0')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Search rows')).toHaveValue('-');
+    expect(failed).toHaveFocus();
+  });
+});
+
 describe('DataTable hideHeader', () => {
   const columns: DataTableColumn<Row>[] = [
     { id: 'name', header: 'Name', cell: (r) => r.name },

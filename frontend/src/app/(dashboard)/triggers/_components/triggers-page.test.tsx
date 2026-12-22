@@ -195,11 +195,13 @@ describe('the figures', () => {
     expect(api.listDeliveryPage.mock.lastCall?.[0]).not.toHaveProperty('receivedAfter');
   });
 
-  it('leaves dispatch time to the delivery itself on a phone', () => {
+  it('keeps two figures on a phone, so the list starts sooner', () => {
     mockViewport(false);
     renderWithProviders(page());
-    expect(screen.getByText('Success')).toBeInTheDocument();
-    expect(screen.queryByText('Dispatch')).toBeNull();
+    const strip = document.querySelector('[data-slot="metric-strip"]')!;
+    expect([...strip.querySelectorAll('[data-slot="metric"]')]).toHaveLength(2);
+    expect(strip.textContent).toContain('Needs attention');
+    expect(strip.textContent).toContain('Success');
   });
 
   it('bounds the deliveries with the range, and navigates to the chosen one', () => {
@@ -334,6 +336,45 @@ describe('the person filter on deliveries', () => {
         expect.objectContaining({ senderUser: 'usr_9' }),
       ),
     );
+  });
+});
+
+describe('the delivery filters', () => {
+  it('offer a way back when they leave no delivery', async () => {
+    nav.search = 'tab=deliveries';
+    renderWithProviders(page());
+    const status = screen.getByRole('combobox', { name: 'Filter deliveries by status' });
+    fireEvent.change(status, { target: { value: 'failed' } });
+    expect(await screen.findByText('No failed deliveries in the last 24 hours')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByRole('combobox', { name: 'Filter deliveries by status' })).toHaveValue(
+      'all',
+    );
+  });
+
+  it('link a delivery to its run where the trigger runs one agent', async () => {
+    nav.search = 'tab=deliveries';
+    api.listDeliveryPage.mockResolvedValue({
+      deliveries: [
+        {
+          id: 'dlv-9',
+          kind: 'webhook',
+          status: 'dispatched',
+          source_id: 'gh',
+          trigger_id: 'w1',
+          trigger_name: 'on-push',
+          run_id: 'run_3f61',
+          event_type: 'push',
+          received_at: '2026-07-29T04:00:00Z',
+          runs: [],
+        },
+      ],
+      nextCursor: null,
+      error: null,
+    });
+    renderWithProviders(page());
+    const link = await screen.findByRole('link', { name: 'Run run_3f61' });
+    expect(link.getAttribute('href')).toBe('/agents/coder/runs/run_3f61');
   });
 });
 

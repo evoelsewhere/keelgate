@@ -41,44 +41,49 @@ export function TriggerStatsStrip({
     triggers.flatMap((t) => (t.routing !== null ? t.routing.candidates : [t.agentTypeId])),
   ).size;
 
-  const metrics: Metric[] = [
-    {
-      id: 'attention',
-      label: 'Needs attention',
-      value: count(waiting),
-      hint: waiting === 0 ? 'nothing failing' : 'failing or paused',
-      ...(waiting > 0 && { tone: 'error' as const }),
-      // With nothing to show the figure is not a filter, unless it is the filter to take off.
-      ...((waiting > 0 || attention) && { onSelect: onToggleAttention, selected: attention }),
-    },
-    {
-      id: 'active',
-      label: 'Active',
-      value: count(triggers.filter((t) => t.enabled).length),
-      hint: `across ${agents} ${agents === 1 ? 'agent' : 'agents'}`,
-    },
-  ];
+  const rate = stats === null ? null : successRate(stats);
+  const attentionFigure: Metric = {
+    id: 'attention',
+    label: 'Needs attention',
+    value: count(waiting),
+    hint: waiting === 0 ? 'nothing failing' : 'failing or paused',
+    ...(waiting > 0 && { tone: 'error' as const }),
+    // With nothing to show the figure is not a filter, unless it is the filter to take off.
+    ...((waiting > 0 || attention) && { onSelect: onToggleAttention, selected: attention }),
+  };
+  const successFigure: Metric = {
+    id: 'success',
+    label: 'Success',
+    value: rate === null ? '—' : `${rate}%`,
+    hint: stats === null || rate === null ? 'no deliveries yet' : `${count(stats.failed)} failed`,
+  };
+  const activeFigure: Metric = {
+    id: 'active',
+    label: 'Active',
+    value: count(triggers.filter((t) => t.enabled).length),
+    hint: `across ${agents} ${agents === 1 ? 'agent' : 'agents'}`,
+  };
 
-  if (range !== 'all') {
-    const rate = stats === null ? null : successRate(stats);
-    metrics.push(
+  // On a phone the list should start sooner: the kind filter counts the triggers, and the
+  // Deliveries tab holds the deliveries.
+  const windowed = range !== 'all';
+  let metrics: Metric[];
+  if (!isDesktop) {
+    metrics = windowed ? [attentionFigure, successFigure] : [attentionFigure];
+  } else if (!windowed) {
+    metrics = [attentionFigure, activeFigure];
+  } else {
+    metrics = [
+      attentionFigure,
+      activeFigure,
       {
         id: 'deliveries',
         label: 'Deliveries',
         value: stats === null ? '—' : count(stats.deliveries),
         hint: 'authenticated',
       },
+      successFigure,
       {
-        id: 'success',
-        label: 'Success',
-        value: rate === null ? '—' : `${rate}%`,
-        hint:
-          stats === null || rate === null ? 'no deliveries yet' : `${count(stats.failed)} failed`,
-      },
-    );
-    // On a phone the list should start sooner; each delivery still shows its own duration.
-    if (isDesktop) {
-      metrics.push({
         id: 'dispatch',
         label: 'Dispatch',
         value: formatMs(stats?.dispatchP50Ms ?? null),
@@ -86,8 +91,8 @@ export function TriggerStatsStrip({
           stats === null || stats.dispatchP95Ms === null
             ? 'no dispatches yet'
             : `p95 ${formatMs(stats.dispatchP95Ms)}`,
-      });
-    }
+      },
+    ];
   }
 
   return <MetricStrip aria-label="Trigger figures" metrics={metrics} />;

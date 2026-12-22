@@ -229,6 +229,19 @@ export function TriggersPage({
   const { user } = useSession();
   const people = useSenderPeople(feed.deliveries, user?.sub);
 
+  // A delivery's run has a page only where its trigger runs one agent.
+  const deliveryRunHref = useCallback(
+    (d: DeliveryRow) =>
+      d.runId === null
+        ? undefined
+        : runHrefFor(triggers.find((t) => t.id === d.triggerId))?.(d.runId),
+    [triggers],
+  );
+  const clearDeliveryFilters = () => {
+    setDeliveryStatus('all');
+    setDeliverySender('');
+  };
+
   // A linked delivery is fetched by id, so it opens whatever the page range.
   const linked = useLinkedDelivery(linkedDelivery);
   const shownDelivery = detailDelivery ?? linked.delivery;
@@ -478,6 +491,9 @@ export function TriggersPage({
               paging={feed}
               sourceName={sourceName}
               onOpen={setDetailDelivery}
+              runHref={deliveryRunHref}
+              filtered={deliveryStatus !== 'all' || deliverySender !== ''}
+              onClearFilters={clearDeliveryFilters}
               emptyMessage={
                 deliverySender !== ''
                   ? `No deliveries from this person${PERIOD[range].suffix}.`
@@ -495,6 +511,7 @@ export function TriggersPage({
       {shownDelivery !== null && (
         <DeliveryDetailPanel
           delivery={shownDelivery}
+          sourceName={sourceName}
           onClose={() => {
             setDetailDelivery(null);
             forgetLink();

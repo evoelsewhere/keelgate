@@ -251,3 +251,22 @@ func TestPostgres_DeclaredRoles(t *testing.T) {
 		t.Errorf("api row lost: %v", err)
 	}
 }
+
+// A write without a budget keeps the stored one, and the entry says so.
+func TestPostgres_Upsert_ReturnsTheKeptBudget(t *testing.T) {
+	repo, tenant := testRolesRepo(t)
+	ctx := context.Background()
+	budget := &BudgetAssignment{LimitUSD: 50, ResetCadence: "monthly"}
+	if err := repo.Upsert(ctx, &RoleEntry{TenantID: tenant, Role: "engineer", Scopes: []string{"a:read"}, Budget: budget}); err != nil {
+		t.Fatalf("Upsert with a budget: %v", err)
+	}
+
+	edit := &RoleEntry{TenantID: tenant, Role: "engineer", Scopes: []string{"b:read"}}
+	if err := repo.Upsert(ctx, edit); err != nil {
+		t.Fatalf("Upsert without a budget: %v", err)
+	}
+
+	if edit.Budget == nil || edit.Budget.LimitUSD != 50 {
+		t.Errorf("entry budget = %+v, want the stored 50", edit.Budget)
+	}
+}

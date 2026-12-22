@@ -4,6 +4,7 @@ import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '../../utils';
 import { TOUCH_SQUARE } from '../../touch-target';
+import { useReturnFocus } from '../../hooks/use-return-focus';
 import { Heading, Text } from '../typography';
 import { Icon } from '../icon';
 
@@ -95,51 +96,55 @@ const Modal = ({
   size = 'md',
   dismissOnOutsideClick = true,
   children,
-}: ModalProps) => (
-  <DialogPrimitive.Root
-    open={open}
-    onOpenChange={(isOpen) => {
-      if (!isOpen) onClose();
-    }}
-  >
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay
-        className={cn(
-          'fixed inset-0 z-50 bg-overlay-strong backdrop-blur-sm',
-          'data-[state=open]:animate-in data-[state=closed]:animate-out',
-          'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-          'duration-200',
-        )}
-      />
-      <DialogPrimitive.Content
-        data-slot="modal"
-        onPointerDownOutside={(e) => {
-          if (!dismissOnOutsideClick) e.preventDefault();
-        }}
-        className={cn(
-          // Positioning
-          'fixed z-50',
-          // Layout
-          'flex w-full flex-col',
-          // Visual
-          // `overflow-hidden` clips a scrolling body's square scrollbar track to
-          // the rounded corners; without it the track pokes out of them.
-          'overflow-hidden rounded-xl border border-border bg-surface p-0 shadow-2xl',
-          // Animation
-          'data-[state=open]:animate-in data-[state=closed]:animate-out',
-          'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-          'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
-          'data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%]',
-          'data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]',
-          'duration-200',
-          MODAL_SIZE[size],
-        )}
-      >
-        {children}
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
-  </DialogPrimitive.Root>
-);
+}: ModalProps) => {
+  const returnFocus = useReturnFocus(open);
+  return (
+    <DialogPrimitive.Root
+      open={open}
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onClose();
+      }}
+    >
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay
+          className={cn(
+            'fixed inset-0 z-50 bg-overlay-strong backdrop-blur-sm',
+            'data-[state=open]:animate-in data-[state=closed]:animate-out',
+            'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+            'duration-200',
+          )}
+        />
+        <DialogPrimitive.Content
+          data-slot="modal"
+          onCloseAutoFocus={returnFocus}
+          onPointerDownOutside={(e) => {
+            if (!dismissOnOutsideClick) e.preventDefault();
+          }}
+          className={cn(
+            // Positioning
+            'fixed z-50',
+            // Layout
+            'flex w-full flex-col',
+            // Visual
+            // `overflow-hidden` clips a scrolling body's square scrollbar track to
+            // the rounded corners; without it the track pokes out of them.
+            'overflow-hidden rounded-xl border border-border bg-surface p-0 shadow-2xl',
+            // Animation
+            'data-[state=open]:animate-in data-[state=closed]:animate-out',
+            'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+            'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
+            'data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%]',
+            'data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]',
+            'duration-200',
+            MODAL_SIZE[size],
+          )}
+        >
+          {children}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+};
 Modal.displayName = 'Modal';
 
 // ── ModalHeader ──────────────────────────────────────────────────────────────

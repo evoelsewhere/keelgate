@@ -217,14 +217,14 @@ function makeColumns(
     {
       id: 'fires',
       header: 'Starts on',
-      gridWidth: '9rem',
+      gridWidth: '8rem',
       minWidth: '6rem',
       cell: (row) => <StartsOn row={row} size="supporting" />,
     },
     {
       id: 'agent',
       header: 'Agent',
-      gridWidth: '10rem',
+      gridWidth: '9rem',
       minWidth: '6.5rem',
       sortable: true,
       sortAccessor: targetLabel,
@@ -292,8 +292,8 @@ function makeColumns(
 // ── Narrow row ────────────────────────────────────────────────────────────────
 
 /**
- * One trigger on a narrow screen: the name and state, then what it starts on and the agent, with
- * the switch at the right.
+ * One trigger on a narrow screen: the name alone with the switch at the right, then its state,
+ * what it starts on and the agent.
  */
 function TriggerCard({
   row,
@@ -309,15 +309,11 @@ function TriggerCard({
   return (
     <RecordCard
       title={row.name}
-      trailing={
-        <Stack direction="horizontal" align="center" gap="cozy">
-          <StateLabel state={row.state} />
-          <EnabledSwitch row={row} rules={rules} onToggle={onToggle} />
-        </Stack>
-      }
+      trailing={<EnabledSwitch row={row} rules={rules} onToggle={onToggle} />}
       // The second line is the footer, so that it has the row's full width.
       footer={
         <Stack direction="horizontal" align="center" gap="cozy" wrap minWidth="none">
+          <StateLabel state={row.state} />
           <StartsOn row={row} size="caption" />
           <Target row={row} size="caption" />
           {row.declared && <ManagedInGitBadge repository={row.repository} />}

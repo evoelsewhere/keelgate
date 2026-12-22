@@ -86,7 +86,9 @@ func validateRole(role string, scopes []string) *platformapi.APIError {
 	return nil
 }
 
-// roleBudgetFromRequest validates a role budget body. nil clears the budget.
+// roleBudgetFromRequest validates a role budget body. nil means the body names
+// none: PUT /policy/roles then keeps the stored budget, and the budget endpoint
+// clears it.
 func roleBudgetFromRequest(req *budgetAssignmentRequest) (*roles.BudgetAssignment, *platformapi.APIError) {
 	if req == nil {
 		return nil, nil
@@ -131,10 +133,11 @@ func (c *Controller) refuseRoleWrite(ctx context.Context, w http.ResponseWriter,
 }
 
 // roleBudgetChangeAllowed lets a role write change the role's budget only when
-// the caller holds platform:budgets:write. A write that keeps the stored budget
-// needs only platform:roles:write. It writes the error response otherwise.
+// the caller holds platform:budgets:write. A write that names no budget, or the
+// stored one, keeps it and needs only platform:roles:write. It writes the error
+// response otherwise.
 func (c *Controller) roleBudgetChangeAllowed(ctx context.Context, w http.ResponseWriter, claims *token.PlatformClaims, tenantID, role string, budget *roles.BudgetAssignment) bool {
-	if claims.Keelgate.PrincipalType == token.PrincipalTypeSystem {
+	if claims.Keelgate.PrincipalType == token.PrincipalTypeSystem || budget == nil {
 		return true
 	}
 	var stored *roles.BudgetAssignment
