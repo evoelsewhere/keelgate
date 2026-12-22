@@ -69,3 +69,34 @@ export const Options: Story = {
     </div>
   ),
 };
+
+/** Without its own card, for use inside a table or a card. */
+export const Bare: Story = {
+  args: {
+    bare: true,
+    icon: 'search',
+    title: 'No runs match these filters',
+    description: 'New runs that match will appear here.',
+    action: <Button size="sm">Clear filters</Button>,
+  },
+};
+
+export const LongText: Story = {
+  args: {
+    icon: 'layers',
+    title: 'No environments in the platform engineering and developer experience tenant',
+    description:
+      'Agents without an environment run on the base image. Create an environment to give them a registered image, a size, the egress hosts they may reach and the connections they get.',
+    action: <Button size="sm">New environment</Button>,
+  },
+};
+
+export const Phone: Story = {
+  ...LongText,
+  parameters: {
+    viewport: {
+      options: { phone: { name: 'Phone 375', styles: { width: '375px', height: '812px' } } },
+    },
+  },
+  globals: { viewport: { value: 'phone' } },
+};

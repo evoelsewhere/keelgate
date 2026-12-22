@@ -10,22 +10,35 @@ export interface EmptyStateProps {
   title: string;
   description: string;
   action?: React.ReactNode;
+  /** Draws no card, for use inside a table or a card. */
+  bare?: boolean;
 }
 
 /** Placeholder for a list or page with nothing in it yet: icon, title, description, optional action. */
-export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
+export function EmptyState({ icon, title, description, action, bare = false }: EmptyStateProps) {
+  const body = (
+    <Stack
+      gap="snug"
+      align="center"
+      textAlign="center"
+      paddingBlock="comfortable"
+      {...(bare && { 'data-slot': 'empty-state' })}
+    >
+      <Icon name={icon} size="md" container containerVariant="surface-subtle" circle />
+      <Heading variant="label">{title}</Heading>
+      {/* A short measure, so the sentence reads in two or three lines. */}
+      <Stack maxWidth="card">
+        <Text size="supporting" color="muted" align="center">
+          {description}
+        </Text>
+      </Stack>
+      {action}
+    </Stack>
+  );
+  if (bare) return body;
   return (
-    <Card column>
-      <CardContent>
-        <Stack gap="snug" align="center" paddingBlock="comfortable">
-          <Icon name={icon} size="md" container containerVariant="surface-subtle" circle />
-          <Heading variant="section">{title}</Heading>
-          <Text size="caption" color="muted" align="center">
-            {description}
-          </Text>
-          {action}
-        </Stack>
-      </CardContent>
+    <Card column data-slot="empty-state">
+      <CardContent>{body}</CardContent>
     </Card>
   );
 }
