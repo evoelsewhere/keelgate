@@ -42,6 +42,14 @@ describe('RecordList', () => {
     expect(screen.queryByText('3 agents')).toBeNull();
   });
 
+  it('passes the search text in lower case, as the table does', () => {
+    list({ searchFn: (r, q) => r.name.toLowerCase().includes(q) });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search agents' }), {
+      target: { value: 'TRIAGE' },
+    });
+    expect(screen.getByText('Triage bot')).toBeInTheDocument();
+  });
+
   it('narrows the cards by the search text and says how many are left', () => {
     list();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search agents' }), {

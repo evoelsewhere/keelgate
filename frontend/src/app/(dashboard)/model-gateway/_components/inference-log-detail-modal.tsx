@@ -1,23 +1,59 @@
 'use client';
 
-import { CopyField, Modal, ModalBody, ModalHeader, Text } from '@keelgate/hades';
+/** @tier 3 — logs-scoped. One request: what happened first, then what it was and who made it. */
+import { Alert, FactList, Modal, ModalBody, ModalHeader, Stack, Text } from '@keelgate/hades';
+import type { Fact } from '@keelgate/hades';
 import { useTimeZone } from '@keelgate/components';
+import { fmtCost, fmtDate, fmtNum } from '@keelgate/utils';
 import type { InferenceUsageRecord } from '../_types';
-import { fmtCost, fmtDate, fmtNum, fmtTime } from '@keelgate/utils';
-import { getInferenceStatusVariant, fmtInferenceStatus } from '../_utils';
-import { DetailRow, DetailSection } from './detail-section';
-import { StatusLabel } from './status-label';
+import { clockTime, durationWords, resultWords } from './log-words';
 
-/** A value in the mono face, for the rows that hold an identifier or a figure. */
-function Mono({ children, strong = false }: { children: React.ReactNode; strong?: boolean }) {
+/** An identifier: in the mono face, with a button that copies it. */
+const idFact = (label: string, id: string): Fact => ({ label, value: id, mono: true, copy: id });
+
+const words = (value: string) => {
+  const spaced = value.replace(/_/g, ' ');
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+};
+
+function Group({ title, facts }: { title: string; facts: Fact[] }) {
   return (
-    <Text size="supporting" mono tabular weight={strong ? 'emphasis' : 'regular'}>
-      {children}
-    </Text>
+    <Stack gap="snug">
+      <Text size="supporting" weight="strong">
+        {title}
+      </Text>
+      <FactList facts={facts} />
+    </Stack>
   );
 }
 
-// ── InferenceLogDetailModal ───────────────────────────────────────────────────
+/** What went wrong, before anything else a failed request has to say. */
+function Failure({ record }: { record: InferenceUsageRecord }) {
+  const detail = record.failure_details;
+  const provider = [
+    detail?.provider_http_status !== undefined ? `HTTP ${detail.provider_http_status}` : null,
+    detail?.provider_error_type ?? null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return (
+    <Alert variant="error">
+      <Stack gap="tight" minWidth="none">
+        <Text size="supporting" weight="strong" mono={record.error_code !== null}>
+          {record.error_code ?? resultWords(record.status)}
+        </Text>
+        <Text size="supporting" style={{ overflowWrap: 'anywhere' }}>
+          {detail?.provider_error_message ?? 'No error message was recorded.'}
+        </Text>
+        {provider !== '' && (
+          <Text size="caption" color="muted">
+            {provider}
+          </Text>
+        )}
+      </Stack>
+    </Alert>
+  );
+}
 
 interface InferenceLogDetailModalProps {
   record: InferenceUsageRecord | null;
@@ -32,128 +68,58 @@ export function InferenceLogDetailModal({
 }: InferenceLogDetailModalProps) {
   const timeZone = useTimeZone();
   return (
-    <Modal open={!!record} onClose={onClose} size="lg">
+    <Modal open={!!record} onClose={onClose} size="xl">
       {record && (
         <>
           <ModalHeader
-            title="Request detail"
-            description={`${fmtDate(record.created_at, timeZone)} at ${fmtTime(record.created_at, timeZone)} · click any field to copy`}
+            title={record.virtual_model_id ?? record.model_id}
+            description={`${resultWords(record.status)}, ${fmtDate(record.created_at, timeZone)} at ${clockTime(record.created_at, timeZone)}`}
           />
 
-          <ModalBody flush gapless constrained>
-            {/* The outcome and the figures that decide whether to look further come first. */}
-            <DetailSection title="Outcome">
-              <DetailRow label="Status">
-                <StatusLabel status={getInferenceStatusVariant(record.status)}>
-                  {fmtInferenceStatus(record.status)}
-                </StatusLabel>
-              </DetailRow>
-              <DetailRow label="Latency">
-                <Mono>{record.latency_ms}ms</Mono>
-              </DetailRow>
-              <DetailRow label="Estimated cost">
-                <Mono strong>{fmtCost(record.estimated_cost_usd)}</Mono>
-              </DetailRow>
-              {record.error_code && (
-                <DetailRow label="Error code">
-                  <Mono>{record.error_code}</Mono>
-                </DetailRow>
-              )}
-              {record.failure_details?.provider_http_status !== undefined && (
-                <DetailRow label="HTTP status">
-                  <Mono>{record.failure_details.provider_http_status}</Mono>
-                </DetailRow>
-              )}
-              {record.failure_details?.provider_error_type && (
-                <DetailRow label="Error type">
-                  <Mono>{record.failure_details.provider_error_type}</Mono>
-                </DetailRow>
-              )}
-              {record.failure_details?.provider_error_message && (
-                <CopyField
-                  label="Provider message"
-                  value={record.failure_details.provider_error_message}
-                  mono
-                  wrap
-                />
-              )}
-            </DetailSection>
+          <ModalBody>
+            <Stack gap="spacious">
+              {record.status !== 'success' && <Failure record={record} />}
 
-            <DetailSection title="Tokens">
-              <DetailRow label="Input tokens">
-                <Mono>{fmtNum(record.prompt_tokens)}</Mono>
-              </DetailRow>
-              <DetailRow label="Output tokens">
-                <Mono>{fmtNum(record.completion_tokens)}</Mono>
-              </DetailRow>
-              {record.cache_read_input_tokens > 0 && (
-                <DetailRow label="Cache read tokens">
-                  <Mono>{fmtNum(record.cache_read_input_tokens)}</Mono>
-                </DetailRow>
-              )}
-              {record.cache_creation_input_tokens > 0 && (
-                <DetailRow label="Cache write tokens">
-                  <Mono>{fmtNum(record.cache_creation_input_tokens)}</Mono>
-                </DetailRow>
-              )}
-              <DetailRow label="Cache hit rate">
-                <Mono>
-                  {record.cache_read_input_tokens > 0
-                    ? `${((record.cache_read_input_tokens / (record.prompt_tokens + record.cache_read_input_tokens)) * 100).toFixed(1)}%`
-                    : '—'}
-                </Mono>
-              </DetailRow>
-              <DetailRow label="Total tokens">
-                <Mono strong>{fmtNum(record.total_tokens)}</Mono>
-              </DetailRow>
-            </DetailSection>
-
-            <DetailSection title="Model">
-              <CopyField
-                label="Virtual model ID"
-                value={record.virtual_model_id ?? record.model_id}
-                mono
-                wrap
+              <Group
+                title="Request"
+                facts={[
+                  idFact('Request id', record.id),
+                  { label: 'API format', value: record.api_dialect },
+                  { label: 'Retries', value: fmtNum(record.retry_count) },
+                  { label: 'Latency', value: durationWords(record.latency_ms) },
+                ]}
               />
-              {record.virtual_model_id && record.virtual_model_id !== record.model_id && (
-                <CopyField label="Provider model ID" value={record.model_id} mono wrap />
-              )}
-              {record.provider && (
-                <DetailRow label="Provider">
-                  <Mono>{record.provider}</Mono>
-                </DetailRow>
-              )}
-              {record.model_family && (
-                <DetailRow label="Model family">
-                  <Mono>{record.model_family}</Mono>
-                </DetailRow>
-              )}
-              {record.routing_strategy && (
-                <DetailRow label="Routing strategy">
-                  <Mono>{record.routing_strategy}</Mono>
-                </DetailRow>
-              )}
-              {record.retry_count > 0 && (
-                <DetailRow label="Retries">
-                  <Mono>{record.retry_count}</Mono>
-                </DetailRow>
-              )}
-            </DetailSection>
-
-            <DetailSection title="Identity">
-              <CopyField label="Request ID" value={record.id} mono wrap />
-              <CopyField label="Principal ID" value={record.principal_id} mono wrap />
-              <DetailRow label="Principal type">
-                <Mono>{record.principal_type}</Mono>
-              </DetailRow>
-              {record.token_id && (
-                <CopyField label="API key ID" value={record.token_id} mono wrap />
-              )}
-              {keyName && <CopyField label="API key name" value={keyName} wrap />}
-              <DetailRow label="API dialect">
-                <Mono>{record.api_dialect}</Mono>
-              </DetailRow>
-            </DetailSection>
+              <Group
+                title="Cost and tokens"
+                facts={[
+                  { label: 'Input', value: fmtNum(record.prompt_tokens) },
+                  { label: 'Output', value: fmtNum(record.completion_tokens) },
+                  { label: 'Cache read', value: fmtNum(record.cache_read_input_tokens) },
+                  { label: 'Cache write', value: fmtNum(record.cache_creation_input_tokens) },
+                  { label: 'Cost', value: fmtCost(record.estimated_cost_usd) },
+                ]}
+              />
+              <Group
+                title="Who and how"
+                facts={[
+                  idFact('Caller', record.principal_id),
+                  {
+                    label: 'Caller type',
+                    value:
+                      record.principal_type === 'human' ? 'Person' : words(record.principal_type),
+                  },
+                  record.token_id
+                    ? { label: 'Key', value: keyName ?? 'Unknown key', copy: record.token_id }
+                    : { label: 'Key', value: 'None' },
+                  { label: 'Provider', value: record.provider ?? 'None' },
+                  idFact('Provider model', record.model_id),
+                  {
+                    label: 'Routing',
+                    value: record.routing_strategy ? words(record.routing_strategy) : 'None',
+                  },
+                ]}
+              />
+            </Stack>
           </ModalBody>
         </>
       )}

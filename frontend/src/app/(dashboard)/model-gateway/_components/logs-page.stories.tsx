@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
+import LogsLoading from '../logs/loading';
 import { LogsTabShell } from './logs-tab-shell';
 import {
   FAILED_LOG_RECORD,
@@ -20,7 +21,7 @@ const usageRoutes: MockRoutes = {
   },
 };
 
-/** The inference request log: a sortable table, outcome filter and a per-request detail modal. */
+/** The request log: one line per request, and a dialog with the rest. */
 const meta: Meta<typeof LogsTabShell> = {
   title: 'Pages/Models/Logs',
   component: LogsTabShell,
@@ -66,36 +67,36 @@ export const ManyRequests: Story = {
   },
 };
 
-/** Opens the detail modal for a request that failed upstream. */
+/** Opens a request by pressing its row, and waits until the dialog is up. */
+const openRequest =
+  (id: string) =>
+  async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await waitFor(async () => {
+      if (!body.queryByRole('dialog')) {
+        await userEvent.click(canvas.getByLabelText(`View request ${id}`));
+      }
+      await expect(body.getByRole('dialog')).toBeVisible();
+    });
+  };
+
 export const FailedRequestDetail: Story = {
   args: populated,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByText(FAILED_LOG_RECORD.id));
-    // The failure details sit below the fold of the modal, so scroll them into view.
-    const dialog = await within(document.body).findByRole('dialog');
-    dialog.querySelectorAll('*').forEach((el) => {
-      if (el.scrollHeight > el.clientHeight + 20) el.scrollTop = el.scrollHeight;
-    });
-  },
+  play: openRequest(FAILED_LOG_RECORD.id),
 };
 
-/** Opens the detail modal for a successful, cached request. */
 export const SuccessRequestDetail: Story = {
   args: populated,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const first = LOG_RECORDS[0];
-    if (first !== undefined) await userEvent.click(await canvas.findByText(first.id));
-  },
+  play: openRequest(LOG_RECORDS[0]!.id),
 };
 
-/** Narrows the table to failed requests with the outcome control. */
-export const ErrorsOnly: Story = {
+/** Narrows the table to failed requests. */
+export const FailedOnly: Story = {
   args: populated,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('button', { name: /^Error/ }));
+    await userEvent.click(await canvas.findByRole('button', { name: /^Failed/ }));
   },
 };
 
@@ -108,17 +109,20 @@ export const FilteredToKey: Story = {
   },
 };
 
-/** A request with a very long model ID and key name: they truncate, and the detail has them whole. */
-export const LongIdentifiers: Story = {
+/** A model and a key name of 28 characters, and one far longer. */
+export const LongNames: Story = {
   args: {
     ...populated,
+    initialPats: [{ ...PATS[0]!, name: 'platform-code-review-bot-eu1' }, ...PATS.slice(1)],
     initialRecords: [
+      { ...LOG_RECORDS[0]!, virtual_model_id: 'anthropic/claude-sonnet-4-6x' },
       {
-        ...(LOG_RECORDS[0] as (typeof LOG_RECORDS)[number]),
-        id: 'req_01JZ8K3V9Q2X5N7M4B6C8D0F1H2J3K4L5M6N7P8Q9R0S',
+        ...LOG_RECORDS[1]!,
         virtual_model_id: 'anthropic/claude-3-5-sonnet-20241022-v2-extended-context-long-suffix',
       },
-      ...LOG_RECORDS.slice(1, 4),
+      ...LOG_RECORDS.slice(2, 5),
     ],
   },
 };
+
+export const Loading: Story = { render: () => <LogsLoading /> };

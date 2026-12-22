@@ -2,10 +2,11 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ConfirmDialog } from '@keelgate/hades';
+
 import type { ScopeOption } from '@keelgate/components';
 import type { PAT } from '@keelgate/shared/api';
-import { revokeToken } from '../_actions/tokens';
+import { createToken, revokeToken, updateTokenScopes } from '../_actions/tokens';
+import { RevokeKeyDialog } from '../keys/_components/revoke-key-dialog';
 import type { TokenUsageStat } from '../_services/usage-server';
 import { CreateApiKeyWizard } from './create-api-key-wizard';
 import { EditScopesModal } from './edit-scopes-modal';
@@ -88,14 +89,12 @@ export function KeysTab({
           scopeOptions={scopeOptions}
           onClose={() => setCreateOpen(false)}
           onCreated={handleCreated}
+          create={createToken}
         />
       )}
-      <ConfirmDialog
-        open={!!revokeCandidate}
-        title={`Revoke ${revokeCandidate?.name ?? 'key'}?`}
-        description="Tools and scripts that use this key stop working at once. This cannot be undone."
-        confirmLabel="Revoke key"
-        confirming={revokingId === revokeCandidate?.id}
+      <RevokeKeyDialog
+        name={revokeCandidate?.name ?? null}
+        revoking={revokingId === revokeCandidate?.id}
         error={revokeError}
         onConfirm={() => revokeCandidate && void handleRevokeConfirm(revokeCandidate.id)}
         onClose={() => {
@@ -109,6 +108,7 @@ export function KeysTab({
         scopeOptions={scopeOptions}
         onClose={() => setEditScopesCandidate(null)}
         onUpdated={handleScopesUpdated}
+        update={updateTokenScopes}
       />
     </>
   );

@@ -19,9 +19,9 @@ import {
 } from '@keelgate/hades';
 import { LocalTime, ScopeChipList, ScopePicker, useIsDesktop } from '@keelgate/components';
 import type { ScopeOption } from '@keelgate/components';
-import type { CreatePATResponse } from '@keelgate/shared/api';
+import type { CreatePATRequest, CreatePATResponse } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
-import { createToken } from '../_actions/tokens';
+import type { CreatePATResult } from '../_services/tokens-server';
 
 interface CreateApiKeyWizardProps {
   /** Every scope the key can carry; a key cannot exceed the creator's own access. */
@@ -31,6 +31,8 @@ interface CreateApiKeyWizardProps {
   onClose: () => void;
   /** Called once the key exists, so the list can refresh behind the success screen. */
   onCreated: () => void;
+  /** Makes the key; the page passes the server action, a story a stand-in. */
+  create: (request: CreatePATRequest) => Promise<CreatePATResult>;
 }
 
 const STEPS = [
@@ -70,6 +72,7 @@ export function CreateApiKeyWizard({
   scopeOptions,
   onClose,
   onCreated,
+  create,
 }: CreateApiKeyWizardProps) {
   const isDesktop = useIsDesktop();
   const [submitting, setSubmitting] = useState(false);
@@ -102,7 +105,7 @@ export function CreateApiKeyWizard({
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const result = await createToken({
+      const result = await create({
         name: trimmedName,
         expires_in_days: expiresInDays.trim() === '' ? undefined : Number(expiresInDays),
         scopes,
@@ -119,7 +122,7 @@ export function CreateApiKeyWizard({
     } finally {
       setSubmitting(false);
     }
-  }, [trimmedName, expiresInDays, scopes, onCreated]);
+  }, [create, trimmedName, expiresInDays, scopes, onCreated]);
 
   const createAnother = () => {
     steps.reset();
@@ -139,19 +142,19 @@ export function CreateApiKeyWizard({
         return (
           <SectionHeading
             title="Details"
-            description="Keys are scoped to your account and usable at inference endpoints."
+            description="Tools and scripts send the key to act as you."
           >
             <FormField
               id="api-key-name"
               label="Name"
               required
-              hint={`A short label to identify this key. Max ${MAX_NAME} characters.`}
+              hint={'Name what uses it, so you know which key to revoke.'}
             >
               <Input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Production Agent Fleet"
+                placeholder="code-reviewer-ci"
                 maxLength={MAX_NAME}
                 autoFocus
               />
@@ -176,11 +179,11 @@ export function CreateApiKeyWizard({
         return (
           <SectionHeading
             title="Permissions"
-            description="Choose which permissions this key carries. Keys cannot exceed your own access."
+            description="Choose what the key may do. It can do no more than you can."
           >
             {availableScopes.length === 0 ? (
               <Text size="supporting" color="muted">
-                No scopes available. Your account has no granted permissions.
+                Your account has no permissions to give to a key.
               </Text>
             ) : (
               <ScopePicker
@@ -188,6 +191,7 @@ export function CreateApiKeyWizard({
                 scopes={availableScopes}
                 selected={scopes}
                 onChange={setScopes}
+                noun="permission"
               />
             )}
           </SectionHeading>
@@ -213,7 +217,9 @@ export function CreateApiKeyWizard({
                 icon="shield-check"
                 title="Permissions"
                 onEdit={() => steps.goTo(SCOPES)}
-                rows={[{ label: 'Selected', value: plural(scopes.length, 'scope', 'scopes') }]}
+                rows={[
+                  { label: 'Selected', value: plural(scopes.length, 'permission', 'permissions') },
+                ]}
               >
                 <Stack paddingBlock="snug">
                   <ScopeChipList scopes={scopes} max={8} />

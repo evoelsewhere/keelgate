@@ -65,7 +65,7 @@ export function AnalyticsTab({ models, initialTab = 'overview' }: AnalyticsTabPr
     <Stack gap="comfortable">
       <PageHeader
         title="Analytics"
-        description="Tenant-wide inference analytics: spend, tokens, and request volume across all principals."
+        description="Tenant-wide inference analytics: spend, tokens, and request volume across all callers."
       />
       <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList>

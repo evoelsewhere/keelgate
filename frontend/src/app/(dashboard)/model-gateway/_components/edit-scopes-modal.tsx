@@ -2,16 +2,16 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   Button,
   Form,
   Modal,
   ModalBody,
   ModalFooter,
   ModalHeader,
-  Stack,
   Text,
 } from '@keelgate/hades';
-import { updateTokenScopes } from '../_actions/tokens';
+import type { UpdatePATScopesResult } from '../_services/tokens-server';
 import { ScopePicker, useIsDesktop } from '@keelgate/components';
 import type { ScopeOption } from '@keelgate/components';
 import type { PAT } from '@keelgate/shared/api';
@@ -22,6 +22,8 @@ interface EditScopesModalProps {
   scopeOptions?: ScopeOption[];
   onClose: () => void;
   onUpdated: () => void;
+  /** Saves the permissions; the page passes the server action, a story a stand-in. */
+  update: (id: string, scopes: string[]) => Promise<UpdatePATScopesResult>;
 }
 
 const FORM_ID = 'edit-scopes-form';
@@ -32,6 +34,7 @@ export function EditScopesModal({
   scopeOptions,
   onClose,
   onUpdated,
+  update,
 }: EditScopesModalProps) {
   const isDesktop = useIsDesktop();
   const buttonSize = isDesktop ? 'sm' : 'lg';
@@ -57,13 +60,13 @@ export function EditScopesModal({
       setError(null);
 
       if (selectedScopes.length === 0) {
-        setError('Select at least one scope.');
+        setError('Choose at least one permission.');
         return;
       }
 
       setSubmitting(true);
       try {
-        const result = await updateTokenScopes(pat.id, selectedScopes);
+        const result = await update(pat.id, selectedScopes);
         if (!result.ok) {
           setError(result.message);
           return;
@@ -76,14 +79,14 @@ export function EditScopesModal({
         setSubmitting(false);
       }
     },
-    [pat, selectedScopes, onUpdated, onClose],
+    [pat, selectedScopes, onUpdated, onClose, update],
   );
 
   return (
     <Modal open={!!pat} onClose={onClose} size="lg">
       <ModalHeader
         title="Edit permissions"
-        description={pat ? `Update scopes for ${pat.name}` : undefined}
+        description={pat ? `${pat.name} can do no more than you can.` : undefined}
       />
       {/* The form lives inside ModalBody, not around it, so ModalBody and ModalFooter
           stay direct children of the Modal panel: that is what lets the body shrink
@@ -91,36 +94,24 @@ export function EditScopesModal({
           form through its `form` attribute. */}
       <ModalBody constrained>
         <Form id={FORM_ID} onSubmit={(e) => void handleSubmit(e)} noValidate gap="comfortable">
-          <Stack gap="tight">
-            <Stack direction="horizontal" align="center" justify="between">
-              <Text size="caption" weight="emphasis">
-                Permissions{' '}
-                <Text as="span" aria-hidden="true">
-                  *
-                </Text>
-              </Text>
-            </Stack>
-            {availableScopes.length === 0 ? (
-              <Text size="supporting" color="muted">
-                No scopes available. Your account has no granted permissions.
-              </Text>
-            ) : (
-              <ScopePicker
-                options={scopeOptions}
-                scopes={availableScopes}
-                selected={selectedScopes}
-                onChange={setSelectedScopes}
-              />
-            )}
-            <Text size="caption" color="subtle">
-              Keys cannot carry more permissions than your current access.
+          {availableScopes.length === 0 ? (
+            <Text size="supporting" color="muted">
+              Your account has no permissions to give to a key.
             </Text>
-          </Stack>
+          ) : (
+            <ScopePicker
+              options={scopeOptions}
+              scopes={availableScopes}
+              selected={selectedScopes}
+              onChange={setSelectedScopes}
+              noun="permission"
+            />
+          )}
 
           {error && (
-            <Text size="supporting" color="status-error">
-              {error}
-            </Text>
+            <Alert variant="error">
+              <Text size="supporting">{error}</Text>
+            </Alert>
           )}
         </Form>
       </ModalBody>

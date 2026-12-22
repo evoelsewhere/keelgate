@@ -32,7 +32,7 @@ export interface RecordListProps<T> {
   /** Says how many rows show. Turn it off where another control already does. */
   showCount?: boolean;
   searchPlaceholder?: string;
-  /** Filters the rows by the search text. Leave it out for a list with no search box. */
+  /** Filters the rows by the search text, which comes in lower case. Leave it out for a list with no search box. */
   searchFn?: (row: T, query: string) => boolean;
   /** Controls under the search box, such as a filter row. */
   toolbar?: ReactNode;
@@ -64,7 +64,8 @@ export function RecordList<T>({
 }: RecordListProps<T>) {
   const [query, setQuery] = useState('');
   const rows = useMemo(() => {
-    const q = query.trim();
+    // Lower case, as the table passes it, so one search function serves both.
+    const q = query.trim().toLowerCase();
     const found = searchFn && q !== '' ? data.filter((row) => searchFn(row, q)) : data;
     return sortBy ? [...found].sort((a, b) => sortBy(a).localeCompare(sortBy(b))) : found;
   }, [data, query, searchFn, sortBy]);
