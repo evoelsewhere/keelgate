@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import type { AnalyticsResponse, AnalyticsDays, AnalyticsGranularity } from '../_types';
 import { fetchAnalyticsPrincipalById } from '../_services/analytics-api';
+import { offeredGranularity } from '../_utils/granularity';
 import type { AnalyticsLoadStatus } from './use-analytics';
 
 // ── usePrincipalAnalytics ─────────────────────────────────────────────────────
@@ -43,11 +44,16 @@ export function usePrincipalAnalytics(
     (initialData?.granularity as AnalyticsGranularity) ?? 'daily',
   );
 
+  // The controls stay usable while a period loads, so an older answer may arrive last.
+  const latest = useRef(0);
+
   const load = useCallback(
     async (d: AnalyticsDays, g: AnalyticsGranularity) => {
       setStatus('loading');
       setError(null);
+      const asked = ++latest.current;
       const result = await fetchAnalyticsPrincipalById(principalId, { days: d, granularity: g });
+      if (asked !== latest.current) return;
       if (result.error) {
         setError(result.error);
         setStatus('error');
@@ -61,8 +67,10 @@ export function usePrincipalAnalytics(
 
   const setDays = useCallback(
     (d: AnalyticsDays) => {
+      const g = offeredGranularity(d, granularity);
       setDaysState(d);
-      void load(d, granularity);
+      setGranularityState(g);
+      void load(d, g);
     },
     [granularity, load],
   );

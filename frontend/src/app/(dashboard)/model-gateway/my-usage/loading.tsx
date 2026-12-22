@@ -1,14 +1,13 @@
 // loading.tsx — Suspense fallback for the personal usage page.
 //
-// Mirrors the MyUsageTab layout (page header, budget, period controls, figures, charts) so there
+// Mirrors the MyUsageTab layout (page header, budget, period row, figures, first chart) so there
 // is no layout shift when data arrives.
 
-import { Grid, Stack } from '@keelgate/hades';
+import { Skeleton, Stack } from '@keelgate/hades';
 import {
-  ChartCardSkeleton,
   HeaderSkeleton,
-  KpiStripSkeleton,
   ListRowsSkeleton,
+  UsageSkeleton,
 } from '../_components/analytics/usage-skeletons';
 
 export default function MyUsageLoading() {
@@ -16,11 +15,8 @@ export default function MyUsageLoading() {
     <Stack gap="comfortable">
       <HeaderSkeleton />
       <ListRowsSkeleton rows={2} />
-      <KpiStripSkeleton />
-      <Grid cols={{ base: 1, lg: 2 }} gap="comfortable">
-        <ChartCardSkeleton />
-        <ChartCardSkeleton />
-      </Grid>
+      <Skeleton shape="block" width="half" size="md" />
+      <UsageSkeleton />
     </Stack>
   );
 }

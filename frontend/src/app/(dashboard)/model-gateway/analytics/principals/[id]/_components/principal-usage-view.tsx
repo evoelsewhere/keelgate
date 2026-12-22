@@ -3,8 +3,10 @@
 /** @tier 3 — model-gateway/analytics/principals/[id]-scoped. Admin drill-down view. */
 
 import Link from 'next/link';
-import { Button, Icon, Stack, EmptyState } from '@keelgate/hades';
+import { Badge, Button, Icon, Stack, EmptyState } from '@keelgate/hades';
+import { PageHeader } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import { agentNameFromPrincipalId } from '@keelgate/utils';
 import { usePrincipalAnalytics } from '../../../../_hooks/use-principal-analytics';
 import { AnalyticsDashboard } from '../../../../_components/analytics/analytics-dashboard';
 import type { AnalyticsResponse } from '../../../../_types';
@@ -23,13 +25,13 @@ interface PrincipalUsageViewProps {
   notFound: boolean;
 }
 
-function BackToAnalyticsLink() {
+function BackToCallersLink() {
   return (
     <Stack direction="horizontal">
       <Button variant="ghost" size="sm" responsiveSize="lg" asChild>
         <Link href={`${APP_ROUTES.modelGateway.analytics}?tab=principals`}>
           <Icon name="arrow-left" size="xs" />
-          Analytics
+          Callers
         </Link>
       </Button>
     </Stack>
@@ -44,17 +46,13 @@ export function PrincipalUsageView({
   initialError,
   notFound,
 }: PrincipalUsageViewProps) {
-  const { data, status, error, days, granularity, setDays, setGranularity } = usePrincipalAnalytics(
-    principalId,
-    initialData,
-    initialError,
-    undefined,
-  );
+  const { data, status, error, days, granularity, setDays, setGranularity, refresh } =
+    usePrincipalAnalytics(principalId, initialData, initialError, undefined);
 
   if (notFound) {
     return (
       <Stack gap="comfortable">
-        <BackToAnalyticsLink />
+        <BackToCallersLink />
         <EmptyState
           icon="search-x"
           title="Principal not found"
@@ -71,21 +69,27 @@ export function PrincipalUsageView({
     );
   }
 
-  const primaryLabel = displayName || email || principalId;
-  const secondaryLabel = displayName && email ? email : displayName || email ? null : principalId;
+  // An identity is a person's; an agent is known by its principal id. Anything else has no type.
+  const person = displayName !== null || email !== null;
+  const agent = person ? undefined : agentNameFromPrincipalId(principalId);
+  const name = displayName || email || agent || principalId;
+  const type = person ? 'User' : agent !== undefined ? 'Agent' : null;
 
   return (
     <Stack gap="comfortable">
-      <BackToAnalyticsLink />
+      <BackToCallersLink />
+
+      <PageHeader
+        title={name}
+        {...(type !== null && { status: <Badge variant="outline">{type}</Badge> })}
+        facts={[
+          ...(displayName !== null && email !== null ? [{ label: 'Email', value: email }] : []),
+          { label: 'Principal ID', value: principalId, mono: true, copy: principalId },
+        ]}
+      />
 
       <AnalyticsDashboard
         key={principalId}
-        title={`Usage — ${primaryLabel}`}
-        description={
-          secondaryLabel
-            ? `Full inference activity for ${primaryLabel} (${secondaryLabel}) — spend, tokens, and request volume.`
-            : `Full inference activity for ${primaryLabel} — spend, tokens, and request volume.`
-        }
         data={data}
         status={status}
         error={error}
@@ -94,6 +98,7 @@ export function PrincipalUsageView({
         periodPrefKey="analytics.defaultPeriod"
         onSetDays={setDays}
         onSetGranularity={setGranularity}
+        onRetry={() => void refresh()}
       />
     </Stack>
   );

@@ -3,6 +3,11 @@ import { fmtCost, fmtUsd } from '@keelgate/utils';
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+/** "per day", "per week" or "per month": the size of a chart's points, for its title. */
+export function perPoint(granularity: 'daily' | 'weekly' | 'monthly'): string {
+  return { daily: 'per day', weekly: 'per week', monthly: 'per month' }[granularity];
+}
+
 /** A day bucket as "Dec 1"; any other bucket label (a week, a month) is shown as it is. */
 export function fmtPeriodTick(period: string): string {
   if (!ISO_DAY.test(period)) return period;
@@ -19,7 +24,7 @@ export function fmtSpend(n: number): string {
 }
 
 export function fmtUsdAxis(n: number): string {
-  return `$${n.toFixed(2)}`;
+  return `$${n.toFixed(Number.isInteger(n) ? 0 : 2)}`;
 }
 
 /** 1.2M, 340K, 12: the compact form of a count of tokens or requests. */
@@ -32,4 +37,9 @@ export function fmtCompact(n: number): string {
 
 export function fmtMs(n: number): string {
   return `${Math.round(n)}ms`;
+}
+
+/** A latency to read at a glance: "1.1s" from a second up, else milliseconds. */
+export function fmtDuration(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : fmtMs(ms);
 }

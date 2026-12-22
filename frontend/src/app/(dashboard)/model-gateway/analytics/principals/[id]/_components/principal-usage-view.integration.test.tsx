@@ -13,10 +13,9 @@ import type { AnalyticsResponse } from '../../../../_types';
  * Integration tests for PrincipalUsageView — the admin drill-down page body
  * added for the "view usage" link on the Principals table.
  *
- * Renders the full tree (AnalyticsDashboard -> AnalyticsPeriodControls ->
- * PeriodSelector), so a <PreferencesProvider> ancestor is required: PeriodSelector
- * calls usePreferences() unconditionally on every render, regardless of which
- * control is interacted with.
+ * Renders the full tree (AnalyticsDashboard -> PeriodRow), so a
+ * <PreferencesProvider> ancestor is required: PeriodRow calls usePreferences()
+ * on every render, whichever control is used.
  */
 
 function analyticsResponse(overrides: Partial<AnalyticsResponse> = {}): AnalyticsResponse {
@@ -61,60 +60,39 @@ function renderView(props: Partial<ComponentProps<typeof PrincipalUsageView>> = 
   );
 }
 
-describe('PrincipalUsageView — label derivation', () => {
-  it('uses displayName as the primary label and email as the secondary label when both are present', () => {
+describe('PrincipalUsageView — header', () => {
+  const title = () => screen.getByRole('heading', { level: 1 }).textContent;
+
+  it('names a person, with the email and the id as facts', () => {
     renderView({ displayName: 'Alice Admin', email: 'alice@example.com' });
 
-    expect(screen.getByText('Usage — Alice Admin')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Full inference activity for Alice Admin (alice@example.com) — spend, tokens, and request volume.',
-      ),
-    ).toBeInTheDocument();
+    expect(title()).toBe('Alice Admin');
+    expect(screen.getByText('User')).toBeInTheDocument();
+    expect(screen.getByText('alice@example.com')).toBeInTheDocument();
+    expect(screen.getByText('principal-1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy/ })).toBeInTheDocument();
   });
 
-  it('falls back to email as the primary label with no secondary label when displayName is absent', () => {
-    renderView({ displayName: null, email: 'alice@example.com' });
+  it('uses the email as the name when there is no display name', () => {
+    renderView({ email: 'alice@example.com' });
 
-    expect(screen.getByText('Usage — alice@example.com')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Full inference activity for alice@example.com — spend, tokens, and request volume.',
-      ),
-    ).toBeInTheDocument();
+    expect(title()).toBe('alice@example.com');
   });
 
-  it('uses displayName alone with no secondary label when email is absent', () => {
-    renderView({ displayName: 'Alice Admin', email: null });
+  it('gives no type to an id that names neither a person nor an agent', () => {
+    renderView();
 
-    expect(screen.getByText('Usage — Alice Admin')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Full inference activity for Alice Admin — spend, tokens, and request volume.',
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it('falls back to the principalId for both labels when neither displayName nor email is present', () => {
-    // Documents existing behaviour rather than prescribing it: when neither
-    // identity field is available, primaryLabel and secondaryLabel both
-    // resolve to principalId, so it is shown twice ("principal-1 (principal-1)").
-    renderView({ principalId: 'principal-1', displayName: null, email: null });
-
-    expect(screen.getByText('Usage — principal-1')).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Full inference activity for principal-1 (principal-1) — spend, tokens, and request volume.',
-      ),
-    ).toBeInTheDocument();
+    expect(title()).toBe('principal-1');
+    expect(screen.queryByText('User')).not.toBeInTheDocument();
+    expect(screen.queryByText('Agent')).not.toBeInTheDocument();
   });
 });
 
-describe('PrincipalUsageView — breadcrumb', () => {
-  it('links back to the analytics tab with the principals tab selected', () => {
+describe('PrincipalUsageView — back link', () => {
+  it('goes back to the Callers tab', () => {
     renderView();
 
-    const link = screen.getByRole('link', { name: /Analytics/i });
+    const link = screen.getByRole('link', { name: 'Callers' });
     expect(link).toHaveAttribute('href', '/model-gateway/analytics?tab=principals');
   });
 });
@@ -126,10 +104,8 @@ describe('PrincipalUsageView — not found', () => {
     expect(screen.getByText('Principal not found')).toBeInTheDocument();
     expect(screen.getByText(/dev-user-2/)).toBeInTheDocument();
     // The dashboard title/description never render in the not-found state.
-    expect(screen.queryByText(/^Usage —/)).not.toBeInTheDocument();
-    // The breadcrumb back-link is still present. Exact match — "Analytics"
-    // alone — so this doesn't also match the "Back to Analytics" CTA below.
-    expect(screen.getByRole('link', { name: 'Analytics' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Callers' })).toBeInTheDocument();
     // A second CTA back to Analytics is offered inside the empty state.
     expect(screen.getByRole('link', { name: 'Back to Analytics' })).toBeInTheDocument();
   });
@@ -156,13 +132,13 @@ describe('PrincipalUsageView — period controls drive a live refetch', () => {
 
     renderView();
 
-    // No data yet — KPI cards are gated on `data` being non-null.
-    expect(screen.queryByText('Cost')).not.toBeInTheDocument();
+    // No data yet — the strip is gated on `data` being non-null.
+    expect(screen.queryByText('Spend')).not.toBeInTheDocument();
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Weekly' }));
 
-    await waitFor(() => expect(screen.getByText('Cost')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Spend')).toBeInTheDocument());
 
     const url = new URL(capturedUrl, 'http://localhost');
     expect(url.pathname).toBe('/api/analytics/principals/principal-1');
@@ -178,7 +154,8 @@ describe('PrincipalUsageView — period controls drive a live refetch', () => {
       ),
     );
 
-    renderView({ initialData: analyticsResponse({ granularity: 'daily' }) });
+    // Month points are offered for 90 days only.
+    renderView({ initialData: analyticsResponse({ period_days: 90, granularity: 'daily' }) });
 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Monthly' }));
@@ -187,6 +164,6 @@ describe('PrincipalUsageView — period controls drive a live refetch', () => {
 
     // The KPI cards from the prior successful load are still shown alongside
     // the error banner — the hook does not clear `data` on a failed refetch.
-    expect(screen.getByText('Cost')).toBeInTheDocument();
+    expect(screen.getByText('Spend')).toBeInTheDocument();
   });
 });

@@ -27,10 +27,10 @@ vi.mock('next/navigation', () => ({
 
 import { useRouter } from 'next/navigation';
 
-function renderTable(days: 7 | 30 | 90 = 30) {
+function renderTable(totalSpend: number | null = null) {
   return renderWithProviders(
     <PreferencesProvider initialPreferences={PREFERENCE_DEFAULTS}>
-      <AnalyticsPrincipalsTable days={days} />
+      <AnalyticsPrincipalsTable days={30} totalSpend={totalSpend} />
     </PreferencesProvider>,
   );
 }
@@ -244,5 +244,34 @@ describe('AnalyticsPrincipalsTable — narrow screen', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Sort by' }), 'requests');
 
     await waitFor(() => expect(urls.some((u) => u.includes('sort_by=requests'))).toBe(true));
+  });
+});
+
+describe('AnalyticsPrincipalsTable — columns', () => {
+  beforeEach(() => stubViewport(true));
+
+  it('names the caller with its type and id, and its share of the spend', async () => {
+    vi.mocked(useRouter).mockReturnValue({ push: vi.fn() } as unknown as ReturnType<
+      typeof useRouter
+    >);
+    mockPrincipalsList([
+      principalRow({
+        principal_id: 'agent:example/ci-bot',
+        principal_type: 'AGENT',
+        estimated_cost_usd: 25,
+      }),
+    ]);
+
+    renderTable(100);
+
+    expect(await screen.findByText('ci-bot')).toBeInTheDocument();
+    expect(screen.getByText('Agent')).toBeInTheDocument();
+    expect(screen.getByText('agent:example/ci-bot')).toBeInTheDocument();
+    expect(screen.getByText('25%')).toBeInTheDocument();
+    for (const header of ['Caller', 'Requests', 'Tokens', 'Spend', 'Errors', 'Latency']) {
+      expect(screen.getByRole('columnheader', { name: new RegExp(header) })).toBeInTheDocument();
+    }
+    // The split of tokens waits in the columns menu.
+    expect(screen.queryByRole('columnheader', { name: /Input|Output|Cache/ })).toBeNull();
   });
 });

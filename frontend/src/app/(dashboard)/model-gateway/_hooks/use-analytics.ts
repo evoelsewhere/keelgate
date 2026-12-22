@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import type { AnalyticsResponse, AnalyticsDays, AnalyticsGranularity } from '../_types';
 import { fetchAnalyticsMe, fetchAnalytics } from '../_services/analytics-api';
+import { offeredGranularity } from '../_utils/granularity';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -57,11 +58,16 @@ function makeUseAnalytics(fetchFn: FetchFn) {
     const [tokenId, setTokenIdState] = useState<string | null>(null);
     const [modelId, setModelIdState] = useState<string | null>(null);
 
+    // The controls stay usable while a period loads, so an older answer may arrive last.
+    const latest = useRef(0);
+
     const load = useCallback(
       async (d: AnalyticsDays, g: AnalyticsGranularity, tid: string | null, mid: string | null) => {
         setStatus('loading');
         setError(null);
+        const asked = ++latest.current;
         const result = await fetchFn({ days: d, granularity: g, tokenId: tid, modelId: mid });
+        if (asked !== latest.current) return;
         if (result.error) {
           setError(result.error);
           setStatus('error');
@@ -75,8 +81,10 @@ function makeUseAnalytics(fetchFn: FetchFn) {
 
     const setDays = useCallback(
       (d: AnalyticsDays) => {
+        const g = offeredGranularity(d, granularity);
         setDaysState(d);
-        void load(d, granularity, tokenId, modelId);
+        setGranularityState(g);
+        void load(d, g, tokenId, modelId);
       },
       [granularity, tokenId, modelId, load],
     );

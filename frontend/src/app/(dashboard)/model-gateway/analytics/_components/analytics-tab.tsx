@@ -1,15 +1,7 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import {
-  NativeSelect,
-  Stack,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-  Text,
-} from '@keelgate/hades';
+import { NativeSelect, Stack, Tabs, TabsContent, TabsList, TabsTrigger } from '@keelgate/hades';
 import { PageHeader } from '@keelgate/components';
 import { isAnalyticsTab } from '../../_types';
 import type { AnalyticsTabValue, ModelRow } from '../../_types';
@@ -17,7 +9,7 @@ import { useAnalyticsContext } from '../../_context/analytics-context';
 import { AnalyticsDashboard } from '../../_components/analytics/analytics-dashboard';
 import { AnalyticsPrincipalsTable } from '../../_components/analytics/analytics-principals-table';
 import { AnalyticsStartedByTable } from '../../_components/analytics/analytics-started-by-table';
-import { PeriodSelector } from '../../_components/analytics/period-selector';
+import { PeriodRow } from '../../_components/analytics/period-row';
 
 interface AnalyticsTabProps {
   models: ModelRow[];
@@ -26,8 +18,18 @@ interface AnalyticsTabProps {
 }
 
 export function AnalyticsTab({ models, initialTab = 'overview' }: AnalyticsTabProps) {
-  const { data, status, error, days, granularity, modelId, setDays, setGranularity, setModelId } =
-    useAnalyticsContext();
+  const {
+    data,
+    status,
+    error,
+    days,
+    granularity,
+    modelId,
+    setDays,
+    setGranularity,
+    setModelId,
+    refresh,
+  } = useAnalyticsContext();
 
   // Controlled so a deep-link (e.g. the principal drill-down's "Analytics"
   // back link with ?tab=principals) can land on a specific tab, and so
@@ -82,32 +84,30 @@ export function AnalyticsTab({ models, initialTab = 'overview' }: AnalyticsTabPr
             periodPrefKey="analytics.defaultPeriod"
             onSetDays={setDays}
             onSetGranularity={setGranularity}
+            onRetry={() => void refresh()}
             filterSlot={filterSlot}
           />
         </TabsContent>
 
         <TabsContent value="principals">
           <Stack gap="comfortable">
-            <Stack
-              direction={{ base: 'vertical', md: 'horizontal' }}
-              align="start"
-              justify="between"
-              gap="snug"
-            >
-              <Text size="supporting" color="muted">
-                Usage by user over the selected period.
-              </Text>
-              <PeriodSelector prefKey="analytics.defaultPeriod" value={days} onChange={setDays} />
-            </Stack>
-            <AnalyticsPrincipalsTable key={days} days={days} />
+            <PeriodRow prefKey="analytics.defaultPeriod" days={days} onSetDays={setDays} />
+            <AnalyticsPrincipalsTable
+              key={days}
+              days={days}
+              // The total of every model for this period, else no share is shown.
+              totalSpend={
+                data !== null && modelId === null && data.period_days === days
+                  ? data.kpis.estimated_cost_usd
+                  : null
+              }
+            />
           </Stack>
         </TabsContent>
 
         <TabsContent value="started-by">
           <Stack gap="comfortable">
-            <Stack direction="horizontal" justify="end">
-              <PeriodSelector prefKey="analytics.defaultPeriod" value={days} onChange={setDays} />
-            </Stack>
+            <PeriodRow prefKey="analytics.defaultPeriod" days={days} onSetDays={setDays} />
             <AnalyticsStartedByTable days={days} />
           </Stack>
         </TabsContent>

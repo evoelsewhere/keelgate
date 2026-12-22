@@ -1,15 +1,6 @@
 'use client';
 
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Progress,
-  Stack,
-  Text,
-} from '@keelgate/hades';
+import { Card, CardContent, CardHeader, CardTitle, Progress, Stack, Text } from '@keelgate/hades';
 import type { AnalyticsCostByModel } from '../../_types';
 
 /** Rows listed before the rest are summed into "Other". */
@@ -52,8 +43,7 @@ export function AnalyticsCostByModelChart({
   return (
     <Card column>
       <CardHeader compact>
-        <CardTitle>Cost by model</CardTitle>
-        <CardDescription>Spend distribution across models for selected period</CardDescription>
+        <CardTitle>Spend by model</CardTitle>
       </CardHeader>
       <CardContent>
         {rows.length === 0 ? (

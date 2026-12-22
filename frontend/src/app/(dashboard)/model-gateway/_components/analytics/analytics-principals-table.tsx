@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button, NativeSelect, Skeleton, Stack, Text } from '@keelgate/hades';
-import { RecordCard, RecordList, SmartTable, useIsDesktop } from '@keelgate/components';
+import { Badge, Button, NativeSelect, Skeleton, Stack, Text } from '@keelgate/hades';
+import { LocalTime, RecordCard, RecordList, SmartTable, useFitsTable } from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
 import { ApiRoute, APP_ROUTES } from '@keelgate/lib/routing';
 import type {
@@ -11,7 +11,7 @@ import type {
   AnalyticsPrincipalsPageResponse,
   PrincipalUsageRow,
 } from '../../_types';
-import { agentNameFromPrincipalId, fmtDate, fmtNum } from '@keelgate/utils';
+import { agentNameFromPrincipalId, fmtNum } from '@keelgate/utils';
 import { fmtSpend } from './chart-format';
 import { StatusLabel } from './status-label';
 import { StatusNotice } from './status-notice';
@@ -121,193 +121,229 @@ function displayName(row: PrincipalUsageRow): string {
   );
 }
 
+const TYPE_LABELS: Record<string, string> = { AGENT: 'Agent', HUMAN: 'User' };
+
+function TypeBadge({ row }: { row: PrincipalUsageRow }) {
+  const label = TYPE_LABELS[row.principal_type];
+  return label === undefined ? null : <Badge variant="outline">{label}</Badge>;
+}
+
+/** A row's part of the period's spend; null when the total is not known. */
+function shareOf(row: PrincipalUsageRow, totalSpend: number | null): string | null {
+  if (totalSpend === null || totalSpend <= 0) return null;
+  const share = row.estimated_cost_usd / totalSpend;
+  return share > 0 && share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`;
+}
+
 // The sorts a narrow screen offers in place of clickable column headers.
 const SORT_OPTIONS: { column: string; label: string }[] = [
-  { column: 'cost', label: 'Cost' },
+  { column: 'cost', label: 'Spend' },
   { column: 'requests', label: 'Requests' },
-  { column: 'totalTokens', label: 'Total tokens' },
-  { column: 'errorRate', label: 'Error rate' },
-  { column: 'latency', label: 'Avg latency' },
+  { column: 'totalTokens', label: 'Tokens' },
+  { column: 'errorRate', label: 'Errors' },
+  { column: 'latency', label: 'Latency' },
   { column: 'lastActive', label: 'Last active' },
 ];
 
 // ── Columns ───────────────────────────────────────────────────────────────────
 
-const COLUMNS: DataTableColumn<PrincipalUsageRow>[] = [
-  {
-    id: 'user',
-    header: 'User',
-    gridWidth: 'minmax(0, 2fr)',
-    minWidth: '9rem',
-    locked: true,
-    cell: (row) => {
-      // An agent has no display name or email: show the agent name from the end of
-      // its principal ID (as Grants does) and keep the full ID underneath.
-      const name =
-        row.display_name ||
-        row.email ||
-        (row.principal_type === 'AGENT' ? agentNameFromPrincipalId(row.principal_id) : undefined);
-      return (
-        <Stack gap="none">
-          <Text size="supporting" color="foreground">
-            {name ?? row.principal_id}
-          </Text>
-          {name && (
-            <Text size="caption" color="subtle" mono>
-              {row.email ?? row.principal_id}
+function makeColumns(totalSpend: number | null): DataTableColumn<PrincipalUsageRow>[] {
+  return [
+    {
+      id: 'user',
+      header: 'Caller',
+      gridWidth: 'minmax(0, 2fr)',
+      minWidth: '10rem',
+      locked: true,
+      cell: (row) => {
+        const name = displayName(row);
+        return (
+          <Stack gap="none" minWidth="none">
+            <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+              <Text size="supporting" color="foreground" truncate title={name}>
+                {name}
+              </Text>
+              <TypeBadge row={row} />
+            </Stack>
+            {name !== row.principal_id && (
+              <Text size="caption" color="subtle" mono truncate title={row.principal_id}>
+                {row.email ?? row.principal_id}
+              </Text>
+            )}
+          </Stack>
+        );
+      },
+    },
+    {
+      id: 'requests',
+      header: 'Requests',
+      gridWidth: '6rem',
+      // The one-word header plus its sort icon needs this much; below it the
+      // right-aligned header loses its first letter.
+      minWidth: '6rem',
+      align: 'right',
+      sortable: true,
+      sortAccessor: (row) => row.request_count,
+      cell: (row) => (
+        <Text size="supporting" color="muted" mono align="end">
+          {fmtNum(row.request_count)}
+        </Text>
+      ),
+    },
+    {
+      id: 'totalTokens',
+      header: 'Tokens',
+      gridWidth: '6.5rem',
+      minWidth: '4.5rem',
+      align: 'right',
+      sortable: true,
+      sortAccessor: (row) => row.total_tokens,
+      cell: (row) => (
+        <Text size="supporting" color="muted" mono align="end">
+          {fmtNum(row.total_tokens)}
+        </Text>
+      ),
+    },
+    {
+      id: 'promptTokens',
+      header: 'Input tokens',
+      gridWidth: '6.5rem',
+      minWidth: '4.5rem',
+      align: 'right',
+      defaultVisible: false,
+      sortable: true,
+      sortAccessor: (row) => row.prompt_tokens,
+      cell: (row) => (
+        <Text size="supporting" color="muted" mono align="end">
+          {fmtNum(row.prompt_tokens)}
+        </Text>
+      ),
+    },
+    {
+      id: 'completionTokens',
+      header: 'Output tokens',
+      gridWidth: '6.5rem',
+      minWidth: '4.5rem',
+      align: 'right',
+      defaultVisible: false,
+      sortable: true,
+      sortAccessor: (row) => row.completion_tokens,
+      cell: (row) => (
+        <Text size="supporting" color="muted" mono align="end">
+          {fmtNum(row.completion_tokens)}
+        </Text>
+      ),
+    },
+    {
+      id: 'cacheTokens',
+      header: 'Cache tokens',
+      gridWidth: '6.5rem',
+      minWidth: '4.5rem',
+      align: 'right',
+      defaultVisible: false,
+      cell: (row) => (
+        <Stack gap="none" align="end">
+          {row.cache_read_tokens > 0 && (
+            <Text size="supporting" color="muted" mono align="end">
+              {fmtNum(row.cache_read_tokens)} read
+            </Text>
+          )}
+          {row.cache_creation_tokens > 0 && (
+            <Text size="supporting" color="muted" mono align="end">
+              {fmtNum(row.cache_creation_tokens)} write
+            </Text>
+          )}
+          {row.cache_read_tokens === 0 && row.cache_creation_tokens === 0 && (
+            <Text size="supporting" color="subtle" mono align="end">
+              —
             </Text>
           )}
         </Stack>
-      );
+      ),
     },
-  },
-  {
-    id: 'requests',
-    header: 'Requests',
-    gridWidth: '6rem',
-    // The one-word header plus its sort icon needs this much; below it the
-    // right-aligned header loses its first letter.
-    minWidth: '6rem',
-    align: 'right',
-    sortable: true,
-    sortAccessor: (row) => row.request_count,
-    cell: (row) => (
-      <Text size="supporting" color="muted" mono align="end">
-        {fmtNum(row.request_count)}
-      </Text>
-    ),
-  },
-  {
-    id: 'totalTokens',
-    header: 'Total tokens',
-    gridWidth: '6.5rem',
-    minWidth: '4.5rem',
-    align: 'right',
-    sortable: true,
-    sortAccessor: (row) => row.total_tokens,
-    cell: (row) => (
-      <Text size="supporting" color="muted" mono align="end">
-        {fmtNum(row.total_tokens)}
-      </Text>
-    ),
-  },
-  {
-    id: 'promptTokens',
-    header: 'Input tokens',
-    gridWidth: '6.5rem',
-    minWidth: '4.5rem',
-    align: 'right',
-    sortable: true,
-    sortAccessor: (row) => row.prompt_tokens,
-    cell: (row) => (
-      <Text size="supporting" color="muted" mono align="end">
-        {fmtNum(row.prompt_tokens)}
-      </Text>
-    ),
-  },
-  {
-    id: 'completionTokens',
-    header: 'Output tokens',
-    gridWidth: '6.5rem',
-    minWidth: '4.5rem',
-    align: 'right',
-    sortable: true,
-    sortAccessor: (row) => row.completion_tokens,
-    cell: (row) => (
-      <Text size="supporting" color="muted" mono align="end">
-        {fmtNum(row.completion_tokens)}
-      </Text>
-    ),
-  },
-  {
-    id: 'cacheTokens',
-    header: 'Cache tokens',
-    gridWidth: '6.5rem',
-    minWidth: '4.5rem',
-    align: 'right',
-    defaultVisible: false,
-    cell: (row) => (
-      <Stack gap="none" align="end">
-        {row.cache_read_tokens > 0 && (
-          <Text size="supporting" color="muted" mono align="end">
-            {fmtNum(row.cache_read_tokens)} read
-          </Text>
-        )}
-        {row.cache_creation_tokens > 0 && (
-          <Text size="supporting" color="muted" mono align="end">
-            {fmtNum(row.cache_creation_tokens)} write
-          </Text>
-        )}
-        {row.cache_read_tokens === 0 && row.cache_creation_tokens === 0 && (
-          <Text size="supporting" color="subtle" mono align="end">
-            —
-          </Text>
-        )}
-      </Stack>
-    ),
-  },
-  {
-    id: 'cost',
-    header: 'Cost',
-    gridWidth: '6rem',
-    minWidth: '4.5rem',
-    align: 'right',
-    sortable: true,
-    sortAccessor: (row) => row.estimated_cost_usd,
-    cell: (row) => (
-      <Text size="supporting" color="foreground" mono align="end">
-        {fmtSpend(row.estimated_cost_usd)}
-      </Text>
-    ),
-  },
-  {
-    id: 'errorRate',
-    header: 'Error rate',
-    gridWidth: '6rem',
-    minWidth: '4.5rem',
-    align: 'right',
-    sortable: true,
-    sortAccessor: (row) => row.error_rate,
-    cell: (row) => {
-      return (
-        <StatusLabel status={errorStatus(row.error_rate)} mono>
-          {fmtErrorRate(row.error_rate)}
-        </StatusLabel>
-      );
+    {
+      id: 'cost',
+      header: 'Spend',
+      gridWidth: '7rem',
+      minWidth: '6rem',
+      align: 'right',
+      sortable: true,
+      sortAccessor: (row) => row.estimated_cost_usd,
+      cell: (row) => {
+        const share = shareOf(row, totalSpend);
+        return (
+          <Stack gap="none" align="end">
+            <Text size="supporting" color="foreground" mono align="end">
+              {fmtSpend(row.estimated_cost_usd)}
+            </Text>
+            {share !== null && (
+              <Text size="caption" color="subtle" mono align="end">
+                {share}
+              </Text>
+            )}
+          </Stack>
+        );
+      },
     },
-  },
-  {
-    id: 'latency',
-    header: 'Avg latency',
-    gridWidth: '6.5rem',
-    minWidth: '4.5rem',
-    align: 'right',
-    sortable: true,
-    sortAccessor: (row) => row.avg_latency_ms,
-    cell: (row) => (
-      <Text size="supporting" color="muted" mono align="end">
-        {Math.round(row.avg_latency_ms)}ms
-      </Text>
-    ),
-  },
-  {
-    id: 'lastActive',
-    header: 'Last active',
-    gridWidth: '8rem',
-    minWidth: '6.5rem',
-    sortable: true,
-    sortAccessor: (row) => new Date(row.last_active_at).getTime(),
-    cell: (row) => (
-      <Text size="supporting" color="muted" mono>
-        {fmtDate(row.last_active_at)}
-      </Text>
-    ),
-  },
-];
+    {
+      id: 'errorRate',
+      header: 'Errors',
+      gridWidth: '6rem',
+      minWidth: '4.5rem',
+      align: 'right',
+      sortable: true,
+      sortAccessor: (row) => row.error_rate,
+      cell: (row) => {
+        return (
+          <Stack align="end" minWidth="none">
+            <StatusLabel status={errorStatus(row.error_rate)} mono>
+              {fmtErrorRate(row.error_rate)}
+            </StatusLabel>
+          </Stack>
+        );
+      },
+    },
+    {
+      id: 'latency',
+      header: 'Latency',
+      gridWidth: '6.5rem',
+      minWidth: '4.5rem',
+      align: 'right',
+      sortable: true,
+      sortAccessor: (row) => row.avg_latency_ms,
+      cell: (row) => (
+        <Text size="supporting" color="muted" mono align="end">
+          {Math.round(row.avg_latency_ms)}ms
+        </Text>
+      ),
+    },
+    {
+      id: 'lastActive',
+      header: 'Last active',
+      gridWidth: '8rem',
+      minWidth: '6.5rem',
+      sortable: true,
+      sortAccessor: (row) => new Date(row.last_active_at).getTime(),
+      cell: (row) => (
+        <Text size="supporting" color="muted" mono>
+          <LocalTime at={row.last_active_at} />
+        </Text>
+      ),
+    },
+  ];
+}
 
 // ── Narrow layout ─────────────────────────────────────────────────────────────
 
-function PrincipalCard({ row, onOpen }: { row: PrincipalUsageRow; onOpen: () => void }) {
+function PrincipalCard({
+  row,
+  share,
+  onOpen,
+}: {
+  row: PrincipalUsageRow;
+  share: string | null;
+  onOpen: () => void;
+}) {
   const name = displayName(row);
   return (
     <RecordCard
@@ -319,6 +355,10 @@ function PrincipalCard({ row, onOpen }: { row: PrincipalUsageRow; onOpen: () => 
         </Text>
       }
       fields={[
+        ...(TYPE_LABELS[row.principal_type] === undefined
+          ? []
+          : [{ label: 'Type', value: TYPE_LABELS[row.principal_type] }]),
+        ...(share === null ? [] : [{ label: 'Share of spend', value: share }]),
         { label: 'Requests', value: fmtNum(row.request_count) },
         { label: 'Tokens', value: fmtNum(row.total_tokens) },
         {
@@ -330,7 +370,14 @@ function PrincipalCard({ row, onOpen }: { row: PrincipalUsageRow; onOpen: () => 
           ),
         },
         { label: 'Latency', value: `${Math.round(row.avg_latency_ms)}ms` },
-        { label: 'Last active', value: fmtDate(row.last_active_at) },
+        {
+          label: 'Last active',
+          value: (
+            <Text as="span" size="caption" truncate>
+              <LocalTime at={row.last_active_at} />
+            </Text>
+          ),
+        },
       ]}
       onClick={onOpen}
       label={`View full usage for ${name}`}
@@ -340,7 +387,7 @@ function PrincipalCard({ row, onOpen }: { row: PrincipalUsageRow; onOpen: () => 
 
 function CardsSkeleton() {
   return (
-    <Stack gap="snug" role="status" aria-label="Loading users">
+    <Stack gap="snug" role="status" aria-label="Loading callers">
       {Array.from({ length: 3 }).map((_, i) => (
         <Skeleton key={i} shape="block" width="full" size="xl" />
       ))}
@@ -361,9 +408,17 @@ function matchesQuery(row: PrincipalUsageRow, q: string): boolean {
 
 // Parent should pass key={days} so this component remounts when the time
 // window changes, resetting page state and triggering a fresh fetch.
-export function AnalyticsPrincipalsTable({ days }: { days: AnalyticsDays }) {
+export function AnalyticsPrincipalsTable({
+  days,
+  totalSpend = null,
+}: {
+  days: AnalyticsDays;
+  /** The period's spend over every caller, which each row's share is of; null when not known. */
+  totalSpend?: number | null;
+}) {
   const router = useRouter();
-  const isDesktop = useIsDesktop();
+  const fitsTable = useFitsTable();
+  const columns = useMemo(() => makeColumns(totalSpend), [totalSpend]);
   const { data, loading, error, page, goToPage, totalPages, handleSortChange } =
     useAnalyticsPrincipals(days);
   // The sort a narrow screen shows as selected; a desktop sort lives in the table's headers.
@@ -375,20 +430,20 @@ export function AnalyticsPrincipalsTable({ days }: { days: AnalyticsDays }) {
     <Stack gap="comfortable">
       {error && <StatusNotice tone="error">{error}</StatusNotice>}
 
-      {isDesktop ? (
+      {fitsTable ? (
         <SmartTable
           tableId="analyticsPrincipals"
           data={rows}
-          columns={COLUMNS}
+          columns={columns}
           getRowKey={(row) => row.principal_id}
-          noun="users"
-          searchPlaceholder="Search email or user ID…"
+          noun="callers"
+          searchPlaceholder="Search callers…"
           searchFn={matchesQuery}
           defaultSortId="cost"
           defaultSortDir="desc"
           onSortChange={handleSortChange}
           emptyMessage={loading ? 'Loading…' : 'No inference activity in this period.'}
-          filteredEmptyMessage="No users match your search."
+          filteredEmptyMessage="No callers match your search."
           onRowClick={(row) => router.push(principalUsageHref(row))}
           rowLabel={() => 'View full usage'}
         />
@@ -396,11 +451,11 @@ export function AnalyticsPrincipalsTable({ days }: { days: AnalyticsDays }) {
         <RecordList
           data={rows}
           getRowKey={(row) => row.principal_id}
-          noun="users"
-          searchPlaceholder="Search email or user ID…"
+          noun="callers"
+          searchPlaceholder="Search callers…"
           searchFn={matchesQuery}
           emptyMessage="No inference activity in this period."
-          filteredEmptyMessage="No users match your search."
+          filteredEmptyMessage="No callers match your search."
           bodyState={loading && rows.length === 0 ? <CardsSkeleton /> : undefined}
           toolbar={
             <Stack direction="horizontal" align="center" gap="snug">
@@ -426,7 +481,11 @@ export function AnalyticsPrincipalsTable({ days }: { days: AnalyticsDays }) {
             </Stack>
           }
           renderItem={(row) => (
-            <PrincipalCard row={row} onOpen={() => router.push(principalUsageHref(row))} />
+            <PrincipalCard
+              row={row}
+              share={shareOf(row, totalSpend)}
+              onOpen={() => router.push(principalUsageHref(row))}
+            />
           )}
         />
       )}

@@ -1,32 +1,31 @@
 'use client';
 
-import type { AnalyticsBucket } from '../../_types';
+import type { AnalyticsBucket, AnalyticsGranularity } from '../../_types';
 import { AnalyticsLineChart, type LineChartRow } from './analytics-line-chart';
-import { fmtCompact } from './chart-format';
+import { fmtCompact, perPoint } from './chart-format';
 import { seriesStyle } from './chart-series';
 
-const SERIES = [
-  { key: 'requests', label: 'Total', style: seriesStyle(0) },
-  { key: 'successfulRequests', label: 'Successful', style: seriesStyle(1) },
-  { key: 'failedRequests', label: 'Failed', style: seriesStyle(2) },
-];
+const COUNTS = {
+  requests: { title: 'Requests', label: 'Requests' },
+  failed_requests: { title: 'Failed requests', label: 'Failed requests' },
+} as const;
 
-function toRows(buckets: AnalyticsBucket[]): LineChartRow[] {
-  return buckets.map((b) => ({
-    period: b.date,
-    requests: b.requests,
-    successfulRequests: b.successful_requests,
-    failedRequests: b.failed_requests,
-  }));
-}
-
-export function AnalyticsRequestsChart({ buckets }: { buckets: AnalyticsBucket[] }) {
+/** One count per point. Failed requests have a chart of their own: their line is flat beside all. */
+export function AnalyticsRequestsChart({
+  buckets,
+  granularity,
+  count = 'requests',
+}: {
+  buckets: AnalyticsBucket[];
+  granularity: AnalyticsGranularity;
+  count?: keyof typeof COUNTS;
+}) {
+  const rows: LineChartRow[] = buckets.map((b) => ({ period: b.date, value: b[count] }));
   return (
     <AnalyticsLineChart
-      title="Requests over time"
-      description="Total, successful, and failed requests per period bucket"
-      data={toRows(buckets)}
-      series={SERIES}
+      title={`${COUNTS[count].title} ${perPoint(granularity)}`}
+      data={rows}
+      series={[{ key: 'value', label: COUNTS[count].label, style: seriesStyle(0) }]}
       formatValue={fmtCompact}
       axisWidth={44}
     />

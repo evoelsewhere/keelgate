@@ -12,7 +12,6 @@ import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts'
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   ChartContainer,
@@ -36,8 +35,8 @@ export interface LineChartSeries {
 export type LineChartRow = { period: string } & Record<string, string | number>;
 
 export interface AnalyticsLineChartProps {
+  /** The question the chart answers, in plain words. */
   title: string;
-  description: string;
   data: ReadonlyArray<{ period: string }>;
   series: LineChartSeries[];
   /** A value in the tooltip. */
@@ -46,25 +45,27 @@ export interface AnalyticsLineChartProps {
   formatAxis?: (value: number) => string;
   /** Width reserved for the value axis labels, in px. */
   axisWidth?: number;
-  /** Controls for this chart, beside the title (under it on a narrow screen). */
-  actions?: React.ReactNode;
+  /** Figures that explain the chart, beside it from a wide screen on and under it before. */
+  aside?: React.ReactNode;
+  /** The plot's height in px, where the chart stands beside another of the same height. */
+  height?: number;
 }
 
 /** Below this many points a marker on each point reads cleanly; above it the line alone does. */
 const MARKER_MAX_POINTS = 14;
 
-const DESKTOP_HEIGHT = 280;
-const NARROW_HEIGHT = 220;
+const DESKTOP_HEIGHT = 240;
+const NARROW_HEIGHT = 200;
 
 export function AnalyticsLineChart({
   title,
-  description,
   data,
   series,
   formatValue,
   formatAxis = formatValue,
   axisWidth = 48,
-  actions,
+  aside,
+  height,
 }: AnalyticsLineChartProps) {
   const isDesktop = useIsDesktop();
   const showMarkers = data.length <= MARKER_MAX_POINTS;
@@ -81,77 +82,70 @@ export function AnalyticsLineChart({
   return (
     <Card column>
       <CardHeader compact>
-        <Stack
-          direction={{ base: 'vertical', md: 'horizontal' }}
-          align="start"
-          justify="between"
-          gap="snug"
-        >
-          <Stack gap="none" minWidth="none">
-            <CardTitle>{title}</CardTitle>
-            <CardDescription>{description}</CardDescription>
-          </Stack>
-          {actions}
-        </Stack>
+        <CardTitle>{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        <Stack gap="cozy" minWidth="none">
-          <ChartContainer
-            config={config}
-            height={isDesktop ? DESKTOP_HEIGHT : NARROW_HEIGHT}
-            role="img"
-            aria-label={`${title}: ${series.map((s) => s.label).join(', ')}`}
-          >
-            <LineChart data={data} margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="var(--color-border-subtle)" vertical={false} />
-              <XAxis
-                dataKey="period"
-                tick={{ fill: 'var(--color-muted)', fontSize: 11 }}
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={fmtPeriodTick}
-                minTickGap={isDesktop ? 32 : 24}
-              />
-              <YAxis
-                tick={{ fill: 'var(--color-muted)', fontSize: 11 }}
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={(n) => formatAxis(Number(n))}
-                width={axisWidth}
-              />
-              <Tooltip
-                cursor={{ stroke: 'var(--color-border)', strokeWidth: 1 }}
-                content={<ChartTooltipContent formatter={(v) => formatValue(Number(v))} />}
-              />
-              {series.map((s) => (
-                <Line
-                  key={s.key}
-                  type="monotone"
-                  dataKey={s.key}
-                  stroke={s.style.color}
-                  strokeWidth={s.style.strokeWidth}
-                  strokeDasharray={s.style.dash}
-                  dot={
-                    showMarkers
-                      ? (p: { cx?: number; cy?: number; index?: number }) => (
-                          <ChartMarkerShape
-                            key={`${s.key}-${p.index ?? 0}`}
-                            marker={s.style.marker}
-                            cx={p.cx ?? 0}
-                            cy={p.cy ?? 0}
-                            r={3}
-                            color={s.style.color}
-                          />
-                        )
-                      : false
-                  }
-                  activeDot={{ r: 4, fill: s.style.color, stroke: 'var(--color-surface)' }}
-                  isAnimationActive={false}
+        <Stack direction={{ base: 'vertical', lg: 'horizontal' }} gap="relaxed" minWidth="none">
+          <Stack gap="cozy" minWidth="none" grow>
+            <ChartContainer
+              config={config}
+              height={height ?? (isDesktop ? DESKTOP_HEIGHT : NARROW_HEIGHT)}
+              role="img"
+              aria-label={`${title}: ${series.map((s) => s.label).join(', ')}`}
+            >
+              <LineChart data={data} margin={{ top: 4, right: 20, bottom: 0, left: 0 }}>
+                <CartesianGrid stroke="var(--color-border-subtle)" vertical={false} />
+                <XAxis
+                  dataKey="period"
+                  tick={{ fill: 'var(--color-muted)', fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={fmtPeriodTick}
+                  minTickGap={isDesktop ? 32 : 24}
                 />
-              ))}
-            </LineChart>
-          </ChartContainer>
-          {series.length > 1 && <SeriesLegend items={legend} />}
+                <YAxis
+                  tick={{ fill: 'var(--color-muted)', fontSize: 11 }}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={(n) => formatAxis(Number(n))}
+                  width={axisWidth}
+                />
+                <Tooltip
+                  cursor={{ stroke: 'var(--color-border)', strokeWidth: 1 }}
+                  content={<ChartTooltipContent formatter={(v) => formatValue(Number(v))} />}
+                />
+                {series.map((s) => (
+                  <Line
+                    key={s.key}
+                    // Straight between points: a curve would draw a dip the data does not have.
+                    type="linear"
+                    dataKey={s.key}
+                    stroke={s.style.color}
+                    strokeWidth={s.style.strokeWidth}
+                    strokeDasharray={s.style.dash}
+                    dot={
+                      showMarkers
+                        ? (p: { cx?: number; cy?: number; index?: number }) => (
+                            <ChartMarkerShape
+                              key={`${s.key}-${p.index ?? 0}`}
+                              marker={s.style.marker}
+                              cx={p.cx ?? 0}
+                              cy={p.cy ?? 0}
+                              r={3}
+                              color={s.style.color}
+                            />
+                          )
+                        : false
+                    }
+                    activeDot={{ r: 4, fill: s.style.color, stroke: 'var(--color-surface)' }}
+                    isAnimationActive={false}
+                  />
+                ))}
+              </LineChart>
+            </ChartContainer>
+            {series.length > 1 && <SeriesLegend items={legend} />}
+          </Stack>
+          {aside !== undefined && <Stack minWidth="form-field-sm">{aside}</Stack>}
         </Stack>
       </CardContent>
     </Card>

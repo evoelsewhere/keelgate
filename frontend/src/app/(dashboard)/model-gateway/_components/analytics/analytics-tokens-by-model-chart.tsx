@@ -66,8 +66,7 @@ export function AnalyticsTokensByModelChart({
 
   return (
     <AnalyticsLineChart
-      title="Token usage by model"
-      description="Total tokens per model over time; models beyond the top four are summed as Other"
+      title="Tokens by model"
       data={rows}
       series={series}
       formatValue={fmtCompact}

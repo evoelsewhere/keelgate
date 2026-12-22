@@ -1,9 +1,10 @@
 /**
- * @tier 3 — model-gateway-scoped. The loading shapes shared by the usage pages' `loading.tsx`:
- * a page header, a row of four figures, a chart card and a stack of list rows. They stay one
- * column on a phone, so nothing in a skeleton is wider than the screen it stands in for.
+ * @tier 3 — model-gateway-scoped. The loading shapes shared by the gateway's `loading.tsx` files:
+ * a page header, the figure strip with its first chart, a row of four figures, a chart card and a
+ * stack of list rows. Nothing in a skeleton is wider than the screen it stands in for.
  */
-import { Card, CardContent, CardHeader, Grid, Skeleton, Stack } from '@keelgate/hades';
+import { Card, CardContent, CardHeader, Grid, MetricStrip, Skeleton, Stack } from '@keelgate/hades';
+import { USAGE_FIGURES } from './usage-figures';
 
 /** A page title and its one-line description. */
 export function HeaderSkeleton() {
@@ -36,6 +37,20 @@ export function KpiStripSkeleton() {
         </Card>
       ))}
     </Grid>
+  );
+}
+
+/** The figure strip and the first chart of a usage page, at their final sizes. */
+export function UsageSkeleton() {
+  return (
+    <Stack gap="comfortable" role="status" aria-label="Loading usage">
+      <MetricStrip
+        aria-label="Usage figures"
+        loading
+        metrics={USAGE_FIGURES.map((label) => ({ id: label, label, value: null }))}
+      />
+      <ChartCardSkeleton />
+    </Stack>
   );
 }
 
