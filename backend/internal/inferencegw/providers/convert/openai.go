@@ -597,6 +597,9 @@ func mapAnthropicStopReason[T ~string](reason T) string {
 
 // MapOpenAIError converts an openai-go error to a ConnectorError.
 func MapOpenAIError(provider inferencegw.ProviderName, err error) error {
+	if _, ok := errors.AsType[*inferencegw.ConnectorError](err); ok {
+		return err // the connector has classified it
+	}
 	if apiErr, ok := errors.AsType[*openai.Error](err); ok {
 		if refusedCredential(apiErr.StatusCode) {
 			return credentialError(provider, apiErr.StatusCode)
@@ -690,6 +693,9 @@ func classifyOpenAIStatus(status int) (code string, retryable bool) {
 
 // MapAnthropicError converts an anthropic-sdk-go error to a ConnectorError.
 func MapAnthropicError(provider inferencegw.ProviderName, err error) error {
+	if _, ok := errors.AsType[*inferencegw.ConnectorError](err); ok {
+		return err // the connector has classified it
+	}
 	if apiErr, ok := errors.AsType[*anthropic.Error](err); ok {
 		if refusedCredential(apiErr.StatusCode) {
 			return credentialError(provider, apiErr.StatusCode)

@@ -317,7 +317,7 @@ func (c *Connector) ChatCompletion(ctx context.Context, params openai.ChatComple
 func (c *Connector) ChatCompletionStream(ctx context.Context, params openai.ChatCompletionNewParams) (<-chan inferencegw.OpenAIStreamResult, error) {
 	switch {
 	case c.serves[ip.APIChatCompletions]:
-		return forward(c.openai.Chat.Completions.NewStreaming(ctx, params),
+		return forward(notEmpty(c.openai.Chat.Completions.NewStreaming(ctx, params), c.name),
 			func(chunk openai.ChatCompletionChunk) inferencegw.OpenAIStreamResult {
 				return inferencegw.OpenAIStreamResult{Chunk: &chunk}
 			},
@@ -325,7 +325,7 @@ func (c *Connector) ChatCompletionStream(ctx context.Context, params openai.Chat
 				return inferencegw.OpenAIStreamResult{Err: convert.MapOpenAIError(c.name, err)}
 			}), nil
 	case c.serves[ip.APIMessages]:
-		stream := c.anthropic.Messages.NewStreaming(ctx, convert.OpenAIParamsToAnthropicParams(params))
+		stream := notEmpty(c.anthropic.Messages.NewStreaming(ctx, convert.OpenAIParamsToAnthropicParams(params)), c.name)
 		return convert.AnthropicStreamToOpenAIChunks(stream, c.name, nil), nil
 	}
 	return nil, c.unsupported(ip.APIChatCompletions)
@@ -364,7 +364,7 @@ func (c *Connector) Responses(ctx context.Context, params responses.ResponseNewP
 func (c *Connector) ResponsesStream(ctx context.Context, params responses.ResponseNewParams) (<-chan inferencegw.ResponsesStreamResult, error) {
 	switch {
 	case c.serves[ip.APIResponses]:
-		return forward(c.openai.Responses.NewStreaming(ctx, params),
+		return forward(notEmpty(c.openai.Responses.NewStreaming(ctx, params), c.name),
 			func(ev responses.ResponseStreamEventUnion) inferencegw.ResponsesStreamResult {
 				return inferencegw.ResponsesStreamResult{Event: ev}
 			},
@@ -395,7 +395,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 	if !c.serves[ip.APIMessages] {
 		return nil, c.unsupported(ip.APIMessages)
 	}
-	return forward(c.anthropic.Messages.NewStreaming(ctx, foldTrailingSystem(params)),
+	return forward(notEmpty(c.anthropic.Messages.NewStreaming(ctx, foldTrailingSystem(params)), c.name),
 		func(ev anthropic.MessageStreamEventUnion) inferencegw.AnthropicStreamEvent {
 			return inferencegw.AnthropicStreamEvent{Event: ev}
 		},
@@ -407,7 +407,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 // message streams and accumulates one messages call. The SDK refuses a
 // non-streaming call whose max_tokens could run past ten minutes.
 func (c *Connector) message(ctx context.Context, params anthropic.MessageNewParams) (*anthropic.Message, error) {
-	msg, _, err := convert.AccumulateAnthropicStream(ctx, c.anthropic.Messages.NewStreaming(ctx, params), c.name)
+	msg, _, err := convert.AccumulateAnthropicStream(ctx, notEmpty(c.anthropic.Messages.NewStreaming(ctx, params), c.name), c.name)
 	return msg, err
 }
 
