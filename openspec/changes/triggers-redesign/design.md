@@ -46,9 +46,9 @@ Detail dialog: 40rem wide, title "pull_request from github-example-org", status 
 
 ### Phones
 
-Header; period; strip 2 x 2 plus one; tabs come before the figures so the choice of list stays reachable. Rows: the name alone on the first line, with the switch at the right (44 px target); state, "starts on" and agent on the second. Search on its own row; filters scroll under it.
+Header; tabs, before the figures, so the choice of list stays reachable; period; a strip of two figures. Rows: the name alone on the first line, with the switch at the right (44 px target); state, "starts on" and agent on the second. Search on its own row; filters scroll under it.
 
-First row within 460 px of the page top at 375 px. To reach it, the phone strip shows Needs attention, Active, Deliveries and Success only.
+First row within 500 px of the page top at 375 px. To reach it, the phone strip shows Needs attention and Success only: the filter counts the triggers, and the Deliveries tab holds the deliveries.
 
 ### States
 
