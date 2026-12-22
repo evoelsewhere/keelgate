@@ -1,9 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -91,7 +93,7 @@ func RecordError(ctx context.Context, logger logging.Logger, apiErr *APIError, u
 // DecodeJSON decodes a JSON request body into the destination value.
 // Returns true if successful, false if there was an error (error response already written).
 func DecodeJSON(ctx context.Context, r *http.Request, w http.ResponseWriter, logger logging.Logger, dest any) bool {
-	if err := DecodeBody(r, dest); err != nil {
+	if err := DecodeCleanBody(r, dest); err != nil {
 		ErrorResponse(ctx, w, logger, ClassifyDecodeError(err), err)
 		return false
 	}
@@ -100,9 +102,49 @@ func DecodeJSON(ctx context.Context, r *http.Request, w http.ResponseWriter, log
 
 // DecodeBody decodes a JSON request body without writing a response, for
 // handlers that render errors in their own wire format. Pair it with
-// ClassifyDecodeError.
+// ClassifyDecodeError. It keeps every character: the gateways pass on what they
+// read with it.
 func DecodeBody(r *http.Request, dest any) error {
 	return json.NewDecoder(r.Body).Decode(dest)
+}
+
+// DecodeCleanBody is DecodeBody for what the control plane handles itself: it
+// drops the NUL characters, as DecodeJSON does.
+func DecodeCleanBody(r *http.Request, dest any) error {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	return json.NewDecoder(bytes.NewReader(StripNULEscapes(body))).Decode(dest)
+}
+
+var nulEscape = []byte(`\u0000`)
+
+// StripNULEscapes removes each NUL character that a string of the JSON in data
+// spells as \u0000. Postgres stores none, in text or in JSON. It works on the
+// bytes, so that a part a caller keeps raw is clean too.
+func StripNULEscapes(data []byte) []byte {
+	if !bytes.Contains(data, nulEscape) {
+		return data
+	}
+	out := make([]byte, 0, len(data))
+	inString := false
+	for i := 0; i < len(data); {
+		n := 1
+		switch {
+		case data[i] == '"':
+			inString = !inString
+		case data[i] == '\\' && inString:
+			if bytes.HasPrefix(data[i:], nulEscape) {
+				i += len(nulEscape)
+				continue
+			}
+			n = min(2, len(data)-i) // An escaped character goes with its backslash.
+		}
+		out = append(out, data[i:i+n]...)
+		i += n
+	}
+	return out
 }
 
 // ClassifyDecodeError maps a body decode error to 413 when the body exceeded
