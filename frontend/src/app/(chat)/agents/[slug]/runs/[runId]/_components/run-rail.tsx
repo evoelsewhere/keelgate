@@ -567,10 +567,8 @@ function Spend({ run }: { run: RunView }) {
   if (!r) return null;
   return (
     <Stack gap="tight">
+      {/* The amount is in the header's state line; the rail keeps what it is made of. */}
       <Label>Spend</Label>
-      <Text size="body" weight="emphasis" tabular>
-        ${run.spend.usd.toFixed(3)}
-      </Text>
       <Text size="caption" color="muted" tabular>
         {r.requests} model calls
       </Text>

@@ -16,6 +16,15 @@ import { commandParts, formatSpan, type Row, type RunView } from '../_lib/run-vi
 import { EDGE, NOWRAP } from '../_lib/run-styles';
 import { RunMark } from './run-mark';
 
+/** A run's title takes two lines in the narrow pane before it is cut. */
+const TWO_LINES = {
+  display: '-webkit-box',
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+  overflowWrap: 'anywhere',
+} as const;
+
 export function SessionRow({
   label,
   meta,
@@ -56,8 +65,8 @@ export function SessionRow({
       <Text
         size="supporting"
         color={active ? 'foreground' : 'muted'}
-        truncate
-        style={{ flex: 1, minWidth: 0 }}
+        title={label}
+        style={{ flex: 1, minWidth: 0, ...TWO_LINES }}
       >
         {label}
       </Text>
@@ -193,7 +202,10 @@ export function SessionsPane({
   const others = earlier.filter((r) => !runs.some((c) => c.id === r.id));
   return (
     <PaneFrame drawer={drawer}>
-      <BackLink href={back} label={runsQuery === undefined ? run.agent.name : 'Runs'} />
+      <BackLink
+        href={back}
+        label={runsQuery === undefined ? `Back to ${run.agent.name}` : 'All runs'}
+      />
       <Stack gap="tight">
         <GroupLabel aside={inChain ? chain?.linkedBy : null}>
           {inChain ? 'This chain' : 'This run'}

@@ -205,6 +205,25 @@ describe('useRun — server event envelope', () => {
     expect(result.current.turns[0]).not.toHaveProperty('fromTrigger');
   });
 
+  it('hands back a message the ended run refused, and does not keep it in the thread', async () => {
+    server.use(
+      http.post('/api/agents/runs/:runId/messages', () =>
+        HttpResponse.json({ code: 'run_closed', message: 'run is closed' }, { status: 409 }),
+      ),
+    );
+    const { result } = renderHook(() => useRun('run-1', 'slug'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => {
+      FakeEventSource.instances[0].open();
+      result.current.addHumanMessage('one more thing');
+    });
+    await waitFor(() => expect(result.current.closedDraft).toBe('one more thing'));
+    expect(result.current.turns).toEqual([]);
+    expect(result.current.isPending).toBe(false);
+  });
+
   it('stamps a sent message with the time of its echo, and reads a bare payload', async () => {
     server.use(
       http.post('/api/agents/runs/:runId/messages', () => new HttpResponse(null, { status: 202 })),
