@@ -1,48 +1,36 @@
-/** @tier 3 — budgets-page-scoped. Promote to src/components/ if a second feature needs this. */
+/** @tier 3 — budgets-page-scoped. The budget each grant gives the one who holds it. */
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button, DataTable, Icon, Stack, Text } from '@keelgate/hades';
-import type { DataTableColumn } from '@keelgate/hades';
+import { Button, Stack, Text } from '@keelgate/hades';
 import {
-  LocalTime,
   PermissionHint,
-  PrincipalBadge,
-  principalLabel,
   RecordCard,
   RecordList,
-  useIsDesktop,
+  SmartTable,
+  principalLabel,
+  useFitsTable,
 } from '@keelgate/components';
-import { StatusNotice } from '../../_components/analytics/status-notice';
+import type { DataTableColumn } from '@keelgate/components';
+import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useHasScope } from '../../../_components/permissions-provider';
-import { fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
 import { updateGrantBudgetAction } from '../../../policy/_actions/grants';
+import { GrantOwnerLink } from '../../../policy/_components/grant-owner-link';
 import { isGrantEditable } from '../../../policy/_utils/grant-owner';
 import type { Grant } from '../../../policy/_types/api';
 import type { PrincipalIdentity } from '../../_types';
 import { BudgetEditModal } from './budget-edit-modal';
 import { principalDisplay } from './principal-display';
-import { TabIntro } from './tab-intro';
+import { limitWords, money } from './budget-principal-format';
 
-/** A grant's limits on one line: the window limit and the per-run limit, whichever are set. */
-function budgetText(g: Grant): string {
-  if (!g.budget) return '—';
-  return [
-    g.budget.limit_usd
-      ? `${fmtUsd(g.budget.limit_usd)}${fmtWindowSuffix(g.budget.reset_cadence)}`
-      : null,
-    g.budget.per_run_limit_usd ? `${fmtUsd(g.budget.per_run_limit_usd)}/run` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
-
-/** The window limit alone, for a card whose per-run limit has a field of its own. */
-function windowLimitText(g: Grant): string {
-  return g.budget?.limit_usd
-    ? `${fmtUsd(g.budget.limit_usd)}${fmtWindowSuffix(g.budget.reset_cadence)}`
-    : '—';
+/** The window limit and the per-run limit, whichever are set. */
+function budgetWords(g: Grant): string {
+  const parts = [
+    g.budget?.limit_usd ? limitWords(g.budget.limit_usd, g.budget.reset_cadence) : null,
+    g.budget?.per_run_limit_usd ? `${money(g.budget.per_run_limit_usd)} a run` : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(', ') : 'No budget';
 }
 
 interface BudgetGrantsTabProps {
@@ -53,222 +41,115 @@ interface BudgetGrantsTabProps {
 export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
   const router = useRouter();
   const canWrite = useHasScope('platform:budgets:write');
-  const isDesktop = useIsDesktop();
+  const fitsTable = useFitsTable();
   const [editing, setEditing] = useState<Grant | null>(null);
 
-  const columns = useMemo<DataTableColumn<Grant>[]>(
-    () => [
-      {
-        id: 'principal',
-        header: 'Principal',
-        gridWidth: 'minmax(0, 2fr)',
-        minWidth: '11rem',
-        locked: true,
-        sortable: true,
-        sortAccessor: (g) =>
-          principalDisplay(g.principal_id, g.principal_type, identities[g.principal_id]).primary,
-        cell: (g) => {
-          const display = principalDisplay(
-            g.principal_id,
-            g.principal_type,
-            identities[g.principal_id],
-          );
-          return (
-            <Stack gap="tight">
-              <Text size="caption" weight="emphasis">
-                {display.primary}
-              </Text>
-              {display.secondary && (
-                <Text size="caption" color="subtle" mono>
-                  {display.secondary}
-                </Text>
-              )}
-            </Stack>
-          );
-        },
-      },
-      {
-        id: 'type',
-        header: 'Type',
-        gridWidth: '6rem',
-        minWidth: '5.5rem',
-        sortable: true,
-        sortAccessor: (g) => g.principal_type,
-        cell: (g) => <PrincipalBadge type={g.principal_type} />,
-      },
-      {
-        id: 'budget',
-        header: 'Budget',
-        gridWidth: '9rem',
-        minWidth: '7rem',
-        sortable: true,
-        sortAccessor: (g) => g.budget?.limit_usd ?? 0,
-        cell: (g) =>
-          g.budget ? (
-            <Text size="caption" mono>
-              {budgetText(g)}
-            </Text>
-          ) : (
-            <Text size="caption" color="subtle">
-              —
-            </Text>
-          ),
-      },
-      {
-        id: 'scopes',
-        header: 'Scopes',
-        gridWidth: '6rem',
-        minWidth: '4.5rem',
-        cell: (g) => (
-          <Text size="caption" color="subtle">
-            {(g.scopes ?? []).length}
-          </Text>
-        ),
-      },
-      {
-        id: 'created',
-        header: 'Created',
-        gridWidth: '7.5rem',
-        minWidth: '6.5rem',
-        sortable: true,
-        sortAccessor: (g) => g.created_at,
-        cell: (g) => (
-          <Text size="caption" color="subtle">
-            <LocalTime at={g.created_at} />
-          </Text>
-        ),
-      },
-      {
-        id: 'actions',
-        header: '',
-        pinEnd: true,
-        locked: true,
-        gridWidth: '4rem',
-        // Only a person's grant can be re-budgeted here; the agent, trigger or token that owns
-        // any other grant sets its budget.
-        cell: (g) =>
-          isGrantEditable(g) ? (
-            <PermissionHint allowed={canWrite} action="change grant budgets">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                disabled={!canWrite}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setEditing(g);
-                }}
-                aria-label={`Edit budget for ${g.principal_id}`}
-              >
-                <Icon name="edit" size="2xs" />
-              </Button>
-            </PermissionHint>
-          ) : null,
-      },
-    ],
-    [canWrite, identities],
-  );
+  const nameOf = (g: Grant) =>
+    principalDisplay(g.principal_id, g.principal_type, identities[g.principal_id]).primary;
 
-  const searchFn = (g: Grant, q: string) => {
-    const query = q.toLowerCase();
-    const display = principalDisplay(g.principal_id, g.principal_type, identities[g.principal_id]);
-    return (
-      g.principal_id.toLowerCase().includes(query) ||
-      display.primary.toLowerCase().includes(query) ||
-      g.principal_type.toLowerCase().includes(query) ||
-      principalLabel(g.principal_type).toLowerCase().includes(query)
+  // Only a person's grant takes a budget here; the agent, trigger or key that owns any other
+  // grant sets its own.
+  const open = (g: Grant) => {
+    if (canWrite && isGrantEditable(g)) setEditing(g);
+  };
+  const editButton = (g: Grant) =>
+    isGrantEditable(g) ? (
+      <PermissionHint allowed={canWrite} action="change grant budgets">
+        <Button
+          variant="outline"
+          size="sm"
+          responsiveSize="lg"
+          disabled={!canWrite}
+          onClick={(e) => {
+            e.stopPropagation();
+            setEditing(g);
+          }}
+          aria-label={`Edit budget for ${g.principal_id}`}
+        >
+          Edit
+        </Button>
+      </PermissionHint>
+    ) : (
+      <GrantOwnerLink grant={g} />
     );
+
+  const columns: DataTableColumn<Grant>[] = [
+    {
+      id: 'caller',
+      header: 'Caller',
+      gridWidth: 'minmax(0, 2fr)',
+      minWidth: '14rem',
+      locked: true,
+      sortable: true,
+      sortAccessor: nameOf,
+      cell: (g) => (
+        <Stack gap="none" minWidth="none">
+          <Text size="supporting" weight="emphasis" truncate title={g.principal_id}>
+            {nameOf(g)}
+          </Text>
+          <Text size="caption" color="subtle">
+            {principalLabel(g.principal_type)}
+          </Text>
+        </Stack>
+      ),
+    },
+    {
+      id: 'budget',
+      header: 'Budget',
+      gridWidth: 'minmax(0, 1.5fr)',
+      minWidth: '14rem',
+      sortable: true,
+      sortAccessor: (g) => g.budget?.limit_usd ?? 0,
+      cell: (g) => (
+        <Text size="supporting" color={g.budget ? 'foreground' : 'subtle'} tabular>
+          {budgetWords(g)}
+        </Text>
+      ),
+    },
+    { id: 'actions', header: '', pinEnd: true, locked: true, gridWidth: '8rem', cell: editButton },
+  ];
+
+  const shared = {
+    data: grants,
+    getRowKey: (g: Grant) => g.id,
+    noun: 'grants',
+    searchPlaceholder: 'Search callers…',
+    searchFn: (g: Grant, q: string) =>
+      [g.principal_id, nameOf(g), principalLabel(g.principal_type)].some((v) =>
+        v.toLowerCase().includes(q),
+      ),
+    emptyMessage: 'No grants yet. Add them under Policy, Grants.',
+    filteredEmptyMessage: 'No grants match',
   };
 
   return (
-    <Stack gap="comfortable">
-      <TabIntro
-        title="Grant Budgets"
-        description="Window and per-run limits carried by individual grants: humans, agents, triggers, and tokens."
-      />
-
-      <StatusNotice tone="info">
-        <Text size="supporting" color="muted">
-          Editing a budget here keeps the grant (and its spend attribution) intact. Grant scopes are
-          immutable. Budgets can be edited on human grants only; agent, trigger and token grants are
-          managed by the agent, trigger or token they belong to. Manage grants on the Policy →
-          Grants page.
-        </Text>
-      </StatusNotice>
-
-      {isDesktop ? (
-        <DataTable
-          data={grants}
+    <>
+      {fitsTable ? (
+        <SmartTable
+          {...shared}
+          tableId="budgetGrants"
           columns={columns}
-          getRowKey={(g) => g.id}
-          noun="grants"
-          searchPlaceholder="Search principals…"
-          searchFn={searchFn}
           defaultSortId="budget"
           defaultSortDir="desc"
-          emptyMessage="No grants configured. Create grants on the Policy → Grants page."
-          filteredEmptyMessage="No grants match your search."
+          onRowClick={open}
+          rowLabel={(g) => `Budget of ${nameOf(g)}`}
         />
       ) : (
         <RecordList
+          {...shared}
           data={[...grants].sort((a, b) => (b.budget?.limit_usd ?? 0) - (a.budget?.limit_usd ?? 0))}
-          getRowKey={(g) => g.id}
-          noun="grants"
-          searchPlaceholder="Search principals…"
-          searchFn={searchFn}
-          emptyMessage="No grants configured. Create grants on the Policy → Grants page."
-          filteredEmptyMessage="No grants match your search."
-          renderItem={(g) => {
-            const display = principalDisplay(
-              g.principal_id,
-              g.principal_type,
-              identities[g.principal_id],
-            );
-            return (
-              <RecordCard
-                title={display.primary}
-                subtitle={display.secondary ?? undefined}
-                trailing={
-                  <Text size="supporting" weight="emphasis" mono tabular>
-                    {windowLimitText(g)}
-                  </Text>
-                }
-                fields={[
-                  { label: 'Type', value: <PrincipalBadge type={g.principal_type} /> },
-                  ...(g.budget?.per_run_limit_usd
-                    ? [{ label: 'Per run', value: fmtUsd(g.budget.per_run_limit_usd) }]
-                    : []),
-                  { label: 'Scopes', value: String((g.scopes ?? []).length) },
-                  {
-                    label: 'Created',
-                    value: (
-                      <Text as="span" size="caption" truncate>
-                        <LocalTime at={g.created_at} />
-                      </Text>
-                    ),
-                  },
-                ]}
-                footer={
-                  isGrantEditable(g) ? (
-                    <Stack direction="horizontal" justify="end">
-                      <PermissionHint allowed={canWrite} action="change grant budgets">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          responsiveSize="lg"
-                          disabled={!canWrite}
-                          onClick={() => setEditing(g)}
-                          aria-label={`Edit budget for ${g.principal_id}`}
-                        >
-                          <Icon name="edit" size="2xs" />
-                          Edit budget
-                        </Button>
-                      </PermissionHint>
-                    </Stack>
-                  ) : undefined
-                }
-              />
-            );
-          }}
+          renderItem={(g) => (
+            <RecordCard
+              title={nameOf(g)}
+              subtitle={budgetWords(g)}
+              trailing={editButton(g)}
+              footer={
+                <Text size="caption" color="muted">
+                  {principalLabel(g.principal_type)}
+                </Text>
+              }
+            />
+          )}
         />
       )}
 
@@ -277,14 +158,9 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
           key={editing.id}
           open
           kind="grant"
-          subject={
-            principalDisplay(
-              editing.principal_id,
-              editing.principal_type,
-              identities[editing.principal_id],
-            ).primary
-          }
+          subject={nameOf(editing)}
           initialBudget={editing.budget}
+          policyHref={APP_ROUTES.policy.grants}
           onClose={() => setEditing(null)}
           onSave={async (budget) => {
             const result = await updateGrantBudgetAction(editing.id, budget);
@@ -297,6 +173,6 @@ export function BudgetGrantsTab({ grants, identities }: BudgetGrantsTabProps) {
           }}
         />
       )}
-    </Stack>
+    </>
   );
 }

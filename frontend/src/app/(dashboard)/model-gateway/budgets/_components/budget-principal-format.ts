@@ -1,7 +1,5 @@
-/** @tier 3 — budgets-page-scoped. Status and budget-source formatting shared
- * by the principals table and its row-click detail modal. */
-
-import { fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
+/** @tier 3 — budgets-page-scoped. What the page says about a budget and who it limits. */
+import { fmtUsd } from '@keelgate/utils';
 import type { BudgetCategoryStatus, BudgetPrincipalRow } from '../../_types';
 
 export const NEAR_LIMIT_THRESHOLD = 0.8;
@@ -14,56 +12,63 @@ export function utilisation(p: BudgetPrincipalRow): number {
   return p.effective_spend_usd / p.effective_limit_usd;
 }
 
-export type BudgetStatusVariant = 'idle' | 'degraded' | 'healthy' | 'error';
+export type BudgetState = 'blocked' | 'near' | 'within' | 'none';
 
-export function principalStatus(p: BudgetPrincipalRow): {
-  variant: BudgetStatusVariant;
-  label: string;
-} {
-  if (!p.has_limit) return { variant: 'idle', label: 'No budget' };
-  if (p.spend_limit_reached) return { variant: 'error', label: 'Blocked' };
-  if (utilisation(p) >= NEAR_LIMIT_THRESHOLD) return { variant: 'degraded', label: 'Near limit' };
-  return { variant: 'healthy', label: 'OK' };
+export function budgetState(p: BudgetPrincipalRow): BudgetState {
+  if (!p.has_limit) return 'none';
+  if (p.spend_limit_reached) return 'blocked';
+  return utilisation(p) >= NEAR_LIMIT_THRESHOLD ? 'near' : 'within';
 }
 
-// Badge text never wraps, so an unbounded id would overflow its column.
-const MAX_CHIP_NAME_LENGTH = 12;
+export const STATE_WORDS = {
+  blocked: { label: 'Blocked', dot: 'error' },
+  near: { label: 'Near limit', dot: 'degraded' },
+  within: { label: 'Within limit', dot: 'healthy' },
+  none: { label: 'No limit', dot: 'muted' },
+} as const;
 
-function truncateWithEllipsis(value: string, maxLength: number): string {
-  return value.length > maxLength ? `${value.slice(0, maxLength)}…` : value;
+/** Orders the list: blocked first, then by the share used, with no limit last. */
+export const usedRank = (p: BudgetPrincipalRow): number =>
+  !p.has_limit ? -1 : (p.spend_limit_reached ? 1000 : 0) + utilisation(p);
+
+/** Whole dollars stay whole: a limit is "$1,500", a spend "$802.50". */
+export const money = (usd: number): string =>
+  Number.isInteger(usd) ? `$${usd.toLocaleString('en-US')}` : fmtUsd(usd);
+
+export const limitWords = (limit: number, cadence: string | undefined): string =>
+  `${money(limit)} a ${cadence === 'weekly' ? 'week' : 'month'}`;
+
+export const sourceName = (cat: BudgetCategoryStatus, holder: string): string =>
+  cat.source === 'grant' ? `Grant to ${holder}` : `Role: ${cat.id}`;
+
+/** The source the row's limit comes from. */
+export function decidingSource(p: BudgetPrincipalRow): BudgetCategoryStatus | undefined {
+  return (
+    p.categories.find(
+      (c) =>
+        !c.pooled &&
+        c.limit_usd === p.effective_limit_usd &&
+        c.reset_cadence === p.effective_reset_cadence,
+    ) ?? p.categories[0]
+  );
 }
 
-// Renders as just type:name, e.g. "role:engineer" or "grant:e6b4b08d-e5…".
-export function chipLabel(cat: BudgetCategoryStatus): string {
-  return `${cat.source}:${truncateWithEllipsis(cat.id, MAX_CHIP_NAME_LENGTH)}`;
+/** One source's own figures: its spend, its limits, and whether a team shares it. */
+export function sourceDetail(cat: BudgetCategoryStatus): string {
+  return [
+    cat.limit_usd > 0
+      ? `${fmtUsd(cat.spend_usd)} of ${limitWords(cat.limit_usd, cat.reset_cadence)}`
+      : null,
+    cat.per_run_limit_usd ? `${money(cat.per_run_limit_usd)} a run` : null,
+    cat.pooled ? 'shared by the team' : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
 
-// Full id plus the spend/limit, per-run cap, and pool marker that used to be
-// always-visible text on the chip before truncation — shown on hover instead,
-// so the table stays compact but the numbers are still one hover away instead
-// of a full trip into the detail modal.
-export function chipTitle(cat: BudgetCategoryStatus): string {
-  const parts = [`${cat.source}:${cat.id}`];
-  if (cat.limit_usd > 0) {
-    parts.push(
-      `${fmtUsd(cat.spend_usd)} / ${fmtUsd(cat.limit_usd)}${fmtWindowSuffix(cat.reset_cadence)}`,
-    );
-  }
-  if (cat.per_run_limit_usd) {
-    parts.push(`${fmtUsd(cat.per_run_limit_usd)}/run`);
-  }
-  if (cat.pooled) {
-    parts.push('pooled');
-  }
-  return parts.join(' · ');
-}
-
-// Status dot for a single source, independent of the principal's overall
-// status: lets one source that is near or over its limit stand out among
-// otherwise-fine ones without tinting the chip. null draws no dot.
-export function chipStatus(cat: BudgetCategoryStatus): 'degraded' | 'error' | null {
+/** Whether one source on its own is near or over its limit; null when it is neither. */
+export function sourceState(cat: BudgetCategoryStatus): 'near' | 'blocked' | null {
   if (cat.limit_usd <= 0) return null;
-  if (cat.spend_usd >= cat.limit_usd) return 'error';
-  if (cat.spend_usd / cat.limit_usd >= NEAR_LIMIT_THRESHOLD) return 'degraded';
-  return null;
+  if (cat.spend_usd >= cat.limit_usd) return 'blocked';
+  return cat.spend_usd / cat.limit_usd >= NEAR_LIMIT_THRESHOLD ? 'near' : null;
 }

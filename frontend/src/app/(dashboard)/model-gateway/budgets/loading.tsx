@@ -1,39 +1,32 @@
-// loading.tsx — Suspense fallback for the budgets page.
-//
-// Mirrors the BudgetsShell layout (page header, tab strip, tenant cap card, figures, principal
-// list) so there is no layout shift when data arrives.
+// Suspense fallback for the budgets page: the header, the tenant cap row, the figures, the tabs and
+// six rows, so nothing moves when the data arrives.
 
-import { Card, CardContent, CardHeader, Skeleton, Stack } from '@keelgate/hades';
+import { Card, CardContent, MetricStrip, Skeleton, Stack } from '@keelgate/hades';
 import {
   HeaderSkeleton,
-  KpiStripSkeleton,
   ListRowsSkeleton,
   TabsSkeleton,
 } from '../_components/analytics/usage-skeletons';
+
+const FIGURES = ['Blocked', 'Near limit', 'With a budget', 'Spend this month'].map((label) => ({
+  id: label,
+  label,
+  value: '',
+}));
 
 export default function BudgetsLoading() {
   return (
     <Stack gap="comfortable">
       <HeaderSkeleton />
+      <Stack gap="snug">
+        <Card>
+          <CardContent padded>
+            <Skeleton shape="line" width="full" size="sm" />
+          </CardContent>
+        </Card>
+        <MetricStrip aria-label="Budget figures" metrics={FIGURES} loading />
+      </Stack>
       <TabsSkeleton />
-
-      {/* Tenant cap card */}
-      <Card column inset>
-        <CardHeader compact>
-          <Skeleton shape="line" width="quarter" size="xs" />
-        </CardHeader>
-        <CardContent>
-          <Stack gap="snug">
-            <Stack direction="horizontal" align="center" justify="between">
-              <Skeleton shape="line" width="third" size="sm" />
-              <Skeleton shape="line" width="quarter" size="sm" />
-            </Stack>
-            <Skeleton shape="block" width="full" size="xs" />
-          </Stack>
-        </CardContent>
-      </Card>
-
-      <KpiStripSkeleton />
       <ListRowsSkeleton rows={6} />
     </Stack>
   );
