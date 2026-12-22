@@ -970,3 +970,108 @@ func TestHandleUpdateAgentType_MaxConcurrentRunsBelowOneIs400(t *testing.T) {
 		t.Errorf("status %d body %s, want 400 naming the minimum", w.Code, w.Body.String())
 	}
 }
+
+// slowReader holds every write until released, as a browser that stopped reading does.
+type slowReader struct {
+	streamRecorder
+	release chan struct{}
+}
+
+func (s *slowReader) Write(b []byte) (int, error) {
+	<-s.release
+	return s.streamRecorder.Write(b)
+}
+
+// A reader that falls behind is closed, and resumes with every recorded event it missed.
+func TestHandleStreamEvents_ClosesASlowReaderThatResumes(t *testing.T) {
+	c, repo, _, _ := newTestController(t)
+	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive})
+	open := func(ctx context.Context, w http.ResponseWriter, lastEventID string) <-chan struct{} {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/run-1/events", nil).WithContext(withTenantCtx(ctx, defaultTestTenant))
+		req.SetPathValue("id", "run-1")
+		if lastEventID != "" {
+			req.Header.Set("Last-Event-ID", lastEventID)
+		}
+		done := make(chan struct{})
+		go func() { c.handleStreamEvents(w, req); close(done) }()
+		return done
+	}
+	publish := func(eventType, payload string) {
+		if err := c.runs.PublishEvent(context.Background(), "run-1", PushedEvent{Type: eventType, Payload: []byte(payload)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	slow := &slowReader{streamRecorder: streamRecorder{header: http.Header{}}, release: make(chan struct{})}
+	done := open(t.Context(), slow, "")
+	waitFor(t, time.Second, func() bool {
+		c.runs.pubsub.mu.RLock()
+		defer c.runs.pubsub.mu.RUnlock()
+		return len(c.runs.pubsub.subs["run-1"]) == 1
+	})
+	for range runStreamBuffer + 8 {
+		publish("text_delta", `{"delta":"x"}`)
+	}
+	publish("message_complete", `{"text":"the answer"}`)
+	publish("tool_use", `{"id":"after the close"}`)
+	close(slow.release)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("the stream of a reader that lost a recorded event stayed open")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	lastID := "0"
+	for line := range strings.SplitSeq(slow.String(), "\n") {
+		if id, ok := strings.CutPrefix(line, "id: "); ok {
+			lastID = id
+		}
+	}
+	resumed := &streamRecorder{header: http.Header{}}
+	<-open(ctx, resumed, lastID)
+	for _, want := range []string{"the answer", "after the close"} {
+		if got := strings.Count(slow.String()+resumed.String(), want); got != 1 {
+			t.Errorf("%q delivered %d times over both connections, want once", want, got)
+		}
+	}
+}
+
+func TestHandlePushEvent_Type(t *testing.T) {
+	tests := []struct {
+		name, eventType string
+		want            int
+	}{
+		{"a line break", "x\nid: 999\nevent: run_state", http.StatusBadRequest},
+		{"empty", "", http.StatusBadRequest},
+		{"too long", strings.Repeat("a", 65), http.StatusBadRequest},
+		{"a type keelgate-agents does not know", "tool_progress", http.StatusNoContent},
+		{"the longest", strings.Repeat("a", 64), http.StatusNoContent},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, repo, _, _ := newTestController(t)
+			seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+			seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive})
+			ch, cancel := c.runs.SubscribeRun("run-1")
+			defer cancel()
+			body, err := json.Marshal(map[string]any{"type": tt.eventType, "payload": map[string]string{"state": "failed"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			w := httptest.NewRecorder()
+			c.handlePushEvent(w, callbackReq(http.MethodPost, "/internal/runs/run-1/events", string(body)))
+
+			if w.Code != tt.want {
+				t.Errorf("status = %d, want %d; body: %s", w.Code, tt.want, w.Body.String())
+			}
+			sent, _ := drain(ch)
+			if accepted := tt.want == http.StatusNoContent; len(sent) > 0 != accepted || (len(repo.events["run-1"]) > 0 && !accepted) {
+				t.Errorf("sent %d events and recorded %d, want sent: %v", len(sent), len(repo.events["run-1"]), accepted)
+			}
+		})
+	}
+}

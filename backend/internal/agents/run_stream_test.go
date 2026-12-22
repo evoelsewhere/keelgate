@@ -629,3 +629,82 @@ func TestHandleStreamRuns_ResumeAppliesScopeAndFilters(t *testing.T) {
 		}
 	}
 }
+
+// ── The event stream of one run ──────────────────────────────────────────────
+
+// openRunEventStream runs the handler for an idle run of t-1 until ctx ends or the handler returns, which done reports.
+func openRunEventStream(ctx context.Context, t *testing.T, claims *token.PlatformClaims, blocklist *blockedJTIs) (*streamRecorder, <-chan struct{}) {
+	t.Helper()
+	facade, repo, _, _ := newTestServiceWithEval(t, &allowAllEvaluator{})
+	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "triage"})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateIdle})
+	var revoked mw.JTIBlocklist
+	if blocklist != nil {
+		revoked = blocklist
+	}
+	c := NewController(facade.at, facade.run, nil, nil, nil, nil, revoked, &allowAllEvaluator{}, nil, "", logging.NewLoggerWithOutput(io.Discard))
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/run-1/events", nil).WithContext(token.WithClaims(ctx, claims))
+	req.SetPathValue("id", "run-1")
+	rec := &streamRecorder{header: http.Header{}}
+	done := make(chan struct{})
+	go func() { c.handleStreamEvents(rec, req); close(done) }()
+	return rec, done
+}
+
+func ended(t *testing.T, done <-chan struct{}, why string) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal(why)
+	}
+}
+
+func TestHandleStreamEvents_OpensWithAComment(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	rec, done := openRunEventStream(ctx, t, t1Claims(), nil)
+	waitFor(t, time.Second, func() bool { return rec.String() != "" })
+	if got := rec.String(); got != ": open\n\n" {
+		t.Errorf("first bytes %q, want the open comment", got)
+	}
+	cancel()
+	<-done
+}
+
+func TestHandleStreamEvents_Heartbeat(t *testing.T) {
+	defer func(d time.Duration) { runStreamHeartbeat = d }(runStreamHeartbeat)
+	runStreamHeartbeat = 5 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	rec, done := openRunEventStream(ctx, t, t1Claims(), nil)
+	waitFor(t, time.Second, func() bool { return strings.Contains(rec.String(), ": keepalive\n\n") })
+	cancel()
+	<-done
+}
+
+func TestHandleStreamEvents_ClosesAtTokenExpiry(t *testing.T) {
+	claims := t1Claims()
+	claims.ExpiresAt = &jwt.NumericDate{Time: time.Now().Add(100 * time.Millisecond)}
+	_, done := openRunEventStream(t.Context(), t, claims, nil)
+	ended(t, done, "the stream outlived its token")
+}
+
+func TestHandleStreamEvents_ClosesAtTheLifetimeCap(t *testing.T) {
+	defer func(d time.Duration) { runStreamLifetime = d }(runStreamLifetime)
+	runStreamLifetime = 50 * time.Millisecond
+	_, done := openRunEventStream(t.Context(), t, t1Claims(), nil)
+	ended(t, done, "a stream with no token expiry outlived the lifetime cap")
+}
+
+func TestHandleStreamEvents_ClosesOnRevocation(t *testing.T) {
+	defer func(d time.Duration) { runStreamHeartbeat = d }(runStreamHeartbeat)
+	runStreamHeartbeat = 5 * time.Millisecond
+	blocklist := &blockedJTIs{}
+	claims := t1Claims()
+	claims.ID = "jti-1"
+	rec, done := openRunEventStream(t.Context(), t, claims, blocklist)
+	waitFor(t, time.Second, func() bool { return strings.Contains(rec.String(), "keepalive") })
+	blocklist.mu.Lock()
+	blocklist.jtis = []string{"jti-1"}
+	blocklist.mu.Unlock()
+	ended(t, done, "the stream stayed open after its token was revoked")
+}

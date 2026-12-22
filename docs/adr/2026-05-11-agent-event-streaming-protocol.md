@@ -1,6 +1,6 @@
 # Agent Event Streaming Protocol
 
-**Status:** Accepted  
+**Status:** Accepted (Amended 2026-12-22)  
 **Date:** 2026-05-11
 **Updated:** 2026-05-08  
 **Deciders:** Platform Engineering  
@@ -250,6 +250,18 @@ The SSE `id` field allows browsers to send `Last-Event-ID` on reconnect. `keelga
 
 ---
 
+## Amendment 1 (2026-12-22): A stream delivers every recorded event and ends with its reader's access
+
+**Status:** Accepted
+
+**Backpressure.** Dropping any event on a full buffer lost recorded events for good: the reader's `Last-Event-ID` moved past them on the next one. Each subscriber now holds 256 events. An event with no sequence number that does not fit is dropped, as before. For a recorded event that does not fit, `keelgate-agents` closes the stream after the events it already holds. The browser reconnects with `Last-Event-ID` and receives the rest from `run_events`. This replaces the Backpressure section above.
+
+**Lifetime.** A stream ends when the reader's token expires, within one heartbeat of its revocation, and 60 minutes after it opened. It starts with a `: open` comment and sends `: keepalive` every 30 seconds, so a quiet run's stream is not cut by an idle timeout on the way. These are the rules of the [runs list stream](2026-11-25-runs-list-live-stream.md). The browser reconnects by itself, with the session's current token.
+
+**Event types.** `keelgate-agents` writes the type into the stream's `event:` line, so a pushed type with a line break could forge other events. A type is 1 to 64 characters of `a` to `z`, `0` to `9` and `_`. Any other is refused with a 400. The list of types stays open, so a session-manager can add one without a release of `keelgate-agents`.
+
+---
+
 ## Related Decisions
 
 - [agent-cli-framework-and-transform-layer](2026-05-11-agent-cli-framework-and-transform-layer.md) — Transform layer that produces events in this format
@@ -258,4 +270,4 @@ The SSE `id` field allows browsers to send `Last-Event-ID` on reconnect. `keelga
 
 ---
 
-**Last Updated:** 2026-05-08
+**Last Updated:** 2026-12-22 (Amendment 1: delivery, lifetime and event types)

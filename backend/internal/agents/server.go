@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -936,12 +937,7 @@ func (c *Controller) handleStreamEvents(w http.ResponseWriter, r *http.Request) 
 	ch, cancel := c.runs.SubscribeRun(id)
 	defer cancel()
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-
-	// Replay persisted events from DB.
+	// Replay persisted events from DB, read before the headers so a failure still has a status.
 	events, err := c.runs.ListRunEvents(ctx, id, afterSeqNo)
 	if err != nil {
 		c.logger.Error(ctx, "Failed to list run events for SSE replay",
@@ -952,6 +948,18 @@ func (c *Controller) handleStreamEvents(w http.ResponseWriter, r *http.Request) 
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 		return
 	}
+
+	// The stream ends with the reader's token and at the run list stream's lifetime cap.
+	ctx, stop := streamDeadline(ctx)
+	defer stop()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	// A first body byte makes browsers report the stream open before its first event.
+	_, _ = io.WriteString(w, ": open\n\n")
+	flusher.Flush()
+
 	var lastReplayedSeqNo int64
 	for _, ev := range events {
 		writeSSE(w, ev.SequenceNo, ev.EventType, ev.CreatedAt, ev.Payload)
@@ -961,13 +969,19 @@ func (c *Controller) handleStreamEvents(w http.ResponseWriter, r *http.Request) 
 	}
 	flusher.Flush()
 
-	// Stream live events from the push channel.
-	// Durable events (SequenceNo > 0) that arrived in the channel while the DB
-	// replay was in progress are skipped if their sequence number was already
-	// sent, preventing double delivery.
+	c.streamLive(ctx, w, flusher, ch, lastReplayedSeqNo)
+}
+
+// streamLive writes the run's pushed events until the client goes, the hub closes ch, or the token is revoked.
+// Durable events (SequenceNo > 0) that arrived in the channel while the DB replay was in progress are skipped if
+// their sequence number was already sent, preventing double delivery.
+func (c *Controller) streamLive(ctx context.Context, w io.Writer, flusher http.Flusher, ch <-chan PushedEvent, lastReplayedSeqNo int64) {
+	ticker := time.NewTicker(runStreamHeartbeat)
+	defer ticker.Stop()
 	for {
 		select {
 		case ev, open := <-ch:
+			// The hub closes a stream that cannot take a recorded event. The browser resumes after the last one it got.
 			if !open {
 				return
 			}
@@ -975,6 +989,12 @@ func (c *Controller) handleStreamEvents(w http.ResponseWriter, r *http.Request) 
 				continue
 			}
 			writeSSE(w, ev.SequenceNo, ev.Type, ev.At, ev.Payload)
+			flusher.Flush()
+		case <-ticker.C:
+			if mw.RevokedSince(ctx, c.blocklist) {
+				return
+			}
+			_, _ = io.WriteString(w, ": keepalive\n\n")
 			flusher.Flush()
 		case <-ctx.Done():
 			return
@@ -995,6 +1015,10 @@ func writeSSE(w io.Writer, seqNo int64, eventType string, at time.Time, payload 
 	fmt.Fprintf(w, "event: %s\ndata: {\"at\":%q,\"payload\":%s}\n\n", eventType, at.UTC().Format(time.RFC3339Nano), payload)
 }
 
+// eventTypeName is the shape of an event type. The stream writes the type into its event line as it is, so a line
+// break would start a field of the sender's choosing. The list of types stays open: a session-manager may add one.
+var eventTypeName = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+
 // handlePushEvent receives an event pushed by a session-manager instance, records the
 // durable ones, and fans out to any live SSE subscribers for that run.
 func (c *Controller) handlePushEvent(w http.ResponseWriter, r *http.Request) {
@@ -1006,6 +1030,11 @@ func (c *Controller) handlePushEvent(w http.ResponseWriter, r *http.Request) {
 
 	var ev PushedEvent
 	if !api.DecodeJSON(ctx, r, w, c.logger, &ev) {
+		return
+	}
+	if !eventTypeName.MatchString(ev.Type) {
+		apiErr := api.ValidationError(api.ErrCodeInvalidField, "type must be 1 to 64 characters of a to z, 0 to 9 and _", map[string]any{"field": "type"})
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 		return
 	}
 
