@@ -1,10 +1,11 @@
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@keelgate/test-utils';
 
-const nav = vi.hoisted(() => ({ replace: vi.fn(), search: '' }));
+const nav = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn(), search: '' }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: vi.fn(), replace: nav.replace }),
+  useRouter: () => ({ refresh: nav.refresh, replace: nav.replace }),
   usePathname: () => '/triggers',
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
@@ -59,19 +60,55 @@ function renderPage() {
   );
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  nav.refresh.mockReset();
+  window.history.replaceState(null, '', '/');
+});
+
+const PAGE_STATS = {
+  deliveries: 63,
+  started: 56,
+  failed: 4,
+  dispatchP50Ms: 840,
+  dispatchP95Ms: 2200,
+};
+
+function page(props: Partial<ComponentProps<typeof TriggersPage>> = {}) {
+  return (
+    <TriggersPage
+      sources={SOURCES}
+      triggers={TRIGGERS}
+      stats={PAGE_STATS}
+      range="24h"
+      agents={[]}
+      error={null}
+      {...props}
+    />
+  );
+}
+
+const FAILING = [
+  ...TRIGGERS,
+  makeTrigger({ id: 'f1', name: 'nightly-sync', sourceId: 'gh', consecutiveFailures: 3 }),
+];
+// "Deliveries" also names a tab, so a figure is looked for in the strip.
+const figure = (label: string) =>
+  within(document.querySelector<HTMLElement>('[data-slot="metric-strip"]')!)
+    .getByText(label)
+    .closest('[data-slot="metric"]')!;
 
 describe('the kind filter', () => {
   it('counts chat commands apart from webhooks', () => {
     renderPage();
     const filter = screen.getByRole('group', { name: 'Filter triggers by kind' });
     expect(filter.textContent).toContain('Webhook1');
-    expect(filter.textContent).toContain('Chat command2');
+    expect(filter.textContent).toContain('Chat2');
   });
 
   it('lists only chat commands under Chat command', () => {
     renderPage();
-    fireEvent.click(screen.getByRole('button', { name: /Chat command/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     expect(screen.getByText('answer-mentions')).toBeTruthy();
     expect(screen.getByText('dm-helper')).toBeTruthy();
     expect(screen.queryByText('on-push')).toBeNull();
@@ -124,48 +161,130 @@ describe('a locked tenant', () => {
   });
 });
 
-describe('the range selector', () => {
-  const stats = {
-    deliveries: 1234,
-    started: 30,
-    failed: 10,
-    dispatchP50Ms: null,
-    dispatchP95Ms: null,
-  };
-  const renderRange = (range: '7d' | 'all') =>
-    renderWithProviders(
-      <TriggersPage
-        sources={SOURCES}
-        triggers={TRIGGERS}
-        stats={stats}
-        range={range}
-        agents={[]}
-        error={null}
-      />,
-    );
+describe('the header', () => {
+  it('offers "New trigger" once, in the header', () => {
+    renderWithProviders(page());
+    expect(screen.getByRole('heading', { level: 1, name: 'Triggers' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'New trigger' })).toHaveLength(1);
+  });
+});
 
-  it('labels the stats and bounds the deliveries with the range the server loaded', () => {
-    renderRange('7d');
-    expect(screen.getByText('DELIVERIES · 7D')).toBeInTheDocument();
-    expect(screen.getByText('1,234')).toBeInTheDocument();
-    expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ receivedAfter: expect.any(String) }),
-    );
+describe('the figures', () => {
+  it('shows five over a window, and says what failed', () => {
+    renderWithProviders(page({ triggers: FAILING }));
+    expect(figure('Needs attention')).toHaveTextContent('1failing or paused');
+    expect(figure('Active')).toHaveTextContent('4across');
+    expect(figure('Deliveries')).toHaveTextContent('63authenticated');
+    expect(figure('Success')).toHaveTextContent('93%4 failed');
+    expect(figure('Dispatch')).toHaveTextContent('840msp95 2.2s');
+    expect(screen.getByText('Last 24 hours')).toBeInTheDocument();
   });
 
-  it('shows no window counts and lists all history for All', () => {
-    renderRange('all');
-    expect(screen.queryByText('1,234')).toBeNull();
-    expect(screen.getByText('ACTIVE TRIGGERS')).toBeInTheDocument();
+  it('cannot be pressed when nothing needs attention', () => {
+    renderWithProviders(page());
+    expect(figure('Needs attention')).toHaveTextContent('0nothing failing');
+    expect(screen.queryByRole('button', { name: /Needs attention/ })).toBeNull();
+  });
+
+  it('shows only the two that have no window for All', () => {
+    renderWithProviders(page({ range: 'all' }));
+    expect(screen.getByText('Needs attention')).toBeInTheDocument();
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.queryByText('Success')).toBeNull();
+    expect(screen.getByText('All history')).toBeInTheDocument();
     expect(api.listDeliveryPage.mock.lastCall?.[0]).not.toHaveProperty('receivedAfter');
   });
 
-  it('navigates to the chosen range', () => {
-    renderRange('7d');
+  it('leaves dispatch time to the delivery itself on a phone', () => {
+    mockViewport(false);
+    renderWithProviders(page());
+    expect(screen.getByText('Success')).toBeInTheDocument();
+    expect(screen.queryByText('Dispatch')).toBeNull();
+  });
+
+  it('bounds the deliveries with the range, and navigates to the chosen one', () => {
+    renderWithProviders(page({ range: '7d' }));
+    expect(api.listDeliveryPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ receivedAfter: expect.any(String) }),
+    );
     fireEvent.click(
       within(screen.getByRole('group', { name: 'Period' })).getByRole('button', { name: 'All' }),
     );
     expect(nav.replace).toHaveBeenCalledWith('/triggers?window=all', { scroll: false });
+  });
+});
+
+describe('the attention filter', () => {
+  const press = () => fireEvent.click(screen.getByRole('button', { name: /Needs attention/ }));
+
+  it('limits the list to the triggers that need attention, and goes back', () => {
+    renderWithProviders(page({ triggers: FAILING }));
+    press();
+    expect(screen.getByText('nightly-sync')).toBeInTheDocument();
+    expect(screen.queryByText('on-push')).toBeNull();
+    expect(screen.getByRole('button', { name: /Needs attention/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(window.location.search).toBe('?attention=1');
+
+    press();
+    expect(screen.getByText('on-push')).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+  });
+
+  it('is on when the address says so, and keeps the rest of the address', () => {
+    window.history.replaceState(null, '', '/triggers?window=7d&attention=1');
+    nav.search = 'window=7d&attention=1';
+    renderWithProviders(page({ triggers: FAILING, range: '7d' }));
+    expect(screen.queryByText('on-push')).toBeNull();
+    press();
+    expect(window.location.search).toBe('?window=7d');
+  });
+
+  it('switches from the Deliveries tab to the triggers it lists', async () => {
+    nav.search = 'tab=deliveries';
+    renderWithProviders(page({ triggers: FAILING }));
+    press();
+    expect(await screen.findByText('nightly-sync')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Triggers' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('is cleared with the other filters', () => {
+    renderWithProviders(page({ triggers: FAILING }));
+    press();
+    fireEvent.click(screen.getByRole('button', { name: /^Webhook/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
+    expect(screen.getByText('No triggers match')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('on-push')).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+  });
+});
+
+describe('with no triggers', () => {
+  it('offers the first one in the empty state, without figures or filters', () => {
+    renderWithProviders(page({ triggers: [] }));
+    expect(screen.getByText('No triggers yet')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'New trigger' })).toHaveLength(1);
+    expect(screen.queryByText('Needs attention')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Filter triggers by kind' })).toBeNull();
+  });
+});
+
+describe('a failed load', () => {
+  it('says so and offers to try again, and nothing that reads as empty', () => {
+    renderWithProviders(
+      page({ sources: [], triggers: [], stats: null, error: 'Service is down.' }),
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Triggers did not load');
+    expect(alert).toHaveTextContent('Service is down.');
+    expect(screen.queryByText('No triggers yet')).toBeNull();
+    expect(screen.queryByText('Needs attention')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New trigger' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(nav.refresh).toHaveBeenCalledOnce();
   });
 });
 
@@ -268,19 +387,15 @@ describe('links from the Events page', () => {
 describe('on a narrow screen', () => {
   beforeEach(() => mockViewport(false));
 
-  it('swaps the kind segments for a select that carries the same counts', () => {
+  it('keeps the kind segments, in a row of their own that scrolls', () => {
     renderPage();
-    expect(screen.queryByRole('group', { name: 'Filter triggers by kind' })).toBeNull();
-    const select = screen.getByRole('combobox', { name: 'Filter triggers by kind' });
-    expect(within(select).getByRole('option', { name: 'Webhook (1)' })).toBeTruthy();
-    expect(within(select).getByRole('option', { name: 'Chat command (2)' })).toBeTruthy();
+    const filter = screen.getByRole('group', { name: 'Filter triggers by kind' });
+    expect(filter.closest('[data-slot="scroll-row"]')).not.toBeNull();
   });
 
   it('filters the cards by the chosen kind', () => {
     renderPage();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Filter triggers by kind' }), {
-      target: { value: 'chat' },
-    });
+    fireEvent.click(screen.getByRole('button', { name: /^Chat/ }));
     expect(screen.getByText('answer-mentions')).toBeTruthy();
     expect(screen.queryByText('on-push')).toBeNull();
   });

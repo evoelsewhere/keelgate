@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, waitFor, within } from 'storybook/test';
 import type { TriggerRoutingCandidate } from '@keelgate/shared/api';
-import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
+import { PHONE, TABLET } from '@keelgate/components/story-viewports';
+import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
 import { catalogRoutes, deliveryRoutes } from './triggers-story-routes';
 import { TriggersShell } from './triggers-shell';
@@ -72,7 +73,7 @@ export const Empty: Story = {
   args: { sources: [], triggers: [], stats: null },
 };
 
-/** The server could not load triggers; the page shows the error over empty lists. */
+/** The server could not load triggers: the page says so and offers to try again, and nothing else. */
 export const LoadError: Story = {
   decorators: frameWith([]),
   args: {
@@ -83,6 +84,46 @@ export const LoadError: Story = {
     agents: [],
     initialError: 'Failed to load triggers (503). The triggers service is not reachable.',
   },
+};
+
+/** The list limited to what needs attention, as its figure leaves the address. */
+export const AttentionFilter: Story = {
+  decorators: frame,
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: { pathname: '/triggers', query: { attention: '1' } },
+    },
+  },
+};
+
+/** All history has no window counts, so the strip keeps the two figures that need none. */
+export const AllHistory: Story = {
+  decorators: frame,
+  args: { range: 'all', stats: null },
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: { pathname: '/triggers', query: { window: 'all' } },
+    },
+  },
+};
+
+/** Without `triggers:write`: the action and the switches say why they cannot be used. */
+export const ReadOnly: Story = {
+  decorators: [dashboardPage({ ...sessionRoutes(['triggers:read']), ...catalogRoutes })],
+};
+
+export const Phone: Story = {
+  ...PHONE,
+  decorators: frame,
+  parameters: { ...meta.parameters, ...PHONE.parameters },
+};
+
+export const Tablet: Story = {
+  ...TABLET,
+  decorators: frame,
+  parameters: { ...meta.parameters, ...TABLET.parameters },
 };
 
 /** Thirty-odd triggers and sixty deliveries, to check pagination and density. */
