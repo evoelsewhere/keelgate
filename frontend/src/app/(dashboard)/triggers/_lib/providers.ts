@@ -10,13 +10,13 @@ import { GENERIC_PROVIDER } from './generic-source';
 
 const SLACK_PROVIDER = 'slack';
 
-/** Each provider's display name. A provider the wizard creates sources for also has its card's description and icon. */
+/** Each provider's display name and mark. A provider the wizard creates sources for also has its card's description. */
 export const PROVIDERS: { id: string; name: string; description?: string; icon?: IconName }[] = [
   {
     id: 'github',
     name: 'GitHub',
     description: 'Repository and organisation webhooks, verified by HMAC signature.',
-    icon: 'code-2',
+    icon: 'github',
   },
   {
     id: 'alertmanager',
@@ -35,19 +35,23 @@ export const PROVIDERS: { id: string; name: string; description?: string; icon?:
     id: SLACK_PROVIDER,
     name: 'Slack',
     description: 'Mentions and direct messages to a Slack app, verified by its signing secret.',
-    icon: 'send',
+    icon: 'slack',
   },
   {
     id: 'plane',
     name: 'Plane',
+    icon: 'plane',
   },
   {
     id: 'gitlab',
     name: 'GitLab',
+    icon: 'gitlab',
   },
   {
     id: 'atlassian',
     name: 'Atlassian',
+    // An Atlassian site shows Jira's mark, its only product with events.
+    icon: 'jira',
   },
 ];
 

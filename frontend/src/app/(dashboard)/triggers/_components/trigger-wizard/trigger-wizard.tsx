@@ -5,7 +5,7 @@
  * Everything kind-specific comes from the registry in ./kinds. */
 
 import { useCallback, useMemo, useState } from 'react';
-import { Card, CardContent, Heading, Icon, Stack, Text, Wizard } from '@keelgate/hades';
+import { Heading, Stack, Text, Wizard } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import { KindPicker } from './kind-picker';
 import { SuccessPanel } from './success-panel';
@@ -151,7 +151,6 @@ export function TriggerWizard({
               setStep(i);
               setError(null);
             }}
-            footer={<PolicyCheckedInfo />}
           />
         ) : undefined
       }
@@ -229,27 +228,6 @@ export function TriggerWizard({
         </Wizard.Step>
       )}
     </Wizard>
-  );
-}
-
-function PolicyCheckedInfo() {
-  return (
-    <Card subtle>
-      <CardContent padded compact>
-        <Stack gap="tight">
-          <Stack direction="horizontal" align="center" gap="snug">
-            <Icon name="info" size="xs" color="accent" label="" />
-            <Text as="span" size="caption" weight="emphasis" color="muted">
-              Policy-checked
-            </Text>
-          </Stack>
-          <Text size="micro" color="subtle">
-            A trigger starts work as the agent it targets. Every run it starts is checked against
-            that agent&apos;s grants before anything executes.
-          </Text>
-        </Stack>
-      </CardContent>
-    </Card>
   );
 }
 

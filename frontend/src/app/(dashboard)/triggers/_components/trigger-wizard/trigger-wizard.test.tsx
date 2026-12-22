@@ -837,6 +837,25 @@ describe('shared steps', () => {
     expect(screen.queryByText('Max queued deliveries')).toBeNull();
   });
 
+  it('says on the review step that every run is checked against the agent grants', () => {
+    render(<StepReview {...shared} />);
+    expect(screen.getByText(/checked against that agent's grants/)).toBeTruthy();
+  });
+
+  it('keeps the steps rail to the steps, with no note under them', () => {
+    renderWizard('webhook');
+    expect(screen.queryByText('Policy-checked')).toBeNull();
+  });
+
+  it('marks each source with the mark of its provider', () => {
+    const github = CONTEXT.sources[0]!;
+    renderWizard('webhook', [github, GENERIC]);
+    const mark = (name: string) =>
+      screen.getByRole('radio', { name }).closest('[data-slot="radio-card"]')!.querySelector('svg')!
+        .innerHTML;
+    expect(mark(github.name)).not.toBe(mark(GENERIC.name));
+  });
+
   it('renders the review step, including a create error', () => {
     render(<StepReview {...shared} error="source already exists" />);
     expect(screen.getByText('source already exists')).toBeTruthy();
