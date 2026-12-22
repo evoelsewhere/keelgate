@@ -34,6 +34,11 @@ export interface RecordCardProps {
   footer?: ReactNode;
   /** Opens the record. Omit for a static card. */
   onClick?: () => void;
+  /**
+   * For a row that opens in place, with its details in `footer`: whether it is open. The chevron
+   * then points down or up, the state is announced, and an open row shows its whole title.
+   */
+  expanded?: boolean;
   /** Accessible name when `onClick` is set, for example `View details for ${name}`. */
   label?: string;
 }
@@ -47,6 +52,7 @@ export function RecordCard({
   fields,
   footer,
   onClick,
+  expanded,
   label,
 }: RecordCardProps) {
   const body = (
@@ -54,7 +60,14 @@ export function RecordCard({
       <Stack direction="horizontal" align="start" justify="between" gap="snug" minWidth="none">
         {leading}
         <Stack gap="tight" grow minWidth="none">
-          <Text size="supporting" weight="emphasis" mono={mono} truncate title={title}>
+          <Text
+            size="supporting"
+            weight="emphasis"
+            mono={mono}
+            truncate={!expanded}
+            title={title}
+            {...(expanded && { style: { overflowWrap: 'anywhere' } })}
+          >
             {title}
           </Text>
           {subtitle ? (
@@ -77,7 +90,17 @@ export function RecordCard({
             ) : null}
             {onClick ? (
               <Stack direction="horizontal" align="center" data-slot="record-card-chevron">
-                <Icon name="chevron-right" size="sm" color="subtle" />
+                <Icon
+                  name={
+                    expanded === undefined
+                      ? 'chevron-right'
+                      : expanded
+                        ? 'chevron-up'
+                        : 'chevron-down'
+                  }
+                  size="sm"
+                  color="subtle"
+                />
               </Stack>
             ) : null}
           </Stack>
@@ -117,6 +140,7 @@ export function RecordCard({
         role: 'button' as const,
         tabIndex: 0,
         'aria-label': label,
+        'aria-expanded': expanded,
         onClick,
         onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
           // Only the card itself: a key pressed on a control inside the footer is that control's.
