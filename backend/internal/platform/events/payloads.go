@@ -57,6 +57,7 @@ var enums = map[string][]string{
 	"token_principal_type":  {"HUMAN", "AGENT", "SERVICE", "SYSTEM", "PAT"},
 	"identity_source":       {"FEDERATED", "ATTESTED", "PLATFORM"},
 	"switch_direction":      {"in", "out"},
+	"provider_preset":       {"anthropic", "openai", "compatible"},
 	"link_method":           {"link", "email"},
 	"sender_match":          {"link", "email", "none"},
 	"link_removal":          {"unlinked", "replaced", "integration_removed"},
@@ -372,6 +373,20 @@ type SkillBundlePayload struct {
 type SkillBundleSkill struct {
 	Marketplace string `json:"marketplace" doc:"The Marketplace slug."`
 	Path        string `json:"path" doc:"The skill folder in the Marketplace repository."`
+}
+
+// InferenceProviderPayload is a model provider made in the console after the
+// change, or before it for a delete. It never carries the API key: a new key
+// shows as a change of credential_updated_at.
+type InferenceProviderPayload struct {
+	Name                string     `json:"name" doc:"The provider's resource name."`
+	DisplayName         string     `json:"display_name" doc:"The name shown in the console."`
+	Preset              string     `json:"preset" doc:"The kind of provider chosen." enum:"provider_preset"`
+	BaseURL             string     `json:"base_url" doc:"The address the gateway calls."`
+	APIs                []string   `json:"apis" doc:"The APIs the address serves."`
+	Models              []string   `json:"models" doc:"The model ids offered. Empty offers every discovered model."`
+	Enabled             bool       `json:"enabled" doc:"Whether the provider gets requests."`
+	CredentialUpdatedAt *time.Time `json:"credential_updated_at,omitempty" doc:"When the API key was last set."`
 }
 
 // DeclaredResourcePayload is a declared resource the platform could not apply.

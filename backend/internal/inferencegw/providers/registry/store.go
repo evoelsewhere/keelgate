@@ -6,35 +6,52 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
 	dv1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	ip "github.com/evoelsewhere/keelgate/backend/internal/platform/inferenceproviders/v1alpha1"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
-// Stored is one provider row: the declared resource and the status the gateway
-// recorded for it.
+// ErrHeldByConsole refuses a declared provider whose name a provider made in
+// the console holds.
+var ErrHeldByConsole = errors.New("a provider made in the console holds this name")
+
+// Stored is one provider row and the status the gateway recorded for it.
 type Stored struct {
-	Provider   ip.InferenceProvider
-	UID        string
+	Provider ip.InferenceProvider
+	UID      string
+	// Generation is the manifest's, or the version of a console row.
 	Generation int64
 	Repository string
+
+	// Source is inferencegw.ProviderSourceDeclared or ProviderSourceAPI. The
+	// fields below it are set on a console row only, except Enabled.
+	Source  string
+	Preset  string
+	Enabled bool
+	// SealedAPIKey is the API key sealed for this provider, "" without one.
+	SealedAPIKey        string
+	CredentialUpdatedAt *time.Time
 }
 
-// Store keeps the declared providers. The gateway reads it to build its
-// connectors, and the Applier writes it.
+// fromConsole reports whether the row was made in the console.
+func (s *Stored) fromConsole() bool { return s.Source == inferencegw.ProviderSourceAPI }
+
+// Store keeps the providers. The gateway reads it to build its connectors, and
+// the Applier writes the declared ones.
 type Store interface {
 	// List returns every provider in name order.
 	List(ctx context.Context) ([]Stored, error)
-	// Upsert inserts the provider or replaces the row of its name. It reports
-	// whether the spec changed, so an unchanged resync does not rebuild.
+	// Upsert inserts the declared provider or replaces the declared row of its
+	// name. It reports whether the spec changed, so an unchanged resync does
+	// not rebuild. A console row of the name returns ErrHeldByConsole.
 	Upsert(ctx context.Context, s Stored) (changed bool, err error)
-	// Delete removes the provider. A missing one is not an error. It reports
-	// whether a row existed.
+	// Delete removes the declared provider. A missing one is not an error, and
+	// a console row is left alone. It reports whether a row was removed.
 	Delete(ctx context.Context, name string) (bool, error)
 	// SetStatus records the outcome of building the connector.
 	SetStatus(ctx context.Context, name string, status ip.Status) error
@@ -44,39 +61,50 @@ type Store interface {
 }
 
 // PostgresStore is the Store on the gateway's database.
-type PostgresStore struct{ pool *pgxpool.Pool }
+type PostgresStore struct{ pool *storage.Pool }
 
 // NewPostgresStore returns a Store on pool.
-func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
+func NewPostgresStore(pool *storage.Pool) *PostgresStore { return &PostgresStore{pool: pool} }
 
 var _ Store = (*PostgresStore)(nil)
 
+const providerColumns = `name, spec, resource_uid, generation, repository, phase, status_reason, status_message,
+	observed_generation, source, preset, enabled, sealed_api_key, credential_updated_at`
+
+// scanStored reads one row of providerColumns.
+func scanStored(row pgx.Row) (Stored, error) {
+	var (
+		st         Stored
+		raw        []byte
+		phase      string
+		reason, ms string
+		observed   int64
+	)
+	if err := row.Scan(&st.Provider.Name, &raw, &st.UID, &st.Generation, &st.Repository, &phase, &reason, &ms, &observed,
+		&st.Source, &st.Preset, &st.Enabled, &st.SealedAPIKey, &st.CredentialUpdatedAt); err != nil {
+		return Stored{}, fmt.Errorf("scan inference provider: %w", err)
+	}
+	if err := json.Unmarshal(raw, &st.Provider.Spec); err != nil {
+		return Stored{}, fmt.Errorf("decode the spec of inference provider %q: %w", st.Provider.Name, err)
+	}
+	st.Provider.Namespace = dv1.SystemNamespace
+	st.Provider.Status = statusOf(phase, reason, ms, observed, st.Provider.ProviderName())
+	return st, nil
+}
+
 // List implements Store.
 func (s *PostgresStore) List(ctx context.Context) ([]Stored, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT name, spec, resource_uid, generation, repository, phase, status_reason, status_message, observed_generation
-		FROM inference_providers ORDER BY name`)
+	rows, err := s.pool.Query(ctx, `SELECT `+providerColumns+` FROM inference_providers ORDER BY name`)
 	if err != nil {
 		return nil, fmt.Errorf("list inference providers: %w", err)
 	}
 	defer rows.Close()
 	var out []Stored
 	for rows.Next() {
-		var (
-			st         Stored
-			raw        []byte
-			phase      string
-			reason, ms string
-			observed   int64
-		)
-		if err := rows.Scan(&st.Provider.Name, &raw, &st.UID, &st.Generation, &st.Repository, &phase, &reason, &ms, &observed); err != nil {
-			return nil, fmt.Errorf("scan inference provider: %w", err)
+		st, err := scanStored(rows)
+		if err != nil {
+			return nil, err
 		}
-		if err := json.Unmarshal(raw, &st.Provider.Spec); err != nil {
-			return nil, fmt.Errorf("decode the spec of inference provider %q: %w", st.Provider.Name, err)
-		}
-		st.Provider.Namespace = dv1.SystemNamespace
-		st.Provider.Status = statusOf(phase, reason, ms, observed, st.Provider.ProviderName())
 		out = append(out, st)
 	}
 	if err := rows.Err(); err != nil {
@@ -113,24 +141,33 @@ func (s *PostgresStore) Upsert(ctx context.Context, st Stored) (bool, error) {
 
 	// The row is locked for the compare, so two applies of one provider queue.
 	var oldRaw []byte
-	var oldUID string
-	err = tx.QueryRow(ctx, `SELECT spec, resource_uid FROM inference_providers WHERE name = $1 FOR UPDATE`, st.Provider.Name).Scan(&oldRaw, &oldUID)
+	var oldUID, oldSource string
+	err = tx.QueryRow(ctx, `SELECT spec, resource_uid, source FROM inference_providers WHERE name = $1 FOR UPDATE`, st.Provider.Name).Scan(&oldRaw, &oldUID, &oldSource)
 	exists := !errors.Is(err, pgx.ErrNoRows)
 	if err != nil && exists {
 		return false, fmt.Errorf("read inference provider %q: %w", st.Provider.Name, err)
 	}
+	if oldSource == inferencegw.ProviderSourceAPI {
+		return false, ErrHeldByConsole
+	}
 	changed := !exists || oldUID != st.UID || !sameSpec(oldRaw, spec)
 
-	_, err = tx.Exec(ctx, `
+	// A console create of the name can commit between the read and this write:
+	// the source condition leaves its row alone.
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO inference_providers (name, provider_type, spec, resource_uid, generation, repository)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (name) DO UPDATE SET provider_type = EXCLUDED.provider_type, spec = EXCLUDED.spec,
 			resource_uid = EXCLUDED.resource_uid, generation = EXCLUDED.generation, repository = EXCLUDED.repository,
 			phase = CASE WHEN $7 THEN '' ELSE inference_providers.phase END,
-			updated_at = CASE WHEN $7 THEN now() ELSE inference_providers.updated_at END`,
+			updated_at = CASE WHEN $7 THEN now() ELSE inference_providers.updated_at END
+		WHERE inference_providers.source = 'declared'`,
 		st.Provider.Name, string(st.Provider.Spec.Type), spec, st.UID, st.Generation, st.Repository, changed)
 	if err != nil {
 		return false, fmt.Errorf("upsert inference provider %q: %w", st.Provider.Name, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return false, ErrHeldByConsole
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, fmt.Errorf("commit inference provider %q: %w", st.Provider.Name, err)
@@ -152,7 +189,7 @@ func sameSpec(a, b []byte) bool {
 
 // Delete implements Store.
 func (s *PostgresStore) Delete(ctx context.Context, name string) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM inference_providers WHERE name = $1`, name)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM inference_providers WHERE name = $1 AND source = 'declared'`, name)
 	if err != nil {
 		return false, fmt.Errorf("delete inference provider %q: %w", name, err)
 	}
@@ -178,17 +215,20 @@ func (s *PostgresStore) SetStatus(ctx context.Context, name string, status ip.St
 
 // Version implements Store.
 func (s *PostgresStore) Version(ctx context.Context) (string, error) {
-	var n int64
+	// The sum of generations moves on a change whose transaction started before
+	// the latest one and committed after it, which max(updated_at) misses.
+	var n, generations int64
 	var latest *time.Time
-	err := s.pool.QueryRow(ctx, `SELECT count(*), max(updated_at) FROM inference_providers`).Scan(&n, &latest)
+	err := s.pool.QueryRow(ctx, `SELECT count(*), COALESCE(sum(generation), 0)::bigint, max(updated_at) FROM inference_providers`).Scan(&n, &generations, &latest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "0", nil
 	}
 	if err != nil {
 		return "", fmt.Errorf("read the inference provider version: %w", err)
 	}
-	if latest == nil {
-		return strconv.FormatInt(n, 10), nil
+	var at int64
+	if latest != nil {
+		at = latest.UnixNano()
 	}
-	return strconv.FormatInt(n, 10) + "@" + strconv.FormatInt(latest.UnixNano(), 10), nil
+	return fmt.Sprintf("%d/%d@%d", n, generations, at), nil
 }

@@ -148,6 +148,18 @@ Category `inference.budget`.
 | `inference.budget.threshold_crossed.v1` | Spend against a budget passed 50%, 80% or 100% of its limit. |
 | `inference.budget.exceeded.v1` | An exhausted budget refused a request. |
 
+### Model providers
+
+Category `inference.provider`.
+
+Providers serve every tenant, so these events are recorded in the tenant of the person who made the change. The payload never carries the API key. A new key shows as a change of `credential_updated_at`. A provider declared in a file records none of these.
+
+| Type | Recorded when |
+| --- | --- |
+| `inference.provider.created.v1` | A model provider was added in the console. |
+| `inference.provider.updated.v1` | A model provider or its API key was changed in the console. |
+| `inference.provider.deleted.v1` | A model provider was deleted in the console. |
+
 ### Sessions
 
 Category `identity.session`.

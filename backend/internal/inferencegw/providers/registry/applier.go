@@ -3,6 +3,7 @@ package registry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
@@ -39,6 +40,9 @@ func (a *Applier) Apply(ctx context.Context, item declarative.Item) (declarative
 		return declarative.Result{Outcome: declarative.OutcomeInvalid, Message: err.Error()}, nil
 	}
 	changed, err := a.store.Upsert(ctx, Stored{Provider: p, UID: item.UID, Generation: item.Generation, Repository: item.Repository})
+	if errors.Is(err, ErrHeldByConsole) {
+		return declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: err.Error() + "; delete it there or use another name"}, nil
+	}
 	if err != nil {
 		return declarative.Result{}, fmt.Errorf("apply InferenceProvider %s: %w", item.Name, err)
 	}
@@ -48,7 +52,7 @@ func (a *Applier) Apply(ctx context.Context, item declarative.Item) (declarative
 	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: p.ProviderName(), Ready: true}, nil
 }
 
-// Delete removes the provider. A missing one is success.
+// Delete removes the declared provider. A missing one is success.
 func (a *Applier) Delete(ctx context.Context, _, name string) error {
 	existed, err := a.store.Delete(ctx, name)
 	if err != nil {
@@ -60,7 +64,8 @@ func (a *Applier) Delete(ctx context.Context, _, name string) error {
 	return nil
 }
 
-// List returns every provider the Store holds.
+// List returns every declared provider. A prune deletes only what it lists,
+// so a provider made in the console is never pruned.
 func (a *Applier) List(ctx context.Context, _ string) ([]declarative.Declared, error) {
 	stored, err := a.store.List(ctx)
 	if err != nil {
@@ -68,6 +73,9 @@ func (a *Applier) List(ctx context.Context, _ string) ([]declarative.Declared, e
 	}
 	out := make([]declarative.Declared, 0, len(stored))
 	for _, s := range stored {
+		if s.fromConsole() {
+			continue
+		}
 		out = append(out, declarative.Declared{Name: s.Provider.Name, UID: s.UID})
 	}
 	return out, nil

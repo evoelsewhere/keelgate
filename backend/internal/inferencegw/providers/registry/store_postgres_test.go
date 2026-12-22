@@ -8,6 +8,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
+
 	dv1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	ip "github.com/evoelsewhere/keelgate/backend/internal/platform/inferenceproviders/v1alpha1"
 )
@@ -30,7 +32,7 @@ func testStore(t *testing.T) (*PostgresStore, *pgxpool.Pool) {
 		t.Skipf("database unreachable: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	return NewPostgresStore(pool), pool
+	return NewPostgresStore(storage.NewPool(pool)), pool
 }
 
 func providerRow(name, baseURL string) Stored {

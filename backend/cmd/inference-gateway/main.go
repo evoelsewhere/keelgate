@@ -131,7 +131,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	// database through the declared-item endpoint below. Their credentials are
 	// files of the provider secrets directory. The first load seeds the router;
 	// the registry keeps it current.
-	providerStore := registry.NewPostgresStore(db.Pool())
+	providerStore := registry.NewPostgresStore(storage.NewPool(db.Pool()))
 	providers := registry.New(providerStore, providerSecretsDir(), igc.Current.Providers.MaxDecisionTimeout(), logger)
 	// Prices a compatible upstream publishes with its models are stored on each discovery.
 	pricingCatalogRepo := inferencegw.NewPostgresPricingCatalogRepository(db.Pool())

@@ -83,6 +83,10 @@ const (
 	SkillBundleUpdated Type = "skills.bundle.updated.v1"
 	SkillBundleDeleted Type = "skills.bundle.deleted.v1"
 
+	ProviderCreated Type = "inference.provider.created.v1"
+	ProviderUpdated Type = "inference.provider.updated.v1"
+	ProviderDeleted Type = "inference.provider.deleted.v1"
+
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
 
@@ -165,6 +169,10 @@ var catalog = map[Type]entry{
 	SkillBundleCreated: {kind[SkillBundlePayload](), "A skill bundle was created."},
 	SkillBundleUpdated: {kind[SkillBundlePayload](), "A skill bundle was changed."},
 	SkillBundleDeleted: {kind[SkillBundlePayload](), "A skill bundle was deleted."},
+
+	ProviderCreated: {kind[InferenceProviderPayload](), "A model provider was added in the console."},
+	ProviderUpdated: {kind[InferenceProviderPayload](), "A model provider or its API key was changed in the console."},
+	ProviderDeleted: {kind[InferenceProviderPayload](), "A model provider was deleted in the console."},
 
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }
