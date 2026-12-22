@@ -17,4 +17,4 @@ At 375 px "Link Slack account" is off the screen and the scope chips are cut. Ro
 
 ### A token that could not be revoked
 
-Revoking a token or changing its scopes can answer 503. The token then still works. Keep its row and its state, and say so in the dialog: "The token was not revoked and still works. Try again."
+Revoking a token or changing its scopes can answer 503. Keep the row and what the person chose, and say what is true in the dialog. After a revoke: "The token was not revoked and still works. Try again." After a scope change: "The scopes were not saved. The token may have no scopes until you try again."
