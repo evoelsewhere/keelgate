@@ -38,13 +38,13 @@ const badgeVariants = cva(
         default: 'bg-surface text-foreground border border-border-subtle font-medium',
 
         /** Secondary — neutral surface */
-        secondary: 'bg-surface-elevated text-muted border border-border font-medium',
+        secondary: 'bg-surface-elevated text-muted border border-border-subtle font-medium',
 
         /**
-         * Outline — transparent with a standard border and full-weight text.
+         * Outline — transparent with a hairline border and full-weight text.
          * Use for neutral labels that need clear delineation.
          */
-        outline: 'bg-transparent text-foreground border border-border font-medium',
+        outline: 'bg-transparent text-foreground border border-border-subtle font-medium',
 
         /**
          * Elevated — surface-elevated background with a subtle border.
@@ -66,7 +66,7 @@ const badgeVariants = cva(
          * <Badge variant="dim" size="sm">keelgate-3-turbo</Badge>
          * ```
          */
-        dim: 'bg-transparent text-subtle border border-border font-normal',
+        dim: 'bg-transparent text-subtle border border-border-subtle font-normal',
 
         /** Destructive — error intent, carried by the dot */
         destructive: 'bg-surface text-foreground border border-border-subtle font-medium',

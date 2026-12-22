@@ -144,3 +144,19 @@ describe('Badge', () => {
     });
   });
 });
+
+describe('Badge neutral borders', () => {
+  it.each(['secondary', 'outline', 'dim'] as const)(
+    'draws %s with the hairline border',
+    (variant) => {
+      render(<Badge variant={variant}>v1</Badge>);
+      expect(screen.getByText('v1')).toHaveClass('border-border-subtle');
+      expect(screen.getByText('v1')).not.toHaveClass('border-border');
+    },
+  );
+
+  it('keeps the stronger border on a reserved role', () => {
+    render(<Badge variant="reserved">admin</Badge>);
+    expect(screen.getByText('admin')).toHaveClass('border-border');
+  });
+});

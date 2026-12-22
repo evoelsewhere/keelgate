@@ -180,3 +180,24 @@ export const Options: Story = {
     </div>
   ),
 };
+
+/** A badge never wraps: in a narrow box use `TruncatingBadge`. */
+export const LongText: Story = {
+  render: () => (
+    <div className="flex max-w-xs flex-wrap gap-2 overflow-hidden">
+      <Badge variant="secondary">inference:anthropic:claude-sonnet:invoke</Badge>
+      <Badge variant="outline">platform-engineering-on-call</Badge>
+      <Badge variant="dim">keelgate-sandbox-base:1.0.0</Badge>
+    </div>
+  ),
+};
+
+export const Phone: Story = {
+  ...LongText,
+  parameters: {
+    viewport: {
+      options: { phone: { name: 'Phone 375', styles: { width: '375px', height: '812px' } } },
+    },
+  },
+  globals: { viewport: { value: 'phone' } },
+};
