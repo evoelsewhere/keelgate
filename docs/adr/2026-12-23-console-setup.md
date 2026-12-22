@@ -279,9 +279,12 @@ The manifest:
 *   Every entry of `connections.json`, `servers.json` and `integrations.json`, and every trigger source, carries its origin. A console item has a resource UID with the prefix `console:`, and an entry has `"origin": "console"`.
 *   Each writer holds an exclusive lock on one file of the volume for its run, replaces its own entries, and copies the other's unchanged. `keelgate apply` does not delete sealed files, and `config-sync` deletes no others.
 *   The prune of `keelgate apply` skips items with the console prefix, and its account link sweep keeps console integrations. `config-sync` prunes console items only.
+*   Tenants stay declared in files. When a tenant is suspended or leaves the files, also through an apply of an empty directory, `config-sync` withdraws its console integrations from the registry and from `keelgate-triggers`. The rows and their credentials stay in the database, so the integrations return with the tenant. Console providers are platform-wide and are not affected.
 *   An item that exists keeps its name. `keelgate apply` refuses a declared integration, connection or MCP server whose name a console item holds and says so. When both appear at once, the one that is already in the files stays.
 
 **Readers.** The connection secret resolver of the egress gateway and the integration registry of identity open a file that starts with the sealed prefix and read any other file as today. The MCP server of a GitHub integration uses a token minted by the egress gateway, so the tool gateway needs no key.
+
+The shared reader of `integrations.json` (`integrations.Registry`) keeps the error of one failed read until the file changes again. It will read the file again on the next request, so that a new integration does not stay broken after a read that failed once.
 
 ### 8. Events
 
@@ -328,6 +331,7 @@ An install that is upgraded must set `KEELGATE_SECRETS_ENCRYPTION_KEY` once, bef
 *   Tests search every API response, event, log line and registry file of a run for the test credentials and find none in clear text.
 *   Tests cover the address check against loopback, link-local, private and platform addresses, a name that resolves to one, and a redirect to one.
 *   Tests cover an apply and a sync in both orders and at the same time, and a prune with console items present.
+*   Tests cover an apply of an empty directory with console items present, the return of the tenant, and a registry read that fails once.
 *   The manifest flow is tested against a stand-in for GitHub: a reused, expired and foreign state, a forged `installation_id`, and an installation that waits for approval.
 *   A browser test on a new install adds a provider, connects GitHub and completes a Claude Code run without a shell on the server. It uses stand-ins for the model and for GitHub. A run with real accounts is a manual check by the owner of those accounts.
 
