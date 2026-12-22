@@ -1,14 +1,14 @@
 'use client';
 
 /**
- * @tier 3 — events-scoped. The events table: one row per event as the Deliveries tab draws its
- * feed, with the category tabs, Columns and server search in its toolbar and searchable
- * multi-select filters on the Event, Principal and Agent headers. A row opens the detail modal.
+ * @tier 3 — events-scoped. The events list. From 1100 px a table with one line per event and
+ * searchable multi-select filters on the Event, By and Agent headers; below that, rows with the
+ * filters behind a button. A row opens the detail.
  */
 
 import { useMemo } from 'react';
-import { DataTable, Icon, Stack, StatusDot, Text } from '@keelgate/hades';
-import { TimeAgo, useFitsTable } from '@keelgate/components';
+import { DataTable, Stack, StatusDot, Text } from '@keelgate/hades';
+import { TimeAgo, useFitsTable, useMinWidth } from '@keelgate/components';
 import type {
   DataTableColumn,
   DataTableFilterOption,
@@ -19,17 +19,21 @@ import {
   eventSummary,
   eventTone,
   formatUtc,
-  principalName,
   resourceOf,
   tabCategories,
+  traceIdOf,
 } from '../_types';
-import type { EventFilters, KeelgateEvent, SeenPrincipal } from '../_types';
+import type { EventFilters, KeelgateEvent } from '../_types';
 import type { EventFeed } from '../_hooks/use-event-feed';
-import { CategoryTabs, EventPrincipalBadge, FeedEmpty, FeedLoading, NewBadge } from './event-parts';
+import { typeOptions } from '../_lib/event-words';
+import { CauseLink, EventBy } from './event-cells';
+import { AreaFilter, EventPrincipalBadge, FeedEmpty, FeedLoading, NewBadge } from './event-parts';
+import { EventRows } from './event-rows';
 
-interface Row {
+/** An event with what its row shows of the events and people around it. */
+export interface EventRow {
   e: KeelgateEvent;
-  /** The loaded event that caused this one, for the chain line. */
+  /** The loaded event that caused this one. */
   cause?: KeelgateEvent;
   delegator?: string;
   fresh: boolean;
@@ -37,8 +41,8 @@ interface Row {
 
 type ListKey = 'types' | 'agents' | 'principals';
 
-/** A server-mode header filter over one of the filter lists. */
-function headerFilter(
+/** A server-mode filter over one of the filter lists. */
+function listFilter(
   filters: EventFilters,
   onChange: (next: EventFilters) => void,
   key: ListKey,
@@ -67,194 +71,6 @@ function headerFilter(
   };
 }
 
-/** Ends text at its second line with an ellipsis. */
-const CLAMP_2 = {
-  display: '-webkit-box',
-  WebkitLineClamp: 2,
-  WebkitBoxOrient: 'vertical',
-  overflow: 'hidden',
-} as const;
-
-function columns(
-  wide: boolean,
-  filters: EventFilters,
-  onChange: (next: EventFilters) => void,
-  principals: SeenPrincipal[],
-  agents: string[],
-  catalog: string[],
-): DataTableColumn<Row>[] {
-  const categories = tabCategories(filters.tab);
-  const types = catalog.filter(
-    (t) => categories.length === 0 || categories.includes(categoryOf(t)),
-  );
-  const all: DataTableColumn<Row>[] = [
-    {
-      id: 'time',
-      header: 'Time',
-      gridWidth: '96px',
-      minWidth: '5.5rem',
-      cell: ({ e }) => (
-        <Text size="supporting" color="muted" title={formatUtc(e.time)}>
-          <TimeAgo at={e.time} />
-        </Text>
-      ),
-    },
-    {
-      id: 'event',
-      header: 'Event',
-      gridWidth: 'minmax(0, 1.7fr)',
-      minWidth: '15rem',
-      locked: true,
-      filter: headerFilter(
-        filters,
-        onChange,
-        'types',
-        types.map((t) => ({ value: t, label: t })),
-        true,
-      ),
-      cell: ({ e, cause, fresh }) => (
-        <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
-          <StatusDot status={eventTone(e.type)} size="sm" />
-          <Stack gap="tight" minWidth="none" grow>
-            <Text size="supporting" weight="emphasis" truncate>
-              {eventSummary(e)}
-            </Text>
-            <Text size="caption" mono color="subtle" truncate>
-              {e.type}
-            </Text>
-            {e.keelgatechaindepth > 0 && (
-              <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
-                <Icon name="git-branch" size="2xs" color="muted" label="" shrink />
-                <Text size="caption" color="subtle" truncate>
-                  Chain depth {e.keelgatechaindepth}, caused by{' '}
-                  {cause === undefined ? 'an older event' : eventSummary(cause)}
-                </Text>
-              </Stack>
-            )}
-          </Stack>
-          {fresh && <NewBadge />}
-        </Stack>
-      ),
-    },
-    {
-      id: 'principal',
-      header: 'Principal',
-      gridWidth: 'minmax(0, 1fr)',
-      minWidth: '9rem',
-      filter: headerFilter(
-        filters,
-        onChange,
-        'principals',
-        principals.map((p) => ({ value: p.subject, label: p.name })),
-      ),
-      cell: ({ e, delegator }) => (
-        <Stack gap="tight" minWidth="none">
-          <Text size="supporting" truncate title={e.keelgateprincipal}>
-            {principalName(e)}
-          </Text>
-          {delegator !== undefined && (
-            <Text size="caption" color="subtle" truncate>
-              for {delegator}
-            </Text>
-          )}
-        </Stack>
-      ),
-    },
-    {
-      id: 'principalType',
-      header: 'Principal type',
-      gridWidth: '104px',
-      minWidth: '5.5rem',
-      cell: ({ e }) => (
-        <Stack direction="horizontal">
-          <EventPrincipalBadge type={e.keelgateprincipaltype} />
-        </Stack>
-      ),
-    },
-    {
-      id: 'resource',
-      header: 'Resource',
-      gridWidth: 'minmax(0, 1fr)',
-      minWidth: '9rem',
-      cell: ({ e }) => {
-        const r = resourceOf(e);
-        return (
-          <Stack gap="tight" minWidth="none">
-            {/* An account link's subject ends in the outside user id, which is not shown. */}
-            <Text
-              size="supporting"
-              mono
-              truncate
-              title={r.kind === 'Account link' ? r.label : e.subject}
-            >
-              {r.label}
-            </Text>
-            <Text size="caption" color="subtle" truncate>
-              {r.kind}
-            </Text>
-          </Stack>
-        );
-      },
-    },
-    {
-      id: 'agent',
-      header: 'Agent',
-      gridWidth: '160px',
-      minWidth: '7rem',
-      filter: headerFilter(
-        filters,
-        onChange,
-        'agents',
-        agents.map((a) => ({ value: a, label: a })),
-        true,
-      ),
-      cell: ({ e }) => (
-        <Text size="supporting" mono color="muted" truncate>
-          {e.keelgateagent ?? ''}
-        </Text>
-      ),
-    },
-  ];
-  if (wide) return all;
-  // A phone has no room for six columns. The Event column takes the lead facts into one stacked
-  // cell, and the others stay one tap away in the Columns menu, with their filters.
-  return all.map((column) =>
-    column.id === 'event'
-      ? {
-          ...column,
-          minWidth: '14rem',
-          wrap: true,
-          cell: ({ e, cause, delegator, fresh }) => (
-            <Stack direction="horizontal" align="start" gap="cozy" minWidth="none">
-              <Stack shrink style={{ paddingTop: 6 }}>
-                <StatusDot status={eventTone(e.type)} size="sm" />
-              </Stack>
-              <Stack gap="tight" minWidth="none" grow>
-                <Text size="supporting" weight="emphasis" style={CLAMP_2} title={eventSummary(e)}>
-                  {eventSummary(e)}
-                </Text>
-                <Text size="caption" mono color="subtle" truncate title={e.type}>
-                  {e.type}
-                </Text>
-                <Text size="caption" color="muted" truncate title={e.keelgateprincipal}>
-                  {principalName(e)}
-                  {delegator !== undefined && ` for ${delegator}`} · <TimeAgo at={e.time} />
-                </Text>
-                {e.keelgatechaindepth > 0 && (
-                  <Text size="caption" color="subtle" truncate>
-                    Chain depth {e.keelgatechaindepth}, caused by{' '}
-                    {cause === undefined ? 'an older event' : eventSummary(cause)}
-                  </Text>
-                )}
-              </Stack>
-              {fresh && <NewBadge />}
-            </Stack>
-          ),
-        }
-      : { ...column, defaultVisible: false },
-  );
-}
-
 export interface EventsTableProps {
   feed: EventFeed;
   filters: EventFilters;
@@ -263,6 +79,8 @@ export interface EventsTableProps {
   filtered: boolean;
   onClearFilters: () => void;
   onOpen: (id: string) => void;
+  /** The live state and its control, at the end of the toolbar. */
+  live: React.ReactNode;
 }
 
 export function EventsTable({
@@ -273,8 +91,13 @@ export function EventsTable({
   filtered,
   onClearFilters,
   onOpen,
+  live,
 }: EventsTableProps) {
-  const rows = useMemo<Row[]>(() => {
+  const wide = useFitsTable();
+  // Below this a cause is an icon, so the event's own words keep the room.
+  const roomy = useMinWidth(1280);
+
+  const rows = useMemo<EventRow[]>(() => {
     const byId = new Map(feed.events.map((e) => [e.id, e]));
     const names = new Map(feed.principals.map((p) => [p.subject, p.name]));
     return feed.events.map((e) => ({
@@ -286,35 +109,193 @@ export function EventsTable({
       fresh: feed.freshIds.has(e.id),
     }));
   }, [feed.events, feed.freshIds, feed.principals]);
+
   // The platform's types, and any the feed has shown that the catalog did not list.
   const catalog = useMemo(
     () => [...new Set([...eventTypes, ...feed.types])].sort(),
     [eventTypes, feed.types],
   );
-  const wide = useFitsTable();
-  const cols = useMemo(
-    () => columns(wide, filters, onFiltersChange, feed.principals, feed.agents, catalog),
-    [wide, filters, onFiltersChange, feed.principals, feed.agents, catalog],
+  const lists = useMemo(() => {
+    const categories = tabCategories(filters.tab);
+    // A chosen type keeps its words when neither the catalog nor the feed lists it.
+    const types = [
+      ...new Set([
+        ...catalog.filter((t) => categories.length === 0 || categories.includes(categoryOf(t))),
+        ...filters.types,
+      ]),
+    ];
+    return {
+      types: listFilter(filters, onFiltersChange, 'types', typeOptions(types)),
+      principals: listFilter(
+        filters,
+        onFiltersChange,
+        'principals',
+        feed.principals.map((p) => ({ value: p.subject, label: p.name })),
+      ),
+      agents: listFilter(
+        filters,
+        onFiltersChange,
+        'agents',
+        feed.agents.map((a) => ({ value: a, label: a })),
+        true,
+      ),
+    };
+  }, [filters, onFiltersChange, catalog, feed.principals, feed.agents]);
+
+  const columns = useMemo<DataTableColumn<EventRow>[]>(
+    () => [
+      {
+        id: 'time',
+        header: 'Time',
+        gridWidth: '5.5rem',
+        minWidth: '5.5rem',
+        cell: ({ e }) => (
+          <Text size="supporting" color="muted" title={formatUtc(e.time)}>
+            <TimeAgo at={e.time} />
+          </Text>
+        ),
+      },
+      {
+        id: 'event',
+        header: 'Event',
+        gridWidth: 'minmax(0, 1.4fr)',
+        minWidth: '14rem',
+        locked: true,
+        filter: lists.types,
+        cell: ({ e, cause, fresh }) => (
+          // One height for every row, whether or not it has a cause to press.
+          <Stack
+            direction="horizontal"
+            align="center"
+            gap="snug"
+            minWidth="none"
+            style={{ height: 28 }}
+          >
+            <StatusDot status={eventTone(e.type)} size="sm" />
+            <Text size="supporting" weight="emphasis" truncate title={eventSummary(e)}>
+              {eventSummary(e)}
+            </Text>
+            {e.keelgatecausedby !== undefined && (
+              <CauseLink cause={cause} compact={!roomy} onOpen={onOpen} />
+            )}
+            {fresh && <NewBadge />}
+          </Stack>
+        ),
+      },
+      {
+        id: 'by',
+        header: 'By',
+        gridWidth: 'minmax(0, 1fr)',
+        minWidth: '9rem',
+        filter: lists.principals,
+        cell: ({ e, delegator }) => <EventBy event={e} delegator={delegator} />,
+      },
+      {
+        id: 'on',
+        header: 'On',
+        gridWidth: 'minmax(0, 1fr)',
+        minWidth: '9rem',
+        cell: ({ e }) => {
+          const r = resourceOf(e);
+          return (
+            <Stack direction="horizontal" align="baseline" gap="snug" minWidth="none">
+              <Text size="supporting" color="muted" style={{ whiteSpace: 'nowrap' }}>
+                {r.kind}
+              </Text>
+              {/* An account link's subject ends in the outside user id, which is not shown. */}
+              <Text
+                size="supporting"
+                mono
+                truncate
+                title={r.kind === 'Account link' ? r.label : e.subject}
+              >
+                {r.label}
+              </Text>
+            </Stack>
+          );
+        },
+      },
+      {
+        id: 'type',
+        header: 'Type',
+        gridWidth: '16rem',
+        defaultVisible: false,
+        cell: ({ e }) => (
+          <Text size="caption" mono color="muted" truncate title={e.type}>
+            {e.type}
+          </Text>
+        ),
+      },
+      {
+        id: 'principalType',
+        header: 'Principal type',
+        gridWidth: '7rem',
+        defaultVisible: false,
+        cell: ({ e }) => (
+          <Stack direction="horizontal">
+            <EventPrincipalBadge type={e.keelgateprincipaltype} />
+          </Stack>
+        ),
+      },
+      {
+        id: 'agent',
+        header: 'Agent',
+        gridWidth: '10rem',
+        defaultVisible: false,
+        filter: lists.agents,
+        cell: ({ e }) => (
+          <Text size="supporting" mono color="muted" truncate>
+            {e.keelgateagent ?? ''}
+          </Text>
+        ),
+      },
+      {
+        id: 'trace',
+        header: 'Trace',
+        gridWidth: '8rem',
+        defaultVisible: false,
+        cell: ({ e }) => (
+          <Text size="caption" mono color="muted" truncate>
+            {traceIdOf(e.traceparent)?.slice(0, 12) ?? ''}
+          </Text>
+        ),
+      },
+    ],
+    [lists, roomy, onOpen],
   );
 
-  // Loading, failure and no rows render inside the table body, so the header and its filters
-  // stay in place and a filter that matches nothing can be changed back.
+  // Loading, failure and no rows keep the toolbar and the header in place, so a filter that
+  // matches nothing can be changed back.
   const bodyState = feed.loading ? (
     <FeedLoading />
   ) : rows.length === 0 ? (
-    <FeedEmpty feed={feed} filtered={filtered} onClearFilters={onClearFilters} />
+    <FeedEmpty feed={feed} filtered={filtered} onClearFilters={onClearFilters} bare={wide} />
   ) : undefined;
 
-  const tabs = <CategoryTabs filters={filters} onChange={onFiltersChange} />;
-  const table = (
+  const areas = <AreaFilter filters={filters} onChange={onFiltersChange} />;
+
+  if (!wide) {
+    return (
+      <EventRows
+        rows={rows}
+        filters={filters}
+        onFiltersChange={onFiltersChange}
+        lists={lists}
+        areas={areas}
+        live={live}
+        bodyState={bodyState}
+        onOpen={onOpen}
+      />
+    );
+  }
+  return (
     <DataTable
-      // The columns' initial visibility is read once, so a change of layout starts a new table.
-      key={wide ? 'wide' : 'narrow'}
       data={rows}
-      columns={cols}
+      columns={columns}
       getRowKey={({ e }) => e.id}
       noun="events"
-      {...(wide && { quickFilters: tabs })}
+      quickFilters={areas}
+      toolbarActions={live}
       searchQuery={filters.query}
       onSearchChange={(query) => onFiltersChange({ ...filters, query })}
       searchPlaceholder="Search events…"
@@ -322,13 +303,5 @@ export function EventsTable({
       onRowClick={({ e }) => onOpen(e.id)}
       rowLabel={({ e }) => `Open event ${eventSummary(e)}`}
     />
-  );
-  if (wide) return table;
-  // The table's toolbar grows to fit its filters, so the tabs could not scroll inside it.
-  return (
-    <Stack gap="cozy" minWidth="none">
-      {tabs}
-      {table}
-    </Stack>
   );
 }

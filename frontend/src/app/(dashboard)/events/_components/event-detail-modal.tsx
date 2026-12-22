@@ -1,24 +1,13 @@
 'use client';
 
 /**
- * @tier 3 — events-scoped. One event in a modal, built as the delivery detail modal is: the
- * summary and type in the header, a status strip, then the detail. The header's buttons step to
- * the next newer or older loaded event without closing.
+ * @tier 3 — events-scoped. One event in a dialog. Its buttons, and the left and right arrow keys,
+ * step to the next newer or older loaded event without closing.
  */
 
-import {
-  Button,
-  Icon,
-  Modal,
-  ModalBody,
-  ModalHeader,
-  Separator,
-  Stack,
-  StatusDot,
-  Text,
-} from '@keelgate/hades';
-import { TimeAgo } from '@keelgate/components';
-import { eventSummary, eventTone, tabLabelOf } from '../_types';
+import { useEffect } from 'react';
+import { Button, Icon, Modal, ModalBody, ModalHeader, Stack } from '@keelgate/hades';
+import { eventSummary } from '../_types';
 import type { KeelgateEvent, SeenPrincipal } from '../_types';
 import { effectsOf, findEvent } from './event-parts';
 import { EventDetail } from './event-detail';
@@ -44,55 +33,51 @@ export function EventDetailModal({
   const index = events.indexOf(event);
   const newer = index > 0 ? events[index - 1] : undefined;
   const older = events[index + 1];
-  const category = tabLabelOf(event.type);
+
+  useEffect(() => {
+    const step = (key: KeyboardEvent) => {
+      if (key.altKey || key.ctrlKey || key.metaKey || key.shiftKey) return;
+      // The arrows move the cursor in a field.
+      if ((key.target as HTMLElement).closest('input, textarea, select')) return;
+      const next = key.key === 'ArrowLeft' ? newer : key.key === 'ArrowRight' ? older : undefined;
+      if (next === undefined) return;
+      key.preventDefault();
+      onOpen(next.id);
+    };
+    window.addEventListener('keydown', step);
+    return () => window.removeEventListener('keydown', step);
+  }, [newer, older, onOpen]);
+
   return (
     <Modal open onClose={onClose} size="xl">
       <ModalHeader
         title={eventSummary(event)}
-        description={event.type}
         actions={
           <Stack direction="horizontal" gap="tight">
             <Button
               size="icon-sm"
               variant="ghost"
               aria-label="Newer event"
+              title="Newer event (left arrow)"
               disabled={newer === undefined}
               onClick={() => newer !== undefined && onOpen(newer.id)}
             >
-              <Icon name="chevron-up" size="xs" />
+              <Icon name="chevron-left" size="xs" label="" />
             </Button>
             <Button
               size="icon-sm"
               variant="ghost"
               aria-label="Older event"
+              title="Older event (right arrow)"
               disabled={older === undefined}
               onClick={() => older !== undefined && onOpen(older.id)}
             >
-              <Icon name="chevron-down" size="xs" />
+              <Icon name="chevron-right" size="xs" label="" />
             </Button>
           </Stack>
         }
       />
-
-      <Stack
-        direction="horizontal"
-        align="center"
-        justify="between"
-        gap="snug"
-        paddingBlock="snug"
-        paddingInline="comfortable"
-      >
-        <Stack direction="horizontal" align="center" gap="snug">
-          <StatusDot status={eventTone(event.type)} glow role="img" aria-label={category} />
-          <Text size="supporting">{category}</Text>
-        </Stack>
-        <Text size="caption" color="subtle">
-          <TimeAgo at={event.time} />
-        </Text>
-      </Stack>
-      <Separator />
-
-      <ModalBody flush gapless constrained>
+      <ModalBody>
         <EventDetail
           event={event}
           principals={principals}

@@ -100,6 +100,20 @@ describe('useEventFeed', () => {
     expect(result.current.events.map((e) => e.id)).toEqual(['e3', 'e2', 'e1']);
   });
 
+  it('holds live events while the reader is scrolled down, and adds them back at the top', async () => {
+    const { result } = renderHook(() => useEventFeed(NO_FILTERS, initial));
+    await waitFor(() => expect(api.sources).toHaveLength(1));
+    act(() => result.current.hold!(true));
+    act(() => latest().send(record(3)));
+    expect(result.current.stream).toBe('live');
+    expect(result.current.pending).toBe(1);
+    expect(result.current.events).toHaveLength(2);
+
+    act(() => result.current.hold!(false));
+    expect(result.current.pending).toBe(0);
+    expect(result.current.events.map((e) => e.id)).toEqual(['e3', 'e2', 'e1']);
+  });
+
   it('fetches the filtered page and closes the stream while a search is active', async () => {
     api.fetchEventPage.mockResolvedValue({
       page: { events: [record(1)], next_cursor: null },

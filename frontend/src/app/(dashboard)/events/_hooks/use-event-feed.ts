@@ -35,7 +35,9 @@ export interface EventFeed {
   loadOlder: () => void;
   stream: StreamState;
   setPaused: (paused: boolean) => void;
-  /** Events held back while paused. */
+  /** Holds new events back while the reader is below the top, without pausing the stream. */
+  hold?: (held: boolean) => void;
+  /** Events held back while paused or held. */
   pending: number;
   showPending: () => void;
   /** Events that arrived live since the page opened. */
@@ -182,6 +184,7 @@ export function useEventFeed(filters: EventFilters, initial: InitialEvents): Eve
   const head = current.records[0]?.seq ?? 0;
   const headRef = useRef(head);
   const pausedRef = useRef(paused);
+  const holdRef = useRef(false);
   // Declared before the stream effect, so the stream opens from the current head.
   useEffect(() => {
     headRef.current = head;
@@ -216,7 +219,7 @@ export function useEventFeed(filters: EventFilters, initial: InitialEvents): Eve
         const record = parseRecord(message.data);
         if (record === null) return;
         learn([record]);
-        if (pausedRef.current) {
+        if (pausedRef.current || holdRef.current) {
           setHeld((h) =>
             h.key !== key
               ? { key, records: [record] }
@@ -260,6 +263,17 @@ export function useEventFeed(filters: EventFilters, initial: InitialEvents): Eve
     [showPending],
   );
 
+  // Back at the top, what was held joins the list, unless the reader paused it.
+  const showRef = useRef(showPending);
+  useEffect(() => {
+    showRef.current = showPending;
+  }, [showPending]);
+  const hold = useCallback((held: boolean) => {
+    if (holdRef.current === held) return;
+    holdRef.current = held;
+    if (!held && !pausedRef.current) showRef.current();
+  }, []);
+
   const retry = useCallback(() => {
     setPage({ key, ...EMPTY });
     setAttempt((n) => n + 1);
@@ -284,6 +298,7 @@ export function useEventFeed(filters: EventFilters, initial: InitialEvents): Eve
     loadOlder,
     stream: searching ? 'search' : reconnecting ? 'reconnecting' : paused ? 'paused' : 'live',
     setPaused,
+    hold,
     pending: searching ? 0 : pending.length,
     showPending,
     freshIds: fresh,
