@@ -1216,6 +1216,9 @@ function DataTableHeader<TData>({
                 // A button resets the font; inherit the header row's so every title looks alike.
                 className={cn(
                   'inline-flex items-center gap-1 rounded-sm [font:inherit] hover:text-foreground focus:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+                  // The arrow keeps its place while hidden, so it goes to the side the values do
+                  // not line up on.
+                  col.align === 'right' && 'flex-row-reverse',
                   TOUCH_MARGIN_Y,
                 )}
                 aria-label={`Sort by ${col.header}`}
