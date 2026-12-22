@@ -166,10 +166,11 @@ describe('AgentConfigureModal', () => {
     expect(screen.getByDisplayValue('Reviewer')).toBeEnabled();
   });
 
-  it('keeps every field read only for a declared agent', () => {
+  it('states every value as text for a declared agent, with nothing to save', () => {
     current = { ...agent, declared: true };
     renderWithProviders(<AgentConfigureModal open onClose={vi.fn()} />);
-    expect(screen.getByDisplayValue('Reviewer')).toBeDisabled();
+    expect(screen.getByText('Reviewer')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
     // The banner and header pill say so once; there is nothing to save.
     expect(screen.getByText('Managed in git')).toBeInTheDocument();
     expect(screen.getByText(/This is a read-only config view/)).toBeInTheDocument();
@@ -212,26 +213,28 @@ describe('AgentConfigureModal', () => {
     expect(screen.queryByText('Coming soon')).toBeNull();
   });
 
-  it('keeps every field read only in a locked tenant', () => {
+  it('states every value as text in a locked tenant', () => {
     current = agent;
     renderWithProviders(<AgentConfigureModal open onClose={vi.fn()} />, { apiAuthoring: false });
-    expect(screen.getByDisplayValue('Reviewer')).toBeDisabled();
+    expect(screen.getByText('Reviewer')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
-  it('dims the behaviour controls for a viewer who cannot edit', () => {
+  it('states the behaviour as text to a viewer who cannot edit', () => {
     current = { ...agent, canEdit: false };
     renderModal({ initialSection: 'behaviour' });
-    expect(screen.getByDisplayValue(/Review every pull request\./)).toBeDisabled();
-    for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
-    expect(screen.queryByText(/enabled by your platform/)).toBeNull();
+    expect(screen.getByText(/Review every pull request\./)).toBeInTheDocument();
+    expect(screen.getByText('Claude Code')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
   });
 
-  it('dims the tools and connections for a viewer who cannot edit', () => {
+  it('states the tools and connections as text to a viewer who cannot edit', () => {
     current = { ...agent, canEdit: false };
     renderModal({ initialSection: 'tools' });
-    expect(screen.getByText('3')).toBeInTheDocument();
-    for (const box of screen.queryAllByRole('checkbox')) expect(box).toBeDisabled();
+    expect(screen.getByText('jira: read')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('does not close while a save is in flight', () => {
@@ -252,9 +255,6 @@ describe('AgentConfigureModal', () => {
   it('shows server-wide and uncatalogued grants to a read-only viewer', () => {
     current = { ...agent, canEdit: false };
     renderModal({ initialSection: 'tools' });
-    fireEvent.click(screen.getByRole('button', { name: /Tools & access/ }));
-    expect(screen.getByText('slack')).toBeInTheDocument();
-    expect(screen.getByText('github')).toBeInTheDocument();
-    expect(screen.getByText('jira')).toBeInTheDocument();
+    for (const scope of storedMcpTools) expect(screen.getByText(scope)).toBeInTheDocument();
   });
 });

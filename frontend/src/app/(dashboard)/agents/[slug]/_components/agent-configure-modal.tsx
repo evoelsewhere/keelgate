@@ -31,15 +31,11 @@ import {
   Wizard,
 } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
-import type { AgentFramework, ConnectionCatalogEntry, ModelObject } from '@keelgate/shared/api';
+import type { AgentFramework, ModelObject } from '@keelgate/shared/api';
 import { FrameworkCards } from '../../_components/motif/framework-cards';
 import { ACTS_AS } from '../../_components/motif/identity-mode-cards';
 import { ModelPicker } from '@keelgate/components';
-import {
-  McpToolTree,
-  countGrantedServers,
-  withGrantedScopes,
-} from '../../_components/motif/mcp-tool-tree';
+import { McpToolTree, countGrantedServers } from '../../_components/motif/mcp-tool-tree';
 import { ConnectionCards } from '@keelgate/components';
 import { EgressModeCards } from '../../_components/motif/egress-mode-cards';
 import { EnvironmentsCard } from '../../_components/motif/environments-card';
@@ -52,6 +48,7 @@ import { BUNDLES_WRITE_SCOPE } from '../../../skills/_types';
 import { AgentSkillsSection } from '../../_components/agent-skills-section';
 import { CONFIG_SECTIONS, ConfigurationRail } from './configuration-rail';
 import { useAgentConfiguration } from '../_hooks/use-agent-configuration';
+import { isFactSection, ReadOnlyConfig } from './read-only-config';
 
 function SectionLabel({ title, desc }: { title: string; desc: string }) {
   return (
@@ -164,21 +161,6 @@ function ConfigureBody({
           },
         ]
       : cfg.models;
-  const mcpCatalog = readOnly ? withGrantedScopes(cfg.mcpCatalog, cfg.mcpTools) : cfg.mcpCatalog;
-  const connections = readOnly
-    ? [
-        ...cfg.availableConnections,
-        ...cfg.connectors
-          .filter((c) => !cfg.availableConnections.some((a) => a.name === c.connection))
-          .map((c): ConnectionCatalogEntry => ({
-            name: c.connection,
-            adapter: '',
-            actions: c.actions,
-            baseline: [],
-            qualifier: c.resources?.length ? { name: 'resource', description: '' } : null,
-          })),
-      ]
-    : cfg.availableConnections;
   const activeSection = sections.find((x) => x.id === active) ?? sections[0]!;
   const descriptions: Record<string, string> = {
     identity:
@@ -291,12 +273,15 @@ function ConfigureBody({
                 </Text>
               </Alert>
             )}
+            {readOnly && isFactSection(activeSection.id) && (
+              <ReadOnlyConfig section={activeSection.id} agent={agent} cfg={cfg} />
+            )}
+
             {/* ── Identity ─────────────────────────────────────────────────────── */}
-            {activeSection.id === 'identity' && (
+            {!readOnly && activeSection.id === 'identity' && (
               <Stack gap="relaxed">
                 <FormField label="Display name" required>
                   <Input
-                    disabled={readOnly}
                     value={cfg.name}
                     onChange={(e) => cfg.setName(e.target.value)}
                     maxLength={128}
@@ -307,7 +292,6 @@ function ConfigureBody({
                   hint="Optional. Shown in the catalogue and on its identity card."
                 >
                   <Textarea
-                    disabled={readOnly}
                     value={cfg.description}
                     onChange={(e) => cfg.setDescription(e.target.value)}
                     rows={2}
@@ -327,11 +311,10 @@ function ConfigureBody({
             )}
 
             {/* ── Behaviour ────────────────────────────────────────────────────── */}
-            {activeSection.id === 'behaviour' && (
+            {!readOnly && activeSection.id === 'behaviour' && (
               <Stack gap="relaxed">
                 <FormField label="System instructions" required>
                   <Textarea
-                    disabled={readOnly}
                     value={cfg.systemPrompt}
                     onChange={(e) => cfg.setSystemPrompt(e.target.value)}
                     rows={5}
@@ -344,7 +327,6 @@ function ConfigureBody({
                     Framework
                   </Text>
                   <FrameworkCards
-                    disabled={readOnly}
                     value={cfg.framework}
                     onChange={(v: AgentFramework) => cfg.setFramework(v)}
                   />
@@ -355,17 +337,14 @@ function ConfigureBody({
                       Model
                     </Text>
                     <Stack grow />
-                    {!readOnly && (
-                      <Text as="span" size="micro" color="subtle">
-                        {cfg.models.length} enabled by your platform
-                      </Text>
-                    )}
+                    <Text as="span" size="micro" color="subtle">
+                      {cfg.models.length} enabled by your platform
+                    </Text>
                   </Stack>
-                  {!readOnly && cfg.modelsError && (
+                  {cfg.modelsError && (
                     <Alert variant="error">Models failed to load: {cfg.modelsError}</Alert>
                   )}
                   <ModelPicker
-                    disabled={readOnly}
                     models={modelOptions}
                     value={cfg.modelId}
                     onChange={cfg.setModelId}
@@ -386,11 +365,11 @@ function ConfigureBody({
             )}
 
             {/* ── Tools & access ───────────────────────────────────────────────── */}
-            {activeSection.id === 'tools' && (
+            {!readOnly && activeSection.id === 'tools' && (
               <Stack gap="relaxed">
                 <Text as="span" size="supporting" color="muted">
                   <Text as="span" size="supporting" weight="heavy" color="accent">
-                    {countGrantedServers(cfg.mcpServers, mcpCatalog, cfg.mcpTools)}
+                    {countGrantedServers(cfg.mcpServers, cfg.mcpCatalog, cfg.mcpTools)}
                   </Text>{' '}
                   servers ·{' '}
                   <Text as="span" size="supporting" weight="heavy">
@@ -398,13 +377,12 @@ function ConfigureBody({
                   </Text>{' '}
                   tools granted
                 </Text>
-                {!readOnly && cfg.mcpError && (
+                {cfg.mcpError && (
                   <Alert variant="error">MCP servers failed to load: {cfg.mcpError}</Alert>
                 )}
                 <McpToolTree
-                  disabled={readOnly}
                   servers={cfg.mcpServers}
-                  catalog={mcpCatalog}
+                  catalog={cfg.mcpCatalog}
                   granted={cfg.mcpTools}
                   onChange={cfg.setMcpTools}
                 />
@@ -415,8 +393,7 @@ function ConfigureBody({
                     desc="Credentialed connections the agent may call. Credentials are injected just-in-time. The agent never sees them."
                   />
                   <ConnectionCards
-                    disabled={readOnly}
-                    available={connections}
+                    available={cfg.availableConnections}
                     value={cfg.connectors}
                     onChange={cfg.setConnectors}
                   />
@@ -425,7 +402,7 @@ function ConfigureBody({
             )}
 
             {/* ── Network access ───────────────────────────────────────────────── */}
-            {activeSection.id === 'network' && (
+            {!readOnly && activeSection.id === 'network' && (
               <Stack gap="relaxed">
                 <Stack gap="cozy">
                   <SectionLabel
@@ -433,7 +410,6 @@ function ConfigureBody({
                     desc="The hosts the agent may reach directly."
                   />
                   <EgressModeCards
-                    disabled={readOnly}
                     mode={cfg.connectivityMode}
                     hosts={cfg.connectivityHosts}
                     onModeChange={cfg.setConnectivityMode}
@@ -446,7 +422,6 @@ function ConfigureBody({
                     desc="The sandboxes this agent can run in. Their egress hosts and connections join the agent's effective access."
                   />
                   <EnvironmentsCard
-                    disabled={readOnly}
                     environments={cfg.environmentCatalogue.data}
                     value={cfg.environments}
                     onChange={cfg.setEnvironments}
@@ -463,13 +438,9 @@ function ConfigureBody({
             )}
 
             {/* ── Guardrails ───────────────────────────────────────────────────── */}
-            {activeSection.id === 'guardrails' && (
+            {!readOnly && activeSection.id === 'guardrails' && (
               <Stack gap="relaxed">
-                <GuardrailsFields
-                  disabled={readOnly}
-                  values={guardrailValues}
-                  onChange={onGuardrailChange}
-                />
+                <GuardrailsFields values={guardrailValues} onChange={onGuardrailChange} />
               </Stack>
             )}
 
