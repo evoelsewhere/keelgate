@@ -36,3 +36,4 @@ None.
 ## Out of scope
 
 - Which models a person sees, and how prices are synced.
+- The Providers tab (`providers-section.tsx`), which is built with adding a provider in the console. The header leaves its primary action to that tab.

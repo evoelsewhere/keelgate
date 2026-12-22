@@ -9,11 +9,11 @@
 - [x] 2.2 Trigger list: table, narrow rows, toolbar
 - [x] 2.3 Deliveries list and detail
 - [x] 2.4 Trigger dialog overview
-- [ ] 2.5 Wizard: disabled reason, review line, source icons
-- [ ] 2.6 Empty, filtered, error, loading states; `loading.tsx`
+- [x] 2.5 Wizard: disabled reason, review line, source icons
+- [x] 2.6 Empty, filtered, error, loading states; `loading.tsx`
 - [x] 2.7 Stories: attention filter, paused, all history, read-only, phone and tablet
 
 ## 3. Checks
 
-- [ ] 3.1 Look at 375, 768 and 1280 in both themes and with the keyboard, and at the agent page's Triggers tab
-- [ ] 3.2 Unit and integration tests of `triggers` and `agents/[slug]`, lint and type-check
+- [x] 3.1 Look at 375, 768 and 1280 in both themes and with the keyboard, and at the agent page's Triggers tab
+- [x] 3.2 Unit and integration tests of `triggers` and `agents/[slug]`, lint and type-check
