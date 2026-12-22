@@ -49,7 +49,17 @@ type Config struct {
 	// MaxDecisionTimeout caps the timeout a POST /systemone request may ask
 	// for. Zero means a request cannot raise it above defaultDecisionTimeout.
 	MaxDecisionTimeout time.Duration
+
+	// Transport carries every request to the endpoint, of the SDKs and of the
+	// connector's own clients. Nil is http.DefaultTransport.
+	Transport http.RoundTripper
+	// CheckRedirect decides which redirects every client follows. Nil is the
+	// default of net/http.
+	CheckRedirect func(*http.Request, []*http.Request) error
 }
+
+// tracerName is the instrumentation scope of the connector's calls.
+const tracerName = "github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/compatible"
 
 // errMessagesBaseURL is returned when an endpoint serving Anthropic messages
 // has a base URL that does not end in /v1; the Anthropic SDK appends v1/messages.
@@ -88,7 +98,19 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 	if cfg.BaseURL == "" || len(cfg.APIs) == 0 {
 		return nil, fmt.Errorf("compatible: a base URL and at least one API are required")
 	}
-	transport := httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/compatible", "", nil)
+	wire := cfg.Transport
+	if wire == nil {
+		wire = http.DefaultTransport
+	}
+	transport := httpclient.NewTracingTransport(tracerName, "", wire)
+	sdkClient := func() *http.Client {
+		client := httpclient.NewStreamingHTTPClient(transport)
+		client.CheckRedirect = cfg.CheckRedirect
+		return client
+	}
+	ownClient := func(timeout time.Duration) *httpclient.Base {
+		return httpclient.NewWithTransport(tracerName, logger, timeout, wire, cfg.CheckRedirect)
+	}
 	c := &Connector{name: name, serves: map[ip.API]bool{}, logger: logger, headers: maps.Clone(cfg.Headers)}
 	for _, api := range cfg.APIs {
 		c.serves[api] = true
@@ -96,20 +118,20 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 	if c.serves[ip.APISystemOne] || c.serves[ip.APIEmbeddings] {
 		c.baseURL = strings.TrimSuffix(cfg.BaseURL, "/")
 		c.apiKey = cfg.APIKey
-		c.http = httpclient.New("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/compatible", logger, discoveryTimeout)
+		c.http = ownClient(discoveryTimeout)
 	}
 	if c.serves[ip.APISystemOne] {
 		c.decisionOnly = len(c.serves) == 1
 		c.decisionModels = slices.Clone(cfg.DecisionModels)
 		c.maxDecisionTimeout = max(cfg.MaxDecisionTimeout, defaultDecisionTimeout)
 		// The client timeout is a backstop. Each attempt sets its own deadline.
-		c.decide = httpclient.New("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/compatible", logger, c.maxDecisionTimeout)
+		c.decide = ownClient(c.maxDecisionTimeout)
 	}
 
 	openaiOpts := []openaiopt.RequestOption{
 		openaiopt.WithBaseURL(cfg.BaseURL),
 		openaiopt.WithAPIKey(cfg.APIKey),
-		openaiopt.WithHTTPClient(httpclient.NewStreamingHTTPClient(transport)),
+		openaiopt.WithHTTPClient(sdkClient()),
 	}
 	for _, k := range slices.Sorted(maps.Keys(cfg.Headers)) {
 		openaiOpts = append(openaiOpts, openaiopt.WithHeader(k, cfg.Headers[k]))
@@ -128,7 +150,7 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 		anthropicOpts := []anthropicopt.RequestOption{
 			anthropicopt.WithBaseURL(root),
 			anthropicopt.WithAPIKey(cfg.APIKey),
-			anthropicopt.WithHTTPClient(httpclient.NewStreamingHTTPClient(transport)),
+			anthropicopt.WithHTTPClient(sdkClient()),
 		}
 		for _, k := range slices.Sorted(maps.Keys(cfg.Headers)) {
 			anthropicOpts = append(anthropicOpts, anthropicopt.WithHeader(k, cfg.Headers[k]))

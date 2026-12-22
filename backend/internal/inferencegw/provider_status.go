@@ -16,6 +16,10 @@ const (
 const (
 	ProviderStatusReady = "ready"
 	ProviderStatusError = "error"
+	// ProviderStatusDisabled and ProviderStatusPending are of a provider made
+	// in the console. Pending is one this replica has not built or discovered.
+	ProviderStatusDisabled = "disabled"
+	ProviderStatusPending  = "pending"
 )
 
 // ProviderInfo describes one InferenceProvider. BuildError is set when its
@@ -30,6 +34,17 @@ type ProviderInfo struct {
 	AssumeRoleARN  string       `json:"assume_role_arn,omitempty"`
 	Models         []string     `json:"models,omitempty"`
 	BuildError     string       `json:"-"`
+
+	// Source is ProviderSourceDeclared or ProviderSourceAPI.
+	Source string `json:"source"`
+	// Preset is the kind chosen in the console, "" for a declared provider.
+	Preset  string `json:"preset"`
+	Enabled bool   `json:"enabled"`
+	// APIs are what a compatible endpoint serves.
+	APIs                []string   `json:"apis,omitempty"`
+	CredentialUpdatedAt *time.Time `json:"credential_updated_at,omitempty"`
+	// Version is that of a console provider, 0 for a declared one.
+	Version int64 `json:"version,omitempty"`
 }
 
 // discoveryResult is the outcome of one provider's last ListModels call.

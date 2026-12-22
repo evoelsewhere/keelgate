@@ -29,7 +29,12 @@ const (
 	reasonSecretNotFound    = "SecretNotFound"
 	reasonSecretKeyNotFound = "SecretKeyNotFound"
 	reasonBuildFailed       = "BuildFailed"
+	// reasonCredentialUnreadable is a stored API key that does not open.
+	reasonCredentialUnreadable = "CredentialUnreadable"
 )
+
+// credentialUnreadable is what an admin reads about a key that does not open.
+const credentialUnreadable = "The credential cannot be read. Enter it again."
 
 // Bedrock credential Secret keys.
 const (
@@ -64,6 +69,11 @@ func buildConnector(ctx context.Context, p *ip.InferenceProvider, secret secretR
 		DisplayName: p.Spec.DisplayName,
 		Resource:    p.Name,
 		Models:      p.Spec.Models,
+		Source:      inferencegw.ProviderSourceDeclared,
+		Enabled:     true,
+	}
+	if c := p.Spec.Compatible; c != nil {
+		info.APIs = apiNames(c.APIs)
 	}
 	conn, err := build(ctx, p.Spec, &info, secret, maxDecisionTimeout, logger)
 	if err != nil {

@@ -6,15 +6,18 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	dv1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	ip "github.com/evoelsewhere/keelgate/backend/internal/platform/inferenceproviders/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
 
 // conditionLoaded reports whether the gateway loaded the provider.
@@ -51,6 +54,11 @@ type Registry struct {
 	maxDecisionTimeout time.Duration
 	poll               time.Duration
 	changed            chan struct{}
+	// box opens the API keys of console providers, and guard is the transport
+	// that checks every address they connect to. See WithConsole.
+	box           *secretbox.Box
+	guard         http.RoundTripper
+	checkRedirect func(*http.Request, []*http.Request) error
 	// loaded is the fingerprint of the last load that worked. Load sets it,
 	// first at startup and then from Run.
 	loaded string
@@ -64,6 +72,14 @@ func New(store Store, secretsDir string, maxDecisionTimeout time.Duration, logge
 		store: store, secretsDir: secretsDir, logger: logger, maxDecisionTimeout: maxDecisionTimeout,
 		poll: DefaultPollInterval, changed: make(chan struct{}, 1),
 	}
+}
+
+// WithConsole lets the Registry build the providers made in the console: box
+// opens their keys, and guard checks the addresses they connect to. Without it
+// they are loaded as failing.
+func (r *Registry) WithConsole(box *secretbox.Box, guard *httpclient.EndpointGuard) *Registry {
+	r.box, r.guard, r.checkRedirect = box, guard.Transport(), guard.CheckRedirect
+	return r
 }
 
 // Changed asks Run to reload now. The Applier calls it after a write.
@@ -87,8 +103,16 @@ func (r *Registry) Load(ctx context.Context) (map[inferencegw.ProviderName]infer
 		return connectors, nil, fmt.Errorf("list inference providers: %w", err)
 	}
 	for i := range stored {
-		p := &stored[i].Provider
-		conn, info, buildErr := buildConnector(ctx, p, r.secret, r.maxDecisionTimeout, r.logger)
+		var (
+			conn     inferencegw.ProviderConnector
+			info     inferencegw.ProviderInfo
+			buildErr error
+		)
+		if stored[i].fromConsole() {
+			conn, info, buildErr = r.buildConsole(&stored[i])
+		} else {
+			conn, info, buildErr = buildConnector(ctx, &stored[i].Provider, r.secret, r.maxDecisionTimeout, r.logger)
+		}
 		infos = append(infos, info)
 		if conn != nil {
 			connectors[info.Name] = conn

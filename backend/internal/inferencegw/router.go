@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"net/http"
@@ -147,7 +148,12 @@ func (r *RoutingEngine) SetProviders(connectors map[ProviderName]ProviderConnect
 	}
 	r.publish.Lock()
 	defer r.publish.Unlock()
+	var previous []ProviderInfo
+	if old := r.providers.Load(); old != nil {
+		previous = old.infos
+	}
 	r.providers.Store(&providerSet{connectors: connectors, infos: infos})
+	r.forgetChangedDiscoveries(previous, infos)
 	if catalog := r.modelCatalog.Load(); catalog != nil {
 		kept := make([]ProviderModel, 0, len(*catalog))
 		for _, m := range *catalog {
@@ -157,6 +163,27 @@ func (r *RoutingEngine) SetProviders(connectors map[ProviderName]ProviderConnect
 		}
 		r.modelCatalog.Store(&kept)
 	}
+}
+
+// forgetChangedDiscoveries drops the discovery outcome of a provider whose
+// version changed, so that the status of the earlier settings is not reported
+// for the new ones. The caller holds publish.
+func (r *RoutingEngine) forgetChangedDiscoveries(previous, next []ProviderInfo) {
+	discovered := r.discovery.Load()
+	if discovered == nil {
+		return
+	}
+	versions := make(map[ProviderName]int64, len(next))
+	for _, info := range next {
+		versions[info.Name] = info.Version
+	}
+	kept := maps.Clone(*discovered)
+	for _, info := range previous {
+		if version, ok := versions[info.Name]; !ok || version != info.Version {
+			delete(kept, info.Name)
+		}
+	}
+	r.discovery.Store(&kept)
 }
 
 // connectorMap returns the connectors of the current provider set.
