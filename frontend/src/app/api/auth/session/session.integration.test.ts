@@ -197,6 +197,22 @@ describe('POST /api/auth/session', () => {
       expect(body.error).toBe('upstream_error');
     });
 
+    it.each([
+      ['oidc_provider_unavailable', 503, 'oidc_provider_unavailable'],
+      ['service_unavailable', 502, 'upstream_error'],
+    ])('maps an upstream 503 %s to %i', async (code, status, error) => {
+      server.use(
+        http.post('http://test-keelgate-api/identity/session', () =>
+          HttpResponse.json({ code, message: 'try again' }, { status: 503 }),
+        ),
+      );
+
+      const res = await POST(makePostRequest({ id_token: 'tok', tenant_id: 'tenant-1' }));
+
+      expect(res.status).toBe(status);
+      expect(await res.json()).toEqual({ error });
+    });
+
     it('returns 502 when the upstream returns 200 with an invalid JSON body', async () => {
       // Exercises the try/catch around `backendRes.json()`. A backend that
       // returns a non-JSON body with a 200 status should never happen in

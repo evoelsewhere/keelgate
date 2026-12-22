@@ -20,6 +20,7 @@
  *                  403 { error: 'tenant_switch_denied' }: switch refused, session kept
  *                  409 { error: 'multiple_tenants_match', tenants }: sign-in needs a pick
  *                  502 { error: 'upstream_error' }
+ *                  503 { error: 'oidc_provider_unavailable' }: the tenant's identity provider is down, try again
  *
  * GET  — returns the public (non-sensitive) portion of the current session for
  *        use by client components that need to know who is logged in.
@@ -264,6 +265,12 @@ export async function POST(request: Request): Promise<Response> {
     }
     if (backendRes.status >= 400 && backendRes.status < 500) {
       return Response.json({ error: 'bad_request' }, { status: 400 });
+    }
+    if (backendRes.status === 503) {
+      const err = (await backendRes.json().catch(() => null)) as { code?: string } | null;
+      if (err?.code === 'oidc_provider_unavailable') {
+        return Response.json({ error: 'oidc_provider_unavailable' }, { status: 503 });
+      }
     }
     return Response.json({ error: 'upstream_error' }, { status: 502 });
   }
