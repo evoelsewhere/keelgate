@@ -10,7 +10,8 @@ import { useState, useCallback } from 'react';
 import {
   Alert,
   Button,
-  Icon,
+  FactList,
+  FormField,
   Input,
   Modal,
   ModalBody,
@@ -20,68 +21,14 @@ import {
   Text,
   Toggle,
 } from '@keelgate/hades';
+import type { Fact } from '@keelgate/hades';
 import { LocalTime, PermissionHint, useIsDesktop } from '@keelgate/components';
-import { fmtCost } from '@keelgate/utils';
 import { ApiRoute } from '@keelgate/lib/routing';
-import { BadgeList } from '../../_components/badge-list';
-import type { ProviderModel, PricingEntry } from '../_types/catalog';
+import { priceLines } from '../../_components/price-format';
+import type { ProviderModel } from '../_types/catalog';
 import { useHasScope } from '../../../_components/permissions-provider';
-import { ProviderBadge } from './provider-badge';
-
-export function hasTokenPricing(pricing: PricingEntry): boolean {
-  return pricing.effective_input_cost_per_1m > 0 || pricing.effective_output_cost_per_1m > 0;
-}
-
-export function hasNonTokenPricing(pricing: PricingEntry): boolean {
-  return (
-    (pricing.synced_image_input_cost_per_image ?? 0) > 0 ||
-    (pricing.synced_image_output_cost_per_image ?? 0) > 0 ||
-    (pricing.synced_request_input_cost ?? 0) > 0 ||
-    (pricing.synced_request_output_cost ?? 0) > 0 ||
-    (pricing.synced_second_input_cost ?? 0) > 0 ||
-    (pricing.synced_second_output_cost ?? 0) > 0 ||
-    (pricing.synced_audio_input_cost_per_1m ?? 0) > 0 ||
-    (pricing.synced_audio_output_cost_per_1m ?? 0) > 0
-  );
-}
-
-// ── Non-token pricing rows ────────────────────────────────────────────────────
-
-function NonTokenPricingRows({ pricing }: { pricing: PricingEntry }) {
-  const dims: Array<{ label: string; value: number }> = [];
-  if ((pricing.synced_image_input_cost_per_image ?? 0) > 0)
-    dims.push({ label: 'Image input /image', value: pricing.synced_image_input_cost_per_image! });
-  if ((pricing.synced_image_output_cost_per_image ?? 0) > 0)
-    dims.push({ label: 'Image output /image', value: pricing.synced_image_output_cost_per_image! });
-  if ((pricing.synced_request_input_cost ?? 0) > 0)
-    dims.push({ label: 'Request input', value: pricing.synced_request_input_cost! });
-  if ((pricing.synced_request_output_cost ?? 0) > 0)
-    dims.push({ label: 'Request output', value: pricing.synced_request_output_cost! });
-  if ((pricing.synced_second_input_cost ?? 0) > 0)
-    dims.push({ label: 'Per-second input', value: pricing.synced_second_input_cost! });
-  if ((pricing.synced_second_output_cost ?? 0) > 0)
-    dims.push({ label: 'Per-second output', value: pricing.synced_second_output_cost! });
-  if ((pricing.synced_audio_input_cost_per_1m ?? 0) > 0)
-    dims.push({ label: 'Audio input /1M', value: pricing.synced_audio_input_cost_per_1m! });
-  if ((pricing.synced_audio_output_cost_per_1m ?? 0) > 0)
-    dims.push({ label: 'Audio output /1M', value: pricing.synced_audio_output_cost_per_1m! });
-
-  if (dims.length === 0) return null;
-  return (
-    <>
-      {dims.map(({ label, value }) => (
-        <Stack key={label} direction="horizontal" align="center" justify="between">
-          <Text size="supporting" color="muted">
-            {label}
-          </Text>
-          <Text size="supporting" mono>
-            {fmtCost(value)}
-          </Text>
-        </Stack>
-      ))}
-    </>
-  );
-}
+import { providerTitle } from '../_utils/catalog-constants';
+import { syncedPricing } from '../_utils/entry-pricing';
 
 // ── Detail overlay ────────────────────────────────────────────────────────────
 
@@ -122,11 +69,11 @@ export function PricingOverlay({
     const out = outputOverride.trim() !== '' ? parseFloat(outputOverride) : undefined;
 
     if ((inp !== undefined && isNaN(inp)) || (out !== undefined && isNaN(out))) {
-      setError('Override prices must be valid numbers.');
+      setError('Enter each price as a number.');
       return;
     }
     if (inp === undefined && out === undefined) {
-      setError('At least one override price field is required.');
+      setError('Enter an input or an output price.');
       return;
     }
 
@@ -161,7 +108,7 @@ export function PricingOverlay({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save override.');
+      setError(err instanceof Error ? err.message : 'The price was not saved.');
     } finally {
       setSaving(false);
     }
@@ -198,140 +145,77 @@ export function PricingOverlay({
       });
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to clear override.');
+      setError(err instanceof Error ? err.message : 'The price was not removed.');
     } finally {
       setClearing(false);
     }
   }, [model, onModelChange, onClose]);
 
   const p = model.pricing;
-  const hasCachePricing =
-    p &&
-    ((p.synced_cache_read_cost_per_1m ?? 0) > 0 || (p.synced_cache_write_cost_per_1m ?? 0) > 0);
+  // The switch applies at once, so it stands with the facts and not between the fields and Save.
+  const enabled: Fact = {
+    label: 'Enabled',
+    value: (
+      <PermissionHint allowed={canWrite} action="change the model catalog">
+        <Toggle
+          checked={model.enabled}
+          onChange={(v) => void onToggleEnabled(model.provider, model.modelId, v)}
+          disabled={!canWrite}
+          aria-label={`Enable ${model.modelId}`}
+        />
+      </PermissionHint>
+    ),
+  };
+  const facts: Fact[] = [
+    { label: 'Provider', value: providerTitle(model.provider) },
+    { label: 'Model ID', value: model.modelId, mono: true, copy: model.modelId },
+    ...(model.family ? [{ label: 'Family', value: model.family }] : []),
+    ...(model.capabilities.length > 0
+      ? [{ label: 'Capabilities', value: model.capabilities.join(', ') }]
+      : []),
+    ...(p
+      ? [
+          { label: 'Last synced', value: <LocalTime at={p.last_synced_at} /> },
+          {
+            label: 'Synced price',
+            value: (
+              <Stack gap="none">
+                {priceLines(syncedPricing(p)).map((line) => (
+                  <Text key={line} as="span" size="supporting" tabular>
+                    {line}
+                  </Text>
+                ))}
+              </Stack>
+            ),
+          },
+        ]
+      : []),
+    enabled,
+  ];
 
   return (
     <Modal open={open} onClose={onClose} size="sm">
       <ModalHeader title={model.displayName || model.modelId} />
       <ModalBody>
         <Stack gap="comfortable">
-          {/* Read-only metadata */}
-          <Stack gap="snug">
-            <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-              <Text size="supporting" color="muted">
-                Provider
-              </Text>
-              <ProviderBadge provider={model.provider} />
-            </Stack>
-            <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-              <Text size="supporting" color="muted">
-                Model ID
-              </Text>
-              <Text size="supporting" mono>
-                {model.modelId}
-              </Text>
-            </Stack>
-            {model.family && (
-              <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-                <Text size="supporting" color="muted">
-                  Family
-                </Text>
-                <Text size="supporting" mono>
-                  {model.family}
-                </Text>
-              </Stack>
-            )}
-            {model.capabilities.length > 0 && (
-              <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-                <Text size="supporting" color="muted">
-                  Capabilities
-                </Text>
-                <BadgeList values={model.capabilities} maxRows={2} />
-              </Stack>
-            )}
-          </Stack>
-
-          {/* Pricing metadata */}
-          {p ? (
-            <Stack gap="snug">
-              <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-                <Text size="supporting" color="muted">
-                  Last synced
-                </Text>
-                <Text size="supporting" color="muted">
-                  <LocalTime at={p.last_synced_at} />
-                </Text>
-              </Stack>
-              {hasTokenPricing(p) && (
-                <>
-                  <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-                    <Text size="supporting" color="muted">
-                      Synced input /1M
-                    </Text>
-                    <Text size="supporting" mono>
-                      {fmtCost(p.synced_input_cost_per_1m)}
-                    </Text>
-                  </Stack>
-                  <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-                    <Text size="supporting" color="muted">
-                      Synced output /1M
-                    </Text>
-                    <Text size="supporting" mono>
-                      {fmtCost(p.synced_output_cost_per_1m)}
-                    </Text>
-                  </Stack>
-                </>
-              )}
-              <NonTokenPricingRows pricing={p} />
-            </Stack>
-          ) : (
+          <FactList facts={facts} />
+          {!p && (
             <Alert variant="warning">
-              <Icon name="alert-circle" size="2xs" color="status-degraded" />
-              <Text size="caption" color="muted">
-                No pricing data available. This model must appear in the pricing catalog before
-                overrides can be set.
+              <Text size="supporting">
+                This model has no price yet. It must be in the pricing catalog before a price can be
+                set here.
               </Text>
             </Alert>
-          )}
-
-          {/* Cache pricing (only when non-zero) */}
-          {hasCachePricing && (
-            <Stack gap="snug">
-              <Text size="supporting" weight="emphasis">
-                Cache pricing
-              </Text>
-              {(p!.synced_cache_read_cost_per_1m ?? 0) > 0 && (
-                <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-                  <Text size="supporting" color="muted">
-                    Cache read /1M
-                  </Text>
-                  <Text size="supporting" mono>
-                    {fmtCost(p?.synced_cache_read_cost_per_1m ?? 0)}
-                  </Text>
-                </Stack>
-              )}
-              {(p!.synced_cache_write_cost_per_1m ?? 0) > 0 && (
-                <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-                  <Text size="supporting" color="muted">
-                    Cache write /1M
-                  </Text>
-                  <Text size="supporting" mono>
-                    {fmtCost(p?.synced_cache_write_cost_per_1m ?? 0)}
-                  </Text>
-                </Stack>
-              )}
-            </Stack>
           )}
 
           {/* Override inputs */}
           <Stack gap="snug">
             <Text size="supporting" weight="emphasis">
-              Price overrides
+              Price set by an admin
             </Text>
-            <Stack gap="snug">
-              <Text size="caption" color="muted">
-                Input /1M tokens (USD)
-              </Text>
+            <FormField id="input-price" label="Input, USD per 1M tokens">
               <Input
+                id="input-price"
                 type="number"
                 value={inputOverride}
                 onChange={(e) => setInputOverride(e.target.value)}
@@ -340,12 +224,10 @@ export function PricingOverlay({
                 step="0.01"
                 disabled={saving || clearing}
               />
-            </Stack>
-            <Stack gap="snug">
-              <Text size="caption" color="muted">
-                Output /1M tokens (USD)
-              </Text>
+            </FormField>
+            <FormField id="output-price" label="Output, USD per 1M tokens">
               <Input
+                id="output-price"
                 type="number"
                 value={outputOverride}
                 onChange={(e) => setOutputOverride(e.target.value)}
@@ -354,23 +236,8 @@ export function PricingOverlay({
                 step="0.01"
                 disabled={saving || clearing}
               />
-            </Stack>
+            </FormField>
             {error && <Alert variant="error">{error}</Alert>}
-          </Stack>
-
-          {/* Enable/disable toggle */}
-          <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-            <Text size="supporting" color="muted">
-              Enabled
-            </Text>
-            <PermissionHint allowed={canWrite} action="change the model catalog">
-              <Toggle
-                checked={model.enabled}
-                onChange={(v) => void onToggleEnabled(model.provider, model.modelId, v)}
-                disabled={!canWrite}
-                aria-label={`Enable ${model.modelId}`}
-              />
-            </PermissionHint>
           </Stack>
         </Stack>
       </ModalBody>
@@ -384,7 +251,7 @@ export function PricingOverlay({
                 onClick={() => void handleClearOverride()}
                 disabled={!canWrite || clearing || saving}
               >
-                {clearing ? 'Clearing…' : 'Clear override'}
+                {clearing ? 'Removing…' : 'Use the synced price'}
               </Button>
             </PermissionHint>
           ) : (
@@ -406,7 +273,7 @@ export function PricingOverlay({
                 onClick={() => void handleSaveOverride()}
                 disabled={!canWrite || saving || clearing || !p}
               >
-                {saving ? 'Saving…' : 'Save override'}
+                {saving ? 'Saving…' : 'Save'}
               </Button>
             </PermissionHint>
           </Stack>

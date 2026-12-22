@@ -71,9 +71,8 @@ describe('EffectivePriceCell (provider catalog)', () => {
         ]}
       />,
     );
-    // fmtCost(3.0)/1M — assert the /1M suffix appears as part of a token-priced cell
-    const cells = screen.getAllByText((_, el) => el?.textContent?.includes('/1M') ?? false);
-    expect(cells.length).toBeGreaterThan(0);
+    expect(screen.getByText('$3.00')).toBeInTheDocument();
+    expect(screen.getByText('$15.00')).toBeInTheDocument();
   });
 
   it('renders info icon (no price text) when token costs are zero (non-token-only model)', () => {
@@ -111,8 +110,7 @@ describe('NonTokenPricingRows', () => {
     );
     // Open the detail overlay by clicking the row.
     fireEvent.click(screen.getByText('test-model'));
-    // The overlay renders NonTokenPricingRows — assert the label is present.
-    expect(await screen.findByText('Image input /image')).toBeInTheDocument();
+    expect(await screen.findByText('$0.001 per image in')).toBeInTheDocument();
   });
 
   it('renders audio pricing rows when audio costs are set', async () => {
@@ -130,23 +128,20 @@ describe('NonTokenPricingRows', () => {
     );
     // Open the detail overlay by clicking the row.
     fireEvent.click(screen.getByText('test-model'));
-    expect(await screen.findByText('Audio input /1M')).toBeInTheDocument();
-    expect(await screen.findByText('Audio output /1M')).toBeInTheDocument();
+    expect(await screen.findByText('$1.50 per 1M audio tokens in')).toBeInTheDocument();
+    expect(await screen.findByText('$3.00 per 1M audio tokens out')).toBeInTheDocument();
   });
 });
 
 describe('EffectivePriceCell tooltip (provider catalog)', () => {
-  it('opens the tooltip on hover for a non-token-only model', async () => {
+  it('names the unit of a model that is not billed by tokens', () => {
     renderWithProviders(
       <ProviderCatalogSection
         models={[model({ pricing: pricing({ synced_image_input_cost_per_image: 0.001 }) })]}
       />,
     );
-    const { default: userEvent } = await import('@testing-library/user-event');
-    await userEvent.setup().hover(screen.getByRole('button', { name: /non-token pricing/i }));
-    expect(
-      (await screen.findAllByText('Non-token pricing — see model details')).length,
-    ).toBeGreaterThan(0);
+    expect(screen.getByText('By image')).toBeInTheDocument();
+    expect(screen.queryByText('$0.00')).not.toBeInTheDocument();
   });
 });
 
@@ -160,9 +155,8 @@ describe('Detail overlay token rows', () => {
       />,
     );
     fireEvent.click(screen.getByText('test-model'));
-    expect(await screen.findByText('Image input /image')).toBeInTheDocument();
-    expect(screen.queryByText('Synced input /1M')).not.toBeInTheDocument();
-    expect(screen.queryByText('Synced output /1M')).not.toBeInTheDocument();
+    expect(await screen.findByText('$0.001 per image in')).toBeInTheDocument();
+    expect(screen.queryByText(/ (in|out) per 1M tokens$/)).not.toBeInTheDocument();
   });
 
   it('keeps the synced token rows for a token-priced model', async () => {
@@ -181,8 +175,8 @@ describe('Detail overlay token rows', () => {
       />,
     );
     fireEvent.click(screen.getByText('test-model'));
-    expect(await screen.findByText('Synced input /1M')).toBeInTheDocument();
-    expect(await screen.findByText('Synced output /1M')).toBeInTheDocument();
+    expect(await screen.findByText('$3.00 in per 1M tokens')).toBeInTheDocument();
+    expect(await screen.findByText('$15.00 out per 1M tokens')).toBeInTheDocument();
   });
 
   // Image costs are a dollar-per-image figure with no other cue to that unit;
@@ -201,8 +195,8 @@ describe('Detail overlay token rows', () => {
       />,
     );
     fireEvent.click(screen.getByText('test-model'));
-    expect(await screen.findByText('Image input /image')).toBeInTheDocument();
-    expect(await screen.findByText('Image output /image')).toBeInTheDocument();
+    expect(await screen.findByText('$0.001 per image in')).toBeInTheDocument();
+    expect(await screen.findByText('$0.002 per image out')).toBeInTheDocument();
   });
 });
 
@@ -238,14 +232,14 @@ describe('on a phone', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByText('Test Model')).toBeInTheDocument();
     expect(screen.getByText('test-model')).toBeInTheDocument();
-    expect(screen.getByText('$3.0000 in · $15.0000 out /1M')).toBeInTheDocument();
+    expect(screen.getByText('$3.00 in, $15.00 out')).toBeInTheDocument();
     expect(screen.getByText('AWS Bedrock')).toBeInTheDocument();
   });
 
   it('opens the pricing dialog from a card without toggling the model', async () => {
     renderWithProviders(<ProviderCatalogSection models={[model({ pricing: pricing() })]} />);
     fireEvent.click(screen.getByRole('button', { name: 'View pricing for test-model' }));
-    expect(await screen.findByText('Price overrides')).toBeInTheDocument();
+    expect(await screen.findByText('Price set by an admin')).toBeInTheDocument();
   });
 
   it('keeps the enabled switch on the card, named after the model', () => {

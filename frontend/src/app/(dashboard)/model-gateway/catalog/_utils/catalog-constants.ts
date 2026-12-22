@@ -36,7 +36,7 @@ export function providerTitle(provider: string): string {
 // ── Strategy labels ───────────────────────────────────────────────────────────
 
 export const STRATEGY_LABELS = {
-  priority: 'Priority / Failover',
-  weighted: 'Weighted Split',
-  lowest_cost: 'Lowest Cost',
+  priority: 'Priority with failover',
+  weighted: 'Weighted split',
+  lowest_cost: 'Lowest cost',
 } satisfies Record<RoutingStrategy, string>;

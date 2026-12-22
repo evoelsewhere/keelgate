@@ -22,8 +22,6 @@ export function toVirtualModel(m: ApiVirtualModel): VirtualModel {
       modelId: r.model_id,
       priority: r.priority,
       weight: r.weight,
-      inputCostPer1M: r.input_cost_per_1m,
-      outputCostPer1M: r.output_cost_per_1m,
       enabled: r.enabled,
     })),
     pricing: m.pricing,
@@ -63,8 +61,6 @@ export function vmToApiPayload(vm: VirtualModel, partial?: Partial<VirtualModel>
       model_id: r.modelId,
       priority: r.priority,
       weight: r.weight,
-      input_cost_per_1m: r.inputCostPer1M,
-      output_cost_per_1m: r.outputCostPer1M,
       enabled: r.enabled,
     })),
   };

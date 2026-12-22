@@ -1,29 +1,26 @@
 'use client';
 
-import { useState, useMemo } from 'react';
-import { Button, Icon, SegmentedControl, Stack, Text } from '@keelgate/hades';
-import { RecordCard, SmartTable } from '@keelgate/components';
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { Button, EmptyState, Icon, SegmentedControl, Stack, Text } from '@keelgate/hades';
+import {
+  PageHeader,
+  RecordCard,
+  RecordList,
+  ScrollRow,
+  SmartTable,
+  useFitsTable,
+} from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
-import { BadgeList } from './badge-list';
-import type { ModelObjectPricing, ModelRow } from '../_types';
+import { APP_ROUTES } from '@keelgate/lib/routing';
+import { useHasScope } from '../../_components/permissions-provider';
+import type { ModelRow } from '../_types';
 import { useModelsContext } from '../_context/models-context';
-import { AvailabilityDot } from './availability-dot';
-import { GatewayPageHeader } from './gateway-page-header';
+import { CopyId } from './copy-id';
 import { ModelDetailModal } from './model-detail-modal';
-import { ModelCardGrid } from './model-card-grid';
-import { NarrowRecordList } from './narrow-record-list';
-import { NonTokenPriceHint, PriceSummary, UnknownPrice, priceLine } from './price-summary';
+import { priceLine } from './price-format';
+import { PriceCell } from './price-summary';
 import { StatusLabel } from './status-label';
-import { useWideLayout } from './use-wide-layout';
-
-// ── Status filter options ─────────────────────────────────────────────────────
-
-const STATUS_OPTIONS = [
-  { value: 'available', label: 'Available', dot: 'bg-status-healthy' },
-  { value: 'unavailable', label: 'Unavailable', dot: 'bg-status-error' },
-];
-
-// ── Search predicate ──────────────────────────────────────────────────────────
 
 function modelMatchesSearch(row: ModelRow, q: string): boolean {
   return (
@@ -36,167 +33,101 @@ function modelMatchesSearch(row: ModelRow, q: string): boolean {
   );
 }
 
-// The family is already printed above the id, so the id line shows only what
-// tells models in the same family apart, which truncation (from the end) would
-// otherwise cut off.
-function withoutFamily(row: ModelRow): string {
-  const prefix = `${row.family}/`;
-  return row.id.startsWith(prefix) ? row.id.slice(prefix.length) : row.id;
+/** The order the price column sorts by; models without a token price stand together. */
+function priceOrder({ pricing }: ModelRow): number {
+  if (!pricing || pricing.non_token_only) return -1;
+  return (pricing.effective_input_cost_per_1m ?? 0) + (pricing.effective_output_cost_per_1m ?? 0);
 }
 
-// ── Non-token dimension rows ──────────────────────────────────────────────────
+const optionsOf = (values: string[]) =>
+  [...new Set(values)].sort((a, b) => a.localeCompare(b)).map((v) => ({ value: v, label: v }));
 
-const NON_TOKEN_KEYS: (keyof ModelObjectPricing)[] = [
-  'image_input_cost',
-  'image_output_cost',
-  'request_input_cost',
-  'request_output_cost',
-  'second_input_cost',
-  'second_output_cost',
-  'audio_input_cost_per_1m',
-  'audio_output_cost_per_1m',
-];
+const listed = (values: string[]) => (
+  <Text size="supporting" color="muted">
+    {values.join(', ')}
+  </Text>
+);
 
-function hasAnyNonTokenPricing(pricing: ModelObjectPricing): boolean {
-  return NON_TOKEN_KEYS.some((key) => ((pricing[key] as number | undefined) ?? 0) > 0);
-}
+// ── Cells ─────────────────────────────────────────────────────────────────────
 
-// ── Effective price cell ──────────────────────────────────────────────────────
-
-function EffectivePriceCell({ pricing }: { pricing?: ModelObjectPricing }) {
-  if (!pricing) return <UnknownPrice />;
-  if (pricing.non_token_only) {
-    return <NonTokenPriceHint label="Non-token pricing — see model details" />;
-  }
+/** The display name where it says more than the id, then the id; a status only when it matters. */
+function ModelName({ row }: { row: ModelRow }) {
+  const named = row.name !== row.id;
+  const down = row.status !== 'available';
   return (
-    <PriceSummary
-      input={pricing.effective_input_cost_per_1m ?? 0}
-      output={pricing.effective_output_cost_per_1m ?? 0}
-      otherDims={hasAnyNonTokenPricing(pricing)}
-    />
-  );
-}
-
-// ── Load error ────────────────────────────────────────────────────────────────
-
-function LoadError({ onRetry }: { onRetry: () => void }) {
-  return (
-    <Stack align="center" justify="center" paddingBlock="spacious" paddingInline="comfortable">
-      <Stack gap="snug" align="center">
-        <Icon name="alert-circle" color="muted" />
-        <Text size="supporting" color="muted" align="center">
-          Couldn&apos;t load models. The inference gateway may be unavailable.
-        </Text>
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          Try again
-        </Button>
+    <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+      <Stack gap="none" minWidth="none">
+        <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+          <Text
+            size="supporting"
+            weight="emphasis"
+            mono={!named}
+            truncate
+            title={row.name}
+            {...(down && { color: 'subtle' as const })}
+          >
+            {row.name}
+          </Text>
+          {down && (
+            <StatusLabel status="error" size="caption">
+              Unavailable
+            </StatusLabel>
+          )}
+        </Stack>
+        {named && (
+          <Text size="caption" color="subtle" mono truncate title={row.id}>
+            {row.id}
+          </Text>
+        )}
       </Stack>
+      <CopyId id={row.id} />
     </Stack>
   );
 }
 
-// ── Narrow layout: one card per model ─────────────────────────────────────────
-
-function ModelRecordCard({
-  row,
+function FavouriteButton({
   favourite,
-  onToggleFavourite,
-  onSelect,
+  onToggle,
+  size,
 }: {
-  row: ModelRow;
   favourite: boolean;
-  onToggleFavourite: () => void;
-  onSelect: () => void;
+  onToggle: () => void;
+  size: 'icon' | 'icon-sm';
 }) {
-  const pricing = row.pricing;
-  const prices =
-    pricing && !pricing.non_token_only
-      ? {
-          input: pricing.effective_input_cost_per_1m ?? 0,
-          output: pricing.effective_output_cost_per_1m ?? 0,
-        }
-      : null;
   return (
-    <RecordCard
-      title={withoutFamily(row)}
-      mono
-      subtitle={row.family}
-      label={`View details for ${row.name}`}
-      onClick={onSelect}
-      trailing={
-        <StatusLabel status={row.status === 'available' ? 'healthy' : 'error'} size="caption">
-          {row.status === 'available' ? 'Available' : 'Unavailable'}
-        </StatusLabel>
-      }
-      fields={[
-        { label: 'Price', value: priceLine(prices, Boolean(pricing?.non_token_only)) },
-        ...(row.dialects.length > 0 ? [{ label: 'Dialects', value: row.dialects.join(', ') }] : []),
-      ]}
-      footer={
-        <Stack direction="horizontal" align="center" justify="between" gap="snug">
-          <Stack grow minWidth="none">
-            <BadgeList values={row.capabilities} noun="capabilities" max={3} />
-          </Stack>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={favourite ? 'Remove from favourites' : 'Add to favourites'}
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleFavourite();
-            }}
-          >
-            <Icon
-              name="heart"
-              size="2xs"
-              color={favourite ? 'accent' : 'muted'}
-              filled={favourite}
-            />
-          </Button>
-        </Stack>
-      }
-    />
+    <Button
+      variant="ghost"
+      size={size}
+      dim={!favourite}
+      aria-label={favourite ? 'Remove from favourites' : 'Add to favourites'}
+      aria-pressed={favourite}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+    >
+      <Icon name="heart" size="2xs" color={favourite ? 'accent' : 'muted'} filled={favourite} />
+    </Button>
   );
 }
 
 // ── ModelsTab ─────────────────────────────────────────────────────────────────
 
+type Quick = 'all' | 'favourites' | 'unavailable';
+
 export function ModelsTab() {
   const { models, status, favourites, toggleFavourite, refresh } = useModelsContext();
-  const wide = useWideLayout();
-
+  const fitsTable = useFitsTable();
+  const mayOpenCatalog = useHasScope('platform:catalog:read');
   const [selectedModel, setSelectedModel] = useState<ModelRow | null>(null);
-  const [availabilityFilter, setAvailabilityFilter] = useState<'all' | 'available' | 'unavailable'>(
-    'all',
-  );
+  const [quick, setQuick] = useState<Quick>('all');
 
-  const availabilityCounts = useMemo(
-    () => ({
-      all: models.length,
-      available: models.filter((m) => m.status === 'available').length,
-      unavailable: models.filter((m) => m.status === 'unavailable').length,
-    }),
-    [models],
-  );
-
-  // Only capabilities present in the loaded models, so an option never yields an empty table.
-  const capabilityOptions = useMemo(
-    () =>
-      [...new Set(models.flatMap((m) => m.capabilities))]
-        .sort((a, b) => a.localeCompare(b))
-        .map((c) => ({ value: c, label: c })),
-    [models],
-  );
-
-  const filteredModels = useMemo(() => {
-    if (availabilityFilter === 'all') return models;
-    return models.filter((m) => m.status === availabilityFilter);
-  }, [models, availabilityFilter]);
-
-  const favouriteRows = useMemo(
-    () => models.filter((m) => favourites.has(m.id)),
-    [models, favourites],
-  );
+  const unavailable = models.filter((m) => m.status !== 'available').length;
+  const rows = useMemo(() => {
+    if (quick === 'favourites') return models.filter((m) => favourites.has(m.id));
+    if (quick === 'unavailable') return models.filter((m) => m.status !== 'available');
+    return models;
+  }, [models, favourites, quick]);
 
   const columns = useMemo<DataTableColumn<ModelRow>[]>(
     () => [
@@ -205,110 +136,72 @@ export function ModelsTab() {
         header: '',
         locked: true,
         gridWidth: '2.5rem',
-        cell: (row) => {
-          const isFav = favourites.has(row.id);
-          return (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              dim={!isFav}
-              aria-label={isFav ? 'Remove from favourites' : 'Add to favourites'}
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleFavourite(row.id);
-              }}
-            >
-              <Icon name="heart" size="2xs" color={isFav ? 'accent' : 'muted'} filled={isFav} />
-            </Button>
-          );
-        },
+        cell: (row) => (
+          <FavouriteButton
+            size="icon-sm"
+            favourite={favourites.has(row.id)}
+            onToggle={() => toggleFavourite(row.id)}
+          />
+        ),
       },
       {
         id: 'name',
         header: 'Model',
         gridWidth: 'minmax(0, 2fr)',
-        minWidth: '12rem',
+        minWidth: '16rem',
         locked: true,
         sortable: true,
         sortAccessor: (row) => row.name,
-        cell: (row) => (
-          <Stack gap="none">
-            <Text size="caption" color="subtle">
-              {row.family}
-            </Text>
-            <Text size="supporting" weight="emphasis" mono>
-              {withoutFamily(row)}
-            </Text>
-          </Stack>
-        ),
-      },
-      {
-        id: 'displayName',
-        header: 'Name',
-        gridWidth: 'minmax(0, 1.2fr)',
-        minWidth: '8rem',
-        defaultVisible: false,
-        sortable: true,
-        sortAccessor: (row) => row.name,
-        cell: (row) => (
-          <Text size="supporting" color="muted">
-            {row.name}
-          </Text>
-        ),
-      },
-      {
-        id: 'status',
-        header: 'Availability',
-        gridWidth: '8rem',
-        minWidth: '6.5rem',
-        filter: {
-          mode: 'client',
-          options: STATUS_OPTIONS,
-          filterFn: (row, selected) => selected.has(row.status),
-        },
-        cell: (row) => (
-          <Stack direction="horizontal" align="center" gap="snug">
-            <AvailabilityDot status={row.status} />
-            <Text size="supporting" color="muted">
-              {row.status}
-            </Text>
-          </Stack>
-        ),
+        cell: (row) => <ModelName row={row} />,
       },
       {
         id: 'capabilities',
-        header: 'Capabilities',
-        gridWidth: 'minmax(0, 1.5fr)',
-        minWidth: '8rem',
+        header: 'Can do',
+        gridWidth: 'minmax(0, 1fr)',
+        minWidth: '7rem',
+        wrap: true,
         filter: {
           mode: 'client',
-          options: capabilityOptions,
+          options: optionsOf(models.flatMap((m) => m.capabilities)),
           // Union: a model matches when it has any selected capability, as the gateway's ?capability= does.
           filterFn: (row, selected) => row.capabilities.some((c) => selected.has(c)),
         },
-        cell: (row) => <BadgeList values={row.capabilities} maxRows={2} />,
+        cell: (row) => listed(row.capabilities),
       },
       {
-        id: 'effectivePrice',
-        header: 'Effective Price',
-        gridWidth: '9rem',
-        minWidth: '8rem',
-        headerTooltip:
-          'The per-1M token price for a standard text request, after any platform overrides are applied.',
+        id: 'price',
+        header: 'Price per 1M tokens',
+        gridWidth: '13rem',
+        minWidth: '12rem',
+        align: 'right',
         sortable: true,
-        sortAccessor: (row) =>
-          row.pricing
-            ? (row.pricing.effective_input_cost_per_1m ?? 0) +
-              (row.pricing.effective_output_cost_per_1m ?? 0)
-            : -1,
-        cell: (row) => <EffectivePriceCell pricing={row.pricing} />,
+        sortAccessor: priceOrder,
+        cell: (row) => <PriceCell pricing={row.pricing} />,
       },
       {
         id: 'dialects',
-        header: 'Dialects',
+        header: 'API',
         gridWidth: 'minmax(0, 1fr)',
+        minWidth: '7rem',
+        wrap: true,
+        cell: (row) => listed(row.dialects),
+      },
+      {
+        id: 'vendor',
+        header: 'Vendor',
+        gridWidth: '8rem',
         minWidth: '6rem',
-        cell: (row) => <BadgeList values={row.dialects} maxRows={2} />,
+        defaultVisible: false,
+        filter: {
+          mode: 'client',
+          options: optionsOf(models.map((m) => m.family).filter((f) => f !== '')),
+          filterFn: (row, selected) => selected.has(row.family),
+        },
+        cell: (row) => (
+          <Text size="supporting" color="muted">
+            {row.family}
+          </Text>
+        ),
       },
       {
         id: 'inputModalities',
@@ -316,7 +209,7 @@ export function ModelsTab() {
         gridWidth: 'minmax(0, 1fr)',
         minWidth: '6rem',
         defaultVisible: false,
-        cell: (row) => <BadgeList values={row.input_modalities} maxRows={2} />,
+        cell: (row) => listed(row.input_modalities),
       },
       {
         id: 'outputModalities',
@@ -324,94 +217,127 @@ export function ModelsTab() {
         gridWidth: 'minmax(0, 1fr)',
         minWidth: '6rem',
         defaultVisible: false,
-        cell: (row) => <BadgeList values={row.output_modalities} maxRows={2} />,
-      },
-      {
-        id: 'actions',
-        header: '',
-        pinEnd: true,
-        locked: true,
-        gridWidth: '2.5rem',
-        cell: (row) => (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="View model details"
-            onClick={(e) => {
-              e.stopPropagation();
-              setSelectedModel(row);
-            }}
-          >
-            <Icon name="more-vertical" size="2xs" />
-          </Button>
-        ),
+        cell: (row) => listed(row.output_modalities),
       },
     ],
-    [favourites, toggleFavourite, capabilityOptions],
+    [models, favourites, toggleFavourite],
   );
 
   const quickFilters = (
     <SegmentedControl
-      aria-label="Filter models by availability"
-      value={availabilityFilter}
-      onChange={(v) => setAvailabilityFilter(v as typeof availabilityFilter)}
+      aria-label="Show models"
+      value={quick}
+      onChange={(v) => setQuick(v as Quick)}
       options={[
-        { value: 'all', label: 'All', count: availabilityCounts.all },
-        { value: 'available', label: 'Available', count: availabilityCounts.available },
-        { value: 'unavailable', label: 'Unavailable', count: availabilityCounts.unavailable },
+        { value: 'all', label: 'All', count: models.length },
+        { value: 'favourites', label: 'Favourites', count: favourites.size },
+        ...(unavailable > 0
+          ? [{ value: 'unavailable', label: 'Unavailable', count: unavailable }]
+          : []),
       ]}
     />
   );
-  const loadError = status === 'error' ? <LoadError onRetry={() => void refresh()} /> : undefined;
+
+  const nothing =
+    status === 'error' ? (
+      <Stack role="alert">
+        <EmptyState
+          bare
+          icon="triangle-alert"
+          title="Models did not load"
+          description="The model gateway did not answer."
+          action={
+            <Button variant="outline" onClick={() => void refresh()}>
+              Try again
+            </Button>
+          }
+        />
+      </Stack>
+    ) : models.length === 0 ? (
+      <EmptyState
+        bare
+        icon="layers"
+        title="No models yet"
+        description="An admin adds providers and models in the catalog."
+        action={
+          mayOpenCatalog ? (
+            <Button asChild variant="outline">
+              <Link href={APP_ROUTES.modelGateway.catalog}>Open catalog</Link>
+            </Button>
+          ) : undefined
+        }
+      />
+    ) : undefined;
+
+  const shared = {
+    noun: 'models',
+    searchPlaceholder: 'Search models…',
+    searchFn: modelMatchesSearch,
+    filtered: quick !== 'all',
+    onClearFilters: () => setQuick('all'),
+    filteredEmptyMessage: 'No models match',
+    bodyState: nothing,
+  };
 
   return (
     <Stack gap="comfortable">
-      <GatewayPageHeader
+      <PageHeader
         title="Models"
-        description="Every model your agents can call through the gateway. Pin the ones you use most."
+        description="Models you can call through the gateway, and what they cost."
       />
 
-      <ModelCardGrid
-        models={favouriteRows}
-        onRemove={toggleFavourite}
-        onSelect={setSelectedModel}
-      />
-
-      {wide ? (
+      {fitsTable ? (
         <SmartTable
+          {...shared}
           tableId="gatewayModels"
-          data={filteredModels}
+          data={rows}
           columns={columns}
           getRowKey={(row) => row.id}
-          noun="models"
-          searchPlaceholder="Search models…"
-          searchFn={modelMatchesSearch}
           defaultSortId="name"
-          defaultSortDir="desc"
-          error={loadError}
-          emptyMessage="No models available."
-          filteredEmptyMessage="No models match your filters."
+          defaultSortDir="asc"
           onRowClick={setSelectedModel}
           rowLabel={(row) => `View details for ${row.name}`}
           quickFilters={quickFilters}
         />
       ) : (
-        <NarrowRecordList
-          items={filteredModels}
-          getKey={(row) => row.id}
-          noun="models"
-          searchPlaceholder="Search models…"
-          searchFn={modelMatchesSearch}
-          quickFilters={quickFilters}
-          error={loadError}
-          emptyMessage="No models available."
-          filteredEmptyMessage="No models match your filters."
-          renderCard={(row) => (
-            <ModelRecordCard
-              row={row}
-              favourite={favourites.has(row.id)}
-              onToggleFavourite={() => toggleFavourite(row.id)}
-              onSelect={() => setSelectedModel(row)}
+        <RecordList
+          {...shared}
+          data={rows}
+          getRowKey={(row) => row.id}
+          sortBy={(row) => row.name}
+          toolbar={<ScrollRow>{quickFilters}</ScrollRow>}
+          renderItem={(row) => (
+            <RecordCard
+              title={row.name}
+              mono={row.name === row.id}
+              subtitle={row.name === row.id ? undefined : row.id}
+              label={`View details for ${row.name}`}
+              onClick={() => setSelectedModel(row)}
+              trailing={
+                <>
+                  {row.status !== 'available' && (
+                    <StatusLabel status="error" size="caption">
+                      Unavailable
+                    </StatusLabel>
+                  )}
+                  <CopyId id={row.id} />
+                  <FavouriteButton
+                    size="icon"
+                    favourite={favourites.has(row.id)}
+                    onToggle={() => toggleFavourite(row.id)}
+                  />
+                </>
+              }
+              footer={
+                <Stack direction="horizontal" gap="cozy" wrap>
+                  <Text size="caption" tabular>
+                    {priceLine(row.pricing)}
+                  </Text>
+                  <Text size="caption" color="muted">
+                    {row.capabilities.join(', ')}
+                  </Text>
+                </Stack>
+              }
             />
           )}
         />

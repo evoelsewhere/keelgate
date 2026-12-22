@@ -4,7 +4,7 @@ import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
 import { ModelsTabShell } from './models-tab-shell';
 import { MANY_MODEL_ROWS, MODEL_OBJECTS, MODEL_ROWS } from './model-mock-data';
 
-/** The Models page as an operator sees it: favourites, then the full model table. */
+/** The Models page: what each model can do, what it costs and the id to copy. */
 const meta: Meta<typeof ModelsTabShell> = {
   title: 'Pages/Models',
   component: ModelsTabShell,
@@ -23,18 +23,10 @@ const meta: Meta<typeof ModelsTabShell> = {
 export default meta;
 type Story = StoryObj<typeof ModelsTabShell>;
 
-/** Pins a few chat models so the favourites cards render above the table. */
-const FAVOURITE_IDS = ['anthropic/claude-sonnet-4-6', 'anthropic/claude-haiku-4-5', 'azure/gpt-5'];
-
-/** The table's default sort is by name, descending, so hearts follow that order. */
+/** Pins the first three models, which the Favourites filter then keeps. */
 const pinFavourites: NonNullable<Story['play']> = async ({ canvasElement }) => {
-  const canvas = within(canvasElement);
-  const hearts = await canvas.findAllByRole('button', { name: 'Add to favourites' });
-  const order = [...MODEL_ROWS].sort((a, b) => b.name.localeCompare(a.name)).map((m) => m.id);
-  for (const id of FAVOURITE_IDS) {
-    const heart = hearts[order.indexOf(id)];
-    if (heart !== undefined) await userEvent.click(heart);
-  }
+  const hearts = await within(canvasElement).findAllByRole('button', { name: 'Add to favourites' });
+  for (const heart of hearts.slice(0, 3)) await userEvent.click(heart);
 };
 
 export const Default: Story = {
@@ -54,13 +46,14 @@ export const ManyModels: Story = {
   args: { initialModels: MANY_MODEL_ROWS, initialError: null },
 };
 
-/** Opens the detail modal for the first row. */
+/** Opens the dialog of the first model, on a table and on a phone alike. */
 export const ModelDetail: Story = {
   args: { initialModels: MODEL_ROWS, initialError: null },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const buttons = await canvas.findAllByRole('button', { name: 'View model details' });
-    const first = buttons[0];
+    const [first] = await within(canvasElement).findAllByRole(
+      window.matchMedia('(min-width: 1100px)').matches ? 'row' : 'button',
+      { name: /^View details for/ },
+    );
     if (first !== undefined) await userEvent.click(first);
   },
 };

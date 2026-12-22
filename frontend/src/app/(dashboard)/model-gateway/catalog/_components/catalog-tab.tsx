@@ -4,7 +4,7 @@ import { useState, useCallback, useMemo } from 'react';
 import {
   Alert,
   Badge,
-  Grid,
+  Button,
   Icon,
   Stack,
   Tabs,
@@ -13,17 +13,16 @@ import {
   TabsTrigger,
   Text,
 } from '@keelgate/hades';
-import { ManagedInGitCallout, useIsDesktop } from '@keelgate/components';
+import { ManagedInGitCallout, PageHeader, PermissionHint, ScrollRow } from '@keelgate/components';
+import { useHasScope } from '../../../_components/permissions-provider';
 import type {
   VirtualModel as ApiVirtualModel,
   ProviderModel as ApiProviderModel,
   ProviderStatusWire,
 } from '../../_services/catalog-server';
-import { GatewayPageHeader } from '../../_components/gateway-page-header';
-import { GatewayStatTile } from '../../_components/gateway-stat-tile';
 import type { VirtualModel, Provider } from '../_types/catalog';
 import { toVirtualModel, toProviderModel } from '../_utils/catalog-api';
-import { VirtualModelsSection } from './virtual-models-section';
+import { NEW_VIRTUAL_MODEL, VirtualModelsSection } from './virtual-models-section';
 import { ProviderCatalogSection } from './provider-catalog-section';
 import { ProvidersSection } from './providers-section';
 import { EditorPanel } from './editor-panel';
@@ -50,7 +49,8 @@ export function CatalogTab({
   syncSummary,
   apiAuthoring = true,
 }: CatalogTabProps) {
-  const isDesktop = useIsDesktop();
+  const canWrite = useHasScope('platform:catalog:write');
+  const [tab, setTab] = useState('virtual');
   const [selectedModel, setSelectedModel] = useState<VirtualModel | null>(null);
   const [virtualModels, setVirtualModels] = useState<VirtualModel[]>(
     initialVirtualModels.map(toVirtualModel),
@@ -84,109 +84,61 @@ export function CatalogTab({
     setVirtualModels((prev) => prev.filter((m) => m.id !== id));
   }, []);
 
-  const enabledVMs = virtualModels.filter((m) => m.enabled).length;
-  const enabledPMs = providerModels.filter((m) => m.enabled).length;
-  const readyProviders = initialProviders.filter((p) => p.status === 'ready').length;
-  const providerHint = providersError
-    ? 'unavailable'
-    : initialProviders.length > 0
-      ? `${readyProviders} ready`
-      : 'none registered';
+  const priced = providerModels.filter((m) => m.pricing !== undefined).length;
+  const tabs = [
+    { value: 'virtual', label: 'Virtual models', count: virtualModels.length },
+    { value: 'provider', label: 'Provider models', count: providerModels.length },
+    { value: 'providers', label: 'Providers', count: initialProviders.length },
+  ];
 
   return (
     <Stack gap="comfortable">
-      <GatewayPageHeader
+      <PageHeader
         title="Model catalog"
-        description="Virtual models, their routes and the provider models behind them. Changes apply at once, with no gateway restart."
-        badge={
+        status={
           <Badge variant="outline" size="sm">
             Platform admin
           </Badge>
         }
+        description="Virtual models, their routes and the provider models behind them. Changes apply at once, with no gateway restart."
+        {...(tab === 'virtual' &&
+          apiAuthoring && {
+            primaryAction: (
+              <PermissionHint allowed={canWrite} action="change the model catalog">
+                <Button disabled={!canWrite} onClick={() => setSelectedModel(NEW_VIRTUAL_MODEL)}>
+                  <Icon name="plus" size="2xs" />
+                  New virtual model
+                </Button>
+              </PermissionHint>
+            ),
+          })}
       />
 
       {initialError && (
         <Alert variant="error">
           <Icon name="alert-circle" size="2xs" color="status-error" />
-          <Text size="caption" color="muted">
-            Failed to load catalog: {initialError}
-          </Text>
+          <Text size="supporting">The catalog did not load: {initialError}</Text>
         </Alert>
       )}
-      <SyncStatusBanner sync={syncSummary} />
+      <SyncStatusBanner sync={syncSummary} priced={priced} total={providerModels.length} />
       {!apiAuthoring && <ManagedInGitCallout subject="Virtual models" />}
 
-      <Grid cols={{ base: 2, lg: 4 }} gap="snug">
-        <GatewayStatTile icon="layers" label="Virtual models" value={String(virtualModels.length)}>
-          <Text size="caption" color="subtle">
-            {enabledVMs} enabled · {virtualModels.length - enabledVMs} disabled
-          </Text>
-        </GatewayStatTile>
-        <GatewayStatTile
-          icon="circle-dot"
-          label="Provider models"
-          value={String(providerModels.length)}
-        >
-          <Text size="caption" color="subtle">
-            {enabledPMs} enabled · {providerModels.length - enabledPMs} disabled
-          </Text>
-        </GatewayStatTile>
-        <GatewayStatTile
-          icon="network"
-          label="Providers"
-          value={initialProviders.length > 0 ? String(initialProviders.length) : '—'}
-        >
-          <Text size="caption" color="subtle">
-            {providerHint}
-          </Text>
-        </GatewayStatTile>
-        <GatewayStatTile
-          icon="shield-check"
-          label="Policy scopes"
-          value={String(virtualModels.length)}
-        >
-          <Text size="caption" color="subtle">
-            auto-registered
-          </Text>
-        </GatewayStatTile>
-      </Grid>
-
-      <Tabs defaultValue="virtual">
-        <Stack overflow="auto">
+      <Tabs value={tab} onValueChange={setTab}>
+        <ScrollRow>
           <TabsList>
-            <TabsTrigger value="virtual">
-              {isDesktop ? 'Virtual Models' : 'Virtual'}
-              {isDesktop ? (
-                <Badge variant="secondary" size="sm">
-                  {virtualModels.length}
-                </Badge>
-              ) : null}
-            </TabsTrigger>
-            <TabsTrigger value="provider">
-              {isDesktop ? 'Provider Catalog' : 'Catalog'}
-              {isDesktop ? (
-                <Badge variant="secondary" size="sm">
-                  {providerModels.length}
-                </Badge>
-              ) : null}
-            </TabsTrigger>
-            <TabsTrigger value="providers">
-              Providers
-              {isDesktop ? (
-                <Badge variant="secondary" size="sm">
-                  {initialProviders.length}
-                </Badge>
-              ) : null}
-            </TabsTrigger>
+            {tabs.map((t) => (
+              <TabsTrigger key={t.value} value={t.value}>
+                {t.label}{' '}
+                <Text as="span" size="caption" color="subtle" tabular>
+                  {t.count}
+                </Text>
+              </TabsTrigger>
+            ))}
           </TabsList>
-        </Stack>
+        </ScrollRow>
         <Stack paddingTop="comfortable">
           <TabsContent value="virtual">
-            <VirtualModelsSection
-              models={virtualModels}
-              onSelect={setSelectedModel}
-              apiAuthoring={apiAuthoring}
-            />
+            <VirtualModelsSection models={virtualModels} onSelect={setSelectedModel} />
           </TabsContent>
           <TabsContent value="provider">
             <ProviderCatalogSection models={providerModels} />
