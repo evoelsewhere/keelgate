@@ -135,7 +135,7 @@ export { useIsDesktop } from './use-is-desktop';
 
 /** The title, description and wrapping actions every dashboard page opens with. */
 export { PageHeader } from './page-header';
-export type { PageHeaderProps } from './page-header';
+export type { PageHeaderProps, PageFact } from './page-header';
 
 /** Viewport-width hooks for a page that swaps a whole view, such as a table for cards, on narrow screens. */
 export {

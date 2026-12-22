@@ -13,7 +13,7 @@ import { cn } from '../../utils';
  *   display    — hero-scale wordmark or feature headline (h1); use on splash
  *                screens and landing views where one oversized title anchors
  *                the entire composition. text-5xl, tracking-tighter.
- *   title      — the single page-level landmark per view (h1). text-3xl.
+ *   title      — the single page-level landmark per view (h1). text-2xl, text-3xl from `md`.
  *   section    — major section heading; the most common heading level (h2).
  *   subsection — secondary grouping within a section (h3).
  *   label      — compact group label, card title, or sidebar header (h4).
@@ -35,7 +35,7 @@ const headingVariants = cva('font-sans tracking-tight', {
        */
       display: 'text-5xl font-semibold leading-none tracking-[-0.04em]',
       /** Page-level title — reserved for a single landmark per view. */
-      title: 'text-3xl font-semibold leading-tight tracking-[-0.03em]',
+      title: 'text-2xl md:text-3xl font-semibold leading-tight tracking-[-0.03em]',
       /** Major section heading — the most common heading level. */
       section: 'text-2xl font-semibold leading-tight tracking-[-0.01em]',
       /** Secondary grouping within a section. */

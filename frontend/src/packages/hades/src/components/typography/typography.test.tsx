@@ -9,7 +9,7 @@ import { Heading, Text, Code } from './typography';
 // it.each gives us a real contract on CVA output AND the tag-dispatch logic.
 const HEADING_VARIANT = [
   ['display', 'h1', 'text-5xl'],
-  ['title', 'h1', 'text-3xl'],
+  ['title', 'h1', 'md:text-3xl'],
   ['section', 'h2', 'text-2xl'],
   ['subsection', 'h3', 'text-xl'],
   ['label', 'h4', 'text-base'],
