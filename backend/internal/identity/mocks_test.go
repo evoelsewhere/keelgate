@@ -85,6 +85,22 @@ func (m *mockSessionRepository) CreateSession(_ context.Context, s *Session) err
 	return nil
 }
 
+// RenewSession writes nothing when createErr is set, as the transaction does.
+func (m *mockSessionRepository) RenewSession(ctx context.Context, next *Session, nextRefresh, used *RefreshToken, at time.Time) error {
+	if m.createErr != nil {
+		return m.createErr
+	}
+	if m.refresh != nil {
+		if err := m.refresh.RevokeRefreshToken(ctx, used.ID, at); err != nil {
+			return err
+		}
+		if err := m.refresh.CreateRefreshToken(ctx, nextRefresh); err != nil {
+			return err
+		}
+	}
+	return m.CreateSession(ctx, next)
+}
+
 func (m *mockSessionRepository) StartSession(ctx context.Context, s *Session, rt *RefreshToken) error {
 	if err := m.CreateSession(ctx, s); err != nil {
 		return err
@@ -248,7 +264,8 @@ func (m *mockJTIBlocklistRepository) BlockJTI(_ context.Context, jti string, _ t
 // ── mockAuthCodeRepository ────────────────────────────────────────────────────
 
 type mockAuthCodeRepository struct {
-	codes map[string]AuthCode
+	codes    map[string]AuthCode
+	storeErr error
 }
 
 func newMockAuthCodeRepo() *mockAuthCodeRepository {
@@ -256,6 +273,9 @@ func newMockAuthCodeRepo() *mockAuthCodeRepository {
 }
 
 func (m *mockAuthCodeRepository) Store(_ context.Context, code string, data AuthCode, _ time.Duration) error {
+	if m.storeErr != nil {
+		return m.storeErr
+	}
 	m.codes[code] = data
 	return nil
 }
@@ -349,23 +369,24 @@ func (m *mockPATRepository) GetByID(_ context.Context, tenantID, userID, id stri
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.pats[id]
-	if !ok || p.TenantID != tenantID || p.UserID != userID {
+	if !ok || p.TenantID != tenantID || p.UserID != userID || p.RevokedAt != nil {
 		return nil, ErrPATNotFound
 	}
 	cp := *p
 	return &cp, nil
 }
 
-func (m *mockPATRepository) UpdateScopes(_ context.Context, tenantID, userID, id string, scopes []string, grantID string) error {
+func (m *mockPATRepository) UpdateScopes(_ context.Context, tenantID, userID, id string, scopes []string, grantID string) (*string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.pats[id]
 	if !ok || p.TenantID != tenantID || p.UserID != userID || p.RevokedAt != nil {
-		return ErrPATNotFound
+		return nil, ErrPATNotFound
 	}
+	replaced := p.GrantID
 	p.Scopes = scopes
 	p.GrantID = &grantID
-	return nil
+	return replaced, nil
 }
 
 func (m *mockPATRepository) Revoke(_ context.Context, tenantID, userID, id string, revokedAt time.Time) error {

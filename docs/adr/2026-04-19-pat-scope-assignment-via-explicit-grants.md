@@ -384,4 +384,12 @@ Option 2 is lower friction for existing users and is the recommended path. The m
 
 **Why does scope loss not force-remove PAT grants?** Role changes are invisible to the platform — OIDC roles arrive only in session JWTs, and there is no role-change event stream. The platform cannot act on events it cannot observe. Operational mitigation (PAT revocation on offboarding) is the correct layer for this concern, consistent with industry practice for all long-lived machine credentials.
 
-**Last Updated:** 2026-04-17
+## Amendment 1 (2026-12-22): A scope edit and a revocation never leave extra access
+
+This replaces the order of the PAT Scope Update and of the PAT Revocation Changes.
+
+A scope edit deletes the token's grant, creates the new one, and stores it. The store locks the row and returns the grant that the row held. When that is not the one the edit deleted, a second edit ran in between, and its grant is deleted too. When the delete fails, the token keeps its earlier scopes. When a later step fails, the token has no scopes until the edit is repeated. Both answer 503.
+
+A revocation deletes the grant before it marks the token as revoked, and reports success only when the grant is gone: see the amendment to [personal access tokens](2026-04-02-personal-access-tokens.md).
+
+**Last Updated:** 2026-12-22 (Amendment 1: a scope edit and a revocation never leave extra access)

@@ -32,8 +32,10 @@ type PATRepository interface {
 	// within a tenant. IDs not found in the table are simply omitted.
 	GetOwnersByIDs(ctx context.Context, tenantID string, ids []string) (map[string]PATOwnerInfo, error)
 
-	// UpdateScopes replaces the scopes and grant_id on an existing PAT.
-	UpdateScopes(ctx context.Context, tenantID, userID, id string, scopes []string, grantID string) error
+	// UpdateScopes replaces the scopes and grant_id on an existing PAT. It
+	// returns the grant_id the row held under its lock, so that a caller sees an
+	// edit that ran since it read the PAT.
+	UpdateScopes(ctx context.Context, tenantID, userID, id string, scopes []string, grantID string) (replaced *string, err error)
 
 	// Revoke marks a PAT as revoked. Returns ErrPATNotFound if the PAT does not
 	// exist or belongs to a different user (prevents cross-user information leakage).
@@ -172,16 +174,18 @@ func (r *postgresPATRepository) GetOwnersByIDs(ctx context.Context, tenantID str
 	return owners, nil
 }
 
-func (r *postgresPATRepository) UpdateScopes(ctx context.Context, tenantID, userID, id string, scopes []string, grantID string) error {
+func (r *postgresPATRepository) UpdateScopes(ctx context.Context, tenantID, userID, id string, scopes []string, grantID string) (*string, error) {
 	scopesJSON, err := json.Marshal(scopes)
 	if err != nil {
-		return fmt.Errorf("marshal scopes: %w", err)
+		return nil, fmt.Errorf("marshal scopes: %w", err)
 	}
-	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+	var replaced *string
+	txErr := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		before, err := r.lockLive(ctx, tenantID, userID, id)
 		if err != nil {
 			return err
 		}
+		replaced = before.GrantID
 		if _, err := r.pool.Exec(ctx, `
 			UPDATE user_pat_tokens
 			SET    scopes   = $1,
@@ -198,6 +202,10 @@ func (r *postgresPATRepository) UpdateScopes(ctx context.Context, tenantID, user
 		}
 		return events.Publish(ctx, r.pool, patEvent(events.PATUpdated, &after, changed))
 	})
+	if txErr != nil {
+		return nil, txErr
+	}
+	return replaced, nil
 }
 
 // lockLive reads an unrevoked PAT of the user and locks it until the transaction ends.

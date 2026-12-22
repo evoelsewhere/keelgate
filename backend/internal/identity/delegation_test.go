@@ -33,6 +33,8 @@ type mockDelegationRepository struct {
 	mu        sync.Mutex
 	byJTI     map[string]*DelegationIssuance
 	createErr error
+	// revokeByPATErr fails RevokeByPAT.
+	revokeByPATErr error
 }
 
 func newMockDelegationRepo() *mockDelegationRepository {
@@ -88,13 +90,21 @@ func (m *mockDelegationRepository) Revoke(_ context.Context, jti string, revoked
 	return nil
 }
 
-func (m *mockDelegationRepository) RevokeByPAT(_ context.Context, patID string, revokedAt time.Time) ([]string, error) {
+func (m *mockDelegationRepository) RevokeByPAT(_ context.Context, patID string, revokedAt, since time.Time) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.revokeByPATErr != nil {
+		return nil, m.revokeByPATErr
+	}
 	var jtis []string
 	for _, d := range m.byJTI {
-		if d.DelegatorPATID != nil && *d.DelegatorPATID == patID && d.RevokedAt == nil {
+		if d.DelegatorPATID == nil || *d.DelegatorPATID != patID {
+			continue
+		}
+		if d.RevokedAt == nil {
 			d.RevokedAt = &revokedAt
+		}
+		if !d.RevokedAt.Before(since) {
 			jtis = append(jtis, d.JTI)
 		}
 	}

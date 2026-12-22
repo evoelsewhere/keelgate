@@ -433,4 +433,15 @@ Existing `HUMAN` and `AGENT` tokens continue to work at all endpoints they curre
 
 **PAT guard on PAT management endpoints:** PATs cannot be used to create, list, or revoke other PATs. This prevents a compromised PAT from being used to extend its own lifetime or pivot to new credentials. The guard is enforced at the handler level by checking `PrincipalType != PAT` before processing any management request.
 
-**Last Updated:** 2026-04-01
+## Amendment 1 (2026-12-22): Revocation closes access before it records it
+
+This replaces the order of the Revocation Flow. A revocation takes these steps, and any failure ends the attempt:
+
+1. Add the token's ID to the blocklist.
+2. Revoke the delegations that the token minted, and block their IDs, those revoked by an earlier attempt included.
+3. Delete the token's policy grant. A grant that is gone already counts as deleted.
+4. Set `revoked_at`.
+
+A failed attempt answers 503 and leaves the token in the list as active, so it can be repeated. A success means that the token and its delegations are blocked and the grant is gone. The steps do not stop when the client leaves, and have 15 seconds.
+
+**Last Updated:** 2026-12-22 (Amendment 1: revocation closes access before it records it)

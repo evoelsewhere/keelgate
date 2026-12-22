@@ -190,6 +190,9 @@ func (c *Controller) handleUpdatePATScopes(w http.ResponseWriter, r *http.Reques
 		case errors.As(err, &scopeErr):
 			api.ErrorResponse(ctx, w, c.logger,
 				api.ForbiddenError(api.ErrCodeForbidden, scopeErr.Error(), map[string]any{"scopes": scopeErr.Scopes}), nil)
+		case errors.Is(err, ErrPATUpdateFailed):
+			api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(api.ErrCodeServiceUnavailable,
+				"the scopes could not be changed; try again", nil), err)
 		default:
 			api.ErrorResponse(ctx, w, c.logger,
 				api.InternalError(api.ErrCodeInternalError, "failed to update PAT scopes", nil), err)
@@ -228,6 +231,11 @@ func (c *Controller) handleRevokePAT(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, ErrPATNotFound) {
 			api.ErrorResponse(ctx, w, c.logger,
 				api.NotFoundError(api.ErrCodeResourceNotFound, "PAT not found", nil), nil)
+			return
+		}
+		if errors.Is(err, ErrPATRevokeFailed) {
+			api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(api.ErrCodeServiceUnavailable,
+				"the token could not be revoked; try again", nil), err)
 			return
 		}
 		api.ErrorResponse(ctx, w, c.logger,

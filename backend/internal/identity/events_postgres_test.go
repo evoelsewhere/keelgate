@@ -72,7 +72,7 @@ func TestPostgres_IdentityEvents(t *testing.T) {
 		if err := pats.CreatePAT(ctx, pat, "token-hash-"+uuid.NewString()); err != nil {
 			t.Fatalf("CreatePAT: %v", err)
 		}
-		if err := pats.UpdateScopes(ctx, tenant, principal, pat.ID, []string{"agents:read", "runs:read"}, "grant-2"); err != nil {
+		if _, err := pats.UpdateScopes(ctx, tenant, principal, pat.ID, []string{"agents:read", "runs:read"}, "grant-2"); err != nil {
 			t.Fatalf("UpdateScopes: %v", err)
 		}
 		if err := pats.Revoke(ctx, tenant, principal, pat.ID, now); err != nil {
@@ -165,7 +165,7 @@ func TestPostgres_PATRefusedOrUnchangedWriteRecordsNothing(t *testing.T) {
 		t.Fatal("CreatePAT with a taken id succeeded")
 	}
 	// The same scopes and grant change nothing and record nothing.
-	if err := pats.UpdateScopes(ctx, tenant, principal, pat.ID, pat.Scopes, *pat.GrantID); err != nil {
+	if _, err := pats.UpdateScopes(ctx, tenant, principal, pat.ID, pat.Scopes, *pat.GrantID); err != nil {
 		t.Fatalf("UpdateScopes: %v", err)
 	}
 	var n int

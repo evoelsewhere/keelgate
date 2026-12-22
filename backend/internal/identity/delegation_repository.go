@@ -38,11 +38,11 @@ type DelegationRepository interface {
 	// no active record with the JTI exists (already revoked or never issued).
 	Revoke(ctx context.Context, jti string, revokedAt time.Time) error
 
-	// RevokeByPAT tombstones every active issuance minted with the given PAT and
-	// returns their JTIs, so revoking a PAT cascades to the delegations it
-	// minted (the caller blocklists the returned JTIs). Returns an empty slice
-	// when the PAT minted no live delegations.
-	RevokeByPAT(ctx context.Context, patID string, revokedAt time.Time) ([]string, error)
+	// RevokeByPAT tombstones every active issuance minted with the given PAT, so
+	// revoking a PAT cascades to the delegations it minted. It returns the JTIs
+	// of all of the PAT's issuances revoked at or after since, those tombstoned
+	// by an earlier attempt included, for the caller to blocklist.
+	RevokeByPAT(ctx context.Context, patID string, revokedAt, since time.Time) ([]string, error)
 
 	// ListActiveByDelegator returns the active issuances a principal has minted
 	// within a tenant, newest first.
@@ -131,14 +131,23 @@ func (r *postgresDelegationRepository) Revoke(ctx context.Context, jti string, r
 	return nil
 }
 
-func (r *postgresDelegationRepository) RevokeByPAT(ctx context.Context, patID string, revokedAt time.Time) ([]string, error) {
+func (r *postgresDelegationRepository) RevokeByPAT(ctx context.Context, patID string, revokedAt, since time.Time) ([]string, error) {
+	// The SELECT sees the table as it was before the UPDATE, so the two parts of
+	// the UNION do not overlap.
 	rows, err := r.pool.Query(ctx, `
-		UPDATE delegation_issuances
-		SET    revoked_at = $1
+		WITH now_revoked AS (
+			UPDATE delegation_issuances
+			SET    revoked_at = $1
+			WHERE  delegator_pat_id = $2
+			  AND  revoked_at IS NULL
+			RETURNING jti
+		)
+		SELECT jti FROM now_revoked
+		UNION
+		SELECT jti FROM delegation_issuances
 		WHERE  delegator_pat_id = $2
-		  AND  revoked_at IS NULL
-		RETURNING jti
-	`, revokedAt, patID)
+		  AND  revoked_at >= $3
+	`, revokedAt, patID, since)
 	if err != nil {
 		return nil, fmt.Errorf("revoke delegation issuances by PAT: %w", err)
 	}
@@ -257,7 +266,7 @@ func (noopDelegationRepository) Revoke(context.Context, string, time.Time) error
 	return ErrDelegationNotFound
 }
 
-func (noopDelegationRepository) RevokeByPAT(context.Context, string, time.Time) ([]string, error) {
+func (noopDelegationRepository) RevokeByPAT(context.Context, string, time.Time, time.Time) ([]string, error) {
 	return nil, nil
 }
 

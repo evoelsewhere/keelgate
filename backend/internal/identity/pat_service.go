@@ -17,6 +17,9 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
+// patWriteTimeout bounds a revocation or a scope edit, which outlive the request.
+const patWriteTimeout = 15 * time.Second
+
 // CreatePAT issues a new Personal Access Token for the authenticated user.
 // The requested scopes are validated against the user's current effective scopes.
 // A corresponding policy grant is created as part of PAT issuance, but this is
@@ -214,45 +217,13 @@ func (s *Service) UpdatePATScopes(ctx context.Context, tenantID, userID, patID s
 		return err
 	}
 
-	// Create new grant first, then persist the PAT update, then remove old grant.
-	// This ordering ensures the PAT is never left without a valid grant:
-	//   - If CreateGrant fails:    old grant still active, no change.
-	//   - If UpdateScopes fails:   new grant is cleaned up, old grant still referenced.
-	//   - If old grant deletion fails: it becomes an inert orphan — the PAT now
-	//     references the new grant so no live token can exercise the old grant.
-	newGrantID, err := s.policyClient.CreateGrant(ctx, tenantID, string(token.PrincipalTypePAT), patID, req.Scopes, nil, false)
-	if err != nil {
-		observability.RecordFailure(span, err, errSpanCreateNewGrantFailed)
-		return fmt.Errorf("create new PAT grant: %w", err)
-	}
+	// A client that leaves must not stop the edit halfway.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), patWriteTimeout)
+	defer cancel()
 
-	oldGrantID := pat.GrantID
-
-	if err := s.pats.UpdateScopes(ctx, tenantID, userID, patID, req.Scopes, newGrantID); err != nil {
-		// DB update failed — clean up the new grant; old grant remains active.
-		if delErr := s.policyClient.DeleteGrant(ctx, newGrantID); delErr != nil {
-			span.RecordError(delErr)
-			s.logger.Error(ctx, "PAT scope update failed and new grant cleanup failed",
-				logging.Field{Key: "pat.id", Value: patID},
-				logging.Field{Key: "grant_id", Value: newGrantID},
-				logging.Field{Key: "error", Value: delErr.Error()},
-			)
-		}
+	if err := s.replacePATGrant(ctx, pat, req.Scopes); err != nil {
 		observability.RecordFailure(span, err, ErrPATUpdateFailed)
-		return fmt.Errorf("update PAT scopes: %w", err)
-	}
-
-	// PAT now references newGrantID. Remove the old grant — best-effort; failure
-	// leaves an inert orphan (no live token can exercise it).
-	if oldGrantID != nil {
-		if delErr := s.policyClient.DeleteGrant(ctx, *oldGrantID); delErr != nil && !errors.Is(delErr, policyclient.ErrGrantNotFound) {
-			span.RecordError(delErr)
-			s.logger.Error(ctx, "failed to delete old PAT grant after scope update",
-				logging.Field{Key: "pat.id", Value: patID},
-				logging.Field{Key: "grant_id", Value: *oldGrantID},
-				logging.Field{Key: "error", Value: delErr.Error()},
-			)
-		}
+		return fmt.Errorf("%w: %w", ErrPATUpdateFailed, err)
 	}
 
 	span.SetStatus(codes.Ok, "PAT scopes updated")
@@ -264,9 +235,82 @@ func (s *Service) UpdatePATScopes(ctx context.Context, tenantID, userID, patID s
 	return nil
 }
 
+// replacePATGrant gives pat one grant of scopes. It deletes the earlier grant
+// before it creates the new one, so that a failure leaves the token with less
+// access, never with more: none, until the edit is repeated.
+func (s *Service) replacePATGrant(ctx context.Context, pat *PAT, scopes []string) error {
+	if pat.GrantID != nil {
+		if err := s.deletePATGrant(ctx, *pat.GrantID); err != nil {
+			return err
+		}
+	}
+	grantID, err := s.policyClient.CreateGrant(ctx, pat.TenantID, string(token.PrincipalTypePAT), pat.ID, scopes, nil, false)
+	if err != nil {
+		return fmt.Errorf("create PAT grant: %w", err)
+	}
+	replaced, err := s.pats.UpdateScopes(ctx, pat.TenantID, pat.UserID, pat.ID, scopes, grantID)
+	if err != nil {
+		if delErr := s.deletePATGrant(ctx, grantID); delErr != nil {
+			s.logger.Error(ctx, "PAT scope update failed and new grant cleanup failed",
+				logging.Field{Key: "pat.id", Value: pat.ID},
+				logging.Field{Key: "error", Value: delErr.Error()},
+			)
+		}
+		return fmt.Errorf("update PAT scopes: %w", err)
+	}
+	// The row held another grant than the one read above: a second edit stored
+	// its own in between.
+	if replaced != nil && (pat.GrantID == nil || *replaced != *pat.GrantID) {
+		return s.deletePATGrant(ctx, *replaced)
+	}
+	return nil
+}
+
+// deletePATGrant deletes a PAT's grant. One that is gone already counts as deleted.
+func (s *Service) deletePATGrant(ctx context.Context, grantID string) error {
+	err := s.policyClient.DeleteGrant(ctx, grantID)
+	if err != nil && !errors.Is(err, policyclient.ErrGrantNotFound) {
+		return fmt.Errorf("delete PAT grant %s: %w", grantID, err)
+	}
+	return nil
+}
+
+// closePAT ends the access of pat: it blocks the token and the delegations it
+// minted, and deletes its grant. Each step can be repeated.
+func (s *Service) closePAT(ctx context.Context, pat *PAT, now time.Time) error {
+	if remaining := pat.ExpiresAt.Sub(now); remaining > 0 {
+		if err := s.blocklist.BlockJTI(ctx, pat.JTI, remaining); err != nil {
+			return fmt.Errorf("block the token: %w", err)
+		}
+	}
+	// A PAT is the person's credential, so revoking it revokes the delegated
+	// authority it spawned (delegated-agent-identity ADR, Decision 3). The
+	// blocklist rejects tokens already released, for as long as one can live.
+	ttl := s.delegationTokenTTL()
+	jtis, err := s.delegations.RevokeByPAT(ctx, pat.ID, now, now.Add(-ttl))
+	if err != nil {
+		return fmt.Errorf("revoke the delegations: %w", err)
+	}
+	for _, jti := range jtis {
+		if err := s.blocklist.BlockJTI(ctx, jti, ttl); err != nil {
+			return fmt.Errorf("block a delegation: %w", err)
+		}
+	}
+	if pat.GrantID == nil {
+		return nil
+	}
+	return s.deletePATGrant(ctx, *pat.GrantID)
+}
+
 // RevokePAT revokes a PAT by ID, scoped to the owning user.
 // Returns ErrPATNotFound if the PAT does not exist or belongs to a different user.
+// It ends the token's access before it marks the row: any failure is
+// ErrPATRevokeFailed and leaves a PAT that can be revoked again.
 func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string) error {
+	// A client that leaves must not stop the revocation halfway.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), patWriteTimeout)
+	defer cancel()
+
 	ctx, span := s.tracer.Start(ctx, "identity.RevokePAT",
 		trace.WithAttributes(
 			observability.PrincipalIDKey.String(userID),
@@ -276,63 +320,20 @@ func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string)
 	defer span.End()
 
 	pat, err := s.pats.GetByID(ctx, tenantID, userID, patID)
-	if err != nil {
+	if errors.Is(err, ErrPATNotFound) {
 		observability.RecordFailure(span, err, ErrPATNotFound)
 		return fmt.Errorf("get PAT for revocation: %w", err)
 	}
-
 	now := time.Now().UTC()
-	if err := s.pats.Revoke(ctx, tenantID, userID, patID, now); err != nil {
+	if err == nil {
+		err = s.closePAT(ctx, pat, now)
+	}
+	if err == nil {
+		err = s.pats.Revoke(ctx, tenantID, userID, patID, now)
+	}
+	if err != nil {
 		observability.RecordFailure(span, err, ErrPATRevokeFailed)
-		return fmt.Errorf("revoke PAT: %w", err)
-	}
-
-	// Add JTI to the Redis blocklist for fast rejection on in-flight requests.
-	remaining := pat.ExpiresAt.Sub(now)
-	if remaining > 0 {
-		if err := s.blocklist.BlockJTI(ctx, pat.JTI, remaining); err != nil {
-			s.logger.Error(ctx, "failed to blocklist revoked PAT JTI",
-				logging.Field{Key: "pat.id", Value: patID},
-				logging.Field{Key: "jti", Value: pat.JTI},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-		}
-	}
-
-	// Cascade to delegations this PAT minted: a PAT is the person's credential,
-	// so revoking it must revoke the delegated authority it spawned
-	// (delegated-agent-identity ADR, Decision 3). Tombstone those issuances and
-	// blocklist their JTIs for the delegation TTL so already-released tokens are
-	// rejected before natural expiry. Best-effort: a failure here does not fail
-	// the PAT revocation, whose own JTI is already blocklisted above.
-	if jtis, delErr := s.delegations.RevokeByPAT(ctx, patID, now); delErr != nil {
-		s.logger.Error(ctx, "failed to revoke delegations minted by revoked PAT",
-			logging.Field{Key: "pat.id", Value: patID},
-			logging.Field{Key: "error", Value: delErr.Error()},
-		)
-	} else {
-		for _, jti := range jtis {
-			if err := s.blocklist.BlockJTI(ctx, jti, s.delegationTokenTTL()); err != nil {
-				s.logger.Error(ctx, "failed to blocklist delegation JTI on PAT revocation",
-					logging.Field{Key: "pat.id", Value: patID},
-					logging.Field{Key: "jti", Value: jti},
-					logging.Field{Key: "error", Value: err.Error()},
-				)
-			}
-		}
-	}
-
-	// Delete the policy grant. JTI blocklisting is the primary revocation
-	// mechanism (already effective above); grant deletion is a cleanup step
-	// that keeps the policy dashboard accurate.
-	if pat.GrantID != nil {
-		if err := s.policyClient.DeleteGrant(ctx, *pat.GrantID); err != nil && !errors.Is(err, policyclient.ErrGrantNotFound) {
-			s.logger.Error(ctx, "failed to delete PAT grant on revocation",
-				logging.Field{Key: "pat.id", Value: patID},
-				logging.Field{Key: "grant_id", Value: *pat.GrantID},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-		}
+		return fmt.Errorf("%w: %w", ErrPATRevokeFailed, err)
 	}
 
 	span.SetStatus(codes.Ok, "PAT revoked")
