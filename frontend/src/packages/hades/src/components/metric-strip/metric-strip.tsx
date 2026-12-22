@@ -10,7 +10,7 @@ export interface Metric {
   id: string;
   label: string;
   value: React.ReactNode;
-  /** One line under the value, such as a breakdown: "38 triggered, 8 manual". */
+  /** A short note under the value, such as "38 triggered, 8 manual". Two lines at most. */
   hint?: React.ReactNode;
   /** Draws a status dot before the hint. */
   tone?: 'healthy' | 'degraded' | 'error';
@@ -91,13 +91,18 @@ function Parts({ metric, loading, list }: PartProps & { list: boolean }) {
       </Detail>
       {hint !== undefined && (
         <Detail
-          className="m-0 flex h-5 min-w-0 items-center gap-1.5 text-[13px] leading-5 text-subtle"
+          className="m-0 flex min-h-5 min-w-0 items-start gap-1.5 text-[13px] leading-5 text-subtle"
           {...(!loading && typeof hint === 'string' && { title: hint })}
         >
           {!loading && (
             <>
-              {tone && <StatusDot status={tone} size="sm" aria-hidden />}
-              <span className="truncate">{hint}</span>
+              {tone && (
+                // As tall as one line, so the dot stays beside the first of two.
+                <span className="flex h-5 shrink-0 items-center">
+                  <StatusDot status={tone} size="sm" aria-hidden />
+                </span>
+              )}
+              <span className="line-clamp-2 min-w-0 break-words">{hint}</span>
             </>
           )}
         </Detail>

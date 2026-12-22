@@ -17,7 +17,7 @@ describe('MetricStrip', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('gives a truncated hint its full text as title', () => {
+  it('gives a hint that may be cut its full text as title', () => {
     render(<MetricStrip aria-label="Run figures" metrics={FIGURES} />);
     expect(screen.getByTitle('38 triggered, 8 manual')).toHaveTextContent('38 triggered, 8 manual');
   });

@@ -82,6 +82,7 @@ export const Loading: Story = {
   args: { 'aria-label': 'Run figures', metrics: FIGURES, loading: true },
 };
 
+/** A note takes two lines at most; its full text is the title. */
 export const LongText: Story = {
   args: {
     'aria-label': 'Spend figures',
@@ -90,6 +91,7 @@ export const LongText: Story = {
         id: 'spend',
         label: 'Estimated spend across every agent and team',
         value: '$1,284,930.55',
+        tone: 'degraded',
         hint: 'Of which platform-dependency-upgrade-and-database-migration spent the most',
       },
       { id: 'tokens', label: 'Tokens', value: '12,409,882,114', hint: 'No usage recorded' },
