@@ -160,15 +160,7 @@ func (d *Driver) provisionSandbox(ctx context.Context, req SandboxRequest) (Sand
 
 // launchSandbox creates the run's sandbox beside its session-manager and waits for it to serve.
 func (d *Driver) launchSandbox(ctx context.Context, req SandboxRequest, hostInfo ContainerInfo) (SandboxResult, error) {
-	if err := d.prepareDirs(ctx, req, hostInfo.Name); err != nil {
-		return SandboxResult{}, err
-	}
-	spec := d.sandboxSpec(req, hostInfo.Name)
-	rec, err := d.launch(ctx, launchPlan{
-		kind: KindSandbox, tenantID: req.TenantID, agentTypeID: req.AgentTypeID, runID: req.RunID, spec: spec,
-		volumes: []string{SandboxVolume(req.RunID)}, volumeSize: req.Disk, volumeLabel: map[string]string{LabelManaged: "true", LabelTenant: req.TenantID, LabelRun: req.RunID},
-		port: req.Port,
-	})
+	rec, err := d.createSandbox(ctx, req, hostInfo)
 	if err != nil {
 		return SandboxResult{}, err
 	}
@@ -185,6 +177,21 @@ func (d *Driver) launchSandbox(ctx context.Context, req SandboxRequest, hostInfo
 		return SandboxResult{}, fmt.Errorf("inspect sandbox %s: %w", rec.ID, err)
 	}
 	return d.sandboxResult(live, req, true)
+}
+
+// createSandbox creates the directories the sandbox mounts and then its container, on the run's volume.
+func (d *Driver) createSandbox(ctx context.Context, req SandboxRequest, hostInfo ContainerInfo) (Record, error) {
+	// Held from before prepareDirs creates the volume until the sandbox's container mounts it.
+	d.volumeUse.RLock()
+	defer d.volumeUse.RUnlock()
+	if err := d.prepareDirs(ctx, req, hostInfo.Name); err != nil {
+		return Record{}, err
+	}
+	return d.launch(ctx, launchPlan{
+		kind: KindSandbox, tenantID: req.TenantID, agentTypeID: req.AgentTypeID, runID: req.RunID, spec: d.sandboxSpec(req, hostInfo.Name),
+		volumes: []string{SandboxVolume(req.RunID)}, volumeSize: req.Disk, volumeLabel: map[string]string{LabelManaged: "true", LabelTenant: req.TenantID, LabelRun: req.RunID},
+		port: req.Port,
+	})
 }
 
 // reuseSandbox returns a live sandbox of the run after it checks its environment and waits for it to serve.

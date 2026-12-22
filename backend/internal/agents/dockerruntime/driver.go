@@ -54,6 +54,8 @@ type Driver struct {
 
 	// probe reports whether something accepts a connection at addr:port. Tests replace it.
 	probe func(ctx context.Context, addr netip.Addr, port int) bool
+	// now is the clock of the volume sweep. Tests replace it.
+	now func() time.Time
 
 	// mu guards the maps below. netMu serializes tenant network creation and budgetMu the budget check
 	// together with container creation.
@@ -68,6 +70,13 @@ type Driver struct {
 	readyAt  map[string]time.Time
 	// removals holds the instances this process decided to remove and has not removed, by id.
 	removals map[string]removal
+	// unusedSince is when the volume sweep first saw each managed volume that no container mounts, and
+	// volumesListed when it last looked.
+	unusedSince   map[string]time.Time
+	volumesListed time.Time
+	// volumeUse is read-locked by a launch from before it creates a volume until the container that mounts it exists.
+	// The volume sweep only TryLocks it. Nothing waits for the write lock, so a launch may read-lock it twice.
+	volumeUse sync.RWMutex
 	// pulls holds the background pulls that wait or run, by image reference.
 	pulls map[string]*pull
 	// pullSlot holds a value while a background pull runs, so they run one after the other.
@@ -95,7 +104,7 @@ func New(engine Engine, reg Registry, cfg Config, logger logging.Logger) (*Drive
 		engine: engine, reg: reg, cfg: cfg, logger: logger, probe: dialProbe,
 		nets: map[string]Network{}, locks: map[string]*sync.Mutex{}, busy: map[string]bool{},
 		waits: map[string]int32{}, filling: map[string]bool{}, readyAt: map[string]time.Time{},
-		pulls: map[string]*pull{}, pullSlot: make(chan struct{}, 1), removals: map[string]removal{},
+		pulls: map[string]*pull{}, pullSlot: make(chan struct{}, 1), removals: map[string]removal{}, now: time.Now,
 	}, nil
 }
 
@@ -170,6 +179,9 @@ func (d *Driver) launch(ctx context.Context, p launchPlan) (Record, error) {
 		observability.RecordFailure(span, err, errSpanLaunch)
 		return Record{}, fmt.Errorf("image %s: %w", p.spec.Image, err)
 	}
+	// Until the container exists nothing mounts the volumes: no sweep runs meanwhile.
+	d.volumeUse.RLock()
+	defer d.volumeUse.RUnlock()
 	for _, v := range p.volumes {
 		if err = d.ensureVolume(ctx, v, p.volumeLabel, p.volumeSize); err != nil {
 			observability.RecordFailure(span, err, errSpanLaunch)
@@ -293,9 +305,14 @@ func (d *Driver) MemoryInUse(ctx context.Context) (used, budget int64, err error
 func (d *Driver) dropVolumes(ctx context.Context, volumes []string) {
 	ctx = context.WithoutCancel(ctx)
 	for _, v := range volumes {
-		if err := d.engine.RemoveVolume(ctx, v); err != nil && !errors.Is(err, ErrNotFound) {
-			d.logger.Warn(ctx, "remove volume failed", logging.Field{Key: "volume", Value: v}, logging.Field{Key: "error", Value: err.Error()})
-		}
+		d.dropVolume(ctx, v)
+	}
+}
+
+// dropVolume removes the volume. A failure is logged, and the volume sweep tries again.
+func (d *Driver) dropVolume(ctx context.Context, v string) {
+	if err := d.engine.RemoveVolume(ctx, v); err != nil && !errors.Is(err, ErrNotFound) {
+		d.logger.Warn(ctx, "remove volume failed", logging.Field{Key: "volume", Value: v}, logging.Field{Key: "error", Value: err.Error()})
 	}
 }
 

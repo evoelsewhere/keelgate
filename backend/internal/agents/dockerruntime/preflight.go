@@ -309,6 +309,17 @@ func (d *Driver) removePreflightNetworks(ctx context.Context) {
 	}
 }
 
+// mountedVolumes are the volumes the containers mount.
+func mountedVolumes(infos []ContainerInfo) map[string]bool {
+	used := map[string]bool{}
+	for _, c := range infos {
+		for _, m := range c.Mounts {
+			used[m.Volume] = true
+		}
+	}
+	return used
+}
+
 // removeOrphanVolumes removes the managed volumes that no container mounts.
 func (d *Driver) removeOrphanVolumes(ctx context.Context, infos []ContainerInfo) {
 	lister, ok := d.engine.(VolumeLister)
@@ -319,12 +330,7 @@ func (d *Driver) removeOrphanVolumes(ctx context.Context, infos []ContainerInfo)
 	if err != nil {
 		return
 	}
-	used := map[string]bool{}
-	for _, c := range infos {
-		for _, m := range c.Mounts {
-			used[m.Volume] = true
-		}
-	}
+	used := mountedVolumes(infos)
 	for _, v := range vols {
 		if !used[v] {
 			d.dropVolumes(ctx, []string{v})
