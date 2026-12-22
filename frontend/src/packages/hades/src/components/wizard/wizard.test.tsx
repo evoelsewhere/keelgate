@@ -209,6 +209,47 @@ describe('Wizard.Success', () => {
   });
 });
 
+describe('Wizard hint in the footer', () => {
+  const ui = (props: HintProps) => (
+    <Wizard
+      open
+      onClose={() => {}}
+      icon="rocket"
+      title="Demo"
+      footer={<Wizard.Footer step={0} totalSteps={2} onNext={() => {}} nextDisabled />}
+      {...props}
+    >
+      <Wizard.Step>
+        <p>Form</p>
+      </Wizard.Step>
+    </Wizard>
+  );
+  const footerHint = () => document.querySelector('[data-slot="wizard-footer-hint"]');
+  const next = () => screen.getByRole('button', { name: 'Continue' });
+
+  it('puts an error beside Continue and describes the button with it', () => {
+    render(ui({ hint: 'Give the trigger a name.' }));
+    expect(footerHint()).toHaveTextContent('Give the trigger a name.');
+    expect(footerHint()?.closest('[data-slot="wizard-footer"]')).not.toBeNull();
+    expect(screen.getByRole('alert')).toBe(footerHint());
+    expect(next()).toHaveAccessibleDescription('Give the trigger a name.');
+    expect(slot()).toHaveAttribute('data-state', 'closed');
+  });
+
+  it('leaves a warning above the step, and does not describe the button with it', () => {
+    render(ui({ hint: 'This image is large.', hintVariant: 'warning' }));
+    expect(footerHint()).toBeNull();
+    expect(slot()).toHaveAttribute('data-state', 'open');
+    expect(next()).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('draws nothing when there is no hint', () => {
+    render(ui({}));
+    expect(footerHint()).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
 describe('Wizard step line on narrow screens', () => {
   const STEPS = [
     { id: 'a', title: 'Details', sub: 'Name it' },
@@ -253,6 +294,14 @@ describe('Wizard step line on narrow screens', () => {
     fireEvent.click(items[0]!);
     expect(onGoTo).toHaveBeenCalledWith(0);
     expect(screen.queryByRole('dialog', { name: 'Visited steps' })).toBeNull();
+  });
+
+  it('keeps a long step name inside the screen', () => {
+    const long = 'Sandbox image, size and the network it may reach from a run';
+    open([STEPS[0]!, { id: 'b', title: long, sub: 'Pick an image' }, STEPS[2]!]);
+    const list = openList();
+    expect(list.className).toContain('max-w-[calc(100vw-2rem)]');
+    expect(within(list).getByText(`2. ${long}`).className).toContain('truncate');
   });
 
   it('closes only the list on Escape, not the wizard', () => {
