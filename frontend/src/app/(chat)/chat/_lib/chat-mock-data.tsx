@@ -6,7 +6,7 @@
 import type { Decorator } from '@storybook/react';
 import type { AgentType, RunSource, RunWithAttribution } from '@keelgate/shared/api';
 import { PermissionsProvider } from '@keelgate/app/(dashboard)/_components/permissions-provider';
-import { mockApi } from '@keelgate/storybook/mock-api';
+import { mockApi, type MockRoutes } from '@keelgate/storybook/mock-api';
 import { mockEventSource, type MockStreamEvent } from '@keelgate/storybook/mock-event-source';
 import type { MockRun } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_lib/run-page-mock-data';
 
@@ -87,6 +87,16 @@ function agentType([name, description, mode]: Spec, canRun: boolean): AgentType 
     can_run: canRun,
   };
 }
+
+/** The answer of a read or a write the platform refused. */
+export const refused = (status: number, message: string) => () =>
+  new Response(JSON.stringify({ error: message, message }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+/** An answer that never comes, so the page stays loading. */
+export const never = () => new Promise<never>(() => {});
 
 /** The tenant's agents: the usual six, or 24 with `many`. `canRun` false for a viewer who may start none. */
 export const agentsOf = ({ many = false, canRun = true } = {}): AgentType[] =>
@@ -231,11 +241,16 @@ export function chatStory({
   history = HISTORY,
   run = startedRun('pending'),
   viewerName = VIEWER.name,
+  scopes = [],
+  routes = {},
 }: {
   agents?: AgentType[];
   history?: RunWithAttribution[];
   run?: MockRun;
   viewerName?: string;
+  scopes?: string[];
+  /** Routes that answer in place of the ones here, such as a failed read. */
+  routes?: MockRoutes;
 } = {}): Decorator[] {
   return [
     (Story) => (
@@ -246,7 +261,7 @@ export function chatStory({
     mockApi({
       'GET /api/auth/session': {
         user: { sub: VIEWER.id, email: 'sam@example.com', name: viewerName },
-        permissions: { scopes: [] },
+        permissions: { scopes },
         expiresAt: Math.floor(Date.now() / 1000) + 3600,
       },
       'GET /api/agents/types': { data: agents },
@@ -260,6 +275,7 @@ export function chatStory({
       'GET /api/agents/types/:slug/runs': { data: [], next_cursor: null },
       'POST /api/agents/runs/:id/messages': {},
       'POST /api/agents/runs/:id/interrupt': {},
+      ...routes,
     }),
     mockEventSource(() => run.events),
   ];

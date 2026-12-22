@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { setViewportWidth, VIEWPORT } from '@keelgate/test-utils/viewport';
 import type { RunWithAttribution } from '@keelgate/shared/api';
 import type { AgentTypeRow } from '@keelgate/app/(dashboard)/agents/_types';
 import { handedOver } from '../_lib/hand-over';
@@ -10,21 +11,32 @@ const api = vi.hoisted(() => ({
   agents: [] as AgentTypeRow[],
   agentsThrow: false,
   runs: [] as RunWithAttribution[],
+  runsError: null as string | null,
+  agentsError: null as string | null,
+  /** Holds the agent list back until the test lets it go. */
+  hold: null as Promise<void> | null,
+  scopes: [] as string[],
+  locked: false,
   start: vi.fn(),
 }));
 
 vi.mock('@keelgate/app/(dashboard)/agents/_services/agents-api', () => ({
   fetchAgentTypes: async () => {
+    if (api.hold) await api.hold;
     if (api.agentsThrow) throw new Error('unreadable body');
-    return { data: api.agents, error: null };
+    return api.agentsError
+      ? { data: [], error: api.agentsError }
+      : { data: api.agents, error: null };
   },
   fetchStartRun: (...args: unknown[]) => api.start(...args),
 }));
 vi.mock('../_hooks/use-own-runs', () => ({
-  useOwnRuns: () => ({ runs: api.runs, error: null, loaded: true }),
+  useOwnRuns: () => ({ runs: api.runs, error: api.runsError, loaded: true }),
 }));
 vi.mock('@keelgate/app/(dashboard)/_components/permissions-provider', () => ({
-  useSession: () => ({ user: { name: 'Sam Lee' }, scopes: [], loaded: true }),
+  useSession: () => ({ user: { name: 'Sam Lee' }, scopes: api.scopes, loaded: true }),
+  useHasScope: (scope: string) => api.scopes.includes(scope),
+  useTenantLocked: () => api.locked,
 }));
 const replace = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
@@ -44,13 +56,24 @@ const CODER = agent('coder', 'Coder');
 const REVIEWER = agent('reviewer', 'Reviewer');
 const LOCKED = agent('locked', 'Locked', false);
 
-const composer = () => screen.findByRole('textbox', { name: 'Describe the work' });
+const composer = () => screen.findByRole('textbox', { name: 'Describe the task' });
+/** The composer once the agent it starts is known, which the picker's button names. */
+const composerFor = async (name: string) => {
+  await screen.findByRole('button', { name: `Agent: ${name}` });
+  return composer();
+};
 
 beforeEach(() => {
   api.agents = [CODER, REVIEWER, LOCKED];
   api.runs = [];
   api.start.mockReset();
   api.agentsThrow = false;
+  api.agentsError = null;
+  api.runsError = null;
+  api.hold = null;
+  api.scopes = [];
+  api.locked = false;
+  vi.restoreAllMocks();
   replace.mockReset();
   // jsdom has no Web Animations API and no scrollIntoView, which cmdk calls on the highlight.
   HTMLElement.prototype.animate = vi.fn(() => ({ cancel() {} }) as unknown as Animation);
@@ -76,21 +99,24 @@ describe('ChatPage', () => {
   it('selects the agent of the newest run', async () => {
     api.runs = [{ id: 'r1', agent_type_id: 'at-reviewer' } as RunWithAttribution];
     render(<ChatPage />);
-    expect(await composer()).toHaveAttribute('placeholder', 'What should Reviewer work on?');
+    expect(await composerFor('Reviewer')).toHaveAttribute('placeholder', 'Describe the task');
   });
 
   it('disables the composer for an agent in the address the viewer cannot run', async () => {
     render(<ChatPage agentSlug="locked" />);
-    const field = await composer();
+    const field = await composerFor('Locked');
     expect(field).toBeDisabled();
-    expect(field).toHaveAttribute('placeholder', 'You cannot start runs of Locked');
+    expect(field).toHaveAttribute('placeholder', 'You cannot start Locked');
+    expect(
+      screen.getByText('Ask an admin for access, or choose another agent.'),
+    ).toBeInTheDocument();
   });
 
   it('starts the run and replaces the page with the run, from=chat, handing over the composer', async () => {
     api.start.mockResolvedValue({ run: { id: 'run-9' }, error: null });
     const user = userEvent.setup();
     render(<ChatPage />);
-    const field = await composer();
+    const field = await composerFor('Coder');
     await user.type(field, 'Fix the flaky test{Enter}');
 
     expect(api.start).toHaveBeenCalledWith('at-coder', { task: 'Fix the flaky test' });
@@ -108,7 +134,7 @@ describe('ChatPage', () => {
     api.start.mockResolvedValue({ run: null, error: 'Budget exhausted.' });
     const user = userEvent.setup();
     render(<ChatPage />);
-    const field = await composer();
+    const field = await composerFor('Coder');
     await user.type(field, 'Fix the flaky test{Enter}');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Budget exhausted.');
@@ -120,7 +146,7 @@ describe('ChatPage', () => {
     api.start.mockRejectedValueOnce(new Error('bad body'));
     const user = userEvent.setup();
     render(<ChatPage />);
-    await user.type(await composer(), 'Fix it{Enter}');
+    await user.type(await composerFor('Coder'), 'Fix it{Enter}');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong.');
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
@@ -129,7 +155,7 @@ describe('ChatPage', () => {
   it('adds a line with Shift+Enter', async () => {
     const user = userEvent.setup();
     render(<ChatPage />);
-    const field = await composer();
+    const field = await composerFor('Coder');
     await user.type(field, 'One{Shift>}{Enter}{/Shift}Two');
     expect(field).toHaveValue('One\nTwo');
     expect(api.start).not.toHaveBeenCalled();
@@ -144,7 +170,7 @@ describe('ChatPage', () => {
     expect(locked).toHaveTextContent('No access');
     expect(screen.queryByRole('combobox')).toBeNull();
     await user.click(screen.getByRole('option', { name: /Reviewer/ }));
-    expect(await composer()).toHaveAttribute('placeholder', 'What should Reviewer work on?');
+    expect(await composerFor('Reviewer')).toBeInTheDocument();
   });
 
   it('moves through a short list with the arrow keys, past an agent the viewer cannot start', async () => {
@@ -154,7 +180,7 @@ describe('ChatPage', () => {
     expect(await screen.findByRole('listbox', { name: 'Agents' })).toHaveFocus();
     // Reviewer is next. Locked is disabled, so a second ArrowDown stays on Reviewer.
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
-    expect(await composer()).toHaveAttribute('placeholder', 'What should Reviewer work on?');
+    expect(await composerFor('Reviewer')).toBeInTheDocument();
   });
 
   it('focuses the composer when the page is ready', async () => {
@@ -167,7 +193,7 @@ describe('ChatPage', () => {
     api.start.mockReturnValue(new Promise((r) => (resolve = r)));
     const user = userEvent.setup();
     const { unmount } = render(<ChatPage />);
-    await user.type(await composer(), 'Fix the flaky test{Enter}');
+    await user.type(await composerFor('Coder'), 'Fix the flaky test{Enter}');
     unmount();
     resolve({ run: { id: 'run-left' }, error: null });
     await new Promise((r) => setTimeout(r, 0));
@@ -190,22 +216,99 @@ describe('ChatPage', () => {
     expect(screen.getByText('No agent matches “nothing like this”.')).toBeInTheDocument();
   });
 
+  it('says that an agent acts for the viewer, and links to its page', async () => {
+    api.agents = [{ ...CODER, identityMode: 'delegated' }];
+    render(<ChatPage />);
+    expect(await screen.findByText('Acts for you, with your access.')).toBeInTheDocument();
+    expect(screen.getByText('Coder does things.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'About Coder' })).toHaveAttribute(
+      'href',
+      '/agents/coder',
+    );
+  });
+
+  it('says that an agent acts as itself, without a description line when it has none', async () => {
+    api.agents = [{ ...CODER, description: '' }];
+    render(<ChatPage />);
+    expect(await screen.findByText('Acts as itself, with its own access.')).toBeInTheDocument();
+    expect(screen.queryByText('Coder does things.')).toBeNull();
+  });
+
+  it('names the key that sends once there is text, on a screen with a keyboard', async () => {
+    setViewportWidth(VIEWPORT.desktop);
+    const user = userEvent.setup();
+    render(<ChatPage />);
+    const field = await composerFor('Coder');
+    expect(screen.queryByText('Enter to send')).toBeNull();
+    await user.type(field, 'Fix it');
+    expect(screen.getByText('Enter to send')).toBeInTheDocument();
+  });
+
+  it('takes the task while the agents load, and sends once they have', async () => {
+    let release = () => {};
+    api.hold = new Promise<void>((r) => (release = r));
+    const user = userEvent.setup();
+    render(<ChatPage />);
+    expect(
+      screen.getByRole('heading', { name: /What should we work on next/ }),
+    ).toBeInTheDocument();
+    await user.type(await composer(), 'Fix it');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    release();
+    await composerFor('Coder');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+    expect(await composer()).toHaveValue('Fix it');
+  });
+
+  it('says that the agents did not load, and reads them again with the typed task kept', async () => {
+    let release = () => {};
+    api.hold = new Promise<void>((r) => (release = r));
+    api.agentsError = 'The session expired.';
+    const user = userEvent.setup();
+    render(<ChatPage />);
+    await user.type(await composer(), 'Fix it');
+    release();
+    expect(await screen.findByText('Agents did not load')).toBeInTheDocument();
+    expect(screen.getByText('The session expired.')).toBeInTheDocument();
+    api.agentsError = null;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await composerFor('Coder');
+    expect(await composer()).toHaveValue('Fix it');
+  });
+
   it('shows an error when the agents cannot be read', async () => {
     api.agentsThrow = true;
     render(<ChatPage />);
     expect(await screen.findByText('The agents could not be read.')).toBeInTheDocument();
   });
 
-  it('offers the Agents list when there is no agent to start', async () => {
+  it('offers a new agent when there is none and the viewer may create one', async () => {
     api.agents = [];
+    api.scopes = ['agents:types:autonomous:write'];
     render(<ChatPage />);
-    expect(await screen.findByText('No agents to start')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Go to agents' })).toHaveAttribute('href', '/agents');
+    expect(await screen.findByText('No agents to start yet')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New agent' })).toHaveAttribute(
+      'href',
+      '/agents?agent=new',
+    );
+  });
+
+  it.each([
+    ['may not create agents', [], false],
+    ['manages agents in git', ['agents:types:autonomous:write'], true],
+  ])('sends a viewer who %s to an admin and the Agents list', async (_, scopes, locked) => {
+    api.agents = [];
+    api.scopes = scopes;
+    api.locked = locked;
+    render(<ChatPage />);
+    expect(await screen.findByText('Ask an admin for access to one.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View agents' })).toHaveAttribute('href', '/agents');
+    expect(screen.queryByRole('link', { name: 'New agent' })).toBeNull();
   });
 
   it('lists only active agents', async () => {
     api.agents = [{ ...CODER, state: 'provisioning' }, REVIEWER];
     render(<ChatPage />);
-    expect(await composer()).toHaveAttribute('placeholder', 'What should Reviewer work on?');
+    expect(await composerFor('Reviewer')).toBeInTheDocument();
   });
 });

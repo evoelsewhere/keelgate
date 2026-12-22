@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { RunWithAttribution } from '@keelgate/shared/api';
 import type { RunView } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_lib/run-view';
 import { HistoryPane } from './history-pane';
@@ -27,7 +28,7 @@ describe('HistoryPane', () => {
       'href',
       '/agents/coder/runs/run-1?from=chat',
     );
-    expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs');
   });
 
   it('shows the open run first and links New run to an empty chat page', () => {
@@ -61,6 +62,20 @@ describe('HistoryPane', () => {
     render(<HistoryPane own={own([])} />);
     expect(screen.queryByRole('link', { name: /New run/ })).toBeNull();
     expect(screen.getByText('Runs you start appear here.')).toBeInTheDocument();
+  });
+
+  it('shows that the runs are loading rather than that there are none', () => {
+    render(<HistoryPane own={{ runs: [], error: null, loaded: false }} />);
+    expect(screen.getByRole('status', { name: 'Loading your runs' })).toBeInTheDocument();
+    expect(screen.queryByText('Runs you start appear here.')).toBeNull();
+  });
+
+  it('says that the runs did not load, and reads them again', async () => {
+    const retry = vi.fn();
+    render(<HistoryPane own={{ runs: [], error: 'Gateway timeout.', loaded: true, retry }} />);
+    expect(screen.getByText('Your runs did not load.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalled();
   });
 
   it('leaves a run without an agent slug unlinked', () => {

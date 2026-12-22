@@ -1,11 +1,11 @@
 'use client';
 
 /**
- * @tier 3 — chat-scoped. The chat page's left pane: Home, a new run, then the runs the viewer
+ * @tier 3 — chat-scoped. The chat page's left pane: the way to Runs, a new run, then the runs the viewer
  * started, newest first. The open run shows its subagents beneath it, as the sessions pane does.
  */
 
-import { Stack, Text } from '@keelgate/hades';
+import { Button, Skeleton, Stack, Text } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { earlierRunsOf } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_lib/to-run-view';
 import {
@@ -41,7 +41,7 @@ export function HistoryPane({
     .map((r) => ({ ...earlierRunsOf([r])[0]!, slug: r.agent_slug }));
   return (
     <PaneFrame drawer={drawer}>
-      <BackLink href={APP_ROUTES.home} label="Home" />
+      <BackLink href={APP_ROUTES.runs} label="Runs" />
       <SessionRow
         icon="edit"
         label="New run"
@@ -54,9 +54,28 @@ export function HistoryPane({
           Your runs
         </Text>
         {own.error && (
-          <Text size="caption" color="status-error" style={{ padding: '0 10px' }}>
-            {own.error}
-          </Text>
+          <Stack gap="tight" align="start" style={{ padding: '0 10px' }}>
+            <Text size="caption" color="status-error" role="alert">
+              Your runs did not load.
+            </Text>
+            {own.retry && (
+              <Button variant="outline" size="xs" onClick={own.retry}>
+                Try again
+              </Button>
+            )}
+          </Stack>
+        )}
+        {!own.loaded && (
+          <Stack
+            gap="snug"
+            role="status"
+            aria-label="Loading your runs"
+            style={{ padding: '0 10px' }}
+          >
+            <Skeleton width="full" size="sm" />
+            <Skeleton width="three-quarters" size="sm" />
+            <Skeleton width="full" size="sm" />
+          </Stack>
         )}
         {open && (
           // A run just started is pending or starting, which reads as working, not done.
