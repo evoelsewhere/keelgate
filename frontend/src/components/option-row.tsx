@@ -28,6 +28,12 @@ export interface OptionRowProps {
   children?: ReactNode;
 }
 
+/** A press anywhere on a row, leaving out one on its controls, which have done their own work. */
+export const rowPress = (onPress: () => void) => (event: MouseEvent<HTMLElement>) => {
+  if ((event.target as HTMLElement).closest('button, input, label, a')) return;
+  onPress();
+};
+
 export function OptionRow({
   control,
   title,
@@ -41,11 +47,6 @@ export function OptionRow({
   children,
 }: OptionRowProps) {
   const pressable = onSelect !== undefined && !disabled;
-  const press = (event: MouseEvent<HTMLElement>) => {
-    // A press on a control of the row has already done its own work.
-    if ((event.target as HTMLElement).closest('button, input, label, a')) return;
-    onSelect?.();
-  };
 
   return (
     <Stack
@@ -66,7 +67,7 @@ export function OptionRow({
         gap="cozy"
         paddingInline="cozy"
         paddingBlock="snug"
-        {...(pressable && { onClick: press })}
+        {...(pressable && { onClick: rowPress(onSelect) })}
         style={{
           // A target a finger can hit.
           minHeight: 44,

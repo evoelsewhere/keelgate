@@ -43,6 +43,48 @@ describe('McpToolTree rows', () => {
   });
 });
 
+describe('McpToolTree opened list', () => {
+  const open = (granted: string[] = [], onChange = vi.fn()) => {
+    render(
+      <McpToolTree
+        servers={[server('alpha')]}
+        catalog={[{ ...tool('alpha'), description: 'Lists the issues of a repository.' }]}
+        granted={granted}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Expand alpha tools' }));
+    return onChange;
+  };
+
+  it('grants a tool from anywhere on its row, and writes the scope in full', () => {
+    const onChange = open();
+    expect(screen.getByText('mcp:alpha:issues.list:use')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Lists the issues of a repository.'));
+    expect(onChange).toHaveBeenCalledWith(['mcp:alpha:issues.list:use']);
+  });
+
+  it('counts what is granted in words', () => {
+    open();
+    expect(screen.getByText('0 of 1')).toBeInTheDocument();
+  });
+
+  it('opens a long description from a button, without granting the tool', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(120);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40);
+    const onChange = open();
+    const more = screen.getByRole('button', { name: 'More about issues.list' });
+    expect(more).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(more);
+    expect(screen.getByRole('button', { name: 'Less about issues.list' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(onChange).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+});
+
 describe('McpToolTree with an Integration server', () => {
   it('lists the Integration server first, labelled with where it comes from', () => {
     render(

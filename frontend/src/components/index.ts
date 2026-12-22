@@ -37,7 +37,7 @@ export type {
 } from './smart-table';
 
 export { EffectiveAccessPanel } from './effective-access-panel';
-export { OptionRow } from './option-row';
+export { OptionRow, rowPress } from './option-row';
 export type { OptionRowProps } from './option-row';
 export { ModelPicker } from './model-picker';
 

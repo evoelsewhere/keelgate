@@ -13,6 +13,7 @@ const agent = {
 let current = agent;
 let dirty = true;
 let changed: string[] = ['the instructions', 'the run budget'];
+let removed = false;
 let saving = false;
 let saveError: string | null = null;
 let saveErrorSection: string | null = null;
@@ -33,6 +34,7 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
     mcpTools: storedMcpTools,
     mcpServers: [],
     mcpCatalog: [],
+    mcpLoaded: false,
     availableConnections: [],
     connectors: [{ connection: 'jira', actions: ['read'] }],
     setDescription: vi.fn(),
@@ -43,6 +45,7 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
     loopGuardrails: {},
     isDirty: dirty,
     changes: dirty ? changed : [],
+    removesAccess: removed,
     saveError,
     saveErrorSection,
     saving,
@@ -77,6 +80,7 @@ describe('AgentConfigureModal', () => {
     saveError = null;
     saveErrorSection = null;
     changed = ['the instructions', 'the run budget'];
+    removed = false;
     current = agent;
     handleSave.mockClear();
   });
@@ -147,15 +151,35 @@ describe('AgentConfigureModal', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
   });
 
-  it('warns that saving a new model or framework can stop runs, and only then', () => {
-    const warning = 'Saving can stop runs that are in progress.';
-    const { unmount } = renderModal();
-    expect(screen.queryByText(warning)).toBeNull();
-    unmount();
-    changed = ['the model'];
+  const rolls =
+    'New runs use the new model and framework. Runs in progress keep the old ones; very long ones can be stopped.';
+  const ends = 'Access you removed ends at once, also for runs in progress.';
+
+  it('says nothing about open runs for an edit that does not touch them', () => {
+    renderModal();
+    expect(screen.queryByText(rolls)).toBeNull();
+    expect(screen.queryByText(ends)).toBeNull();
+  });
+
+  it('says that runs in progress keep the old model or framework', () => {
+    changed = ['the framework'];
     renderModal();
     expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
-    expect(screen.getByText(warning)).toBeInTheDocument();
+    expect(screen.getByText(rolls)).toBeInTheDocument();
+    expect(screen.queryByText(ends)).toBeNull();
+  });
+
+  it('adds that removed access ends at once, and says only that when nothing else rolls', () => {
+    changed = ['the model', 'the tools'];
+    removed = true;
+    const { unmount } = renderModal();
+    expect(screen.getByText(rolls)).toBeInTheDocument();
+    expect(screen.getByText(ends)).toBeInTheDocument();
+    unmount();
+    changed = ['the tools'];
+    renderModal();
+    expect(screen.getByText(ends)).toBeInTheDocument();
+    expect(screen.queryByText(rolls)).toBeNull();
   });
 
   it('names the agent in the title', () => {

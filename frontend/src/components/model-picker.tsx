@@ -16,7 +16,7 @@ function formatPrice(pricing?: {
   const out = pricing.effective_output_cost_per_1m;
   if (inp == null || out == null) return null;
   const f = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, ''));
-  return `$${f(inp)} / $${f(out)} · Mtok`;
+  return `$${f(inp)} / $${f(out)} per 1M tokens`;
 }
 
 // A list longer than this gets a filter box.
@@ -31,13 +31,10 @@ export function ModelPicker({
   models,
   value,
   onChange,
-  disabled = false,
 }: {
   models: ModelObject[];
   value: string;
   onChange: (id: string) => void;
-  /** Read-only, for callers who may not change the model. */
-  disabled?: boolean;
 }) {
   const [modelSearch, setModelSearch] = useState('');
 
@@ -69,21 +66,15 @@ export function ModelPicker({
           onChange={(e) => setModelSearch(e.target.value)}
           placeholder="Filter models by name, id, or provider…"
           aria-label="Filter models"
-          disabled={disabled}
         />
       )}
 
-      <RadioGroup value={value} onValueChange={onChange} aria-label="Model" disabled={disabled}>
+      <RadioGroup value={value} onValueChange={onChange} aria-label="Model">
         <Stack gap="cozy">
           {modelFamilies.map(([family, familyModels]) => (
             <Stack key={family} gap="snug">
               <SectionLabel>{vendorName(family)}</SectionLabel>
-              <ModelRows
-                models={familyModels}
-                selectedId={value}
-                onSelect={onChange}
-                disabled={disabled}
-              />
+              <ModelRows models={familyModels} selectedId={value} onSelect={onChange} />
             </Stack>
           ))}
           {modelFamilies.length === 0 && models.length > 0 && (
@@ -101,12 +92,10 @@ function ModelRows({
   models,
   selectedId,
   onSelect,
-  disabled,
 }: {
   models: ModelObject[];
   selectedId: string;
   onSelect: (id: string) => void;
-  disabled: boolean;
 }) {
   return (
     <Stack gap="snug">
@@ -114,15 +103,20 @@ function ModelRows({
         <OptionRow
           key={m.id}
           title={m.display_name || m.id}
-          detail={`${m.owned_by} · ${m.id}`}
-          meta={formatPrice(m.pricing) ?? undefined}
+          // Under the name, where it cannot squeeze the name on a phone.
+          detail={
+            <Stack direction="horizontal" gap="snug" wrap>
+              {[m.owned_by, m.id, formatPrice(m.pricing)].filter(Boolean).map((part) => (
+                <Text key={part} as="span" size="caption" color="muted">
+                  {part}
+                </Text>
+              ))}
+            </Stack>
+          }
           selected={selectedId === m.id}
-          disabled={disabled}
           onSelect={() => onSelect(m.id)}
           unavailable={m.status === 'unavailable' ? 'Not reachable' : undefined}
-          control={
-            <RadioGroupItem value={m.id} aria-label={m.display_name || m.id} disabled={disabled} />
-          }
+          control={<RadioGroupItem value={m.id} aria-label={m.display_name || m.id} />}
         />
       ))}
     </Stack>

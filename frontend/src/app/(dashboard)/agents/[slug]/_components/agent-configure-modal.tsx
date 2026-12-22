@@ -36,7 +36,8 @@ import type { AgentFramework, ModelObject } from '@keelgate/shared/api';
 import { FrameworkCards } from '../../_components/motif/framework-cards';
 import { ACTS_AS } from '../../_components/motif/identity-mode-cards';
 import { ModelPicker } from '@keelgate/components';
-import { McpToolTree, countGrantedServers } from '../../_components/motif/mcp-tool-tree';
+import { McpToolTree } from '../../_components/motif/mcp-tool-tree';
+import { GrantedSummary } from '../../_components/motif/granted-summary';
 import { ConnectionCards } from '@keelgate/components';
 import { EgressModeCards } from '../../_components/motif/egress-mode-cards';
 import { EnvironmentsCard } from '../../_components/motif/environments-card';
@@ -58,7 +59,7 @@ function SectionLabel({ title, desc }: { title: string; desc: string }) {
       <Text as="span" size="caption" weight="heavy" color="muted">
         {title}
       </Text>
-      <Text size="micro" color="subtle">
+      <Text size="micro" color="subtle" style={{ lineHeight: 1.5 }}>
         {desc}
       </Text>
     </Stack>
@@ -188,9 +189,9 @@ function ConfigureBody({
     if (await cfg.handleSave()) onClose();
   };
   const invalid = sections.find((x) => x.id === cfg.saveErrorSection);
-  // A new model or framework replaces the agent's instances, which drain for a limited time, and
-  // the grant of the old model goes with the save.
-  const stopsRuns = cfg.changes.some((c) => c === 'the model' || c === 'the framework');
+  // A new model or framework replaces the agent's instances, and open runs stay on the old ones
+  // until they end or the drain period does.
+  const rolls = cfg.changes.some((c) => c === 'the model' || c === 'the framework');
   const showFooter = !readOnly && (dirty || cfg.saveSuccess || cfg.saveError !== null);
 
   const guardrailValues: GuardrailValues = {
@@ -377,16 +378,12 @@ function ConfigureBody({
             {/* ── Tools & access ───────────────────────────────────────────────── */}
             {!readOnly && activeSection.id === 'tools' && (
               <Stack gap="relaxed">
-                <Text as="span" size="supporting" color="muted">
-                  <Text as="span" size="supporting" weight="heavy" color="accent">
-                    {countGrantedServers(cfg.mcpServers, cfg.mcpCatalog, cfg.mcpTools)}
-                  </Text>{' '}
-                  servers ·{' '}
-                  <Text as="span" size="supporting" weight="heavy">
-                    {cfg.mcpTools.length}
-                  </Text>{' '}
-                  tools granted
-                </Text>
+                <GrantedSummary
+                  catalog={cfg.mcpCatalog}
+                  loaded={cfg.mcpLoaded}
+                  granted={cfg.mcpTools}
+                  onChange={cfg.setMcpTools}
+                />
                 {cfg.mcpError && (
                   <Alert variant="error">MCP servers failed to load: {cfg.mcpError}</Alert>
                 )}
@@ -495,57 +492,78 @@ function ConfigureBody({
         {showFooter && (
           <>
             <Separator />
-            <ModalFooter justify="between">
-              <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
-                {cfg.saveError !== null ? (
-                  <>
-                    <Stack role="alert" minWidth="none">
-                      <Text size="caption" color="status-error">
-                        {cfg.saveError}
+            <ModalFooter>
+              {/* On a phone the words take their own lines, so the buttons stay on screen. */}
+              <Stack
+                direction={{ base: 'vertical', sm: 'horizontal' }}
+                justify="between"
+                gap="snug"
+                grow
+              >
+                <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
+                  {cfg.saveError !== null ? (
+                    <>
+                      <Stack role="alert" minWidth="none">
+                        <Text size="caption" color="status-error">
+                          {cfg.saveError}
+                        </Text>
+                      </Stack>
+                      {invalid && invalid.id !== activeSection.id && (
+                        <Button variant="ghost" size="sm" onClick={() => setActive(invalid.id)}>
+                          Go to {invalid.title}
+                        </Button>
+                      )}
+                    </>
+                  ) : cfg.saveSuccess && !dirty ? (
+                    <>
+                      <StatusDot size="sm" status="healthy" />
+                      <Text as="span" size="caption">
+                        Changes saved
                       </Text>
+                    </>
+                  ) : (
+                    <Stack gap="tight">
+                      <Text as="span" size="caption" color="muted" tabular>
+                        {cfg.changes.length} unsaved{' '}
+                        {cfg.changes.length === 1 ? 'change' : 'changes'}
+                      </Text>
+                      {rolls && (
+                        <Text size="caption" color="muted">
+                          New runs use the new model and framework. Runs in progress keep the old
+                          ones; very long ones can be stopped.
+                        </Text>
+                      )}
+                      {cfg.removesAccess && (
+                        <Text size="caption" color="muted">
+                          Access you removed ends at once, also for runs in progress.
+                        </Text>
+                      )}
                     </Stack>
-                    {invalid && invalid.id !== activeSection.id && (
-                      <Button variant="ghost" size="sm" onClick={() => setActive(invalid.id)}>
-                        Go to {invalid.title}
-                      </Button>
-                    )}
-                  </>
-                ) : cfg.saveSuccess && !dirty ? (
-                  <>
-                    <StatusDot size="sm" status="healthy" />
-                    <Text as="span" size="caption">
-                      Changes saved
-                    </Text>
-                  </>
-                ) : (
-                  <Stack gap="tight">
-                    <Text as="span" size="caption" color="muted" tabular>
-                      {cfg.changes.length} unsaved {cfg.changes.length === 1 ? 'change' : 'changes'}
-                    </Text>
-                    {stopsRuns && (
-                      <Text size="caption" color="muted">
-                        Saving can stop runs that are in progress.
-                      </Text>
-                    )}
-                  </Stack>
-                )}
-              </Stack>
-              <Stack direction="horizontal" align="center" gap="snug">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={cfg.handleDiscard}
-                  disabled={!dirty || cfg.saving}
+                  )}
+                </Stack>
+                <Stack
+                  direction="horizontal"
+                  align="center"
+                  justify="end"
+                  gap="snug"
+                  shrink={false}
                 >
-                  Discard
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => void cfg.handleSave()}
-                  disabled={!dirty || cfg.saving}
-                >
-                  {cfg.saving ? 'Saving…' : 'Save changes'}
-                </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={cfg.handleDiscard}
+                    disabled={!dirty || cfg.saving}
+                  >
+                    Discard
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => void cfg.handleSave()}
+                    disabled={!dirty || cfg.saving}
+                  >
+                    {cfg.saving ? 'Saving…' : 'Save changes'}
+                  </Button>
+                </Stack>
               </Stack>
             </ModalFooter>
           </>

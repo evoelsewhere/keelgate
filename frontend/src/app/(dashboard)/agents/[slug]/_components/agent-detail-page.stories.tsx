@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { expect, spyOn, userEvent, within } from 'storybook/test';
 import type { AgentOverviewResponse, AgentType } from '@keelgate/shared/api';
-import { AGENT_TYPES, CODE_REVIEWER } from '../../_components/agents-mock-data';
+import { AGENT_TYPES, CODE_REVIEWER, MCP_SERVERS } from '../../_components/agents-mock-data';
 import type { Period } from '../../_lib/spend';
 import { rowFor, runRowsFor, runsFor, withRoutes } from './agent-detail-page-mock-data';
 import type { RunsData } from './agent-detail-page-mock-data';
@@ -170,6 +170,19 @@ export const Configure: Story = {
   },
 };
 
+/** Goes to a section of the open dialog: a select below lg, the list from there. */
+const showSection = async (dialog: HTMLElement, section: string) => {
+  const select = within(dialog).queryByRole<HTMLSelectElement>('combobox', {
+    name: 'Configuration section',
+  });
+  if (select) {
+    const option = within(select).getByRole<HTMLOptionElement>('option', { name: section });
+    await userEvent.selectOptions(select, option.value);
+    return;
+  }
+  await userEvent.click(await within(dialog).findByRole('button', { name: new RegExp(section) }));
+};
+
 /** Opens Configure, then a rail section. The modal renders in a portal, so it is queried from the body. */
 const configureSection =
   (section?: string): NonNullable<Story['play']> =>
@@ -178,16 +191,7 @@ const configureSection =
     if (!section) return;
     const body = within(canvasElement.ownerDocument.body);
     const dialog = await body.findByRole('dialog');
-    // Below lg the sections are a select; the list is not shown.
-    const select = within(dialog).queryByRole<HTMLSelectElement>('combobox', {
-      name: 'Configuration section',
-    });
-    if (select) {
-      const option = within(select).getByRole<HTMLOptionElement>('option', { name: section });
-      await userEvent.selectOptions(select, option.value);
-      return;
-    }
-    await userEvent.click(await within(dialog).findByRole('button', { name: new RegExp(section) }));
+    await showSection(dialog, section);
   };
 
 export const ConfigureBehaviour: Story = {
@@ -236,6 +240,55 @@ export const ConfigureTools: Story = {
   play: configureSection('Tools & access'),
 };
 
+/** Descriptions as MCP servers write them, several sentences long. */
+const LONG_TOOLS = [
+  {
+    tool_name: 'pull_requests.get',
+    description:
+      'Get a single pull request by number, with its title, body, state, head and base branches, the reviews on it and its diff. Large diffs are cut at the size limit; page through the files to read the rest.',
+  },
+  {
+    tool_name: 'pull_requests.create_review_comment',
+    description:
+      'Add a review comment to one line of a pull request diff. The comment joins the pending review when there is one, and is otherwise published at once. The line must be part of the diff.',
+  },
+  {
+    tool_name: 'issues.list',
+    description: 'List the issues of a repository.',
+  },
+].map((t) => ({
+  ...t,
+  tenant_id: 'ten_8f3a21',
+  server_slug: 'github',
+  scope: `mcp:github:${t.tool_name}:use`,
+}));
+
+/** The tools of one server opened, with long descriptions and long scopes. */
+export const ConfigureToolsExpanded: Story = {
+  decorators: withRoutes(CODE_REVIEWER, mockOverview, runsFor(CODE_REVIEWER), graderFleet(), {
+    'GET /api/agents/mcp-tools': { servers: MCP_SERVERS, catalog: LONG_TOOLS },
+  }),
+  play: async (ctx) => {
+    await configureSection('Tools & access')(ctx);
+    const dialog = await within(ctx.canvasElement.ownerDocument.body).findByRole('dialog');
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: 'Expand GitHub tools' }),
+    );
+  },
+};
+
+const WITH_GONE_TOOL: AgentType = {
+  ...CODE_REVIEWER,
+  mcp_tools: [...(CODE_REVIEWER.mcp_tools ?? []), 'mcp:github:repositories.delete:use'],
+};
+
+/** The server no longer offers one of the granted tools. */
+export const ConfigureToolsGone: Story = {
+  decorators: withRoutes(WITH_GONE_TOOL),
+  args: { initialAgent: rowFor(WITH_GONE_TOOL) },
+  play: configureSection('Tools & access'),
+};
+
 export const ConfigureNetwork: Story = {
   decorators: withRoutes(CODE_REVIEWER),
   play: configureSection('Network access'),
@@ -281,6 +334,18 @@ export const ConfigureLeave: Story = {
     await rename(ctx);
     const body = within(ctx.canvasElement.ownerDocument.body);
     await userEvent.click(await body.findByRole('button', { name: 'Close' }));
+  },
+};
+
+/** A new framework and a host taken away: the footer says what open runs keep and lose. */
+export const ConfigureOpenRuns: Story = {
+  decorators: withRoutes(CODE_REVIEWER),
+  play: async (ctx) => {
+    await configureSection('Behaviour')(ctx);
+    const dialog = await within(ctx.canvasElement.ownerDocument.body).findByRole('dialog');
+    await userEvent.click(await within(dialog).findByRole('radio', { name: 'Codex' }));
+    await showSection(dialog, 'Network access');
+    await userEvent.click(await within(dialog).findByRole('radio', { name: 'None' }));
   },
 };
 

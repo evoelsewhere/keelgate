@@ -44,6 +44,7 @@ import {
   type AgentTypeRow,
   type LoopGuardrailValues,
 } from '../../_types';
+import { removesAccess } from '../../_lib/removes-access';
 
 // Debounce window for the live effective-access preview as the user edits.
 const PREVIEW_DEBOUNCE_MS = 400;
@@ -154,6 +155,7 @@ export function useAgentConfiguration() {
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
   const [mcpCatalog, setMcpCatalog] = useState<McpCatalogTool[]>([]);
   const [mcpError, setMcpError] = useState<string | null>(null);
+  const [mcpLoaded, setMcpLoaded] = useState(false);
   const [environmentCatalogue, setEnvironmentCatalogue] = useState<{
     data: Environment[];
     status: LoadStatus;
@@ -180,6 +182,7 @@ export function useAgentConfiguration() {
       setMcpServers(data.servers);
       setMcpCatalog(data.catalog);
       setMcpError(error);
+      setMcpLoaded(!error);
     });
     void fetchEnvironments().then(({ data, error }) =>
       setEnvironmentCatalogue({ data, status: error ? 'error' : 'success', error }),
@@ -236,6 +239,11 @@ export function useAgentConfiguration() {
     budgetPerRunUSD !== savedBaseline.budgetPerRunUSD && 'the run budget',
   ].filter((change): change is string => change !== false);
   const isDirty = changes.length > 0;
+  const lostAccess = removesAccess(
+    savedBaseline,
+    { mcpTools, connectors, connectivityMode, connectivityHosts, environments },
+    environmentCatalogue.data,
+  );
 
   // ── Save: one PATCH, one re-provision ───────────────────────────────────────
   const [saving, setSaving] = useState(false);
@@ -450,6 +458,7 @@ export function useAgentConfiguration() {
     mcpServers,
     mcpCatalog,
     mcpError,
+    mcpLoaded,
     environmentCatalogue,
     bundleCatalogue,
     // effective access
@@ -458,6 +467,7 @@ export function useAgentConfiguration() {
     // save lifecycle
     isDirty,
     changes,
+    removesAccess: lostAccess,
     saving,
     saveError,
     saveErrorSection,

@@ -77,16 +77,3 @@ describe('GuardrailsFields rows', () => {
     expect(screen.getAllByText(/platform default/)).toHaveLength(1);
   });
 });
-
-describe('GuardrailsFields read-only', () => {
-  it('disables every switch, input and button', () => {
-    render(<GuardrailsFields values={VALUES} onChange={vi.fn()} disabled />);
-    for (const control of [
-      ...screen.getAllByRole('switch'),
-      ...screen.getAllByRole('textbox'),
-      ...screen.getAllByRole('button'),
-    ]) {
-      expect(control).toBeDisabled();
-    }
-  });
-});

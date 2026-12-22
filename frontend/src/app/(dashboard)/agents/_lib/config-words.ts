@@ -10,6 +10,12 @@ export function toolWords(scopes: string[]): string {
   return `${plural(scopes.length, 'tool', 'tools')} on ${plural(servers, 'server', 'servers')}`;
 }
 
+/** What the tools form says it has granted so far. */
+export function grantedWords(servers: number, tools: number): string {
+  if (tools === 0) return 'No tools granted yet';
+  return `${plural(servers, 'server', 'servers')}, ${plural(tools, 'tool', 'tools')} granted`;
+}
+
 /** The agent's budget; an empty amount is no budget. */
 export function budgetWords(usd: string, cadence: string): string {
   return usd ? `$${usd} per ${cadence === 'weekly' ? 'week' : 'month'}` : 'No cap';

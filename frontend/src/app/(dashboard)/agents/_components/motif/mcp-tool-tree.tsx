@@ -2,9 +2,8 @@
 
 /** @tier 3 — agents-scoped motif: shared between the builder wizard and the detail Configuration tab. */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Badge,
   Button,
   Checkbox,
   Collapsible,
@@ -15,7 +14,7 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
-import { OptionRow } from '@keelgate/components';
+import { OptionRow, rowPress } from '@keelgate/components';
 import { ownedFirst } from '@keelgate/components/connection-cards';
 import { useIntegrationSummaries } from '@keelgate/components/integration-mark';
 import type { McpCatalogTool, McpServer } from '@keelgate/shared/api';
@@ -76,15 +75,53 @@ function buildTree(servers: McpServer[], catalog: McpCatalogTool[]): ServerRow[]
   return ownedFirst(rows.sort((a, b) => a.slug.localeCompare(b.slug)));
 }
 
-/** How many servers have at least one granted scope — for callers' summary lines. */
-export function countGrantedServers(
-  servers: McpServer[],
-  catalog: McpCatalogTool[],
-  granted: string[],
-): number {
-  const grantedSet = new Set(granted);
-  return buildTree(servers, catalog).filter((s) => s.scopes.some((sc) => grantedSet.has(sc)))
-    .length;
+const WRAP = { overflowWrap: 'anywhere' } as const;
+
+const TWO_LINES = {
+  display: '-webkit-box',
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+} as const;
+
+/** A row a finger can hit, which shows that it can be pressed. */
+const PRESSABLE = { minHeight: 44, cursor: 'pointer' } as const;
+
+/** A tool's description in two lines; a longer one opens from a button, by key or touch. */
+function Description({ name, text }: { name: string; text: string }) {
+  const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const box = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || open) return;
+    // More than rounding and the room kept for the tails of letters; a hidden line is far taller.
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 8);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, open]);
+
+  return (
+    <Stack gap="tight" align="start" grow minWidth="none">
+      <Text ref={box} size="caption" color="muted" {...(!open && { style: TWO_LINES })}>
+        {text}
+      </Text>
+      {(overflows || open) && (
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-expanded={open}
+          aria-label={`${open ? 'Less' : 'More'} about ${name}`}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? 'Less' : 'More'}
+        </Button>
+      )}
+    </Stack>
+  );
 }
 
 export function McpToolTree({
@@ -92,14 +129,11 @@ export function McpToolTree({
   catalog,
   granted,
   onChange,
-  disabled = false,
 }: {
   servers: McpServer[];
   catalog: McpCatalogTool[];
   granted: string[];
   onChange: (scopes: string[]) => void;
-  /** Read-only, for callers who may not change the agent. */
-  disabled?: boolean;
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const integrations = useIntegrationSummaries();
@@ -153,11 +187,9 @@ export function McpToolTree({
               // The status says when the tools were last read, not whether the server answers.
               unavailable={server.status === 'stale' ? 'Not synced recently' : undefined}
               selected={on}
-              disabled={disabled}
               onSelect={() => toggleMany(server.scopes, !whole)}
               control={
                 <Checkbox
-                  disabled={disabled}
                   size="md"
                   checked={whole}
                   indeterminate={on && !whole}
@@ -187,7 +219,6 @@ export function McpToolTree({
                   <Button
                     variant="outline-muted"
                     size="xs"
-                    disabled={disabled}
                     onClick={() => toggleMany(server.scopes, true)}
                   >
                     Select all
@@ -195,7 +226,6 @@ export function McpToolTree({
                   <Button
                     variant="outline-muted"
                     size="xs"
-                    disabled={disabled}
                     onClick={() => toggleMany(server.scopes, false)}
                   >
                     Clear
@@ -210,23 +240,37 @@ export function McpToolTree({
                   return (
                     <Stack key={domain.domain} gap="none">
                       <Separator />
-                      <Stack direction="horizontal" align="center" gap="cozy" padding="cozy">
+                      <Stack
+                        direction="horizontal"
+                        align="center"
+                        gap="cozy"
+                        padding="cozy"
+                        onClick={rowPress(() => toggleMany(domainScopes, !domainAll))}
+                        style={PRESSABLE}
+                      >
                         <Checkbox
-                          disabled={disabled}
                           checked={domainAll}
                           indeterminate={domainSome}
                           onChange={(checked) => toggleMany(domainScopes, checked)}
                           aria-label={`Grant all ${domain.domain} tools`}
                         />
-                        <Text as="span" size="caption" weight="heavy">
-                          {domain.domain}
-                        </Text>
-                        <Badge variant="outline" mono size="sm">
-                          mcp:{server.slug}:{domain.domain}:use
-                        </Badge>
-                        <Stack grow />
-                        <Text as="span" size="micro" mono color="subtle">
-                          {domainGranted.length} / {domainScopes.length}
+                        <Stack
+                          direction="horizontal"
+                          align="center"
+                          gap="snug"
+                          wrap
+                          grow
+                          minWidth="none"
+                        >
+                          <Text as="span" size="caption" weight="heavy">
+                            {domain.domain}
+                          </Text>
+                          <Text as="span" size="micro" mono color="subtle" style={WRAP}>
+                            mcp:{server.slug}:{domain.domain}:use
+                          </Text>
+                        </Stack>
+                        <Text as="span" size="micro" color="subtle" tabular>
+                          {domainGranted.length} of {domainScopes.length}
                         </Text>
                       </Stack>
                       {domain.tools.map((tool) => {
@@ -240,29 +284,38 @@ export function McpToolTree({
                               gap="cozy"
                               padding="cozy"
                               paddingInline="relaxed"
+                              onClick={rowPress(() => toggleMany([tool.scope], !toolOn))}
+                              style={PRESSABLE}
                             >
                               <Checkbox
-                                disabled={disabled}
                                 checked={toolOn}
                                 onChange={(checked) => toggleMany([tool.scope], checked)}
                                 aria-label={`Grant ${tool.name}`}
                               />
+                              {/* On a phone the description goes under the name, at full width. */}
                               <Stack
-                                gap="tight"
-                                minWidth="form-field"
-                                maxWidth="form-field"
-                                shrink={false}
+                                direction={{ base: 'vertical', md: 'horizontal' }}
+                                gap="snug"
+                                grow
+                                minWidth="none"
                               >
-                                <Text as="span" size="caption" mono weight="heavy" truncate>
-                                  {tool.name}
-                                </Text>
-                                <Text as="span" size="micro" mono color="subtle" truncate>
-                                  {tool.scope}
-                                </Text>
+                                <Stack
+                                  gap="tight"
+                                  minWidth={{ base: 'none', md: 'form-field' }}
+                                  maxWidth={{ base: 'full', md: 'form-field' }}
+                                  shrink={false}
+                                >
+                                  <Text as="span" size="caption" mono weight="heavy" style={WRAP}>
+                                    {tool.name}
+                                  </Text>
+                                  <Text as="span" size="micro" mono color="subtle" style={WRAP}>
+                                    {tool.scope}
+                                  </Text>
+                                </Stack>
+                                {tool.description && (
+                                  <Description name={tool.name} text={tool.description} />
+                                )}
                               </Stack>
-                              <Text size="caption" color="muted">
-                                {tool.description}
-                              </Text>
                             </Stack>
                           </Stack>
                         );
