@@ -11,7 +11,7 @@
  */
 
 import Link from 'next/link';
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   CopyButton,
@@ -410,6 +410,15 @@ function TriggerDetailModalBody({
   // again whenever the filter changes.
   const [deliveryFilter, setDeliveryFilter] = useState<DeliveryFilter>('all');
   const deliveriesRef = useRef<HTMLDivElement>(null);
+  // The dialog would open with the focus on the switch, which one key press flips. It moves to the
+  // dialog itself a frame later: the dialog has to see what opened it first, to hand the focus back.
+  const tabsListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() =>
+      tabsListRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const history = useTriggerDeliveries(
     trigger === null ? null : { triggerId: trigger.id, status: deliveryFilter, window: range },
   );
@@ -935,11 +944,8 @@ function TriggerDetailModalBody({
       {/* Tabs own the modal's vertical space so the strip sits flush under the
           header with its own full-bleed border, and only the body scrolls. */}
       <Tabs value={tab} onValueChange={setTab} size="compact" fill>
-        <TabsList>
-          {/* The dialog opens with the focus here, not on the switch, which one key press flips. */}
-          <TabsTrigger value="overview" autoFocus>
-            Overview
-          </TabsTrigger>
+        <TabsList ref={tabsListRef}>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="configuration">Configuration</TabsTrigger>
         </TabsList>
 

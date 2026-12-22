@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Button } from '@keelgate/hades';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '@keelgate/test-utils';
 
@@ -1408,10 +1410,36 @@ describe('the Overview', () => {
   const fired = { ...makeTrigger().stats, lastFiredAt: '2026-07-28T00:00:00Z' };
   it('leaves the focus off the switch, which is labelled "On" beside close', async () => {
     renderDetailModal(trigger({ id: 't1' }));
-    const toggle = screen.getByRole('switch', { name: /^Disable/ });
-    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
-    expect(document.activeElement).not.toBe(toggle);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('dialog')));
     expect(screen.getByText('On')).toBeTruthy();
+  });
+
+  it('gives the focus back to what opened it', async () => {
+    function Opener() {
+      const [row, setRow] = useState<TriggerRow | null>(null);
+      return (
+        <>
+          <Button onClick={() => setRow(trigger({ id: 't1' }))}>Open it</Button>
+          <TriggerDetailModal
+            window="24h"
+            canRunAgent
+            trigger={row}
+            sources={SOURCES}
+            ingestHost="local.keelgate.test:8443"
+            onClose={() => setRow(null)}
+            onToggleEnabled={vi.fn()}
+            onDelete={vi.fn()}
+          />
+        </>
+      );
+    }
+    renderWithProviders(<Opener />);
+    const opener = screen.getByRole('button', { name: 'Open it' });
+    opener.focus();
+    fireEvent.click(opener);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('dialog')));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
   it('shows the figures on one strip, and consecutive failures only in the callout', () => {
