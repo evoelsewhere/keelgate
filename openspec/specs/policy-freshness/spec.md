@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change fresh-grant-fixes. Update Purpose after archive.
+Defines how soon a new grant counts at the gateways and the enforcement proxy, which decide on a copy of the policy, and how often they may ask the policy service for a newer one.
 
 ## Requirements
 
