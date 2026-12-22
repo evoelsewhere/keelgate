@@ -76,7 +76,6 @@ import {
 } from '@tanstack/react-table';
 import { cn } from '../../utils';
 import { TOUCH_MARGIN, TOUCH_MARGIN_Y } from '../../touch-target';
-import { sectionLabelVariants } from '../section-label';
 import { Popover, PopoverContent, PopoverTrigger } from '../popover';
 import { Button } from '../button';
 import { Icon } from '../icon';
@@ -259,12 +258,24 @@ export interface DataTableProps<TData> {
   initialColumnVisibility?: Record<string, boolean>;
   onColumnVisibilityChange?: (id: string, visible: boolean) => void;
 
-  // Toolbar
+  // Toolbar, in this order: title, search, quick filters, then on the right the columns button
+  // and the actions. It is left out when there is nothing to put in it.
+  /** Controls on the right, after the columns button. */
   toolbarActions?: React.ReactNode;
-  /** Rendered left of the centered count — use for a section title. */
+  /** First in the toolbar — use for a section title. */
   toolbarTitle?: React.ReactNode;
-  /** Rendered right of center, before the columns button and search. */
+  /** After the search box, in a row of its own that scrolls sideways when it does not fit. */
   quickFilters?: React.ReactNode;
+  /**
+   * A filter held outside the table is narrowing the rows. With no rows to show, the table then
+   * says that nothing matches rather than that there is nothing.
+   */
+  filtered?: boolean;
+  /**
+   * Clears the filters the page holds. "Clear filters", offered when a search or a filter leaves
+   * no rows, calls it after clearing the table's own search and column filters.
+   */
+  onClearFilters?: () => void;
 
   // Empty / error states
   emptyMessage?: string;
@@ -485,6 +496,8 @@ export function DataTable<TData>({
   toolbarActions,
   toolbarTitle,
   quickFilters,
+  filtered = false,
+  onClearFilters,
   emptyMessage = 'No records found.',
   filteredEmptyMessage = 'No records match your filters.',
   error,
@@ -505,6 +518,8 @@ export function DataTable<TData>({
     onSearchChange?.(query);
   };
 
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  const hasSearch = searchFn !== undefined || onSearchChange !== undefined;
   const [clientFilters, setClientFilters] = React.useState<Record<string, Set<string>>>({});
 
   const [sorting, setSorting] = React.useState<SortingState>(() =>
@@ -690,12 +705,29 @@ export function DataTable<TData>({
 
   // ── Derived display state ───────────────────────────────────────────────────
 
+  const searching = searchQuery.trim().length > 0;
+  const columnFiltered = Object.values(clientFilters).some((set) => set.size > 0);
+  const activeServerFilters = columnDefs.flatMap((col) =>
+    col.filter?.mode === 'server' && col.filter.selected.size > 0 ? [col.filter] : [],
+  );
   const hasActiveFilters =
-    searchQuery.trim().length > 0 ||
-    Object.values(clientFilters).some((s) => s.size > 0) ||
-    columnDefs.some(
-      (c) => c.filter?.mode === 'server' && (c.filter as DataTableServerFilter).selected.size > 0,
-    );
+    filtered || searching || columnFiltered || activeServerFilters.length > 0;
+  // Offered only where it would do something.
+  const canClearFilters =
+    hasActiveFilters &&
+    (searching ||
+      columnFiltered ||
+      onClearFilters !== undefined ||
+      activeServerFilters.some((filter) => filter.onClear !== undefined));
+
+  function clearFilters() {
+    if (searchQuery !== '') setSearchQuery('');
+    setClientFilters({});
+    activeServerFilters.forEach((filter) => filter.onClear?.());
+    onClearFilters?.();
+    // The button goes away with the empty rows; keep the keyboard in the table.
+    searchRef.current?.focus();
+  }
 
   const pinnedColId = columnDefs.find((c) => c.locked)?.id;
   const pinnedEndColId = visibleColDefs.find((c) => c.pinEnd)?.id;
@@ -750,7 +782,8 @@ export function DataTable<TData>({
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           searchPlaceholder={searchPlaceholder}
-          hasSearch={searchFn !== undefined || onSearchChange !== undefined}
+          searchRef={searchRef}
+          hasSearch={hasSearch}
           columnItems={columnToggle ? toolbarColumnItems : []}
           onColumnToggle={(id) => {
             const col = table.getColumn(id);
@@ -810,6 +843,11 @@ export function DataTable<TData>({
                       <p className="text-sm text-subtle">
                         {hasActiveFilters ? filteredEmptyMessage : emptyMessage}
                       </p>
+                      {canClearFilters && (
+                        <Button variant="outline" size="sm" onClick={clearFilters}>
+                          Clear filters
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -923,6 +961,7 @@ interface ToolbarProps {
   searchQuery: string;
   onSearchChange: (v: string) => void;
   searchPlaceholder?: string | undefined;
+  searchRef: React.Ref<HTMLInputElement>;
   hasSearch: boolean;
   columnItems: { id: string; label: string; visible: boolean }[];
   onColumnToggle: (id: string) => void;
@@ -935,6 +974,7 @@ function DataTableToolbar({
   searchQuery,
   onSearchChange,
   searchPlaceholder,
+  searchRef,
   hasSearch,
   columnItems,
   onColumnToggle,
@@ -942,35 +982,49 @@ function DataTableToolbar({
   quickFilters,
   title,
 }: ToolbarProps) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-3 min-h-[52px]">
-      {/* Left: optional title, then quick filters, then columns button */}
-      <div className="flex flex-wrap items-center gap-2">
-        {title}
-        {quickFilters}
-        {columnItems.length > 0 && (
-          <ColumnVisibilityToggle items={columnItems} onToggle={onColumnToggle} />
-        )}
-      </div>
+  // `toArray` drops `false`, `null` and an empty list, so none of them leaves a gap behind.
+  const hasFilters = React.Children.toArray(quickFilters).length > 0;
+  const hasColumns = columnItems.length > 0;
+  const hasRight = hasColumns || React.Children.toArray(actions).length > 0;
+  if (!title && !hasSearch && !hasFilters && !hasRight) return null;
 
-      {/* Right: search input then action buttons */}
-      <div className="ml-auto flex flex-wrap items-center gap-2">
-        {hasSearch && (
-          <div className="relative">
-            <div className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-subtle">
-              <Icon name="search" size="2xs" />
-            </div>
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={searchPlaceholder ?? 'Search…'}
-              className="h-8 pointer-coarse:min-h-10 w-56 rounded-md border border-border-subtle bg-surface pl-8 pr-3 text-base md:text-sm text-foreground placeholder:text-subtle focus:outline-none focus:ring-1 focus:ring-accent"
-            />
+  return (
+    <div
+      data-slot="data-table-toolbar"
+      className="flex min-h-[52px] flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-2.5"
+    >
+      {title}
+      {hasSearch && (
+        <div className="relative w-full md:w-auto md:max-w-80 md:flex-[1_1_14rem]">
+          <div className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-subtle">
+            <Icon name="search" size="2xs" />
           </div>
-        )}
-        {actions}
-      </div>
+          <input
+            ref={searchRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder={searchPlaceholder ?? 'Search…'}
+            aria-label={searchPlaceholder ?? 'Search'}
+            className="h-8 pointer-coarse:min-h-10 w-full rounded-md border border-border-subtle bg-surface pl-8 pr-3 text-base md:text-sm text-foreground placeholder:text-subtle focus:outline-none focus:ring-1 focus:ring-accent"
+          />
+        </div>
+      )}
+      {hasFilters && (
+        // The padding and the negative margin leave room for focus rings inside the scroll box.
+        <div
+          data-slot="data-table-filters"
+          className="-m-1 flex min-w-0 max-w-full items-center gap-2 overflow-x-auto p-1 [&>*]:shrink-0 [&_select]:h-8 [&_select]:pointer-coarse:min-h-10"
+        >
+          {quickFilters}
+        </div>
+      )}
+      {hasRight && (
+        <div className="ml-auto flex max-w-full flex-wrap items-center gap-2 [&_select]:h-8 [&_select]:pointer-coarse:min-h-10">
+          {hasColumns && <ColumnVisibilityToggle items={columnItems} onToggle={onColumnToggle} />}
+          {actions}
+        </div>
+      )}
     </div>
   );
 }
@@ -987,11 +1041,11 @@ function ColumnVisibilityToggle({
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label="Toggle column visibility"
-          className="inline-flex h-9 pointer-coarse:min-h-10 items-center gap-1.5 rounded-md border border-border-subtle bg-surface px-3 text-sm text-foreground transition-colors hover:bg-surface-elevated focus:outline-none focus:ring-1 focus:ring-accent"
+          aria-label="Choose columns"
+          title="Columns"
+          className="inline-flex size-8 pointer-coarse:size-10 items-center justify-center rounded-md border border-border-subtle bg-surface text-foreground transition-colors hover:bg-surface-elevated focus:outline-none focus:ring-1 focus:ring-accent"
         >
           <Icon name="settings-2" size="sm" />
-          Columns
         </button>
       </PopoverTrigger>
       <PopoverContent align="end">
@@ -1089,10 +1143,7 @@ function DataTableHeader<TData>({
   return (
     <div
       role="row"
-      className={cn(
-        'sticky top-0 z-20 grid items-center border-b border-border-subtle bg-surface px-4 py-[9px]',
-        sectionLabelVariants(),
-      )}
+      className="sticky top-0 z-20 grid items-center border-b border-border-subtle bg-surface px-4 py-[9px] text-[13px] font-medium leading-snug text-muted"
       style={{ gridTemplateColumns, columnGap: '14px' }}
     >
       {columnDefs.map((col) => {
@@ -1140,8 +1191,11 @@ function DataTableHeader<TData>({
           <div
             key={col.id}
             role="columnheader"
+            aria-sort={
+              hasSort && sortDir ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined
+            }
             className={cn(
-              'flex min-w-0 items-center gap-1 overflow-hidden break-words',
+              'group/column flex min-w-0 items-center gap-1 overflow-hidden break-words',
               alignClass,
               isPinned &&
                 `${PINNED_FILL_HEADER} -ml-4 pl-4 sticky left-0 ${pinnedEdge('start', overlap.start)}`,
@@ -1153,10 +1207,9 @@ function DataTableHeader<TData>({
               <button
                 type="button"
                 onClick={() => onSort(col.id)}
-                // Buttons reset text-transform, font and tracking; inherit the header row's
-                // overline treatment so every column title is drawn the same way.
+                // A button resets the font; inherit the header row's so every title looks alike.
                 className={cn(
-                  'group/sort inline-flex items-center gap-1 rounded-sm [font:inherit] [letter-spacing:inherit] [text-transform:inherit] hover:text-foreground focus:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+                  'inline-flex items-center gap-1 rounded-sm [font:inherit] hover:text-foreground focus:outline-none focus-visible:ring-1 focus-visible:ring-accent',
                   TOUCH_MARGIN_Y,
                 )}
                 aria-label={`Sort by ${col.header}`}
@@ -1207,21 +1260,18 @@ function DataTableHeader<TData>({
 // ─── Internal: Sort icon ───────────────────────────────────────────────────────
 
 function SortIcon({ dir }: { dir: 'asc' | 'desc' | null }) {
-  if (dir === 'asc')
-    return (
-      <span className="shrink-0 inline-flex">
-        <Icon name="arrow-up" size="2xs" />
-      </span>
-    );
-  if (dir === 'desc')
-    return (
-      <span className="shrink-0 inline-flex">
-        <Icon name="arrow-down" size="2xs" />
-      </span>
-    );
+  const name = dir === 'asc' ? 'arrow-up' : dir === 'desc' ? 'arrow-down' : 'arrow-up-down';
   return (
-    <span className="shrink-0 inline-flex opacity-40 group-hover/sort:opacity-70 transition-opacity">
-      <Icon name="arrow-up-down" size="2xs" />
+    <span
+      data-slot="sort-icon"
+      className={cn(
+        'inline-flex shrink-0',
+        // An idle arrow on every column is noise; it shows on the column being pointed at.
+        dir === null &&
+          'opacity-0 transition-opacity group-hover/column:opacity-100 group-focus-within/column:opacity-100 pointer-coarse:opacity-100',
+      )}
+    >
+      <Icon name={name} size="2xs" />
     </span>
   );
 }

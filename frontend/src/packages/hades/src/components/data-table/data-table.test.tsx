@@ -304,26 +304,159 @@ describe('DataTable horizontal scrolling', () => {
 });
 
 describe('DataTable column titles', () => {
-  it('draws every title in capitals, including sortable ones, whatever its casing', () => {
+  it('draws every title as written, with no capitals or tracking, sortable ones included', () => {
     renderTable([
-      { id: 'plain', header: 'Mixed Case', cell: (r) => r.name },
+      { id: 'plain', header: 'Mixed case', cell: (r) => r.name },
       {
         id: 'sortable',
-        header: 'sortable title',
+        header: 'Sortable title',
         cell: (r) => r.rank,
         sortable: true,
         sortAccessor: (r) => r.rank,
       },
     ]);
     const [plain, sortable] = screen.getAllByRole('columnheader') as [HTMLElement, HTMLElement];
-    // The header row carries the overline treatment (uppercase) ...
-    expect(screen.getAllByRole('row')[0]).toHaveClass('uppercase');
-    expect(plain.textContent).toBe('Mixed Case');
-    // ... and the sort button, which Tailwind's preflight would otherwise reset to
-    // normal case, is told to inherit it.
-    const button = sortable.querySelector('button') as HTMLElement;
-    expect(button.className).toContain('[text-transform:inherit]');
-    expect(button.className).toContain('[font:inherit]');
+    const header = screen.getAllByRole('row')[0]!;
+    expect(header.className).not.toMatch(/\buppercase\b|\btracking-/);
+    expect(header).toHaveClass('text-[13px]', 'font-medium', 'text-muted');
+    expect(plain.textContent).toBe('Mixed case');
+    // Tailwind's preflight resets a button's font, so the sort button inherits the header's.
+    expect((sortable.querySelector('button') as HTMLElement).className).toContain('[font:inherit]');
+  });
+});
+
+describe('DataTable sort direction', () => {
+  const columns: DataTableColumn<Row>[] = [
+    {
+      id: 'name',
+      header: 'Name',
+      cell: (r) => r.name,
+      sortable: true,
+      sortAccessor: (r) => r.name,
+    },
+    {
+      id: 'rank',
+      header: 'Rank',
+      cell: (r) => r.rank,
+      sortable: true,
+      sortAccessor: (r) => r.rank,
+    },
+  ];
+
+  it('marks only the sorted column with its direction', async () => {
+    render(
+      <DataTable data={data} columns={columns} getRowKey={(r) => r.name} defaultSortId="name" />,
+    );
+    const [name, rank] = screen.getAllByRole('columnheader') as [HTMLElement, HTMLElement];
+    expect(name).toHaveAttribute('aria-sort', 'ascending');
+    expect(rank).not.toHaveAttribute('aria-sort');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Rank' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Rank' }));
+
+    expect(rank).toHaveAttribute('aria-sort', 'descending');
+    expect(name).not.toHaveAttribute('aria-sort');
+  });
+
+  it('hides the idle sort arrow until hover or focus, and keeps it on touch', () => {
+    render(<DataTable data={data} columns={columns} getRowKey={(r) => r.name} />);
+    const arrow = screen
+      .getByRole('button', { name: 'Sort by Rank' })
+      .querySelector('[data-slot="sort-icon"]') as HTMLElement;
+    expect(arrow).toHaveClass(
+      'opacity-0',
+      'group-hover/column:opacity-100',
+      'group-focus-within/column:opacity-100',
+      'pointer-coarse:opacity-100',
+    );
+  });
+});
+
+describe('DataTable toolbar', () => {
+  const columns: DataTableColumn<Row>[] = [
+    { id: 'name', header: 'Name', cell: (r) => r.name, locked: true },
+    { id: 'status', header: 'Status', cell: (r) => r.status },
+  ];
+
+  it('runs title, search, filters, columns button, actions', () => {
+    render(
+      <DataTable
+        data={data}
+        columns={columns}
+        getRowKey={(r) => r.name}
+        searchFn={() => true}
+        toolbarTitle={<span>Runs title</span>}
+        quickFilters={<button type="button">A filter</button>}
+        toolbarActions={<button type="button">An action</button>}
+      />,
+    );
+    const inOrder = [
+      screen.getByText('Runs title'),
+      screen.getByRole('textbox'),
+      screen.getByRole('button', { name: 'A filter' }),
+      screen.getByRole('button', { name: 'Choose columns' }),
+      screen.getByRole('button', { name: 'An action' }),
+    ];
+    inOrder.slice(1).forEach((el, i) => {
+      expect(inOrder[i]!.compareDocumentPosition(el)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+  });
+
+  it('draws the columns button as an icon', () => {
+    render(<DataTable data={data} columns={columns} getRowKey={(r) => r.name} />);
+    expect(screen.getByRole('button', { name: 'Choose columns' }).textContent).toBe('');
+  });
+});
+
+describe('DataTable "Clear filters"', () => {
+  const rows: Row[] = [
+    { name: 'apollo', rank: 1, status: 'healthy' },
+    { name: 'hermes', rank: 2, status: 'degraded' },
+  ];
+  const columns: DataTableColumn<Row>[] = [{ id: 'name', header: 'Name', cell: (r) => r.name }];
+  const byName = (r: Row, q: string) => r.name.includes(q);
+
+  it('restores every row after a search that matches none', async () => {
+    const onClearFilters = vi.fn();
+    render(
+      <DataTable
+        data={rows}
+        columns={columns}
+        getRowKey={(r) => r.name}
+        searchFn={byName}
+        onClearFilters={onClearFilters}
+      />,
+    );
+    await userEvent.type(screen.getByRole('textbox'), 'zzz');
+    expect(screen.getByText('No records match your filters.')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    expect(screen.getByText('hermes')).toBeInTheDocument();
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(onClearFilters).toHaveBeenCalledOnce();
+  });
+
+  it('offers it for a filter the page holds, told by `filtered`', async () => {
+    const onClearFilters = vi.fn();
+    render(
+      <DataTable
+        data={[]}
+        columns={columns}
+        getRowKey={(r) => r.name}
+        filtered
+        onClearFilters={onClearFilters}
+      />,
+    );
+    expect(screen.getByText('No records match your filters.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onClearFilters).toHaveBeenCalledOnce();
+  });
+
+  it('is not offered when nothing is filtered', () => {
+    render(<DataTable data={[]} columns={columns} getRowKey={(r) => r.name} />);
+    expect(screen.getByText('No records found.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 });
 
@@ -673,16 +806,16 @@ describe('DataTable columnToggle and maxHeight', () => {
     { id: 'status', header: 'Status', cell: (r) => r.status },
   ];
 
-  it('offers the Columns menu by default and leaves it out on request', () => {
+  it('offers the columns menu by default and leaves it out on request', () => {
     const { unmount } = render(
       <DataTable data={data} columns={columns} getRowKey={(r) => r.name} />,
     );
-    expect(screen.getByRole('button', { name: 'Toggle column visibility' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose columns' })).toBeInTheDocument();
     unmount();
     render(
       <DataTable data={data} columns={columns} getRowKey={(r) => r.name} columnToggle={false} />,
     );
-    expect(screen.queryByRole('button', { name: 'Toggle column visibility' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Choose columns' })).toBeNull();
   });
 
   it('scrolls the rows inside the table past maxHeight, keeping the header sticky', () => {

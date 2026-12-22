@@ -240,6 +240,49 @@ export const Overview: Story = {
   ),
 };
 
+function ToolbarTable({ initialQuery = '' }: { initialQuery?: string }) {
+  const [query, setQuery] = useState(initialQuery);
+  const [provider, setProvider] = useState('all');
+  const rows = provider === 'all' ? sample : sample.filter((a) => a.provider === provider);
+
+  return (
+    <DataTable
+      data={rows}
+      noun="agents"
+      getRowKey={getKey}
+      columns={[nameColumn, statusColumn, runsColumn]}
+      searchFn={searchAgents}
+      searchQuery={query}
+      onSearchChange={setQuery}
+      searchPlaceholder="Search agents"
+      filtered={provider !== 'all'}
+      onClearFilters={() => setProvider('all')}
+      quickFilters={
+        <SegmentedControl
+          aria-label="Filter by provider"
+          value={provider}
+          onChange={setProvider}
+          options={['all', 'Anthropic', 'Bedrock', 'Vertex AI', 'Azure'].map((value) => ({
+            value,
+            label: value === 'all' ? 'All providers' : value,
+          }))}
+        />
+      }
+      toolbarActions={
+        <Button variant="outline" size="sm">
+          Export
+        </Button>
+      }
+    />
+  );
+}
+
+/** Search first, then filters, then the columns button and actions. On a phone search is a row. */
+export const Toolbar: Story = { render: () => <ToolbarTable /> };
+
+/** A search that matches no row offers "Clear filters". */
+export const NothingMatches: Story = { render: () => <ToolbarTable initialQuery="zzz" /> };
+
 function ServerFilterTable() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const rows = selected.size === 0 ? sample : sample.filter((a) => selected.has(a.status));

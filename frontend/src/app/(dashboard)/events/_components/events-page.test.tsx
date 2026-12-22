@@ -188,7 +188,7 @@ describe('EventsPage on a phone', () => {
     const first = screen.getAllByRole('row', { name: /^Open event/ })[0] as HTMLElement;
     expect(within(first).getByText(eventSummary(EVENTS[0]!))).toBeInTheDocument();
     expect(first.textContent).toContain(principalName(EVENTS[0]!));
-    expect(screen.getByRole('button', { name: 'Toggle column visibility' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Choose columns' })).toBeInTheDocument();
   });
 
   it('still opens the event from a stacked row', () => {
