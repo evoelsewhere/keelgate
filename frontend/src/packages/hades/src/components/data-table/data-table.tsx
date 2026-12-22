@@ -276,6 +276,11 @@ export interface DataTableProps<TData> {
    * no rows, calls it after clearing the table's own search and column filters.
    */
   onClearFilters?: () => void;
+  /**
+   * Names the filters the page holds. A new value turns the table back to its first page and keeps
+   * the search and the focus, which a new `key` would lose.
+   */
+  resetKey?: string;
 
   // Empty / error states
   emptyMessage?: string;
@@ -498,6 +503,7 @@ export function DataTable<TData>({
   quickFilters,
   filtered = false,
   onClearFilters,
+  resetKey = '',
   emptyMessage = 'No records found.',
   filteredEmptyMessage = 'No records match your filters.',
   error,
@@ -655,15 +661,15 @@ export function DataTable<TData>({
     setPage(0);
   }
 
-  // Reset page to 0 when search query or client-side column filters change.
+  // Reset page to 0 when the search query, a client-side column filter or the caller's filter changes.
   // Serialise Set values by sorting their entries so the key changes reliably
   // when selections toggle (JSON.stringify renders Sets as `{}` always).
   const filterKey = React.useMemo(() => {
     const setEntries = Object.entries(clientFilters)
       .map(([colId, sel]) => `${colId}:${[...sel].sort().join(',')}`)
       .join('|');
-    return `${searchQuery}||${setEntries}`;
-  }, [searchQuery, clientFilters]);
+    return `${searchQuery}||${setEntries}||${resetKey}`;
+  }, [searchQuery, clientFilters, resetKey]);
 
   const prevFilterKeyRef = React.useRef(filterKey);
   React.useEffect(() => {
@@ -686,7 +692,7 @@ export function DataTable<TData>({
     if (safePage !== page) setPage(safePage);
   }, [safePage, page]);
 
-  const nextPage = useNextPage(pagination, allRows.length, safePage, pageSize, setPage);
+  const nextPage = useNextPage(pagination, allRows.length, safePage, pageSize, setPage, filterKey);
 
   const paginatedRows = React.useMemo(() => {
     if (!pagination) return allRows;
@@ -1397,29 +1403,33 @@ function useNextPage(
   page: number,
   pageSize: number,
   setPage: (page: number) => void,
+  filterKey: string,
 ) {
-  // The row count when more rows were asked for; the page turns once it grows.
-  const [askedAt, setAskedAt] = React.useState<number | null>(null);
+  // The row count and the filters when more rows were asked for. The page turns once the count
+  // grows, unless other filters have taken over by then.
+  const [asked, setAsked] = React.useState<{ rows: number; filterKey: string } | null>(null);
   const more = pagination?.hasMore === true;
   const loading = pagination?.loadingMore === true;
   const onLastPage = (page + 1) * pageSize >= rowCount;
 
   React.useLayoutEffect(() => {
-    if (askedAt === null) return;
-    if (rowCount > askedAt) {
+    if (asked === null) return;
+    if (asked.filterKey !== filterKey) {
+      setAsked(null);
+    } else if (rowCount > asked.rows) {
       setPage(page + 1);
-      setAskedAt(null);
+      setAsked(null);
     } else if (!loading) {
-      setAskedAt(null);
+      setAsked(null);
     }
-  }, [askedAt, rowCount, loading, page, setPage]);
+  }, [asked, filterKey, rowCount, loading, page, setPage]);
 
   function go() {
     if (!onLastPage) {
       setPage(page + 1);
       return;
     }
-    setAskedAt(rowCount);
+    setAsked({ rows: rowCount, filterKey });
     pagination?.onLoadMore?.();
   }
 
