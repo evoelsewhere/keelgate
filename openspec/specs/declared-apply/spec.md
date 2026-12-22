@@ -1,10 +1,10 @@
-# Spec Delta
+# declared-apply Specification
 
 ## Purpose
 
 Defines what a run of `keelgate apply` cleans up, what it keeps when something is missing, and what it reports.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: A removed tenant is cleaned up completely
 
@@ -25,6 +25,11 @@ A run SHALL delete the declared items of a tenant that the directory no longer d
 
 - **WHEN** a tenant is removed, a run uses `--prune=false` and a later run prunes
 - **THEN** the later run deletes the tenant's items
+
+#### Scenario: The tenant was suspended before
+
+- **WHEN** a tenant is suspended, a service is away during that run, and the tenant is then removed
+- **THEN** the run after the removal deletes the rest
 
 #### Scenario: The tenant comes back
 
