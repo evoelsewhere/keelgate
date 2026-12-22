@@ -10,6 +10,7 @@ import (
 
 	agentsConfig "github.com/evoelsewhere/keelgate/backend/cmd/keelgate-agents/config"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
@@ -177,5 +178,31 @@ func TestSkillUsageScope(t *testing.T) {
 	got, ok := mw.ResolveRequiredScope(agentRoutes(), "GET", "/api/v1/runs/skill-usage")
 	if !ok || got != "skills:read" {
 		t.Fatalf("skill usage requires skills:read, got %q", got)
+	}
+}
+
+// runsStub stands for the run list, and notes whether a request reached it.
+type runsStub struct{ reached *bool }
+
+func (runsStub) GroupedBy() string                { return "" }
+func (runsStub) Middleware() mw.MiddlewareHandler { return mw.MiddlewareChain() }
+func (s runsStub) Boot(mux *api.Mux) {
+	mux.Handle("GET /api/v1/runs", func(http.ResponseWriter, *http.Request) { *s.reached = true })
+}
+
+func TestServer_RefusesURLTextPostgresCannotHold(t *testing.T) {
+	ctx, logger := context.Background(), logging.NewLogger()
+	for target, want := range map[string]int{
+		"/api/v1/runs?q=a%00b":         http.StatusBadRequest,
+		"/api/v1/runs?q=%ff":           http.StatusBadRequest,
+		"/api/v1/runs?q=%C3%A9t%C3%A9": http.StatusOK,
+	} {
+		reached := false
+		server := api.NewAPI(ctx, logger).Server(ctx, 0, "/", serverMiddleware(logger), runsStub{reached: &reached})
+		w := httptest.NewRecorder()
+		server.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+		if w.Code != want || reached != (want == http.StatusOK) {
+			t.Errorf("%s: status %d, run list reached %v, want %d", target, w.Code, reached, want)
+		}
 	}
 }

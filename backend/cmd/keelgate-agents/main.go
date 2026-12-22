@@ -343,13 +343,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		ctx,
 		cfg.Server.Port,
 		cfg.Server.BasePath,
-		mw.MiddlewareChain(
-			mw.TracingMiddleware(),
-			mw.LoggingMiddleware(logger),
-			// Rewrites /run/{run_id}/… to /… with the run in context, so an agent's
-			// call through the keelgate MCP carries its run (event spine ADR, section 7).
-			mw.NewMiddleware(mw.StripRunPrefix),
-		),
+		serverMiddleware(logger),
 		controller,
 		catalogController,
 		integrationController,
@@ -368,6 +362,18 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	}, logger)
 
 	return server, repo, atSvc, runSvc, draftSvc, scaler, rt, nil
+}
+
+// serverMiddleware wraps every route.
+func serverMiddleware(logger logging.Logger) mw.MiddlewareHandler {
+	return mw.MiddlewareChain(
+		mw.TracingMiddleware(),
+		mw.LoggingMiddleware(logger),
+		mw.URLTextMiddleware(),
+		// Rewrites /run/{run_id}/… to /… with the run in context, so an agent's
+		// call through the keelgate MCP carries its run (event spine ADR, section 7).
+		mw.NewMiddleware(mw.StripRunPrefix),
+	)
 }
 
 // declaredController serves the declared-item endpoints for tenants, sandbox images, environments, agents and graders
