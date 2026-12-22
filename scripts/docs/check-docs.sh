@@ -266,7 +266,7 @@ check_prose() {
       fail "$file: $n em dash(es), first near line $line. Use a comma, full stop, or colon."
       found=1
     fi
-  done < <(md_files | grep -vE '^(docs/(adr|prd)/|\.claude/)')  # .claude/ is agent prompts
+  done < <(md_files | grep -vE '^(docs/(adr|prd)/|\.claude/|\.agents/skills/openspec-)')  # agent prompts, and skills the OpenSpec CLI writes
   [ "$found" -eq 0 ] && ok "no em dashes in living docs"
 }
 
