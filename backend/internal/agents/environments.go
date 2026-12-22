@@ -210,6 +210,7 @@ type environmentStore interface {
 
 // agentsByEnvironment lists the agents an environment is attached to.
 type agentsByEnvironment interface {
+	grantAgents
 	ListAgentTypesByEnvironment(ctx context.Context, tenantID, environmentID string) ([]AgentType, error)
 }
 
@@ -466,7 +467,7 @@ func (s *EnvironmentService) reReconcileAgents(ctx context.Context, ats []AgentT
 	detachedCtx := trace.ContextWithRemoteSpanContext(context.Background(), trace.SpanContextFromContext(ctx))
 	go func() {
 		for _, at := range ats {
-			if err := s.grants.EnsureAgentGrant(detachedCtx, at); err != nil {
+			if err := withLiveAgent(detachedCtx, s.agents, at.ID, s.grants.EnsureAgentGrant); err != nil {
 				s.logger.Warn(detachedCtx, "re-reconcile agent grant after environment change failed",
 					logging.Field{Key: "agent_type_id", Value: at.ID},
 					logging.Field{Key: "error", Value: err.Error()},

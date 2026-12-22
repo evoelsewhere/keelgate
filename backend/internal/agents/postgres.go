@@ -302,11 +302,20 @@ func (r *PostgresRepository) SetAgentTypeState(ctx context.Context, id string, f
 
 // ListActiveAgentTypes returns the active agent types of every tenant.
 func (r *PostgresRepository) ListActiveAgentTypes(ctx context.Context) ([]AgentType, error) {
+	return r.listAgentTypesInState(ctx, AgentTypeStateActive)
+}
+
+// ListProvisioningAgentTypes returns the agent types of every tenant whose creation has not finished.
+func (r *PostgresRepository) ListProvisioningAgentTypes(ctx context.Context) ([]AgentType, error) {
+	return r.listAgentTypesInState(ctx, AgentTypeStateProvisioning)
+}
+
+func (r *PostgresRepository) listAgentTypesInState(ctx context.Context, state AgentTypeState) ([]AgentType, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT `+agentTypeColumns+`
-		FROM agent_types WHERE state = $1 ORDER BY created_at`, string(AgentTypeStateActive))
+		FROM agent_types WHERE state = $1 ORDER BY created_at`, string(state))
 	if err != nil {
-		return nil, fmt.Errorf("query active agent_types: %w", err)
+		return nil, fmt.Errorf("query %s agent_types: %w", state, err)
 	}
 	defer rows.Close()
 
@@ -1206,6 +1215,20 @@ func (r *PostgresRepository) WithAgentLock(ctx context.Context, agentTypeID stri
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, agentLockKey(agentTypeID)); err != nil {
 			return fmt.Errorf("take agent lock: %w", err)
+		}
+		return fn(ctx)
+	})
+}
+
+// grantLockKey keys the advisory lock an agent's configuration and grant change under. It is not agentLockKey:
+// placement and the scaler must not wait for the policy service.
+func grantLockKey(agentTypeID string) string { return "agent-grant/" + agentTypeID }
+
+// WithGrantLock runs fn holding the agent's grant lock, waiting for it. Calls made with fn's ctx join its transaction.
+func (r *PostgresRepository) WithGrantLock(ctx context.Context, agentTypeID string, fn func(ctx context.Context) error) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, grantLockKey(agentTypeID)); err != nil {
+			return fmt.Errorf("take agent grant lock: %w", err)
 		}
 		return fn(ctx)
 	})

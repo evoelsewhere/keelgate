@@ -351,6 +351,24 @@ func (c *Controller) handleEffectiveAccessPreview(w http.ResponseWriter, r *http
 	api.JSON(ctx, w, c.logger, http.StatusOK, access)
 }
 
+// errCodeGrantNotWritten answers an edit that was not saved because the policy service did not take its grant.
+const errCodeGrantNotWritten = "grant_not_written"
+
+// writeGrantEditError answers the two ways the grant refuses an edit, and reports whether it did.
+func (c *Controller) writeGrantEditError(ctx context.Context, w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, ErrGrantNotWritten):
+		apiErr := api.ServiceUnavailableError(errCodeGrantNotWritten, "The agent's access could not be updated, so nothing was saved. Try again later.", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+	case errors.Is(err, ErrConflict):
+		apiErr := api.ConflictError(api.ErrCodeConflict, "the agent is being deleted or changed at the same time", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+	default:
+		return false
+	}
+	return true
+}
+
 func (c *Controller) handleUpdateAgentType(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := r.PathValue("id")
@@ -384,6 +402,9 @@ func (c *Controller) handleUpdateAgentType(w http.ResponseWriter, r *http.Reques
 		if errors.Is(err, ErrBundlesUnavailable) {
 			apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "Skill bundles are unavailable right now. Try again later.", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+			return
+		}
+		if c.writeGrantEditError(ctx, w, err) {
 			return
 		}
 		if errors.Is(err, ErrIdentityModeWriteForbidden) || errors.Is(err, ErrScopeCeiling) {
@@ -956,8 +977,9 @@ func (c *Controller) handleStreamEvents(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
-	// A first body byte makes browsers report the stream open before its first event.
-	_, _ = io.WriteString(w, ": open\n\n")
+	// A first body byte makes browsers report the stream open before its first event,
+	// and retry has them reconnect after one second.
+	_, _ = io.WriteString(w, "retry: 1000\n: open\n\n")
 	flusher.Flush()
 
 	var lastReplayedSeqNo int64
@@ -1203,7 +1225,7 @@ func (c *Controller) handleProvisionSandbox(w http.ResponseWriter, r *http.Reque
 
 	// The body names the environment. An older session-manager sends none.
 	var req sandboxEnvironmentRequest
-	if err := api.DecodeBody(r, &req); err != nil && !errors.Is(err, io.EOF) {
+	if err := api.DecodeCleanBody(r, &req); err != nil && !errors.Is(err, io.EOF) {
 		api.ErrorResponse(ctx, w, c.logger, api.ClassifyDecodeError(err), err)
 		return
 	}

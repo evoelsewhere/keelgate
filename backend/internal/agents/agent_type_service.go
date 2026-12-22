@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
@@ -82,6 +83,8 @@ type AgentTypeService struct {
 	bundles bundleSlugSource
 	// bundleAgents serves the bundle filter of the agent list; nil lists no agents.
 	bundleAgents agentsByBundle
+	// started is when this process began to create agents. An agent in provisioning from before has no creation running.
+	started time.Time
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances
@@ -109,6 +112,7 @@ func NewAgentTypeService(
 		authoring: authoring,
 		cfg:       cfg,
 		logger:    logger,
+		started:   time.Now(),
 	}
 }
 
@@ -521,7 +525,7 @@ func (s *AgentTypeService) ApplyAll(ctx context.Context, lister activeAgentTypeL
 		return
 	}
 	for _, at := range ats {
-		if err := s.runtime.ProvisionAgentType(ctx, at); err != nil {
+		if err := withLiveAgent(ctx, s.repo, at.ID, s.runtime.ProvisionAgentType); err != nil {
 			s.logger.Warn(ctx, "provision agent type at startup failed",
 				logging.Field{Key: "agent_type_id", Value: at.ID},
 				logging.Field{Key: "slug", Value: at.Slug},
@@ -543,45 +547,100 @@ func (s *AgentTypeService) provisionAgentTypeAsync(detachedCtx context.Context, 
 	)
 	defer span.End()
 
-	if err := s.runtime.ProvisionAgentType(ctx, at); err != nil {
-		// Log the underlying error so operators are not blind — `span.RecordError`
-		// alone is invisible until someone opens the trace UI.
+	activated := false
+	err := s.repo.WithGrantLock(ctx, at.ID, func(ctx context.Context) error {
+		activated = s.provisionLocked(ctx, span, at)
+		return nil
+	})
+	if err != nil {
 		s.logger.Error(ctx, "async provisioning failed",
 			logging.Field{Key: "agent_type_id", Value: at.ID},
-			logging.Field{Key: "slug", Value: at.Slug},
-			logging.Field{Key: "tenant_id", Value: at.TenantID},
 			logging.Field{Key: "error", Value: err.Error()},
 		)
-		// ProvisionAgentType is not atomic: it makes the tenant ready and then writes
-		// the grant, so a failure can leave a grant behind. The row is deleted below,
-		// and nothing would remove that grant afterwards. DeprovisionAgentType
-		// ignores what does not exist.
-		if depErr := s.runtime.DeprovisionAgentType(ctx, at); depErr != nil {
-			s.logger.Warn(ctx, "rollback deprovision failed after async provisioning error",
-				logging.Field{Key: "agent_type_id", Value: at.ID},
-				logging.Field{Key: "error", Value: depErr.Error()},
-			)
-		}
-		if delErr := s.repo.DeleteAgentType(ctx, at.ID); delErr != nil {
-			s.logger.Warn(ctx, "rollback delete failed after async provisioning error",
-				logging.Field{Key: "agent_type_id", Value: at.ID},
-				logging.Field{Key: "error", Value: delErr.Error()},
-			)
-		}
 		observability.RecordFailure(span, err, errSpanProvisionRuntime)
 		return
 	}
-	// The scaler binds the active agent's instances. Its runs wait for them in the queue.
-	if err := s.repo.SetAgentTypeState(ctx, at.ID, AgentTypeStateProvisioning, AgentTypeStateActive); err != nil {
-		observability.RecordFailure(span, err, errSpanSetAgentTypeActive)
+	if !activated {
 		return
 	}
 	s.logger.Info(ctx, "Agent type provisioned and active",
 		logging.Field{Key: "agent_type_id", Value: at.ID},
 		logging.Field{Key: "slug", Value: at.Slug},
 	)
+	// After the lock's transaction, so that the scaler reads the agent as active.
 	if s.hook != nil {
 		s.hook()
+	}
+}
+
+// provisionLocked provisions the agent that was created and reports whether it made it active. It does nothing
+// once the agent is no longer in provisioning, as after a deletion. The caller holds the agent's grant lock.
+func (s *AgentTypeService) provisionLocked(ctx context.Context, span trace.Span, created AgentType) bool {
+	current, err := s.repo.GetAgentType(ctx, created.ID)
+	if errors.Is(err, ErrNotFound) {
+		return false
+	}
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanGetAgentType)
+		return false
+	}
+	if current.State != AgentTypeStateProvisioning {
+		return false
+	}
+	if err := s.runtime.ProvisionAgentType(ctx, s.withCreationBudget(ctx, *current, created.Budget)); err != nil {
+		s.rollbackCreation(ctx, span, *current, err)
+		return false
+	}
+	// The scaler binds the active agent's instances. Its runs wait for them in the queue.
+	if err := s.repo.SetAgentTypeState(ctx, created.ID, AgentTypeStateProvisioning, AgentTypeStateActive); err != nil {
+		observability.RecordFailure(span, err, errSpanSetAgentTypeActive)
+		return false
+	}
+	return true
+}
+
+// withCreationBudget gives at the budget of its creation, which only the grant stores, unless an edit has given
+// the grant a budget by now.
+func (s *AgentTypeService) withCreationBudget(ctx context.Context, at AgentType, budget *AgentBudget) AgentType {
+	if budget == nil {
+		return at
+	}
+	if kept, err := s.runtime.GetAgentBudget(ctx, at); err != nil || kept == nil {
+		at.Budget = budget
+	}
+	return at
+}
+
+// rollbackCreation deletes the agent whose first provisioning failed with cause.
+func (s *AgentTypeService) rollbackCreation(ctx context.Context, span trace.Span, at AgentType, cause error) {
+	// Log the underlying error so operators are not blind — `span.RecordError`
+	// alone is invisible until someone opens the trace UI.
+	s.logger.Error(ctx, "async provisioning failed",
+		logging.Field{Key: "agent_type_id", Value: at.ID},
+		logging.Field{Key: "slug", Value: at.Slug},
+		logging.Field{Key: "tenant_id", Value: at.TenantID},
+		logging.Field{Key: "error", Value: cause.Error()},
+	)
+	observability.RecordFailure(span, cause, errSpanProvisionRuntime)
+	// A deletion that started meanwhile removes the agent itself. It waits for the grant lock.
+	if current, err := s.repo.GetAgentType(ctx, at.ID); err == nil && current.State == AgentTypeStateDeleting {
+		return
+	}
+	// ProvisionAgentType is not atomic: it makes the tenant ready and then writes
+	// the grant, so a failure can leave a grant behind. The row is deleted below,
+	// and nothing would remove that grant afterwards. DeprovisionAgentType
+	// ignores what does not exist.
+	if err := s.runtime.DeprovisionAgentType(ctx, at); err != nil {
+		s.logger.Warn(ctx, "rollback deprovision failed after async provisioning error",
+			logging.Field{Key: "agent_type_id", Value: at.ID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+	}
+	if err := s.repo.DeleteAgentType(ctx, at.ID); err != nil {
+		s.logger.Warn(ctx, "rollback delete failed after async provisioning error",
+			logging.Field{Key: "agent_type_id", Value: at.ID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
 	}
 }
 
@@ -752,12 +811,36 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 	)
 	defer span.End()
 
+	// Under the agent's grant lock the edit reads what the edit before it saved, and no other grant write runs.
+	var at *AgentType
+	err := s.repo.WithGrantLock(ctx, req.ID, func(ctx context.Context) error {
+		var err error
+		at, err = s.updateLocked(ctx, span, req)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// The response reads like a GET, without the slugs of deleted bundles.
+	out := []AgentType{*at}
+	s.liveBundles(ctx, at.TenantID, out)
+	at = &out[0]
+
+	return at, nil
+}
+
+// updateLocked applies req to the agent as it is saved now. The caller holds the agent's grant lock.
+func (s *AgentTypeService) updateLocked(ctx context.Context, span trace.Span, req UpdateAgentTypeRequest) (*AgentType, error) {
 	at, err := s.loadAgentTypeForWrite(ctx, req.ID, span)
 	if err != nil {
 		return nil, err
 	}
 	if err = refuseAPIWrite(ctx, s.authoring, at.TenantID, at.Source); err != nil {
 		return nil, err
+	}
+	if at.State == AgentTypeStateDeleting {
+		return nil, fmt.Errorf("%w: the agent is being deleted", ErrConflict)
 	}
 	if vErr := s.validateAgentTypeUpdate(ctx, at, req); vErr != nil {
 		return nil, vErr
@@ -785,15 +868,12 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 		return nil, err
 	}
 
-	// A declared agent is applied again only while its stored generation differs,
-	// so a grant that failed after the row was saved would never be retried. Write
-	// the grant first and fail the update when the policy service refuses it, for
-	// example for another agent's scopes that are not in the vocabulary yet.
-	_, declared := declaredFromContext(ctx)
-	if declared && grantAffected(req) {
+	// The grant is written before the row, so a saved edit is an enforced one. A failed write fails the edit, which a
+	// person repeats and a declared apply retries.
+	if grantAffected(req) {
 		if err := s.runtime.EnsureAgentGrant(ctx, *at); err != nil {
 			observability.RecordFailure(span, err, errSpanReconcileAgentGrant)
-			return nil, fmt.Errorf("reconcile agent grant: %w", err)
+			return nil, fmt.Errorf("%w: %w", ErrGrantNotWritten, err)
 		}
 	}
 
@@ -801,42 +881,12 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 		observability.RecordFailure(span, err, errSpanUpdateAgentType)
 		return nil, fmt.Errorf("update agent type: %w", err)
 	}
-
-	if !declared {
-		s.reconcileGrantIfNeeded(ctx, at, req)
-	}
-
-	// The response reads like a GET, without the slugs of deleted bundles.
-	out := []AgentType{*at}
-	s.liveBundles(ctx, at.TenantID, out)
-	at = &out[0]
-
 	return at, nil
 }
 
 // grantAffected reports whether req changes a field compiled into the grant.
 func grantAffected(req UpdateAgentTypeRequest) bool {
 	return req.GrantScopes != nil || req.ModelID != nil || req.Budget != nil || req.Connectivity != nil || req.Connectors != nil || req.MCPTools != nil || req.Environments != nil || req.Bundles != nil
-}
-
-// reconcileGrantIfNeeded re-reconciles the policy-service grant when grant
-// scopes, the model (which drives inference scopes), budget, the connectivity
-// posture, the connectors, the governed MCP tool grants or the skill bundles change (all
-// compiled into the grant via EffectiveGrantScopes). Runs in background so
-// the update response is not delayed by a policy-service round-trip.
-func (s *AgentTypeService) reconcileGrantIfNeeded(ctx context.Context, at *AgentType, req UpdateAgentTypeRequest) {
-	if !grantAffected(req) {
-		return
-	}
-	detachedCtx := trace.ContextWithRemoteSpanContext(context.Background(), trace.SpanContextFromContext(ctx))
-	go func() {
-		if err := s.runtime.EnsureAgentGrant(detachedCtx, *at); err != nil {
-			s.logger.Warn(detachedCtx, "failed to reconcile agent grant after update",
-				logging.Field{Key: "agent_type_id", Value: at.ID},
-				logging.Field{Key: "error", Value: err.Error()},
-			)
-		}
-	}()
 }
 
 // loadAgentTypeForWrite loads an agent type by ID and enforces tenant scoping
@@ -958,8 +1008,11 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 		}
 	}
 
+	// The grant lock keeps every grant write away while the grant is removed. One that comes later reads deleting.
 	err = s.repo.WithAgentLock(ctx, id, func(ctx context.Context) error {
-		return s.runtime.DeprovisionAgentType(ctx, *at)
+		return s.repo.WithGrantLock(ctx, id, func(ctx context.Context) error {
+			return s.runtime.DeprovisionAgentType(ctx, *at)
+		})
 	})
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanDeprovisionRuntime)

@@ -135,7 +135,7 @@ func (g *grantManager) reconcileBudget(ctx context.Context, at AgentType, princi
 		)
 		return nil
 	}
-	g.logger.Info(ctx, "agent grant up to date",
+	g.logger.Debug(ctx, "agent grant up to date",
 		logging.Field{Key: "principal_id", Value: principalID},
 		logging.Field{Key: "grant_id", Value: keepID},
 	)

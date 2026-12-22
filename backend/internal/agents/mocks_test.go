@@ -33,6 +33,8 @@ var _ smClient = (*mockSMClient)(nil)
 
 type mockRepository struct {
 	mu sync.Mutex
+	// grantLocks holds one mutex per agent type id, as WithGrantLock takes it.
+	grantLocks sync.Map
 	// lostInstances are the instances the registry no longer holds.
 	lostInstances []string
 	// failureCodes holds the run_error code each MarkRunFailed carried in its context.
@@ -248,10 +250,12 @@ func (m *mockRepository) ListAllAgentTypeSlugs(_ context.Context) ([]string, err
 func (m *mockRepository) UpdateAgentType(_ context.Context, at AgentType) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.agentTypes[at.ID]; !ok {
+	saved, ok := m.agentTypes[at.ID]
+	if !ok {
 		return ErrNotFound
 	}
 	cp := at
+	cp.State = saved.State // The SQL does not write the state.
 	m.agentTypes[at.ID] = &cp
 	return nil
 }
@@ -744,6 +748,14 @@ func (m *mockRepository) AgentRunCounts(_ context.Context, agentTypeID string) (
 }
 
 // WithAgentLock serialises fn per repository and records that the lock is held while it runs.
+func (m *mockRepository) WithGrantLock(ctx context.Context, id string, fn func(ctx context.Context) error) error {
+	lock, _ := m.grantLocks.LoadOrStore(id, &sync.Mutex{})
+	mu := lock.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
+	return fn(ctx)
+}
+
 func (m *mockRepository) WithAgentLock(ctx context.Context, _ string, fn func(ctx context.Context) error) error {
 	m.agentLockCalls.Add(1)
 	m.agentLock.Lock()

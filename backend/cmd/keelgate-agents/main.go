@@ -115,6 +115,7 @@ func realMain() error {
 	go routescopes.KeepRegistered(ctx, logger, "keelgate-agents", initScopeRegistration(logger, selfToken, repo, atSvc))
 	go runSvc.StartReaper(ctx)
 	go atSvc.ApplyAll(ctx, repo)
+	go atSvc.StartGrantSync(ctx, repo)
 	runSvc.StartScheduler(ctx)
 	go scaler.Start(ctx)
 	go draftSvc.StartReaper(ctx)
