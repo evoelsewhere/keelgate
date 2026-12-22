@@ -5,9 +5,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/golang-jwt/jwt/v5"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 func agentClaims(tenantID string) *token.PlatformClaims {

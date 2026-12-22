@@ -8,9 +8,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
 // testPricingRepo connects to KEELGATE_TEST_DB_URL and removes the rows a test

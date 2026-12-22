@@ -246,13 +246,11 @@ func TestInstanceTokens_ConcurrentRequestsShareOneExchange(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if tok, err := tokens.Token(context.Background(), testInstance(1)); err != nil || tok != "jwt" {
 				t.Errorf("Token = %q, %v", tok, err)
 			}
-		}()
+		})
 	}
 	time.Sleep(50 * time.Millisecond)
 	close(release)

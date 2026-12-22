@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"sync"
@@ -248,9 +249,7 @@ func (p *TenantPolicies) compile(ctx context.Context, tenant string, b *policycl
 func (p *TenantPolicies) Refresh(ctx context.Context) {
 	p.mu.RLock()
 	loaded := make(map[string]*tenantPolicy, len(p.tenants))
-	for tenant, tp := range p.tenants {
-		loaded[tenant] = tp
-	}
+	maps.Copy(loaded, p.tenants)
 	p.mu.RUnlock()
 
 	for tenant, current := range loaded {

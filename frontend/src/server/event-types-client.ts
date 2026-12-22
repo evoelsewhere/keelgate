@@ -29,11 +29,14 @@ export async function fetchEventTypeSchema(
   accessToken: string,
   eventType: string,
 ): Promise<SchemaNode> {
-  const response = await fetch(`${config.keelgateEventsUrl}/events/types/${typeSegment(eventType)}`, {
-    headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
-    cache: 'no-store',
-    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-  });
+  const response = await fetch(
+    `${config.keelgateEventsUrl}/events/types/${typeSegment(eventType)}`,
+    {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    },
+  );
   if (!response.ok) {
     const err = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
     throw new ApiError(response.status, err.code ?? 'UNKNOWN', err.message ?? response.statusText);

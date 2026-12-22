@@ -9,3 +9,5 @@ b1de0c3a3bb3601c28e35c607ea4cbf373d8bd23:backend/internal/operator/devenvironmen
 # Recharts dataKey names that match the generic key pattern.
 bc9ee9ceaf505ccbed3dc8e813c467c87594f841:frontend/src/app/(dashboard)/model-gateway/_components/analytics/analytics-latency-chart.tsx:generic-api-key:81
 bc9ee9ceaf505ccbed3dc8e813c467c87594f841:frontend/src/app/(dashboard)/model-gateway/_components/analytics/analytics-latency-chart.tsx:generic-api-key:90
+00ab5a9d7a7b1d3c5ade695c3cf8cddfe94637b7:frontend/src/app/(dashboard)/model-gateway/_components/analytics/analytics-latency-chart.tsx:generic-api-key:9
+00ab5a9d7a7b1d3c5ade695c3cf8cddfe94637b7:frontend/src/app/(dashboard)/model-gateway/_components/analytics/analytics-latency-chart.tsx:generic-api-key:10

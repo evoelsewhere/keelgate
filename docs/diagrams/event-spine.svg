@@ -1,4 +1,4 @@
-<!-- diagram-sha256: 53db875617bfa152c85a1396e41ec93e70a97dff8415a98b528f3818326c1c25 -->
+<!-- diagram-sha256: 3578209c2a200dac0a99ccdac13755fc123515ea4fd7793171a928b7aa724723 -->
 <svg viewBox="0 0 1136 480" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="event-spine-title event-spine-desc">
 <title id="event-spine-title">Event spine</title>
 <desc id="event-spine-desc">Architecture diagram showing platform services publishing to the event_outbox table, the keelgate-events relay copying rows into the events table, and the event API and internal stream serving the events page, keelgate-mcp, keelgate-agents and keelgate-triggers.</desc>

@@ -14,7 +14,12 @@ function fakeDigest(seed: string): string {
 type Spec = [name: string, description: string, ref: string, warm: boolean, problem?: string];
 
 const SPECS: Spec[] = [
-  ['keelgate-base', 'The keelgate base image.', 'ghcr.io/evoelsewhere/keelgate-sandbox-base:1.0.0', true],
+  [
+    'keelgate-base',
+    'The keelgate base image.',
+    'ghcr.io/evoelsewhere/keelgate-sandbox-base:1.0.0',
+    true,
+  ],
   ['acme-go', 'Go 1.26, buf and golangci-lint.', 'registry.acme.example/sandbox/go:1.26', true],
   [
     'acme-go-legacy',

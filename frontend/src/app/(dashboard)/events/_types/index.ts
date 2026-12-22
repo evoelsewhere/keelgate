@@ -5,7 +5,12 @@
 
 import type { EventPrincipalType, KeelgateEvent } from '@keelgate/shared/api';
 
-export type { EventPage, EventPrincipalType, EventRecord, KeelgateEvent } from '@keelgate/shared/api';
+export type {
+  EventPage,
+  EventPrincipalType,
+  EventRecord,
+  KeelgateEvent,
+} from '@keelgate/shared/api';
 
 export type EventTab =
   | 'all'

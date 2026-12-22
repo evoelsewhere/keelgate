@@ -57,8 +57,7 @@ export const NoTenantCap: Story = {
 /** The cap is declared in the configuration repository, so the page does not offer to edit it. */
 export const CapManagedInGit: Story = { args: { ...populated, capDeclared: true } };
 
-const LONG_ID =
-  'agent:ten_8f3a21/nightly-dependency-audit-runner-v2';
+const LONG_ID = 'agent:ten_8f3a21/nightly-dependency-audit-runner-v2';
 
 /** Twelve principals, some with long identifiers and many budget sources, to check truncation. */
 const manyRows: BudgetPrincipalRow[] = Array.from({ length: 12 }, (_, i) => {

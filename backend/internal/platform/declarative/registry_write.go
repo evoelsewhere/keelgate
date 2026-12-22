@@ -60,16 +60,6 @@ func MarshalRegistry(entries []RegistryEntry) ([]byte, error) {
 	return out, nil
 }
 
-// WriteRegistry writes the registry file at path, replacing it atomically so a
-// reader never sees half a file. It reports whether the contents changed.
-func WriteRegistry(path string, entries []RegistryEntry) (bool, error) {
-	data, err := MarshalRegistry(entries)
-	if err != nil {
-		return false, err
-	}
-	return writeFileAtomic(path, data, 0o644)
-}
-
 // writeFileAtomic replaces path with data unless it already holds data.
 func writeFileAtomic(path string, data []byte, mode os.FileMode) (bool, error) {
 	if old, err := os.ReadFile(path); err == nil && string(old) == string(data) {

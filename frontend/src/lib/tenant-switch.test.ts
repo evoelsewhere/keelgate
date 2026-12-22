@@ -20,7 +20,11 @@ function discoverReturns(body: unknown) {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body)));
 }
 
-const SWITCH = { email: 'dev@example.com', tenantId: 'keelgate-tenant-example-data', returnPath: '/' };
+const SWITCH = {
+  email: 'dev@example.com',
+  tenantId: 'keelgate-tenant-example-data',
+  returnPath: '/',
+};
 
 afterEach(() => {
   vi.unstubAllGlobals();

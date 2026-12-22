@@ -79,7 +79,9 @@ describe('loadThemeFrom', () => {
     const loaded = await loadThemeFrom(VALID);
     expect(loaded.keelgateVersion).toBe('1.4.0');
     expect(loaded.report.versionCheckSkipped).toBe(false);
-    expect(String(info.mock.calls[0]![0])).toContain('keelgate 1.4.0, theme written for keelgate 1.0.0');
+    expect(String(info.mock.calls[0]![0])).toContain(
+      'keelgate 1.4.0, theme written for keelgate 1.0.0',
+    );
     vi.unstubAllEnvs();
   });
 

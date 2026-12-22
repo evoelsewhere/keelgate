@@ -106,7 +106,7 @@ func parse(args []string, getenv func(string) string, stderr io.Writer) (*option
 	}
 	// A flag replaces the variable's endpoint for its provider and keeps the others.
 	if v := getenv("KEELGATE_CONFIG_PLATFORM_MCP"); v != "" {
-		for _, entry := range strings.Split(v, ",") {
+		for entry := range strings.SplitSeq(v, ",") {
 			if err := o.platformMCP.Set(strings.TrimSpace(entry)); err != nil {
 				return nil, fmt.Errorf("%w: KEELGATE_CONFIG_PLATFORM_MCP: %w", errUsage, err)
 			}

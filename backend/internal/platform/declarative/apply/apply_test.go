@@ -653,7 +653,7 @@ func withoutSecrets(t *testing.T) string {
 	}
 	for _, f := range files {
 		var docs []string
-		for _, doc := range strings.Split(strings.ReplaceAll(readFile(t, f), "\r\n", "\n"), "\n---\n") {
+		for doc := range strings.SplitSeq(strings.ReplaceAll(readFile(t, f), "\r\n", "\n"), "\n---\n") {
 			if !strings.Contains(doc, "\nkind: Secret\n") {
 				docs = append(docs, doc)
 			}

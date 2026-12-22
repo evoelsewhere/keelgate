@@ -95,10 +95,7 @@ const SCOPE_COLUMNS: DataTableColumn<ScopeEntryWithUsage>[] = [
     minWidth: '10rem',
     cell: (scope) => (
       <Stack direction="horizontal" align="center" justify="end" gap="tight">
-        <UsagePill
-          count={scope.grant_count}
-          label={noun(scope.grant_count, 'grant', 'grants')}
-        />
+        <UsagePill count={scope.grant_count} label={noun(scope.grant_count, 'grant', 'grants')} />
         <UsagePill count={scope.role_count} label={noun(scope.role_count, 'role', 'roles')} />
       </Stack>
     ),

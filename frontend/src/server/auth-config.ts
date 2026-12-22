@@ -151,7 +151,9 @@ function isInsecureLoopbackUrl(appUrl: string | undefined): boolean {
 }
 
 function secureCookies(): boolean {
-  return process.env.NODE_ENV === 'production' && !isInsecureLoopbackUrl(process.env.KEELGATE_APP_URL);
+  return (
+    process.env.NODE_ENV === 'production' && !isInsecureLoopbackUrl(process.env.KEELGATE_APP_URL)
+  );
 }
 
 /** Options for the last-used tenant cookie. It outlives the session, and the next sign-in reads it. */

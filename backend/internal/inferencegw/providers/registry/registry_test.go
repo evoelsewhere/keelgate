@@ -339,8 +339,7 @@ func TestRunReloadsWhenAnotherReplicaChangesTheStore(t *testing.T) {
 	w, store := newWatcher(t)
 	w.poll = 10 * time.Millisecond
 	sink := recordingSink{sets: make(chan []inferencegw.ProviderInfo, 4)}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go func() { _ = w.Run(ctx, sink) }()
 	// Another replica's write: the store changes and no signal reaches this
 	// one. Each round adds a provider, so the version moves after Run took its

@@ -314,8 +314,13 @@ function parseRecord(data: string): EventRecord | null {
 
 function remember(map: Map<string, SeenPrincipal>, records: EventRecord[]) {
   for (const { event: e } of records) {
-    const name = e.keelgateprincipalname || map.get(e.keelgateprincipal)?.name || e.keelgateprincipal;
-    map.set(e.keelgateprincipal, { subject: e.keelgateprincipal, name, type: e.keelgateprincipaltype });
+    const name =
+      e.keelgateprincipalname || map.get(e.keelgateprincipal)?.name || e.keelgateprincipal;
+    map.set(e.keelgateprincipal, {
+      subject: e.keelgateprincipal,
+      name,
+      type: e.keelgateprincipaltype,
+    });
   }
   return map;
 }

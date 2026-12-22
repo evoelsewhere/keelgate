@@ -21,7 +21,10 @@ const jar = vi.hoisted(() => {
 
 vi.mock('next/headers', () => ({ cookies: async () => jar }));
 vi.mock('@keelgate/server/config', () => ({
-  config: { keelgateApiUrl: 'http://test-keelgate-api', policyGatewayUrl: 'http://test-policy-service' },
+  config: {
+    keelgateApiUrl: 'http://test-keelgate-api',
+    policyGatewayUrl: 'http://test-policy-service',
+  },
 }));
 vi.mock('@keelgate/server/session', () => ({ getSession: vi.fn(), isSessionValid: vi.fn() }));
 

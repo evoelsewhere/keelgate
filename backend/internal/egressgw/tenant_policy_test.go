@@ -388,13 +388,11 @@ func TestTenantPolicies_ConcurrentFirstRequestsShareOneDownload(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if v, err := p.Decide(context.Background(), "acme", platformInput("POST", "/v1/chat/completions", tok)); err != nil || !v.Allow {
 				t.Errorf("Decide = %+v, %v", v, err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if src.fetchCount("acme") != 1 || p.compiles.Load() != 1 {

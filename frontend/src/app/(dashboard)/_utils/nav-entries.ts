@@ -246,7 +246,12 @@ const PLATFORM_NAV: NavEntry[] = [
 // ─── Groups ───────────────────────────────────────────────────────────────────
 
 export const NAV_GROUPS: NavGroup[] = [
-  { id: 'control-plane', label: 'Control Plane', items: CONTROL_PLANE_NAV, badgeKey: 'runs-attention' },
+  {
+    id: 'control-plane',
+    label: 'Control Plane',
+    items: CONTROL_PLANE_NAV,
+    badgeKey: 'runs-attention',
+  },
   { id: 'model-gateway', label: 'Model Gateway', items: MODEL_GATEWAY_ENTRIES },
   { id: 'platform', label: 'Platform', items: PLATFORM_NAV },
 ];

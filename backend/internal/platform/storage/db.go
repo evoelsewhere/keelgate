@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // DB wraps pgxpool.Pool and provides database infrastructure

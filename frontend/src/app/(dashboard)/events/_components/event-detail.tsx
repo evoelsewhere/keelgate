@@ -46,7 +46,11 @@ import { usePersonNames } from '../_hooks/use-person-names';
 import { EventPrincipalBadge } from './event-parts';
 
 /** A trigger's name from the principals the feed has seen, or its short id. */
-export function triggerName(id: string, principals: SeenPrincipal[], event?: KeelgateEvent): string {
+export function triggerName(
+  id: string,
+  principals: SeenPrincipal[],
+  event?: KeelgateEvent,
+): string {
   const own = event?.data.entity.name;
   if (event?.subject === `triggers/${id}` && typeof own === 'string' && own !== '') return own;
   const subject = `trigger:${id}`;
@@ -239,7 +243,10 @@ export function EventDetail({
           )}
           {event.keelgaterun !== undefined && event.keelgateagent !== undefined && (
             <Fact label="Run">
-              <InternalLink href={APP_ROUTES.agents.run(event.keelgateagent, event.keelgaterun)} mono>
+              <InternalLink
+                href={APP_ROUTES.agents.run(event.keelgateagent, event.keelgaterun)}
+                mono
+              >
                 {shortId(event.keelgaterun)}
               </InternalLink>
             </Fact>

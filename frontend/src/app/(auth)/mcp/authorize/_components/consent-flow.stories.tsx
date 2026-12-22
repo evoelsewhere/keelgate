@@ -35,7 +35,11 @@ const base: ConsentFlowProps = {
   tenantName: 'Example Platform',
   tenants: [],
   consentPath: '/mcp/authorize?response_type=code&client_id=example',
-  server: { name: 'keelgate', displayName: 'keelgate', endpoint: 'https://api.local.keelgate.evoelsewhere.asia/mcp/keelgate' },
+  server: {
+    name: 'keelgate',
+    displayName: 'keelgate',
+    endpoint: 'https://api.local.keelgate.evoelsewhere.asia/mcp/keelgate',
+  },
   domains: [
     {
       name: 'agents',

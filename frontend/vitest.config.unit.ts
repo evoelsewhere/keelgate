@@ -43,8 +43,14 @@ export default defineConfig({
       // Vite's first-match resolution picks the package src, not ./src/hades.
       // Subpath exports go first, or the bare alias swallows them.
       '@keelgate/hades/theme': path.resolve(__dirname, './src/packages/hades/src/theme/index.ts'),
-      '@keelgate/hades/defaults.json': path.resolve(__dirname, './src/packages/hades/defaults.json'),
-      '@keelgate/hades/manifest.json': path.resolve(__dirname, './src/packages/hades/manifest.json'),
+      '@keelgate/hades/defaults.json': path.resolve(
+        __dirname,
+        './src/packages/hades/defaults.json',
+      ),
+      '@keelgate/hades/manifest.json': path.resolve(
+        __dirname,
+        './src/packages/hades/manifest.json',
+      ),
       '@keelgate/hades': path.resolve(__dirname, './src/packages/hades/src/index.ts'),
       '@keelgate/test-utils': path.resolve(__dirname, './src/test-utils'),
       // Mirror the tsconfig.json paths block so @keelgate/* imports resolve.

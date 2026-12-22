@@ -1,4 +1,4 @@
-<!-- diagram-sha256: 2b3f4ea59fd5094fb8c61f2e59ccdc58b72c70d9a65999ed632f63270155eba8 -->
+<!-- diagram-sha256: 0e2e836e092a05dcf6eb2aad6041bcb26e52627a8c42c9ba6d7a7328423e711e -->
 <svg viewBox="0 0 1040 504" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="mcp-tool-gateway-title mcp-tool-gateway-desc">
 <title id="mcp-tool-gateway-title">MCP tool gateway</title>
 <desc id="mcp-tool-gateway-desc">Architecture diagram showing agent MCP calls reaching the tool-gateway proxy through the enforcement proxy, the proxy calling keelgate-mcp, while the publisher introspects tenant MCP servers, registers scopes with policy-service and writes the tool catalog to Postgres.</desc>

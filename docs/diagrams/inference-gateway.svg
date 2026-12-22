@@ -1,4 +1,4 @@
-<!-- diagram-sha256: 1fc40fd49b682b13d2165aea0ad6355c3349426d4f83e68a17b5eb575ace85db -->
+<!-- diagram-sha256: 04b4900cbbd1f299fe0c6c62109de25a88538a935954e884dd3fb4bf66f40dd3 -->
 <svg viewBox="0 0 1200 448" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="inference-gateway-title inference-gateway-desc">
 <title id="inference-gateway-title">Inference gateway</title>
 <desc id="inference-gateway-desc">Architecture diagram showing an agent container calling the inference gateway through the enforcement proxy, the gateway authenticating against identity JWKS, authorizing against policy bundles and spend counters in Redis, routing to a model provider and logging usage in Postgres.</desc>

@@ -136,13 +136,13 @@ Do this at two widths, with numbers, not by eye alone.
 
 ## Where the pieces live
 
-| Piece                                                                                                | Location                                                                                    |
-| ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Piece                                                                                                | Location                                                                                     |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `ScopeChip`, `ScopeChipList`, `ClampedList`, `scopeColumnFilter`, `PrincipalBadge`, `useClampedRows` | `src/components/` (import from `@keelgate/components`)                                       |
 | `TruncatingBadge`                                                                                    | Hades: `src/packages/hades/src/components/truncating-badge/` (import from `@keelgate/hades`) |
-| Cell clipping, minimum widths, searchable filter                                                     | `DataTable` in `src/packages/hades/src/components/data-table/`                              |
-| Reference table                                                                                      | `src/app/(dashboard)/connections/_components/connections-page.tsx`                          |
-| Feature-scoped clamped list                                                                          | `src/app/(dashboard)/connections/_components/used-by-list.tsx`                              |
+| Cell clipping, minimum widths, searchable filter                                                     | `DataTable` in `src/packages/hades/src/components/data-table/`                               |
+| Reference table                                                                                      | `src/app/(dashboard)/connections/_components/connections-page.tsx`                           |
+| Feature-scoped clamped list                                                                          | `src/app/(dashboard)/connections/_components/used-by-list.tsx`                               |
 
 ## Worked example: Connections
 

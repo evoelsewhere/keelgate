@@ -2,7 +2,15 @@
 
 /** @tier 3 — agents-scoped. Builder step 2: system instructions, framework, model. */
 
-import { Alert, FormField, SectionHeading, Separator, Stack, Text, Textarea } from '@keelgate/hades';
+import {
+  Alert,
+  FormField,
+  SectionHeading,
+  Separator,
+  Stack,
+  Text,
+  Textarea,
+} from '@keelgate/hades';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
 import { FrameworkCards } from '../motif/framework-cards';
 import { ModelPicker } from '@keelgate/components';

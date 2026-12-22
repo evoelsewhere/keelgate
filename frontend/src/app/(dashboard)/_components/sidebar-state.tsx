@@ -83,7 +83,6 @@ export function SidebarStateProvider({ children }: { children: ReactNode }) {
     if (wide && isOpen) setIsOpen(false);
   }
 
-
   const value = useMemo(
     () => ({
       isOpen,
@@ -95,16 +94,7 @@ export function SidebarStateProvider({ children }: { children: ReactNode }) {
       toggleCollapsed,
       hasFixedSidebar,
     }),
-    [
-      isOpen,
-      open,
-      close,
-      toggle,
-      mode,
-      collapsed,
-      toggleCollapsed,
-      hasFixedSidebar,
-    ],
+    [isOpen, open, close, toggle, mode, collapsed, toggleCollapsed, hasFixedSidebar],
   );
 
   return <SidebarStateContext.Provider value={value}>{children}</SidebarStateContext.Provider>;

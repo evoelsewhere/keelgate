@@ -29,7 +29,13 @@ const IMAGES: SandboxImage[] = [
     problem: 'runs as root',
     warm: false,
   },
-  { name: 'keelgate-base', description: 'Go and Python.', image: 'r/base:1', valid: true, warm: true },
+  {
+    name: 'keelgate-base',
+    description: 'Go and Python.',
+    image: 'r/base:1',
+    valid: true,
+    warm: true,
+  },
 ];
 
 const ROW: EnvironmentRow = {
@@ -335,7 +341,9 @@ describe('EnvironmentWizard create', () => {
   });
 
   it('shows a note in place of the table when only the base image exists', () => {
-    const { dialog } = renderWizard(null, { images: IMAGES.filter((i) => i.name === 'keelgate-base') });
+    const { dialog } = renderWizard(null, {
+      images: IMAGES.filter((i) => i.name === 'keelgate-base'),
+    });
     next(dialog);
     expect(
       dialog.getByText(/Only the base image is available. Platform teams can register more./),

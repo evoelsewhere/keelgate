@@ -1,4 +1,4 @@
-<!-- diagram-sha256: 60143293ece5bba8e5634cbe3729d30be98774de5b1c78d67784d71d8e8f6521 -->
+<!-- diagram-sha256: e856c47d20cd68c4db46bc5a3ce3ff33a378310f9eeb4a13028745a3d2de8916 -->
 <svg viewBox="0 0 1408 636" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="system-context-title system-context-desc">
 <title id="system-context-title">Keelgate system context</title>
 <desc id="system-context-desc">System context diagram showing browsers and API, MCP and webhook clients reaching the console and API, governed agent containers sending every call through the enforcement proxy to the inference, tool and platform services and out to LLM providers, GitHub, Kubernetes, upstream MCP servers and tenant OIDC providers, all on one container host.</desc>

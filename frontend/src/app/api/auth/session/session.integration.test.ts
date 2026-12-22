@@ -37,7 +37,10 @@ vi.mock('iron-session', () => ({
 }));
 
 vi.mock('@keelgate/server/config', () => ({
-  config: { keelgateApiUrl: 'http://test-keelgate-api', policyGatewayUrl: 'http://test-policy-service' },
+  config: {
+    keelgateApiUrl: 'http://test-keelgate-api',
+    policyGatewayUrl: 'http://test-policy-service',
+  },
 }));
 
 vi.mock('@keelgate/server/session', () => ({
@@ -240,7 +243,9 @@ describe('POST /api/auth/session', () => {
     it('returns 200 with an empty body on success', async () => {
       const backendData = createBackendSessionResponse();
       server.use(
-        http.post('http://test-keelgate-api/identity/session', () => HttpResponse.json(backendData)),
+        http.post('http://test-keelgate-api/identity/session', () =>
+          HttpResponse.json(backendData),
+        ),
       );
       makeMockSession();
 
@@ -254,7 +259,9 @@ describe('POST /api/auth/session', () => {
     it('saves the session cookie on success', async () => {
       const backendData = createBackendSessionResponse();
       server.use(
-        http.post('http://test-keelgate-api/identity/session', () => HttpResponse.json(backendData)),
+        http.post('http://test-keelgate-api/identity/session', () =>
+          HttpResponse.json(backendData),
+        ),
       );
       const { save } = makeMockSession();
 
@@ -276,7 +283,9 @@ describe('POST /api/auth/session', () => {
       const backendData = createBackendSessionResponse({}, user);
 
       server.use(
-        http.post('http://test-keelgate-api/identity/session', () => HttpResponse.json(backendData)),
+        http.post('http://test-keelgate-api/identity/session', () =>
+          HttpResponse.json(backendData),
+        ),
       );
 
       const save = vi.fn().mockResolvedValue(undefined);
@@ -307,7 +316,9 @@ describe('POST /api/auth/session', () => {
     it('stores the tenant from the issued token, not the request', async () => {
       const backendData = createBackendSessionResponse({}, createSessionUser(), 'keelgate');
       server.use(
-        http.post('http://test-keelgate-api/identity/session', () => HttpResponse.json(backendData)),
+        http.post('http://test-keelgate-api/identity/session', () =>
+          HttpResponse.json(backendData),
+        ),
       );
       const captured: Record<string, unknown> = { save: vi.fn().mockResolvedValue(undefined) };
       vi.mocked(getIronSession).mockResolvedValue(
@@ -326,7 +337,9 @@ describe('POST /api/auth/session', () => {
     ])('stores api_authoring %s as apiAuthoring %s', async (upstream, stored) => {
       const backendData = { ...createBackendSessionResponse(), api_authoring: upstream };
       server.use(
-        http.post('http://test-keelgate-api/identity/session', () => HttpResponse.json(backendData)),
+        http.post('http://test-keelgate-api/identity/session', () =>
+          HttpResponse.json(backendData),
+        ),
       );
       const session: Record<string, unknown> = { save: vi.fn().mockResolvedValue(undefined) };
       vi.mocked(getIronSession).mockResolvedValue(
@@ -390,7 +403,11 @@ describe('POST /api/auth/session', () => {
       captureSession();
 
       await POST(
-        makePostRequest({ id_token: 'tok', tenant_id: 'keelgate-tenant-example', tenant_hint: pick }),
+        makePostRequest({
+          id_token: 'tok',
+          tenant_id: 'keelgate-tenant-example',
+          tenant_hint: pick,
+        }),
       );
 
       expect(sent[0]?.tenant_id).toBe('keelgate-tenant-example');

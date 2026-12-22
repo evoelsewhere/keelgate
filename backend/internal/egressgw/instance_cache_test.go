@@ -204,13 +204,11 @@ func TestInstanceCache_ConcurrentMissesShareOneCall(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if _, err := cache.Lookup(context.Background(), "acme", testAddr); err != nil {
 				t.Errorf("Lookup: %v", err)
 			}
-		}()
+		})
 	}
 	time.Sleep(50 * time.Millisecond)
 	close(release)

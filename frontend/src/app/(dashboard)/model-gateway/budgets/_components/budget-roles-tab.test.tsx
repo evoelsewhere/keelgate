@@ -34,9 +34,12 @@ describe('BudgetRolesTab managed in git', () => {
   const WRITER = ['platform:budgets:read', 'platform:budgets:write'];
 
   it('offers no budget edit on a declared role', () => {
-    renderWithProviders(<BudgetRolesTab roles={[{ ...ROLES[0]!, source: 'declared' as const }]} />, {
-      scopes: WRITER,
-    });
+    renderWithProviders(
+      <BudgetRolesTab roles={[{ ...ROLES[0]!, source: 'declared' as const }]} />,
+      {
+        scopes: WRITER,
+      },
+    );
     expect(screen.getByText('Managed in git')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit budget for engineer' })).toBeNull();
   });
@@ -73,9 +76,12 @@ describe('BudgetRolesTab narrow screen', () => {
   });
 
   it('offers no edit on a role managed in git', () => {
-    renderWithProviders(<BudgetRolesTab roles={[{ ...ROLES[0]!, source: 'declared' as const }]} />, {
-      scopes: WRITER,
-    });
+    renderWithProviders(
+      <BudgetRolesTab roles={[{ ...ROLES[0]!, source: 'declared' as const }]} />,
+      {
+        scopes: WRITER,
+      },
+    );
     expect(screen.getByText('Managed in git')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit budget for engineer' })).toBeNull();
   });

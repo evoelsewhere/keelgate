@@ -204,7 +204,8 @@ export const MANY_ENVIRONMENTS: EnvironmentRow[] = [
       size: { cpu: '2', memory: '4Gi', disk: '10Gi' },
       description: i % 2 === 0 ? `Scratch environment for team ${n}.` : '',
       egressHosts: i % 3 === 0 ? [] : COMMON_PACKAGE_REGISTRIES.slice(0, 1 + (i % 5)),
-      connectors: i % 4 === 0 ? [{ connection: 'github-evoelsewhere', actions: ['contents:read'] }] : [],
+      connectors:
+        i % 4 === 0 ? [{ connection: 'github-evoelsewhere', actions: ['contents:read'] }] : [],
       createdAt: ago((i + 2) * DAY),
       updatedAt: ago((i + 1) * DAY),
       declared: false,

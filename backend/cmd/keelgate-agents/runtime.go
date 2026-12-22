@@ -128,22 +128,22 @@ func sessionManagerEnv(cfg *agentsConfig.Config, b brand.Brand) []string {
 	rt := cfg.Runtime
 	return append(observability.TenantOTLPEnv(),
 		"ANTHROPIC_BASE_URL="+rt.InferenceGatewayURL,
-		"OTEL_METRICS_EXPORTER=" + os.Getenv("OTEL_METRICS_EXPORTER"),
-		"KEELGATE_SAMPLING_RATE=" + observability.SamplingRateString(),
-		brand.EnvProductName + "=" + b.ProductName(),
+		"OTEL_METRICS_EXPORTER="+os.Getenv("OTEL_METRICS_EXPORTER"),
+		"KEELGATE_SAMPLING_RATE="+observability.SamplingRateString(),
+		brand.EnvProductName+"="+b.ProductName(),
 		// keelgate-agents URL for live event push (docs/adr/2026-05-11-agent-event-streaming-protocol.md).
-		"KEELGATE_AGENTS_URL=" + rt.AgentsURL,
+		"KEELGATE_AGENTS_URL="+rt.AgentsURL,
 		// Codex, OpenCode and MCP URLs.
-		"KEELGATE_INFERENCE_GATEWAY_URL=" + rt.InferenceGatewayURL,
-		"KEELGATE_TOOL_GATEWAY_URL=" + rt.ToolGatewayURL,
-		"KEELGATE_SKILLS_SERVICE_URL=" + rt.SkillsServiceURL,
+		"KEELGATE_INFERENCE_GATEWAY_URL="+rt.InferenceGatewayURL,
+		"KEELGATE_TOOL_GATEWAY_URL="+rt.ToolGatewayURL,
+		"KEELGATE_SKILLS_SERVICE_URL="+rt.SkillsServiceURL,
 		// Placeholder key; the enforcement proxy attributes the container by its address and injects the platform token
 		// on every request. Claude Code requires a non-empty value to start in --bare mode.
 		"ANTHROPIC_API_KEY=keelgate-managed",
-		landlockmode.EnvVar + "=" + cfg.Agents.SessionManager.Landlock,
+		landlockmode.EnvVar+"="+cfg.Agents.SessionManager.Landlock,
 		// The session-manager ends its drain before the engine stops the container.
-		"KEELGATE_TERMINATION_GRACE_PERIOD_SECS=" + strconv.FormatInt(cfg.Agents.Scheduling.DrainGracePeriodSecs, 10),
-		"KEELGATE_PRESSURE_LIMIT=" + strconv.FormatFloat(cfg.Agents.Scheduling.PressureLimit, 'f', -1, 64),
+		"KEELGATE_TERMINATION_GRACE_PERIOD_SECS="+strconv.FormatInt(cfg.Agents.Scheduling.DrainGracePeriodSecs, 10),
+		"KEELGATE_PRESSURE_LIMIT="+strconv.FormatFloat(cfg.Agents.Scheduling.PressureLimit, 'f', -1, 64),
 	)
 }
 

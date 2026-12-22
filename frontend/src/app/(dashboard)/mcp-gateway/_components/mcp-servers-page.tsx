@@ -88,7 +88,9 @@ function healthDot(status: string): 'healthy' | 'degraded' | 'idle' {
 }
 
 function HealthDot({ status }: { status: string }) {
-  return <StatusDot status={healthDot(status)} size="sm" role="img" aria-label={`Status: ${status}`} />;
+  return (
+    <StatusDot status={healthDot(status)} size="sm" role="img" aria-label={`Status: ${status}`} />
+  );
 }
 
 /**
@@ -106,7 +108,13 @@ function HealthSummary({ servers }: { servers: McpServer[] }) {
     { status: 'idle', label: 'unknown', count: unknown },
   ] as const;
   return (
-    <Stack direction="horizontal" align="center" gap="comfortable" wrap data-slot="mcp-health-summary">
+    <Stack
+      direction="horizontal"
+      align="center"
+      gap="comfortable"
+      wrap
+      data-slot="mcp-health-summary"
+    >
       <Text size="supporting" color="muted" tabular>
         {servers.length} server{servers.length === 1 ? '' : 's'}, {tools.toLocaleString()} tools
       </Text>

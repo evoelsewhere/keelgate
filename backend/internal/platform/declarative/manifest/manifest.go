@@ -177,12 +177,6 @@ func (s *Set) Tenants() []*Resource {
 	return out
 }
 
-// TenantOf returns the id of the tenant that holds namespace, if any.
-func (s *Set) TenantOf(namespace string) (string, bool) {
-	id, ok := s.namespaces[namespace]
-	return id, ok
-}
-
 // SecretData returns the data of a Secret in the namespace, from a manifest
 // first and from the external store second. fromManifest reports where it came
 // from, and labeled whether it carries SecretLabel: a Secret from the external

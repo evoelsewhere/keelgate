@@ -80,6 +80,9 @@ tester.run('no-product-name-literal', rule, {
     // One report per literal, however many words it holds.
     { code: "const a = 'keelgate and keelgate gateway';", errors: [err('keelgate')] },
     // A property value is copy even when the key is not.
-    { code: "const o = { description: 'inside keelgate: a run finishes' };", errors: [err('keelgate')] },
+    {
+      code: "const o = { description: 'inside keelgate: a run finishes' };",
+      errors: [err('keelgate')],
+    },
   ],
 });

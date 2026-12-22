@@ -17,7 +17,7 @@ type Integration struct {
 	TypeMeta   `json:",inline"`
 	ObjectMeta `json:"metadata"`
 
-	Spec IntegrationSpec `json:"spec,omitempty"`
+	Spec IntegrationSpec `json:"spec"`
 }
 
 // IntegrationSpec declares the outside account and the Secrets that hold its
@@ -38,7 +38,7 @@ type IntegrationSpec struct {
 	// AccountLinking is the sign-in client people link their account with.
 	// Omitting it turns account linking off.
 	AccountLinking *IntegrationAccountLinking `json:"accountLinking,omitempty"`
-	Endpoints      IntegrationEndpoints       `json:"endpoints,omitempty"`
+	Endpoints      IntegrationEndpoints       `json:"endpoints"`
 	// Feedback writes the state of the runs a delivery started back to the
 	// item the event came from.
 	Feedback *IntegrationFeedback `json:"feedback,omitempty"`
@@ -163,7 +163,7 @@ type MCPServer struct {
 	TypeMeta   `json:",inline"`
 	ObjectMeta `json:"metadata"`
 
-	Spec MCPServerSpec `json:"spec,omitempty"`
+	Spec MCPServerSpec `json:"spec"`
 }
 
 // MCPServerSpec is the declared intent for one MCP server.
@@ -246,7 +246,7 @@ type OAuthClient struct {
 	TypeMeta   `json:",inline"`
 	ObjectMeta `json:"metadata"`
 
-	Spec OAuthClientSpec `json:"spec,omitempty"`
+	Spec OAuthClientSpec `json:"spec"`
 }
 
 // OAuthClientSpec declares the public-client identity the authorization server
@@ -280,7 +280,7 @@ type SkillMarketplace struct {
 	TypeMeta   `json:",inline"`
 	ObjectMeta `json:"metadata"`
 
-	Spec SkillMarketplaceSpec `json:"spec,omitempty"`
+	Spec SkillMarketplaceSpec `json:"spec"`
 }
 
 // SkillMarketplaceSpec is the declared Marketplace.
@@ -343,7 +343,7 @@ type Connection struct {
 	TypeMeta   `json:",inline"`
 	ObjectMeta `json:"metadata"`
 
-	Spec ConnectionSpec `json:"spec,omitempty"`
+	Spec ConnectionSpec `json:"spec"`
 }
 
 // ConnectionSpec carries credential-source identity only. Per Amendment 3 the

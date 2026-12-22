@@ -836,7 +836,7 @@ func TestWriteResponsesSSE_LateErrorEndsWithResponseFailed(t *testing.T) {
 		} `json:"response"`
 	}
 	var got []event
-	for _, frame := range strings.Split(strings.TrimSpace(w.Body.String()), "\n\n") {
+	for frame := range strings.SplitSeq(strings.TrimSpace(w.Body.String()), "\n\n") {
 		_, data, _ := strings.Cut(frame, "data: ")
 		var e event
 		if err := json.Unmarshal([]byte(data), &e); err != nil {
