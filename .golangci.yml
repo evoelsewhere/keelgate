@@ -213,6 +213,9 @@ linters:
           files:
             - "!**/cmd/**"
             - "!**/platform/logging/slog.go"
+            # secretbox.Secret implements slog.LogValuer, so that a slog handler
+            # cannot print it. It logs nothing itself.
+            - "!**/platform/secretbox/secret.go"
           deny:
             - pkg: "log"
               desc: >
