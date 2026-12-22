@@ -493,25 +493,37 @@ func (s *TriggerService) GetTrigger(ctx context.Context, tenantID, id string) (*
 // schedule, event filters, sender restriction or enablement need run authority
 // on the bound agent.
 func (s *TriggerService) UpdateTrigger(ctx context.Context, tenantID, id string, claims *token.PlatformClaims, req UpdateTriggerRequest) (*Trigger, error) {
+	for attempt := 1; ; attempt++ {
+		t, replacedGrant, err := s.updateTrigger(ctx, tenantID, id, claims, req)
+		// A replaced grant has its own guard, which answers at the first conflict.
+		if !errors.Is(err, ErrTriggerConflict) || replacedGrant || attempt == editAttempts {
+			return t, err
+		}
+	}
+}
+
+// updateTrigger is one attempt at an edit. replaced reports that it made a new
+// grant for a routed trigger.
+func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string, claims *token.PlatformClaims, req UpdateTriggerRequest) (updated *Trigger, replaced bool, err error) {
 	t, err := s.repo.GetTrigger(ctx, tenantID, id)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	wasEnabled := t.Enabled
 	if err = s.refuseEdit(ctx, t, req); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err = refuseRetarget(t, req); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err = s.authorizeEventChoice(ctx, t, claims, req); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	changesRun := changesRunBehaviour(t, req)
 	// A routing replacement checks the current candidates here and the new ones as it resolves them.
 	if changesRun {
 		if err = requireRunAccessForTrigger(ctx, s.agents, *t); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 
@@ -522,23 +534,23 @@ func (s *TriggerService) UpdateTrigger(ctx context.Context, tenantID, id string,
 	// work of a trigger that is still enabled.
 	applyTriggerEdits(t, req)
 	if err = applyAdmissionUpdate(t, req); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err = applyKindConfigUpdate(t, req); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err = s.applyKindUpdate(ctx, t, req); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	replaced, oldGrant, err := s.applyRoutingUpdate(ctx, t, claims, req.Routing, changesRun)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if req.Enabled != nil {
 		applyEnabledFields(t, *req.Enabled)
 	}
 	if err = s.storeUpdate(ctx, t, req.Enabled != nil, req.Routing != nil, replaced, oldGrant); err != nil {
-		return nil, err
+		return nil, replaced, err
 	}
 	if req.Enabled != nil {
 		s.afterEnabledChange(ctx, *t, wasEnabled, *req.Enabled)
@@ -547,7 +559,7 @@ func (s *TriggerService) UpdateTrigger(ctx context.Context, tenantID, id string,
 	// Re-read so the response is the stored row, not the in-memory one the
 	// write was built from — same reasoning as after create, and the same
 	// helper, so the update path cannot drift from it.
-	return s.readBackTrigger(ctx, t), nil
+	return s.readBackTrigger(ctx, t), replaced, nil
 }
 
 // authorizeEventChoice requires events:read for any edit of an event trigger

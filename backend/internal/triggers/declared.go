@@ -221,6 +221,9 @@ func refsBinder(tenantID string, slugs map[string]string) binder {
 // which is how a sourceless trigger is re-linked.
 func (s *TriggerService) updateDeclared(ctx context.Context, stored, t *Trigger, principal string, scopes []string) (*Trigger, error) {
 	t.ID, t.PrincipalID, t.GrantID, t.GrantIDSvc = stored.ID, stored.PrincipalID, stored.GrantID, stored.GrantIDSvc
+	// The write lands only on the row read here. A conflict fails this apply, and
+	// the next one reads the row again.
+	t.UpdatedAt = stored.UpdatedAt
 	if t.Kind != KindWebhook {
 		principal = stored.PrincipalID
 	}

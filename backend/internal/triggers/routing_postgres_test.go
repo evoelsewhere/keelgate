@@ -234,8 +234,8 @@ func TestPostgres_UpdateTriggerGrantIsConditional(t *testing.T) {
 	}
 }
 
-// An update that did not replace the grant never writes grant_id, so a
-// replacement that landed after its read survives.
+// An edit made from a read before a grant replacement is refused, so the
+// replacement survives.
 func TestPostgres_UpdateTriggerKeepsAConcurrentGrant(t *testing.T) {
 	r, tenant := testRepo(t)
 	ctx := context.Background()
@@ -249,17 +249,17 @@ func TestPostgres_UpdateTriggerKeepsAConcurrentGrant(t *testing.T) {
 		t.Fatalf("UpdateTriggerGrant: %v", err)
 	}
 	stale.Name = "renamed"
-	if err := r.UpdateTrigger(ctx, stale, false, false); err != nil {
-		t.Fatalf("UpdateTrigger: %v", err)
+	if err := r.UpdateTrigger(ctx, stale, false, false); !errors.Is(err, ErrTriggerConflict) {
+		t.Fatalf("UpdateTrigger with a stale row = %v, want ErrTriggerConflict", err)
 	}
 	got, _ := r.GetTrigger(ctx, tenant, tr.ID)
-	if deref(got.GrantID) != "grant-swapped-in" || got.Name != "renamed" {
+	if deref(got.GrantID) != "grant-swapped-in" || got.Name == "renamed" {
 		t.Errorf("after the stale edit: grant %s, name %q", deref(got.GrantID), got.Name)
 	}
 }
 
-// An update that did not change routing leaves the route rows alone, so a stale
-// rename cannot revert a routing change that landed after its read.
+// A rename made from a read before a routing change is refused, so it cannot
+// revert the change.
 func TestPostgres_UpdateTriggerKeepsAConcurrentRoute(t *testing.T) {
 	r, tenant := testRepo(t)
 	ctx := context.Background()
@@ -276,11 +276,11 @@ func TestPostgres_UpdateTriggerKeepsAConcurrentRoute(t *testing.T) {
 		t.Fatalf("UpdateTrigger routing: %v", err)
 	}
 	stale.Name = "renamed"
-	if err := r.UpdateTrigger(ctx, stale, false, false); err != nil {
-		t.Fatalf("UpdateTrigger rename: %v", err)
+	if err := r.UpdateTrigger(ctx, stale, false, false); !errors.Is(err, ErrTriggerConflict) {
+		t.Fatalf("UpdateTrigger rename with a stale row = %v, want ErrTriggerConflict", err)
 	}
 	got, _ := r.GetTrigger(ctx, tenant, tr.ID)
-	if got.Name != "renamed" || got.Routing.Confidence != ConfidenceLoose ||
+	if got.Name == "renamed" || got.Routing.Confidence != ConfidenceLoose ||
 		!slices.Equal(got.Routing.Candidates, []string{"at-a", "at-c"}) {
 		t.Errorf("after the stale rename: name %q routing %+v", got.Name, got.Routing)
 	}

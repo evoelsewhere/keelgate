@@ -100,11 +100,11 @@ func TestPostgres_SourceAndTriggerEvents(t *testing.T) {
 			t.Fatalf("CreateTrigger: %v", err)
 		}
 		tr.PromptTemplate = "prompt-secret"
-		if err := r.UpdateTrigger(ctx, tr, false, false); err != nil {
+		if err := r.UpdateTrigger(ctx, asRead(ctx, t, r, tr), false, false); err != nil {
 			t.Fatalf("UpdateTrigger: %v", err)
 		}
 		// An update that changes nothing records nothing.
-		if err := r.UpdateTrigger(ctx, tr, false, false); err != nil {
+		if err := r.UpdateTrigger(ctx, asRead(ctx, t, r, tr), false, false); err != nil {
 			t.Fatalf("UpdateTrigger: %v", err)
 		}
 		// A second pause of a paused trigger records nothing.
@@ -115,6 +115,10 @@ func TestPostgres_SourceAndTriggerEvents(t *testing.T) {
 		}
 		if err := r.DeleteTrigger(ctx, tenant, tr.ID); err != nil {
 			t.Fatalf("DeleteTrigger: %v", err)
+		}
+		s, err := r.GetSource(ctx, tenant, s.ID)
+		if err != nil {
+			t.Fatalf("GetSource: %v", err)
 		}
 		s.Enabled = false
 		s.Config = map[string]any{"k": "config-secret-2"}

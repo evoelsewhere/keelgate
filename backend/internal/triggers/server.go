@@ -718,7 +718,7 @@ func (c *Controller) writeServiceError(w http.ResponseWriter, r *http.Request, e
 		// 429 rather than 500: the trigger is healthy, it is just busy, and the
 		// caller should retry rather than treat this as a fault.
 		api.ErrorResponse(ctx, w, c.logger, api.TooManyRequestsError(api.ErrCodeTooManyRequests, err.Error(), nil), nil)
-	case errors.Is(err, ErrTriggerConflict):
+	case errors.Is(err, ErrTriggerConflict), errors.Is(err, ErrSourceConflict):
 		api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeConflict, err.Error(), nil), nil)
 	case errors.As(err, &gre):
 		// The update is stored. Grant ids stay in the log.

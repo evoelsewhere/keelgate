@@ -4,7 +4,7 @@
 
 ### Compare `updated_at`, then try again
 
-Every write of a row sets `updated_at`, and the service reads it with the row. The repository already locks the row before it writes, so it can compare the two there and return `ErrTriggerConflict`, or a new `ErrSourceConflict`, when they differ. The service then starts over: read, check permissions, apply, write. The permission checks run again because they depend on the stored row.
+Every edit of a row sets `updated_at`, and the service reads it with the row. Counters and the automatic pause do not set it, so a busy source or a pause causes no conflict. The repository already locks the row before it writes, so it can compare the two there and return `ErrTriggerConflict`, or a new `ErrSourceConflict`, when they differ. The service then starts over: read, check permissions, apply, write. The permission checks run again because they depend on the stored row.
 
 Holding the row lock during the whole edit was rejected. The checks call the agents and the policy service, and a delivery waits for the same lock.
 
