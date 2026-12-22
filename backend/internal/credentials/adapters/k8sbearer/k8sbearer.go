@@ -21,6 +21,7 @@ package k8sbearer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"path"
@@ -125,6 +126,9 @@ var resourceCategories = map[string]string{
 	"resourcequotas": categoryCluster,
 	"limitranges":    categoryCluster,
 }
+
+// ErrEmptySecret is returned by Mint for a connection whose token is empty.
+var ErrEmptySecret = errors.New("kubernetes bearer token is empty")
 
 // Adapter resolves the static ServiceAccount bearer token mounted for a
 // Kubernetes connection. Adapter implements credentials.Adapter.
@@ -288,12 +292,18 @@ func isUpgradeRequest(req *http.Request) bool {
 	return false
 }
 
-// Mint reads the static bearer token from its file and returns it as-is.
-// There is no minting and no cache, so a rotated token is used at once.
+// Mint reads the static bearer token from its file and returns it without the
+// white space around it. An empty token is ErrEmptySecret. There is no minting
+// and no cache, so a rotated token is used at once.
 func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (credentials.Credential, error) {
 	tok, err := c.adapter.secrets.Resolve(ctx, c.conn.SecretRef)
 	if err != nil {
 		return credentials.Credential{}, fmt.Errorf("resolve k8s bearer secret: %w", err)
+	}
+
+	token := strings.TrimSpace(string(tok))
+	if token == "" {
+		return credentials.Credential{}, ErrEmptySecret
 	}
 
 	c.adapter.logger.Debug(ctx, "resolved k8s bearer credential",
@@ -303,9 +313,9 @@ func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (cr
 	)
 
 	return credentials.Credential{
-		Token:  string(tok),
+		Token:  token,
 		Header: "Authorization",
-		Value:  "Bearer " + string(tok),
+		Value:  "Bearer " + token,
 		// ExpiresAt left zero: the token is static; rotation is a Secret
 		// update picked up on the gateway's next resolve.
 	}, nil

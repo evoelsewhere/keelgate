@@ -212,3 +212,22 @@ func TestResolve_SecretResolveFailurePropagates(t *testing.T) {
 		t.Fatal("Resolve: expected error, got nil")
 	}
 }
+
+func TestMint_TrimsTheToken(t *testing.T) {
+	c := newConnector(t, stubSecrets{token: []byte(" tok-1\r\n")})
+
+	cred, err := c.Mint(context.Background(), credentials.CallerIdentity{})
+
+	if err != nil || cred.Token != "tok-1" || cred.Value != "Bearer tok-1" {
+		t.Errorf("Mint = %q, %q, %v; want the token without the line break", cred.Token, cred.Value, err)
+	}
+}
+
+func TestMint_RefusesAnEmptyToken(t *testing.T) {
+	for _, stored := range []string{"", " \n"} {
+		c := newConnector(t, stubSecrets{token: []byte(stored)})
+		if cred, err := c.Mint(context.Background(), credentials.CallerIdentity{}); err == nil {
+			t.Errorf("Mint(%q) = %q, want an error", stored, cred.Value)
+		}
+	}
+}
