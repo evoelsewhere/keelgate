@@ -33,6 +33,9 @@ import (
 // The cache is keyed by instance as well as run: identity releases a token only
 // to an instance of the agent the delegation names, and a token fetched for one
 // instance must never be attached to another instance's request.
+//
+// A container names its own run paths, so an instance holds a bounded number of
+// entries, and an idle one is dropped.
 
 // runPathPattern extracts the run id from a /run/{run_id}/… request path.
 // Mirrors middleware.StripRunPrefix's pattern — the two must stay in lockstep
@@ -46,6 +49,10 @@ const refreshFraction = 0.2
 
 // defaultDelegationFetchTimeout bounds one delegation retrieval.
 const defaultDelegationFetchTimeout = 5 * time.Second
+
+// maxRunsPerInstance is how many runs one instance holds an entry for. A shared
+// agent instance serves a few runs at a time, and a dropped one costs a fetch.
+const maxRunsPerInstance = 64
 
 // delegationFetcher is the identity call that retrieves a run's delegation
 // token. *identity.Client satisfies it.
@@ -69,6 +76,8 @@ type delegationEntry struct {
 
 	nextRetry time.Time // backoff gate after a retrieval error
 	backoff   time.Duration
+
+	lastUsed time.Time // guarded by DelegationManager.mu, not by mu
 }
 
 // DelegationManager owns the per-run delegation token cache. Safe for
@@ -82,6 +91,8 @@ type DelegationManager struct {
 	backoffInitial time.Duration
 	backoffMax     time.Duration
 	fetchTimeout   time.Duration
+	idleTTL        time.Duration
+	pollInterval   time.Duration
 
 	mu      sync.Mutex
 	entries map[delegationKey]*delegationEntry
@@ -100,6 +111,8 @@ func NewDelegationManager(fetcher delegationFetcher, bearer func(context.Context
 		backoffInitial: cfg.BackoffInitial,
 		backoffMax:     cfg.BackoffMax,
 		fetchTimeout:   defaultDelegationFetchTimeout,
+		idleTTL:        cfg.IdleTTL,
+		pollInterval:   cfg.PollInterval,
 		entries:        make(map[delegationKey]*delegationEntry),
 		now:            time.Now,
 	}
@@ -160,14 +173,69 @@ func (m *DelegationManager) TokenFor(ctx context.Context, inst agentsclient.Inst
 }
 
 func (m *DelegationManager) entry(k delegationKey) *delegationEntry {
+	now := m.now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e, ok := m.entries[k]
 	if !ok {
+		m.makeRoomLocked(k.instance)
 		e = &delegationEntry{}
 		m.entries[k] = e
 	}
+	e.lastUsed = now
 	return e
+}
+
+// makeRoomLocked drops the instance's entry used longest ago when the instance
+// holds as many as it may. The caller holds m.mu.
+func (m *DelegationManager) makeRoomLocked(instance string) {
+	var oldest delegationKey
+	var usedAt time.Time
+	held := 0
+	for k, e := range m.entries {
+		if k.instance != instance {
+			continue
+		}
+		held++
+		if held == 1 || e.lastUsed.Before(usedAt) {
+			oldest, usedAt = k, e.lastUsed
+		}
+	}
+	if held >= maxRunsPerInstance {
+		delete(m.entries, oldest)
+	}
+}
+
+// Len reports how many runs hold an entry.
+func (m *DelegationManager) Len() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.entries)
+}
+
+// Run evicts the entries of runs idle for Config.IdleTTL until ctx is canceled.
+func (m *DelegationManager) Run(ctx context.Context) {
+	ticker := time.NewTicker(m.pollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			m.evictIdle()
+		}
+	}
+}
+
+func (m *DelegationManager) evictIdle() {
+	cutoff := m.now().Add(-m.idleTTL)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, e := range m.entries {
+		if e.lastUsed.Before(cutoff) {
+			delete(m.entries, k)
+		}
+	}
 }
 
 // Forget drops everything cached for an instance that was removed or rebound.
@@ -187,7 +255,9 @@ func (m *DelegationManager) fetchLocked(ctx context.Context, inst agentsclient.I
 	if now.Before(e.nextRetry) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, m.fetchTimeout)
+	// The retrieval serves every request of the run that waits for it, so it does
+	// not end with the one that started it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.fetchTimeout)
 	defer cancel()
 
 	var tok *identityclient.DelegationToken

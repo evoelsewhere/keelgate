@@ -3,6 +3,7 @@ package identityproxy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -215,5 +216,78 @@ func TestDelegationManager_Forget(t *testing.T) {
 	m.TokenFor(context.Background(), testInstance(1), "/run/run-1/x")
 	if f.callCount() != 2 {
 		t.Errorf("retrievals = %d after Forget, want 2", f.callCount())
+	}
+}
+
+type gatedFetcher struct{ *gate }
+
+func (f gatedFetcher) GetDelegationForRun(ctx context.Context, _ string, _ identityclient.InstanceRef, runID string) (*identityclient.DelegationToken, error) {
+	if err := f.pass(ctx); err != nil {
+		return nil, err
+	}
+	return &identityclient.DelegationToken{DelegationToken: "deleg-1", ExpiresIn: 3600, RunID: runID}, nil
+}
+
+func TestDelegationManager_AFetchOutlivesTheClientThatStartedIt(t *testing.T) {
+	g := newGate()
+	m, _ := newTestManager(gatedFetcher{g})
+
+	leaveDuring(g, func(ctx context.Context) { m.TokenFor(ctx, testInstance(1), "/run/run-1/v1/chat") })
+
+	tok, ok := m.TokenFor(context.Background(), testInstance(1), "/run/run-1/v1/chat")
+	if !ok || tok != "deleg-1" || g.calls.Load() != 1 {
+		t.Errorf("next request = %q, %v after %d fetches; want the token of the first", tok, ok, g.calls.Load())
+	}
+}
+
+func TestDelegationManager_EvictsIdleEntries(t *testing.T) {
+	m, clock := newTestManager(&stubFetcher{token: "deleg-1", expiresIn: 3600})
+	m.TokenFor(context.Background(), testInstance(1), "/run/old/v1/x")
+	*clock = clock.Add(14 * time.Minute)
+	m.TokenFor(context.Background(), testInstance(1), "/run/new/v1/x")
+	m.evictIdle()
+	if n := m.Len(); n != 2 {
+		t.Fatalf("entries before the first is idle = %d, want 2", n)
+	}
+
+	*clock = clock.Add(2 * time.Minute)
+	m.evictIdle()
+
+	if n := m.Len(); n != 1 {
+		t.Errorf("entries = %d, want only the one used two minutes ago", n)
+	}
+}
+
+// A container names its own run paths, so it must not be able to fill the cache.
+func TestDelegationManager_HoldsAtMost64EntriesPerContainer(t *testing.T) {
+	f := &stubFetcher{token: "deleg-1", expiresIn: 3600}
+	m, clock := newTestManager(f)
+	use := func(inst agentsclient.Instance, run int) {
+		*clock = clock.Add(time.Millisecond)
+		m.TokenFor(context.Background(), inst, fmt.Sprintf("/run/x%d/v1/models", run))
+	}
+	other := testInstance(1)
+	other.ID = "c2"
+	use(other, 0)
+
+	for run := range 5000 {
+		use(testInstance(1), run)
+	}
+	if n := m.Len(); n != 65 {
+		t.Fatalf("entries = %d, want 64 of the container and 1 of the other", n)
+	}
+
+	// The entry used longest ago makes room, not the one used since.
+	use(testInstance(1), 4936)
+	use(testInstance(1), 9000)
+	before := f.callCount()
+	use(testInstance(1), 4936)
+	use(other, 0)
+	if f.callCount() != before {
+		t.Error("an entry in recent use, or another container's, was dropped")
+	}
+	use(testInstance(1), 4937)
+	if f.callCount() != before+1 {
+		t.Error("the entry used longest ago was kept")
 	}
 }

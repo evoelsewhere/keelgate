@@ -265,3 +265,60 @@ type exchangerFunc func(context.Context, string, identityclient.InstanceRef) (st
 func (f exchangerFunc) ExchangeInstance(ctx context.Context, bearer string, ref identityclient.InstanceRef) (string, time.Time, error) {
 	return f(ctx, bearer, ref)
 }
+
+// gate is a call to identity that lasts until release is closed, and fails when
+// its context ends first, as an HTTP call does.
+type gate struct {
+	entered, release chan struct{}
+	calls            atomic.Int32
+}
+
+func newGate() *gate { return &gate{entered: make(chan struct{}, 8), release: make(chan struct{})} }
+
+func (g *gate) pass(ctx context.Context) error {
+	g.calls.Add(1)
+	g.entered <- struct{}{}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-g.release:
+		return nil
+	}
+}
+
+// leaveDuring runs call with a context that is canceled while g holds it.
+func leaveDuring(g *gate, call func(context.Context)) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		call(ctx)
+	}()
+	<-g.entered
+	cancel()
+	// Give the canceled call time to return, if it follows the client.
+	time.Sleep(50 * time.Millisecond)
+	close(g.release)
+	<-done
+}
+
+type gatedExchanger struct{ *gate }
+
+func (e gatedExchanger) ExchangeInstance(ctx context.Context, _ string, _ identityclient.InstanceRef) (string, time.Time, error) {
+	if err := e.pass(ctx); err != nil {
+		return "", time.Time{}, err
+	}
+	return "jwt-1", time.Now().Add(time.Hour), nil
+}
+
+func TestInstanceTokens_AnExchangeOutlivesTheClientThatStartedIt(t *testing.T) {
+	g := newGate()
+	tokens := NewInstanceTokens(gatedExchanger{g}, systemBearer, discardLogger(), Config{})
+
+	leaveDuring(g, func(ctx context.Context) { _, _ = tokens.Token(ctx, testInstance(1)) })
+
+	tok, err := tokens.Token(context.Background(), testInstance(1))
+	if err != nil || tok != "jwt-1" || g.calls.Load() != 1 {
+		t.Errorf("next request = %q, %v after %d exchanges; want the token of the first", tok, err, g.calls.Load())
+	}
+}

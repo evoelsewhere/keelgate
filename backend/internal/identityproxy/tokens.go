@@ -38,6 +38,10 @@ var (
 
 // Default tunables; Config fields at zero fall back to them.
 const (
+	// exchangeTimeout bounds one token exchange, which outlives the request
+	// that started it.
+	exchangeTimeout = 10 * time.Second
+
 	defaultRefreshThreshold = 60 * time.Second
 	defaultPollInterval     = 15 * time.Second
 	defaultIdleTTL          = 15 * time.Minute
@@ -168,7 +172,11 @@ func (t *InstanceTokens) Token(ctx context.Context, inst agentsclient.Instance) 
 		return "", e.failure
 	}
 
-	tok, expiry, err := t.exchange(ctx, inst)
+	// The exchange serves every request of the instance that waits for it, so it
+	// does not end with the one that started it.
+	exchangeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), exchangeTimeout)
+	defer cancel()
+	tok, expiry, err := t.exchange(exchangeCtx, inst)
 	if err != nil {
 		t.recordFailure(ctx, e, now, err)
 		if valid {

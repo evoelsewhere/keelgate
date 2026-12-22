@@ -136,6 +136,7 @@ func (h *hostMode) start(ctx context.Context) {
 	go h.networks.Watch(ctx)
 	go h.policies.Run(ctx)
 	go h.tokens.Run(ctx)
+	go h.delegations.Run(ctx)
 	go egressgw.WatchInstanceChanges(ctx, redisSubscriber(h.redis), h.instances, h.logger, instanceInvalidators{h.tokens, h.delegations})
 	for _, srv := range h.servers {
 		go func() {
