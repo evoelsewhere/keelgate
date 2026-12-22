@@ -12,6 +12,8 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 /** A bundle with the number of agents it is assigned to, or null when the agents could not be read. */
 export interface BundleRow extends SkillBundle {
   agentCount: number | null;
+  /** The agents it is assigned to, for their marks; absent where only the count was read. */
+  agents?: { slug: string; name: string }[] | null;
 }
 
 /**

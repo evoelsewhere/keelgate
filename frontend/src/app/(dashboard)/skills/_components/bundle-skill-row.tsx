@@ -1,7 +1,9 @@
 'use client';
 
-/** @tier 3 — skills-scoped. A bundle's skills as table columns or dense lines, each with its Marketplace pill. */
+/** @tier 3 — skills-scoped. A bundle's skill as a row of a card: on the bundle page and in the wizard's review. */
 
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Button,
   Separator,
@@ -11,97 +13,98 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@keelgate/hades';
-import type { DataTableColumn } from '@keelgate/hades';
-import { MarketplaceBadge, RowActionIcon } from '@keelgate/components';
+import { RowActionIcon, rowPress } from '@keelgate/components';
+import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { BundleSkill } from '@keelgate/shared/api';
 import { bundleSkillTitle, skillKey } from '../_types';
+import { clampLines } from './skill-chips';
 
-/** A skill's title with its Marketplace pill beside it, over its one-line description. */
-function SkillNameCell({ skill }: { skill: BundleSkill }) {
+/** A skill's title and repository over its description in two lines. */
+function SkillName({ skill, href }: { skill: BundleSkill; href?: string }) {
+  const title = bundleSkillTitle(skill);
+  const description = skill.skill?.description ?? 'Its marketplace cannot be read right now.';
   return (
-    <Stack gap="tight" minWidth="none">
-      <Stack direction="horizontal" align="baseline" gap="snug" minWidth="none">
-        <Text as="span" size="supporting" weight="emphasis" truncate>
-          {bundleSkillTitle(skill)}
+    <Stack gap="tight" grow minWidth="none">
+      <Stack direction="horizontal" align="baseline" gap="snug" minWidth="none" wrap>
+        {href === undefined ? (
+          <Text as="span" size="supporting" weight="emphasis" style={ANYWHERE}>
+            {title}
+          </Text>
+        ) : (
+          // The name is the link a keyboard uses; a press elsewhere on the row does the same.
+          <Text asChild size="supporting" weight="emphasis" style={ANYWHERE}>
+            <Link href={href}>{title}</Link>
+          </Text>
+        )}
+        <Text as="span" size="caption" color="muted">
+          {skill.repository}
         </Text>
-        <Stack shrink={false} noWrap>
-          <MarketplaceBadge name={skill.repository} />
-        </Stack>
       </Stack>
-      <Text as="span" size="caption" color="muted" truncate>
-        {skill.skill?.description ?? 'Its Marketplace cannot be read right now.'}
+      <Text size="caption" color="muted" title={description} style={clampLines(2)}>
+        {description}
       </Text>
     </Stack>
   );
 }
 
-/** A bundle's skills as table columns. With `onRemove`, each row's Remove shows on hover or focus, as on the runs list.
- * With `removeBlocked`, Remove is disabled and its tooltip gives the reason. */
-export function bundleSkillColumns(
-  onRemove?: (s: BundleSkill) => void,
-  removeBlocked?: string,
-): DataTableColumn<BundleSkill>[] {
-  const cols: DataTableColumn<BundleSkill>[] = [
-    {
-      id: 'skill',
-      header: 'Skill',
-      gridWidth: 'minmax(0, 1fr)',
-      minWidth: '14rem',
-      locked: true,
-      cell: (s) => <SkillNameCell skill={s} />,
-    },
-  ];
-  if (onRemove) {
-    cols.push({
-      id: 'remove',
-      header: '',
-      gridWidth: '3rem',
-      align: 'right',
-      locked: true,
-      pinEnd: true,
-      cell: (s) => {
-        const button = (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Remove ${bundleSkillTitle(s)}`}
-            disabled={!!removeBlocked}
-            onClick={(event) => {
-              event.stopPropagation();
-              onRemove(s);
-            }}
-          >
-            <RowActionIcon name="close" size="xs" />
-          </Button>
-        );
-        if (!removeBlocked) return button;
-        // A disabled button takes no pointer events, so the span carries the hover.
-        return (
+const ANYWHERE = { overflowWrap: 'anywhere' } as const;
+
+/**
+ * One skill of a bundle, numbered in the order the bundle gives them to an agent. With `onRemove`
+ * it has a Remove button; with `removeBlocked` that is disabled and its tooltip gives the reason.
+ */
+export function BundleSkillRow({
+  skill,
+  order,
+  onRemove,
+  removeBlocked,
+}: {
+  skill: BundleSkill;
+  order: number;
+  onRemove?: (s: BundleSkill) => void;
+  removeBlocked?: string;
+}) {
+  const router = useRouter();
+  const href = APP_ROUTES.skills.skill(skill.marketplace, skill.path);
+  const remove = onRemove && (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={`Remove ${bundleSkillTitle(skill)}`}
+      disabled={!!removeBlocked}
+      onClick={() => onRemove(skill)}
+    >
+      <RowActionIcon name="close" size="xs" />
+    </Button>
+  );
+  return (
+    <Stack
+      direction="horizontal"
+      align="start"
+      gap="snug"
+      paddingInline="relaxed"
+      paddingBlock="cozy"
+      onClick={rowPress(() => router.push(href))}
+      style={{ cursor: 'pointer' }}
+    >
+      <Text as="span" size="caption" color="subtle" tabular style={{ minWidth: '1.25rem' }}>
+        {order}
+      </Text>
+      <SkillName skill={skill} href={href} />
+      {remove &&
+        (removeBlocked ? (
+          // A disabled button takes no pointer events, so the span carries the hover.
           <Tooltip>
             <TooltipTrigger asChild>
               <Text as="span" onClick={(event) => event.stopPropagation()}>
-                {button}
+                {remove}
               </Text>
             </TooltipTrigger>
             <TooltipContent>{removeBlocked}</TooltipContent>
           </Tooltip>
-        );
-      },
-    });
-  }
-  return cols;
-}
-
-/** "Skills 4", the bundle skill table's title. */
-export function SkillCountTitle({ count }: { count: number }) {
-  return (
-    <Stack direction="horizontal" align="baseline" gap="snug">
-      <Text size="supporting" weight="emphasis">
-        Skills
-      </Text>
-      <Text size="caption" color="subtle" tabular>
-        {count}
-      </Text>
+        ) : (
+          remove
+        ))}
     </Stack>
   );
 }
@@ -112,7 +115,7 @@ export function BundleSkillLines({ skills }: { skills: BundleSkill[] }) {
     <Stack key={skillKey(s)} gap="none">
       {i > 0 && <Separator />}
       <Stack paddingInline="cozy" paddingBlock="cozy" minWidth="none">
-        <SkillNameCell skill={s} />
+        <SkillName skill={s} />
       </Stack>
     </Stack>
   ));

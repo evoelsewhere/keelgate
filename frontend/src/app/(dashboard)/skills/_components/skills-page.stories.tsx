@@ -59,13 +59,11 @@ const BUNDLES_TAB = {
 
 export const AllMarketplaces: Story = {};
 
-/** Office documents is declared in git: its row carries the managed-in-git badge with its repository. */
+/** Office documents is declared in git: its row carries the managed-in-git badge. */
 export const Bundles: Story = {
   parameters: BUNDLES_TAB,
   play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByText('Managed by github.com/example-org/keelgate-config'),
-    ).toBeVisible();
+    await expect(await within(canvasElement).findByText('Managed in git')).toBeVisible();
   },
 };
 
@@ -99,8 +97,8 @@ export const NewBundleSkills: Story = {
     const body = within(ctx.canvasElement.ownerDocument.body);
     await userEvent.click(body.getByRole('button', { name: /Continue/ }));
     await userEvent.type(await body.findByPlaceholderText('Search skills'), 'document');
-    await userEvent.click(await body.findByRole('button', { name: 'Add PDF Processing Guide' }));
-    await userEvent.click(await body.findByRole('button', { name: /^Add DOCX/ }));
+    await userEvent.click(await body.findByRole('checkbox', { name: 'PDF Processing Guide' }));
+    await userEvent.click(await body.findByRole('checkbox', { name: /^DOCX/ }));
   },
 };
 

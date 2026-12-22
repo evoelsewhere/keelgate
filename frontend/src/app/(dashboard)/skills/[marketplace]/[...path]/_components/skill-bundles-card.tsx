@@ -1,12 +1,9 @@
 'use client';
 
-/** @tier 3 — skills/[marketplace]/[...path]-scoped. The bundles that hold the skill, as the agent Recent Runs list:
- * a titled table without headers. */
+/** @tier 3 — skills/[marketplace]/[...path]-scoped. The bundles that hold the skill, each a row that opens it. */
 
-import { useMemo } from 'react';
-import { useRouter } from 'next/navigation';
-import { DataTable, Icon, Stack, Text } from '@keelgate/hades';
-import type { DataTableColumn } from '@keelgate/hades';
+import Link from 'next/link';
+import { Card, CardContent, CardHeader, Icon, Stack, Text } from '@keelgate/hades';
 import { ManagedInGitBadge } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { plural } from '@keelgate/utils';
@@ -23,18 +20,26 @@ interface Props {
 }
 
 export function SkillBundlesCard({ bundles, error }: Props) {
-  const router = useRouter();
   const { shown, more } = useShowMore(bundles);
-  const columns = useMemo<DataTableColumn<BundleRow>[]>(
-    () => [
-      {
-        id: 'bundle',
-        header: 'Bundle',
-        gridWidth: 'minmax(0, 1fr)',
-        locked: true,
-        // A run row's shape: title over a caption line, chips on the right.
-        cell: (b) => (
-          <Stack direction="horizontal" align="center" gap="cozy" grow minWidth="none">
+  const note = error ?? (bundles.length === 0 ? 'Not in a bundle.' : undefined);
+  return (
+    <Card column divide>
+      <CardHeader compact title={`In bundles (${bundles.length})`} />
+      {note !== undefined && (
+        <CardContent padded>
+          <Text size="supporting" color="muted">
+            {note}
+          </Text>
+        </CardContent>
+      )}
+      {shown.map((b) => (
+        <Stack key={b.slug} asChild direction="horizontal" align="center" gap="cozy">
+          {/* The row's padding is the header's, so the names line up under the title. */}
+          <Link
+            href={APP_ROUTES.skills.bundle(b.slug)}
+            aria-label={`Open ${b.name}`}
+            style={{ padding: '10px 24px', color: 'inherit', textDecoration: 'none' }}
+          >
             <Stack gap="tight" grow minWidth="none">
               <Text size="supporting" weight="emphasis" truncate title={b.name}>
                 {b.name}
@@ -45,31 +50,14 @@ export function SkillBundlesCard({ bundles, error }: Props) {
             </Stack>
             {isDeclared(b) && <ManagedInGitBadge />}
             <Icon name="chevron-right" size="2xs" color="subtle" label="" />
-          </Stack>
-        ),
-      },
-    ],
-    [],
-  );
-  return (
-    <Stack gap="snug">
-      <DataTable
-        data={shown}
-        columns={columns}
-        getRowKey={(b) => b.slug}
-        noun="bundles"
-        hideHeader
-        columnToggle={false}
-        emptyMessage={error ?? 'Not in a bundle.'}
-        toolbarTitle={
-          <Text size="supporting" weight="emphasis" tabular>
-            In bundles ({bundles.length})
-          </Text>
-        }
-        onRowClick={(b) => router.push(APP_ROUTES.skills.bundle(b.slug))}
-        rowLabel={(b) => `Open ${b.name}`}
-      />
-      {more}
-    </Stack>
+          </Link>
+        </Stack>
+      ))}
+      {more && (
+        <Stack paddingInline="relaxed" paddingBlock="snug">
+          {more}
+        </Stack>
+      )}
+    </Card>
   );
 }

@@ -60,10 +60,10 @@ describe('Bundles tab', () => {
     expect(push).toHaveBeenCalledWith('/skills/bundles/code-review-kit');
   });
 
-  it('marks a bundle declared in git with its repository', () => {
+  it('marks a bundle declared in git, briefly: the repository is on its page', () => {
     renderBundles(ALL_TEST_SCOPES);
 
-    expect(screen.getByText('Managed by github.com/example-org/keelgate-config')).toBeVisible();
+    expect(screen.getByText('Managed in git')).toBeVisible();
   });
 
   it('offers New bundle only with skills:bundles:write', () => {
@@ -194,11 +194,9 @@ describe('SkillsPage', () => {
       ],
     });
 
-    expect(
-      screen.getByText(
-        'mattpocock/skills: This Marketplace could not be loaded. Its skills are missing from this list.',
-      ),
-    ).toBeVisible();
+    expect(screen.getByText('mattpocock/skills did not load')).toBeVisible();
+    // The gateway's reason says no more than the heading, so only the consequence is left.
+    expect(screen.getByText('Its skills are missing from this list.')).toBeVisible();
   });
 
   it('offers no view toggle in an error state', () => {

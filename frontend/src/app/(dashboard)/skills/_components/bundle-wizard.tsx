@@ -9,7 +9,6 @@ import {
   Card,
   CardContent,
   CardHeader,
-  DataTable,
   FormField,
   Grid,
   Input,
@@ -27,7 +26,7 @@ import {
   slugText,
   toBundleSkill,
 } from '../_types';
-import { BundleSkillLines, SkillCountTitle, bundleSkillColumns } from './bundle-skill-row';
+import { BundleSkillLines } from './bundle-skill-row';
 import { SkillPicker } from './skill-picker';
 
 /** skills-service's limits on a bundle. */
@@ -54,7 +53,7 @@ export function BundleWizard({
 }: Props) {
   const steps = [
     { id: 'details', title: 'Details', sub: 'Name and slug' },
-    { id: 'skills', title: 'Skills', sub: 'From any Marketplace' },
+    { id: 'skills', title: 'Skills', sub: 'From any marketplace' },
     editing
       ? { id: 'review', title: 'Review & save', sub: 'Check and save' }
       : { id: 'review', title: 'Review & create', sub: 'Check and create' },
@@ -179,20 +178,12 @@ export function BundleWizard({
         )}
         {step === 1 && (
           <SectionHeading title="Skills">
-            {skills.length > 0 && (
-              <DataTable
-                data={skills}
-                columns={bundleSkillColumns((s) =>
-                  setSkills(skills.filter((x) => skillKey(x) !== skillKey(s))),
-                )}
-                getRowKey={skillKey}
-                toolbarTitle={<SkillCountTitle count={skills.length} />}
-                hideHeader
-                columnToggle={false}
-                noun="skills"
-              />
-            )}
-            <SkillPicker marketplaces={marketplaces} taken={skills.map(skillKey)} onAdd={add} />
+            <SkillPicker
+              marketplaces={marketplaces}
+              chosen={skills}
+              onAdd={add}
+              onRemove={(s) => setSkills(skills.filter((x) => skillKey(x) !== skillKey(s)))}
+            />
           </SectionHeading>
         )}
         {step === 2 && (

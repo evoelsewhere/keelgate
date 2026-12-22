@@ -14,7 +14,10 @@ import {
   CardContent,
   CardHeader,
   ConfirmDialog,
-  DataTable,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Icon,
   Stack,
   Tabs,
@@ -24,17 +27,18 @@ import {
   Text,
 } from '@keelgate/hades';
 import {
+  AgentAvatar,
   ManagedInGitNotice,
   PageHeader,
   StatusBadge,
   TimeAgo,
-  useIsWide,
 } from '@keelgate/components';
+import { plural } from '@keelgate/utils';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { BundleSkill, Marketplace, SkillBundle } from '@keelgate/shared/api';
 import { useHasScope } from '../../../../_components/permissions-provider';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS } from '../../../../agents/_types';
-import { SkillCountTitle, bundleSkillColumns } from '../../../_components/bundle-skill-row';
+import { BundleSkillRow } from '../../../_components/bundle-skill-row';
 import { BundleWizard } from '../../../_components/bundle-wizard';
 import { useShowMore } from '../../../_hooks/use-show-more';
 import {
@@ -63,16 +67,26 @@ export const LAST_SKILL = 'A bundle holds at least one skill. Delete the bundle 
 /** Agents named in a confirm before the rest are counted. */
 const NAMED_AGENTS = 3;
 
-/** "A stops getting", "A, B and 2 more stop getting". */
-export function stopGetting(agents: BundleAgent[]): string {
+/** "A, B and 2 more". */
+function agentList(agents: BundleAgent[]): string {
   const names = agents.slice(0, NAMED_AGENTS).map((a) => a.name);
   const rest = agents.length - names.length;
   if (rest > 0) names.push(`${rest} more`);
-  const list = new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(names);
-  return `${list} ${agents.length === 1 ? 'stops' : 'stop'} getting`;
+  return new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(names);
 }
 
-/** One agent on the bundle: its name links to the agent, over when it last ran, with its state. */
+/** "A stops getting", "A, B and 2 more stop getting". */
+export function stopGetting(agents: BundleAgent[]): string {
+  return `${agentList(agents)} ${agents.length === 1 ? 'stops' : 'stop'} getting`;
+}
+
+/** "3 agents lose its skills in new runs: A, B and C." */
+export function losesSkills(agents: BundleAgent[]): string {
+  const verb = agents.length === 1 ? 'loses' : 'lose';
+  return `${plural(agents.length, 'agent', 'agents')} ${verb} its skills in new runs: ${agentList(agents)}.`;
+}
+
+/** One agent on the bundle: its mark and name, when it last ran and its state. */
 function AgentRow({ agent }: { agent: BundleAgent }) {
   return (
     // Inline padding matches the card header's, so the names line up under its title.
@@ -84,7 +98,8 @@ function AgentRow({ agent }: { agent: BundleAgent }) {
       paddingInline="relaxed"
       paddingBlock="cozy"
     >
-      <Stack gap="none" minWidth="none">
+      <AgentAvatar slug={agent.slug} size={28} />
+      <Stack gap="tight" grow minWidth="none">
         <Text as="span" size="supporting" truncate>
           <Anchor asChild>
             <Link href={APP_ROUTES.agents.detail(agent.slug)}>{agent.name}</Link>
@@ -123,11 +138,11 @@ function AgentsCard({ agents }: { agents: BundleAgent[] | null }) {
   );
   return (
     <Card column divide>
-      <CardHeader compact title="Agents" />
+      <CardHeader compact title={agents === null ? 'Agents' : `Agents (${agents.length})`} />
       {agents === null
         ? note('The agents could not be loaded.')
         : agents.length === 0
-          ? note('Not assigned to any agent.')
+          ? note('No agent uses this bundle yet. Assign it on an agent’s page, under Skills.')
           : shown.map((a) => <AgentRow key={a.slug} agent={a} />)}
       {more && (
         <Stack paddingInline="relaxed" paddingBlock="snug">
@@ -140,7 +155,6 @@ function AgentsCard({ agents }: { agents: BundleAgent[] | null }) {
 
 export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: Props) {
   const router = useRouter();
-  const wide = useIsWide();
   const { bundle, replace, removeSkill, remove, pending, error, clearError } =
     useBundle(initialBundle);
   const loadUsage = useMemo(() => bundleUsage(bundle.slug), [bundle.slug]);
@@ -162,21 +176,18 @@ export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: P
     // would leave the skills a sliver.
     <Stack direction={{ base: 'vertical', xl: 'horizontal' }} gap="relaxed">
       <Stack grow minWidth="none">
-        <DataTable
-          data={bundle.skills}
-          columns={bundleSkillColumns(
-            editable && !pending ? askRemove : undefined,
-            bundle.skills.length === 1 ? LAST_SKILL : undefined,
-          )}
-          getRowKey={skillKey}
-          onRowClick={(s) => router.push(APP_ROUTES.skills.skill(s.marketplace, s.path))}
-          rowLabel={(s) => `Open ${bundleSkillTitle(s)}`}
-          toolbarTitle={<SkillCountTitle count={bundle.skills.length} />}
-          hideHeader
-          columnToggle={false}
-          noun="skills"
-          emptyMessage="No skills."
-        />
+        <Card column divide>
+          <CardHeader compact title={`Skills (${bundle.skills.length})`} />
+          {bundle.skills.map((s, i) => (
+            <BundleSkillRow
+              key={skillKey(s)}
+              skill={s}
+              order={i + 1}
+              {...(editable && !pending && { onRemove: askRemove })}
+              {...(bundle.skills.length === 1 && { removeBlocked: LAST_SKILL })}
+            />
+          ))}
+        </Card>
       </Stack>
       <Stack
         minWidth={{ base: 'none', xl: 'detail-panel' }}
@@ -195,13 +206,24 @@ export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: P
         actions={
           editable ? (
             <>
-              <Button variant="outline" size={wide ? 'sm' : 'lg'} onClick={() => setDeleting(true)}>
-                Delete
-              </Button>
-              <Button size={wide ? 'sm' : 'lg'} onClick={() => setEditing(true)}>
-                <Icon name="edit" size="xs" />
+              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                <Icon name="edit" size="xs" label="" />
                 Edit
               </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`More actions for ${bundle.name}`}
+                  >
+                    <Icon name="more-horizontal" size="2xs" label="" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setDeleting(true)}>Delete</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </>
           ) : undefined
         }
@@ -216,12 +238,8 @@ export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: P
       )}
       <Tabs defaultValue="overview">
         <TabsList>
-          <TabsTrigger value="overview" icon="activity">
-            Overview
-          </TabsTrigger>
-          <TabsTrigger value="usage" icon="bar-chart">
-            Usage
-          </TabsTrigger>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="usage">Usage</TabsTrigger>
         </TabsList>
         <TabsContent value="overview">{overview}</TabsContent>
         <TabsContent value="usage">
@@ -255,8 +273,8 @@ export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: P
           agents === null
             ? 'Its agents stop getting its skills in new runs.'
             : agents.length
-              ? `${stopGetting(agents)} its skills in new runs.`
-              : 'It is not assigned to any agent.'
+              ? losesSkills(agents)
+              : 'No agent uses it.'
         }
         confirmLabel="Delete"
       />

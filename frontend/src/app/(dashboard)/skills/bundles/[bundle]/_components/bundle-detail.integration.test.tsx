@@ -1,6 +1,6 @@
 /** Integration tests for the bundle page: removing a skill, deleting the bundle, and who may change it. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { ALL_TEST_SCOPES, renderWithProviders, server } from '@keelgate/test-utils';
@@ -28,6 +28,13 @@ function renderBundle(
     />,
     { scopes },
   );
+}
+
+/** Delete is in the header's menu. */
+async function askToDelete() {
+  screen.getByRole('button', { name: /^More actions for/ }).focus();
+  await userEvent.keyboard('{Enter}');
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
 }
 
 /** Answers each PATCH with the bundle as sent, and records the bodies. */
@@ -65,7 +72,9 @@ describe('BundleDetail', () => {
     expect(sent[0]).toEqual({
       remove_skills: [expect.objectContaining({ path: expect.stringMatching(/code-review/) })],
     });
-    expect(await screen.findByText('3')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Remove Code review' })).not.toBeInTheDocument(),
+    );
   });
 
   it('removes a skill without asking while no agent has the bundle', async () => {
@@ -106,10 +115,14 @@ describe('BundleDetail', () => {
     );
     renderBundle();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    await userEvent.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
-    );
+    await askToDelete();
+    const confirm = within(await screen.findByRole('dialog'));
+    expect(
+      confirm.getByText(
+        '3 agents lose its skills in new runs: Code Reviewer, Release Bot and Contract Summariser.',
+      ),
+    ).toBeVisible();
+    await userEvent.click(confirm.getByRole('button', { name: 'Delete' }));
 
     expect(push).toHaveBeenCalledWith('/skills?tab=bundles');
   });
@@ -122,7 +135,7 @@ describe('BundleDetail', () => {
     );
     renderBundle();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await askToDelete();
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
@@ -137,7 +150,7 @@ describe('BundleDetail', () => {
     renderBundle(slug, BUNDLE_AGENTS, scopes);
 
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^More actions for/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Remove / })).not.toBeInTheDocument();
   });
 
