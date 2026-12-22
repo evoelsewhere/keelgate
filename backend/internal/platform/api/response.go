@@ -7,6 +7,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
@@ -109,42 +112,72 @@ func DecodeBody(r *http.Request, dest any) error {
 }
 
 // DecodeCleanBody is DecodeBody for what the control plane handles itself: it
-// drops the NUL characters, as DecodeJSON does.
+// makes the body storable, as DecodeJSON does.
 func DecodeCleanBody(r *http.Request, dest any) error {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		return err
 	}
-	return json.NewDecoder(bytes.NewReader(StripNULEscapes(body))).Decode(dest)
+	return json.NewDecoder(bytes.NewReader(StorableJSON(body))).Decode(dest)
 }
 
-var nulEscape = []byte(`\u0000`)
+var replacementEscape = []byte(`\ufffd`)
 
-// StripNULEscapes removes each NUL character that a string of the JSON in data
-// spells as \u0000. Postgres stores none, in text or in JSON. It works on the
+// StorableJSON changes what the strings of the JSON in data hold and Postgres
+// refuses, in text and in JSON: a NUL spelled as \u0000 is removed, and half a
+// surrogate pair and bytes that are not UTF-8 become U+FFFD. It works on the
 // bytes, so that a part a caller keeps raw is clean too.
-func StripNULEscapes(data []byte) []byte {
-	if !bytes.Contains(data, nulEscape) {
+func StorableJSON(data []byte) []byte {
+	if !utf8.Valid(data) {
+		data = bytes.ToValidUTF8(data, []byte("\uFFFD"))
+	}
+	if !bytes.Contains(data, []byte(`\u`)) {
 		return data
 	}
 	out := make([]byte, 0, len(data))
 	inString := false
 	for i := 0; i < len(data); {
-		n := 1
-		switch {
-		case data[i] == '"':
-			inString = !inString
-		case data[i] == '\\' && inString:
-			if bytes.HasPrefix(data[i:], nulEscape) {
-				i += len(nulEscape)
-				continue
-			}
-			n = min(2, len(data)-i) // An escaped character goes with its backslash.
+		if data[i] == '\\' && inString {
+			keep, n := storableEscape(data[i:])
+			out = append(out, keep...)
+			i += n
+			continue
 		}
-		out = append(out, data[i:i+n]...)
-		i += n
+		if data[i] == '"' {
+			inString = !inString
+		}
+		out = append(out, data[i])
+		i++
 	}
 	return out
+}
+
+// storableEscape returns what stands for the escape at the start of data, and
+// how many bytes of data it takes.
+func storableEscape(data []byte) (keep []byte, n int) {
+	code, ok := escapedRune(data)
+	switch {
+	case !ok: // Another escape: the escaped character goes with its backslash.
+		n = min(2, len(data))
+		return data[:n], n
+	case code == 0:
+		return nil, 6
+	case !utf16.IsSurrogate(code):
+		return data[:6], 6
+	}
+	if low, ok := escapedRune(data[6:]); ok && utf16.DecodeRune(code, low) != utf8.RuneError {
+		return data[:12], 12
+	}
+	return replacementEscape, 6
+}
+
+// escapedRune reads a \uXXXX escape at the start of data.
+func escapedRune(data []byte) (rune, bool) {
+	if len(data) < 6 || data[0] != '\\' || data[1] != 'u' {
+		return 0, false
+	}
+	code, err := strconv.ParseUint(string(data[2:6]), 16, 16)
+	return rune(code), err == nil
 }
 
 // ClassifyDecodeError maps a body decode error to 413 when the body exceeded

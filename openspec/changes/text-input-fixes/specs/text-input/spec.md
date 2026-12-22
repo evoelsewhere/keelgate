@@ -22,6 +22,14 @@ The control plane SHALL remove NUL characters from the JSON of a request and han
 - **WHEN** a text holds a backslash followed by `u0000`
 - **THEN** the text is stored unchanged
 
+### Requirement: A broken character does not lose data
+
+The control plane SHALL replace half a surrogate pair and bytes that are not UTF-8 in the JSON of a request with U+FFFD, and handle the rest of it as usual. A valid pair and a text that only looks like an escape MUST stay as they are.
+
+#### Scenario: A tool cuts its output inside an emoji
+- **WHEN** the result of a tool call ends with the first half of an emoji
+- **THEN** the run's transcript records the result, with U+FFFD in its place
+
 ### Requirement: A URL holds valid text
 
 The control plane SHALL answer 400 to a request whose path or query holds a NUL character or bytes that are not UTF-8.

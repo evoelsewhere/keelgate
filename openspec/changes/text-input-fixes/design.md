@@ -10,6 +10,8 @@ Refusing the request with 400 was rejected. A run event cannot be sent again in 
 
 Cleaning in each repository was rejected, because there are too many writes to cover.
 
+The same function, `StorableJSON`, replaces what else Postgres refuses with U+FFFD: half a surrogate pair, which a tool that cuts its output inside an emoji sends, and bytes that are not UTF-8. A valid pair stays.
+
 `DecodeBody` stays as it is. The model gateway reads prompts with it and passes them on.
 
 ### Refuse it in a URL

@@ -32,6 +32,26 @@ func TestHandlePushEvent_DropsNULCharacters(t *testing.T) {
 	}
 }
 
+// A tool that cuts its output inside a character sends bytes, or half a surrogate pair, that Postgres refuses.
+func TestPostgres_RecordsAPushedEventWithBrokenCharacters(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	run := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID, CreatedBy: "u"}
+	if _, _, err := r.CreateRun(context.Background(), run); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"half a surrogate pair": `a\ud83d`, "bytes that are not UTF-8": "a\xf0\x9f"} {
+		body := `{"type":"tool_result","payload":{"content":"` + content + `"}}`
+		var ev PushedEvent
+		if !api.DecodeJSON(context.Background(), callbackReq(http.MethodPost, "/", body), httptest.NewRecorder(), logging.NewLogger(), &ev) {
+			t.Fatalf("%s: the event was refused", name)
+		}
+		if _, err := r.AppendRunEvent(context.Background(), RunEvent{RunID: run.ID, EventType: ev.Type, Payload: ev.Payload}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestPostgres_RecordsAPushedEventThatHeldANUL(t *testing.T) {
 	r, tenant := testRunRepo(t)
 	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)

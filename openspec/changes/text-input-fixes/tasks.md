@@ -17,3 +17,7 @@ Run Go commands from `backend/` with `GOMAXPROCS=4`. Each group starts with test
 ## 3. Checks
 
 - [x] 3.1 `GOOS=linux go vet ./...`, `GOOS=linux golangci-lint run --allow-parallel-runners ./...`, the architecture tests, and the tests of the touched packages pass
+
+## 4. Broken characters
+
+- [x] 4.1 Add tests for half a surrogate pair and for bytes that are not UTF-8, in a field and in a raw part, with a valid pair and an escaped backslash that stay, and a Postgres test that records such an event. Verify that they fail today, then replace them in `StorableJSON`, the former `StripNULEscapes`

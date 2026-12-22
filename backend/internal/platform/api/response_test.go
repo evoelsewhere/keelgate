@@ -373,7 +373,7 @@ func TestClassifyReadError_OtherFailure(t *testing.T) {
 	}
 }
 
-func TestDecodeJSON_NULCharacters(t *testing.T) {
+func TestDecodeJSON_TextPostgresCannotHold(t *testing.T) {
 	type request struct {
 		Name    string          `json:"name"`
 		Payload json.RawMessage `json:"payload"`
@@ -392,6 +392,16 @@ func TestDecodeJSON_NULCharacters(t *testing.T) {
 		{name: "after an escaped backslash", body: `{"name":"a\\\u0000b"}`, wantName: `a\b`},
 		{name: "text that looks like the escape", body: `{"name":"a\\u0000b","payload":"\\u0000"}`, wantName: `a\u0000b`, wantPayload: `"\\u0000"`},
 		{name: "after an escaped quote", body: `{"name":"\"\u0000\""}`, wantName: `""`},
+		{name: "a tool cut its output inside an emoji", body: `{"payload":{"c":"a\ud83d"}}`, wantPayload: `{"c":"a\ufffd"}`},
+		{name: "a lone low surrogate", body: `{"payload":"\uDE00b"}`, wantPayload: `"\ufffdb"`},
+		{name: "a pair in the wrong order", body: `{"payload":"\ude00\ud83d"}`, wantPayload: `"\ufffd\ufffd"`},
+		{name: "a high surrogate before another escape", body: `{"payload":"\ud800\n"}`, wantPayload: `"\ufffd\n"`},
+		{name: "a NUL between the halves", body: `{"payload":"\ud83d\u0000\ude00"}`, wantPayload: `"\ufffd\ufffd"`},
+		{name: "a pair stays", body: `{"payload":"\ud83d\ude00 \uD83D\uDE00"}`, wantPayload: `"\ud83d\ude00 \uD83D\uDE00"`},
+		{name: "text that looks like a surrogate", body: `{"payload":"\\ud800"}`, wantPayload: `"\\ud800"`},
+		{name: "bytes that are not UTF-8 in a raw part", body: "{\"payload\":\"a\xff\xfeb\"}", wantPayload: "\"a\uFFFDb\""},
+		{name: "half of an emoji's bytes in a field", body: "{\"name\":\"a\xf0\x9f\"}", wantName: "a\uFFFD"},
+		{name: "an emoji stays", body: `{"payload":"😀 é"}`, wantPayload: `"😀 é"`},
 		{name: "body over its limit", body: `{"name":"a body longer than the limit"}`, limit: 10, wantStatus: http.StatusRequestEntityTooLarge},
 		{name: "not JSON", body: `{"name":`, wantStatus: http.StatusBadRequest},
 		{name: "escape outside a string", body: `{"name":"a"\u0000}`, wantStatus: http.StatusBadRequest},
