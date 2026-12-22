@@ -50,11 +50,44 @@ func replayOnlyEventType(t string) bool { return replayOnlyEventTypes[t] }
 type PubSub struct {
 	mu   sync.RWMutex
 	subs map[string][]chan PushedEvent
+
+	// locks holds the publish lock of each run that a caller holds or waits for.
+	locksMu sync.Mutex
+	locks   map[string]*runLock
+}
+
+type runLock struct {
+	sync.Mutex
+	users int
+}
+
+// LockRun takes the run's publish lock and returns the call that releases it. A caller holds it across storing a
+// recorded event and sending it, so that the streams get the events in the order of their sequence numbers.
+func (ps *PubSub) LockRun(runID string) (unlock func()) {
+	ps.locksMu.Lock()
+	lock := ps.locks[runID]
+	if lock == nil {
+		lock = &runLock{}
+		ps.locks[runID] = lock
+	}
+	lock.users++
+	ps.locksMu.Unlock()
+
+	lock.Lock()
+	return func() {
+		lock.Unlock()
+		ps.locksMu.Lock()
+		defer ps.locksMu.Unlock()
+		// The last user removes it, so that an ended run leaves nothing behind.
+		if lock.users--; lock.users == 0 {
+			delete(ps.locks, runID)
+		}
+	}
 }
 
 // NewPubSub creates an empty hub.
 func NewPubSub() *PubSub {
-	return &PubSub{subs: make(map[string][]chan PushedEvent)}
+	return &PubSub{subs: make(map[string][]chan PushedEvent), locks: make(map[string]*runLock)}
 }
 
 // Subscribe registers a buffered channel for the given run.

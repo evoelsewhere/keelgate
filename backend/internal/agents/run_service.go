@@ -810,7 +810,9 @@ func deleteRunSandbox(ctx context.Context, rt sandboxRemover, recorder sandboxDe
 func (s *RunService) PublishEvent(ctx context.Context, runID string, ev PushedEvent) error {
 	var writeErr error
 	ev.At = eventTime()
+	unlock := func() {}
 	if durableEventType(ev.Type) {
+		unlock = s.pubsub.LockRun(runID)
 		seqNo, err := s.repo.AppendRunEvent(ctx, RunEvent{RunID: runID, EventType: ev.Type, Payload: ev.Payload, CreatedAt: ev.At})
 		if err != nil {
 			// Fan out anyway, unsequenced, and report the failure. Subscribers keep
@@ -824,6 +826,7 @@ func (s *RunService) PublishEvent(ctx context.Context, runID string, ev PushedEv
 	if !replayOnlyEventType(ev.Type) {
 		s.pubsub.Publish(runID, ev)
 	}
+	unlock()
 	s.noteFirstModelEvent(ctx, runID, ev)
 	return writeErr
 }
@@ -1215,6 +1218,7 @@ func (s *RunService) emitMessage(ctx context.Context, runID, eventType string, b
 		return
 	}
 	at := eventTime()
+	defer s.pubsub.LockRun(runID)()
 	seqNo, err := s.repo.AppendRunEvent(ctx, RunEvent{
 		RunID:     runID,
 		EventType: eventType,
@@ -1715,6 +1719,9 @@ func recordRunState(ctx context.Context, events runEventAppender, pubsub *PubSub
 		return fmt.Errorf("encode run_state: %w", err)
 	}
 	at := eventTime()
+	if pubsub != nil {
+		defer pubsub.LockRun(runID)()
+	}
 	seqNo, err := events.AppendRunEvent(ctx, RunEvent{RunID: runID, EventType: "run_state", Payload: payload, CreatedAt: at})
 	if err != nil {
 		seqNo = 0
