@@ -8,9 +8,11 @@
 
 ### The budget of a role
 
-The tool reads the role first. When it exists, has a budget, and the call has none, the stored budget goes into the request. A new argument `remove_budget` takes it away. The two calls are not atomic: a budget that changes between them is replaced by the one that was read. This is accepted for a tool that one administrator uses.
+The policy API keeps the stored budget when `PUT /roles` names none (commit `af007dc`), so the tool does not read the role first. Its description says that leaving `budget` out keeps it.
 
-Changing the API was rejected. `PUT` replaces the role by design, and the portal sends the budget.
+A new argument `remove_budget` takes the budget away: the tool sends `PATCH /roles/{role}/budget` with `{"budget": null}`, then the `PUT`. A call with both `budget` and `remove_budget` is refused.
+
+The `PATCH` goes first because it is the call that is likely to fail: it needs `platform:budgets:write`. A failed `PATCH` stops the `PUT`, so nothing is saved. When the `PUT` fails after the `PATCH`, the tool's error says that the budget is already removed.
 
 ### Pages
 

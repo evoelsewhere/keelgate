@@ -30,6 +30,14 @@ An update tool SHALL send an empty list to the API as an empty list. It MUST NOT
 - **WHEN** the tool is called with `remove_budget`
 - **THEN** the role has no budget
 
+#### Scenario: The budget may not be removed
+- **WHEN** the caller may edit roles but not budgets, and calls the tool with `remove_budget`
+- **THEN** the call fails and nothing is saved
+
+#### Scenario: The role cannot be saved after its budget was removed
+- **WHEN** the budget is removed and the write of the role fails
+- **THEN** the error says that the budget is already removed
+
 ### Requirement: Every grant and role can be read
 
 The tools that list grants and roles SHALL let the caller read the entries after the first page.

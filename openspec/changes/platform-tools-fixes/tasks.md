@@ -9,7 +9,7 @@ Run Go commands from `backend/` with `GOMAXPROCS=4`. Each group starts with test
 
 ## 2. Policy
 
-- [ ] 2.1 Add tests for `policy.roles.upsert`: a role with a budget and none in the call, `remove_budget`, a new role, and a failed read, which must stop the write. Then keep the budget
+- [x] 2.1 Add tests for `policy.roles.upsert`: `remove_budget` sends the `PATCH` before the `PUT`, `budget` with it is refused, a call without a budget sends none, a failed `PATCH` stops the `PUT`, and a failed `PUT` after it says that the budget is removed. The API keeps a budget by itself since `af007dc`, so the tool reads nothing. Then add `remove_budget`
 - [x] 2.2 Add `limit` and `offset` to the two lists, with a test
 
 ## 3. Models
@@ -18,4 +18,4 @@ Run Go commands from `backend/` with `GOMAXPROCS=4`. Each group starts with test
 
 ## 4. Checks
 
-- [ ] 4.1 vet, lint, and the tests of `internal/keelgatemcp` pass
+- [x] 4.1 vet, lint, and the tests of `internal/keelgatemcp` pass
