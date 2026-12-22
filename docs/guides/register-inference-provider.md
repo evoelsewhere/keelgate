@@ -4,6 +4,21 @@ Register each model provider with an `InferenceProvider` in the [declared direct
 
 The following guide assumes keelgate is already installed. See [Deploying keelgate](deployment.md) for the install.
 
+A platform admin can also add Anthropic, OpenAI and compatible endpoints [in the console](#add-a-provider-in-the-console), with no file. Each provider has one owner: the console shows a declared one read-only, and `keelgate apply` never changes or removes one made in the console. A name can be used once.
+
+## Add a provider in the console
+
+Under **Model Gateway**, **Catalog**, **Providers**, people who hold `platform:catalog:write` can add, test, edit, disable and delete a provider and replace its API key. `catalog.apiAuthoring: false` turns this off.
+
+- The API key is encrypted with `KEELGATE_SECRETS_ENCRYPTION_KEY`, can be replaced, and is never shown again.
+- A change of the address needs the key again, and a test with the stored key uses the stored address.
+- The address must be a public `https` one, without a user, a query or a fragment. A redirect to another host is refused.
+- `KEELGATE_PROVIDERS_ALLOW_PRIVATE=true` in `.env` also allows `http` and private addresses, for a model server on your network. Loopback, link-local and the addresses of keelgate's own networks stay refused. A server on the host of keelgate itself is often in one of those, so declare it in a file instead.
+- A provider with virtual models cannot be deleted. Remove their routes first.
+- Anthropic and OpenAI providers take their vendor's list prices. A model without a price does not count against budgets.
+
+After you save a provider, choose the models to offer. A provider offers nothing until a virtual model routes to it.
+
 ## Store the credentials
 
 A provider names its credentials as Secrets of the platform. As files, the API key of the provider below is:

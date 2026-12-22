@@ -65,7 +65,7 @@ Generate the values for `.env`, each one once:
 
 ```bash
 openssl rand -hex 24      # DB_PASSWORD, and again for REDIS_PASSWORD
-openssl rand -base64 32   # BFF_SESSION_SECRET, and again for KEELGATE_TRIGGERS_ENCRYPTION_KEY
+openssl rand -base64 32   # BFF_SESSION_SECRET, again for KEELGATE_TRIGGERS_ENCRYPTION_KEY and again for KEELGATE_SECRETS_ENCRYPTION_KEY
 ```
 
 Then fill in `.env`:
@@ -77,6 +77,7 @@ DB_PASSWORD=<generated>
 REDIS_PASSWORD=<generated>
 BFF_SESSION_SECRET=<generated>
 KEELGATE_TRIGGERS_ENCRYPTION_KEY=<generated>
+KEELGATE_SECRETS_ENCRYPTION_KEY=<generated>
 
 KEELGATE_SIGNING_KEY_FILE=/etc/keelgate/signing.key
 KEELGATE_CONFIG_CREDENTIAL_FILE=/etc/keelgate/config.credential
@@ -95,6 +96,8 @@ KEELGATE_HOST_MEMORY_BUDGET=6Gi
 | `DB_PASSWORD`, `REDIS_PASSWORD` | Passwords of the bundled Postgres and Redis. Postgres stores `DB_PASSWORD` in its volume on first start. |
 | `BFF_SESSION_SECRET` | Signs the console's session cookie. 32 characters or more. |
 | `KEELGATE_TRIGGERS_ENCRYPTION_KEY` | Encrypts stored webhook secrets. Without it they cannot be read again. |
+| `KEELGATE_SECRETS_ENCRYPTION_KEY` | Encrypts the API keys of providers added in the console. Without it they cannot be read again, and each has to be entered again. |
+| `KEELGATE_PROVIDERS_ALLOW_PRIVATE` | Optional. `true` lets a provider added in the console use `http` and private addresses. See [Register an inference provider](register-inference-provider.md#add-a-provider-in-the-console). |
 | `KEELGATE_SIGNING_KEY_FILE` | The RSA key that signs platform tokens. |
 | `KEELGATE_CONFIG_CREDENTIAL_FILE` | The credential of `keelgate apply`. |
 | `KEELGATE_COMPONENT_CREDENTIALS_DIR`, `KEELGATE_COMPONENT_VERIFIER_FILE` | The credentials of the platform services and their digests. |
@@ -242,7 +245,7 @@ docker compose logs -f agents egress-gateway
 
 **Restart the host.** The services start again with the engine. `keelgate-agents` replaces the agent containers that stopped with the host.
 
-**Back up.** Copy the database, and keep `/etc/keelgate` and `.env` in your secret store. A database without `KEELGATE_TRIGGERS_ENCRYPTION_KEY` has lost its webhook secrets.
+**Back up.** Copy the database, and keep `/etc/keelgate` and `.env` in your secret store. A database without `KEELGATE_TRIGGERS_ENCRYPTION_KEY` has lost its webhook secrets, and one without `KEELGATE_SECRETS_ENCRYPTION_KEY` has lost the API keys added in the console.
 
 ```bash
 docker compose exec -T postgres pg_dump -U keelgate -Fc keelgate > keelgate.dump

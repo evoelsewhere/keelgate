@@ -10,6 +10,12 @@ Each release's `compatibility.yaml` lists the container engines, Compose and Pos
 
 You can upgrade from any earlier release straight to the target. The migration applies every pending change in one pass.
 
+A release with model providers in the console needs `KEELGATE_SECRETS_ENCRYPTION_KEY` in `.env`. Set it once, before you start the new bundle, and back it up with the database. The bundle does not start without it. Add the line that this prints to `.env`:
+
+```bash
+echo "KEELGATE_SECRETS_ENCRYPTION_KEY=$(openssl rand -base64 32)"
+```
+
 ## Upgrade the bundle
 
 Unpack the new bundle next to the old one, copy your `.env` into it, and start it:

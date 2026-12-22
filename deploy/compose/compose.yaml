@@ -198,6 +198,10 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KEELGATE_PROVIDER_SECRETS_DIR: /etc/keelgate/registry/inference-provider-secrets
+      # Seals the API keys of providers added in the console.
+      KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
+      # true lets a provider added in the console use http and private addresses, for a model server on your network.
+      KEELGATE_PROVIDERS_ALLOW_PRIVATE: ${KEELGATE_PROVIDERS_ALLOW_PRIVATE:-false}
       KEELGATE_COMPONENT_NAME: inference-gateway
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
     secrets: [{source: credential_inference_gateway, target: component_credential}]

@@ -178,6 +178,7 @@ cd backend && KEELGATE_MIGRATE_ALLOW_DOWN=1 APP_ENV=local DB_PASSWORD=keelgate g
 | `REDIS_PASSWORD` | Fixed default `keelgate` | Redis password. |
 | `BFF_SESSION_SECRET` | Generated with `openssl rand -base64 32` | Signs the frontend iron-session cookie. |
 | `KEELGATE_TRIGGERS_ENCRYPTION_KEY` | Generated with `openssl rand -base64 32` | Encrypts stored trigger credentials. `keelgate-triggers` fails to start without it. |
+| `KEELGATE_SECRETS_ENCRYPTION_KEY` | Generated with `openssl rand -base64 32` | Encrypts the API keys added in the console. `inference-gateway` fails to start without it. |
 
 `.env.example` lists the optional overrides, and `deploy/compose/.env.example` lists the settings of the bundle. Copy a line into `.env` only when you need to change it.
 

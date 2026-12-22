@@ -20,6 +20,7 @@ Set these in `.env`. The bundle does not start without them.
 | `REDIS_PASSWORD` | Redis and the services that use it | The Redis password |
 | `BFF_SESSION_SECRET` | `frontend` | Signs the console's session cookie. 32 characters or more. |
 | `KEELGATE_TRIGGERS_ENCRYPTION_KEY` | `triggers` | Encrypts stored webhook signing secrets. Base64 of exactly 32 bytes (`openssl rand -base64 32`). A new key cannot read the old values. |
+| `KEELGATE_SECRETS_ENCRYPTION_KEY` | `inference-gateway` | Seals the API keys of providers added in the console. Base64 of exactly 32 bytes (`openssl rand -base64 32`). A new key cannot read the old values: enter each key again. |
 
 ## Files
 
@@ -74,9 +75,15 @@ An [`Integration`](../guides/integrations.md) names these:
 
 Every platform service that mounts the `registry` volume can read all of it. Agent and sandbox containers never mount it.
 
+## Credentials added in the console
+
+An API key added in the console is encrypted with AES-256-GCM under `KEELGATE_SECRETS_ENCRYPTION_KEY` and stored in Postgres with the provider. Each value is bound to its provider, so a value copied to another row does not open. The API can write and replace a key and never returns it. No event, log line or error carries it, and an upstream error that repeats it is removed.
+
+A provider whose key does not open shows "The credential cannot be read. Enter it again." Other providers keep working.
+
 ## Local development
 
-`make setup` generates a `.env` at the repository root. It is gitignored. The Postgres and Redis passwords are fixed local defaults, `keelgate`. The other two are generated with `openssl rand`. Nothing needs editing. `.env.example` lists the optional overrides.
+`make setup` generates a `.env` at the repository root. It is gitignored. The Postgres and Redis passwords are fixed local defaults, `keelgate`. The other three are generated with `openssl rand`. Nothing needs editing. `.env.example` lists the optional overrides.
 
 `make up` creates the files under `secrets/`, which is gitignored too: the signing key, the config credential, the component credentials and the TLS files.
 

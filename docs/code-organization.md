@@ -104,6 +104,7 @@ keelgate/
 │   │   │   ├── middleware/           # Request logging, tracing, scope enforcement
 │   │   │   ├── observability/        # OTel TracerProvider + MeterProvider setup
 │   │   │   ├── policy/               # OPA evaluation helpers / policy client glue
+│   │   │   ├── secretbox/            # Encrypts stored credentials with the key of the install
 │   │   │   ├── storage/              # Postgres (storage.DB) + Redis (storage.RedisClient)
 │   │   │   └── token/                # JWT signing / verification primitives
 │   │   │
@@ -160,6 +161,7 @@ Infrastructure shared by all features. Platform packages **never import feature 
 | `middleware` | Request logging, OTel trace injection, platform scope enforcement |
 | `observability` | OTel `TracerProvider` + `MeterProvider` + OTLP exporter setup |
 | `policy` | OPA evaluation helpers / authorization API client glue used by owned services |
+| `secretbox` | Seals stored credentials with `KEELGATE_SECRETS_ENCRYPTION_KEY`, and the `Secret` type that never prints its value |
 | `storage` | PostgreSQL (`*pgxpool.Pool` via `storage.DB`) + Redis (`storage.RedisClient`): config, pool builders, transactions |
 | `token` | JWT signing / verification primitives |
 
