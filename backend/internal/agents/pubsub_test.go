@@ -135,3 +135,61 @@ func TestPubSub_Concurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// drain counts what a subscriber holds and reports whether its channel was closed.
+func drain(ch <-chan PushedEvent) (events []PushedEvent, closed bool) {
+	for {
+		select {
+		case ev, open := <-ch:
+			if !open {
+				return events, true
+			}
+			events = append(events, ev)
+		default:
+			return events, false
+		}
+	}
+}
+
+// fill publishes unrecorded events until a subscriber's buffer is full.
+func fill(ps *PubSub, runID string) {
+	for range runStreamBuffer {
+		ps.Publish(runID, PushedEvent{Type: "text_delta"})
+	}
+}
+
+func TestPubSub_ClosesAFullSubscriberForARecordedEvent(t *testing.T) {
+	ps := NewPubSub()
+	slow, cancelSlow := ps.Subscribe("run-1")
+	fill(ps, "run-1")
+	keeping, cancelKeeping := ps.Subscribe("run-1")
+	defer cancelKeeping()
+
+	ps.Publish("run-1", PushedEvent{Type: "message_complete", SequenceNo: 7})
+
+	held, closed := drain(slow)
+	if !closed || len(held) != runStreamBuffer {
+		t.Errorf("slow subscriber: closed %v with %d events, want closed after the %d it held", closed, len(held), runStreamBuffer)
+	}
+	if got, closed := drain(keeping); closed || len(got) != 1 || got[0].SequenceNo != 7 {
+		t.Errorf("the other subscriber got %v (closed %v), want the recorded event", got, closed)
+	}
+	cancelSlow() // the hub has closed the channel already
+}
+
+func TestPubSub_KeepsAFullSubscriberForAStreamedEvent(t *testing.T) {
+	ps := NewPubSub()
+	ch, cancel := ps.Subscribe("run-1")
+	defer cancel()
+	fill(ps, "run-1")
+
+	ps.Publish("run-1", PushedEvent{Type: "text_delta"})
+
+	if _, closed := drain(ch); closed {
+		t.Fatal("a lost text piece closed the stream")
+	}
+	ps.Publish("run-1", PushedEvent{Type: "text_block", SequenceNo: 8})
+	if got, closed := drain(ch); closed || len(got) != 1 {
+		t.Errorf("after the gap got %v (closed %v), want the recorded event", got, closed)
+	}
+}

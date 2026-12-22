@@ -2,6 +2,7 @@ package agents
 
 import (
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 )
@@ -58,9 +59,10 @@ func NewPubSub() *PubSub {
 
 // Subscribe registers a buffered channel for the given run.
 // The caller must drain the channel and call the returned cancel func to
-// deregister and close it when done (e.g. on SSE client disconnect).
+// deregister and close it when done (e.g. on SSE client disconnect). The hub
+// closes the channel itself when a recorded event does not fit.
 func (ps *PubSub) Subscribe(runID string) (<-chan PushedEvent, func()) {
-	ch := make(chan PushedEvent, 64)
+	ch := make(chan PushedEvent, runStreamBuffer)
 	ps.mu.Lock()
 	ps.subs[runID] = append(ps.subs[runID], ch)
 	ps.mu.Unlock()
@@ -68,35 +70,44 @@ func (ps *PubSub) Subscribe(runID string) (<-chan PushedEvent, func()) {
 	cancel := func() {
 		ps.mu.Lock()
 		defer ps.mu.Unlock()
-		subs := ps.subs[runID]
-		for i, c := range subs {
-			if c == ch {
-				ps.subs[runID] = append(subs[:i], subs[i+1:]...)
-				break
-			}
-		}
-		if len(ps.subs[runID]) == 0 {
-			delete(ps.subs, runID)
-		}
-		close(ch)
+		ps.removeLocked(runID, ch)
 	}
 	return ch, cancel
 }
 
-// Publish fans an event out to all current subscribers for the run.
-// Drops the event for any subscriber whose buffer is full.
-// The read lock is held for the duration so cancel() cannot close a channel
-// while a send is in flight (which would panic even with a select).
+// removeLocked deregisters ch and closes it. A channel already removed stays as it is.
+func (ps *PubSub) removeLocked(runID string, ch chan PushedEvent) {
+	i := slices.Index(ps.subs[runID], ch)
+	if i < 0 {
+		return
+	}
+	ps.subs[runID] = slices.Delete(ps.subs[runID], i, i+1)
+	if len(ps.subs[runID]) == 0 {
+		delete(ps.subs, runID)
+	}
+	close(ch)
+}
+
+// Publish fans an event out to all current subscribers for the run. A subscriber
+// whose buffer is full loses an unrecorded event. For a recorded one (SequenceNo
+// above zero) its channel is closed, so its stream ends and resumes after the
+// last event it got instead of skipping one.
+// The lock is held for the duration so a channel is never closed while a send
+// is in flight (which would panic even with a select).
 func (ps *PubSub) Publish(runID string, ev PushedEvent) {
 	if ev.At.IsZero() {
 		ev.At = eventTime()
 	}
-	ps.mu.RLock()
-	defer ps.mu.RUnlock()
-	for _, ch := range ps.subs[runID] {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	// Cloned because a removal shifts the subscribers.
+	for _, ch := range slices.Clone(ps.subs[runID]) {
 		select {
 		case ch <- ev:
 		default:
+			if ev.SequenceNo > 0 {
+				ps.removeLocked(runID, ch)
+			}
 		}
 	}
 }
