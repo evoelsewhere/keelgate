@@ -32,7 +32,7 @@ None.
 ## Impact
 
 - Code: `frontend/src/app/(dashboard)/agents/[slug]/**`, `agents/_components/run-row.tsx`. No API change.
-- `StatTile` and the shared `Breakdown` ring lose a user each. `StatTile` is deleted when it has none.
+- `StatTile` and the shared `Breakdown` ring lose a user each. `StatTile` is deleted with its last user, in `model-gateway-models-redesign`.
 
 ## Out of scope
 
