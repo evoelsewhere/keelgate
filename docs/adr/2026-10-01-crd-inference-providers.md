@@ -6,6 +6,7 @@
 **Date:** 2026-10-01
 **Deciders:** Justin Wilkin
 **Technical Story:** [CRD-Driven Inference Providers PRD](../prd/crd-inference-providers.md). Register inference providers with a Kubernetes resource instead of gateway env vars.
+**Superseded in part by:** [Console Setup](2026-12-23-console-setup.md) (2026-12-23). A `compatible` provider can also be created in the console, so the resource is no longer the only definition of a provider. Its API key is stored encrypted in the provider row.
 
 ---
 

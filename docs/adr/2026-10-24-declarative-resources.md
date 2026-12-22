@@ -2,11 +2,12 @@
 
 <!-- Filename: 2026-10-24-declarative-resources.md  (decision date + slug; no sequential number) -->
 
-**Status:** Accepted (Amended 2026-12-01)  
+**Status:** Accepted (Amended 2026-12-01, 2026-12-23)  
 **Date:** 2026-10-24  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Declarative Resources PRD](../prd/declarative-resources.md). Define virtual models, environments, agents, trigger sources, triggers and roles as Kubernetes resources beside the dashboard and API.  
-**Amended by:** [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 7 (2026-12-01). `Trigger.spec` gains `integration`, an `Integration` name, and a webhook trigger sets exactly one of `source` and `integration`. The operator also projects a `TriggerSource` that an `Integration` owns.
+**Amended by:** [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 7 (2026-12-01). `Trigger.spec` gains `integration`, an `Integration` name, and a webhook trigger sets exactly one of `source` and `integration`. The operator also projects a `TriggerSource` that an `Integration` owns.  
+**Amended by:** [Console Setup](2026-12-23-console-setup.md) (2026-12-23). `InferenceProvider` and `Integration` items can also come from the console. An apply never changes or prunes them, and a name that the console holds is a name conflict.
 
 ---
 

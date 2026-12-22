@@ -1,10 +1,11 @@
 # Integrations: Contract and Projection
 
-**Status:** Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05)  
+**Status:** Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05, read-only console superseded in part 2026-12-23)  
 **Date:** 2026-12-01  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Integrations PRD](../prd/integrations.md). One declared resource connects a tenant to GitHub or Slack and provides its trigger source, its connection and its MCP server.  
-**Superseded in part by:** [Integration Feedback](2026-12-05-integration-feedback.md) (2026-12-05). A Slack integration with a bot token projects a `slack_bot` connection that serves the mint endpoint only. The mint endpoint admits `keelgate-triggers` beside the tool gateway. The tool gateway keeps the static header path of Decision 9.
+**Superseded in part by:** [Integration Feedback](2026-12-05-integration-feedback.md) (2026-12-05). A Slack integration with a bot token projects a `slack_bot` connection that serves the mint endpoint only. The mint endpoint admits `keelgate-triggers` beside the tool gateway. The tool gateway keeps the static header path of Decision 9.  
+**Superseded in part by:** [Console Setup](2026-12-23-console-setup.md) (2026-12-23). A GitHub integration can also be created and changed in the console, which replaces Decision 3 and the first non-goal. `platform:integrations:write` is the scope for it, so section 6 is no longer right that no write scope exists. The projection of an integration does not change.
 
 ---
 
@@ -39,7 +40,7 @@ The tool gateway has one place that decides the headers a request to an MCP serv
 
 ### Non-Goals
 
-*   An API or console path that creates or edits an integration.
+*   An API or console path that creates or edits an integration. (Superseded for GitHub by [Console Setup](2026-12-23-console-setup.md).)
 *   Integrations loaded from outside the keelgate codebase.
 *   An integration shared between tenants.
 *   Projecting triggers from an integration.
@@ -77,6 +78,8 @@ The tool gateway has one place that decides the headers a request to an MCP serv
 *   **Option C (rejected):** A new service owns integrations and the three subsystems call it. Trigger ingest, credential minting and tool calls would each depend on a new service at request time.
 
 ### Decision 3: Authoring Surface
+
+Superseded in part by [Console Setup](2026-12-23-console-setup.md).
 
 *   **Option A (chosen):** An integration is created and changed only as a declared resource, and the console shows integrations read-only.
 *   **Option B (rejected):** The console also creates integrations. `Connection` and `MCPServer` have no API create path, and an integration needs Secrets in the tenant namespace. A console path would need a new write API for both kinds and a way to store credentials.

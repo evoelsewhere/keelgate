@@ -1,6 +1,6 @@
 # Console Setup: Providers, GitHub and the API Address
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-12-23  
 **Deciders:** khuonghung  
 **Technical Story:** [Console Setup PRD](../prd/console-setup.md). An admin adds model providers and connects GitHub in the browser, and a person connects a coding CLI with one command.  

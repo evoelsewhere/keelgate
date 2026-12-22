@@ -80,7 +80,7 @@ keelgate records every significant technical decision as an ADR. This index is t
 - [Multi-Account AWS Bedrock Support](2026-06-19-multi-account-bedrock.md) — `Superseded by [crd-inference-providers](2026-10-01-crd-inference-providers.md)` · 2026-06-19
 - [Provider Error Visibility in the Inference Gateway](2026-06-19-provider-error-visibility.md) — `Accepted` · 2026-06-19
 - [Non-Token Model Pricing: Full Cost Dimension Pipeline](2026-07-24-non-token-model-pricing.md) — `Accepted` · 2026-07-24
-- [CRD-Driven Inference Providers](2026-10-01-crd-inference-providers.md) — `Accepted (Amended 2026-10-02)` · 2026-10-01
+- [CRD-Driven Inference Providers](2026-10-01-crd-inference-providers.md) — `Accepted (Amended 2026-10-02, superseded in part 2026-12-23)` · 2026-10-01
 - [Decision Models and the System One API](2026-10-10-systemone-decision-models.md) — `Accepted` · 2026-10-10
 
 ### Agents Control Plane & Execution
@@ -187,9 +187,9 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Enforcement Sidecar Injection, Preflight and Restricted Pod Security](2026-09-04-enforcement-sidecar-injection-and-preflight.md) — `Accepted (Amended 2026-10-02, 2026-10-12)` · 2026-09-04
 - [Database Migrations](2026-09-10-database-migrations.md) — `Proposed` · 2026-09-10
 - [Agent Pod Egress Lockdown](2026-09-30-agent-pod-egress-lockdown.md) — `Accepted (Amended 2026-11-22: Amendment 1 Accepted)` · 2026-09-30
-- [Declarative Resources](2026-10-24-declarative-resources.md) — `Accepted (Amended 2026-12-01)` · 2026-10-24
-- [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05)` · 2026-12-01
-- [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) — `Proposed` · 2026-12-23
+- [Declarative Resources](2026-10-24-declarative-resources.md) — `Accepted (Amended 2026-12-01, 2026-12-23)` · 2026-10-24
+- [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05, read-only console superseded in part 2026-12-23)` · 2026-12-01
+- [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) — `Accepted` · 2026-12-23
 - [Plane Integration](2026-12-02-plane-integration.md) — `Accepted` · 2026-12-02
 - [GitLab Integration](2026-12-03-gitlab-integration.md) — `Accepted` · 2026-12-03
 - [Atlassian Integration](2026-12-03-atlassian-integration.md) — `Accepted` · 2026-12-03
@@ -337,7 +337,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-09-29 | [Run Activity Events](2026-09-29-run-activity-events.md) | Accepted | — |
 | 2026-09-29 | [Agent Run Guardrails](2026-09-29-agent-run-guardrails.md) | Accepted (Amended 2026-09-30) | — |
 | 2026-09-30 | [Agent Pod Egress Lockdown](2026-09-30-agent-pod-egress-lockdown.md) | Accepted (Amended 2026-11-22: Amendment 1 Accepted) | — |
-| 2026-10-01 | [CRD-Driven Inference Providers](2026-10-01-crd-inference-providers.md) | Accepted (Amended 2026-10-02) | — |
+| 2026-10-01 | [CRD-Driven Inference Providers](2026-10-01-crd-inference-providers.md) | Accepted (Amended 2026-10-02, superseded in part 2026-12-23) | — |
 | 2026-10-03 | [Sandbox Environments](2026-10-03-sandbox-environments.md) | Accepted (Amended 2026-10-08) | — |
 | 2026-10-06 | [Rendered Service Config Files](2026-10-06-rendered-service-config-files.md) | Accepted | — |
 | 2026-10-07 | [Bundled Sandbox Images](2026-10-07-bundled-sandbox-images.md) | Accepted | — |
@@ -358,7 +358,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-10-19 | [Repository Id Owner Selection in the Egress Gateway](2026-10-19-repository-id-owner-selection.md) | Accepted | — |
 | 2026-10-20 | [Actions Results Receiver Classification](2026-10-20-actions-results-receiver-classification.md) | Accepted (actions:read classification superseded 2026-11-15) | — |
 | 2026-10-22 | [MCP Server Static Credentials](2026-10-22-mcp-server-static-credentials.md) | Accepted (Amended 2026-12-01, 2026-12-03) | — |
-| 2026-10-24 | [Declarative Resources](2026-10-24-declarative-resources.md) | Accepted (Amended 2026-12-01) | — |
+| 2026-10-24 | [Declarative Resources](2026-10-24-declarative-resources.md) | Accepted (Amended 2026-12-01, 2026-12-23) | — |
 | 2026-10-26 | [Tenant Claim Binding and Shared Email Domains](2026-10-26-tenant-claim-binding-and-shared-email-domains.md) | Accepted (Amended 2026-11-04) | — |
 | 2026-10-26 | [Release Asset Downloads Without Connection Selection](2026-10-26-release-asset-downloads-without-connection-selection.md) | Proposed (release-assets fallback superseded 2026-11-15) | — |
 | 2026-10-27 | [Generic Webhook Source](2026-10-27-generic-webhook-source.md) | Accepted (config editing after create superseded in part 2026-11-23: attribution is editable) | — |
@@ -382,7 +382,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-26 | [Chat Page](2026-11-26-chat-page.md) | Accepted | — |
 | 2026-11-26 | [Skill Bundles](2026-11-26-skill-bundles.md) | Accepted | — |
 | 2026-11-27 | [Message Sender Header](2026-11-27-message-sender-header.md) | Accepted (Amended 2026-12-01) | — |
-| 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05) | — |
+| 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05, read-only console superseded in part 2026-12-23) | — |
 | 2026-12-01 | [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) | Accepted (Amended 2026-12-02) | — |
 | 2026-12-02 | [Plane Integration](2026-12-02-plane-integration.md) | Accepted | — |
 | 2026-12-02 | [keelgate MCP Response Cap and Compact Defaults](2026-12-02-mcp-response-cap-and-compact-defaults.md) | Accepted | — |
@@ -395,5 +395,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-11 | [Run Chain View](2026-12-11-run-chain-view.md) | Accepted | — |
 | 2026-12-14 | [Skill and Bundle Usage](2026-12-14-skill-usage.md) | Accepted | — |
 | 2026-12-15 | [Docker Runtime](2026-12-15-docker-runtime.md) | Accepted (Amended 2026-12-22) | — |
-| 2026-12-23 | [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) | Proposed | — |
+| 2026-12-23 | [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

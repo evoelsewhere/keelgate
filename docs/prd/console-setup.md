@@ -1,6 +1,6 @@
 # Console Setup - Product Requirements Document
 
-**Status:** In Review  
+**Status:** Approved  
 **Created:** 2026-12-23  
 **Last Updated:** 2026-12-23  
 **Owner:** khuonghung  
