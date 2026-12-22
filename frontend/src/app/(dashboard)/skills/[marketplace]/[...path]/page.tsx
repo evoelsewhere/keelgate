@@ -1,14 +1,14 @@
 // RSC: loads one skill by its folder path, the Marketplaces, and the bundles for its Bundles card.
 
 import Link from 'next/link';
-import { Button, EmptyState, Icon, Stack } from '@keelgate/hades';
+import { Button, Icon, Stack } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { loadBundles, loadMarketplaces, loadSkill } from '../../_services/skills-server';
 import { browseQuery, decodeParam, toBrowse } from '../../_types';
 import { SkillDetail } from './_components/skill-detail';
-import { LoadErrorAlert } from '../../_components/load-error-alert';
+import { SkillLoadState } from './_components/skill-load-state';
 
 interface SkillPageProps {
   params: Promise<{ marketplace: string; path: string[] }>;
@@ -55,19 +55,8 @@ export default async function SkillPage({ params, searchParams }: SkillPageProps
           bundles={bundles?.ok ? bundles.data : []}
           bundlesError={bundles && !bundles.ok ? bundles.message : undefined}
         />
-      ) : result.status === 404 ? (
-        <EmptyState
-          icon="box"
-          title="Skill not found"
-          description="No skill in this Marketplace matches this address."
-          action={
-            <Button asChild>
-              <Link href={overview}>Back to Skills</Link>
-            </Button>
-          }
-        />
       ) : (
-        <LoadErrorAlert error={{ status: result.status, message: result.message }} />
+        <SkillLoadState status={result.status} message={result.message} overview={overview} />
       )}
     </Stack>
   );

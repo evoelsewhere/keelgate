@@ -7,6 +7,7 @@ import { BUNDLE_FIXTURES, bundlesPage } from './bundle-story-fixtures';
 import { PreferencesProvider } from '../../_preferences/preferences-context';
 import { PREFERENCE_DEFAULTS } from '../../_preferences/preferences.schema';
 import { toBrowse } from '../_types';
+import SkillsLoading from '../loading';
 import { SkillsShell } from './skills-shell';
 import { skillsPage, STORY_FAVOURITES, storyOverview } from './skills-story-fixtures';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
@@ -116,12 +117,15 @@ export const OneMarketplace: Story = {
   args: { initialOverview: storyOverview({ marketplace: 'anthropic-skills' }) },
 };
 
-export const ListView: Story = {
-  args: { initialOverview: storyOverview({ marketplace: 'anthropic-skills' }) },
+/** The second view: smaller cards, each a link to its skill. */
+export const CardView: Story = {
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'List view' }));
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Card view' }));
   },
 };
+
+/** The route's stand-in while the server loads the Marketplaces and the first page. */
+export const Loading: Story = { render: () => <SkillsLoading /> };
 
 export const Favourites: Story = {
   args: { initialOverview: storyOverview({ favourites: true }, STORY_FAVOURITES) },

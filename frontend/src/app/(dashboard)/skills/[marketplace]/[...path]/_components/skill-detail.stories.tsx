@@ -4,14 +4,16 @@
 import { skillUsageResponse } from './skill-usage-story-fixtures';
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
-import type { MockRequest } from '@keelgate/storybook/mock-api';
+import { mockApi, type MockRequest } from '@keelgate/storybook/mock-api';
 import { BUNDLE_FIXTURES, bundlesPage } from '../../../_components/bundle-story-fixtures';
 import {
   MARKETPLACE_FIXTURES,
   pdfFile,
   pdfSkill,
 } from '../../../_components/skills-story-fixtures';
+import SkillLoading from '../loading';
 import { SkillDetail } from './skill-detail';
+import { SkillLoadState } from './skill-load-state';
 
 const FAILING_FILE = 'scripts/fill_fillable_fields.py';
 
@@ -79,7 +81,24 @@ export const Default: Story = {};
 
 export const Default940: Story = { globals: at940 };
 
-export const InNoBundle: Story = { args: { bundles: BUNDLE_FIXTURES.slice(0, 2) } };
+export const InNoBundle: Story = { args: { bundles: [] } };
+
+/** The route's stand-in while the server reads the skill. */
+export const Loading: Story = { render: () => <SkillLoading /> };
+
+export const NotFound: Story = {
+  render: () => <SkillLoadState status={404} message="" overview="/skills" />,
+};
+
+export const DidNotLoad: Story = {
+  render: () => (
+    <SkillLoadState
+      status={502}
+      message="This marketplace could not be loaded. Try again later."
+      overview="/skills"
+    />
+  ),
+};
 
 export const InManyBundles: Story = { args: { bundles: MANY } };
 
@@ -115,6 +134,13 @@ export const SelectedFile: Story = {
 };
 
 export const SelectedMarkdownFile: Story = {
+  play: async ({ canvasElement }) => {
+    await openFile(canvasElement, null, /^forms\.md/);
+  },
+};
+
+export const FileLoading: Story = {
+  decorators: [mockApi({ 'GET /api/skills/file': () => new Promise<never>(() => {}) })],
   play: async ({ canvasElement }) => {
     await openFile(canvasElement, null, /^forms\.md/);
   },

@@ -1,68 +1,89 @@
 'use client';
 
-/** @tier 3 — skills-scoped. List view of the skills on this page, as the MCP servers table; a row opens its skill. */
+/**
+ * @tier 3 — skills-scoped. The skills of this page as a list, the default view: a table where the
+ * columns fit, and rows below that. A row opens its skill.
+ */
 
 import { useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button, Icon, IconTile, Stack, Text } from '@keelgate/hades';
-import { SmartTable, type DataTableColumn } from '@keelgate/components';
+import { DataTable, Stack, Text, type DataTableColumn } from '@keelgate/hades';
+import { RecordCard, RecordCardList, useFitsTable } from '@keelgate/components';
 import type { SkillSummary } from '@keelgate/shared/api';
+import { useBundlesContext } from '../_context/bundles-context';
 import { useSkillsContext } from '../_context/skills-context';
 import { skillHref, skillKey } from '../_types';
-import { clampLines, FavouriteButton, nameLine, SkillChips } from './skill-chips';
+import { clampLines, FavouriteButton } from './skill-chips';
+import { SkillSource } from './skill-source';
 
-export function SkillList({ toolbarActions }: { toolbarActions: React.ReactNode }) {
-  const { skills, browse, favourites, toggleFavourite, searchText, setSearchText } =
-    useSkillsContext();
+export function SkillList() {
+  const { skills, browse, marketplaces, favourites, toggleFavourite } = useSkillsContext();
+  const { bundles } = useBundlesContext();
   const router = useRouter();
+  const wide = useFitsTable();
+  const open = (skill: SkillSummary) => router.push(skillHref(skill, browse));
 
   const columns = useMemo<DataTableColumn<SkillSummary>[]>(
     () => [
       {
         id: 'skill',
-        header: 'Skill',
-        gridWidth: 'minmax(0, 2fr)',
-        minWidth: '12rem',
+        header: 'Name',
+        gridWidth: '14rem',
+        minWidth: '10rem',
+        wrap: true,
         cell: (skill) => (
-          <Stack direction="horizontal" align="center" gap="snug">
-            <IconTile size="md">
-              <Icon name="file" size="xs" />
-            </IconTile>
-            <Stack gap="none" overflow="hidden">
-              <Text weight="strong" size="supporting" truncate>
-                {skill.title}
-              </Text>
-              <Text mono size="caption" color="muted" truncate>
-                {nameLine(skill)}
-              </Text>
-            </Stack>
-          </Stack>
+          <Text size="supporting" weight="emphasis" style={{ overflowWrap: 'anywhere' }}>
+            {skill.title}
+          </Text>
         ),
       },
       {
         id: 'description',
         header: 'Description',
-        gridWidth: 'minmax(0, 3fr)',
+        gridWidth: 'minmax(0, 1fr)',
         minWidth: '12rem',
         wrap: true,
         cell: (skill) => (
-          <Text size="supporting" color="muted" style={clampLines(2)}>
+          <Text size="supporting" color="muted" title={skill.description} style={clampLines(2)}>
             {skill.description}
           </Text>
         ),
       },
       {
-        id: 'tags',
-        header: 'Tags',
-        gridWidth: 'minmax(0, 1.2fr)',
+        id: 'source',
+        header: 'Source',
+        gridWidth: '12rem',
         minWidth: '8rem',
-        wrap: true,
-        cell: (skill) => <SkillChips skill={skill} />,
+        cell: (skill) => <SkillSource marketplaces={marketplaces} slug={skill.marketplace} />,
+      },
+      {
+        id: 'bundles',
+        header: 'Bundles',
+        gridWidth: '10rem',
+        minWidth: '8rem',
+        cell: (skill) => {
+          const names = bundles
+            .filter((b) => b.skills.some((s) => skillKey(s) === skillKey(skill)))
+            .map((b) => b.name);
+          if (names.length === 0) return null;
+          return (
+            <Stack direction="horizontal" align="center" gap="tight" minWidth="none">
+              <Text size="caption" truncate title={names.join(', ')}>
+                {names[0]}
+              </Text>
+              {names.length > 1 && (
+                <Text size="caption" color="subtle">
+                  +{names.length - 1}
+                </Text>
+              )}
+            </Stack>
+          );
+        },
       },
       {
         id: 'favourite',
         header: '',
-        gridWidth: '3rem',
+        gridWidth: '3.5rem',
         locked: true,
         cell: (skill) => (
           <FavouriteButton
@@ -71,45 +92,52 @@ export function SkillList({ toolbarActions }: { toolbarActions: React.ReactNode 
           />
         ),
       },
-      {
-        id: 'actions',
-        header: '',
-        pinEnd: true,
-        locked: true,
-        gridWidth: '3rem',
-        cell: (skill) => (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Open ${skill.title}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              router.push(skillHref(skill, browse));
-            }}
-          >
-            <Icon name="chevron-right" size="2xs" />
-          </Button>
-        ),
-      },
     ],
-    [favourites, toggleFavourite, router, browse],
+    [marketplaces, bundles, favourites, toggleFavourite],
   );
 
+  if (wide) {
+    return (
+      <DataTable
+        data={skills}
+        columns={columns}
+        getRowKey={skillKey}
+        noun="skills"
+        onRowClick={open}
+        rowLabel={(skill) => `Open ${skill.title}`}
+        emptyMessage="No skills on this page."
+        columnToggle={false}
+      />
+    );
+  }
   return (
-    <SmartTable
-      tableId="skills"
-      data={skills}
-      columns={columns}
-      getRowKey={skillKey}
-      noun="skills"
-      searchPlaceholder="Search skills…"
-      searchQuery={searchText}
-      onSearchChange={setSearchText}
-      onRowClick={(skill) => router.push(skillHref(skill, browse))}
-      rowLabel={(skill) => `Open ${skill.title}`}
-      emptyMessage="No skills on this page."
-      filteredEmptyMessage="No skills match your search."
-      toolbarActions={toolbarActions}
-    />
+    <RecordCardList>
+      {skills.map((skill) => (
+        <RecordCard
+          key={skillKey(skill)}
+          title={skill.title}
+          label={`Open ${skill.title}`}
+          onClick={() => open(skill)}
+          trailing={
+            <FavouriteButton
+              favourite={favourites.has(skillKey(skill))}
+              onToggle={() => toggleFavourite(skillKey(skill))}
+            />
+          }
+          subtitle={
+            <Stack gap="tight" minWidth="none">
+              <Text
+                size="caption"
+                color="muted"
+                style={{ ...clampLines(2), overflowWrap: 'anywhere' }}
+              >
+                {skill.description}
+              </Text>
+              <SkillSource marketplaces={marketplaces} slug={skill.marketplace} />
+            </Stack>
+          }
+        />
+      ))}
+    </RecordCardList>
   );
 }

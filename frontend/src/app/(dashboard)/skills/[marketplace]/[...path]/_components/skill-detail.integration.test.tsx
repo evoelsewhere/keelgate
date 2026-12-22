@@ -63,7 +63,7 @@ describe('SkillDetail', () => {
     renderDetail();
 
     expect(screen.getByText('v2.1.0')).toBeVisible();
-    expect(screen.getByText('documents')).toBeVisible();
+    expect(screen.getByText('documents, forms, extraction')).toBeVisible();
     expect(screen.getByRole('link', { name: /View source/ })).toHaveAttribute(
       'href',
       `https://github.com/anthropics/skills/tree/${pdfSkill().commit}/skills/pdf`,
@@ -110,7 +110,7 @@ describe('SkillDetail', () => {
     );
 
     await openLicense();
-    expect(await screen.findByText('This Marketplace is unavailable.')).toBeVisible();
+    expect(await screen.findByText('This marketplace is unavailable.')).toBeVisible();
 
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -129,7 +129,7 @@ describe('SkillDetail', () => {
   it('lists the bundles that hold the skill with their agent counts', () => {
     renderDetail();
 
-    expect(screen.getByText('Bundles (2)')).toBeVisible();
+    expect(screen.getByText('In bundles (2)')).toBeVisible();
     expect(screen.getByText('Engineering basics')).toBeVisible();
     expect(screen.getByText('1 agent')).toBeVisible();
     expect(screen.getByText('Office documents')).toBeVisible();
@@ -153,7 +153,56 @@ describe('SkillDetail', () => {
     await userEvent.click(within(list).getByText('Code review kit'));
 
     expect(sent).toEqual({ add_skills: [{ marketplace: 'anthropic-skills', path: 'skills/pdf' }] });
-    expect(await screen.findByText('Bundles (3)')).toBeVisible();
+    expect(await screen.findByText('In bundles (3)')).toBeVisible();
+  });
+
+  it('leads with the whole description, the bundles it is in and the tools it asks for', () => {
+    renderDetail();
+
+    expect(screen.getByText(pdfSkill().description)).toBeVisible();
+    expect(screen.getByText('In 2 bundles.')).toBeVisible();
+    expect(screen.getByText('Tools it asks for')).toBeVisible();
+    expect(screen.getByText('Bash')).toBeVisible();
+  });
+
+  it('says that no agent gets a skill in no bundle, and offers to add it', () => {
+    renderWithProviders(
+      <SkillDetail
+        skill={{ ...pdfSkill(), tools: [] }}
+        marketplaces={MARKETPLACE_FIXTURES}
+        bundles={[]}
+      />,
+      { scopes: WRITER },
+    );
+
+    expect(screen.getByText('In no bundle, so no agent gets it yet.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Add to bundle' })).toBeVisible();
+    expect(screen.getByText('None')).toBeVisible();
+  });
+
+  it('says how many agents use a skill that one bundle holds', () => {
+    const one = BUNDLE_FIXTURES.find((b) => b.skills.some((skill) => skill.path === 'skills/pdf'))!;
+    renderWithProviders(
+      <SkillDetail
+        skill={pdfSkill()}
+        marketplaces={MARKETPLACE_FIXTURES}
+        bundles={[{ ...one, agentCount: 3 }]}
+      />,
+      { scopes: WRITER },
+    );
+
+    expect(screen.getByText('In 1 bundle, used by 3 agents.')).toBeVisible();
+  });
+
+  it("copies the skill's address from Share", async () => {
+    const user = userEvent.setup();
+    renderDetail();
+
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      `${window.location.origin}/skills/anthropic-skills/skills/pdf`,
+    );
   });
 
   it('offers no bundle changes without skills:bundles:write', () => {

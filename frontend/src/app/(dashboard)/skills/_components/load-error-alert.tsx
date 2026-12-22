@@ -25,7 +25,7 @@ export function LoadErrorAlert({ error, onRetry, retrying }: LoadErrorAlertProps
       <Stack grow>
         {error.status === 502 && (
           <Text size="caption" weight="heavy" color="status-error">
-            This Marketplace is unavailable.
+            This marketplace is unavailable.
           </Text>
         )}
         <Text size="caption" color="status-error">
@@ -57,7 +57,7 @@ export function MarketplaceFailures({
       key={failure.marketplace}
       error={{
         status: 502,
-        message: `${repository(failure.marketplace) ?? failure.marketplace}: ${failure.message}`,
+        message: `${repository(failure.marketplace) ?? failure.marketplace}: ${failure.message.replace(/\.?$/, '.')} Its skills are missing from this list.`,
       }}
       onRetry={retry}
     />

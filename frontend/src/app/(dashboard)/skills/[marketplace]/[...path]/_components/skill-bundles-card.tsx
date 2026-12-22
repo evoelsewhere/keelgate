@@ -18,13 +18,11 @@ const agentsLine = (count: number | null) =>
 
 interface Props {
   bundles: BundleRow[];
-  /** The Add picker, left out for a caller who cannot change bundles. */
-  addTo?: React.ReactNode;
   /** Why the bundles could not be loaded. */
   error?: string;
 }
 
-export function SkillBundlesCard({ bundles, addTo, error }: Props) {
+export function SkillBundlesCard({ bundles, error }: Props) {
   const router = useRouter();
   const { shown, more } = useShowMore(bundles);
   const columns = useMemo<DataTableColumn<BundleRow>[]>(
@@ -38,7 +36,7 @@ export function SkillBundlesCard({ bundles, addTo, error }: Props) {
         cell: (b) => (
           <Stack direction="horizontal" align="center" gap="cozy" grow minWidth="none">
             <Stack gap="tight" grow minWidth="none">
-              <Text size="body" weight="emphasis" truncate title={b.name}>
+              <Text size="supporting" weight="emphasis" truncate title={b.name}>
                 {b.name}
               </Text>
               <Text as="span" size="caption" color="muted" tabular truncate>
@@ -65,10 +63,9 @@ export function SkillBundlesCard({ bundles, addTo, error }: Props) {
         emptyMessage={error ?? 'Not in a bundle.'}
         toolbarTitle={
           <Text size="supporting" weight="emphasis" tabular>
-            Bundles ({bundles.length})
+            In bundles ({bundles.length})
           </Text>
         }
-        toolbarActions={addTo}
         onRowClick={(b) => router.push(APP_ROUTES.skills.bundle(b.slug))}
         rowLabel={(b) => `Open ${b.name}`}
       />
