@@ -147,7 +147,7 @@ That is wrong for a key.
 6. **Running runs.** Only unclaimed rows are replaced. A claimed or started fire is untouched. A fire after the window closes starts its own window and its own run.
 7. **Audit.** Option 3c. `trigger_delivery_keys` records the rendered key for each delivery and trigger when the fire is enqueued. The replaced delivery gets a `superseded` run row whose `superseded_by` is the replacing delivery id. The existing `overflow: replace` path records the same pointer.
 8. **Delivery list.** The delivery list returns the keys and the pointer.
-9. **Kinds.** Webhook triggers only. Scheduled triggers keep `replace` and manual fires keep `refuse`. A create or update that sets `coalesce` on another kind is rejected.
+9. **Kinds.** Webhook and event triggers. Scheduled triggers keep `replace` and manual fires keep `refuse`. A create or update that sets `coalesce` on another kind is rejected. _Corrected 2026-12-22: event triggers coalesce too._
 
 ### Details
 
