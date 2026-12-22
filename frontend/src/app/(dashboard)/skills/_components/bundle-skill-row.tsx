@@ -114,7 +114,7 @@ export function BundleSkillLines({ skills }: { skills: BundleSkill[] }) {
   return skills.map((s, i) => (
     <Stack key={skillKey(s)} gap="none">
       {i > 0 && <Separator />}
-      <Stack paddingInline="cozy" paddingBlock="cozy" minWidth="none">
+      <Stack paddingInline="relaxed" paddingBlock="cozy" minWidth="none">
         <SkillName skill={s} />
       </Stack>
     </Stack>
