@@ -97,6 +97,10 @@ describe('PUBLIC_PATHS', () => {
     expect(PUBLIC_PATHS.has(ApiRoute.health.GET())).toBe(true);
   });
 
+  it('contains the OIDC token exchange route', () => {
+    expect(PUBLIC_PATHS.has(ApiRoute.oidcToken.PATH())).toBe(true);
+  });
+
   it('contains the discover API route', () => {
     // Home Realm Discovery is called pre-auth to resolve OIDC tenant config.
     expect(PUBLIC_PATHS.has(ApiRoute.discover.PATH())).toBe(true);

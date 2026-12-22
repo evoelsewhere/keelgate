@@ -19,6 +19,9 @@
  */
 import { UserManager, type UserManagerSettings } from 'oidc-client-ts';
 
+import { accessIssuerClientId } from '@keelgate/lib/access-issuer';
+import { ApiRoute } from '@keelgate/lib/routing';
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 /** The subset of tenant OIDC config needed to drive the browser-side PKCE flow. */
@@ -75,6 +78,13 @@ export function buildUserManager(cfg: TenantOidcConfig): UserManager {
     // issued by the IdP is intentionally discarded.
     loadUserInfo: false,
   };
+
+  // Cloudflare Access: the browser cannot call its token endpoint (no CORS headers).
+  if (typeof window !== 'undefined' && accessIssuerClientId(cfg.issuerUrl)) {
+    settings.metadataSeed = {
+      token_endpoint: `${window.location.origin}${ApiRoute.oidcToken.POST(cfg.issuerUrl)}`,
+    };
+  }
 
   return new UserManager(settings);
 }

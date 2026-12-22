@@ -118,6 +118,18 @@ export const ApiRoute = {
   },
 
   /**
+   * `/api/auth/oidc-token?issuer=<issuer URL>`
+   *
+   * POST — makes the PKCE code exchange for Cloudflare Access issuers, whose token
+   *        endpoint sends no CORS headers. `PATH()` is the bare path for `PUBLIC_PATHS`.
+   */
+  oidcToken: {
+    PATH: (): `${typeof AUTH_BASE}/oidc-token` => `${AUTH_BASE}/oidc-token`,
+    POST: (issuer: string): `${typeof AUTH_BASE}/oidc-token?issuer=${string}` =>
+      `${AUTH_BASE}/oidc-token?issuer=${encodeURIComponent(issuer)}`,
+  },
+
+  /**
    * `/api/models`
    *
    * GET — proxies to the Go inference gateway `GET /v1/models` and returns
