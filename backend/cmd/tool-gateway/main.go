@@ -156,18 +156,18 @@ func realMain() error {
 			introspector.Sync(ctx, registry.Servers(), force)
 			publishAndRebuild(ctx)
 		}
-		// A retry publishes only when it first reaches a server, never after a failed attempt.
+		// A retry publishes only when a server answers again, never after a failed attempt.
 		retry := func(ctx context.Context) {
 			cycleMu.Lock()
 			defer cycleMu.Unlock()
 			servers := registry.Servers()
-			before := introspector.Unreached(servers)
+			before := introspector.Failing(servers)
 			introspector.Sync(ctx, servers, false)
-			if introspector.Unreached(servers) < before {
+			if introspector.Failing(servers) < before {
 				publishAndRebuild(ctx)
 			}
 		}
-		unreached := func() bool { return introspector.Unreached(registry.Servers()) > 0 }
+		failing := func() bool { return introspector.Failing(registry.Servers()) > 0 }
 		reloaded := make(chan struct{}, 1)
 		registry.OnReload(func(ctx context.Context) {
 			cycle(ctx, true)
@@ -179,7 +179,7 @@ func realMain() error {
 		go registry.Watch(ctx)
 		// Discovery can take longer than a route lease. Renew independently of cycleMu.
 		go routescopes.KeepRegistered(ctx, logger, toolgateway.ServiceName, publisher.Renew)
-		go runIntrospectionLoop(ctx, cycle, retry, unreached, reloaded, tgc.Current.ReintrospectInterval(), logger)
+		go runIntrospectionLoop(ctx, cycle, retry, failing, reloaded, tgc.Current.ReintrospectInterval(), logger)
 	}
 
 	// ── HTTP server (health + catalog [+ MCP proxy in proxy mode]) ───────────
@@ -227,12 +227,12 @@ func realMain() error {
 // runIntrospectionLoop runs the introspection cycle once (forced) at startup
 // and then on a timer (unforced — each server's own reintrospect interval
 // applies) until ctx is canceled. Between ticks, retry runs on a backoff while
-// any server has never been reached. A reload re-checks that.
+// any server has never been reached or failed last time. A reload re-checks that.
 func runIntrospectionLoop(
 	ctx context.Context,
 	cycle func(context.Context, bool),
 	retry func(context.Context),
-	unreached func() bool,
+	failing func() bool,
 	reloaded <-chan struct{},
 	interval time.Duration,
 	logger logging.Logger,
@@ -243,7 +243,7 @@ func runIntrospectionLoop(
 	failures := 0
 	for {
 		var retryC <-chan time.Time
-		if unreached() {
+		if failing() {
 			failures++
 			retryC = time.After(retryDelay(failures))
 		} else {

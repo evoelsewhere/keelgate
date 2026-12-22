@@ -105,4 +105,9 @@ type ServerSnapshot struct {
 	LastIntrospectedAt time.Time
 	// Reached is true once any introspection of this server has succeeded.
 	Reached bool
+	// Failed reports that the last attempt did not get an answer. A scope
+	// conflict degrades a server that does answer.
+	Failed bool
+	// AnsweredAt is when the server last answered.
+	AnsweredAt time.Time
 }

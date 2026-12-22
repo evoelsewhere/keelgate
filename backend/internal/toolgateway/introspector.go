@@ -94,23 +94,23 @@ func (i *Introspector) Sync(ctx context.Context, servers []Server, force bool) {
 }
 
 // due reports whether a server is due for re-introspection on the periodic
-// timer. A server never introspected this lifetime is always due, and so is one
-// that has never been reached. Otherwise a
-// server with ReintrospectIntervalSeconds <= 0 is reload-only — never due on
-// the timer — and one with a positive interval is due once that many seconds
-// have passed since it was last introspected.
+// timer or on a retry. A server never introspected this lifetime is always due,
+// and so is one that has never been reached or whose last attempt failed.
+// Otherwise a server with ReintrospectIntervalSeconds <= 0 is reload-only —
+// never due on the timer — and one with a positive interval is due once that
+// many seconds have passed since it was last introspected.
 func (i *Introspector) due(key string, srv Server) bool {
 	i.mu.RLock()
 	snap, seen := i.snapshots[key]
 	var last time.Time
-	neverReached := false
+	owed := false
 	if seen {
 		last = snap.LastIntrospectedAt
-		neverReached = !snap.Reached
+		owed = !snap.Reached || snap.Failed
 	}
 	i.mu.RUnlock()
 
-	if !seen || neverReached {
+	if !seen || owed {
 		return true
 	}
 	if srv.ReintrospectIntervalSeconds <= 0 {
@@ -133,6 +133,7 @@ func (i *Introspector) recordResult(ctx context.Context, srv Server, key string,
 	}
 	snap.Server = srv
 	snap.LastIntrospectedAt = time.Now()
+	snap.Failed = err != nil
 
 	if err != nil {
 		// An outage logs one Error, then a Warn per retry.
@@ -156,8 +157,10 @@ func (i *Introspector) recordResult(ctx context.Context, srv Server, key string,
 		return
 	}
 
+	tools = i.cleanTools(ctx, srv, tools)
 	sort.Slice(tools, func(a, b int) bool { return tools[a].Name < tools[b].Name })
 	snap.Tools = tools
+	snap.AnsweredAt = snap.LastIntrospectedAt
 	snap.State = StateOK
 	snap.LastErr = ""
 	snap.Reached = true
@@ -272,13 +275,14 @@ func (i *Introspector) Snapshot() []ServerSnapshot {
 	return out
 }
 
-// Unreached counts the listed servers never introspected successfully.
-func (i *Introspector) Unreached(servers []Server) int {
+// Failing counts the listed servers that are owed an attempt: never
+// introspected successfully, or failed the last time.
+func (i *Introspector) Failing(servers []Server) int {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	n := 0
 	for _, srv := range servers {
-		if snap := i.snapshots[serverKey(srv.TenantID, srv.Name)]; snap == nil || !snap.Reached {
+		if snap := i.snapshots[serverKey(srv.TenantID, srv.Name)]; snap == nil || !snap.Reached || snap.Failed {
 			n++
 		}
 	}
