@@ -17,7 +17,7 @@ The [identity model](../concepts/identity.md) you choose here is permanent.
 
 ## Behaviour
 
-Write the system instructions that describe how the agent works, then choose the framework and the model. The framework is the agent harness keelgate runs: Claude Code, Codex or OpenCode. The model list shows the models your platform team has enabled. keelgate grants the agent access to the model you pick. Changing the framework or the model later replaces the agent's containers. Runs in progress finish on the old ones.
+Write the system instructions that describe how the agent works, then choose the framework and the model. The framework is the agent harness keelgate runs: Claude Code, Codex or OpenCode. The model list shows the models your platform team has enabled. keelgate grants the agent access to the model you pick. Changing the framework or the model later replaces the agent's containers. Runs in progress finish on the old ones, and may call the old model until they end.
 
 ### Idle timeout
 

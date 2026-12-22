@@ -96,7 +96,7 @@ func TestPostgres_RunSkillProjection(t *testing.T) {
 		t.Fatalf("cross-tenant detail error = %v", err)
 	}
 	// The winning session replaces the first attempt. Empty and unavailable attachments remain indexed.
-	if err := r.SetRunAgentConfig(ctx, id, "first", json.RawMessage(`{"bundles":[{"slug":"old","skills":[]}],"skills":null}`)); err != nil {
+	if err := r.SetRunAgentConfig(ctx, id, "first", "", json.RawMessage(`{"bundles":[{"slug":"old","skills":[]}],"skills":null}`)); err != nil {
 		t.Fatal(err)
 	}
 	var longPath strings.Builder
@@ -104,17 +104,17 @@ func TestPostgres_RunSkillProjection(t *testing.T) {
 		longPath.WriteString(uuid.NewString())
 	}
 	unavailable := json.RawMessage(fmt.Sprintf(`{"bundles":[{"slug":"old","skills":[{"marketplace":"m","path":%q}]}]}`, longPath.String()))
-	if err := r.SetRunAgentConfig(ctx, id, "long", unavailable); err != nil {
+	if err := r.SetRunAgentConfig(ctx, id, "long", "", unavailable); err != nil {
 		t.Fatalf("long unavailable path blocked the run: %v", err)
 	}
-	if err := r.SetRunAgentConfig(ctx, id, "empty", nil); err != nil {
+	if err := r.SetRunAgentConfig(ctx, id, "empty", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	var left int
 	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM run_skill_attachments WHERE run_id=$1`, id).Scan(&left); err != nil || left != 0 {
 		t.Fatalf("empty replacement kept %d attachments, %v", left, err)
 	}
-	if err := r.SetRunAgentConfig(ctx, id, "winner", snapshot); err != nil {
+	if err := r.SetRunAgentConfig(ctx, id, "winner", "", snapshot); err != nil {
 		t.Fatal(err)
 	}
 	var attachments, delivered, empty int
@@ -141,7 +141,7 @@ func TestPostgres_RunSkillProjection(t *testing.T) {
 	}
 	appendResult(ctx, "ambiguous", "", "review")
 	assertCount(0, 0, -1)
-	if err := r.SetRunAgentConfig(ctx, id, "winner", snapshot); err != nil {
+	if err := r.SetRunAgentConfig(ctx, id, "winner", "", snapshot); err != nil {
 		t.Fatal(err)
 	}
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
@@ -171,7 +171,7 @@ func TestPostgres_RunSkillProjection(t *testing.T) {
 		WHERE run_id=$1 AND marketplace='m' AND path='one' AND harness='claude-code' AND kind='native'`, id).Scan(&count, &sequence, &when); err != nil || count != 3 || sequence != first || !when.Equal(instant) {
 		t.Fatalf("attribution = %d %d %v, want 3 %d %v, %v", count, sequence, when, first, instant, err)
 	}
-	if err := r.SetRunAgentConfig(ctx, id, "late", nil); err != nil {
+	if err := r.SetRunAgentConfig(ctx, id, "late", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	assertCount(3, 0, -1)

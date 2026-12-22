@@ -77,11 +77,12 @@ type RunRepository interface {
 	// run at start (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 3),
 	// so terminal-state transitions can revoke it.
 	SetRunDelegationJTI(ctx context.Context, runID, jti string) error
-	// InitRunAgentConfig records the digest of the agent config a start attempt sends, when none is set.
-	InitRunAgentConfig(ctx context.Context, runID, digest string) error
-	// SetRunAgentConfig replaces the digest and skills with the session's snapshot.
-	// A retry after the first recorded skill load leaves the snapshot unchanged.
-	SetRunAgentConfig(ctx context.Context, runID, digest string, skills json.RawMessage) error
+	// InitRunAgentConfig records the digest of the agent config and the model a start attempt sends, each when
+	// none is set.
+	InitRunAgentConfig(ctx context.Context, runID, digest, model string) error
+	// SetRunAgentConfig replaces the digest, model and skills with the session's snapshot. An empty model keeps the
+	// recorded one. A retry after the first recorded skill load leaves the snapshot unchanged.
+	SetRunAgentConfig(ctx context.Context, runID, digest, model string, skills json.RawMessage) error
 	// RunSkillsWithUsage adds observed loads to the run's skill snapshot for the run detail.
 	RunSkillsWithUsage(ctx context.Context, tenantID, runID string) (json.RawMessage, error)
 	// TerminateRun ends a live run as terminated and marks the run deleted. It returns the run.

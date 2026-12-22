@@ -298,6 +298,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	// The agent type service validates attachments against the same environment store.
 	resolver := agents.NewScopeResolver(repo, catalog)
 	rt.SetScopeResolver(resolver)
+	rt.SetOpenRunModels(repo)
 	atSvc.SetEnvironmentLookup(repo)
 	atSvc.SetScopeResolver(resolver)
 	atSvc.SetBundleAgents(repo)

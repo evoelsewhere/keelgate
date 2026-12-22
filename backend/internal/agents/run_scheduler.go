@@ -173,7 +173,7 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	access := s.briefAccess(ctx, *at, run.ID)
 	skills := s.resolveRunSkills(ctx, *at, run.ID)
 	digest := agentConfigDigest(*at, access, runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails), s.cfg.SandboxMount, s.cfg.Brand.ProductName(), skills.keys)
-	if err := s.repo.InitRunAgentConfig(ctx, run.ID, digest); err != nil {
+	if err := s.repo.InitRunAgentConfig(ctx, run.ID, digest, at.model()); err != nil {
 		s.releaseStart(ctx, span, run.ID, claimedAt, err)
 		return
 	}
@@ -184,16 +184,16 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	}
 	req := s.sessionRequest(run, *at, access)
 	req.Skills = skills.deliver
-	req.Record = &sessionmanager.StartRecord{Digest: digest, Skills: skills.record}
+	req.Record = &sessionmanager.StartRecord{Digest: digest, Model: req.Model, Skills: skills.record}
 	err = s.sm.CreateSession(ctx, target, req)
 	switch {
 	case err == nil:
-		s.recordAgentConfig(ctx, run.ID, digest, skills.record)
+		s.recordAgentConfig(ctx, run.ID, *req.Record)
 	case errors.Is(err, sessionmanager.ErrSessionConflict):
 		// A later attempt may have landed after the first failed. An older session-manager
 		// cannot report the winner, so retain only the initial digest.
 		if landed, ok := errors.AsType[*sessionmanager.SessionConflict](err); ok {
-			s.recordAgentConfig(ctx, run.ID, landed.Record.Digest, landed.Record.Skills)
+			s.recordAgentConfig(ctx, run.ID, landed.Record)
 		}
 	case isRetryableSessionError(err) || ctx.Err() != nil:
 		s.closeSession(ctx, target, run.ID)
@@ -519,9 +519,7 @@ func (s *RunService) sessionRequest(run Run, at AgentType, access *EffectiveAcce
 		IdleTimeoutSecs: s.cfg.IdleTimeouts.ForRun(run.StartedBy, at.IdleTimeoutSecs),
 		Triggered:       run.StartedBy != nil,
 	}
-	if at.ModelID != nil {
-		req.Model = *at.ModelID
-	}
+	req.Model = at.model()
 	return req
 }
 
@@ -742,9 +740,9 @@ func (s *RunService) closeSession(ctx context.Context, target sessionmanager.Tar
 	return true
 }
 
-// recordAgentConfig stores the digest and skills of the confirmed session. The session exists, so a failed write does not stop the start.
-func (s *RunService) recordAgentConfig(ctx context.Context, runID, digest string, skills json.RawMessage) {
-	if err := s.repo.SetRunAgentConfig(context.WithoutCancel(ctx), runID, digest, skills); err != nil {
+// recordAgentConfig stores the digest, model and skills of the confirmed session. The session exists, so a failed write does not stop the start.
+func (s *RunService) recordAgentConfig(ctx context.Context, runID string, record sessionmanager.StartRecord) {
+	if err := s.repo.SetRunAgentConfig(context.WithoutCancel(ctx), runID, record.Digest, record.Model, record.Skills); err != nil {
 		s.logger.Warn(ctx, "set run agent config failed",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 	}

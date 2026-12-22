@@ -117,6 +117,7 @@ func TargetAt(addr string) Target {
 // Skills contains the compact history without file manifests or file contents.
 type StartRecord struct {
 	Digest string          `json:"digest"`
+	Model  string          `json:"model,omitempty"`
 	Skills json.RawMessage `json:"skills,omitempty"`
 }
 

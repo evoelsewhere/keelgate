@@ -999,14 +999,32 @@ func (r *PostgresRepository) SetRunDelegationJTI(ctx context.Context, runID, jti
 	return nil
 }
 
-// InitRunAgentConfig records the run's agent config digest when none is set.
+// InitRunAgentConfig records the run's agent config digest and model, each when none is set.
 // Zero rows affected (run gone) is not an error.
-func (r *PostgresRepository) InitRunAgentConfig(ctx context.Context, runID, digest string) error {
-	_, err := r.pool.Exec(ctx, `UPDATE runs SET agent_config=COALESCE(agent_config, $1), updated_at=$2 WHERE id=$3`, digest, time.Now().UTC(), runID)
+func (r *PostgresRepository) InitRunAgentConfig(ctx context.Context, runID, digest, model string) error {
+	_, err := r.pool.Exec(ctx, `
+		UPDATE runs SET agent_config=COALESCE(agent_config, $1), model_id=COALESCE(model_id, NULLIF($2, '')), updated_at=$3
+		WHERE id=$4`, digest, model, time.Now().UTC(), runID)
 	if err != nil {
 		return fmt.Errorf("init run agent config: %w", err)
 	}
 	return nil
+}
+
+// ListOpenRunModels lists the models that the agent's runs that have not ended were started with.
+func (r *PostgresRepository) ListOpenRunModels(ctx context.Context, agentTypeID string) ([]string, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT DISTINCT model_id FROM runs
+		WHERE agent_type_id = $1 AND model_id IS NOT NULL AND deleted_at IS NULL AND state IN (`+occupancySQLList()+`)
+		ORDER BY model_id`, agentTypeID)
+	if err != nil {
+		return nil, fmt.Errorf("list the models of open runs: %w", err)
+	}
+	models, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("read the models of open runs: %w", err)
+	}
+	return models, nil
 }
 
 // TerminateRun ends a live run as terminated and marks the run deleted. A run that already ended

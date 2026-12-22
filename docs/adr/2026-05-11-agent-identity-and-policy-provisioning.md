@@ -261,6 +261,7 @@ The grant in the policy service is what an agent can do. It was written once, af
 - **A grant that cannot be deleted is an error.** Until it is gone the agent holds what it holds.
 - **A pass each minute** compares the grant of every active agent with its configuration and corrects it. It covers an environment or a connection that changed, a write that failed and a policy service that lost a grant. It writes nothing when nothing differs.
 - **An interrupted creation is finished.** The pass provisions an agent that has been in `provisioning` since before the process started, and makes it `active`. A failure leaves it for the next pass. A creation that fails right after the request still deletes the record.
+- **An open run keeps its model.** A run records the model its session started with, and the agent's grant also holds the models of its open runs. The pass removes such a model after the last of these runs ends. An agent whose inference scopes a person named holds exactly those. Tools, connectors and hosts are not kept this way: a removal applies to open runs at once.
 
 ### Consequences
 
@@ -268,6 +269,7 @@ The grant in the policy service is what an agent can do. It was written once, af
 - The lock holds one database connection during a call to the policy service. The client's timeout bounds it, and only writers of the same agent wait.
 - A budget set at the creation of an agent is stored in the grant alone. A creation that a restart interrupted loses it.
 - Grants of trigger principals and users are not covered.
+- While a run on an earlier model is open, every session of the agent may call that model. To stop a model at once, end those runs or turn the model off in the model gateway. Runs started before this rule have no recorded model.
 
 ---
 

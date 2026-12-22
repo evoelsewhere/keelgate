@@ -130,6 +130,10 @@ func NewRuntimeProvisioner(driver runtimeDriver, cfg RuntimeConfig, policyClient
 // Without it, grant reconciliation uses the agent's own scopes.
 func (p *RuntimeProvisioner) SetScopeResolver(r *ScopeResolver) { p.grants.scopeResolver = r }
 
+// SetOpenRunModels installs the source of the models that an agent's open runs use, so that the agent's grant keeps
+// them until the runs end.
+func (p *RuntimeProvisioner) SetOpenRunModels(runs openRunModels) { p.grants.openRuns = runs }
+
 // EnsureTenant creates the tenant's network and starts filling its pool.
 func (p *RuntimeProvisioner) EnsureTenant(ctx context.Context, tenantID string) error {
 	return p.driver.EnsureTenant(ctx, tenantID)
