@@ -66,7 +66,7 @@ export function EnvironmentsCard({
               <OptionRow
                 key={env.id}
                 title={env.name}
-                detail={[env.sandbox_image, sizeLabel(env.size)].filter(Boolean).join(' · ')}
+                detail={[env.sandbox_image, sizeLabel(env.size)].filter(Boolean).join(', ')}
                 meta={isDefault && value.length > 1 ? 'Default' : undefined}
                 selected={isAttached}
                 onSelect={toggle}

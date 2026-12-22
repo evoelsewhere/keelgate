@@ -29,7 +29,7 @@ import type {
   SandboxImage,
 } from '@keelgate/shared/api';
 import { ConnectionCards, OptionRow } from '@keelgate/components';
-import { BASE_IMAGE_NAME, imageProblem, slugProblem } from '@keelgate/lib/environments';
+import { BASE_IMAGE_NAME, imageProblem, slugProblem, sizeLabel } from '@keelgate/lib/environments';
 import { deriveSlug, slugInput } from '@keelgate/lib/slug';
 import {
   createEnvironment,
@@ -37,7 +37,7 @@ import {
   updateEnvironment,
 } from '../_services/environments-api';
 import type { EnvironmentRow } from '../_types';
-import { opensAnyHost, sizeWords } from '../_lib/environment-words';
+import { opensAnyHost } from '../_lib/environment-words';
 import { EgressHostsEditor } from './egress-hosts-editor';
 import { ANY_HOST_WARNING, ReachList, reachSentence } from './environment-reach-list';
 import { sizeChoiceFor, sizeInvalid, sizeRequest, type SizeChoice } from './environment-size';
@@ -337,7 +337,7 @@ export function EnvironmentWizard({
                 key={env.id}
                 control={<RadioGroupItem value={env.id} aria-label={env.name} />}
                 title={env.name}
-                detail={[env.sandboxImage, sizeWords(env.size)].filter(Boolean).join(', ')}
+                detail={[env.sandboxImage, sizeLabel(env.size)].filter(Boolean).join(', ')}
                 selected={copyFrom === env.id}
                 onSelect={() => copyEnvironment(env.id)}
               />
@@ -451,7 +451,7 @@ export function EnvironmentWizard({
                   label: 'Size',
                   value:
                     size && sizes
-                      ? sizeWords(sizeRequest(size, sizes)) || 'Platform default'
+                      ? sizeLabel(sizeRequest(size, sizes)) || 'Platform default'
                       : 'Platform default',
                 },
               ]}

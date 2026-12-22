@@ -23,8 +23,8 @@ describe('EnvironmentsCard', () => {
   it('says an agent with no environments runs on the keelgate base image', () => {
     render(<EnvironmentsCard environments={ENVIRONMENTS} value={[]} onChange={vi.fn()} />);
     expect(screen.getByText(/runs on the keelgate base image/)).toBeInTheDocument();
-    expect(screen.getByText('acme-go · 2 CPU · 4Gi memory · 10Gi disk')).toBeInTheDocument();
-    expect(screen.getByText('keelgate-base · 2 CPU · 4Gi memory · 10Gi disk')).toBeInTheDocument();
+    expect(screen.getByText('acme-go, 2 CPU, 4 GB, 10 GB disk')).toBeInTheDocument();
+    expect(screen.getByText('keelgate-base, 2 CPU, 4 GB, 10 GB disk')).toBeInTheDocument();
   });
 
   it('draws no heading of its own, so the form names the block once', () => {

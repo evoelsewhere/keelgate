@@ -39,11 +39,13 @@ describe('imageProblem', () => {
 });
 
 describe('sizeLabel', () => {
-  it('lists each set dimension', () => {
-    expect(sizeLabel({ cpu: '2', memory: '4Gi', disk: '10Gi' })).toBe(
-      '2 CPU · 4Gi memory · 10Gi disk',
-    );
-    expect(sizeLabel({ cpu: '', memory: '', disk: '' })).toBe('');
+  it.each([
+    [{ cpu: '4', memory: '8Gi', disk: '20Gi' }, '4 CPU, 8 GB, 20 GB disk'],
+    [{ cpu: '500m', memory: '512Mi', disk: '1Ti' }, '0.5 CPU, 512 MB, 1 TB disk'],
+    [{ cpu: '2', memory: '', disk: '10Gi' }, '2 CPU, 10 GB disk'],
+    [{ cpu: '', memory: '', disk: '' }, ''],
+  ])('writes %o as %s', (size, words) => {
+    expect(sizeLabel(size)).toBe(words);
   });
 });
 

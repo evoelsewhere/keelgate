@@ -7,9 +7,8 @@
 
 import { FactList, Modal, ModalBody, ModalHeader, Stack } from '@keelgate/hades';
 import type { SandboxImage } from '@keelgate/shared/api';
-import { imageProblem } from '@keelgate/lib/environments';
+import { imageProblem, sizeLabel } from '@keelgate/lib/environments';
 import type { EnvironmentRow } from '../_types';
-import { sizeWords } from '../_lib/environment-words';
 import { ReachList } from './environment-reach-list';
 
 export function EnvironmentView({
@@ -34,7 +33,7 @@ export function EnvironmentView({
               { label: 'Description', value: environment.description || 'None' },
               { label: 'Sandbox image', value: environment.sandboxImage, mono: true },
               ...(problem ? [{ label: 'Image problem', value: problem }] : []),
-              { label: 'Size', value: sizeWords(environment.size) || 'Platform default' },
+              { label: 'Size', value: sizeLabel(environment.size) || 'Platform default' },
             ]}
           />
           <ReachList hosts={environment.egressHosts} connectors={environment.connectors} />

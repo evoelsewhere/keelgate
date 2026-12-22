@@ -22,7 +22,7 @@ import type { DataTableColumn } from '@keelgate/hades';
 import type { ConnectionCatalogEntry, EnvironmentSizes, SandboxImage } from '@keelgate/shared/api';
 import { deleteEnvironment } from '../_services/environments-api';
 import { EnvironmentWizard } from './environment-wizard';
-import { imageProblem } from '@keelgate/lib/environments';
+import { imageProblem, sizeLabel } from '@keelgate/lib/environments';
 import type { EnvironmentRow } from '../_types';
 import { managedInGit } from '@keelgate/lib/declarative';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
@@ -34,7 +34,6 @@ import {
   RecordList,
   useFitsTable,
 } from '@keelgate/components';
-import { sizeWords } from '../_lib/environment-words';
 import { ImageWarning } from './image-warning';
 import { EnvironmentMenu } from './environment-menu';
 import { EnvironmentReach } from './environment-reach';
@@ -195,7 +194,7 @@ export function EnvironmentsPage({
         wrap: true,
         cell: (row) => (
           <Text size="supporting" color="muted">
-            {sizeWords(row.size)}
+            {sizeLabel(row.size)}
           </Text>
         ),
       },

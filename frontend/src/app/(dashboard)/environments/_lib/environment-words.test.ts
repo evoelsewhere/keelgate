@@ -1,15 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionWords, imageWarning, opensAnyHost, sizeWords } from './environment-words';
-
-describe('sizeWords', () => {
-  it.each([
-    [{ cpu: '4', memory: '8Gi', disk: '20Gi' }, '4 CPU, 8 GB, 20 GB disk'],
-    [{ cpu: '500m', memory: '512Mi', disk: '1Ti' }, '0.5 CPU, 512 MB, 1 TB disk'],
-    [{ cpu: '2', memory: '', disk: '10Gi' }, '2 CPU, 10 GB disk'],
-  ])('writes %o as %s', (size, words) => {
-    expect(sizeWords(size)).toBe(words);
-  });
-});
+import { connectionWords, imageWarning, opensAnyHost } from './environment-words';
 
 describe('imageWarning', () => {
   it.each([

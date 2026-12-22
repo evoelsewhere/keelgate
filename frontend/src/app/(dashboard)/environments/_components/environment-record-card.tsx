@@ -7,10 +7,9 @@
 
 import { Stack, Text } from '@keelgate/hades';
 import { ManagedInGitBadge, RecordCard } from '@keelgate/components';
-import { imageProblem } from '@keelgate/lib/environments';
+import { imageProblem, sizeLabel } from '@keelgate/lib/environments';
 import type { SandboxImage } from '@keelgate/shared/api';
 import type { EnvironmentRow } from '../_types';
-import { sizeWords } from '../_lib/environment-words';
 import { ImageWarning } from './image-warning';
 import { EnvironmentReach } from './environment-reach';
 import { EnvironmentMenu, type EnvironmentMenuProps } from './environment-menu';
@@ -32,10 +31,14 @@ export function EnvironmentRecordCard({ images, onOpen, ...menu }: EnvironmentRe
       trailing={<EnvironmentMenu {...menu} />}
       subtitle={
         <Stack gap="tight" minWidth="none">
-          {env.declared && <ManagedInGitBadge repository={env.repository} />}
+          {env.declared && (
+            <Stack direction="horizontal">
+              <ManagedInGitBadge />
+            </Stack>
+          )}
           <EnvironmentReach environment={env} inWords />
           <Text size="caption" color="subtle" style={{ overflowWrap: 'anywhere' }}>
-            {[env.sandboxImage, sizeWords(env.size)].filter(Boolean).join(', ')}
+            {[env.sandboxImage, sizeLabel(env.size)].filter(Boolean).join(', ')}
           </Text>
           {problem && <ImageWarning problem={problem} />}
         </Stack>
