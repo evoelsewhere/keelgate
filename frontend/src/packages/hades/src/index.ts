@@ -190,6 +190,9 @@ export type { StatCardProps, StatCardDelta, StatCardBreakdownItem } from './comp
 
 export { CopyButton } from './components/copy-button';
 export type { CopyButtonProps } from './components/copy-button';
+
+export { FactList } from './components/fact-list';
+export type { FactListProps, Fact } from './components/fact-list';
 export { CopyField } from './components/copy-field';
 export type { CopyFieldProps } from './components/copy-field';
 export { SegmentedControl } from './components/segmented-control';
