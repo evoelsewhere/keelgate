@@ -1,14 +1,16 @@
 /**
- * @tier 2 — App-level shared row card (no keelgate domain knowledge, but built for the keelgate
+ * @tier 2 — App-level shared row (no keelgate domain knowledge, but built for the keelgate
  * table-to-cards pattern). Used by: model-gateway, triggers, policy, mcp-gateway, integrations.
  *
- * The narrow-screen form of a table row: a title with a trailing status or figure, an optional
- * subtitle, and up to a handful of label/value pairs. Long values truncate. When `onClick` is
- * given the whole card is the control (role button, keyboard operable, comfortably over 40 px tall), so a tap anywhere
- * opens the record, exactly as a click on a table row does.
+ * The narrow-screen form of a table row, drawn flat: a title with a trailing status or figure, an
+ * optional subtitle, and one line of "label value" facts (at most three; the page picks them). The
+ * rows share one card, with hairlines between them: `RecordCardList`, or `RecordList`, which uses
+ * it. Long values truncate. When `onClick` is given the whole row is the control (role button,
+ * keyboard operable, comfortably over 40 px tall), so a tap anywhere opens the record, exactly as
+ * a click on a table row does.
  */
-import type { KeyboardEvent, ReactNode } from 'react';
-import { Card, Stack, Text } from '@keelgate/hades';
+import { Children, type KeyboardEvent, type ReactNode } from 'react';
+import { Card, Icon, Stack, Text } from '@keelgate/hades';
 
 export interface RecordCardField {
   label: string;
@@ -26,7 +28,7 @@ export interface RecordCardProps {
   subtitle?: ReactNode;
   /** Top-right: a status badge or the one figure that matters. */
   trailing?: ReactNode;
-  /** Label/value pairs under the title, two per row where they fit. */
+  /** Facts under the title, in one line that wraps. */
   fields?: RecordCardField[];
   /** A footer row for chips or actions. Stop click propagation inside it when `onClick` is set. */
   footer?: ReactNode;
@@ -48,10 +50,10 @@ export function RecordCard({
   label,
 }: RecordCardProps) {
   const body = (
-    <Stack gap="snug" minWidth="none">
+    <Stack gap="snug" minWidth="none" paddingInline="comfortable" paddingBlock="cozy">
       <Stack direction="horizontal" align="start" justify="between" gap="snug" minWidth="none">
         {leading}
-        <Stack gap="tight" minWidth="none" {...(leading !== undefined && { grow: true })}>
+        <Stack gap="tight" grow minWidth="none">
           <Text size="supporting" weight="emphasis" mono={mono} truncate title={title}>
             {title}
           </Text>
@@ -70,16 +72,28 @@ export function RecordCard({
             {trailing}
           </Stack>
         ) : null}
+        {onClick ? (
+          <Stack direction="horizontal" align="center" data-slot="record-card-chevron">
+            <Icon name="chevron-right" size="sm" color="subtle" />
+          </Stack>
+        ) : null}
       </Stack>
       {fields && fields.length > 0 ? (
-        <Stack direction="horizontal" wrap gap="comfortable">
+        <Stack direction="horizontal" wrap gap="cozy">
           {fields.map((field) => (
-            <Stack key={field.label} gap="tight" minWidth="none">
-              <Text size="micro" color="subtle" transform="uppercase">
+            <Stack
+              key={field.label}
+              direction="horizontal"
+              align="center"
+              gap="tight"
+              minWidth="none"
+              maxWidth="full"
+            >
+              <Text as="span" size="caption" color="subtle">
                 {field.label}
               </Text>
               {typeof field.value === 'string' || typeof field.value === 'number' ? (
-                <Text size="caption" truncate title={String(field.value)}>
+                <Text as="span" size="caption" truncate title={String(field.value)}>
                   {field.value}
                 </Text>
               ) : (
@@ -110,14 +124,35 @@ export function RecordCard({
       }
     : {};
 
+  // No fill or border of its own: the list's card holds both. The focus ring is drawn inside the
+  // row, as on a table row, so the card around the list cannot clip it.
   return (
-    <Card interactive={Boolean(onClick)} {...interactiveProps}>
-      <Stack padding="comfortable">{body}</Stack>
+    <Card
+      data-slot="record-card"
+      border="none"
+      transparent
+      interactive={Boolean(onClick)}
+      style={{ outlineColor: 'var(--color-accent)', outlineOffset: -2 }}
+      {...interactiveProps}
+    >
+      {body}
     </Card>
   );
 }
 
-/** A stack of `RecordCard`s with the standard gap. */
+/** One card around `RecordCard` rows, with a hairline between them. */
 export function RecordCardList({ children }: { children: ReactNode }) {
-  return <Stack gap="snug">{children}</Stack>;
+  return (
+    <Card divide data-slot="record-card-list">
+      {/* Each row is wrapped, so the hairline is not overridden by the row's own transparent border. */}
+      {Children.toArray(children).map((child, index) => (
+        <Stack
+          key={typeof child === 'object' && 'key' in child ? child.key : index}
+          minWidth="none"
+        >
+          {child}
+        </Stack>
+      ))}
+    </Card>
+  );
 }

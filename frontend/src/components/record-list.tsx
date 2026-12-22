@@ -4,7 +4,8 @@
  * @tier 2 — App-level shared layout (no keelgate domain knowledge). Used by: agents, environments,
  * events.
  *
- * The narrow form of a table: the table's search above a count and one `RecordCard` per row. A page
+ * The narrow form of a table: the table's search, its filters with the count beside them, and one
+ * card holding a `RecordCard` row per record. A page
  * swaps it in for its `DataTable` below `TABLE_BREAKPOINT` (`useFitsTable`), where columns can no
  * longer share a row. It carries the same data and the same row action; the caller decides what a
  * card says, so the most important figure leads and the detail sits behind the card's own link.
@@ -15,8 +16,9 @@
  * @promote-to-tier-1 if: a surface outside the dashboard needs it; Hades candidate, which needs
  * human approval before any Hades change.
  */
-import { useMemo, useState, type ReactNode } from 'react';
-import { EmptyState, Icon, Input, Stack, Text } from '@keelgate/hades';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { Button, EmptyState, Icon, Input, Stack, Text } from '@keelgate/hades';
+import { RecordCardList } from './record-card';
 
 export interface RecordListProps<T> {
   data: T[];
@@ -32,6 +34,10 @@ export interface RecordListProps<T> {
   searchFn?: (row: T, query: string) => boolean;
   /** Controls under the search box, such as a filter row. */
   toolbar?: ReactNode;
+  /** A filter held by the page is narrowing the rows. */
+  filtered?: boolean;
+  /** Clears the page's filters. "Clear filters" calls it after clearing the search. */
+  onClearFilters?: () => void;
   emptyMessage?: string;
   filteredEmptyMessage?: string;
   /** A loading, error or empty state of the page's own, shown in place of the cards. */
@@ -47,6 +53,8 @@ export function RecordList<T>({
   searchPlaceholder = 'Search…',
   searchFn,
   toolbar,
+  filtered = false,
+  onClearFilters,
   emptyMessage = 'Nothing here yet.',
   filteredEmptyMessage = 'Nothing matches your search.',
   bodyState,
@@ -57,6 +65,14 @@ export function RecordList<T>({
     const found = searchFn && q !== '' ? data.filter((row) => searchFn(row, q)) : data;
     return sortBy ? [...found].sort((a, b) => sortBy(a).localeCompare(sortBy(b))) : found;
   }, [data, query, searchFn, sortBy]);
+
+  const searching = query.trim() !== '';
+  const isFiltered = searching || filtered;
+  const clearFilters = () => {
+    setQuery('');
+    onClearFilters?.();
+  };
+  const showCount = bodyState === undefined && rows.length > 0;
 
   return (
     <Stack gap="cozy" data-slot="record-list">
@@ -70,30 +86,47 @@ export function RecordList<T>({
           startAdornment={<Icon name="search" size="2xs" label="" />}
         />
       )}
-      {toolbar}
+      {(toolbar !== undefined || showCount) && (
+        <Stack direction="horizontal" align="center" justify="between" gap="cozy" wrap>
+          {toolbar !== undefined && (
+            <Stack minWidth="none" maxWidth="full">
+              {toolbar}
+            </Stack>
+          )}
+          {showCount && (
+            <Text size="caption" color="subtle" tabular>
+              {rows.length === data.length ? rows.length : `${rows.length} of ${data.length}`}{' '}
+              {noun}
+            </Text>
+          )}
+        </Stack>
+      )}
       {bodyState ??
         (rows.length === 0 ? (
           <EmptyState
             icon="search-x"
-            title={query.trim() !== '' ? filteredEmptyMessage : emptyMessage}
+            title={isFiltered ? filteredEmptyMessage : emptyMessage}
             description={
-              query.trim() !== '' ? 'Try a different search.' : 'Rows show here as they are added.'
+              searching
+                ? 'Try a different search.'
+                : filtered
+                  ? 'Try a different filter.'
+                  : 'Rows show here as they are added.'
+            }
+            action={
+              searching || (filtered && onClearFilters !== undefined) ? (
+                <Button variant="outline" size="sm" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              ) : undefined
             }
           />
         ) : (
-          <>
-            <Text size="caption" color="subtle" mono tabular>
-              {rows.length === data.length ? rows.length : `${rows.length} of ${data.length}`}{' '}
-              {noun}
-            </Text>
-            <Stack gap="snug">
-              {rows.map((row) => (
-                <Stack key={getRowKey(row)} minWidth="none">
-                  {renderItem(row)}
-                </Stack>
-              ))}
-            </Stack>
-          </>
+          <RecordCardList>
+            {rows.map((row) => (
+              <Fragment key={getRowKey(row)}>{renderItem(row)}</Fragment>
+            ))}
+          </RecordCardList>
         ))}
     </Stack>
   );

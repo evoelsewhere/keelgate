@@ -15,7 +15,7 @@ import {
   Text,
 } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
-import { PROVIDER_LABEL, RecordCard, useIsDesktop } from '@keelgate/components';
+import { PROVIDER_LABEL, RecordCard, RecordCardList, useIsDesktop } from '@keelgate/components';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { relativeTime } from '@keelgate/lib/relative-time';
 import type { IntegrationMember, IntegrationProvider } from '@keelgate/shared/api';
@@ -210,31 +210,39 @@ function PeopleCards({ people }: { people: IntegrationPeopleState }) {
         />
       ) : (
         <Stack gap="snug">
-          {members.map((m) => (
-            <RecordCard
-              key={m.id}
-              title={m.display_name}
-              subtitle={
-                m.method === null ? (
-                  <Text size="caption" color="subtle">
-                    Not linked
-                  </Text>
-                ) : (
-                  <Text size="caption" color="muted" mono truncate title={m.external_display_name}>
-                    {m.external_display_name}
-                  </Text>
-                )
-              }
-              trailing={
-                m.method === null || !m.linked_at ? undefined : (
-                  <Text size="caption" color="muted">
-                    {relativeTime(m.linked_at)}
-                    {m.method === 'email' ? ' by email' : ''}
-                  </Text>
-                )
-              }
-            />
-          ))}
+          <RecordCardList>
+            {members.map((m) => (
+              <RecordCard
+                key={m.id}
+                title={m.display_name}
+                subtitle={
+                  m.method === null ? (
+                    <Text size="caption" color="subtle">
+                      Not linked
+                    </Text>
+                  ) : (
+                    <Text
+                      size="caption"
+                      color="muted"
+                      mono
+                      truncate
+                      title={m.external_display_name}
+                    >
+                      {m.external_display_name}
+                    </Text>
+                  )
+                }
+                trailing={
+                  m.method === null || !m.linked_at ? undefined : (
+                    <Text size="caption" color="muted">
+                      {relativeTime(m.linked_at)}
+                      {m.method === 'email' ? ' by email' : ''}
+                    </Text>
+                  )
+                }
+              />
+            ))}
+          </RecordCardList>
           {people.hasMore && (
             <Button
               variant="outline"

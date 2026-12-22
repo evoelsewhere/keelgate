@@ -2,7 +2,7 @@
 
 /**
  * @tier 3 — triggers-scoped. The form of a trigger or delivery table too narrow for its columns (see `useIsWide`): a toolbar
- * (search, the caller's filters and actions) over `RecordCard`s, one column on a phone and two on a tablet, that reveals ten at a
+ * (search, the caller's filters and actions) over one card of `RecordCard` rows, that reveals ten at a
  * time. Promote to src/components/ if a second feature needs the same toolbar-plus-cards shell.
  *
  * It owns the search text and the reveal count, which is what the table's own toolbar and pager
@@ -11,8 +11,9 @@
 
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button, EmptyState, Grid, Icon, Input, Stack, Text } from '@keelgate/hades';
+import { Button, EmptyState, Icon, Input, Stack, Text } from '@keelgate/hades';
 import type { IconName } from '@keelgate/hades';
+import { RecordCardList } from '@keelgate/components';
 
 /** How many cards show before "Show more". */
 const PAGE = 10;
@@ -95,14 +96,13 @@ export function RecordCardView<T>({
           description={`No ${noun} match "${query.trim()}".`}
         />
       ) : (
-        // One column on a phone, two on a tablet, where a six-column table would not fit.
-        <Grid cols={{ base: 1, md: 2 }} gap="snug">
+        <RecordCardList>
           {visible.map((item) => (
             <Stack key={getKey(item)} minWidth="none">
               {renderCard(item)}
             </Stack>
           ))}
-        </Grid>
+        </RecordCardList>
       )}
 
       {matches.length > 0 && (

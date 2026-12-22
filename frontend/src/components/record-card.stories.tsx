@@ -6,7 +6,8 @@ import { PHONE } from './story-viewports';
 /**
  * RecordCard
  *
- * One table row as a card, for a screen too narrow for the table's columns.
+ * One table row for a screen too narrow for the table's columns. It is drawn flat; the rows of a
+ * list share one card.
  */
 const meta: Meta<typeof RecordCard> = {
   title: 'App/Molecules/RecordCard',
@@ -32,14 +33,25 @@ const meta: Meta<typeof RecordCard> = {
 export default meta;
 type Story = StoryObj<typeof RecordCard>;
 
-export const Default: Story = {};
+/** A row on its own, in the card it shares with its neighbours. */
+const inList: NonNullable<Story['decorators']> = [
+  (Story) => (
+    <RecordCardList>
+      <Story />
+    </RecordCardList>
+  ),
+];
 
-/** The whole card opens the record. */
+export const Default: Story = { decorators: inList };
+
+/** The whole row opens the record. */
 export const Interactive: Story = {
+  decorators: inList,
   args: { onClick: () => {}, label: 'View details for nightly-dependency-audit' },
 };
 
 export const LongIdentifier: Story = {
+  decorators: inList,
   args: {
     mono: true,
     title: 'agent:ten_8f3a21/nightly-dependency-audit-runner-for-every-repository-v2',
@@ -47,6 +59,7 @@ export const LongIdentifier: Story = {
 };
 
 export const WithFooter: Story = {
+  decorators: inList,
   args: {
     footer: (
       <Button variant="outline" size="lg">

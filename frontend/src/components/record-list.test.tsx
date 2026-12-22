@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Text } from '@keelgate/hades';
 import { RecordCard } from './record-card';
@@ -71,5 +71,29 @@ describe('RecordList', () => {
     list({ bodyState: <Text>Loading agents</Text> });
     expect(screen.getByText('Loading agents')).toBeInTheDocument();
     expect(screen.queryByText('Coder')).toBeNull();
+  });
+
+  it('draws the rows as one card', () => {
+    const { container } = list();
+    const card = container.querySelector('[data-slot="record-card-list"]') as HTMLElement;
+    expect(card.children).toHaveLength(3);
+  });
+
+  it('offers "Clear filters" when a search matches nothing, and restores every row', () => {
+    const onClearFilters = vi.fn();
+    list({ onClearFilters });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search agents' }), {
+      target: { value: 'zzz' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(screen.getByText('3 agents')).toBeInTheDocument();
+    expect(onClearFilters).toHaveBeenCalledOnce();
+  });
+
+  it('offers it for a filter the page holds', () => {
+    const onClearFilters = vi.fn();
+    list({ data: [], filtered: true, onClearFilters });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onClearFilters).toHaveBeenCalledOnce();
   });
 });

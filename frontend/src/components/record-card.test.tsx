@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Button } from '@keelgate/hades';
-import { RecordCard } from './record-card';
+import { RecordCard, RecordCardList } from './record-card';
 
 describe('RecordCard', () => {
   it('shows the title with its full value as the tooltip, and each field', () => {
@@ -39,5 +39,31 @@ describe('RecordCard', () => {
     );
     fireEvent.keyDown(screen.getByRole('button', { name: 'Disable' }), { key: 'Enter' });
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('draws a flat row: no capitals in the labels, and a chevron only when it opens', () => {
+    const { container, rerender } = render(
+      <RecordCard title="row" fields={[{ label: 'Runs', value: 3 }]} />,
+    );
+    expect(screen.getByText('Runs').className).not.toMatch(/\buppercase\b/);
+    expect(container.querySelector('[data-slot="record-card-chevron"]')).toBeNull();
+    rerender(<RecordCard title="row" onClick={() => {}} label="View row" />);
+    expect(container.querySelector('[data-slot="record-card-chevron"]')).not.toBeNull();
+  });
+
+  it('shares one card with the other rows of its list, divided by hairlines', () => {
+    const { container } = render(
+      <RecordCardList>
+        <RecordCard title="one" />
+        <RecordCard title="two" />
+      </RecordCardList>,
+    );
+    const list = container.querySelector('[data-slot="record-card-list"]') as HTMLElement;
+    expect(list.className).toMatch(/\bdivide-y\b/);
+    expect(list.children).toHaveLength(2);
+    // The rows bring no border of their own.
+    for (const row of list.querySelectorAll('[data-slot="record-card"]')) {
+      expect(row.className).toContain('border-transparent');
+    }
   });
 });
