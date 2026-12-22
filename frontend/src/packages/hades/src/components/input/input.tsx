@@ -25,8 +25,8 @@ export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> 
   compact?: boolean;
   /**
    * Content pinned inside the input's left edge — a currency sign, protocol
-   * prefix, or similar. Rendered in a non-interactive subtle mono span; the
-   * input text is inset (`pl-7`) to clear it.
+   * prefix, or an icon. Rendered in a non-interactive subtle mono span; the
+   * input text is inset to clear it (`pl-7` for text, `pl-9` for an element).
    *
    * Named `startAdornment` (not `prefix`) because `prefix` is already a
    * string-typed HTML attribute on inputs.
@@ -160,7 +160,8 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           // File input reset
           'file:border-0 file:bg-transparent file:text-sm file:font-medium',
           // Adornment insets — only emitted when the wrapper renders the spans
-          startAdornment != null && 'pl-7',
+          // An icon is wider than a sign such as "$", so its text starts further in.
+          startAdornment != null && (typeof startAdornment === 'string' ? 'pl-7' : 'pl-9'),
           endAdornment != null && 'pr-16',
           className,
         )}
