@@ -4,9 +4,9 @@ import { Button, Stack, Text } from '@keelgate/hades';
 export function HistoryError({ retry }: { retry: () => void }) {
   return (
     <Stack role="alert" direction="horizontal" gap="snug" align="center" justify="center">
-      <Text size="supporting">Couldn’t load run history.</Text>
+      <Text size="supporting">Run history did not load.</Text>
       <Button size="sm" variant="outline" onClick={retry}>
-        Retry
+        Try again
       </Button>
     </Stack>
   );

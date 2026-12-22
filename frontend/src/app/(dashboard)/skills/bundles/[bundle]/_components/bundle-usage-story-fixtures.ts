@@ -152,11 +152,11 @@ export function workload(
         filters.invocations.length &&
         !filters.invocations.some((option) => {
           switch (option) {
-            case 'No invocations':
+            case 'No calls':
               return calls === 0;
-            case 'One invocation':
+            case 'One call':
               return calls === 1;
-            case 'Multiple invocations':
+            case 'Several calls':
               return calls > 1;
             case 'Repeated skill':
               return repeated;

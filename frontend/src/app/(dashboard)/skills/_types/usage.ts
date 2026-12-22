@@ -23,9 +23,9 @@ export const initialHistory: HistoryQuery = {
 };
 
 export const invocationOptions = [
-  { label: 'No invocations', value: 'none' },
-  { label: 'One invocation', value: 'one' },
-  { label: 'Multiple invocations', value: 'multiple' },
+  { label: 'No calls', value: 'none' },
+  { label: 'One call', value: 'one' },
+  { label: 'Several calls', value: 'multiple' },
   { label: 'Repeated skill', value: 'repeated' },
 ] as const;
 
@@ -49,7 +49,7 @@ export type SkillHistoryQuery = {
 export type SkillUsageRun = UsageRun & { name: string; marketplace: string };
 export type SkillUsageWindow = Pick<
   SkillUsageResponse,
-  'total' | 'agents' | 'bundles' | 'matches'
+  'total' | 'agents' | 'bundles' | 'matches' | 'buckets'
 > & {
   runs: SkillUsageRun[];
 };

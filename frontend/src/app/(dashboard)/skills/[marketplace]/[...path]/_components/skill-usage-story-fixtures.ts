@@ -58,6 +58,18 @@ const bundles = [office, engineering].map((b) => ({
   ...totals(rows.filter((r) => r.bundles.includes(b.name))),
 }));
 
+/** One bucket an hour or a day, the last on 14 Dec, which is when the recorded runs end. */
+function bucketsOf(period: string | null) {
+  const [length, step] =
+    period === '24h' ? [24, 3600000] : [period === '7d' ? 7 : 30, 24 * 3600000];
+  const end = Date.UTC(2026, 11, 14, 12);
+  return Array.from({ length }, (_, i) => ({
+    at: end - (length - 1 - i) * step,
+    attached: 0,
+    used: 0,
+  }));
+}
+
 export function skillUsageResponse({ url }: MockRequest) {
   const params = url.searchParams;
   const query = params.get('q')?.toLowerCase();
@@ -84,7 +96,7 @@ export function skillUsageResponse({ url }: MockRequest) {
       skills: [],
       single: 1,
       repeats: 1,
-      buckets: [],
+      buckets: bucketsOf(params.get('period')),
       runs: runs.slice(page * pageSize, (page + 1) * pageSize),
       matches: runs.length,
     } satisfies SkillUsageResponse,

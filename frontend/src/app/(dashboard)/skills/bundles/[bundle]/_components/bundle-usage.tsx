@@ -10,28 +10,20 @@ import {
   CardHeader,
   ChartContainer,
   ChartTooltipContent,
+  DataTable,
   EmptyState,
-  Grid,
   Icon,
+  MetricStrip,
   Progress,
   SegmentedControl,
-  Skeleton,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableColumnHeader,
-  TableHead,
-  TableHeader,
-  TableRoot,
-  TableRow,
   Text,
-  donutSegmentColor,
+  type DataTableColumn,
 } from '@keelgate/hades';
 import { fmtNum as fmt } from '@keelgate/utils';
 import { formatRate, usageRate } from '../../../_components/usage-format';
-import { StatTile } from '@keelgate/components';
-import { PERIOD_OPTIONS, type Period } from '../../../../agents/_lib/spend';
+import { RecordCard, RecordCardList, useFitsTable } from '@keelgate/components';
+import type { Period } from '../../../../agents/_lib/spend';
 import { BundleUsageSkeleton } from './bundle-usage-skeleton';
 import { RunHistory } from './run-history';
 import {
@@ -44,16 +36,13 @@ import {
   type RunHref,
 } from '../../../_types/usage';
 import { useUsage } from '../../../_components/use-usage';
+import { UsageSection } from '../../../_components/usage-section';
+import { bucketDay, UsageFailed, UsagePeriod } from '../../../_components/usage-controls';
 
-const date = (ms: number) =>
-  new Date(ms).toLocaleDateString('en-GB', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
 const config = {
-  used: { label: 'Used', color: donutSegmentColor(0) },
-  other: { label: 'No use recorded', color: donutSegmentColor(1) },
+  used: { label: 'Used', color: 'var(--color-accent)' },
+  // A light neutral: the runs without use must not outshout the rest.
+  other: { label: 'No use recorded', color: 'var(--color-border-subtle)' },
 };
 
 function Summary({
@@ -70,56 +59,42 @@ function Summary({
   const points = buckets.map((b) => ({
     ...b,
     other: b.attached - b.used,
-    label: hourly ? new Date(b.at).toISOString().slice(11, 16) : date(b.at),
+    label: hourly ? new Date(b.at).toISOString().slice(11, 16) : bucketDay(b.at),
   }));
+  const several = total.used - data.single;
   return (
-    <Grid cols={{ base: 1, xl: 2 }} gap="comfortable">
-      <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
-        <StatTile
-          label="Bundle usage rate"
-          value={formatRate(total.used, total.attached)}
-          segments={[
-            { label: 'used', value: total.used, text: fmt(total.used) },
-            {
-              label: 'no use recorded',
-              value: total.attached - total.used,
-              text: fmt(total.attached - total.used),
-            },
-          ]}
-          period="Runs with bundle"
-          trailing={fmt(total.attached)}
-        />
-        <StatTile
-          label="Skill invocations"
-          value={fmt(total.calls)}
-          period="Runs repeating a skill"
-          trailing={fmt(data.repeats)}
-        >
-          <Stack gap="snug">
-            {['One invocation', 'Multiple invocations'].map((label, i) => (
-              <Button
-                key={label}
-                fullWidth
-                variant="ghost"
-                size="tile"
-                onClick={() => inspect(label)}
-              >
-                <Stack grow direction="horizontal" justify="between" align="center">
-                  <Text color="muted" size="caption">
-                    {i ? 'Runs with multiple calls' : 'Runs with one call'}
-                  </Text>
-                  <Stack direction="horizontal" gap="snug" align="center">
-                    <Text tabular size="supporting">
-                      {fmt(i ? total.used - data.single : data.single)}
-                    </Text>
-                    <Icon name="chevron-right" size="xs" />
-                  </Stack>
-                </Stack>
-              </Button>
-            ))}
-          </Stack>
-        </StatTile>
-      </Grid>
+    <Stack gap="comfortable">
+      <MetricStrip
+        aria-label="Bundle usage figures"
+        metrics={[
+          {
+            id: 'rate',
+            label: 'Usage rate',
+            value: formatRate(total.used, total.attached),
+            hint: `${fmt(total.used)} of ${fmt(total.attached)} runs used a skill`,
+          },
+          { id: 'attached', label: 'Runs with bundle', value: fmt(total.attached) },
+          {
+            id: 'calls',
+            label: 'Skill calls',
+            value: fmt(total.calls),
+            hint: `${fmt(data.repeats)} runs repeat a skill`,
+          },
+          // A press lists these runs in the history below.
+          {
+            id: 'one',
+            label: 'Runs with one call',
+            value: fmt(data.single),
+            onSelect: () => inspect('One call'),
+          },
+          {
+            id: 'several',
+            label: 'Runs with several calls',
+            value: fmt(several),
+            onSelect: () => inspect('Several calls'),
+          },
+        ]}
+      />
       <Card column>
         <CardHeader
           compact
@@ -127,7 +102,7 @@ function Summary({
           title="Runs with bundle attached"
           action={
             <Text size="caption" color="muted">
-              {hourly ? 'Hourly · UTC' : 'Daily · UTC'}
+              {hourly ? 'Hourly, UTC' : 'Daily, UTC'}
             </Text>
           }
         />
@@ -168,6 +143,8 @@ function Summary({
                   dataKey="used"
                   stackId="runs"
                   fill={config.used.color}
+                  stroke="var(--color-surface)"
+                  strokeWidth={2}
                   isAnimationActive={false}
                 />
                 <Bar
@@ -175,6 +152,8 @@ function Summary({
                   stackId="runs"
                   fill={config.other.color}
                   radius={[2, 2, 0, 0]}
+                  stroke="var(--color-surface)"
+                  strokeWidth={2}
                   isAnimationActive={false}
                 />
               </BarChart>
@@ -183,7 +162,12 @@ function Summary({
               {Object.values(config).map((item) => (
                 <Stack key={item.label} direction="horizontal" gap="snug" align="center">
                   <Stack
-                    style={{ width: 8, height: 8, borderRadius: '50%', background: item.color }}
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: item.color,
+                    }}
                   />
                   <Text size="caption" color="muted">
                     {item.label}
@@ -194,7 +178,7 @@ function Summary({
           </Stack>
         </CardContent>
       </Card>
-    </Grid>
+    </Stack>
   );
 }
 const views = ['Skills', 'Agents'].map((value) => ({ label: value, value }));
@@ -215,13 +199,8 @@ export function BundleUsage({
   const [order, setOrder] = useState(defaultOrder);
   const [filters, setFilters] = useState(initialHistory);
   const history = useRef<HTMLDivElement>(null);
+  const wide = useFitsTable();
   const { data, status, pending, retry } = useUsage(load, period, filters);
-  const columns: { key: Metric; label: string }[] = [
-    { key: 'name', label: view === 'Skills' ? 'Skill' : 'Agent' },
-    { key: 'used', label: view === 'Skills' ? 'Runs using skill' : 'Runs using bundle' },
-    { key: 'rate', label: 'Usage rate' },
-    { key: 'calls', label: 'Invocations' },
-  ];
   const rows = (data ? (view === 'Skills' ? data.skills : data.agents) : []).toSorted((a, b) => {
     const { key, ascending } = order;
     const delta =
@@ -250,50 +229,127 @@ export function BundleUsage({
         description="Ask your administrator for access to usage metrics and run history."
       />
     );
+
+  const shown = showAll ? rows : rows.slice(0, previewRows);
+  const title = view === 'Skills' ? 'Skills in this bundle' : 'Agents with this bundle';
+  const usedIn = view === 'Skills' ? 'Runs using skill' : 'Runs using bundle';
+  const runsOf = (r: (typeof rows)[number]) =>
+    openHistory(view === 'Skills' ? { skills: [r.key] } : { agents: [r.key] });
+  const columns: DataTableColumn<(typeof rows)[number]>[] = [
+    {
+      id: 'name',
+      header: view === 'Skills' ? 'Skill' : 'Agent',
+      gridWidth: 'minmax(0, 1.4fr)',
+      minWidth: '12rem',
+      sortable: true,
+      sortAccessor: (r) => r.name,
+      cell: (r) => (
+        <Text size="supporting" weight="emphasis" truncate title={r.name}>
+          {r.name}
+        </Text>
+      ),
+    },
+    {
+      id: 'used',
+      header: usedIn,
+      align: 'right',
+      gridWidth: '11rem',
+      sortable: true,
+      sortAccessor: (r) => r.used,
+      cell: (r) => (
+        <Text size="supporting" tabular>
+          {fmt(r.used)} of {fmt(r.attached)}
+        </Text>
+      ),
+    },
+    {
+      id: 'rate',
+      header: 'Usage rate',
+      gridWidth: 'minmax(0, 1fr)',
+      minWidth: '10rem',
+      sortable: true,
+      sortAccessor: (r) => usageRate(r.used, r.attached),
+      cell: (r) => (
+        <Stack direction="horizontal" align="center" gap="snug">
+          <Stack grow>
+            <Progress
+              label={r.name + ' usage rate'}
+              max={r.attached || 1}
+              value={r.used}
+              size="sm"
+            />
+          </Stack>
+          <Text tabular size="supporting">
+            {formatRate(r.used, r.attached)}
+          </Text>
+        </Stack>
+      ),
+    },
+    {
+      id: 'calls',
+      header: 'Calls',
+      align: 'right',
+      gridWidth: '7rem',
+      sortable: true,
+      sortAccessor: (r) => r.calls,
+      cell: (r) => (
+        <Text size="supporting" tabular>
+          {fmt(r.calls)}
+        </Text>
+      ),
+    },
+  ];
+  const viewControl = (
+    <SegmentedControl
+      aria-label="View"
+      options={views}
+      value={view}
+      onChange={(v) => {
+        setView(v);
+        setOrder(defaultOrder);
+        setShowAll(false);
+      }}
+    />
+  );
+  // Below the list, as in the other cards.
+  const more = rows.length > previewRows && (
+    <Stack align="start">
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-expanded={showAll}
+        aria-label={toggleLabel + ' ' + view.toLowerCase()}
+        onClick={() => setShowAll(!showAll)}
+      >
+        {toggleLabel}
+        <Icon name={showAll ? 'chevron-up' : 'chevron-down'} size="xs" label="" />
+      </Button>
+    </Stack>
+  );
+
   return (
     <Stack gap="comfortable">
-      <Stack direction="horizontal" align="center" justify="between" wrap>
-        {data?.buckets.length ? (
-          <Text size="supporting" color="muted">
-            {date(data.buckets[0]!.at) === date(data.buckets.at(-1)!.at)
-              ? date(data.buckets[0]!.at)
-              : date(data.buckets[0]!.at) + ' – ' + date(data.buckets.at(-1)!.at)}
-          </Text>
-        ) : (
-          <Stack style={{ width: 120 }}>{status === null && <Skeleton size="xs" />}</Stack>
-        )}
-        <SegmentedControl
-          aria-label="Period"
-          value={period}
-          options={PERIOD_OPTIONS}
-          onChange={(v) => {
-            setPeriod(v as Period);
-            setFilters(initialHistory);
-          }}
-        />
-      </Stack>
+      <UsagePeriod
+        buckets={data?.buckets}
+        loading={!data && status === null}
+        period={period}
+        onChange={(next) => {
+          setPeriod(next);
+          setFilters(initialHistory);
+        }}
+      />
       {!data ? (
         status === null ? (
           <BundleUsageSkeleton view={view} />
         ) : (
-          <Card>
-            <CardHeader
-              title="Couldn’t load usage"
-              action={
-                <Button size="sm" onClick={retry}>
-                  Retry
-                </Button>
-              }
-            />
-          </Card>
+          <UsageFailed status={status} retry={retry} />
         )
       ) : !data.total.attached ? (
-        <Card>
-          <CardHeader
-            title="No runs with this bundle attached"
-            description="Try a longer date range."
-          />
-        </Card>
+        <EmptyState
+          icon="activity"
+          title="No runs with this bundle attached"
+          description="Try a longer date range."
+        />
       ) : (
         <>
           <Summary
@@ -301,111 +357,48 @@ export function BundleUsage({
             period={period}
             inspect={(mode) => openHistory({ invocations: [mode] })}
           />
-          <Card>
-            <CardHeader
-              compact
-              title={view === 'Skills' ? 'Skills in this bundle' : 'Agents with this bundle'}
-              action={
-                <Stack direction="horizontal" align="center" gap="snug">
-                  {rows.length > previewRows && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-expanded={showAll}
-                      aria-label={toggleLabel + ' ' + view.toLowerCase()}
-                      onClick={() => setShowAll(!showAll)}
-                    >
-                      {toggleLabel}
-                      <Icon name={showAll ? 'chevron-up' : 'chevron-down'} size="xs" />
-                    </Button>
-                  )}
-                  <SegmentedControl
-                    aria-label="View"
-                    options={views}
-                    value={view}
-                    onChange={(v) => {
-                      setView(v);
-                      setOrder(defaultOrder);
-                      setShowAll(false);
-                    }}
-                  />
-                </Stack>
-              }
-            />
-            <TableRoot>
-              <Table aria-label="Bundle usage">
-                <TableHeader>
-                  <TableRow>
-                    {columns.map(({ key, label }) => (
-                      <TableColumnHeader
-                        key={key}
-                        align={key === 'name' || key === 'rate' ? 'left' : 'right'}
-                        sortDir={order.key === key ? (order.ascending ? 'asc' : 'desc') : null}
-                        onSort={() =>
-                          setOrder({
-                            key,
-                            ascending: order.key === key ? !order.ascending : key === 'name',
-                          })
-                        }
-                      >
-                        {label}
-                      </TableColumnHeader>
-                    ))}
-                    <TableHead />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(showAll ? rows : rows.slice(0, previewRows)).map((r) => (
-                    <TableRow key={r.key}>
-                      <TableCell>
-                        <Text
-                          size="supporting"
-                          title={r.name}
-                          truncate
-                          style={{ maxWidth: 'min(17vw, 22rem)' }}
-                        >
-                          {r.name}
-                        </Text>
-                      </TableCell>
-                      <TableCell align="right">
-                        {fmt(r.used)} of {fmt(r.attached)}
-                      </TableCell>
-                      <TableCell style={{ width: '23%' }}>
-                        <Stack direction="horizontal" align="center" gap="snug">
-                          <Stack grow>
-                            <Progress
-                              label={r.name + ' usage rate'}
-                              max={r.attached || 1}
-                              value={r.used}
-                              size="sm"
-                            />
-                          </Stack>
-                          <Text tabular size="supporting">
-                            {formatRate(r.used, r.attached)}
-                          </Text>
-                        </Stack>
-                      </TableCell>
-                      <TableCell align="right">{fmt(r.calls)}</TableCell>
-                      <TableCell align="right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={'View runs for ' + r.name}
-                          onClick={() =>
-                            openHistory(
-                              view === 'Skills' ? { skills: [r.key] } : { agents: [r.key] },
-                            )
-                          }
-                        >
-                          View runs
-                        </Button>
-                      </TableCell>
-                    </TableRow>
+          <Stack gap="snug">
+            {wide ? (
+              <DataTable
+                // A change of view starts from the default order again.
+                key={view}
+                data={shown}
+                columns={columns}
+                getRowKey={(r) => r.key}
+                noun="rows"
+                columnToggle={false}
+                defaultSortId={defaultOrder.key}
+                defaultSortDir="desc"
+                // The rows are sorted here, before the first few are cut off.
+                onSortChange={(id, dir) =>
+                  setOrder({ key: id as Metric, ascending: dir === 'asc' })
+                }
+                onRowClick={runsOf}
+                rowLabel={(r) => 'View runs for ' + r.name}
+                toolbarTitle={<Text weight="emphasis">{title}</Text>}
+                toolbarActions={viewControl}
+              />
+            ) : (
+              <UsageSection wide={false} title={title} actions={viewControl}>
+                <RecordCardList>
+                  {shown.map((r) => (
+                    <RecordCard
+                      key={r.key}
+                      title={r.name}
+                      label={'View runs for ' + r.name}
+                      onClick={() => runsOf(r)}
+                      fields={[
+                        { label: 'Used in', value: `${fmt(r.used)} of ${fmt(r.attached)} runs` },
+                        { label: 'Usage rate', value: formatRate(r.used, r.attached) },
+                        { label: 'Calls', value: fmt(r.calls) },
+                      ]}
+                    />
                   ))}
-                </TableBody>
-              </Table>
-            </TableRoot>
-          </Card>
+                </RecordCardList>
+              </UsageSection>
+            )}
+            {more}
+          </Stack>
           <Stack ref={history} tabIndex={-1}>
             <RunHistory
               data={data}
