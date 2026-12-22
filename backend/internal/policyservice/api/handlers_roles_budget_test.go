@@ -6,12 +6,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/grants"
 	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/roles"
+	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/vocabulary"
 )
 
 // oneRoleRepo holds one stored role; every other method is unused here.
@@ -65,7 +68,7 @@ func TestRoleBudgetChangeAllowed(t *testing.T) {
 	}{
 		{"unchanged budget needs only roles write", &roles.BudgetAssignment{LimitUSD: 50, ResetCadence: "monthly"}, false, true},
 		{"changed budget without budgets write", &roles.BudgetAssignment{LimitUSD: 500, ResetCadence: "monthly"}, false, false},
-		{"cleared budget without budgets write", nil, false, false},
+		{"a write that names no budget keeps it", nil, false, true},
 		{"changed budget with budgets write", &roles.BudgetAssignment{LimitUSD: 500, ResetCadence: "monthly"}, true, true},
 	}
 	for _, tc := range cases {
@@ -111,6 +114,68 @@ func TestHandleUpdateRoleBudget_Refusals(t *testing.T) {
 			c.handleUpdateRoleBudget(w, req.WithContext(ctx))
 			if w.Code != tc.want {
 				t.Errorf("status = %d, want %d (body %s)", w.Code, tc.want, w.Body)
+			}
+		})
+	}
+}
+
+// oneGrant gives every principal the scope inference:invoke.
+type oneGrant struct{ grants.Repository }
+
+func (oneGrant) List(context.Context, string, grants.PrincipalType, string, int, int) ([]*grants.Grant, int, error) {
+	return []*grants.Grant{{Scopes: []string{"inference:invoke"}}}, 1, nil
+}
+
+type anyScope struct{ vocabulary.Repository }
+
+func (anyScope) Exists(context.Context, string) (bool, error) { return true, nil }
+func (anyScope) List(context.Context, string) ([]*vocabulary.ScopeEntry, error) {
+	return nil, nil
+}
+
+// keepingRoles writes as the SQL does: a write without a budget keeps the stored
+// one, and the entry ends as the stored row.
+type keepingRoles struct{ oneRoleRepo }
+
+func (r keepingRoles) Upsert(_ context.Context, e *roles.RoleEntry) error {
+	if e.Budget != nil {
+		r.entry.Budget = e.Budget
+	}
+	r.entry.Scopes, e.Budget = e.Scopes, r.entry.Budget
+	return nil
+}
+
+func TestHandleUpsertRole_ARoleEditorKeepsTheBudget(t *testing.T) {
+	human := &token.PlatformClaims{Keelgate: token.KeelgateClaims{PrincipalType: token.PrincipalTypeHuman, TenantID: "t1"}}
+	human.Subject = "user-1"
+	cases := map[string]struct {
+		body       string
+		wantStatus int
+	}{
+		"no budget named":    {`{"role":"engineer","scopes":["inference:invoke"]}`, http.StatusOK},
+		"a different budget": {`{"role":"engineer","scopes":["inference:invoke"],"budget":{"limit_usd":500}}`, http.StatusForbidden},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			stored := &roles.RoleEntry{Role: "engineer", Source: "api", Budget: &roles.BudgetAssignment{LimitUSD: 50, ResetCadence: "monthly"}}
+			c := budgetTestController(stored, false)
+			c.svc.grantRepo = oneGrant{}
+			c.svc.vocabRepo = anyScope{}
+			c.svc.roleRepo = keepingRoles{oneRoleRepo{entry: stored}}
+			c.svc.rebuild = &countingKicker{}
+			req := httptest.NewRequest(http.MethodPut, "/roles", strings.NewReader(tc.body))
+			w := httptest.NewRecorder()
+
+			c.handleUpsertRole(w, req.WithContext(token.WithClaims(req.Context(), human)))
+
+			if w.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d: %s", w.Code, tc.wantStatus, w.Body)
+			}
+			if tc.wantStatus == http.StatusOK && !strings.Contains(w.Body.String(), `"limit_usd":50`) {
+				t.Errorf("answer = %s, want the stored budget", w.Body)
+			}
+			if stored.Budget.LimitUSD != 50 {
+				t.Errorf("stored budget = %v", stored.Budget.LimitUSD)
 			}
 		})
 	}
