@@ -735,18 +735,27 @@ var sessionTransitions = map[RunState][]RunState{
 // It delegates to Transition, which is the single state machine authority.
 // The name TransitionRunState is part of the session-manager HTTP callback contract.
 //
-// idle to active is idempotent: SendMessage already makes it for a user
-// message, and the session-manager, which cannot tell a message turn from a
-// turn the agent started itself, reports it again when the turn begins.
+// The session-manager repeats a report, and can lose one, so a conflict is not always a refusal:
+//   - a run already in the reported state is a success, and nothing is recorded. SendMessage makes idle to
+//     active itself, and the session-manager reports it again when the turn begins.
+//   - an end of the run is taken from whichever live state the run is in. Only its session moves a run
+//     between active and idle, so a second conflict is an answer.
 func (s *RunService) TransitionRunState(ctx context.Context, runID string, from, to RunState) error {
 	if !slices.Contains(sessionTransitions[from], to) {
 		return fmt.Errorf("%w: %s to %s", ErrRunTransitionRefused, from, to)
 	}
 	err := s.Transition(ctx, runID, from, to)
-	if errors.Is(err, ErrConflict) && from == RunStateIdle && to == RunStateActive {
-		if run, getErr := s.repo.GetRun(ctx, runID); getErr == nil && run.State == RunStateActive {
-			return nil
-		}
+	if !errors.Is(err, ErrConflict) {
+		return err
+	}
+	run, getErr := s.repo.GetRun(ctx, runID)
+	switch {
+	case getErr != nil:
+		return err
+	case run.State == to:
+		return nil
+	case to.Terminal() && run.State != from && (run.State == RunStateActive || run.State == RunStateIdle):
+		return s.Transition(ctx, runID, run.State, to)
 	}
 	return err
 }

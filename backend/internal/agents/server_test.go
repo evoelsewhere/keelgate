@@ -534,7 +534,7 @@ func TestHandleRunStateCallback_NoContent(t *testing.T) {
 func TestHandleRunStateCallback_Conflict(t *testing.T) {
 	c, repo, _, _ := newTestController(t)
 	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
-	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateIdle})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStatePending})
 
 	// Wrong `from` state — triggers CAS conflict.
 	w := httptest.NewRecorder()

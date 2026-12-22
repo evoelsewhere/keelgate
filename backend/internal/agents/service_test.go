@@ -829,7 +829,7 @@ func TestTransitionRunState_Conflict(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, repo, _, _ := newTestService(t)
-			seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateIdle})
+			seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStatePending})
 			repo.setRunStateErr = tt.repoErr
 			recorder.Reset()
 

@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -103,28 +104,44 @@ func TestHandleStreamEvents_EnvelopeCarriesServerTime(t *testing.T) {
 	}
 }
 
-// SendMessage activates an idle run before forwarding the message, and the
-// session-manager reports the same transition when the turn starts.
-func TestTransitionRunState_IdleToActiveIsIdempotent(t *testing.T) {
+// A session reports a change once or again, and ends its run whether the platform has it active or idle: a report can
+// be lost, and SendMessage activates an idle run before the session-manager reports the same change.
+func TestTransitionRunState_TakesRepeatedAndLateReports(t *testing.T) {
 	tests := []struct {
-		name    string
-		state   RunState
-		from    RunState
-		to      RunState
-		wantErr bool
+		name  string
+		state RunState
+		from  RunState
+		to    RunState
+		// want is the run's state afterwards, and recorded whether the report changes it.
+		want     RunState
+		recorded bool
+		wantErr  error
 	}{
-		{name: "already active", state: RunStateActive, from: RunStateIdle, to: RunStateActive},
-		{name: "idle", state: RunStateIdle, from: RunStateIdle, to: RunStateActive},
-		{name: "terminal run still conflicts", state: RunStateCompleted, from: RunStateIdle, to: RunStateActive, wantErr: true},
-		{name: "other transitions still conflict", state: RunStateIdle, from: RunStateActive, to: RunStateIdle, wantErr: true},
+		{name: "the idle report was lost", state: RunStateActive, from: RunStateIdle, to: RunStateCompleted, want: RunStateCompleted, recorded: true},
+		{name: "the activation was not reported", state: RunStateIdle, from: RunStateActive, to: RunStateFailed, want: RunStateFailed, recorded: true},
+		{name: "a repeated activation", state: RunStateActive, from: RunStateIdle, to: RunStateActive, want: RunStateActive},
+		{name: "a repeated idle report", state: RunStateIdle, from: RunStateActive, to: RunStateIdle, want: RunStateIdle},
+		{name: "a repeated end", state: RunStateCompleted, from: RunStateIdle, to: RunStateCompleted, want: RunStateCompleted},
+		{name: "a run that was terminated", state: RunStateTerminated, from: RunStateActive, to: RunStateCompleted, want: RunStateTerminated, wantErr: ErrConflict},
+		{name: "a run that ended otherwise", state: RunStateFailed, from: RunStateIdle, to: RunStateCompleted, want: RunStateFailed, wantErr: ErrConflict},
+		{name: "a run back in the queue", state: RunStatePending, from: RunStateActive, to: RunStateIdle, want: RunStatePending, wantErr: ErrConflict},
+		{name: "idle after the run ended", state: RunStateCompleted, from: RunStateActive, to: RunStateIdle, want: RunStateCompleted, wantErr: ErrConflict},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c, repo, _, _ := newTestController(t)
 			seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: tt.state})
+
 			err := c.runs.TransitionRunState(context.Background(), "run-1", tt.from, tt.to)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("err = %v, wantErr %v", err, tt.wantErr)
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("err = %v, want %v", err, tt.wantErr)
+			}
+			if got := repo.runs["run-1"].State; got != tt.want {
+				t.Errorf("state = %s, want %s", got, tt.want)
+			}
+			if recorded := len(repo.events["run-1"]) > 0; recorded != tt.recorded {
+				t.Errorf("recorded %d events, want a record: %v", len(repo.events["run-1"]), tt.recorded)
 			}
 		})
 	}
