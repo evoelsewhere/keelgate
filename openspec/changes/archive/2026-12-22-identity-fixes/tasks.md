@@ -26,6 +26,6 @@ Run Go commands from `backend/` with `GOMAXPROCS=4`. Each group starts with test
 
 ## 5. Docs and checks
 
-- [ ] 5.1 Amend the three ADRs named in the proposal and verify that they say what the code does
-- [ ] 5.2 `go vet ./...` and `GOOS=linux golangci-lint run --allow-parallel-runners ./internal/identity/... ./cmd/identity/...` report nothing
-- [ ] 5.3 `go test ./internal/identity/... ./cmd/identity/... ./tests/architecture/...` passes, and so do the Postgres tests of `internal/identity`
+- [x] 5.1 Amend the three ADRs named in the proposal and verify that they say what the code does
+- [x] 5.2 `go vet ./...` and `GOOS=linux golangci-lint run --allow-parallel-runners ./internal/identity/... ./cmd/identity/...` report nothing
+- [x] 5.3 `go test ./internal/identity/... ./cmd/identity/... ./tests/architecture/...` passes, and so do the Postgres tests of `internal/identity`
