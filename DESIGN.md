@@ -386,6 +386,44 @@ components read the semantic tokens, never the raw values.
 
 The light accent is `#0072F5` darkened to `#006CE8`, the nearest blue that clears 4.5:1 as text on `#FAFAFA`; the marks in diagrams and the logo keep `#0072F5`. Fonts are Geist Sans and Geist Mono, loaded in `frontend/src/app/layout.tsx`.
 
+## Page patterns
+
+How every portal page is built, so that the same job looks the same everywhere. The shared parts are in Hades and `frontend/src/components`; the golden path for tables is [table-layout.md](frontend/docs/golden-paths/table-layout.md).
+
+### Principles
+
+1. **The thing a person came for is on the first screen.** At 1280 x 900 the first list row or main content starts within 320 px of the top of the page area; at 375 x 812, within 360 px.
+2. **One blue button.** Blue is for the primary action, links, focus, switches that are on, and the first series of a chart. A selected filter or view is neutral: an outline, its weight and `aria-pressed`.
+3. **Say it once.** No title repeated in the body, no box that explains the page, no icon that repeats its label.
+4. **Mono is for text a person copies or types:** ids, scopes, commands, hosts. Names, numbers and dates use Geist Sans; numbers use tabular figures.
+5. **Sentence case** for every title, button, tab and column. No spaced capitals outside the account menu.
+
+### Parts
+
+| Job | Part | Rules |
+|-----|------|-------|
+| Page header | `PageHeader` | The page's only `h1`, one sentence of description, a longer explanation behind "About", one primary action. On a phone the primary action comes first and grows. A detail page adds the record's mark, status and identity facts. |
+| Summary figures | `MetricStrip` | One card, at most six figures, two columns on a phone. A figure may filter the list below it. No icon, bar or ring. |
+| Single choice | `SegmentedControl` | Wrap it in `ScrollRow` when it may not fit. `ViewToggle` is the two-view form. |
+| List toolbar | `DataTable` / `RecordList` | Search, filters, columns, view, in that order. An action that creates a record is in the page header, not here. |
+| Rows on a narrow screen | `RecordList`, `RecordCardList`, `RecordCard` | One card of divided rows. Each has a name, a status or the figure that matters, and at most three further facts. |
+| Details | `FactList` | Label and value pairs; `stacked` for long values. |
+
+### States
+
+- A page keeps its header and toolbar in every state.
+- **Empty** says what the page will hold and offers the action that fills it. **No match** offers "Clear filters". Inside a card or a table, use `EmptyState bare`.
+- **Loading** keeps labels and draws placeholders of the final height, so nothing moves.
+- **Error** says what did not load, offers "Try again", and is announced. A failure never reads as "nothing here".
+- **Read-only** says why: the blocked action stays visible and disabled with the missing permission, and a record managed in git names its repository.
+
+### Wizards and charts
+
+- A wizard shows the step's number, the number of steps and the step's name; on a narrow screen they are one line.
+- One question per chart and one y axis. Two measures with different units get two charts. The title is a plain noun phrase with its period.
+
+---
+
 ## 8. Responsive Behavior
 
 ### 45 Breakpoints: Component-Level Responsive Tuning

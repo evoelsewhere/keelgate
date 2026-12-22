@@ -14,7 +14,10 @@ Every `DataTable` gets these without any per-table work:
 - **Cells clip.** Overflowing cell content is clipped with an ellipsis, and a truncated cell shows its full text as a native tooltip on hover. Opt a column out with `wrap: true`.
 - **Flexible columns have a floor.** A column sized with `fr` never shrinks below `minWidth` (default `5rem`), so it cannot collapse.
 - **Headers wrap** instead of clipping their first letters.
-- **Column titles are always in capitals.** Pass `header` in any casing; the table draws every title (sortable ones included) in the same uppercase overline style. Do not upper-case the string yourself and do not style headers by hand.
+- **Column titles are drawn as written.** Pass `header` in sentence case. Do not upper-case the string and do not style headers by hand.
+- **Sorting is announced.** The sorted column has `aria-sort`. An unsorted column's arrow shows on hover, on focus and on touch.
+- **One toolbar, in one order:** title, search, quick filters (which scroll sideways when they do not fit), then the columns button and actions. On a phone the search box has its own row. An action that creates a record goes in the page header, not here.
+- **A way back from no rows.** A search or filter that matches nothing offers "Clear filters". Tell the table about filters the page holds with `filtered` and `onClearFilters`.
 - **Row actions can be pinned to the right.** Give the actions column `pinEnd: true`. When the table scrolls, every other column slides underneath it, so it is never pushed off screen. Every row-actions column in the app sets it. A pinned cell is solid across the whole row, padding included, so nothing shows through around its content. A pinned column gets an edge line and a shadow only while scrolled content is actually underneath it: the right pin while there is more to scroll to the right, the left pin once scrolled away from the start. The line is the subtle border colour. In the dark theme the pinned cell also takes the elevated surface tone, because a shadow barely shows on a near-black surface; in the light theme the shadow is soft and the tone is unchanged. The actions content is centred between the line and the table edge.
 - **The scrollbar is always visible.** A scrolling table draws a persistent scrollbar (the default overlay scrollbar on macOS stays hidden until you scroll, which gives no hint that there is more). Firefox ignores the styling and uses its own scrollbar.
 - **Horizontal scrolling is the last resort.** The header and body scroll together inside the table, and only once the container is narrower than every column at its minimum width. The page never scrolls sideways.
@@ -63,7 +66,7 @@ Hades' grid uses a 14px gap between columns and 16px of padding on each side of 
 
 ## Rule 5: Tables are full width
 
-Do not cap, centre or shrink-wrap a table. Leftover space goes to the flexible columns. Small screens are expected to get a separate card layout.
+Do not cap, centre or shrink-wrap a table. Leftover space goes to the flexible columns. Where the columns no longer fit, show the same records as rows in one card with `RecordList` or `RecordCardList`: each row has its name, a status or the figure that matters, and at most three further facts. Switch at the width where the table stops fitting (`useFitsTable`, or `useMinWidth` for a narrower table), not at a phone width by habit.
 
 ## Rule 6: Scrolling is the last resort, and columns never hide
 

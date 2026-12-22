@@ -329,10 +329,8 @@ import { Text } from '@keelgate/hades';
 **Text weight:** `regular`, `emphasis` (medium), `strong` (semibold), `heavy` (bold).
 
 ```tsx
-// Eyebrow label
-<Text size="caption" weight="strong" transform="uppercase" color="subtle">
-  Today
-</Text>
+// Label above a group: use SectionLabel, not capitals on Text
+<SectionLabel>Today</SectionLabel>
 
 // Truncated filename
 <Text size="supporting" weight="emphasis" truncate>
@@ -746,6 +744,36 @@ import type {
   WizardSuccessProps,
 } from '@keelgate/hades';
 ```
+
+---
+
+## Page Parts: Tables, Figures, Facts
+
+The rules for where each goes are in [DESIGN.md, Page patterns](../../../DESIGN.md#page-patterns).
+
+```tsx
+// A table. The toolbar draws search, quick filters, the columns button, then actions.
+<DataTable
+  data={rows}
+  columns={columns}
+  getRowKey={(row) => row.id}
+  searchFn={matches}
+  quickFilters={<SegmentedControl aria-label="Filter runs" value={f} onChange={setF} options={options} />}
+  filtered={f !== 'all'}
+  onClearFilters={() => setF('all')}
+/>
+
+// Summary figures. `onSelect` turns a figure into a filter.
+<MetricStrip
+  aria-label="Trigger figures"
+  metrics={[{ id: 'failed', label: 'Needs attention', value: 3, tone: 'error', onSelect, selected }]}
+/>
+
+// The facts of one record.
+<FactList facts={[{ label: 'Agent ID', value: id, mono: true, copy: id }]} />
+```
+
+Column titles are drawn as written: pass them in sentence case. A sorted column has `aria-sort`, and an unsorted column's arrow shows on hover, on focus and on touch.
 
 ---
 

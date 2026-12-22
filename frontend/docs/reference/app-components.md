@@ -131,7 +131,7 @@ See [table-layout.md](../golden-paths/table-layout.md) for the sizing rules arou
 
 **Import:** `import { ViewToggle } from '@keelgate/components'`
 
-**When to use:** Any result list that the user can show as cards or as a list. It renders two icon buttons in a Hades `ButtonGroup` and sets `aria-pressed` on the active button. The policy Grants and Roles tabs, the Agents page, the Integrations page's MCP servers tab and the Skills overview use it.
+**When to use:** Any result list that the user can show as cards or as a list. It is a `SegmentedControl` with two icon-only options and sets `aria-pressed` on the active one. The policy Grants and Roles tabs, the Agents page, the Integrations page's MCP servers tab and the Skills overview use it.
 
 ```tsx
 interface ViewToggleProps {
@@ -142,6 +142,66 @@ interface ViewToggleProps {
 
 ```tsx
 <ViewToggle viewMode={viewMode} onToggle={setViewMode} />
+```
+
+---
+
+## PageHeader
+
+**Import:** `import { PageHeader, type PageFact } from '@keelgate/components'`
+
+**When to use:** At the top of every dashboard page, list or detail. It holds the page's only `h1`.
+
+```tsx
+interface PageHeaderProps {
+  title: string;
+  description?: ReactNode; // one sentence
+  about?: ReactNode; // longer explanation, behind the "About <title>" button
+  leading?: ReactNode; // avatar or mark, 40 px
+  status?: ReactNode; // StatusBadge or ManagedInGitBadge
+  facts?: PageFact[]; // { label, value, icon?, mono?, copy? }
+  primaryAction?: ReactNode; // the one accent button
+  actions?: ReactNode; // secondary actions
+}
+```
+
+```tsx
+<PageHeader
+  title={agent.name}
+  leading={<AgentAvatar slug={agent.slug} size={40} />}
+  status={<StatusBadge status="healthy" label="Active" />}
+  facts={[{ label: 'Agent ID', value: agent.id, mono: true, copy: agent.id }]}
+  primaryAction={<Button>New run</Button>}
+/>
+```
+
+---
+
+## RecordList, RecordCardList and RecordCard
+
+**Import:** `import { RecordCard, RecordCardList, RecordList } from '@keelgate/components'`
+
+**When to use:** Where a table's columns no longer fit (`useFitsTable`). `RecordList` carries the table's search, filters and count; `RecordCardList` is the card alone, for a page with its own controls. A `RecordCard` is a flat row, so it always goes inside one of the two.
+
+A row shows its name, a status or the figure that matters at the top right, and at most three facts. Give it `onClick` and `label` when it opens a record: the whole row is then the control, with a chevron.
+
+```tsx
+<RecordList
+  data={rows}
+  noun="agents"
+  getRowKey={(row) => row.id}
+  searchFn={matches}
+  filtered={filter !== 'all'}
+  onClearFilters={() => setFilter('all')}
+  renderItem={(row) => (
+    <RecordCard
+      title={row.name}
+      fields={[{ label: 'Active runs', value: row.runs }]}
+      onClick={() => open(row)}
+      label={`Open ${row.name}`}
+    />
+  )}
+/>
 ```
 
 ---
