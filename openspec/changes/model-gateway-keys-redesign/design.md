@@ -44,6 +44,7 @@ Point your coding tool at the gateway in three steps.
 3  Check that it works        Send a prompt, then look for it in Logs. [Open logs]
 ```
 
+- Setup is planned to be rebuilt around a one-time install command. Fix what is broken with the parts there are, and build no component for it.
 - One column, max 48rem, no card inside a card; step numbers in neutral circles.
 - "Create key" opens the same wizard as the keys page. It is the page's primary action.
 - The chosen tool stays in the address (`?tool=codex`).
