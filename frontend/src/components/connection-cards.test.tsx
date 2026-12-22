@@ -5,14 +5,14 @@ import type { ConnectionCatalogEntry } from '@keelgate/shared/api';
 import { ConnectionCards, ownedFirst } from './connection-cards';
 
 const AVAILABLE = [
-  { name: 'github', adapter: 'github', actions: ['issues:read'], baseline: [] },
+  { name: 'github', adapter: 'github_app', actions: ['issues:read'], baseline: [] },
 ] as unknown as ConnectionCatalogEntry[];
 
 describe('ConnectionCards rows', () => {
   it('grants every action from anywhere on the row, and opens from the chevron', () => {
     const onChange = vi.fn();
     render(<ConnectionCards available={AVAILABLE} value={[]} onChange={onChange} />);
-    fireEvent.click(screen.getByText('connection:github'));
+    fireEvent.click(screen.getByText('GitHub App'));
     expect(onChange).toHaveBeenCalledWith([{ connection: 'github', actions: ['issues:read'] }]);
     onChange.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Expand github actions' }));

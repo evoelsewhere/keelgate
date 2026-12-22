@@ -24,6 +24,7 @@ import type {
   ConnectionQualifierEntry,
   Connector,
 } from '@keelgate/shared/api';
+import { adapterLabel } from './adapter-label';
 import { useIntegrationSummaries } from './integration-mark';
 import { OptionRow, rowPress } from './option-row';
 
@@ -254,8 +255,7 @@ export function ConnectionCards({
               detail={
                 <Stack direction="horizontal" gap="snug" wrap>
                   {[
-                    conn.adapter,
-                    `connection:${conn.name}`,
+                    adapterLabel(conn.adapter),
                     conn.integration &&
                       `from ${integrations.get(conn.integration)?.displayName ?? conn.integration}`,
                   ]
