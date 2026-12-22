@@ -458,12 +458,8 @@ func (reg *Registry) Send(ctx context.Context, runID, header, text string) error
 	if err != nil {
 		return err
 	}
-	// Text the agent wrote before this message is recorded before it: keelgate-agents
-	// records the message once this call returns, so replay keeps the live order.
-	if partial := s.runner.TakeText(); partial != "" {
-		if ev, err := newEvent(EventTypeTextBlock, TextBlockPayload{Content: partial}); err == nil {
-			reg.pushEvent(ctx, runID, ev)
-		}
+	if err := s.recordText(ctx); err != nil {
+		return err
 	}
 	// Counted while the session is still registered: the idle timer closes it under the same lock.
 	if !reg.countMessage(s) {
@@ -494,6 +490,22 @@ func (reg *Registry) Send(ctx context.Context, runID, header, text string) error
 		}
 		go reg.summarizeRun(s.traceCtx(), s.runID, s.inferenceURL, s.model, text)
 	})
+	return nil
+}
+
+// recordText records the text the agent wrote before a message, and waits until the drain has pushed it behind its
+// pieces. keelgate-agents records the message once Send returns, so the streams and a replay keep that order.
+func (s *session) recordText(ctx context.Context) error {
+	pushed := s.runner.RecordText()
+	if pushed == nil {
+		return nil
+	}
+	select {
+	case <-pushed:
+	case <-s.done: // The drain ended. countMessage then finds no session.
+	case <-ctx.Done():
+		return fmt.Errorf("record the text before the message: %w", ctx.Err())
+	}
 	return nil
 }
 
@@ -1426,6 +1438,9 @@ func (reg *Registry) pushEvent(ctx context.Context, runID string, ev Event) {
 			logging.Field{Key: "event_type", Value: string(ev.Type)},
 			logging.Field{Key: "error", Value: err.Error()},
 		)
+	}
+	if ev.pushed != nil {
+		close(ev.pushed)
 	}
 }
 

@@ -89,7 +89,7 @@ type acpTurnEnd struct {
 	RPCErr     *acp.RequestError
 	Messages   []acpAdapterMessage
 	// Text is the reply text still buffered. HadText is set when the turn
-	// recorded text earlier, before a tool call or through TakeText.
+	// recorded text earlier, before a tool call or through RecordText.
 	Text    string
 	HadText bool
 	// LastChunk is the latest reply chunk as the adapter sent it. Some adapters

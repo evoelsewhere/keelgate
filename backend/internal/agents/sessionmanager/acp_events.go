@@ -88,6 +88,16 @@ func (t *acpTranslator) setReplaying(on bool) {
 	}
 }
 
+// recordText takes the text streamed so far and hands it to record while no
+// update is translated, so that what record emits comes behind the text's pieces.
+func (t *acpTranslator) recordText(record func(string)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if text := t.text.take(); text != "" {
+		record(text)
+	}
+}
+
 // adapterMessage keeps msg for the turn's ClassifyError and emits its retry.
 func (t *acpTranslator) adapterMessage(msg acpAdapterMessage, retry *APIRetryPayload) {
 	t.mu.Lock()

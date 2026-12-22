@@ -44,10 +44,12 @@ type Runner interface {
 	// SessionID returns the agent's session ID, or empty before the session opens.
 	SessionID() string
 
-	// TakeText returns the text the current turn has streamed but not yet
-	// recorded, and clears it. Called when a message arrives mid-turn, so the
-	// text written before the message is recorded before it.
-	TakeText() string
+	// RecordText emits the text the current turn has streamed but not yet
+	// recorded as a text_block, behind its pieces on Events, and returns a
+	// channel that closes once that event is pushed. It returns nil when there
+	// is no such text. Called when a message arrives mid-turn, so the text
+	// written before the message is recorded before it.
+	RecordText() <-chan struct{}
 
 	// NewResumeRunner creates a new Runner configured to resume this session.
 	// The returned runner has not yet been started. Returns nil if no session ID

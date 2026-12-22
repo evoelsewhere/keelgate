@@ -152,7 +152,26 @@ func TestACPRunner_SendAndEvents(t *testing.T) {
 	}
 }
 
-func TestACPRunner_TakeTextSplitsTheTurn(t *testing.T) {
+// recordedText has r record the text it streamed and returns it, or "" when there is none. It reads the events up
+// to the text_block.
+func recordedText(t *testing.T, r Runner) string {
+	t.Helper()
+	if r.RecordText() == nil {
+		return ""
+	}
+	for {
+		select {
+		case ev := <-r.Events():
+			if ev.Type == EventTypeTextBlock {
+				return payloadOf[TextBlockPayload](t, ev).Content
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no text_block")
+		}
+	}
+}
+
+func TestACPRunner_RecordTextSplitsTheTurn(t *testing.T) {
 	a := newFakeACPAgent(t)
 	release := make(chan struct{})
 	a.onRequest["session/prompt"] = func(a *fakeACPAgent, id, _ json.RawMessage) {
@@ -164,13 +183,13 @@ func TestACPRunner_TakeTextSplitsTheTurn(t *testing.T) {
 	r := startACP(t, a, &fakeACPProfile{}, nil)
 	prompt(t, r, "go")
 	nextACPEvent(t, r)
-	if got := r.TakeText(); got != "before " {
-		t.Errorf("TakeText = %q", got)
+	if got := recordedText(t, r); got != "before " {
+		t.Errorf("recorded text = %q", got)
 	}
 	close(release)
 	evs := eventsUntilStop(t, r)
 	if mc := payloadOf[MessageCompletePayload](t, evs[1]); mc.Text != "after" {
-		t.Errorf("message_complete text = %q, want only the text after the take", mc.Text)
+		t.Errorf("message_complete text = %q, want only the text after the recorded one", mc.Text)
 	}
 }
 
@@ -466,7 +485,7 @@ func TestACPRunner_LoadReplayIsSuppressed(t *testing.T) {
 		a.respond(id, map[string]any{})
 	}
 	r := startACP(t, a, &fakeACPProfile{}, func(c *acpRunnerConfig) { c.ResumeSessionID = "sess-1" })
-	if got := r.TakeText(); got != "" {
+	if got := recordedText(t, r); got != "" {
 		t.Errorf("replayed text leaked into the first turn: %q", got)
 	}
 	prompt(t, r, "next")
@@ -704,9 +723,10 @@ func TestACPRunner_UnexpectedExit(t *testing.T) {
 	}
 	// The stream just closes; the session reports the failed run.
 	wantTypes(t, got, EventTypeTextDelta)
-	// The partial text stays for a message sent before the session ends.
-	if got := r.TakeText(); got != "half" {
-		t.Errorf("TakeText after exit = %q, want the partial text", got)
+	// A message sent before the session ends finds the partial text. Nothing is left to push it, as the events
+	// channel is closed.
+	if r.RecordText() == nil {
+		t.Error("the partial text is gone after the exit")
 	}
 	if err := r.Send(t.Context(), "again"); !errors.Is(err, errACPNotRunning) {
 		t.Errorf("Send after exit = %v", err)
