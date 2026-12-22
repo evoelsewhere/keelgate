@@ -60,8 +60,9 @@ func MarshalRegistry(entries []RegistryEntry) ([]byte, error) {
 	return out, nil
 }
 
-// writeFileAtomic replaces path with data unless it already holds data.
-func writeFileAtomic(path string, data []byte, mode os.FileMode) (bool, error) {
+// WriteFileAtomic replaces path with data unless it already holds data, so a
+// reader never sees half a file. It reports whether the contents changed.
+func WriteFileAtomic(path string, data []byte, mode os.FileMode) (bool, error) {
 	if old, err := os.ReadFile(path); err == nil && string(old) == string(data) {
 		return false, nil
 	}
@@ -89,9 +90,4 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) (bool, error) {
 		return false, fmt.Errorf("replace %s: %w", path, err)
 	}
 	return true, nil
-}
-
-// WriteFileAtomic is writeFileAtomic for the projections of other packages.
-func WriteFileAtomic(path string, data []byte, mode os.FileMode) (bool, error) {
-	return writeFileAtomic(path, data, mode)
 }
