@@ -36,8 +36,13 @@ type TransportCache struct {
 	shared http.RoundTripper
 
 	mu     sync.RWMutex
-	byConn map[string]http.RoundTripper
+	byConn map[transportKey]http.RoundTripper
 }
+
+// transportKey names a transport by its connection and the authority it trusts.
+// A request that read a connection before a reload may store its transport
+// after it, and that one must not serve the renewed authority.
+type transportKey struct{ connID, caCert string }
 
 // NewTransportCache constructs a TransportCache. base is cloned per connection
 // that declares a ca_cert and used as-is otherwise. It is a concrete
@@ -47,7 +52,7 @@ func NewTransportCache(base *http.Transport) *TransportCache {
 	return &TransportCache{
 		base:   base,
 		shared: httpclient.NewTracingTransport(upstreamTracer, "", base),
-		byConn: make(map[string]http.RoundTripper),
+		byConn: make(map[transportKey]http.RoundTripper),
 	}
 }
 
@@ -58,8 +63,9 @@ func (c *TransportCache) For(conn *credentials.Connection) (http.RoundTripper, e
 		return c.shared, nil
 	}
 
+	key := transportKey{connID: conn.ID, caCert: conn.CACert}
 	c.mu.RLock()
-	cached, ok := c.byConn[conn.ID]
+	cached, ok := c.byConn[key]
 	c.mu.RUnlock()
 	if ok {
 		return cached, nil
@@ -72,7 +78,7 @@ func (c *TransportCache) For(conn *credentials.Connection) (http.RoundTripper, e
 	traced := httpclient.NewTracingTransport(upstreamTracer, "", clone)
 
 	c.mu.Lock()
-	c.byConn[conn.ID] = traced
+	c.byConn[key] = traced
 	c.mu.Unlock()
 	return traced, nil
 }
@@ -107,6 +113,6 @@ func (c *TransportCache) buildTransport(caCertPEM string) (*http.Transport, erro
 // which specific connection changed.
 func (c *TransportCache) Invalidate() {
 	c.mu.Lock()
-	c.byConn = make(map[string]http.RoundTripper)
+	c.byConn = make(map[transportKey]http.RoundTripper)
 	c.mu.Unlock()
 }

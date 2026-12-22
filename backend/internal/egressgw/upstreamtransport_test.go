@@ -155,3 +155,27 @@ func TestTransportCache_InvalidateClearsCache(t *testing.T) {
 		t.Error("Invalidate did not force a fresh transport to be built")
 	}
 }
+
+// A request that read its connection before a reload stores its transport after
+// the reload. It must not serve requests that trust the new authority.
+func TestTransportCache_ARequestThatSpansAReloadDoesNotPinTheOldAuthority(t *testing.T) {
+	old := &credentials.Connection{ID: "acme|cluster", CACert: testCACertPEM(t)}
+	renewed := &credentials.Connection{ID: "acme|cluster", CACert: testCACertPEM(t)}
+	c := NewTransportCache(&http.Transport{})
+
+	c.Invalidate()
+	first, err := c.For(old)
+	if err != nil {
+		t.Fatalf("For(old): %v", err)
+	}
+	second, err := c.For(renewed)
+	if err != nil {
+		t.Fatalf("For(renewed): %v", err)
+	}
+	if first == second {
+		t.Error("the new authority is served the transport of the old one")
+	}
+	if again, _ := c.For(renewed); again != second {
+		t.Error("the transport of one authority is not reused")
+	}
+}
