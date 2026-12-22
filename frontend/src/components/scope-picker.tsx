@@ -16,6 +16,7 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
+import { rowPress } from './option-row';
 import type { ScopeOption } from './scope-option';
 
 const NO_SCOPES: string[] = [];
@@ -32,6 +33,8 @@ export interface ScopePickerProps {
   selected: string[];
   /** Called with the full next selection whenever any checkbox changes. */
   onChange: (scopes: string[]) => void;
+  /** What the screen calls a scope. An API key's screens say "permission". */
+  noun?: 'scope' | 'permission';
   /** Search box over scope strings and descriptions; groups with matches open while it is in use. On by default. */
   searchable?: boolean;
 }
@@ -139,8 +142,10 @@ export function ScopePicker({
   scopes = NO_SCOPES,
   selected,
   onChange,
+  noun = 'scope',
   searchable = true,
 }: ScopePickerProps) {
+  const nouns = `${noun}s`;
   const [search, setSearch] = useState('');
   const trimmed = searchable ? search.trim().toLowerCase() : '';
   // One character matches too much to be a search: show everything and leave groups as they are.
@@ -168,7 +173,7 @@ export function ScopePicker({
     return Array.from(counts.entries())
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([g, n]) => `${g} ${n}`)
-      .join(' · ');
+      .join(', ');
   }, [all, selectedSet]);
 
   const toggle = (toToggle: ScopeOption[], on: boolean) => {
@@ -185,8 +190,9 @@ export function ScopePicker({
       {searchable && (
         <Input
           type="text"
-          placeholder="Search scopes or descriptions..."
-          aria-label="Filter scopes"
+          startAdornment={<Icon name="search" size="2xs" label="" />}
+          placeholder={`Search ${nouns}…`}
+          aria-label={`Filter ${nouns}`}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -200,11 +206,13 @@ export function ScopePicker({
       <Stack direction="horizontal" align="center" gap="cozy" style={{ minHeight: '2rem' }}>
         <Stack grow minWidth="none" gap="tight">
           <Text as="span" size="caption" weight="heavy">
-            {selectedSet.size} {selectedSet.size === 1 ? 'scope' : 'scopes'} selected
+            {selectedSet.size} {selectedSet.size === 1 ? noun : nouns} selected
           </Text>
-          <Text as="span" size="micro" color="subtle" truncate>
-            {summary || 'Choose scopes below'}
-          </Text>
+          {summary && (
+            <Text size="caption" color="subtle" style={{ overflowWrap: 'anywhere' }}>
+              {summary}
+            </Text>
+          )}
         </Stack>
         {selectedSet.size > 0 && (
           <Button type="button" variant="ghost" size="sm" onClick={() => onChange([])}>
@@ -215,13 +223,13 @@ export function ScopePicker({
       {all.length === 0 ? (
         <Stack paddingBlock="comfortable" align="center">
           <Text size="caption" color="muted">
-            No scopes available
+            No {nouns} available
           </Text>
         </Stack>
       ) : groups.length === 0 && query ? (
         <Stack paddingBlock="comfortable" align="center">
           <Text size="caption" color="muted">
-            No scopes match your filter
+            No {nouns} match your filter
           </Text>
         </Stack>
       ) : (
@@ -232,6 +240,7 @@ export function ScopePicker({
             selectedSet={selectedSet}
             forceOpen={query !== ''}
             filtered={query !== ''}
+            noun={noun}
             onToggle={toggle}
           />
         ))
@@ -240,11 +249,17 @@ export function ScopePicker({
   );
 }
 
-/** `2/5 scopes`; while a search filters the list, `3 of 5 shown · 2 selected` so it never reads as the whole group. */
-function counts(selected: number, shown: number, full: number, filtered: boolean): string {
-  return filtered
-    ? `${shown} of ${full} shown · ${selected} selected`
-    : `${selected}/${shown} scopes`;
+/** `5 scopes`, `2 of 5 selected`; while a search filters the list, `3 of 5 shown, 2 selected` so it never reads as the whole group. */
+function counts(
+  selected: number,
+  shown: number,
+  full: number,
+  filtered: boolean,
+  noun: string,
+): string {
+  if (filtered) return `${shown} of ${full} shown, ${selected} selected`;
+  if (selected === 0) return `${shown} ${shown === 1 ? noun : `${noun}s`}`;
+  return selected === shown ? `All ${shown} selected` : `${selected} of ${shown} selected`;
 }
 
 function triState(selected: number, total: number) {
@@ -293,17 +308,18 @@ function ScopeGroupCard({
   selectedSet,
   forceOpen,
   filtered,
+  noun,
   onToggle,
 }: {
   group: Group;
   selectedSet: Set<string>;
   forceOpen: boolean;
   filtered: boolean;
+  noun: string;
   onToggle: (scopes: ScopeOption[], on: boolean) => void;
 }) {
   const total = group.all.length;
   const selectedInGroup = countSelected(group.all, selectedSet);
-  const any = selectedInGroup > 0;
   const { allSelected, some } = triState(selectedInGroup, total);
   const { open, toggleOpen, pin } = useFollowedOpen(selectedInGroup, forceOpen);
 
@@ -313,7 +329,7 @@ function ScopeGroupCard({
   };
 
   return (
-    <Card selected={any} selectedVariant="outline">
+    <Card>
       <Collapsible open={open}>
         <CardContent flush>
           <Stack
@@ -322,6 +338,7 @@ function ScopeGroupCard({
             gap="cozy"
             padding="cozy"
             onClick={toggleOpen}
+            style={{ cursor: 'pointer' }}
           >
             <Stack onClick={keepRowClosed}>
               <Checkbox
@@ -329,37 +346,22 @@ function ScopeGroupCard({
                 checked={allSelected}
                 indeterminate={some}
                 onChange={(checked) => toggle(group.all, checked)}
-                aria-label={`Select all ${group.key} scopes`}
+                aria-label={`Select all ${group.key} ${noun}s`}
               />
             </Stack>
-            <Icon
-              name="shield"
-              size="sm"
-              color={any ? 'accent' : 'muted'}
-              container
-              containerVariant={any ? 'accent' : 'surface-subtle'}
-              label=""
-            />
-            <Stack grow gap="tight">
+            <Stack grow gap="tight" minWidth="none">
               <Text as="span" size="supporting" weight="heavy">
                 {group.key}
               </Text>
-              <Text as="span" size="micro" mono color="subtle">
-                {counts(selectedInGroup, total, group.fullTotal, filtered)}
+              <Text as="span" size="caption" color="muted" tabular>
+                {counts(selectedInGroup, total, group.fullTotal, filtered, noun)}
               </Text>
             </Stack>
-            <Text as="span" size="micro" weight="heavy" color={allSelected ? 'accent' : 'muted'}>
-              {any && !filtered
-                ? allSelected
-                  ? `All ${total} selected`
-                  : `${selectedInGroup} of ${total} selected`
-                : ''}
-            </Text>
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label={`${group.key} scopes`}
+              aria-label={`${group.key} ${noun}s`}
               aria-expanded={open}
             >
               <Icon name="chevron-down" rotate={open ? 180 : 0} />
@@ -378,6 +380,7 @@ function ScopeGroupCard({
                   selectedSet={selectedSet}
                   forceOpen={forceOpen}
                   filtered={filtered}
+                  noun={noun}
                   onToggle={toggle}
                 />
               ))}
@@ -395,6 +398,7 @@ function ScopeSubGroup({
   selectedSet,
   forceOpen,
   filtered,
+  noun,
   onToggle,
 }: {
   groupKey: string;
@@ -402,6 +406,7 @@ function ScopeSubGroup({
   selectedSet: Set<string>;
   forceOpen: boolean;
   filtered: boolean;
+  noun: string;
   onToggle: (scopes: ScopeOption[], on: boolean) => void;
 }) {
   const total = sub.items.length;
@@ -428,28 +433,29 @@ function ScopeSubGroup({
           padding="cozy"
           paddingInline="relaxed"
           onClick={toggleOpen}
+          style={{ cursor: 'pointer' }}
         >
           <Stack onClick={keepRowClosed}>
             <Checkbox
               checked={allSelected}
               indeterminate={some}
               onChange={(checked) => toggle(sub.items, checked)}
-              aria-label={`Select all ${label} scopes`}
+              aria-label={`Select all ${label} ${noun}s`}
             />
           </Stack>
           <Stack grow gap="tight" minWidth="none">
             <Text as="span" size="caption" weight="heavy" truncate>
               {sub.key}
             </Text>
-            <Text as="span" size="micro" mono color="subtle">
-              {counts(selectedInSub, total, sub.fullTotal, filtered)}
+            <Text as="span" size="caption" color="muted" tabular>
+              {counts(selectedInSub, total, sub.fullTotal, filtered, noun)}
             </Text>
           </Stack>
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label={`${label} scopes`}
+            aria-label={`${label} ${noun}s`}
             aria-expanded={open}
           >
             <Icon name="chevron-down" rotate={open ? 180 : 0} />
@@ -484,6 +490,7 @@ function ScopeRow({
   onToggle: (scopes: ScopeOption[], on: boolean) => void;
   nested?: boolean;
 }) {
+  const checked = selectedSet.has(option.scope);
   return (
     <Stack gap="none">
       <Separator />
@@ -493,18 +500,20 @@ function ScopeRow({
         gap="cozy"
         padding="cozy"
         paddingInline={nested ? 'loose' : 'relaxed'}
+        onClick={rowPress(() => onToggle([option], !checked))}
+        style={{ cursor: 'pointer' }}
       >
         <Checkbox
-          checked={selectedSet.has(option.scope)}
-          onChange={(checked) => onToggle([option], checked)}
+          checked={checked}
+          onChange={(on) => onToggle([option], on)}
           aria-label={`Select ${option.scope}`}
         />
         <Stack grow minWidth="none" gap="tight">
-          <Text as="span" size="caption" mono weight="heavy" truncate>
+          <Text size="caption" mono weight="emphasis" style={{ overflowWrap: 'anywhere' }}>
             {option.scope}
           </Text>
           {option.description && (
-            <Text as="span" size="micro" color="subtle">
+            <Text size="caption" color="muted">
               {option.description}
             </Text>
           )}
