@@ -189,6 +189,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Agent Pod Egress Lockdown](2026-09-30-agent-pod-egress-lockdown.md) — `Accepted (Amended 2026-11-22: Amendment 1 Accepted)` · 2026-09-30
 - [Declarative Resources](2026-10-24-declarative-resources.md) — `Accepted (Amended 2026-12-01)` · 2026-10-24
 - [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05)` · 2026-12-01
+- [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) — `Proposed` · 2026-12-23
 - [Plane Integration](2026-12-02-plane-integration.md) — `Accepted` · 2026-12-02
 - [GitLab Integration](2026-12-03-gitlab-integration.md) — `Accepted` · 2026-12-03
 - [Atlassian Integration](2026-12-03-atlassian-integration.md) — `Accepted` · 2026-12-03
@@ -394,4 +395,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-11 | [Run Chain View](2026-12-11-run-chain-view.md) | Accepted | — |
 | 2026-12-14 | [Skill and Bundle Usage](2026-12-14-skill-usage.md) | Accepted | — |
 | 2026-12-15 | [Docker Runtime](2026-12-15-docker-runtime.md) | Accepted (Amended 2026-12-22) | — |
+| 2026-12-23 | [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) | Proposed | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

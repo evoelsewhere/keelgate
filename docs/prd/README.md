@@ -71,4 +71,5 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Skill Bundles](skill-bundles.md) | Approved | [skill-bundles](../adr/2026-11-26-skill-bundles.md) |
 | [Skill and Bundle Usage](skill-usage.md) | Approved | [skill-usage](../adr/2026-12-14-skill-usage.md) |
 | [Docker Runtime](docker-runtime.md) | Approved | [docker-runtime](../adr/2026-12-15-docker-runtime.md) |
+| [Console Setup](console-setup.md) | In Review | [console-setup](../adr/2026-12-23-console-setup.md) |
 
