@@ -12,7 +12,7 @@ What starts work: webhooks, chat commands, schedules and manual runs.
 Triggers | Deliveries
 Last 24 hours                                               [24h|7d|All]
 | Needs attention 3 | Active 11       | Deliveries 63   | Success 93% | Dispatch 840ms |
-| failing or paused | across 5 agents | 5 not started   | 4 failed    | p95 2.2s       |
+| failing or paused | across 5 agents | authenticated   | 4 failed    | p95 2.2s       |
 [Search triggers....] [All 13|Webhook 4|Chat 2|Schedule 4|Manual 3]          [cols]
 Trigger                  Starts on        Agent            State      Last   24h    On
 (w) review-opened-prs    pull_request     (o) code-review  . Failing  40m    ||||   (o)
@@ -60,7 +60,7 @@ First row within 460 px of the page top at 375 px. To reach it, the phone strip 
 
 ### Wizard
 
-Step text from the shared `Wizard`. The "Policy-checked" box in the rail becomes one line in the Review step. Option cards keep the radio on the right; the source cards show the integration's icon instead of one repeated symbol. The disabled Continue says why ("Give the trigger a name") beside the button, not in a bar at the top.
+Step text from the shared `Wizard`. The "Policy-checked" box in the rail becomes one line in the Review step. Option cards keep the radio on the right; the source cards show the integration's icon instead of one repeated symbol. The disabled Continue says why ("Give the trigger a name") beside the button, not in a bar at the top: `Wizard` draws an error `hint` in its footer, left of the buttons, and above them on a phone, tied to the button with `aria-describedby`. A `warning` hint stays above the step.
 
 ### Load error
 

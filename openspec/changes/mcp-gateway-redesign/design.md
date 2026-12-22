@@ -32,3 +32,5 @@ Order: header, Connect, Tools, About. Tool rows: name, description below.
 ### States
 
 Not found: "Server not found" / "It may have been removed, or you may not have access." / "All MCP servers". Error: "MCP servers did not load". Stale without tools: callout "Last sync failed 3 hours ago. Tools may be out of date."
+
+A server that stops answering becomes stale, not healthy. Its row says since when.

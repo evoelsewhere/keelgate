@@ -51,3 +51,7 @@ Loading keeps the header's height. Connection lost: the existing banner. Not fou
 - Today the page draws placeholders ("Agent", "Main session 0ms") until the run arrives. Replace them: header skeleton (mark, title line, state line), three thread rows, the pane and rail with skeleton lines. No text that looks like data.
 - "Run did not load" with `triangle-alert`, the message, "Try again" and "All runs". A lock only when access is denied.
 - Stories: loading, unavailable, reconnecting, starting, failed, viewer who may not write.
+
+### A run whose session has ended
+
+Sending a message to it answers 409 `run_closed`. Keep the text in the composer, say "This run has ended." and offer "New run". The same in Chat.

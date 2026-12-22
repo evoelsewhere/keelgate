@@ -12,7 +12,7 @@ Work your agents are doing, newest first.
 
 | Waiting        | Running        | Failed           | All runs       |
 | 3              | 4              | 11               | 148            |
-| need a reply   | longest 29m    | 2 in 24 hours    |                |
+| need a reply   | longest 29m    |                  |                |
 
 [Search runs........] [Everyone|Mine] [All agents v] [All sources v]
 Status            Run                              Agent         Source   By  Started
@@ -20,12 +20,12 @@ Status            Run                              Agent         Source   By  St
 (x)  Failed       Migrating the rate limiter ...   (o) Coder     PR #407  z   7h
 ```
 
-- Strip: `MetricStrip`, `aria-label="Runs by state"`. Values from `current.by_state`: Waiting = `idle`; Running = `live`; Failed = `failed + budget_exhausted`; All runs = `total`. Hints: "need a reply"; "longest 29m" or "nothing running"; "<n> in 24 hours" from the 24 h window's `failed`; none.
+- Strip: `MetricStrip`, `aria-label="Runs by state"`. Values from `current.by_state`: Waiting = `idle`; Running = `live`; Failed = `failed + budget_exhausted`; All runs = `total`. Hints: "need a reply"; "longest 29m" or "nothing running"; none for Failed, whose 24 h count leaves out runs stopped at their budget; none.
 - Hook `use-run-counts` in `runs/_hooks`: reads once the session is known, again every 30 s while the tab is visible, and 2 s after the feed reports a new run or a changed state (debounced). It does not touch the sidebar's badge provider.
 - `RunFilters` gains `mine: boolean`; `quick` loses `mine`. URL key `mine=true`; `quick=mine` is read as `mine`. Check every link in `src` that writes `quick=mine` and update it.
 - Columns: status 9.5rem (icon and label: Waiting, Queued, Starting, Running, Completed, Failed, Stopped at budget), run `minmax(0,1fr)` min 16rem, agent 11rem, source 9rem (one chip and "+n"), started by 3rem (`StarterMark`, header "By"), started 4rem right-aligned with the full time as title. State text is `foreground`; only the icon has the status color.
 - "New" on a fresh run stays, after the title.
-- The "3 new runs" button sits centered above the first row, outline style, inside the table card's top edge.
+- The "3 new runs" button sits centered just above the table card, outline style.
 - Pager: "Newer" and "Older" on the right below the card, as now.
 
 ### 768 to 1099 px, and phones

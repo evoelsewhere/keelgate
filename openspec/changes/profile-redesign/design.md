@@ -14,3 +14,7 @@ Follows `portal-page-patterns`.
 - No integrations: the section is absent.
 
 At 375 px "Link Slack account" is off the screen and the scope chips are cut. Rows replace the tables below 1100 px. Add stories: loading, long names.
+
+### A token that could not be revoked
+
+Revoking a token or changing its scopes can answer 503. The token then still works. Keep its row and its state, and say so in the dialog: "The token was not revoked and still works. Try again."

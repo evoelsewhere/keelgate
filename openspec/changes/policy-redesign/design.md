@@ -70,3 +70,7 @@ Rows: name and type; scopes line; menu. Evaluate stacks its fields.
 Empty roles, grants, routes, vocabulary: title, one sentence, action for people who may. Errors: "Grants did not load" and so on.
 
 All policy tables use rows below 1100 px (`useFitsTable`), not from 768 px. Add stories: loading, read-only, delete confirmation.
+
+### A role without a budget
+
+`PUT /policy/roles` without a budget keeps the stored one and returns it. To clear it, `PATCH /policy/roles/{role}/budget` with null. A person without the budget permission sees the budget read-only and can still save the role.

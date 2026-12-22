@@ -2,7 +2,7 @@
 
 ### Requirement: Run counts filter the list
 
-The Runs page SHALL show four figures: Waiting, Running, Failed and All runs. Each SHALL equal the number of runs that its filter shows for the person, and activating one SHALL filter the list to it.
+The Runs page SHALL show four figures: Waiting, Running, Failed and All runs. Each SHALL count all the runs in that state that the person may read, whatever other filters are set, and activating one SHALL filter the list to that state.
 
 #### Scenario: Open the waiting runs
 

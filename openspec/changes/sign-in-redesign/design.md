@@ -43,3 +43,7 @@ Request details v   (server address, client id, redirect address, OAuth 2.1 with
 ### Consent code
 
 The 49 px come from `CARD = 472` in `consent-flow.tsx`. Replace the fixed width and the 69 inline styles with Hades components. Stories for every state: deciding, authorising, connected, cancelled, submit error, invalid request, long names, no tools. The login story draws a gradient that the real layout no longer has; remove it from the story. If the real layout has none, that part of the proposal is only the story.
+
+### Identity provider down
+
+A tenant whose identity provider is down answers 503 `oidc_provider_unavailable`: "Your organization's sign-in service is not responding. Try again in a few minutes." An unknown tenant keeps 400 `oidc_not_configured`.
