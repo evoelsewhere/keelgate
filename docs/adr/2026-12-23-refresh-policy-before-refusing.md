@@ -38,4 +38,4 @@ The rule is `policy.RefusalRefresh`. `engine.Check`, `engine.Query` when it leav
 - A refusal takes up to 2 seconds longer while the policy service does not answer.
 - The policy service rebuilds after the write returns. A request that arrives before the rebuild ends is refused, and the next one a second later asks again.
 - With more than one policy-service replica, only the replica that took the write rebuilds at once. A refresh that reaches another one sees the grant after that replica's next rebuild, within `bundle.rebuildIntervalSecs` (5 seconds).
-- Creating a personal access token checks its scopes through `engine.Scopes` without `Current`, so a scope granted within the identity service's poll interval is still refused there.
+- Creating a personal access token, or editing its scopes, reads the person's current scopes before it refuses one.

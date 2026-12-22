@@ -352,19 +352,33 @@ func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string)
 // inference:anthropic:claude-sonnet-4-6:use, so a PAT can always be scoped
 // narrower than the holder's grant without being rejected here.
 func (s *Service) validateScopesAgainstUser(ctx context.Context, claims *PlatformClaims, requested []string) error {
-	effective, err := s.policyEval.Scopes(ctx, policy.ScopesInput{Claims: claims})
-	if err != nil {
-		return fmt.Errorf("resolve effective scopes: %w", err)
+	input := policy.ScopesInput{Claims: claims}
+	forbidden, err := s.scopesNotHeld(ctx, input, requested)
+	if err == nil && len(forbidden) > 0 {
+		// The grant of a refused scope may be newer than the copy.
+		input.Current = true
+		forbidden, err = s.scopesNotHeld(ctx, input, requested)
 	}
-
-	var forbidden []string
-	for _, sc := range requested {
-		if !policy.AnyScopeCovers(effective, sc) {
-			forbidden = append(forbidden, sc)
-		}
+	if err != nil {
+		return err
 	}
 	if len(forbidden) > 0 {
 		return &ErrPATScopesForbiddenError{Scopes: forbidden}
 	}
 	return nil
+}
+
+// scopesNotHeld returns the requested scopes that the caller's effective scopes do not cover.
+func (s *Service) scopesNotHeld(ctx context.Context, input policy.ScopesInput, requested []string) ([]string, error) {
+	effective, err := s.policyEval.Scopes(ctx, input)
+	if err != nil {
+		return nil, fmt.Errorf("resolve effective scopes: %w", err)
+	}
+	var missing []string
+	for _, sc := range requested {
+		if !policy.AnyScopeCovers(effective, sc) {
+			missing = append(missing, sc)
+		}
+	}
+	return missing, nil
 }

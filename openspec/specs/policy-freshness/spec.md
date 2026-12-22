@@ -18,6 +18,10 @@ An enforcement point SHALL NOT refuse a request for a missing grant on the basis
 - **WHEN** a person uses a personal access token right after its creation
 - **THEN** a call within its scopes is accepted
 
+#### Scenario: Token with a new scope
+- **WHEN** a person is granted a scope and creates a personal access token with it at once
+- **THEN** the token is created
+
 #### Scenario: No such grant
 - **WHEN** a request needs a scope that nobody granted
 - **THEN** it is refused
