@@ -24,8 +24,13 @@ describe('GradersList', () => {
     renderWithProviders(<GradersList graders={fleet.list} onOpen={vi.fn()} />);
     const failing = fleet.list.filter((g) => g.status === 'failing').length;
     expect(
-      screen.getByText(`${failing} of ${fleet.list.length} Graders failing`),
+      screen.getByRole('heading', {
+        level: 2,
+        name: `${failing} of ${fleet.list.length} graders failing`,
+      }),
     ).toBeInTheDocument();
+    expect(screen.getByText('Last 30 graded runs of each')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Runs' })).toBeInTheDocument();
     // security-flags has a minimum and under 15 graded runs.
     const few = screen.getByText('security-flags').closest('[role="row"]') as HTMLElement;
     expect(within(few).getByText('Not enough runs')).toBeInTheDocument();
@@ -60,7 +65,7 @@ describe('GradersList', () => {
 
   it('shows the empty state without Graders', () => {
     renderWithProviders(<GradersList graders={[]} onOpen={vi.fn()} />);
-    expect(screen.getByText('No Graders')).toBeInTheDocument();
+    expect(screen.getByText('No graders')).toBeInTheDocument();
   });
 });
 
@@ -79,12 +84,12 @@ describe('GradersList on a phone', () => {
     expect(within(row).getByText(`${first!.graded} graded · 1 too large`)).toBeInTheDocument();
   });
 
-  it('keeps the status filter, in a row that scrolls above the table', async () => {
+  it('keeps the status filter after the search, in the table toolbar', async () => {
     const { container } = renderWithProviders(
       <GradersList graders={fleet.list} onOpen={vi.fn()} />,
     );
     const filter = screen.getByRole('button', { name: /^Failing/ });
-    expect(container.querySelector('[data-slot="scroll-row"]')).toContainElement(filter);
+    expect(container.querySelector('[data-slot="data-table-filters"]')).toContainElement(filter);
     await userEvent.click(filter);
     expect(screen.queryByText('tone')).toBeNull();
   });
@@ -164,7 +169,7 @@ describe('GraderPage', () => {
     expect(screen.getByText('Runs (last 30)')).toBeInTheDocument();
   });
 
-  it('shows the spec inline: the Grader line and each question line', () => {
+  it('shows the spec as facts, and each question line', () => {
     renderWithProviders(
       <GraderPage
         grader={fleet.detail['summary-accurate']!}
@@ -173,11 +178,10 @@ describe('GraderPage', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: 'View spec' })).toBeNull();
-    expect(
-      screen.getByText(
-        'Applies when: Did the review include a summary of the change? · Threshold pass 0.7, fail 0.3 · Model typesafe/jev-1-14 · Version 5edcd13',
-      ),
-    ).toBeInTheDocument();
+    const facts = screen.getAllByRole('term').map((term) => term.textContent);
+    expect(facts).toEqual(['Applies when', 'Threshold', 'Model', 'Version']);
+    expect(screen.getByText('pass 0.7, fail 0.3')).toBeInTheDocument();
+    expect(screen.getByText('typesafe/jev-1-14')).toBeInTheDocument();
     expect(
       screen.getByText(
         'Scale · Passes on One or two sentences, Three or four sentences · Skips on There is no summary',
@@ -188,12 +192,26 @@ describe('GraderPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('leaves Applies when out of the Grader line when it is unset', () => {
+  it('leaves Applies when out of the facts when it is unset', () => {
     renderWithProviders(
       <GraderPage grader={fleet.detail['ci-read']!} slug="code-reviewer" onBack={vi.fn()} />,
     );
-    expect(screen.getByText(/^Threshold pass 0.7, fail 0.3 · Model /)).toBeInTheDocument();
-    expect(screen.queryByText(/Applies when/)).toBeNull();
+    expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual([
+      'Threshold',
+      'Model',
+      'Version',
+    ]);
+    expect(screen.getByRole('button', { name: 'All graders' })).toBeInTheDocument();
+  });
+
+  it('stacks a run in one cell on a phone, so its title is not squeezed', () => {
+    setViewportWidth(VIEWPORT.phone);
+    const grader = fleet.detail['ci-read']!;
+    const run = grader.questions[0]!.runs[0]!;
+    renderWithProviders(<GraderPage grader={grader} slug="code-reviewer" onBack={vi.fn()} />);
+    const row = screen.getByText(run.title ?? run.run_id).closest('[role="row"]') as HTMLElement;
+    expect(within(row).getAllByRole('cell')).toHaveLength(1);
+    setViewportWidth(VIEWPORT.desktop);
   });
 
   it('shows five runs and then all of them', async () => {

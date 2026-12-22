@@ -13,12 +13,15 @@ import {
   Badge,
   Button,
   DataTable,
+  FactList,
   Heading,
   Icon,
   Stack,
   Text,
   type DataTableColumn,
+  type Fact,
 } from '@keelgate/hades';
+import { useIsWide } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import type {
   GraderAnswerCount,
@@ -79,45 +82,57 @@ function RunList({ runs, slug }: { runs: GraderFlaggedRun[]; slug: string }) {
   const router = useRouter();
   const [all, setAll] = useState(false);
   const shown = all ? runs : runs.slice(0, RUNS_SHOWN);
-  const columns: DataTableColumn<GraderFlaggedRun>[] = [
-    {
-      id: 'verdict',
-      header: 'Verdict',
-      gridWidth: '6.5rem',
-      cell: (r) => (
-        <Badge variant={VERDICT_BADGE[r.verdict]} size="sm">
-          {VERDICT_LABEL[r.verdict]}
-        </Badge>
-      ),
-    },
-    {
-      id: 'time',
-      header: 'Started',
-      gridWidth: '4rem',
-      cell: (r) => (
-        <Text size="supporting" color="subtle" tabular title={formatRelativeTime(r.started_at)}>
-          {shortRelativeTime(r.started_at)}
-        </Text>
-      ),
-    },
-    {
-      id: 'title',
-      header: 'Run',
-      gridWidth: 'minmax(0, 1fr)',
-      cell: (r) => (
-        <Text size="supporting" truncate>
-          {r.title ?? r.run_id}
-        </Text>
-      ),
-    },
-    {
-      id: 'open',
-      header: '',
-      gridWidth: '2rem',
-      align: 'right',
-      cell: () => <Icon name="chevron-right" size="xs" color="subtle" />,
-    },
-  ];
+  const wide = useIsWide();
+  const verdict = (r: GraderFlaggedRun) => (
+    <Badge variant={VERDICT_BADGE[r.verdict]} size="sm">
+      {VERDICT_LABEL[r.verdict]}
+    </Badge>
+  );
+  const started = (r: GraderFlaggedRun) => (
+    <Text size="supporting" color="subtle" tabular title={formatRelativeTime(r.started_at)}>
+      {shortRelativeTime(r.started_at)}
+    </Text>
+  );
+  // A phone has no room for the title beside the verdict and the time, so they stack.
+  const columns: DataTableColumn<GraderFlaggedRun>[] = wide
+    ? [
+        { id: 'verdict', header: 'Verdict', gridWidth: '6.5rem', cell: verdict },
+        { id: 'time', header: 'Started', gridWidth: '4rem', cell: started },
+        {
+          id: 'title',
+          header: 'Run',
+          gridWidth: 'minmax(0, 1fr)',
+          cell: (r) => (
+            <Text size="supporting" truncate>
+              {r.title ?? r.run_id}
+            </Text>
+          ),
+        },
+        {
+          id: 'open',
+          header: '',
+          gridWidth: '2rem',
+          align: 'right',
+          cell: () => <Icon name="chevron-right" size="xs" color="subtle" />,
+        },
+      ]
+    : [
+        {
+          id: 'run',
+          header: 'Run',
+          gridWidth: 'minmax(0, 1fr)',
+          wrap: true,
+          cell: (r) => (
+            <Stack gap="tight" minWidth="none">
+              <Stack direction="horizontal" align="center" justify="between" gap="snug">
+                {verdict(r)}
+                {started(r)}
+              </Stack>
+              <Text size="supporting">{r.title ?? r.run_id}</Text>
+            </Stack>
+          ),
+        },
+      ];
   return (
     <DataTable
       data={shown}
@@ -147,16 +162,13 @@ function RunList({ runs, slug }: { runs: GraderFlaggedRun[]; slug: string }) {
 /** "Threshold pass 0.7, fail 0.3". */
 const band = (t: { pass: number; fail: number }) => `Threshold pass ${t.pass}, fail ${t.fail}`;
 
-/** The Grader's own spec fields: appliesWhen when set, threshold, model and short version. */
-const specLine = (g: GraderDetail) =>
-  [
-    g.applies_when && `Applies when: ${g.applies_when}`,
-    band(g.threshold),
-    `Model ${g.model}`,
-    `Version ${g.version.slice(0, 7)}`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+/** The grader's own spec fields: appliesWhen when set, threshold, model and short version. */
+const specFacts = (g: GraderDetail): Fact[] => [
+  ...(g.applies_when ? [{ label: 'Applies when', value: g.applies_when }] : []),
+  { label: 'Threshold', value: `pass ${g.threshold.pass}, fail ${g.threshold.fail}` },
+  { label: 'Model', value: g.model, mono: true },
+  { label: 'Version', value: g.version.slice(0, 7), mono: true },
+];
 
 /** "Scale · Passes on …", then its skipOn and its own threshold when set. */
 function questionLine(q: GraderQuestion): string {
@@ -247,6 +259,16 @@ function Questions({ grader, slug }: { grader: GraderDetail; slug: string }) {
   const single = rows.length === 1;
   const first = rows.find((q) => q.runs.length)?.name;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set(first && !single ? [first] : []));
+  const wide = useIsWide();
+  // The counts a row opens on, with the chevron that says it opens.
+  const verdicts = (q: GraderQuestion) => (
+    <Stack direction="horizontal" align="center" justify={wide ? 'end' : 'between'} gap="snug">
+      <Text size="supporting" tabular>
+        {counts(q)}
+      </Text>
+      <Icon name={open.has(q.name) ? 'chevron-down' : 'chevron-right'} size="xs" color="subtle" />
+    </Stack>
+  );
   const columns: DataTableColumn<GraderQuestion>[] = [
     {
       id: 'question',
@@ -259,28 +281,19 @@ function Questions({ grader, slug }: { grader: GraderDetail; slug: string }) {
           <Text size="caption" color="subtle">
             {questionLine(q)}
           </Text>
+          {/* A phone has no room for the counts beside the question. */}
+          {!wide && !single && verdicts(q)}
         </Stack>
       ),
     },
   ];
-  if (!single)
+  if (!single && wide)
     columns.push({
       id: 'counts',
       header: 'Verdicts',
       gridWidth: '13rem',
       align: 'right',
-      cell: (q) => (
-        <Stack direction="horizontal" align="center" justify="end" gap="snug">
-          <Text size="supporting" tabular>
-            {counts(q)}
-          </Text>
-          <Icon
-            name={open.has(q.name) ? 'chevron-down' : 'chevron-right'}
-            size="xs"
-            color="subtle"
-          />
-        </Stack>
-      ),
+      cell: verdicts,
     });
   return (
     <DataTable
@@ -349,9 +362,9 @@ export function GraderPage({
             {grader.name}
           </Text>
         </Stack>
-        <Text size="caption" color="subtle" tabular>
-          {specLine(grader)}
-        </Text>
+        <Stack maxWidth="card">
+          <FactList facts={specFacts(grader)} />
+        </Stack>
         {grader.status === 'not_enough_runs' ? (
           <Text size="supporting" tabular>
             {grader.graded} graded runs
@@ -406,7 +419,7 @@ export function BackButton({ onBack }: { onBack: () => void }) {
     <Stack direction="horizontal">
       <Button variant="ghost" size="sm" onClick={onBack}>
         <Icon name="arrow-left" size="xs" />
-        All Graders
+        All graders
       </Button>
     </Stack>
   );

@@ -9,13 +9,14 @@ import { useState } from 'react';
 import {
   DataTable,
   EmptyState,
+  Heading,
   Icon,
   SegmentedControl,
   Stack,
   Text,
   type DataTableColumn,
 } from '@keelgate/hades';
-import { ScrollRow, useIsWide } from '@keelgate/components';
+import { useIsWide } from '@keelgate/components';
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '@keelgate/lib/pagination';
 import type { GraderStatus, GraderSummary } from '@keelgate/shared/api';
 import { GRADER_STATUS_LABEL, WINDOW, graderName, passRate } from '../../_lib/grades';
@@ -103,7 +104,7 @@ const COLUMNS: DataTableColumn<GraderSummary>[] = [
   },
   {
     id: 'runs',
-    header: 'Graded runs',
+    header: 'Runs',
     gridWidth: '7rem',
     align: 'right',
     cell: (g) => (
@@ -173,8 +174,8 @@ export function GradersList({
     return (
       <EmptyState
         icon="file-check"
-        title="No Graders"
-        description="This agent has no Grader resources"
+        title="No graders"
+        description="This agent has no grader resources."
       />
     );
 
@@ -182,55 +183,49 @@ export function GradersList({
     f === 'all' ? graders.length : graders.filter((g) => g.status === f).length;
   const rows = filter === 'all' ? graders : graders.filter((g) => g.status === filter);
 
-  const statusFilter = (
-    <ScrollRow>
-      <SegmentedControl
-        aria-label="Grader status"
-        value={filter}
-        onChange={(v) => setFilter(v as Filter)}
-        options={(Object.keys(FILTER_LABEL) as Filter[]).map((f) => ({
-          value: f,
-          label: FILTER_LABEL[f],
-          count: count(f),
-        }))}
-      />
-    </ScrollRow>
-  );
-  const table = (
-    <DataTable
-      // A new filter starts again from page one.
-      key={filter}
-      data={rows}
-      columns={wide ? COLUMNS : STACKED_COLUMNS}
-      hideHeader={!wide}
-      getRowKey={(g) => g.name}
-      columnToggle={false}
-      noun="Graders"
-      onRowClick={(g) => onOpen(g.name)}
-      rowLabel={(g) => `Open ${graderName(g)}`}
-      searchFn={matches}
-      searchPlaceholder="Search Graders…"
-      emptyMessage="No Graders match this filter."
-      {...(wide && { quickFilters: statusFilter })}
-      pagination={{ pageSizeOptions: PAGE_SIZES, defaultPageSize: DEFAULT_PAGE_SIZE }}
-      toolbarTitle={
-        <Stack gap="tight">
-          <Text size="supporting" weight="emphasis" tabular>
-            {count('failing')} of {graders.length} Graders failing
-          </Text>
-          <Text size="caption" color="subtle" tabular>
-            Last {WINDOW} graded runs per Grader
-          </Text>
-        </Stack>
-      }
-    />
-  );
-  if (wide) return table;
-  // The table's toolbar grows to fit its filters, so on a phone they scroll above it.
+  const failing = count('failing');
   return (
     <Stack gap="cozy" minWidth="none">
-      {statusFilter}
-      {table}
+      <Stack gap="tight">
+        <Heading variant="label" asChild>
+          <Stack role="heading" aria-level={2}>
+            {failing} of {graders.length} graders failing
+          </Stack>
+        </Heading>
+        <Text size="supporting" color="muted" tabular>
+          Last {WINDOW} graded runs of each
+        </Text>
+      </Stack>
+      <DataTable
+        // A new filter starts again from page one.
+        key={filter}
+        data={rows}
+        columns={wide ? COLUMNS : STACKED_COLUMNS}
+        hideHeader={!wide}
+        getRowKey={(g) => g.name}
+        columnToggle={false}
+        noun="graders"
+        onRowClick={(g) => onOpen(g.name)}
+        rowLabel={(g) => `Open ${graderName(g)}`}
+        searchFn={matches}
+        searchPlaceholder="Search graders…"
+        emptyMessage="No graders match this filter."
+        filtered={filter !== 'all'}
+        onClearFilters={() => setFilter('all')}
+        quickFilters={
+          <SegmentedControl
+            aria-label="Grader status"
+            value={filter}
+            onChange={(v) => setFilter(v as Filter)}
+            options={(Object.keys(FILTER_LABEL) as Filter[]).map((f) => ({
+              value: f,
+              label: FILTER_LABEL[f],
+              count: count(f),
+            }))}
+          />
+        }
+        pagination={{ pageSizeOptions: PAGE_SIZES, defaultPageSize: DEFAULT_PAGE_SIZE }}
+      />
     </Stack>
   );
 }

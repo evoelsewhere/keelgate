@@ -10,15 +10,23 @@ import { useAgentGrader, useAgentGraders } from '../_hooks/use-agent-graders';
 import { GradersList } from './grader-list';
 import { BackButton, GraderPage } from './grader-page';
 
-function ReadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+function ReadError({
+  title,
+  message,
+  onRetry,
+}: {
+  title: string;
+  message: string;
+  onRetry: () => void;
+}) {
   return (
     <EmptyState
       icon="triangle-alert"
-      title="Failed to load Graders"
+      title={title}
       description={message}
       action={
         <Button variant="outline" size="sm" onClick={onRetry}>
-          Retry
+          Try again
         </Button>
       }
     />
@@ -44,10 +52,14 @@ function GraderRead({
       <BackButton onBack={onBack} />
       {loading ? (
         <Text size="supporting" color="muted">
-          Loading Grader…
+          Loading grader…
         </Text>
       ) : (
-        <ReadError message={error ?? 'Grader not found'} onRetry={reload} />
+        <ReadError
+          title="Grader did not load"
+          message={error ?? 'Grader not found'}
+          onRetry={reload}
+        />
       )}
     </Stack>
   );
@@ -81,9 +93,9 @@ export function AgentGradesTab({
   if (loading)
     return (
       <Text size="supporting" color="muted">
-        Loading Graders…
+        Loading graders…
       </Text>
     );
-  if (error) return <ReadError message={error} onRetry={reload} />;
+  if (error) return <ReadError title="Graders did not load" message={error} onRetry={reload} />;
   return <GradersList graders={data ?? []} onOpen={onGrader} />;
 }
