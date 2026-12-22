@@ -56,6 +56,8 @@ type scalerRuntime interface {
 	Grow(ctx context.Context, id string) error
 	// SizePool sets the tenant pool's size from the number of agents that wait for a pool instance.
 	SizePool(ctx context.Context, tenantID string, waits int32) error
+	// Repair retries failed removals and attaches missing control containers.
+	Repair(ctx context.Context) error
 }
 
 // ScalerConfig holds the scaler's settings.
@@ -128,6 +130,9 @@ func (s *Scaler) Start(ctx context.Context) {
 // pass checks every active agent, up to cfg.Concurrency at once, and returns when all are checked.
 // Start runs one pass at a time.
 func (s *Scaler) pass(ctx context.Context) {
+	if err := s.runtime.Repair(ctx); err != nil {
+		s.logger.Warn(ctx, "repair the runtime failed", logging.Field{Key: "error", Value: err.Error()})
+	}
 	ats, err := s.store.ListActiveAgentTypes(ctx)
 	if err != nil {
 		s.logger.Error(ctx, "list agents to scale failed", logging.Field{Key: "error", Value: err.Error()})

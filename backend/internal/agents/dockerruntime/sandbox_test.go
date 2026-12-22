@@ -173,6 +173,53 @@ func TestLookupAndDeleteSandbox(t *testing.T) {
 	}
 }
 
+func TestDeleteSandboxRemovesARowWhoseContainerIsGone(t *testing.T) {
+	d, eng, reg := newTestDriver(t, nil)
+	host := boundHost(t, d)
+	ctx := context.Background()
+	res, err := d.ProvisionSandbox(ctx, sandboxRequest(host.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = eng.RemoveContainer(ctx, res.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	deleted, err := d.DeleteSandbox(ctx, "acme", "run-1")
+
+	if err != nil || !deleted {
+		t.Fatalf("delete = %v %v, want true", deleted, err)
+	}
+	if _, err = reg.Get(ctx, res.ID); !errors.Is(err, ErrNoRecord) {
+		t.Errorf("row err = %v, want removed", err)
+	}
+	if _, ok := eng.volumes["kg-sbx-run-1"]; ok {
+		t.Error("the sandbox volume stayed")
+	}
+}
+
+func TestDeleteSandboxReportsAFailedRemovalAndRepairFinishesIt(t *testing.T) {
+	d, eng, reg := newTestDriver(t, nil)
+	host := boundHost(t, d)
+	ctx := context.Background()
+	res, err := d.ProvisionSandbox(ctx, sandboxRequest(host.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := &failingEngine{fakeEngine: eng}
+	failing.removeFails.Store(true)
+	d.engine = failing
+
+	if deleted, err := d.DeleteSandbox(ctx, "acme", "run-1"); err == nil || deleted {
+		t.Fatalf("delete = %v %v, want the failed removal", deleted, err)
+	}
+	failing.removeFails.Store(false)
+	repair(t, d)
+	d.Wait()
+
+	assertRemoved(t, failing, reg, res.ID)
+}
+
 func TestSandboxThatNeverServesReportsItsState(t *testing.T) {
 	d, _, _ := newTestDriver(t, func(c *Config) { c.SandboxReadyWait = 50 * time.Millisecond })
 	host := boundHost(t, d)

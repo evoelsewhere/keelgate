@@ -38,6 +38,10 @@ type fakeEngine struct {
 	// quotaErr fails an EnsureVolume with a size, and volumeSizes holds the sizes the engine accepted.
 	quotaErr    error
 	volumeSizes map[string]int64
+	// startErr fails StartContainer.
+	startErr error
+	// external are containers the driver did not create, such as the control containers, by name.
+	external map[string]bool
 }
 
 type fakeContainer struct {
@@ -211,6 +215,9 @@ func (f *fakeEngine) find(id string) *fakeContainer {
 func (f *fakeEngine) StartContainer(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.startErr != nil {
+		return f.startErr
+	}
 	c := f.find(id)
 	if c == nil {
 		return ErrNotFound
@@ -247,6 +254,15 @@ func (f *fakeEngine) InspectContainer(_ context.Context, id string) (ContainerIn
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c := f.find(id)
+	if c == nil && f.external[id] {
+		info := ContainerInfo{ID: id, Name: id, Status: "running", Running: true, Addrs: map[string]netip.Addr{}}
+		for network, ends := range f.connected {
+			if ep, ok := ends[id]; ok {
+				info.Addrs[network] = ep.Addr
+			}
+		}
+		return info, nil
+	}
 	if c == nil {
 		return ContainerInfo{}, ErrNotFound
 	}

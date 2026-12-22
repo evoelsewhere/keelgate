@@ -143,7 +143,7 @@ func (d *Driver) provisionSandbox(ctx context.Context, req SandboxRequest) (Sand
 		if existing.OOMKilled && existing.Memory > 0 && req.Memory <= existing.Memory {
 			oom = &OutOfMemoryError{Limit: existing.Memory}
 		}
-		if err = d.removeSandbox(ctx, req.TenantID, req.RunID, existing); err != nil {
+		if _, err = d.removeSandbox(ctx, req.TenantID, req.RunID, existing); err != nil {
 			return SandboxResult{}, err
 		}
 	}
@@ -265,6 +265,9 @@ func (d *Driver) sandboxSpec(req SandboxRequest, hostName string) ContainerSpec 
 	}
 }
 
+// sandboxStopGrace is how long a sandbox gets to stop before it is killed.
+const sandboxStopGrace = 10 * time.Second
+
 // dirsRoot is where prepareDirs mounts a volume. The platform images hold this directory, owned by the unprivileged user,
 // and the engine gives a new volume the owner of the directory it is mounted over. Elsewhere the volume would belong to root.
 const dirsRoot = "/workspaces"
@@ -312,37 +315,32 @@ func (d *Driver) prepareDirs(ctx context.Context, req SandboxRequest, hostName s
 	return nil
 }
 
-// removeSandbox removes a sandbox container with its row and its volume.
-func (d *Driver) removeSandbox(ctx context.Context, tenantID, runID string, info ContainerInfo) error {
+// removeSandbox removes the run's sandbox: each of its rows with the row's container, and info's container when no row
+// names it. The volume goes with it. It reports whether there was anything to remove.
+func (d *Driver) removeSandbox(ctx context.Context, tenantID, runID string, info ContainerInfo) (bool, error) {
 	recs, err := d.reg.List(ctx, tenantID)
 	if err != nil {
-		return fmt.Errorf("list instances: %w", err)
+		return false, fmt.Errorf("list instances: %w", err)
 	}
+	removed, recorded := false, false
 	for _, r := range recs {
-		if r.Kind == KindSandbox && r.RunID == runID {
-			if stopErr := d.stopForRemoval(ctx, info); stopErr != nil {
-				return stopErr
-			}
-			d.removeWith(ctx, r, 10*time.Second)
-			return nil
+		if r.Kind != KindSandbox || r.RunID != runID {
+			continue
 		}
+		if err = d.removeNow(ctx, r, sandboxStopGrace); err != nil {
+			return false, fmt.Errorf("remove sandbox %s: %w", r.ID, err)
+		}
+		removed, recorded = true, recorded || r.ID == info.ID
+	}
+	if recorded || info.ID == "" {
+		return removed, nil
 	}
 	// A container without a row: remove it directly.
 	if err = d.engine.RemoveContainer(ctx, info.ID); err != nil && !errors.Is(err, ErrNotFound) {
-		return fmt.Errorf("remove sandbox %s: %w", info.ID, err)
+		return false, fmt.Errorf("remove sandbox %s: %w", info.ID, err)
 	}
 	d.dropVolumes(ctx, []string{SandboxVolume(runID)})
-	return nil
-}
-
-func (d *Driver) stopForRemoval(ctx context.Context, info ContainerInfo) error {
-	if !info.Running {
-		return nil
-	}
-	if err := d.engine.StopContainer(ctx, info.ID, 10*time.Second); err != nil && !errors.Is(err, ErrNotFound) {
-		return fmt.Errorf("stop sandbox %s: %w", info.ID, err)
-	}
-	return nil
+	return true, nil
 }
 
 // sandboxContainer finds the run's sandbox container, or reports there is none.
@@ -393,15 +391,15 @@ func (d *Driver) SandboxEnvironment(ctx context.Context, tenantID, runID string)
 	return info.Labels[LabelEnvironmentID], true, nil
 }
 
-// DeleteSandbox removes the run's sandbox, its row and its volume. It reports whether there was a sandbox.
+// DeleteSandbox removes the run's sandbox, its row and its volume, a row whose container is gone included. It reports
+// whether there was a sandbox, and fails when one could not be removed.
 func (d *Driver) DeleteSandbox(ctx context.Context, tenantID, runID string) (bool, error) {
 	info, found, err := d.sandboxContainer(ctx, tenantID, runID)
-	if err != nil || !found {
+	if err != nil {
 		return false, err
 	}
-	d.logger.Info(ctx, "deleting sandbox container", logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "instance", Value: info.ID})
-	if err = d.removeSandbox(ctx, tenantID, runID, info); err != nil {
-		return false, err
+	if found {
+		d.logger.Info(ctx, "deleting sandbox container", logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "instance", Value: info.ID})
 	}
-	return true, nil
+	return d.removeSandbox(ctx, tenantID, runID, info)
 }

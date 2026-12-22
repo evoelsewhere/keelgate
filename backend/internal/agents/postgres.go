@@ -1288,6 +1288,31 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, a
 	return reaped, nil
 }
 
+// EndedRunsWithSandbox returns the ended or deleted runs that still have a sandbox instance. One statement reads the
+// run's state and the instance, so a run that still lives, or was just resumed, is not among them.
+func (r *PostgresRepository) EndedRunsWithSandbox(ctx context.Context) ([]Run, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+runColumns+`
+		FROM runtime_instances i
+		JOIN runs r ON r.id = i.run_id AND r.tenant_id = i.tenant_id
+		JOIN agent_types at ON at.id = r.agent_type_id
+		WHERE i.kind = 'sandbox' AND i.state <> 'lost'
+		  AND (r.deleted_at IS NOT NULL OR r.state NOT IN (`+occupancySQLList()+`))`)
+	if err != nil {
+		return nil, fmt.Errorf("query ended runs with a sandbox: %w", err)
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		run, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *run)
+	}
+	return out, rows.Err()
+}
+
 // EndRunsWithoutInstance ends the runs of instances that no longer exist. An instance's row is deleted only once its
 // container has stopped, so no session-manager is left to end them. A starting run is the scheduler's.
 func (r *PostgresRepository) EndRunsWithoutInstance(ctx context.Context, gone ...string) ([]Run, error) {

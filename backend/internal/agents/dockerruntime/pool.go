@@ -104,11 +104,11 @@ func (d *Driver) launchPoolInstance(ctx context.Context, tenantID string) (Recor
 		return Record{}, err
 	}
 	if err = d.waitReady(ctx, rec, d.cfg.SessionManager.Port, d.cfg.poolReadyWait()); err != nil {
-		d.removeNow(ctx, rec)
+		_ = d.removeNow(ctx, rec, 0)
 		return Record{}, fmt.Errorf("pool instance %s: %w", rec.ID, err)
 	}
 	if err = d.reg.SetState(ctx, rec.ID, StateReady); err != nil {
-		d.removeNow(ctx, rec)
+		_ = d.removeNow(ctx, rec, 0)
 		return Record{}, fmt.Errorf("mark pool instance ready: %w", err)
 	}
 	rec.State = StateReady
@@ -224,7 +224,8 @@ func (d *Driver) reclaimPool(ctx context.Context, p launchPlan) bool {
 		}
 		d.logger.Info(ctx, "removing an idle pool instance to free host memory", fieldInstance(r.ID),
 			logging.Field{Key: "tenant_id", Value: r.TenantID}, logging.Field{Key: "for", Value: string(p.kind)})
-		d.removeNow(ctx, r)
+		// A failed removal leaves the memory held, which the budget check sees.
+		_ = d.removeNow(ctx, r, 0)
 	}
 	return d.checkBudget(ctx, p.spec.Memory) == nil
 }
@@ -605,23 +606,41 @@ func (d *Driver) RemoveAgent(ctx context.Context, tenantID, agentTypeID string) 
 	return nil
 }
 
-// removeAsync marks the instance draining and stops and removes it in the background.
+// removeAsync marks the instance draining and stops and removes it in the background. An instance whose removal already
+// runs is not removed twice; a shorter grace only stops it sooner.
 func (d *Driver) removeAsync(ctx context.Context, rec Record, grace time.Duration) {
-	if err := d.reg.SetState(ctx, rec.ID, StateDraining); err != nil && !errors.Is(err, ErrNoRecord) {
-		d.logger.Warn(ctx, "mark instance draining failed", logging.Field{Key: "instance", Value: rec.ID}, logging.Field{Key: "error", Value: err.Error()})
+	if !d.startRemoval(rec.ID, grace) {
+		d.shortenDrain(ctx, rec.ID, grace)
+		return
 	}
+	d.markDraining(ctx, rec)
 	// The scaler calls this inside the transaction that holds the agent's lock, and the removal ends after it. A row left
 	// behind would keep naming the agent for an address the engine gives to the next container.
 	ctx = storage.Detach(ctx)
-	d.bg.Go(func() { d.removeWith(ctx, rec, grace) })
+	d.bg.Go(func() { d.endRemoval(rec.ID, d.removeWith(ctx, rec, grace)) })
 }
 
-// removeNow removes the instance and waits.
-func (d *Driver) removeNow(ctx context.Context, rec Record) {
-	d.removeWith(context.WithoutCancel(ctx), rec, 0)
+// removeNow removes the instance and waits. It fails with errRemovalRunning when a removal of it already runs.
+func (d *Driver) removeNow(ctx context.Context, rec Record, grace time.Duration) error {
+	if !d.startRemoval(rec.ID, grace) {
+		return fmt.Errorf("%w: %s", errRemovalRunning, rec.ID)
+	}
+	ctx = context.WithoutCancel(ctx)
+	d.markDraining(ctx, rec)
+	err := d.removeWith(ctx, rec, grace)
+	d.endRemoval(rec.ID, err)
+	return err
 }
 
-func (d *Driver) removeWith(ctx context.Context, rec Record, grace time.Duration) {
+// markDraining records the decision to remove the instance. A draining row leaves the pool count, and Repair retries it.
+func (d *Driver) markDraining(ctx context.Context, rec Record) {
+	if err := d.reg.SetState(ctx, rec.ID, StateDraining); err != nil && !errors.Is(err, ErrNoRecord) {
+		d.logger.Warn(ctx, "mark instance draining failed", logging.Field{Key: "instance", Value: rec.ID}, logging.Field{Key: "error", Value: err.Error()})
+	}
+}
+
+// removeWith stops and removes the instance, its volume and its row.
+func (d *Driver) removeWith(ctx context.Context, rec Record, grace time.Duration) error {
 	ctx, span := tracer.Start(observability.WithTenant(ctx, rec.TenantID), "dockerruntime.Driver.remove")
 	defer span.End()
 
@@ -631,7 +650,7 @@ func (d *Driver) removeWith(ctx context.Context, rec Record, grace time.Duration
 	case err != nil:
 		observability.RecordFailure(span, err, errSpanRemove)
 		d.logger.Warn(ctx, "inspect instance before removal failed", logging.Field{Key: "instance", Value: rec.ID}, logging.Field{Key: "error", Value: err.Error()})
-		return
+		return fmt.Errorf("inspect %s: %w", rec.ID, err)
 	default:
 		if info.Running {
 			if stopErr := d.engine.StopContainer(ctx, rec.ID, grace); stopErr != nil && !errors.Is(stopErr, ErrNotFound) {
@@ -641,21 +660,20 @@ func (d *Driver) removeWith(ctx context.Context, rec Record, grace time.Duration
 		if rmErr := d.engine.RemoveContainer(ctx, rec.ID); rmErr != nil && !errors.Is(rmErr, ErrNotFound) {
 			observability.RecordFailure(span, rmErr, errSpanRemove)
 			d.logger.Warn(ctx, "remove instance failed", logging.Field{Key: "instance", Value: rec.ID}, logging.Field{Key: "error", Value: rmErr.Error()})
-			return
+			return fmt.Errorf("remove %s: %w", rec.ID, rmErr)
 		}
 	}
-	if info.Name != "" {
-		switch rec.Kind {
-		case KindSandbox:
-			d.dropVolumes(ctx, []string{SandboxVolume(rec.RunID)})
-		default:
-			d.dropVolumes(ctx, []string{workspaceVolume(info.Name)})
-		}
+	// A sandbox's volume is named after its run, a session-manager's after its container, which may be gone already.
+	switch {
+	case rec.Kind == KindSandbox:
+		d.dropVolumes(ctx, []string{SandboxVolume(rec.RunID)})
+	case info.Name != "":
+		d.dropVolumes(ctx, []string{workspaceVolume(info.Name)})
 	}
 	if delErr := d.reg.Delete(ctx, rec.ID); delErr != nil {
 		observability.RecordFailure(span, delErr, errSpanRemove)
 		d.logger.Warn(ctx, "delete instance row failed", logging.Field{Key: "instance", Value: rec.ID}, logging.Field{Key: "error", Value: delErr.Error()})
-		return
+		return fmt.Errorf("delete the row of %s: %w", rec.ID, delErr)
 	}
 	d.mu.Lock()
 	delete(d.busy, rec.ID)
@@ -663,6 +681,7 @@ func (d *Driver) removeWith(ctx context.Context, rec Record, grace time.Duration
 	d.mu.Unlock()
 	d.logger.Info(ctx, "runtime instance removed",
 		logging.Field{Key: "instance", Value: rec.ID}, logging.Field{Key: "kind", Value: string(rec.Kind)})
+	return nil
 }
 
 // removeOrphan removes a container the registry does not know, such as one left by a crash between its creation

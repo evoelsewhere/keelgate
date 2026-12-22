@@ -94,6 +94,7 @@ type runtimeDriver interface {
 	Shrink(ctx context.Context, id string) error
 	Grow(ctx context.Context, id string) error
 	SizePool(ctx context.Context, tenantID string, waits int32) error
+	Repair(ctx context.Context) error
 	Addr(ctx context.Context, id string) (dockerruntime.Record, error)
 	LiveInstance(ctx context.Context, tenantID, agentTypeID string, notReadyLimit time.Duration) (bool, error)
 	ProvisionSandbox(ctx context.Context, req dockerruntime.SandboxRequest) (dockerruntime.SandboxResult, error)
@@ -276,6 +277,9 @@ func (p *RuntimeProvisioner) Grow(ctx context.Context, id string) error {
 func (p *RuntimeProvisioner) SizePool(ctx context.Context, tenantID string, waits int32) error {
 	return p.driver.SizePool(ctx, tenantID, waits)
 }
+
+// Repair retries failed removals and attaches missing control containers.
+func (p *RuntimeProvisioner) Repair(ctx context.Context) error { return p.driver.Repair(ctx) }
 
 // LiveInstance reports whether the agent has an instance coming up or ready, or whether the tenant pool has one a bind can
 // take. An instance that keeps failing to serve is not coming up.

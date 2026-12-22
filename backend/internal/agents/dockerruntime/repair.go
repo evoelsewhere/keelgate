@@ -1,0 +1,153 @@
+package dockerruntime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
+)
+
+// errRemovalRunning reports an instance whose removal another call of this process works on.
+var errRemovalRunning = errors.New("the instance is already being removed")
+
+// removal is the removal of one instance that this process decided on. It is kept after a failure, so the retry gives the
+// instance the same grace.
+type removal struct {
+	grace   time.Duration
+	running bool
+}
+
+// startRemoval marks the instance as being removed with grace. It reports false when a removal of it already runs.
+func (d *Driver) startRemoval(id string, grace time.Duration) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.removals[id].running {
+		return false
+	}
+	d.removals[id] = removal{grace: grace, running: true}
+	return true
+}
+
+// endRemoval forgets a removal that succeeded and leaves a failed one for the next Repair.
+func (d *Driver) endRemoval(id string, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err == nil {
+		delete(d.removals, id)
+		return
+	}
+	r := d.removals[id]
+	r.running = false
+	d.removals[id] = r
+}
+
+// shortenDrain stops an instance whose removal runs with a longer grace, such as the drain of an agent that is then
+// deleted. The running removal still removes it.
+func (d *Driver) shortenDrain(ctx context.Context, id string, grace time.Duration) {
+	d.mu.Lock()
+	r := d.removals[id]
+	shorter := r.running && grace < r.grace
+	if shorter {
+		r.grace = grace
+		d.removals[id] = r
+	}
+	d.mu.Unlock()
+	if !shorter {
+		return
+	}
+	ctx = storage.Detach(ctx)
+	d.bg.Go(func() {
+		if err := d.engine.StopContainer(ctx, id, grace); err != nil && !errors.Is(err, ErrNotFound) {
+			d.logger.Warn(ctx, "shorten the drain of an instance failed", fieldInstance(id), logging.Field{Key: "error", Value: err.Error()})
+		}
+	})
+}
+
+// Repair finishes what an engine that failed for a while left undone. It removes every draining instance that no removal
+// works on, and attaches the control containers a tenant network misses, such as a recreated proxy. The scaler calls it
+// on each pass.
+func (d *Driver) Repair(ctx context.Context) error {
+	return errors.Join(d.retryRemovals(ctx), d.attachMissing(ctx))
+}
+
+// retryRemovals starts the removal of every draining instance that no removal works on.
+func (d *Driver) retryRemovals(ctx context.Context) error {
+	recs, err := d.reg.ListAll(ctx)
+	if err != nil {
+		return fmt.Errorf("list instances: %w", err)
+	}
+	for _, r := range recs {
+		if r.State != StateDraining {
+			continue
+		}
+		d.mu.Lock()
+		last, decided := d.removals[r.ID]
+		d.mu.Unlock()
+		if last.running {
+			continue
+		}
+		// A removal that ended since the listing deleted the row.
+		if now, getErr := d.reg.Get(ctx, r.ID); getErr != nil || now.State != StateDraining {
+			continue
+		}
+		grace := d.cfg.DeleteGrace
+		if decided {
+			grace = last.grace
+		}
+		d.removeAsync(ctx, r, grace)
+	}
+	return nil
+}
+
+// attachMissing attaches each control container to the tenant networks it is not on. It takes one inspect per control
+// container, whatever the number of tenants. A control container that does not exist is logged and left out.
+func (d *Driver) attachMissing(ctx context.Context) error {
+	// Held so no network is attached while RemoveTenant detaches it.
+	d.netMu.Lock()
+	defer d.netMu.Unlock()
+	nets, err := d.engine.ListNetworks(ctx, map[string]string{LabelManaged: "true"})
+	if err != nil {
+		return fmt.Errorf("list tenant networks: %w", err)
+	}
+	nets = slices.DeleteFunc(nets, func(n Network) bool {
+		tenant := n.Labels[LabelTenant]
+		return tenant == "" || n.Name != d.NetworkName(tenant)
+	})
+	if len(nets) == 0 {
+		return nil
+	}
+	slices.SortFunc(nets, func(a, b Network) int { return strings.Compare(a.Name, b.Name) })
+	var errs []error
+	for _, a := range d.cfg.Control {
+		if a.Container == "" {
+			continue
+		}
+		info, err := d.engine.InspectContainer(ctx, a.Container)
+		if errors.Is(err, ErrNotFound) {
+			d.logger.Warn(ctx, "a control container is missing; the tenant networks cannot attach it",
+				logging.Field{Key: "container", Value: a.Container})
+			continue
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("inspect %s: %w", a.Container, err))
+			continue
+		}
+		for _, n := range nets {
+			if _, attached := info.Addrs[n.Name]; attached {
+				continue
+			}
+			if err := d.attach(ctx, n, a); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			d.logger.Info(ctx, "attached a control container to a tenant network",
+				logging.Field{Key: "container", Value: a.Container}, logging.Field{Key: "network", Value: n.Name})
+		}
+	}
+	return errors.Join(errs...)
+}

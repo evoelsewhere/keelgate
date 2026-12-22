@@ -66,6 +66,8 @@ type Driver struct {
 	waits    map[string]int32
 	filling  map[string]bool
 	readyAt  map[string]time.Time
+	// removals holds the instances this process decided to remove and has not removed, by id.
+	removals map[string]removal
 	// pulls holds the background pulls that wait or run, by image reference.
 	pulls map[string]*pull
 	// pullSlot holds a value while a background pull runs, so they run one after the other.
@@ -93,7 +95,7 @@ func New(engine Engine, reg Registry, cfg Config, logger logging.Logger) (*Drive
 		engine: engine, reg: reg, cfg: cfg, logger: logger, probe: dialProbe,
 		nets: map[string]Network{}, locks: map[string]*sync.Mutex{}, busy: map[string]bool{},
 		waits: map[string]int32{}, filling: map[string]bool{}, readyAt: map[string]time.Time{},
-		pulls: map[string]*pull{}, pullSlot: make(chan struct{}, 1),
+		pulls: map[string]*pull{}, pullSlot: make(chan struct{}, 1), removals: map[string]removal{},
 	}, nil
 }
 
@@ -209,7 +211,8 @@ func (d *Driver) launch(ctx context.Context, p launchPlan) (Record, error) {
 			return Record{}, fmt.Errorf("record instance: %w", insertErr)
 		}
 		if startErr := d.engine.StartContainer(ctx, id); startErr != nil {
-			d.discard(ctx, rec, p.volumes)
+			// A failed removal stays in the registry as draining, and Repair retries it.
+			_ = d.removeNow(ctx, rec, 0)
 			observability.RecordFailure(span, startErr, errSpanLaunch)
 			return Record{}, fmt.Errorf("start container: %w", startErr)
 		}
@@ -285,14 +288,6 @@ func (d *Driver) memoryInUse(ctx context.Context) (int64, error) {
 func (d *Driver) MemoryInUse(ctx context.Context) (used, budget int64, err error) {
 	used, err = d.memoryInUse(ctx)
 	return used, d.cfg.HostMemoryBudget, err
-}
-
-// discard removes a container that did not start, its row and its volumes.
-func (d *Driver) discard(ctx context.Context, rec Record, volumes []string) {
-	ctx = context.WithoutCancel(ctx)
-	_ = d.engine.RemoveContainer(ctx, rec.ID)
-	_ = d.reg.Delete(ctx, rec.ID)
-	d.dropVolumes(ctx, volumes)
 }
 
 func (d *Driver) dropVolumes(ctx context.Context, volumes []string) {

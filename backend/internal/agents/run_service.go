@@ -1539,7 +1539,8 @@ func isRetryableSessionError(err error) bool {
 }
 
 // StartReaper periodically ends the runs nothing else will end: stuck in starting or active, never queued, idle past
-// any idle timeout, or without their agent container. It returns when ctx is canceled.
+// any idle timeout, or without their agent container. It also removes the sandboxes ended runs left behind. It returns
+// when ctx is canceled.
 func (s *RunService) StartReaper(ctx context.Context) {
 	staleDuration := s.cfg.StaleRunTimeout
 	if staleDuration <= 0 {
@@ -1568,6 +1569,7 @@ func (s *RunService) StartReaper(ctx context.Context) {
 				s.logger.Error(ctx, "ending the runs of lost instances failed", logging.Field{Key: "error", Value: err.Error()})
 			}
 		case <-ticker.C:
+			s.sweepSandboxes(ctx)
 			reaped, err := s.repo.ReapStaleRuns(withFailureCode(ctx, events.RunErrorStalled), staleDuration, silence, idleLimit)
 			if err != nil {
 				s.logger.Error(ctx, "stale run reaper failed", logging.Field{Key: "error", Value: err.Error()})
@@ -1577,6 +1579,19 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			s.settleReaped(ctx, "reaped stale runs", reaped, events.RunErrorStalled, fmt.Sprintf(
 				"The run recorded no events for at least %d minutes and was ended by the platform.", int(min(silence, staleDuration).Minutes())))
 		}
+	}
+}
+
+// sweepSandboxes removes the sandbox of every ended run that still has one: one created after its run ended, or one
+// whose removal failed. A removal that fails again waits for the next sweep.
+func (s *RunService) sweepSandboxes(ctx context.Context) {
+	runs, err := s.repo.EndedRunsWithSandbox(ctx)
+	if err != nil {
+		s.logger.Error(ctx, "listing the sandboxes of ended runs failed", logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	for i := range runs {
+		s.deprovisionSandbox(ctx, &runs[i])
 	}
 }
 

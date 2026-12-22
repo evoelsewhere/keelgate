@@ -1,6 +1,6 @@
 # Docker Runtime
 
-**Status:** Accepted (Amended 2026-12-15)
+**Status:** Accepted (Amended 2026-12-22)
 **Date:** 2026-12-15
 **Deciders:** evoelsewhere
 **Technical Story:** [Docker Runtime PRD](../prd/docker-runtime.md). Supersedes [kubernetes-only-local-development](2026-07-10-kubernetes-only-local-development.md), [service-mesh-and-network-enforcement-infrastructure](2026-03-05-service-mesh-and-network-enforcement-infrastructure.md), [spiffe-spire-workload-attestation](2026-03-05-spiffe-spire-workload-attestation.md), [dynamic-spiffe-identity-grants-and-tenant-isolation](2026-03-17-dynamic-spiffe-identity-grants-and-tenant-isolation.md), [envoy-ext-proc-sidecar-token-injection](2026-03-21-envoy-ext-proc-sidecar-token-injection.md), [helm-chart-distribution-and-gitops-repository-structure](2026-03-31-helm-chart-distribution-and-gitops-repository-structure.md), [install-and-distribution-model](2026-09-04-install-and-distribution-model.md) and [sandbox-workspace-mount](2026-10-08-sandbox-workspace-mount.md).
@@ -515,6 +515,19 @@ The first runs on a real engine, from sign-in to a finished run with a sandbox, 
 4. **Pool template (Decision 6).** A pool container carries a hash of the image and the settings it was created from. After an upgrade or a configuration change the runtime replaces idle pool containers, and drains bound ones as their runs end. On a host with no memory to spare, a replacement waits for its predecessor to go.
 5. **Memory for sandboxes (Decision 6).** Idle pool containers count towards the host budget. When a sandbox does not fit, the runtime removes idle pool containers first, and only when that frees enough. The pool fills again when memory returns.
 6. **Schema and names (Migration path).** No installation exists, so the columns and names that only Kubernetes or an older release needed are removed from the migrations that created them, with no expand and contract step. A run stores `instance_id` in place of `pod_name` and `pod_ordinal`, an agent stores only `max_concurrent_runs`, and a declared item has the source `declared` in place of `crd`. An integration endpoint must be an https URL to a public host name, since a tenant network has no Services to name.
+
+---
+
+## Amendment 3 (2026-12-22): Cleanup is retried while the control plane runs
+
+The runtime repaired leftovers only at startup. A removal that failed or came too early left a container behind until `keelgate-agents` restarted, and a recreated proxy stayed off every tenant network. Four repairs now run while it serves. The decisions stand.
+
+1. **Sandboxes of ended runs (Decision 1).** The reaper removes, each minute, the sandbox of every run that ended or was deleted and still has a registry row. One query reads the run's state and the row together, so a live run is never among them. This covers a sandbox that appeared after its run ended and a removal that failed. A removal that fails is reported and keeps its row for the next sweep, and a row whose container is gone is removed.
+2. **Failed removals (Decision 3).** A `draining` row is a removal that was decided. On each scaler pass the runtime removes every draining instance that no removal works on, with the grace the removal was decided with, or the delete grace after a restart. One instance is never removed twice at once. A shorter grace for a running removal only stops the container sooner.
+3. **Pool instances that never start (Decision 6).** A pool instance that fails to start is marked draining before it is removed, so it leaves the pool count even when the removal fails.
+4. **Control containers (Decision 2).** On each scaler pass the runtime inspects `keelgate-agents` and the proxy, and attaches each to the tenant networks it is not on, at its fixed address and aliases.
+
+The retries live in the one `keelgate-agents` process of the bundle. A second replica would not know which removals the first is working on.
 
 ---
 

@@ -1276,6 +1276,7 @@ func newTestServiceWithReaper(t *testing.T) (*testServiceFacade, *mockRepository
 		},
 		logger,
 	)
+	repo.sandboxRows = rt.sandboxRuns
 	runSvc, err := NewRunService(
 		repo, repo, sm, rt, NewPubSub(), authz, repo, rt, rt, rt, repo, repo,
 		RunServiceConfig{
@@ -1455,6 +1456,85 @@ func TestStartReaper_LeavesIdleRunInsideItsLimit(t *testing.T) {
 	defer repo.mu.Unlock()
 	if got := repo.runs[idle.ID].State; got != RunStateIdle {
 		t.Errorf("run state = %s, want idle", got)
+	}
+}
+
+// sandboxLateRuntime ends the run while its sandbox is being created, so the cleanup at its end finds none.
+type sandboxLateRuntime struct {
+	*mockRuntime
+	end func()
+}
+
+func (l *sandboxLateRuntime) ProvisionSandbox(ctx context.Context, run Run, slug string, spec SandboxSpec) (Sandbox, error) {
+	l.end()
+	return l.mockRuntime.ProvisionSandbox(ctx, run, slug, spec)
+}
+
+// runReaperUntil runs the reaper until check holds.
+func runReaperUntil(t *testing.T, svc *testServiceFacade, check func() bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		svc.StartReaper(ctx)
+	}()
+	waitFor(t, time.Second, check)
+	cancel()
+	<-done
+}
+
+func TestStartReaper_RemovesTheSandboxOfARunThatEndedWhileItStarted(t *testing.T) {
+	svc, repo, rt, _ := newTestServiceWithReaper(t)
+	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive})
+	svc.run.runtime = &sandboxLateRuntime{mockRuntime: rt, end: func() {
+		if err := svc.run.Transition(context.Background(), "run-1", RunStateActive, RunStateCompleted); err != nil {
+			t.Error(err)
+		}
+	}}
+	if _, err := svc.run.ProvisionSandbox(context.Background(), "run-1", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := rt.sandboxRuns(); !slices.Equal(got, []string{"run-1"}) {
+		t.Fatalf("sandboxes = %v, want the one created after the run ended", got)
+	}
+
+	runReaperUntil(t, svc, func() bool { return len(rt.sandboxRuns()) == 0 })
+}
+
+func TestStartReaper_RetriesAFailedSandboxRemoval(t *testing.T) {
+	svc, repo, rt, _ := newTestServiceWithReaper(t)
+	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive})
+	rt.setSandbox("run-1", true)
+	rt.deleteSandboxErr = errors.New("docker: context canceled")
+	if err := svc.run.Transition(context.Background(), "run-1", RunStateActive, RunStateCompleted); err != nil {
+		t.Fatal(err)
+	}
+	rt.deleteSandboxErr = nil
+
+	runReaperUntil(t, svc, func() bool { return len(rt.sandboxRuns()) == 0 })
+}
+
+// A run that waits for a message, or was just resumed, keeps its sandbox.
+func TestStartReaper_KeepsTheSandboxOfALiveRun(t *testing.T) {
+	svc, repo, rt, _ := newTestServiceWithReaper(t)
+	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+	for id, state := range map[string]RunState{"idle": RunStateIdle, "active": RunStateActive, "ended": RunStateCompleted} {
+		seedRun(t, repo, Run{ID: id, TenantID: "t-1", AgentTypeID: at.ID, State: state})
+		rt.setSandbox(id, true)
+	}
+	// The idle run is resumed before the sweep.
+	if err := svc.run.Transition(context.Background(), "idle", RunStateIdle, RunStateActive); err != nil {
+		t.Fatal(err)
+	}
+
+	runReaperUntil(t, svc, func() bool { return !slices.Contains(rt.sandboxRuns(), "ended") })
+
+	if got := rt.sandboxRuns(); !slices.Equal(got, []string{"active", "idle"}) {
+		t.Errorf("sandboxes = %v, want those of the live runs", got)
 	}
 }
 

@@ -126,7 +126,8 @@ func (d *Driver) RemoveTenant(ctx context.Context, tenantID string) error {
 		}
 	}
 	for _, r := range recs {
-		d.removeNow(ctx, r)
+		// A failure leaves the instance attached, and the network removal below refuses.
+		_ = d.removeNow(ctx, r, 0)
 	}
 
 	d.netMu.Lock()
@@ -171,10 +172,18 @@ func (d *Driver) attachControl(ctx context.Context, net Network) error {
 		if a.Container == "" {
 			continue
 		}
-		ep := Endpoint{Addr: hostAddr(net.Subnet, a.Host), Aliases: slices.Clone(a.Aliases)}
-		if err := d.engine.ConnectNetwork(ctx, net.Name, a.Container, ep); err != nil {
-			return fmt.Errorf("attach %s to %s: %w", a.Container, net.Name, err)
+		if err := d.attach(ctx, net, a); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// attach attaches one control container to the network at its fixed address.
+func (d *Driver) attach(ctx context.Context, net Network, a ControlAttachment) error {
+	ep := Endpoint{Addr: hostAddr(net.Subnet, a.Host), Aliases: slices.Clone(a.Aliases)}
+	if err := d.engine.ConnectNetwork(ctx, net.Name, a.Container, ep); err != nil {
+		return fmt.Errorf("attach %s to %s: %w", a.Container, net.Name, err)
 	}
 	return nil
 }

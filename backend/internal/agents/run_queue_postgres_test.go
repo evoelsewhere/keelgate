@@ -286,6 +286,60 @@ func TestPostgres_ReapStalePendingRun(t *testing.T) {
 // reapIdleLimit is the idle limit the reaper runs with at its default stale window.
 const reapIdleLimit = maxIdleTimeoutSecs*time.Second + 30*time.Minute
 
+// The sweep removes the sandboxes of ended and deleted runs, and of no run that still lives.
+func TestPostgres_EndedRunsWithSandbox(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	other, otherTenant := testRunRepo(t)
+	ctx := context.Background()
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	otherAt := seedRunAgentType(t, other, otherTenant, IdentityModeAutonomous)
+	t.Cleanup(func() {
+		_, _ = r.pool.Exec(ctx, `DELETE FROM runtime_instances WHERE tenant_id = ANY($1)`, []string{tenant, otherTenant})
+	})
+	prefix, addr := uuid.NewString(), 0
+	sandbox := func(tenantID, runID, state string) {
+		addr++
+		if _, err := r.pool.Exec(ctx, `INSERT INTO runtime_instances (id, tenant_id, kind, run_id, addr, state) VALUES ($1, $2, 'sandbox', $3, $4, $5)`,
+			fmt.Sprintf("%s-%d", prefix, addr), tenantID, runID, fmt.Sprintf("172.30.8.%d", addr), state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk := func(tenantID, agentTypeID string, state RunState, deleted bool, row string) string {
+		id := queueRun(t, r, tenantID, agentTypeID, time.Now(), nil)
+		ageRun(t, r, id, state, 0)
+		if deleted {
+			if _, err := r.pool.Exec(ctx, `UPDATE runs SET deleted_at = now() WHERE id = $1`, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sandbox(tenantID, id, row)
+		return id
+	}
+	ended := mk(tenant, at.ID, RunStateCompleted, false, "ready")
+	failed := mk(tenant, at.ID, RunStateFailed, false, "creating")
+	deleted := mk(tenant, at.ID, RunStateTerminated, true, "draining")
+	elsewhere := mk(otherTenant, otherAt.ID, RunStateCompleted, false, "ready")
+	mk(tenant, at.ID, RunStateIdle, false, "ready")
+	mk(tenant, at.ID, RunStateActive, false, "ready")
+	mk(tenant, at.ID, RunStateCompleted, false, "lost")
+	// A row of another tenant that names a run is not that run's sandbox.
+	foreign := queueRun(t, r, tenant, at.ID, time.Now(), nil)
+	ageRun(t, r, foreign, RunStateCompleted, 0)
+	sandbox(otherTenant, foreign, "ready")
+
+	runs, err := r.EndedRunsWithSandbox(ctx)
+	if err != nil {
+		t.Fatalf("EndedRunsWithSandbox: %v", err)
+	}
+	got := runIDs(slices.DeleteFunc(runs, func(run Run) bool { return run.TenantID != tenant && run.TenantID != otherTenant }))
+	want := []string{ended, failed, deleted, elsewhere}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("runs = %v, want %v", got, want)
+	}
+}
+
 // ageRun moves a run into state with its last change age ago.
 func ageRun(t *testing.T, r *PostgresRepository, id string, state RunState, age time.Duration) {
 	t.Helper()

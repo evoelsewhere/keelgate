@@ -99,6 +99,9 @@ type RunRepository interface {
 	// An active run is ended after activeSilence with no events instead; zero, or a value
 	// above staleDuration, means staleDuration.
 	ReapStaleRuns(ctx context.Context, staleDuration, activeSilence, idleLimit time.Duration) ([]Run, error)
+	// EndedRunsWithSandbox returns the runs, of every tenant, that ended or were deleted and still have a sandbox
+	// instance the registry has not marked lost.
+	EndedRunsWithSandbox(ctx context.Context) ([]Run, error)
 	// EndRunsWithoutInstance ends the active, idle and completing runs whose instance is in gone, has no
 	// registry row or is lost: active → failed, idle and completing → completed. It returns them in their new state.
 	EndRunsWithoutInstance(ctx context.Context, gone ...string) ([]Run, error)

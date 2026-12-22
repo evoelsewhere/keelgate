@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"sync"
@@ -80,6 +81,9 @@ type mockRepository struct {
 	appendRunMessageErr error
 
 	outcomesScope RunScope
+
+	// sandboxRows lists the runs with a sandbox row, which the registry holds in Postgres.
+	sandboxRows func() []string
 
 	// Run stats: the canned result and the arguments the service passed.
 	statsResult  RunStats
@@ -831,6 +835,23 @@ func (m *mockRepository) AppendRunEvent(_ context.Context, e RunEvent) (int64, e
 	return e.SequenceNo, nil
 }
 
+// EndedRunsWithSandbox mirrors the Postgres query: ended or deleted runs that still have a sandbox row.
+func (m *mockRepository) EndedRunsWithSandbox(context.Context) ([]Run, error) {
+	if m.sandboxRows == nil {
+		return nil, nil
+	}
+	rows := m.sandboxRows()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Run
+	for _, id := range rows {
+		if r, ok := m.runs[id]; ok && (r.State.Terminal() || r.DeletedAt != nil) {
+			out = append(out, *r)
+		}
+	}
+	return out, nil
+}
+
 func (m *mockRepository) ListRunEvents(_ context.Context, runID string, afterSeqNo int64) ([]RunEvent, error) {
 	if m.listRunEventsErr != nil {
 		return nil, m.listRunEventsErr
@@ -949,6 +970,8 @@ type mockRuntime struct {
 	imageLookups        int
 	provisionSandboxErr error
 	deleteSandboxErr    error
+	// sandboxes are the runs whose sandbox container exists.
+	sandboxes map[string]bool
 }
 
 func (m *mockRuntime) ProvisionAgentType(_ context.Context, at AgentType) error {
@@ -1067,13 +1090,14 @@ func (m *mockRuntime) LiveInstance(_ context.Context, _ AgentType, _ time.Durati
 	return m.live, m.liveErr
 }
 
-func (m *mockRuntime) ProvisionSandbox(_ context.Context, _ Run, _ string, spec SandboxSpec) (Sandbox, error) {
+func (m *mockRuntime) ProvisionSandbox(_ context.Context, run Run, _ string, spec SandboxSpec) (Sandbox, error) {
 	m.provisionKubeClusters = spec.KubeClusters
 	m.provisionSpec = spec
 	m.provisionSandboxCalls++
 	if m.provisionSandboxErr != nil {
 		return Sandbox{}, m.provisionSandboxErr
 	}
+	m.setSandbox(run.ID, true)
 	ep := m.sandboxEndpoint
 	if ep == "" {
 		ep = "10.0.0.1:50051"
@@ -1119,6 +1143,26 @@ func (m *mockRuntime) LookupSandbox(_ context.Context, _, _ string) (Sandbox, bo
 	return m.lookupSandbox, m.lookupFound, nil
 }
 
+func (m *mockRuntime) setSandbox(runID string, exists bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sandboxes == nil {
+		m.sandboxes = map[string]bool{}
+	}
+	if exists {
+		m.sandboxes[runID] = true
+		return
+	}
+	delete(m.sandboxes, runID)
+}
+
+// sandboxRuns lists the runs whose sandbox container exists.
+func (m *mockRuntime) sandboxRuns() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Sorted(maps.Keys(m.sandboxes))
+}
+
 func (m *mockRuntime) SandboxEnvironment(_ context.Context, _, _ string) (string, bool, error) {
 	return m.sandboxEnv, m.sandboxLive, nil
 }
@@ -1127,6 +1171,7 @@ func (m *mockRuntime) DeleteSandbox(_ context.Context, runID, _ string) (bool, e
 	if m.deleteSandboxErr != nil {
 		return false, m.deleteSandboxErr
 	}
+	m.setSandbox(runID, false)
 	m.mu.Lock()
 	m.deletedSandboxes = append(m.deletedSandboxes, runID)
 	m.mu.Unlock()

@@ -64,6 +64,7 @@ func (f *fakeDriver) SizePool(_ context.Context, tenant string, waits int32) err
 	f.sized = [2]any{tenant, waits}
 	return nil
 }
+func (f *fakeDriver) Repair(context.Context) error { return nil }
 func (f *fakeDriver) Addr(context.Context, string) (dockerruntime.Record, error) {
 	return f.addr, f.addrErr
 }

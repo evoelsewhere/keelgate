@@ -230,6 +230,16 @@ type scalerFake struct {
 	state AgentTypeState
 	// sized records the waits each SizePool call set, by tenant ID.
 	sized map[string]int32
+	// repairs counts Repair calls, and repairErr fails them.
+	repairs   int
+	repairErr error
+}
+
+func (f *scalerFake) Repair(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.repairs++
+	return f.repairErr
 }
 
 func (f *scalerFake) mustHold(call string) {
@@ -453,6 +463,21 @@ func TestScalerForgetsGoneInstances(t *testing.T) {
 	s.pass(context.Background())
 	if _, ok := s.stalled.Load("gone"); ok {
 		t.Error("the stall count of an agent that is gone was kept")
+	}
+}
+
+// Each pass repairs the runtime first, and a failed repair does not stop the scaling.
+func TestScalerPassRepairsTheRuntimeAndStillScales(t *testing.T) {
+	f := &scalerFake{t: t, insts: scaleTestInstances(readyInstances(5)), memory: fullInstance, agents: []AgentType{scaleTestAgent},
+		repairErr: errors.New("list tenant networks: connection refused")}
+
+	newTestScaler(f).pass(context.Background())
+
+	if f.repairs != 1 {
+		t.Errorf("repairs = %d, want 1", f.repairs)
+	}
+	if !slices.Equal(f.deleted, []string{"inst-4"}) {
+		t.Errorf("deleted %v, want the empty instance removed", f.deleted)
 	}
 }
 
