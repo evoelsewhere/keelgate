@@ -1,20 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { Stack } from '@keelgate/hades';
 import { TenantPicker } from './tenant-picker';
 
-/** The sign-in picker, in the sign-in card, shown when the person's claims match several tenants. */
+/** The tenant choice, shown when the person's claims match several tenants. */
 const meta: Meta<typeof TenantPicker> = {
   title: 'Pages/Sign-in/Tenant picker',
   component: TenantPicker,
   parameters: { layout: 'fullscreen' },
   args: { onPick: () => undefined },
-  decorators: [
-    (Story) => (
-      <Stack align="center" justify="center" minHeight="screen" padding="comfortable">
-        <Story />
-      </Stack>
-    ),
-  ],
 };
 
 export default meta;

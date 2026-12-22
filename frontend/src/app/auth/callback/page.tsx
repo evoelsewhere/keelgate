@@ -21,7 +21,8 @@
  * switch keeps the current session, and a silent sign-in the provider cannot
  * complete falls back to an interactive sign-in with the same state.
  *
- * Other failures redirect to `/login?error=<code>`.
+ * A provider that denies access leads to `/login?error=access_denied`; other failures redirect to
+ * `/login?error=<code>`.
  */
 'use client';
 
@@ -41,9 +42,9 @@ import {
   readSignInState,
   redirectToSignIn,
 } from '@keelgate/lib/tenant-switch';
-import type { SessionTenant } from '@keelgate/server/auth-config';
+import type { SessionTenant, TenantOption } from '@keelgate/server/auth-config';
 
-import { SwitchDenied } from './_components/switch-denied';
+import { SwitchDenied, type SwitchDeniedProps } from './_components/switch-denied';
 import { TenantPicker } from './_components/tenant-picker';
 
 interface Exchange {
@@ -61,7 +62,25 @@ const SILENT_SIGNIN_ERRORS = new Set([
   'account_selection_required',
 ]);
 
-type View = { kind: 'working' } | { kind: 'pick'; tenants: SessionTenant[] } | { kind: 'denied' };
+type View =
+  | { kind: 'working' }
+  | { kind: 'pick'; tenants: SessionTenant[] }
+  | ({ kind: 'denied' } & Omit<SwitchDeniedProps, 'onContinue'>);
+
+/** The names of the tenant that was refused and of the one the session is still in, where known. */
+async function tenantNames(refused: string | undefined) {
+  try {
+    const res = await fetch(ApiRoute.session.GET(), { headers: { Accept: 'application/json' } });
+    if (!res.ok) return {};
+    const { tenants = [] } = (await res.json()) as { tenants?: TenantOption[] };
+    return {
+      tenantName: tenants.find((t) => t.id === refused)?.displayName,
+      currentName: tenants.find((t) => t.active)?.displayName,
+    };
+  } catch {
+    return {};
+  }
+}
 
 export default function CallbackPage() {
   const router = useRouter();
@@ -101,7 +120,11 @@ export default function CallbackPage() {
         if (res.status === 409 && body.tenants?.length) {
           setView({ kind: 'pick', tenants: body.tenants });
         } else if (res.status === 403 && body.error === 'tenant_switch_denied') {
-          setView({ kind: 'denied' });
+          setView({ kind: 'denied', reason: 'refused', ...(await tenantNames(ex.switchTo)) });
+        } else if (body.error === 'oidc_provider_unavailable') {
+          // A switch keeps the session, so /login would skip past its message.
+          if (ex.switchTo) setView({ kind: 'denied', reason: 'unavailable' });
+          else router.replace('/login?error=oidc_provider_unavailable');
         } else {
           router.replace('/login?error=server_error');
         }
@@ -170,6 +193,11 @@ export default function CallbackPage() {
             await redirectToSignIn(tenantConfig, s);
             return;
           }
+          // Matched against this one value only: the provider's own words never reach the address.
+          if (err instanceof ErrorResponse && err.error === 'access_denied') {
+            router.replace('/login?error=access_denied');
+            return;
+          }
           throw err;
         }
 
@@ -208,7 +236,7 @@ export default function CallbackPage() {
   if (view.kind === 'working') return null;
 
   return (
-    <Stack align="center" justify="center" minHeight="screen" padding="comfortable">
+    <Stack minHeight="screen">
       {view.kind === 'pick' ? (
         <TenantPicker
           tenants={view.tenants}
@@ -220,11 +248,12 @@ export default function CallbackPage() {
           }}
         />
       ) : (
-        <Stack maxWidth="card">
-          <SwitchDenied
-            onContinue={() => exchange.current && window.location.replace(exchange.current.next)}
-          />
-        </Stack>
+        <SwitchDenied
+          reason={view.reason}
+          tenantName={view.tenantName}
+          currentName={view.currentName}
+          onContinue={() => exchange.current && window.location.replace(exchange.current.next)}
+        />
       )}
     </Stack>
   );
