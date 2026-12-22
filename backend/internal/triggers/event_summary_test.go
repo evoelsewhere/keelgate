@@ -260,6 +260,7 @@ func TestPlatformEventVerbs(t *testing.T) {
 		"agents.run.message_received.v1": "sent a message to run",
 		"agents.run.budget_exhausted.v1": "ran out of budget on run",
 		"agents.agent.deleted.v1":        "deleted agent",
+		"inference.provider.created.v1":  "added model provider",
 		"example.widget.spun.v1":         "sent an event about",
 	} {
 		envelope := `{"id":"e1","type":"` + eventType + `","subject":"widgets/w1","keelgateprincipaltype":"SYSTEM","data":{"entity":{"id":"w1-0000"}}}`
