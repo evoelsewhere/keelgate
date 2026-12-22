@@ -1,11 +1,11 @@
 /**
  * @tier 3 — login-scoped. The sign-in card: a title, a short explanation, the
- * email form, and an error banner after a failed OIDC round-trip. The page
+ * email form, and an error callout after a failed OIDC round-trip. The page
  * passes the error message and the post-login destination.
  */
-import { Alert, Icon, Stack, Text } from '@keelgate/hades';
+import { Alert, Stack, Text } from '@keelgate/hades';
 
-import { AuthCardShell } from '@keelgate/components';
+import { AuthShell } from '../../_components/auth-shell';
 import { EmailSignInForm } from './email-sign-in-form';
 
 interface LoginCardProps {
@@ -17,19 +17,12 @@ interface LoginCardProps {
 
 export function LoginCard({ message, next }: LoginCardProps) {
   return (
-    <AuthCardShell
+    <AuthShell
+      slogan
       title="Sign in"
-      description="Enter your email and we will take you to your organisation's identity provider."
-      footer={
-        <Stack direction="horizontal" align="center" gap="snug">
-          <Icon name="lock" size="2xs" color="subtle" />
-          <Text size="caption" color="subtle">
-            Single sign-on via OpenID Connect
-          </Text>
-        </Stack>
-      }
+      description="Enter your work email. Your organisation's sign-in page opens next."
     >
-      {/* The banner and the form are one group, so they sit closer to each other than to the title. */}
+      {/* The callout and the form are one group, so they sit closer to each other than to the title. */}
       <Stack gap="comfortable">
         {message && (
           <Alert variant="error">
@@ -46,6 +39,6 @@ export function LoginCard({ message, next }: LoginCardProps) {
          */}
         <EmailSignInForm next={next} />
       </Stack>
-    </AuthCardShell>
+    </AuthShell>
   );
 }
