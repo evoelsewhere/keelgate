@@ -507,16 +507,26 @@ func (s *Service) redeliverManual(ctx context.Context, tenantID string, original
 
 	captured := s.captureVariables(ctx, values)
 	dup := buildManualDelivery(tenantID, t, callerPrincipalID, captured, &rootID)
-	if _, err := s.repo.InsertDelivery(ctx, dup); err != nil {
-		return nil, fmt.Errorf("record redelivery: %w", err)
-	}
-
-	// Unlike FireTrigger, a refusal here is not returned as an error: the replay
-	// was accepted and recorded, and what admission then decided is in the
-	// delivery history the caller is already looking at.
 	fields := varFields(values)
 	setEventSummary(fields, manualSummary(ctx, *t, values))
-	_, _ = s.admitOrDerive(ctx, *t, dup.ID, fields)
+
+	// The delivery and its fire are stored together, as a webhook replay stores
+	// them: one that cannot be queued leaves no delivery that reads as accepted.
+	// Unlike FireTrigger, a refusal is not returned as an error: the replay was
+	// accepted and recorded, and what admission decided is in the delivery
+	// history the caller is already looking at.
+	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchTimeout)
+	defer cancel()
+	txErr := s.repo.InTransaction(storeCtx, func(ctx context.Context) error {
+		if _, err := s.repo.InsertDelivery(ctx, dup); err != nil {
+			return err
+		}
+		_, err := s.admitOrDerive(ctx, *t, dup.ID, fields)
+		return err
+	})
+	if txErr != nil {
+		return nil, fmt.Errorf("record redelivery: %w", txErr)
+	}
 
 	s.logger.Info(ctx, "manual fire replayed",
 		logging.Field{Key: "trigger_id", Value: t.ID},

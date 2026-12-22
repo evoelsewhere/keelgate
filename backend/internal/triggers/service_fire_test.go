@@ -878,3 +878,35 @@ func TestRedeliver_NeedsRunAccess(t *testing.T) {
 		}
 	}
 }
+
+// A replay that cannot be queued is not accepted, and leaves nothing that reads
+// as if it had been.
+func TestRedeliver_Manual_AQueueThatCannotBeWrittenIsAnError(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := mustManualTrigger(t, deps.triggers)
+	fired, err := svc.FireTrigger(context.Background(), testTenant, trig.ID, "user:1",
+		FireTriggerRequest{Variables: map[string]string{"env": "prod"}})
+	if err != nil {
+		t.Fatalf("FireTrigger: %v", err)
+	}
+	drainPending(t, svc, deps.repo)
+	history := func() int {
+		deliveries, _, err := deps.repo.ListDeliveries(context.Background(), testTenant, DeliveryFilter{Limit: 100})
+		if err != nil {
+			t.Fatalf("ListDeliveries: %v", err)
+		}
+		return len(deliveries)
+	}
+	before := history()
+
+	refused := errors.New("connection refused")
+	deps.repo.admissionErr = refused
+	resp, err := svc.Redeliver(context.Background(), testTenant, fired.DeliveryID, "user:2", true)
+
+	if !errors.Is(err, refused) {
+		t.Errorf("Redeliver = %+v, %v; want the failure of the queue", resp, err)
+	}
+	if got := history(); got != before {
+		t.Errorf("deliveries = %d, want the %d from before", got, before)
+	}
+}
