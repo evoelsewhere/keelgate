@@ -36,3 +36,7 @@ Dialogs are full height. Step line "Step 3 of 6: Skills" under the title. Footer
 ### Stories
 
 Today only the Skills step has stories. Add one per builder step, plus a catalogue that did not load, a failed submit and success.
+
+### A save the server refuses
+
+Saving waits for the answer. A 503 (the policy service is away, nothing was saved) and a 409 (the agent is being deleted) keep the dialog open with every edit in place, and the footer shows the server's message. "Saved" shows only after a success. Two stories: refused with 503, refused with 409.

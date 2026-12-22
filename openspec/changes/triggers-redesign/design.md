@@ -23,7 +23,7 @@ Trigger                  Starts on        Agent            State      Last   24h
 - Needs attention: `onSelect` toggles `attention=1` in the address. It lives with `kind` and `source` in the filter state and resets the page.
 - `needsAttention` in `_types/stats.ts` stays the single definition. It covers auto-pause and consecutive failures; add the missing source, with a test.
 - Kind labels: All, Webhook, Chat, Schedule, Manual, and Event when the tenant has one. No icons in the control. Below 1100 px it scrolls sideways in a `ScrollRow`; the select goes.
-- Columns: Trigger `minmax(0,1.4fr)` min 13rem (name 14/500 sans, source 13 subtle); Starts on 9rem (mono only for event types and cron); Agent 10rem; State 8rem; Last fired 5rem; Activity 6rem; On 4rem. `Badge` around "Starts on" goes.
+- Columns: Trigger `minmax(0,1.4fr)` min 13rem (name 14/500 sans, source 13 subtle); Starts on 8rem (mono only for event types and cron); Agent 9rem; State 8rem; Last fired 5rem; Activity 6rem; On 4rem. `Badge` around "Starts on" goes.
 - State words: "Working", "Failing" (consecutive failures, with the count as tooltip), "Paused after failures", "Source deleted", "Off", "Never fired". Failures that a success followed do not change the state; the Activity cell adds "4 failed" in 12 px subtle under the bars. One state per row, most urgent first. The managed-in-git badge stays after the name.
 - Default order: attention first, then name. Sorting by a column replaces it.
 
@@ -46,7 +46,7 @@ Detail dialog: 40rem wide, title "pull_request from github-example-org", status 
 
 ### Phones
 
-Header; period; strip 2 x 2 plus one; tabs come before the figures so the choice of list stays reachable. Rows: name and state on the first line, "starts on" and agent on the second, the switch at the right with a 44 px target. Search on its own row; filters scroll under it.
+Header; period; strip 2 x 2 plus one; tabs come before the figures so the choice of list stays reachable. Rows: the name alone on the first line, with the switch at the right (44 px target); state, "starts on" and agent on the second. Search on its own row; filters scroll under it.
 
 First row within 460 px of the page top at 375 px. To reach it, the phone strip shows Needs attention, Active, Deliveries and Success only.
 
