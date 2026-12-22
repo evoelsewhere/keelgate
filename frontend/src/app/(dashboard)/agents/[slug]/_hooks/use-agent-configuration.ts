@@ -206,43 +206,57 @@ export function useAgentConfiguration() {
   }, [connectivityMode, connectivityHosts, connectors, environments]);
 
   // ── Dirty check ─────────────────────────────────────────────────────────────
-  const isDirty =
-    name !== savedBaseline.name ||
-    description !== savedBaseline.description ||
-    framework !== savedBaseline.framework ||
-    systemPrompt !== savedBaseline.systemPrompt ||
-    modelId !== savedBaseline.modelId ||
-    sortedJson(mcpTools) !== sortedJson(savedBaseline.mcpTools) ||
-    normalizeConnectors(connectors) !== normalizeConnectors(savedBaseline.connectors) ||
-    connectivityMode !== savedBaseline.connectivityMode ||
-    connectivityHosts !== savedBaseline.connectivityHosts ||
-    environmentsKey(environments) !== environmentsKey(savedBaseline.environments) ||
-    sortedJson(bundles) !== sortedJson(savedBaseline.bundles) ||
-    maxConcurrentRuns !== savedBaseline.maxConcurrentRuns ||
-    JSON.stringify(loopGuardrails) !== JSON.stringify(savedBaseline.loopGuardrails) ||
-    budgetLimitUSD !== savedBaseline.budgetLimitUSD ||
-    budgetCadence !== savedBaseline.budgetCadence ||
-    budgetPerRunUSD !== savedBaseline.budgetPerRunUSD;
+  // What differs from the saved agent, in the words the dialog asks about.
+  const changes = [
+    name !== savedBaseline.name && 'the display name',
+    description !== savedBaseline.description && 'the description',
+    framework !== savedBaseline.framework && 'the framework',
+    systemPrompt !== savedBaseline.systemPrompt && 'the instructions',
+    modelId !== savedBaseline.modelId && 'the model',
+    sortedJson(mcpTools) !== sortedJson(savedBaseline.mcpTools) && 'the tools',
+    normalizeConnectors(connectors) !== normalizeConnectors(savedBaseline.connectors) &&
+      'the connections',
+    (connectivityMode !== savedBaseline.connectivityMode ||
+      connectivityHosts !== savedBaseline.connectivityHosts) &&
+      'the network access',
+    environmentsKey(environments) !== environmentsKey(savedBaseline.environments) &&
+      'the environments',
+    sortedJson(bundles) !== sortedJson(savedBaseline.bundles) && 'the skills',
+    maxConcurrentRuns !== savedBaseline.maxConcurrentRuns && 'the capacity',
+    JSON.stringify(loopGuardrails) !== JSON.stringify(savedBaseline.loopGuardrails) &&
+      'the loop limits',
+    (budgetLimitUSD !== savedBaseline.budgetLimitUSD ||
+      budgetCadence !== savedBaseline.budgetCadence) &&
+      'the agent budget',
+    budgetPerRunUSD !== savedBaseline.budgetPerRunUSD && 'the run budget',
+  ].filter((change): change is string => change !== false);
+  const isDirty = changes.length > 0;
 
   // ── Save: one PATCH, one re-provision ───────────────────────────────────────
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // The section holding the value the save was refused for, when the console knows it.
+  const [saveErrorSection, setSaveErrorSection] = useState<'guardrails' | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const handleSave = useCallback(async () => {
-    if (!agent) return;
+  /** Saves every change. False when nothing was saved, with the reason in `saveError`. */
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    if (!agent) return false;
+    setSaveErrorSection(null);
     const maxRuns = parseInt(maxConcurrentRuns, 10);
     if (isNaN(maxRuns) || maxRuns < 1 || maxRuns > 50) {
       setSaveSuccess(false);
       setSaveError('Max concurrent runs must be between 1 and 50.');
-      return;
+      setSaveErrorSection('guardrails');
+      return false;
     }
     const loopErrors = loopGuardrailErrors(loopGuardrails);
     if (Object.keys(loopErrors).length > 0) {
       setSaveSuccess(false);
       setSaveError(loopErrors.repeatedCall ?? loopErrors.waitRearm ?? null);
-      return;
+      setSaveErrorSection('guardrails');
+      return false;
     }
     setSaving(true);
     setSaveError(null);
@@ -286,7 +300,7 @@ export function useAgentConfiguration() {
     setSaving(false);
     if (result.error) {
       setSaveError(result.error);
-      return;
+      return false;
     }
     // The PATCH response carries neither the caller's access flags nor the budget, so the page's copy
     // comes from a fresh read. If that fails, keep what the page already knew.
@@ -326,6 +340,7 @@ export function useAgentConfiguration() {
     setSaveSuccess(true);
     if (saveSuccessTimerRef.current) clearTimeout(saveSuccessTimerRef.current);
     saveSuccessTimerRef.current = setTimeout(() => setSaveSuccess(false), 2000);
+    return true;
   }, [
     agent,
     name,
@@ -366,6 +381,7 @@ export function useAgentConfiguration() {
     setBudgetCadence(savedBaseline.budgetCadence);
     setBudgetPerRunUSD(savedBaseline.budgetPerRunUSD);
     setSaveError(null);
+    setSaveErrorSection(null);
   }, [savedBaseline]);
 
   // ── Delete (Danger zone section) ────────────────────────────────────────────
@@ -435,8 +451,10 @@ export function useAgentConfiguration() {
     accessError,
     // save lifecycle
     isDirty,
+    changes,
     saving,
     saveError,
+    saveErrorSection,
     saveSuccess,
     handleSave,
     handleDiscard,

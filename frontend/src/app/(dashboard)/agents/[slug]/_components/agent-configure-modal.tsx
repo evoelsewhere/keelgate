@@ -13,15 +13,15 @@ import {
   Callout,
   Button,
   DangerZone,
+  FactList,
   FormField,
-  Grid,
   Heading,
   Icon,
   Input,
   Modal,
+  ModalBody,
   ModalFooter,
   ModalHeader,
-  SectionLabel as FieldLabel,
   Separator,
   Stack,
   StatusDot,
@@ -33,7 +33,7 @@ import {
 import { useBrand } from '@keelgate/theme/brand-provider';
 import type { AgentFramework, ConnectionCatalogEntry, ModelObject } from '@keelgate/shared/api';
 import { FrameworkCards } from '../../_components/motif/framework-cards';
-import { IDENTITY_MODE_SUMMARIES } from '../../_components/motif/identity-mode-cards';
+import { ACTS_AS } from '../../_components/motif/identity-mode-cards';
 import { ModelPicker } from '@keelgate/components';
 import {
   McpToolTree,
@@ -45,7 +45,6 @@ import { EgressModeCards } from '../../_components/motif/egress-mode-cards';
 import { EnvironmentsCard } from '../../_components/motif/environments-card';
 import { GuardrailsFields } from '../../_components/motif/guardrail-rows';
 import type { GuardrailValues } from '../../_components/motif/guardrail-rows';
-import { PlannedLimits } from '../../_components/motif/planned-limits';
 import { EffectiveAccessPanel, PermissionHint, permissionHintText } from '@keelgate/components';
 import { managedInGit as isManagedInGit, repositoryUrl } from '@keelgate/lib/declarative';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
@@ -62,37 +61,6 @@ function SectionLabel({ title, desc }: { title: string; desc: string }) {
       </Text>
       <Text size="micro" color="subtle">
         {desc}
-      </Text>
-    </Stack>
-  );
-}
-
-/** A field fixed at creation: the label carries a Read-only pill, as the trigger modal does. */
-function ImmutableField({
-  label,
-  hint,
-  pill,
-  children,
-}: {
-  label: string;
-  hint: string;
-  /** False when the whole form is read only, where the header says so once. */
-  pill: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <Stack gap="snug">
-      <Stack direction="horizontal" align="center" gap="snug">
-        <FieldLabel>{label}</FieldLabel>
-        {pill && (
-          <Badge variant="dim" size="sm" shape="pill">
-            Read-only
-          </Badge>
-        )}
-      </Stack>
-      {children}
-      <Text size="caption" color="subtle">
-        {hint}
       </Text>
     </Stack>
   );
@@ -133,6 +101,10 @@ function ManagedBanner({ repository }: { repository: string | undefined }) {
   );
 }
 
+/** "a", "a and b", "a, b and c". */
+const inWords = (items: string[]) =>
+  items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : (items[0] ?? '');
+
 interface AgentConfigureModalProps {
   open: boolean;
   /** The rail step to open on, e.g. Behaviour from the Instructions card. */
@@ -156,7 +128,7 @@ function ConfigureBody({
   const cfg = useAgentConfiguration();
   const { productName } = useBrand();
   const [active, setActive] = useState(initialSection);
-  const [discardOpen, setDiscardOpen] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const locked = useTenantLocked();
   const canCreateBundles = useHasScope(BUNDLES_WRITE_SCOPE);
 
@@ -217,15 +189,22 @@ function ConfigureBody({
       'The MCP servers and connections this agent may call. Every call is checked before it runs.',
     network: 'The hosts the agent may reach, and the environments it can run in.',
     guardrails: `Set the ceilings ${productName} enforces at runtime: spend, capacity and loop limits.`,
-    danger: 'Destructive actions. These cannot be undone.',
+    danger: 'This cannot be undone.',
   };
   // Escape, the overlay and × all land here: unsaved edits ask before they are lost.
   // A save in flight cannot be taken back, so nothing closes the modal until it lands.
   const handleClose = () => {
     if (cfg.saving) return;
-    if (dirty) setDiscardOpen(true);
+    if (dirty) setLeaveOpen(true);
     else onClose();
   };
+  // A refused save keeps the dialog open, with the reason in its footer.
+  const saveAndClose = async () => {
+    setLeaveOpen(false);
+    if (await cfg.handleSave()) onClose();
+  };
+  const invalid = sections.find((x) => x.id === cfg.saveErrorSection);
+  const showFooter = !readOnly && (dirty || cfg.saveSuccess || cfg.saveError !== null);
 
   const guardrailValues: GuardrailValues = {
     agentBudgetOn: cfg.budgetLimitUSD !== '',
@@ -233,7 +212,6 @@ function ConfigureBody({
     agentBudgetCadence: cfg.budgetCadence === 'weekly' ? 'weekly' : 'monthly',
     runBudgetOn: cfg.budgetPerRunUSD !== '',
     runBudgetUsd: cfg.budgetPerRunUSD || '5.00',
-    capacityOn: true,
     capacity: cfg.maxConcurrentRuns,
     ...cfg.loopGuardrails,
   };
@@ -258,9 +236,6 @@ function ConfigureBody({
       case 'runBudgetUsd':
         cfg.setBudgetPerRunUSD(String(value));
         break;
-      case 'capacityOn':
-        // Locked on: capacity always has a stored value, so there is nothing to switch off.
-        break;
       case 'capacity':
         cfg.setMaxConcurrentRuns(String(value));
         break;
@@ -281,21 +256,13 @@ function ConfigureBody({
     <>
       <Modal open onClose={handleClose} size="builder">
         <ModalHeader
-          title="Configuration"
-          description={`${agent.name} · ${agent.slug}`}
+          title={`Configure ${agent.name}`}
           titleAccessory={
             readOnly ? (
               <Badge variant="reserved" size="sm" shape="pill">
                 <Icon name="lock" size="2xs" label="" />
                 Read-only
               </Badge>
-            ) : dirty ? (
-              <Stack direction="horizontal" align="center" gap="snug">
-                <StatusDot size="sm" status="degraded" pulse />
-                <Text as="span" size="caption" color="muted">
-                  Unsaved changes
-                </Text>
-              </Stack>
             ) : undefined
           }
           borderless={false}
@@ -303,10 +270,10 @@ function ConfigureBody({
         {managedInGit && <ManagedBanner repository={agent.repository} />}
         <Stack direction={{ base: 'vertical', lg: 'horizontal' }} grow overflow="hidden" gap="none">
           <ConfigurationRail
-            label="Configuration"
             sections={sections}
-            current={active}
+            current={activeSection.id}
             onSelect={setActive}
+            invalid={cfg.saveErrorSection}
           />
           <Wizard.Step>
             <Stack gap="snug">
@@ -327,23 +294,14 @@ function ConfigureBody({
             {/* ── Identity ─────────────────────────────────────────────────────── */}
             {activeSection.id === 'identity' && (
               <Stack gap="relaxed">
-                <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
-                  <FormField label="Display name" required>
-                    <Input
-                      disabled={readOnly}
-                      value={cfg.name}
-                      onChange={(e) => cfg.setName(e.target.value)}
-                      maxLength={128}
-                    />
-                  </FormField>
-                  <ImmutableField
-                    label="Slug"
-                    hint="Cannot be changed after creation."
-                    pill={!readOnly}
-                  >
-                    <Input mono disabled value={agent.slug} aria-label="Slug (immutable)" />
-                  </ImmutableField>
-                </Grid>
+                <FormField label="Display name" required>
+                  <Input
+                    disabled={readOnly}
+                    value={cfg.name}
+                    onChange={(e) => cfg.setName(e.target.value)}
+                    maxLength={128}
+                  />
+                </FormField>
                 <FormField
                   label="Description"
                   hint="Optional. Shown in the catalogue and on its identity card."
@@ -355,18 +313,16 @@ function ConfigureBody({
                     rows={2}
                   />
                 </FormField>
-                {/* The identity model is immutable — display only, like the slug. */}
-                <ImmutableField
-                  label="Identity model"
-                  pill={!readOnly}
-                  hint="Chosen at creation and cannot be changed. Recreate the agent to use the other model."
-                >
-                  <Input
-                    disabled
-                    value={IDENTITY_MODE_SUMMARIES[agent.identityMode]}
-                    aria-label="Identity model (immutable)"
-                  />
-                </ImmutableField>
+                {/* Both are fixed at creation, so they are facts and not fields. */}
+                <FactList
+                  facts={[
+                    { label: 'Slug', value: agent.slug, mono: true, copy: agent.slug },
+                    {
+                      label: 'Acts as',
+                      value: `${ACTS_AS[agent.identityMode]}. Set when the agent was created.`,
+                    },
+                  ]}
+                />
               </Stack>
             )}
 
@@ -509,19 +465,11 @@ function ConfigureBody({
             {/* ── Guardrails ───────────────────────────────────────────────────── */}
             {activeSection.id === 'guardrails' && (
               <Stack gap="relaxed">
-                <Stack direction="horizontal" align="baseline" gap="snug">
-                  <FieldLabel>Limits</FieldLabel>
-                  <Text as="span" size="micro" color="subtle">
-                    Every limit is optional. Switch on the ones you want {productName} to enforce.
-                  </Text>
-                </Stack>
                 <GuardrailsFields
-                  capacityAlwaysOn
                   disabled={readOnly}
                   values={guardrailValues}
                   onChange={onGuardrailChange}
                 />
-                <PlannedLimits />
               </Stack>
             )}
 
@@ -548,33 +496,40 @@ function ConfigureBody({
             )}
           </Wizard.Step>
         </Stack>
-        <Separator />
-        <ModalFooter justify="between">
-          <Stack direction="horizontal" align="center" gap="snug">
-            {cfg.saveSuccess ? (
-              <>
-                <StatusDot size="sm" status="healthy" />
-                <Text as="span" size="caption">
-                  Changes saved
-                </Text>
-              </>
-            ) : cfg.saveError ? (
-              <Text as="span" size="caption" color="status-error">
-                {cfg.saveError}
-              </Text>
-            ) : (
-              dirty && (
-                <Text as="span" size="caption" color="subtle">
-                  Saving re-provisions the agent and recompiles its grants before they apply.
-                </Text>
-              )
-            )}
-          </Stack>
-          <Stack direction="horizontal" align="center" gap="snug">
-            {!readOnly && (
-              <>
+        {showFooter && (
+          <>
+            <Separator />
+            <ModalFooter justify="between">
+              <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
+                {cfg.saveError !== null ? (
+                  <>
+                    <Stack role="alert" minWidth="none">
+                      <Text size="caption" color="status-error">
+                        {cfg.saveError}
+                      </Text>
+                    </Stack>
+                    {invalid && invalid.id !== activeSection.id && (
+                      <Button variant="ghost" size="sm" onClick={() => setActive(invalid.id)}>
+                        Go to {invalid.title}
+                      </Button>
+                    )}
+                  </>
+                ) : cfg.saveSuccess && !dirty ? (
+                  <>
+                    <StatusDot size="sm" status="healthy" />
+                    <Text as="span" size="caption">
+                      Changes saved
+                    </Text>
+                  </>
+                ) : (
+                  <Text as="span" size="caption" color="muted" tabular>
+                    {cfg.changes.length} unsaved {cfg.changes.length === 1 ? 'change' : 'changes'}
+                  </Text>
+                )}
+              </Stack>
+              <Stack direction="horizontal" align="center" gap="snug">
                 <Button
-                  variant="secondary"
+                  variant="outline"
                   size="sm"
                   onClick={cfg.handleDiscard}
                   disabled={!dirty || cfg.saving}
@@ -588,23 +543,31 @@ function ConfigureBody({
                 >
                   {cfg.saving ? 'Saving…' : 'Save changes'}
                 </Button>
-              </>
-            )}
-            <Button variant="outline" size="sm" onClick={handleClose} disabled={cfg.saving}>
-              Close
-            </Button>
-          </Stack>
-        </ModalFooter>
+              </Stack>
+            </ModalFooter>
+          </>
+        )}
       </Modal>
 
-      <ConfirmDialog
-        open={discardOpen}
-        onClose={() => setDiscardOpen(false)}
-        title="Discard unsaved changes?"
-        description="Your edits to this agent have not been saved and will be lost."
-        confirmLabel="Discard changes"
-        onConfirm={onClose}
-      />
+      <Modal open={leaveOpen} onClose={() => setLeaveOpen(false)} size="sm">
+        <ModalHeader title="Save your changes?" />
+        <ModalBody flushY>
+          <Text size="supporting" color="muted">
+            You changed {inWords(cfg.changes)}.
+          </Text>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="ghost" size="sm" onClick={() => setLeaveOpen(false)}>
+            Keep editing
+          </Button>
+          <Button variant="outline" size="sm" onClick={onClose}>
+            Discard
+          </Button>
+          <Button size="sm" onClick={() => void saveAndClose()}>
+            Save changes
+          </Button>
+        </ModalFooter>
+      </Modal>
 
       <ConfirmDialog
         open={cfg.deleteOpen}

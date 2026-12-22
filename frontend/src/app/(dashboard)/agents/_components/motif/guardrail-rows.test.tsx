@@ -10,7 +10,6 @@ const VALUES: GuardrailValues = {
   agentBudgetCadence: 'monthly',
   runBudgetOn: false,
   runBudgetUsd: '5.00',
-  capacityOn: false,
   capacity: '10',
   ...loopGuardrailValues(undefined),
 };
@@ -63,6 +62,19 @@ describe('GuardrailsFields loop thresholds', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Pause after must be greater than warn after.',
     );
+  });
+});
+
+describe('GuardrailsFields rows', () => {
+  it('has no switch for capacity, which cannot be turned off', () => {
+    render(<GuardrailsFields values={VALUES} onChange={vi.fn()} />);
+    expect(screen.queryByRole('switch', { name: 'Capacity' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Max concurrent runs' })).toBeEnabled();
+  });
+
+  it('says once what a limit that is off does', () => {
+    render(<GuardrailsFields values={VALUES} onChange={vi.fn()} />);
+    expect(screen.getAllByText(/platform default/)).toHaveLength(1);
   });
 });
 

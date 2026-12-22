@@ -7,14 +7,12 @@ import {
   ButtonGroup,
   Card,
   CardContent,
-  Icon,
   Input,
-  Show,
+  Separator,
   Stack,
   Text,
   Toggle,
 } from '@keelgate/hades';
-import type { IconName } from '@keelgate/hades';
 import {
   LOOP_GUARDRAIL_DEFAULTS,
   loopGuardrailErrors,
@@ -27,14 +25,13 @@ export interface GuardrailValues extends LoopGuardrailValues {
   agentBudgetCadence: 'weekly' | 'monthly';
   runBudgetOn: boolean;
   runBudgetUsd: string;
-  capacityOn: boolean;
   capacity: string;
 }
 
+/** One limit: its switch, what it is, and its values; on a phone the values go under the text. */
 export function GuardrailRow({
   on,
   onToggle,
-  icon,
   title,
   desc,
   error,
@@ -42,50 +39,42 @@ export function GuardrailRow({
   children,
 }: {
   on: boolean;
-  onToggle: (on: boolean) => void;
-  icon: IconName;
+  /** Left out for a limit that cannot be turned off, which then has no switch. */
+  onToggle?: (on: boolean) => void;
   title: string;
   desc: string;
-  error?: string;
+  error?: string | undefined;
   /** Read-only, for callers who may not change the agent. */
   disabled?: boolean;
   children?: React.ReactNode;
 }) {
   return (
-    <Card>
-      <CardContent padded compact>
-        <Stack direction="horizontal" align="center" gap="cozy">
+    <Stack direction="horizontal" align="start" gap="cozy" paddingBlock="cozy">
+      {/* The switch's width, so a row without one lines up with the rest. */}
+      <Stack shrink={false} style={{ width: '2.25rem' }}>
+        {onToggle && (
           <Toggle checked={on} onChange={onToggle} aria-label={title} disabled={disabled} />
-          <Stack grow gap="snug" disabled={!on}>
-            <Stack direction="horizontal" align="center" gap="cozy">
-              <Icon
-                name={icon}
-                size="sm"
-                color={on ? 'accent' : 'subtle'}
-                container
-                containerVariant={on ? 'accent' : 'surface-subtle'}
-                label=""
-              />
-              <Stack grow gap="tight">
-                <Text as="span" size="supporting" weight="heavy">
-                  {title}
-                </Text>
-                <Text size="caption" color="muted">
-                  {desc}
-                </Text>
-              </Stack>
-              <Show above="lg">{children}</Show>
-            </Stack>
-            {children && <Show below="lg">{children}</Show>}
-            {error && (
-              <Text size="caption" color="status-error" role="alert">
-                {error}
-              </Text>
-            )}
+        )}
+      </Stack>
+      <Stack grow gap="snug" minWidth="none" disabled={!on}>
+        <Stack direction={{ base: 'vertical', md: 'horizontal' }} gap="snug">
+          <Stack grow gap="tight" minWidth="none">
+            <Text as="span" size="supporting" weight="emphasis">
+              {title}
+            </Text>
+            <Text size="caption" color="muted">
+              {desc}
+            </Text>
           </Stack>
+          {children}
         </Stack>
-      </CardContent>
-    </Card>
+        {error && (
+          <Text size="caption" color="status-error" role="alert">
+            {error}
+          </Text>
+        )}
+      </Stack>
+    </Stack>
   );
 }
 
@@ -93,140 +82,133 @@ export function GuardrailsFields({
   values,
   onChange,
   disabled = false,
-  capacityAlwaysOn = false,
 }: {
   values: GuardrailValues;
   onChange: <K extends keyof GuardrailValues>(key: K, value: GuardrailValues[K]) => void;
   /** Read-only, for callers who may not change the agent. */
   disabled?: boolean;
-  /** Capacity always has a stored value, so it cannot be switched off: the toggle is locked on. */
-  capacityAlwaysOn?: boolean;
 }) {
   const loopErrors = loopGuardrailErrors(values);
   return (
-    <Stack gap="cozy">
-      <GuardrailRow
-        disabled={disabled}
-        on={values.agentBudgetOn}
-        onToggle={(on) => onChange('agentBudgetOn', on)}
-        icon="dollar-sign"
-        title="Agent budget"
-        desc="Total spend cap per period"
-      >
-        <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
-          <Stack maxWidth="form-field-sm">
-            <Input
-              disabled={disabled}
-              mono
-              compact
-              inputMode="decimal"
-              startAdornment="$"
-              value={values.agentBudgetUsd}
-              onChange={(e) => onChange('agentBudgetUsd', e.target.value)}
-              aria-label="Agent budget in USD"
-            />
-          </Stack>
-          <ButtonGroup>
-            <Button
-              disabled={disabled}
-              variant="outline-muted"
-              size="sm"
-              selected={values.agentBudgetCadence === 'weekly'}
-              onClick={() => onChange('agentBudgetCadence', 'weekly')}
-            >
-              Weekly
-            </Button>
-            <Button
-              disabled={disabled}
-              variant="outline-muted"
-              size="sm"
-              selected={values.agentBudgetCadence === 'monthly'}
-              onClick={() => onChange('agentBudgetCadence', 'monthly')}
-            >
-              Monthly
-            </Button>
-          </ButtonGroup>
-        </Stack>
-      </GuardrailRow>
+    <Stack gap="snug">
+      <Text size="caption" color="muted">
+        A budget that is off sets no cap. A loop limit that is off takes the platform default.
+      </Text>
+      <Card>
+        <CardContent padded compact>
+          <GuardrailRow
+            disabled={disabled}
+            on={values.agentBudgetOn}
+            onToggle={(on) => onChange('agentBudgetOn', on)}
+            title="Agent budget"
+            desc="Total spend cap per period."
+          >
+            <Stack direction="horizontal" align="center" gap="snug" shrink={false} wrap>
+              <Stack maxWidth="form-field-sm">
+                <Input
+                  disabled={disabled}
+                  mono
+                  compact
+                  inputMode="decimal"
+                  startAdornment="$"
+                  value={values.agentBudgetUsd}
+                  onChange={(e) => onChange('agentBudgetUsd', e.target.value)}
+                  aria-label="Agent budget in USD"
+                />
+              </Stack>
+              <ButtonGroup>
+                <Button
+                  disabled={disabled}
+                  variant="outline-muted"
+                  size="sm"
+                  selected={values.agentBudgetCadence === 'weekly'}
+                  onClick={() => onChange('agentBudgetCadence', 'weekly')}
+                >
+                  Weekly
+                </Button>
+                <Button
+                  disabled={disabled}
+                  variant="outline-muted"
+                  size="sm"
+                  selected={values.agentBudgetCadence === 'monthly'}
+                  onClick={() => onChange('agentBudgetCadence', 'monthly')}
+                >
+                  Monthly
+                </Button>
+              </ButtonGroup>
+            </Stack>
+          </GuardrailRow>
+          <Separator />
 
-      <GuardrailRow
-        disabled={disabled}
-        on={values.runBudgetOn}
-        onToggle={(on) => onChange('runBudgetOn', on)}
-        icon="dollar-sign"
-        title="Run budget"
-        desc="Max spend on a single run"
-      >
-        <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
-          <Stack maxWidth="form-field-sm">
-            <Input
-              disabled={disabled}
-              mono
-              compact
-              inputMode="decimal"
-              startAdornment="$"
-              value={values.runBudgetUsd}
-              onChange={(e) => onChange('runBudgetUsd', e.target.value)}
-              aria-label="Run budget in USD"
-            />
-          </Stack>
-        </Stack>
-      </GuardrailRow>
+          <GuardrailRow
+            disabled={disabled}
+            on={values.runBudgetOn}
+            onToggle={(on) => onChange('runBudgetOn', on)}
+            title="Run budget"
+            desc="Most a single run may spend."
+          >
+            <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
+              <Stack maxWidth="form-field-sm">
+                <Input
+                  disabled={disabled}
+                  mono
+                  compact
+                  inputMode="decimal"
+                  startAdornment="$"
+                  value={values.runBudgetUsd}
+                  onChange={(e) => onChange('runBudgetUsd', e.target.value)}
+                  aria-label="Run budget in USD"
+                />
+              </Stack>
+            </Stack>
+          </GuardrailRow>
+          <Separator />
 
-      <GuardrailRow
-        disabled={disabled || capacityAlwaysOn}
-        on={capacityAlwaysOn || values.capacityOn}
-        onToggle={(on) => onChange('capacityOn', on)}
-        icon="layers"
-        title="Capacity"
-        desc={
-          capacityAlwaysOn
-            ? 'Max concurrent runs'
-            : 'Max concurrent runs (service default when off)'
-        }
-      >
-        <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
-          <Stack maxWidth="form-field-sm">
-            <Input
-              disabled={disabled}
-              mono
-              compact
-              inputMode="numeric"
-              value={values.capacity}
-              onChange={(e) => onChange('capacity', e.target.value)}
-              aria-label="Max concurrent runs"
-            />
-          </Stack>
-          <Text as="span" size="micro" color="subtle">
-            runs
-          </Text>
-        </Stack>
-      </GuardrailRow>
+          <GuardrailRow on title="Capacity" desc="Most runs at the same time.">
+            <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
+              <Stack maxWidth="form-field-sm">
+                <Input
+                  disabled={disabled}
+                  mono
+                  compact
+                  inputMode="numeric"
+                  value={values.capacity}
+                  onChange={(e) => onChange('capacity', e.target.value)}
+                  aria-label="Max concurrent runs"
+                />
+              </Stack>
+              <Text as="span" size="caption" color="subtle">
+                runs
+              </Text>
+            </Stack>
+          </GuardrailRow>
+          <Separator />
 
-      <LoopThresholdRow
-        disabled={disabled}
-        icon="refresh-cw"
-        title="Repeated calls"
-        desc="Same tool call, same input and result, in a row (platform default when off)"
-        toggle="repeatedCallOn"
-        warn="repeatedCallWarn"
-        pause="repeatedCallPause"
-        error={loopErrors.repeatedCall}
-        values={values}
-        onChange={onChange}
-      />
-      <LoopThresholdRow
-        disabled={disabled}
-        icon="clock"
-        title="Wait loops"
-        desc="Waits re-armed with no progress in between (platform default when off)"
-        toggle="waitRearmOn"
-        warn="waitRearmWarn"
-        pause="waitRearmPause"
-        error={loopErrors.waitRearm}
-        values={values}
-        onChange={onChange}
-      />
+          <LoopThresholdRow
+            disabled={disabled}
+            title="Repeated calls"
+            desc="Same tool call, same input and result, in a row."
+            toggle="repeatedCallOn"
+            warn="repeatedCallWarn"
+            pause="repeatedCallPause"
+            error={loopErrors.repeatedCall}
+            values={values}
+            onChange={onChange}
+          />
+          <Separator />
+          <LoopThresholdRow
+            disabled={disabled}
+            title="Wait loops"
+            desc="Waits re-armed with no progress in between."
+            toggle="waitRearmOn"
+            warn="waitRearmWarn"
+            pause="waitRearmPause"
+            error={loopErrors.waitRearm}
+            values={values}
+            onChange={onChange}
+          />
+        </CardContent>
+      </Card>
     </Stack>
   );
 }
@@ -237,7 +219,6 @@ export function GuardrailsFields({
  * type takes the platform defaults, which the disabled inputs show.
  */
 function LoopThresholdRow({
-  icon,
   title,
   desc,
   toggle,
@@ -248,7 +229,6 @@ function LoopThresholdRow({
   onChange,
   disabled,
 }: {
-  icon: IconName;
   title: string;
   desc: string;
   toggle: 'repeatedCallOn' | 'waitRearmOn';
@@ -290,7 +270,6 @@ function LoopThresholdRow({
       disabled={disabled}
       on={values[toggle]}
       onToggle={setOn}
-      icon={icon}
       title={title}
       desc={desc}
       error={error}

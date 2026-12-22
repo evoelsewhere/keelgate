@@ -13,10 +13,10 @@ export const IDENTITY_MODE_LABELS: Record<AgentIdentityMode, string> = {
   delegated: 'Delegated',
 };
 
-/** One-line summary shown where the mode is displayed read-only. */
-export const IDENTITY_MODE_SUMMARIES: Record<AgentIdentityMode, string> = {
-  autonomous: 'Autonomous: acts as itself, with its own access',
-  delegated: 'Delegated: acts on behalf of the person who runs it',
+/** Whom the agent acts as, in words, where the mode is stated rather than chosen. */
+export const ACTS_AS: Record<AgentIdentityMode, string> = {
+  autonomous: 'Itself, with its own access',
+  delegated: 'The person who runs it, limited to their access',
 };
 
 // Each option explains the three properties of the identity model: who the

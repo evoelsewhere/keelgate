@@ -1,12 +1,11 @@
 'use client';
 
-/** @tier 3 — agents-scoped. Builder step 5: enforced ceilings + the planned block. */
+/** @tier 3 — agents-scoped. Builder step 5: the ceilings the platform enforces. */
 
-import { SectionLabel, SectionHeading, Stack, Text } from '@keelgate/hades';
+import { SectionHeading, Stack } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
 import { GuardrailsFields, type GuardrailValues } from '../motif/guardrail-rows';
-import { PlannedLimits } from '../motif/planned-limits';
 
 export function StepGuardrails() {
   const { fields, setField } = useAgentBuilderContext();
@@ -19,23 +18,16 @@ export function StepGuardrails() {
         description={`Set the ceilings ${productName} enforces at runtime: spend, capacity and loop limits.`}
       />
 
-      <Stack direction="horizontal" align="baseline" gap="snug">
-        <SectionLabel>Limits</SectionLabel>
-        <Text as="span" size="micro" color="subtle">
-          Every limit is optional. Switch on the ones you want {productName} to enforce.
-        </Text>
-      </Stack>
-
       {/* GuardrailValues is a subset of BuilderFields with identical field
           names, so the setter passes straight through. */}
       <GuardrailsFields
         values={fields}
-        onChange={(key: keyof GuardrailValues, value: GuardrailValues[keyof GuardrailValues]) =>
-          setField(key, value)
-        }
+        onChange={(key: keyof GuardrailValues, value: GuardrailValues[keyof GuardrailValues]) => {
+          setField(key, value);
+          // Until the value is changed the create request leaves it to the service's default.
+          if (key === 'capacity') setField('capacityOn', true);
+        }}
       />
-
-      <PlannedLimits />
     </Stack>
   );
 }
