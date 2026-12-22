@@ -135,6 +135,17 @@ export function openRunsStream(
   return openSse(url, accessToken, lastEventId, signal);
 }
 
+/** Opens one run's event stream, resuming past `lastEventId` when one is given. */
+export function openRunEventStream(
+  accessToken: string,
+  runId: string,
+  lastEventId: string | null,
+  signal: AbortSignal,
+): Promise<Response> {
+  const url = `${config.keelgateAgentsUrl}/api/v1/runs/${encodeURIComponent(runId)}/events`;
+  return openSse(url, accessToken, lastEventId, signal);
+}
+
 /** The run's grade per Grader. keelgate-agents applies the run read check. */
 export async function fetchRunGrades(
   accessToken: string,
