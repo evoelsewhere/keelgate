@@ -403,3 +403,25 @@ func TestPostgres_IntegrationLinks_Sweep(t *testing.T) {
 		t.Errorf("the earlier resource's row survived: %+v", got)
 	}
 }
+
+// A person who types _ or % searches for that character, not for any.
+func TestPostgres_PeopleSearch_TakesWildcardsLiterally(t *testing.T) {
+	f := newLinkFixture(t)
+	ctx := context.Background()
+	profiles := NewPostgresUserProfileRepository(storage.NewPool(f.raw))
+	for id, name := range map[string]string{"usr-1": "ann_lee", "usr-2": "annXlee", "usr-3": "100% Remote", "usr-4": `back\slash`} {
+		if err := profiles.Upsert(ctx, UserProfile{ID: id, TenantID: f.tenant, Email: id + "@example.org", DisplayName: name, Roles: []string{}, UpdatedAt: time.Now()}); err != nil {
+			t.Fatalf("seed profile %s: %v", id, err)
+		}
+	}
+	for search, want := range map[string]string{"ann_lee": "usr-1", "%": "usr-3", `k\s`: "usr-4"} {
+		people, _, err := profiles.List(ctx, f.tenant, UserProfileFilter{Search: search})
+		if err != nil || len(people) != 1 || people[0].ID != want {
+			t.Errorf("List %q = %+v, %v; want %s only", search, people, err, want)
+		}
+		members, total, err := f.repo.Members(ctx, f.tenant, f.in, IntegrationMemberFilter{Search: search, Page: 1, Limit: 20})
+		if err != nil || total != 1 || len(members) != 1 || members[0].ID != want {
+			t.Errorf("Members %q = %+v, %d, %v; want %s only", search, members, total, err, want)
+		}
+	}
+}

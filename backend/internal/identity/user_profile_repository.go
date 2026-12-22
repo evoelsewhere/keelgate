@@ -29,6 +29,9 @@ type UserProfileRepository interface {
 
 // ─── PostgreSQL implementation ────────────────────────────────────────────────
 
+// likeEscaper makes a search term match itself in a LIKE pattern.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
 type postgresUserProfileRepository struct {
 	pool *storage.Pool
 }
@@ -105,7 +108,7 @@ func (r *postgresUserProfileRepository) List(ctx context.Context, tenantID strin
 			LIMIT $3 OFFSET $4
 		`, tenantID, filter.IDs, limit, offset)
 	case filter.Search != "":
-		pattern := "%" + filter.Search + "%"
+		pattern := "%" + likeEscaper.Replace(filter.Search) + "%"
 		rows, err = r.pool.Query(ctx, `
 			SELECT id, tenant_id, email, display_name, roles, created_at, updated_at,
 			       COUNT(*) OVER() AS total_count

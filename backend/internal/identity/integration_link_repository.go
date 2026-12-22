@@ -329,7 +329,7 @@ func (r *PostgresIntegrationLinkRepository) Members(ctx context.Context, tenantI
 		WHERE  u.tenant_id = $1
 		  AND  ($5 = '' OR u.email ILIKE '%' || $5 || '%' OR u.display_name ILIKE '%' || $5 || '%')
 		  AND  ($6 = '' OR ($6 = 'linked') = (l.user_id IS NOT NULL))`
-	args := []any{tenantID, in.Name, in.UID, in.EmailMatching, f.Search, f.State}
+	args := []any{tenantID, in.Name, in.UID, in.EmailMatching, likeEscaper.Replace(f.Search), f.State}
 
 	var total int
 	if err := r.pool.QueryRow(ctx, `SELECT count(*)`+from, args...).Scan(&total); err != nil {
