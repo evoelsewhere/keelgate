@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"strconv"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/keelgatejson"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -27,7 +28,8 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	// ── grants ──────────────────────────────────────────────────────────────────
 
 	addTool(srv, "policy.grants.list",
-		"List policy grants in the caller's tenant, optionally filtered by principal_type and/or principal_id.",
+		"List policy grants in the caller's tenant, optionally filtered by principal_type and/or principal_id. "+
+			"Returns one page and the total; read the rest with offset.",
 		func(ctx context.Context, a listGrantsArgs) (*sdk.CallToolResult, error) {
 			q := url.Values{}
 			if a.PrincipalType != "" {
@@ -36,6 +38,7 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 			if a.PrincipalID != "" {
 				q.Set("principal_id", a.PrincipalID)
 			}
+			a.addTo(q)
 			return jsonResult(jc.Get(ctx, caller(ctx), base, "/grants", q))
 		})
 
@@ -86,9 +89,12 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	// ── roles ───────────────────────────────────────────────────────────────────
 
 	addTool(srv, "policy.roles.list",
-		"List the roles defined in the caller's tenant (a role bundles a set of scopes).",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), base, "/roles", nil))
+		"List the roles defined in the caller's tenant (a role bundles a set of scopes). There is no total: "+
+			"raise offset until a page is shorter than limit. Reserved roles come with the first page on top of limit.",
+		func(ctx context.Context, a pageArgs) (*sdk.CallToolResult, error) {
+			q := url.Values{}
+			a.addTo(q)
+			return jsonResult(jc.Get(ctx, caller(ctx), base, "/roles", q))
 		})
 
 	addTool(srv, "policy.roles.get",
@@ -169,6 +175,22 @@ type budgetArg struct {
 type listGrantsArgs struct {
 	PrincipalType string `json:"principal_type,omitempty" jsonschema:"filter by principal type (AGENT, HUMAN, SERVICE, PAT)"`
 	PrincipalID   string `json:"principal_id,omitempty" jsonschema:"filter by principal id"`
+	pageArgs
+}
+
+// pageArgs selects a page of a policy list. The API takes them as they are.
+type pageArgs struct {
+	Limit  int `json:"limit,omitempty" jsonschema:"most entries to return (default 100, at most 1000)"`
+	Offset int `json:"offset,omitempty" jsonschema:"entries to skip, to read the pages after the first"`
+}
+
+func (p pageArgs) addTo(q url.Values) {
+	if p.Limit != 0 {
+		q.Set("limit", strconv.Itoa(p.Limit))
+	}
+	if p.Offset != 0 {
+		q.Set("offset", strconv.Itoa(p.Offset))
+	}
 }
 
 type grantIDArgs struct {
