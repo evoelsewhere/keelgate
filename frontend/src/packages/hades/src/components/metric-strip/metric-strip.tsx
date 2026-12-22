@@ -34,8 +34,8 @@ const COLUMNS: Record<number, string> = {
   2: 'md:grid-cols-2',
   3: 'md:grid-cols-3',
   4: 'md:grid-cols-4',
-  5: 'md:grid-cols-5',
-  // Six figures are too narrow in one row beside the side rail.
+  // Five or six figures are too narrow in one row beside the side rail.
+  5: 'md:grid-cols-6 lg:grid-cols-5',
   6: 'md:grid-cols-3 lg:grid-cols-6',
 };
 
@@ -46,6 +46,8 @@ const STRIP =
 const CELL = 'flex min-w-0 flex-col gap-0.5 bg-surface p-3 text-left md:px-4 md:py-3.5';
 /** On a phone an odd last figure takes the whole row. */
 const LAST_ODD = 'max-md:last:odd:col-span-2';
+/** Five figures from `md` to `lg`: a row of three over a row of two, each as wide as the card. */
+const OF_FIVE = 'md:max-lg:col-span-2 md:max-lg:nth-[n+4]:col-span-3';
 
 const SELECTABLE = [
   'cursor-pointer border-none font-sans transition-colors hover:bg-surface-elevated',
@@ -124,6 +126,7 @@ const MetricStrip = React.forwardRef<HTMLElement, MetricStripProps>(
   ({ metrics, loading = false, 'aria-label': label }, ref) => {
     // A list of terms and details holds no buttons, so a strip that filters is a group instead.
     const list = !metrics.some((m) => m.onSelect);
+    const cell = cn(CELL, LAST_ODD, metrics.length === 5 && OF_FIVE);
     const Root = (list ? 'dl' : 'div') as React.ElementType;
 
     return (
@@ -143,12 +146,12 @@ const MetricStrip = React.forwardRef<HTMLElement, MetricStripProps>(
               data-slot="metric"
               aria-pressed={metric.selected ?? false}
               onClick={metric.onSelect}
-              className={cn(CELL, LAST_ODD, SELECTABLE, metric.selected && SELECTED)}
+              className={cn(cell, SELECTABLE, metric.selected && SELECTED)}
             >
               <Parts metric={metric} loading={loading} list={false} />
             </button>
           ) : (
-            <div key={metric.id} data-slot="metric" className={cn(CELL, LAST_ODD)}>
+            <div key={metric.id} data-slot="metric" className={cell}>
               <Parts metric={metric} loading={loading} list={list} />
             </div>
           ),
