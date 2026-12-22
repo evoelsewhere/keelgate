@@ -41,10 +41,14 @@ describe('RadioCard', () => {
     expect(cards[1]).not.toHaveAttribute('data-selected');
   });
 
-  it('tints the icon tile accent only when selected', () => {
+  it('marks the choice in neutral, and leaves the accent to the radio', () => {
     const { container } = renderCards(vi.fn(), 'a');
+    const [chosen, other] = container.querySelectorAll('[data-interactive="true"]');
+    expect(chosen).toHaveClass('border-border', 'bg-surface-overlay');
+    expect(chosen).not.toHaveClass('bg-accent/10', 'border-border-accent');
+    expect(other).not.toHaveClass('bg-surface-overlay');
     const tile = container.querySelector('[data-slot="icon-container"]');
-    expect(tile).toHaveClass('bg-accent/15', 'text-accent');
+    expect(tile).not.toHaveClass('text-accent', 'bg-accent/15');
   });
 
   it('renders the description when provided and omits it otherwise', () => {

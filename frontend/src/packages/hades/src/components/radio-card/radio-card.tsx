@@ -11,7 +11,7 @@ import { Text } from '../typography/typography';
 export interface RadioCardProps {
   /** The value this card contributes to the surrounding `RadioGroup`. */
   value: string;
-  /** Whether this card is the selected option. Drives the card tint and icon accent. */
+  /** Whether this card is the selected option. */
   selected: boolean;
   /** Called with `value` when the card (anywhere on its surface) is clicked. */
   onSelect: (value: string) => void;
@@ -38,7 +38,8 @@ export interface RadioCardProps {
  * RadioCard
  *
  * A single-select option card: icon tile, radio control, title, and optional
- * description on a `Card interactive selected` surface. **Must be rendered
+ * description on a `Card interactive selected` surface. The chosen card takes a neutral
+ * background and a stronger border; the radio is its only accent. **Must be rendered
  * inside a `RadioGroup`** — the embedded `RadioGroupItem` requires the Radix
  * group context.
  *
@@ -75,7 +76,9 @@ const RadioCard = React.forwardRef<HTMLDivElement, RadioCardProps>(
       transparent={transparent}
       onClick={disabled ? undefined : () => onSelect(value)}
       column
-      className="h-full"
+      // Neutral, as an option row is: the Card's own tint would compete with the radio. The border
+      // carries the choice in the light theme, whose surfaces are all white.
+      className={selected ? 'h-full border-border bg-surface-overlay' : 'h-full'}
       aria-disabled={disabled || undefined}
     >
       <CardContent padded compact grow>
@@ -92,9 +95,9 @@ const RadioCard = React.forwardRef<HTMLDivElement, RadioCardProps>(
               <Icon
                 name={icon}
                 size="sm"
-                color={selected ? 'accent' : 'muted'}
+                color="muted"
                 container
-                containerVariant={selected ? 'accent' : 'surface-subtle'}
+                containerVariant="surface-subtle"
                 label=""
               />
               <Stack grow />
