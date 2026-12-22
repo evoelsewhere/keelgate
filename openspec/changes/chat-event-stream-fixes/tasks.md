@@ -22,8 +22,8 @@ Run Go commands from `backend/` with `GOMAXPROCS=4`.
 ## 4. Recorded text on live streams
 
 - [x] 4.1 The UI team makes `use-run.ts` replace streamed text with the recorded text, with tests for both reconnect cases and for a message sent in the middle of a paragraph. Verify that `ui-lead` reports it committed
-- [ ] 4.2 After 4.1, and after `session-manager-fixes`, let the event loop of the session-manager send the `text_block` of a message in the middle of a paragraph. Verify with a test that it follows the queued pieces and precedes the message, and that a stuck push does not hold the request past its context
-- [ ] 4.3 Send `text_block` to live streams, remove `replayOnlyEventTypes`, and correct the comments in `sessionmanager/events.go` and `pubsub.go`. Verify with a handler test that a live stream receives it with its id
+- [x] 4.2 After 4.1, and after `session-manager-fixes`, let the event loop of the session-manager send the `text_block` of a message in the middle of a paragraph. Verify with a test that it follows the queued pieces and precedes the message, and that a stuck push does not hold the request past its context
+- [x] 4.3 Send `text_block` to live streams, remove `replayOnlyEventTypes`, and correct the comments in `sessionmanager/events.go` and `pubsub.go`. Verify with a handler test that a live stream receives it with its id
 
 ## 5. Order and reconnect
 
@@ -33,6 +33,6 @@ Run Go commands from `backend/` with `GOMAXPROCS=4`.
 
 ## 6. Docs and checks
 
-- [ ] 6.1 Amend `docs/adr/2026-05-11-agent-event-streaming-protocol.md` (backpressure, `text_block`, lifetime, types) and verify that it says what the code does
-- [ ] 6.2 `go vet ./...`, `GOOS=linux go vet ./internal/agents/...` and `GOOS=linux golangci-lint run --allow-parallel-runners ./internal/agents/...` report nothing
-- [ ] 6.3 `go test ./internal/agents` passes, and `pnpm tsc --noEmit` reports nothing
+- [x] 6.1 Amend `docs/adr/2026-05-11-agent-event-streaming-protocol.md` (backpressure, `text_block`, lifetime, types) and verify that it says what the code does
+- [x] 6.2 `go vet ./...`, `GOOS=linux go vet ./internal/agents/...` and `GOOS=linux golangci-lint run --allow-parallel-runners ./internal/agents/...` report nothing
+- [x] 6.3 `go test ./internal/agents` passes, and `pnpm tsc --noEmit` reports nothing

@@ -803,10 +803,8 @@ func deleteRunSandbox(ctx context.Context, rt sandboxRemover, recorder sandboxDe
 
 // PublishEvent persists a pushed event from a session-manager instance and fans it
 // out to live SSE subscribers. Durable types are written to run_events and
-// carry the assigned sequence number; replay-only types are persisted and
-// withheld from subscribers, who receive the same content through the delta
-// events. A failed write is returned so the pushing session-manager learns the
-// event was not recorded.
+// carry the assigned sequence number. A failed write is returned so the pushing
+// session-manager learns the event was not recorded.
 func (s *RunService) PublishEvent(ctx context.Context, runID string, ev PushedEvent) error {
 	var writeErr error
 	ev.At = eventTime()
@@ -823,9 +821,7 @@ func (s *RunService) PublishEvent(ctx context.Context, runID string, ev PushedEv
 			ev.SequenceNo = seqNo
 		}
 	}
-	if !replayOnlyEventType(ev.Type) {
-		s.pubsub.Publish(runID, ev)
-	}
+	s.pubsub.Publish(runID, ev)
 	unlock()
 	s.noteFirstModelEvent(ctx, runID, ev)
 	return writeErr

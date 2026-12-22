@@ -35,13 +35,7 @@ var durableEventTypes = map[string]bool{
 	eventAgentWaking:    true,
 }
 
-// replayOnlyEventTypes are persisted for replay but withheld from live
-// subscribers, who already have the same content from the delta events.
-var replayOnlyEventTypes = map[string]bool{"text_block": true}
-
 func durableEventType(t string) bool { return durableEventTypes[t] }
-
-func replayOnlyEventType(t string) bool { return replayOnlyEventTypes[t] }
 
 // PubSub is the in-memory fan-out hub for live run events.
 // Session-managers push events here; SSE clients subscribe per run.
