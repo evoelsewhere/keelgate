@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -304,6 +305,37 @@ func TestCreateSessionConflictRecord(t *testing.T) {
 		conflict, ok := errors.AsType[*smclient.SessionConflict](err)
 		if ok != tc.want || ok && (conflict.Record.Digest != record.Digest || !bytes.Equal(conflict.Record.Skills, record.Skills)) {
 			t.Errorf("conflict for %+v = %#v", tc, conflict)
+		}
+	}
+}
+
+// A call for a session that is not ready in time is answered so that the caller tries again.
+func TestSessionCallsForASessionThatIsNotReadyAnswer503(t *testing.T) {
+	old := resumeWaitTimeout
+	resumeWaitTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { resumeWaitTimeout = old })
+	reg, _ := newRegistryFor(t, time.Minute)
+	slow, created := startBlocked(t, reg, "run-1")
+	defer func() { close(slow.startGate); <-created }()
+	ctrl := &Controller{logger: logging.NewLoggerWithOutput(io.Discard), registry: reg}
+
+	calls := map[string]struct {
+		handler http.HandlerFunc
+		body    string
+	}{
+		"message":     {ctrl.handleSendMessage, `{"content":"hi"}`},
+		"tool result": {ctrl.handleSendToolResult, `{"tool_use_id":"t","content":"x"}`},
+		"interrupt":   {ctrl.handleInterruptSession, ""},
+	}
+	for name, call := range calls {
+		req := httptest.NewRequest(http.MethodPost, "/session/run-1", strings.NewReader(call.body))
+		req.SetPathValue("runID", "run-1")
+		rec := httptest.NewRecorder()
+
+		call.handler(rec, req)
+
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s: status %d, want 503; body %s", name, rec.Code, rec.Body)
 		}
 	}
 }

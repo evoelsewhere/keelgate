@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
@@ -112,6 +114,100 @@ type HTTPNotifier struct {
 	client          *httpclient.Base // short timeout: event fan-out (best-effort, fire-and-forget)
 	lifecycleClient *httpclient.Base // longer timeout: durable events and run state callbacks (must not be dropped)
 	sandboxClient   *httpclient.Base
+	// firstWait and maxWait pace the repeats of a report, and outageLimit bounds them. Tests shorten them.
+	firstWait, maxWait, outageLimit time.Duration
+
+	mu sync.Mutex
+	// outageSince is when keelgate-agents stopped taking reports, zero while it takes them.
+	outageSince time.Time
+}
+
+// A report that keelgate-agents could not take is repeated after reportFirstWait, then twice as long each time up to
+// reportMaxWait, until the outage is reportOutageLimit old, or the report itself is: one that keelgate-agents always
+// refuses must end while others get through.
+const (
+	reportFirstWait   = 250 * time.Millisecond
+	reportMaxWait     = 5 * time.Second
+	reportOutageLimit = 2 * time.Minute
+)
+
+// reportKind says which failures of a report are safe to repeat.
+type reportKind int
+
+const (
+	// reportOnce is a report that is dropped rather than repeated: a streamed piece.
+	reportOnce reportKind = iota
+	// reportEvent is a recorded event. It is repeated only when keelgate-agents cannot have handled it, since a
+	// second row would show twice in the transcript.
+	reportEvent
+	// reportState is a state report, which keelgate-agents takes twice.
+	reportState
+)
+
+// report makes one report with attempt, and repeats it in order while keelgate-agents cannot take it. attempt returns
+// the response status, zero without a response. A call ends when ctx ends.
+func (n *HTTPNotifier) report(ctx context.Context, kind reportKind, attempt func() (int, error)) error {
+	wait, first := n.firstWait, time.Now()
+	for {
+		status, err := attempt()
+		away := status == 0 && err != nil || status == http.StatusInternalServerError || status == http.StatusBadGateway ||
+			status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
+		if !away {
+			n.answered()
+			return err
+		}
+		// A call the caller gave up says nothing about keelgate-agents.
+		if ctx.Err() != nil {
+			return err
+		}
+		if !repeatable(kind, status, err) || !n.stillWaiting() || time.Since(first) >= n.outageLimit {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, n.maxWait)
+	}
+}
+
+// repeatable reports whether a report that failed this way may be sent again.
+func repeatable(kind reportKind, status int, err error) bool {
+	switch {
+	case kind == reportOnce:
+		return false
+	case status == http.StatusBadGateway, status == http.StatusServiceUnavailable, status == http.StatusGatewayTimeout:
+		return true
+	case status == 0 && neverSent(err):
+		return true
+	default:
+		// A 500, or a connection lost after the request was sent: keelgate-agents may have handled it.
+		return kind == reportState
+	}
+}
+
+// neverSent reports a request that did not leave: the connection was refused or the host not found.
+func neverSent(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
+}
+
+// answered ends an outage.
+func (n *HTTPNotifier) answered() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.outageSince = time.Time{}
+}
+
+// stillWaiting records an outage and reports whether it is young enough to repeat in.
+func (n *HTTPNotifier) stillWaiting() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.outageSince.IsZero() {
+		n.outageSince = time.Now()
+	}
+	return time.Since(n.outageSince) < n.outageLimit
 }
 
 // NewHTTPNotifier creates a notifier that pushes to the given keelgate-agents base URL.
@@ -121,6 +217,9 @@ func NewHTTPNotifier(baseURL string, logger logging.Logger) *HTTPNotifier {
 		client:          httpclient.New(tracerName, logger, 2*time.Second),
 		lifecycleClient: httpclient.New(tracerName, logger, 15*time.Second),
 		sandboxClient:   httpclient.New(tracerName, logger, 720*time.Second),
+		firstWait:       reportFirstWait,
+		maxWait:         reportMaxWait,
+		outageLimit:     reportOutageLimit,
 	}
 }
 
@@ -134,22 +233,29 @@ func (n *HTTPNotifier) Notify(ctx context.Context, runID string, ev Event) error
 	// Durable events take the longer timeout: they are the only record of what
 	// the agent did. Delta events are superseded in milliseconds and are better
 	// dropped than left to stall the drain loop.
-	client := n.client
+	client, kind := n.client, reportOnce
 	if isDurableEvent(ev.Type) {
-		client = n.lifecycleClient
+		client, kind = n.lifecycleClient, reportEvent
 	}
+	return n.report(ctx, kind, func() (int, error) {
+		return n.post(ctx, client, runID, "/internal/runs/{runID}/events", "post event", header, body)
+	})
+}
+
+// post makes one POST of body to a run's callback. It returns the response status, zero without a response.
+func (n *HTTPNotifier) post(ctx context.Context, client *httpclient.Base, runID, path, what string, header http.Header, body []byte) (int, error) {
 	_, span, resp, err := client.Do(observability.WithRun(ctx, runID), httpclient.Request{
-		Method: http.MethodPost, BaseURL: n.baseURL, Path: "/internal/runs/{runID}/events", Params: []string{runID}, Header: header, Body: bytes.NewReader(body),
+		Method: http.MethodPost, BaseURL: n.baseURL, Path: path, Params: []string{runID}, Header: header, Body: bytes.NewReader(body),
 	})
 	defer span.End()
 	if err != nil {
-		return fmt.Errorf("post event: %w", err)
+		return 0, fmt.Errorf("%s: %w", what, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return client.HandleErrorResponse(span, resp, errNotifierUnexpectedStatus)
+		return resp.StatusCode, client.HandleErrorResponse(span, resp, errNotifierUnexpectedStatus)
 	}
-	return nil
+	return resp.StatusCode, nil
 }
 
 // GetSandbox asks keelgate-agents what sandbox the run has, without creating one.
@@ -306,16 +412,7 @@ func (n *HTTPNotifier) postRunState(ctx context.Context, runID, from, to string)
 	}
 	header := http.Header{}
 	header.Set("Content-Type", "application/json")
-	_, span, resp, err := n.lifecycleClient.Do(observability.WithRun(ctx, runID), httpclient.Request{
-		Method: http.MethodPost, BaseURL: n.baseURL, Path: "/internal/runs/{runID}/state", Params: []string{runID}, Header: header, Body: bytes.NewReader(body),
+	return n.report(ctx, reportState, func() (int, error) {
+		return n.post(ctx, n.lifecycleClient, runID, "/internal/runs/{runID}/state", "post state", header, body)
 	})
-	defer span.End()
-	if err != nil {
-		return fmt.Errorf("post state: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return n.lifecycleClient.HandleErrorResponse(span, resp, errNotifierUnexpectedStatus)
-	}
-	return nil
 }

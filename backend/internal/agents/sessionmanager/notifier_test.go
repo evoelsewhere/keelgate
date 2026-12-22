@@ -2,12 +2,19 @@ package sessionmanager
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -271,5 +278,254 @@ func TestHTTPNotifier_GetSandbox_UnlabelledNotFoundIsAnError(t *testing.T) {
 				t.Error("found = true on an error")
 			}
 		})
+	}
+}
+
+// ── Repeats ───────────────────────────────────────────────────────────────────
+
+// scripted answers each request with the next status, then with 204. It records the bodies it accepted.
+type scripted struct {
+	mu       sync.Mutex
+	statuses []int
+	// delay holds the first answer, past the caller's timeout.
+	delay    time.Duration
+	calls    int
+	accepted []string
+}
+
+func (s *scripted) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	s.mu.Lock()
+	s.calls++
+	status, delay := http.StatusNoContent, time.Duration(0)
+	if len(s.statuses) > 0 {
+		status, s.statuses = s.statuses[0], s.statuses[1:]
+	}
+	if s.calls == 1 {
+		delay = s.delay
+	}
+	if status < 300 {
+		s.accepted = append(s.accepted, string(body))
+	}
+	s.mu.Unlock()
+	time.Sleep(delay)
+	w.WriteHeader(status)
+}
+
+func (s *scripted) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
+}
+
+// quickNotifier repeats within milliseconds.
+func quickNotifier(url string) *HTTPNotifier {
+	n := NewHTTPNotifier(url, logging.NewLoggerWithOutput(io.Discard))
+	n.firstWait, n.maxWait, n.outageLimit = time.Millisecond, 4*time.Millisecond, time.Second
+	return n
+}
+
+var reports = map[string]func(n *HTTPNotifier) error{
+	"state": func(n *HTTPNotifier) error { return n.CompleteRun(context.Background(), "run-1", "active", false) },
+	"event": func(n *HTTPNotifier) error {
+		return n.Notify(context.Background(), "run-1", Event{Type: EventTypeMessageComplete, Payload: json.RawMessage(`{}`)})
+	},
+	"streamed": func(n *HTTPNotifier) error {
+		return n.Notify(context.Background(), "run-1", Event{Type: EventTypeTextDelta, Payload: json.RawMessage(`{}`)})
+	},
+}
+
+func TestHTTPNotifier_RepeatsWhatKeelgateAgentsDidNotTake(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(s *scripted)
+		// repeated lists the reports that are sent again.
+		repeated []string
+	}{
+		{name: "502", setup: func(s *scripted) { s.statuses = []int{502} }, repeated: []string{"state", "event"}},
+		{name: "503", setup: func(s *scripted) { s.statuses = []int{503} }, repeated: []string{"state", "event"}},
+		{name: "504", setup: func(s *scripted) { s.statuses = []int{504} }, repeated: []string{"state", "event"}},
+		{name: "500", setup: func(s *scripted) { s.statuses = []int{500} }, repeated: []string{"state"}},
+		{name: "a timeout after the request was sent", setup: func(s *scripted) { s.delay = 600 * time.Millisecond }, repeated: []string{"state"}},
+		{name: "409", setup: func(s *scripted) { s.statuses = []int{409} }},
+		{name: "404", setup: func(s *scripted) { s.statuses = []int{404} }},
+	}
+	for _, tt := range tests {
+		for kind, report := range reports {
+			t.Run(tt.name+"/"+kind, func(t *testing.T) {
+				s := &scripted{}
+				tt.setup(s)
+				srv := httptest.NewServer(s)
+				defer srv.Close()
+				n := quickNotifier(srv.URL)
+				n.lifecycleClient = httpclient.New(tracerName, logging.NewLoggerWithOutput(io.Discard), 300*time.Millisecond)
+				n.client = n.lifecycleClient
+
+				err := report(n)
+
+				want := 1
+				if slices.Contains(tt.repeated, kind) {
+					want = 2
+				}
+				if got := s.count(); got != want {
+					t.Errorf("requests = %d, want %d (err %v)", got, want, err)
+				}
+				if want == 2 && err != nil {
+					t.Errorf("err = %v after the repeat", err)
+				}
+			})
+		}
+	}
+}
+
+// A refused connection is repeated until keelgate-agents listens again.
+func TestHTTPNotifier_RepeatsARefusedConnection(t *testing.T) {
+	for _, kind := range []string{"state", "event"} {
+		t.Run(kind, func(t *testing.T) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			addr := listener.Addr().String()
+			_ = listener.Close()
+			s := &scripted{}
+			srv := &http.Server{Addr: addr, Handler: s, ReadHeaderTimeout: time.Second}
+			defer srv.Close()
+			go func() {
+				time.Sleep(30 * time.Millisecond)
+				_ = srv.ListenAndServe()
+			}()
+
+			if err := reports[kind](quickNotifier("http://" + addr)); err != nil {
+				t.Errorf("err = %v", err)
+			}
+			if got := s.count(); got != 1 {
+				t.Errorf("requests = %d, want the one that arrived", got)
+			}
+		})
+	}
+}
+
+func TestHTTPNotifier_KeepsEventsInOrderAcrossAnOutage(t *testing.T) {
+	s := &scripted{statuses: []int{503, 503, 503}}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	n := quickNotifier(srv.URL)
+	for _, delta := range []string{"first", "second"} {
+		ev := Event{Type: EventTypeToolUse, Payload: json.RawMessage(`{"id":"` + delta + `"}`)}
+		if err := n.Notify(context.Background(), "run-1", ev); err != nil {
+			t.Fatalf("Notify %s: %v", delta, err)
+		}
+	}
+	if len(s.accepted) != 2 || !strings.Contains(s.accepted[0], "first") || !strings.Contains(s.accepted[1], "second") {
+		t.Errorf("accepted = %v, want first then second", s.accepted)
+	}
+}
+
+// The limit belongs to the outage: once it has passed, each report is tried once until one gets through.
+func TestHTTPNotifier_StopsRepeatingInALongOutage(t *testing.T) {
+	down := make([]int, 1000)
+	for i := range down {
+		down[i] = http.StatusServiceUnavailable
+	}
+	s := &scripted{statuses: down}
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	n := quickNotifier(srv.URL)
+	n.outageLimit = 40 * time.Millisecond
+
+	if err := reports["state"](n); err == nil {
+		t.Fatal("want the report to give up")
+	}
+	before := s.count()
+	if err := reports["event"](n); err == nil {
+		t.Fatal("want an error while keelgate-agents is away")
+	}
+	if got := s.count() - before; got != 1 {
+		t.Errorf("tries after the limit = %d, want 1", got)
+	}
+
+	s.mu.Lock()
+	s.statuses = nil
+	s.mu.Unlock()
+	if err := reports["state"](n); err != nil {
+		t.Fatalf("after keelgate-agents came back: %v", err)
+	}
+	s.mu.Lock()
+	s.statuses = []int{503}
+	s.mu.Unlock()
+	if err := reports["event"](n); err != nil {
+		t.Errorf("the next outage was not repeated: %v", err)
+	}
+}
+
+// A close during an outage returns, and the report of the run's end still goes out.
+func TestClose_DuringAnOutageReturnsAndReportsTheEnd(t *testing.T) {
+	var down atomic.Bool
+	down.Store(true)
+	ended := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/state") {
+			body, _ := io.ReadAll(r.Body)
+			ended <- string(body)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	reg := NewRegistry(logging.NewLoggerWithOutput(io.Discard), t.TempDir(), quickNotifier(srv.URL), time.Minute, testBrand)
+	reg.closeReportWait = 50 * time.Millisecond
+	r := newScriptRunner()
+	if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r}); err != nil {
+		t.Fatal(err)
+	}
+	pushEvent(t, r, EventTypeToolUse) // the drain waits in its report
+
+	closed := make(chan error, 1)
+	go func() { closed <- reg.Close(context.Background(), "run-1") }()
+	if err := answer(t, closed, "a close during an outage"); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+	down.Store(false)
+
+	select {
+	case body := <-ended:
+		if !strings.Contains(body, `"completed"`) {
+			t.Errorf("end report = %s", body)
+		}
+	case <-time.After(time.Second):
+		t.Error("the end of the run was not reported")
+	}
+}
+
+// One state report that always fails ends, although other reports get through and end each outage.
+func TestReport_OneThatAlwaysFailsEndsWhileOthersGetThrough(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "run-bad") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	n := quickNotifier(srv.URL)
+	n.outageLimit = 50 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			_ = n.IdleRun(ctx, "run-good")
+			time.Sleep(2 * time.Millisecond)
+		}
+	}()
+
+	done := make(chan error, 1)
+	go func() { done <- n.CompleteRun(ctx, "run-bad", "active", false) }()
+
+	if err := answer(t, done, "a report that fails for 50 ms"); err == nil {
+		t.Error("the report succeeded")
 	}
 }

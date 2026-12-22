@@ -397,22 +397,30 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 	}
 
 	if err := c.registry.Create(ctx, cfg); err != nil {
-		if errors.Is(err, ErrDraining) {
-			apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "session-manager is draining", nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-			return
-		}
-		if errors.Is(err, ErrSessionExists) {
-			record, _ := c.registry.startRecord(req.RunID, req.TenantID, req.AgentTypeID)
-			c.sessionConflict(ctx, w, &req, record)
-			return
-		}
-		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to create session", nil)
-		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		c.writeCreateError(ctx, w, &req, err)
 		return
 	}
 
 	api.JSON(ctx, w, c.logger, http.StatusCreated, map[string]any{"run_id": req.RunID})
+}
+
+// writeCreateError answers a session that could not be created.
+func (c *Controller) writeCreateError(ctx context.Context, w http.ResponseWriter, req *CreateSessionRequest, err error) {
+	switch {
+	case errors.Is(err, ErrDraining):
+		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "session-manager is draining", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+	case errors.Is(err, ErrStartAborted):
+		// Killed for memory or closed while it started: another instance can take the run.
+		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "the session was closed while it started", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+	case errors.Is(err, ErrSessionExists):
+		record, _ := c.registry.startRecord(req.RunID, req.TenantID, req.AgentTypeID)
+		c.sessionConflict(ctx, w, req, record)
+	default:
+		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to create session", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+	}
 }
 
 func (c *Controller) prepareSkills(ctx context.Context, w http.ResponseWriter, req *CreateSessionRequest) bool {
@@ -610,14 +618,7 @@ func (c *Controller) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		if wasTriggered {
 			c.registry.SetTriggered(runID, true)
 		}
-		if errors.Is(err, ErrSessionNotFound) {
-			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "session not found", map[string]any{"run_id": runID})
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-			return
-		}
-		if errors.Is(err, ErrResuming) {
-			apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "session is resuming, retry", nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		if c.writeSessionError(ctx, w, runID, err) {
 			return
 		}
 		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to send message", nil)
@@ -635,6 +636,21 @@ func (c *Controller) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	api.NoBody(w, http.StatusAccepted)
+}
+
+// writeSessionError answers the ways a call finds no session to take it, and reports whether err was one.
+func (c *Controller) writeSessionError(ctx context.Context, w http.ResponseWriter, runID string, err error) bool {
+	switch {
+	case errors.Is(err, ErrSessionNotFound):
+		apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "session not found", map[string]any{"run_id": runID})
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+	case errors.Is(err, ErrResuming):
+		apiErr := api.ServiceUnavailableError(api.ErrCodeServiceUnavailable, "session is starting or resuming, retry", nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+	default:
+		return false
+	}
+	return true
 }
 
 // SendToolResultRequest is the body for POST /session/{runID}/tool-results.
@@ -660,9 +676,7 @@ func (c *Controller) handleSendToolResult(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := c.registry.SendToolResult(ctx, runID, req.ToolUseID, req.Content); err != nil {
-		if errors.Is(err, ErrSessionNotFound) {
-			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "session not found", map[string]any{"run_id": runID})
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		if c.writeSessionError(ctx, w, runID, err) {
 			return
 		}
 		if errors.Is(err, ErrNoPendingRequest) {
@@ -684,9 +698,7 @@ func (c *Controller) handleInterruptSession(w http.ResponseWriter, r *http.Reque
 	runID := r.PathValue("runID")
 
 	if err := c.registry.Interrupt(ctx, runID); err != nil {
-		if errors.Is(err, ErrSessionNotFound) {
-			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "session not found", map[string]any{"run_id": runID})
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		if c.writeSessionError(ctx, w, runID, err) {
 			return
 		}
 		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to interrupt session", nil)

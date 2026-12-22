@@ -135,6 +135,11 @@ func (reg *Registry) relieveMemory(ctx context.Context, mem memoryReader, limit 
 		)
 		// Canceling the run context kills the subprocess; Close waits for it to exit before the next read.
 		s.cancel()
+		if starting := s.starting.Load(); starting != nil {
+			// Create closes the runner of a start that was given up.
+			<-*starting
+			continue
+		}
 		_ = s.runner.Close()
 	}
 }

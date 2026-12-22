@@ -325,3 +325,119 @@ func TestDrain_OwnTurnWhileMonitorRunsKeepsRunActive(t *testing.T) {
 		t.Errorf("state calls = %v, want none: the run stays active", calls)
 	}
 }
+
+// gatedNotifier holds the reports the test names until it releases them.
+type gatedNotifier struct {
+	endingNotifier
+	idleGate, eventGate chan struct{}
+	entered             chan struct{}
+}
+
+func newGatedNotifier() *gatedNotifier {
+	return &gatedNotifier{endingNotifier: *newEndingNotifier(), entered: make(chan struct{}, 8)}
+}
+
+func (n *gatedNotifier) IdleRun(context.Context, string) error {
+	if n.idleGate != nil {
+		n.entered <- struct{}{}
+		<-n.idleGate
+	}
+	return nil
+}
+
+func (n *gatedNotifier) Notify(_ context.Context, _ string, ev Event) error {
+	if n.eventGate != nil && ev.Type == EventTypeToolProgress {
+		n.entered <- struct{}{}
+		<-n.eventGate
+	}
+	return nil
+}
+
+func assertStaysOpen(t *testing.T, reg *Registry, n *gatedNotifier) {
+	t.Helper()
+	select {
+	case end := <-n.ends:
+		t.Fatalf("the session closed (%s) with a message it had taken", end)
+	case <-time.After(40 * time.Millisecond):
+	}
+	if reg.ActiveCount() != 1 {
+		t.Fatal("the session is gone")
+	}
+}
+
+// A message taken while the idle time ends keeps its session.
+func TestIdleTimeout_KeepsASessionThatTookAMessage(t *testing.T) {
+	for range 50 {
+		n := newGatedNotifier()
+		n.idleGate = make(chan struct{})
+		reg := NewRegistry(logging.NewLoggerWithOutput(io.Discard), t.TempDir(), n, 5*time.Millisecond, testBrand)
+		r := newScriptRunner()
+		if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r}); err != nil {
+			t.Fatal(err)
+		}
+		endTurn(t, r)
+		<-n.entered
+		time.Sleep(10 * time.Millisecond) // the idle time ends while the drain reports
+		if err := reg.Send(context.Background(), "run-1", "", "hello"); err != nil {
+			t.Fatalf("Send: %v", err)
+		}
+		close(n.idleGate)
+		assertStaysOpen(t, reg, n)
+		_ = reg.Close(context.Background(), "run-1")
+	}
+}
+
+// Work that ended just before a message does not arm the idle timer over the message's turn.
+func TestIdleTimeout_AQueuedRearmDoesNotHideAMessage(t *testing.T) {
+	n := newGatedNotifier()
+	n.eventGate = make(chan struct{})
+	reg := NewRegistry(logging.NewLoggerWithOutput(io.Discard), t.TempDir(), n, 20*time.Millisecond, testBrand)
+	reg.workGrace = 5 * time.Millisecond
+	r := newWorkRunner()
+	r.work.Store(1)
+	if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r}); err != nil {
+		t.Fatal(err)
+	}
+	endTurn(t, r.scriptRunner)
+	pushEvent(t, r.scriptRunner, EventTypeToolProgress)
+	<-n.entered // the drain is busy
+	r.setWork(0)
+	time.Sleep(30 * time.Millisecond) // the rearm is queued
+	if err := reg.Send(context.Background(), "run-1", "", "hello"); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+
+	close(n.eventGate)
+
+	assertStaysOpen(t, reg, n)
+	_ = reg.Close(context.Background(), "run-1")
+}
+
+// A message whose turn is over by the time the drain reads its signal leaves the session idle. The drain picks among
+// what is queued at random, so one round proves little.
+func TestIdleTimeout_AMessageReadAfterItsTurnStillIdles(t *testing.T) {
+	for i := range 60 {
+		n := newGatedNotifier()
+		n.eventGate = make(chan struct{})
+		reg := NewRegistry(logging.NewLoggerWithOutput(io.Discard), t.TempDir(), n, 20*time.Millisecond, testBrand)
+		r := newScriptRunner()
+		if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r}); err != nil {
+			t.Fatal(err)
+		}
+		pushEvent(t, r, EventTypeToolProgress)
+		<-n.entered // the drain is busy
+		if err := reg.Send(context.Background(), "run-1", "", "hello"); err != nil {
+			t.Fatal(err)
+		}
+		pushEvent(t, r, EventTypeTextDelta)
+		endTurn(t, r)
+
+		close(n.eventGate)
+
+		select {
+		case <-n.ends:
+		case <-time.After(300 * time.Millisecond):
+			t.Fatalf("round %d: the session never closes as idle", i)
+		}
+	}
+}
