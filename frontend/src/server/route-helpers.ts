@@ -20,7 +20,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { type IronSession } from 'iron-session';
 
 import { getSession, isSessionValid } from '@keelgate/server/session';
-import { type SessionPayload } from '@keelgate/server/auth-config';
+import { UNAUTHORIZED_BODY, type SessionPayload } from '@keelgate/server/auth-config';
 import { ApiError } from '@keelgate/server/api-error';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -50,9 +50,9 @@ export type AuthedHandler<TParams = Record<string, string>> = (
  *   Of the upstream `details`, only a `missing_scopes` string list reaches the
  *   browser.
  *
- * The proxy (src/proxy.ts) already redirects unauthenticated *page* requests
- * to /login. This guard covers the case where a BFF API route is called
- * directly (e.g., client-side re-fetch) and the session has since expired.
+ * The proxy (src/proxy.ts) already answers these: pages with a redirect to
+ * /login, API calls with the same 401. This guard covers the routes the proxy
+ * passes and a session that expired since.
  */
 export function withAuth<TParams = Record<string, string>>(
   handler: AuthedHandler<TParams>,
@@ -61,10 +61,7 @@ export function withAuth<TParams = Record<string, string>>(
     const session = await getSession();
 
     if (!isSessionValid(session)) {
-      return NextResponse.json(
-        { code: 'unauthorized', message: 'No valid session' },
-        { status: 401 },
-      );
+      return NextResponse.json(UNAUTHORIZED_BODY, { status: 401 });
     }
 
     try {

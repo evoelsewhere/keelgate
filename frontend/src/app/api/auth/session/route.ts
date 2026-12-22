@@ -44,6 +44,7 @@ import {
   parseTenants,
   tenantIdFromAccessToken,
   tenantOptions,
+  decodeTokenPayload,
 } from '@keelgate/server/auth-config';
 import type {
   SessionPayload,
@@ -90,15 +91,8 @@ function isKeelgateJwtPayload(v: unknown): v is KeelgateJwtPayload {
 }
 
 function decodeJwtPayload(token: string): KeelgateJwtPayload {
-  const parts = token.split('.');
-  if (parts.length !== 3) throw new Error('Invalid JWT structure');
-  // Normalise base64url → base64: swap alphabet chars then restore padding.
-  // JWT segments omit `=` padding; atob throws if length is not divisible by 4.
-  const base64 = parts[1]
-    .replace(/-/g, '+')
-    .replace(/_/g, '/')
-    .padEnd(Math.ceil(parts[1].length / 4) * 4, '=');
-  const parsed: unknown = JSON.parse(atob(base64));
+  if (token.split('.').length !== 3) throw new Error('Invalid JWT structure');
+  const parsed = decodeTokenPayload(token);
   if (!isKeelgateJwtPayload(parsed)) throw new Error('JWT payload missing required claims');
   return parsed;
 }

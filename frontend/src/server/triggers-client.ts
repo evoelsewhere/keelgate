@@ -20,6 +20,7 @@ import type {
   WebhookSourceResponse,
   WebhookSourceUpdateRequest,
 } from '@keelgate/shared/api';
+import { segment } from '@keelgate/server/path-segment';
 
 // ---------------------------------------------------------------------------
 // Core fetch helper
@@ -97,14 +98,14 @@ export async function updateSource(
   id: string,
   payload: WebhookSourceUpdateRequest,
 ): Promise<WebhookSourceResponse | undefined> {
-  return request<WebhookSourceResponse>(`/trigger-sources/${id}`, accessToken, {
+  return request<WebhookSourceResponse>(`/trigger-sources/${segment(id)}`, accessToken, {
     method: 'PATCH',
     body: payload,
   });
 }
 
 export async function deleteSource(accessToken: string, id: string): Promise<void> {
-  await request<void>(`/trigger-sources/${id}`, accessToken, { method: 'DELETE' });
+  await request<void>(`/trigger-sources/${segment(id)}`, accessToken, { method: 'DELETE' });
 }
 
 // GET /api/v1/trigger-sources/{id}/event-types: the provider's declared event
@@ -114,7 +115,10 @@ export async function sourceEventTypes(
   accessToken: string,
   id: string,
 ): Promise<TriggerEventTypes> {
-  const body = await request<TriggerEventTypes>(`/trigger-sources/${id}/event-types`, accessToken);
+  const body = await request<TriggerEventTypes>(
+    `/trigger-sources/${segment(id)}/event-types`,
+    accessToken,
+  );
   return { ...eventTypesFrom(body), observed: body?.observed ?? [] };
 }
 
@@ -126,7 +130,7 @@ export async function providerEventTypes(
   provider: string,
 ): Promise<TriggerEventTypes> {
   const body = await request<TriggerEventTypes>(
-    `/trigger-providers/${encodeURIComponent(provider)}/event-types`,
+    `/trigger-providers/${segment(provider)}/event-types`,
     accessToken,
   );
   return eventTypesFrom(body);
@@ -151,7 +155,7 @@ export async function providerFields(
 ): Promise<TriggerField[]> {
   const q = new URLSearchParams({ event_type: eventType }).toString();
   const body = await request<{ fields?: TriggerField[] }>(
-    `/trigger-providers/${encodeURIComponent(provider)}/fields?${q}`,
+    `/trigger-providers/${segment(provider)}/fields?${q}`,
     accessToken,
   );
   return body?.fields ?? [];
@@ -190,7 +194,7 @@ export async function updateTrigger(
   id: string,
   payload: TriggerUpdateRequest,
 ): Promise<Trigger | undefined> {
-  return request<Trigger>(`/triggers/${id}`, accessToken, {
+  return request<Trigger>(`/triggers/${segment(id)}`, accessToken, {
     method: 'PATCH',
     body: payload,
   });
@@ -215,7 +219,7 @@ export async function listRoutingCandidates(
 }
 
 export async function deleteTrigger(accessToken: string, id: string): Promise<void> {
-  await request<void>(`/triggers/${id}`, accessToken, { method: 'DELETE' });
+  await request<void>(`/triggers/${segment(id)}`, accessToken, { method: 'DELETE' });
 }
 
 // POST /api/v1/trigger-fires/:id — fire a manual trigger. The run executes
@@ -225,7 +229,7 @@ export async function fireTrigger(
   id: string,
   payload: TriggerFireRequest,
 ): Promise<TriggerFireResponse | undefined> {
-  return request<TriggerFireResponse>(`/trigger-fires/${id}`, accessToken, {
+  return request<TriggerFireResponse>(`/trigger-fires/${segment(id)}`, accessToken, {
     method: 'POST',
     body: payload,
   });
@@ -251,7 +255,7 @@ export async function redeliverDelivery(
   accessToken: string,
   id: string,
 ): Promise<RedeliverResponse | undefined> {
-  return request<RedeliverResponse>(`/trigger-deliveries/${id}/redeliver`, accessToken, {
+  return request<RedeliverResponse>(`/trigger-deliveries/${segment(id)}/redeliver`, accessToken, {
     method: 'POST',
   });
 }
@@ -261,7 +265,7 @@ export async function getDelivery(
   accessToken: string,
   id: string,
 ): Promise<TriggerDelivery | undefined> {
-  return request<TriggerDelivery>(`/trigger-deliveries/${encodeURIComponent(id)}`, accessToken);
+  return request<TriggerDelivery>(`/trigger-deliveries/${segment(id)}`, accessToken);
 }
 
 // ---------------------------------------------------------------------------

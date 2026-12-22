@@ -4,6 +4,7 @@ import { withAuth } from '@keelgate/server/route-helpers';
 import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 import type { AgentType, UpdateAgentTypeRequest } from '@keelgate/shared/api';
+import { segment } from '@keelgate/server/path-segment';
 
 type Params = { typeId: string };
 
@@ -15,7 +16,7 @@ async function resolveAgentType(
   const client = agentsClient(accessToken);
   // Try direct UUID lookup first.
   try {
-    const at = await client.get<AgentType>(`/api/v1/agent-types/${typeId}`);
+    const at = await client.get<AgentType>(`/api/v1/agent-types/${segment(typeId)}`);
     if (at) return at;
   } catch (err) {
     if (!(err instanceof ApiError) || err.status !== 404) throw err;
@@ -61,7 +62,7 @@ export const PATCH = withAuth(
       }
       const body = (await req.json()) as UpdateAgentTypeRequest;
       const client = agentsClient(session.accessToken);
-      const updated = await client.patch<AgentType>(`/api/v1/agent-types/${at.id}`, body);
+      const updated = await client.patch<AgentType>(`/api/v1/agent-types/${segment(at.id)}`, body);
       return NextResponse.json({ data: updated });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -84,7 +85,7 @@ export const DELETE = withAuth(
         );
       }
       const client = agentsClient(session.accessToken);
-      await client.delete(`/api/v1/agent-types/${at.id}`);
+      await client.delete(`/api/v1/agent-types/${segment(at.id)}`);
       return new NextResponse(null, { status: 204 });
     } catch (err) {
       if (err instanceof ApiError) {

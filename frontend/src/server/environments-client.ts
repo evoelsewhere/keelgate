@@ -7,6 +7,7 @@ import type {
   EnvironmentSizes,
   SandboxImage,
 } from '@keelgate/shared/api';
+import { segment } from '@keelgate/server/path-segment';
 
 // ---------------------------------------------------------------------------
 // Core fetch helper
@@ -78,7 +79,7 @@ export async function updateEnvironment(
   id: string,
   payload: EnvironmentRequest,
 ): Promise<Environment | undefined> {
-  return request<Environment>(`/api/v1/environments/${id}`, accessToken, {
+  return request<Environment>(`/api/v1/environments/${segment(id)}`, accessToken, {
     method: 'PUT',
     body: payload,
   });
@@ -86,7 +87,7 @@ export async function updateEnvironment(
 
 /** Deletes an environment (204). */
 export async function deleteEnvironment(accessToken: string, id: string): Promise<void> {
-  await request<void>(`/api/v1/environments/${id}`, accessToken, { method: 'DELETE' });
+  await request<void>(`/api/v1/environments/${segment(id)}`, accessToken, { method: 'DELETE' });
 }
 
 /** Lists the sandbox images registered in the caller's tenant, with their validity. */

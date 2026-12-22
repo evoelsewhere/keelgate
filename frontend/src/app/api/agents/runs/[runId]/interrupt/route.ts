@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
 import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
+import { segment } from '@keelgate/server/path-segment';
 
 type Params = { runId: string };
 
@@ -11,7 +12,7 @@ export const POST = withAuth(
     const { runId } = await (context?.params ?? Promise.resolve({ runId: '' }));
     try {
       const client = agentsClient(session.accessToken);
-      await client.post(`/api/v1/runs/${runId}/interrupt`, null);
+      await client.post(`/api/v1/runs/${segment(runId)}/interrupt`, null);
       return new NextResponse(null, { status: 202 });
     } catch (err) {
       if (err instanceof ApiError) {

@@ -5,6 +5,7 @@ import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 import { listRunsWithNames, pickRunsPageParams } from '@keelgate/server/services/runs-server';
 import type { AgentType } from '@keelgate/shared/api';
+import { segment } from '@keelgate/server/path-segment';
 
 type Params = { typeId: string };
 
@@ -15,7 +16,7 @@ async function resolveAgentTypeId(
 ): Promise<string | null> {
   const client = agentsClient(accessToken);
   try {
-    const at = await client.get<AgentType>(`/api/v1/agent-types/${typeId}`);
+    const at = await client.get<AgentType>(`/api/v1/agent-types/${segment(typeId)}`);
     if (at) return at.id;
   } catch (err) {
     if (!(err instanceof ApiError) || err.status !== 404) throw err;

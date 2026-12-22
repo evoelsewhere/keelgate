@@ -106,6 +106,25 @@ export function parseTenants(value: unknown): SessionTenant[] | undefined {
 }
 
 /**
+ * Decodes the payload of a keelgate token without verifying it: the token comes
+ * straight from the identity service. The payload is UTF-8, so a name in any
+ * language stays as it is. Throws when the payload is not base64url JSON.
+ */
+export function decodeTokenPayload(token: string): unknown {
+  const segment = token.split('.')[1] ?? '';
+  const base64 = segment
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+    .padEnd(Math.ceil(segment.length / 4) * 4, '=');
+  // atob gives one character per byte; TextDecoder reads the bytes as UTF-8.
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+/** The body of every 401 the portal's API answers when there is no valid session. */
+export const UNAUTHORIZED_BODY = { code: 'unauthorized', message: 'No valid session' } as const;
+
+/**
  * Reads the tenant a keelgate access token was issued for (`keelgate.tenant_id`).
  * The token is authoritative: a claim binding can move the person to another
  * tenant than the one the request named. The payload is not verified; the token
@@ -113,12 +132,7 @@ export function parseTenants(value: unknown): SessionTenant[] | undefined {
  */
 export function tenantIdFromAccessToken(token: string): string | undefined {
   try {
-    const segment = token.split('.')[1] ?? '';
-    const base64 = segment
-      .replace(/-/g, '+')
-      .replace(/_/g, '/')
-      .padEnd(Math.ceil(segment.length / 4) * 4, '=');
-    const payload = JSON.parse(atob(base64)) as { keelgate?: { tenant_id?: unknown } };
+    const payload = decodeTokenPayload(token) as { keelgate?: { tenant_id?: unknown } };
     const id = payload.keelgate?.tenant_id;
     return typeof id === 'string' && id ? id : undefined;
   } catch {
