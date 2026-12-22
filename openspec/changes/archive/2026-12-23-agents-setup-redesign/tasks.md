@@ -14,4 +14,4 @@
 
 - [x] 3.1 Look at 375, 768 and 1280 in both themes and with the keyboard
 - [x] 3.2 Unit and integration tests of `agents`, lint and type-check
-- [ ] 3.3 The opened tool list on a phone, `RadioCard` in the look of `OptionRow`, the count of granted tools, and the footer text about runs in progress
+- [x] 3.3 The opened tool list on a phone, `RadioCard` in the look of `OptionRow`, the count of granted tools, and the footer text about runs in progress
