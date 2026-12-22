@@ -463,7 +463,11 @@ func (m *mockRepository) ListRuns(_ context.Context, tenantID string, q RunListQ
 	return out, nil
 }
 
-func (m *mockRepository) SetRunState(_ context.Context, id string, from, to RunState) error {
+func (m *mockRepository) SetRunState(ctx context.Context, id string, from, to RunState) error {
+	// Postgres refuses a write on a canceled context.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if m.setRunStateErr != nil {
 		return m.setRunStateErr
 	}
@@ -745,7 +749,7 @@ func (m *mockRepository) WithAgentLock(ctx context.Context, _ string, fn func(ct
 	return fn(ctx)
 }
 
-func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration, activeSilence time.Duration) (reaped []Run, err error) {
+func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration, activeSilence, idleLimit time.Duration) (reaped []Run, err error) {
 	if activeSilence <= 0 || activeSilence > staleDuration {
 		activeSilence = staleDuration
 	}
@@ -753,8 +757,16 @@ func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration, activeS
 	defer m.mu.Unlock()
 	for _, r := range m.runs {
 		cutoff := time.Now().Add(-staleDuration)
-		if r.State == RunStateActive {
+		switch r.State {
+		case RunStateActive:
 			cutoff = time.Now().Add(-activeSilence)
+		case RunStateIdle:
+			cutoff = time.Now().Add(-idleLimit)
+		case RunStatePending:
+			// A queued run is the scheduler's.
+			if slices.Contains(m.queued, r.ID) {
+				continue
+			}
 		}
 		if r.UpdatedAt.IsZero() || r.UpdatedAt.After(cutoff) {
 			continue
@@ -1141,8 +1153,10 @@ type mockSMClient struct {
 	closedSessions   []string
 	interruptedRuns  []string
 
-	createSessionErr    error
-	sendMessageErr      error
+	createSessionErr error
+	sendMessageErr   error
+	// onSendMessage, when set, runs while a message is on its way.
+	onSendMessage       func()
 	sendMessageCalls    int
 	interruptSessionErr error
 	closeSessionErr     error
@@ -1168,6 +1182,9 @@ func (m *mockSMClient) SendMessage(_ context.Context, _ sessionmanager.Target, _
 	m.mu.Lock()
 	m.sendMessageCalls++
 	m.mu.Unlock()
+	if m.onSendMessage != nil {
+		m.onSendMessage()
+	}
 	if m.sendMessageErr != nil {
 		return m.sendMessageErr
 	}

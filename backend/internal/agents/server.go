@@ -791,6 +791,11 @@ func (c *Controller) handleRunStateCallback(w http.ResponseWriter, r *http.Reque
 	}
 
 	if err := c.runs.TransitionRunState(ctx, id, req.From, req.To); err != nil {
+		if errors.Is(err, ErrRunTransitionRefused) {
+			apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+			return
+		}
 		if errors.Is(err, ErrConflict) {
 			apiErr := api.ConflictError(api.ErrCodeResourceExists, "state transition conflict", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)

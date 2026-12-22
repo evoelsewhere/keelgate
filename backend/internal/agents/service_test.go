@@ -759,12 +759,12 @@ func TestTerminateRun_NotFound(t *testing.T) {
 
 func TestTransitionRunState_UpdatesStateAndPublishesEvent(t *testing.T) {
 	svc, repo, _, _ := newTestService(t)
-	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateStarting})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive})
 
 	ch, cancel := svc.SubscribeRun("run-1")
 	defer cancel()
 
-	if err := svc.TransitionRunState(context.Background(), "run-1", RunStateStarting, RunStateActive); err != nil {
+	if err := svc.TransitionRunState(context.Background(), "run-1", RunStateActive, RunStateIdle); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -785,9 +785,9 @@ func TestTransitionRunState_UpdatesStateAndPublishesEvent(t *testing.T) {
 
 func TestTransitionRunState_DeprovisionsSandboxOnComplete(t *testing.T) {
 	svc, repo, rt, _ := newTestService(t)
-	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateCompleting})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateIdle})
 
-	if err := svc.TransitionRunState(context.Background(), "run-1", RunStateCompleting, RunStateCompleted); err != nil {
+	if err := svc.TransitionRunState(context.Background(), "run-1", RunStateIdle, RunStateCompleted); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -829,11 +829,11 @@ func TestTransitionRunState_Conflict(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, repo, _, _ := newTestService(t)
-			seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive})
+			seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateIdle})
 			repo.setRunStateErr = tt.repoErr
 			recorder.Reset()
 
-			if err := svc.TransitionRunState(context.Background(), "run-1", RunStatePending, RunStateActive); err == nil {
+			if err := svc.TransitionRunState(context.Background(), "run-1", RunStateActive, RunStateIdle); err == nil {
 				t.Fatal("expected an error")
 			}
 
@@ -1208,6 +1208,58 @@ func TestSendMessage_InstanceRemovedDuringSend(t *testing.T) {
 	}
 }
 
+// A message the agent did not take leaves the run in a state that still takes one, or ends it when its session is gone.
+func TestSendMessage_ForwardFailed(t *testing.T) {
+	refused := errors.New("connection reset")
+	sessionGone := fmt.Errorf("send: %w", sessionmanager.ErrSessionNotFound)
+	tests := []struct {
+		name    string
+		state   RunState
+		sendErr error
+		// during happens while the message is on its way.
+		during    func(cancel context.CancelFunc, repo *mockRepository)
+		wantErr   error
+		wantState RunState
+	}{
+		{name: "the instance answers with an error", state: RunStateIdle, sendErr: refused, wantErr: refused, wantState: RunStateIdle},
+		{name: "the instance has no session", state: RunStateIdle, sendErr: sessionGone, wantErr: ErrRunNotAcceptingMessages, wantState: RunStateCompleted},
+		{
+			name: "the caller has gone away", state: RunStateIdle, sendErr: context.Canceled,
+			during:  func(cancel context.CancelFunc, _ *mockRepository) { cancel() },
+			wantErr: context.Canceled, wantState: RunStateIdle,
+		},
+		{
+			name: "the session reports first", state: RunStateIdle, sendErr: sessionGone,
+			during: func(_ context.CancelFunc, repo *mockRepository) {
+				_ = repo.SetRunState(context.Background(), "run-1", RunStateActive, RunStateFailed)
+			},
+			wantErr: ErrRunNotAcceptingMessages, wantState: RunStateFailed,
+		},
+		{name: "the run was already active", state: RunStateActive, sendErr: refused, wantErr: refused, wantState: RunStateActive},
+		{name: "an active run has no session", state: RunStateActive, sendErr: sessionGone, wantErr: sessionmanager.ErrSessionNotFound, wantState: RunStateActive},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, repo, _, sm := newTestService(t)
+			at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+			seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: tt.state, InstanceID: "inst-0"})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			sm.sendMessageErr = tt.sendErr
+			if tt.during != nil {
+				sm.onSendMessage = func() { tt.during(cancel, repo) }
+			}
+
+			if err := svc.SendMessage(ctx, "run-1", "hello"); !errors.Is(err, tt.wantErr) {
+				t.Errorf("err = %v, want %v", err, tt.wantErr)
+			}
+			if got := repo.runs["run-1"].State; got != tt.wantState {
+				t.Errorf("state = %s, want %s", got, tt.wantState)
+			}
+		})
+	}
+}
+
 // ── StartReaper ───────────────────────────────────────────────────────────────
 
 func newTestServiceWithReaper(t *testing.T) (*testServiceFacade, *mockRepository, *mockRuntime, *mockSMClient) {
@@ -1350,7 +1402,8 @@ func TestStartReaper_MarksStaleIdleRunCompleted(t *testing.T) {
 	r := seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateIdle})
 
 	repo.mu.Lock()
-	repo.runs[r.ID].UpdatedAt = time.Now().Add(-2 * time.Hour)
+	// The test reaper's stale window is one minute.
+	repo.runs[r.ID].UpdatedAt = time.Now().Add(-maxIdleTimeoutSecs*time.Second - 2*time.Minute)
 	repo.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -1377,6 +1430,31 @@ func TestStartReaper_MarksStaleIdleRunCompleted(t *testing.T) {
 		if e.EventType == "run_error" {
 			t.Errorf("idle run reaped to completed got a run_error: %s", e.Payload)
 		}
+	}
+}
+
+// A run idle past the stale window but inside the longest idle timeout stays with its session.
+func TestStartReaper_LeavesIdleRunInsideItsLimit(t *testing.T) {
+	svc, repo, rt, _ := newTestServiceWithReaper(t)
+	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+	idle := seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateIdle, UpdatedAt: time.Now().Add(-2 * time.Hour)})
+	// A stuck run beside it shows the reaper has passed.
+	stuck := seedRun(t, repo, Run{ID: "run-2", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive, UpdatedAt: time.Now().Add(-2 * time.Hour)})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	go svc.StartReaper(ctx)
+
+	waitFor(t, time.Second, func() bool {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		return slices.Contains(rt.deletedSandboxes, stuck.ID)
+	})
+
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	if got := repo.runs[idle.ID].State; got != RunStateIdle {
+		t.Errorf("run state = %s, want idle", got)
 	}
 }
 

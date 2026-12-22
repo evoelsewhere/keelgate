@@ -119,7 +119,7 @@ keelgate logs JSON to stdout. A line logged inside a traced request carries the 
 | `egress denied by policy` | A request through a connection was refused by policy |
 | `scope enforcement: denied` | A request was refused for a missing scope |
 | `tools/call denied` | An MCP tool call was refused |
-| `reaped stale runs` | Runs silent for 15 minutes, or pending for 30 minutes, were closed |
+| `reaped stale runs` | Runs nothing else would end were closed: silent while active for 15 minutes, never queued for 30 minutes, or idle for more than 24 hours and 30 minutes |
 | `async provisioning failed` | An agent's identity or access could not be set up |
 
 ## Check health

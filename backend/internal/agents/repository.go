@@ -90,15 +90,15 @@ type RunRepository interface {
 	CancelRunsByAgentType(ctx context.Context, agentTypeID string) ([]Run, error)
 	// RecordSandboxDeleted records the removal of the run's sandbox once.
 	RecordSandboxDeleted(ctx context.Context, run Run) error
-	// ReapStaleRuns ends runs stuck in transient states for longer than
-	// staleDuration and returns them in their new state:
-	//   - failed:    runs transitioned pending|starting|active → failed
-	//   - completed: runs transitioned idle → completed (idle timeout missed
-	//                due to a session-manager restart)
+	// ReapStaleRuns ends runs that nothing else will end and returns them in their new state:
+	//   - failed:    starting or active for longer than staleDuration, and pending runs that
+	//                were never queued. A queued run is the scheduler's, however long it waits.
+	//   - completed: idle for longer than idleLimit. The run's session owns its idle timeout,
+	//                so idleLimit must outlast the longest one an agent can set.
 	//
 	// An active run is ended after activeSilence with no events instead; zero, or a value
 	// above staleDuration, means staleDuration.
-	ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration) ([]Run, error)
+	ReapStaleRuns(ctx context.Context, staleDuration, activeSilence, idleLimit time.Duration) ([]Run, error)
 	// EndRunsWithoutInstance ends the active, idle and completing runs whose instance is in gone, has no
 	// registry row or is lost: active → failed, idle and completing → completed. It returns them in their new state.
 	EndRunsWithoutInstance(ctx context.Context, gone ...string) ([]Run, error)

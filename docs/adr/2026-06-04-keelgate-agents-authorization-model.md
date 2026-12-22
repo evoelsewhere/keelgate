@@ -1,6 +1,6 @@
 # Service-Layer Authorization for keelgate-agents
 
-**Status:** Accepted
+**Status:** Accepted (Amended 2026-12-22)
 **Date:** 2026-06-04
 **Deciders:** Platform Engineering
 **Technical Story:** A merge-readiness audit of `feat/agents-frontend` (see `agents-merge-audit.md`) found that the keelgate-agents controller registers no middleware and trusts `tenant_id` from request body and query string. There is no authentication or authorization in the Go layer. This ADR defines how keelgate-agents enforces authorization in-process, reusing the existing `platform/policy.Evaluator` pattern adopted by the inference gateway.
@@ -477,6 +477,20 @@ Phases 1 and 2 land together in the PR that addresses the merge-readiness audit 
 
 ---
 
+## Amendment 1 (2026-12-22): Only the agent instance reports on a run
+
+**Status:** Accepted
+
+A [sandbox](2026-12-15-docker-runtime.md) acts under its agent's identity. It passes the tenant and slug check of the run callbacks, and it runs untrusted code. A delegated agent's runs belong to different people, so one person's sandbox could push events into another person's run, end it, or read that run's sandbox `exec_token`.
+
+`RunService.AuthorizeAgentCallback` also requires the `instance_kind` claim to be `agent`. The identity service sets the claim from the registry row behind the caller's address, so a sandbox cannot choose it. A sandbox is refused with a 403, its own run included, and so is a missing or unknown kind.
+
+Only the session-manager calls `/internal/runs/*`. `keelgate-shell` and `keelgate-runtime-mcp` call the session-manager. The policy bundle still allows the path for every instance, so the service holds the rule on its own.
+
+The agent harness runs in the agent instance and shares its identity. It can still call back for other runs of its own agent. Closing that needs an identity per run.
+
+---
+
 ## Related Decisions
 
 - [keelgate-agents-route-scope-registration](2026-05-11-keelgate-agents-route-scope-registration.md) — registers the scope vocabulary this ADR consumes.
@@ -497,4 +511,4 @@ Phases 1 and 2 land together in the PR that addresses the merge-readiness audit 
 
 ---
 
-**Last Updated:** 2026-05-29
+**Last Updated:** 2026-12-22 (Amendment 1: only the agent instance reports on a run)

@@ -38,8 +38,9 @@ type RunServiceConfig struct {
 	// IdleTimeouts are the install's idle timeouts by how a run started; the
 	// run's own is sent with its session.
 	IdleTimeouts IdleTimeouts
-	// StaleRunTimeout is how long a run may stay pending, starting or active without a state update
-	// before the background reaper marks it failed. Defaults to 30 minutes if zero.
+	// StaleRunTimeout is how long a starting or active run, or a pending run that was never queued, may stay
+	// without a state update before the background reaper marks it failed. An idle run is left to its session
+	// until it passes the longest idle timeout by this much. Defaults to 30 minutes if zero.
 	StaleRunTimeout time.Duration
 	// ActiveSilenceTimeout is how long an active run may record no events before the
 	// reaper fails it with run_stalled. Defaults to 15 minutes if zero.
@@ -720,7 +721,17 @@ func (s *RunService) Transition(ctx context.Context, runID string, from, to RunS
 	return nil
 }
 
+// ErrRunTransitionRefused is a pair of states a session cannot report.
+var ErrRunTransitionRefused = errors.New("a session cannot report this run state transition")
+
+// sessionTransitions are the states a session can report, by the state it reports from.
+var sessionTransitions = map[RunState][]RunState{
+	RunStateIdle:   {RunStateActive, RunStateCompleted, RunStateFailed, RunStateBudgetExhausted},
+	RunStateActive: {RunStateIdle, RunStateCompleted, RunStateFailed, RunStateBudgetExhausted},
+}
+
 // TransitionRunState applies a state transition signaled by the session-manager callback.
+// A pair outside sessionTransitions is ErrRunTransitionRefused.
 // It delegates to Transition, which is the single state machine authority.
 // The name TransitionRunState is part of the session-manager HTTP callback contract.
 //
@@ -728,6 +739,9 @@ func (s *RunService) Transition(ctx context.Context, runID string, from, to RunS
 // message, and the session-manager, which cannot tell a message turn from a
 // turn the agent started itself, reports it again when the turn begins.
 func (s *RunService) TransitionRunState(ctx context.Context, runID string, from, to RunState) error {
+	if !slices.Contains(sessionTransitions[from], to) {
+		return fmt.Errorf("%w: %s to %s", ErrRunTransitionRefused, from, to)
+	}
 	err := s.Transition(ctx, runID, from, to)
 	if errors.Is(err, ErrConflict) && from == RunStateIdle && to == RunStateActive {
 		if run, getErr := s.repo.GetRun(ctx, runID); getErr == nil && run.State == RunStateActive {
@@ -877,8 +891,11 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	// idle → active so the frontend sees isBusy=true and shows the stop button
 	// immediately. The session-manager's disarmIdle only fires when idleTimer != nil
 	// (i.e. after a full turn), so resumed sessions never get this transition otherwise.
+	activated := false
 	if run.State == RunStateIdle {
-		if transErr := s.Transition(ctx, runID, RunStateIdle, RunStateActive); transErr != nil {
+		transErr := s.Transition(ctx, runID, RunStateIdle, RunStateActive)
+		activated = transErr == nil
+		if transErr != nil {
 			s.logger.Warn(ctx, "failed to activate run before message",
 				logging.Field{Key: "run_id", Value: runID},
 				logging.Field{Key: "error", Value: transErr.Error()},
@@ -889,7 +906,7 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	idleTimeout, fromPerson := s.messageIdleTimeout(run, at, from, sender)
 	if err := s.sm.SendMessage(ctx, target, runID, content, idleTimeout, fromPerson, messageFrom(from, sender)); err != nil {
 		observability.RecordFailure(span, err, errSpanForwardMessageToSessionManager)
-		return s.closeLostRun(ctx, run, at, fmt.Errorf("forward message to instance %s: %w", run.InstanceID, err))
+		return s.forwardFailed(ctx, run, at, activated, err)
 	}
 
 	if from != nil {
@@ -898,6 +915,36 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	}
 	s.emitHumanMessage(ctx, runID, humanMessagePayload{Content: content, Sender: sender, Event: req.Event})
 	return nil
+}
+
+// forwardFailed handles a message that did not reach the run's instance. activated says this call moved the run
+// from idle to active.
+func (s *RunService) forwardFailed(ctx context.Context, run *Run, at *AgentType, activated bool, sendErr error) error {
+	err := s.closeLostRun(ctx, run, at, fmt.Errorf("forward message to instance %s: %w", run.InstanceID, sendErr))
+	if activated && !errors.Is(err, ErrRunNotAcceptingMessages) {
+		return s.undoActivation(ctx, run.ID, err)
+	}
+	return err
+}
+
+// undoActivation handles a message the agent did not take, after this call moved the run from idle to active. A run
+// whose instance has no session for it ends, and the error is ErrRunNotAcceptingMessages. Any other run returns to
+// idle. A conflict means the session reported first.
+func (s *RunService) undoActivation(ctx context.Context, runID string, sendErr error) error {
+	to := RunStateIdle
+	if errors.Is(sendErr, sessionmanager.ErrSessionNotFound) {
+		// The session that ended reports from idle, which no longer matches, so nothing else would end the run.
+		to = RunStateCompleted
+		sendErr = fmt.Errorf("%w (its session has ended): %w", ErrRunNotAcceptingMessages, sendErr)
+	}
+	// The run is put right whether or not the caller still waits.
+	if err := s.Transition(context.WithoutCancel(ctx), runID, RunStateActive, to); err != nil && !errors.Is(err, ErrConflict) {
+		s.logger.Warn(ctx, "failed to take back a run after its message was not delivered",
+			logging.Field{Key: "run_id", Value: runID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+	}
+	return sendErr
 }
 
 // messageIdleTimeout is the idle timeout a message sends and whether a person sent it. A person's message makes
@@ -1220,11 +1267,15 @@ func (s *RunService) InterruptRun(ctx context.Context, runID string) error {
 // type. Without this, any agent instance could drive another agent's runs or cross
 // tenant boundaries via the otherwise-unauthenticated callback surface.
 //
+// A sandbox carries its agent's identity too and runs untrusted code, so the caller
+// must also be the agent instance itself. A missing or unknown instance kind is refused.
+//
 // Returns ErrNotFound if the run does not exist (existence is not leaked) and
 // ErrForbidden on any identity mismatch.
 func (s *RunService) AuthorizeAgentCallback(ctx context.Context, runID string) error {
 	claims, ok := token.ClaimsFromContext(ctx)
-	if !ok || claims == nil || claims.Keelgate.PrincipalType != token.PrincipalTypeAgent {
+	if !ok || claims == nil || claims.Keelgate.PrincipalType != token.PrincipalTypeAgent ||
+		claims.Keelgate.Claims[token.ClaimInstanceKind] != agentsclient.InstanceKindAgent {
 		return ErrForbidden
 	}
 	run, err := s.repo.GetRun(ctx, runID)
@@ -1487,8 +1538,8 @@ func isRetryableSessionError(err error) bool {
 	return errors.As(err, &netErr) || errors.Is(err, syscall.ECONNREFUSED)
 }
 
-// StartReaper periodically fails runs stuck in pending, starting or active, and ends the runs whose agent
-// container is gone. It returns when ctx is canceled.
+// StartReaper periodically ends the runs nothing else will end: stuck in starting or active, never queued, idle past
+// any idle timeout, or without their agent container. It returns when ctx is canceled.
 func (s *RunService) StartReaper(ctx context.Context) {
 	staleDuration := s.cfg.StaleRunTimeout
 	if staleDuration <= 0 {
@@ -1502,6 +1553,8 @@ func (s *RunService) StartReaper(ctx context.Context) {
 	if interval <= 0 {
 		interval = time.Minute
 	}
+	// A session ends its own idle run. The reaper waits out the longest idle timeout an agent can set first.
+	idleLimit := maxIdleTimeoutSecs*time.Second + staleDuration
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	lost := time.NewTicker(min(interval, lostInstanceInterval))
@@ -1515,7 +1568,7 @@ func (s *RunService) StartReaper(ctx context.Context) {
 				s.logger.Error(ctx, "ending the runs of lost instances failed", logging.Field{Key: "error", Value: err.Error()})
 			}
 		case <-ticker.C:
-			reaped, err := s.repo.ReapStaleRuns(withFailureCode(ctx, events.RunErrorStalled), staleDuration, silence)
+			reaped, err := s.repo.ReapStaleRuns(withFailureCode(ctx, events.RunErrorStalled), staleDuration, silence, idleLimit)
 			if err != nil {
 				s.logger.Error(ctx, "stale run reaper failed", logging.Field{Key: "error", Value: err.Error()})
 				continue

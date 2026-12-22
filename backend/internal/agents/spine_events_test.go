@@ -13,7 +13,6 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 func TestStateEventType(t *testing.T) {
@@ -179,7 +178,7 @@ func TestEndedRunRefusesCallbacks(t *testing.T) {
 	if _, err := repo.TerminateRun(context.Background(), "run-1"); err != nil {
 		t.Fatal(err)
 	}
-	ctx := withPrincipalCtx(context.Background(), "t-1", token.PrincipalTypeAgent, "agent")
+	ctx := withAgentCtx(context.Background(), "t-1", "bot")
 	if err := svc.run.AuthorizeAgentCallback(ctx, "run-1"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("callback for a terminated run = %v, want ErrNotFound", err)
 	}

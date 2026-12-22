@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
@@ -482,6 +484,23 @@ func TestHandleSendMessage_RunNotFound(t *testing.T) {
 	}
 }
 
+func TestHandleSendMessage_SessionGone(t *testing.T) {
+	c, repo, _, sm := newTestController(t)
+	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateIdle})
+	sm.sendMessageErr = sessionmanager.ErrSessionNotFound
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/runs/run-1/messages", strings.NewReader(`{"content":"hello"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetPathValue("id", "run-1")
+	w := httptest.NewRecorder()
+	c.handleSendMessage(w, withTenantRequest(req, defaultTestTenant))
+
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "run_closed") {
+		t.Errorf("status = %d, body %s, want 409 run_closed", w.Code, w.Body.String())
+	}
+}
+
 // ── Internal callbacks ────────────────────────────────────────────────────────
 
 // seedCallbackRun seeds an agent type (slug "bot") and a run owned by it, then
@@ -502,10 +521,10 @@ func callbackReq(method, target, body string) *http.Request {
 func TestHandleRunStateCallback_NoContent(t *testing.T) {
 	c, repo, _, _ := newTestController(t)
 	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
-	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateStarting})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive})
 
 	w := httptest.NewRecorder()
-	c.handleRunStateCallback(w, callbackReq(http.MethodPost, "/internal/runs/run-1/state", `{"from":"starting","to":"active"}`))
+	c.handleRunStateCallback(w, callbackReq(http.MethodPost, "/internal/runs/run-1/state", `{"from":"active","to":"idle"}`))
 
 	if w.Code != http.StatusNoContent {
 		t.Errorf("status = %d, want 204; body: %s", w.Code, w.Body.String())
@@ -515,11 +534,11 @@ func TestHandleRunStateCallback_NoContent(t *testing.T) {
 func TestHandleRunStateCallback_Conflict(t *testing.T) {
 	c, repo, _, _ := newTestController(t)
 	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
-	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateIdle})
 
 	// Wrong `from` state — triggers CAS conflict.
 	w := httptest.NewRecorder()
-	c.handleRunStateCallback(w, callbackReq(http.MethodPost, "/internal/runs/run-1/state", `{"from":"pending","to":"active"}`))
+	c.handleRunStateCallback(w, callbackReq(http.MethodPost, "/internal/runs/run-1/state", `{"from":"active","to":"idle"}`))
 
 	if w.Code != http.StatusConflict {
 		t.Errorf("status = %d, want 409", w.Code)
@@ -690,6 +709,108 @@ func TestInternalCallbacks_RejectUnauthorizedAgents(t *testing.T) {
 				t.Errorf("set summary: status = %d, want 403; body: %s", sumW.Code, sumW.Body.String())
 			}
 		})
+	}
+}
+
+// A sandbox runs untrusted code under its agent's identity, so only the agent instance reports on a run.
+func TestInternalCallbacks_RefuseSandboxesAndUnnamedInstanceKinds(t *testing.T) {
+	noKind := token.WithClaims(context.Background(), &token.PlatformClaims{
+		Keelgate: token.KeelgateClaims{
+			PrincipalType: token.PrincipalTypeAgent,
+			TenantID:      "t-1",
+			DisplayName:   "bot",
+			Claims:        map[string]string{"agent_slug": "bot"},
+		},
+	})
+	callers := []struct {
+		name string
+		ctx  context.Context
+	}{
+		{"sandbox of the run", sandboxAgentCtx("t-1", "bot", "run-1")},
+		{"sandbox of another run", sandboxAgentCtx("t-1", "bot", "run-2")},
+		{"no instance kind", noKind},
+	}
+	callbacks := []struct {
+		name, method, body string
+		handler            func(c *Controller) http.HandlerFunc
+	}{
+		{"events", http.MethodPost, `{"type":"message_complete","payload":{"text":"forged"}}`,
+			func(c *Controller) http.HandlerFunc { return c.handlePushEvent }},
+		{"state", http.MethodPost, `{"from":"active","to":"failed"}`,
+			func(c *Controller) http.HandlerFunc { return c.handleRunStateCallback }},
+		{"summary", http.MethodPost, `{"summary":"forged"}`,
+			func(c *Controller) http.HandlerFunc { return c.handleSetRunSummary }},
+		{"provision-sandbox", http.MethodPost, `{}`,
+			func(c *Controller) http.HandlerFunc { return c.handleProvisionSandbox }},
+		{"sandbox", http.MethodGet, "",
+			func(c *Controller) http.HandlerFunc { return c.handleGetRunSandbox }},
+		{"environments", http.MethodGet, "",
+			func(c *Controller) http.HandlerFunc { return c.handleListRunEnvironments }},
+	}
+	for _, caller := range callers {
+		for _, callback := range callbacks {
+			t.Run(caller.name+"/"+callback.name, func(t *testing.T) {
+				c, repo, rt, _ := newTestController(t)
+				seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+				seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive})
+				rt.lookupSandbox = Sandbox{Endpoint: "10.0.0.5:50051", ExecToken: "exec-abc"}
+				rt.lookupFound = true
+
+				req := callbackReq(callback.method, "/internal/runs/run-1/"+callback.name, callback.body).WithContext(caller.ctx)
+				w := httptest.NewRecorder()
+				callback.handler(c)(w, req)
+
+				if w.Code != http.StatusForbidden {
+					t.Errorf("status = %d, want 403; body: %s", w.Code, w.Body.String())
+				}
+				if body := w.Body.String(); strings.Contains(body, "exec-abc") || strings.Contains(body, "test-exec-token") {
+					t.Errorf("a refused callback returned an exec token: %s", body)
+				}
+				run := repo.runs["run-1"]
+				if run.State != RunStateActive || run.Summary != nil || len(repo.events["run-1"]) != 0 || rt.provisionSandboxCalls != 0 {
+					t.Errorf("a refused callback changed the run: state %s, summary %v, %d events, %d sandboxes",
+						run.State, run.Summary, len(repo.events["run-1"]), rt.provisionSandboxCalls)
+				}
+			})
+		}
+	}
+}
+
+// The state callback takes only the transitions a session can make.
+func TestHandleRunStateCallback_Transitions(t *testing.T) {
+	allowed := map[[2]RunState]bool{
+		{RunStateIdle, RunStateActive}:            true,
+		{RunStateActive, RunStateIdle}:            true,
+		{RunStateActive, RunStateCompleted}:       true,
+		{RunStateActive, RunStateFailed}:          true,
+		{RunStateActive, RunStateBudgetExhausted}: true,
+		{RunStateIdle, RunStateCompleted}:         true,
+		{RunStateIdle, RunStateFailed}:            true,
+		{RunStateIdle, RunStateBudgetExhausted}:   true,
+	}
+	states := append(AllRunStates(), "bogus")
+	for _, from := range states {
+		for _, to := range states {
+			t.Run(fmt.Sprintf("%s to %s", from, to), func(t *testing.T) {
+				c, repo, _, _ := newTestController(t)
+				seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
+				seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: from})
+
+				w := httptest.NewRecorder()
+				c.handleRunStateCallback(w, callbackReq(http.MethodPost, "/internal/runs/run-1/state", fmt.Sprintf(`{"from":%q,"to":%q}`, from, to)))
+
+				want, state := http.StatusBadRequest, from
+				if allowed[[2]RunState{from, to}] {
+					want, state = http.StatusNoContent, to
+				}
+				if w.Code != want {
+					t.Errorf("status = %d, want %d; body: %s", w.Code, want, w.Body.String())
+				}
+				if got := repo.runs["run-1"].State; got != state {
+					t.Errorf("run state = %s, want %s", got, state)
+				}
+			})
+		}
 	}
 }
 

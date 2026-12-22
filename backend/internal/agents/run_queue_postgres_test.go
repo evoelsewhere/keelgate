@@ -79,6 +79,39 @@ func TestPostgres_ClaimPendingRuns(t *testing.T) {
 	}
 }
 
+// A released run gets a later not_before, so it goes behind the runs that are already due.
+func TestPostgres_ClaimTriesReleasedRunsAfterDueOnes(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	stuck := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	other := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	const slots = 4
+	base := time.Now().UTC().Add(-time.Hour)
+	for i := range slots {
+		queueRun(t, r, tenant, stuck.ID, base.Add(time.Duration(i)*time.Second), &base)
+	}
+	due := base.Add(time.Minute)
+	fresh := queueRun(t, r, tenant, other.ID, due, &due)
+
+	now := time.Now().UTC()
+	for range 2 {
+		runs, err := r.ClaimPendingRuns(ctx, slots, now)
+		if err != nil {
+			t.Fatalf("ClaimPendingRuns: %v", err)
+		}
+		if slices.Contains(runIDs(runs), fresh) {
+			return
+		}
+		for _, run := range runs {
+			if err := r.ReleaseRunClaim(ctx, run.ID, now, now.Add(time.Second)); err != nil {
+				t.Fatalf("ReleaseRunClaim: %v", err)
+			}
+		}
+		now = now.Add(2 * time.Second)
+	}
+	t.Errorf("the run of the other agent was not claimed in 2 rounds behind %d runs that cannot start", slots)
+}
+
 // Replicas claiming at once never take the same run twice. This guards the claim's row lock (FOR UPDATE).
 func TestPostgres_ClaimPendingRunsConcurrent(t *testing.T) {
 	r, tenant := testRunRepo(t)
@@ -231,7 +264,7 @@ func TestPostgres_AssignInstanceFencedByClaim(t *testing.T) {
 	}
 }
 
-// The reaper fails a run that stayed pending past the stale window.
+// The reaper fails a run that was recorded and never queued once the stale window passes.
 func TestPostgres_ReapStalePendingRun(t *testing.T) {
 	r, tenant := testRunRepo(t)
 	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
@@ -240,7 +273,7 @@ func TestPostgres_ReapStalePendingRun(t *testing.T) {
 	if _, err := r.pool.Exec(ctx, `UPDATE runs SET updated_at = now() - interval '1 hour' WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
-	reaped, err := r.ReapStaleRuns(ctx, time.Minute, 0)
+	reaped, err := r.ReapStaleRuns(ctx, time.Minute, 0, time.Minute)
 	if err != nil {
 		t.Fatalf("ReapStaleRuns: %v", err)
 	}
@@ -250,7 +283,78 @@ func TestPostgres_ReapStalePendingRun(t *testing.T) {
 	}
 }
 
-// An active run is reaped after the silence window; other states keep the stale window.
+// reapIdleLimit is the idle limit the reaper runs with at its default stale window.
+const reapIdleLimit = maxIdleTimeoutSecs*time.Second + 30*time.Minute
+
+// ageRun moves a run into state with its last change age ago.
+func ageRun(t *testing.T, r *PostgresRepository, id string, state RunState, age time.Duration) {
+	t.Helper()
+	if _, err := r.pool.Exec(context.Background(), `UPDATE runs SET state = $2, updated_at = now() - make_interval(secs => $3) WHERE id = $1`,
+		id, string(state), age.Seconds()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The session owns an idle run's timeout. The reaper ends one only past the longest timeout an agent can set.
+func TestPostgres_ReapLeavesIdleRunsToTheirSession(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	if _, err := r.pool.Exec(ctx, `UPDATE agent_types SET idle_timeout_secs = 7200 WHERE id = $1`, at.ID); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(age time.Duration) string {
+		id := queueRun(t, r, tenant, at.ID, time.Now().Add(-age), nil)
+		ageRun(t, r, id, RunStateIdle, age)
+		return id
+	}
+	inside := mk(time.Hour)
+	past := mk(reapIdleLimit + time.Minute)
+
+	if _, err := r.ReapStaleRuns(ctx, 30*time.Minute, 15*time.Minute, reapIdleLimit); err != nil {
+		t.Fatalf("ReapStaleRuns: %v", err)
+	}
+	for id, want := range map[string]RunState{inside: RunStateIdle, past: RunStateCompleted} {
+		run, err := r.GetRun(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.State != want {
+			t.Errorf("run %s state = %s, want %s", id, run.State, want)
+		}
+	}
+}
+
+// A queued run waits for its agent's total without a time limit, and starts once another run ends.
+func TestPostgres_ReapLeavesQueuedRunsToTheScheduler(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	if _, err := r.pool.Exec(ctx, `UPDATE agent_types SET max_concurrent_runs = 1 WHERE id = $1`, at.ID); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().UTC().Add(-time.Hour)
+	running := queueRun(t, r, tenant, at.ID, past, &past)
+	ageRun(t, r, running, RunStateActive, 0)
+	waiting := queueRun(t, r, tenant, at.ID, past, &past)
+	ageRun(t, r, waiting, RunStatePending, time.Hour)
+
+	if _, err := r.ReapStaleRuns(ctx, 30*time.Minute, 15*time.Minute, reapIdleLimit); err != nil {
+		t.Fatalf("ReapStaleRuns: %v", err)
+	}
+	if run, err := r.GetRun(ctx, waiting); err != nil || run.State != RunStatePending {
+		t.Fatalf("the run waiting at its agent's total: %+v, %v, want pending", run, err)
+	}
+	if got := claimOwn(t, r, tenant, time.Now()); len(got) != 0 {
+		t.Fatalf("claimed %v while the agent is at its total", runIDs(got))
+	}
+	ageRun(t, r, running, RunStateCompleted, 0)
+	if got := claimOwn(t, r, tenant, time.Now()); !slices.Equal(runIDs(got), []string{waiting}) {
+		t.Errorf("claimed %v after the agent's run ended, want %s", runIDs(got), waiting)
+	}
+}
+
+// An active run is reaped after the silence window; queued and idle runs have their own rules.
 func TestPostgres_ReapSilentActiveRun(t *testing.T) {
 	r, tenant := testRunRepo(t)
 	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
@@ -271,7 +375,7 @@ func TestPostgres_ReapSilentActiveRun(t *testing.T) {
 	pendingYoung := mk("pending", 20*time.Minute)
 	pendingOld := mk("pending", 40*time.Minute)
 
-	if _, err := r.ReapStaleRuns(ctx, 30*time.Minute, 15*time.Minute); err != nil {
+	if _, err := r.ReapStaleRuns(ctx, 30*time.Minute, 15*time.Minute, reapIdleLimit); err != nil {
 		t.Fatalf("ReapStaleRuns: %v", err)
 	}
 	for id, want := range map[string]RunState{

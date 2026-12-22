@@ -1,8 +1,8 @@
 # Run & Session Lifecycle
 
-**Status:** Accepted (Amended 2026-10-12; the Amendment 1 start budget rule superseded in part by [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) 2026-11-10)
+**Status:** Accepted (Amended 2026-10-12; the Amendment 1 start budget rule superseded in part by [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) 2026-11-10; Amended 2026-12-22)
 **Date:** 2026-05-11
-**Updated:** 2026-10-12
+**Updated:** 2026-12-22
 **Deciders:** Platform Engineering
 **Technical Story:** Agent interactions need a durable execution model that survives browser disconnects, enables context replay on reconnect, and provides a clean basis for future resume and orchestration features.
 
@@ -245,6 +245,24 @@ On future resume, both `run_events` and `run_messages` are interleaved by timest
 
 ---
 
+## Amendment 2 (2026-12-22): What the reaper ends
+
+**Status:** Accepted
+
+The reaper ended two kinds of healthy run after its 30 minute stale window. It completed an idle run whose session was open and whose agent or trigger allowed a longer idle timeout. It failed a run that waited for its agent's concurrency total, although [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) gives that wait no time limit.
+
+The reaper now ends these runs:
+
+*   A `starting` run with no state change or event for the stale window (`StaleRunTimeout`, default 30 minutes), and an `active` run with none for the silence window (`silenceTimeoutSecs`, default 15 minutes). Both fail.
+*   A `pending` run that was recorded and never queued (`not_before` is empty), after the stale window. It fails.
+*   An `idle` run older than the longest idle timeout an agent can set (24 hours) plus the stale window. It completes. The run's session owns its idle timeout, and this limit catches a session that never reported its end.
+
+A queued `pending` run has no time limit. The scheduler owns it and releases the claim of a dead worker. A run whose instance is gone still ends within seconds, whatever its state's limit.
+
+This replaces the Amendment 1 rule that the reaper fails a run that stayed in `pending` past its window, for queued runs.
+
+---
+
 ## Related Decisions
 
 - [agent-cli-framework-and-transform-layer](2026-05-11-agent-cli-framework-and-transform-layer.md) — Transform layer that emits events written to `run_events`
@@ -255,4 +273,4 @@ On future resume, both `run_events` and `run_messages` are interleaved by timest
 
 ---
 
-**Last Updated:** 2026-10-12 (Amendment 1: runs wait in `pending` for a scheduling worker)
+**Last Updated:** 2026-12-22 (Amendment 2: what the reaper ends)

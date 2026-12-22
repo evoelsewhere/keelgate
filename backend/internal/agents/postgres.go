@@ -830,7 +830,8 @@ func (r *PostgresRepository) AssignInstance(ctx context.Context, runID string, c
 	})
 }
 
-// ClaimPendingRuns claims up to limit due pending runs, oldest first, with SKIP LOCKED.
+// ClaimPendingRuns claims up to limit due pending runs with SKIP LOCKED, the longest due first, then the oldest.
+// A released run has a later not_before, so runs that cannot start do not hold the others back.
 // A run of an agent at its total of live runs is left for a later claim.
 // The claim time now is the token that AssignInstance and ReleaseRunClaim check.
 func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, now time.Time) ([]Run, error) {
@@ -841,7 +842,7 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 		        SELECT q.id FROM runs q JOIN agent_types qa ON qa.id = q.agent_type_id
 		        WHERE  q.state = 'pending' AND q.claimed_at IS NULL AND q.not_before <= $2 AND q.deleted_at IS NULL
 		        AND    (SELECT COUNT(*) FROM runs o WHERE o.agent_type_id = q.agent_type_id AND o.state IN (`+liveRunSQLList()+`)) < qa.max_concurrent_runs
-		        ORDER  BY q.created_at
+		        ORDER  BY q.not_before, q.created_at
 		        LIMIT  $1
 		        FOR UPDATE OF q SKIP LOCKED)
 		    RETURNING id, initial_message)
@@ -1245,18 +1246,17 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 	return locked, err
 }
 
-// ReapStaleRuns marks runs that have been stuck in transient states for longer
-// than staleDuration. A run is only reaped when neither runs.updated_at NOR its
-// most recent run_events row is newer than the cutoff — events act as a liveness
-// heartbeat, so a long-but-active turn (which streams events continuously) is not
-// reaped, while a run whose instance died (no events, no state changes) is. Returns the
-// reaped runs in their new terminal state, each with its event recorded.
+// ReapStaleRuns ends the runs that nothing else will end. A run is only reaped when
+// neither runs.updated_at NOR its most recent run_events row is newer than its
+// cutoff — events act as a liveness heartbeat, so a long-but-active turn (which
+// streams events continuously) is not reaped. Returns the reaped runs in their new
+// terminal state, each with its event recorded.
 //
 //   - active / starting → failed (session-manager died mid-turn)
-//   - pending → failed (never queued, or no scheduler took it)
-//   - idle → completed  (session-manager died after a clean turn; idle timeout
-//     never fired because the instance restarted)
-func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, activeSilence time.Duration) ([]Run, error) {
+//   - pending → failed only when never queued (not_before is NULL). A queued run waits
+//     for the scheduler without a time limit.
+//   - idle → completed after idleLimit (its session never ended it)
+func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, activeSilence, idleLimit time.Duration) ([]Run, error) {
 	if activeSilence <= 0 || activeSilence > staleDuration {
 		activeSilence = staleDuration
 	}
@@ -1272,14 +1272,14 @@ func (r *PostgresRepository) ReapStaleRuns(ctx context.Context, staleDuration, a
 			END,
 			completed_at = $1,
 			updated_at   = $1
-			WHERE state IN ('active','starting','pending','idle')
-			  AND updated_at < CASE WHEN state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
+			WHERE (state IN ('active','starting','idle') OR (state = 'pending' AND not_before IS NULL))
+			  AND updated_at < CASE state WHEN 'active' THEN $3::timestamptz WHEN 'idle' THEN $4::timestamptz ELSE $2::timestamptz END
 			  AND NOT EXISTS (
 			      SELECT 1 FROM run_events e
 			      WHERE e.run_id = runs.id
-			        AND e.created_at >= CASE WHEN runs.state = 'active' THEN $3::timestamptz ELSE $2::timestamptz END
+			        AND e.created_at >= CASE runs.state WHEN 'active' THEN $3::timestamptz WHEN 'idle' THEN $4::timestamptz ELSE $2::timestamptz END
 			  )`,
-			now, now.Add(-staleDuration), now.Add(-activeSilence))
+			now, now.Add(-staleDuration), now.Add(-activeSilence), now.Add(-idleLimit))
 		return err
 	})
 	if err != nil {
