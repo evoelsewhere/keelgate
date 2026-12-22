@@ -30,9 +30,12 @@ export async function fetchUserProfile(
   userId: string,
 ): Promise<Result<UserProfileResponse>> {
   try {
-    const data = await keelgateClient.get<UserProfileResponse>(`/identity/users/${segment(userId)}`, {
-      Authorization: `Bearer ${accessToken}`,
-    });
+    const data = await keelgateClient.get<UserProfileResponse>(
+      `/identity/users/${segment(userId)}`,
+      {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    );
     if (!data) {
       return { ok: false, status: 502, message: 'Empty response from identity service' };
     }
