@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { ApiError, keelgateClient } from '@keelgate/server/client';
+import { segment } from '@keelgate/server/path-segment';
 import type {
   CreatePATRequest,
   CreatePATResponse,
@@ -81,7 +82,7 @@ export async function revokePATInIdentity(
   patId: string,
 ): Promise<RevokePATResult> {
   try {
-    await keelgateClient.delete(`/identity/tokens/${patId}`, {
+    await keelgateClient.delete(`/identity/tokens/${segment(patId)}`, {
       Authorization: `Bearer ${accessToken}`,
     });
     return { ok: true };
@@ -96,7 +97,7 @@ export async function updatePATScopesInIdentity(
   req: UpdatePATScopesRequest,
 ): Promise<UpdatePATScopesResult> {
   try {
-    await keelgateClient.patch(`/identity/tokens/${patId}/scopes`, req, {
+    await keelgateClient.patch(`/identity/tokens/${segment(patId)}/scopes`, req, {
       Authorization: `Bearer ${accessToken}`,
     });
     return { ok: true };

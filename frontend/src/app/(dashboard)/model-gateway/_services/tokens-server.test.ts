@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '@keelgate/test-utils/msw/server';
 
@@ -18,6 +18,8 @@ function user(id: string) {
 }
 
 let fetchAllTenantUsers: typeof import('./tokens-server').fetchAllTenantUsers;
+let revokePATInIdentity: typeof import('./tokens-server').revokePATInIdentity;
+let updatePATScopesInIdentity: typeof import('./tokens-server').updatePATScopesInIdentity;
 
 beforeAll(async () => {
   vi.stubEnv('KEELGATE_API_URL', API_URL);
@@ -30,7 +32,8 @@ beforeAll(async () => {
   vi.stubEnv('SKILLS_SERVICE_URL', 'http://skills-service.test/v1');
   vi.stubEnv('KEELGATE_EVENTS_URL', 'http://keelgate-events.test/v1');
 
-  ({ fetchAllTenantUsers } = await import('./tokens-server'));
+  ({ fetchAllTenantUsers, revokePATInIdentity, updatePATScopesInIdentity } =
+    await import('./tokens-server'));
 });
 
 afterAll(() => {
@@ -119,5 +122,37 @@ describe('fetchAllTenantUsers', () => {
     const result = await fetchAllTenantUsers('token-abc');
 
     expect(result.ok).toBe(false);
+  });
+});
+
+describe('a token id in the path', () => {
+  const requests: string[] = [];
+
+  beforeEach(() => {
+    requests.length = 0;
+    server.use(
+      http.all(`${API_URL}/*`, ({ request }) => {
+        requests.push(`${request.method} ${new URL(request.url).pathname}`);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+  });
+
+  it('stays one segment, whatever it holds', async () => {
+    await revokePATInIdentity('token-abc', '../users/u1');
+    await updatePATScopesInIdentity('token-abc', 'a/b?c', { scopes: [] });
+    expect(requests).toEqual([
+      'DELETE /identity/tokens/..%2Fusers%2Fu1',
+      'PATCH /identity/tokens/a%2Fb%3Fc/scopes',
+    ]);
+  });
+
+  it('is not found when it is only dots, without a request', async () => {
+    expect(await revokePATInIdentity('token-abc', '..')).toMatchObject({ ok: false, status: 404 });
+    expect(await updatePATScopesInIdentity('token-abc', '..', { scopes: [] })).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+    expect(requests).toEqual([]);
   });
 });
