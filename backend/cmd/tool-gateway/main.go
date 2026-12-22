@@ -146,7 +146,7 @@ func realMain() error {
 			if pubErr := publisher.Publish(ctx); pubErr != nil {
 				logger.Error(ctx, "MCP scope publish failed", logging.Field{Key: "error", Value: pubErr.Error()})
 			}
-			if replaceErr := catalogRepo.Replace(ctx, toolgateway.CatalogToolsFromSnapshots(introspector.Snapshot())); replaceErr != nil {
+			if replaceErr := toolgateway.RebuildCatalog(ctx, catalogRepo, registry, introspector); replaceErr != nil {
 				logger.Error(ctx, "MCP catalog rebuild failed", logging.Field{Key: "error", Value: replaceErr.Error()})
 			}
 		}

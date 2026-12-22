@@ -67,7 +67,7 @@ func (f *fakeEval) Start(context.Context)                              {}
 // memCatalog is an in-memory CatalogRepository.
 type memCatalog struct{ tools []CatalogTool }
 
-func (m *memCatalog) Replace(context.Context, []CatalogTool) error { return nil }
+func (m *memCatalog) Replace(context.Context, []CatalogTool, []Server) error { return nil }
 func (m *memCatalog) ListByTenant(context.Context, string) ([]CatalogTool, error) {
 	return m.tools, nil
 }
