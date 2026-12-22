@@ -67,7 +67,8 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     needs: changes
-    if: needs.changes.outputs.languages != '[]'
+    # Code scanning needs a public repository or GitHub Code Security. Analysis starts when the repository is public.
+    if: needs.changes.outputs.languages != '[]' && !github.event.repository.private
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -104,7 +105,8 @@ jobs:
           category: /language:${{ matrix.language }}
 
   # The analyze matrix varies per run, so branch protection requires this
-  # always-on job instead. Analysis is skipped only in the merge queue.
+  # always-on job instead. Analysis is skipped only in the
+  # merge queue and while the repository is private.
   gate:
     name: CodeQL gate
     needs: [changes, analyze]
