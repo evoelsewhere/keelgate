@@ -14,6 +14,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/registry"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
@@ -23,6 +24,7 @@ import (
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -132,7 +134,16 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	// files of the provider secrets directory. The first load seeds the router;
 	// the registry keeps it current.
 	providerStore := registry.NewPostgresStore(storage.NewPool(db.Pool()))
-	providers := registry.New(providerStore, providerSecretsDir(), igc.Current.Providers.MaxDecisionTimeout(), logger)
+	// Providers made in the console keep their keys sealed in their rows and are
+	// reached only through the address check.
+	box, err := secretbox.Load()
+	if err != nil {
+		return nil, nil, err
+	}
+	guard := &httpclient.EndpointGuard{AllowPrivate: os.Getenv(allowPrivateEnv) == "true"}
+	providers := registry.New(providerStore, providerSecretsDir(), igc.Current.Providers.MaxDecisionTimeout(), logger).
+		WithConsole(box, guard)
+	console := registry.NewConsole(providerStore, box, guard, providers, logger)
 	// Prices a compatible upstream publishes with its models are stored on each discovery.
 	pricingCatalogRepo := inferencegw.NewPostgresPricingCatalogRepository(db.Pool())
 	pricingCache := inferencegw.NewDatabasePricingCache(pricingCatalogRepo, igc.Current.Pricing.RefreshInterval(), logger)
@@ -203,7 +214,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	controllers := []api.Controller{
 		inferencegw.NewController(ctx, svc, pol, inferenceRoutes(), igc.Current.Server.BasePath, jtiBlocklist,
 			agentsclient.NewClient(igc.Current.Agents.InternalURL, logger), logger),
-		inferencegw.NewCatalogController(catalog, router, pricingCatalogRepo, verifier, pol, inferenceRoutes(), igc.Current.Server.BasePath,
+		inferencegw.NewCatalogController(catalog, router, console, pricingCatalogRepo, verifier, pol, inferenceRoutes(), igc.Current.Server.BasePath,
 			igc.Current.Catalog.APIAuthoring, logger),
 		// `keelgate apply` projects VirtualModel and InferenceProvider resources through these endpoints.
 		declarative.NewController(verifier, logger, map[string]declarative.Applier{
@@ -213,6 +224,10 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	}
 	return controllers, register, nil
 }
+
+// allowPrivateEnv lets a console provider use http and private addresses, for
+// a model server on the operator's network.
+const allowPrivateEnv = "KEELGATE_PROVIDERS_ALLOW_PRIVATE"
 
 // providerSecretsDirEnv names the directory that holds the providers' credentials, one
 // file per Secret key: <dir>/<secret name>/<key>. `keelgate apply` writes it, or a

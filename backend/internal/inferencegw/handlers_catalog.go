@@ -28,6 +28,7 @@ import (
 //	PUT    /virtual-models/{id}         replace a virtual model by UUID
 //	DELETE /virtual-models/{id}         delete a virtual model by UUID
 //	GET    /providers                   list configured providers with their health
+//	POST   /providers and below         manage and test console providers (handlers_providers.go)
 //	GET    /provider-models             list discovered provider models with override status
 //	POST   /provider-models/refresh     trigger a live provider model discovery sweep
 //	PUT    /provider-models/{provider}/{modelId}  enable or disable a provider model
@@ -37,6 +38,7 @@ import (
 type CatalogController struct {
 	store          *CatalogStore
 	providers      providerStatuses
+	admin          providerAdmin
 	pricingCatalog PricingCatalogRepository
 	verifier       *token.Verifier
 	eval           policy.Evaluator
@@ -56,9 +58,9 @@ type CatalogController struct {
 // (e.g. "/v1") so the middleware can reconstruct absolute paths after
 // http.StripPrefix.
 //
-// apiAuthoring false refuses every virtual model write with 403.
-func NewCatalogController(store *CatalogStore, providers providerStatuses, pricingCatalog PricingCatalogRepository, verifier *token.Verifier, eval policy.Evaluator, routes []routescopes.RouteScope, basePath string, apiAuthoring bool, logger logging.Logger) *CatalogController {
-	return &CatalogController{store: store, providers: providers, pricingCatalog: pricingCatalog, verifier: verifier, eval: eval, routes: routes, basePath: basePath, apiAuthoring: apiAuthoring, logger: logger}
+// apiAuthoring false refuses every virtual model and provider write with 403.
+func NewCatalogController(store *CatalogStore, providers providerStatuses, admin providerAdmin, pricingCatalog PricingCatalogRepository, verifier *token.Verifier, eval policy.Evaluator, routes []routescopes.RouteScope, basePath string, apiAuthoring bool, logger logging.Logger) *CatalogController {
+	return &CatalogController{store: store, providers: providers, admin: admin, pricingCatalog: pricingCatalog, verifier: verifier, eval: eval, routes: routes, basePath: basePath, apiAuthoring: apiAuthoring, logger: logger}
 }
 
 // providerStatuses is the admin view of the configured providers.
@@ -82,6 +84,12 @@ func (c *CatalogController) Boot(mux *api.Mux) {
 	mux.Handle("PUT /virtual-models/{id}", c.handleUpdateVirtualModel)
 	mux.Handle("DELETE /virtual-models/{id}", c.handleDeleteVirtualModel)
 	mux.Handle("GET /providers", c.handleListProviders)
+	mux.Handle("POST /providers", c.handleCreateProvider)
+	mux.Handle("PUT /providers/{name}", c.handleUpdateProvider)
+	mux.Handle("PUT /providers/{name}/credential", c.handleSetProviderCredential)
+	mux.Handle("DELETE /providers/{name}", c.handleDeleteProvider)
+	mux.Handle("POST /providers/test", c.handleTestProvider)
+	mux.Handle("POST /providers/{name}/test", c.handleTestSavedProvider)
 	mux.Handle("GET /provider-models", c.handleListProviderModels)
 	mux.Handle("POST /provider-models/refresh", c.handleRefreshProviderModels)
 	mux.Handle("PUT /provider-models/{provider}/{modelId}", c.handleSetProviderModelEnabled)
@@ -493,12 +501,6 @@ func (c *CatalogController) handleListProviderModels(w http.ResponseWriter, r *h
 	}
 
 	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"data": items})
-}
-
-// handleListProviders returns every provider with its credential mode and
-// health. It never returns a credential.
-func (c *CatalogController) handleListProviders(w http.ResponseWriter, r *http.Request) {
-	api.JSON(r.Context(), w, c.logger, http.StatusOK, map[string]any{"data": c.providers.ProviderStatuses()})
 }
 
 // handleRefreshProviderModels triggers a live discovery sweep across all
