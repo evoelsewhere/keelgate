@@ -5,8 +5,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Alert,
-  Badge,
   Button,
   DataTable,
   Icon,
@@ -14,13 +12,17 @@ import {
   Text,
   ConfirmDialog,
   EmptyState,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
 } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import type { DataTableColumn } from '@keelgate/hades';
 import type { ConnectionCatalogEntry, EnvironmentSizes, SandboxImage } from '@keelgate/shared/api';
 import { deleteEnvironment } from '../_services/environments-api';
 import { EnvironmentWizard } from './environment-wizard';
-import { imageProblem, sizeLabel } from '@keelgate/lib/environments';
+import { imageProblem } from '@keelgate/lib/environments';
 import type { EnvironmentRow } from '../_types';
 import { managedInGit } from '@keelgate/lib/declarative';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
@@ -32,8 +34,12 @@ import {
   RecordList,
   useFitsTable,
 } from '@keelgate/components';
-import { EnvironmentConnectors } from './environment-connectors';
+import { sizeWords } from '../_lib/environment-words';
+import { ImageWarning } from './image-warning';
+import { EnvironmentMenu } from './environment-menu';
+import { EnvironmentReach } from './environment-reach';
 import { EnvironmentRecordCard } from './environment-record-card';
+import { EnvironmentView } from './environment-view';
 
 interface EnvironmentsPageProps {
   rows: EnvironmentRow[];
@@ -46,6 +52,9 @@ interface EnvironmentsPageProps {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/** A shorter list is read at a glance and needs no search. */
+const SEARCH_FROM = 6;
 
 function environmentMatchesSearch(row: EnvironmentRow, q: string): boolean {
   const lower = q.toLowerCase();
@@ -80,6 +89,17 @@ export function EnvironmentsPage({
   const [deleteCandidate, setDeleteCandidate] = useState<EnvironmentRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [viewed, setViewed] = useState<EnvironmentRow | null>(null);
+
+  const edit = useCallback((environment: EnvironmentRow) => setFormState({ environment }), []);
+  // A row opens the form, or the environment as text where the person may not change it.
+  const open = useCallback(
+    (row: EnvironmentRow) => {
+      if (canWrite && !managedInGit(row.declared, locked)) edit(row);
+      else setViewed(row);
+    },
+    [canWrite, locked, edit],
+  );
 
   const handleDeleteConfirm = useCallback(async () => {
     if (!deleteCandidate) return;
@@ -100,24 +120,22 @@ export function EnvironmentsPage({
       {
         id: 'name',
         header: 'Name',
-        gridWidth: 'minmax(0, 1.2fr)',
-        minWidth: '10rem',
+        gridWidth: 'minmax(0, 1.3fr)',
+        minWidth: '12rem',
         locked: true,
+        wrap: true,
         sortable: true,
         sortAccessor: (row) => row.name,
         cell: (row) => (
-          <Stack gap="none">
+          <Stack gap="tight" minWidth="none">
             <Stack direction="horizontal" align="center" gap="snug" wrap>
               <Text size="supporting" weight="emphasis">
                 {row.name}
               </Text>
               {row.declared && <ManagedInGitBadge repository={row.repository} />}
             </Stack>
-            <Text size="caption" mono color="subtle">
-              {row.slug}
-            </Text>
             {row.description && (
-              <Text size="caption" color="muted">
+              <Text size="caption" color="muted" truncate title={row.description}>
                 {row.description}
               </Text>
             )}
@@ -125,68 +143,12 @@ export function EnvironmentsPage({
         ),
       },
       {
-        id: 'image',
-        header: 'Sandbox image',
-        gridWidth: 'minmax(0, 1.2fr)',
-        minWidth: '10rem',
-        locked: true,
-        sortable: true,
-        sortAccessor: (row) => row.sandboxImage,
-        cell: (row) => {
-          const problem = imageProblem(row.sandboxImage, images);
-          return (
-            <Stack gap="none">
-              <Text size="supporting" mono>
-                {row.sandboxImage}
-              </Text>
-              {problem && (
-                <Text size="caption" color="status-error">
-                  {problem}
-                </Text>
-              )}
-            </Stack>
-          );
-        },
-      },
-      {
-        id: 'size',
-        header: 'Size',
-        gridWidth: '13rem',
-        minWidth: '9rem',
-        locked: true,
-        cell: (row) => (
-          <Text size="supporting" color="muted">
-            {sizeLabel(row.size)}
-          </Text>
-        ),
-      },
-      {
-        id: 'egressHosts',
-        header: 'Egress hosts',
-        gridWidth: 'minmax(0, 2fr)',
+        id: 'reach',
+        header: 'Can reach',
+        gridWidth: 'minmax(0, 1.5fr)',
         minWidth: '12rem',
         locked: true,
-        sortable: true,
-        sortAccessor: (row) => row.egressHosts.length,
-        cell: (row) =>
-          row.egressHosts.length === 0 ? (
-            <Text size="supporting" color="muted">
-              —
-            </Text>
-          ) : (
-            <Badge variant="elevated" size="sm">
-              {row.egressHosts.length} {row.egressHosts.length === 1 ? 'host' : 'hosts'}
-            </Badge>
-          ),
-      },
-      {
-        id: 'connectors',
-        header: 'Connectors',
-        gridWidth: 'minmax(0, 1.5fr)',
-        minWidth: '10rem',
-        locked: true,
         wrap: true,
-        sortable: true,
         filter: {
           mode: 'client',
           searchable: true,
@@ -195,58 +157,67 @@ export function EnvironmentsPage({
             .map((name) => ({ value: name, label: name })),
           filterFn: (row, selected) => row.connectors.some((c) => selected.has(c.connection)),
         },
-        sortAccessor: (row) => row.connectors.length,
-        cell: (row) =>
-          row.connectors.length === 0 ? (
-            <Text size="supporting" color="muted">
-              —
-            </Text>
-          ) : (
-            <EnvironmentConnectors connectors={row.connectors} />
-          ),
+        cell: (row) => <EnvironmentReach environment={row} />,
+      },
+      {
+        id: 'image',
+        header: 'Image',
+        gridWidth: '12rem',
+        minWidth: '10rem',
+        locked: true,
+        sortable: true,
+        sortAccessor: (row) => row.sandboxImage,
+        cell: (row) => {
+          const problem = imageProblem(row.sandboxImage, images);
+          return (
+            <Stack gap="tight" minWidth="none">
+              <Text size="supporting" mono truncate title={row.sandboxImage}>
+                {row.sandboxImage}
+              </Text>
+              {problem && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <ImageWarning problem={problem} />
+                  </TooltipTrigger>
+                  <TooltipContent>{problem}</TooltipContent>
+                </Tooltip>
+              )}
+            </Stack>
+          );
+        },
+      },
+      {
+        id: 'size',
+        header: 'Size',
+        gridWidth: '12rem',
+        minWidth: '9rem',
+        locked: true,
+        wrap: true,
+        cell: (row) => (
+          <Text size="supporting" color="muted">
+            {sizeWords(row.size)}
+          </Text>
+        ),
       },
       {
         id: 'actions',
         header: '',
         pinEnd: true,
         locked: true,
-        gridWidth: '5rem',
-        cell: (row) =>
-          managedInGit(row.declared, locked) ? null : (
-            <Stack direction="horizontal" gap="tight" justify="end">
-              <PermissionHint allowed={canWrite} action="edit environments">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={!canWrite}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setFormState({ environment: row });
-                  }}
-                  aria-label={`Edit ${row.name}`}
-                >
-                  <Icon name="edit" size="2xs" />
-                </Button>
-              </PermissionHint>
-              <PermissionHint allowed={canWrite} action="delete environments">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={!canWrite}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDeleteCandidate(row);
-                  }}
-                  aria-label={`Delete ${row.name}`}
-                >
-                  <Icon name="trash" size="2xs" />
-                </Button>
-              </PermissionHint>
-            </Stack>
-          ),
+        gridWidth: '3.5rem',
+        cell: (row) => (
+          <EnvironmentMenu
+            environment={row}
+            canWrite={canWrite}
+            readOnly={managedInGit(row.declared, locked)}
+            onView={setViewed}
+            onEdit={edit}
+            onDelete={setDeleteCandidate}
+          />
+        ),
       },
     ],
-    [rows, images, canWrite, locked],
+    [rows, images, canWrite, locked, edit],
   );
 
   const createButton = locked ? undefined : (
@@ -262,23 +233,39 @@ export function EnvironmentsPage({
     </PermissionHint>
   );
 
+  const searchFn = rows.length >= SEARCH_FROM ? environmentMatchesSearch : undefined;
+  const empty = !error && rows.length === 0;
+
   return (
     <Stack gap="comfortable">
       <PageHeader
         title="Environments"
-        description="An environment is a sandbox an agent can run in: a sandbox image, a size, and the egress hosts and connections agents get with it. Attach environments to an agent on its configuration page."
-        actions={createButton}
+        description="The sandbox an agent runs in: its image, size and what it can reach."
+        about={`Attach environments to an agent on its configuration page. An agent without one runs on the ${productName} base image.`}
+        // With no environment the empty state offers it, so it shows once.
+        {...(createButton && !empty && { primaryAction: createButton })}
       />
 
       {locked && <ManagedInGitCallout subject="Environments in this tenant" />}
 
       {error ? (
-        <Alert variant="error">{error}</Alert>
-      ) : rows.length === 0 ? (
+        <Stack role="alert">
+          <EmptyState
+            icon="triangle-alert"
+            title="Environments did not load"
+            description={error}
+            action={
+              <Button variant="outline" size="sm" onClick={() => router.refresh()}>
+                Try again
+              </Button>
+            }
+          />
+        </Stack>
+      ) : empty ? (
         <EmptyState
           icon="layers"
-          title="No environments"
-          description={`Agents without an environment run on the ${productName} base image. Create an environment to give them a registered image, a size and access.`}
+          title="No environments yet"
+          description="Agents run in the default sandbox until you add one."
           action={createButton}
         />
       ) : !wide ? (
@@ -288,7 +275,7 @@ export function EnvironmentsPage({
           sortBy={(row) => row.name}
           noun="environments"
           searchPlaceholder="Search environments…"
-          searchFn={environmentMatchesSearch}
+          {...(searchFn && { searchFn })}
           emptyMessage="No environments."
           filteredEmptyMessage="No environments match your search."
           renderItem={(row) => (
@@ -297,24 +284,34 @@ export function EnvironmentsPage({
               images={images}
               canWrite={canWrite}
               readOnly={managedInGit(row.declared, locked)}
-              onEdit={(environment) => setFormState({ environment })}
+              onOpen={open}
+              onView={setViewed}
+              onEdit={edit}
               onDelete={setDeleteCandidate}
             />
           )}
         />
       ) : (
-        <DataTable
-          data={rows}
-          columns={columns}
-          getRowKey={(row) => row.id}
-          noun="environments"
-          searchPlaceholder="Search environments…"
-          searchFn={environmentMatchesSearch}
-          defaultSortId="name"
-          defaultSortDir="asc"
-          emptyMessage="No environments."
-          filteredEmptyMessage="No environments match your search."
-        />
+        <TooltipProvider>
+          <DataTable
+            data={rows}
+            columns={columns}
+            getRowKey={(row) => row.id}
+            noun="environments"
+            searchPlaceholder="Search environments…"
+            {...(searchFn && { searchFn })}
+            onRowClick={open}
+            rowLabel={(row) => `Open ${row.name}`}
+            defaultSortId="name"
+            defaultSortDir="asc"
+            emptyMessage="No environments."
+            filteredEmptyMessage="No environments match your search."
+          />
+        </TooltipProvider>
+      )}
+
+      {viewed && (
+        <EnvironmentView environment={viewed} images={images} onClose={() => setViewed(null)} />
       )}
 
       {/* Create / edit wizard, keyed so its internal state resets per open. */}
@@ -337,8 +334,8 @@ export function EnvironmentsPage({
       {/* Delete confirmation */}
       <ConfirmDialog
         open={!!deleteCandidate}
-        title="Delete environment"
-        description={`Permanently delete "${deleteCandidate?.name ?? ''}"? An environment attached to an agent cannot be deleted.`}
+        title={`Delete ${deleteCandidate?.name ?? 'environment'}?`}
+        description="This cannot be undone. An environment that an agent uses cannot be deleted."
         confirmLabel="Delete environment"
         confirming={deleting}
         error={deleteError}

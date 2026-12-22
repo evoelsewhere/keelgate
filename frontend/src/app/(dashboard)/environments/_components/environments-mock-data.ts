@@ -49,14 +49,14 @@ export const MOCK_CATALOG: ConnectionCatalogEntry[] = [
   },
   {
     name: 'slack-engineering',
-    adapter: 'slack',
+    adapter: 'slack_bot',
     actions: ['chat:post', 'chat:read', 'channels:read'],
     baseline: [],
     qualifier: null,
   },
   {
     name: 'linear-product',
-    adapter: 'linear',
+    adapter: 'apikey',
     actions: ['issue:read', 'issue:write', 'comment:write'],
     baseline: [],
     qualifier: null,
@@ -222,8 +222,8 @@ const ADAPTER_HOSTS: Record<string, string[]> = {
     'codeload.github.com',
     '*.githubusercontent.com',
   ],
-  slack: ['slack.com', 'api.slack.com'],
-  linear: ['api.linear.app'],
+  slack_bot: ['slack.com', 'api.slack.com'],
+  apikey: ['api.linear.app'],
   kubernetes: ['kubernetes.default.svc'],
 };
 
