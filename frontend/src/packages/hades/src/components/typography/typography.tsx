@@ -153,16 +153,26 @@ Heading.displayName = 'Heading';
  *   body       — default prose: the majority of UI text lives here
  *   lead       — introductory: opening paragraphs, feature descriptions
  */
+/**
+ * The small sizes take no more height than their letters, which lines up single lines in dense rows.
+ * A paragraph can wrap, so its lines get room, and the margins take back what that adds above the
+ * first line and below the last: one line keeps its height and place.
+ */
+const SMALL_LINES: Partial<Record<string, string>> = {
+  micro: 'leading-[18px] -my-[3px]',
+  caption: 'leading-[19px] -my-[3px]',
+};
+
 const textVariants = cva('font-sans', {
   variants: {
     size: {
       /**
-       * Micro — 11px, for extremely dense UI contexts such as chat timestamps,
+       * Micro — 12px, for extremely dense UI contexts such as chat timestamps,
        * keyboard shortcut hints, and single-line disclaimer text where caption
-       * (12px) would still feel too large. Use sparingly.
+       * (13px) would still feel too large. Use sparingly.
        */
       micro: 'text-xs leading-none',
-      /** Finest text — 12px timestamps, status labels, auxiliary data. */
+      /** Fine text — 13px timestamps, status labels, auxiliary data. */
       caption: 'text-[13px] leading-none',
       /** Secondary body — descriptions, helper text, table metadata. */
       supporting: 'text-sm leading-normal',
@@ -397,6 +407,7 @@ const Text = React.forwardRef<HTMLElement, TextProps>(
         ref={ref}
         className={cn(
           textVariants({ size, color, weight, transform, align }),
+          Comp === 'p' && !truncate && size && SMALL_LINES[size],
           truncate && 'truncate',
           // These sizes have no room under the baseline, so clipping would cut the tail of a "g".
           // The padding gives it room, and the margin takes the same height back.

@@ -229,6 +229,20 @@ describe('Text', () => {
       expect(screen.getByText('Triage Bot')).toHaveClass('truncate', 'pb-[0.2em]', '-mb-[0.2em]');
     });
 
+    it('gives the lines of a small paragraph room without making one line taller', () => {
+      render(<Text size="caption">A note that wraps</Text>);
+      expect(screen.getByText('A note that wraps')).toHaveClass('leading-[19px]', '-my-[3px]');
+    });
+
+    it('leaves small text inside a line as it is', () => {
+      render(
+        <Text as="span" size="caption">
+          Inline
+        </Text>,
+      );
+      expect(screen.getByText('Inline')).toHaveClass('leading-none');
+    });
+
     it('applies truncate class when truncate=true', () => {
       render(<Text truncate>Truncated text</Text>);
       expect(screen.getByText('Truncated text')).toHaveClass('truncate');
