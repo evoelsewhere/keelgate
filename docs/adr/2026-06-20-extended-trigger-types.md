@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-06-20-extended-trigger-types.md -->
 
-**Status:** Accepted ("Prompt templating and the field map", the empty `event_type` rule in Decision 3, and Decision 7's declared event types superseded by [Trigger Payload Templating](2026-09-28-trigger-payload-templating.md) 2026-09-29)
+**Status:** Accepted ("Prompt templating and the field map", the empty `event_type` rule in Decision 3, and Decision 7's declared event types superseded by [Trigger Payload Templating](2026-09-28-trigger-payload-templating.md) 2026-09-29; Amended 2026-12-22: Amendment 1)
 **Date:** 2026-07-27
 **Deciders:** Justin Wilkin, Platform Engineering
 **Technical Story:** [PRD: Extended Trigger Types](../prd/extended-trigger-types.md)
@@ -993,4 +993,20 @@ Four signals, instrumented as described in [Observability](#observability):
 
 ---
 
-**Last Updated:** 2026-07-29
+## Amendment 1 (2026-12-22): A delivery commits with its fires
+
+**Status:** Accepted
+
+The code did not keep two promises of Decisions 2 and 5: an acknowledged fire always starts, and a missed fire leaves a record. This amendment says how it keeps them.
+
+1. A webhook delivery, the outcome of each trigger that heard it and every fire it queues commit in one transaction, with a savepoint for each fire. The sender gets a 2xx only after the commit. A storage failure answers 500 and keeps nothing, so the retry is a first arrival. The same holds for a repeat, for the replay of a webhook or an event, and for a scheduled tick. This replaces the sentence under "Delivery lifecycle" that the response is sent at RECORD.
+2. Identity is asked about the sender and the link keys before the transaction opens.
+3. Admission locks the trigger's row, so the triggers of a source and of an event type are listed in id order.
+4. A fire whose trigger cannot be read stays claimed, and the stale-claim window returns it to the queue. It is dropped only when the trigger does not exist.
+5. The backfill of Decision 2 runs on every pass, before the current minute, also for a schedule that is due at that minute. It starts no earlier than the first whole minute after the trigger's last change, so nothing is recorded or fired for the time before a trigger was created, edited or enabled. A rename in the first minute after downtime can hide a missed minute.
+6. The values a fire stores hold no NUL character, which Postgres cannot store.
+7. The limit of ten replays counts the replays a person asked for, not the repeats a sender sent.
+
+---
+
+**Last Updated:** 2026-12-22 (Amendment 1: a delivery commits with its fires)

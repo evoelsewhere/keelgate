@@ -192,6 +192,31 @@ func TestHandleIngest_Accepted(t *testing.T) {
 	}
 }
 
+// A delivery that could not be stored answers 500, which a provider retries, and
+// a repeat of a stored one answers 200.
+func TestHandleIngest_StorageFailureAnswers500AndARepeatAnswers200(t *testing.T) {
+	c, deps, _ := newTestController(t)
+	src := mustSource(t, deps.sources)
+	body := prBody("opened", "main")
+	post := func() int {
+		req := newRequest(t, http.MethodPost, "/webhooks/"+src.ID, map[string]string{"sourceID": src.ID}, body)
+		req.Header = sign(src.Secret, body)
+		return invoke(c.handleIngest, req).Code
+	}
+
+	deps.repo.txErr = errors.New("connection refused")
+	if code := post(); code != http.StatusInternalServerError {
+		t.Errorf("status during the failure = %d, want 500", code)
+	}
+	deps.repo.txErr = nil
+	if code := post(); code != http.StatusAccepted {
+		t.Errorf("status of the retry = %d, want 202", code)
+	}
+	if code := post(); code != http.StatusOK {
+		t.Errorf("status of a repeat = %d, want 200", code)
+	}
+}
+
 // A bad signature answers exactly as an unknown source id does. A 401 here told
 // a prober that the id they guessed is a real source and only the secret is
 // missing, which is the single fact this unauthenticated endpoint should never

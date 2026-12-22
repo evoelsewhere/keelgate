@@ -112,6 +112,27 @@ func waitFor(t *testing.T, cond func() bool) {
 	t.Fatal("condition not met within timeout")
 }
 
+// dispatch runs the fan-out of a delivery the test stored itself, as ingest
+// does with one it stores.
+func (s *Service) dispatch(ctx context.Context, src WebhookSource, adapter SourceAdapter, a arrival) {
+	s.fanOutStored(ctx, src, adapter, a, nil)
+}
+
+// dispatchDuplicate is dispatch for a repeat arrival, which only the triggers
+// with dedupe off hear.
+func (s *Service) dispatchDuplicate(ctx context.Context, src WebhookSource, adapter SourceAdapter, a arrival) {
+	s.fanOutStored(ctx, src, adapter, a, func(t Trigger) bool { return !t.DedupeEnabled })
+}
+
+func (s *Service) fanOutStored(ctx context.Context, src WebhookSource, adapter SourceAdapter, a arrival, considers func(Trigger) bool) {
+	plan, err := s.prepareFanOut(ctx, src, adapter, a, considers)
+	if err != nil {
+		panic(err)
+	}
+	queued := s.storeFanOut(ctx, a.deliveryID, plan)
+	s.captureOrigin(ctx, &Delivery{ID: a.deliveryID, TenantID: src.TenantID}, plan, queued)
+}
+
 // ── Shared helpers ─────────────────────────────────────────────────────────────────
 
 //go:fix inline

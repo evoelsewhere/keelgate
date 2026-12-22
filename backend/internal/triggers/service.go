@@ -21,7 +21,7 @@ const (
 	// sourceTokenTTL bounds the JIT SERVICE token minted to start a run. It only
 	// needs to outlive a single StartRun call to keelgate-agents.
 	sourceTokenTTL = 2 * time.Minute
-	// dispatchTimeout bounds the detached background dispatch of a delivery.
+	// dispatchTimeout bounds the detached store of a delivery and its fan-out.
 	dispatchTimeout = 60 * time.Second
 	// payloadExcerptBytes caps the stored payload excerpt for debugging.
 	payloadExcerptBytes = 512
@@ -109,7 +109,6 @@ type pipelineStore interface {
 	RecordAccepted(ctx context.Context, sourceID string) error
 	RecordSourceRejection(ctx context.Context, sourceID, reason string) error
 	ResetConsecutiveFailures(ctx context.Context, triggerID string) error
-	SetDeliverySender(ctx context.Context, id string, sender DeliverySender) error
 	SetRetention(ctx context.Context, tenantID string, days int) error
 	UpdateDeliveryOutcome(ctx context.Context, id, status string, triggerID, runID, errMsg *string) error
 }

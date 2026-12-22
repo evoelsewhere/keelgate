@@ -679,6 +679,23 @@ func TestRedeliver_IsBoundedPerOriginal(t *testing.T) {
 	}
 }
 
+// A sender's own retries are recorded against the original and are not replays.
+func TestRedeliver_SenderRepeatsDoNotCount(t *testing.T) {
+	svc, deps := newTestService(t)
+	src := mustSource(t, deps.sources)
+	body := prBody("opened", "main")
+	for range maxRedeliveriesPerOriginal + 1 {
+		if _, err := svc.Ingest(context.Background(), src.ID, sign(src.Secret, body), body); err != nil {
+			t.Fatalf("Ingest: %v", err)
+		}
+	}
+	original := deps.repo.allDeliveries()[0]
+
+	if _, err := svc.Redeliver(context.Background(), testTenant, original.ID, "user:1", true); err != nil {
+		t.Errorf("replay after %d repeats = %v, want it recorded", maxRedeliveriesPerOriginal, err)
+	}
+}
+
 // Replaying a replay must not reset the budget: the count is against the lineage
 // root, so a caller cannot walk down the chain to get unlimited replays of one
 // event.

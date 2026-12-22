@@ -172,8 +172,6 @@ type DeliveryStore interface {
 	// statement in fn, or an error from it, rolls back fn's work alone.
 	InSavepoint(ctx context.Context, fn func(ctx context.Context) error) error
 	UpdateDeliveryOutcome(ctx context.Context, id, status string, triggerID, runID, errMsg *string) error
-	// SetDeliverySender records the person a delivery's sender was matched to, and how.
-	SetDeliverySender(ctx context.Context, id string, sender DeliverySender) error
 	// ListDeliveries returns one keyset page, newest first, and whether another
 	// follows.
 	ListDeliveries(ctx context.Context, tenantID string, filter DeliveryFilter) ([]Delivery, bool, error)
@@ -229,7 +227,7 @@ type DeliveryStore interface {
 	// A retry under the same id stays true: that is an ordinary duplicate.
 	ClaimReplayKey(ctx context.Context, sourceID string, bodyHash []byte, providerDeliveryID string, window time.Duration) (fresh bool, err error)
 
-	// CountRedeliveries is how many replays already descend from a delivery,
+	// CountRedeliveries is how many replays a person asked for of a delivery,
 	// so replaying can be bounded per original.
 	CountRedeliveries(ctx context.Context, originalID string) (int, error)
 }

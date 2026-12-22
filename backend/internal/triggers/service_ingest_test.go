@@ -188,6 +188,115 @@ func TestIngest_Duplicate_HonoursPerTriggerDedupe(t *testing.T) {
 	}
 }
 
+// A delivery the database could not store is refused, so that the sender retries
+// it and the retry is handled as a first arrival.
+func TestIngest_StorageFailure_IsRefusedAndTheRetryFires(t *testing.T) {
+	down := errors.New("connection refused")
+	for name, fail := range map[string]func(*mockRepository, error){
+		"the triggers cannot be read":  func(m *mockRepository, err error) { m.listTriggersErr = err },
+		"the transaction cannot start": func(m *mockRepository, err error) { m.txErr = err },
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, deps := newTestService(t)
+			src := mustSource(t, deps.sources)
+			trig := mustWebhookTrigger(t, deps.triggers, src.ID, "reviewer", true)
+			body := prBody("opened", "main")
+			h := sign(src.Secret, body)
+
+			fail(deps.repo, down)
+			if _, err := svc.Ingest(context.Background(), src.ID, h, body); !errors.Is(err, down) {
+				t.Fatalf("Ingest during the failure = %v, want the storage error", err)
+			}
+
+			fail(deps.repo, nil)
+			out, err := svc.Ingest(context.Background(), src.ID, h, body)
+			if err != nil || out.Outcome != IngestAccepted {
+				t.Fatalf("retry = %v, %v, want accepted", out.Outcome, err)
+			}
+			if n := len(deps.repo.pendingFor(trig.ID)); n != 1 {
+				t.Errorf("fires queued after the retry = %d, want 1", n)
+			}
+		})
+	}
+}
+
+// A repeat that cannot be stored is refused like any other delivery.
+func TestIngest_Duplicate_StorageFailureIsReported(t *testing.T) {
+	svc, deps := newTestService(t)
+	src := mustSource(t, deps.sources)
+	body := prBody("opened", "main")
+	h := sign(src.Secret, body)
+	if _, err := svc.Ingest(context.Background(), src.ID, h, body); err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+
+	down := errors.New("connection refused")
+	deps.repo.txErr = down
+	if _, err := svc.Ingest(context.Background(), src.ID, h, body); !errors.Is(err, down) {
+		t.Errorf("repeat during the failure = %v, want the storage error", err)
+	}
+}
+
+// lateOriginal misses the original on its first read, as an arrival does when
+// another arrival of the same delivery commits between its read and its insert.
+type lateOriginal struct {
+	*mockRepository
+	missed bool
+}
+
+func (r *lateOriginal) GetDeliveryByProviderID(ctx context.Context, sourceID, providerDeliveryID string) (*Delivery, error) {
+	if !r.missed {
+		r.missed = true
+		return nil, ErrDeliveryNotFound
+	}
+	return r.mockRepository.GetDeliveryByProviderID(ctx, sourceID, providerDeliveryID)
+}
+
+func TestIngest_ArrivalThatLosesTheInsertIsARepeat(t *testing.T) {
+	svc, deps := newTestService(t)
+	src := mustSource(t, deps.sources)
+	trig := mustWebhookTrigger(t, deps.triggers, src.ID, "reviewer", true)
+	body := prBody("opened", "main")
+	h := sign(src.Secret, body)
+	if _, err := svc.Ingest(context.Background(), src.ID, h, body); err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	original := deps.repo.lastDelivery()
+
+	svc.repo = &lateOriginal{mockRepository: deps.repo}
+	out, err := svc.Ingest(context.Background(), src.ID, h, body)
+	if err != nil || out.Outcome != IngestDuplicate {
+		t.Fatalf("Ingest = %v, %v, want a duplicate", out.Outcome, err)
+	}
+	all := deps.repo.allDeliveries()
+	if len(all) != 2 || all[1].RedeliveryOf == nil || *all[1].RedeliveryOf != original.ID {
+		t.Fatalf("deliveries = %d, want the repeat linked to the original", len(all))
+	}
+	if n := len(deps.repo.pendingFor(trig.ID)); n != 1 {
+		t.Errorf("fires queued = %d, want only the first arrival's", n)
+	}
+}
+
+// JSON allows an escaped NUL and Postgres stores none, so the queued fire holds
+// the value without it.
+func TestIngest_NULInAFieldIsRemovedFromTheQueuedFire(t *testing.T) {
+	svc, deps := newTestService(t)
+	src := mustSource(t, deps.sources)
+	trig := mustTrigger(t, deps.triggers, src.ID, nil, "{{ pull_request.title }}")
+	body := []byte(strings.Replace(string(prBody("opened", "main")), "Add widget", `Add\u0000 widget`, 1))
+
+	if _, err := svc.Ingest(context.Background(), src.ID, sign(src.Secret, body), body); err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	pending := deps.repo.pendingFor(trig.ID)
+	if len(pending) != 1 {
+		t.Fatalf("fires queued = %d, want 1", len(pending))
+	}
+	if got := pending[0].Fields["pull_request.title"]; got != "Add widget" {
+		t.Errorf("title = %q, want it without the NUL", got)
+	}
+}
+
 // ── Dispatch ────────────────────────────────────────────────────────────────
 
 func TestDispatch_Match_StartsRun(t *testing.T) {

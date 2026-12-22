@@ -68,6 +68,10 @@ type mockRepository struct {
 	createTriggerErr  error
 	insertDeliveryErr error
 	listTriggersErr   error
+	// txErr makes InTransaction fail before it runs anything, as a database that
+	// cannot open a transaction does. getTriggerErr makes GetTrigger fail.
+	txErr         error
+	getTriggerErr error
 
 	triggerStats map[string]TriggerStats
 	tenantStats  TenantTriggerStats
@@ -339,6 +343,9 @@ func (m *mockRepository) CreateTrigger(_ context.Context, t *Trigger) error {
 func (m *mockRepository) GetTrigger(_ context.Context, tenantID, id string) (*Trigger, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.getTriggerErr != nil {
+		return nil, m.getTriggerErr
+	}
 	t, ok := m.triggers[id]
 	if !ok || t.TenantID != tenantID {
 		return nil, ErrTriggerNotFound
@@ -380,6 +387,9 @@ func (m *mockRepository) ListTriggers(_ context.Context, tenantID, agentTypeID s
 // ListMatchableTriggersForSource mirrors the SQL: enabled, plus auto-paused, so
 // a paused trigger reaches admission and records 'paused' instead of vanishing.
 func (m *mockRepository) ListMatchableTriggersForSource(_ context.Context, sourceID string) ([]Trigger, error) {
+	if m.listTriggersErr != nil {
+		return nil, m.listTriggersErr
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []Trigger
@@ -420,8 +430,12 @@ func (m *mockRepository) ListMatchableEventTriggers(_ context.Context, tenantID,
 	return out, nil
 }
 
-// InTransaction runs fn with no transaction.
+// InTransaction runs fn with no transaction. It rolls nothing back: the
+// Postgres tests cover that.
 func (m *mockRepository) InTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
+	if m.txErr != nil {
+		return m.txErr
+	}
 	return fn(ctx)
 }
 
@@ -551,19 +565,14 @@ func (m *mockRepository) InsertDelivery(_ context.Context, d *Delivery) (bool, e
 	if cp.ReceivedAt.IsZero() {
 		cp.ReceivedAt = time.Now()
 	}
+	// The sender's person is named at read time, so no name is stored.
+	if cp.Sender != nil {
+		sender := *cp.Sender
+		sender.UserName = ""
+		cp.Sender = &sender
+	}
 	m.deliveries = append(m.deliveries, &cp)
 	return true, nil
-}
-
-func (m *mockRepository) SetDeliverySender(_ context.Context, id string, sender DeliverySender) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, d := range m.deliveries {
-		if d.ID == id && d.Sender != nil {
-			d.Sender.UserID, d.Sender.Match = sender.UserID, sender.Match
-		}
-	}
-	return nil
 }
 
 func (m *mockRepository) UpdateDeliveryOutcome(_ context.Context, id, status string, triggerID, runID, errMsg *string) error {
@@ -1353,7 +1362,7 @@ func (m *mockRepository) CountRedeliveries(_ context.Context, originalID string)
 	defer m.mu.Unlock()
 	n := 0
 	for _, d := range m.deliveries {
-		if d.RedeliveryOf != nil && *d.RedeliveryOf == originalID {
+		if d.RedeliveryOf != nil && *d.RedeliveryOf == originalID && d.FiredBy != "" {
 			n++
 		}
 	}

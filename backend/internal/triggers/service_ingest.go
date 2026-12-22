@@ -34,12 +34,16 @@ func (s *Service) ingestWithoutSecret(ctx context.Context, src *WebhookSource, a
 	return IngestResult{}, ErrSignatureInvalid
 }
 
-// Ingest verifies an inbound delivery, records it, and queues asynchronous
-// dispatch. It returns IngestAccepted for a new, verified delivery,
-// IngestDuplicate for a redelivery and IngestHandshake with the reply for a
-// verified provider handshake. Signature/visibility failures are returned as
-// sentinel errors and produce no delivery row (so unauthenticated callers cannot
-// flood the audit log).
+// Ingest verifies an inbound delivery, records it and queues its fires. It
+// returns IngestAccepted for a new, verified delivery, IngestDuplicate for a
+// redelivery and IngestHandshake with the reply for a verified provider
+// handshake. Signature/visibility failures are returned as sentinel errors and
+// produce no delivery row (so unauthenticated callers cannot flood the audit
+// log).
+//
+// A delivery, the outcome of each trigger that heard it and every fire it
+// queues commit together. An error means none of it was stored, so the sender's
+// retry is handled as a first arrival.
 func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Header, body []byte) (IngestResult, error) {
 	src, err := s.repo.GetSourceByID(ctx, sourceID)
 	if err != nil {
@@ -133,32 +137,50 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		PayloadBytes:       len(body),
 		Sender:             deliverySender(*src, adapter, eventType, body),
 	}
-	inserted, err := s.repo.InsertDelivery(ctx, delivery)
+
+	// Detached from the request context so that a client that hangs up cannot
+	// abort the store half way, and bounded.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchTimeout)
+	defer cancel()
+	return s.takeDelivery(ctx, *src, adapter, delivery, body)
+}
+
+// takeDelivery stores an authenticated delivery with its fires, as a first
+// arrival or as a repeat of the one already stored.
+func (s *Service) takeDelivery(ctx context.Context, src WebhookSource, adapter SourceAdapter, delivery *Delivery, body []byte) (IngestResult, error) {
+	// A repeat keeps the original's sender, so it is recognized before identity
+	// is asked anything.
+	original, err := s.repo.GetDeliveryByProviderID(ctx, src.ID, delivery.ProviderDeliveryID)
+	switch {
+	case err == nil:
+		return s.recordDuplicate(ctx, src, adapter, original, delivery, body)
+	case !errors.Is(err, ErrDeliveryNotFound):
+		return IngestResult{}, fmt.Errorf("look up the delivery: %w", err)
+	}
+
+	plan, err := s.prepareFanOut(ctx, src, adapter, arrival{
+		deliveryID: delivery.ID, providerDeliveryID: delivery.ProviderDeliveryID, eventType: delivery.EventType,
+		body: body, sender: delivery.Sender,
+	}, nil)
 	if err != nil {
 		return IngestResult{}, err
 	}
+	delivery.Sender = plan.sender
+	inserted, queued, err := s.storeDelivery(ctx, delivery, plan)
+	if err != nil {
+		return IngestResult{}, fmt.Errorf("store delivery: %w", err)
+	}
 	if !inserted {
-		// The sender retried something already handled. The retry is recorded
-		// rather than dropped: "GitHub sent this five times" is a question the
-		// delivery history has to be able to answer, and until now the repeats
-		// left nothing behind at all.
-		s.recordDuplicate(ctx, *src, adapter, delivery, body)
-		return IngestResult{Outcome: IngestDuplicate}, nil
+		// Another arrival of the same delivery committed since the read above.
+		original, err = s.repo.GetDeliveryByProviderID(ctx, src.ID, delivery.ProviderDeliveryID)
+		if err != nil {
+			return IngestResult{}, fmt.Errorf("look up the delivery: %w", err)
+		}
+		return s.recordDuplicate(ctx, src, adapter, original, delivery, body)
 	}
 
 	s.recordAccepted(ctx, src.ID)
-
-	// Fan out and enqueue BEFORE acknowledging. Returning 202 while the pending
-	// rows are still being written in a detached goroutine means a process that
-	// dies in that window loses a fire the sender was told had been accepted, and
-	// a provider treats 2xx as delivered and does not retry. Doing it inline
-	// closes the window: a crash before the rows exist drops the connection with
-	// no 2xx, so the provider retries and dedup resolves it. Detached from the
-	// request context so a client that hangs up mid-enqueue cannot abort it, and
-	// bounded by fanOut's own dispatchTimeout.
-	s.dispatch(context.WithoutCancel(ctx), *src, adapter, arrival{
-		deliveryID: delivery.ID, providerDeliveryID: deliveryID, eventType: eventType, body: body, sender: delivery.Sender,
-	})
+	s.captureOrigin(ctx, delivery, plan, queued)
 
 	return IngestResult{Outcome: IngestAccepted}, nil
 }
@@ -203,27 +225,14 @@ func (s *Service) recordAccepted(ctx context.Context, sourceID string) {
 }
 
 // recordDuplicate writes the row for a repeat arrival and, for the triggers that
-// asked not to dedupe, runs it as if it were fresh.
+// asked not to dedupe, queues it as if it were fresh.
 //
 // The repeat becomes its own delivery pointing at the original rather than an
 // edit of it: the original's outcome is history and must not be rewritten by a
 // retry that arrived days later. No payload is captured — the body is by
 // definition the one already stored on the original, and storing it again would
 // multiply retention cost by however many times a provider retries.
-func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapter SourceAdapter, attempted *Delivery, body []byte) {
-	original, err := s.repo.GetDeliveryByProviderID(ctx, src.ID, attempted.ProviderDeliveryID)
-	if err != nil {
-		// The insert lost to the dedup index, so an original exists; failing to
-		// read it is an infrastructure problem, not a duplicate that isn't one.
-		// The sender is still acknowledged: it did its part.
-		s.logger.Error(ctx, "duplicate delivery: could not resolve the original",
-			logging.Field{Key: "source_id", Value: src.ID},
-			logging.Field{Key: "provider_delivery_id", Value: attempted.ProviderDeliveryID},
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-		return
-	}
-
+func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapter SourceAdapter, original, attempted *Delivery, body []byte) (IngestResult, error) {
 	reason := "the sender redelivered an event this source has already handled"
 	dup := &Delivery{
 		ID:                 uuid.NewString(),
@@ -238,13 +247,25 @@ func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapte
 		// A repeat names who the original named. The sender is not looked up again.
 		Sender: original.Sender,
 	}
-	if _, err := s.repo.InsertDelivery(ctx, dup); err != nil {
-		s.logger.Error(ctx, "failed to record duplicate delivery",
-			logging.Field{Key: "source_id", Value: src.ID},
-			logging.Field{Key: "provider_delivery_id", Value: attempted.ProviderDeliveryID},
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-		return
+
+	// Whether a repeat is suppressed or re-run is a per-trigger decision, and
+	// dedupe_enabled is where a tenant makes it. The unique index stays as the
+	// storage-level guarantee (one original per provider delivery id); it cannot
+	// express a per-trigger choice, and this is the level that can.
+	//
+	// A trigger with dedupe on records nothing here: the duplicate delivery row
+	// is the acknowledgement, and adding a per-trigger row saying "did nothing"
+	// to every trigger on a noisy source is noise, not audit.
+	plan, err := s.prepareFanOut(ctx, src, adapter, arrival{
+		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType, body: body, sender: dup.Sender,
+	}, func(t Trigger) bool { return !t.DedupeEnabled })
+	if err != nil {
+		return IngestResult{}, err
+	}
+	dup.Sender = plan.sender
+	_, queued, err := s.storeDelivery(ctx, dup, plan)
+	if err != nil {
+		return IngestResult{}, fmt.Errorf("store duplicate delivery: %w", err)
 	}
 
 	s.logger.Info(ctx, "duplicate webhook delivery recorded",
@@ -252,17 +273,9 @@ func (s *Service) recordDuplicate(ctx context.Context, src WebhookSource, adapte
 		logging.Field{Key: "delivery_id", Value: dup.ID},
 		logging.Field{Key: "redelivery_of", Value: original.ID},
 	)
+	s.captureOrigin(ctx, dup, plan, queued)
 
-	// Whether a repeat is suppressed or re-run is a per-trigger decision, and
-	// dedupe_enabled is where a tenant makes it. The unique index stays as the
-	// storage-level guarantee (one original per provider delivery id); it cannot
-	// express a per-trigger choice, and this is the level that can.
-	// Inline, before the duplicate is acknowledged, for the same durability
-	// reason as the original fan-out: a 2xx must not precede the enqueue it
-	// promises. Detached from the request context, bounded by dispatchTimeout.
-	s.dispatchDuplicate(context.WithoutCancel(ctx), src, adapter, arrival{
-		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType, body: body, sender: dup.Sender,
-	})
+	return IngestResult{Outcome: IngestDuplicate}, nil
 }
 
 // arrival is one webhook delivery as fan-out sees it.
@@ -277,58 +290,59 @@ type arrival struct {
 	sender *DeliverySender
 }
 
-// dispatch matches the delivery against the source's triggers and starts a run
-// for each match under the source's mapped identity, recording the outcome.
-func (s *Service) dispatch(ctx context.Context, src WebhookSource, adapter SourceAdapter, a arrival) {
-	s.fanOut(ctx, src, adapter, a, nil)
+// fanOutPlan is what one arrival does to the triggers that hear it, worked out
+// before anything is stored.
+type fanOutPlan struct {
+	// filtered are the outcomes of the triggers that declined the delivery.
+	filtered []*DeliveryRun
+	// matched are the fires to admit.
+	matched []triggerMatch
+	// sender is what the delivery row records, nil when it names nobody.
+	sender *DeliverySender
+	// origin is where the delivery's feedback goes, nil for none.
+	origin *deliveryFeedback
 }
 
-// dispatchDuplicate fans a repeat arrival out to the triggers that turned dedupe
-// off, and only those.
-//
-// A trigger with dedupe on records nothing here: the duplicate delivery row is
-// the acknowledgement, and adding a per-trigger row saying "did nothing" to
-// every trigger on a noisy source is noise, not audit.
-func (s *Service) dispatchDuplicate(ctx context.Context, src WebhookSource, adapter SourceAdapter, a arrival) {
-	s.fanOut(ctx, src, adapter, a, func(t Trigger) bool { return !t.DedupeEnabled })
+// triggerMatch is a trigger that fires and the fields of its fire.
+type triggerMatch struct {
+	trigger Trigger
+	fields  map[string]string
 }
 
-// fanOut matches a delivery against the source's triggers and admits each match.
+// prepareFanOut matches a delivery against the source's triggers and builds
+// each match's fields. It stores nothing: it asks identity about the sender and
+// the link keys, and those calls must not hold a transaction.
 //
 // considers narrows which triggers this delivery is even offered to (nil means
 // all of them). It is applied before matching so that a trigger excluded here
 // records nothing at all, rather than a 'filtered' row it never had a say in.
-func (s *Service) fanOut(
+func (s *Service) prepareFanOut(
 	ctx context.Context,
 	src WebhookSource,
 	adapter SourceAdapter,
 	a arrival,
 	considers func(Trigger) bool,
-) {
-	ctx, cancel := context.WithTimeout(ctx, dispatchTimeout)
-	defer cancel()
-
+) (fanOutPlan, error) {
 	deliveryID, eventType := a.deliveryID, a.eventType
+	plan := fanOutPlan{sender: a.sender}
 	var doc any
 	if !a.truncated {
 		doc = decodeBody(a.body)
 	}
 	meta := map[string]string{metaEventType: eventType, metaDeliveryID: a.providerDeliveryID, metaSource: src.Name}
 	sender, hasSender := identifySender(adapter, eventType, doc)
-	origin := s.feedback.originOf(src, eventType, doc)
+	plan.origin = s.feedback.originOf(src, eventType, doc)
 	doc, readable := chatDocument(adapter, eventType, doc)
 	if !readable {
 		// A chat payload keelgate cannot read must never start or join a run.
-		s.outcomes.derive(ctx, deliveryID)
-		return
+		return plan, nil
 	}
 
 	addEventSummary(meta, adapter, eventType, doc)
 
 	triggers, err := s.repo.ListMatchableTriggersForSource(ctx, src.ID)
 	if err != nil {
-		s.recordFailure(ctx, deliveryID, fmt.Sprintf("list triggers: %v", err))
-		return
+		return fanOutPlan{}, fmt.Errorf("list triggers: %w", err)
 	}
 	triggers = listening(triggers, eventType, considers)
 
@@ -343,14 +357,9 @@ func (s *Service) fanOut(
 	//               trigger (there is nobody to attribute it to) and not a
 	//               filter decision, so it does not multiply rows on a noisy
 	//               source. The fix is a missing trigger.
-	type match struct {
-		trigger Trigger
-		fields  map[string]string
-	}
-	var matched []match
 	for _, t := range triggers {
 		if !senderAllowed(t.SenderRestriction, sender, hasSender) {
-			s.outcomes.insert(ctx, &DeliveryRun{
+			plan.filtered = append(plan.filtered, &DeliveryRun{
 				TenantID: src.TenantID, DeliveryID: deliveryID,
 				TriggerID: t.ID, TriggerName: t.Name,
 				Status: RunStatusFiltered,
@@ -360,9 +369,7 @@ func (s *Service) fanOut(
 		}
 		fields := triggerFields(t, doc, meta)
 		if !matchesCondition(t.MatchCondition, fields) || !matchesContains(t.MatchContains, fields) {
-			// Insert without deriving: the summary is computed once, below,
-			// after the whole fan-out is written.
-			s.outcomes.insert(ctx, &DeliveryRun{
+			plan.filtered = append(plan.filtered, &DeliveryRun{
 				TenantID: src.TenantID, DeliveryID: deliveryID,
 				TriggerID: t.ID, TriggerName: t.Name,
 				Status: RunStatusFiltered,
@@ -370,46 +377,96 @@ func (s *Service) fanOut(
 			})
 			continue
 		}
-		matched = append(matched, match{trigger: t, fields: fields})
+		plan.matched = append(plan.matched, triggerMatch{trigger: t, fields: fields})
 	}
-	if len(matched) == 0 {
-		// May still have filtered rows; the derived summary accounts for them.
-		s.outcomes.derive(ctx, deliveryID)
-		return
+	if len(plan.matched) > 0 {
+		fields := make([]map[string]string, len(plan.matched))
+		for i, m := range plan.matched {
+			fields[i] = m.fields
+		}
+		plan.sender = s.addMatchedContext(ctx, src, deliveryID, a.sender, adapter, eventType, doc, fields)
 	}
-	fields := make([]map[string]string, len(matched))
-	for i, m := range matched {
-		fields[i] = m.fields
-	}
-	s.addMatchedContext(ctx, src, deliveryID, a.sender, adapter, eventType, doc, fields)
+	return plan, nil
+}
 
-	// Record an outcome for every matched trigger, then derive the delivery's
-	// summary once. The summary is never written inside this loop: doing so
-	// takes the first success as the whole answer, which cannot express
-	// "started two runs, denied by a third" (ADR Decision 3).
-	// Each match goes through admission rather than starting here. The run
-	// begins when the worker claims it, so a fire the platform acknowledged
-	// survives a restart instead of vanishing between the two.
-	var queued int
-	for _, m := range matched {
-		if admitted, _ := s.admit(ctx, m.trigger, deliveryID, m.fields); admitted {
+// storeDelivery stores a webhook delivery and what its fan-out does, in one
+// transaction. inserted is false, and nothing is stored, when the delivery was
+// already there. queued counts the fires waiting for a run.
+func (s *Service) storeDelivery(ctx context.Context, d *Delivery, plan fanOutPlan) (inserted bool, queued int, err error) {
+	err = s.repo.InTransaction(ctx, func(ctx context.Context) error {
+		var insertErr error
+		if inserted, insertErr = s.repo.InsertDelivery(ctx, d); insertErr != nil || !inserted {
+			return insertErr
+		}
+		queued = s.storeFanOut(ctx, d.ID, plan)
+		return nil
+	})
+	return inserted, queued, err
+}
+
+// storeFanOut records the outcome of every trigger that declined and admits the
+// others. Each match goes through admission rather than starting here: the run
+// begins when the worker claims it, so a fire the platform acknowledged
+// survives a restart instead of vanishing between the two.
+//
+// A write that fails outside a savepoint aborts the transaction, so its commit
+// fails and the whole delivery is refused.
+func (s *Service) storeFanOut(ctx context.Context, deliveryID string, plan fanOutPlan) (queued int) {
+	// Insert without deriving: the summary is computed once, below, after the
+	// whole fan-out is written. Taking the first success as the whole answer
+	// cannot express "started two runs, denied by a third" (ADR Decision 3).
+	for _, dr := range plan.filtered {
+		s.outcomes.insert(ctx, dr)
+	}
+	for _, m := range plan.matched {
+		if s.fireInSavepoint(ctx, m.trigger, deliveryID, func(ctx context.Context) (bool, error) {
+			return s.admit(ctx, m.trigger, deliveryID, m.fields)
+		}) {
 			queued++
 		}
 	}
 	if queued == 0 {
 		// Nothing will start, so the outcome is already final.
 		s.outcomes.derive(ctx, deliveryID)
-		return
 	}
-	s.feedback.capture(ctx, src.TenantID, deliveryID, origin)
+	return queued
+}
+
+// fireInSavepoint runs one trigger's fire in a savepoint of its own, so that a
+// failure costs that trigger a dropped outcome and leaves the rest of the
+// fan-out to commit. It reports whether a fire was queued.
+func (s *Service) fireInSavepoint(ctx context.Context, t Trigger, deliveryID string, fire func(context.Context) (bool, error)) bool {
+	var queued bool
+	err := s.repo.InSavepoint(ctx, func(ctx context.Context) (err error) {
+		queued, err = fire(ctx)
+		return err
+	})
+	if err != nil {
+		s.outcomes.insert(ctx, &DeliveryRun{
+			TenantID: t.TenantID, DeliveryID: deliveryID,
+			TriggerID: t.ID, TriggerName: t.Name,
+			Status: RunStatusDropped, Error: new(err.Error()),
+		})
+		return false
+	}
+	return queued
+}
+
+// captureOrigin stores the feedback origin of a delivery that queued a fire.
+// Best effort, after the delivery committed.
+func (s *Service) captureOrigin(ctx context.Context, d *Delivery, plan fanOutPlan, queued int) {
+	if queued > 0 {
+		s.feedback.capture(ctx, d.TenantID, d.ID, plan.origin)
+	}
 }
 
 // addMatchedContext puts the sender and the source links of a delivery a
-// trigger matched into each matched trigger's fields. Identity is asked only
-// about a matched delivery.
+// trigger matched into each matched trigger's fields, and returns the sender
+// the delivery row records. Identity is asked only about a matched delivery.
 func (s *Service) addMatchedContext(ctx context.Context, src WebhookSource, deliveryID string, sender *DeliverySender,
-	adapter SourceAdapter, eventType string, doc any, fields []map[string]string) {
-	if who := s.attributeSender(ctx, src, deliveryID, sender); who != nil {
+	adapter SourceAdapter, eventType string, doc any, fields []map[string]string) *DeliverySender {
+	who, stored := s.attributeSender(ctx, src, deliveryID, sender)
+	if who != nil {
 		for _, f := range fields {
 			addSenderFields(f, src.Provider, *who)
 		}
@@ -424,6 +481,7 @@ func (s *Service) addMatchedContext(ctx context.Context, src WebhookSource, deli
 			f[metaSourceRefs] = refs
 		}
 	}
+	return stored
 }
 
 // listening keeps the triggers a delivery is offered to: those that want its

@@ -2,6 +2,7 @@ package triggers
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -74,5 +75,124 @@ func TestScheduler_SpawnAppliesTimeout(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("the op did not run")
+	}
+}
+
+// scheduledTrigger stores a scheduled trigger last changed at changed.
+func scheduledTrigger(t *testing.T, deps *testDeps, cron string, catchUp bool, changed time.Time) Trigger {
+	t.Helper()
+	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 100)
+	stored := deps.repo.triggers[trig.ID]
+	stored.Kind = KindScheduled
+	stored.ScheduleConfig = &ScheduleConfig{CronExpression: cron, Timezone: "UTC", CatchUp: catchUp}
+	stored.CreatedAt, stored.UpdatedAt = changed.Add(-24*time.Hour), changed
+	return *stored
+}
+
+// Creating, editing and enabling a trigger all move updated_at, and no minute
+// before it was missed.
+func TestScheduler_NoMissedMinutesFromBeforeTheLastChange(t *testing.T) {
+	for name, age := range map[string]time.Duration{
+		"a new schedule":                      0,
+		"a schedule changed or enabled again": 10 * time.Minute,
+	} {
+		for _, catchUp := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, catch_up %v", name, catchUp), func(t *testing.T) {
+				svc, deps := newTestService(t)
+				now := time.Now().UTC()
+				trig := scheduledTrigger(t, deps, "* * * * *", catchUp, now.Add(-age))
+				sched, loc, err := ParseSchedule(trig.ScheduleConfig)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				NewScheduler(svc, deps.repo, silentLogger(), nil).reconcileMissed(context.Background(), trig, sched, loc, now)
+
+				deliveries := deps.repo.allDeliveries()
+				for _, d := range deliveries {
+					if !d.ScheduledAt.After(trig.UpdatedAt) {
+						t.Errorf("delivery for %s, which is before the change at %s", d.ScheduledAt, trig.UpdatedAt)
+					}
+				}
+				// The minutes after the change and before the current one.
+				want := max(int(now.Truncate(time.Minute).Sub(trig.UpdatedAt.Truncate(time.Minute))/time.Minute)-1, 0)
+				if len(deliveries) != want {
+					t.Errorf("deliveries = %d, want %d", len(deliveries), want)
+				}
+				if !catchUp && len(deps.repo.pending) != 0 {
+					t.Errorf("fires queued = %d, want none without catch_up", len(deps.repo.pending))
+				}
+			})
+		}
+	}
+}
+
+// A schedule that is due every minute is never "not due", and still has missed
+// minutes after downtime. A trigger that catches up fires them oldest first, so
+// that with "replace" the current minute is the one left waiting.
+func TestScheduler_EveryMinuteScheduleReconcilesBeforeItFires(t *testing.T) {
+	for _, catchUp := range []bool{false, true} {
+		t.Run(fmt.Sprintf("catch_up %v", catchUp), func(t *testing.T) {
+			svc, deps := newTestService(t)
+			before := time.Now().UTC()
+			trig := scheduledTrigger(t, deps, "* * * * *", catchUp, before.Add(-30*time.Minute))
+			s := NewScheduler(svc, deps.repo, silentLogger(), nil)
+
+			s.tick(context.Background())
+			// The pass runs in one goroutine, which gives its slot back when done.
+			waitFor(t, func() bool { return len(s.sem) == 0 })
+
+			deliveries := deps.repo.allDeliveries()
+			if len(deliveries) < 30 {
+				t.Fatalf("deliveries = %d, want the minutes of the downtime and the current one", len(deliveries))
+			}
+			last := deliveries[len(deliveries)-1]
+			if last.ScheduledAt.Before(before.Truncate(time.Minute)) || last.Status != StatusVerified {
+				t.Errorf("last delivery = %s %q, want the current minute fired", last.ScheduledAt, last.Status)
+			}
+			wantStatus := StatusMissed
+			if catchUp {
+				wantStatus = StatusVerified
+			}
+			for i, d := range deliveries[:len(deliveries)-1] {
+				if !d.ScheduledAt.Before(*deliveries[i+1].ScheduledAt) {
+					t.Fatalf("delivery %d is for %s, not before the next one", i, d.ScheduledAt)
+				}
+				if d.Status != wantStatus {
+					t.Fatalf("delivery for %s = %q, want %q", d.ScheduledAt, d.Status, wantStatus)
+				}
+			}
+			pending := deps.repo.pendingFor(trig.ID)
+			want := 1
+			if catchUp {
+				want = len(deliveries)
+			}
+			if len(pending) != want {
+				t.Fatalf("fires queued = %d, want %d", len(pending), want)
+			}
+			if pending[len(pending)-1].DeliveryID != last.ID {
+				t.Error("the current minute's fire is not the newest one waiting")
+			}
+		})
+	}
+}
+
+// The store counts minutes on its own clock, which may be past the minute of the
+// tick. That minute is the tick's to fire, not one to record as missed.
+func TestScheduler_ReconcileLeavesTheTickItsOwnMinute(t *testing.T) {
+	svc, deps := newTestService(t)
+	tickAt := time.Now().UTC().Add(-3 * time.Minute)
+	trig := scheduledTrigger(t, deps, "* * * * *", false, tickAt.Add(-10*time.Minute))
+	sched, loc, err := ParseSchedule(trig.ScheduleConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	NewScheduler(svc, deps.repo, silentLogger(), nil).reconcileMissed(context.Background(), trig, sched, loc, tickAt)
+
+	for _, d := range deps.repo.allDeliveries() {
+		if !d.ScheduledAt.Before(tickAt.Truncate(time.Minute)) {
+			t.Errorf("recorded %s as missed, at or after the tick at %s", d.ScheduledAt, tickAt)
+		}
 	}
 }

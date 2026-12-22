@@ -22,16 +22,17 @@ type scheduleStore interface {
 // TickScheduled for each one whose cron expression matches the current time.
 //
 // It is safe under any number of replicas without a lock. The delivery row for a
-// tick is inserted under UNIQUE (trigger_id, scheduled_at) BEFORE anything is
-// dispatched, so a replica that loses the insert race stops: a schedule fires at
-// most once per minute no matter how many replicas run it, and the same index
-// covers a restart within the minute. Leader election would be worse rather than
+// tick is inserted under UNIQUE (trigger_id, scheduled_at) in the transaction
+// that queues its fire, so a replica that loses the insert race stops: a
+// schedule fires at most once per minute no matter how many replicas run it, and
+// the same index covers a restart within the minute. Leader election would be worse rather than
 // redundant here, because a lease handover window can miss a tick entirely
 // (docs/adr/2026-06-20-extended-trigger-types.md, Decision 2A).
 //
 // A tick missed while the platform was down is not lost silently: each pass
-// reconciles the last hour, recording a due minute with no delivery as 'missed',
-// or firing it when the trigger opts into catch_up.
+// reconciles the last hour, no further back than the trigger's last change,
+// recording a due minute with no delivery as 'missed', or firing it when the
+// trigger opts into catch_up.
 type Scheduler struct {
 	svc     *Service
 	repo    scheduleStore
@@ -48,7 +49,7 @@ const (
 	// each one slow — must not let a tick that fires every minute pile up
 	// goroutines, and pooled connections, without limit.
 	schedulerMaxConcurrent = 16
-	// schedulerOpTimeout bounds one scheduled dispatch or reconcile. Detached
+	// schedulerOpTimeout bounds one trigger's pass. Detached
 	// from shutdown (an acknowledged tick still enqueues) but not from time: a
 	// stalled query gives up and frees its slot rather than holding a goroutine
 	// and a connection forever, which is what let a stall compound each minute.
@@ -172,19 +173,21 @@ func (s *Scheduler) tick(ctx context.Context) {
 			)
 			continue
 		}
-		if firesAt(sched, loc, now) {
-			tick := ScheduledTick{Trigger: t, ScheduledAt: now}
-			// Dispatch each trigger in its own bounded goroutine so one slow
-			// trigger does not delay others. spawn detaches it from shutdown so
-			// an acknowledged fire still enqueues, while bounding concurrency
-			// and time.
-			s.spawn(ctx, func(opCtx context.Context) { s.svc.TickScheduled(opCtx, tick) })
-			continue
-		}
-		// Not due now, but a fire may have been missed while the platform was
-		// down. Reconcile the recent past so a missed fire leaves a record
-		// instead of vanishing.
-		s.spawn(ctx, func(opCtx context.Context) { s.reconcileMissed(opCtx, t, sched, loc, now) })
+		due := firesAt(sched, loc, now)
+		// Each trigger in its own bounded goroutine so one slow trigger does not
+		// delay others. spawn detaches it from shutdown so an acknowledged fire
+		// still enqueues, while bounding concurrency and time.
+		//
+		// The recent past first, on every pass: a fire may have been missed
+		// while the platform was down, also by a schedule that is due now. The
+		// current minute is fired last, so that under "replace" it is the one
+		// that stays.
+		s.spawn(ctx, func(opCtx context.Context) {
+			s.reconcileMissed(opCtx, t, sched, loc, now)
+			if due {
+				s.svc.TickScheduled(opCtx, ScheduledTick{Trigger: t, ScheduledAt: now})
+			}
+		})
 	}
 }
 
@@ -203,7 +206,13 @@ const backfillWindow = time.Hour
 // must not be skipped opts in with catch_up, and then the missed minutes fire
 // for real.
 func (s *Scheduler) reconcileMissed(ctx context.Context, t Trigger, sched cron.Schedule, loc *time.Location, now time.Time) {
-	due, err := s.repo.DueScheduledMinutesWithoutDelivery(ctx, t.ID, now.Add(-backfillWindow))
+	since := now.Add(-backfillWindow)
+	// Nothing was missed before the trigger was created or last changed: a
+	// create, an edit and an enable each move updated_at.
+	if changed := t.UpdatedAt.Truncate(time.Minute).Add(time.Minute); changed.After(since) {
+		since = changed
+	}
+	due, err := s.repo.DueScheduledMinutesWithoutDelivery(ctx, t.ID, since)
 	if err != nil {
 		s.logger.Error(ctx, "scheduler: failed to look for missed fires",
 			logging.Field{Key: "trigger_id", Value: t.ID},
@@ -211,8 +220,11 @@ func (s *Scheduler) reconcileMissed(ctx context.Context, t Trigger, sched cron.S
 		)
 		return
 	}
+	current := scheduledAtMinute(now)
 	for _, minute := range due {
-		if !firesAt(sched, loc, minute) {
+		// The store counts minutes on its own clock and this pass may run late.
+		// The tick's own minute is the tick's to fire, not a missed one.
+		if !minute.Before(current) || !firesAt(sched, loc, minute) {
 			continue
 		}
 		if t.ScheduleConfig.CatchUp {

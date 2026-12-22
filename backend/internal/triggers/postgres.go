@@ -641,8 +641,12 @@ func (r *postgresRepository) ListMatchableTriggersForSource(ctx context.Context,
 		SELECT `+triggerColumns+`
 		FROM   triggers
 		WHERE  source_id = $1 AND kind = 'webhook'
-		  AND  `+matchablePredicate, sourceID)
+		  AND  `+matchablePredicate+`
+		ORDER  BY id`, sourceID)
 }
+
+// Both lists are in id order: one transaction admits every match, and each
+// admission locks its trigger's row, so all of them must lock in one order.
 
 // ListMatchableEventTriggers returns the tenant's event triggers on an event
 // type: enabled, plus auto-paused, as for a source.
@@ -651,7 +655,8 @@ func (r *postgresRepository) ListMatchableEventTriggers(ctx context.Context, ten
 		SELECT `+triggerColumns+`
 		FROM   triggers
 		WHERE  tenant_id = $1 AND kind = 'event' AND event_type = $2
-		  AND  `+matchablePredicate, tenantID, eventType)
+		  AND  `+matchablePredicate+`
+		ORDER  BY id`, tenantID, eventType)
 }
 
 // ListMatchableScheduledTriggers returns the scheduled triggers the cron loop
@@ -808,17 +813,6 @@ func (r *postgresRepository) insertDelivery(ctx context.Context, d *Delivery, on
 		return false, fmt.Errorf("%s: %w", what, err)
 	}
 	return tag.RowsAffected() > 0, nil
-}
-
-// SetDeliverySender records who identity matched a delivery's sender to.
-func (r *postgresRepository) SetDeliverySender(ctx context.Context, id string, sender DeliverySender) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE trigger_deliveries SET sender_user_id = $2, sender_match = $3 WHERE id = $1
-	`, id, storage.NullIfZero(sender.UserID), storage.NullIfZero(sender.Match))
-	if err != nil {
-		return fmt.Errorf("set delivery sender: %w", err)
-	}
-	return nil
 }
 
 // InsertDelivery inserts an inbound arrival, deduplicated on the provider's own
@@ -1510,11 +1504,12 @@ func (r *postgresRepository) PruneReplayKeys(ctx context.Context, window time.Du
 	return tag.RowsAffected(), nil
 }
 
-// CountRedeliveries is how many replays already descend from one delivery.
+// CountRedeliveries is how many replays a person asked for of one delivery. A
+// repeat the sender sent names nobody in fired_by and does not count.
 func (r *postgresRepository) CountRedeliveries(ctx context.Context, originalID string) (int, error) {
 	var n int
 	err := r.pool.QueryRow(ctx, `
-		SELECT count(*) FROM trigger_deliveries WHERE redelivery_of = $1
+		SELECT count(*) FROM trigger_deliveries WHERE redelivery_of = $1 AND fired_by IS NOT NULL
 	`, originalID).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("count redeliveries: %w", err)

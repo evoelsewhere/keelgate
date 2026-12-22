@@ -17,7 +17,7 @@ import (
 )
 
 // metaSourceLinks is the reserved meta key that carries a delivery's run source
-// links, JSON-encoded, from fanOut to the worker that starts or joins the run.
+// links, JSON-encoded, from the fan-out to the worker that starts or joins the run.
 // It is not a catalog field: no trigger template or condition reads it.
 const metaSourceLinks = "meta.source_links"
 
@@ -104,7 +104,7 @@ type runLinks struct {
 	references []agentsclient.RunReference
 }
 
-// linksFromFields decodes the sources and references fanOut stored in a delivery's fields.
+// linksFromFields decodes the sources and references the fan-out stored in a delivery's fields.
 func linksFromFields(fields map[string]string) runLinks {
 	return runLinks{sources: sourcesFromFields(fields), references: decodeField[agentsclient.RunReference](fields, metaSourceRefs)}
 }
@@ -147,7 +147,7 @@ func encodeJSON[T any](v []T) string {
 	return string(b)
 }
 
-// decodeField decodes the JSON list fanOut stored under key in a delivery's
+// decodeField decodes the JSON list the fan-out stored under key in a delivery's
 // fields. Missing or malformed values yield none: a run never fails over its links.
 func decodeField[T any](fields map[string]string, key string) []T {
 	raw := fields[key]
@@ -161,7 +161,7 @@ func decodeField[T any](fields map[string]string, key string) []T {
 	return out
 }
 
-// sourcesFromFields decodes the links fanOut stored in a delivery's fields.
+// sourcesFromFields decodes the links the fan-out stored in a delivery's fields.
 func sourcesFromFields(fields map[string]string) []agentsclient.RunSource {
 	return decodeField[agentsclient.RunSource](fields, metaSourceLinks)
 }

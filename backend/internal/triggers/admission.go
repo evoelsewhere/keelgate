@@ -3,6 +3,7 @@ package triggers
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/google/uuid"
@@ -181,6 +182,13 @@ func (a *Admission) SetMetrics(m *Metrics) { a.outcomes.metrics = m }
 func (a *Admission) Admit(ctx context.Context, t Trigger, deliveryID string, fields map[string]string) (AdmissionResult, error) {
 	if t.AutoPausedAt != nil {
 		return AdmitPaused, nil
+	}
+
+	// A JSON string may hold a NUL and Postgres stores none, in jsonb or in
+	// text. Removed here, before a key is rendered from the values.
+	fields = maps.Clone(fields)
+	for k, v := range fields {
+		fields[k] = cleanText(v)
 	}
 
 	// One pending row, built once: both enqueue paths below store the same

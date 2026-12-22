@@ -221,7 +221,7 @@ func (w *Worker) dispatch(ctx context.Context, p PendingDelivery, remaining []st
 			logging.Field{Key: "error", Value: err.Error()})
 	}
 	if held := w.svc.DispatchPending(ctx, p); held {
-		// Back in the queue to wait for a starting run; it is not released.
+		// Still waiting, for a starting run or for its trigger to be readable.
 		return
 	}
 	if err := w.repo.ReleasePending(ctx, p.ID); err != nil {

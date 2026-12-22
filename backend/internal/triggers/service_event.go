@@ -244,22 +244,9 @@ func (s *Service) fanOutEvent(ctx context.Context, deliveryID string, head event
 	doc := decodeBody(envelope)
 	var queued int
 	for _, t := range triggers {
-		// Each trigger in its own savepoint, so one trigger's failure costs it a
-		// dropped outcome and leaves the rest of the fan-out to commit.
-		var admitted bool
-		err := s.repo.InSavepoint(ctx, func(ctx context.Context) (err error) {
-			admitted, err = s.fireOnEvent(ctx, t, deliveryID, head, envelope, doc)
-			return err
-		})
-		if err != nil {
-			admitted = false
-			s.outcomes.insert(ctx, &DeliveryRun{
-				TenantID: t.TenantID, DeliveryID: deliveryID,
-				TriggerID: t.ID, TriggerName: t.Name,
-				Status: RunStatusDropped, Error: new(err.Error()),
-			})
-		}
-		if admitted {
+		if s.fireInSavepoint(ctx, t, deliveryID, func(ctx context.Context) (bool, error) {
+			return s.fireOnEvent(ctx, t, deliveryID, head, envelope, doc)
+		}) {
 			queued++
 		}
 	}
@@ -302,7 +289,17 @@ func (s *Service) redeliverEvent(ctx context.Context, tenantID string, original 
 
 	d := eventDelivery(tenantID, head, original.Payload)
 	d.EventType, d.FiredBy, d.RedeliveryOf = original.EventType, callerPrincipalID, &rootID
-	if _, err := s.repo.InsertEventDelivery(ctx, d); err != nil {
+	// One transaction, as for the event itself, detached so that a client that
+	// hangs up cannot abort it.
+	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchTimeout)
+	defer cancel()
+	if err := s.repo.InTransaction(storeCtx, func(ctx context.Context) error {
+		if _, err := s.repo.InsertEventDelivery(ctx, d); err != nil {
+			return err
+		}
+		s.fanOutEvent(ctx, d.ID, head, original.Payload, triggers)
+		return nil
+	}); err != nil {
 		return nil, fmt.Errorf("record redelivery: %w", err)
 	}
 	s.logger.Info(ctx, "event delivery replayed",
@@ -310,7 +307,6 @@ func (s *Service) redeliverEvent(ctx context.Context, tenantID string, original 
 		logging.Field{Key: "redelivery_of", Value: rootID},
 		logging.Field{Key: "requested_by", Value: callerPrincipalID},
 	)
-	s.fanOutEvent(context.WithoutCancel(ctx), d.ID, head, original.Payload, triggers)
 	return &RedeliverResponse{DeliveryID: d.ID, RedeliveryOf: rootID}, nil
 }
 

@@ -66,14 +66,12 @@ func TestPostgres_DeliverySender(t *testing.T) {
 		t.Errorf("sender = %+v on a delivery that names nobody", got)
 	}
 
-	// At ingest the row holds the outside account. The match is written once identity answers.
+	// A sender identity could not be asked about holds the outside account alone.
 	d := insert(&DeliverySender{ExternalID: "583231", Name: "dana-lee"})
 	if got := stored(d.ID); got == nil || *got != (DeliverySender{ExternalID: "583231", Name: "dana-lee"}) {
-		t.Errorf("sender before the lookup = %+v", got)
+		t.Errorf("sender with no match = %+v", got)
 	}
-	if err := r.SetDeliverySender(ctx, d.ID, DeliverySender{UserID: user, Match: "link"}); err != nil {
-		t.Fatalf("SetDeliverySender: %v", err)
-	}
+	d = insert(&DeliverySender{ExternalID: "583231", Name: "dana-lee", UserID: user, Match: "link"})
 	want := DeliverySender{ExternalID: "583231", Name: "dana-lee", UserID: user, UserName: "Dana Lee", Match: "link"}
 	if got := stored(d.ID); got == nil || *got != want {
 		t.Errorf("sender = %+v, want %+v", got, want)

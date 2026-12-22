@@ -2,6 +2,7 @@ package triggers
 
 import (
 	"context"
+	"errors"
 
 	"go.opentelemetry.io/otel/trace"
 
@@ -76,17 +77,23 @@ func admissionReason(r AdmissionResult) string {
 // stale configuration is exactly what an admin turning something off is trying
 // to prevent.
 //
-// held reports a fire put back in the queue to wait for a starting run; the
-// worker leaves it claimable rather than releasing it.
+// held reports a fire the worker must not release: one put back in the queue to
+// wait for a starting run, or one whose trigger could not be read, which keeps
+// its claim until the stale-claim sweep returns it to the queue.
 func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held bool) {
 	t, err := s.repo.GetTrigger(ctx, p.TenantID, p.TriggerID)
 	if err != nil {
-		s.logger.Error(ctx, "pending dispatch: trigger no longer readable",
+		s.logger.Error(ctx, "pending dispatch: trigger could not be read",
 			logging.Field{Key: "trigger_id", Value: p.TriggerID},
 			logging.Field{Key: "error", Value: err.Error()},
 		)
-		// No name to record: the trigger could not be read at all, which is the
-		// one case where the id is genuinely all there is.
+		// A failed read says nothing about the trigger. Only one that does not
+		// exist costs the fire.
+		if !errors.Is(err, ErrTriggerNotFound) {
+			return true
+		}
+		// No name to record: the trigger is gone, which is the one case where
+		// the id is genuinely all there is.
 		s.outcomes.record(ctx, &DeliveryRun{
 			TenantID: p.TenantID, DeliveryID: p.DeliveryID, TriggerID: p.TriggerID,
 			Status: RunStatusDropped, Error: new("trigger no longer available"),

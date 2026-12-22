@@ -15,6 +15,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
+	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
@@ -1329,9 +1331,10 @@ func TestPostgres_CountRedeliveries(t *testing.T) {
 	if _, err := r.InsertDelivery(ctx, original); err != nil {
 		t.Fatalf("InsertDelivery: %v", err)
 	}
-	for range 2 {
+	// Two replays a person asked for, and three repeats the sender sent.
+	for _, firedBy := range []string{"user:1", "user:2", "", "", ""} {
 		dup := &Delivery{ID: uuid.NewString(), TenantID: tenant, SourceID: s.ID, Kind: KindWebhook,
-			ProviderDeliveryID: original.ProviderDeliveryID, Status: StatusVerified, RedeliveryOf: &original.ID}
+			ProviderDeliveryID: original.ProviderDeliveryID, Status: StatusVerified, RedeliveryOf: &original.ID, FiredBy: firedBy}
 		if _, err := r.InsertDelivery(ctx, dup); err != nil {
 			t.Fatalf("InsertDelivery(lineage): %v", err)
 		}
@@ -2634,5 +2637,342 @@ func TestPostgres_PendingTraceParent(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("claimed traceparents = %v, want %v", got, want)
+	}
+}
+
+// faultyRepo is the real repository with statements that fail, so that a test
+// sees what Postgres keeps of the transaction around them.
+type faultyRepo struct {
+	*postgresRepository
+	// failOutcomes fails every per-trigger outcome write. refuseFireOf fails the
+	// enqueue of one trigger's fire.
+	failOutcomes bool
+	refuseFireOf string
+}
+
+func (f *faultyRepo) failStatement(ctx context.Context) error {
+	_, err := f.pool.Exec(ctx, `SELECT 1/0`)
+	return err
+}
+
+func (f *faultyRepo) InsertDeliveryRun(ctx context.Context, dr *DeliveryRun) error {
+	if f.failOutcomes {
+		return f.failStatement(ctx)
+	}
+	return f.postgresRepository.InsertDeliveryRun(ctx, dr)
+}
+
+func (f *faultyRepo) EnqueuePending(ctx context.Context, p *PendingDelivery) error {
+	if p.TriggerID == f.refuseFireOf {
+		return f.failStatement(ctx)
+	}
+	return f.postgresRepository.EnqueuePending(ctx, p)
+}
+
+// pgService is the pipeline over the real repository. Its agents client talks to
+// the stub, which a replay asks for the caller's run access.
+func pgService(t *testing.T, repo *faultyRepo) *Service {
+	t.Helper()
+	cipher, err := newSecretCipher(testCipherKey)
+	if err != nil {
+		t.Fatalf("newSecretCipher: %v", err)
+	}
+	as := newAgentsStub()
+	t.Cleanup(as.server.Close)
+	return NewService(repo, mustRegistry(), cipher, nil, agentsclient.NewClient(as.server.URL, silentLogger()), nil, nil,
+		NewAdmission(repo, silentLogger()), brand.MustNew("keelgate"), silentLogger(), nil)
+}
+
+const pgHookSecret = "hook-secret"
+
+// seedSignedSource stores a source that takes deliveries signed with pgHookSecret.
+func seedSignedSource(t *testing.T, r *postgresRepository, tenant string) *WebhookSource {
+	t.Helper()
+	cipher, err := newSecretCipher(testCipherKey)
+	if err != nil {
+		t.Fatalf("newSecretCipher: %v", err)
+	}
+	ciphertext, err := cipher.encrypt(pgHookSecret)
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+	s := &WebhookSource{
+		ID: uuid.NewString(), TenantID: tenant, Name: "src-" + uuid.NewString()[:8], Provider: ProviderGitHub,
+		PrincipalID: "trigger-source:x", Enabled: true, SecretCiphertext: ciphertext,
+		Source: declarative.SourceDeclared, ResourceUID: uuid.NewString(),
+	}
+	if err := r.CreateSource(context.Background(), s); err != nil {
+		t.Fatalf("CreateSource: %v", err)
+	}
+	return s
+}
+
+// seedHookTrigger stores a pull_request trigger of the source. base, when set,
+// limits it to pull requests into that branch.
+func seedHookTrigger(t *testing.T, r *postgresRepository, tenant, sourceID, id, base string) *Trigger {
+	t.Helper()
+	tr := admissionDefaults(&Trigger{
+		ID: id, TenantID: tenant, Kind: KindWebhook, SourceID: sourceID, Name: "hook-" + id,
+		AgentTypeID: "at-1", AgentSlug: "a", EventType: "pull_request", PromptTemplate: "p",
+		Enabled: true, DedupeEnabled: true,
+	})
+	if base != "" {
+		tr.MatchCondition = map[string][]string{"pull_request.base.ref": {base}}
+	}
+	if err := r.CreateTrigger(context.Background(), tr); err != nil {
+		t.Fatalf("CreateTrigger: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = r.pool.Exec(context.Background(), `DELETE FROM trigger_pending_deliveries WHERE trigger_id = $1`, tr.ID)
+	})
+	return tr
+}
+
+func pgCount(t *testing.T, r *postgresRepository, query, tenant string) int {
+	t.Helper()
+	var n int
+	if err := r.pool.QueryRow(context.Background(), query, tenant).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return n
+}
+
+const (
+	countDeliveries = `SELECT count(*) FROM trigger_deliveries WHERE tenant_id = $1`
+	countPending    = `SELECT count(*) FROM trigger_pending_deliveries WHERE tenant_id = $1`
+)
+
+// A delivery, its outcomes and its fires commit together, so a failure keeps
+// none of them and the sender's retry is a first arrival.
+func TestPostgres_IngestKeepsNothingOfAFailedFanOut(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	s := seedSignedSource(t, r, tenant)
+	seedHookTrigger(t, r, tenant, s.ID, uuid.NewString(), "")
+	seedHookTrigger(t, r, tenant, s.ID, uuid.NewString(), "release")
+	faulty := &faultyRepo{postgresRepository: r, failOutcomes: true}
+	svc := pgService(t, faulty)
+	body := prBody("opened", "main")
+	h := sign(pgHookSecret, body)
+
+	if _, err := svc.Ingest(ctx, s.ID, h, body); err == nil {
+		t.Fatal("Ingest = nil, want the storage failure")
+	}
+	if d, p := pgCount(t, r, countDeliveries, tenant), pgCount(t, r, countPending, tenant); d != 0 || p != 0 {
+		t.Fatalf("after the failure: %d deliveries, %d fires, want none", d, p)
+	}
+
+	faulty.failOutcomes = false
+	out, err := svc.Ingest(ctx, s.ID, h, body)
+	if err != nil || out.Outcome != IngestAccepted {
+		t.Fatalf("retry = %v, %v, want accepted", out.Outcome, err)
+	}
+	if d, p := pgCount(t, r, countDeliveries, tenant), pgCount(t, r, countPending, tenant); d != 1 || p != 1 {
+		t.Errorf("after the retry: %d deliveries, %d fires, want one of each", d, p)
+	}
+}
+
+// One refused fire costs its trigger a dropped outcome and leaves the rest.
+func TestPostgres_IngestRecordsARefusedFireAsDropped(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	s := seedSignedSource(t, r, tenant)
+	refused := seedHookTrigger(t, r, tenant, s.ID, "a-"+uuid.NewString(), "")
+	taken := seedHookTrigger(t, r, tenant, s.ID, "b-"+uuid.NewString(), "")
+	svc := pgService(t, &faultyRepo{postgresRepository: r, refuseFireOf: refused.ID})
+	body := prBody("opened", "main")
+
+	out, err := svc.Ingest(ctx, s.ID, sign(pgHookSecret, body), body)
+	if err != nil || out.Outcome != IngestAccepted {
+		t.Fatalf("Ingest = %v, %v, want accepted", out.Outcome, err)
+	}
+	if n := pgCount(t, r, countDeliveries, tenant); n != 1 {
+		t.Fatalf("deliveries = %d, want 1", n)
+	}
+	var queuedFor, dropped, reason string
+	if err := r.pool.QueryRow(ctx, `SELECT trigger_id FROM trigger_pending_deliveries WHERE tenant_id = $1`, tenant).Scan(&queuedFor); err != nil {
+		t.Fatalf("the other fire: %v", err)
+	}
+	if err := r.pool.QueryRow(ctx, `SELECT trigger_id, error FROM trigger_delivery_runs WHERE tenant_id = $1 AND status = 'dropped'`, tenant).Scan(&dropped, &reason); err != nil {
+		t.Fatalf("the dropped outcome: %v", err)
+	}
+	if queuedFor != taken.ID || dropped != refused.ID || reason == "" {
+		t.Errorf("queued for %s, dropped %s (%q), want queued %s and dropped %s with a reason", queuedFor, dropped, reason, taken.ID, refused.ID)
+	}
+}
+
+// A repeat and a replay are stored whole or not at all, as a first arrival is.
+func TestPostgres_RepeatAndReplayKeepNothingOfAFailedFanOut(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	s := seedSignedSource(t, r, tenant)
+	// Dedupe off, so a repeat fires again. The second trigger records a filtered outcome.
+	open := seedHookTrigger(t, r, tenant, s.ID, uuid.NewString(), "")
+	if _, err := r.pool.Exec(ctx, `UPDATE triggers SET dedupe_enabled = false WHERE id = $1`, open.ID); err != nil {
+		t.Fatal(err)
+	}
+	filtering := seedHookTrigger(t, r, tenant, s.ID, uuid.NewString(), "release")
+	if _, err := r.pool.Exec(ctx, `UPDATE triggers SET dedupe_enabled = false WHERE id = $1`, filtering.ID); err != nil {
+		t.Fatal(err)
+	}
+	faulty := &faultyRepo{postgresRepository: r}
+	svc := pgService(t, faulty)
+	body := prBody("opened", "main")
+	h := sign(pgHookSecret, body)
+	if _, err := svc.Ingest(ctx, s.ID, h, body); err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	var original string
+	if err := r.pool.QueryRow(ctx, `SELECT id FROM trigger_deliveries WHERE tenant_id = $1`, tenant).Scan(&original); err != nil {
+		t.Fatal(err)
+	}
+	faulty.failOutcomes = true
+
+	if _, err := svc.Ingest(ctx, s.ID, h, body); err == nil {
+		t.Error("the repeat = nil, want the storage failure")
+	}
+	if _, err := svc.Redeliver(ctx, tenant, original, "user:1", true); err == nil {
+		t.Error("the replay = nil, want the storage failure")
+	}
+	if d, p := pgCount(t, r, countDeliveries, tenant), pgCount(t, r, countPending, tenant); d != 1 || p != 1 {
+		t.Errorf("after the failures: %d deliveries, %d fires, want only the first arrival's", d, p)
+	}
+}
+
+// Admission locks each trigger's row, so two deliveries of one source must lock
+// them in the same order.
+func TestPostgres_MatchableTriggersAreListedInIDOrder(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	s := seedSignedSource(t, r, tenant)
+	prefix := uuid.NewString()[:8]
+	want := []string{prefix + "-a", prefix + "-b", prefix + "-c"}
+	for _, i := range []int{2, 0, 1} {
+		seedHookTrigger(t, r, tenant, s.ID, want[i], "")
+		event := admissionDefaults(&Trigger{
+			ID: "ev-" + want[i], TenantID: tenant, Kind: KindEvent, Name: "ev-" + want[i], AgentTypeID: "at-1", AgentSlug: "a",
+			EventType: "agents.run.failed.v1", PromptTemplate: "p", PrincipalID: "trigger:ev-" + want[i], Enabled: true,
+		})
+		if err := r.CreateTrigger(ctx, event); err != nil {
+			t.Fatalf("CreateTrigger: %v", err)
+		}
+	}
+
+	forSource, err := r.ListMatchableTriggersForSource(ctx, s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forEvent, err := r.ListMatchableEventTriggers(ctx, tenant, "agents.run.failed.v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := func(ts []Trigger) []string {
+		out := make([]string, len(ts))
+		for i, tr := range ts {
+			out[i] = strings.TrimPrefix(tr.ID, "ev-")
+		}
+		return out
+	}
+	if got := ids(forSource); !slices.Equal(got, want) {
+		t.Errorf("triggers for the source = %v, want %v", got, want)
+	}
+	if got := ids(forEvent); !slices.Equal(got, want) {
+		t.Errorf("event triggers = %v, want %v", got, want)
+	}
+}
+
+// Postgres refuses a NUL in jsonb and in text: admission removes it from what
+// the queue row, the coalescing key and the join key are built from.
+func TestPostgres_AdmitQueuesValuesHoldingNUL(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	s := seedSignedSource(t, r, tenant)
+	admission := NewAdmission(r, silentLogger())
+	deliver := func(tr *Trigger) string {
+		t.Helper()
+		d := &Delivery{ID: uuid.NewString(), TenantID: tenant, SourceID: s.ID, Kind: KindWebhook,
+			ProviderDeliveryID: uuid.NewString(), Status: StatusVerified}
+		if _, err := r.InsertDelivery(ctx, d); err != nil {
+			t.Fatalf("InsertDelivery: %v", err)
+		}
+		if _, err := admission.Admit(ctx, *tr, d.ID, map[string]string{"comment.body": "a\x00b"}); err != nil {
+			t.Fatalf("Admit: %v", err)
+		}
+		return d.ID
+	}
+	stored := func(deliveryID string) (body, key string) {
+		t.Helper()
+		if err := r.pool.QueryRow(ctx, `SELECT fields->>'comment.body', COALESCE(coalesce_key, '') FROM trigger_pending_deliveries WHERE delivery_id = $1`, deliveryID).Scan(&body, &key); err != nil {
+			t.Fatalf("pending row: %v", err)
+		}
+		return body, key
+	}
+
+	coalescing := seedHookTrigger(t, r, tenant, s.ID, uuid.NewString(), "")
+	coalescing.Coalesce = &CoalesceConfig{Key: "{{ comment.body }}", WindowSeconds: 60}
+	id := deliver(coalescing)
+	if body, key := stored(id); body != "ab" || key != "ab" {
+		t.Errorf("queued value = %q, key = %q, want ab for both", body, key)
+	}
+	keys, err := r.ListDeliveryKeysForDeliveries(ctx, tenant, []string{id})
+	if err != nil || len(keys[id]) != 1 || keys[id][0].Key != "ab" {
+		t.Errorf("recorded coalescing keys = %+v, %v, want ab", keys[id], err)
+	}
+
+	routed := seedHookTrigger(t, r, tenant, s.ID, uuid.NewString(), "")
+	id = deliver(routed)
+	body, _ := stored(id)
+	joinKey, ok := renderJoinKey(&RoutingConfig{JoinKey: "{{ comment.body }}"}, map[string]string{"comment.body": body})
+	if !ok || joinKey != "ab" {
+		t.Fatalf("join key = %q, %v, want ab", joinKey, ok)
+	}
+	if err := r.InsertRoutingDecision(ctx, &RoutingDecision{DeliveryID: id, TriggerID: routed.ID, TenantID: tenant,
+		QuestionVersion: routingQuestionsVersion, Outcome: RouteOutcomeNoRun, JoinKey: &joinKey}); err != nil {
+		t.Errorf("InsertRoutingDecision: %v", err)
+	}
+}
+
+// A tick that could not be queued leaves its minute empty, so the next pass
+// finds it and records or fires it.
+func TestPostgres_TickWithAFailedAdmissionIsFoundMissed(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	trig := admissionDefaults(&Trigger{
+		ID: uuid.NewString(), TenantID: tenant, Kind: KindScheduled, Name: "nightly", AgentTypeID: "at-1", AgentSlug: "a",
+		PromptTemplate: "p", PrincipalID: "trigger:" + uuid.NewString(), Enabled: true,
+		ScheduleConfig: &ScheduleConfig{CronExpression: "* * * * *", Timezone: "UTC"},
+	})
+	// "wait" enqueues through EnqueuePending, which the fault hooks.
+	trig.Overflow = OverflowWait
+	if err := r.CreateTrigger(ctx, trig); err != nil {
+		t.Fatalf("CreateTrigger: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = r.pool.Exec(context.Background(), `DELETE FROM trigger_pending_deliveries WHERE trigger_id = $1`, trig.ID)
+	})
+	faulty := &faultyRepo{postgresRepository: r, refuseFireOf: trig.ID}
+	svc := pgService(t, faulty)
+	minute := time.Now().UTC().Truncate(time.Minute).Add(-2 * time.Minute)
+
+	svc.TickScheduled(ctx, ScheduledTick{Trigger: *trig, ScheduledAt: minute})
+	if d := pgCount(t, r, countDeliveries, tenant); d != 0 {
+		t.Fatalf("deliveries after the failed tick = %d, want none", d)
+	}
+
+	faulty.refuseFireOf = ""
+	sched, loc, err := ParseSchedule(trig.ScheduleConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := *trig
+	changed.UpdatedAt = minute.Add(-time.Minute)
+	NewScheduler(svc, r, silentLogger(), nil).reconcileMissed(ctx, changed, sched, loc, time.Now().UTC())
+
+	var status string
+	if err := r.pool.QueryRow(ctx, `SELECT status FROM trigger_deliveries WHERE trigger_id = $1 AND scheduled_at = $2`, trig.ID, minute).Scan(&status); err != nil {
+		t.Fatalf("the missed minute: %v", err)
+	}
+	if status != StatusMissed {
+		t.Errorf("status = %q, want %q", status, StatusMissed)
 	}
 }

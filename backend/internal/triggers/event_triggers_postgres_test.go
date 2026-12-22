@@ -183,3 +183,25 @@ func TestPostgres_EventCursor(t *testing.T) {
 		}
 	})
 }
+
+// The replay of an event commits with its fan-out, as the event itself does.
+func TestPostgres_EventReplayRollsBackWithItsFanOut(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	// The envelope has no error text, so the trigger records a filtered outcome.
+	seedEventTrigger(t, r, tenant, "agents.run.failed.v1", true)
+	eventID := uuid.NewString()
+	original := &Delivery{ID: uuid.NewString(), TenantID: tenant, Kind: KindEvent, EventType: "agents.run.failed.v1", EventID: eventID,
+		Status: StatusVerified, Payload: []byte(`{"id":"` + eventID + `","type":"agents.run.failed.v1","keelgatetenant":"` + tenant + `"}`)}
+	if _, err := r.InsertEventDelivery(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	svc := pgService(t, &faultyRepo{postgresRepository: r, failOutcomes: true})
+
+	if _, err := svc.Redeliver(ctx, tenant, original.ID, "user:1", true); err == nil {
+		t.Error("the replay = nil, want the storage failure")
+	}
+	if n := pgCount(t, r, countDeliveries, tenant); n != 1 {
+		t.Errorf("deliveries = %d, want only the original", n)
+	}
+}

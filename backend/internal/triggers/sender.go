@@ -49,17 +49,20 @@ func deliverySender(src WebhookSource, adapter SourceAdapter, eventType string, 
 	return &DeliverySender{ExternalID: sender.ExternalID, Name: clampRunes(sender.Name, agentsclient.MaxRunSenderFieldRunes)}
 }
 
-// attributeSender returns the delivery's resolved sender, nil when the delivery
-// names nobody. Identity is asked once per delivery: a sender that already carries a match keeps it.
-func (s *Service) attributeSender(ctx context.Context, src WebhookSource, deliveryID string, sender *DeliverySender) *DeliverySender {
+// attributeSender resolves who a delivery's sender is. forRun is what the
+// matched triggers' fields carry and stored is what the delivery row records.
+// Both are nil when the delivery names nobody. Identity is asked once per
+// delivery: a sender that already carries a match keeps it.
+func (s *Service) attributeSender(ctx context.Context, src WebhookSource, deliveryID string, sender *DeliverySender) (forRun, stored *DeliverySender) {
 	if sender == nil {
-		return nil
+		return nil, nil
 	}
-	who := *sender
-	if who.Match == "" {
-		who = s.resolveSender(ctx, src, deliveryID, who)
+	if sender.Match != "" {
+		who := *sender
+		return &who, sender
 	}
-	return &who
+	who, record := s.resolveSender(ctx, src, deliveryID, *sender)
+	return &who, &record
 }
 
 // addSenderFields puts a resolved sender into a matched trigger's fields: the
@@ -77,10 +80,9 @@ func addSenderFields(fields map[string]string, provider string, who DeliverySend
 	}
 }
 
-// resolveSender asks identity which person the sender is and records the
-// answer on the delivery. A failed or slow lookup is counted and records no
-// answer. The delivery proceeds either way.
-func (s *Service) resolveSender(ctx context.Context, src WebhookSource, deliveryID string, sender DeliverySender) DeliverySender {
+// resolveSender asks identity which person the sender is. A failed or slow
+// lookup is counted and records no answer. The delivery proceeds either way.
+func (s *Service) resolveSender(ctx context.Context, src WebhookSource, deliveryID string, sender DeliverySender) (forRun, stored DeliverySender) {
 	sender.UserID, sender.Match = "", identityclient.SenderMatchNone
 	failed := false
 	if s.senderLinks != nil && s.senderToken != nil {
@@ -108,17 +110,11 @@ func (s *Service) resolveSender(ctx context.Context, src WebhookSource, delivery
 	}
 	// The run starts unmatched either way. A failed lookup leaves the delivery's
 	// match unset, and a repeat or a replay of it asks identity again.
-	stored := sender
+	stored = sender
 	if failed {
 		stored.Match = ""
 	}
-	if err := s.repo.SetDeliverySender(ctx, deliveryID, stored); err != nil {
-		s.logger.Error(ctx, "failed to record the delivery's sender",
-			logging.Field{Key: "delivery_id", Value: deliveryID},
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-	}
-	return sender
+	return sender, stored
 }
 
 // lookUpSender asks identity who the sender is.
@@ -173,7 +169,7 @@ func encodeSender(sender DeliverySender, provider string) string {
 	return string(b)
 }
 
-// senderFromFields decodes the sender fanOut stored in a delivery's fields.
+// senderFromFields decodes the sender the fan-out stored in a delivery's fields.
 // A missing or malformed value yields none: a run never fails over its sender.
 func senderFromFields(fields map[string]string) *agentsclient.RunSender {
 	raw := fields[metaSender]

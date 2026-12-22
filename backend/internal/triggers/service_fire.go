@@ -193,14 +193,35 @@ func (s *Service) TickScheduled(ctx context.Context, tick ScheduledTick) {
 		ScheduledAt: &scheduledAt,
 	}
 
-	// Record the delivery before dispatching. The unique (trigger_id,
-	// scheduled_at) key makes this the scheduler's concurrency control: whoever
-	// wins the insert dispatches, and the rest stop. That holds across replicas
-	// and across a restart within the same minute (ADR Decision 2).
-	inserted, err := s.repo.InsertScheduledDelivery(ctx, delivery)
+	// Inject scheduler context as var fields (e.g. {{ var.date }}).
+	fields := map[string]string{
+		"var.date":       scheduledAt.Format("2006-01-02"),
+		"var.datetime":   scheduledAt.Format(time.RFC3339),
+		"var.trigger_id": t.ID,
+		"var.tenant_id":  t.TenantID,
+	}
+	setEventSummary(fields, scheduledSummary(t))
+
+	// The delivery and its fire commit together. The unique (trigger_id,
+	// scheduled_at) key is the scheduler's concurrency control: whoever wins the
+	// insert queues the fire, and the rest stop. That holds across replicas and
+	// across a restart within the same minute (ADR Decision 2). A failure leaves
+	// the minute empty, so a later pass records or fires it as a missed one.
+	var inserted, queued bool
+	err := s.repo.InTransaction(ctx, func(ctx context.Context) error {
+		var txErr error
+		if inserted, txErr = s.repo.InsertScheduledDelivery(ctx, delivery); txErr != nil || !inserted {
+			return txErr
+		}
+		// Scheduled triggers default to replacing what is waiting: if the previous
+		// tick has not run yet, the newest one is the state worth acting on.
+		queued, txErr = s.admitOrDerive(ctx, t, deliveryID, fields)
+		return txErr
+	})
 	if err != nil {
-		s.logger.Error(ctx, "failed to record scheduled delivery",
+		s.logger.Error(ctx, "failed to queue scheduled tick",
 			logging.Field{Key: "trigger_id", Value: t.ID},
+			logging.Field{Key: "scheduled_at", Value: scheduledAt},
 			logging.Field{Key: "error", Value: err.Error()},
 		)
 		return
@@ -214,19 +235,7 @@ func (s *Service) TickScheduled(ctx context.Context, tick ScheduledTick) {
 		)
 		return
 	}
-
-	// Inject scheduler context as var fields (e.g. {{ var.date }}).
-	fields := map[string]string{
-		"var.date":       scheduledAt.Format("2006-01-02"),
-		"var.datetime":   scheduledAt.Format(time.RFC3339),
-		"var.trigger_id": t.ID,
-		"var.tenant_id":  t.TenantID,
-	}
-	setEventSummary(fields, scheduledSummary(t))
-
-	// Scheduled triggers default to replacing what is waiting: if the previous
-	// tick has not run yet, the newest one is the state worth acting on.
-	if admitted, _ := s.admitOrDerive(ctx, t, deliveryID, fields); !admitted {
+	if !queued {
 		return
 	}
 
@@ -414,7 +423,7 @@ func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, origina
 	if err != nil {
 		return nil, err
 	}
-	if err := requireRunAccessForSource(ctx, s.repo, s.agents, src.ID); err != nil {
+	if err = requireRunAccessForSource(ctx, s.repo, s.agents, src.ID); err != nil {
 		return nil, err
 	}
 
@@ -438,23 +447,28 @@ func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, origina
 		// A replay names who the original named, whatever the links say now.
 		Sender: original.Sender,
 	}
-	if _, err := s.repo.InsertDelivery(ctx, dup); err != nil {
+	// Stored whole before the replay is acknowledged, as an arrival is.
+	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchTimeout)
+	defer cancel()
+	plan, err := s.prepareFanOut(storeCtx, *src, adapter, arrival{
+		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType,
+		body: dup.Payload, truncated: dup.PayloadBytes > maxPayloadBytes, sender: dup.Sender,
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
+	dup.Sender = plan.sender
+	_, queued, err := s.storeDelivery(storeCtx, dup, plan)
+	if err != nil {
 		return nil, fmt.Errorf("record redelivery: %w", err)
 	}
+	s.captureOrigin(storeCtx, dup, plan, queued)
 
 	s.logger.Info(ctx, "webhook delivery replayed",
 		logging.Field{Key: "delivery_id", Value: dup.ID},
 		logging.Field{Key: "redelivery_of", Value: rootID},
 		logging.Field{Key: "requested_by", Value: callerPrincipalID},
 	)
-
-	// Inline, before the replay is acknowledged: the same durability rule as
-	// ingest. A crash before the rows exist means no 2xx and the caller can
-	// retry, rather than a replay the platform reported accepted and then lost.
-	s.dispatch(context.WithoutCancel(ctx), *src, adapter, arrival{
-		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType,
-		body: dup.Payload, truncated: dup.PayloadBytes > maxPayloadBytes, sender: dup.Sender,
-	})
 
 	return &RedeliverResponse{DeliveryID: dup.ID, RedeliveryOf: rootID}, nil
 }

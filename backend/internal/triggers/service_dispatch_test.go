@@ -264,6 +264,76 @@ func TestDispatchPending_UnreadableTrigger_RecordsNoName(t *testing.T) {
 	}
 }
 
+// A read that fails says nothing about the trigger, so the fire keeps its claim
+// and the stale-claim sweep hands it out again.
+func TestWorker_KeepsAFireWhoseTriggerCannotBeRead(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
+	ctx := context.Background()
+	ids := enqueue(t, svc, deps, trig, 1)
+
+	deps.repo.getTriggerErr = errors.New("connection refused")
+	NewWorker(svc, deps.repo, silentLogger()).drain(ctx)
+	pending := deps.repo.pendingFor(trig.ID)
+	if len(pending) != 1 {
+		t.Fatalf("pending rows = %d, want the fire kept", len(pending))
+	}
+	if runs := deps.repo.deliveryRunsFor(ids[0]); len(runs) != 0 {
+		t.Fatalf("outcomes = %+v, want none yet", runs)
+	}
+
+	deps.repo.getTriggerErr = nil
+	deps.repo.backdateClaim(pending[0].ID, StaleClaimWindow+time.Minute)
+	NewWorker(svc, deps.repo, silentLogger()).drain(ctx)
+	if runs := deps.repo.deliveryRunsFor(ids[0]); len(runs) != 1 || runs[0].Status != RunStatusDispatched {
+		t.Errorf("outcomes after the retry = %+v, want dispatched", runs)
+	}
+}
+
+func TestWorker_DropsAFireWhoseTriggerDoesNotExist(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
+	ctx := context.Background()
+	ids := enqueue(t, svc, deps, trig, 1)
+	if err := deps.repo.DeleteTrigger(ctx, testTenant, trig.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	NewWorker(svc, deps.repo, silentLogger()).drain(ctx)
+
+	if n := len(deps.repo.pendingFor(trig.ID)); n != 0 {
+		t.Errorf("pending rows = %d, want the fire gone", n)
+	}
+	if runs := deps.repo.deliveryRunsFor(ids[0]); len(runs) != 1 || runs[0].Status != RunStatusDropped {
+		t.Errorf("outcomes = %+v, want one dropped", runs)
+	}
+}
+
+// Postgres stores no NUL in text or jsonb, so admission removes it from every
+// value before a key is rendered and the fire is queued.
+func TestAdmission_RemovesNULFromStoredValues(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
+	trig.Coalesce = &CoalesceConfig{Key: "{{ comment.body }}", WindowSeconds: 60}
+
+	if _, err := svc.admit(context.Background(), trig, "d-nul", map[string]string{"comment.body": "a\x00b"}); err != nil {
+		t.Fatalf("admit: %v", err)
+	}
+	pending := deps.repo.pendingFor(trig.ID)
+	if len(pending) != 1 {
+		t.Fatalf("fires queued = %d, want 1", len(pending))
+	}
+	if got := pending[0].Fields["comment.body"]; got != "ab" {
+		t.Errorf("queued value = %q, want %q", got, "ab")
+	}
+	if got := pending[0].CoalesceKey; got != "ab" {
+		t.Errorf("coalescing key = %q, want %q", got, "ab")
+	}
+	if key, ok := renderJoinKey(&RoutingConfig{JoinKey: "{{ comment.body }}"}, pending[0].Fields); !ok || key != "ab" {
+		t.Errorf("join key = %q, %v, want %q", key, ok, "ab")
+	}
+}
+
 // ─── Stuck-claim reaper ──────────────────────────────────────────────────────
 
 // A worker that dies between claiming a fire and dispatching it strands the row:
