@@ -95,6 +95,8 @@ export interface DataTableFilterOption {
    * Pass a Tailwind background-color class, e.g. `'bg-status-healthy'`.
    */
   dot?: string;
+  /** Other words the filter's search finds the option by, such as the code behind a readable label. */
+  keywords?: string;
 }
 
 /**
@@ -1312,7 +1314,9 @@ function FilterButton({
   const [query, setQuery] = React.useState('');
   const visibleOptions = React.useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options;
+    return q
+      ? options.filter((o) => `${o.label}\n${o.keywords ?? ''}`.toLowerCase().includes(q))
+      : options;
   }, [options, query]);
 
   return (

@@ -228,7 +228,7 @@ describe('DataTable searchable multi-select filter', () => {
               mode: 'client',
               searchable: true,
               mono: true,
-              options: scopes.map((s) => ({ value: s, label: s })),
+              options: scopes.map((s) => ({ value: s, label: s, keywords: `code-${s.length}` })),
               filterFn: (r, selected) => r.scopes.some((s) => selected.has(s)),
             },
           },
@@ -245,6 +245,16 @@ describe('DataTable searchable multi-select filter', () => {
     const options = within(screen.getByRole('group', { name: 'Filter options' }));
     expect(options.getAllByRole('button')).toHaveLength(1);
     expect(options.getByRole('button', { name: /mcp:github:read/ })).toBeInTheDocument();
+  });
+
+  it('finds an option by its keywords', async () => {
+    const user = userEvent.setup();
+    renderFiltered();
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    await user.type(screen.getByRole('textbox', { name: 'Search filter options' }), 'CODE-21');
+    const options = within(screen.getByRole('group', { name: 'Filter options' }));
+    expect(options.getAllByRole('button')).toHaveLength(1);
+    expect(options.getByRole('button', { name: /platform:grants:write/ })).toBeInTheDocument();
   });
 
   it('keeps rows matching ANY selected scope (union)', async () => {
