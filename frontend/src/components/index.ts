@@ -1,4 +1,3 @@
-export { StatTile } from './stat-tile';
 export { PrincipalBadge, principalLabel } from './principal-badge';
 export type { PrincipalBadgeProps, PrincipalType } from './principal-badge';
 
