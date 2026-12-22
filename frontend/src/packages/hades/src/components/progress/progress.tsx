@@ -110,7 +110,7 @@ const Progress = React.forwardRef<HTMLDivElement, ProgressProps>(
           aria-valuemin={0}
           aria-valuemax={safeMax}
           className={cn(
-            'relative flex-1 overflow-hidden rounded-full bg-surface-overlay',
+            'relative flex-1 overflow-hidden rounded-full bg-border-subtle',
             // Track height mirrors fill height
             size === 'hairline' ? 'h-0.5' : size === 'sm' ? 'h-1.5' : size === 'lg' ? 'h-3' : 'h-2',
           )}
