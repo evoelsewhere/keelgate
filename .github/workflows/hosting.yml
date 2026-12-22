@@ -1,0 +1,33 @@
+name: Hosting
+
+# Deploys this branch to the self-hosted server at https://keelgate.fhmq9.cloud.
+# To deploy the latest main, merge main into this branch.
+#
+# The server refuses jobs from any other branch, workflow file or person, so
+# changing this file does not give anyone else access to it.
+
+on:
+  push:
+    branches: [hosting]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosting
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: [self-hosted, keelgate-hosting]
+    timeout-minutes: 120
+    environment:
+      name: hosting
+      url: https://keelgate.fhmq9.cloud
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, start and check
+        run: sudo /usr/local/sbin/keelgate-deploy
