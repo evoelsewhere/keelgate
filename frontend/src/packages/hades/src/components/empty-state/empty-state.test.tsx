@@ -11,7 +11,7 @@ const props = {
 describe('EmptyState', () => {
   it('draws a card with a small title, the description and the action', () => {
     const { container } = render(<EmptyState {...props} action={<button>Add one</button>} />);
-    expect(screen.getByRole('heading', { level: 4, name: 'No skills yet' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'No skills yet' })).toBeInTheDocument();
     expect(screen.getByText(props.description)).toHaveClass('text-sm', 'text-muted');
     expect(screen.getByRole('button', { name: 'Add one' })).toBeInTheDocument();
     expect(container.firstElementChild).toHaveClass('bg-surface');

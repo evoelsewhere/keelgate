@@ -25,7 +25,10 @@ export function EmptyState({ icon, title, description, action, bare = false }: E
       {...(bare && { 'data-slot': 'empty-state' })}
     >
       <Icon name={icon} size="md" container containerVariant="surface-subtle" circle />
-      <Heading variant="label">{title}</Heading>
+      {/* Small on screen, but the next level below the title of the page it stands in. */}
+      <Heading variant="label" asChild>
+        <h2>{title}</h2>
+      </Heading>
       {/* A short measure, so the sentence reads in two or three lines. */}
       <Stack maxWidth="card">
         <Text size="supporting" color="muted" align="center">
