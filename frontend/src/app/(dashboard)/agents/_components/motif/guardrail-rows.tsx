@@ -57,7 +57,7 @@ export function GuardrailRow({
             <Text as="span" size="supporting" weight="emphasis">
               {title}
             </Text>
-            <Text size="caption" color="muted" style={{ lineHeight: 1.5 }}>
+            <Text size="caption" color="muted">
               {desc}
             </Text>
           </Stack>
@@ -83,7 +83,7 @@ export function GuardrailsFields({
   const loopErrors = loopGuardrailErrors(values);
   return (
     <Stack gap="snug">
-      <Text size="caption" color="muted" style={{ lineHeight: 1.5 }}>
+      <Text size="caption" color="muted">
         A budget that is off sets no cap. A loop limit that is off takes the platform default.
       </Text>
       <Card>

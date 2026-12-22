@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { McpCatalogTool } from '@keelgate/shared/api';
-import { grantedCounts, readGrants } from './granted-tools';
+import { groupGrant, readGrants } from './granted-tools';
 
 const tool = (server: string, name: string): McpCatalogTool => ({
   server_slug: server,
@@ -24,12 +24,24 @@ describe('readGrants', () => {
   });
 });
 
-describe('grantedCounts', () => {
-  it('counts the grants themselves, for when there is no catalogue to check', () => {
-    expect(grantedCounts(['mcp:github:repo:read:use', 'mcp:jira:search:use'])).toEqual({
-      servers: 2,
-      tools: 2,
-      missing: [],
-    });
+describe('group grants', () => {
+  it('counts the tools they cover, beside single ones, each once', () => {
+    expect(
+      readGrants(CATALOG, [
+        'mcp:github:repo:use',
+        'mcp:github:repo:read:use',
+        'mcp:jira:search:use',
+      ]),
+    ).toEqual({ servers: 2, tools: 3, missing: [] });
+  });
+
+  it('counts every tool of a server that one grant covers', () => {
+    expect(readGrants(CATALOG, ['mcp:github:use'])).toEqual({ servers: 1, tools: 2, missing: [] });
+  });
+
+  it('names the broadest grant over a tool, and none for its own scope', () => {
+    const scope = 'mcp:github:repo:read:use';
+    expect(groupGrant(['mcp:github:repo:use', 'mcp:github:use'], scope)).toBe('mcp:github:use');
+    expect(groupGrant([scope], scope)).toBeUndefined();
   });
 });

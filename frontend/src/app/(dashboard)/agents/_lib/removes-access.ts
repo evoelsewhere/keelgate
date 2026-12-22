@@ -1,5 +1,6 @@
 // Whether an edit takes access away, which the platform applies at once, to open runs too.
 
+import { hasScopeCovering } from '@keelgate/lib/permissions';
 import type { Connector, ConnectivityMode, Environment } from '@keelgate/shared/api';
 import type { AgentEnvironment } from '../_types';
 
@@ -46,7 +47,8 @@ export function removesAccess(before: Access, after: Access, catalogue: Environm
     return !!env && (env.egress_hosts.length > 0 || env.connectors.length > 0);
   });
   return (
-    gone(before.mcpTools, after.mcpTools) ||
+    // A grant another one still covers takes nothing away.
+    before.mcpTools.some((scope) => !hasScopeCovering(after.mcpTools, scope)) ||
     before.connectors.some((c) =>
       narrows(
         c,

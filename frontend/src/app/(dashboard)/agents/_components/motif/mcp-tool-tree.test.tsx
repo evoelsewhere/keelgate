@@ -103,3 +103,75 @@ describe('McpToolTree with an Integration server', () => {
     expect(screen.getByText('from github-example-org')).toBeTruthy();
   });
 });
+
+describe('McpToolTree group grants', () => {
+  const scoped = (name: string): McpCatalogTool => ({
+    tenant_id: 't',
+    server_slug: 'alpha',
+    tool_name: name,
+    scope: `mcp:alpha:${name.replaceAll('.', ':')}:use`,
+    description: '',
+  });
+  const CATALOG = [scoped('repo.read'), scoped('repo.write'), scoped('search')];
+
+  const show = (granted: string[]) => {
+    const onChange = vi.fn();
+    render(
+      <McpToolTree
+        servers={[server('alpha')]}
+        catalog={CATALOG}
+        granted={granted}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Expand alpha tools' }));
+    return onChange;
+  };
+  const box = (name: string) => screen.getByRole('checkbox', { name });
+
+  it('shows the tools of a group grant as granted, says by what, and locks them', () => {
+    const onChange = show(['mcp:alpha:repo:use']);
+
+    expect(box('Grant repo.read')).toBeChecked();
+    expect(box('Grant repo.read')).toBeDisabled();
+    expect(box('Grant search')).not.toBeChecked();
+    expect(screen.getByText('2 of 3 tools')).toBeInTheDocument();
+    expect(screen.getByText('2 of 2')).toBeInTheDocument();
+    expect(screen.getAllByText('Granted by mcp:alpha:repo:use').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText('repo.read'));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('removes a group grant itself, leaving the single grants as they were', () => {
+    const onChange = show(['mcp:alpha:repo:use', 'mcp:alpha:repo:read:use']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove grant mcp:alpha:repo:use' }));
+
+    expect(onChange).toHaveBeenCalledWith(['mcp:alpha:repo:read:use']);
+  });
+
+  it('grants and clears only the tools no group covers', () => {
+    const onChange = show(['mcp:alpha:repo:use']);
+
+    fireEvent.click(box('Grant all alpha tools'));
+
+    expect(onChange).toHaveBeenCalledWith(['mcp:alpha:repo:use', 'mcp:alpha:search:use']);
+  });
+
+  it('locks a whole server that one grant covers, with the grant removable from its row', () => {
+    const onChange = vi.fn();
+    render(
+      <McpToolTree
+        servers={[server('alpha')]}
+        catalog={CATALOG}
+        granted={['mcp:alpha:use']}
+        onChange={onChange}
+      />,
+    );
+
+    expect(screen.getByText('All 3 tools')).toBeInTheDocument();
+    expect(box('Grant all alpha tools')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove grant mcp:alpha:use' }));
+    expect(onChange).toHaveBeenCalledWith([]);
+  });
+});

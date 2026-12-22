@@ -18,6 +18,8 @@ import { OptionRow, rowPress } from '@keelgate/components';
 import { ownedFirst } from '@keelgate/components/connection-cards';
 import { useIntegrationSummaries } from '@keelgate/components/integration-mark';
 import type { McpCatalogTool, McpServer } from '@keelgate/shared/api';
+import { grantLevel, groupGrant, groupGrantsOver } from '../../_lib/granted-tools';
+import { GrantNote } from './grant-note';
 
 // ── Tree derivation ──────────────────────
 
@@ -84,8 +86,10 @@ const TWO_LINES = {
   overflow: 'hidden',
 } as const;
 
+const ROW = { minHeight: 44 } as const;
+
 /** A row a finger can hit, which shows that it can be pressed. */
-const PRESSABLE = { minHeight: 44, cursor: 'pointer' } as const;
+const PRESSABLE = { ...ROW, cursor: 'pointer' } as const;
 
 /** A tool's description in two lines; a longer one opens from a button, by key or touch. */
 function Description({ name, text }: { name: string; text: string }) {
@@ -141,21 +145,30 @@ export function McpToolTree({
   const tree = useMemo(() => buildTree(servers, catalog), [servers, catalog]);
   const grantedSet = useMemo(() => new Set(granted), [granted]);
 
+  const isOn = (scope: string) => grantedSet.has(scope) || !!groupGrant(granted, scope);
+  // A tool under a group grant is left as it is: no box over it may look as if it took it away.
   const toggleMany = (scopes: string[], on: boolean) => {
     const next = new Set(grantedSet);
     for (const s of scopes) {
+      if (groupGrant(granted, s)) continue;
       if (on) next.add(s);
       else next.delete(s);
     }
     onChange([...next].sort());
   };
+  const remove = (grant: string) => () => onChange(granted.filter((g) => g !== grant));
+  const locked = (scopes: string[]) => scopes.every((s) => !!groupGrant(granted, s));
 
   return (
     <Stack gap="snug">
       {tree.map((server) => {
-        const grantedHere = server.scopes.filter((sc) => grantedSet.has(sc));
+        const grantedHere = server.scopes.filter(isOn);
         const on = grantedHere.length > 0;
         const whole = on && grantedHere.length === server.scopes.length;
+        const fixed = locked(server.scopes);
+        const serverGrants = groupGrantsOver(granted, server.scopes).filter(
+          (g) => grantLevel(g) === 1,
+        );
         const isOpen = !!expanded[server.slug];
         return (
           <Collapsible
@@ -187,12 +200,13 @@ export function McpToolTree({
               // The status says when the tools were last read, not whether the server answers.
               unavailable={server.status === 'stale' ? 'Not synced recently' : undefined}
               selected={on}
-              onSelect={() => toggleMany(server.scopes, !whole)}
+              {...(!fixed && { onSelect: () => toggleMany(server.scopes, !whole) })}
               control={
                 <Checkbox
                   size="md"
                   checked={whole}
                   indeterminate={on && !whole}
+                  disabled={fixed}
                   onChange={(checked) => toggleMany(server.scopes, checked)}
                   aria-label={`Grant all ${server.displayName} tools`}
                 />
@@ -209,10 +223,20 @@ export function McpToolTree({
                 </CollapsibleTrigger>
               }
             >
+              {serverGrants.length > 0 && (
+                <>
+                  <Separator />
+                  <Stack gap="tight" padding="cozy">
+                    {serverGrants.map((grant) => (
+                      <GrantNote key={grant} grant={grant} onRemove={remove(grant)} />
+                    ))}
+                  </Stack>
+                </>
+              )}
               <CollapsibleContent>
                 <Separator />
                 <Stack direction="horizontal" align="center" gap="snug" padding="cozy">
-                  <Text as="span" size="micro" color="subtle">
+                  <Text size="micro" color="subtle">
                     Choose the tools this agent may call
                   </Text>
                   <Stack grow />
@@ -234,9 +258,17 @@ export function McpToolTree({
 
                 {server.domains.map((domain) => {
                   const domainScopes = domain.tools.map((t) => t.scope);
-                  const domainGranted = domainScopes.filter((sc) => grantedSet.has(sc));
+                  const domainGranted = domainScopes.filter(isOn);
                   const domainAll = domainGranted.length === domainScopes.length;
                   const domainSome = domainGranted.length > 0 && !domainAll;
+                  const domainFixed = locked(domainScopes);
+                  const over = groupGrantsOver(granted, domainScopes);
+                  const domainGrants = over.filter((g) => grantLevel(g) >= 2);
+                  // Covered from above: said here, and removed where it is granted.
+                  const fromAbove =
+                    domainFixed && domainGrants.length === 0
+                      ? groupGrant(granted, domainScopes[0]!)
+                      : undefined;
                   return (
                     <Stack key={domain.domain} gap="none">
                       <Separator />
@@ -245,12 +277,15 @@ export function McpToolTree({
                         align="center"
                         gap="cozy"
                         padding="cozy"
-                        onClick={rowPress(() => toggleMany(domainScopes, !domainAll))}
-                        style={PRESSABLE}
+                        {...(!domainFixed && {
+                          onClick: rowPress(() => toggleMany(domainScopes, !domainAll)),
+                        })}
+                        style={domainFixed ? ROW : PRESSABLE}
                       >
                         <Checkbox
                           checked={domainAll}
                           indeterminate={domainSome}
+                          disabled={domainFixed}
                           onChange={(checked) => toggleMany(domainScopes, checked)}
                           aria-label={`Grant all ${domain.domain} tools`}
                         />
@@ -273,8 +308,17 @@ export function McpToolTree({
                           {domainGranted.length} of {domainScopes.length}
                         </Text>
                       </Stack>
+                      {(domainGrants.length > 0 || fromAbove) && (
+                        <Stack gap="tight" paddingInline="cozy" paddingBottom="cozy">
+                          {domainGrants.map((grant) => (
+                            <GrantNote key={grant} grant={grant} onRemove={remove(grant)} />
+                          ))}
+                          {fromAbove && <GrantNote grant={fromAbove} />}
+                        </Stack>
+                      )}
                       {domain.tools.map((tool) => {
-                        const toolOn = grantedSet.has(tool.scope);
+                        const by = groupGrant(granted, tool.scope);
+                        const toolOn = isOn(tool.scope);
                         return (
                           <Stack key={tool.scope} gap="none">
                             <Separator />
@@ -284,11 +328,14 @@ export function McpToolTree({
                               gap="cozy"
                               padding="cozy"
                               paddingInline="relaxed"
-                              onClick={rowPress(() => toggleMany([tool.scope], !toolOn))}
-                              style={PRESSABLE}
+                              {...(!by && {
+                                onClick: rowPress(() => toggleMany([tool.scope], !toolOn)),
+                              })}
+                              style={by ? ROW : PRESSABLE}
                             >
                               <Checkbox
                                 checked={toolOn}
+                                disabled={!!by}
                                 onChange={(checked) => toggleMany([tool.scope], checked)}
                                 aria-label={`Grant ${tool.name}`}
                               />
@@ -311,6 +358,7 @@ export function McpToolTree({
                                   <Text as="span" size="micro" mono color="subtle" style={WRAP}>
                                     {tool.scope}
                                   </Text>
+                                  {by && <GrantNote grant={by} />}
                                 </Stack>
                                 {tool.description && (
                                   <Description name={tool.name} text={tool.description} />

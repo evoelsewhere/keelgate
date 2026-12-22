@@ -34,6 +34,20 @@ describe('removesAccess', () => {
     ).toBe(true);
   });
 
+  it('sees a group grant removed, even where single grants keep its tools', () => {
+    const group = { ...before, mcpTools: ['mcp:github:repo:use', 'mcp:github:repo:read:use'] };
+    const after = { ...before, mcpTools: ['mcp:github:repo:read:use'] };
+
+    expect(removesAccess(group, after, environments)).toBe(true);
+  });
+
+  it('does not call a single grant removed while a group still covers it', () => {
+    const group = { ...before, mcpTools: ['mcp:github:repo:use', 'mcp:github:repo:read:use'] };
+    const after = { ...before, mcpTools: ['mcp:github:repo:use'] };
+
+    expect(removesAccess(group, after, environments)).toBe(false);
+  });
+
   it('sees a host taken away, by the list or by the mode', () => {
     expect(removes({ connectivityHosts: 'a.example.com' })).toBe(true);
     expect(removes({ connectivityMode: 'none' })).toBe(true);

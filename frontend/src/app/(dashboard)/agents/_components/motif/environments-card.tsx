@@ -42,7 +42,7 @@ export function EnvironmentsCard({
   return (
     <Stack gap="snug">
       {/* Both forms head this block themselves. */}
-      <Text size="caption" color="muted" style={{ lineHeight: 1.5 }}>
+      <Text size="caption" color="muted">
         {summary}
       </Text>
 

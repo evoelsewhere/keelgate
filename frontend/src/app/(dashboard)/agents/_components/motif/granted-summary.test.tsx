@@ -50,11 +50,19 @@ describe('GrantedSummary', () => {
     ).toBeInTheDocument();
   });
 
-  it('claims nothing is missing before the catalogue has loaded', () => {
+  it('claims nothing before the catalogue has loaded, which says what the grants cover', () => {
     show(['mcp:github:repo:read:use', GONE], false);
 
-    expect(screen.getByText('1 server, 2 tools granted')).toBeInTheDocument();
+    expect(screen.queryByText(/granted/)).not.toBeInTheDocument();
     expect(screen.queryByText(/no longer offered/)).not.toBeInTheDocument();
+  });
+
+  it('offers to remove a grant over every server here, above the servers', async () => {
+    const onChange = show(['mcp:use']);
+
+    expect(screen.getByText('1 server, 1 tool granted')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove grant mcp:use' }));
+    expect(onChange).toHaveBeenCalledWith([]);
   });
 
   it('says when nothing is granted', () => {

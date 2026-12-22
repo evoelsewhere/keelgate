@@ -289,6 +289,49 @@ export const ConfigureToolsGone: Story = {
   play: configureSection('Tools & access'),
 };
 
+/** A tool's scope as the platform writes it, with its group as a part of its own. */
+const scoped = (server: string, name: string, description: string) => ({
+  tenant_id: 'example',
+  server_slug: server,
+  tool_name: name,
+  scope: `mcp:${server}:${name.replaceAll('.', ':')}:use`,
+  description,
+});
+
+const GROUPED_TOOLS = [
+  scoped('github', 'repos.read', 'Read the files of a repository.'),
+  scoped('github', 'repos.write', 'Commit to a repository.'),
+  scoped('github', 'issues.get', 'Fetch an issue and its comments.'),
+  scoped('linear', 'issues.get', 'Fetch a ticket.'),
+  scoped('linear', 'issues.create', 'Create a ticket.'),
+];
+
+const WITH_GROUP_GRANTS: AgentType = {
+  ...CODE_REVIEWER,
+  mcp_tools: ['mcp:github:repos:use', 'mcp:github:issues:get:use', 'mcp:linear:use'],
+};
+
+/** A grant over a group of tools and one over a whole server, beside a single grant. */
+export const ConfigureToolsGroupGrants: Story = {
+  decorators: withRoutes(
+    WITH_GROUP_GRANTS,
+    mockOverview,
+    runsFor(WITH_GROUP_GRANTS),
+    graderFleet(),
+    {
+      'GET /api/agents/mcp-tools': { servers: MCP_SERVERS, catalog: GROUPED_TOOLS },
+    },
+  ),
+  args: { initialAgent: rowFor(WITH_GROUP_GRANTS) },
+  play: async (ctx) => {
+    await configureSection('Tools & access')(ctx);
+    const dialog = await within(ctx.canvasElement.ownerDocument.body).findByRole('dialog');
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: 'Expand GitHub tools' }),
+    );
+  },
+};
+
 export const ConfigureNetwork: Story = {
   decorators: withRoutes(CODE_REVIEWER),
   play: configureSection('Network access'),

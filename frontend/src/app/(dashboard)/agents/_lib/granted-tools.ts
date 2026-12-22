@@ -1,5 +1,7 @@
-// What an agent's tool grants amount to beside the catalogue the tool list shows.
+// What an agent's tool grants amount to beside the catalogue the tool list shows. A grant covers a
+// tool by the platform's own rule, so `mcp:github:repo:use` grants every tool under `repo`.
 
+import { scopeCovers } from '@keelgate/lib/permissions';
 import type { McpCatalogTool } from '@keelgate/shared/api';
 
 export interface Grants {
@@ -9,27 +11,30 @@ export interface Grants {
   missing: string[];
 }
 
-/** The grants as the loaded catalogue shows them. */
-export function readGrants(catalog: McpCatalogTool[], granted: string[]): Grants {
-  const listed = new Map(catalog.map((t) => [t.scope, t.server_slug]));
-  const held = granted.filter((scope) => listed.has(scope));
-  // `mcp:github:repo:use` covers every tool under it, so it is not missing.
-  const coversNone = (scope: string) => {
-    const prefix = scope.slice(0, -'use'.length);
-    return !catalog.some((t) => t.scope.startsWith(prefix));
-  };
-  return {
-    servers: new Set(held.map((scope) => listed.get(scope))).size,
-    tools: held.length,
-    missing: granted.filter((scope) => !listed.has(scope) && coversNone(scope)),
-  };
+/**
+ * The broadest grant over a group or a server that covers the tool's scope, or undefined when only
+ * its own scope could. A tool under such a grant stays granted whatever its own scope says.
+ */
+export function groupGrant(granted: string[], scope: string): string | undefined {
+  return granted
+    .filter((g) => g !== scope && scopeCovers(g, scope))
+    .sort((a, b) => a.length - b.length)[0];
 }
 
-/** The grants by their own names, while there is no catalogue to check them against. */
-export function grantedCounts(granted: string[]): Grants {
+/** How far down a grant reaches: 0 every server, 1 one server, 2 or more a group of its tools. */
+export const grantLevel = (grant: string) => grant.split(':').length - 2;
+
+/** The grants over more than one tool's own scope that cover one of `scopes`. */
+export function groupGrantsOver(granted: string[], scopes: string[]): string[] {
+  return granted.filter((g) => scopes.some((s) => s !== g && scopeCovers(g, s)));
+}
+
+/** The grants as the loaded catalogue shows them. */
+export function readGrants(catalog: McpCatalogTool[], granted: string[]): Grants {
+  const held = catalog.filter((t) => granted.some((g) => scopeCovers(g, t.scope)));
   return {
-    servers: new Set(granted.map((scope) => scope.split(':')[1])).size,
-    tools: granted.length,
-    missing: [],
+    servers: new Set(held.map((t) => t.server_slug)).size,
+    tools: held.length,
+    missing: granted.filter((g) => !catalog.some((t) => scopeCovers(g, t.scope))),
   };
 }

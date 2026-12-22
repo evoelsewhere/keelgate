@@ -5,7 +5,8 @@
 import { Button, Stack, Text } from '@keelgate/hades';
 import type { McpCatalogTool } from '@keelgate/shared/api';
 import { grantedWords } from '../../_lib/config-words';
-import { grantedCounts, readGrants } from '../../_lib/granted-tools';
+import { grantLevel, readGrants } from '../../_lib/granted-tools';
+import { GrantNote } from './grant-note';
 
 /** The line above the tool list, and the grants the list cannot show. */
 export function GrantedSummary({
@@ -20,28 +21,37 @@ export function GrantedSummary({
   granted: string[];
   onChange: (scopes: string[]) => void;
 }) {
-  const { servers, tools, missing } = loaded
-    ? readGrants(catalog, granted)
-    : grantedCounts(granted);
-  const one = missing.length === 1;
+  // Until the catalogue is read, what the grants cover is not known.
+  const { servers, tools, missing } = readGrants(loaded ? catalog : [], granted);
+  const gone = loaded ? missing : [];
+  const one = gone.length === 1;
+  // A grant over every server belongs to no row below.
+  const everywhere = loaded ? granted.filter((g) => grantLevel(g) === 0 && !gone.includes(g)) : [];
 
   return (
     <Stack gap="snug" align="start">
       {/* Grants the count leaves out must not read as "No tools granted yet". */}
-      {(tools > 0 || granted.length === 0) && (
+      {(tools > 0 || granted.length === 0) && (loaded || granted.length === 0) && (
         <Text size="supporting" color="muted" tabular>
           {grantedWords(servers, tools)}
         </Text>
       )}
-      {missing.length > 0 && (
+      {everywhere.map((grant) => (
+        <GrantNote
+          key={grant}
+          grant={grant}
+          onRemove={() => onChange(granted.filter((g) => g !== grant))}
+        />
+      ))}
+      {gone.length > 0 && (
         <>
           <Text size="supporting" color="muted">
             {one
               ? '1 granted tool is no longer offered by its server.'
-              : `${missing.length} granted tools are no longer offered by their servers.`}
+              : `${gone.length} granted tools are no longer offered by their servers.`}
           </Text>
           <Stack gap="tight">
-            {missing.map((scope) => (
+            {gone.map((scope) => (
               <Text
                 key={scope}
                 size="caption"
@@ -56,7 +66,7 @@ export function GrantedSummary({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => onChange(granted.filter((scope) => !missing.includes(scope)))}
+            onClick={() => onChange(granted.filter((scope) => !gone.includes(scope)))}
           >
             {one ? 'Remove it' : 'Remove them'}
           </Button>

@@ -20,7 +20,7 @@ function SectionLabel({ title, desc }: { title: string; desc: string }) {
       <Text as="span" size="caption" weight="heavy" color="muted">
         {title}
       </Text>
-      <Text size="micro" color="subtle" style={{ lineHeight: 1.5 }}>
+      <Text size="micro" color="subtle">
         {desc}
       </Text>
     </Stack>
