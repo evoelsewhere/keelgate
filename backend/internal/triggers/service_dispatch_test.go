@@ -649,3 +649,30 @@ func TestCancelledCountsAsSkipped(t *testing.T) {
 		t.Error("cancelled should be terminal")
 	}
 }
+
+// The count is what the portal marks a failing trigger by, so it rises whether
+// or not the platform may pause the trigger.
+func TestNoteFailure_CountsWithAutomaticPauseOff(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
+	trig.AutopauseEnabled = false
+	stored := func() Trigger {
+		got, err := deps.repo.GetTrigger(context.Background(), testTenant, trig.ID)
+		if err != nil {
+			t.Fatalf("GetTrigger: %v", err)
+		}
+		return *got
+	}
+
+	for range autoPauseThreshold {
+		svc.noteFailure(context.Background(), trig, errTriggerSideFailure)
+	}
+	if got := stored(); got.ConsecutiveFailures != autoPauseThreshold || got.AutoPausedAt != nil || !got.Enabled {
+		t.Errorf("after %d failures: count = %d, paused at %v, enabled = %v", autoPauseThreshold, got.ConsecutiveFailures, got.AutoPausedAt, got.Enabled)
+	}
+
+	svc.noteSuccess(context.Background(), trig)
+	if got := stored().ConsecutiveFailures; got != 0 {
+		t.Errorf("count after a success = %d, want 0", got)
+	}
+}
