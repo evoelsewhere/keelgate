@@ -154,7 +154,8 @@ const WizardHeader = React.forwardRef<HTMLDivElement, WizardHeaderProps>(
           {subtitle}
         </Text>
       )}
-      <Stack direction="horizontal" align="stretch" gap="none" className="h-full">
+      {/* The gap keeps the close button's focus ring off the text beside it. */}
+      <Stack direction="horizontal" align="stretch" gap="snug" className="h-full">
         {actions}
         <Button
           variant="ghost"
