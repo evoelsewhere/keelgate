@@ -183,6 +183,9 @@ func TestACPRunner_RecordTextSplitsTheTurn(t *testing.T) {
 	r := startACP(t, a, &fakeACPProfile{}, nil)
 	prompt(t, r, "go")
 	nextACPEvent(t, r)
+	if !r.TurnPending() {
+		t.Error("no turn pending while the prompt runs")
+	}
 	if got := recordedText(t, r); got != "before " {
 		t.Errorf("recorded text = %q", got)
 	}
@@ -190,6 +193,9 @@ func TestACPRunner_RecordTextSplitsTheTurn(t *testing.T) {
 	evs := eventsUntilStop(t, r)
 	if mc := payloadOf[MessageCompletePayload](t, evs[1]); mc.Text != "after" {
 		t.Errorf("message_complete text = %q, want only the text after the recorded one", mc.Text)
+	}
+	if r.TurnPending() {
+		t.Error("a turn is pending after its message_stop")
 	}
 }
 

@@ -286,7 +286,7 @@ The 2 minute limit holds for the outage and for each report. Once `keelgate-agen
 
 **Starts.** A session starts outside the instance's lock. Messages, stops and closes for its run wait for the start, and a close cancels it. A message, a tool result or a stop that waits 30 s for a start or a resume is answered with 503. A start that takes more than 5 minutes ends the agent process and fails.
 
-**Idle timer.** A session does not close as idle once it has taken a message. A message sent to a session that is already closing is refused as one for a session that does not exist, and the run ends.
+**Idle timer.** A session does not close as idle between taking a message and the end of its turn. A turn can end before the session-manager learns that the message was taken, for example when the message went into the running turn. The runner then says that no turn is pending, and the idle timer of that end stays. A message sent to a session that is already closing is refused as one for a session that does not exist, and the run ends.
 
 ---
 

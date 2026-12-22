@@ -1188,7 +1188,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 			reg.applyLoopGuard(ctx, s, ev)
 
 		case <-s.messaged:
-			disarmIdle()
+			messageTaken(s, disarmIdle)
 
 		case seen := <-s.rearm:
 			handleRearm(s, seen, armIdle)
@@ -1226,9 +1226,23 @@ func (reg *Registry) newTurn(ctx context.Context, s *session, runID string) {
 func takeMessaged(s *session, disarmIdle func()) {
 	select {
 	case <-s.messaged:
-		disarmIdle()
+		messageTaken(s, disarmIdle)
 	default:
 	}
+}
+
+// turnReporter is a runner that can tell whether a turn runs or waits to run. One that cannot is taken to have one.
+type turnReporter interface {
+	TurnPending() bool
+}
+
+// messageTaken stops the idle timer for a taken message. The signal can come after the message's turn has ended,
+// as when the message went into a running turn that ended before Send returned. The timer that end armed then stays.
+func messageTaken(s *session, disarmIdle func()) {
+	if r, ok := s.runner.(turnReporter); ok && !r.TurnPending() {
+		return
+	}
+	disarmIdle()
 }
 
 // handleRearm arms the idle timer once the work that held the session active has ended. seen counts the messages
