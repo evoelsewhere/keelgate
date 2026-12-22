@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
 // ScopeEntry is a registered scope with its hierarchy metadata.
@@ -73,7 +74,10 @@ type Repository interface {
 	// DeleteOrphans deletes all scopes owned by registeredBy whose scope strings
 	// are not in keepScopes, and returns the deleted scope strings. Called on
 	// re-registration to prune scopes for virtual models that have been deleted.
-	DeleteOrphans(ctx context.Context, registeredBy string, keepScopes []string) ([]string, error)
+	// cascade removes the references to one deleted scope. It runs in the
+	// transaction of the delete, so any error leaves the scope and every
+	// reference as they were.
+	DeleteOrphans(ctx context.Context, registeredBy string, keepScopes []string, cascade func(ctx context.Context, scope string) error) ([]string, error)
 
 	// ListWithUsage returns all scopes with grant and role usage counts for a tenant.
 	ListWithUsage(ctx context.Context, resourceType, tenantID string) ([]*ScopeEntryWithUsage, error)
@@ -83,11 +87,11 @@ type Repository interface {
 }
 
 type postgresRepository struct {
-	pool *pgxpool.Pool
+	pool *storage.Pool
 }
 
 // NewPostgresRepository creates a Repository backed by PostgreSQL.
-func NewPostgresRepository(pool *pgxpool.Pool) Repository {
+func NewPostgresRepository(pool *storage.Pool) Repository {
 	return &postgresRepository{pool: pool}
 }
 
@@ -153,32 +157,33 @@ func (r *postgresRepository) Upsert(ctx context.Context, e *ScopeEntry) (bool, e
 	return changed, nil
 }
 
-func (r *postgresRepository) DeleteOrphans(ctx context.Context, registeredBy string, keepScopes []string) ([]string, error) {
-	var rows pgx.Rows
-	var err error
-	if len(keepScopes) == 0 {
-		rows, err = r.pool.Query(ctx,
-			`DELETE FROM policy_scope_vocabulary WHERE registered_by = $1 RETURNING scope`,
-			registeredBy)
-	} else {
-		rows, err = r.pool.Query(ctx,
-			`DELETE FROM policy_scope_vocabulary WHERE registered_by = $1 AND scope != ALL($2) RETURNING scope`,
-			registeredBy, keepScopes)
+func (r *postgresRepository) DeleteOrphans(ctx context.Context, registeredBy string, keepScopes []string, cascade func(ctx context.Context, scope string) error) ([]string, error) {
+	// pgx sends a nil slice as NULL, and != ALL(NULL) matches no row.
+	if keepScopes == nil {
+		keepScopes = []string{}
 	}
-	if err != nil {
-		return nil, fmt.Errorf("delete orphan scopes: %w", err)
-	}
-	defer rows.Close()
-
 	var deleted []string
-	for rows.Next() {
-		var scope string
-		if err := rows.Scan(&scope); err != nil {
-			return nil, fmt.Errorf("scan deleted scope: %w", err)
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		rows, err := r.pool.Query(ctx,
+			`DELETE FROM policy_scope_vocabulary WHERE registered_by = $1 AND scope != ALL($2::text[]) RETURNING scope`,
+			registeredBy, keepScopes)
+		if err != nil {
+			return fmt.Errorf("delete orphan scopes: %w", err)
 		}
-		deleted = append(deleted, scope)
+		if deleted, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return fmt.Errorf("delete orphan scopes: %w", err)
+		}
+		for _, scope := range deleted {
+			if err := cascade(ctx, scope); err != nil {
+				return fmt.Errorf("remove the references to %q: %w", scope, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return deleted, rows.Err()
+	return deleted, nil
 }
 
 func (r *postgresRepository) GetByScope(ctx context.Context, scope string) (*ScopeEntry, error) {
