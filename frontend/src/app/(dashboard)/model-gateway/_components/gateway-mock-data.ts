@@ -437,7 +437,8 @@ function isoDay(daysBack: number): string {
 }
 
 function buckets(days: number, requestsPerDay: number): AnalyticsBucket[] {
-  return Array.from({ length: days }, (_, i) => {
+  // A period of N days reaches back N days from now, so it has a bucket for N days and for today.
+  return Array.from({ length: days + 1 }, (_, i) => {
     const back = days - i;
     const dow = new Date(Date.now() - back * DAY).getUTCDay();
     const weekend = dow === 0 || dow === 6;

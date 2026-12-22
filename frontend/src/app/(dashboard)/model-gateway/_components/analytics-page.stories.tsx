@@ -154,3 +154,19 @@ export const Loading: Story = {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: '30d' }));
   },
 };
+
+/** The gateway sends no row for a day without requests: the charts draw it empty. */
+function withoutWeekends(base: AnalyticsResponse): AnalyticsResponse {
+  const weekday = (date: string) => ![0, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay());
+  return {
+    ...base,
+    buckets: base.buckets.filter((b) => weekday(b.date)),
+    tokens_by_model: base.tokens_by_model.filter((b) => weekday(b.date)),
+  };
+}
+
+/** Seven days, the period the control starts on, with the weekend among them empty. */
+export const QuietWeekend: Story = {
+  decorators: [page],
+  args: { ...populated, initialData: withoutWeekends(analyticsResponse('tenant', 7, 12_800)) },
+};

@@ -5,10 +5,12 @@
  * strip of figures and the charts, each answering one question.
  */
 import { Button, Card, EmptyState, Grid, MetricStrip, Stack } from '@keelgate/hades';
+import { useNow } from '@keelgate/components';
 import type { Metric } from '@keelgate/hades';
 import type { AnalyticsDays, AnalyticsGranularity, AnalyticsResponse } from '../../_types';
 import type { AnalyticsLoadStatus } from '../../_hooks/use-analytics';
 import type { PeriodPrefKey } from '../../../_preferences/period';
+import { fillDays, utcDay } from '../../_utils/fill-days';
 import { AnalyticsSpendChart } from './analytics-spend-chart';
 import { AnalyticsTokensChart } from './analytics-tokens-chart';
 import { AnalyticsRequestsChart } from './analytics-requests-chart';
@@ -37,6 +39,8 @@ export interface AnalyticsDashboardProps {
   /** Changes which figures the strip holds, where a page has one of its own. */
   figures?: (usage: Metric[]) => Metric[];
 }
+
+const DAY_MS = 86_400_000;
 
 /** The longest period there is, offered when a shorter one holds nothing. */
 const LONGEST: AnalyticsDays = 90;
@@ -88,13 +92,26 @@ function QuietPeriod({ days, onSetDays }: { days: number; onSetDays: (d: Analyti
 // ── Charts ────────────────────────────────────────────────────────────────────
 
 function UsageCharts({ data }: { data: AnalyticsResponse }) {
-  const { buckets, granularity, kpis, tokens_by_model: tokensByModel } = data;
+  const { granularity, kpis, tokens_by_model: tokensByModel } = data;
+  const now = useNow();
+  // Every day of the period: the gateway sends none for a day without requests.
+  const buckets = fillDays(
+    data.buckets,
+    utcDay(now - data.period_days * DAY_MS),
+    utcDay(now),
+    granularity,
+  );
   return (
     <>
       <AnalyticsSpendChart buckets={buckets} granularity={granularity} />
       <Grid cols={{ base: 1, lg: 2 }} gap="comfortable">
         <AnalyticsCostByModelChart costByModel={data.cost_by_model} />
-        {tokensByModel.length > 0 && <AnalyticsTokensByModelChart tokensByModel={tokensByModel} />}
+        {tokensByModel.length > 0 && (
+          <AnalyticsTokensByModelChart
+            tokensByModel={tokensByModel}
+            periods={buckets.map((b) => b.date)}
+          />
+        )}
       </Grid>
       <AnalyticsTokensChart buckets={buckets} granularity={granularity} kpis={kpis} />
       <Grid cols={{ base: 1, lg: 2 }} gap="comfortable">

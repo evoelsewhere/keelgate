@@ -1,9 +1,10 @@
 'use client';
 
 import { FactList } from '@keelgate/hades';
-import type { AnalyticsBucket, AnalyticsKPIs } from '../../_types';
+import type { AnalyticsKPIs } from '../../_types';
+import type { FilledBucket } from '../../_utils/fill-days';
 import { AnalyticsLineChart, type LineChartRow } from './analytics-line-chart';
-import { fmtDuration, fmtMs } from './chart-format';
+import { fmtDuration, fmtDurationAxis, fmtMs } from './chart-format';
 import { seriesStyle } from './chart-series';
 
 const SERIES = [
@@ -12,7 +13,7 @@ const SERIES = [
   { key: 'p99', label: 'p99', style: seriesStyle(2) },
 ];
 
-function toRows(buckets: AnalyticsBucket[]): LineChartRow[] {
+function toRows(buckets: FilledBucket[]): LineChartRow[] {
   return buckets.map((b) => ({
     period: b.date,
     p50: b.p50_latency_ms,
@@ -25,7 +26,7 @@ export function AnalyticsLatencyChart({
   buckets,
   kpis,
 }: {
-  buckets: AnalyticsBucket[];
+  buckets: FilledBucket[];
   kpis: AnalyticsKPIs;
 }) {
   return (
@@ -34,7 +35,7 @@ export function AnalyticsLatencyChart({
       data={toRows(buckets)}
       series={SERIES}
       formatValue={fmtMs}
-      formatAxis={fmtDuration}
+      formatAxis={fmtDurationAxis}
       axisWidth={44}
       aside={
         <FactList

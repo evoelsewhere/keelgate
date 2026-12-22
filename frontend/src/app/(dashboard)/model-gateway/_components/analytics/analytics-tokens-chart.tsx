@@ -2,7 +2,8 @@
 
 import { FactList } from '@keelgate/hades';
 import { fmtNumCompact } from '@keelgate/utils';
-import type { AnalyticsBucket, AnalyticsGranularity, AnalyticsKPIs } from '../../_types';
+import type { AnalyticsGranularity, AnalyticsKPIs } from '../../_types';
+import type { FilledBucket } from '../../_utils/fill-days';
 import { AnalyticsLineChart, type LineChartRow } from './analytics-line-chart';
 import { fmtCompact, perPoint } from './chart-format';
 import { seriesStyle } from './chart-series';
@@ -14,7 +15,7 @@ const SERIES = [
   { key: 'cacheCreationTokens', label: 'Cache write', style: seriesStyle(3) },
 ];
 
-function toRows(buckets: AnalyticsBucket[]): LineChartRow[] {
+function toRows(buckets: FilledBucket[]): LineChartRow[] {
   return buckets.map((b) => ({
     period: b.date,
     promptTokens: b.prompt_tokens,
@@ -29,7 +30,7 @@ export function AnalyticsTokensChart({
   granularity,
   kpis,
 }: {
-  buckets: AnalyticsBucket[];
+  buckets: FilledBucket[];
   granularity: AnalyticsGranularity;
   kpis: AnalyticsKPIs;
 }) {
@@ -39,6 +40,7 @@ export function AnalyticsTokensChart({
       data={toRows(buckets)}
       series={SERIES}
       formatValue={fmtCompact}
+      allowDecimals={false}
       axisWidth={44}
       aside={
         <FactList

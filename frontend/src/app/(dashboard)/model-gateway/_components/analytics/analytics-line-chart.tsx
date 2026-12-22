@@ -32,7 +32,8 @@ export interface LineChartSeries {
   style: ChartSeriesStyle;
 }
 
-export type LineChartRow = { period: string } & Record<string, string | number>;
+/** A null value leaves a gap in its line. */
+export type LineChartRow = { period: string } & Record<string, string | number | null>;
 
 export interface AnalyticsLineChartProps {
   /** The question the chart answers, in plain words. */
@@ -49,6 +50,8 @@ export interface AnalyticsLineChartProps {
   aside?: React.ReactNode;
   /** The plot's height in px, where the chart stands beside another of the same height. */
   height?: number;
+  /** Turn off for a count, which has no half ticks: they would round to the same label. */
+  allowDecimals?: boolean;
 }
 
 /** Below this many points a marker on each point reads cleanly; above it the line alone does. */
@@ -66,6 +69,7 @@ export function AnalyticsLineChart({
   axisWidth = 48,
   aside,
   height,
+  allowDecimals = true,
 }: AnalyticsLineChartProps) {
   const isDesktop = useIsDesktop();
   const showMarkers = data.length <= MARKER_MAX_POINTS;
@@ -109,6 +113,7 @@ export function AnalyticsLineChart({
                   axisLine={false}
                   tickFormatter={(n) => formatAxis(Number(n))}
                   width={axisWidth}
+                  allowDecimals={allowDecimals}
                 />
                 <Tooltip
                   cursor={{ stroke: 'var(--color-border)', strokeWidth: 1 }}
@@ -125,16 +130,20 @@ export function AnalyticsLineChart({
                     strokeDasharray={s.style.dash}
                     dot={
                       showMarkers
-                        ? (p: { cx?: number; cy?: number; index?: number }) => (
-                            <ChartMarkerShape
-                              key={`${s.key}-${p.index ?? 0}`}
-                              marker={s.style.marker}
-                              cx={p.cx ?? 0}
-                              cy={p.cy ?? 0}
-                              r={3}
-                              color={s.style.color}
-                            />
-                          )
+                        ? (p: { cx?: number; cy?: number | null; index?: number }) =>
+                            // An empty point has no place on the axis, so it gets no marker.
+                            p.cy === null || p.cy === undefined ? (
+                              <g key={`${s.key}-${p.index ?? 0}`} />
+                            ) : (
+                              <ChartMarkerShape
+                                key={`${s.key}-${p.index ?? 0}`}
+                                marker={s.style.marker}
+                                cx={p.cx ?? 0}
+                                cy={p.cy}
+                                r={3}
+                                color={s.style.color}
+                              />
+                            )
                         : false
                     }
                     activeDot={{ r: 4, fill: s.style.color, stroke: 'var(--color-surface)' }}
