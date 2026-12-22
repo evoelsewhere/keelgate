@@ -48,7 +48,7 @@ func (c *Connector) Embeddings(ctx context.Context, params openai.EmbeddingNewPa
 
 	if err != nil {
 		c.logger.Error(ctx, "bedrock: embeddings error",
-			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "error", Value: convert.LogMessage(err)},
 		)
 		return nil, err
 	}

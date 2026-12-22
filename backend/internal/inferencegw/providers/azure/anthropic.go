@@ -25,7 +25,7 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 	msg, err := c.anthropicClient.Messages.New(ctx, params)
 	if err != nil {
 		c.logger.Error(ctx, "azure: AnthropicMessages error",
-			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "error", Value: convert.LogMessage(err)},
 		)
 		return nil, convert.MapAnthropicError(c.name, err)
 	}
@@ -59,7 +59,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 		}
 		if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) {
 			c.logger.Error(ctx, "azure: AnthropicMessagesStream stream error",
-				logging.Field{Key: "error", Value: err.Error()},
+				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 				logging.Field{Key: "events_before_error", Value: fmt.Sprintf("%d", eventCount)},
 			)
 			ch <- inferencegw.AnthropicStreamEvent{Err: convert.MapAnthropicError(c.name, err)}

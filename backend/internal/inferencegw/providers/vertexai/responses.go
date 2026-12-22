@@ -19,7 +19,7 @@ func (c *Connector) Responses(ctx context.Context, params responses.ResponseNewP
 	resp, err := c.openaiClient.Responses.New(ctx, params)
 	if err != nil {
 		c.logger.Error(ctx, "vertexai: responses error",
-			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "error", Value: convert.LogMessage(err)},
 		)
 		return nil, convert.MapOpenAIError(c.name, err)
 	}
@@ -45,7 +45,7 @@ func (c *Connector) ResponsesStream(ctx context.Context, params responses.Respon
 		}
 		if err := stream.Err(); err != nil {
 			c.logger.Error(ctx, "vertexai: responsesStream error",
-				logging.Field{Key: "error", Value: err.Error()},
+				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 			)
 			ch <- inferencegw.ResponsesStreamResult{Err: convert.MapOpenAIError(c.name, err)}
 		}

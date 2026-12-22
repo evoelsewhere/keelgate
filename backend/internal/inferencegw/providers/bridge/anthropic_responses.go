@@ -97,7 +97,7 @@ func (b *AnthropicResponsesBridge) ExecuteStream(ctx context.Context, params res
 		// reporting an error here just confuses SDKs that latch on completion.
 		if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) && !completed {
 			b.logger.Error(ctx, "bridge: anthropic responses stream error",
-				logging.Field{Key: "error", Value: err.Error()},
+				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 			)
 			ch <- inferencegw.ResponsesStreamResult{Err: convert.MapAnthropicError(b.provider, err)}
 		}

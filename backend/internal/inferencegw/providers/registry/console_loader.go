@@ -62,12 +62,12 @@ func (r *Registry) connectConsole(st *Stored, name inferencegw.ProviderName) (in
 	}
 	conn, err := compatible.New(compatible.Config{
 		BaseURL: c.BaseURL, APIs: c.APIs, APIKey: key, MaxDecisionTimeout: r.maxDecisionTimeout,
-		Transport: r.guard, CheckRedirect: r.checkRedirect,
+		Transport: r.guard, CheckRedirect: r.checkRedirect, HideErrorBodies: true,
 	}, name, r.logger)
 	if err != nil {
 		return nil, buildErr(reasonInvalidSpec, "%s", err.Error())
 	}
-	return conn, nil
+	return consoleConnector{conn}, nil
 }
 
 // openKey returns the API key of a console row, "" when it has none.

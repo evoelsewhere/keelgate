@@ -18,7 +18,7 @@ func (c *Connector) Embeddings(ctx context.Context, params openai.EmbeddingNewPa
 	resp, err := c.openaiClient.Embeddings.New(ctx, params)
 	if err != nil {
 		c.logger.Error(ctx, "azure: embeddings error",
-			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "error", Value: convert.LogMessage(err)},
 		)
 		return nil, convert.MapOpenAIError(c.name, err)
 	}

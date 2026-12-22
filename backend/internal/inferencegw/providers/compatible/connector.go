@@ -56,6 +56,9 @@ type Config struct {
 	// CheckRedirect decides which redirects every client follows. Nil is the
 	// default of net/http.
 	CheckRedirect func(*http.Request, []*http.Request) error
+	// HideErrorBodies removes every error body of the model list, for an
+	// endpoint entered in the console.
+	HideErrorBodies bool
 }
 
 // tracerName is the instrumentation scope of the connector's calls.
@@ -98,10 +101,13 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 	if cfg.BaseURL == "" || len(cfg.APIs) == 0 {
 		return nil, fmt.Errorf("compatible: a base URL and at least one API are required")
 	}
-	wire := cfg.Transport
-	if wire == nil {
-		wire = http.DefaultTransport
+	inner := cfg.Transport
+	if inner == nil {
+		inner = http.DefaultTransport
 	}
+	// Every answer passes the scrubber, so that no error carries the key back.
+	wire := newScrubber(inner, cfg.APIKey)
+	wire.hideReads = cfg.HideErrorBodies
 	transport := httpclient.NewTracingTransport(tracerName, "", wire)
 	sdkClient := func() *http.Client {
 		client := httpclient.NewStreamingHTTPClient(transport)

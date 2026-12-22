@@ -44,7 +44,7 @@ func (c *Connector) AnthropicMessages(ctx context.Context, params anthropic.Mess
 	accumulated, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.anthropicClient.Messages.NewStreaming(ctx, params), c.name)
 	if err != nil {
 		c.logger.Error(ctx, "vertexai: AnthropicMessages error",
-			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "error", Value: convert.LogMessage(err)},
 			logging.Field{Key: "events_before_error", Value: fmt.Sprintf("%d", eventCount)},
 		)
 		return nil, err
@@ -95,7 +95,7 @@ func (c *Connector) AnthropicMessagesStream(ctx context.Context, params anthropi
 		}
 		if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) {
 			c.logger.Error(ctx, "vertexai: AnthropicMessagesStream stream error",
-				logging.Field{Key: "error", Value: err.Error()},
+				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 				logging.Field{Key: "events_before_error", Value: fmt.Sprintf("%d", eventCount)},
 			)
 			ch <- inferencegw.AnthropicStreamEvent{Err: convert.MapAnthropicError(c.name, err)}

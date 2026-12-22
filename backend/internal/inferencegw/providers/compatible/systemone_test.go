@@ -171,8 +171,8 @@ func TestSystemOneUpstreamErrors(t *testing.T) {
 		{"529 overloaded", 529, `{"message":"overloaded"}`, "PROVIDER_ERROR", true, "overloaded", false},
 		{"500", 500, `boom`, "PROVIDER_ERROR", true, "boom", false},
 		{"503", 503, ``, "PROVIDER_ERROR", true, "", false},
-		{"401 is the gateway's credential", 401, `{"error":{"message":"bad key"}}`, "PROVIDER_ERROR", false, "bad key", false},
-		{"403 is the gateway's credential", 403, `{}`, "PROVIDER_ERROR", false, "{}", false},
+		{"401 is the gateway's credential", 401, `{"error":{"message":"bad key"}}`, "PROVIDER_ERROR", false, credentialRefused, false},
+		{"403 is the gateway's credential", 403, `{}`, "PROVIDER_ERROR", false, credentialRefused, false},
 		{"404", 404, `not found`, "PROVIDER_ERROR", false, "not found", false},
 	}
 	for _, tc := range cases {

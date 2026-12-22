@@ -598,6 +598,9 @@ func mapAnthropicStopReason[T ~string](reason T) string {
 // MapOpenAIError converts an openai-go error to a ConnectorError.
 func MapOpenAIError(provider inferencegw.ProviderName, err error) error {
 	if apiErr, ok := errors.AsType[*openai.Error](err); ok {
+		if refusedCredential(apiErr.StatusCode) {
+			return credentialError(provider, apiErr.StatusCode)
+		}
 		code, retryable := classifyOpenAIStatus(apiErr.StatusCode)
 		return &inferencegw.ConnectorError{
 			Provider:        provider,
@@ -627,6 +630,42 @@ func MapOpenAIError(provider inferencegw.ProviderName, err error) error {
 	}
 }
 
+// credentialRefused is what a caller, a log and the usage record get instead
+// of the body of a 401 or 403: a provider can echo part of the key there.
+const credentialRefused = "the provider refused the gateway's credential"
+
+func refusedCredential(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden
+}
+
+// credentialError is the error of a 401 or 403. It does not wrap the SDK
+// error, which holds the body.
+func credentialError(provider inferencegw.ProviderName, status int) error {
+	return &inferencegw.ConnectorError{
+		Provider:        provider,
+		Code:            "AUTH_FAILED",
+		HTTPStatus:      status,
+		Underlying:      fmt.Errorf("status %d: %s", status, credentialRefused),
+		ProviderMessage: credentialRefused,
+	}
+}
+
+// LogMessage is err as a log may carry it: an SDK error of a 401 or 403 without
+// its body. Every log of an SDK error that is not mapped yet goes through it.
+func LogMessage(err error) string {
+	var status int
+	if apiErr, ok := errors.AsType[*openai.Error](err); ok {
+		status = apiErr.StatusCode
+	}
+	if apiErr, ok := errors.AsType[*anthropic.Error](err); ok {
+		status = apiErr.StatusCode
+	}
+	if refusedCredential(status) {
+		return fmt.Sprintf("status %d: %s", status, credentialRefused)
+	}
+	return err.Error()
+}
+
 func classifyOpenAIStatus(status int) (code string, retryable bool) {
 	switch status {
 	case http.StatusTooManyRequests:
@@ -649,6 +688,9 @@ func classifyOpenAIStatus(status int) (code string, retryable bool) {
 // MapAnthropicError converts an anthropic-sdk-go error to a ConnectorError.
 func MapAnthropicError(provider inferencegw.ProviderName, err error) error {
 	if apiErr, ok := errors.AsType[*anthropic.Error](err); ok {
+		if refusedCredential(apiErr.StatusCode) {
+			return credentialError(provider, apiErr.StatusCode)
+		}
 		code, retryable := classifyAnthropicStatus(apiErr.StatusCode)
 		return &inferencegw.ConnectorError{
 			Provider:        provider,

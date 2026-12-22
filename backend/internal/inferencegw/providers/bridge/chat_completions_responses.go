@@ -107,7 +107,7 @@ func (b *ChatCompletionsResponsesBridge) ExecuteStream(ctx context.Context, para
 		// SDKs that latch on the first terminal event.
 		if err := stream.Err(); err != nil && !errors.Is(err, io.EOF) && !completed {
 			b.logger.Error(ctx, "bridge: chat completions responses stream error",
-				logging.Field{Key: "error", Value: err.Error()},
+				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 			)
 			ch <- inferencegw.ResponsesStreamResult{Err: convert.MapOpenAIError(b.provider, err)}
 		}

@@ -85,7 +85,7 @@ func (c *Connector) openaiChatCompletion(ctx context.Context, params openai.Chat
 	resp, err := c.openaiClient.Chat.Completions.New(ctx, params)
 	if err != nil {
 		c.logger.Error(ctx, "bedrock: openaiChatCompletion error",
-			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "error", Value: convert.LogMessage(err)},
 		)
 		return nil, convert.MapOpenAIError(inferencegw.ProviderBedrock, err)
 	}
@@ -120,7 +120,7 @@ func (c *Connector) openaiChatCompletionStream(ctx context.Context, params opena
 		}
 		if err := stream.Err(); err != nil {
 			c.logger.Error(ctx, "bedrock: openaiChatCompletionStream error",
-				logging.Field{Key: "error", Value: err.Error()},
+				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 				logging.Field{Key: "chunks_before_error", Value: fmt.Sprintf("%d", chunkCount)},
 			)
 			ch <- inferencegw.OpenAIStreamResult{Err: convert.MapOpenAIError(inferencegw.ProviderBedrock, err)}
@@ -152,7 +152,7 @@ func (c *Connector) claudeChatCompletion(ctx context.Context, params openai.Chat
 	msg, eventCount, err := convert.AccumulateAnthropicStream(ctx, c.anthropicClient.Messages.NewStreaming(ctx, anthropicParams), inferencegw.ProviderBedrock)
 	if err != nil {
 		c.logger.Error(ctx, "bedrock: claudeChatCompletion error",
-			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "error", Value: convert.LogMessage(err)},
 			logging.Field{Key: "events_before_error", Value: fmt.Sprintf("%d", eventCount)},
 		)
 		return nil, err
@@ -182,7 +182,7 @@ func (c *Connector) claudeChatCompletionStream(ctx context.Context, params opena
 	return convert.AnthropicStreamToOpenAIChunks(stream, inferencegw.ProviderBedrock, func(events int, err error) {
 		if err != nil {
 			c.logger.Error(ctx, "bedrock: claudeChatCompletionStream error",
-				logging.Field{Key: "error", Value: err.Error()},
+				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 				logging.Field{Key: "events_before_error", Value: fmt.Sprintf("%d", events)},
 			)
 			return
@@ -204,7 +204,7 @@ func (c *Connector) mantleChatCompletion(ctx context.Context, params openai.Chat
 	resp, err := c.mantleClient.Chat.Completions.New(ctx, params)
 	if err != nil {
 		c.logger.Error(ctx, "bedrock: mantleChatCompletion error",
-			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "error", Value: convert.LogMessage(err)},
 		)
 		return nil, convert.MapOpenAIError(inferencegw.ProviderBedrock, err)
 	}
@@ -239,7 +239,7 @@ func (c *Connector) mantleChatCompletionStream(ctx context.Context, params opena
 		}
 		if err := stream.Err(); err != nil {
 			c.logger.Error(ctx, "bedrock: mantleChatCompletionStream error",
-				logging.Field{Key: "error", Value: err.Error()},
+				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 				logging.Field{Key: "chunks_before_error", Value: fmt.Sprintf("%d", chunkCount)},
 			)
 			ch <- inferencegw.OpenAIStreamResult{Err: convert.MapOpenAIError(inferencegw.ProviderBedrock, err)}

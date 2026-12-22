@@ -33,6 +33,9 @@ const (
 // errMalformedBody is returned when the request body is not a JSON object.
 var errMalformedBody = errors.New("systemone: request body is not a JSON object")
 
+// credentialRefused stands for the body of a 401 or 403.
+const credentialRefused = "the provider refused the gateway's credential"
+
 // Span descriptions for upstream failures. They are static so traces group.
 var (
 	errSystemOneStatus   = errors.New("systemone: unexpected status")
@@ -138,6 +141,10 @@ func (c *Connector) transportError(ctx context.Context, err error, timeout time.
 // so they are provider errors, not a client auth error.
 func (c *Connector) systemOneError(status int, msg string) error {
 	code, retryable, rejected := "PROVIDER_ERROR", false, false
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		// The body of a refused credential can echo part of the key.
+		msg = credentialRefused
+	}
 	switch {
 	case status == http.StatusBadRequest, status == http.StatusUnprocessableEntity:
 		// No other target can fix the caller's request, so stop failover.

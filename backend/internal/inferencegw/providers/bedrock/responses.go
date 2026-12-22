@@ -113,7 +113,7 @@ func (c *Connector) Responses(ctx context.Context, params responses.ResponseNewP
 		resp, err := c.mantleOpenAIV1Client.Responses.New(ctx, stripMantleUnsupportedInputItems(withMantleModelID(params)))
 		if err != nil {
 			c.logger.Error(ctx, "bedrock: responses error",
-				logging.Field{Key: "error", Value: err.Error()},
+				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 			)
 			return nil, convert.MapOpenAIError(inferencegw.ProviderBedrock, err)
 		}
@@ -122,7 +122,7 @@ func (c *Connector) Responses(ctx context.Context, params responses.ResponseNewP
 		resp, err := c.mantleClient.Responses.New(ctx, stripMantleUnsupportedInputItems(withMantleModelID(params)))
 		if err != nil {
 			c.logger.Error(ctx, "bedrock: responses error",
-				logging.Field{Key: "error", Value: err.Error()},
+				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 			)
 			return nil, convert.MapOpenAIError(inferencegw.ProviderBedrock, err)
 		}
@@ -159,7 +159,7 @@ func (c *Connector) ResponsesStream(ctx context.Context, params responses.Respon
 			}
 			if err := stream.Err(); err != nil {
 				c.logger.Error(ctx, "bedrock: responsesStream error",
-					logging.Field{Key: "error", Value: err.Error()},
+					logging.Field{Key: "error", Value: convert.LogMessage(err)},
 				)
 				ch <- inferencegw.ResponsesStreamResult{Err: convert.MapOpenAIError(inferencegw.ProviderBedrock, err)}
 			}
@@ -176,7 +176,7 @@ func (c *Connector) ResponsesStream(ctx context.Context, params responses.Respon
 			}
 			if err := stream.Err(); err != nil {
 				c.logger.Error(ctx, "bedrock: responsesStream error",
-					logging.Field{Key: "error", Value: err.Error()},
+					logging.Field{Key: "error", Value: convert.LogMessage(err)},
 				)
 				ch <- inferencegw.ResponsesStreamResult{Err: convert.MapOpenAIError(inferencegw.ProviderBedrock, err)}
 			}

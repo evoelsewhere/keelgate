@@ -23,7 +23,7 @@ func (c *Connector) openaiChatCompletion(ctx context.Context, params openai.Chat
 	resp, err := c.openaiClient.Chat.Completions.New(ctx, params)
 	if err != nil {
 		c.logger.Error(ctx, "azure: openaiChatCompletion error",
-			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "error", Value: convert.LogMessage(err)},
 		)
 		return nil, convert.MapOpenAIError(c.name, err)
 	}
@@ -58,7 +58,7 @@ func (c *Connector) openaiChatCompletionStream(ctx context.Context, params opena
 		}
 		if err := stream.Err(); err != nil {
 			c.logger.Error(ctx, "azure: openaiChatCompletionStream error",
-				logging.Field{Key: "error", Value: err.Error()},
+				logging.Field{Key: "error", Value: convert.LogMessage(err)},
 				logging.Field{Key: "chunks_before_error", Value: fmt.Sprintf("%d", chunkCount)},
 			)
 			ch <- inferencegw.OpenAIStreamResult{Err: convert.MapOpenAIError(c.name, err)}
