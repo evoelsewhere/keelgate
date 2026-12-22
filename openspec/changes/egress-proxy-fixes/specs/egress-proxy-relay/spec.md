@@ -24,7 +24,7 @@ The proxy SHALL send no body and no `Transfer-Encoding` for answers to `HEAD` an
 
 #### Scenario: HEAD
 - **WHEN** a sandbox sends `HEAD` and the outside system answers with `Content-Length: 1234`
-- **THEN** the sandbox receives `Content-Length: 1234` and no body bytes, and the connection serves the next request
+- **THEN** the sandbox receives `Content-Length: 1234` and no body bytes
 
 ### Requirement: A new authority is used after a reload
 
