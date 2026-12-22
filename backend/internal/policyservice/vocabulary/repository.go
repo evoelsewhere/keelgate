@@ -79,6 +79,13 @@ type Repository interface {
 	// reference as they were.
 	DeleteOrphans(ctx context.Context, registeredBy string, keepScopes []string, cascade func(ctx context.Context, scope string) error) ([]string, error)
 
+	// WhileScopesStay runs fn in a transaction during which no scope is removed.
+	// A write of a grant or a role checks its scopes and stores them inside it,
+	// so that a removal either comes first or finds what was stored. The
+	// repositories join the transaction through ctx. Writers do not wait for
+	// each other.
+	WhileScopesStay(ctx context.Context, fn func(ctx context.Context) error) error
+
 	// ListWithUsage returns all scopes with grant and role usage counts for a tenant.
 	ListWithUsage(ctx context.Context, resourceType, tenantID string) ([]*ScopeEntryWithUsage, error)
 
@@ -93,6 +100,20 @@ type postgresRepository struct {
 // NewPostgresRepository creates a Repository backed by PostgreSQL.
 func NewPostgresRepository(pool *storage.Pool) Repository {
 	return &postgresRepository{pool: pool}
+}
+
+// removalLockKey names the lock that writers of scope references share and a
+// removal of scopes holds alone. Both take it before any other lock of their
+// transaction.
+const removalLockKey = "policy_scope_vocabulary"
+
+func (r *postgresRepository) WhileScopesStay(ctx context.Context, fn func(ctx context.Context) error) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if _, err := r.pool.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtext($1))`, removalLockKey); err != nil {
+			return fmt.Errorf("lock the scopes: %w", err)
+		}
+		return fn(ctx)
+	})
 }
 
 func (r *postgresRepository) Upsert(ctx context.Context, e *ScopeEntry) (bool, error) {
@@ -164,6 +185,10 @@ func (r *postgresRepository) DeleteOrphans(ctx context.Context, registeredBy str
 	}
 	var deleted []string
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		// Waits for the writes that have checked a scope, so that cascade finds what they stored.
+		if _, err := r.pool.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, removalLockKey); err != nil {
+			return fmt.Errorf("lock the scopes: %w", err)
+		}
 		rows, err := r.pool.Query(ctx,
 			`DELETE FROM policy_scope_vocabulary WHERE registered_by = $1 AND scope != ALL($2::text[]) RETURNING scope`,
 			registeredBy, keepScopes)

@@ -59,20 +59,13 @@ func (a *RoleApplier) Apply(ctx context.Context, item declarative.Item) (declara
 		}
 		entry.Budget = valid
 	}
-	missing, err := a.svc.missingScopes(ctx, entry.Scopes)
-	if err != nil {
-		return declarative.Result{}, err
-	}
-	if len(missing) > 0 {
-		return declarative.Result{Outcome: declarative.OutcomePending, Message: "scopes not in the scope vocabulary: " + strings.Join(missing, ", ")}, nil
-	}
-
-	// A re-apply of an unchanged resource writes nothing and recompiles nothing.
-	stored, err := a.svc.roleRepo.GetByRole(ctx, entry.TenantID, entry.Role)
-	if err == nil && sameDeclaredRole(stored, &entry) {
-		return declarative.Result{Outcome: declarative.OutcomeProjected, ID: stored.ID, Ready: true}, nil
-	}
-	err = a.svc.roleRepo.UpsertDeclared(ctx, &entry)
+	var result declarative.Result
+	var written bool
+	// An error leaves the closure, so that the transaction undoes a write that was refused halfway.
+	err := a.svc.vocabRepo.WhileScopesStay(ctx, func(ctx context.Context) (err error) {
+		result, written, err = a.project(ctx, &entry)
+		return err
+	})
 	if errors.Is(err, roles.ErrRoleTaken) {
 		return declarative.Result{Outcome: declarative.OutcomeNameConflict,
 			Message: fmt.Sprintf("role %s is held by a role built through the API or by another PolicyRole", entry.Role)}, nil
@@ -80,8 +73,31 @@ func (a *RoleApplier) Apply(ctx context.Context, item declarative.Item) (declara
 	if err != nil {
 		return declarative.Result{}, fmt.Errorf("apply PolicyRole %s: %w", item.Name, err)
 	}
-	a.svc.rebuild.Kick()
-	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: entry.ID, Ready: true}, nil
+	if written {
+		a.svc.rebuild.Kick()
+	}
+	return result, nil
+}
+
+// project checks the scopes of entry and writes it, unless the stored row already holds it. written reports a write.
+func (a *RoleApplier) project(ctx context.Context, entry *roles.RoleEntry) (result declarative.Result, written bool, err error) {
+	missing, err := a.svc.missingScopes(ctx, entry.Scopes)
+	if err != nil {
+		return result, false, err
+	}
+	if len(missing) > 0 {
+		return declarative.Result{Outcome: declarative.OutcomePending, Message: "scopes not in the scope vocabulary: " + strings.Join(missing, ", ")}, false, nil
+	}
+
+	// A re-apply of an unchanged resource writes nothing and recompiles nothing.
+	stored, err := a.svc.roleRepo.GetByRole(ctx, entry.TenantID, entry.Role)
+	if err == nil && sameDeclaredRole(stored, entry) {
+		return declarative.Result{Outcome: declarative.OutcomeProjected, ID: stored.ID, Ready: true}, false, nil
+	}
+	if err := a.svc.roleRepo.UpsertDeclared(ctx, entry); err != nil {
+		return result, false, err
+	}
+	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: entry.ID, Ready: true}, true, nil
 }
 
 // Delete removes the row projected from the named resource.

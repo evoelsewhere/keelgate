@@ -128,6 +128,10 @@ func (oneGrant) List(context.Context, string, grants.PrincipalType, string, int,
 
 type anyScope struct{ vocabulary.Repository }
 
+func (anyScope) WhileScopesStay(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
 func (anyScope) Exists(context.Context, string) (bool, error) { return true, nil }
 func (anyScope) List(context.Context, string) ([]*vocabulary.ScopeEntry, error) {
 	return nil, nil

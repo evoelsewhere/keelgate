@@ -72,6 +72,10 @@ type knownScopes struct {
 	scopes map[string]bool
 }
 
+func (knownScopes) WhileScopesStay(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
 func (v knownScopes) Exists(_ context.Context, scope string) (bool, error) {
 	return v.scopes[scope], nil
 }
