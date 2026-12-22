@@ -67,14 +67,19 @@ export function RecordCard({
             )
           ) : null}
         </Stack>
-        {trailing ? (
-          <Stack direction="horizontal" align="center">
-            {trailing}
-          </Stack>
-        ) : null}
-        {onClick ? (
-          <Stack direction="horizontal" align="center" data-slot="record-card-chevron">
-            <Icon name="chevron-right" size="sm" color="subtle" />
+        {/* One group, so the chevron is level with a button beside it, whatever its height. */}
+        {trailing || onClick ? (
+          <Stack direction="horizontal" align="center" gap="snug">
+            {trailing ? (
+              <Stack direction="horizontal" align="center">
+                {trailing}
+              </Stack>
+            ) : null}
+            {onClick ? (
+              <Stack direction="horizontal" align="center" data-slot="record-card-chevron">
+                <Icon name="chevron-right" size="sm" color="subtle" />
+              </Stack>
+            ) : null}
           </Stack>
         ) : null}
       </Stack>
