@@ -737,8 +737,7 @@ func TestHandleStreamEvents_SendsRecordedTextLive(t *testing.T) {
 func TestRunFeed_ReopensAtThePositionItWasGivenBeforeItsFirstEvent(t *testing.T) {
 	for _, position := range []int64{0, 10} {
 		t.Run(strconv.FormatInt(position, 10), func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
+			ctx := t.Context()
 			events := &fakeRunEvents{serve: func(ctx context.Context, call int, q eventsclient.Query, _ func(eventsclient.Record) error) error {
 				if call == 1 {
 					if q.OnPosition != nil {
