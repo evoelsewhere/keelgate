@@ -38,7 +38,8 @@ Request details v   (server address, client id, redirect address, OAuth 2.1 with
 - Redirect address is visible in Request details, and shown outside it when it is not a loopback address, because it says who receives the access. Keep any warning that exists today.
 - Buttons: Allow access (primary) and Cancel side by side from 400 px, stacked below with Allow first.
 - Long values wrap anywhere; no fixed widths inside the card. Fix the cause of the 49 px overflow, do not hide it.
-- "Until": use the lifetime when the page knows it; else "until its access expires".
+- The page does not know the lifetime, so it reads "Access lasts" / "Until it expires. Then it asks you again."
+- Labels are "Acting as", "Can use" and "Access lasts". Each tool is its name in mono with the first sentence of its description under it, two lines at most: a server words its descriptions freely, but not its tool names.
 
 ### Consent code
 
