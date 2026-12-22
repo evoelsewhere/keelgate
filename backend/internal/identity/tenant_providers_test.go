@@ -174,7 +174,7 @@ func TestReload_TheNewestSecretWinsWhenTwoReloadsOverlap(t *testing.T) {
 
 func TestExchangeIDToken_LeavesOutNamesWithAComma(t *testing.T) {
 	issuer, _, key := newSigningOIDCTestServerWithKey(t)
-	var log strings.Builder
+	var log lockedBuffer
 	svc, err := newTestServiceWithRegistryLog(t, sharedRegistry(issuer, map[string]string{"plain": ""}), &log)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
