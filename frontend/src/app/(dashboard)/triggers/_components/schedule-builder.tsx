@@ -217,9 +217,7 @@ function Summary({
           {/* Only the scheduler can say when a run lands, so no fires are shown when it did not answer. */}
           {next.length > 0 && (
             <Stack gap="snug" paddingInline="comfortable">
-              <Text size="caption" weight="strong" transform="uppercase" color="subtle">
-                {`Next ${next.length} ${next.length === 1 ? 'run' : 'runs'}`}
-              </Text>
+              <SectionLabel>{`Next ${next.length} ${next.length === 1 ? 'run' : 'runs'}`}</SectionLabel>
               <Stack gap="none">
                 {next.map((fire, i) => {
                   const utc = zone === 'UTC' ? null : utcLabel(fire.at);

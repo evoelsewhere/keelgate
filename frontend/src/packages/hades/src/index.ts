@@ -67,9 +67,6 @@ export type { StepDotProps, StepConnectorProps } from './components/step-dot';
 export { Indicator } from './components/indicator';
 export type { IndicatorProps } from './components/indicator';
 
-export { Eyebrow } from './components/eyebrow';
-export type { EyebrowProps } from './components/eyebrow';
-
 export { SectionLabel, sectionLabelVariants } from './components/section-label';
 export type { SectionLabelProps } from './components/section-label';
 

@@ -30,3 +30,13 @@ export const ListSelected: Story = {
   args: { viewMode: 'list' },
   render: (args) => <Stateful initial={args.viewMode} />,
 };
+
+export const Phone: Story = {
+  ...Default,
+  parameters: {
+    viewport: {
+      options: { phone: { name: 'Phone 375', styles: { width: '375px', height: '812px' } } },
+    },
+  },
+  globals: { viewport: { value: 'phone' } },
+};

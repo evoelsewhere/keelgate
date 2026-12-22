@@ -10,7 +10,7 @@
 
 import {
   Button,
-  Eyebrow,
+  SectionLabel,
   Icon,
   NativeSelect,
   Separator,
@@ -120,7 +120,7 @@ export function ConfigurationRail({ label, sections, current, onSelect }: Config
             overflowY="auto"
           >
             <Stack paddingInline="snug" paddingBottom="cozy">
-              <Eyebrow>{label}</Eyebrow>
+              <SectionLabel>{label}</SectionLabel>
             </Stack>
             <Stack gap="none">{steps.map((s, i) => renderStep(s, i < steps.length - 1))}</Stack>
             {warnings.length > 0 && (

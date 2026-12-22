@@ -1,5 +1,5 @@
 /** @tier 3 — model-gateway-scoped. Promote to src/components/ if a second feature needs this. */
-import { Card, CardContent, Eyebrow, Heading, Icon, Stack } from '@keelgate/hades';
+import { Card, CardContent, SectionLabel, Heading, Icon, Stack } from '@keelgate/hades';
 import type { IconName } from '@keelgate/hades';
 
 export interface GatewayStatTileProps {
@@ -18,7 +18,7 @@ export function GatewayStatTile({ icon, label, value, children }: GatewayStatTil
       <CardContent padded grow>
         <Stack gap="cozy">
           <Stack direction="horizontal" align="center" justify="between" gap="snug">
-            <Eyebrow>{label}</Eyebrow>
+            <SectionLabel>{label}</SectionLabel>
             <Icon name={icon} size="xs" color="subtle" />
           </Stack>
           <Heading variant="metric">{value}</Heading>

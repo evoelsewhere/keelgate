@@ -1,51 +1,49 @@
 import * as React from 'react';
-import { cva } from 'class-variance-authority';
+import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../utils';
 
-/** @tier 1 — Zero keelgate domain knowledge. The overline that labels a region of dense UI. */
+/** @tier 1 — Zero keelgate domain knowledge. The label of a region of dense UI. */
 
 /**
- * The one overline treatment in Hades: 10px, semibold, uppercase, tracked to
- * 0.13em, subtle colour. Exported so surfaces that cannot render a
- * `<SectionLabel>` element — a grid header cell, a stat card's label span —
- * still draw the same overline instead of hand-tuning a fourth tracking value.
+ * The one label treatment in Hades. Exported so a surface that cannot render a
+ * `<SectionLabel>` element, such as a stat card's label span, still draws the same label.
  *
- * Reuse this rather than restating the classes. If the treatment changes it
- * should change everywhere at once, which is the point of it being one recipe.
+ * - `default`: 13px, medium, muted, in the case the text is written in.
+ * - `overline`: 10px capitals, tracked and subtle. For the account menu, which belongs to the
+ *   sidebar; pages use `default`.
  */
-const sectionLabelVariants = cva([
-  'font-sans',
-  'text-[10px]',
-  'font-semibold',
-  'uppercase',
-  'tracking-[0.13em]',
-  'text-subtle',
-]);
+const sectionLabelVariants = cva('font-sans', {
+  variants: {
+    variant: {
+      default: 'text-[13px] font-medium text-muted',
+      overline: 'text-[10px] font-semibold uppercase tracking-[0.13em] text-subtle',
+    },
+  },
+  defaultVariants: { variant: 'default' },
+});
 
-export type SectionLabelProps = React.HTMLAttributes<HTMLDivElement>;
+export type SectionLabelProps = React.HTMLAttributes<HTMLDivElement> &
+  VariantProps<typeof sectionLabelVariants>;
 
 /**
  * SectionLabel
  *
- * A short all-caps heading that separates blocks inside a dense panel. Tracked
- * and dimmed so it organises without competing with the content it introduces —
- * at this weight it reads as structure rather than as another thing to read.
+ * A short heading that separates blocks inside a dense panel. It organises without competing with
+ * the content it introduces. Write the text in sentence case.
  *
- * Use `Heading` for headings that carry meaning on their own; this is for
- * labelling regions of a form or detail panel. Prefer this over `Eyebrow` in
- * new code: both draw an overline, and this is the one the rest of Hades
- * (DataGrid headers, StatCard labels) is built on.
+ * Use `Heading` for headings that carry meaning on their own; this is for labelling regions of a
+ * form or detail panel.
  *
  * ```tsx
  * <SectionLabel>Endpoint</SectionLabel>
  * ```
  */
 const SectionLabel = React.forwardRef<HTMLDivElement, SectionLabelProps>(
-  ({ className, children, ...props }, ref) => (
+  ({ className, variant, children, ...props }, ref) => (
     <div
       ref={ref}
       data-slot="section-label"
-      className={cn(sectionLabelVariants(), className)}
+      className={cn(sectionLabelVariants({ variant }), className)}
       {...props}
     >
       {children}

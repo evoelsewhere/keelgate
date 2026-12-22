@@ -6,7 +6,7 @@
  * properties; platform governance is not this surface's story. Mirrors the
  * PlannedLimits row motif: subtle card, flush content, separator-divided rows. */
 
-import { Card, CardContent, Eyebrow, Icon, Separator, Stack, Text } from '@keelgate/hades';
+import { Card, CardContent, SectionLabel, Icon, Separator, Stack, Text } from '@keelgate/hades';
 import type { IconName } from '@keelgate/hades';
 
 const NOTICE_ROWS: { icon: IconName; title: string; desc: string }[] = [
@@ -32,7 +32,7 @@ export function DelegatedRunNotice() {
     <Card subtle>
       <CardContent flush>
         <Stack direction="horizontal" align="baseline" gap="snug" padding="cozy">
-          <Eyebrow>Delegated agent</Eyebrow>
+          <SectionLabel>Delegated agent</SectionLabel>
           <Text as="span" size="micro" color="subtle">
             Runs on behalf of the person who starts them
           </Text>

@@ -48,7 +48,7 @@ describe('BudgetPrincipalsTab on a phone', () => {
     renderWithProviders(<BudgetPrincipalsTab principals={BUDGET_PRINCIPALS} />, { scopes: READER });
     fireEvent.click(screen.getAllByRole('button', { name: /^View details for / })[0]!);
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('Budget Sources')).toBeInTheDocument();
+    expect(within(dialog).getByText('Budget sources')).toBeInTheDocument();
   });
 
   it('sorts the cards by the chosen order', () => {

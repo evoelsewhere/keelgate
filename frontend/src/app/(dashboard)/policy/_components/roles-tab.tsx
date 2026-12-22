@@ -11,7 +11,7 @@ import {
   CardContent,
   CardFooter,
   CardHeader,
-  Eyebrow,
+  SectionLabel,
   Grid,
   Icon,
   Input,
@@ -574,7 +574,7 @@ function EditRoleModal({
         <Stack gap="comfortable">
           {/* Role name */}
           <Stack gap="tight">
-            <Eyebrow>Role Name</Eyebrow>
+            <SectionLabel>Role name</SectionLabel>
             <Input
               type="text"
               placeholder="e.g. ml-engineer"
@@ -587,7 +587,7 @@ function EditRoleModal({
           {/* Scopes */}
           <Stack gap="tight">
             <Stack direction="horizontal" align="center" gap="tight">
-              <Eyebrow>Scopes</Eyebrow>
+              <SectionLabel>Scopes</SectionLabel>
             </Stack>
             {scopesError && (
               <Text size="caption" color="subtle">

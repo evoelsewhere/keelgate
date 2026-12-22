@@ -12,7 +12,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-  Eyebrow,
+  SectionLabel,
   Grid,
   Icon,
   Input,
@@ -99,7 +99,7 @@ function ResourceScopeBlock({
   return (
     <Stack gap="cozy" paddingBlock="cozy" paddingInline="relaxed">
       <Stack gap="tight">
-        <Eyebrow>Resource scope</Eyebrow>
+        <SectionLabel>Resource scope</SectionLabel>
         <Text as="span" size="micro" color="subtle">
           Which {plural(qualifier.name)} this connector may touch.
         </Text>

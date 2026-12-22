@@ -13,7 +13,6 @@ import {
   Callout,
   Button,
   DangerZone,
-  Eyebrow,
   FormField,
   Grid,
   Heading,
@@ -511,7 +510,7 @@ function ConfigureBody({
             {activeSection.id === 'guardrails' && (
               <Stack gap="relaxed">
                 <Stack direction="horizontal" align="baseline" gap="snug">
-                  <Eyebrow>Limits</Eyebrow>
+                  <FieldLabel>Limits</FieldLabel>
                   <Text as="span" size="micro" color="subtle">
                     Every limit is optional. Switch on the ones you want {productName} to enforce.
                   </Text>

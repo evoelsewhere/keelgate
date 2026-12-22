@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Badge, Button, Card, CardContent, Eyebrow, Icon, Stack, Text } from '@keelgate/hades';
+import { Badge, Button, Card, CardContent, SectionLabel, Icon, Stack, Text } from '@keelgate/hades';
 import type { AgentTypeDraft } from '@keelgate/shared/api';
 import { deleteDraft, fetchDrafts } from '../_services/agents-api';
 import { openBuilder } from '../_lib/builder-url';
@@ -75,7 +75,7 @@ export function DraftsList({ drafts, onChanged }: DraftsListProps) {
   return (
     <Stack gap="cozy">
       <Stack direction="horizontal" align="baseline" gap="snug">
-        <Eyebrow>Drafts</Eyebrow>
+        <SectionLabel>Drafts</SectionLabel>
         <Text as="span" size="micro" color="subtle">
           Saved builder sessions, visible only to you
         </Text>

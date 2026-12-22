@@ -233,7 +233,7 @@ export function ModelsTab() {
         sortAccessor: (row) => row.name,
         cell: (row) => (
           <Stack gap="none">
-            <Text size="caption" color="subtle" transform="uppercase">
+            <Text size="caption" color="subtle">
               {row.family}
             </Text>
             <Text size="supporting" weight="emphasis" mono>

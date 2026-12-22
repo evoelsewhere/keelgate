@@ -5,7 +5,7 @@ import {
   Card,
   CardContent,
   CardFooter,
-  Eyebrow,
+  SectionLabel,
   Heading,
   Icon,
   Stack,
@@ -104,7 +104,7 @@ export function StatTile({
       <CardContent padded grow>
         <Stack gap="cozy" align="stretch">
           <Stack direction="horizontal" align="center" justify="between">
-            <Eyebrow>{label}</Eyebrow>
+            <SectionLabel>{label}</SectionLabel>
             <Icon name={icon ?? metricIcons.get(label) ?? 'activity'} size="xs" />
           </Stack>
           <Heading variant="metric">{value}</Heading>

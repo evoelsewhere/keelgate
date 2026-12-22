@@ -13,6 +13,7 @@ import {
   Stack,
   StatusDot,
   Text,
+  SectionLabel,
 } from '@keelgate/hades';
 import type { ModelObject } from '@keelgate/shared/api';
 
@@ -81,9 +82,7 @@ export function ModelPicker({
         <Stack gap="cozy">
           {modelFamilies.map(([family, familyModels]) => (
             <Stack key={family} gap="snug">
-              <Text as="span" size="micro" weight="heavy" color="subtle" transform="uppercase">
-                {family}
-              </Text>
+              <SectionLabel>{family}</SectionLabel>
               <ModelRows
                 models={familyModels}
                 selectedId={value}

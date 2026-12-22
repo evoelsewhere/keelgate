@@ -15,6 +15,7 @@ import {
   Stack,
   StatusDot,
   Text,
+  SectionLabel,
 } from '@keelgate/hades';
 import type { BadgeProps, StatusDotProps } from '@keelgate/hades';
 import type { EffectiveAccess } from '@keelgate/shared/api';
@@ -260,9 +261,7 @@ export function EffectiveAccessPanel({
 
             {/* ── By source ─────────────────────────────────────────────────── */}
             <Stack gap="tight">
-              <Text size="caption" color="muted" weight="emphasis" transform="uppercase">
-                By source
-              </Text>
+              <SectionLabel>By source</SectionLabel>
               <Stack gap="snug">
                 {!access.open && (
                   <SourceSection

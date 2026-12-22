@@ -7,7 +7,7 @@ import {
   Button,
   Card,
   CardContent,
-  Eyebrow,
+  SectionLabel,
   Grid,
   Heading,
   Icon,
@@ -162,7 +162,7 @@ export function BuildConfigWizard({ servers, selected, onClose }: BuildConfigWiz
             </Stack>
             <Stack gap="snug">
               <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-                <Eyebrow>Config</Eyebrow>
+                <SectionLabel>Config</SectionLabel>
                 <Text as="span" mono size="micro" weight="emphasis" color="subtle" truncate>
                   {clientDef.file}
                 </Text>

@@ -1,14 +1,12 @@
 /** @tier 3 — model-gateway-scoped. Promote to src/components/ if a second feature needs this. */
-import { Stack, Text } from '@keelgate/hades';
+import { SectionLabel, Stack, Text } from '@keelgate/hades';
 
 /** A titled group of rows in a detail modal. Groups are told apart by space, not by rules. */
 export function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <Stack gap="tight" paddingBlock="cozy" paddingInline="comfortable">
       <Stack paddingBottom="tight">
-        <Text size="caption" weight="strong" transform="uppercase" color="subtle">
-          {title}
-        </Text>
+        <SectionLabel>{title}</SectionLabel>
       </Stack>
       {children}
     </Stack>

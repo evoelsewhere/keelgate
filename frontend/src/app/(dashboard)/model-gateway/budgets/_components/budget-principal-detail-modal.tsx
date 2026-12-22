@@ -189,7 +189,7 @@ export function BudgetPrincipalDetailModal({
 
             {/* Budget Sources */}
             <Stack padding="snug" gap="none">
-              <SectionLabel>Budget Sources</SectionLabel>
+              <SectionLabel>Budget sources</SectionLabel>
               {principal.categories.length > 0 ? (
                 principal.categories.map((cat) => (
                   <SourceRow key={`${cat.source}:${cat.id}`} cat={cat} />

@@ -7,8 +7,8 @@ import { SectionLabel } from './section-label';
 /**
  * SectionLabel
  *
- * A small all-caps label that names a block inside a dense panel. Use Heading
- * when the title needs to stand on its own.
+ * A small label that names a block inside a dense panel. Use Heading when the
+ * title needs to stand on its own.
  */
 const meta: Meta<typeof SectionLabel> = {
   title: 'Hades/Atoms/SectionLabel',
@@ -46,25 +46,44 @@ export const Overview: Story = {
 export const Options: Story = {
   render: () => (
     <div className="max-w-5xl">
-      <OptionTable
-        title="Options"
-        note="SectionLabel has no variants. It is one look: 10px, semibold, capitals, subtle colour."
-      >
-        <Option
-          name="children"
-          use="The label text. Write it in normal case; capitals are applied."
-        >
+      <OptionTable title="Options" note="Write the text in sentence case.">
+        <Option name="default" use="The label of a block: 13px, medium, muted.">
           <SectionLabel>Active triggers</SectionLabel>
         </Option>
         <Option
+          name='variant="overline"'
+          use="10px capitals. For the account menu in the sidebar, nowhere else."
+        >
+          <SectionLabel variant="overline">Signed in as</SectionLabel>
+        </Option>
+        <Option
           name="sectionLabelVariants()"
-          use="The same look as a class string, for places that cannot use the component, such as a table header."
+          use="The same look as a class string, for places that cannot use the component."
         >
           <Text size="supporting" color="muted">
-            Grid headers and stat card labels use it.
+            Stat card labels use it.
           </Text>
         </Option>
       </OptionTable>
     </div>
   ),
+};
+
+/** A label longer than its panel wraps. */
+export const LongText: Story = {
+  render: () => (
+    <div className="max-w-[12rem]">
+      <SectionLabel>Resource before the delete of the last delivery attempt</SectionLabel>
+    </div>
+  ),
+};
+
+export const Phone: Story = {
+  ...LongText,
+  parameters: {
+    viewport: {
+      options: { phone: { name: 'Phone 375', styles: { width: '375px', height: '812px' } } },
+    },
+  },
+  globals: { viewport: { value: 'phone' } },
 };
