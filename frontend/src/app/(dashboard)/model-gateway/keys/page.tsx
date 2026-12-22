@@ -38,7 +38,7 @@ export default async function KeysPage() {
   if (!statsResult.ok) {
     console.error('[KeysPage] failed to load usage stats:', statsResult.message);
   }
-  const usageStats: TokenUsageStat[] = statsResult.ok ? statsResult.stats : [];
+  const usageStats: TokenUsageStat[] | null = statsResult.ok ? statsResult.stats : null;
 
   return (
     <KeysTab
