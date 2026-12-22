@@ -12,7 +12,8 @@ import {
   Badge,
   Callout,
   Button,
-  DangerZone,
+  Card,
+  CardContent,
   FactList,
   FormField,
   Heading,
@@ -186,6 +187,9 @@ function ConfigureBody({
     if (await cfg.handleSave()) onClose();
   };
   const invalid = sections.find((x) => x.id === cfg.saveErrorSection);
+  // A new model or framework replaces the agent's instances, which drain for a limited time, and
+  // the grant of the old model goes with the save.
+  const stopsRuns = cfg.changes.some((c) => c === 'the model' || c === 'the framework');
   const showFooter = !readOnly && (dirty || cfg.saveSuccess || cfg.saveError !== null);
 
   const guardrailValues: GuardrailValues = {
@@ -447,22 +451,37 @@ function ConfigureBody({
             {/* ── Danger zone ──────────────────────────────────────────────────── */}
             {activeSection.id === 'danger' && (
               <Stack gap="relaxed">
-                <DangerZone
-                  title="Delete this agent"
-                  description="Deregisters the agent, tears down its workload, and terminates all associated runs."
-                  action={
-                    <PermissionHint allowed={agent.canDelete} action="delete this agent">
-                      <Button
-                        variant="destructive"
-                        size="xs"
-                        disabled={!agent.canDelete}
-                        onClick={() => cfg.setDeleteOpen(true)}
-                      >
-                        Delete agent
-                      </Button>
-                    </PermissionHint>
-                  }
-                />
+                <Card>
+                  <CardContent padded>
+                    <Stack
+                      direction={{ base: 'vertical', sm: 'horizontal' }}
+                      justify="between"
+                      gap="cozy"
+                    >
+                      <Stack gap="tight">
+                        <Text size="supporting" weight="emphasis">
+                          Delete this agent
+                        </Text>
+                        <Text size="supporting" color="muted">
+                          Deregisters the agent, tears down its workload, and terminates all
+                          associated runs.
+                        </Text>
+                      </Stack>
+                      <Stack shrink={false} align="start">
+                        <PermissionHint allowed={agent.canDelete} action="delete this agent">
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            disabled={!agent.canDelete}
+                            onClick={() => cfg.setDeleteOpen(true)}
+                          >
+                            Delete agent
+                          </Button>
+                        </PermissionHint>
+                      </Stack>
+                    </Stack>
+                  </CardContent>
+                </Card>
               </Stack>
             )}
           </Wizard.Step>
@@ -493,9 +512,16 @@ function ConfigureBody({
                     </Text>
                   </>
                 ) : (
-                  <Text as="span" size="caption" color="muted" tabular>
-                    {cfg.changes.length} unsaved {cfg.changes.length === 1 ? 'change' : 'changes'}
-                  </Text>
+                  <Stack gap="tight">
+                    <Text as="span" size="caption" color="muted" tabular>
+                      {cfg.changes.length} unsaved {cfg.changes.length === 1 ? 'change' : 'changes'}
+                    </Text>
+                    {stopsRuns && (
+                      <Text size="caption" color="muted">
+                        Saving can stop runs that are in progress.
+                      </Text>
+                    )}
+                  </Stack>
                 )}
               </Stack>
               <Stack direction="horizontal" align="center" gap="snug">

@@ -12,6 +12,7 @@ const agent = {
 };
 let current = agent;
 let dirty = true;
+let changed: string[] = ['the instructions', 'the run budget'];
 let saving = false;
 let saveError: string | null = null;
 let saveErrorSection: string | null = null;
@@ -41,7 +42,7 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
     maxConcurrentRuns: '10',
     loopGuardrails: {},
     isDirty: dirty,
-    changes: dirty ? ['the instructions', 'the run budget'] : [],
+    changes: dirty ? changed : [],
     saveError,
     saveErrorSection,
     saving,
@@ -75,6 +76,7 @@ describe('AgentConfigureModal', () => {
     saving = false;
     saveError = null;
     saveErrorSection = null;
+    changed = ['the instructions', 'the run budget'];
     current = agent;
     handleSave.mockClear();
   });
@@ -143,6 +145,17 @@ describe('AgentConfigureModal', () => {
     renderModal();
     expect(screen.getByText('2 unsaved changes')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+
+  it('warns that saving a new model or framework can stop runs, and only then', () => {
+    const warning = 'Saving can stop runs that are in progress.';
+    const { unmount } = renderModal();
+    expect(screen.queryByText(warning)).toBeNull();
+    unmount();
+    changed = ['the model'];
+    renderModal();
+    expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
+    expect(screen.getByText(warning)).toBeInTheDocument();
   });
 
   it('names the agent in the title', () => {

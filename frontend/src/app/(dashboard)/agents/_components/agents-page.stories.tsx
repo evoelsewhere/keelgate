@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
 import { AgentsShell } from './agents-shell';
@@ -245,13 +245,26 @@ export const HundredFiftyAgents: Story = {
   decorators: withRoutes(scaleRoutes),
 };
 
-/** The builder resumed from a draft at its Skills step, with `bundles` chosen. */
-const skillsStep = (bundles: string[], catalogue = BUNDLE_FIXTURES): Story => ({
+/** A draft filled far enough that every step has something to show. */
+const DRAFT_FIELDS = {
+  name: 'Docs Writer',
+  slug: 'docs-writer',
+  system_prompt: 'Write and review product documentation.',
+  model_id: MODELS_CATALOGUE[0]!.id,
+  bundles: [] as string[],
+};
+
+/** The builder resumed from a draft at `step`, with `fields` over it and `routes` over the usual. */
+const builderStep = (
+  step: number,
+  fields: Record<string, unknown> = {},
+  routes: MockRoutes = {},
+): Story => ({
   ...Default,
   parameters: {
     nextjs: {
       appDirectory: true,
-      navigation: { pathname: '/agents', query: { agent: 'drf_skills' } },
+      navigation: { pathname: '/agents', query: { agent: 'drf_story' } },
     },
   },
   // The dashboard layout mounts the builder beside every page.
@@ -266,39 +279,95 @@ const skillsStep = (bundles: string[], catalogue = BUNDLE_FIXTURES): Story => ({
       'GET /api/agents/types/drafts/:id': {
         data: {
           ...DRAFTS[0],
-          id: 'drf_skills',
-          payload: {
-            name: 'Docs Writer',
-            slug: 'docs-writer',
-            system_prompt: 'Write and review product documentation.',
-            model_id: MODELS_CATALOGUE[0]!.id,
-            bundles,
-            _builder: { step: 2 },
-          },
+          id: 'drf_story',
+          payload: { ...DRAFT_FIELDS, ...fields, _builder: { step } },
         },
       },
       'PATCH /api/agents/types/drafts/:id': ({ body }: MockRequest) => ({
-        data: { ...DRAFTS[0], id: 'drf_skills', ...(body as object) },
+        data: { ...DRAFTS[0], id: 'drf_story', ...(body as object) },
       }),
       'GET /api/models': { data: MODELS_CATALOGUE },
       'GET /api/agents/connectors': { data: CONNECTIONS },
       'GET /api/agents/mcp-tools': { servers: MCP_SERVERS, catalog: MCP_CATALOG },
       'GET /api/agents/environments': { data: ENVIRONMENTS },
-      'GET /api/skills/bundles': { data: catalogue },
+      'GET /api/skills/bundles': { data: BUNDLE_FIXTURES },
+      ...routes,
     }),
   ),
 });
 
+export const BuilderIdentityStep: Story = builderStep(0);
+export const BuilderBehaviourStep: Story = builderStep(1);
+
 /** The builder's Skills step, after Behaviour, with nothing chosen yet. */
-export const BuilderSkillsStep: Story = skillsStep([]);
+export const BuilderSkillsStep: Story = builderStep(2);
 
 /** Two chosen bundles that share a skill: the summary counts it once. */
-export const BuilderSkillsStepChosen: Story = skillsStep([
-  'engineering-basics',
-  'office-documents',
-]);
+export const BuilderSkillsStepChosen: Story = builderStep(2, {
+  bundles: ['engineering-basics', 'office-documents'],
+});
 
-export const BuilderSkillsStepNoBundles: Story = skillsStep([], []);
+export const BuilderSkillsStepNoBundles: Story = builderStep(
+  2,
+  {},
+  { 'GET /api/skills/bundles': { data: [] } },
+);
+
+export const BuilderToolsStep: Story = builderStep(3);
+export const BuilderGuardrailsStep: Story = builderStep(4);
+
+export const BuilderReviewStep: Story = builderStep(5, {
+  mcp_tools: MCP_CATALOG.slice(0, 3).map((t) => t.scope),
+  connectivity: { mode: 'whitelist', hosts: ['api.github.com', 'docs.example.com'] },
+});
+
+/** The models could not be read. */
+export const BuilderCatalogueFailed: Story = builderStep(
+  1,
+  {},
+  {
+    'GET /api/models': () =>
+      new Response(JSON.stringify({ message: 'The inference gateway did not answer.' }), {
+        status: 500,
+      }),
+  },
+);
+
+/** Presses Create agent on the review. */
+const create: NonNullable<Story['play']> = async ({ canvasElement }) => {
+  const body = within(canvasElement.ownerDocument.body);
+  const button = await body.findByRole('button', { name: 'Create agent' });
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+};
+
+/** The server refuses the new agent: the review stays, with the reason. */
+export const BuilderSubmitFailed: Story = {
+  ...builderStep(
+    5,
+    {},
+    {
+      'POST /api/agents/types': () =>
+        new Response(JSON.stringify({ message: 'An agent with this slug already exists.' }), {
+          status: 409,
+        }),
+    },
+  ),
+  play: create,
+};
+
+export const BuilderCreated: Story = {
+  ...builderStep(
+    5,
+    {},
+    {
+      'POST /api/agents/types': { data: AGENT_TYPES[0] },
+      'DELETE /api/agents/types/drafts/:id': new Response(null, { status: 204 }),
+      'GET /api/agents/types/:id': { data: AGENT_TYPES[0] },
+    },
+  ),
+  play: create,
+};
 
 /** The Agents page at a phone width. */
 export const DefaultPhone: Story = {

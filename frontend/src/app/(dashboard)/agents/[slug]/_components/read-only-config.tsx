@@ -10,7 +10,13 @@ import type { Fact } from '@keelgate/hades';
 import { EffectiveAccessPanel } from '@keelgate/components';
 import { FRAMEWORK_LABELS } from '../../_components/motif/framework-cards';
 import { ACTS_AS } from '../../_components/motif/identity-mode-cards';
-import { connectionWords, loopWords, networkWords } from '../../_lib/config-words';
+import {
+  budgetWords,
+  connectionWords,
+  loopWords,
+  networkWords,
+  runBudgetWords,
+} from '../../_lib/config-words';
 import type { AgentTypeRow } from '../../_types';
 import type { useAgentConfiguration } from '../_hooks/use-agent-configuration';
 
@@ -132,14 +138,8 @@ export function ReadOnlyConfig({
   return (
     <FactList
       facts={[
-        {
-          label: 'Agent budget',
-          value: cfg.budgetLimitUSD ? `$${cfg.budgetLimitUSD} / ${cfg.budgetCadence}` : 'No cap',
-        },
-        {
-          label: 'Run budget',
-          value: cfg.budgetPerRunUSD ? `$${cfg.budgetPerRunUSD} per run` : 'No cap',
-        },
+        { label: 'Agent budget', value: budgetWords(cfg.budgetLimitUSD, cfg.budgetCadence) },
+        { label: 'Run budget', value: runBudgetWords(cfg.budgetPerRunUSD) },
         { label: 'Capacity', value: `${cfg.maxConcurrentRuns} runs at once` },
         {
           label: 'Repeated calls',

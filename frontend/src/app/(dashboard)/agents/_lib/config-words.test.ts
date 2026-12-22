@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { connectionWords, loopWords, networkWords } from './config-words';
+import {
+  budgetWords,
+  connectionWords,
+  loopWords,
+  networkWords,
+  runBudgetWords,
+  toolWords,
+} from './config-words';
 
 describe('configuration in words', () => {
   it('names the hosts only where they are a list the agent is held to', () => {
@@ -9,6 +16,20 @@ describe('configuration in words', () => {
       'a.example.com, b.example.com',
     );
     expect(networkWords('whitelist', '')).toBe('No hosts listed');
+  });
+
+  it('counts the tools and the servers they are on', () => {
+    expect(toolWords([])).toBe('None');
+    expect(toolWords(['mcp:github:issues.get:use'])).toBe('1 tool on 1 server');
+    expect(toolWords(['mcp:github:a:use', 'mcp:slack:b:use'])).toBe('2 tools on 2 servers');
+  });
+
+  it('names a budget by what it caps', () => {
+    expect(budgetWords('150', 'monthly')).toBe('$150 per month');
+    expect(budgetWords('20', 'weekly')).toBe('$20 per week');
+    expect(budgetWords('', 'monthly')).toBe('No cap');
+    expect(runBudgetWords('4')).toBe('$4 per run');
+    expect(runBudgetWords('')).toBe('No cap');
   });
 
   it('says what a connection is limited to', () => {

@@ -1,6 +1,23 @@
 // An agent's configuration in words, where it is stated rather than edited.
 
 import type { Connector, ConnectivityMode } from '@keelgate/shared/api';
+import { plural } from '@keelgate/utils';
+
+/** "3 tools on 1 server", from the granted `mcp:<server>:<tool>:use` scopes. */
+export function toolWords(scopes: string[]): string {
+  if (scopes.length === 0) return 'None';
+  const servers = new Set(scopes.map((s) => s.split(':')[1])).size;
+  return `${plural(scopes.length, 'tool', 'tools')} on ${plural(servers, 'server', 'servers')}`;
+}
+
+/** The agent's budget; an empty amount is no budget. */
+export function budgetWords(usd: string, cadence: string): string {
+  return usd ? `$${usd} per ${cadence === 'weekly' ? 'week' : 'month'}` : 'No cap';
+}
+
+export function runBudgetWords(usd: string): string {
+  return usd ? `$${usd} per run` : 'No cap';
+}
 
 /** The hosts an agent may reach directly; `hosts` is one per line, as the form holds them. */
 export function networkWords(mode: ConnectivityMode, hosts: string): string {
