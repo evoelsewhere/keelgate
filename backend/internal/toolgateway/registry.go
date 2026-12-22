@@ -11,6 +11,7 @@ package toolgateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,9 @@ import (
 
 // registryReloadDebounce coalesces a burst of fsnotify events into one reload.
 const registryReloadDebounce = 200 * time.Millisecond
+
+// errEmptyRegistry is a registry file with nothing in it, which is no list.
+var errEmptyRegistry = errors.New("the MCP server registry file is empty")
 
 // Registry is the in-memory, hot-reloadable view of servers.json.
 type Registry struct {
@@ -189,13 +193,20 @@ func (r *Registry) Watch(ctx context.Context) {
 }
 
 // reload re-reads servers.json and swaps in the new set under a write lock, then
-// fires the OnReload hook. A read error keeps the current set, so a malformed
-// file never blanks the registry.
+// fires the OnReload hook. A read error keeps the current set, so a malformed or
+// empty file never blanks the registry, and neither does a file that is gone
+// after a list was read: an empty set takes a written [].
 func (r *Registry) reload(ctx context.Context) {
 	servers, found, err := r.load(ctx)
 	if err != nil {
 		r.logger.Error(ctx, "MCP server registry reload failed — keeping current servers",
 			logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+
+	if !found && r.Loaded() {
+		r.logger.Warn(ctx, "MCP server registry file is gone — keeping current servers",
+			logging.Field{Key: "path", Value: r.path})
 		return
 	}
 
@@ -227,6 +238,7 @@ func (r *Registry) load(ctx context.Context) ([]Server, bool, error) {
 // loadServers reads and parses servers.json. The bool reports whether the file
 // was found and read, distinct from "parsed to zero servers". An empty path or
 // absent file yields (nil, false, nil): not an error, but the prune-guard holds.
+// An empty file is an error: keelgate apply writes [] for no servers.
 func loadServers(ctx context.Context, path string, logger logging.Logger) ([]Server, bool, error) {
 	if path == "" {
 		logger.Warn(ctx, "MCP server registry path is empty — no servers will be introspected")
@@ -245,7 +257,7 @@ func loadServers(ctx context.Context, path string, logger logging.Logger) ([]Ser
 
 	trimmed := strings.TrimSpace(string(data))
 	if trimmed == "" {
-		return nil, true, nil
+		return nil, false, errEmptyRegistry
 	}
 
 	var servers []Server
