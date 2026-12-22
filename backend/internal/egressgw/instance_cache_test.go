@@ -325,3 +325,57 @@ func TestWatchInstanceChanges_StopsWhenContextEnds(t *testing.T) {
 		t.Fatal("the watcher did not stop")
 	}
 }
+
+// heldLookup holds its first answer until release is closed. That answer is the
+// container that had the address before it changed hands.
+type heldLookup struct {
+	entered, release chan struct{}
+	calls            atomic.Int32
+}
+
+func (h *heldLookup) LookupInstance(context.Context, string, netip.Addr) (agentsclient.Instance, error) {
+	inst := boundInstance(1)
+	if h.calls.Add(1) == 1 {
+		close(h.entered)
+		<-h.release
+		return inst, nil
+	}
+	inst.ID = "c2"
+	return inst, nil
+}
+
+func TestInstanceCache_AnAddressThatChangesHandsDuringALookup(t *testing.T) {
+	lookup := &heldLookup{entered: make(chan struct{}), release: make(chan struct{})}
+	cache := NewInstanceCache(lookup, time.Minute, quietLogger())
+	first := make(chan struct{})
+	go func() {
+		defer close(first)
+		_, _ = cache.Lookup(context.Background(), "acme", testAddr)
+	}()
+	<-lookup.entered
+
+	apply := InstanceChangeHandler(cache, quietLogger())
+	apply(change("removed", "acme", "c1", testAddr.String(), 1))
+	apply(change("bound", "acme", "c2", testAddr.String(), 1))
+
+	// A request of the new container must not join the lookup that is in flight.
+	next := make(chan string, 1)
+	go func() {
+		inst, _ := cache.Lookup(context.Background(), "acme", testAddr)
+		next <- inst.ID
+	}()
+	select {
+	case id := <-next:
+		if id != "c2" {
+			t.Errorf("the request after the change is attributed to %s", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("the request after the change waits for the lookup made before it")
+	}
+
+	close(lookup.release)
+	<-first
+	if inst, err := cache.Lookup(context.Background(), "acme", testAddr); err != nil || inst.ID != "c2" {
+		t.Errorf("after the old lookup answered, requests are attributed to %q (%v)", inst.ID, err)
+	}
+}

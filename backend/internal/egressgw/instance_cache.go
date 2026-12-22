@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/netip"
+	"strconv"
 	"sync"
 	"time"
 
@@ -39,7 +40,9 @@ type cachedInstance struct {
 // queries the controller, so a freshly bound container is usable at once. Only
 // an instance that may call platform services is cached. An unknown or
 // unusable address is asked again every time, so it cannot be remembered as
-// allowed, and concurrent lookups of one address share a single call.
+// allowed, and concurrent lookups of one address share a single call. An answer
+// to a lookup that a change overtook is not stored, and no later request joins
+// that lookup.
 type InstanceCache struct {
 	lookup registryLookup
 	maxAge time.Duration
@@ -47,6 +50,9 @@ type InstanceCache struct {
 
 	mu      sync.Mutex
 	entries map[instanceKey]cachedInstance
+	// changes counts the invalidations. A lookup stores its answer only when
+	// none happened since it started.
+	changes uint64
 	flights singleflight.Group
 
 	now func() time.Time // test seam
@@ -74,13 +80,17 @@ func (c *InstanceCache) Lookup(ctx context.Context, tenant string, addr netip.Ad
 	key := instanceKey{tenant, addr}
 	c.mu.Lock()
 	hit, ok := c.entries[key]
+	changes := c.changes
 	c.mu.Unlock()
 	if ok && c.now().Sub(hit.fetched) < c.maxAge {
 		return hit.inst, nil
 	}
 
 	// The fetch must outlive the request that started it: other requests wait on the same flight.
-	v, err, _ := c.flights.Do(tenant+"/"+addr.String(), func() (any, error) {
+	// The count of changes is in the flight's key, so that a request that follows
+	// a change does not join a lookup made before it.
+	flight := tenant + "/" + addr.String() + "/" + strconv.FormatUint(changes, 10)
+	v, err, _ := c.flights.Do(flight, func() (any, error) {
 		inst, lookupErr := c.lookup.LookupInstance(context.WithoutCancel(ctx), tenant, addr)
 		if lookupErr != nil {
 			c.mu.Lock()
@@ -89,10 +99,11 @@ func (c *InstanceCache) Lookup(ctx context.Context, tenant string, addr netip.Ad
 			return agentsclient.Instance{}, lookupErr
 		}
 		c.mu.Lock()
-		if inst.Usable() {
-			c.entries[key] = cachedInstance{inst: inst, fetched: c.now()}
-		} else {
+		switch {
+		case !inst.Usable():
 			delete(c.entries, key)
+		case c.changes == changes:
+			c.entries[key] = cachedInstance{inst: inst, fetched: c.now()}
 		}
 		c.mu.Unlock()
 		return inst, nil
@@ -108,6 +119,7 @@ func (c *InstanceCache) Lookup(ctx context.Context, tenant string, addr netip.Ad
 func (c *InstanceCache) InvalidateInstance(tenant, instanceID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.changes++
 	for k, e := range c.entries {
 		if k.tenant == tenant && e.inst.ID == instanceID {
 			delete(c.entries, k)
@@ -118,6 +130,7 @@ func (c *InstanceCache) InvalidateInstance(tenant, instanceID string) {
 // InvalidateAddr drops the cached answer for an address.
 func (c *InstanceCache) InvalidateAddr(tenant string, addr netip.Addr) {
 	c.mu.Lock()
+	c.changes++
 	delete(c.entries, instanceKey{tenant, addr})
 	c.mu.Unlock()
 }
@@ -133,6 +146,7 @@ func (c *InstanceCache) Len() int {
 // changes may have been missed.
 func (c *InstanceCache) Flush() {
 	c.mu.Lock()
+	c.changes++
 	clear(c.entries)
 	c.mu.Unlock()
 }
