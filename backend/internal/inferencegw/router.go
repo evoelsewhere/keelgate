@@ -1,9 +1,11 @@
 package inferencegw
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"slices"
@@ -40,8 +42,7 @@ const (
 )
 
 // RouteTarget describes a single provider + model pair resolved by the routing
-// engine. Pricing is attached so the service layer can compute cost attribution
-// without a second cache lookup. ModelFamily and VirtualModelID carry the
+// engine. ModelFamily and VirtualModelID carry the
 // virtual model identity so the service layer can persist them in inference_usage
 // without a second catalog lookup.
 type RouteTarget struct {
@@ -49,7 +50,6 @@ type RouteTarget struct {
 	ModelID        string // canonical provider model ID (e.g. "anthropic.claude-3-5-sonnet-20241022-v2:0")
 	ModelFamily    string // virtual model family (e.g. "anthropic")
 	VirtualModelID string // consumer-facing full ID: "{family}/{name}" (e.g. "anthropic/claude-sonnet-4-6")
-	Pricing        ModelPricing
 }
 
 // RoutingEngine resolves an inference request to an ordered list of provider
@@ -91,9 +91,19 @@ type RoutingEngine struct {
 	// that provider completed without error.
 	onDiscovered DiscoveredFunc
 
+	// prices is the price a route is billed at now, for the lowest_cost
+	// strategy. Set before the engine serves.
+	prices func(ProviderName, string) (ModelPricing, bool)
+
 	// onCatalogUpdate is called after every successful LoadVirtualCatalog.
 	// Wired in main.go to re-register scope vocabulary with the policy service.
 	onCatalogUpdate atomic.Pointer[func([]CatalogScope)]
+}
+
+// SetPriceLookup gives the lowest_cost strategy the current prices. Call it
+// before the engine serves.
+func (r *RoutingEngine) SetPriceLookup(lookup func(ProviderName, string) (ModelPricing, bool)) {
+	r.prices = lookup
 }
 
 // SetCatalogUpdateHook registers a function to be called after every successful
@@ -207,7 +217,7 @@ func (r *RoutingEngine) RouteRequest(
 		return nil, "", fmt.Errorf("%w: model %q not found in catalog", ErrInvalidRequest, req.Model)
 	}
 	if !vm.Enabled {
-		return nil, "", fmt.Errorf("%w: model %q is disabled", ErrInvalidRequest, req.Model)
+		return nil, "", &unroutableModelError{model: req.Model, why: "is disabled", cause: ErrInvalidRequest}
 	}
 
 	targets, strategy, err := r.targetsForVirtualModel(vm, snap)
@@ -225,7 +235,13 @@ func (r *RoutingEngine) targetsForVirtualModel(
 ) ([]RouteTarget, RoutingStrategy, error) {
 	enabled := r.enabledRoutes(vm, snap)
 	if len(enabled) == 0 {
-		return nil, "", fmt.Errorf("%w: no enabled routes for model %q", ErrNoProvidersEnabled, vm.FullID())
+		// A route that is enabled and has no loaded provider is the gateway's fault.
+		if slices.ContainsFunc(vm.Routes, func(route VirtualModelRoute) bool {
+			return route.Enabled && !snap.isRouteDisabled(route.Provider, route.ModelID)
+		}) {
+			return nil, "", fmt.Errorf("%w: no provider of model %q is loaded", ErrNoProvidersEnabled, vm.FullID())
+		}
+		return nil, "", &unroutableModelError{model: vm.FullID(), why: "has no enabled route", cause: ErrNoProvidersEnabled}
 	}
 
 	// The switch only determines ordering; family propagation happens once below.
@@ -242,10 +258,9 @@ func (r *RoutingEngine) targetsForVirtualModel(
 		strategy = StrategyWeighted
 
 	case VirtualStrategyLowestCost:
-		// SliceStable preserves the configured priority order as a tiebreaker
-		// when two routes have equal unit costs.
-		sort.SliceStable(enabled, func(i, j int) bool {
-			return enabled[i].unitCost() < enabled[j].unitCost()
+		// Stable, so that the priority order breaks a tie.
+		slices.SortStableFunc(enabled, func(a, b VirtualModelRoute) int {
+			return cmp.Compare(r.unitCost(a), r.unitCost(b))
 		})
 		ordered = enabled
 		strategy = StrategyLowestCost
@@ -255,6 +270,17 @@ func (r *RoutingEngine) targetsForVirtualModel(
 	}
 
 	return routesToTargets(ordered, vm.Family, vm.FullID()), strategy, nil
+}
+
+// unitCost is a route's current input plus output price per million tokens. A
+// route with no known price costs more than any priced one.
+func (r *RoutingEngine) unitCost(route VirtualModelRoute) float64 {
+	if r.prices != nil {
+		if p, ok := r.prices(route.Provider, route.ModelID); ok {
+			return p.InputCostPerMillion + p.OutputCostPerMillion
+		}
+	}
+	return math.Inf(1)
 }
 
 // enabledRoutes returns the routes for vm that are individually enabled and
@@ -330,7 +356,6 @@ func routesToTargets(routes []VirtualModelRoute, family, virtualModelID string) 
 			ModelID:        r.ModelID,
 			ModelFamily:    family,
 			VirtualModelID: virtualModelID,
-			Pricing:        r.pricing(),
 		}
 	}
 	return targets
@@ -499,6 +524,18 @@ func (r *RoutingEngine) publishDiscovery(ctx context.Context, sweep uint64, set 
 		r.onDiscovered(ctx, provider, ms)
 	}
 }
+
+// unroutableModelError is a model the catalog holds that no call can reach
+// because of how an admin configured it: the client's to fix, not a gateway
+// fault.
+type unroutableModelError struct {
+	model, why string
+	cause      error
+}
+
+func (e *unroutableModelError) Error() string { return fmt.Sprintf("model %q %s", e.model, e.why) }
+
+func (e *unroutableModelError) Unwrap() error { return e.cause }
 
 // errRouteCapability marks a target the gateway refused because discovery
 // described its model for another route.

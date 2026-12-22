@@ -3,6 +3,7 @@ package inferencegw
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
@@ -149,22 +150,26 @@ func TestRouteRequest_PriorityStrategy_OrderByPriority(t *testing.T) {
 	}
 }
 
-func TestRouteRequest_LowestCostStrategy_SortsByCost(t *testing.T) {
+// The strategy orders the routes by their current prices. A route with no known
+// price comes last, and the priority breaks a tie.
+func TestRouteRequest_LowestCostStrategy_SortsByCurrentPrice(t *testing.T) {
 	t.Parallel()
-	vms := []VirtualModel{
-		{
-			Family: "google", Name: "gemini-flash",
-			Strategy: VirtualStrategyLowestCost, Enabled: true,
-			Routes: []VirtualModelRoute{
-				{ID: "r1", Provider: ProviderBedrock, ModelID: "expensive", Priority: 1,
-					InputCostPer1M: 10.0, OutputCostPer1M: 10.0, Enabled: true},
-				{ID: "r2", Provider: ProviderVertexAI, ModelID: "cheap", Priority: 2,
-					InputCostPer1M: 1.0, OutputCostPer1M: 1.0, Enabled: true},
-			},
-		},
+	route := func(id, model string, priority int) VirtualModelRoute {
+		return VirtualModelRoute{ID: id, Provider: ProviderBedrock, ModelID: model, Priority: priority, Enabled: true}
 	}
+	vms := []VirtualModel{{
+		Family: "google", Name: "gemini-flash", Strategy: VirtualStrategyLowestCost, Enabled: true,
+		Routes: []VirtualModelRoute{
+			route("r1", "unpriced", 1), route("r2", "expensive", 2), route("r3", "cheap", 3), route("r4", "also-cheap", 4),
+		},
+	}}
 	r := NewRoutingEngine(dualConnectors(), nil, nil)
+	r.SetPriceLookup(func(_ ProviderName, model string) (ModelPricing, bool) {
+		cost, ok := map[string]float64{"expensive": 10, "cheap": 1, "also-cheap": 1}[model]
+		return ModelPricing{InputCostPerMillion: cost, OutputCostPerMillion: cost}, ok
+	})
 	r.LoadVirtualCatalog(newTestSnap(vms, nil))
+
 	targets, strategy, err := r.RouteRequest(context.Background(), ChatCompletionRequest{Model: "google/gemini-flash"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -172,11 +177,12 @@ func TestRouteRequest_LowestCostStrategy_SortsByCost(t *testing.T) {
 	if strategy != StrategyLowestCost {
 		t.Errorf("strategy = %q, want lowest_cost", strategy)
 	}
-	if len(targets) != 2 {
-		t.Fatalf("len(targets) = %d, want 2", len(targets))
+	got := make([]string, len(targets))
+	for i, target := range targets {
+		got[i] = target.ModelID
 	}
-	if targets[0].ModelID != "cheap" {
-		t.Errorf("first target = %q, want cheap (lowest cost route first)", targets[0].ModelID)
+	if want := []string{"cheap", "also-cheap", "expensive", "unpriced"}; !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
 	}
 }
 

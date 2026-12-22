@@ -283,3 +283,9 @@ No data migration is required — no quota data has been written in production.
 **Why pre-compute `effective_limit_usd` in the bundle compiler rather than in Rego?** OPA is an evaluation engine, not a calculation engine. Pre-computing MAX at compile time keeps the Rego rule trivially simple (`current_spend >= effective_limit`) and ensures the enforcement hot path is a single comparison. It also means the `categories` array is available for Redis key construction in the inference gateway without requiring a separate API call to the policy service.
 
 **Why sum all per-category counters at enforcement time rather than maintain a single aggregate counter?** A single aggregate counter loses per-category attribution permanently. The cost of summing N counters (where N is the number of applicable role + grant budget categories, typically 1–3) at enforcement time is negligible compared to the value of retaining per-source spend data for reporting and alerting. The `categories` array in `data.budgets` provides the key templates; the gateway iterates over them in a single Redis MGET.
+
+---
+
+## Amendment 1 (2026-12-22): Attribution counters and the enforced counters live differently
+
+The 35 day TTL of [Redis Key Shape](#redis-key-shape) applies to the per-category attribution counters only. The usage log does not hold categories, so they cannot be filled again. The counters that budgets are checked against live 10 minutes and are filled from the log: see the amendment to [hierarchical budget enforcement](2026-06-10-hierarchical-budget-enforcement.md).

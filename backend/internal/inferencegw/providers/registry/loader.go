@@ -51,6 +51,9 @@ type Registry struct {
 	maxDecisionTimeout time.Duration
 	poll               time.Duration
 	changed            chan struct{}
+	// loaded is the fingerprint of the last load that worked. Load sets it,
+	// first at startup and then from Run.
+	loaded string
 }
 
 // New returns a Registry reading providers from store and credentials from
@@ -72,14 +75,16 @@ func (r *Registry) Changed() {
 }
 
 // Load builds a connector for every provider and records each outcome on its
-// status. A provider that fails to build is described without a connector.
-func (r *Registry) Load(ctx context.Context) (map[inferencegw.ProviderName]inferencegw.ProviderConnector, []inferencegw.ProviderInfo) {
+// status. A provider that fails to build is described without a connector. An
+// error means the providers could not be read, and the caller keeps what it has.
+func (r *Registry) Load(ctx context.Context) (map[inferencegw.ProviderName]inferencegw.ProviderConnector, []inferencegw.ProviderInfo, error) {
 	connectors := map[inferencegw.ProviderName]inferencegw.ProviderConnector{}
 	var infos []inferencegw.ProviderInfo
+	// Taken before the read, so that a change made during it is loaded again.
+	version := r.fingerprint(ctx)
 	stored, err := r.store.List(ctx)
 	if err != nil {
-		r.logger.Error(ctx, "list inference providers", logging.Field{Key: "error", Value: err.Error()})
-		return connectors, nil
+		return connectors, nil, fmt.Errorf("list inference providers: %w", err)
 	}
 	for i := range stored {
 		p := &stored[i].Provider
@@ -90,13 +95,16 @@ func (r *Registry) Load(ctx context.Context) (map[inferencegw.ProviderName]infer
 		}
 		r.writeStatus(ctx, &stored[i], buildErr)
 	}
-	return connectors, infos
+	if version != unreadVersion {
+		r.loaded = version
+	}
+	return connectors, infos, nil
 }
 
 // Run reloads the providers into sink when the Applier signals a change, when
-// another replica or a credential file changes, until ctx ends.
+// another replica or a credential file changes, until ctx ends. A load that
+// fails leaves sink as it was, and the next poll repeats it.
 func (r *Registry) Run(ctx context.Context, sink providerSink) error {
-	seen := r.fingerprint(ctx)
 	tick := time.NewTicker(r.poll)
 	defer tick.Stop()
 	cancelDiscovery := func() {}
@@ -107,8 +115,7 @@ func (r *Registry) Run(ctx context.Context, sink providerSink) error {
 			return nil
 		case <-r.changed:
 		case <-tick.C:
-			now := r.fingerprint(ctx)
-			if now == seen {
+			if r.fingerprint(ctx) == r.loaded {
 				continue
 			}
 		}
@@ -117,8 +124,11 @@ func (r *Registry) Run(ctx context.Context, sink providerSink) error {
 		case <-r.changed:
 		default:
 		}
-		seen = r.fingerprint(ctx)
-		connectors, infos := r.Load(ctx)
+		connectors, infos, err := r.Load(ctx)
+		if err != nil {
+			r.logger.Error(ctx, "inference providers not reloaded", logging.Field{Key: "error", Value: err.Error()})
+			continue
+		}
 		sink.SetProviders(connectors, infos)
 		r.logger.Info(ctx, "inference providers loaded", logging.Field{Key: "providers", Value: len(connectors)})
 		// A newer set supersedes the previous discovery; the sink also drops
@@ -134,13 +144,16 @@ func (r *Registry) Run(ctx context.Context, sink providerSink) error {
 	}
 }
 
+// unreadVersion is the fingerprint of a store that did not answer.
+const unreadVersion = "error"
+
 // fingerprint identifies the providers and the credential files: the store's
 // version and the names, sizes and modification times of the files.
 func (r *Registry) fingerprint(ctx context.Context) string {
 	version, err := r.store.Version(ctx)
 	if err != nil {
 		r.logger.Warn(ctx, "read the inference provider version", logging.Field{Key: "error", Value: err.Error()})
-		return "error"
+		return unreadVersion
 	}
 	var b strings.Builder
 	b.WriteString(version)

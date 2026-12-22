@@ -2,8 +2,11 @@ package inferencegw
 
 import (
 	"context"
+	"io"
 	"testing"
 	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
 type snapshotCatalogRepository struct {
@@ -21,7 +24,7 @@ func TestScopeRegistrationRefreshesStaleReplicaWithoutRepublishing(t *testing.T)
 	updated := make(chan struct{}, 1)
 	router.SetCatalogUpdateHook(func([]CatalogScope) { updated <- struct{}{} })
 	model := VirtualModel{Family: "colony-claude", Name: "claude-opus-5-5", Enabled: true}
-	store := NewCatalogStore(snapshotCatalogRepository{snapshot: newTestSnap([]VirtualModel{model}, nil)}, router)
+	store := NewCatalogStore(snapshotCatalogRepository{snapshot: newTestSnap([]VirtualModel{model}, nil)}, router, logging.NewLoggerWithOutput(io.Discard))
 
 	if err := store.SyncForScopeRegistration(t.Context()); err != nil {
 		t.Fatalf("sync catalog: %v", err)

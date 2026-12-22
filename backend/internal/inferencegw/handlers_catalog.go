@@ -131,14 +131,12 @@ type virtualModelJSON struct {
 }
 
 type routeJSON struct {
-	ID              string  `json:"id"`
-	Provider        string  `json:"provider"`
-	ModelID         string  `json:"model_id"`
-	Priority        int     `json:"priority"`
-	Weight          int     `json:"weight"`
-	InputCostPer1M  float64 `json:"input_cost_per_1m"`
-	OutputCostPer1M float64 `json:"output_cost_per_1m"`
-	Enabled         bool    `json:"enabled"`
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	ModelID  string `json:"model_id"`
+	Priority int    `json:"priority"`
+	Weight   int    `json:"weight"`
+	Enabled  bool   `json:"enabled"`
 }
 
 // virtualModelRequest is the shared request body for create and update operations.
@@ -620,14 +618,12 @@ func toVirtualModelJSON(vm VirtualModel, pricingIdx *pricingIndex[*pricingEntryJ
 	routes := make([]routeJSON, len(vm.Routes))
 	for i, r := range vm.Routes {
 		routes[i] = routeJSON{
-			ID:              r.ID,
-			Provider:        string(r.Provider),
-			ModelID:         r.ModelID,
-			Priority:        r.Priority,
-			Weight:          r.Weight,
-			InputCostPer1M:  r.InputCostPer1M,
-			OutputCostPer1M: r.OutputCostPer1M,
-			Enabled:         r.Enabled,
+			ID:       r.ID,
+			Provider: string(r.Provider),
+			ModelID:  r.ModelID,
+			Priority: r.Priority,
+			Weight:   r.Weight,
+			Enabled:  r.Enabled,
 		}
 	}
 	return virtualModelJSON{

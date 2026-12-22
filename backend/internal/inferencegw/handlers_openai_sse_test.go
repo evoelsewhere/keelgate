@@ -2,9 +2,15 @@ package inferencegw
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	openai "github.com/openai/openai-go/v3"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
 // The SSE serializer builds its own usage shape, so a field the converter
@@ -64,5 +70,87 @@ func TestMarshalStreamChunk_OmitsEmptyDetails(t *testing.T) {
 	usage, _ := got["usage"].(map[string]any)
 	if _, present := usage["prompt_tokens_details"]; present {
 		t.Errorf("expected no prompt_tokens_details without cache reads: %s", data)
+	}
+}
+
+// streamedChat posts a streaming chat request to the handler over a provider
+// that sends chunks, and returns the data of each event.
+func streamedChat(t *testing.T, request string, chunks ...string) []string {
+	t.Helper()
+	connector := &scriptedConnector{}
+	for _, raw := range chunks {
+		connector.chat = append(connector.chat, chatChunk(t, raw))
+	}
+	c := &Controller{svc: newAccountingFixture(connector).svc, logger: logging.NewLoggerWithOutput(io.Discard)}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/chat/completions", strings.NewReader(request)).WithContext(ctxWithClaims(t))
+
+	c.handleChatCompletions(w, req)
+
+	var events []string
+	for line := range strings.SplitSeq(w.Body.String(), "\n") {
+		if data, ok := strings.CutPrefix(line, "data: "); ok {
+			events = append(events, data)
+		}
+	}
+	return events
+}
+
+const (
+	answerChunk = `{"id":"1","choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}`
+	usageChunk  = `{"id":"1","choices":[],"usage":{"prompt_tokens":3,"completion_tokens":4,"total_tokens":7}}`
+)
+
+func TestChatStream_UsageOnlyWhenTheClientAskedForIt(t *testing.T) {
+	events := streamedChat(t, `{"model":"a/m","stream":true,"messages":[]}`, answerChunk, usageChunk)
+
+	if len(events) != 2 || events[1] != "[DONE]" {
+		t.Fatalf("events = %v, want the answer and [DONE]", events)
+	}
+	if strings.Contains(events[0], "usage") || strings.Contains(events[0], `"choices":[]`) {
+		t.Errorf("chunk = %s, want choices and no usage", events[0])
+	}
+
+	events = streamedChat(t, `{"model":"a/m","stream":true,"stream_options":{"include_usage":true},"messages":[]}`, answerChunk, usageChunk)
+
+	if len(events) != 3 || !strings.Contains(events[1], `"total_tokens":7`) || events[2] != "[DONE]" {
+		t.Errorf("events = %v, want the usage chunk before [DONE]", events)
+	}
+}
+
+func TestChatStream_PassesOnRefusalReasoningAndLogprobs(t *testing.T) {
+	events := streamedChat(t, `{"model":"a/m","stream":true,"messages":[]}`,
+		`{"id":"1","choices":[{"index":0,"delta":{"reasoning_content":"because"}}]}`,
+		`{"id":"1","choices":[{"index":0,"delta":{"reasoning":"so"}}]}`,
+		`{"id":"1","choices":[{"index":0,"delta":{"refusal":"I cannot help."},"logprobs":{"content":[{"token":"I","logprob":-0.5,"bytes":[73],"top_logprobs":[]}],"refusal":null},"finish_reason":"stop"}]}`,
+	)
+
+	all := strings.Join(events, "\n")
+	for _, want := range []string{`"reasoning_content":"because"`, `"reasoning":"so"`, `"refusal":"I cannot help."`, `"logprob":-0.5`} {
+		if !strings.Contains(all, want) {
+			t.Errorf("the stream lacks %s:\n%s", want, all)
+		}
+	}
+	if strings.Contains(events[0], "logprobs") || strings.Contains(events[0], "refusal") {
+		t.Errorf("chunk = %s, want no empty fields", events[0])
+	}
+}
+
+func TestChatStream_AsksForUsageAndKeepsTheClientsStreamOptions(t *testing.T) {
+	connector := &scriptedConnector{chat: []OpenAIStreamResult{chatChunk(t, answerChunk)}}
+
+	chunks, err := newAccountingFixture(connector).svc.ChatCompletionStream(ctxWithClaims(t), openai.ChatCompletionNewParams{
+		Model:         "a/m",
+		StreamOptions: openai.ChatCompletionStreamOptionsParam{IncludeObfuscation: openai.Bool(false)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range chunks {
+	}
+
+	got := connector.sentChat.StreamOptions
+	if !got.IncludeUsage.Value || !got.IncludeObfuscation.Valid() || got.IncludeObfuscation.Value {
+		t.Errorf("stream_options sent = %+v, want include_usage with the client's include_obfuscation", got)
 	}
 }

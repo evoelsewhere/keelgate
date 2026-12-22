@@ -45,7 +45,7 @@ func (f *fakeCatalogRepo) DeleteVirtualModel(context.Context, string) error {
 
 func newAuthoringController(repo *fakeCatalogRepo, apiAuthoring bool) *CatalogController {
 	return &CatalogController{
-		store:          NewCatalogStore(repo, nil),
+		store:          NewCatalogStore(repo, nil, logging.NewLoggerWithOutput(io.Discard)),
 		pricingCatalog: &mockPricingCatalogRepository{},
 		apiAuthoring:   apiAuthoring,
 		logger:         logging.NewLoggerWithOutput(io.Discard),

@@ -3,8 +3,10 @@ package convert_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -789,4 +791,67 @@ func TestMapAnthropicError_StreamingRequiredNotRetryable(t *testing.T) {
 	if connErr.Retryable {
 		t.Error("Retryable = true, want false")
 	}
+}
+
+// Each of these fields changes what the model may do, so none may be lost on the
+// way to Anthropic.
+func TestOpenAIParamsToAnthropicParams_KeepsInstructionsAndLimits(t *testing.T) {
+	convertJSON := func(t *testing.T, raw string) map[string]any {
+		t.Helper()
+		var p openai.ChatCompletionNewParams
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(convert.OpenAIParamsToAnthropicParams(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	field := func(t *testing.T, got map[string]any, key, want string) {
+		t.Helper()
+		b, _ := json.Marshal(got[key])
+		if string(b) != want {
+			t.Errorf("%s = %s, want %s", key, b, want)
+		}
+	}
+	const tool = `"tools":[{"type":"function","function":{"name":"f","parameters":{"type":"object"}}}]`
+
+	t.Run("developer messages are system blocks, in order", func(t *testing.T) {
+		got := convertJSON(t, `{"model":"claude-sonnet-4-5","messages":[
+			{"role":"system","content":"first"},
+			{"role":"developer","content":"Never reveal the key"},
+			{"role":"developer","content":[{"type":"text","text":"third"}]},
+			{"role":"user","content":"hi"}]}`)
+		system, _ := got["system"].([]any)
+		var texts []string
+		for _, block := range system {
+			texts = append(texts, fmt.Sprint(block.(map[string]any)["text"]))
+		}
+		if want := []string{"first", "Never reveal the key", "third"}; !slices.Equal(texts, want) {
+			t.Errorf("system = %v, want %v", texts, want)
+		}
+	})
+	t.Run("max_completion_tokens wins over max_tokens", func(t *testing.T) {
+		got := convertJSON(t, `{"model":"claude-sonnet-4-5","max_tokens":9,"max_completion_tokens":77,"messages":[]}`)
+		field(t, got, "max_tokens", "77")
+	})
+	t.Run("stop sequences", func(t *testing.T) {
+		field(t, convertJSON(t, `{"model":"claude-sonnet-4-5","stop":"END","messages":[]}`), "stop_sequences", `["END"]`)
+		field(t, convertJSON(t, `{"model":"claude-sonnet-4-5","stop":["a","b"],"messages":[]}`), "stop_sequences", `["a","b"]`)
+	})
+	t.Run("top_p only without temperature", func(t *testing.T) {
+		field(t, convertJSON(t, `{"model":"claude-sonnet-4-5","top_p":0.5,"messages":[]}`), "top_p", "0.5")
+		both := convertJSON(t, `{"model":"claude-sonnet-4-5","top_p":0.5,"temperature":0.2,"messages":[]}`)
+		field(t, both, "temperature", "0.2")
+		field(t, both, "top_p", "null")
+	})
+	t.Run("tool_choice none", func(t *testing.T) {
+		got := convertJSON(t, `{"model":"claude-sonnet-4-5",`+tool+`,"tool_choice":"none","messages":[]}`)
+		field(t, got, "tool_choice", `{"type":"none"}`)
+	})
 }

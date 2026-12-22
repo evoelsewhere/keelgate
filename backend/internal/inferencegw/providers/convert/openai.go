@@ -62,16 +62,11 @@ func WrapTranslationError(provider inferencegw.ProviderName, err error) error {
 // Claude models through the Anthropic Messages API (Bedrock, Vertex AI) while
 // maintaining an OpenAI-compatible external interface.
 //
-// max_tokens, when set, is forwarded verbatim. When the client omits it the
-// bridge falls back to the model's documented maximum output (see
+// max_completion_tokens, or else max_tokens, is forwarded verbatim. When the
+// client sets neither the bridge falls back to the model's documented maximum output (see
 // AnthropicModelMaxOutputTokens) rather than imposing an arbitrary cap —
 // silent caps truncate long-form coding-agent output and are hard to diagnose.
 func OpenAIParamsToAnthropicParams(params openai.ChatCompletionNewParams) anthropic.MessageNewParams {
-	maxTokens := params.MaxTokens.Value
-	if !params.MaxTokens.Valid() {
-		maxTokens, _ = AnthropicModelMaxOutputTokens(params.Model)
-	}
-
 	var systemBlocks []anthropic.TextBlockParam
 	messages := make([]anthropic.MessageParam, 0, len(params.Messages))
 
@@ -79,6 +74,10 @@ func OpenAIParamsToAnthropicParams(params openai.ChatCompletionNewParams) anthro
 		switch {
 		case m.OfSystem != nil:
 			text := systemMsgText(m.OfSystem)
+			systemBlocks = append(systemBlocks, anthropic.TextBlockParam{Text: text})
+
+		case m.OfDeveloper != nil:
+			text := developerMsgText(m.OfDeveloper)
 			systemBlocks = append(systemBlocks, anthropic.TextBlockParam{Text: text})
 
 		case m.OfUser != nil:
@@ -99,7 +98,7 @@ func OpenAIParamsToAnthropicParams(params openai.ChatCompletionNewParams) anthro
 
 	p := anthropic.MessageNewParams{
 		Model:     params.Model,
-		MaxTokens: maxTokens,
+		MaxTokens: maxOutputTokens(params),
 		Messages:  messages,
 	}
 	if len(systemBlocks) > 0 {
@@ -107,6 +106,14 @@ func OpenAIParamsToAnthropicParams(params openai.ChatCompletionNewParams) anthro
 	}
 	if params.Temperature.Valid() {
 		p.Temperature = anthropic.Float(params.Temperature.Value)
+	} else if params.TopP.Valid() {
+		// Anthropic refuses a request that sets both.
+		p.TopP = anthropic.Float(params.TopP.Value)
+	}
+	if params.Stop.OfString.Valid() {
+		p.StopSequences = []string{params.Stop.OfString.Value}
+	} else {
+		p.StopSequences = params.Stop.OfStringArray
 	}
 	if len(params.Tools) > 0 {
 		p.Tools = convertTools(params.Tools)
@@ -118,8 +125,32 @@ func OpenAIParamsToAnthropicParams(params openai.ChatCompletionNewParams) anthro
 	return p
 }
 
+// maxOutputTokens is the output limit the client set, or else the model's.
+func maxOutputTokens(params openai.ChatCompletionNewParams) int64 {
+	switch {
+	case params.MaxCompletionTokens.Valid():
+		return params.MaxCompletionTokens.Value
+	case params.MaxTokens.Valid():
+		return params.MaxTokens.Value
+	}
+	limit, _ := AnthropicModelMaxOutputTokens(params.Model)
+	return limit
+}
+
 // systemMsgText extracts the plain-text content from a system message param.
 func systemMsgText(m *openai.ChatCompletionSystemMessageParam) string {
+	if m.Content.OfString.Valid() {
+		return m.Content.OfString.Value
+	}
+	var sb strings.Builder
+	for _, part := range m.Content.OfArrayOfContentParts {
+		sb.WriteString(part.Text)
+	}
+	return sb.String()
+}
+
+// developerMsgText extracts the plain-text content from a developer message param.
+func developerMsgText(m *openai.ChatCompletionDeveloperMessageParam) string {
 	if m.Content.OfString.Valid() {
 		return m.Content.OfString.Value
 	}
@@ -315,7 +346,9 @@ func convertToolChoice(tc openai.ChatCompletionToolChoiceOptionUnionParam) (anth
 				OfAny: &anthropic.ToolChoiceAnyParam{},
 			}, true
 		case "none":
-			return anthropic.ToolChoiceUnionParam{}, false
+			return anthropic.ToolChoiceUnionParam{
+				OfNone: &anthropic.ToolChoiceNoneParam{},
+			}, true
 		}
 	}
 	return anthropic.ToolChoiceUnionParam{}, false

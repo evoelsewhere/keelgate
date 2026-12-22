@@ -1163,4 +1163,32 @@ There is no existing Inference Gateway service to migrate from. Phase 1 is a gre
 
 The Inference Gateway is the "motor cortex" of keelgate's nervous system metaphor — it translates agent intent (an inference request) into coordinated action (a model call) through the platform's unified identity, policy, and observability infrastructure. Every architectural decision in this ADR is made in service of that metaphor: the agent should be aware only of what it wants to do, not of how the infrastructure does it.
 
-**Last Updated:** 2025-07-15
+## Amendment 1 (2026-12-22): Accounting, stream fallback and the chat format
+
+This amendment changes how Decision 4 (streaming) behaves and adds rules that the ADR did not state.
+
+### Every call that reached a provider is recorded and charged
+
+Usage records and spend counters are written on a context detached from the request, with a 10 second limit, so a client that hangs up does not stop them.
+
+A stream that the client leaves, or that fails midway, is recorded as `canceled` or `provider_error` with its cost. The record keeps the counts that the provider reported. A count the provider did not report is estimated at 4 bytes per token: the prompt from the strings of the request, without `data:` URLs and base64 `data` fields, and the output from the text, reasoning and tool arguments received. A stream that showed neither content nor usage is free. The upstream call still ends with the client.
+
+### A stream counts as open after its first event
+
+A connector opens a stream and returns before the provider answers. The gateway waits for the first event inside its retry loop, so a refusal is retried and failed over like any other call. The response headers go out with that event. After it, the stream stays on its provider.
+
+### Retries end with the request
+
+The gateway stops retrying when the client has left. It waits 500 ms before it tries the same target again, and not after the last attempt.
+
+### A failed provider load changes nothing
+
+When the providers cannot be read, the router keeps those it has, and the next poll reads them again. This holds for a failed first load too.
+
+### Chat format
+
+- For Anthropic models, `developer` messages become system blocks, `max_completion_tokens` wins over `max_tokens`, `stop` becomes `stop_sequences`, `tool_choice: none` becomes `none`, and `top_p` is sent only without `temperature`.
+- The gateway asks the provider of a chat stream for usage in every call. The client sees it only when it set `stream_options.include_usage`. Its other stream options are kept.
+- Stream chunks carry `refusal`, `reasoning_content`, `reasoning` and `logprobs`.
+
+**Last Updated:** 2026-12-22 (Amendment 1: accounting, stream fallback and the chat format)

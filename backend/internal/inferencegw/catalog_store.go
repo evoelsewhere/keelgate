@@ -3,8 +3,11 @@ package inferencegw
 import (
 	"context"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
 // CatalogStore is the write-side facade for the virtual model catalog.
@@ -12,24 +15,32 @@ import (
 // (via RoutingEngine.LoadVirtualCatalog) so the routing engine's in-memory state
 // always reflects what is persisted.
 //
-// All mutating methods write to the DB first, then refresh the cache. If the
-// cache refresh fails after a successful write the error is returned, but the
-// write is NOT rolled back — the next successful load (e.g. on next write or
-// server restart) will pick up the persisted state.
+// All mutating methods write to the DB first, then refresh the cache. A write
+// that committed has succeeded: a refresh that fails is logged, and the next
+// load picks the write up, at the latest the periodic scope registration.
 type CatalogStore struct {
 	repo   CatalogRepository
 	router *RoutingEngine
+	logger logging.Logger
+	// reload orders the reading of a snapshot with its storing, so that the last
+	// reload to run holds every committed write.
+	reload sync.Mutex
 }
 
+// catalogReloadTimeout bounds the refresh after a committed write.
+const catalogReloadTimeout = 10 * time.Second
+
 // NewCatalogStore constructs a CatalogStore.
-func NewCatalogStore(repo CatalogRepository, router *RoutingEngine) *CatalogStore {
-	return &CatalogStore{repo: repo, router: router}
+func NewCatalogStore(repo CatalogRepository, router *RoutingEngine, logger logging.Logger) *CatalogStore {
+	return &CatalogStore{repo: repo, router: router, logger: logger}
 }
 
 // Load reads the full catalog from the DB and atomically loads it into the
 // routing engine. Called at startup and can be called manually to force a sync.
 // Returns the number of virtual models loaded.
 func (s *CatalogStore) Load(ctx context.Context) (int, error) {
+	s.reload.Lock()
+	defer s.reload.Unlock()
 	snap, err := s.repo.LoadSnapshot(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("catalog load: %w", err)
@@ -43,6 +54,8 @@ func (s *CatalogStore) Load(ctx context.Context) (int, error) {
 // replica, so the local cache alone is not authoritative for pruning scopes.
 // This load must not fire the catalog hook: that hook starts registration.
 func (s *CatalogStore) SyncForScopeRegistration(ctx context.Context) error {
+	s.reload.Lock()
+	defer s.reload.Unlock()
 	snap, err := s.repo.LoadSnapshot(ctx)
 	if err != nil {
 		return fmt.Errorf("catalog load for scope registration: %w", err)
@@ -58,7 +71,8 @@ func (s *CatalogStore) CreateVirtualModel(ctx context.Context, vm VirtualModel) 
 	if err := s.repo.CreateVirtualModel(ctx, vm); err != nil {
 		return err
 	}
-	return s.refresh(ctx)
+	s.refresh(ctx)
+	return nil
 }
 
 // UpdateVirtualModel replaces a virtual model and refreshes the cache.
@@ -68,7 +82,8 @@ func (s *CatalogStore) UpdateVirtualModel(ctx context.Context, vm VirtualModel) 
 	if err != nil {
 		return VirtualModel{}, err
 	}
-	return updated, s.refresh(ctx)
+	s.refresh(ctx)
+	return updated, nil
 }
 
 // DeleteVirtualModel removes a virtual model and refreshes the cache.
@@ -76,7 +91,8 @@ func (s *CatalogStore) DeleteVirtualModel(ctx context.Context, id string) error 
 	if err := s.repo.DeleteVirtualModel(ctx, id); err != nil {
 		return err
 	}
-	return s.refresh(ctx)
+	s.refresh(ctx)
+	return nil
 }
 
 // UpsertDeclaredVirtualModel projects a VirtualModel resource, returns its
@@ -86,7 +102,8 @@ func (s *CatalogStore) UpsertDeclaredVirtualModel(ctx context.Context, vm Virtua
 	if err != nil || !changed {
 		return id, err
 	}
-	return id, s.refresh(ctx)
+	s.refresh(ctx)
+	return id, nil
 }
 
 // DeleteDeclaredVirtualModel deletes a resource's row and refreshes the cache
@@ -96,7 +113,8 @@ func (s *CatalogStore) DeleteDeclaredVirtualModel(ctx context.Context, resourceN
 	if err != nil || !deleted {
 		return err
 	}
-	return s.refresh(ctx)
+	s.refresh(ctx)
+	return nil
 }
 
 // ListDeclaredVirtualModels returns the resource of every declared row.
@@ -126,7 +144,8 @@ func (s *CatalogStore) SetProviderModelEnabled(
 	if err := s.repo.SetProviderModelEnabled(ctx, provider, modelID, enabled); err != nil {
 		return err
 	}
-	return s.refresh(ctx)
+	s.refresh(ctx)
+	return nil
 }
 
 // ListProviderModelOverrides returns all stored admin overrides.
@@ -150,9 +169,13 @@ func (s *CatalogStore) RefreshProviderModels(ctx context.Context) error {
 
 // ── internal ─────────────────────────────────────────────────────────────────
 
-// refresh reloads the full catalog snapshot into the routing engine.
-// Delegates to Load to avoid duplicating snapshot-assembly logic.
-func (s *CatalogStore) refresh(ctx context.Context) error {
-	_, err := s.Load(ctx)
-	return err
+// refresh reloads the catalog after a committed write. The write stands
+// whatever happens here, so the reload does not depend on the caller staying,
+// and a failure is logged.
+func (s *CatalogStore) refresh(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), catalogReloadTimeout)
+	defer cancel()
+	if _, err := s.Load(ctx); err != nil {
+		s.logger.Error(ctx, "catalog write stored but not loaded", logging.Field{Key: "error", Value: err.Error()})
+	}
 }

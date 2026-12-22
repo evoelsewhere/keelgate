@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -66,14 +67,26 @@ func (s *stubRedisOps) MGet(_ context.Context, keys ...string) *redis.SliceCmd {
 	return cmd
 }
 
-func (s *stubRedisOps) Set(_ context.Context, key string, value any, _ time.Duration) *redis.StatusCmd {
-	cmd := redis.NewStatusCmd(context.Background())
+func (s *stubRedisOps) SetNX(_ context.Context, key string, value any, _ time.Duration) *redis.BoolCmd {
+	cmd := redis.NewBoolCmd(context.Background())
 	s.setKeys = append(s.setKeys, key)
 	s.setValues = append(s.setValues, fmt.Sprintf("%v", value))
 	if s.setErr != nil {
 		cmd.SetErr(s.setErr)
 	} else {
-		cmd.SetVal("OK")
+		cmd.SetVal(true)
+	}
+	return cmd
+}
+
+// Eval is the increment of a canonical counter, on a key the stub treats as present.
+func (s *stubRedisOps) Eval(_ context.Context, _ string, keys []string, _ ...any) *redis.Cmd {
+	cmd := redis.NewCmd(context.Background())
+	s.incrKeys = append(s.incrKeys, keys[0])
+	if s.incrErr != nil {
+		cmd.SetErr(s.incrErr)
+	} else {
+		cmd.SetVal(strconv.FormatFloat(s.incrVal, 'f', -1, 64))
 	}
 	return cmd
 }

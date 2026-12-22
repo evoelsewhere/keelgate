@@ -139,7 +139,11 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	go pricingCache.Start(ctx)
 	prices := inferencegw.NewDiscoveredPrices(pricingCatalogRepo, pricingCache, logger)
 
-	conns, infos := providers.Load(ctx)
+	conns, infos, err := providers.Load(ctx)
+	if err != nil {
+		// The watch below repeats the load until the database answers.
+		logger.Error(ctx, "inference providers not loaded", logging.Field{Key: "error", Value: err.Error()})
+	}
 	router := inferencegw.NewRoutingEngine(conns, infos, prices.Record)
 	go func() {
 		if _, discoverErr := router.ListModels(ctx); discoverErr != nil {
@@ -159,7 +163,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 
 	usageRepo := inferencegw.NewPostgresInferenceUsageRepository(db.Pool())
 	catalogRepo := inferencegw.NewPostgresCatalogRepository(db.Pool())
-	catalog := inferencegw.NewCatalogStore(catalogRepo, router)
+	catalog := inferencegw.NewCatalogStore(catalogRepo, router, logger)
 
 	// Load the virtual model catalog into the routing engine before accepting
 	// traffic. A failure here is non-fatal — the gateway will start with an

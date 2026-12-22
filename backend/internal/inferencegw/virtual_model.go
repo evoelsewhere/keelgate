@@ -64,30 +64,13 @@ func (v VirtualModel) PolicyScope() string {
 
 // VirtualModelRoute is a single provider target within a VirtualModel.
 type VirtualModelRoute struct {
-	ID              string
-	VirtualModelID  string
-	Provider        ProviderName
-	ModelID         string  // canonical provider model ID, no provider/ prefix
-	Priority        int     // 1-based; ascending order is the dispatch order
-	Weight          int     // 0–100; used by weighted strategy; must sum to 100 across routes
-	InputCostPer1M  float64 // USD per 1M input tokens; used by lowest_cost strategy
-	OutputCostPer1M float64 // USD per 1M output tokens
-	Enabled         bool
-}
-
-// unitCost returns a representative cost for sorting: input + output cost per 1M tokens.
-func (r VirtualModelRoute) unitCost() float64 {
-	return r.InputCostPer1M + r.OutputCostPer1M
-}
-
-// pricing converts the route's stored cost data to a ModelPricing for usage attribution.
-func (r VirtualModelRoute) pricing() ModelPricing {
-	return ModelPricing{
-		Provider:             r.Provider,
-		ModelID:              r.ModelID,
-		InputCostPerMillion:  r.InputCostPer1M,
-		OutputCostPerMillion: r.OutputCostPer1M,
-	}
+	ID             string
+	VirtualModelID string
+	Provider       ProviderName
+	ModelID        string // canonical provider model ID, no provider/ prefix
+	Priority       int    // 1-based; ascending order is the dispatch order
+	Weight         int    // 0–100; used by weighted strategy; must sum to 100 across routes
+	Enabled        bool
 }
 
 // ─── ProviderModelOverride ────────────────────────────────────────────────────

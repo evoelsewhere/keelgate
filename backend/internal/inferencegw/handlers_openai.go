@@ -110,6 +110,9 @@ func (c *Controller) handleChatCompletionsStream(
 		return nil
 	}
 
+	// The gateway asks the provider for usage whether or not the client did.
+	includeUsage := params.StreamOptions.IncludeUsage.Value
+
 	for result := range chunks {
 		if result.Err != nil {
 			c.logger.Error(ctx, "chat completion stream error",
@@ -124,8 +127,13 @@ func (c *Controller) handleChatCompletionsStream(
 			})
 			return
 		}
-		if result.Chunk != nil {
-			raw, marshalErr := marshalStreamChunk(result.Chunk)
+		if chunk := result.Chunk; chunk != nil {
+			if !includeUsage {
+				if chunk = withoutUsage(chunk); chunk == nil {
+					continue
+				}
+			}
+			raw, marshalErr := marshalStreamChunk(chunk)
 			if marshalErr != nil {
 				c.logger.Error(ctx, "sse marshal error",
 					logging.Field{Key: "error", Value: marshalErr.Error()},
@@ -149,6 +157,17 @@ func (c *Controller) handleChatCompletionsStream(
 	if canFlush {
 		flusher.Flush()
 	}
+}
+
+// withoutUsage is chunk without its usage, or nil when usage is all it carried.
+func withoutUsage(chunk *openai.ChatCompletionChunk) *openai.ChatCompletionChunk {
+	hasUsage := chunk.JSON.Usage.Valid() || chunk.Usage.PromptTokens != 0 || chunk.Usage.CompletionTokens != 0
+	if hasUsage && len(chunk.Choices) == 0 {
+		return nil
+	}
+	bare := *chunk
+	bare.Usage = openai.CompletionUsage{}
+	return &bare
 }
 
 // ─── GET /models ──────────────────────────────────────────────────────────────
@@ -555,15 +574,21 @@ type sseChunk struct {
 }
 
 type sseChoice struct {
-	Index        int64    `json:"index"`
-	Delta        sseDelta `json:"delta"`
-	FinishReason string   `json:"finish_reason,omitempty"`
+	Index        int64           `json:"index"`
+	Delta        sseDelta        `json:"delta"`
+	Logprobs     json.RawMessage `json:"logprobs,omitempty"`
+	FinishReason string          `json:"finish_reason,omitempty"`
 }
 
 type sseDelta struct {
-	Role      string        `json:"role,omitempty"`
-	Content   string        `json:"content,omitempty"`
-	ToolCalls []sseToolCall `json:"tool_calls,omitempty"`
+	Role    string `json:"role,omitempty"`
+	Content string `json:"content,omitempty"`
+	Refusal string `json:"refusal,omitempty"`
+	// ReasoningContent and Reasoning are the two names OpenAI-compatible
+	// providers give the model's reasoning. openai-go has a field for neither.
+	ReasoningContent string        `json:"reasoning_content,omitempty"`
+	Reasoning        string        `json:"reasoning,omitempty"`
+	ToolCalls        []sseToolCall `json:"tool_calls,omitempty"`
 }
 
 type sseToolCall struct {
@@ -620,7 +645,12 @@ func marshalStreamChunk(c *openai.ChatCompletionChunk) ([]byte, error) {
 			Delta: sseDelta{
 				Role:    ch.Delta.Role,
 				Content: ch.Delta.Content,
+				Refusal: ch.Delta.Refusal,
 			},
+		}
+		choice.Delta.ReasoningContent, choice.Delta.Reasoning = chatReasoning(ch.Delta.JSON.ExtraFields)
+		if raw := ch.JSON.Logprobs.Raw(); raw != "" && raw != "null" {
+			choice.Logprobs = json.RawMessage(raw)
 		}
 		for _, tc := range ch.Delta.ToolCalls {
 			choice.Delta.ToolCalls = append(choice.Delta.ToolCalls, sseToolCall{

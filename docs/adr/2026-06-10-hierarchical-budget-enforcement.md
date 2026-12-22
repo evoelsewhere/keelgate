@@ -167,3 +167,14 @@ No other change was required: `budgetScopesFor` (inference gateway) already reso
 ## Amendment: budgets keyed by principal type (#720)
 
 `data.budgets` is keyed `<TYPE>:<principal_id>` (for example `AGENT:spiffe://…`, `HUMAN:<id>`, `PAT:<id>`), not by principal ID alone. Keyed by ID, a HUMAN grant naming an agent's, trigger's or PAT's ID merged into that principal's budget and could raise its limits. Delegator ceilings read the `HUMAN:` entry. Spend and budget counters are still keyed by bare principal ID.
+
+## Amendment (2026-12-22): counters are a cache of the usage log
+
+This replaces the lifetimes of §3, including the 7 days of the run counter. The key layout does not change.
+
+A principal, delegator, tenant, pool or run counter is a cache of `inference_usage`:
+
+- It is filled from the log with `SET NX`, and lives 10 minutes from that moment. An increment does not extend it.
+- An increment changes a counter only when it exists, in one Lua script. A missing one is filled instead. The usage record is written first, so the log already holds the amount.
+
+An increment that Redis lost is therefore made good within 10 minutes, and a lost key does not restart near zero. An increment made between the read of the log and the `SET NX` can be lost or counted twice, also for 10 minutes at most. The attribution counters keep 35 days and their plain increment.

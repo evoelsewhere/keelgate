@@ -1,12 +1,14 @@
 package inferencegw
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
 	openai "github.com/openai/openai-go/v3"
@@ -68,6 +70,10 @@ func NewService(
 	budgetCounter SpendCounter,
 	logger logging.Logger,
 ) *Service {
+	// lowest_cost ranks routes by the prices calls are billed at.
+	if router != nil && pricing != nil {
+		router.SetPriceLookup(pricing.Price)
+	}
 	return &Service{
 		policy:        pol,
 		router:        router,
@@ -362,24 +368,25 @@ func (s *Service) ChatCompletionStream(
 	}
 
 	// ── 4. Open stream from provider ──────────────────────────────────────────
-	// Inject stream_options so providers that support it return usage data.
+	// Always ask for usage, which accounting needs. The handler hides it from a
+	// client that did not ask.
 	streamParams := params
-	streamParams.StreamOptions = openai.ChatCompletionStreamOptionsParam{
-		IncludeUsage: openai.Bool(true),
-	}
+	streamParams.StreamOptions.IncludeUsage = openai.Bool(true)
 
 	upstream, usedTarget, streamRetryCount, callErr := retryTargets(ctx, s, targets, CapabilityChat, "retrying after retryable provider error",
 		func(c ProviderConnector, target RouteTarget) (<-chan OpenAIStreamResult, error) {
 			q := streamParams
 			q.Model = target.ModelID
-			return c.ChatCompletionStream(ctx, q)
+			ch, err := c.ChatCompletionStream(ctx, q)
+			return awaitFirst(ctx, ch, err, func(r OpenAIStreamResult) error { return r.Err })
 		})
 
 	if callErr != nil || usedTarget == nil {
 		observability.RecordFailure(span, callErr, ErrProviderError)
 		span.End()
 		s.logProviderError(ctx, params.Model, callErr)
-		s.writeFailedUsage(ctx, p, routeReq, DialectOpenAI, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), 0)
+		status, code := streamRefusal(ctx, callErr)
+		s.writeFailedUsage(ctx, p, routeReq, DialectOpenAI, nthProvider(targets), nthModelFamily(targets), &strategy, status, code, extractFailureDetails(callErr), 0)
 		return nil, fmt.Errorf("%w: %w", ErrProviderError, callErr)
 	}
 
@@ -396,24 +403,26 @@ func (s *Service) ChatCompletionStream(
 		defer span.End()
 		defer close(out)
 
-		promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheCreationTokens, streamErr := drainOpenAIStream(ctx, upstream, out)
+		var tally streamTally
+		promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheCreationTokens, streamErr := drainOpenAIStream(ctx, upstream, out, tally.chat)
+
+		if status := streamStatus(ctx, &tally, streamErr); status != UsageStatusSuccess {
+			counts := tokenCounts{
+				prompt:     disjointPromptTokens(promptTokens, cacheReadTokens, cacheCreationTokens),
+				completion: completionTokens, cacheRead: cacheReadTokens, cacheWrite: cacheCreationTokens,
+			}
+			s.recordUnfinished(writeCtx, span, unfinishedStream{
+				principal: p, dialect: DialectOpenAI, model: params.Model, target: capturedTarget, strategy: capturedStrategy,
+				retryCount: streamRetryCount, start: start, status: status, err: streamErr,
+				counts: estimateUnfinished(params, counts, tally.outputBytes),
+			})
+			return
+		}
 
 		latencyMS := int(time.Since(start).Milliseconds())
 
 		if totalTokens == 0 {
 			totalTokens = promptTokens + completionTokens
-		}
-
-		if streamErr != nil {
-			if errors.Is(streamErr, errClientDisconnected) {
-				span.SetStatus(codes.Ok, "client disconnected")
-				s.writeFailedUsage(writeCtx, p, routeReq, DialectOpenAI, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusCanceled, "CLIENT_DISCONNECTED", nil, latencyMS)
-				return
-			}
-			observability.RecordFailure(span, streamErr, ErrProviderError)
-			s.logProviderError(writeCtx, params.Model, streamErr)
-			s.writeFailedUsage(writeCtx, p, routeReq, DialectOpenAI, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusProviderError, extractErrorCode(streamErr), extractFailureDetails(streamErr), latencyMS)
-			return
 		}
 
 		span.SetStatus(codes.Ok, "")
@@ -481,12 +490,16 @@ func drainOpenAIStream(
 	ctx context.Context,
 	upstream <-chan OpenAIStreamResult,
 	out chan<- OpenAIStreamResult,
+	observe ...func(OpenAIStreamResult),
 ) (promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheCreationTokens int, streamErr error) {
 	for {
 		select {
 		case result, ok := <-upstream:
 			if !ok {
 				return
+			}
+			for _, see := range observe {
+				see(result)
 			}
 			if result.Err != nil {
 				streamErr = result.Err
@@ -534,12 +547,16 @@ func drainAnthropicStream(
 	ctx context.Context,
 	upstream <-chan AnthropicStreamEvent,
 	out chan<- AnthropicStreamEvent,
+	observe ...func(AnthropicStreamEvent),
 ) (accumulated anthropic.Message, streamErr error) {
 	for {
 		select {
 		case ev, ok := <-upstream:
 			if !ok {
 				return
+			}
+			for _, see := range observe {
+				see(ev)
 			}
 			if ev.Err != nil {
 				streamErr = ev.Err
@@ -709,6 +726,8 @@ func (s *Service) filterTargetsByPolicy(ctx context.Context, targets []RouteTarg
 // read time — so the principal_roles column is no longer populated and is
 // slated for removal in a follow-up migration.
 func (s *Service) writeUsage(ctx context.Context, rec InferenceUsageRecord) error {
+	ctx, cancel := detached(ctx)
+	defer cancel()
 	rec.RunID = runIDFromContext(ctx)
 	rec.AgentSlug = agentSlugFromPrincipal(rec.PrincipalType, rec.PrincipalID)
 	// Stamp the delegator from the VERIFIED delegation context — set by the
@@ -989,6 +1008,8 @@ func (s *Service) incrementSpend(ctx context.Context, tenantID, principalID stri
 	if s.budgetCounter == nil {
 		return
 	}
+	ctx, cancel := detached(ctx)
+	defer cancel()
 	p := principal{TenantID: tenantID, PrincipalID: principalID}
 	if claims, ok := token.ClaimsFromContext(ctx); ok && claims != nil {
 		p.PrincipalType = string(claims.Keelgate.PrincipalType)
@@ -1628,20 +1649,30 @@ func extractFailureDetails(err error) *FailureDetails {
 		code := connErr.Code
 		fd.ProviderErrorType = &code
 	}
-	if connErr.ProviderMessage != "" {
-		msg := connErr.ProviderMessage
-		if len(msg) > maxProviderMessageLen {
-			// Truncate before storage. Providers (e.g. OpenAI on context-length
-			// violations) can echo request fragments in error messages; the cap
-			// bounds both storage growth and incidental content exposure.
-			msg = msg[:maxProviderMessageLen]
-		}
+	if msg := storedProviderMessage(connErr.ProviderMessage); msg != "" {
 		fd.ProviderErrorMessage = &msg
 	}
 	if fd.ProviderHTTPStatus == nil && fd.ProviderErrorType == nil && fd.ProviderErrorMessage == nil {
 		return nil
 	}
 	return fd
+}
+
+// storedProviderMessage is a provider's message as the usage record keeps it:
+// valid text with no NUL, which Postgres cannot store, cut between characters.
+// Providers (e.g. OpenAI on context-length violations) can echo request
+// fragments in error messages; the cap bounds both storage growth and
+// incidental content exposure.
+func storedProviderMessage(msg string) string {
+	msg = strings.ReplaceAll(strings.ToValidUTF8(msg, ""), "\x00", "")
+	if len(msg) <= maxProviderMessageLen {
+		return msg
+	}
+	cut := maxProviderMessageLen
+	for !utf8.RuneStart(msg[cut]) {
+		cut--
+	}
+	return msg[:cut]
 }
 
 // logProviderError emits a structured error log for upstream provider failures.
@@ -1678,6 +1709,19 @@ func extractErrorCode(err error) string {
 	return "UNKNOWN"
 }
 
+// retryBackoff is the wait before a target is tried again.
+const retryBackoff = 500 * time.Millisecond
+
+// waitBackoff waits before a retry. It reports false when ctx ends first.
+func waitBackoff(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(retryBackoff):
+		return true
+	}
+}
+
 // retryTargets is the shared retry scaffolding used by all call paths.
 // It iterates targets, calling fn for each, and retries retryable errors within
 // each target up to the engine's per-target and total attempt limits. A target
@@ -1692,7 +1736,7 @@ func retryTargets[T any](
 ) (result T, usedTarget *RouteTarget, retryCount int, callErr error) {
 	totalAttempts := 0
 	for _, target := range targets {
-		if totalAttempts >= s.router.MaxTotalAttempts() {
+		if totalAttempts >= s.router.MaxTotalAttempts() || (totalAttempts > 0 && ctx.Err() != nil) {
 			break
 		}
 		connector, ok := s.router.Connector(target.Provider)
@@ -1701,15 +1745,10 @@ func retryTargets[T any](
 		}
 		if err := s.router.refuseByCapability(target, route); err != nil {
 			// A real upstream error from an earlier target outranks the refusal.
-			if callErr == nil {
-				callErr = err
-			}
+			callErr = cmp.Or(callErr, err)
 			continue
 		}
 		for attempt := 0; attempt < s.router.MaxAttemptsPerTarget(); attempt++ {
-			if totalAttempts >= s.router.MaxTotalAttempts() {
-				break
-			}
 			totalAttempts++
 			result, callErr = fn(connector, target)
 			if callErr == nil {
@@ -1727,9 +1766,14 @@ func retryTargets[T any](
 				break
 			}
 			retryCount++
+			if min(s.router.MaxAttemptsPerTarget()-attempt-1, s.router.MaxTotalAttempts()-totalAttempts) <= 0 {
+				break
+			}
 			// Brief backoff before retrying to avoid hammering throttled providers.
 			// THROTTLED (429) errors almost always fail again if retried immediately.
-			time.Sleep(500 * time.Millisecond)
+			if !waitBackoff(ctx) {
+				return
+			}
 			s.logger.Info(ctx, logMsg,
 				logging.Field{Key: "provider", Value: string(target.Provider)},
 				logging.Field{Key: "attempt", Value: attempt + 1},
@@ -2172,14 +2216,16 @@ func (s *Service) ResponsesStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan ResponsesStreamResult, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.ResponsesStream(ctx, q)
+			ch, err := c.ResponsesStream(ctx, q)
+			return awaitFirst(ctx, ch, err, func(r ResponsesStreamResult) error { return r.Err })
 		})
 
 	if callErr != nil || usedTarget == nil {
 		observability.RecordFailure(span, callErr, ErrProviderError)
 		span.End()
 		s.logProviderError(ctx, params.Model, callErr)
-		s.writeFailedUsage(ctx, p, routeReq, DialectResponses, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), 0)
+		status, code := streamRefusal(ctx, callErr)
+		s.writeFailedUsage(ctx, p, routeReq, DialectResponses, nthProvider(targets), nthModelFamily(targets), &strategy, status, code, extractFailureDetails(callErr), 0)
 		return nil, fmt.Errorf("%w: %w", ErrProviderError, callErr)
 	}
 
@@ -2193,18 +2239,24 @@ func (s *Service) ResponsesStream(
 		defer span.End()
 		defer close(out)
 
-		inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, streamErr := drainResponsesStream(ctx, upstream, out)
+		var tally streamTally
+		inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, streamErr := drainResponsesStream(ctx, upstream, out, tally.responses)
 		latencyMS := int(time.Since(start).Milliseconds())
 
-		if streamErr != nil {
-			if errors.Is(streamErr, errClientDisconnected) {
-				span.SetStatus(codes.Ok, "client disconnected")
-				s.writeFailedUsage(writeCtx, p, routeReq, DialectResponses, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusCanceled, "CLIENT_DISCONNECTED", nil, latencyMS)
-				return
+		if status := streamStatus(ctx, &tally, streamErr); status != UsageStatusSuccess {
+			if u := tally.failedUsage; inputTokens == 0 && outputTokens == 0 {
+				inputTokens, outputTokens = int(u.InputTokens), int(u.OutputTokens)
+				cacheReadTokens, cacheCreationTokens = int(u.InputTokensDetails.CachedTokens), tally.failedCacheWrite
 			}
-			observability.RecordFailure(span, streamErr, ErrProviderError)
-			s.logProviderError(writeCtx, params.Model, streamErr)
-			s.writeFailedUsage(writeCtx, p, routeReq, DialectResponses, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusProviderError, extractErrorCode(streamErr), extractFailureDetails(streamErr), latencyMS)
+			counts := tokenCounts{
+				prompt:     disjointPromptTokens(inputTokens, cacheReadTokens, cacheCreationTokens),
+				completion: outputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheCreationTokens,
+			}
+			s.recordUnfinished(writeCtx, span, unfinishedStream{
+				principal: p, dialect: DialectResponses, model: params.Model, target: capturedTarget, strategy: capturedStrategy,
+				retryCount: streamRetryCount, start: start, status: status, err: streamErr,
+				counts: estimateUnfinished(params, counts, tally.outputBytes),
+			})
 			return
 		}
 
@@ -2266,12 +2318,16 @@ func drainResponsesStream(
 	ctx context.Context,
 	upstream <-chan ResponsesStreamResult,
 	out chan<- ResponsesStreamResult,
+	observe ...func(ResponsesStreamResult),
 ) (inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens int, streamErr error) {
 	for {
 		select {
 		case result, ok := <-upstream:
 			if !ok {
 				return
+			}
+			for _, see := range observe {
+				see(result)
 			}
 			if result.Err != nil {
 				streamErr = result.Err
@@ -2529,14 +2585,16 @@ func (s *Service) AnthropicMessagesStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan AnthropicStreamEvent, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.AnthropicMessagesStream(ctx, q)
+			ch, err := c.AnthropicMessagesStream(ctx, q)
+			return awaitFirst(ctx, ch, err, func(e AnthropicStreamEvent) error { return e.Err })
 		})
 
 	if callErr != nil || usedTarget == nil {
 		observability.RecordFailure(span, callErr, ErrProviderError)
 		span.End()
 		s.logProviderError(ctx, params.Model, callErr)
-		s.writeFailedUsage(ctx, p, routeReq, DialectAnthropic, nthProvider(targets), nthModelFamily(targets), &strategy, UsageStatusProviderError, extractErrorCode(callErr), extractFailureDetails(callErr), 0)
+		status, code := streamRefusal(ctx, callErr)
+		s.writeFailedUsage(ctx, p, routeReq, DialectAnthropic, nthProvider(targets), nthModelFamily(targets), &strategy, status, code, extractFailureDetails(callErr), 0)
 		return nil, fmt.Errorf("%w: %w", ErrProviderError, callErr)
 	}
 
@@ -2549,19 +2607,26 @@ func (s *Service) AnthropicMessagesStream(
 		defer span.End()
 		defer close(out)
 
-		accumulated, streamErr := drainAnthropicStream(ctx, upstream, out)
+		var tally streamTally
+		accumulated, streamErr := drainAnthropicStream(ctx, upstream, out, tally.messages)
 
 		latencyMS := int(time.Since(start).Milliseconds())
 
-		if streamErr != nil {
-			if errors.Is(streamErr, errClientDisconnected) {
-				span.SetStatus(codes.Ok, "client disconnected")
-				s.writeFailedUsage(writeCtx, p, routeReq, DialectAnthropic, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusCanceled, "CLIENT_DISCONNECTED", nil, latencyMS)
-				return
+		if status := streamStatus(ctx, &tally, streamErr); status != UsageStatusSuccess {
+			counts := tokenCounts{
+				prompt:     int(accumulated.Usage.InputTokens),
+				cacheRead:  int(accumulated.Usage.CacheReadInputTokens),
+				cacheWrite: int(accumulated.Usage.CacheCreationInputTokens),
 			}
-			observability.RecordFailure(span, streamErr, ErrProviderError)
-			s.logProviderError(writeCtx, params.Model, streamErr)
-			s.writeFailedUsage(writeCtx, p, routeReq, DialectAnthropic, &capturedTarget.Provider, storage.NullIfZero(capturedTarget.ModelFamily), &capturedStrategy, UsageStatusProviderError, extractErrorCode(streamErr), extractFailureDetails(streamErr), latencyMS)
+			// message_start holds a placeholder output count.
+			if tally.usageSeen {
+				counts.completion = int(accumulated.Usage.OutputTokens)
+			}
+			s.recordUnfinished(writeCtx, span, unfinishedStream{
+				principal: p, dialect: DialectAnthropic, model: params.Model, target: capturedTarget, strategy: capturedStrategy,
+				retryCount: streamRetryCount, start: start, status: status, err: streamErr,
+				counts: estimateUnfinished(params, counts, tally.outputBytes),
+			})
 			return
 		}
 

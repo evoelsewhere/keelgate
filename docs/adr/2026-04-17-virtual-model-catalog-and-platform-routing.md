@@ -374,4 +374,18 @@ The `platform:catalog:read` and `platform:catalog:write` scopes are added to the
 
 ---
 
-**Last Updated:** 2026-04-16
+## Amendment 1 (2026-12-22): Prices, unroutable models and catalog refresh
+
+### Lowest cost compares current prices
+
+A route carries no cost of its own. The router asks the pricing cache when it chooses, and sorts by input plus output price per million tokens. A route with no known price comes last, and the priority breaks ties. The catalog API no longer returns `input_cost_per_1m` or `output_cost_per_1m` for a route. This replaces the sort key of section 4 and the last Neutral consequence.
+
+### A model that an admin has switched off answers 400
+
+A disabled virtual model, and one without an enabled route, answer 400 with `invalid_request`, because a retry cannot work. A model whose enabled routes have no loaded provider still answers 503.
+
+### The catalog is refreshed by the write
+
+This replaces the asynchronous, debounced reload of section 4. A write reloads the snapshot before it answers. Reloads run one at a time and read inside the lock, so the last one holds every committed write. The reload does not stop when the client leaves, and has 10 seconds. A write whose reload fails is stored: it answers with success and logs the error, and the next scope registration reads the catalog again.
+
+**Last Updated:** 2026-12-22 (Amendment 1: prices, unroutable models and catalog refresh)

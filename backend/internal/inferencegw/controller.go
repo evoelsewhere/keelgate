@@ -164,6 +164,10 @@ func inferenceErrorResponse(err error) *api.APIError {
 	if resp := connectorClientErrorResponse(err); resp != nil {
 		return resp
 	}
+	var unroutable *unroutableModelError
+	if errors.As(err, &unroutable) {
+		return api.BadRequestError("invalid_request", unroutable.Error(), nil)
+	}
 
 	switch {
 	case errors.Is(err, ErrTokenParseFailed):

@@ -2,7 +2,9 @@ package inferencegw
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -13,10 +15,13 @@ import (
 )
 
 const (
-	budgetKeyTTL = 35 * 24 * time.Hour
-	// runKeyTTL outlives any plausible run; refreshed on every write so
-	// long-lived runs never lose their counter mid-run.
-	runKeyTTL = 7 * 24 * time.Hour
+	// counterTTL is how long a counter filled from the usage log lives. An
+	// increment does not extend it, so a counter that missed one is made good
+	// within this time.
+	counterTTL = 10 * time.Minute
+	// categoryKeyTTL keeps an attribution counter for its whole period: the
+	// usage log does not hold categories, so it cannot be filled again.
+	categoryKeyTTL = 35 * 24 * time.Hour
 
 	// cadenceWeekly is the canonical string for a weekly reset window, used
 	// throughout the budget counter to avoid repeating the literal.
@@ -64,7 +69,9 @@ type SpendCounter interface {
 
 	// IncrementSpends adds amount to every applicable canonical counter
 	// (principal windows, tenant, pools, run) and to each per-category
-	// attribution counter, and returns the canonical counters after it.
+	// attribution counter, and returns the canonical counters after it. The
+	// usage record of amount must be written first: a missing canonical counter
+	// is filled from the log.
 	IncrementSpends(ctx context.Context, scopes SpendScopes, categories []policy.BudgetCategory, amount float64) (policy.BudgetSpends, error)
 
 	// GetCategorySpends returns the attributed spend per category, aligned to
@@ -76,19 +83,28 @@ type SpendCounter interface {
 type redisOps interface {
 	Get(ctx context.Context, key string) *redis.StringCmd
 	MGet(ctx context.Context, keys ...string) *redis.SliceCmd
-	Set(ctx context.Context, key string, value any, expiration time.Duration) *redis.StatusCmd
+	SetNX(ctx context.Context, key string, value any, expiration time.Duration) *redis.BoolCmd
+	Eval(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd
 	IncrByFloat(ctx context.Context, key string, value float64) *redis.FloatCmd
 	Expire(ctx context.Context, key string, expiration time.Duration) *redis.BoolCmd
 }
 
-// RedisBudgetCounter implements SpendCounter using Redis INCRBYFLOAT.
+// incrementIfPresent adds to a counter that exists and answers nil for one that
+// does not, so that an increment never creates a counter that starts from one
+// call. INCRBYFLOAT keeps the key's time to live.
+const incrementIfPresent = `if redis.call('EXISTS', KEYS[1]) == 0 then return false end
+return redis.call('INCRBYFLOAT', KEYS[1], ARGV[1])`
+
+// RedisBudgetCounter implements SpendCounter using Redis. A canonical counter is
+// a cache of the usage log: it is filled from the log, incremented while it
+// lives and filled again after counterTTL.
 //
 // Key layout (see docs/adr/2026-06-10-hierarchical-budget-enforcement.md):
 //
 //	budget:{principal_id}:{period}                  canonical principal, per window
 //	budget:tenant:{tenant_id}:{period}              tenant rollup (all principals)
 //	budget:rolepool:{tenant_id}:{role}:{period}     shared role pool
-//	budget:run:{run_id}                             per-run (TTL 7d, refresh on write)
+//	budget:run:{run_id}                             per-run
 //	budget:{principal_id}:{source}:{id}:{period}    attribution (never enforced)
 //
 // Period strings are window-specific and collision-free: "2026-06" (monthly),
@@ -283,27 +299,30 @@ func (c *RedisBudgetCounter) GetSpends(ctx context.Context, scopes SpendScopes) 
 				return spends, fmt.Errorf("budget counter parse %q: %w", r.key, parseErr)
 			}
 			v = parsed
-		} else {
-			// Miss: the DB is authoritative — rehydrate and prime the key.
-			v, err = r.rehydrate(ctx)
-			if err != nil {
-				return spends, fmt.Errorf("budget counter rehydrate %q: %w", r.key, err)
-			}
-			ttl := budgetKeyTTL
-			if r.key == runKey(scopes.RunID) {
-				ttl = runKeyTTL
-			}
-			if setErr := c.rdb.Set(ctx, r.key, v, ttl).Err(); setErr != nil {
-				c.logger.Warn(ctx, "budget counter set failed during rehydration",
-					logging.Field{Key: "key", Value: r.key},
-					logging.Field{Key: "error", Value: setErr.Error()},
-				)
-			}
+		} else if v, err = c.fill(ctx, r); err != nil {
+			return spends, err
 		}
 		r.assign(&spends, v)
 	}
 
 	return spends, nil
+}
+
+// fill reads a missing counter's value from the usage log, which is
+// authoritative, and stores it. It does not replace a counter another request
+// filled in the meantime, which may hold a later increment.
+func (c *RedisBudgetCounter) fill(ctx context.Context, r spendRead) (float64, error) {
+	v, err := r.rehydrate(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("budget counter rehydrate %q: %w", r.key, err)
+	}
+	if setErr := c.rdb.SetNX(ctx, r.key, v, counterTTL).Err(); setErr != nil {
+		c.logger.Warn(ctx, "budget counter set failed during rehydration",
+			logging.Field{Key: "key", Value: r.key},
+			logging.Field{Key: "error", Value: setErr.Error()},
+		)
+	}
+	return v, nil
 }
 
 // GetCategorySpends returns the attributed spend for each category, aligned to
@@ -341,12 +360,14 @@ func (c *RedisBudgetCounter) GetCategorySpends(ctx context.Context, principalID 
 // ── writes ───────────────────────────────────────────────────────────────────
 
 // IncrementSpends adds amount to every applicable canonical counter and the
-// attribution counters, ensuring every key carries a TTL, and returns the
-// canonical counters after the increment. The monthly principal counter is
-// always written so reporting and late-added budgets have a warm baseline.
+// attribution counters, and returns the canonical counters after the increment.
+// The monthly counters of the principal and of a delegator are always among
+// them, so that their budget views stay warm. A missing canonical counter is
+// filled from the usage log, which holds amount already.
 //
 // While Redis is unreachable it returns storage.ErrRedisUnavailable without a
-// network call. The spend still lands in the usage records.
+// network call. The spend still lands in the usage records, and every counter
+// that missed it is filled again within counterTTL.
 func (c *RedisBudgetCounter) IncrementSpends(ctx context.Context, scopes SpendScopes, categories []policy.BudgetCategory, amount float64) (policy.BudgetSpends, error) {
 	after := policy.BudgetSpends{Principal: map[string]float64{}, RolePools: map[string]float64{}, Tenant: map[string]float64{}}
 	if c.available != nil && !c.available() {
@@ -354,78 +375,44 @@ func (c *RedisBudgetCounter) IncrementSpends(ctx context.Context, scopes SpendSc
 	}
 	now := time.Now().UTC()
 
-	windows := map[string]struct{}{"monthly": {}}
-	for _, w := range scopes.PrincipalWindows {
-		windows[w] = struct{}{}
-	}
-	for w := range windows {
-		v, err := c.incrementKey(ctx, principalKey(scopes.PrincipalID, w, now), amount, budgetKeyTTL)
+	written := scopes
+	written.PrincipalWindows = withMonthly(scopes.PrincipalWindows)
+	written.DelegatorWindows = withMonthly(scopes.DelegatorWindows)
+	for _, r := range c.spendReads(written, now) {
+		v, err := c.addToCounter(ctx, r, amount)
 		if err != nil {
 			return after, err
 		}
-		after.Principal[w] = v
-	}
-
-	delegator, err := c.incrementDelegatorSpends(ctx, scopes, amount, now)
-	if err != nil {
-		return after, err
-	}
-	after.Delegator = delegator
-
-	if scopes.TenantWindow != "" {
-		v, err := c.incrementKey(ctx, tenantKey(scopes.TenantID, scopes.TenantWindow, now), amount, budgetKeyTTL)
-		if err != nil {
-			return after, err
-		}
-		after.Tenant[scopes.TenantWindow] = v
-	}
-
-	for role, w := range scopes.PoolWindows {
-		v, err := c.incrementKey(ctx, poolKey(scopes.TenantID, role, w, now), amount, budgetKeyTTL)
-		if err != nil {
-			return after, err
-		}
-		after.RolePools[role] = v
-	}
-
-	if scopes.RunID != "" {
-		v, err := c.incrementKey(ctx, runKey(scopes.RunID), amount, runKeyTTL)
-		if err != nil {
-			return after, err
-		}
-		after.Run = v
+		r.assign(&after, v)
 	}
 
 	for _, cat := range categories {
-		if _, err := c.incrementKey(ctx, categoryKey(scopes.PrincipalID, cat, now), amount, budgetKeyTTL); err != nil {
+		if _, err := c.incrementKey(ctx, categoryKey(scopes.PrincipalID, cat, now), amount, categoryKeyTTL); err != nil {
 			return after, err
 		}
 	}
 	return after, nil
 }
 
-// incrementDelegatorSpends accumulates delegated spend against the DELEGATOR's
-// canonical window counters — the same keys their own usage increments — so
-// the person's ceilings and personal budget view include their delegated runs
-// (delegated-agent-identity ADR, Decision 5). Monthly is always written,
-// mirroring the principal path. No-op for non-delegated traffic.
-func (c *RedisBudgetCounter) incrementDelegatorSpends(ctx context.Context, scopes SpendScopes, amount float64, now time.Time) (map[string]float64, error) {
-	if scopes.DelegatorID == "" {
-		return nil, nil
+// withMonthly is windows with the monthly one among them, once.
+func withMonthly(windows []string) []string {
+	if slices.Contains(windows, cadenceMonthly) {
+		return windows
 	}
-	windows := map[string]struct{}{"monthly": {}}
-	for _, w := range scopes.DelegatorWindows {
-		windows[w] = struct{}{}
+	return append(slices.Clone(windows), cadenceMonthly)
+}
+
+// addToCounter adds amount to a canonical counter and returns it. A missing one
+// is filled from the usage log instead.
+func (c *RedisBudgetCounter) addToCounter(ctx context.Context, r spendRead, amount float64) (float64, error) {
+	v, err := c.rdb.Eval(ctx, incrementIfPresent, []string{r.key}, amount).Float64()
+	switch {
+	case errors.Is(err, redis.Nil):
+		return c.fill(ctx, r)
+	case err != nil:
+		return 0, fmt.Errorf("budget counter incr %q: %w", r.key, err)
 	}
-	after := map[string]float64{}
-	for w := range windows {
-		v, err := c.incrementKey(ctx, principalKey(scopes.DelegatorID, w, now), amount, budgetKeyTTL)
-		if err != nil {
-			return nil, err
-		}
-		after[w] = v
-	}
-	return after, nil
+	return v, nil
 }
 
 // incrementKey adds amount to key and returns the counter after the increment.

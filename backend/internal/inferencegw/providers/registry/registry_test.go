@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -161,7 +162,7 @@ func TestLoadBuildsEveryType(t *testing.T) {
 		secret("az", map[string]string{"apiKey": "k"}),
 		secret("openrouter", map[string]string{"apiKey": "k"}),
 	)
-	connectors, infos := w.Load(context.Background())
+	connectors, infos, _ := w.Load(context.Background())
 
 	checks := map[inferencegw.ProviderName]func(inferencegw.ProviderConnector) bool{
 		"bedrock:aus":           func(c inferencegw.ProviderConnector) bool { _, ok := c.(*bedrock.Connector); return ok },
@@ -207,7 +208,7 @@ func TestLoadReportsFailuresOnStatus(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w, store := newWatcher(t, resource(tc.name, tc.spec), secret("partial", map[string]string{"accessKeyID": "x"}))
-			connectors, infos := w.Load(context.Background())
+			connectors, infos, _ := w.Load(context.Background())
 			if len(connectors) != 0 || len(infos) != 1 || infos[0].BuildError == "" {
 				t.Fatalf("connectors = %v, infos = %+v", connectors, infos)
 			}
@@ -356,6 +357,91 @@ func TestRunReloadsWhenAnotherReplicaChangesTheStore(t *testing.T) {
 	t.Fatal("a change another replica made was not picked up")
 }
 
+// outageStore is a store whose database can be taken away.
+type outageStore struct {
+	*memStore
+	down atomic.Bool
+}
+
+var errDatabaseDown = errors.New("connection refused")
+
+func (s *outageStore) List(ctx context.Context) ([]Stored, error) {
+	if s.down.Load() {
+		return nil, errDatabaseDown
+	}
+	return s.memStore.List(ctx)
+}
+
+func (s *outageStore) Version(ctx context.Context) (string, error) {
+	if s.down.Load() {
+		return "", errDatabaseDown
+	}
+	return s.memStore.Version(ctx)
+}
+
+func newOutage(t *testing.T) (*Registry, *outageStore) {
+	t.Helper()
+	w, store := newWatcher(t, resource("vllm", ip.Spec{Type: ip.TypeCompatible, Compatible: &ip.Compatible{BaseURL: "https://vllm/v1", APIs: []ip.API{ip.APIChatCompletions}}}))
+	outage := &outageStore{memStore: store}
+	w.store = outage
+	w.poll = 10 * time.Millisecond
+	return w, outage
+}
+
+func TestRunKeepsTheProvidersWhenAPollFails(t *testing.T) {
+	w, store := newOutage(t)
+	if _, _, err := w.Load(context.Background()); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	sink := recordingSink{sets: make(chan []inferencegw.ProviderInfo, 64)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = w.Run(ctx, sink) }()
+	time.Sleep(50 * time.Millisecond)
+
+	store.down.Store(true)
+	// Long enough for several polls, each with its debounce.
+	time.Sleep(3 * reloadDebounce)
+	store.down.Store(false)
+	time.Sleep(3 * reloadDebounce)
+
+	// A reload that began during the outage may run after it, with the same set.
+	for {
+		select {
+		case infos := <-sink.sets:
+			if len(infos) != 1 {
+				t.Errorf("the router was given %d providers, want the loaded one kept", len(infos))
+			}
+		default:
+			return
+		}
+	}
+}
+
+// A gateway that starts during an outage loads its providers once the database
+// answers.
+func TestRunRepeatsAFailedFirstLoad(t *testing.T) {
+	w, store := newOutage(t)
+	store.down.Store(true)
+	if _, _, err := w.Load(context.Background()); !errors.Is(err, errDatabaseDown) {
+		t.Fatalf("Load = %v, want the store's error", err)
+	}
+	store.down.Store(false) // the database answers before Run takes its first look
+	sink := recordingSink{sets: make(chan []inferencegw.ProviderInfo, 64)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = w.Run(ctx, sink) }()
+
+	select {
+	case infos := <-sink.sets:
+		if len(infos) != 1 {
+			t.Errorf("providers = %+v, want the stored one", infos)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the providers were never loaded")
+	}
+}
+
 // stubLister lists fixed models with an optional error.
 type stubLister struct {
 	inferencegw.ProviderConnector
@@ -407,7 +493,7 @@ func TestSystemOneOnlyProviderOffersDecisionModels(t *testing.T) {
 			w, _ := newWatcher(t, resource("ts", ip.Spec{Type: ip.TypeCompatible, Models: tc.models, Compatible: &ip.Compatible{
 				BaseURL: srv.URL + "/v1", APIs: []ip.API{ip.APISystemOne},
 			}}))
-			connectors, _ := w.Load(context.Background())
+			connectors, _, _ := w.Load(context.Background())
 			conn, ok := connectors["compatible:ts"]
 			if !ok {
 				t.Fatalf("connectors = %v", connectors)
@@ -464,7 +550,7 @@ func TestMixedProviderDecisionModelsAndSpecModels(t *testing.T) {
 			w, _ := newWatcher(t, resource("or", ip.Spec{Type: ip.TypeCompatible, Models: tc.models, Compatible: &ip.Compatible{
 				BaseURL: srv.URL + "/v1", APIs: []ip.API{ip.APIChatCompletions, ip.APISystemOne}, DecisionModels: []string{"clef"},
 			}}))
-			connectors, _ := w.Load(context.Background())
+			connectors, _, _ := w.Load(context.Background())
 			conn, ok := connectors["compatible:or"]
 			if !ok {
 				t.Fatalf("connectors = %v", connectors)
@@ -515,7 +601,7 @@ func TestCompatibleHeaders(t *testing.T) {
 	)
 	var logs bytes.Buffer
 	w.logger = logging.NewLoggerWithOutput(&logs)
-	connectors, infos := w.Load(context.Background())
+	connectors, infos, _ := w.Load(context.Background())
 
 	conn, ok := connectors["compatible:ok"]
 	if !ok {
