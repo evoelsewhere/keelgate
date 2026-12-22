@@ -37,6 +37,9 @@ const mcpProtocolVersion = "2025-06-18"
 // jsonRPCVersion is the fixed JSON-RPC version string.
 const jsonRPCVersion = "2.0"
 
+// maxMCPBodyBytes bounds one MCP message. The body is read whole.
+const maxMCPBodyBytes = 10 << 20
+
 // MCPController implements the governing MCP proxy.
 type MCPController struct {
 	verifier  *platformtoken.Verifier
@@ -145,7 +148,11 @@ func (c *MCPController) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := io.ReadAll(r.Body)
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxMCPBodyBytes))
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		api.ErrorResponse(ctx, w, c.logger, api.ClassifyReadError(err), err)
+		return
+	}
 	if err != nil {
 		c.writeRPCError(ctx, w, nil, -32700, "parse error")
 		return
