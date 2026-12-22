@@ -56,6 +56,22 @@ describe('GradersList', () => {
     expect(screen.queryByText('tone')).toBeNull();
   });
 
+  it('leaves the status colour to the icon, not to the rate', () => {
+    renderWithProviders(<GradersList graders={fleet.list} onOpen={vi.fn()} />);
+    for (const rate of screen.getAllByText(/% passed/))
+      expect(rate.className).not.toMatch(/status-/);
+  });
+
+  it('keeps the focus and the search when a filter is chosen', async () => {
+    renderWithProviders(<GradersList graders={fleet.list} onOpen={vi.fn()} />);
+    const search = screen.getByRole('textbox', { name: /Search graders/ });
+    await userEvent.type(search, 'read');
+    const failing = screen.getByRole('button', { name: /^Failing/ });
+    await userEvent.click(failing);
+    expect(failing).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: /Search graders/ })).toHaveValue('read');
+  });
+
   it('opens a Grader by name', async () => {
     const onOpen = vi.fn();
     renderWithProviders(<GradersList graders={fleet.list} onOpen={onOpen} />);
@@ -124,6 +140,17 @@ describe('GraderPage', () => {
     expect(screen.getByText(/· 2 too large to grade/)).toBeInTheDocument();
     await userEvent.click(screen.getByText(quiet.question));
     expect(screen.getByText('No failed or uncertain runs')).toBeInTheDocument();
+  });
+
+  it('writes the needed share of a failing grader in the ordinary ink', () => {
+    renderWithProviders(
+      <GraderPage
+        grader={fleet.detail['summary-accurate']!}
+        slug="code-reviewer"
+        onBack={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/needs 80%/).className).not.toMatch(/status-/);
   });
 
   it('reads "not enough runs" under the minimum count', () => {
