@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -392,19 +393,25 @@ func TestDeleteAgentType_PublishesEndOfCancelledRun(t *testing.T) {
 	svc, repo, _, _ := newTestService(t)
 	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot"})
 	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateActive})
-	events, cancel := svc.SubscribeRun("run-1")
+	live, cancel := svc.SubscribeRun("run-1")
 	defer cancel()
 
 	if err := svc.DeleteAgentType(context.Background(), at.ID); err != nil {
 		t.Fatalf("DeleteAgentType: %v", err)
 	}
-	select {
-	case ev := <-events:
-		if ev.Type != "run_state" || string(ev.Payload) != `{"state":"failed"}` || ev.SequenceNo == 0 {
-			t.Errorf("event = %+v, want a sequenced run_state failed", ev)
+	// The reason comes before the end, after which a reader stops.
+	for _, want := range []PushedEvent{
+		{Type: "run_error", Payload: json.RawMessage(`{"code":"agent_deleted","message":"The agent was deleted while this run was open."}`)},
+		{Type: "run_state", Payload: json.RawMessage(`{"state":"failed"}`)},
+	} {
+		select {
+		case ev := <-live:
+			if ev.Type != want.Type || string(ev.Payload) != string(want.Payload) || ev.SequenceNo == 0 {
+				t.Errorf("event = %+v, want a sequenced %s %s", ev, want.Type, want.Payload)
+			}
+		default:
+			t.Fatalf("live subscriber got no %s for the cancelled run", want.Type)
 		}
-	default:
-		t.Error("live subscriber got no event for the cancelled run")
 	}
 }
 

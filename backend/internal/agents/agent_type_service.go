@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
@@ -1019,8 +1021,8 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 		return fmt.Errorf("deprovision agent type: %w", err)
 	}
 
-	// Runs and their history stay. Unfinished runs end here.
-	cancelled, err := s.runRepo.CancelRunsByAgentType(ctx, id)
+	// Runs and their history stay. Unfinished runs end here. The run_error follows, so the failed event takes its code from ctx.
+	cancelled, err := s.runRepo.CancelRunsByAgentType(withFailureCode(ctx, events.RunErrorAgentDeleted), id)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanCancelRunsForAgentType)
 		return fmt.Errorf("cancel runs for agent type: %w", err)
@@ -1039,9 +1041,18 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 	return nil
 }
 
-// cleanupCancelledRun records and publishes the run's terminal state, revokes its delegation and deletes its
+// cleanupCancelledRun records and publishes the run's terminal state and why it failed, revokes its delegation and deletes its
 // sandbox container. All of it is best-effort. Agent deletion must not wedge on it.
 func (s *AgentTypeService) cleanupCancelledRun(ctx context.Context, run Run) {
+	if run.State == RunStateFailed {
+		payload, _ := json.Marshal(map[string]string{"code": events.RunErrorAgentDeleted, "message": "The agent was deleted while this run was open."})
+		if err := recordRunEvent(ctx, s.runRepo, s.pubsub, run.ID, "run_error", payload); err != nil {
+			s.logger.Warn(ctx, "failed to record why a cancelled run failed",
+				logging.Field{Key: "run_id", Value: run.ID},
+				logging.Field{Key: "error", Value: err.Error()},
+			)
+		}
+	}
 	if err := recordRunState(ctx, s.runRepo, s.pubsub, run.ID, run.State, nil); err != nil {
 		s.logger.Warn(ctx, "failed to record state of cancelled run",
 			logging.Field{Key: "run_id", Value: run.ID},

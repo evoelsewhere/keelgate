@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 )
 
 // A soft-deleted agent leaves every live lookup, keeps its row and runs for run reads, and frees its slug and environments.
@@ -23,7 +25,7 @@ func TestPostgres_SoftDeleteAgentType(t *testing.T) {
 		runs[state] = seedRunAt(t, r, tenant, at.ID, "alice", state, now, nil)
 	}
 
-	cancelled, err := r.CancelRunsByAgentType(ctx, at.ID)
+	cancelled, err := r.CancelRunsByAgentType(withFailureCode(ctx, events.RunErrorAgentDeleted), at.ID)
 	if err != nil {
 		t.Fatalf("CancelRunsByAgentType: %v", err)
 	}
@@ -45,6 +47,15 @@ func TestPostgres_SoftDeleteAgentType(t *testing.T) {
 		if from != RunStateCompleted && run.CompletedAt == nil {
 			t.Errorf("%s run has no completed_at", from)
 		}
+	}
+	var codes []string
+	if err := r.pool.QueryRow(ctx, `
+		SELECT array_agg(envelope->'data'->'entity'->>'error') FROM event_outbox
+		WHERE type = $1 AND envelope->'data'->'entity'->>'agent_id' = $2`, events.RunFailed, at.ID).Scan(&codes); err != nil {
+		t.Fatalf("read failed events: %v", err)
+	}
+	if !slices.Equal(codes, []string{events.RunErrorAgentDeleted, events.RunErrorAgentDeleted}) {
+		t.Errorf("failed events carry the errors %v, want agent_deleted for both runs", codes)
 	}
 
 	if err := r.SoftDeleteAgentType(ctx, at.ID); err != nil {
