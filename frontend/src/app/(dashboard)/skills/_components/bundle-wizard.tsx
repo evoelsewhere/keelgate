@@ -56,8 +56,8 @@ export function BundleWizard({
     { id: 'details', title: 'Details', sub: 'Name and slug' },
     { id: 'skills', title: 'Skills', sub: 'From any Marketplace' },
     editing
-      ? { id: 'review', title: 'Review & save', shortTitle: 'Review', sub: 'Check and save' }
-      : { id: 'review', title: 'Review & create', shortTitle: 'Review', sub: 'Check and create' },
+      ? { id: 'review', title: 'Review & save', sub: 'Check and save' }
+      : { id: 'review', title: 'Review & create', sub: 'Check and create' },
   ];
   const last = steps.length - 1;
   const [step, setStep] = useState(0);
@@ -141,7 +141,7 @@ export function BundleWizard({
     >
       <Wizard.Step>
         {step === 0 && (
-          <SectionHeading icon="library" title="Details">
+          <SectionHeading title="Details">
             <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
               <FormField label="Name" required>
                 <Input
@@ -178,7 +178,7 @@ export function BundleWizard({
           </SectionHeading>
         )}
         {step === 1 && (
-          <SectionHeading icon="scroll-text" title="Skills">
+          <SectionHeading title="Skills">
             {skills.length > 0 && (
               <DataTable
                 data={skills}
@@ -196,7 +196,7 @@ export function BundleWizard({
           </SectionHeading>
         )}
         {step === 2 && (
-          <SectionHeading icon="check-circle" title={steps[2]!.title}>
+          <SectionHeading title={steps[2]!.title}>
             <Wizard.ReviewStep>
               <Wizard.ReviewCard
                 icon="library"

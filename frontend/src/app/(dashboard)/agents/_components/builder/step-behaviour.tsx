@@ -21,7 +21,6 @@ export function StepBehaviour() {
   return (
     <Stack gap="relaxed">
       <SectionHeading
-        icon="bot"
         title="Behaviour"
         description="Describe how the agent should behave, then choose the model and framework it runs on."
       >

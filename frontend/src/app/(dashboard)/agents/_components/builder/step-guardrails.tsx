@@ -2,7 +2,7 @@
 
 /** @tier 3 — agents-scoped. Builder step 5: enforced ceilings + the planned block. */
 
-import { Eyebrow, SectionHeading, Stack, Text } from '@keelgate/hades';
+import { SectionLabel, SectionHeading, Stack, Text } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
 import { GuardrailsFields, type GuardrailValues } from '../motif/guardrail-rows';
@@ -15,13 +15,12 @@ export function StepGuardrails() {
   return (
     <Stack gap="relaxed">
       <SectionHeading
-        icon="shield"
         title="Guardrails"
         description={`Set the ceilings ${productName} enforces at runtime: spend, capacity and loop limits.`}
       />
 
       <Stack direction="horizontal" align="baseline" gap="snug">
-        <Eyebrow>Limits</Eyebrow>
+        <SectionLabel>Limits</SectionLabel>
         <Text as="span" size="micro" color="subtle">
           Every limit is optional. Switch on the ones you want {productName} to enforce.
         </Text>

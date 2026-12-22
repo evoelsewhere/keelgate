@@ -16,11 +16,7 @@ export function StepSkills() {
 
   return (
     <Stack gap="relaxed">
-      <SectionHeading
-        icon="library"
-        title="Skills"
-        description="Bundles this agent's runs start with."
-      />
+      <SectionHeading title="Skills" description="Bundles this agent's runs start with." />
       <AgentSkillsSection
         bundles={loading ? null : catalogues.bundles}
         error={catalogues.errors.bundles}

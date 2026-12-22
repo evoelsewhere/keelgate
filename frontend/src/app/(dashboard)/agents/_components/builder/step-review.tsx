@@ -59,7 +59,6 @@ export function StepReview() {
   return (
     <Stack gap="relaxed">
       <SectionHeading
-        icon="rocket"
         title="Review & create"
         description="Confirm the configuration and create the agent. Nothing exists until you do."
       />

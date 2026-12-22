@@ -61,7 +61,6 @@ export const BUILDER_STEPS = [
   {
     key: 'tools',
     title: 'Tools & access',
-    shortTitle: 'Tools',
     sub: 'Servers & scopes',
     icon: 'wrench',
   },
@@ -69,7 +68,6 @@ export const BUILDER_STEPS = [
   {
     key: 'review',
     title: 'Review & create',
-    shortTitle: 'Review',
     sub: 'Confirm & create',
     icon: 'rocket',
   },

@@ -37,7 +37,6 @@ export function StepIdentity() {
   return (
     <Stack gap="relaxed">
       <SectionHeading
-        icon="user"
         title="Identity"
         description="Give the agent a verified identity. This is who it is on the control plane, bound to your grants from the first call."
       >

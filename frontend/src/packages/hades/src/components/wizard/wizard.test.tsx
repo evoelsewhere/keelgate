@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { Wizard } from './wizard';
 
 type HintProps = { hint?: string; hintVariant?: 'error' | 'warning' };
@@ -206,5 +206,71 @@ describe('Wizard.Success', () => {
     expect(screen.getByText('Pick a kind')).toBeInTheDocument();
     expect(document.querySelector('[data-slot="wizard-rail"]')).toBeNull();
     expect(document.querySelector('[data-slot="wizard-footer"]')).toBeNull();
+  });
+});
+
+describe('Wizard step line on narrow screens', () => {
+  const STEPS = [
+    { id: 'a', title: 'Details', sub: 'Name it' },
+    { id: 'b', title: 'Sandbox', sub: 'Pick an image' },
+    { id: 'c', title: 'Access', sub: 'Hosts' },
+  ];
+  const line = () => document.querySelector('[data-slot="wizard-step-line"]');
+  const open = (steps = STEPS, onGoTo = vi.fn(), onClose = vi.fn()) => {
+    render(
+      <Wizard
+        open
+        onClose={onClose}
+        icon="rocket"
+        title="Demo"
+        rail={
+          <Wizard.Rail label="New thing" steps={steps} current={1} maxVisited={1} onGoTo={onGoTo} />
+        }
+      >
+        <Wizard.Step>
+          <p>Form</p>
+        </Wizard.Step>
+      </Wizard>,
+    );
+    return onGoTo;
+  };
+  const openList = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    return screen.getByRole('dialog', { name: 'Visited steps' });
+  };
+
+  it('shows the step number, the number of steps and the name, below lg only', () => {
+    open();
+    expect(line()).toHaveTextContent('Step 2 of 3: Sandbox');
+    expect(line()?.closest('.lg\\:hidden')).not.toBeNull();
+  });
+
+  it('opens a list of the visited steps and goes to the one picked', () => {
+    const onGoTo = open();
+    const items = within(openList()).getAllByRole('button');
+    expect(items.map((i) => i.textContent)).toEqual(['1. Details', '2. Sandbox']);
+    expect(items[1]).toHaveAttribute('aria-current', 'step');
+    fireEvent.click(items[0]!);
+    expect(onGoTo).toHaveBeenCalledWith(0);
+    expect(screen.queryByRole('dialog', { name: 'Visited steps' })).toBeNull();
+  });
+
+  it('closes only the list on Escape, not the wizard', () => {
+    const onClose = vi.fn();
+    open(STEPS, vi.fn(), onClose);
+    const list = openList();
+    fireEvent.keyDown(within(list).getAllByRole('button')[0]!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Visited steps' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('draws no line for a wizard of one step', () => {
+    open([STEPS[0]!]);
+    expect(line()).toBeNull();
+  });
+
+  it('names the rail without drawing a title in it', () => {
+    open();
+    expect(screen.getByRole('group', { name: 'New thing' })).not.toHaveTextContent('New thing');
   });
 });

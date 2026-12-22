@@ -143,7 +143,6 @@ export function CreateGrantWizard({
       case USER:
         return (
           <SectionHeading
-            icon="user"
             title="User"
             description="Choose the person this grant is for. Agent, trigger and token grants are managed by the agent, trigger or token they belong to."
           >
@@ -158,11 +157,7 @@ export function CreateGrantWizard({
         );
       case SCOPES:
         return (
-          <SectionHeading
-            icon="shield-check"
-            title="Scopes"
-            description="Choose what this user is allowed to do."
-          >
+          <SectionHeading title="Scopes" description="Choose what this user is allowed to do.">
             <ScopePicker
               options={scopeOptions}
               scopes={availableScopes}
@@ -174,7 +169,6 @@ export function CreateGrantWizard({
       case BUDGET:
         return (
           <SectionHeading
-            icon="dollar-sign"
             title="Budget"
             description="Optional. Turn on a limit to cap what this grant can spend. With none on, the grant has no budget."
           >
@@ -188,7 +182,6 @@ export function CreateGrantWizard({
       default:
         return (
           <SectionHeading
-            icon="rocket"
             title="Review"
             description="Check the details below, then create the grant."
           >

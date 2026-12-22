@@ -682,3 +682,63 @@ function PartsDemo() {
 export const Parts: Story = {
   render: () => <PartsDemo />,
 };
+
+function StepLineDemo() {
+  const [step, setStep] = React.useState(1);
+  const [open, setOpen] = React.useState(true);
+  const steps = [
+    { id: 'start', title: 'Start', sub: 'Choose a starting point' },
+    {
+      id: 'sandbox',
+      title: 'Sandbox image, size and the network it may reach from a run',
+      sub: 'Choose an image and size',
+    },
+    { id: 'access', title: 'Access', sub: 'Choose what agents can reach' },
+  ];
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Open the wizard</Button>
+      <Wizard
+        open={open}
+        onClose={() => setOpen(false)}
+        icon="layers"
+        title="New environment"
+        rail={
+          <Wizard.Rail
+            label="New environment"
+            steps={steps}
+            current={step}
+            maxVisited={1}
+            onGoTo={setStep}
+          />
+        }
+        footer={
+          <Wizard.Footer
+            step={step}
+            totalSteps={steps.length}
+            onNext={() => setStep(step + 1)}
+            nextDisabled={step > 0}
+          />
+        }
+      >
+        <Wizard.Step>
+          <StepHeading title={steps[step]!.title} description={steps[step]!.sub} />
+        </Wizard.Step>
+      </Wizard>
+    </>
+  );
+}
+
+/**
+ * On a narrow screen the rail is one line, "Step 2 of 3" and the step's name, which opens the list
+ * of visited steps. A long name ends in an ellipsis.
+ */
+export const StepLine: Story = {
+  render: () => <StepLineDemo />,
+  parameters: {
+    viewport: {
+      options: { phone: { name: 'Phone 375', styles: { width: '375px', height: '812px' } } },
+    },
+  },
+  globals: { viewport: { value: 'phone' } },
+};

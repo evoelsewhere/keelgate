@@ -7,10 +7,10 @@ import { Alert } from '../alert/alert';
 import { Button } from '../button/button';
 import { Card, CardContent, CardHeader } from '../card/card';
 import { Collapsible, CollapsibleContent } from '../collapsible/collapsible';
-import { Eyebrow } from '../eyebrow/eyebrow';
 import { Icon } from '../icon/icon';
 import { Stack } from '../layout/stack';
 import { Modal, ModalAccessibleTitle } from '../modal/modal';
+import { Popover, PopoverContent, PopoverTrigger } from '../popover/popover';
 import { Progress } from '../progress/progress';
 import { Separator } from '../separator/separator';
 import { StepConnector } from '../step-dot/step-connector';
@@ -24,13 +24,14 @@ import type { IconName } from '../icon/icon';
 export interface WizardRailStep {
   id: string;
   title: string;
-  /** Abbreviated label for the mobile horizontal rail. Falls back to `title` when omitted. */
-  shortTitle?: string;
   sub: string;
 }
 
 export interface WizardRailProps {
-  /** Eyebrow label at the top of the rail (e.g. "Create agent", "New trigger"). */
+  /**
+   * Accessible name of the rail (e.g. "Create agent", "New trigger"). The rail draws no title:
+   * the header says the same.
+   */
   label: string;
   steps: WizardRailStep[];
   current: number;
@@ -172,6 +173,8 @@ const WizardRail = React.forwardRef<HTMLDivElement, WizardRailProps>(
     <Stack
       ref={ref}
       data-slot="wizard-rail"
+      role="group"
+      aria-label={label}
       minWidth="compact"
       maxWidth="compact"
       shrink={false}
@@ -179,10 +182,6 @@ const WizardRail = React.forwardRef<HTMLDivElement, WizardRailProps>(
       paddingInline="comfortable"
       overflowY="auto"
     >
-      <Stack paddingInline="snug" paddingBottom="comfortable">
-        <Eyebrow>{label}</Eyebrow>
-      </Stack>
-
       <Stack>
         {steps.map((s, i) => {
           const done = i < current;
@@ -232,61 +231,66 @@ const WizardRail = React.forwardRef<HTMLDivElement, WizardRailProps>(
 WizardRail.displayName = 'WizardRail';
 
 /**
- * Horizontal step rail for narrow viewports. Renders step dots in a row with
- * horizontal connectors between them and labels beneath. The outer element
- * scrolls horizontally when steps overflow the screen width.
- * Rendered automatically by WizardRoot below the lg breakpoint.
+ * The rail on a narrow screen: one line, "Step 2 of 4: Sandbox", that opens a list of the steps
+ * already visited. Rendered by WizardRoot below the lg breakpoint, for a wizard of two steps or
+ * more.
+ *
+ * The list is a Popover, not a DropdownMenu: the Popover shares the Modal's dismissable layer, so
+ * Escape closes the list and leaves the wizard open.
  */
-const WizardMobileRail = ({ steps, current, maxVisited, onGoTo }: WizardRailProps) => (
-  <Stack
-    data-slot="wizard-mobile-rail"
-    direction="horizontal"
-    overflow="auto"
-    shrink={false}
-    paddingBlock="comfortable"
-    paddingInline="comfortable"
-    gap="none"
-    className="overflow-y-hidden !px-2 lg:!px-4"
-  >
-    <Stack direction="horizontal" align="center" gap="none" className="min-w-full justify-center">
-      {steps.map((s, i) => {
-        const done = i < current;
-        const isCurrent = i === current;
-        return (
-          <React.Fragment key={s.id}>
+const WizardStepLine = ({ steps, current, maxVisited, onGoTo }: WizardRailProps) => {
+  const textId = React.useId();
+  const [open, setOpen] = React.useState(false);
+  return (
+    <Stack data-slot="wizard-step-line" paddingInline="snug" paddingBottom="tight" shrink={false}>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button variant="ghost" size="sm" fullWidth aria-label="Steps" aria-describedby={textId}>
             <Stack
+              id={textId}
+              direction="horizontal"
               align="center"
               gap="tight"
-              shrink={false}
-              className="flex-1 min-w-[4rem] max-w-[6rem]"
+              grow
+              minWidth="none"
             >
-              <Button
-                variant="ghost"
-                size="icon"
-                disabled={i > maxVisited}
-                onClick={() => onGoTo(i)}
-                aria-current={isCurrent ? 'step' : undefined}
-              >
-                <StepDot size="lg" state={done ? 'complete' : isCurrent ? 'current' : 'pending'}>
-                  {done ? <Icon name="check" size="xs" /> : i + 1}
-                </StepDot>
-              </Button>
-              <Text
-                as="span"
-                size="micro"
-                color={isCurrent || done ? 'foreground' : 'subtle'}
-                align="center"
-              >
-                {s.shortTitle ?? s.title}
+              <Text as="span" size="supporting" color="muted" className="shrink-0">
+                Step {current + 1} of {steps.length}:{' '}
+              </Text>
+              <Text as="span" size="supporting" weight="emphasis" truncate>
+                {steps[current]?.title}
               </Text>
             </Stack>
-            {i < steps.length - 1 && <StepConnector orientation="horizontal" complete={done} />}
-          </React.Fragment>
-        );
-      })}
+            <Icon name="chevron-down" size="xs" color="subtle" label="" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" aria-label="Visited steps">
+          <Stack gap="none">
+            {steps.slice(0, maxVisited + 1).map((s, i) => (
+              <Button
+                key={s.id}
+                variant="ghost"
+                size="sm"
+                fullWidth
+                aria-current={i === current ? 'step' : undefined}
+                onClick={() => {
+                  setOpen(false);
+                  onGoTo(i);
+                }}
+              >
+                <Stack grow textAlign="start">
+                  <Text as="span" size="supporting" weight={i === current ? 'emphasis' : 'regular'}>
+                    {i + 1}. {s.title}
+                  </Text>
+                </Stack>
+              </Button>
+            ))}
+          </Stack>
+        </PopoverContent>
+      </Popover>
     </Stack>
-  </Stack>
-);
+  );
+};
 
 /**
  * Scrollable content region for a single step. Wraps children in the
@@ -623,6 +627,7 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
     }, [activeIsFullPage, progressValue]);
 
     const displayProgress = activeIsFullPage ? frozenProgress : progressValue;
+    const railProps = rail ? (rail as React.ReactElement<WizardRailProps>).props : undefined;
 
     return (
       <Modal open={open} onClose={onClose} size="builder" dismissOnOutsideClick={false}>
@@ -635,6 +640,11 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
             actions={actions}
             onClose={onClose}
           />
+          {!activeIsFullPage && railProps && railProps.steps.length > 1 && (
+            <Show below="lg">
+              <WizardStepLine {...railProps} />
+            </Show>
+          )}
           <Progress size="hairline" label="Wizard progress" value={displayProgress} />
           {activeIsFullPage ? (
             <Stack grow overflow="hidden" gap="none">
@@ -642,12 +652,6 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
             </Stack>
           ) : (
             <Stack grow overflow="hidden" gap="none">
-              {rail && (
-                <Show below="lg">
-                  <WizardMobileRail {...(rail as React.ReactElement<WizardRailProps>).props} />
-                  <Separator />
-                </Show>
-              )}
               <Stack
                 direction={{ base: 'vertical', lg: 'horizontal' }}
                 grow

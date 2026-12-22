@@ -62,7 +62,6 @@ export function StepTools() {
   return (
     <Stack gap="relaxed">
       <SectionHeading
-        icon="wrench"
         title="Tools & access"
         description="Grant access to MCP servers. Every tool call is checked against these scopes before it runs."
       />

@@ -9,7 +9,7 @@ import {
   CardContent,
   CardHeader,
   DataTable,
-  Eyebrow,
+  SectionLabel,
   FormField,
   Grid,
   Icon,
@@ -62,20 +62,25 @@ export function ImageSummary({ image }: { image: SandboxImage | undefined }) {
       <CardContent padded compact>
         <Stack direction="horizontal" align="center" gap="cozy">
           <Icon name="box" size="sm" color="accent" container containerVariant="accent" label="" />
-          <Stack gap="none" grow minWidth="none">
-            <Stack direction="horizontal" align="center" gap="snug">
-              <Text as="span" size="supporting" weight="heavy">
-                {image.name}
+          {/* On a phone the address goes under the description, where it has a line of its own. */}
+          <Stack direction={{ base: 'vertical', md: 'horizontal' }} gap="snug" grow minWidth="none">
+            <Stack gap="none" grow minWidth="none">
+              <Stack direction="horizontal" align="center" gap="snug" wrap>
+                <Text as="span" size="supporting" weight="heavy">
+                  {image.name}
+                </Text>
+                {image.warm && WARM_BADGE}
+              </Stack>
+              <Text size="caption" color="muted">
+                {image.description}
               </Text>
-              {image.warm && WARM_BADGE}
             </Stack>
-            <Text size="caption" color="muted">
-              {image.description}
-            </Text>
+            <Stack justify="center" minWidth="none">
+              <Text as="span" size="micro" mono color="subtle" truncate title={image.image}>
+                {image.image}
+              </Text>
+            </Stack>
           </Stack>
-          <Text as="span" size="micro" mono color="subtle" truncate>
-            {image.image}
-          </Text>
         </Stack>
       </CardContent>
     </Card>
@@ -179,7 +184,7 @@ export function ImageTable({
         rowLabel={(image) => (image.valid ? `Use ${image.name}` : `${image.name} is not valid`)}
         emptyMessage="No sandbox images are registered."
         filteredEmptyMessage="No images match."
-        toolbarTitle={<Eyebrow>Sandbox image</Eyebrow>}
+        toolbarTitle={<SectionLabel>Sandbox image</SectionLabel>}
         searchFn={searchImages}
         searchPlaceholder="Search images"
         noun="images"

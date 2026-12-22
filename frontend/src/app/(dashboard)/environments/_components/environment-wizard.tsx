@@ -11,7 +11,7 @@ import {
   Card,
   CardContent,
   CardHeader,
-  Eyebrow,
+  SectionLabel,
   FormField,
   Grid,
   Icon,
@@ -413,7 +413,6 @@ export function EnvironmentWizard({
       case START:
         return (
           <SectionHeading
-            icon="layers"
             title={isEdit ? 'Identity' : 'Start'}
             description={
               isEdit
@@ -462,7 +461,7 @@ export function EnvironmentWizard({
         );
       case SANDBOX:
         return (
-          <SectionHeading icon="box" title="Sandbox" description={SANDBOX_INTRO}>
+          <SectionHeading title="Sandbox" description={SANDBOX_INTRO}>
             {errorAlert}
             <ImageChoice images={images} value={image} onChange={setImage} />
             {size && sizes ? (
@@ -477,17 +476,16 @@ export function EnvironmentWizard({
       case ACCESS:
         return (
           <SectionHeading
-            icon="globe"
             title="Access"
             description="Choose the hosts and connections agents can reach from this environment."
           >
             {errorAlert}
             <Stack gap="snug">
-              <Eyebrow>Egress hosts</Eyebrow>
+              <SectionLabel>Egress hosts</SectionLabel>
               <EgressHostsEditor value={egressHosts} onChange={setEgressHosts} />
             </Stack>
             <Stack gap="snug">
-              <Eyebrow>Connections</Eyebrow>
+              <SectionLabel>Connections</SectionLabel>
               <ConnectionCards
                 available={connections}
                 value={connectors}
@@ -505,7 +503,6 @@ export function EnvironmentWizard({
       default:
         return (
           <SectionHeading
-            icon="rocket"
             title="Review"
             description={
               isEdit

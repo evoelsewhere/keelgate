@@ -133,7 +133,6 @@ export function CreateApiKeyWizard({
       case DETAILS:
         return (
           <SectionHeading
-            icon="key"
             title="Details"
             description="Keys are scoped to your account and usable at inference endpoints."
           >
@@ -171,7 +170,6 @@ export function CreateApiKeyWizard({
       case SCOPES:
         return (
           <SectionHeading
-            icon="shield-check"
             title="Permissions"
             description="Choose which permissions this key carries. Keys cannot exceed your own access."
           >
@@ -192,7 +190,6 @@ export function CreateApiKeyWizard({
       default:
         return (
           <SectionHeading
-            icon="rocket"
             title="Review"
             description="Check the details below, then create the key."
           >

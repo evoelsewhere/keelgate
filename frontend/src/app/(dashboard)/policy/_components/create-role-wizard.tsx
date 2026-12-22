@@ -143,7 +143,6 @@ export function CreateRoleWizard({
       case NAME:
         return (
           <SectionHeading
-            icon="user-check"
             title="Name"
             description="The role name as it appears in the OIDC role claim. It cannot be changed after the role is created."
           >
@@ -161,7 +160,6 @@ export function CreateRoleWizard({
       case SCOPES:
         return (
           <SectionHeading
-            icon="shield-check"
             title="Scopes"
             description="Choose what members of this role are allowed to do."
           >
@@ -180,7 +178,6 @@ export function CreateRoleWizard({
       case BUDGET:
         return (
           <SectionHeading
-            icon="dollar-sign"
             title="Budget"
             description="Optional. Turn on the spend limit to cap what this role can spend. With it off, the role has no budget."
           >
@@ -194,7 +191,6 @@ export function CreateRoleWizard({
       default:
         return (
           <SectionHeading
-            icon="rocket"
             title="Review"
             description="Check the details below, then create the role."
           >

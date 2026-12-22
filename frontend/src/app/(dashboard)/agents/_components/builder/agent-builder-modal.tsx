@@ -39,7 +39,6 @@ const SAVE_LABEL: Record<string, string> = {
 const WIZARD_STEPS = BUILDER_STEPS.map((s) => ({
   id: s.key,
   title: s.title,
-  shortTitle: 'shortTitle' in s ? (s.shortTitle as string) : undefined,
   sub: s.sub,
 }));
 
