@@ -206,6 +206,32 @@ A row shows its name, a status or the figure that matters at the top right, and 
 
 ---
 
+## LocalTime, TimeAgo, useTimeZone and useNow
+
+A date or "4m ago" in the time zone and by the clock of the reader. The server knows neither, so a
+component that formats a date on its own can write another day than the browser does, and React
+reports a hydration error. These render the first pass in UTC and at the time the server rendered the
+page, then switch to the reader's own.
+
+```tsx
+<LocalTime at={role.created_at} />                       // Dec 23, 2026
+<LocalTime at={row.created_at} format={fmtTime} />       // 01:30:00 AM
+<TimeAgo at={event.time} />                              // 4m ago
+
+// Where only a string fits, such as a title or a label:
+const timeZone = useTimeZone();
+const now = useNow();
+<Progress label={`Resets ${fmtDate(resetsAt, timeZone)}`} … />
+<Text title={formatRelativeTime(startedAt, now)}>…</Text>
+```
+
+A `RecordCard` styles and truncates a subtitle or a fact only when it is a string. Give it the string
+from the hook, or wrap the component in the `Text` it should look like.
+
+Never call `toLocaleString()`, `toLocaleDateString()` or `Date.now()` in what a component renders. The
+date formats of `@keelgate/utils` write UTC when they get no time zone. A number takes `fmtNum`, or
+`toLocaleString('en-US')` in Hades: the browser's own language would change the separators.
+
 ## RUN_STATE_DISPLAY
 
 `RUN_STATE_DISPLAY` maps a run state to the status dot and label every run surface shows. A `pending` run reads Queued, `starting` reads Starting and `active` reads Running.
