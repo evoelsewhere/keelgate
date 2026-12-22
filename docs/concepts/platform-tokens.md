@@ -73,6 +73,12 @@ An agent's token, requested from one of its sandboxes:
 
 An agent never sees its token. The enforcement proxy holds the token and adds it to requests as they leave the container's network. A sandbox makes its requests as the same agent. keelgate attributes each of its requests to the run named in its token.
 
+## Revoking a token
+
+Signing out revokes the access token and the refresh token of that session. Revoking a personal access token revokes it. Every service refuses a revoked token with 401 from the first request after the revocation succeeded, and the other sessions of the person stay signed in.
+
+The identity service keeps the IDs of revoked tokens in Redis until the tokens expire, and each service looks a token up there. While Redis does not answer, a token that is otherwise valid is accepted and the failure is logged. A token that is not revoked works until it expires.
+
 ## Delegation
 
 A run of a [delegated agent](identity.md#delegated-agents) carries a second token alongside the agent's platform token. In the delegation token, `sub` is the person who started the run, `act.sub` is the agent, and `run_id` is the run it can be used for. keelgate mints it when the person starts the run, the enforcement proxy attaches it to the run's requests, and keelgate revokes it when the run ends.

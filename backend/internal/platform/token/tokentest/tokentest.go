@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -51,6 +52,12 @@ func (s *Signer) Agent(t *testing.T, subject, tenantID string) string {
 	return s.Sign(t, jwt.MapClaims{"sub": subject, "jti": "platform-" + subject, "keelgate": map[string]any{"tenant_id": tenantID, "principal_type": "AGENT"}})
 }
 
+// Person signs the platform token of a person in the tenant.
+func (s *Signer) Person(t *testing.T, jti, tenantID string) string {
+	t.Helper()
+	return s.Sign(t, jwt.MapClaims{"sub": "person-1", "jti": jti, "keelgate": map[string]any{"tenant_id": tenantID, "principal_type": "HUMAN"}})
+}
+
 // Delegation signs a delegation token: person delegates to agent for one run.
 func (s *Signer) Delegation(t *testing.T, jti, person, agent, runID string) string {
 	t.Helper()
@@ -63,6 +70,43 @@ type Blocklist map[string]bool
 // IsBlocked reports whether jti is revoked.
 func (b Blocklist) IsBlocked(_ context.Context, jti string) (bool, error) {
 	return b[jti], nil
+}
+
+// Unreachable is a list of revoked tokens that cannot be read.
+type Unreachable struct{}
+
+// IsBlocked fails.
+func (Unreachable) IsBlocked(context.Context, string) (bool, error) {
+	return false, errors.New("the list of revoked tokens is unreachable")
+}
+
+// RevocationList is the list of revoked tokens a chain is built with.
+type RevocationList interface {
+	IsBlocked(ctx context.Context, jti string) (bool, error)
+}
+
+// CheckRevocation sends a person's token through the chain that build makes with a list of revoked tokens. A revoked
+// token gets 401. A live one passes, and any token passes when the list cannot be read.
+func (s *Signer) CheckRevocation(t *testing.T, method, target string, build func(list RevocationList) http.Handler) {
+	t.Helper()
+	revoked := Blocklist{"jti-revoked": true}
+	for _, tc := range []struct {
+		name, jti string
+		list      RevocationList
+		want      int
+	}{
+		{"revoked", "jti-revoked", revoked, http.StatusUnauthorized},
+		{"live", "jti-live", revoked, http.StatusOK},
+		{"list unreachable", "jti-revoked", Unreachable{}, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			build(tc.list).ServeHTTP(rec, Request(method, target, s.Person(t, tc.jti, "acme"), ""))
+			if rec.Code != tc.want {
+				t.Errorf("status = %d, want %d (body: %s)", rec.Code, tc.want, rec.Body)
+			}
+		})
+	}
 }
 
 // Request builds a request with the bearer and, when non-empty, the delegation.

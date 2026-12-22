@@ -15,6 +15,7 @@ import (
 // IntegrationController serves the read-only integration list and detail for
 // the caller's tenant. Integrations are declared resources and have no write route.
 type IntegrationController struct {
+	revoked      mw.RevocationChecker
 	integrations *IntegrationService
 	verifier     *token.Verifier
 	eval         policy.Evaluator
@@ -27,12 +28,16 @@ type IntegrationController struct {
 func NewIntegrationController(
 	integrations *IntegrationService,
 	verifier *token.Verifier,
+	revoked mw.RevocationChecker,
 	eval policy.Evaluator,
 	routes []routescopes.RouteScope,
 	basePath string,
 	logger logging.Logger,
 ) *IntegrationController {
-	return &IntegrationController{integrations: integrations, verifier: verifier, eval: eval, routes: routes, basePath: basePath, logger: logger}
+	if revoked == nil {
+		panic("agents.NewIntegrationController requires the list of revoked tokens")
+	}
+	return &IntegrationController{integrations: integrations, verifier: verifier, revoked: revoked, eval: eval, routes: routes, basePath: basePath, logger: logger}
 }
 
 // GroupedBy returns the route group prefix for this controller.
@@ -41,7 +46,7 @@ func (c *IntegrationController) GroupedBy() string { return "" }
 // Middleware verifies the platform JWT, then enforces the route's scope.
 func (c *IntegrationController) Middleware() mw.MiddlewareHandler {
 	return mw.MiddlewareChain(
-		mw.AuthMiddleware(c.verifier, c.logger),
+		mw.AuthMiddlewareWithRevocation(c.verifier, c.revoked, c.logger),
 		mw.ScopeEnforcementMiddleware(c.eval, c.routes, c.basePath, c.logger),
 	)
 }

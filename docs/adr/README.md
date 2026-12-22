@@ -39,7 +39,7 @@ keelgate records every significant technical decision as an ADR. This index is t
 - [Home Realm Discovery and Email-Based Tenant Routing](2026-04-01-home-realm-discovery-and-email-based-tenant-routing.md) — `Accepted` · 2026-04-01
 - [Tenant Claim Binding and Shared Email Domains](2026-10-26-tenant-claim-binding-and-shared-email-domains.md) — `Accepted (Amended 2026-11-04)` · 2026-10-26
 - [Tenant Switching](2026-11-04-tenant-switching.md) — `Accepted` · 2026-11-04
-- [Personal Access Tokens for Inference](2026-04-02-personal-access-tokens.md) — `Accepted (Amended 2026-12-22)` · 2026-04-02
+- [Personal Access Tokens for Inference](2026-04-02-personal-access-tokens.md) — `Accepted (Amended 2026-12-23)` · 2026-04-02
 - [User Profiles Table for Principal Attribution](2026-04-19-user-profiles-table-for-principal-attribution.md) — `Accepted` · 2026-04-19
 - [User App Preferences](2026-05-08-user-app-preferences.md) — `Proposed` · 2026-05-08
 - [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) — `Accepted (Amended 2026-12-02, 2026-12-22)` · 2026-12-01
@@ -246,7 +246,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-04-01 | [Inference Gateway Architecture](2026-04-01-inference-gateway-architecture.md) | Accepted (Amended 2026-12-22) | 0023 |
 | 2026-04-01 | [Model Capability Taxonomy](2026-04-01-model-capability-taxonomy.md) | Accepted (Amended 2026-10-10) | 0032 |
 | 2026-04-01 | [Provider Model Catalog and Alias Routing](2026-04-01-provider-model-catalog-and-alias-routing.md) | Accepted (Amended 2025-07-22) | 0024 |
-| 2026-04-02 | [Personal Access Tokens for Inference](2026-04-02-personal-access-tokens.md) | Accepted (Amended 2026-12-22) | 0033 |
+| 2026-04-02 | [Personal Access Tokens for Inference](2026-04-02-personal-access-tokens.md) | Accepted (Amended 2026-12-23) | 0033 |
 | 2026-04-06 | [Frontend Cluster Deployment and Ingress Routing](2026-04-06-frontend-cluster-deployment-and-ingress-routing.md) | Accepted | 0034 |
 | 2026-04-14 | [Dynamic Route-Scope Registration](2026-04-14-dynamic-route-scope-registration.md) | Accepted (Amended 2026-10-01, 2026-12-09) | 0036 |
 | 2026-04-14 | [Frontend Policy Projection via BFF](2026-04-14-frontend-policy-projection.md) | Accepted | 0037 |

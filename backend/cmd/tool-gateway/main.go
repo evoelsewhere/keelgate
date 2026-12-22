@@ -103,7 +103,8 @@ func realMain() error {
 	selfToken := identityclient.NewClient(tgc.Current.Identity.InternalURL, logger).SelfTokenSource()
 	minter := egressclient.NewClient(tgc.Current.EgressGateway.InternalURL, selfToken, logger)
 	creds := toolgateway.NewUpstreamCredentials(tgc.Current.Registry.SecretsDir, minter)
-	controllers := []platformapi.Controller{toolgateway.NewCatalogController(catalogRepo, registry, verifier, logger)}
+	// The publisher serves no route: the edge and the portal reach the proxy alone.
+	var controllers []platformapi.Controller
 
 	if proxyMode {
 		// ── Request-path PEP + proxy ─────────────────────────────────────────
@@ -124,6 +125,7 @@ func realMain() error {
 		// are derived from the request host — only the base path is configured.
 		basePath := tgc.Current.Server.BasePath
 		controllers = append(controllers,
+			toolgateway.NewCatalogController(catalogRepo, registry, verifier, blocklist, logger),
 			toolgateway.NewMCPController(verifier, eval, catalogRepo, registry, proxy, blocklist, basePath, logger),
 			toolgateway.NewOAuthMetadataController(basePath, logger),
 		)

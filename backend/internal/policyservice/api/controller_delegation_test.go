@@ -68,7 +68,7 @@ func TestMiddleware_Delegation(t *testing.T) {
 
 // A delegated run cannot assign scopes in a grant or role.
 func TestEnforceScopeCeiling_RefusesDelegated(t *testing.T) {
-	c := NewController(nil, logging.NewLogger(), nil, nil, nil, nil, "", nil)
+	c := NewController(nil, logging.NewLogger(), nil, tokentest.Blocklist{}, nil, nil, "", nil)
 	claims := &token.PlatformClaims{}
 	claims.Subject = "agent:acme/coder"
 	claims.Keelgate.TenantID = "acme"
@@ -86,7 +86,7 @@ func TestEnforceScopeCeiling_RefusesDelegated(t *testing.T) {
 
 // A delegated run cannot delete a role.
 func TestHandleDeleteRole_RefusesDelegated(t *testing.T) {
-	c := NewController(nil, logging.NewLogger(), nil, nil, nil, nil, "", nil)
+	c := NewController(nil, logging.NewLogger(), nil, tokentest.Blocklist{}, nil, nil, "", nil)
 	claims := &token.PlatformClaims{}
 	claims.Subject = "agent:acme/coder"
 	claims.Keelgate.TenantID = "acme"

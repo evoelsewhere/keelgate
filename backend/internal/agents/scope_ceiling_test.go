@@ -17,6 +17,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	si "github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
 )
 
 // heldScopes is a callerScopeSource holding a fixed scope set.
@@ -265,7 +266,7 @@ func TestHandleUpdateEnvironment_RefusedForAttachedAgent(t *testing.T) {
 	svc := NewEnvironmentService(store, agents, rt, rt, fakeWriteChecker{err: refusal}, lockedTenants{}, EnvironmentServiceConfig{
 		EnvironmentSizes: testSizes,
 	}, logging.NewLoggerWithOutput(io.Discard))
-	c := NewController(nil, nil, svc, nil, nil, nil, nil, &allowAllEvaluator{}, nil, "", logging.NewLoggerWithOutput(io.Discard))
+	c := NewController(nil, nil, svc, nil, nil, nil, tokentest.Blocklist{}, &allowAllEvaluator{}, nil, "", logging.NewLoggerWithOutput(io.Discard))
 
 	req := withTenantRequest(httptest.NewRequest(http.MethodPut, "/api/v1/environments/e1", strings.NewReader(`{"name":"After"}`)), "t-1")
 	req.SetPathValue("id", "e1")

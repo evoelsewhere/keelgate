@@ -22,6 +22,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
 )
 
 // fakeRunEvents serves each Stream call with serve and records the queries.
@@ -294,7 +295,7 @@ func streamController(t *testing.T, feed *RunFeed, blocklist *blockedJTIs) *Cont
 	t.Helper()
 	facade, repo, _, _ := newTestServiceWithEval(t, &allowAllEvaluator{})
 	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "triage"})
-	var revoked mw.JTIBlocklist
+	var revoked mw.JTIBlocklist = tokentest.Blocklist{}
 	if blocklist != nil {
 		revoked = blocklist
 	}
@@ -601,7 +602,7 @@ func TestHandleStreamRuns_ResumeAppliesScopeAndFilters(t *testing.T) {
 	facade, repo, _, _ := newTestServiceWithEval(t, eval)
 	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "triage"})
 	seedAgentType(t, repo, AgentType{ID: "at-del", TenantID: "t-1", Slug: "helper", IdentityMode: IdentityModeDelegated})
-	c := NewController(facade.at, facade.run, nil, nil, feed, nil, nil, eval, nil, "", logging.NewLoggerWithOutput(io.Discard))
+	c := NewController(facade.at, facade.run, nil, nil, feed, nil, tokentest.Blocklist{}, eval, nil, "", logging.NewLoggerWithOutput(io.Discard))
 	claims := t1Claims()
 	claims.Subject = "alice"
 
@@ -639,7 +640,7 @@ func openRunEventStream(ctx context.Context, t *testing.T, claims *token.Platfor
 	facade, repo, _, _ := newTestServiceWithEval(t, &allowAllEvaluator{})
 	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "triage"})
 	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateIdle})
-	var revoked mw.JTIBlocklist
+	var revoked mw.JTIBlocklist = tokentest.Blocklist{}
 	if blocklist != nil {
 		revoked = blocklist
 	}
@@ -715,7 +716,7 @@ func TestHandleStreamEvents_SendsRecordedTextLive(t *testing.T) {
 	facade, repo, _, _ := newTestServiceWithEval(t, &allowAllEvaluator{})
 	seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "triage"})
 	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: "at-1", State: RunStateActive})
-	c := NewController(facade.at, facade.run, nil, nil, nil, nil, nil, &allowAllEvaluator{}, nil, "", logging.NewLoggerWithOutput(io.Discard))
+	c := NewController(facade.at, facade.run, nil, nil, nil, nil, tokentest.Blocklist{}, &allowAllEvaluator{}, nil, "", logging.NewLoggerWithOutput(io.Discard))
 	ctx, cancel := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/runs/run-1/events", nil).WithContext(token.WithClaims(ctx, t1Claims()))
 	req.SetPathValue("id", "run-1")

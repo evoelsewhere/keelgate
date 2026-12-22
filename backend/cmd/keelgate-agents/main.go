@@ -288,11 +288,11 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	// the verified token and gated on platform:connections:read. Reads the same
 	// connections.json the egress-gateway brokers from.
 	catalog := agents.NewConnectionCatalog(cfg.Agents.ConnectionRegistryPath, logger)
-	catalogController := agents.NewConnectionCatalogController(catalog, verifier, eval, connectionCatalogRoutes(), cfg.Server.BasePath, logger)
+	catalogController := agents.NewConnectionCatalogController(catalog, verifier, blocklist, eval, connectionCatalogRoutes(), cfg.Server.BasePath, logger)
 
 	// Read-only integration list and detail, from the registry file `keelgate apply` renders.
 	integrationSvc := agents.NewIntegrationService(cfg.Agents.IntegrationRegistryPath, repo, logger)
-	integrationController := agents.NewIntegrationController(integrationSvc, verifier, eval, agentRoutes(), cfg.Server.BasePath, logger)
+	integrationController := agents.NewIntegrationController(integrationSvc, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger)
 
 	// The scope resolver adds the attached environments' egress, connectors and connector auto-egress to each agent's grant.
 	// The agent type service validates attachments against the same environment store.

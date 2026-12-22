@@ -23,6 +23,7 @@ import (
 // catalog required. The list is tenant-scoped from the token, so a caller can
 // never see another tenant's connections.
 type ConnectionCatalogController struct {
+	revoked  mw.RevocationChecker
 	catalog  *ConnectionCatalog
 	verifier *token.Verifier
 	eval     policy.Evaluator
@@ -35,14 +36,19 @@ type ConnectionCatalogController struct {
 func NewConnectionCatalogController(
 	catalog *ConnectionCatalog,
 	verifier *token.Verifier,
+	revoked mw.RevocationChecker,
 	eval policy.Evaluator,
 	routes []routescopes.RouteScope,
 	basePath string,
 	logger logging.Logger,
 ) *ConnectionCatalogController {
+	if revoked == nil {
+		panic("agents.NewConnectionCatalogController requires the list of revoked tokens")
+	}
 	return &ConnectionCatalogController{
 		catalog:  catalog,
 		verifier: verifier,
+		revoked:  revoked,
 		eval:     eval,
 		routes:   routes,
 		basePath: basePath,
@@ -56,7 +62,7 @@ func (c *ConnectionCatalogController) GroupedBy() string { return "" }
 // Middleware verifies the platform JWT, then enforces the route's scope.
 func (c *ConnectionCatalogController) Middleware() mw.MiddlewareHandler {
 	return mw.MiddlewareChain(
-		mw.AuthMiddleware(c.verifier, c.logger),
+		mw.AuthMiddlewareWithRevocation(c.verifier, c.revoked, c.logger),
 		mw.ScopeEnforcementMiddleware(c.eval, c.routes, c.basePath, c.logger),
 	)
 }

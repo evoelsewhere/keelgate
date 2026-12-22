@@ -19,6 +19,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	mcpkit "github.com/evoelsewhere/keelgate/backend/internal/platform/mcp"
 	platformtoken "github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
 )
 
 const (
@@ -186,7 +187,7 @@ func TestToolsCall_StaticCredentialFailsClosed(t *testing.T) {
 			var logs bytes.Buffer
 			logger := logging.NewLoggerWithOutput(&logs)
 			c := NewMCPController(nil, &fakeEval{checkOK: true}, &memCatalog{}, reg,
-				NewProxy(NewUpstreamCredentials(secretsDir(t, tc.files), nil), "test", logger), nil, "/v1", logger)
+				NewProxy(NewUpstreamCredentials(secretsDir(t, tc.files), nil), "test", logger), tokentest.Blocklist{}, "/v1", logger)
 
 			claims := &platformtoken.PlatformClaims{}
 			claims.Keelgate.TenantID = "acme"

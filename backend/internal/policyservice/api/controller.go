@@ -65,6 +65,9 @@ type tenantRegistry interface {
 // paths after http.StripPrefix. registry locks a tenant's role writes and
 // refuses tenant budget writes while the tenant declares its budget.
 func NewController(svc *Service, logger logging.Logger, verifier *token.Verifier, blocklist mw.JTIBlocklist, eval policy.Evaluator, routes []routescopes.RouteScope, basePath string, registry tenantRegistry) *Controller {
+	if blocklist == nil {
+		panic("policy api.NewController requires the list of revoked tokens")
+	}
 	return &Controller{svc: svc, logger: logger, verifier: verifier, blocklist: blocklist, eval: eval, routes: routes, basePath: basePath, registry: registry}
 }
 
@@ -79,7 +82,7 @@ func (c *Controller) GroupedBy() string { return "/policy" }
 func (c *Controller) Middleware() mw.MiddlewareHandler {
 	// The verified delegation bounds a delegated run's scope check by the person's access.
 	authChain := mw.MiddlewareChain(
-		mw.AuthMiddleware(c.verifier, c.logger),
+		mw.AuthMiddlewareWithRevocation(c.verifier, c.blocklist, c.logger),
 		mw.DelegationMiddlewareWithBlocklist(c.logger, c.verifier, c.blocklist),
 		mw.ScopeEnforcementMiddleware(c.eval, c.routes, c.basePath, c.logger),
 	)

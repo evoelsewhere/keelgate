@@ -39,6 +39,7 @@ func sortedKeys(set map[string]struct{}) []string {
 // CatalogController serves the read-only MCP catalog: the servers a tenant can
 // see and the tools each exposes.
 type CatalogController struct {
+	revoked  mw.RevocationChecker
 	repo     CatalogRepository
 	registry *Registry
 	verifier *platformtoken.Verifier
@@ -46,8 +47,11 @@ type CatalogController struct {
 }
 
 // NewCatalogController constructs the catalog controller.
-func NewCatalogController(repo CatalogRepository, registry *Registry, verifier *platformtoken.Verifier, logger logging.Logger) *CatalogController {
-	return &CatalogController{repo: repo, registry: registry, verifier: verifier, logger: logger}
+func NewCatalogController(repo CatalogRepository, registry *Registry, verifier *platformtoken.Verifier, revoked mw.RevocationChecker, logger logging.Logger) *CatalogController {
+	if revoked == nil {
+		panic("toolgateway.NewCatalogController requires the list of revoked tokens")
+	}
+	return &CatalogController{repo: repo, registry: registry, verifier: verifier, revoked: revoked, logger: logger}
 }
 
 // GroupedBy returns the route group prefix (none — routes sit under basePath).
@@ -56,7 +60,7 @@ func (c *CatalogController) GroupedBy() string { return "" }
 // Middleware enforces platform JWT auth on this controller's routes. The health
 // endpoint is wired outside the controller mux and stays open.
 func (c *CatalogController) Middleware() mw.MiddlewareHandler {
-	return mw.MiddlewareChain(mw.AuthMiddleware(c.verifier, c.logger))
+	return mw.MiddlewareChain(mw.AuthMiddlewareWithRevocation(c.verifier, c.revoked, c.logger))
 }
 
 // Boot registers the read-only catalog routes.

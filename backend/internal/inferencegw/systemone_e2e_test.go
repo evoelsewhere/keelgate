@@ -18,6 +18,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
 )
 
 // allowAll is a policy evaluator that allows every check; the methods this
@@ -91,7 +92,7 @@ func TestSystemOneEndToEnd(t *testing.T) {
 
 	mux := api.NewMux(context.Background(), logger)
 	mux.SetBasePath("/v1")
-	inferencegw.NewController(context.Background(), svc, nil, nil, "/v1", nil, nil, logger).Boot(mux)
+	inferencegw.NewController(context.Background(), svc, nil, nil, "/v1", tokentest.Blocklist{}, nil, logger).Boot(mux)
 
 	claims := &token.PlatformClaims{
 		RegisteredClaims: jwt.RegisteredClaims{Subject: "user-1"},

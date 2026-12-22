@@ -203,7 +203,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	controllers := []api.Controller{
 		inferencegw.NewController(ctx, svc, pol, inferenceRoutes(), igc.Current.Server.BasePath, jtiBlocklist,
 			agentsclient.NewClient(igc.Current.Agents.InternalURL, logger), logger),
-		inferencegw.NewCatalogController(catalog, router, pricingCatalogRepo, verifier, pol, inferenceRoutes(), igc.Current.Server.BasePath,
+		inferencegw.NewCatalogController(catalog, router, pricingCatalogRepo, verifier, jtiBlocklist, pol, inferenceRoutes(), igc.Current.Server.BasePath,
 			igc.Current.Catalog.APIAuthoring, logger),
 		// `keelgate apply` projects VirtualModel and InferenceProvider resources through these endpoints.
 		declarative.NewController(verifier, logger, map[string]declarative.Applier{
