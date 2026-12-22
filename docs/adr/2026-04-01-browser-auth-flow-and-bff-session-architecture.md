@@ -289,7 +289,7 @@ The library used to seal and unseal this cookie **must be Edge Runtime compatibl
 | `src/app/auth/callback/page.tsx` | Client-rendered callback page; invokes `signinRedirectCallback()` on the OIDC client to complete the token exchange, then POSTs the `id_token` to `/api/auth/session` |
 | `src/app/api/auth/session/route.ts` | Accepts `{ id_token }` from the callback page; forwards to Go identity service with `oidc_id_token` grant; seals returned keelgate tokens into session cookie; redirects to `state.next` or `/` |
 | `src/app/api/auth/session/route.ts` (GET) | Returns non-sensitive session data (`user`, `expiresAt`) for client components; returns 401 if no session |
-| `src/app/api/auth/logout/route.ts` | Calls `POST /identity/revoke`, clears session cookie, redirects to `/login` |
+| `src/app/api/auth/logout/route.ts` | Calls `POST /identity/revoke`, clears session cookie, answers 204; the page then opens `/login` |
 
 ### Post-Login Redirect Destination
 
