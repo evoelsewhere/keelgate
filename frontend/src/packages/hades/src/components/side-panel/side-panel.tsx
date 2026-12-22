@@ -3,6 +3,7 @@
 import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '../../utils';
+import { useReturnFocus } from '../../hooks/use-return-focus';
 import { TOUCH_SQUARE } from '../../touch-target';
 import { Heading, Text } from '../typography';
 import { Icon } from '../icon';
@@ -119,50 +120,54 @@ const SidePanel = ({
   dismissOnOutsideClick = true,
   side = 'right',
   children,
-}: SidePanelProps) => (
-  <DialogPrimitive.Root
-    open={open}
-    onOpenChange={(isOpen) => {
-      if (!isOpen) onClose();
-    }}
-  >
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay
-        className={cn(
-          'fixed inset-0 z-40 bg-overlay',
-          'data-[state=open]:animate-in data-[state=closed]:animate-out',
-          'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-          'duration-200',
-        )}
-      />
-      <DialogPrimitive.Content
-        asChild
-        onPointerDownOutside={(e) => {
-          if (!dismissOnOutsideClick) e.preventDefault();
-        }}
-        className={cn(
-          // Positioning — a full-height panel on one edge
-          'fixed inset-y-0 z-50',
-          // Layout
-          'flex flex-col',
-          // Visual
-          'bg-surface shadow-2xl border-border',
-          // Animation — slide in from its edge
-          'data-[state=open]:animate-in data-[state=closed]:animate-out',
-          'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-          'duration-300',
-          PANEL_SIDE[side],
-          width === undefined && PANEL_SIZE[size],
-        )}
-        style={width === undefined ? undefined : { width }}
-      >
-        <aside data-slot="side-panel" className="flex h-full flex-col">
-          {children}
-        </aside>
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
-  </DialogPrimitive.Root>
-);
+}: SidePanelProps) => {
+  const returnFocus = useReturnFocus(open);
+  return (
+    <DialogPrimitive.Root
+      open={open}
+      onOpenChange={(isOpen) => {
+        if (!isOpen) onClose();
+      }}
+    >
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay
+          className={cn(
+            'fixed inset-0 z-40 bg-overlay',
+            'data-[state=open]:animate-in data-[state=closed]:animate-out',
+            'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+            'duration-200',
+          )}
+        />
+        <DialogPrimitive.Content
+          asChild
+          onCloseAutoFocus={returnFocus}
+          onPointerDownOutside={(e) => {
+            if (!dismissOnOutsideClick) e.preventDefault();
+          }}
+          className={cn(
+            // Positioning — a full-height panel on one edge
+            'fixed inset-y-0 z-50',
+            // Layout
+            'flex flex-col',
+            // Visual
+            'bg-surface shadow-2xl border-border',
+            // Animation — slide in from its edge
+            'data-[state=open]:animate-in data-[state=closed]:animate-out',
+            'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
+            'duration-300',
+            PANEL_SIDE[side],
+            width === undefined && PANEL_SIZE[size],
+          )}
+          style={width === undefined ? undefined : { width }}
+        >
+          <aside data-slot="side-panel" className="flex h-full flex-col">
+            {children}
+          </aside>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+};
 SidePanel.displayName = 'SidePanel';
 
 // ── SidePanelHeader ───────────────────────────────────────────────────────────

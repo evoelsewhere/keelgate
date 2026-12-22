@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import * as React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Modal, ModalBody, ModalFooter, ModalHeader } from './modal';
 
 function renderHeader(props: Parameters<typeof ModalHeader>[0]) {
@@ -34,6 +35,50 @@ describe('ModalHeader titleAccessory', () => {
   it('renders no accessory wrapper when none is given', () => {
     renderHeader({ title: 'Plain' });
     expect(screen.getByRole('heading').nextElementSibling).toBeNull();
+  });
+});
+
+describe('Modal focus', () => {
+  function Page({ menu = false }: { menu?: boolean }) {
+    const [open, setOpen] = React.useState(false);
+    const opener = <button onClick={() => setOpen(true)}>Edit</button>;
+    return (
+      <>
+        <button id="more">More</button>
+        {/* A menu item is gone once its menu has closed. */}
+        {!menu
+          ? opener
+          : !open && (
+              <div role="menu" aria-labelledby="more">
+                {opener}
+              </div>
+            )}
+        {/* Unmounted while open, as pages do. */}
+        {open && (
+          <Modal open onClose={() => setOpen(false)}>
+            <ModalHeader title="Edit name" />
+            <input aria-label="Name" autoFocus />
+          </Modal>
+        )}
+      </>
+    );
+  }
+
+  it('gives the focus back to the element that opened it', async () => {
+    render(<Page />);
+    screen.getByRole('button', { name: 'Edit' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('textbox')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus());
+  });
+
+  it('gives it to the trigger of the menu that opened it', async () => {
+    render(<Page menu />);
+    screen.getByRole('button', { name: 'Edit' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'More' })).toHaveFocus());
   });
 });
 
