@@ -147,7 +147,7 @@ export const LoadError: Story = {
   },
 };
 
-/** A long markdown prompt: the Instructions card clamps it and offers Expand. */
+/** A long markdown prompt: the Instructions card clamps it and offers to show all of it. */
 export const OverviewLongInstructions: Story = {
   ...Overview,
   args: {
