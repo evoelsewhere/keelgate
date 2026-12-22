@@ -6,12 +6,13 @@
  */
 
 import Link from 'next/link';
-import { Anchor, MetricStrip, SegmentedControl, Stack, Text } from '@keelgate/hades';
+import { Anchor, MetricStrip, Stack } from '@keelgate/hades';
 import type { Metric } from '@keelgate/hades';
 import { useFitsTable } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { fmtTokens, fmtUsd } from '@keelgate/utils';
-import { PERIOD_OPTIONS, PERIOD_TEXT, spendChange } from '../_lib/spend';
+import { PeriodRow } from './period-row';
+import { spendChange } from '../_lib/spend';
 import type { Period } from '../_lib/spend';
 import { formatDuration } from '../_types';
 import type { AgentListRow } from '../_types';
@@ -68,7 +69,6 @@ export function AgentsFigures({
 }: AgentsFiguresProps) {
   const roomy = useFitsTable();
   const missing = loading ? 'loading' : 'unavailable';
-  const periodText = PERIOD_TEXT[period].text;
   const finished = outcomes ? outcomes.completed + outcomes.failed : 0;
 
   const running: Metric = {
@@ -92,17 +92,7 @@ export function AgentsFigures({
 
   return (
     <Stack gap="snug">
-      <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-        <Text size="supporting" weight="emphasis">
-          {`${periodText.charAt(0).toUpperCase()}${periodText.slice(1)}`}
-        </Text>
-        <SegmentedControl
-          aria-label="Period"
-          value={period}
-          onChange={(value) => onPeriodChange(value as Period)}
-          options={PERIOD_OPTIONS}
-        />
-      </Stack>
+      <PeriodRow period={period} onChange={onPeriodChange} />
       <MetricStrip
         aria-label="Agent figures"
         metrics={[
