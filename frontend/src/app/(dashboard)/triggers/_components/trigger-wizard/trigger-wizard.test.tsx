@@ -946,8 +946,8 @@ describe('let keelgate choose', () => {
     expect(
       screen.getByText('Cannot be picked: delegated agents act for the person who runs them.'),
     ).toBeTruthy();
-    expect(screen.getByRole('checkbox', { name: 'Coder' })).toBeTruthy();
-    expect(screen.queryByRole('checkbox', { name: 'Billing' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Coder' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Billing' })).toBeDisabled();
     expect(screen.getByText('Liquid d1')).toBeTruthy();
   });
 
@@ -990,6 +990,18 @@ describe('let keelgate choose', () => {
       />,
     );
     expect(screen.getByLabelText('Join key')).toHaveAttribute('placeholder', example);
+  });
+
+  it('cannot pick an agent that is started by people, and says why in words', () => {
+    const agent = {
+      ...CONTEXT.agents[0]!,
+      id: 'a1',
+      name: 'Helper',
+      identityMode: 'delegated' as const,
+    };
+    render(<StepTarget {...props({ ...CONTEXT, agents: [agent] }, 'one')} />);
+    expect(screen.getByRole('radio', { name: 'Helper' })).toBeDisabled();
+    expect(screen.getByText('Delegated, started by people')).toBeTruthy();
   });
 
   it('reviews the candidates and settings of a routed trigger', () => {
