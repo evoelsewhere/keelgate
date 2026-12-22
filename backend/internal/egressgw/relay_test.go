@@ -145,3 +145,40 @@ func TestRelayTCP_IdleTimeout(t *testing.T) {
 		t.Fatal("idle relay did not time out")
 	}
 }
+
+// A long download is activity on the tunnel, although the sandbox sends nothing.
+func TestRelayTCP_TrafficOneWayKeepsBothDirectionsOpen(t *testing.T) {
+	const idle = 200 * time.Millisecond
+	client, clientRelay := tcpPair(t)
+	upstreamRelay, upstream := tcpPair(t)
+	defer func() { _ = client.Close() }()
+	defer func() { _ = upstream.Close() }()
+	go relayTCP(clientRelay, upstreamRelay, idle)
+	go func() { _, _ = io.Copy(io.Discard, client) }()
+
+	// The server reads what the client says, which is nothing until the end.
+	heard := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 16)
+		n, _ := upstream.Read(buf)
+		heard <- string(buf[:n])
+	}()
+
+	for range 20 {
+		if _, err := upstream.Write([]byte("data")); err != nil {
+			t.Fatalf("upstream write: %v", err)
+		}
+		time.Sleep(idle / 4)
+	}
+	if _, err := client.Write([]byte("thanks")); err != nil {
+		t.Fatalf("client write: %v", err)
+	}
+	select {
+	case got := <-heard:
+		if got != "thanks" {
+			t.Errorf("the server heard %q, want thanks: its input was closed while it was sending", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("the server heard nothing")
+	}
+}

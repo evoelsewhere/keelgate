@@ -129,8 +129,8 @@ func (h *ConnectHandler) serveRelay(ctx context.Context, w http.ResponseWriter, 
 // its write side on EOF so protocols that signal end-of-stream that way (e.g. a
 // graceful SQL/SSH shutdown) propagate correctly.
 func relayTCP(client, upstream net.Conn, idle time.Duration) (sent, recv int64) {
-	c := &idleConn{Conn: client, idle: idle}
-	u := &idleConn{Conn: upstream, idle: idle}
+	c := &idleConn{Conn: client, idle: idle, peer: upstream}
+	u := &idleConn{Conn: upstream, idle: idle, peer: client}
 
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -157,19 +157,36 @@ func closeWrite(c net.Conn) {
 }
 
 // idleConn refreshes a read/write deadline on every I/O so an idle relay is
-// torn down after `idle` of no activity in either direction, while an active
-// one is never timed out.
+// torn down after `idle` of no activity, while an active one is never timed out.
+// With a peer, the other end of a relayed tunnel, data on either end keeps both
+// open: a tunnel is idle only when both directions are.
 type idleConn struct {
 	net.Conn
 	idle time.Duration
+	peer net.Conn
 }
 
 func (c *idleConn) Read(b []byte) (int, error) {
 	_ = c.SetReadDeadline(time.Now().Add(c.idle))
-	return c.Conn.Read(b)
+	n, err := c.Conn.Read(b)
+	c.keepOpen(n)
+	return n, err
 }
 
 func (c *idleConn) Write(b []byte) (int, error) {
 	_ = c.SetWriteDeadline(time.Now().Add(c.idle))
-	return c.Conn.Write(b)
+	n, err := c.Conn.Write(b)
+	c.keepOpen(n)
+	return n, err
+}
+
+// keepOpen moves the deadlines of both ends after n bytes passed. It moves those
+// of a read that the quiet end is waiting in too.
+func (c *idleConn) keepOpen(n int) {
+	if c.peer == nil || n == 0 {
+		return
+	}
+	deadline := time.Now().Add(c.idle)
+	_ = c.SetDeadline(deadline)
+	_ = c.peer.SetDeadline(deadline)
 }
