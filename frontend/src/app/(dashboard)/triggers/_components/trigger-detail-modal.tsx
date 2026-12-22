@@ -672,12 +672,12 @@ function TriggerDetailModalBody({
     : 'no event type (never fires)';
   const subtitle =
     trigger.kind === 'webhook'
-      ? `${kind === 'chat' ? 'Chat command' : 'Webhook'} · ${source?.name ?? (trigger.sourceMissing ? 'no source' : trigger.sourceId)} · ${firesOn}`
+      ? `${kind === 'chat' ? 'Chat command' : 'Webhook'}, ${source?.name ?? (trigger.sourceMissing ? 'no source' : trigger.sourceId)}, ${firesOn}`
       : trigger.kind === 'scheduled'
-        ? `Schedule · ${describeCron(trigger.scheduleConfig?.cronExpression ?? '')}`
+        ? `Schedule, ${describeCron(trigger.scheduleConfig?.cronExpression ?? '')}`
         : trigger.kind === 'event'
-          ? `Platform event · ${firesOn}`
-          : 'Manual · run on demand';
+          ? `Platform event, ${firesOn}`
+          : 'Manual, run on demand';
 
   const canTurn = canShapeRuns && triggerToggleOpen(trigger, tenantLocked);
 
@@ -927,7 +927,7 @@ function TriggerDetailModalBody({
             )}
             <Stack direction="horizontal" align="center" gap="snug">
               <Text as="span" size="supporting" color="muted">
-                On
+                {trigger.enabled ? 'On' : 'Off'}
               </Text>
               <Toggle
                 checked={trigger.enabled}
@@ -1432,7 +1432,7 @@ function TriggerDetailModalBody({
                               {f.label ?? f.name}
                             </Text>
                             <Text mono size="micro" color="subtle">
-                              {f.name} · {f.type}
+                              {f.name}, {f.type}
                             </Text>
                           </Stack>
                           <Text size="micro" color="subtle">

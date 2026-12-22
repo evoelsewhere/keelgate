@@ -75,8 +75,9 @@ describe('DeliveryList', () => {
     expect(count(/All/)).toBe(12);
     expect(count(/Started/)).toBe(4);
     expect(count(/Filtered/)).toBe(5);
-    expect(count(/Missed/)).toBe(0);
-    const chips = [/Started/, /Failed/, /Filtered/, /Skipped/, /Superseded/, /Missed/, /Verified/];
+    // An outcome nothing had is not offered; All, Started and Failed always are.
+    expect(within(group).queryByRole('button', { name: /Missed|Skipped|Verified/ })).toBeNull();
+    const chips = [/Started/, /Failed/, /Filtered/, /Superseded/];
     expect(chips.reduce((sum, name) => sum + count(name), 0)).toBe(count(/All/));
     expect(screen.getByText('Last 7d')).toBeInTheDocument();
     fireEvent.click(within(group).getByRole('button', { name: /Filtered/ }));
@@ -93,7 +94,7 @@ describe('DeliveryList', () => {
   it('keeps the filter on screen when a filtered page is empty', () => {
     renderList({ deliveries: [], filter: 'missed' });
     expect(screen.getByRole('group', { name: /Filter deliveries by outcome/ })).toBeInTheDocument();
-    expect(screen.getByText('No missed deliveries in the last 24h.')).toBeInTheDocument();
+    expect(screen.getByText('No missed deliveries in the last 24h')).toBeInTheDocument();
   });
 
   it('opens a row in place and reports it', () => {
@@ -119,6 +120,40 @@ describe('DeliveryList', () => {
   it('says why the next page failed under the rows already shown', () => {
     renderList({ hasMore: true, error: 'boom' });
     expect(screen.getByText('Could not load more deliveries: boom')).toBeInTheDocument();
+  });
+});
+
+describe('DeliveryList filters', () => {
+  const names = () =>
+    within(screen.getByRole('group', { name: /Filter deliveries by outcome/ }))
+      .getAllByRole('button')
+      .map((b) => b.textContent?.replace(/\d/g, ''));
+
+  it('offers an outcome with none only when it is the one chosen', () => {
+    renderList({ stats: { ...EMPTY_TRIGGER_STATS, deliveries: 0 }, filter: 'missed' });
+    expect(names()).toEqual(['All', 'Started', 'Failed', 'Missed']);
+  });
+
+  it('offers every outcome for all history, which has no counts', () => {
+    renderList({ window: 'all' });
+    expect(names()).toHaveLength(8);
+  });
+
+  it('keeps the filters while All loads again after another outcome', () => {
+    const props = {
+      deliveries: DELIVERIES,
+      onFilterChange: vi.fn(),
+      stats: STATS,
+      window: '24h' as const,
+      triggerId: 'trg-1',
+      expandedId: null,
+      onToggleExpanded: vi.fn(),
+    };
+    const { rerender } = renderWithProviders(<DeliveryList {...props} filter="failed" />);
+    const all = screen.getByRole('button', { name: /^All/ });
+    all.focus();
+    rerender(<DeliveryList {...props} deliveries={[]} filter="all" loading />);
+    expect(document.activeElement).toBe(all);
   });
 });
 
@@ -178,6 +213,6 @@ describe('DeliveryList on a narrow screen', () => {
     expect(
       screen.getByRole('combobox', { name: /Filter deliveries by outcome/ }),
     ).toBeInTheDocument();
-    expect(screen.getByText('No missed deliveries in the last 24h.')).toBeInTheDocument();
+    expect(screen.getByText('No missed deliveries in the last 24h')).toBeInTheDocument();
   });
 });

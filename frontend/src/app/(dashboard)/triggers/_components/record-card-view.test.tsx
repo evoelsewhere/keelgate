@@ -16,7 +16,10 @@ const items = (count: number): Item[] =>
     name: `item-${String(i).padStart(2, '0')}`,
   }));
 
-function view(rows: Item[], extra: { more?: RecordCardMore; quickFilters?: React.ReactNode } = {}) {
+function view(
+  rows: Item[],
+  extra: { more?: RecordCardMore; quickFilters?: React.ReactNode; resetKey?: string } = {},
+) {
   return (
     <RecordCardView
       items={rows}
@@ -38,6 +41,15 @@ describe('RecordCardView', () => {
     expect(screen.getByText('item-09')).toBeTruthy();
     expect(screen.queryByText('item-10')).toBeNull();
     expect(screen.getByText('Showing 10 of 25 things')).toBeTruthy();
+  });
+
+  it('goes back to the first ten for a new set of filters, keeping the search', () => {
+    const { rerender } = render(view(items(25), { resetKey: 'a' }));
+    fireEvent.change(screen.getByLabelText('Search things…'), { target: { value: 'item' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    rerender(view(items(25), { resetKey: 'b' }));
+    expect(screen.getByText('Showing 10 of 25 things')).toBeTruthy();
+    expect(screen.getByLabelText('Search things…')).toHaveValue('item');
   });
 
   it('reveals ten more at a time, then offers nothing further', () => {
@@ -67,7 +79,7 @@ describe('RecordCardView', () => {
 
   it('shows the empty message when there is nothing at all', () => {
     render(view([]));
-    expect(screen.getByText('No things yet.')).toBeTruthy();
+    expect(screen.getByText('No things yet')).toBeTruthy();
     expect(screen.queryByText(/^Showing/)).toBeNull();
   });
 

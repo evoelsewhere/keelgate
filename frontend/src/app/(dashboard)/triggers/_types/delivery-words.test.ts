@@ -25,7 +25,7 @@ describe('deliveryResult', () => {
     deliveryResult(makeDelivery(overrides));
 
   it('names the run, or counts several', () => {
-    expect(result({ runId: 'run_3f61' })).toEqual({ text: 'Run run_3f61', runId: 'run_3f61' });
+    expect(result({ runId: 'run_3f61' })).toEqual({ text: 'run_3f61', runId: 'run_3f61' });
     expect(result({ runs: [run('dispatched'), run('dispatched')] }).text).toBe('2 runs');
   });
 

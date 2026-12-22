@@ -23,7 +23,7 @@ const meta: Meta<typeof TriggerList> = {
     onOpen: () => {},
     onToggle: () => {},
     canRunAgent: () => true,
-    emptyMessage: 'No triggers yet.',
+    emptyMessage: 'No triggers yet',
   },
   decorators: [dashboardPage()],
 };

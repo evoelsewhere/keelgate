@@ -339,6 +339,20 @@ describe('the person filter on deliveries', () => {
   });
 });
 
+describe('choosing a filter', () => {
+  it.each([true, false])('keeps the focus and the search text (wide: %s)', (wide) => {
+    mockViewport(wide);
+    renderWithProviders(page());
+    const search = screen.getByRole(wide ? 'textbox' : 'searchbox', { name: 'Search triggers…' });
+    fireEvent.change(search, { target: { value: 'm' } });
+    const chat = screen.getByRole('button', { name: /^Chat/ });
+    chat.focus();
+    fireEvent.click(chat);
+    expect(document.activeElement).toBe(chat);
+    expect(search).toHaveValue('m');
+  });
+});
+
 describe('the delivery filters', () => {
   it('offer a way back when they leave no delivery', async () => {
     nav.search = 'tab=deliveries';
@@ -373,7 +387,7 @@ describe('the delivery filters', () => {
       error: null,
     });
     renderWithProviders(page());
-    const link = await screen.findByRole('link', { name: 'Run run_3f61' });
+    const link = await screen.findByRole('link', { name: 'run_3f61' });
     expect(link.getAttribute('href')).toBe('/agents/coder/runs/run_3f61');
   });
 });

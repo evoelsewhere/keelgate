@@ -882,7 +882,7 @@ describe('a chat command trigger', () => {
 
   it('reads as a chat command with the event label', () => {
     renderChat(trigger({ eventType: 'mention', matchCondition: {} }));
-    expect(screen.getByText('Chat command · acme-slack · Mention')).toBeTruthy();
+    expect(screen.getByText('Chat command, acme-slack, Mention')).toBeTruthy();
     expect(screen.getByText('Request URL')).toBeTruthy();
   });
 
@@ -1440,6 +1440,12 @@ describe('the Overview', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('dialog')));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
+  it('says "Off" beside the switch of a trigger that is off', () => {
+    renderDetailModal(trigger({ id: 't1', enabled: false }));
+    expect(screen.getByText('Off')).toBeTruthy();
+    expect(screen.queryByText('On')).toBeNull();
   });
 
   it('shows the figures on one strip, and consecutive failures only in the callout', () => {

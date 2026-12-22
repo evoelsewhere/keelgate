@@ -261,6 +261,7 @@ export function AgentTriggersTab() {
           onToggle={(t) => void toggleTrigger(t)}
           canRunAgent={canRunAgent}
           emptyMessage="No triggers for this agent."
+          hideAgent
           window={statsWindow}
           toolbarActions={createButton}
         />
