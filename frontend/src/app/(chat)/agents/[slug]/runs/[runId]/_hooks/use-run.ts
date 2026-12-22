@@ -12,6 +12,7 @@ import type {
   ToolCall,
   LiveActivity,
 } from '../_types';
+import { settlePieces } from '../_lib/settle-pieces';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { ApiRoute } from '@keelgate/lib/routing';
 import type {
@@ -29,17 +30,28 @@ import type {
 
 interface InProgress {
   turn: AgentTurn;
-  thinkingContent: string;
-  // true when text_delta events were received for this turn (live streaming).
-  // Used to suppress message_complete.text on live turns — the content is
-  // already built from deltas. During replay, no text_delta events fire, so
-  // this stays false and message_complete.text (trailing text) is used instead.
-  hasSeenTextDelta: boolean;
   // true once the turn's time comes from a recorded event. Streamed deltas are
   // not replayed, so a turn is stamped by its first recorded event on reload;
   // live turns take the same time once that event arrives.
   stamped: boolean;
 }
+
+/** Streamed text that its recorded text has not replaced yet, and where it is drawn. */
+interface Piece {
+  turnId: string;
+  /** The place among the turn's elements. Unused for thinking, of which a turn has one. */
+  index: number;
+  content: string;
+}
+
+interface Unsettled {
+  text: Piece[];
+  thinking: Piece[];
+  /** The first text piece after the latest human message the platform recorded. */
+  textFrom: number;
+}
+
+const NOTHING_UNSETTLED: Unsettled = { text: [], thinking: [], textFrom: 0 };
 
 // Events recorded in run_events: the ones a reload replays.
 const RECORDED = new Set([
@@ -189,10 +201,9 @@ export function useRun(runId: string, slug: string): UseRunReturn {
   const humanSeq = useRef(0);
   // Monotonic ids for turns: replayed events arrive within one millisecond.
   const turnSeq = useRef(0);
-  // A message sent mid-turn splits the turn so the bubble sits where it was
-  // sent. What the first part already streamed is carried over, so the
-  // turn's message_complete does not repeat it in the second part.
-  const splitStreamed = useRef({ text: false, thinking: false });
+  // Streamed pieces can be lost with a connection; the recorded text cannot. The pieces are kept
+  // here until it arrives, across the turns that a message sent meanwhile splits them over.
+  const unsettled = useRef<Unsettled>(NOTHING_UNSETTLED);
   // Calls a mid-turn message moved into a committed part of their turn.
   const splitToolIds = useRef<Set<string>>(new Set());
 
@@ -296,10 +307,6 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       cancelAnimationFrame(rafHandleRef.current);
       rafHandleRef.current = null;
     }
-    splitStreamed.current = {
-      text: inProgress.hasSeenTextDelta,
-      thinking: !!inProgress.thinkingContent,
-    };
     for (const el of inProgress.turn.elements) {
       if (el.kind === 'tool') splitToolIds.current.add(el.tool.id);
     }
@@ -382,7 +389,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         cancelAnimationFrame(rafHandleRef.current);
         rafHandleRef.current = null;
       }
-      splitStreamed.current = { text: false, thinking: false };
+      unsettled.current = NOTHING_UNSETTLED;
       if (endRunning) {
         // A turn split by a mid-turn message may hold calls in a committed part.
         setCommittedTurns((prev) =>
@@ -395,7 +402,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       const turn = inProgressRef.current.turn;
       const completed = endRunning ? stopRunningTools(turn) : turn;
       inProgressRef.current = null;
-      setCommittedTurns((prev) => [...prev, completed]);
+      if (!isEmptyTurn(completed)) setCommittedTurns((prev) => [...prev, completed]);
       setInProgressTurn(null);
     }
 
@@ -430,8 +437,6 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         };
         inProgressRef.current = {
           turn,
-          thinkingContent: '',
-          hasSeenTextDelta: false,
           stamped: eventRecorded,
         };
       }
@@ -462,6 +467,72 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     function appendElement(el: AgentElement): void {
       ensureInProgress();
       updateInProgress((turn) => ({ ...turn, elements: [...turn.elements, el] }), true);
+    }
+
+    // Changes a turn wherever it is; a turn left with nothing to show is dropped.
+    function patchTurn(id: string, patch: (turn: AgentTurn) => AgentTurn): void {
+      if (inProgressRef.current?.turn.id === id) {
+        updateInProgress(patch, true);
+        return;
+      }
+      setCommittedTurns((prev) =>
+        prev.flatMap((t) => {
+          if (t.type !== 'agent' || t.id !== id) return [t];
+          const next = patch(t);
+          return isEmptyTurn(next) ? [] : [next];
+        }),
+      );
+    }
+
+    // Recorded text replaces the pieces streamed for it.
+    function settleText(recorded: string): void {
+      const { text: pieces, textFrom } = unsettled.current;
+      unsettled.current = { ...unsettled.current, text: [], textFrom: 0 };
+      const settled = settlePieces(
+        pieces.map((p) => p.content),
+        recorded,
+        textFrom,
+      );
+      if (!settled) {
+        appendElement({ kind: 'text', content: recorded });
+        return;
+      }
+      // From the last piece to the first, so a removal does not move the places still to visit.
+      for (let i = pieces.length - 1; i >= 0; i--) {
+        const { turnId, index, content } = pieces[i];
+        const next = settled[i];
+        if (next === content) continue;
+        patchTurn(turnId, (turn) => ({
+          ...turn,
+          elements: turn.elements.flatMap((el, at) => {
+            if (at !== index) return [el];
+            return next === null ? [] : [{ kind: 'text' as const, content: next }];
+          }),
+        }));
+      }
+    }
+
+    // The same for the turn's reasoning, which is recorded once, when the turn completes.
+    function settleThinking(recorded: string): void {
+      const pieces = unsettled.current.thinking;
+      unsettled.current = { ...unsettled.current, thinking: [] };
+      const settled = settlePieces(
+        pieces.map((p) => p.content),
+        recorded,
+      );
+      if (!settled) {
+        ensureInProgress();
+        updateInProgress((turn) => ({ ...turn, thinking: { content: recorded } }), true);
+        return;
+      }
+      pieces.forEach(({ turnId, content }, i) => {
+        const next = settled[i];
+        if (next === content) return;
+        patchTurn(turnId, (turn) => ({
+          ...turn,
+          thinking: next === null ? undefined : { content: next },
+        }));
+      });
     }
 
     // Apply a change to one tool call, wherever its turn is: a result can land
@@ -518,45 +589,53 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       const payload = read<TextDeltaPayload>(e);
       if (!payload) return;
       agentActed();
-      ensureInProgress();
-      if (inProgressRef.current) inProgressRef.current.hasSeenTextDelta = true;
-      updateInProgress((turn) => {
-        const elements = [...turn.elements];
-        const last = elements[elements.length - 1];
-        if (last?.kind === 'text') {
-          elements[elements.length - 1] = { kind: 'text', content: last.content + payload.delta };
-        } else {
-          elements.push({ kind: 'text', content: payload.delta });
-        }
-        return { ...turn, elements };
-      });
+      const turn = ensureInProgress();
+      const { text: pieces } = unsettled.current;
+      const last = pieces.at(-1);
+      const index = turn.elements.length - 1;
+      const grows = last?.turnId === turn.id && last.index === index;
+      const piece = grows
+        ? { ...last, content: last.content + payload.delta }
+        : { turnId: turn.id, index: index + 1, content: payload.delta };
+      unsettled.current = {
+        ...unsettled.current,
+        text: [...(grows ? pieces.slice(0, -1) : pieces), piece],
+      };
+      updateInProgress((t) => ({
+        ...t,
+        elements: [...t.elements.slice(0, piece.index), { kind: 'text', content: piece.content }],
+      }));
     });
 
     es.addEventListener('text_block', (e: MessageEvent) => {
       const payload = read<{ content: string }>(e);
-      if (!payload?.content) return;
-      appendElement({ kind: 'text', content: payload.content });
+      if (payload?.content) settleText(payload.content);
     });
 
     es.addEventListener('thinking_delta', (e: MessageEvent) => {
       const payload = read<ThinkingDeltaPayload>(e);
       if (!payload) return;
       agentActed();
-      ensureInProgress();
-      const newContent = (inProgressRef.current?.thinkingContent ?? '') + payload.delta;
-      if (inProgressRef.current) inProgressRef.current.thinkingContent = newContent;
-      updateInProgress((turn) => ({
-        ...turn,
-        thinking: {
-          content: newContent,
-        },
-      }));
+      const turnId = ensureInProgress().id;
+      const { thinking: pieces } = unsettled.current;
+      const last = pieces.at(-1);
+      const grows = last?.turnId === turnId;
+      const content = (grows ? last.content : '') + payload.delta;
+      unsettled.current = {
+        ...unsettled.current,
+        thinking: [...(grows ? pieces.slice(0, -1) : pieces), { turnId, index: 0, content }],
+      };
+      updateInProgress((turn) => ({ ...turn, thinking: { content } }));
     });
 
     es.addEventListener('tool_use', (e: MessageEvent) => {
       const payload = read<ToolUsePayload>(e);
       if (!payload) return;
-      if (!payload.parent_tool_use_id) agentActed();
+      if (!payload.parent_tool_use_id) {
+        agentActed();
+        // The text before a call ends with it; the text of a subagent is never shown.
+        unsettled.current = { ...unsettled.current, text: [], textFrom: 0 };
+      }
       const el: AgentElement = {
         kind: 'tool',
         tool: {
@@ -635,35 +714,11 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     es.addEventListener('message_complete', (e: MessageEvent) => {
       const payload = read<MessageCompletePayload>(e);
 
-      // During replay, text/thinking deltas are not re-sent — only the stored
-      // message_complete payload carries the content. Detect replay by checking
-      // whether any text was already accumulated via text_delta events.
       if (payload) {
-        // hasSeenTextDelta is true during live streaming (text_delta events built
-        // the content already). During replay — both old runs (message_complete
-        // carries all text) and new runs (text_block events carried pre-tool text,
-        // message_complete carries trailing text) — it is false.
-        const hasSeenTextDelta =
-          !!inProgressRef.current?.hasSeenTextDelta || splitStreamed.current.text;
-        const hasStreamedThinking =
-          !!inProgressRef.current?.thinkingContent || splitStreamed.current.thinking;
-
-        if (!hasSeenTextDelta && payload.text) {
-          ensureInProgress();
-          updateInProgress((turn) => ({
-            ...turn,
-            elements: [...turn.elements, { kind: 'text' as const, content: payload.text }],
-          }));
-        }
-        if (!hasStreamedThinking && payload.thinking) {
-          ensureInProgress();
-          const content = payload.thinking;
-          if (inProgressRef.current) inProgressRef.current.thinkingContent = content;
-          updateInProgress((turn) => ({
-            ...turn,
-            thinking: { content },
-          }));
-        }
+        // The recorded text after the last call. It is all a replay has, and it repairs streamed
+        // text that lost pieces with its connection.
+        if (payload.text) settleText(payload.text);
+        if (payload.thinking) settleThinking(payload.thinking);
         // A partial turn stays open: the turn_stopped or run_error that follows
         // closes it, so its marker lands in the same turn as its text.
         if (payload.interrupted) return;
@@ -742,6 +797,17 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       setRunState(payload.state);
     });
 
+    // The platform records the text before a message on its own, so the text recorded next covers
+    // only what is drawn after the message.
+    function messageRecorded(): void {
+      const current = inProgressRef.current?.turn.id;
+      const { text: pieces } = unsettled.current;
+      unsettled.current = {
+        ...unsettled.current,
+        textFrom: pieces.filter((p) => p.turnId !== current).length,
+      };
+    }
+
     es.addEventListener('human_message', (e: MessageEvent) => {
       const payload = read<HumanMessagePayload>(e);
       if (!payload?.content) return;
@@ -763,6 +829,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
           next[at] = { ...sent, timestamp: time, sender: payload.sender ?? sent.sender };
           return next;
         });
+        messageRecorded();
         return;
       }
       appendHuman({
@@ -773,6 +840,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         sender: payload.sender,
         event: payload.event,
       });
+      messageRecorded();
     });
 
     // A routed trigger sends a later delivery to a run already working on it.
@@ -788,6 +856,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         ...(payload.sender && { triggerSender: payload.sender }),
         event: payload.event,
       });
+      messageRecorded();
     });
 
     es.addEventListener('run_error', (e: MessageEvent) => {
@@ -850,6 +919,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       rafHandleRef.current = null;
     }
     inProgressRef.current = null;
+    unsettled.current = NOTHING_UNSETTLED;
     pendingHumanMessages.current = [];
     queuedRef.current.clear();
     splitToolIds.current.clear();
@@ -951,6 +1021,10 @@ export function useRun(runId: string, slug: string): UseRunReturn {
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+function isEmptyTurn(turn: AgentTurn): boolean {
+  return turn.elements.length === 0 && !turn.thinking;
+}
 
 function stopRunningTools(turn: AgentTurn): AgentTurn {
   if (!turn.elements.some((el) => el.kind === 'tool' && el.tool.status === 'running')) return turn;

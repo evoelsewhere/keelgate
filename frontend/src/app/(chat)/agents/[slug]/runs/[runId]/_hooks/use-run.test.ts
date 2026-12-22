@@ -390,6 +390,83 @@ describe('useRun — activity, delivery and stops', () => {
     expect(shape).toEqual([['Working on it. '], 'human', ['Done.']]);
   });
 
+  // The text the page shows, turn by turn; other elements and turns by their kind.
+  const shape = (turns: ReturnType<typeof useRun>['turns']) =>
+    turns.map((t) =>
+      t.type === 'agent'
+        ? t.elements.map((el) => (el.kind === 'text' ? el.content : el.kind))
+        : t.type,
+    );
+  const drop = () =>
+    act(() => {
+      FakeEventSource.instances[0].fail({ closed: false });
+      FakeEventSource.instances[0].open();
+    });
+
+  it('shows a paragraph once when its recorded text follows its pieces', async () => {
+    const { result, emit } = await start();
+    emit('text_delta', { delta: 'Let me look.' });
+    drop();
+    emit('text_block', { content: 'Let me look.' });
+    emit('tool_use', { id: 't1', name: 'Bash', input: {} });
+    emit('text_delta', { delta: 'Done.' });
+    emit('message_complete', { text: 'Done.' });
+    expect(shape(result.current.turns)).toEqual([['Let me look.', 'tool', 'Done.']]);
+  });
+
+  it('completes an answer whose end was lost with the connection', async () => {
+    const { result, emit } = await start();
+    emit('text_delta', { delta: 'The answer' });
+    drop();
+    emit('message_complete', { text: 'The answer is 42.' });
+    expect(shape(result.current.turns)).toEqual([['The answer is 42.']]);
+  });
+
+  it('completes a paragraph around a subagent call', async () => {
+    const { result, emit } = await start();
+    emit('tool_use', { id: 'a1', name: 'Agent', input: {} });
+    emit('text_delta', { delta: 'Mean' });
+    emit('tool_use', { id: 'c1', name: 'Bash', input: {}, parent_tool_use_id: 'a1' });
+    emit('text_delta', { delta: 'wh' });
+    emit('message_complete', { text: 'Meanwhile.' });
+    expect(shape(result.current.turns)).toEqual([['tool', 'Mean', 'tool', 'while.']]);
+  });
+
+  it('keeps the text before a message when the text after it is recorded', async () => {
+    const { result, emit } = await start();
+    emit('text_delta', { delta: 'Working on it. ' });
+    emit('human_message', { content: 'also do X' });
+    emit('text_delta', { delta: 'Do' });
+    drop();
+    emit('message_complete', { text: 'Done.' });
+    expect(shape(result.current.turns)).toEqual([['Working on it. '], 'human', ['Done.']]);
+  });
+
+  it('repairs the text on both sides of a message this viewer sent', async () => {
+    const { result, emit } = await start();
+    emit('text_delta', { delta: 'Working' });
+    await act(async () => {
+      result.current.addHumanMessage('also do X');
+    });
+    drop();
+    emit('text_block', { content: 'Working on it. ' });
+    emit('human_message', { content: 'also do X' });
+    emit('text_delta', { delta: 'Do' });
+    emit('message_complete', { text: 'Done.' });
+    expect(shape(result.current.turns)).toEqual([['Working on it. '], 'human', ['Done.']]);
+  });
+
+  it('completes the reasoning of a turn from its record', async () => {
+    const { result, emit } = await start();
+    emit('thinking_delta', { delta: 'First ' });
+    emit('tool_use', { id: 't1', name: 'Bash', input: {} });
+    drop();
+    emit('message_complete', { text: 'Done.', thinking: 'First this, then that.' });
+    expect(result.current.turns).toMatchObject([
+      { thinking: { content: 'First this, then that.' } },
+    ]);
+  });
+
   it('marks a queued message delivered when the run settles with no later output', async () => {
     const { result, emit } = await start();
     emit('text_delta', { delta: 'Writing' });
