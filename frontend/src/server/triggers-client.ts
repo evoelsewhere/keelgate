@@ -182,9 +182,12 @@ export async function listTriggers(
   return { triggers: body?.triggers ?? [], stats: body?.stats ?? null };
 }
 
+/** The create body: the shared request plus the idle timeout, which no form sets yet. */
+export type CreateTriggerPayload = TriggerCreateRequest & { idle_timeout_secs?: number };
+
 export async function createTrigger(
   accessToken: string,
-  payload: TriggerCreateRequest,
+  payload: CreateTriggerPayload,
 ): Promise<Trigger | undefined> {
   return request<Trigger>('/triggers', accessToken, { method: 'POST', body: payload });
 }

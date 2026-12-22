@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { previewEffectiveAccess } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 import type { EffectiveAccessPreviewRequest } from '@keelgate/shared/api';
@@ -10,7 +10,7 @@ import type { EffectiveAccessPreviewRequest } from '@keelgate/shared/api';
 // live preview; nothing is persisted. Mirrors the sibling effective-access
 // routes but takes the draft in the request body rather than resolving by id.
 export const POST = withAuth(async (req: NextRequest, session) => {
-  const body = (await req.json()) as EffectiveAccessPreviewRequest;
+  const body = await readJsonObject<EffectiveAccessPreviewRequest>(req);
   try {
     const access = await previewEffectiveAccess(session.accessToken, body);
     return NextResponse.json({ data: access });

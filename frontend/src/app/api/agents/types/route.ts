@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 import type { CreateAgentTypeRequest } from '@keelgate/shared/api';
@@ -21,7 +21,7 @@ export const GET = withAuth(async (_req, session) => {
 });
 
 export const POST = withAuth(async (req: NextRequest, session) => {
-  const body = (await req.json()) as CreateAgentTypeRequest;
+  const body = await readJsonObject<CreateAgentTypeRequest>(req);
   if (!body.name || !body.slug) {
     return NextResponse.json(
       { code: 'validation_error', message: 'name and slug are required' },

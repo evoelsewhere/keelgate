@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { updateEnvironment, deleteEnvironment } from '@keelgate/server/environments-client';
 import { ApiError } from '@keelgate/server/client';
 import type { EnvironmentRequest } from '@keelgate/shared/api';
@@ -11,7 +11,7 @@ type Params = { id: string };
 export const PUT = withAuth(
   async (req: NextRequest, session, context?: { params: Promise<Params> }) => {
     const { id } = await (context?.params ?? Promise.resolve({ id: '' }));
-    const body = (await req.json()) as EnvironmentRequest;
+    const body = await readJsonObject<EnvironmentRequest>(req);
     if (!body.name?.trim()) {
       return NextResponse.json(
         { code: 'validation_error', message: 'name is required' },

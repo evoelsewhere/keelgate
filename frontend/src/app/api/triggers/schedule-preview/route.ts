@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { schedulePreview } from '@keelgate/server/triggers-client';
 
 interface PreviewBody {
@@ -15,7 +15,7 @@ interface PreviewBody {
 // what the console shows and what fires cannot drift. A malformed expression is
 // the upstream's verdict to give, not this route's to guess.
 export const POST = withAuth(async (req: NextRequest, session) => {
-  const body = (await req.json().catch(() => ({}))) as PreviewBody;
+  const body = await readJsonObject<PreviewBody>(req);
   const cron = body.cron_expression?.trim();
   if (!cron) {
     return NextResponse.json(

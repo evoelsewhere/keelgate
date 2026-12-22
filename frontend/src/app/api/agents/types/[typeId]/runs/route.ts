@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 import { listRunsWithNames, pickRunsPageParams } from '@keelgate/server/services/runs-server';
@@ -53,10 +53,8 @@ export const GET = withAuth(
 export const POST = withAuth(
   async (req: NextRequest, session, context?: { params: Promise<Params> }) => {
     const { typeId } = await (context?.params ?? Promise.resolve({ typeId: '' }));
+    const body = await readJsonObject<{ task?: string }>(req, { optional: true });
     try {
-      const body = (await req.json().catch(() => ({}))) as {
-        task?: string;
-      };
       const agentTypeId = await resolveAgentTypeId(session.accessToken, session.tenantId, typeId);
       if (!agentTypeId) {
         return NextResponse.json(

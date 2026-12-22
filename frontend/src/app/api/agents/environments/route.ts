@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { listEnvironments, createEnvironment } from '@keelgate/server/environments-client';
 import { ApiError } from '@keelgate/server/client';
 import type { EnvironmentRequest } from '@keelgate/shared/api';
@@ -21,7 +21,7 @@ export const GET = withAuth(async (_req, session) => {
 
 // POST /api/agents/environments — create an environment (201).
 export const POST = withAuth(async (req: NextRequest, session) => {
-  const body = (await req.json()) as EnvironmentRequest;
+  const body = await readJsonObject<EnvironmentRequest>(req);
   if (!body.name?.trim()) {
     return NextResponse.json(
       { code: 'validation_error', message: 'name is required' },

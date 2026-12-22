@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { updateSource, deleteSource } from '@keelgate/server/triggers-client';
 import type { WebhookSourceUpdateRequest } from '@keelgate/shared/api';
 
@@ -12,7 +12,7 @@ type Params = { id: string };
 export const PATCH = withAuth(
   async (req: NextRequest, session, context?: { params: Promise<Params> }) => {
     const { id } = await (context?.params ?? Promise.resolve({ id: '' }));
-    const body = (await req.json()) as WebhookSourceUpdateRequest;
+    const body = await readJsonObject<WebhookSourceUpdateRequest>(req);
     const updated = await updateSource(session.accessToken, id, {
       enabled: body.enabled,
       rotate_secret: body.rotate_secret,

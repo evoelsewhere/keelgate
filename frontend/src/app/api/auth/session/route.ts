@@ -54,6 +54,7 @@ import type {
 import { config } from '@keelgate/server/config';
 import { revokeToken } from '@keelgate/server/revoke';
 import { getSession, isSessionValid } from '@keelgate/server/session';
+import { isJsonObject } from '@keelgate/server/route-helpers';
 
 // ── Internal types ────────────────────────────────────────────────────────────
 
@@ -163,14 +164,14 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  if (!body || typeof body !== 'object') {
+  if (!isJsonObject(body)) {
     return Response.json(
       { error: 'bad_request', message: 'request body must be a JSON object' },
       { status: 400 },
     );
   }
 
-  const raw = body as Record<string, unknown>;
+  const raw = body;
 
   const idToken = raw.id_token;
   if (typeof idToken !== 'string' || !idToken) {

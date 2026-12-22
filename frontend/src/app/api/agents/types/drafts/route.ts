@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 
@@ -27,8 +27,8 @@ export const GET = withAuth(async (_req, session) => {
 });
 
 export const POST = withAuth(async (req: NextRequest, session) => {
-  const body = (await req.json().catch(() => null)) as { payload?: unknown } | null;
-  if (!body || typeof body.payload !== 'object' || body.payload === null) {
+  const body = await readJsonObject<{ payload?: unknown }>(req);
+  if (typeof body.payload !== 'object' || body.payload === null) {
     return NextResponse.json(
       { code: 'validation_error', message: 'payload object is required' },
       { status: 400 },

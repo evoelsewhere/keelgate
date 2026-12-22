@@ -1,5 +1,6 @@
 import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
+import { readJsonObject } from '@keelgate/server/route-helpers';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { forwardToGateway } from '@keelgate/server/catalog-gateway';
 
@@ -48,7 +49,7 @@ export async function PUT(
 
   let body: unknown;
   try {
-    body = await request.json();
+    body = await readJsonObject(request);
   } catch {
     return NextResponse.json(
       { code: 'bad_request', message: 'Invalid JSON body' },

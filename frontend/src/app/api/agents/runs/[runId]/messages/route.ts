@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 import { segment } from '@keelgate/server/path-segment';
@@ -10,7 +10,7 @@ type Params = { runId: string };
 export const POST = withAuth(
   async (req: NextRequest, session, context?: { params: Promise<Params> }) => {
     const { runId } = await (context?.params ?? Promise.resolve({ runId: '' }));
-    const body = (await req.json()) as { content: string };
+    const body = await readJsonObject<{ content: string }>(req);
     if (!body.content?.trim()) {
       return NextResponse.json(
         { code: 'validation_error', message: 'content is required' },

@@ -50,6 +50,30 @@ describe('POST /api/triggers', () => {
     vi.mocked(getSession).mockResolvedValue(makeSession() as never);
   });
 
+  it('forwards idle_timeout_secs to keelgate-triggers', async () => {
+    let received: Record<string, unknown> | undefined;
+    server.use(
+      http.post(TRIGGERS_URL, async ({ request }) => {
+        received = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: 't-1', ...received }, { status: 201 });
+      }),
+    );
+
+    const res = await POST(
+      makePostRequest({
+        kind: 'manual',
+        name: 'slow-wait',
+        agent_type_id: 'agent-1',
+        prompt_template: 'go',
+        idle_timeout_secs: 3600,
+      }),
+      { params: Promise.resolve({}) } as never,
+    );
+
+    expect(res.status).toBe(201);
+    expect(received?.idle_timeout_secs).toBe(3600);
+  });
+
   it('forwards sender_restriction to keelgate-triggers', async () => {
     let received: Record<string, unknown> | undefined;
     server.use(

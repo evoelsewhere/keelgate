@@ -1,7 +1,11 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
-import { listTriggers, createTrigger } from '@keelgate/server/triggers-client';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
+import {
+  listTriggers,
+  createTrigger,
+  type CreateTriggerPayload,
+} from '@keelgate/server/triggers-client';
 import type { TriggerCreateRequest } from '@keelgate/shared/api';
 
 function validateCreateRequest(body: TriggerCreateRequest): string | null {
@@ -52,7 +56,7 @@ export const GET = withAuth(async (req: NextRequest, session) => {
 // kind: webhook needs source_id + event_type, scheduled needs
 // schedule_config.cron_expression, event needs event_type, manual needs none.
 export const POST = withAuth(async (req: NextRequest, session) => {
-  const body = (await req.json()) as TriggerCreateRequest;
+  const body = await readJsonObject<CreateTriggerPayload>(req);
   const validationError = validateCreateRequest(body);
   if (validationError) {
     return NextResponse.json(
@@ -84,6 +88,7 @@ export const POST = withAuth(async (req: NextRequest, session) => {
     timeout_seconds: body.timeout_seconds,
     dedupe_enabled: body.dedupe_enabled,
     autopause_enabled: body.autopause_enabled,
+    idle_timeout_secs: body.idle_timeout_secs,
   });
   return NextResponse.json({ data: created }, { status: 201 });
 });

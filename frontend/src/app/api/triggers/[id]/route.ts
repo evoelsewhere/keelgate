@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { updateTrigger, deleteTrigger } from '@keelgate/server/triggers-client';
 import type { TriggerUpdateRequest } from '@keelgate/shared/api';
 
@@ -10,7 +10,7 @@ type Params = { id: string };
 export const PATCH = withAuth(
   async (req: NextRequest, session, context?: { params: Promise<Params> }) => {
     const { id } = await (context?.params ?? Promise.resolve({ id: '' }));
-    const body = (await req.json()) as TriggerUpdateRequest;
+    const body = await readJsonObject<TriggerUpdateRequest>(req);
     const updated = await updateTrigger(session.accessToken, id, body);
     return NextResponse.json({ data: updated });
   },
