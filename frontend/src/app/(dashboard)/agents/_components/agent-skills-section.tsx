@@ -22,11 +22,19 @@ import {
   Text,
   TruncatingBadge,
 } from '@keelgate/hades';
-import { ClampedList } from '@keelgate/components';
+import { ClampedList, OptionRow, useIsWide } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { BundleSkill, SkillBundle } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
 import { bundleSkillTitle, skillKey } from '../../skills/_types';
+
+/** Ends text at its second line with an ellipsis. */
+const TWO_LINES = {
+  display: '-webkit-box',
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+} as const;
 
 /** The bundles assigned when the section opened come first, each group in list order, so a toggle does not move a card. */
 function useAssignedFirst(bundles: SkillBundle[], assigned: string[]) {
@@ -154,65 +162,71 @@ function BundleCard({
   onToggle: (on: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const wide = useIsWide();
+  const names = bundle.skills.map(bundleSkillTitle).join(', ');
   return (
-    <Card selected={on && !readOnly} selectedVariant="outline">
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <CardContent flush>
-          <Stack direction="horizontal" align="center" gap="cozy" padding="cozy">
-            {!readOnly && (
-              <Checkbox
-                size="md"
-                checked={on}
-                onChange={onToggle}
-                aria-label={`Assign ${bundle.name}`}
-              />
-            )}
-            <Stack grow gap="tight" minWidth="none">
-              <Text as="span" size="supporting" weight="heavy">
-                {bundle.name}
-              </Text>
-              {bundle.skills.length > 0 && (
-                <ClampedList
-                  items={bundle.skills}
-                  getKey={skillKey}
-                  renderItem={(s) => (
-                    <TruncatingBadge
-                      label={bundleSkillTitle(s)}
-                      variant="outline"
-                      textColor="foreground"
-                    />
-                  )}
-                  noun="skills"
-                  maxRows={1}
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <OptionRow
+        title={bundle.name}
+        detail={
+          bundle.skills.length === 0 ? undefined : !wide ? (
+            // A phone row is too narrow for even one tag beside the count.
+            <Text as="span" size="caption" color="muted" style={TWO_LINES} title={names}>
+              {names}
+            </Text>
+          ) : (
+            <ClampedList
+              items={bundle.skills}
+              getKey={skillKey}
+              renderItem={(s) => (
+                <TruncatingBadge
+                  label={bundleSkillTitle(s)}
+                  variant="outline"
+                  textColor="foreground"
                 />
               )}
-            </Stack>
-            <Text as="span" size="micro" weight="heavy" color={on ? 'accent' : 'muted'} tabular>
-              {plural(bundle.skills.length, 'skill', 'skills')}
-            </Text>
-            <CollapsibleTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`${open ? 'Collapse' : 'Expand'} ${bundle.name} skills`}
-              >
-                <Icon name="chevron-down" rotate={open ? 180 : 0} />
-              </Button>
-            </CollapsibleTrigger>
-          </Stack>
-          <CollapsibleContent>
-            {bundle.skills.map((s) => (
-              <Stack key={skillKey(s)} gap="none">
-                <Separator />
-                <Stack padding="cozy" paddingInline="relaxed">
-                  <SkillLine skill={s} alsoIn={on ? alsoIn(s) : []} />
-                </Stack>
+              noun="skills"
+              maxRows={1}
+            />
+          )
+        }
+        meta={plural(bundle.skills.length, 'skill', 'skills')}
+        selected={on && !readOnly}
+        {...(!readOnly && { onSelect: () => onToggle(!on) })}
+        control={
+          !readOnly && (
+            <Checkbox
+              size="md"
+              checked={on}
+              onChange={onToggle}
+              aria-label={`Assign ${bundle.name}`}
+            />
+          )
+        }
+        trailing={
+          <CollapsibleTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`${open ? 'Collapse' : 'Expand'} ${bundle.name} skills`}
+            >
+              <Icon name="chevron-down" rotate={open ? 180 : 0} />
+            </Button>
+          </CollapsibleTrigger>
+        }
+      >
+        <CollapsibleContent>
+          {bundle.skills.map((s) => (
+            <Stack key={skillKey(s)} gap="none">
+              <Separator />
+              <Stack padding="cozy" paddingInline="relaxed">
+                <SkillLine skill={s} alsoIn={on ? alsoIn(s) : []} />
               </Stack>
-            ))}
-          </CollapsibleContent>
-        </CardContent>
-      </Collapsible>
-    </Card>
+            </Stack>
+          ))}
+        </CollapsibleContent>
+      </OptionRow>
+    </Collapsible>
   );
 }
 

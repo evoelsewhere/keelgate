@@ -131,6 +131,8 @@ export interface AgentBuilderStateShape {
   maxVisited: number;
   fields: BuilderFields;
   catalogues: BuilderCatalogues;
+  /** Reads the models again, after a read that failed. */
+  reloadModels: () => Promise<void>;
   identityModeAccess: IdentityModeAccess;
   draftId: string | null;
   saveStatus: SaveStatus;
@@ -369,18 +371,24 @@ export function useAgentBuilder(params: {
   const deadlineTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadedRef = useRef(false);
 
+  const reloadModels = useCallback(
+    () =>
+      fetchModels().then(({ data, error }) =>
+        setCatalogues((c) => ({
+          ...c,
+          models: data,
+          status: { ...c.status, models: error ? 'error' : 'success' },
+          errors: { ...c.errors, models: error ?? undefined },
+        })),
+      ),
+    [],
+  );
+
   // ── Catalogue load, once per mount ─────────────────────────────────────────
   useEffect(() => {
     if (loadedRef.current) return;
     loadedRef.current = true;
-    void fetchModels().then(({ data, error }) =>
-      setCatalogues((c) => ({
-        ...c,
-        models: data,
-        status: { ...c.status, models: error ? 'error' : 'success' },
-        errors: { ...c.errors, models: error ?? undefined },
-      })),
-    );
+    void reloadModels();
     void fetchConnections().then(({ data, error }) =>
       setCatalogues((c) => ({
         ...c,
@@ -406,7 +414,7 @@ export function useAgentBuilder(params: {
         errors: { ...c.errors, environments: error ?? undefined },
       })),
     );
-  }, []);
+  }, [reloadModels]);
 
   useBundleCatalogue(({ data, error }) => {
     setCatalogues((c) => ({
@@ -636,6 +644,7 @@ export function useAgentBuilder(params: {
     maxVisited,
     fields: resolvedFields,
     catalogues,
+    reloadModels,
     identityModeAccess,
     draftId,
     saveStatus,

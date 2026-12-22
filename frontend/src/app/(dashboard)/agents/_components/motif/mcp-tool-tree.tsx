@@ -6,8 +6,6 @@ import { useMemo, useState } from 'react';
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
   Checkbox,
   Collapsible,
   CollapsibleContent,
@@ -15,9 +13,9 @@ import {
   Icon,
   Separator,
   Stack,
-  StatusDot,
   Text,
 } from '@keelgate/hades';
+import { OptionRow } from '@keelgate/components';
 import { ownedFirst } from '@keelgate/components/connection-cards';
 import { useIntegrationSummaries } from '@keelgate/components/integration-mark';
 import type { McpCatalogTool, McpServer } from '@keelgate/shared/api';
@@ -38,6 +36,8 @@ interface ServerRow {
   displayName: string;
   /** The Integration that owns the server. */
   integration?: string;
+  /** When its tools were last read: "healthy", "stale" or "unknown". */
+  status?: string;
   domains: DomainRow[];
   scopes: string[];
 }
@@ -52,6 +52,7 @@ function buildTree(servers: McpServer[], catalog: McpCatalogTool[]): ServerRow[]
         slug: t.server_slug,
         displayName: known?.display_name ?? t.server_slug,
         ...(known?.integration && { integration: known.integration }),
+        ...(known?.status && { status: known.status }),
         domains: [],
         scopes: [],
       };
@@ -123,161 +124,155 @@ export function McpToolTree({
         const whole = on && grantedHere.length === server.scopes.length;
         const isOpen = !!expanded[server.slug];
         return (
-          <Card key={server.slug} selected={on} selectedVariant="outline">
-            <Collapsible
-              open={isOpen}
-              onOpenChange={(next) => setExpanded((e) => ({ ...e, [server.slug]: next }))}
-            >
-              <CardContent flush>
-                <Stack direction="horizontal" align="center" gap="cozy" padding="cozy">
-                  <Checkbox
-                    disabled={disabled}
-                    size="md"
-                    checked={whole}
-                    indeterminate={on && !whole}
-                    onChange={(checked) => toggleMany(server.scopes, checked)}
-                    aria-label={`Grant all ${server.displayName} tools`}
-                  />
-                  <Icon
-                    name="server"
-                    size="sm"
-                    color={on ? 'accent' : 'muted'}
-                    container
-                    containerVariant={on ? 'accent' : 'surface-subtle'}
-                    label=""
-                  />
-                  <Stack grow gap="tight">
-                    <Stack direction="horizontal" align="center" gap="snug">
-                      <Text as="span" size="supporting" weight="heavy">
-                        {server.displayName}
-                      </Text>
-                      <StatusDot size="sm" status="healthy" />
-                      {server.integration && (
-                        <Text as="span" size="micro" color="subtle">
-                          from{' '}
-                          {integrations.get(server.integration)?.displayName ?? server.integration}
-                        </Text>
-                      )}
-                    </Stack>
-                    <Text as="span" size="micro" mono color="subtle">
-                      mcp:{server.slug}:use
-                    </Text>
-                  </Stack>
-                  <Text as="span" size="micro" weight="heavy" color={whole ? 'accent' : 'muted'}>
-                    {on
-                      ? whole
-                        ? `All ${server.scopes.length} tools`
-                        : `${grantedHere.length} of ${server.scopes.length} tools`
-                      : ''}
+          <Collapsible
+            key={server.slug}
+            open={isOpen}
+            onOpenChange={(next) => setExpanded((e) => ({ ...e, [server.slug]: next }))}
+          >
+            <OptionRow
+              title={server.displayName}
+              detail={
+                <Stack direction="horizontal" gap="snug" wrap>
+                  <Text as="span" size="caption" mono color="muted">
+                    mcp:{server.slug}:use
                   </Text>
-                  <CollapsibleTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${server.displayName} tools`}
-                    >
-                      <Icon name="chevron-down" rotate={isOpen ? 180 : 0} />
-                    </Button>
-                  </CollapsibleTrigger>
+                  {server.integration && (
+                    <Text as="span" size="caption" color="muted">
+                      {`from ${integrations.get(server.integration)?.displayName ?? server.integration}`}
+                    </Text>
+                  )}
+                </Stack>
+              }
+              meta={
+                on
+                  ? whole
+                    ? `All ${server.scopes.length} tools`
+                    : `${grantedHere.length} of ${server.scopes.length} tools`
+                  : undefined
+              }
+              // The status says when the tools were last read, not whether the server answers.
+              unavailable={server.status === 'stale' ? 'Not synced recently' : undefined}
+              selected={on}
+              disabled={disabled}
+              onSelect={() => toggleMany(server.scopes, !whole)}
+              control={
+                <Checkbox
+                  disabled={disabled}
+                  size="md"
+                  checked={whole}
+                  indeterminate={on && !whole}
+                  onChange={(checked) => toggleMany(server.scopes, checked)}
+                  aria-label={`Grant all ${server.displayName} tools`}
+                />
+              }
+              trailing={
+                <CollapsibleTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${server.displayName} tools`}
+                  >
+                    <Icon name="chevron-down" rotate={isOpen ? 180 : 0} />
+                  </Button>
+                </CollapsibleTrigger>
+              }
+            >
+              <CollapsibleContent>
+                <Separator />
+                <Stack direction="horizontal" align="center" gap="snug" padding="cozy">
+                  <Text as="span" size="micro" color="subtle">
+                    Choose the tools this agent may call
+                  </Text>
+                  <Stack grow />
+                  <Button
+                    variant="outline-muted"
+                    size="xs"
+                    disabled={disabled}
+                    onClick={() => toggleMany(server.scopes, true)}
+                  >
+                    Select all
+                  </Button>
+                  <Button
+                    variant="outline-muted"
+                    size="xs"
+                    disabled={disabled}
+                    onClick={() => toggleMany(server.scopes, false)}
+                  >
+                    Clear
+                  </Button>
                 </Stack>
 
-                <CollapsibleContent>
-                  <Separator />
-                  <Stack direction="horizontal" align="center" gap="snug" padding="cozy">
-                    <Text as="span" size="micro" color="subtle">
-                      Choose the tools this agent may call
-                    </Text>
-                    <Stack grow />
-                    <Button
-                      variant="outline-muted"
-                      size="xs"
-                      disabled={disabled}
-                      onClick={() => toggleMany(server.scopes, true)}
-                    >
-                      Select all
-                    </Button>
-                    <Button
-                      variant="outline-muted"
-                      size="xs"
-                      disabled={disabled}
-                      onClick={() => toggleMany(server.scopes, false)}
-                    >
-                      Clear
-                    </Button>
-                  </Stack>
-
-                  {server.domains.map((domain) => {
-                    const domainScopes = domain.tools.map((t) => t.scope);
-                    const domainGranted = domainScopes.filter((sc) => grantedSet.has(sc));
-                    const domainAll = domainGranted.length === domainScopes.length;
-                    const domainSome = domainGranted.length > 0 && !domainAll;
-                    return (
-                      <Stack key={domain.domain} gap="none">
-                        <Separator />
-                        <Stack direction="horizontal" align="center" gap="cozy" padding="cozy">
-                          <Checkbox
-                            disabled={disabled}
-                            checked={domainAll}
-                            indeterminate={domainSome}
-                            onChange={(checked) => toggleMany(domainScopes, checked)}
-                            aria-label={`Grant all ${domain.domain} tools`}
-                          />
-                          <Text as="span" size="caption" weight="heavy">
-                            {domain.domain}
-                          </Text>
-                          <Badge variant="outline" mono size="sm">
-                            mcp:{server.slug}:{domain.domain}:use
-                          </Badge>
-                          <Stack grow />
-                          <Text as="span" size="micro" mono color="subtle">
-                            {domainGranted.length} / {domainScopes.length}
-                          </Text>
-                        </Stack>
-                        {domain.tools.map((tool) => {
-                          const toolOn = grantedSet.has(tool.scope);
-                          return (
-                            <Stack key={tool.scope} gap="none">
-                              <Separator />
+                {server.domains.map((domain) => {
+                  const domainScopes = domain.tools.map((t) => t.scope);
+                  const domainGranted = domainScopes.filter((sc) => grantedSet.has(sc));
+                  const domainAll = domainGranted.length === domainScopes.length;
+                  const domainSome = domainGranted.length > 0 && !domainAll;
+                  return (
+                    <Stack key={domain.domain} gap="none">
+                      <Separator />
+                      <Stack direction="horizontal" align="center" gap="cozy" padding="cozy">
+                        <Checkbox
+                          disabled={disabled}
+                          checked={domainAll}
+                          indeterminate={domainSome}
+                          onChange={(checked) => toggleMany(domainScopes, checked)}
+                          aria-label={`Grant all ${domain.domain} tools`}
+                        />
+                        <Text as="span" size="caption" weight="heavy">
+                          {domain.domain}
+                        </Text>
+                        <Badge variant="outline" mono size="sm">
+                          mcp:{server.slug}:{domain.domain}:use
+                        </Badge>
+                        <Stack grow />
+                        <Text as="span" size="micro" mono color="subtle">
+                          {domainGranted.length} / {domainScopes.length}
+                        </Text>
+                      </Stack>
+                      {domain.tools.map((tool) => {
+                        const toolOn = grantedSet.has(tool.scope);
+                        return (
+                          <Stack key={tool.scope} gap="none">
+                            <Separator />
+                            <Stack
+                              direction="horizontal"
+                              align="start"
+                              gap="cozy"
+                              padding="cozy"
+                              paddingInline="relaxed"
+                            >
+                              <Checkbox
+                                disabled={disabled}
+                                checked={toolOn}
+                                onChange={(checked) => toggleMany([tool.scope], checked)}
+                                aria-label={`Grant ${tool.name}`}
+                              />
                               <Stack
-                                direction="horizontal"
-                                align="start"
-                                gap="cozy"
-                                padding="cozy"
-                                paddingInline="relaxed"
+                                gap="tight"
+                                minWidth="form-field"
+                                maxWidth="form-field"
+                                shrink={false}
                               >
-                                <Checkbox
-                                  disabled={disabled}
-                                  checked={toolOn}
-                                  onChange={(checked) => toggleMany([tool.scope], checked)}
-                                  aria-label={`Grant ${tool.name}`}
-                                />
-                                <Stack
-                                  gap="tight"
-                                  minWidth="form-field"
-                                  maxWidth="form-field"
-                                  shrink={false}
-                                >
-                                  <Text as="span" size="caption" mono weight="heavy" truncate>
-                                    {tool.name}
-                                  </Text>
-                                  <Text as="span" size="micro" mono color="subtle" truncate>
-                                    {tool.scope}
-                                  </Text>
-                                </Stack>
-                                <Text size="caption" color="muted">
-                                  {tool.description}
+                                <Text as="span" size="caption" mono weight="heavy" truncate>
+                                  {tool.name}
+                                </Text>
+                                <Text as="span" size="micro" mono color="subtle" truncate>
+                                  {tool.scope}
                                 </Text>
                               </Stack>
+                              <Text size="caption" color="muted">
+                                {tool.description}
+                              </Text>
                             </Stack>
-                          );
-                        })}
-                      </Stack>
-                    );
-                  })}
-                </CollapsibleContent>
-              </CardContent>
-            </Collapsible>
-          </Card>
+                          </Stack>
+                        );
+                      })}
+                    </Stack>
+                  );
+                })}
+              </CollapsibleContent>
+            </OptionRow>
+          </Collapsible>
         );
       })}
     </Stack>

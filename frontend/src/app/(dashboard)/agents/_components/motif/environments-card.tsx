@@ -3,17 +3,8 @@
 /** @tier 3 — agents-scoped. Attaches environments to an agent and marks the
  * default. Used by the builder wizard and the detail Configuration tab. */
 
-import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  Checkbox,
-  Icon,
-  Stack,
-  Text,
-} from '@keelgate/hades';
+import { Alert, Button, Checkbox, Stack, Text } from '@keelgate/hades';
+import { OptionRow } from '@keelgate/components';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import type { Environment } from '@keelgate/shared/api';
 import { sizeLabel } from '@keelgate/lib/environments';
@@ -52,94 +43,89 @@ export function EnvironmentsCard({
         : `${value.length} attached. The agent starts in the default and can switch to another.`;
 
   return (
-    <Card selected={value.length > 0} selectedVariant="outline">
-      <CardContent padded compact>
-        <Stack gap="cozy">
-          <Stack direction="horizontal" align="center" gap="cozy">
-            <Icon
-              name="layers"
-              size="sm"
-              color={value.length > 0 ? 'accent' : 'muted'}
-              container
-              containerVariant={value.length > 0 ? 'accent' : 'surface-subtle'}
-              label=""
-            />
-            <Stack grow gap="tight">
-              <Text as="span" size="supporting" weight="heavy">
-                Environments
-              </Text>
-              <Text as="span" size="micro" color="subtle">
-                {summary}
-              </Text>
-            </Stack>
-          </Stack>
+    <Stack gap="snug">
+      <Stack gap="tight">
+        <Text as="span" size="supporting" weight="emphasis">
+          Environments
+        </Text>
+        <Text as="span" size="caption" color="muted">
+          {summary}
+        </Text>
+      </Stack>
 
-          {loading ? (
-            <Text size="supporting" color="muted">
-              Loading environments.
-            </Text>
-          ) : error ? (
-            <Alert variant="error">Environments failed to load: {error}</Alert>
-          ) : environments.length === 0 && missing.length === 0 ? (
-            <Text size="supporting" color="muted">
-              No environments exist yet. Create one on the Environments page.
-            </Text>
-          ) : (
-            <Stack gap="snug">
-              {environments.map((env) => {
-                const isAttached = attached.has(env.id);
-                const isDefault = attached.get(env.id) === true;
-                return (
-                  <Stack key={env.id} direction="horizontal" align="center" gap="cozy">
-                    <Stack grow gap="none">
-                      <Checkbox
-                        checked={isAttached}
-                        disabled={disabled}
-                        onChange={() => onChange(toggleEnvironment(value, env.id))}
-                      >
-                        {env.name}
-                      </Checkbox>
-                      <Text size="micro" color="subtle">
-                        {[env.sandbox_image, sizeLabel(env.size)].filter(Boolean).join(' · ')}
-                      </Text>
-                    </Stack>
-                    {isDefault && value.length > 1 && (
-                      <Badge variant="secondary" size="sm">
-                        Default
-                      </Badge>
-                    )}
-                    {isAttached && !isDefault && (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        disabled={disabled}
-                        onClick={() => onChange(setDefaultEnvironment(value, env.id))}
-                        aria-label={`Make ${env.name} the default`}
-                      >
-                        Make default
-                      </Button>
-                    )}
-                  </Stack>
-                );
-              })}
-              {missing.map((m) => (
-                <Stack key={m.environment_id} gap="none">
+      {loading ? (
+        <Text size="supporting" color="muted">
+          Loading environments.
+        </Text>
+      ) : error ? (
+        <Alert variant="error">Environments failed to load: {error}</Alert>
+      ) : environments.length === 0 && missing.length === 0 ? (
+        <Text size="supporting" color="muted">
+          No environments exist yet. Create one on the Environments page.
+        </Text>
+      ) : (
+        <Stack gap="snug">
+          {environments.map((env) => {
+            const isAttached = attached.has(env.id);
+            const isDefault = attached.get(env.id) === true;
+            const toggle = () => onChange(toggleEnvironment(value, env.id));
+            return (
+              <OptionRow
+                key={env.id}
+                title={env.name}
+                detail={[env.sandbox_image, sizeLabel(env.size)].filter(Boolean).join(' · ')}
+                meta={isDefault && value.length > 1 ? 'Default' : undefined}
+                selected={isAttached}
+                disabled={disabled}
+                onSelect={toggle}
+                control={
+                  <Checkbox
+                    checked={isAttached}
+                    disabled={disabled}
+                    onChange={toggle}
+                    aria-label={env.name}
+                  />
+                }
+                trailing={
+                  isAttached &&
+                  !isDefault && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={() => onChange(setDefaultEnvironment(value, env.id))}
+                      aria-label={`Make ${env.name} the default`}
+                    >
+                      Make default
+                    </Button>
+                  )
+                }
+              />
+            );
+          })}
+          {missing.map((m) => {
+            const remove = () => onChange(toggleEnvironment(value, m.environment_id));
+            return (
+              <OptionRow
+                key={m.environment_id}
+                title="Deleted environment"
+                detail="It no longer exists. Clear it to save the agent."
+                selected
+                disabled={disabled}
+                onSelect={remove}
+                control={
                   <Checkbox
                     checked
                     disabled={disabled}
-                    onChange={() => onChange(toggleEnvironment(value, m.environment_id))}
-                  >
-                    Deleted environment
-                  </Checkbox>
-                  <Text size="micro" color="subtle">
-                    It no longer exists. Clear it to save the agent.
-                  </Text>
-                </Stack>
-              ))}
-            </Stack>
-          )}
+                    onChange={remove}
+                    aria-label="Deleted environment"
+                  />
+                }
+              />
+            );
+          })}
         </Stack>
-      </CardContent>
-    </Card>
+      )}
+    </Stack>
   );
 }

@@ -2,21 +2,14 @@
 
 /** @tier 3 — agents-scoped. Builder step 2: system instructions, framework, model. */
 
-import {
-  Alert,
-  FormField,
-  SectionHeading,
-  Separator,
-  Stack,
-  Text,
-  Textarea,
-} from '@keelgate/hades';
+import { FormField, SectionHeading, Separator, Stack, Text, Textarea } from '@keelgate/hades';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
 import { FrameworkCards } from '../motif/framework-cards';
+import { ModelsFailed } from '../motif/models-failed';
 import { ModelPicker } from '@keelgate/components';
 
 export function StepBehaviour() {
-  const { fields, setField, catalogues } = useAgentBuilderContext();
+  const { fields, setField, catalogues, reloadModels } = useAgentBuilderContext();
 
   return (
     <Stack gap="relaxed">
@@ -51,13 +44,18 @@ export function StepBehaviour() {
               Model
             </Text>
             <Stack grow />
-            <Text as="span" size="micro" color="subtle">
-              {catalogues.models.length} enabled by your platform
-            </Text>
+            {catalogues.status.models === 'success' && (
+              <Text as="span" size="micro" color="subtle">
+                {catalogues.models.length} enabled by your platform
+              </Text>
+            )}
           </Stack>
 
           {catalogues.status.models === 'error' && (
-            <Alert variant="error">Models failed to load: {catalogues.errors.models}</Alert>
+            <ModelsFailed
+              message={catalogues.errors.models ?? 'No answer.'}
+              onRetry={() => void reloadModels()}
+            />
           )}
 
           <ModelPicker

@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { BUNDLE_FIXTURES } from '../../skills/_components/bundle-story-fixtures';
 import { AgentSkillsSection, distinctSkillCount, sharedWith } from './agent-skills-section';
+import { VIEWPORT, setViewportWidth } from '@keelgate/test-utils/viewport';
+import { bundleSkillTitle } from '../../skills/_types';
 
 const [REVIEW, DESIGN, BASICS, OFFICE] = BUNDLE_FIXTURES;
 
@@ -55,6 +57,21 @@ describe('AgentSkillsSection', () => {
     expect(screen.getByText('Code review kit')).toBeVisible();
     expect(screen.queryByText('Design studio')).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
+
+  it('names the skills as text on a phone, where their tags do not fit', () => {
+    setViewportWidth(VIEWPORT.phone);
+    renderWithProviders(
+      <AgentSkillsSection
+        bundles={BUNDLE_FIXTURES}
+        assigned={[REVIEW!.slug]}
+        readOnly={false}
+        onChange={vi.fn()}
+      />,
+    );
+    const names = REVIEW!.skills.map(bundleSkillTitle).join(', ');
+    expect(screen.getByText(names)).toBeInTheDocument();
+    setViewportWidth(VIEWPORT.desktop);
   });
 
   it('shows a skeleton while the bundles load', () => {
