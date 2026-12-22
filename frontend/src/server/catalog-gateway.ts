@@ -21,6 +21,6 @@ export async function forwardToGateway(
       'Content-Type': 'application/json',
     },
     cache: 'no-store',
-    signal: AbortSignal.timeout(15_000),
+    signal: init?.signal ?? AbortSignal.timeout(15_000),
   });
 }

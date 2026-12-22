@@ -158,15 +158,25 @@ export interface ProviderStatusWire {
   credential_mode: string;
   assume_role_arn?: string;
   models?: string[];
-  status: 'ready' | 'error';
+  /** `pending`: a console provider this replica has not built or discovered yet. */
+  status: 'ready' | 'error' | 'disabled' | 'pending';
   error?: string;
   model_count: number;
   last_discovered_at?: string;
+  /** `api` for a provider added in the console; anything else is declared in files. */
+  source?: 'declared' | 'api';
+  preset?: '' | 'anthropic' | 'openai' | 'compatible';
+  enabled?: boolean;
+  apis?: string[];
+  /** RFC3339. Only for a console provider with a key. */
+  credential_updated_at?: string;
+  /** Only for a console provider. */
+  version?: number;
 }
 
 export async function fetchProviders(
   accessToken: string,
-): Promise<Result<{ data: ProviderStatusWire[] }>> {
+): Promise<Result<{ data: ProviderStatusWire[]; api_authoring?: boolean }>> {
   return catalogFetch('/providers', accessToken);
 }
 

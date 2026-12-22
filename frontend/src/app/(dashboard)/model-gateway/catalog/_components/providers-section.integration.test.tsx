@@ -25,7 +25,7 @@ function provider(overrides: Partial<ProviderStatusWire> = {}): ProviderStatusWi
 describe('ProvidersSection', () => {
   it('shows the resource to apply when no provider is registered', () => {
     renderWithProviders(<ProvidersSection providers={[]} />);
-    expect(screen.getByText(/No providers are registered/)).toBeInTheDocument();
+    expect(screen.getByText(/No providers yet/)).toBeInTheDocument();
     expect(screen.getByText(/kind: InferenceProvider/)).toBeInTheDocument();
   });
 
@@ -60,7 +60,7 @@ describe('ProvidersSection', () => {
   it('reports a failed request instead of an empty registry', () => {
     renderWithProviders(<ProvidersSection providers={[]} error="gateway unavailable" />);
     expect(screen.getByText(/Failed to load providers: gateway unavailable/)).toBeInTheDocument();
-    expect(screen.queryByText(/No providers are registered/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No providers yet/)).not.toBeInTheDocument();
   });
 });
 

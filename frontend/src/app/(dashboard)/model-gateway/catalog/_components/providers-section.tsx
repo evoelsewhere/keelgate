@@ -2,10 +2,10 @@
 
 /** @tier 3 — model-gateway-scoped. Promote to src/components/ if a second feature needs this. */
 
-import { useMemo } from 'react';
-import { Alert, CodeBlock, Icon, Stack, Text } from '@keelgate/hades';
+import { useMemo, useState } from 'react';
+import { Alert, Button, CodeBlock, EmptyState, Icon, Stack, Text } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
-import { RecordCard, SmartTable } from '@keelgate/components';
+import { RecordCard, SmartTable, useIsDesktop } from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
 import { fmtDate } from '@keelgate/utils';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
@@ -14,10 +14,23 @@ import { StatusLabel } from '../../_components/status-label';
 import { providerTitle } from '../_utils/catalog-constants';
 import { ProviderBadge } from './provider-badge';
 import { useWideLayout } from '../../_components/use-wide-layout';
+import { useHasScope } from '../../../_components/permissions-provider';
+import { isConsoleProvider, providerStatus } from '../_utils/providers';
+import { AddProviderDialog } from './providers/add-provider-dialog';
+import type { OfferModelsActions } from './providers/offer-models-step';
+import { ProviderDetailDialog } from './providers/provider-detail-dialog';
 
 interface ProvidersSectionProps {
   providers: ProviderStatusWire[];
   error?: string | null;
+  /** False when providers on this platform come from files only. */
+  apiAuthoring?: boolean;
+  /** The add dialog, when the page header opens it too. */
+  adding?: boolean;
+  onAddingChange?: (adding: boolean) => void;
+  onChanged?: () => Promise<void> | void;
+  onModelCreated?: OfferModelsActions['onModelCreated'];
+  onOpenVirtualModel?: OfferModelsActions['onOpenVirtualModel'];
 }
 
 const EXAMPLE = `apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -41,9 +54,26 @@ function providerMatchesSearch(p: ProviderStatusWire, q: string): boolean {
   );
 }
 
-export function ProvidersSection({ providers, error }: ProvidersSectionProps) {
+export function ProvidersSection({
+  providers,
+  error,
+  apiAuthoring = false,
+  adding,
+  onAddingChange,
+  onChanged = () => {},
+  onModelCreated = () => {},
+  onOpenVirtualModel = () => {},
+}: ProvidersSectionProps) {
   const { productName } = useBrand();
   const wide = useWideLayout();
+  const isDesktop = useIsDesktop();
+  const canWrite = useHasScope('platform:catalog:write');
+  const canChange = canWrite && apiAuthoring;
+  const [addingHere, setAddingHere] = useState(false);
+  const addOpen = adding ?? addingHere;
+  const setAddOpen = onAddingChange ?? setAddingHere;
+  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const selected = providers.find((p) => p.name === selectedName);
   const columns = useMemo<DataTableColumn<ProviderStatusWire>[]>(
     () => [
       {
@@ -75,8 +105,8 @@ export function ProvidersSection({ providers, error }: ProvidersSectionProps) {
         cell: (p) => (
           // align="start" keeps the badge its natural width; a stretched badge fills the column.
           <Stack gap="tight" align="start">
-            <StatusLabel status={p.status === 'ready' ? 'healthy' : 'error'}>
-              {p.status === 'ready' ? 'Ready' : 'Error'}
+            <StatusLabel status={providerStatus(p.status).dot}>
+              {providerStatus(p.status).label}
             </StatusLabel>
             {p.error && (
               <Text size="caption" color="muted">
@@ -90,7 +120,7 @@ export function ProvidersSection({ providers, error }: ProvidersSectionProps) {
         id: 'location',
         header: 'Region or endpoint',
         gridWidth: 'minmax(0, 2.4fr)',
-        minWidth: '12rem',
+        minWidth: '10rem',
         cell: (p) => (
           <Text size="supporting" color="muted" mono>
             {p.location || '—'}
@@ -114,15 +144,21 @@ export function ProvidersSection({ providers, error }: ProvidersSectionProps) {
         ),
       },
       {
-        id: 'resource',
-        header: 'Resource',
-        gridWidth: 'minmax(0, 2fr)',
-        minWidth: '14rem',
-        cell: (p) => (
-          <Text size="supporting" mono>
-            InferenceProvider/{p.resource}
-          </Text>
-        ),
+        id: 'managed',
+        header: 'Managed',
+        gridWidth: 'minmax(0, 1.6fr)',
+        minWidth: '11rem',
+        cell: (p) =>
+          isConsoleProvider(p) ? (
+            <Text size="supporting">In the console</Text>
+          ) : (
+            <Stack gap="tight">
+              <Text size="supporting">Managed in files</Text>
+              <Text size="caption" color="muted" mono>
+                InferenceProvider/{p.resource}
+              </Text>
+            </Stack>
+          ),
       },
       {
         id: 'models',
@@ -163,23 +199,59 @@ export function ProvidersSection({ providers, error }: ProvidersSectionProps) {
     );
   }
 
-  if (providers.length === 0) {
-    return (
+  const addButton = canChange ? (
+    <Button size={isDesktop ? 'sm' : 'lg'} onClick={() => setAddOpen(true)}>
+      <Icon name="plus" size="2xs" />
+      Add provider
+    </Button>
+  ) : undefined;
+
+  const dialogs = (
+    <>
+      {addOpen && canChange && (
+        <AddProviderDialog
+          onClose={() => setAddOpen(false)}
+          onCreated={() => void onChanged()}
+          onModelCreated={onModelCreated}
+          onOpenVirtualModel={onOpenVirtualModel}
+        />
+      )}
+      {selected && (
+        <ProviderDetailDialog
+          provider={selected}
+          canChange={canChange}
+          onClose={() => setSelectedName(null)}
+          onChanged={onChanged}
+          onModelCreated={onModelCreated}
+          onOpenVirtualModel={onOpenVirtualModel}
+        />
+      )}
+    </>
+  );
+
+  const empty = (
+    <Stack gap="comfortable">
+      <EmptyState
+        icon="network"
+        title="No providers yet"
+        description="A provider gives agents and people models to use."
+        {...(addButton && { action: addButton })}
+      />
       <Stack gap="snug">
         <Text size="supporting" color="muted">
-          No providers are registered. Declare an InferenceProvider resource with its API key in a
+          {addButton ? 'Or declare' : 'Declare'} an InferenceProvider resource with its API key in a
           Secret, then run {productName}&apos;s config apply.
         </Text>
         <CodeBlock text={EXAMPLE} filename="openrouter.yaml" />
       </Stack>
-    );
-  }
+    </Stack>
+  );
 
-  return (
+  const list = (
     <Stack gap="snug">
       <Text size="supporting" color="muted">
-        Providers are registered with InferenceProvider resources. Credentials stay in the gateway
-        and are never shown here.
+        {apiAuthoring ? '' : 'Providers on this platform are managed in files. '}API keys stay in
+        the gateway and are never shown here.
       </Text>
       {wide ? (
         <SmartTable
@@ -194,6 +266,8 @@ export function ProvidersSection({ providers, error }: ProvidersSectionProps) {
           defaultSortDir="asc"
           emptyMessage="No providers registered."
           filteredEmptyMessage="No providers match your search."
+          onRowClick={(p) => setSelectedName(p.name)}
+          rowLabel={(p) => `Open provider ${providerTitle(p.name)}`}
         />
       ) : (
         <NarrowRecordList
@@ -208,14 +282,19 @@ export function ProvidersSection({ providers, error }: ProvidersSectionProps) {
             <RecordCard
               title={providerTitle(p.name)}
               subtitle={p.display_name || undefined}
+              label={`Open provider ${providerTitle(p.name)}`}
+              onClick={() => setSelectedName(p.name)}
               trailing={
-                <StatusLabel status={p.status === 'ready' ? 'healthy' : 'error'} size="caption">
-                  {p.status === 'ready' ? 'Ready' : 'Error'}
+                <StatusLabel status={providerStatus(p.status).dot} size="caption">
+                  {providerStatus(p.status).label}
                 </StatusLabel>
               }
               fields={[
                 { label: 'Models', value: String(p.model_count) },
-                { label: 'Credentials', value: p.credential_mode },
+                {
+                  label: 'Managed',
+                  value: isConsoleProvider(p) ? 'In the console' : 'Managed in files',
+                },
                 ...(p.location ? [{ label: 'Region or endpoint', value: p.location }] : []),
               ]}
               footer={
@@ -229,6 +308,15 @@ export function ProvidersSection({ providers, error }: ProvidersSectionProps) {
           )}
         />
       )}
+    </Stack>
+  );
+
+  // The dialogs stay at one place in the tree, so the first provider does not remount the one
+  // that added it.
+  return (
+    <Stack>
+      {providers.length === 0 ? empty : list}
+      {dialogs}
     </Stack>
   );
 }

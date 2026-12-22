@@ -68,6 +68,8 @@ export default async function CatalogPage() {
   // The platform switch: off makes every virtual model read-only here.
   const apiAuthoring = vmResult.ok ? (vmResult.data.api_authoring ?? true) : true;
 
+  const providerAuthoring = providersResult.ok && (providersResult.data.api_authoring ?? false);
+
   return (
     <CatalogTab
       initialVirtualModels={virtualModels}
@@ -77,6 +79,7 @@ export default async function CatalogPage() {
       initialError={error}
       syncSummary={syncSummary}
       apiAuthoring={apiAuthoring}
+      providerAuthoring={providerAuthoring}
     />
   );
 }

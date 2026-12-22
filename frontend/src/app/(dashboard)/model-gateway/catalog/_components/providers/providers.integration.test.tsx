@@ -1,0 +1,476 @@
+/** The add, offer and detail dialogs of console providers, against a mocked BFF. */
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { renderWithProviders, server } from '@keelgate/test-utils';
+import type { ProviderModel, ProviderStatusWire } from '../../../_services/catalog-server';
+import { stubViewport } from '../../../_components/set-viewport';
+import { ProvidersSection } from '../providers-section';
+
+const KEY = 'marker-marker-marker';
+
+// jsdom has no ResizeObserver, which the radio group measures with.
+class ResizeObserverStub {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+  stubViewport(true);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+function provider(overrides: Partial<ProviderStatusWire> = {}): ProviderStatusWire {
+  return {
+    name: 'compatible:anthropic',
+    resource: 'anthropic',
+    type: 'compatible',
+    display_name: 'Anthropic',
+    location: 'https://api.anthropic.com/v1',
+    credential_mode: 'secret',
+    status: 'ready',
+    model_count: 2,
+    source: 'api',
+    preset: 'anthropic',
+    enabled: true,
+    credential_updated_at: '2026-12-20T10:00:00Z',
+    version: 3,
+    ...overrides,
+  };
+}
+
+function model(id: string, overrides: Partial<ProviderModel> = {}): ProviderModel {
+  return {
+    provider: 'compatible:anthropic',
+    model_id: id,
+    display_name: id.toUpperCase(),
+    family: 'anthropic',
+    capabilities: ['chat'],
+    aliases: [],
+    input_modalities: ['text'],
+    output_modalities: ['text'],
+    dialects: ['anthropic', 'openai', 'responses'],
+    enabled: true,
+    ...overrides,
+  };
+}
+
+/** Records each body sent to a BFF route and answers it. */
+function answer(
+  method: 'get' | 'post' | 'put' | 'delete',
+  path: string,
+  reply: (body: unknown) => Response,
+) {
+  const bodies: unknown[] = [];
+  server.use(
+    http[method](path, async ({ request }) => {
+      const body = await request
+        .clone()
+        .json()
+        .catch(() => undefined);
+      bodies.push(body);
+      return reply(body);
+    }),
+  );
+  return bodies;
+}
+
+function discovered(providers: ProviderStatusWire[], models: ProviderModel[]) {
+  answer('get', '/api/catalog/providers', () => HttpResponse.json({ data: providers }));
+  answer('get', '/api/catalog/provider-models', () => HttpResponse.json({ data: models }));
+}
+
+const keyInput = () => screen.getByLabelText(/API key|New API key/) as HTMLInputElement;
+const openRow = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole('row', { name: /^Open provider/ }));
+
+describe('who may add a provider', () => {
+  it.each([
+    ['without the write scope', { scopes: ['platform:read'] }, true],
+    ['with authoring off', {}, false],
+  ])('shows no Add button %s', (_, options, apiAuthoring) => {
+    renderWithProviders(
+      <ProvidersSection providers={[]} apiAuthoring={apiAuthoring} />,
+      options as { scopes?: string[] },
+    );
+    expect(screen.queryByRole('button', { name: /Add provider/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/kind: InferenceProvider/)).toBeInTheDocument();
+  });
+});
+
+describe('adding a provider', () => {
+  it('says when a model is already behind another virtual model', async () => {
+    const user = userEvent.setup();
+    discovered([provider()], [model('claude-a')]);
+    answer('post', '/api/catalog/virtual-models', () =>
+      HttpResponse.json({ code: 'conflict', message: 'x' }, { status: 409 }),
+    );
+    renderWithProviders(<ProvidersSection providers={[provider()]} apiAuthoring />);
+    await openRow(user);
+    await user.click(await screen.findByRole('button', { name: 'Offer models' }));
+    await user.click(await screen.findByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Offer 1 model' }));
+    expect(await screen.findByText(/already offered under another name/)).toBeInTheDocument();
+    expect(screen.queryByText(/already exists/)).not.toBeInTheDocument();
+  });
+
+  it('asks for the key, tests, saves and offers the chosen models', async () => {
+    const user = userEvent.setup();
+    const onModelCreated = vi.fn();
+    const onOpen = vi.fn();
+    const tests = answer('post', '/api/catalog/provider-test', () =>
+      HttpResponse.json({ data: { result: 'key_refused' } }),
+    );
+    const created = answer('post', '/api/catalog/providers', () =>
+      HttpResponse.json({ data: provider({ status: 'pending' }) }, { status: 201 }),
+    );
+    discovered(
+      [provider()],
+      [
+        model('claude-a', { pricing: {} as never }),
+        model('claude-b.1'),
+        model('claude-c', { dialects: ['openai'] }),
+      ],
+    );
+    let fail = true;
+    const virtual = answer('post', '/api/catalog/virtual-models', (body) => {
+      const { name } = body as { name: string };
+      if (name === 'claude-b-1')
+        return HttpResponse.json({ code: 'resource_already_exists' }, { status: 409 });
+      if (name === 'claude-c' && fail) {
+        fail = false;
+        return HttpResponse.json({ message: 'try later' }, { status: 502 });
+      }
+      return HttpResponse.json(
+        {
+          data: {
+            ...(body as object),
+            id: `vm-${name}`,
+            routes: [],
+            created_at: '',
+            updated_at: '',
+          },
+        },
+        { status: 201 },
+      );
+    });
+
+    renderWithProviders(
+      <ProvidersSection
+        providers={[]}
+        apiAuthoring
+        onModelCreated={onModelCreated}
+        onOpenVirtualModel={onOpen}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('anthropic');
+    expect(keyInput()).toHaveAttribute('type', 'password');
+    expect(keyInput()).toHaveAttribute('autocomplete', 'off');
+
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(screen.getByText('Enter the API key.')).toBeInTheDocument();
+    expect(created).toHaveLength(0);
+
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByText(/The key was refused/)).toBeInTheDocument();
+    expect(tests).toEqual([{ preset: 'anthropic', api_key: KEY }]);
+
+    // A failed test does not block saving.
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(await screen.findByText('Step 2 of 2: Models')).toBeInTheDocument();
+    expect(created).toEqual([
+      { name: 'anthropic', preset: 'anthropic', display_name: 'Anthropic', api_key: KEY },
+    ]);
+    expect(document.body.innerHTML).not.toContain(KEY);
+
+    const boxes = await screen.findAllByRole('checkbox');
+    expect(boxes).toHaveLength(3);
+    for (const box of boxes) expect(box).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Offer models' })).toBeDisabled();
+    expect(screen.getByText('Works with OpenCode. No price')).toBeInTheDocument();
+    expect(screen.getByText(/does not count against budgets/)).toBeInTheDocument();
+
+    await user.type(screen.getByRole('searchbox'), 'claude-c');
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    await user.clear(screen.getByRole('searchbox'));
+    for (const box of screen.getAllByRole('checkbox')) await user.click(box);
+    await user.click(screen.getByRole('button', { name: 'Offer 3 models' }));
+
+    expect(await screen.findByText('Offered as anthropic/claude-a')).toBeInTheDocument();
+    expect(
+      screen.getByText('anthropic/claude-b-1 already exists. It was left as it is.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Not added. try later')).toBeInTheDocument();
+    expect(virtual[0]).toMatchObject({
+      family: 'anthropic',
+      name: 'claude-a',
+      display_name: 'CLAUDE-A',
+      strategy: 'priority',
+      enabled: true,
+      routes: [{ provider: 'compatible:anthropic', model_id: 'claude-a', enabled: true }],
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Try failed again' }));
+    expect(await screen.findByText('Offered as anthropic/claude-c')).toBeInTheDocument();
+    expect(virtual).toHaveLength(4);
+    expect(onModelCreated).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole('button', { name: 'Open anthropic/claude-b-1' }));
+    expect(onOpen).toHaveBeenCalledWith('anthropic/claude-b-1');
+  });
+
+  it('keeps the dialog on its second step when the first provider appears in the list', async () => {
+    const user = userEvent.setup();
+    answer('post', '/api/catalog/providers', () =>
+      HttpResponse.json({ data: provider() }, { status: 201 }),
+    );
+    discovered([provider()], [model('claude-a')]);
+    function Page() {
+      const [providers, setProviders] = useState<ProviderStatusWire[]>([]);
+      return (
+        <ProvidersSection
+          providers={providers}
+          apiAuthoring
+          onChanged={() => setProviders([provider()])}
+        />
+      );
+    }
+    renderWithProviders(<Page />);
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(await screen.findByRole('checkbox', { name: 'CLAUDE-A' })).toBeInTheDocument();
+    expect(screen.getByText('Step 2 of 2: Models')).toBeInTheDocument();
+  });
+
+  it('drops the key when the dialog closes or the provider kind changes', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('radio', { name: 'OpenAI' }));
+    expect(keyInput()).toHaveValue('');
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    expect(keyInput()).toHaveValue('');
+  });
+
+  it('says which name is taken', async () => {
+    const user = userEvent.setup();
+    answer('post', '/api/catalog/providers', () =>
+      HttpResponse.json({ code: 'resource_exists', message: 'x' }, { status: 409 }),
+    );
+    renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(
+      await screen.findByText(/A provider named anthropic already exists/),
+    ).toBeInTheDocument();
+    expect(keyInput()).toHaveValue(KEY);
+  });
+
+  it('removes the key from an error that repeats it', async () => {
+    const user = userEvent.setup();
+    answer('post', '/api/catalog/providers', () =>
+      HttpResponse.json({ message: `bad key ${KEY}` }, { status: 400 }),
+    );
+    renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(await screen.findByText('bad key [redacted]')).toBeInTheDocument();
+  });
+
+  it('needs an address and an API for a compatible endpoint, then takes ids by hand', async () => {
+    const user = userEvent.setup();
+    const router = provider({
+      name: 'compatible:compatible',
+      resource: 'compatible',
+      preset: 'compatible',
+      status: 'error',
+      error: 'The endpoint has no model list.',
+      models: [],
+      credential_updated_at: undefined,
+    });
+    const created = answer('post', '/api/catalog/providers', () =>
+      HttpResponse.json({ data: router }, { status: 201 }),
+    );
+    let listed: ProviderModel[] = [];
+    answer('get', '/api/catalog/providers', () => HttpResponse.json({ data: [router] }));
+    answer('get', '/api/catalog/provider-models', () => HttpResponse.json({ data: listed }));
+    const updated = answer('put', '/api/catalog/providers/compatible', () => {
+      listed = [model('llama-3', { provider: 'compatible:compatible', dialects: ['openai'] })];
+      return HttpResponse.json({ data: router });
+    });
+
+    renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    await user.click(screen.getByRole('radio', { name: 'OpenAI-compatible' }));
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(screen.getByText('Enter the address.')).toBeInTheDocument();
+    expect(screen.getByText('Choose at least one API.')).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Address' }), 'https://llm.example/v1');
+    await user.click(screen.getByRole('checkbox', { name: 'Chat Completions' }));
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(await screen.findByText('The endpoint has no model list.')).toBeInTheDocument();
+    expect(created).toEqual([
+      {
+        name: 'compatible',
+        preset: 'compatible',
+        base_url: 'https://llm.example/v1',
+        apis: ['chatCompletions'],
+      },
+    ]);
+
+    await user.type(screen.getByRole('textbox', { name: 'Model ids, one per line' }), 'llama-3');
+    await user.click(screen.getByRole('button', { name: 'Use these ids' }));
+    expect(await screen.findByRole('checkbox', { name: 'LLAMA-3' })).toBeInTheDocument();
+    expect(updated).toEqual([
+      { version: 3, display_name: 'Anthropic', enabled: true, models: ['llama-3'] },
+    ]);
+  });
+
+  it('offers manual ids when discovery takes longer than 30 seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    answer('post', '/api/catalog/providers', () =>
+      HttpResponse.json({ data: provider({ status: 'pending' }) }, { status: 201 }),
+    );
+    discovered([provider({ status: 'pending' })], []);
+    renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(await screen.findByText(/reading the models/)).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(34_000));
+    expect(await screen.findByText(/has not listed the models/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Model ids, one per line' })).toBeInTheDocument();
+  });
+});
+
+describe('a saved provider', () => {
+  function render(p: ProviderStatusWire = provider(), onOpen = vi.fn(), onChanged = vi.fn()) {
+    renderWithProviders(
+      <ProvidersSection
+        providers={[p]}
+        apiAuthoring
+        onChanged={onChanged}
+        onOpenVirtualModel={onOpen}
+      />,
+    );
+    return { onOpen, onChanged };
+  }
+
+  it('has no edit actions when it is declared in files', async () => {
+    const user = userEvent.setup();
+    render(provider({ source: 'declared' }));
+    await openRow(user);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Managed in files')).toBeInTheDocument();
+    for (const name of ['Test connection', 'Edit', 'Replace key', 'Disable', 'Delete']) {
+      expect(within(dialog).queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    expect(within(dialog).getByRole('button', { name: 'Offer models' })).toBeInTheDocument();
+  });
+
+  it('tests with the stored key and disables with its version', async () => {
+    const user = userEvent.setup();
+    const tests = answer('post', '/api/catalog/providers/anthropic/test', () =>
+      HttpResponse.json({ data: { result: 'ok', model_count: 2 } }),
+    );
+    const updates = answer('put', '/api/catalog/providers/anthropic', () =>
+      HttpResponse.json({ data: provider({ enabled: false }) }),
+    );
+    const { onChanged } = render();
+    await openRow(user);
+    expect(screen.getByText(/Last changed/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByText('It works. Found 2 models.')).toBeInTheDocument();
+    expect(tests).toEqual([{}]);
+    await user.click(screen.getByRole('button', { name: 'Disable' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(updates).toEqual([
+      { version: 3, display_name: 'Anthropic', enabled: false, models: [] },
+    ]);
+  });
+
+  it('tests a new key before it replaces the old one', async () => {
+    const user = userEvent.setup();
+    const tests = answer('post', '/api/catalog/providers/anthropic/test', () =>
+      HttpResponse.json({ data: { result: 'ok', model_count: 1 } }),
+    );
+    const saves = answer('put', '/api/catalog/providers/anthropic/credential', () =>
+      HttpResponse.json({ data: provider() }),
+    );
+    render();
+    await openRow(user);
+    await user.click(screen.getByRole('button', { name: 'Replace key' }));
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Test new key' }));
+    expect(await screen.findByText('It works. Found 1 model.')).toBeInTheDocument();
+    expect(tests).toEqual([{ api_key: KEY }]);
+    await user.click(screen.getByRole('button', { name: 'Save key' }));
+    expect(await screen.findByRole('button', { name: 'Replace key' })).toBeInTheDocument();
+    expect(saves).toEqual([{ api_key: KEY }]);
+    expect(document.body.innerHTML).not.toContain(KEY);
+  });
+
+  it('asks for the key again when the address changes', async () => {
+    const user = userEvent.setup();
+    const updates = answer('put', '/api/catalog/providers/anthropic', () =>
+      HttpResponse.json({ data: provider() }),
+    );
+    render(provider({ preset: 'compatible', apis: ['messages'] }));
+    await openRow(user);
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByLabelText('API key')).not.toBeInTheDocument();
+    const address = screen.getByRole('textbox', { name: 'Address' });
+    await user.clear(address);
+    await user.type(address, 'https://other.example/v1');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(screen.getByText('Enter the API key for the new address.')).toBeInTheDocument();
+    expect(updates).toHaveLength(0);
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates[0]).toMatchObject({
+      base_url: 'https://other.example/v1',
+      api_key: KEY,
+      version: 3,
+    });
+  });
+
+  it('names the models that keep it from being deleted', async () => {
+    const user = userEvent.setup();
+    answer('delete', '/api/catalog/providers/anthropic', () =>
+      HttpResponse.json(
+        {
+          code: 'provider_in_use',
+          details: { virtual_models: ['anthropic/claude-sonnet-4-6'] },
+        },
+        { status: 409 },
+      ),
+    );
+    const { onOpen } = render();
+    await openRow(user);
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    const confirm = screen.getByRole('dialog', { name: 'Delete provider' });
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Open anthropic/claude-sonnet-4-6' }),
+    );
+    expect(onOpen).toHaveBeenCalledWith('anthropic/claude-sonnet-4-6');
+  });
+});

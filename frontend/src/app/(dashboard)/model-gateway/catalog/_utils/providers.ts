@@ -1,0 +1,138 @@
+/** Words and rules of console providers. No request is made here. */
+import type { StatusDotProps } from '@keelgate/hades';
+import type { ProviderStatusWire } from '../../_services/catalog-server';
+
+export type ProviderPreset = 'anthropic' | 'openai' | 'compatible';
+
+export const PRESET_CHOICES: { value: ProviderPreset; title: string; description: string }[] = [
+  { value: 'anthropic', title: 'Anthropic', description: 'Claude models, with your API key.' },
+  { value: 'openai', title: 'OpenAI', description: 'OpenAI models, with your API key.' },
+  {
+    value: 'compatible',
+    title: 'OpenAI-compatible',
+    description: 'Another endpoint, such as OpenRouter or a model server.',
+  },
+];
+
+export const PROVIDER_APIS = [
+  { value: 'chatCompletions', label: 'Chat Completions' },
+  { value: 'responses', label: 'Responses' },
+  { value: 'messages', label: 'Messages' },
+  { value: 'embeddings', label: 'Embeddings' },
+] as const;
+
+export function presetTitle(preset: string | undefined): string {
+  return PRESET_CHOICES.find((c) => c.value === preset)?.title ?? 'Compatible endpoint';
+}
+
+/** A provider added in the console. Anything else comes from files and is read-only here. */
+export function isConsoleProvider(p: ProviderStatusWire): boolean {
+  return p.source === 'api';
+}
+
+const STATUS: Record<
+  ProviderStatusWire['status'],
+  { label: string; dot: NonNullable<StatusDotProps['status']> }
+> = {
+  ready: { label: 'Ready', dot: 'healthy' },
+  error: { label: 'Error', dot: 'error' },
+  disabled: { label: 'Disabled', dot: 'muted' },
+  pending: { label: 'Connecting', dot: 'pending' },
+};
+
+export function providerStatus(status: ProviderStatusWire['status']) {
+  return STATUS[status] ?? STATUS.error;
+}
+
+/** The rule of a resource name: a DNS label. */
+export function providerNameProblem(name: string): string | null {
+  if (!name) return 'Enter a name.';
+  if (name.length > 63 || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name)) {
+    return 'Use up to 63 lower-case letters, digits and hyphens. Start and end with a letter or digit.';
+  }
+  return null;
+}
+
+export function addressProblem(address: string): string | null {
+  if (!address) return 'Enter the address.';
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return 'Enter a full address, such as https://openrouter.ai/api/v1.';
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'Use an https address.';
+  if (url.username || url.password || url.search || url.hash) {
+    return 'Remove the user name, query and fragment from the address.';
+  }
+  return null;
+}
+
+/** Model ids typed by hand: one per line or separated by commas, without repeats. */
+export function parseModelIds(text: string): string[] {
+  return Array.from(
+    new Set(
+      text
+        .split(/[\n,]/)
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  );
+}
+
+export interface TestResult {
+  result:
+    | 'ok'
+    | 'key_refused'
+    | 'unreachable'
+    | 'address_refused'
+    | 'no_model_list'
+    | 'unexpected_answer';
+  model_count?: number;
+  status_code?: number;
+}
+
+/** One plain sentence or two per test result: what happened and what will not work. */
+export function testResultMessage({ result, model_count, status_code }: TestResult): string {
+  switch (result) {
+    case 'ok':
+      return `It works. Found ${model_count ?? 0} ${model_count === 1 ? 'model' : 'models'}.`;
+    case 'key_refused':
+      return 'The key was refused. Calls to this provider will fail until it has a key that works.';
+    case 'unreachable':
+      return 'The address could not be reached. No model can be listed or called until it can.';
+    case 'address_refused':
+      return 'This address is not allowed, so the gateway will not call it. Use a public https address, or ask the operator to allow private addresses.';
+    case 'no_model_list':
+      return 'The endpoint has no model list. After saving, enter the model ids by hand.';
+    case 'unexpected_answer':
+      return `The endpoint gave an unexpected answer${status_code ? ` (status ${status_code})` : ''}. Its models may not be listed or work.`;
+    default:
+      return 'The test gave an unknown result.';
+  }
+}
+
+// ── Offering models ───────────────────────────────────────────────────────────
+
+/** The coding CLIs that can call a model, from the APIs it can be called with. */
+export function clisFor(dialects: readonly string[]): string[] {
+  const clis: string[] = [];
+  if (dialects.includes('anthropic')) clis.push('Claude Code');
+  if (dialects.includes('responses')) clis.push('Codex');
+  if (dialects.includes('openai')) clis.push('OpenCode');
+  return clis;
+}
+
+/** The family of the virtual models made for a provider. */
+export function familyFor(p: ProviderStatusWire): string {
+  if (p.preset === 'anthropic' || p.preset === 'openai') return p.preset;
+  return virtualNameFor(p.resource);
+}
+
+/** A model id as the name of a virtual model, which is also part of a policy scope. */
+export function virtualNameFor(modelId: string): string {
+  return modelId
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '-')
+    .slice(0, 255);
+}

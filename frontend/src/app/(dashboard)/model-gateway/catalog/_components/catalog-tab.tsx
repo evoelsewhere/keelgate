@@ -4,6 +4,7 @@ import { useState, useCallback, useMemo } from 'react';
 import {
   Alert,
   Badge,
+  Button,
   Grid,
   Icon,
   Stack,
@@ -22,7 +23,9 @@ import type {
 import { GatewayPageHeader } from '../../_components/gateway-page-header';
 import { GatewayStatTile } from '../../_components/gateway-stat-tile';
 import type { VirtualModel, Provider } from '../_types/catalog';
-import { toVirtualModel, toProviderModel } from '../_utils/catalog-api';
+import { toVirtualModel, toProviderModel, vmFullId } from '../_utils/catalog-api';
+import { useCatalogProviders } from '../_hooks/use-catalog-providers';
+import { useHasScope } from '../../../_components/permissions-provider';
 import { VirtualModelsSection } from './virtual-models-section';
 import { ProviderCatalogSection } from './provider-catalog-section';
 import { ProvidersSection } from './providers-section';
@@ -39,25 +42,36 @@ interface CatalogTabProps {
   syncSummary: SyncSummary;
   /** False when the platform takes virtual models from the configuration repository only. */
   apiAuthoring?: boolean;
+  /** The same switch as the provider list reports it: false hides adding and changing providers. */
+  providerAuthoring?: boolean;
 }
 
 export function CatalogTab({
   initialVirtualModels,
   initialProviderModels,
-  initialProviders,
+  initialProviders: loadedProviders,
   providersError,
   initialError,
   syncSummary,
   apiAuthoring = true,
+  providerAuthoring = false,
 }: CatalogTabProps) {
   const isDesktop = useIsDesktop();
+  const canAddProvider = useHasScope('platform:catalog:write') && providerAuthoring;
+  const [tab, setTab] = useState('virtual');
+  const [addingProvider, setAddingProvider] = useState(false);
+  const {
+    providers: initialProviders,
+    providerModels: loadedProviderModels,
+    refresh: refreshProviders,
+  } = useCatalogProviders(loadedProviders, initialProviderModels);
   const [selectedModel, setSelectedModel] = useState<VirtualModel | null>(null);
   const [virtualModels, setVirtualModels] = useState<VirtualModel[]>(
     initialVirtualModels.map(toVirtualModel),
   );
   const providerModels = useMemo(
-    () => initialProviderModels.map(toProviderModel),
-    [initialProviderModels],
+    () => loadedProviderModels.map(toProviderModel),
+    [loadedProviderModels],
   );
   // Routes may target any registered provider, including one whose discovery failed.
   const routeProviders = useMemo(
@@ -84,6 +98,24 @@ export function CatalogTab({
     setVirtualModels((prev) => prev.filter((m) => m.id !== id));
   }, []);
 
+  const openVirtualModel = useCallback(
+    async (fullId: string) => {
+      let found = virtualModels.find((m) => vmFullId(m) === fullId);
+      if (!found) {
+        // Made elsewhere since the page loaded.
+        const res = await fetch('/api/catalog/virtual-models', { cache: 'no-store' });
+        const body = res.ok ? ((await res.json()) as { data?: ApiVirtualModel[] }) : null;
+        found = body?.data?.map(toVirtualModel).find((m) => vmFullId(m) === fullId);
+      }
+      if (!found) return;
+      // The add dialog must not come back with the Providers tab.
+      setAddingProvider(false);
+      setTab('virtual');
+      setSelectedModel(found);
+    },
+    [virtualModels],
+  );
+
   const enabledVMs = virtualModels.filter((m) => m.enabled).length;
   const enabledPMs = providerModels.filter((m) => m.enabled).length;
   const readyProviders = initialProviders.filter((p) => p.status === 'ready').length;
@@ -102,6 +134,14 @@ export function CatalogTab({
           <Badge variant="outline" size="sm">
             Platform admin
           </Badge>
+        }
+        actions={
+          tab === 'providers' && canAddProvider && initialProviders.length > 0 ? (
+            <Button size={isDesktop ? 'sm' : 'lg'} onClick={() => setAddingProvider(true)}>
+              <Icon name="plus" size="2xs" />
+              Add provider
+            </Button>
+          ) : undefined
         }
       />
 
@@ -151,7 +191,7 @@ export function CatalogTab({
         </GatewayStatTile>
       </Grid>
 
-      <Tabs defaultValue="virtual">
+      <Tabs value={tab} onValueChange={setTab}>
         <Stack overflow="auto">
           <TabsList>
             <TabsTrigger value="virtual">
@@ -192,7 +232,16 @@ export function CatalogTab({
             <ProviderCatalogSection models={providerModels} />
           </TabsContent>
           <TabsContent value="providers">
-            <ProvidersSection providers={initialProviders} error={providersError} />
+            <ProvidersSection
+              providers={initialProviders}
+              error={providersError}
+              apiAuthoring={providerAuthoring}
+              adding={addingProvider}
+              onAddingChange={setAddingProvider}
+              onChanged={refreshProviders}
+              onModelCreated={(model) => handleModelSaved(toVirtualModel(model))}
+              onOpenVirtualModel={(id) => void openVirtualModel(id)}
+            />
           </TabsContent>
         </Stack>
       </Tabs>
