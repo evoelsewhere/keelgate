@@ -182,6 +182,9 @@ export type {
 export { DangerZone, dangerZoneVariants } from './components/danger-zone';
 export type { DangerZoneProps } from './components/danger-zone';
 
+export { MetricStrip } from './components/metric-strip';
+export type { MetricStripProps, Metric } from './components/metric-strip';
+
 export { StatCard } from './components/stat-card';
 export type { StatCardProps, StatCardDelta, StatCardBreakdownItem } from './components/stat-card';
 
