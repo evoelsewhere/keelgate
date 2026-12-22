@@ -302,6 +302,7 @@ func (h *ConnectHandler) serveTunneledRequest(ctx context.Context, tlsConn *tls.
 	// constructed fresh because http.ReadRequest may have read past the
 	// headers into the body; the response writer goes back through tlsConn.
 	rw := newConnectResponseWriter(tlsConn)
+	rw.head = innerReq.Method == http.MethodHead
 	h.inner.ServeHTTP(rw, innerReq)
 	span.SetAttributes(semconv.HTTPResponseStatusCodeKey.Int(rw.statusCode))
 	if rw.statusCode >= http.StatusBadRequest {
@@ -350,7 +351,9 @@ func (h *ConnectHandler) shouldIntercept(ctx context.Context, tenantID, authorit
 // large or open-ended upstream responses (git pack-receive, kubectl logs,
 // SSE) flow byte-for-byte to the agent without buffering the full body in
 // memory. Each Write becomes one chunk frame, flushed immediately. finish()
-// writes the terminator frame.
+// writes the terminator frame. An answer to HEAD and the statuses 204 and 304
+// have no body, so they get neither chunks nor a terminator, and an interim 1xx
+// status is not passed on.
 //
 // connectResponseWriter implements http.Flusher so httputil.ReverseProxy can
 // propagate upstream flushes (the ReverseProxy is wired to flush whenever the
@@ -358,6 +361,7 @@ func (h *ConnectHandler) shouldIntercept(ctx context.Context, tenantID, authorit
 type connectResponseWriter struct {
 	bw          *bufio.Writer
 	headers     http.Header
+	head        bool // the request is a HEAD
 	wroteHeader bool
 	statusCode  int
 	headersOut  bool // true once the status line + headers have been emitted
@@ -375,7 +379,8 @@ func newConnectResponseWriter(conn net.Conn) *connectResponseWriter {
 func (w *connectResponseWriter) Header() http.Header { return w.headers }
 
 func (w *connectResponseWriter) WriteHeader(code int) {
-	if w.wroteHeader {
+	// An interim status is not the answer: the final one follows.
+	if w.wroteHeader || code < http.StatusOK {
 		return
 	}
 	w.wroteHeader = true
@@ -397,6 +402,9 @@ func (w *connectResponseWriter) Write(p []byte) (int, error) {
 	}
 	if len(p) == 0 {
 		return 0, nil
+	}
+	if w.bodyless() {
+		return len(p), nil
 	}
 	if _, err := fmt.Fprintf(w.bw, "%x\r\n", len(p)); err != nil {
 		return 0, err
@@ -435,11 +443,8 @@ func (w *connectResponseWriter) Flush() {
 // once per response, on the first Write or first Flush.
 func (w *connectResponseWriter) emitHeaders() error {
 	w.headersOut = true
-	w.headers.Set("Transfer-Encoding", "chunked")
 	w.headers.Set("Connection", "close")
-	// Content-Length is incompatible with chunked; strip if the inner handler
-	// set one.
-	w.headers.Del("Content-Length")
+	w.frame()
 
 	statusText := http.StatusText(w.statusCode)
 	if _, err := fmt.Fprintf(w.bw, "HTTP/1.1 %d %s\r\n", w.statusCode, statusText); err != nil {
@@ -454,6 +459,27 @@ func (w *connectResponseWriter) emitHeaders() error {
 	return w.bw.Flush()
 }
 
+// bodyless reports an answer that has no body, whatever the handler writes.
+func (w *connectResponseWriter) bodyless() bool {
+	return w.head || w.statusCode == http.StatusNoContent || w.statusCode == http.StatusNotModified
+}
+
+// frame sets the headers that tell the tool where the response ends.
+func (w *connectResponseWriter) frame() {
+	switch {
+	case !w.bodyless():
+		w.headers.Set("Transfer-Encoding", "chunked")
+		// Content-Length is incompatible with chunked.
+		w.headers.Del("Content-Length")
+		return
+	case w.statusCode == http.StatusNoContent:
+		w.headers.Del("Content-Length")
+	}
+	// The length of an answer to HEAD or of a 304 is that of the body it
+	// does not carry, so it is kept.
+	w.headers.Del("Transfer-Encoding")
+}
+
 // finish writes the chunked-encoding terminator and flushes. If the inner
 // handler never wrote anything (and never explicitly called Flush), finish
 // emits the headers first so the response is well-formed.
@@ -465,6 +491,9 @@ func (w *connectResponseWriter) finish() error {
 		if err := w.emitHeaders(); err != nil {
 			return err
 		}
+	}
+	if w.bodyless() {
+		return w.bw.Flush()
 	}
 	if _, err := w.bw.WriteString("0\r\n\r\n"); err != nil {
 		return err

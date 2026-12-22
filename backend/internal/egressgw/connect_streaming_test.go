@@ -11,7 +11,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -65,18 +67,18 @@ func TestConnectResponseWriter_ChunkFraming(t *testing.T) {
 }
 
 // TestConnectResponseWriter_NoBodyStillEmitsTerminator covers the case where
-// the inner handler only sets headers (e.g. 204 No Content). The wire output
-// must still be a valid chunked response: status + headers + 0-frame.
+// the inner handler writes nothing for an answer that may have a body. The wire
+// output must still be a valid chunked response: status + headers + 0-frame.
 func TestConnectResponseWriter_NoBodyStillEmitsTerminator(t *testing.T) {
 	var buf bytes.Buffer
 	w := newConnectResponseWriter(&closableBuf{Buffer: &buf})
-	w.WriteHeader(http.StatusNoContent)
+	w.WriteHeader(http.StatusOK)
 	if err := w.finish(); err != nil {
 		t.Fatalf("finish: %v", err)
 	}
 
 	out := buf.String()
-	if !strings.HasPrefix(out, "HTTP/1.1 204 No Content\r\n") {
+	if !strings.HasPrefix(out, "HTTP/1.1 200 OK\r\n") {
 		t.Errorf("status line: %q", firstLine(out))
 	}
 	if !strings.HasSuffix(out, "0\r\n\r\n") {
@@ -260,4 +262,97 @@ func bodyAfterHeaders(t *testing.T, out string) string {
 		t.Fatalf("response has no header terminator:\n%s", out)
 	}
 	return body
+}
+
+// answerThrough proxies one request of method to an upstream that answers with
+// handler, writes the response as the intercept path does and reads it back.
+func answerThrough(t *testing.T, method string, handler http.HandlerFunc) (*http.Response, string, string) {
+	t.Helper()
+	upstream := httptest.NewServer(handler)
+	t.Cleanup(upstream.Close)
+	target, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := &closableBuf{Buffer: &bytes.Buffer{}}
+	w := newConnectResponseWriter(wire)
+	w.head = method == http.MethodHead
+	httputil.NewSingleHostReverseProxy(target).ServeHTTP(w, httptest.NewRequest(method, "/", nil))
+	if err := w.finish(); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+
+	raw := wire.String()
+	r := bufio.NewReader(strings.NewReader(raw))
+	resp, err := http.ReadResponse(r, &http.Request{Method: method})
+	if err != nil {
+		t.Fatalf("read response: %v\n%s", err, raw)
+	}
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if err != nil {
+		t.Fatalf("read body: %v\n%s", err, raw)
+	}
+	if rest, _ := io.ReadAll(r); len(rest) != 0 {
+		t.Errorf("bytes after the response: %q", rest)
+	}
+	_, after, _ := strings.Cut(raw, "\r\n\r\n")
+	return resp, string(body), after
+}
+
+func TestConnectResponseWriter_AnswersWithoutABodyHaveNoFraming(t *testing.T) {
+	cases := map[string]struct {
+		method     string
+		status     int
+		wantLength string
+	}{
+		"HEAD": {http.MethodHead, http.StatusOK, "1234"},
+		"204":  {http.MethodGet, http.StatusNoContent, ""},
+		"304":  {http.MethodGet, http.StatusNotModified, ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			resp, _, afterHeaders := answerThrough(t, c.method, func(w http.ResponseWriter, _ *http.Request) {
+				if c.wantLength != "" {
+					w.Header().Set("Content-Length", c.wantLength)
+				}
+				w.WriteHeader(c.status)
+			})
+			if resp.StatusCode != c.status {
+				t.Errorf("status = %d, want %d", resp.StatusCode, c.status)
+			}
+			if len(resp.TransferEncoding) != 0 {
+				t.Errorf("Transfer-Encoding = %v, want none", resp.TransferEncoding)
+			}
+			if afterHeaders != "" {
+				t.Errorf("bytes after the headers: %q", afterHeaders)
+			}
+			if got := resp.Header.Get("Content-Length"); got != c.wantLength {
+				t.Errorf("Content-Length = %q, want %q", got, c.wantLength)
+			}
+		})
+	}
+}
+
+func TestConnectResponseWriter_ABodyIsChunked(t *testing.T) {
+	resp, body, _ := answerThrough(t, http.MethodGet, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("payload"))
+	})
+	if body != "payload" || !slices.Equal(resp.TransferEncoding, []string{"chunked"}) {
+		t.Errorf("body = %q, Transfer-Encoding = %v; want a chunked payload", body, resp.TransferEncoding)
+	}
+}
+
+// An interim answer is not the answer: the final status must still arrive.
+func TestConnectResponseWriter_AnInterimStatusIsNotTheAnswer(t *testing.T) {
+	wire := &closableBuf{Buffer: &bytes.Buffer{}}
+	w := newConnectResponseWriter(wire)
+	w.WriteHeader(http.StatusEarlyHints)
+	w.WriteHeader(http.StatusNotFound)
+	if err := w.finish(); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	if got := firstLine(wire.String()); got != "HTTP/1.1 404 Not Found" {
+		t.Errorf("status line = %q, want the final one", got)
+	}
 }
