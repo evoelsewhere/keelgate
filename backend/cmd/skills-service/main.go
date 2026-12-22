@@ -253,6 +253,7 @@ func initServer(
 		mw.MiddlewareChain(
 			mw.TracingMiddleware(),
 			mw.LoggingMiddleware(logger),
+			mw.URLTextMiddleware(),
 			// Session-manager fetches a run's skill files under /run/{run_id}, so
 			// the enforcement proxy attaches the run's delegation for the bundle check.
 			mw.NewMiddleware(mw.StripRunPrefix),

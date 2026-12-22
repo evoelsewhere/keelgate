@@ -7,10 +7,9 @@
 
 - [x] 2.1 Header with `PageHeader`, period row
 - [x] 2.2 Overview strip and card order; remove the token ring
-- [ ] 2.3 Instructions header and run rows on a phone
+- [x] 2.3 Instructions header and run rows on a phone
 - [x] 2.4 Runs, Grades, Grader and Triggers tabs
 - [x] 2.5 Loading, not found, no runs and failed states; `loading.tsx`
-- [ ] 2.6 Delete `StatTile` when unused; update stories
 
 ## 3. Checks
 

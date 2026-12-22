@@ -5,6 +5,7 @@ import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 import { resolveUserDisplayNames } from '@keelgate/server/services/identity-server';
 import type { Run, RunWithAttribution, AgentType } from '@keelgate/shared/api';
+import { segment } from '@keelgate/server/path-segment';
 
 type Params = { runId: string };
 
@@ -19,12 +20,14 @@ export const GET = withAuth(
     const { runId } = await (context?.params ?? Promise.resolve({ runId: '' }));
     try {
       const client = agentsClient(session.accessToken);
-      const run = await client.get<Run>(`/api/v1/runs/${runId}`);
+      const run = await client.get<Run>(`/api/v1/runs/${segment(runId)}`);
       if (!run) {
         return NextResponse.json({ code: 'not_found', message: 'Run not found' }, { status: 404 });
       }
       const [agentType, names] = await Promise.all([
-        client.get<AgentType>(`/api/v1/agent-types/${run.agent_type_id}`).catch(() => null),
+        client
+          .get<AgentType>(`/api/v1/agent-types/${segment(run.agent_type_id)}`)
+          .catch(() => null),
         // Best-effort: unresolvable principals keep created_by_name null and the
         // UI falls back to the raw principal id.
         resolveUserDisplayNames(session.accessToken, [run.created_by]),
@@ -59,7 +62,7 @@ export const DELETE = withAuth(
     const { runId } = await (context?.params ?? Promise.resolve({ runId: '' }));
     try {
       const client = agentsClient(session.accessToken);
-      await client.delete(`/api/v1/runs/${runId}`);
+      await client.delete(`/api/v1/runs/${segment(runId)}`);
       return new NextResponse(null, { status: 204 });
     } catch (err) {
       if (err instanceof ApiError) {

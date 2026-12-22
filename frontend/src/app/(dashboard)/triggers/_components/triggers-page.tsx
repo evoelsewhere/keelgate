@@ -365,7 +365,8 @@ export function TriggersPage({
           </TabsList>
 
           {(!none || tab === 'deliveries') && (
-            <Stack gap="cozy" paddingBlock="cozy">
+            // The tab panels start 16px down, so the rows above them are spaced to match.
+            <Stack gap="comfortable" paddingTop="comfortable">
               <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
                 <Text size="caption" color="muted">
                   {PERIOD[range].label}

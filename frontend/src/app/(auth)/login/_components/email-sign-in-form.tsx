@@ -74,7 +74,12 @@ export function EmailSignInForm({ next = '/' }: EmailSignInFormProps) {
       }
 
       if (!res.ok) {
-        setBannerError('Unable to look up your organisation. Please try again.');
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        setBannerError(
+          body.error === 'oidc_provider_unavailable'
+            ? "Your organisation's sign-in service is not responding. Try again in a few minutes."
+            : 'Unable to look up your organisation. Please try again.',
+        );
         setLoading(false);
         return;
       }
@@ -143,7 +148,7 @@ export function EmailSignInForm({ next = '/' }: EmailSignInFormProps) {
       </Field>
 
       <Button type="submit" fullWidth disabled={loading}>
-        {loading ? 'Looking up your organisation…' : 'Continue'}
+        {loading ? 'Looking up your organisation' : 'Continue'}
       </Button>
     </Form>
   );

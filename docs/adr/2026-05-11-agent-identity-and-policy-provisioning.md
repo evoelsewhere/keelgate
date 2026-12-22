@@ -1,6 +1,6 @@
 # Agent Identity & Policy Provisioning
 
-**Status:** Accepted (Amended 2026-09-29)
+**Status:** Accepted (Amended 2026-12-23)
 **Date:** 2026-05-11
 **Deciders:** Platform Engineering  
 **Technical Story:** When a managed agent type is created, the platform must ensure its pods receive a SPIFFE identity and that grants are provisioned in the policy service. This ADR defines the provisioning model, lifecycle, and the identity path the platform assigns to agent workloads.
@@ -246,4 +246,29 @@ A `deriveInferenceScopes(modelID string) []string` in `internal/agents`, applied
 
 ---
 
-**Last Updated:** 2026-06-30
+## Amendment — 2026-12-23: The grant follows the agent's configuration
+
+**Status:** Accepted. Replaces the background grant write of an edit, and extends **Grant Provisioning** and **Teardown Order**.
+
+### Context
+
+The grant in the policy service is what an agent can do. It was written once, after an edit, from the copy of the agent the writer held. A failed write was not retried, two writes could land in the wrong order, and an edit of a deleting agent, or a creation that ended late, wrote a grant again after its removal.
+
+### Decision
+
+- **One lock per agent for its configuration and its grant.** It is a transaction-scoped advisory lock with its own key. It is not the agent lock of placement and the scaler, which must not wait for the policy service. A caller that takes both takes the agent lock first. Every grant write runs under it and reads the agent inside it. Deletion holds it while it removes the grant.
+- **An edit writes the grant first, then the row,** from the API as from a declared resource. When the grant cannot be written, the edit answers `503 grant_not_written` and nothing is saved. An edit of an agent that is being deleted answers `409`. An edit that changes nothing in the grant needs no policy service.
+- **A grant that cannot be deleted is an error.** Until it is gone the agent holds what it holds.
+- **A pass each minute** compares the grant of every active agent with its configuration and corrects it. It covers an environment or a connection that changed, a write that failed and a policy service that lost a grant. It writes nothing when nothing differs.
+- **An interrupted creation is finished.** The pass provisions an agent that has been in `provisioning` since before the process started, and makes it `active`. A failure leaves it for the next pass. A creation that fails right after the request still deletes the record.
+
+### Consequences
+
+- An edit that changes access waits for the policy service and fails while it is away. It answered `200` before.
+- The lock holds one database connection during a call to the policy service. The client's timeout bounds it, and only writers of the same agent wait.
+- A budget set at the creation of an agent is stored in the grant alone. A creation that a restart interrupted loses it.
+- Grants of trigger principals and users are not covered.
+
+---
+
+**Last Updated:** 2026-12-23

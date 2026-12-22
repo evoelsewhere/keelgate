@@ -184,8 +184,9 @@ type connectivityArg struct {
 }
 
 // updateAgentArgs is the input to agents.update. All mutable fields are optional
-// pointers/slices: nil/omitted means "leave unchanged". agent_type_id selects the
-// target and is ignored by the agents service when present in the body.
+// pointers/slices: nil/omitted means "leave unchanged". An empty list is sent and
+// clears, so the lists are omitzero: omitempty would drop it. agent_type_id selects
+// the target and is ignored by the agents service when present in the body.
 type updateAgentArgs struct {
 	AgentTypeID       string            `json:"agent_type_id" jsonschema:"the agent type id to update"`
 	Name              *string           `json:"name,omitempty" jsonschema:"new display name"`
@@ -196,10 +197,10 @@ type updateAgentArgs struct {
 	MaxConcurrentRuns *int              `json:"max_concurrent_runs,omitempty" jsonschema:"new total of concurrent runs of the agent across all its instances, at least 1"`
 	IdleTimeoutSecs   *int              `json:"idle_timeout_secs,omitempty" jsonschema:"new idle timeout in seconds for runs a person or another agent starts, 1 to 86400; 0 restores the install default"`
 	Guardrails        *guardrailsArg    `json:"guardrails,omitempty" jsonschema:"replacement loop-guard thresholds; omitted fields return to the platform defaults, an empty object restores all of them"`
-	GrantScopes       []string          `json:"grant_scopes,omitempty" jsonschema:"replacement grant scopes. Optional — the server re-derives the inference scopes from model_id when you change the model; set this only to override"`
+	GrantScopes       []string          `json:"grant_scopes,omitzero" jsonschema:"replacement grant scopes. Optional — the server re-derives the inference scopes from model_id when you change the model; set this only to override"`
 	Connectivity      *connectivityArg  `json:"connectivity,omitempty" jsonschema:"replacement egress posture for the agent's sandboxes"`
-	Connectors        []connectorArg    `json:"connectors,omitempty" jsonschema:"replacement set of connectors — call the agents.connectors tool to list available connections"`
-	MCPTools          []string          `json:"mcp_tools,omitempty" jsonschema:"replacement set of governed MCP tools the agent may call through the gateway, as mcp:<server>:<tool>:use scopes — call the agents.mcp_tools tool to list what is available. An empty array clears all MCP tool access; the coarse mcp:invoke gate is derived automatically"`
+	Connectors        []connectorArg    `json:"connectors,omitzero" jsonschema:"replacement set of connectors — call the agents.connectors tool to list available connections"`
+	MCPTools          []string          `json:"mcp_tools,omitzero" jsonschema:"replacement set of governed MCP tools the agent may call through the gateway, as mcp:<server>:<tool>:use scopes — call the agents.mcp_tools tool to list what is available. An empty array clears all MCP tool access; the coarse mcp:invoke gate is derived automatically"`
 	Environments      *[]environmentRef `json:"environments,omitempty" jsonschema:"replacement set of attached environments; mark one is_default. An empty array leaves the built-in default. Call agents.environments.list for ids"`
 }
 

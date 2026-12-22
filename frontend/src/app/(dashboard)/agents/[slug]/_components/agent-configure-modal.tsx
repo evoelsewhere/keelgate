@@ -12,16 +12,17 @@ import {
   Badge,
   Callout,
   Button,
-  DangerZone,
+  Card,
+  CardContent,
+  FactList,
   FormField,
-  Grid,
   Heading,
   Icon,
   Input,
   Modal,
+  ModalBody,
   ModalFooter,
   ModalHeader,
-  SectionLabel as FieldLabel,
   Separator,
   Stack,
   StatusDot,
@@ -31,21 +32,16 @@ import {
   Wizard,
 } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
-import type { AgentFramework, ConnectionCatalogEntry, ModelObject } from '@keelgate/shared/api';
+import type { AgentFramework, ModelObject } from '@keelgate/shared/api';
 import { FrameworkCards } from '../../_components/motif/framework-cards';
-import { IDENTITY_MODE_SUMMARIES } from '../../_components/motif/identity-mode-cards';
+import { ACTS_AS } from '../../_components/motif/identity-mode-cards';
 import { ModelPicker } from '@keelgate/components';
-import {
-  McpToolTree,
-  countGrantedServers,
-  withGrantedScopes,
-} from '../../_components/motif/mcp-tool-tree';
+import { McpToolTree, countGrantedServers } from '../../_components/motif/mcp-tool-tree';
 import { ConnectionCards } from '@keelgate/components';
 import { EgressModeCards } from '../../_components/motif/egress-mode-cards';
 import { EnvironmentsCard } from '../../_components/motif/environments-card';
 import { GuardrailsFields } from '../../_components/motif/guardrail-rows';
 import type { GuardrailValues } from '../../_components/motif/guardrail-rows';
-import { PlannedLimits } from '../../_components/motif/planned-limits';
 import { EffectiveAccessPanel, PermissionHint, permissionHintText } from '@keelgate/components';
 import { managedInGit as isManagedInGit, repositoryUrl } from '@keelgate/lib/declarative';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
@@ -53,6 +49,7 @@ import { BUNDLES_WRITE_SCOPE } from '../../../skills/_types';
 import { AgentSkillsSection } from '../../_components/agent-skills-section';
 import { CONFIG_SECTIONS, ConfigurationRail } from './configuration-rail';
 import { useAgentConfiguration } from '../_hooks/use-agent-configuration';
+import { isFactSection, ReadOnlyConfig } from './read-only-config';
 
 function SectionLabel({ title, desc }: { title: string; desc: string }) {
   return (
@@ -62,37 +59,6 @@ function SectionLabel({ title, desc }: { title: string; desc: string }) {
       </Text>
       <Text size="micro" color="subtle">
         {desc}
-      </Text>
-    </Stack>
-  );
-}
-
-/** A field fixed at creation: the label carries a Read-only pill, as the trigger modal does. */
-function ImmutableField({
-  label,
-  hint,
-  pill,
-  children,
-}: {
-  label: string;
-  hint: string;
-  /** False when the whole form is read only, where the header says so once. */
-  pill: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <Stack gap="snug">
-      <Stack direction="horizontal" align="center" gap="snug">
-        <FieldLabel>{label}</FieldLabel>
-        {pill && (
-          <Badge variant="dim" size="sm" shape="pill">
-            Read-only
-          </Badge>
-        )}
-      </Stack>
-      {children}
-      <Text size="caption" color="subtle">
-        {hint}
       </Text>
     </Stack>
   );
@@ -133,6 +99,10 @@ function ManagedBanner({ repository }: { repository: string | undefined }) {
   );
 }
 
+/** "a", "a and b", "a, b and c". */
+const inWords = (items: string[]) =>
+  items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : (items[0] ?? '');
+
 interface AgentConfigureModalProps {
   open: boolean;
   /** The rail step to open on, e.g. Behaviour from the Instructions card. */
@@ -156,7 +126,7 @@ function ConfigureBody({
   const cfg = useAgentConfiguration();
   const { productName } = useBrand();
   const [active, setActive] = useState(initialSection);
-  const [discardOpen, setDiscardOpen] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const locked = useTenantLocked();
   const canCreateBundles = useHasScope(BUNDLES_WRITE_SCOPE);
 
@@ -192,21 +162,6 @@ function ConfigureBody({
           },
         ]
       : cfg.models;
-  const mcpCatalog = readOnly ? withGrantedScopes(cfg.mcpCatalog, cfg.mcpTools) : cfg.mcpCatalog;
-  const connections = readOnly
-    ? [
-        ...cfg.availableConnections,
-        ...cfg.connectors
-          .filter((c) => !cfg.availableConnections.some((a) => a.name === c.connection))
-          .map((c): ConnectionCatalogEntry => ({
-            name: c.connection,
-            adapter: '',
-            actions: c.actions,
-            baseline: [],
-            qualifier: c.resources?.length ? { name: 'resource', description: '' } : null,
-          })),
-      ]
-    : cfg.availableConnections;
   const activeSection = sections.find((x) => x.id === active) ?? sections[0]!;
   const descriptions: Record<string, string> = {
     identity:
@@ -217,15 +172,25 @@ function ConfigureBody({
       'The MCP servers and connections this agent may call. Every call is checked before it runs.',
     network: 'The hosts the agent may reach, and the environments it can run in.',
     guardrails: `Set the ceilings ${productName} enforces at runtime: spend, capacity and loop limits.`,
-    danger: 'Destructive actions. These cannot be undone.',
+    danger: 'This cannot be undone.',
   };
   // Escape, the overlay and × all land here: unsaved edits ask before they are lost.
   // A save in flight cannot be taken back, so nothing closes the modal until it lands.
   const handleClose = () => {
     if (cfg.saving) return;
-    if (dirty) setDiscardOpen(true);
+    if (dirty) setLeaveOpen(true);
     else onClose();
   };
+  // A refused save keeps the dialog open, with the reason in its footer.
+  const saveAndClose = async () => {
+    setLeaveOpen(false);
+    if (await cfg.handleSave()) onClose();
+  };
+  const invalid = sections.find((x) => x.id === cfg.saveErrorSection);
+  // A new model or framework replaces the agent's instances, which drain for a limited time, and
+  // the grant of the old model goes with the save.
+  const stopsRuns = cfg.changes.some((c) => c === 'the model' || c === 'the framework');
+  const showFooter = !readOnly && (dirty || cfg.saveSuccess || cfg.saveError !== null);
 
   const guardrailValues: GuardrailValues = {
     agentBudgetOn: cfg.budgetLimitUSD !== '',
@@ -233,7 +198,6 @@ function ConfigureBody({
     agentBudgetCadence: cfg.budgetCadence === 'weekly' ? 'weekly' : 'monthly',
     runBudgetOn: cfg.budgetPerRunUSD !== '',
     runBudgetUsd: cfg.budgetPerRunUSD || '5.00',
-    capacityOn: true,
     capacity: cfg.maxConcurrentRuns,
     ...cfg.loopGuardrails,
   };
@@ -258,9 +222,6 @@ function ConfigureBody({
       case 'runBudgetUsd':
         cfg.setBudgetPerRunUSD(String(value));
         break;
-      case 'capacityOn':
-        // Locked on: capacity always has a stored value, so there is nothing to switch off.
-        break;
       case 'capacity':
         cfg.setMaxConcurrentRuns(String(value));
         break;
@@ -281,21 +242,13 @@ function ConfigureBody({
     <>
       <Modal open onClose={handleClose} size="builder">
         <ModalHeader
-          title="Configuration"
-          description={`${agent.name} · ${agent.slug}`}
+          title={`Configure ${agent.name}`}
           titleAccessory={
             readOnly ? (
               <Badge variant="reserved" size="sm" shape="pill">
                 <Icon name="lock" size="2xs" label="" />
                 Read-only
               </Badge>
-            ) : dirty ? (
-              <Stack direction="horizontal" align="center" gap="snug">
-                <StatusDot size="sm" status="degraded" pulse />
-                <Text as="span" size="caption" color="muted">
-                  Unsaved changes
-                </Text>
-              </Stack>
             ) : undefined
           }
           borderless={false}
@@ -303,10 +256,10 @@ function ConfigureBody({
         {managedInGit && <ManagedBanner repository={agent.repository} />}
         <Stack direction={{ base: 'vertical', lg: 'horizontal' }} grow overflow="hidden" gap="none">
           <ConfigurationRail
-            label="Configuration"
             sections={sections}
-            current={active}
+            current={activeSection.id}
             onSelect={setActive}
+            invalid={cfg.saveErrorSection}
           />
           <Wizard.Step>
             <Stack gap="snug">
@@ -324,58 +277,48 @@ function ConfigureBody({
                 </Text>
               </Alert>
             )}
+            {readOnly && isFactSection(activeSection.id) && (
+              <ReadOnlyConfig section={activeSection.id} agent={agent} cfg={cfg} />
+            )}
+
             {/* ── Identity ─────────────────────────────────────────────────────── */}
-            {activeSection.id === 'identity' && (
+            {!readOnly && activeSection.id === 'identity' && (
               <Stack gap="relaxed">
-                <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
-                  <FormField label="Display name" required>
-                    <Input
-                      disabled={readOnly}
-                      value={cfg.name}
-                      onChange={(e) => cfg.setName(e.target.value)}
-                      maxLength={128}
-                    />
-                  </FormField>
-                  <ImmutableField
-                    label="Slug"
-                    hint="Cannot be changed after creation."
-                    pill={!readOnly}
-                  >
-                    <Input mono disabled value={agent.slug} aria-label="Slug (immutable)" />
-                  </ImmutableField>
-                </Grid>
+                <FormField label="Display name" required>
+                  <Input
+                    value={cfg.name}
+                    onChange={(e) => cfg.setName(e.target.value)}
+                    maxLength={128}
+                  />
+                </FormField>
                 <FormField
                   label="Description"
                   hint="Optional. Shown in the catalogue and on its identity card."
                 >
                   <Textarea
-                    disabled={readOnly}
                     value={cfg.description}
                     onChange={(e) => cfg.setDescription(e.target.value)}
                     rows={2}
                   />
                 </FormField>
-                {/* The identity model is immutable — display only, like the slug. */}
-                <ImmutableField
-                  label="Identity model"
-                  pill={!readOnly}
-                  hint="Chosen at creation and cannot be changed. Recreate the agent to use the other model."
-                >
-                  <Input
-                    disabled
-                    value={IDENTITY_MODE_SUMMARIES[agent.identityMode]}
-                    aria-label="Identity model (immutable)"
-                  />
-                </ImmutableField>
+                {/* Both are fixed at creation, so they are facts and not fields. */}
+                <FactList
+                  facts={[
+                    { label: 'Slug', value: agent.slug, mono: true, copy: agent.slug },
+                    {
+                      label: 'Acts as',
+                      value: `${ACTS_AS[agent.identityMode]}. Set when the agent was created.`,
+                    },
+                  ]}
+                />
               </Stack>
             )}
 
             {/* ── Behaviour ────────────────────────────────────────────────────── */}
-            {activeSection.id === 'behaviour' && (
+            {!readOnly && activeSection.id === 'behaviour' && (
               <Stack gap="relaxed">
                 <FormField label="System instructions" required>
                   <Textarea
-                    disabled={readOnly}
                     value={cfg.systemPrompt}
                     onChange={(e) => cfg.setSystemPrompt(e.target.value)}
                     rows={5}
@@ -388,7 +331,6 @@ function ConfigureBody({
                     Framework
                   </Text>
                   <FrameworkCards
-                    disabled={readOnly}
                     value={cfg.framework}
                     onChange={(v: AgentFramework) => cfg.setFramework(v)}
                   />
@@ -399,17 +341,14 @@ function ConfigureBody({
                       Model
                     </Text>
                     <Stack grow />
-                    {!readOnly && (
-                      <Text as="span" size="micro" color="subtle">
-                        {cfg.models.length} enabled by your platform
-                      </Text>
-                    )}
+                    <Text as="span" size="micro" color="subtle">
+                      {cfg.models.length} enabled by your platform
+                    </Text>
                   </Stack>
-                  {!readOnly && cfg.modelsError && (
+                  {cfg.modelsError && (
                     <Alert variant="error">Models failed to load: {cfg.modelsError}</Alert>
                   )}
                   <ModelPicker
-                    disabled={readOnly}
                     models={modelOptions}
                     value={cfg.modelId}
                     onChange={cfg.setModelId}
@@ -430,11 +369,11 @@ function ConfigureBody({
             )}
 
             {/* ── Tools & access ───────────────────────────────────────────────── */}
-            {activeSection.id === 'tools' && (
+            {!readOnly && activeSection.id === 'tools' && (
               <Stack gap="relaxed">
                 <Text as="span" size="supporting" color="muted">
                   <Text as="span" size="supporting" weight="heavy" color="accent">
-                    {countGrantedServers(cfg.mcpServers, mcpCatalog, cfg.mcpTools)}
+                    {countGrantedServers(cfg.mcpServers, cfg.mcpCatalog, cfg.mcpTools)}
                   </Text>{' '}
                   servers ·{' '}
                   <Text as="span" size="supporting" weight="heavy">
@@ -442,13 +381,12 @@ function ConfigureBody({
                   </Text>{' '}
                   tools granted
                 </Text>
-                {!readOnly && cfg.mcpError && (
+                {cfg.mcpError && (
                   <Alert variant="error">MCP servers failed to load: {cfg.mcpError}</Alert>
                 )}
                 <McpToolTree
-                  disabled={readOnly}
                   servers={cfg.mcpServers}
-                  catalog={mcpCatalog}
+                  catalog={cfg.mcpCatalog}
                   granted={cfg.mcpTools}
                   onChange={cfg.setMcpTools}
                 />
@@ -459,8 +397,7 @@ function ConfigureBody({
                     desc="Credentialed connections the agent may call. Credentials are injected just-in-time. The agent never sees them."
                   />
                   <ConnectionCards
-                    disabled={readOnly}
-                    available={connections}
+                    available={cfg.availableConnections}
                     value={cfg.connectors}
                     onChange={cfg.setConnectors}
                   />
@@ -469,7 +406,7 @@ function ConfigureBody({
             )}
 
             {/* ── Network access ───────────────────────────────────────────────── */}
-            {activeSection.id === 'network' && (
+            {!readOnly && activeSection.id === 'network' && (
               <Stack gap="relaxed">
                 <Stack gap="cozy">
                   <SectionLabel
@@ -477,7 +414,6 @@ function ConfigureBody({
                     desc="The hosts the agent may reach directly."
                   />
                   <EgressModeCards
-                    disabled={readOnly}
                     mode={cfg.connectivityMode}
                     hosts={cfg.connectivityHosts}
                     onModeChange={cfg.setConnectivityMode}
@@ -490,7 +426,6 @@ function ConfigureBody({
                     desc="The sandboxes this agent can run in. Their egress hosts and connections join the agent's effective access."
                   />
                   <EnvironmentsCard
-                    disabled={readOnly}
                     environments={cfg.environmentCatalogue.data}
                     value={cfg.environments}
                     onChange={cfg.setEnvironments}
@@ -507,74 +442,91 @@ function ConfigureBody({
             )}
 
             {/* ── Guardrails ───────────────────────────────────────────────────── */}
-            {activeSection.id === 'guardrails' && (
+            {!readOnly && activeSection.id === 'guardrails' && (
               <Stack gap="relaxed">
-                <Stack direction="horizontal" align="baseline" gap="snug">
-                  <FieldLabel>Limits</FieldLabel>
-                  <Text as="span" size="micro" color="subtle">
-                    Every limit is optional. Switch on the ones you want {productName} to enforce.
-                  </Text>
-                </Stack>
-                <GuardrailsFields
-                  capacityAlwaysOn
-                  disabled={readOnly}
-                  values={guardrailValues}
-                  onChange={onGuardrailChange}
-                />
-                <PlannedLimits />
+                <GuardrailsFields values={guardrailValues} onChange={onGuardrailChange} />
               </Stack>
             )}
 
             {/* ── Danger zone ──────────────────────────────────────────────────── */}
             {activeSection.id === 'danger' && (
               <Stack gap="relaxed">
-                <DangerZone
-                  title="Delete this agent"
-                  description="Deregisters the agent, tears down its workload, and terminates all associated runs."
-                  action={
-                    <PermissionHint allowed={agent.canDelete} action="delete this agent">
-                      <Button
-                        variant="destructive"
-                        size="xs"
-                        disabled={!agent.canDelete}
-                        onClick={() => cfg.setDeleteOpen(true)}
-                      >
-                        Delete agent
-                      </Button>
-                    </PermissionHint>
-                  }
-                />
+                <Card>
+                  <CardContent padded>
+                    <Stack
+                      direction={{ base: 'vertical', sm: 'horizontal' }}
+                      justify="between"
+                      gap="cozy"
+                    >
+                      <Stack gap="tight">
+                        <Text size="supporting" weight="emphasis">
+                          Delete this agent
+                        </Text>
+                        <Text size="supporting" color="muted">
+                          Deregisters the agent, tears down its workload, and terminates all
+                          associated runs.
+                        </Text>
+                      </Stack>
+                      <Stack shrink={false} align="start">
+                        <PermissionHint allowed={agent.canDelete} action="delete this agent">
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            disabled={!agent.canDelete}
+                            onClick={() => cfg.setDeleteOpen(true)}
+                          >
+                            Delete agent
+                          </Button>
+                        </PermissionHint>
+                      </Stack>
+                    </Stack>
+                  </CardContent>
+                </Card>
               </Stack>
             )}
           </Wizard.Step>
         </Stack>
-        <Separator />
-        <ModalFooter justify="between">
-          <Stack direction="horizontal" align="center" gap="snug">
-            {cfg.saveSuccess ? (
-              <>
-                <StatusDot size="sm" status="healthy" />
-                <Text as="span" size="caption">
-                  Changes saved
-                </Text>
-              </>
-            ) : cfg.saveError ? (
-              <Text as="span" size="caption" color="status-error">
-                {cfg.saveError}
-              </Text>
-            ) : (
-              dirty && (
-                <Text as="span" size="caption" color="subtle">
-                  Saving re-provisions the agent and recompiles its grants before they apply.
-                </Text>
-              )
-            )}
-          </Stack>
-          <Stack direction="horizontal" align="center" gap="snug">
-            {!readOnly && (
-              <>
+        {showFooter && (
+          <>
+            <Separator />
+            <ModalFooter justify="between">
+              <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
+                {cfg.saveError !== null ? (
+                  <>
+                    <Stack role="alert" minWidth="none">
+                      <Text size="caption" color="status-error">
+                        {cfg.saveError}
+                      </Text>
+                    </Stack>
+                    {invalid && invalid.id !== activeSection.id && (
+                      <Button variant="ghost" size="sm" onClick={() => setActive(invalid.id)}>
+                        Go to {invalid.title}
+                      </Button>
+                    )}
+                  </>
+                ) : cfg.saveSuccess && !dirty ? (
+                  <>
+                    <StatusDot size="sm" status="healthy" />
+                    <Text as="span" size="caption">
+                      Changes saved
+                    </Text>
+                  </>
+                ) : (
+                  <Stack gap="tight">
+                    <Text as="span" size="caption" color="muted" tabular>
+                      {cfg.changes.length} unsaved {cfg.changes.length === 1 ? 'change' : 'changes'}
+                    </Text>
+                    {stopsRuns && (
+                      <Text size="caption" color="muted">
+                        Saving can stop runs that are in progress.
+                      </Text>
+                    )}
+                  </Stack>
+                )}
+              </Stack>
+              <Stack direction="horizontal" align="center" gap="snug">
                 <Button
-                  variant="secondary"
+                  variant="outline"
                   size="sm"
                   onClick={cfg.handleDiscard}
                   disabled={!dirty || cfg.saving}
@@ -588,23 +540,31 @@ function ConfigureBody({
                 >
                   {cfg.saving ? 'Saving…' : 'Save changes'}
                 </Button>
-              </>
-            )}
-            <Button variant="outline" size="sm" onClick={handleClose} disabled={cfg.saving}>
-              Close
-            </Button>
-          </Stack>
-        </ModalFooter>
+              </Stack>
+            </ModalFooter>
+          </>
+        )}
       </Modal>
 
-      <ConfirmDialog
-        open={discardOpen}
-        onClose={() => setDiscardOpen(false)}
-        title="Discard unsaved changes?"
-        description="Your edits to this agent have not been saved and will be lost."
-        confirmLabel="Discard changes"
-        onConfirm={onClose}
-      />
+      <Modal open={leaveOpen} onClose={() => setLeaveOpen(false)} size="sm">
+        <ModalHeader title="Save your changes?" />
+        <ModalBody flushY>
+          <Text size="supporting" color="muted">
+            You changed {inWords(cfg.changes)}.
+          </Text>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="ghost" size="sm" onClick={() => setLeaveOpen(false)}>
+            Keep editing
+          </Button>
+          <Button variant="outline" size="sm" onClick={onClose}>
+            Discard
+          </Button>
+          <Button size="sm" onClick={() => void saveAndClose()}>
+            Save changes
+          </Button>
+        </ModalFooter>
+      </Modal>
 
       <ConfirmDialog
         open={cfg.deleteOpen}

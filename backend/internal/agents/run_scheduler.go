@@ -362,7 +362,7 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 	// then. A cold wake that waits for a pool instance, or for one another start bound, has its resources.
 	waitsForInstance := errors.Is(err, errAgentCold) || errors.Is(err, errNoPoolInstance)
 	if !waitsForInstance || errors.Is(err, errNoPoolTenant) {
-		if provErr := s.missing.ProvisionMissing(ctx, *at); provErr != nil {
+		if provErr := withLiveAgent(ctx, s.atRepo, at.ID, s.missing.ProvisionMissing); provErr != nil {
 			err = fmt.Errorf("ensure agent infrastructure: %w", provErr)
 		}
 	}

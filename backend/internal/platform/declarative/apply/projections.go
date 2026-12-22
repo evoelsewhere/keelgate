@@ -436,7 +436,7 @@ func (rn *run) mcpCredential(namespace string, ref v1.MCPServerSecretRef) (value
 	if !ok {
 		return nil, fmt.Sprintf("Secret %q has no key %q", ref.Name, ref.Key), true
 	}
-	v = bytes.TrimSuffix(bytes.TrimSuffix(v, []byte("\n")), []byte("\r"))
+	v = trimLineBreak(v)
 	switch {
 	case len(v) == 0:
 		return nil, fmt.Sprintf("Secret %q key %q is empty", ref.Name, ref.Key), false
@@ -589,6 +589,7 @@ func (rn *run) projectIntegrations() error {
 	slices.SortFunc(igs, func(a, b *integration) int {
 		return cmp.Or(cmp.Compare(a.res.Tenant, b.res.Tenant), cmp.Compare(a.res.Name, b.res.Name))
 	})
+	last := readLast[[]integrationEntry](rn, pathJoin(IntegrationsDir, IntegrationsFile))
 	for _, ig := range igs {
 		res := ig.res
 		if !rn.r.tenantActive(rn.set, res) {
@@ -622,6 +623,10 @@ func (rn *run) projectIntegrations() error {
 			continue
 		}
 		rn.fillIntegration(&e, ig)
+		if ig.triggerSource != nil && e.WebhookPath == "" {
+			// No id from the triggers service: the address has not changed.
+			e.WebhookPath = lastWebhookPath(last, res)
+		}
 		for file, v := range ig.credentials() {
 			if len(v) > 0 {
 				secrets[file] = v
@@ -634,6 +639,16 @@ func (rn *run) projectIntegrations() error {
 		return err
 	}
 	return rn.writeSet(IntegrationSecretsDir, secrets)
+}
+
+// lastWebhookPath is the webhook address the last apply wrote for the Integration, or "".
+func lastWebhookPath(last []integrationEntry, res *manifest.Resource) string {
+	for _, e := range last {
+		if e.TenantID == res.Tenant && e.Name == res.Name && e.UID == res.UID() {
+			return e.WebhookPath
+		}
+	}
+	return ""
 }
 
 // credentials returns the integration's credentials by the file each is written to. One that is not declared is empty.

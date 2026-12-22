@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { expect, userEvent, within } from 'storybook/test';
-import { Stack } from '@keelgate/hades';
 import { mockApi } from '@keelgate/storybook/mock-api';
 import { AlreadySignedIn } from './already-signed-in';
 import { LoginCard } from './login-card';
@@ -10,23 +9,6 @@ const meta: Meta<typeof LoginCard> = {
   title: 'Pages/Login',
   component: LoginCard,
   parameters: { layout: 'fullscreen', nextjs: { appDirectory: true } },
-  decorators: [
-    (Story) => (
-      <Stack
-        align="center"
-        justify="center"
-        minHeight="screen"
-        padding="comfortable"
-        style={{
-          // The same glow the auth layout draws behind the card.
-          background:
-            'radial-gradient(60rem 28rem at 50% 0%, color-mix(in oklch, var(--color-accent) 9%, transparent), transparent)',
-        }}
-      >
-        <Story />
-      </Stack>
-    ),
-  ],
 };
 
 export default meta;
@@ -101,7 +83,11 @@ export const SessionExpired: Story = {
 
 /** The identity provider refused the request. */
 export const AccessDenied: Story = {
-  args: { message: 'Access was denied by the identity provider.', next: '/' },
+  args: {
+    message:
+      'Access was denied by your identity provider. Try again, or ask your admin for access.',
+    next: '/',
+  },
 };
 
 /** Shown instead of the card when the visitor already has a session. */

@@ -28,7 +28,7 @@ function list(overrides: Partial<ComponentProps<typeof TriggerList>> = {}) {
       onOpen={vi.fn()}
       onToggle={vi.fn()}
       canRunAgent={() => true}
-      emptyMessage="No triggers yet."
+      emptyMessage="No triggers yet"
       resetKey="all|"
       {...overrides}
     />
@@ -116,7 +116,7 @@ describe('pagination', () => {
   it('offers no footer when there is nothing to page', () => {
     render(list());
     expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
-    expect(screen.getByText('No triggers yet.')).toBeTruthy();
+    expect(screen.getByText('No triggers yet')).toBeTruthy();
   });
 });
 
@@ -181,6 +181,18 @@ describe('state', () => {
     const rows = screen.getAllByRole('row').slice(1);
     expect(rows[0]?.getAttribute('aria-label')).toBe('Open alpha');
   });
+});
+
+describe('on an agent page', () => {
+  it.each([true, false])(
+    'leaves out the agent, which the page already names (wide: %s)',
+    (wide) => {
+      mockViewport(wide);
+      render(list({ triggers: [makeTrigger()], hideAgent: true }));
+      expect(screen.queryByText('coder')).toBeNull();
+      expect(screen.queryByRole('columnheader', { name: 'Agent' })).toBeNull();
+    },
+  );
 });
 
 describe('filtered to nothing', () => {
@@ -342,6 +354,6 @@ describe('on a narrow screen', () => {
 
   it('says so when there are no triggers', () => {
     render(list());
-    expect(screen.getByText('No triggers yet.')).toBeTruthy();
+    expect(screen.getByText('No triggers yet')).toBeTruthy();
   });
 });

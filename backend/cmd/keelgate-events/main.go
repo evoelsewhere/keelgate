@@ -179,5 +179,5 @@ func startLoops(ctx context.Context, db *storage.DB, store *keelgateevents.Postg
 // serverMiddleware wraps every route. It rewrites /run/{run_id}/… to /… so the
 // keelgate MCP's calls on an agent's behalf reach the event routes (event spine ADR, section 7).
 func serverMiddleware(logger logging.Logger) mw.MiddlewareHandler {
-	return mw.MiddlewareChain(mw.TracingMiddleware(), mw.LoggingMiddleware(logger), mw.NewMiddleware(mw.StripRunPrefix))
+	return mw.MiddlewareChain(mw.TracingMiddleware(), mw.LoggingMiddleware(logger), mw.URLTextMiddleware(), mw.NewMiddleware(mw.StripRunPrefix))
 }

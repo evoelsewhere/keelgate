@@ -32,6 +32,7 @@ type AgentTypeRepository interface {
 	// WithAgentLock runs fn holding the agent's lock, which placement and the scaler take before a bind.
 	// Calls made with fn's ctx join its transaction.
 	WithAgentLock(ctx context.Context, agentTypeID string, fn func(ctx context.Context) error) error
+	grantLocker
 }
 
 // RunRepository is the persistence interface for run operations, events, and messages.

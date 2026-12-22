@@ -12,7 +12,11 @@ const agent = {
 };
 let current = agent;
 let dirty = true;
+let changed: string[] = ['the instructions', 'the run budget'];
 let saving = false;
+let saveError: string | null = null;
+let saveErrorSection: string | null = null;
+const handleSave = vi.fn(async () => true);
 const storedMcpTools = ['mcp:github:issues.list:use', 'mcp:github:pulls.get:use', 'mcp:slack:use'];
 
 vi.mock('../_hooks/use-agent-configuration', () => ({
@@ -38,8 +42,11 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
     maxConcurrentRuns: '10',
     loopGuardrails: {},
     isDirty: dirty,
+    changes: dirty ? changed : [],
+    saveError,
+    saveErrorSection,
     saving,
-    handleSave: vi.fn(),
+    handleSave,
     handleDiscard: vi.fn(),
     deleteOpen: false,
     setDeleteOpen: vi.fn(),
@@ -67,6 +74,11 @@ describe('AgentConfigureModal', () => {
   beforeEach(() => {
     dirty = true;
     saving = false;
+    saveError = null;
+    saveErrorSection = null;
+    changed = ['the instructions', 'the run budget'];
+    current = agent;
+    handleSave.mockClear();
   });
 
   it('renders nothing while closed', () => {
@@ -74,23 +86,91 @@ describe('AgentConfigureModal', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('asks before closing with unsaved changes, and discards on confirm', () => {
+  const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+  it('asks to save, discard or keep editing before it closes with changes', () => {
     const onClose = vi.fn();
     renderModal({ onClose });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+    close();
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByText('Discard unsaved changes?')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.getByText('Save your changes?')).toBeInTheDocument();
+    expect(
+      screen.getByText('You changed the instructions and the run budget.'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.queryByText('Save your changes?')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    close();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Discard' }).at(-1)!);
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(handleSave).not.toHaveBeenCalled();
+  });
+
+  it('saves from that question and closes once the save lands', async () => {
+    const onClose = vi.fn();
+    renderModal({ onClose });
+    close();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save changes' }).at(-1)!);
+    expect(handleSave).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('stays open when that save is refused', async () => {
+    handleSave.mockResolvedValueOnce(false);
+    const onClose = vi.fn();
+    renderModal({ onClose });
+    close();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save changes' }).at(-1)!);
+    await vi.waitFor(() => expect(screen.queryByText('Save your changes?')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('closes without asking when nothing changed', () => {
     dirty = false;
     const onClose = vi.fn();
     renderModal({ onClose });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+    close();
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('Discard unsaved changes?')).toBeNull();
+    expect(screen.queryByText('Save your changes?')).toBeNull();
+  });
+
+  it('shows the footer only once something changed', () => {
+    dirty = false;
+    const { unmount } = renderModal();
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    unmount();
+    dirty = true;
+    renderModal();
+    expect(screen.getByText('2 unsaved changes')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+
+  it('warns that saving a new model or framework can stop runs, and only then', () => {
+    const warning = 'Saving can stop runs that are in progress.';
+    const { unmount } = renderModal();
+    expect(screen.queryByText(warning)).toBeNull();
+    unmount();
+    changed = ['the model'];
+    renderModal();
+    expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
+    expect(screen.getByText(warning)).toBeInTheDocument();
+  });
+
+  it('names the agent in the title', () => {
+    renderModal();
+    expect(screen.getByRole('heading', { name: 'Configure Reviewer' })).toBeInTheDocument();
+  });
+
+  it('marks the section a refused value is in, and leads there', () => {
+    saveError = 'Pause after must be greater than warn after.';
+    saveErrorSection = 'guardrails';
+    renderModal();
+    expect(screen.getByRole('alert')).toHaveTextContent('Pause after must be greater');
+    expect(screen.getByRole('button', { name: /Guardrails.*Has an error/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Guardrails' }));
+    expect(screen.getByRole('button', { name: /Guardrails/, current: true })).toBeInTheDocument();
   });
 
   it('lets an editor change an agent built in the dashboard', () => {
@@ -99,10 +179,11 @@ describe('AgentConfigureModal', () => {
     expect(screen.getByDisplayValue('Reviewer')).toBeEnabled();
   });
 
-  it('keeps every field read only for a declared agent', () => {
+  it('states every value as text for a declared agent, with nothing to save', () => {
     current = { ...agent, declared: true };
     renderWithProviders(<AgentConfigureModal open onClose={vi.fn()} />);
-    expect(screen.getByDisplayValue('Reviewer')).toBeDisabled();
+    expect(screen.getByText('Reviewer')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
     // The banner and header pill say so once; there is nothing to save.
     expect(screen.getByText('Managed in git')).toBeInTheDocument();
     expect(screen.getByText(/This is a read-only config view/)).toBeInTheDocument();
@@ -114,44 +195,59 @@ describe('AgentConfigureModal', () => {
   it('has no Danger zone for an agent managed in git', () => {
     current = { ...agent, declared: true };
     renderModal();
-    expect(screen.queryByText('Danger zone')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete agent' })).toBeNull();
   });
 
   it('offers a Danger zone to an editor', () => {
     current = { ...agent, canDelete: true } as typeof agent;
     renderModal();
-    fireEvent.click(screen.getByRole('button', { name: /Danger zone/ }));
-    expect(screen.getByRole('button', { name: 'Delete agent' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete agent' }));
+    // The section in the list, and now the button that deletes.
+    expect(screen.getAllByRole('button', { name: 'Delete agent' })).toHaveLength(2);
   });
 
-  it('marks the slug and identity model read-only and disabled', () => {
-    current = agent;
+  it('states the slug and whom the agent acts as as facts', () => {
     renderModal();
-    expect(screen.getAllByText('Read-only')).toHaveLength(2);
-    expect(screen.getByLabelText('Slug (immutable)')).toBeDisabled();
-    expect(screen.getByLabelText('Identity model (immutable)')).toBeDisabled();
+    expect(screen.getAllByRole('term').map((term) => term.textContent)).toEqual([
+      'Slug',
+      'Acts as',
+    ]);
+    expect(screen.getByRole('button', { name: 'Copy Slug' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Itself, with its own access. Set when the agent was created.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Read-only')).toBeNull();
   });
 
-  it('keeps every field read only in a locked tenant', () => {
+  it('shows only the limits the platform enforces', () => {
+    renderModal({ initialSection: 'guardrails' });
+    expect(screen.getByRole('switch', { name: 'Agent budget' })).toBeInTheDocument();
+    expect(screen.queryByText('Planned')).toBeNull();
+    expect(screen.queryByText('Coming soon')).toBeNull();
+  });
+
+  it('states every value as text in a locked tenant', () => {
     current = agent;
     renderWithProviders(<AgentConfigureModal open onClose={vi.fn()} />, { apiAuthoring: false });
-    expect(screen.getByDisplayValue('Reviewer')).toBeDisabled();
+    expect(screen.getByText('Reviewer')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
-  it('dims the behaviour controls for a viewer who cannot edit', () => {
+  it('states the behaviour as text to a viewer who cannot edit', () => {
     current = { ...agent, canEdit: false };
     renderModal({ initialSection: 'behaviour' });
-    expect(screen.getByDisplayValue(/Review every pull request\./)).toBeDisabled();
-    for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
-    expect(screen.queryByText(/enabled by your platform/)).toBeNull();
+    expect(screen.getByText(/Review every pull request\./)).toBeInTheDocument();
+    expect(screen.getByText('Claude Code')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
   });
 
-  it('dims the tools and connections for a viewer who cannot edit', () => {
+  it('states the tools and connections as text to a viewer who cannot edit', () => {
     current = { ...agent, canEdit: false };
     renderModal({ initialSection: 'tools' });
-    expect(screen.getByText('3')).toBeInTheDocument();
-    for (const box of screen.queryAllByRole('checkbox')) expect(box).toBeDisabled();
+    expect(screen.getByText('jira: read')).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('does not close while a save is in flight', () => {
@@ -172,9 +268,6 @@ describe('AgentConfigureModal', () => {
   it('shows server-wide and uncatalogued grants to a read-only viewer', () => {
     current = { ...agent, canEdit: false };
     renderModal({ initialSection: 'tools' });
-    fireEvent.click(screen.getByRole('button', { name: /Tools & access/ }));
-    expect(screen.getByText('slack')).toBeInTheDocument();
-    expect(screen.getByText('github')).toBeInTheDocument();
-    expect(screen.getByText('jira')).toBeInTheDocument();
+    for (const scope of storedMcpTools) expect(screen.getByText(scope)).toBeInTheDocument();
   });
 });

@@ -21,7 +21,7 @@ const CONFIDENCE_LABEL: Record<TriggerRoutingRow['confidence'], string> = {
 /** One line on how a routed trigger decides, for the modal and the list. */
 export function routingSummary(routing: TriggerRoutingRow): string {
   const joins = routing.joinRuns ? 'joins open runs' : 'never joins runs';
-  return `${routing.model} · ${CONFIDENCE_LABEL[routing.confidence]} · ${joins}`;
+  return `${routing.model}, ${CONFIDENCE_LABEL[routing.confidence]}, ${joins}`;
 }
 
 export function RoutedTarget({

@@ -227,6 +227,14 @@ on registry reload / timer:
 
 > **Amendment (2026-11-02): retry servers never reached.** From [#880](https://github.com/evoelsewhere/keelgate/issues/880), where the publisher and an MCP server restarted together and the gateway served no tools for a full interval. A server that has never been reached has no tools to serve, so the loop retries it between timer ticks on a backoff of 2s doubling to 60s, whatever its `reintrospectIntervalSeconds`. A retry publishes scopes and rewrites the catalog only when it reaches a server for the first time. Timer ticks and reloads publish as before, and the prune guard reads the registry and the snapshots once per publish.
 
+> **Amendment (2026-12-22): retries, bad tools and one server at a time.**
+>
+> - A server whose last attempt failed is retried on the backoff of the 2026-11-02 amendment, whatever its `reintrospectIntervalSeconds`, also when it was reached before. A retry publishes when a server answers again. A scope collision degrades a server that does answer, and is not a failed attempt.
+> - The catalog keeps the time of a failing server's last answer on its tools, so the server turns `stale` while its tools stay listed.
+> - A NUL character is removed from a tool's description, input schema and requires. A tool whose name holds one, is longer than 256 bytes or repeats an earlier tool of its server, or whose schema is not valid JSON, is left out with a warning that names the server.
+> - The catalog writes each server's rows in a savepoint of their own. Rows the database refuses leave that server's earlier tools in place and do not stop the other servers. The rows of a removed server are deleted in the same transaction.
+> - `POST /v1/mcp/{server}` refuses a body larger than 10 MiB with 413.
+
 Publication is global with a union keep-list, so `DeleteOrphans` (which runs for `tenantID == ""`) prunes a scope only when no server in any tenant still exposes it — exactly the connection `ScopePublisher` behaviour. A tenant's `github` and another tenant's `github` share the `mcp:github` names; that is fine, because the gateway resolves the *caller's* tenant's server and authorisation is on tenant-scoped grants. A server that is unreachable at introspection time keeps its prior tools in the keep-list (no silent prune) and is flagged `Degraded` in the gateway's metrics and the catalog — not on the CR.
 
 ### Scope registration & drift (the connection pattern, reused)

@@ -374,11 +374,7 @@ export function GraderPage({
           <Text size="supporting" tabular>
             {grader.passed} of the last {grader.graded} runs passed
             {grader.min_pass_rate !== null && (
-              <Text
-                as="span"
-                size="supporting"
-                color={grader.status === 'failing' ? 'status-error' : 'subtle'}
-              >
+              <Text as="span" size="supporting" color="subtle">
                 {' '}
                 · needs {grader.min_pass_rate}%
               </Text>

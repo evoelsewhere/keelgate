@@ -58,7 +58,8 @@ describe('proxy token refresh', () => {
 
   it('takes the tenant from the refreshed token', async () => {
     const stored = {
-      ...createSessionPayload({ tenantId: 'constellation' }),
+      // The proxy keeps a renewal by its refresh token, so each test has its own.
+      ...createSessionPayload({ tenantId: 'constellation', refreshToken: 'refresh-moved' }),
       expiresAt: Math.floor(Date.now() / 1000) + 60,
       save: vi.fn(),
       destroy: vi.fn(),

@@ -32,5 +32,5 @@ None.
 
 ## Out of scope
 
-- Adding an integration in the console. They are declared in configuration.
+- Adding an integration in the console. Today they are declared in configuration; connecting one here is planned as its own change. The page header keeps its place for that action free.
 - MCP servers, which have their own change.

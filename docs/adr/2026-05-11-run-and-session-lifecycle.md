@@ -263,6 +263,33 @@ This replaces the Amendment 1 rule that the reaper fails a run that stayed in `p
 
 ---
 
+## Amendment 3 (2026-12-22): Sessions report until their run is right
+
+**Status:** Accepted
+
+A report that was sent once and lost left a run `active` with no session, and one slow start held up every run of its instance.
+
+**State reports.** `keelgate-agents` takes a report of the state the run already has as done, and records nothing. It takes an end (`completed`, `failed`, `budget_exhausted`) from either live state, `active` or `idle`. A report for a run that ended otherwise is still refused with a 409.
+
+**Repeats.** The session-manager repeats a report that `keelgate-agents` could not take, in order, after 250 ms and then twice as long each time up to 5 s. A summary and a streamed piece are never repeated.
+
+| Outcome | State report | Recorded event |
+| --- | --- | --- |
+| Connection refused or host not found | repeated | repeated |
+| 502, 503, 504 | repeated | repeated |
+| 500, or a timeout after the request was sent | repeated | not repeated, the row may exist |
+| 4xx | not repeated | not repeated |
+
+The 2 minute limit holds for the outage and for each report. Once `keelgate-agents` has been away that long, each further report is tried once until one gets through. One report is repeated for at most 2 minutes from its first try, so that one it always refuses ends although others get through. A report that is still lost is logged, and the reaper ends the run.
+
+**Ends.** A session's end is reported without holding up its close: a close waits 1 s in all for the session to end and be reported, and an instance that stops waits up to 10 s for all of them, those already closing included. A session closed during a user stop ends its run and is not resumed.
+
+**Starts.** A session starts outside the instance's lock. Messages, stops and closes for its run wait for the start, and a close cancels it. A message, a tool result or a stop that waits 30 s for a start or a resume is answered with 503. A start that takes more than 5 minutes ends the agent process and fails.
+
+**Idle timer.** A session does not close as idle once it has taken a message. A message sent to a session that is already closing is refused as one for a session that does not exist, and the run ends.
+
+---
+
 ## Related Decisions
 
 - [agent-cli-framework-and-transform-layer](2026-05-11-agent-cli-framework-and-transform-layer.md) — Transform layer that emits events written to `run_events`
@@ -273,4 +300,4 @@ This replaces the Amendment 1 rule that the reaper fails a run that stayed in `p
 
 ---
 
-**Last Updated:** 2026-12-22 (Amendment 2: what the reaper ends)
+**Last Updated:** 2026-12-22 (Amendment 3: sessions report until their run is right)

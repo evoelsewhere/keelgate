@@ -1,0 +1,110 @@
+import { describe, expect, it, vi } from 'vitest';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { renderWithProviders, server } from '@keelgate/test-utils';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => '/agents/code-reviewer',
+  useSearchParams: () => new URLSearchParams('tab=triggers'),
+}));
+
+import { AgentDetailProvider } from '../_context/agent-detail-context';
+import { AgentTriggersTab } from './agent-triggers-tab';
+import { CODE_REVIEWER } from '../../_components/agents-mock-data';
+import { toAgentTypeRow } from '../../_types';
+import type { AgentTypeRow } from '../../_types';
+
+const agent = toAgentTypeRow(CODE_REVIEWER);
+
+const trigger = {
+  id: 'trg_weekly',
+  tenant_id: 't1',
+  kind: 'scheduled',
+  name: 'weekly review digest',
+  agent_type_id: agent.id,
+  agent_slug: agent.slug,
+  prompt_template: 'Summarise the week.',
+  schedule_config: { cron_expression: '0 9 * * 1', timezone: 'UTC' },
+  enabled: true,
+  created_at: '2026-12-01T00:00:00Z',
+  updated_at: '2026-12-01T00:00:00Z',
+  max_parallel: 1,
+  overflow: 'refuse',
+  max_queue_depth: 0,
+  timeout_seconds: 30,
+  dedupe_enabled: false,
+  autopause_enabled: true,
+  consecutive_failures: 0,
+  pending_count: 0,
+};
+
+/** Serves the tab's reads; `triggers` answers the trigger list, call by call. */
+function serve(...triggers: (typeof trigger)[][] | [Response]) {
+  let call = 0;
+  server.use(
+    http.get('/api/triggers', () => {
+      const answer = triggers[Math.min(call, triggers.length - 1)]!;
+      call += 1;
+      return answer instanceof Response
+        ? answer.clone()
+        : HttpResponse.json({ data: { triggers: answer, stats: null } });
+    }),
+    http.get('/api/trigger-sources', () => HttpResponse.json({ data: [] })),
+    http.get('/api/trigger-deliveries', () => HttpResponse.json({ data: [] })),
+    http.get('/api/agents/types', () => HttpResponse.json({ data: [CODE_REVIEWER] })),
+  );
+}
+
+const renderTab = (row: AgentTypeRow = agent) =>
+  renderWithProviders(
+    <AgentDetailProvider
+      initialAgent={row}
+      initialRuns={[]}
+      initialNextCursor={null}
+      initialStateCounts={null}
+      initialError={null}
+      initialStatus="success"
+    >
+      <AgentTriggersTab />
+    </AgentDetailProvider>,
+  );
+
+describe('AgentTriggersTab', () => {
+  it('does not repeat the tab name, and offers New trigger after the search', async () => {
+    serve([trigger]);
+    renderTab();
+    const search = await screen.findByRole('searchbox', { name: /Search/ }).catch(() => null);
+    const input = search ?? screen.getByRole('textbox', { name: /Search/ });
+    const create = screen.getByRole('button', { name: 'New trigger' });
+    expect(input.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Triggers' })).not.toBeInTheDocument();
+    expect(screen.getByText('Last 24 hours')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '24h' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('leaves the period out while the agent has no trigger', async () => {
+    serve([]);
+    renderTab();
+    expect(await screen.findByText('No triggers for this agent')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New trigger' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '24h' })).not.toBeInTheDocument();
+  });
+
+  it('says that the triggers did not load and reads them again', async () => {
+    serve(new Response(JSON.stringify({ message: 'Triggers are unavailable' }), { status: 500 }));
+    renderTab();
+    expect(await screen.findByText('Triggers did not load')).toBeInTheDocument();
+    serve([trigger]);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('weekly review digest')).toBeInTheDocument();
+  });
+
+  it('says why a delegated agent has no triggers', () => {
+    serve([]);
+    renderTab({ ...agent, identityMode: 'delegated' });
+    expect(screen.getByText('Delegated agents cannot be triggered')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Triggers' })).not.toBeInTheDocument();
+  });
+});

@@ -554,7 +554,11 @@ func defaultNamespace(r *Resource, only string) string {
 // tenantOf returns the tenant of a resource from its kind and namespace.
 func (s *Set) tenantOf(r *Resource) (string, error) {
 	if r.Namespace == v1.SystemNamespace {
-		return systemTenant(r)
+		id, err := systemTenant(r)
+		if _, isRole := r.Typed.(*v1.PolicyRole); err == nil && isRole && s.Get(Key{Kind: v1.KindKeelgateTenant, Name: id}) == nil {
+			return "", fmt.Errorf("%w: PolicyRole %q names tenant %q, which the directory does not declare", ErrNamespace, r.Name, id)
+		}
+		return id, err
 	}
 	if kinds[r.Kind].platform {
 		return "", fmt.Errorf("%w: a %s must be in the %s namespace", ErrNamespace, r.Kind, v1.SystemNamespace)

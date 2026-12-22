@@ -381,3 +381,15 @@ func TestToolsCall_ForwardsDelegationToForwardIdentityOnly(t *testing.T) {
 		})
 	}
 }
+
+// The body is read whole, so its size is limited before any of it is used.
+func TestHandleMCP_RefusesAnOversizedBody(t *testing.T) {
+	c := testController(&fakeEval{allow: map[string]bool{}}, &memCatalog{})
+	body := `{"jsonrpc":"2.0","id":1,"method":"ping","params":{"pad":"` + strings.Repeat("a", 11<<20) + `"}}`
+
+	rec, _ := doRPC(t, c, "keelgate", body)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("status = %d, want 413: %.120s", rec.Code, rec.Body.String())
+	}
+}

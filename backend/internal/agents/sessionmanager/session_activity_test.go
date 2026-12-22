@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,13 +34,25 @@ type scriptRunner struct {
 	// startGate, when set, holds Start until it is closed; startErr is then returned.
 	startGate chan struct{}
 	startErr  error
+	// starting, when set, is closed when Start is entered. started counts the calls.
+	starting chan struct{}
+	started  atomic.Int32
 }
 
 func newScriptRunner() *scriptRunner { return &scriptRunner{events: make(chan Event, 16)} }
 
-func (r *scriptRunner) Start(context.Context, string) error {
+// Start blocks on startGate, and gives up with its context as the ACP runner does.
+func (r *scriptRunner) Start(ctx context.Context, _ string) error {
+	r.started.Add(1)
+	if r.starting != nil {
+		close(r.starting)
+	}
 	if r.startGate != nil {
-		<-r.startGate
+		select {
+		case <-r.startGate:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	return r.startErr
 }

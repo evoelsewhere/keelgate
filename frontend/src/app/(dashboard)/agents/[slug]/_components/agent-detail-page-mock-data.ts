@@ -342,7 +342,9 @@ export const withRoutes = (
   overview: (slug: string, period: Period) => AgentOverviewResponse = mockOverview,
   runs: RunWithAttribution[] = runsFor(agent),
   graders: GraderFleet = graderFleet(),
-) => [dashboardPage(detailRoutes(agent, overview, runs, graders))];
+  /** Routes that answer in place of the ones above, such as a session with fewer scopes. */
+  routes: MockRoutes = {},
+) => [dashboardPage({ ...detailRoutes(agent, overview, runs, graders), ...routes })];
 
 export const rowFor = (agent: AgentType): AgentTypeRow => toAgentTypeRow(agent);
 

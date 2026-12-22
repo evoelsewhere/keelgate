@@ -281,7 +281,7 @@ func (m *mockSpendCounter) IncrementSpends(_ context.Context, scopes SpendScopes
 	return m.spends, nil
 }
 
-func (m *mockSpendCounter) GetCategorySpends(_ context.Context, _ string, categories []policy.BudgetCategory) ([]float64, error) {
+func (m *mockSpendCounter) GetCategorySpends(_ context.Context, _, _ string, categories []policy.BudgetCategory) ([]float64, error) {
 	if m.categorySpends != nil {
 		return m.categorySpends, nil
 	}

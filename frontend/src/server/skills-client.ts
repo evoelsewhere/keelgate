@@ -12,6 +12,7 @@ import type {
 } from '@keelgate/shared/api';
 import { config } from '@keelgate/server/config';
 import { ApiError } from './api-error';
+import { segment } from '@keelgate/server/path-segment';
 
 const UPSTREAM_TIMEOUT_MS = 10_000;
 
@@ -41,17 +42,6 @@ async function request<T>(
   // DELETE answers 204 with no body.
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
-}
-
-/**
- * Encodes one URL path segment, refusing empty, '.' and '..' as not found. encodeURIComponent keeps
- * dot segments, and fetch would resolve them out of the route with the user's token.
- */
-function segment(value: string): string {
-  if (value === '' || value === '.' || value === '..') {
-    throw new ApiError(404, 'not_found', 'Not found.');
-  }
-  return encodeURIComponent(value);
 }
 
 /** GET /marketplaces */

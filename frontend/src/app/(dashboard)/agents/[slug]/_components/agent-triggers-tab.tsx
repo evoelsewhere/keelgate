@@ -43,6 +43,7 @@ import { useTriggerDeliveries } from '../../../triggers/_components/use-trigger-
 import { runTargets, toSourceRow, toTriggerRow } from '../../../triggers/_types';
 import type { DeliveryRow, SourceRow, TriggerRow } from '../../../triggers/_types';
 import { STATS_RANGE_OPTIONS, statsWindowOf } from '../../../triggers/_types/stats';
+import type { StatsRange } from '../../../triggers/_types/stats';
 import type { TriggerStatsWindow } from '@keelgate/shared/api';
 import { useStatsRange } from '../../../triggers/_components/use-stats-range';
 import { ingestHostFromWindow } from '../../../triggers/_lib/endpoints';
@@ -51,6 +52,13 @@ import { useHasScope, useTenantLocked } from '../../../_components/permissions-p
 import { ManagedInGitCallout, PermissionHint } from '@keelgate/components';
 import { fetchAgentTypes } from '../../_services/agents-api';
 import type { AgentTypeRow } from '../../_types';
+
+/** The range in words, above the list it covers. */
+const RANGE_TEXT: Record<StatsRange, string> = {
+  '24h': 'Last 24 hours',
+  '7d': 'Last 7 days',
+  all: 'All time',
+};
 
 export function AgentTriggersTab() {
   const { agent } = useAgentDetailContext();
@@ -183,59 +191,61 @@ export function AgentTriggersTab() {
   // constraint here instead of offering a form that would be refused on submit.
   if (agent.identityMode === 'delegated') {
     return (
-      <Stack gap="comfortable">
-        <Stack gap="tight">
-          <Heading variant="section">Triggers</Heading>
-          <Text size="supporting" color="muted">
-            Run this agent automatically when a matching event arrives on a webhook source.
-          </Text>
-        </Stack>
-        <EmptyState
-          icon="user-check"
-          title="Delegated agents cannot be triggered"
-          description="This agent acts on behalf of the person who runs it, so only a person can start it. Triggers and other automated sources cannot be bound to it. To automate this work, create an autonomous agent instead."
-        />
-      </Stack>
+      <EmptyState
+        icon="user-check"
+        title="Delegated agents cannot be triggered"
+        description="This agent acts on behalf of the person who runs it, so only a person can start it. Triggers and other automated sources cannot be bound to it. To automate this work, create an autonomous agent instead."
+      />
     );
   }
 
   const createButton = locked ? undefined : (
     <PermissionHint allowed={canWrite} action="create triggers">
-      <Button size="sm" disabled={!canWrite} onClick={() => setWizardOpen(true)}>
+      <Button variant="outline" size="sm" disabled={!canWrite} onClick={() => setWizardOpen(true)}>
         <Icon name="plus" size="xs" />
         New trigger
       </Button>
     </PermissionHint>
   );
 
+  // A period over nothing says nothing: it goes once the agent is known to have no triggers.
+  const showPeriod = loadedWindow === null || triggers.length > 0 || feed.deliveries.length > 0;
+
   return (
     <Stack gap="comfortable">
-      <Stack direction={{ base: 'vertical', md: 'horizontal' }} justify="between" gap="comfortable">
-        <Stack gap="tight" minWidth="none" maxWidth="prose">
-          <Heading variant="section">Triggers</Heading>
-          <Text size="supporting" color="muted">
-            Everything that starts this agent automatically: webhooks, schedules and manual fires.
-            Managed by platform admins.
+      {locked && <ManagedInGitCallout subject="Triggers in this tenant" />}
+      {notice && <Alert variant={notice.ok ? 'info' : 'error'}>{notice.message}</Alert>}
+
+      {showPeriod && (
+        <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
+          <Text size="supporting" weight="emphasis">
+            {RANGE_TEXT[range]}
           </Text>
-        </Stack>
-        <Stack direction="horizontal" align="center" gap="snug" wrap>
           <SegmentedControl
             aria-label="Period"
             value={range}
             onChange={setRange}
             options={STATS_RANGE_OPTIONS}
           />
-          {createButton}
         </Stack>
-      </Stack>
-
-      {locked && <ManagedInGitCallout subject="Triggers in this tenant" />}
-      {loadError && <Alert variant="error">{loadError}</Alert>}
-      {notice && <Alert variant={notice.ok ? 'info' : 'error'}>{notice.message}</Alert>}
+      )}
 
       {loading ? (
         <TriggerListSkeleton />
-      ) : loadError ? null : triggers.length === 0 ? (
+      ) : loadError ? (
+        <Stack role="alert">
+          <EmptyState
+            icon="triangle-alert"
+            title="Triggers did not load"
+            description={loadError}
+            action={
+              <Button variant="outline" size="sm" onClick={load}>
+                Try again
+              </Button>
+            }
+          />
+        </Stack>
+      ) : triggers.length === 0 ? (
         <EmptyState
           icon="zap"
           title="No triggers for this agent"
@@ -251,7 +261,9 @@ export function AgentTriggersTab() {
           onToggle={(t) => void toggleTrigger(t)}
           canRunAgent={canRunAgent}
           emptyMessage="No triggers for this agent."
+          hideAgent
           window={statsWindow}
+          toolbarActions={createButton}
         />
       )}
 

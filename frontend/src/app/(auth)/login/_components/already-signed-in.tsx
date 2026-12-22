@@ -13,7 +13,7 @@ import { useRouter } from 'next/navigation';
 
 import { AppLink } from '@keelgate/components/links';
 
-import { AuthCardShell } from '@keelgate/components';
+import { AuthShell } from '../../_components/auth-shell';
 
 const REDIRECT_DELAY_MS = 3_000;
 
@@ -29,7 +29,7 @@ export function AlreadySignedIn() {
   }, [router]);
 
   return (
-    <AuthCardShell
+    <AuthShell
       title="You're signed in"
       description="You will be redirected to the dashboard in a few seconds."
       footer={

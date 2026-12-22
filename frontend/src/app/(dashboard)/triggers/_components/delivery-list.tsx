@@ -6,7 +6,7 @@
  * The rows scroll inside the table, so a long history does not lengthen the modal.
  */
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Anchor,
   Button,
@@ -101,6 +101,18 @@ function rangeText(range: StatsRange): { suffix: string; caption: string | null;
   };
 }
 
+/** The outcomes a filter is always offered for; the others only when something had them. */
+const STANDING_FILTERS = new Set<DeliveryFilter>(['all', 'started', 'failed']);
+
+/** The filters on offer, with their counts where the range has them. */
+function filterOptions(range: StatsRange, stats: TriggerStatsRow, selected: DeliveryFilter) {
+  if (range === 'all') return [...FILTERS];
+  return FILTERS.map((f) => ({
+    ...f,
+    count: f.value === 'all' ? stats.deliveries : (stats.statusCounts[f.value] ?? 0),
+  })).filter((f) => f.count > 0 || f.value === selected || STANDING_FILTERS.has(f.value));
+}
+
 /** How tall the table grows before its rows scroll inside it. */
 const TABLE_MAX_HEIGHT = '26rem';
 
@@ -166,7 +178,7 @@ function shortAgo(iso: string): string {
 /** What the empty state says deliveries come from. */
 function emptyDescription(sourceName?: string, eventType?: string): string {
   return sourceName !== undefined && eventType !== undefined && eventType !== ''
-    ? `Deliveries appear here when ${sourceName} sends a ${eventType} event.`
+    ? `Deliveries appear here when ${sourceName} sends ${eventType}.`
     : 'Deliveries appear here the moment this trigger fires.';
 }
 
@@ -237,11 +249,11 @@ export function DeliveryList({
   );
   const isDesktop = useIsDesktop();
   const text = rangeText(range);
-  const options = FILTERS.map((f) =>
-    range === 'all'
-      ? f
-      : { ...f, count: f.value === 'all' ? stats.deliveries : (stats.statusCounts[f.value] ?? 0) },
-  );
+  const options = filterOptions(range, stats, filter);
+  // Once an outcome has been chosen the filters stay on screen whatever comes back, so that
+  // the one in use keeps the focus.
+  const [hasFiltered, setHasFiltered] = useState(filter !== 'all');
+  if (filter !== 'all' && !hasFiltered) setHasFiltered(true);
 
   const columns = useMemo<DataTableColumn<DeliveryTableRow>[]>(
     () => [
@@ -313,52 +325,56 @@ export function DeliveryList({
     [runHref],
   );
 
-  // A filtered list keeps its toolbar while it loads or comes back empty, so the filter can be changed back.
-  if (loading && filter === 'all') {
-    return (
-      <Stack gap="snug">
-        <SectionLabel>Deliveries</SectionLabel>
-        <Stack gap="cozy" role="status" aria-label="Loading deliveries" aria-busy="true">
-          <Skeleton shape="block" width="full" size="md" />
-          <Skeleton shape="block" width="full" size="lg" />
-          <Skeleton shape="block" width="full" size="lg" />
-          <Skeleton shape="block" width="full" size="lg" />
-        </Stack>
-      </Stack>
-    );
-  }
+  const loadingState = (
+    <Stack gap="cozy" role="status" aria-label="Loading deliveries" aria-busy="true">
+      <Skeleton shape="block" width="full" size="md" />
+      <Skeleton shape="block" width="full" size="lg" />
+      <Skeleton shape="block" width="full" size="lg" />
+      <Skeleton shape="block" width="full" size="lg" />
+    </Stack>
+  );
+  const errorState = error !== null && (
+    <EmptyState
+      bare
+      icon="triangle-alert"
+      title="Could not load deliveries"
+      description={error}
+      action={
+        onRetry !== undefined ? (
+          <Button size="xs" variant="ghost" onClick={onRetry}>
+            Try again
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+  // What takes the rows' place under the filters.
+  const bodyState =
+    rows.length > 0 ? undefined : loading ? loadingState : error !== null ? errorState : undefined;
+  const emptyMessage =
+    filter === 'all' ? `No deliveries${text.suffix}` : `No ${filter} deliveries${text.suffix}`;
 
-  if (error !== null && rows.length === 0) {
+  // Before any filtering there is nothing to keep, so the state stands alone.
+  const alone = hasFiltered
+    ? undefined
+    : loading
+      ? loadingState
+      : error !== null && rows.length === 0
+        ? errorState
+        : rows.length === 0 &&
+          !hasMore && (
+            <EmptyState
+              bare
+              icon="clock"
+              title={emptyMessage}
+              description={emptyDescription(sourceName, eventType)}
+            />
+          );
+  if (alone) {
     return (
       <Stack gap="snug">
         <SectionLabel>Deliveries</SectionLabel>
-        <EmptyState
-          bare
-          icon="triangle-alert"
-          title="Could not load deliveries"
-          description={error}
-          action={
-            onRetry !== undefined ? (
-              <Button size="xs" variant="ghost" onClick={onRetry}>
-                Try again
-              </Button>
-            ) : undefined
-          }
-        />
-      </Stack>
-    );
-  }
-
-  if (rows.length === 0 && !hasMore && filter === 'all') {
-    return (
-      <Stack gap="snug">
-        <SectionLabel>Deliveries</SectionLabel>
-        <EmptyState
-          bare
-          icon="clock"
-          title={`No deliveries${text.suffix}`}
-          description={emptyDescription(sourceName, eventType)}
-        />
+        {alone}
       </Stack>
     );
   }
@@ -376,14 +392,16 @@ export function DeliveryList({
       <Stack gap="snug">
         <SectionLabel>Deliveries</SectionLabel>
         <RecordCardView
-          key={filter}
+          resetKey={filter}
           items={rows}
           getKey={({ d }) => d.id}
           noun="deliveries"
           searchFn={searchRow}
           searchPlaceholder="Search deliveries…"
-          emptyMessage={loading ? 'Loading deliveries…' : `No ${filter} deliveries${text.suffix}.`}
+          emptyMessage={emptyMessage}
+          emptyDescription={emptyDescription(sourceName, eventType)}
           emptyIcon="activity"
+          bodyState={bodyState}
           quickFilters={
             <Stack direction="horizontal" align="center" gap="snug">
               <NativeSelect
@@ -448,14 +466,15 @@ export function DeliveryList({
     <Stack gap="snug">
       <SectionLabel>Deliveries</SectionLabel>
       <DataTable
-        key={filter}
+        resetKey={filter}
         data={rows}
         columns={columns}
         getRowKey={({ d }) => d.id}
         noun="deliveries"
         columnToggle={false}
         maxHeight={TABLE_MAX_HEIGHT}
-        emptyMessage={loading ? 'Loading deliveries…' : `No ${filter} deliveries${text.suffix}.`}
+        emptyMessage={emptyMessage}
+        bodyState={bodyState}
         searchPlaceholder="Search deliveries…"
         searchFn={searchRow}
         rowLabel={({ d }) => `Show payload for delivery ${d.id}`}

@@ -146,14 +146,13 @@ func TestIntrospectorDue(t *testing.T) {
 		t.Error("a server that has never been reached should be due")
 	}
 
-	// A reload-only server that once succeeded with no tools and then failed has
-	// been reached, so it stays reload-only.
+	// A reload-only server whose last attempt failed is owed another one.
 	empty := Server{TenantID: "", Name: "empty", ReintrospectIntervalSeconds: 0}
 	eKey := serverKey(empty.TenantID, empty.Name)
 	i.recordResult(context.Background(), empty, eKey, []Tool{}, nil)
 	i.recordResult(context.Background(), empty, eKey, nil, errors.New("connect: service unavailable"))
-	if i.due(eKey, empty) {
-		t.Error("a reload-only server reached once must not be due after a later failure")
+	if !i.due(eKey, empty) {
+		t.Error("a reload-only server that failed after answering should be due")
 	}
 
 	fresh := Server{TenantID: "", Name: "fresh", ReintrospectIntervalSeconds: 3600}
@@ -201,26 +200,26 @@ func TestToolRequires(t *testing.T) {
 	}
 }
 
-// TestIntrospectorUnreached counts a server until its first successful
-// introspection, and a later failure does not count it again.
-func TestIntrospectorUnreached(t *testing.T) {
+// TestIntrospectorFailing counts a server until it answers, and again when a
+// later attempt fails.
+func TestIntrospectorFailing(t *testing.T) {
 	ctx := context.Background()
 	endpoint, _ := newFakeMCPServer(t)
 	i := NewIntrospector(NewUpstreamCredentials("", nil), "test", testLogger())
 	up := Server{Name: "up", Endpoint: endpoint, ReintrospectIntervalSeconds: 3600}
 	down := Server{Name: "down", Endpoint: "http://127.0.0.1:1/mcp", ReintrospectIntervalSeconds: 3600}
 
-	if got := i.Unreached([]Server{up, down}); got != 2 {
-		t.Fatalf("before any sync: Unreached = %d, want 2", got)
+	if got := i.Failing([]Server{up, down}); got != 2 {
+		t.Fatalf("before any sync: Failing = %d, want 2", got)
 	}
 	i.Sync(ctx, []Server{up, down}, true)
-	if got := i.Unreached([]Server{up, down}); got != 1 {
-		t.Fatalf("after sync: Unreached = %d, want 1 (only the server that failed)", got)
+	if got := i.Failing([]Server{up, down}); got != 1 {
+		t.Fatalf("after sync: Failing = %d, want 1 (only the server that failed)", got)
 	}
 
 	up.Endpoint = "http://127.0.0.1:1/mcp"
 	i.Sync(ctx, []Server{up, down}, true)
-	if got := i.Unreached([]Server{up, down}); got != 1 {
-		t.Errorf("a reached server that later fails: Unreached = %d, want 1", got)
+	if got := i.Failing([]Server{up, down}); got != 2 {
+		t.Errorf("a reached server that later fails: Failing = %d, want 2", got)
 	}
 }

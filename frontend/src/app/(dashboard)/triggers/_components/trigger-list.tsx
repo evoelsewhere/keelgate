@@ -293,18 +293,20 @@ function makeColumns(
 
 /**
  * One trigger on a narrow screen: the name alone with the switch at the right, then its state,
- * what it starts on and the agent.
+ * what it starts on and, unless the page is about it, the agent.
  */
 function TriggerCard({
   row,
   onOpen,
   onToggle,
   rules,
+  hideAgent,
 }: {
   row: TriggerDisplayRow;
   onOpen: (t: TriggerRow) => void;
   onToggle: (t: TriggerRow) => void;
   rules: ToggleRules;
+  hideAgent: boolean;
 }) {
   return (
     <RecordCard
@@ -315,7 +317,7 @@ function TriggerCard({
         <Stack direction="horizontal" align="center" gap="cozy" wrap minWidth="none">
           <StateLabel state={row.state} />
           <StartsOn row={row} size="caption" />
-          <Target row={row} size="caption" />
+          {!hideAgent && <Target row={row} size="caption" />}
           {row.declared && <ManagedInGitBadge repository={row.repository} />}
         </Stack>
       }
@@ -358,10 +360,12 @@ interface TriggerListProps {
   /** Action buttons (e.g. New trigger), rendered at the far right of the toolbar. */
   toolbarActions?: React.ReactNode;
   /**
-   * Changes whenever the filters upstream change. A new value remounts the
-   * DataTable, resetting all internal state including the current page.
+   * Changes whenever the filters upstream change. A new value goes back to the first page,
+   * keeping the search text and the focus.
    */
   resetKey?: string;
+  /** Leaves out who each trigger starts, on a page that is about that one agent. */
+  hideAgent?: boolean;
   /** A filter the page holds is narrowing the rows. */
   filtered?: boolean;
   /** Clears the page's filters, offered as "Clear filters" when they leave no rows. */
@@ -383,6 +387,7 @@ export function TriggerList({
   resetKey = '',
   filtered = false,
   onClearFilters,
+  hideAgent = false,
   window: range,
 }: TriggerListProps) {
   const isWide = useIsWide();
@@ -419,14 +424,17 @@ export function TriggerList({
     [canWrite, canRunAgent, tenantLocked],
   );
   const columns = useMemo(
-    () => makeColumns(sourceName, onToggle, rules, range),
-    [sourceName, onToggle, rules, range],
+    () =>
+      makeColumns(sourceName, onToggle, rules, range).filter(
+        (column) => !hideAgent || column.id !== 'agent',
+      ),
+    [sourceName, onToggle, rules, range, hideAgent],
   );
 
   if (!isWide) {
     return (
       <RecordCardView
-        key={resetKey}
+        resetKey={resetKey}
         items={rows}
         getKey={(row) => row.id}
         noun="triggers"
@@ -440,7 +448,13 @@ export function TriggerList({
         quickFilters={quickFilters}
         toolbarActions={toolbarActions}
         renderCard={(row) => (
-          <TriggerCard row={row} onOpen={onOpen} onToggle={onToggle} rules={rules} />
+          <TriggerCard
+            row={row}
+            onOpen={onOpen}
+            onToggle={onToggle}
+            rules={rules}
+            hideAgent={hideAgent}
+          />
         )}
       />
     );
@@ -448,7 +462,7 @@ export function TriggerList({
 
   return (
     <DataTable
-      key={resetKey}
+      resetKey={resetKey}
       data={rows}
       columns={columns}
       getRowKey={(row) => row.id}

@@ -17,9 +17,9 @@ func TestGetSpends_ReadsDelegatorWindows(t *testing.T) {
 	t.Parallel()
 	now := time.Now().UTC()
 	rdb := &stubRedisOps{mgetVals: map[string]any{
-		principalKey("agent-1", "monthly", now): "10",
-		principalKey("user-1", "monthly", now):  "22.5",
-		principalKey("user-1", "weekly", now):   "4",
+		principalKey("t1", "agent-1", "monthly", now): "10",
+		principalKey("t1", "user-1", "monthly", now):  "22.5",
+		principalKey("t1", "user-1", "weekly", now):   "4",
 	}}
 	c := newBudgetCounter(rdb, &stubUsageRepo{})
 
@@ -62,7 +62,7 @@ func TestGetSpends_DelegatorMissRehydratesFromDB(t *testing.T) {
 		t.Errorf("rehydrated delegator spend = %v, want 33", spends.Delegator)
 	}
 	now := time.Now().UTC()
-	if !slices.Contains(rdb.setKeys, principalKey("user-1", "monthly", now)) {
+	if !slices.Contains(rdb.setKeys, principalKey("t1", "user-1", "monthly", now)) {
 		t.Errorf("delegator miss must prime its key, primed: %v", rdb.setKeys)
 	}
 }
@@ -85,9 +85,9 @@ func TestIncrementSpends_WritesDelegatorCounters(t *testing.T) {
 
 	// Agent monthly (always) + delegator monthly (always) + delegator weekly.
 	for _, want := range []string{
-		principalKey("agent-1", "monthly", now),
-		principalKey("user-1", "monthly", now),
-		principalKey("user-1", "weekly", now),
+		principalKey("t1", "agent-1", "monthly", now),
+		principalKey("t1", "user-1", "monthly", now),
+		principalKey("t1", "user-1", "weekly", now),
 	} {
 		if !slices.Contains(rdb.incrKeys, want) {
 			t.Errorf("expected increment of %q, incremented: %v", want, rdb.incrKeys)
@@ -107,7 +107,7 @@ func TestIncrementSpends_NoDelegator_NoDelegatorKeys(t *testing.T) {
 	}, nil, 1); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(rdb.incrKeys) != 1 || rdb.incrKeys[0] != principalKey("agent-1", "monthly", now) {
+	if len(rdb.incrKeys) != 1 || rdb.incrKeys[0] != principalKey("t1", "agent-1", "monthly", now) {
 		t.Errorf("expected only the agent monthly counter, incremented: %v", rdb.incrKeys)
 	}
 }

@@ -10,6 +10,8 @@ import { graderFleet } from './agent-grades-mock-data';
 import { AgentDetailShell } from './agent-detail-shell';
 import AgentDetailLoading from '../loading';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
+import { ALL_NAV_SCOPES, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
+import type { MockRoutes } from '@keelgate/storybook/mock-api';
 
 type OverviewFor = (slug: string, period: Period) => AgentOverviewResponse;
 
@@ -145,7 +147,7 @@ export const LoadError: Story = {
   },
 };
 
-/** A long markdown prompt: the Instructions card clamps it and offers Expand. */
+/** A long markdown prompt: the Instructions card clamps it and offers to show all of it. */
 export const OverviewLongInstructions: Story = {
   ...Overview,
   args: {
@@ -176,6 +178,15 @@ const configureSection =
     if (!section) return;
     const body = within(canvasElement.ownerDocument.body);
     const dialog = await body.findByRole('dialog');
+    // Below lg the sections are a select; the list is not shown.
+    const select = within(dialog).queryByRole<HTMLSelectElement>('combobox', {
+      name: 'Configuration section',
+    });
+    if (select) {
+      const option = within(select).getByRole<HTMLOptionElement>('option', { name: section });
+      await userEvent.selectOptions(select, option.value);
+      return;
+    }
     await userEvent.click(await within(dialog).findByRole('button', { name: new RegExp(section) }));
   };
 
@@ -237,7 +248,7 @@ export const ConfigureGuardrails: Story = {
 
 export const ConfigureDangerZone: Story = {
   decorators: withRoutes(CODE_REVIEWER),
-  play: configureSection('Danger zone'),
+  play: configureSection('Delete agent'),
 };
 
 /** A caller without edit access: every field is read only. */
@@ -253,6 +264,47 @@ export const ConfigureManagedInGit: Story = {
   args: { initialAgent: { ...rowFor(CODE_REVIEWER), declared: true } },
   play: configureSection(),
 };
+
+/** Opens Configure and changes the name, so the footer shows what is unsaved. */
+const rename: NonNullable<Story['play']> = async (ctx) => {
+  await configureSection()(ctx);
+  const dialog = await within(ctx.canvasElement.ownerDocument.body).findByRole('dialog');
+  await userEvent.type(await within(dialog).findByRole('textbox', { name: /Display name/ }), ' v2');
+};
+
+export const ConfigureUnsaved: Story = { decorators: withRoutes(CODE_REVIEWER), play: rename };
+
+/** Closing with a change asks what to do with it. */
+export const ConfigureLeave: Story = {
+  decorators: withRoutes(CODE_REVIEWER),
+  play: async (ctx) => {
+    await rename(ctx);
+    const body = within(ctx.canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole('button', { name: 'Close' }));
+  },
+};
+
+/** A save the server refuses with `status`: the dialog stays, with every edit and the reason. */
+const refusedStory = (status: number, message: string): Story => ({
+  decorators: withRoutes(CODE_REVIEWER, mockOverview, runsFor(CODE_REVIEWER), graderFleet(), {
+    'PATCH /api/agents/types/:id': () => new Response(JSON.stringify({ message }), { status }),
+  }),
+  play: async (ctx) => {
+    await rename(ctx);
+    const body = within(ctx.canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole('button', { name: 'Save changes' }));
+  },
+});
+
+export const ConfigureRefusedPolicyAway: Story = refusedStory(
+  503,
+  'The policy service is not answering, so nothing was saved. Try again shortly.',
+);
+
+export const ConfigureRefusedDeleting: Story = refusedStory(
+  409,
+  'This agent is being deleted and cannot be changed.',
+);
 
 /** The Edit link on the Instructions card opens the Configure modal at Behaviour. */
 export const EditInstructions: Story = {
@@ -336,6 +388,36 @@ export const Triggers: Story = {
   decorators: withRoutes(CODE_REVIEWER),
   parameters: atQuery({ tab: 'triggers' }),
 };
+
+/** The Triggers tab with `routes` answering in place of the usual ones. */
+const triggersStory = (routes: MockRoutes): Story => ({
+  decorators: withRoutes(
+    CODE_REVIEWER,
+    mockOverview,
+    runsFor(CODE_REVIEWER),
+    graderFleet(),
+    routes,
+  ),
+  parameters: atQuery({ tab: 'triggers' }),
+});
+
+/** An agent nothing starts by itself: no period, and one way to add a trigger. */
+export const TriggersEmpty: Story = triggersStory({
+  'GET /api/triggers': { data: { triggers: [], stats: null } },
+});
+
+/** A person who may read triggers but not change them. */
+export const TriggersReadOnly: Story = triggersStory(
+  sessionRoutes(ALL_NAV_SCOPES.filter((scope) => scope !== 'triggers:write')),
+);
+
+/** The triggers could not be read. */
+export const TriggersLoadError: Story = triggersStory({
+  'GET /api/triggers': () =>
+    new Response(JSON.stringify({ message: 'The trigger service did not answer.' }), {
+      status: 500,
+    }),
+});
 
 const RELEASE_NOTES = AGENT_TYPES[3] ?? CODE_REVIEWER;
 

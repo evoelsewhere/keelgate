@@ -372,3 +372,65 @@ func TestClassifyReadError_OtherFailure(t *testing.T) {
 		t.Errorf("ClassifyReadError() = %d %q, want 400 invalid_request", apiErr.StatusCode, apiErr.Code)
 	}
 }
+
+func TestDecodeJSON_NULCharacters(t *testing.T) {
+	type request struct {
+		Name    string          `json:"name"`
+		Payload json.RawMessage `json:"payload"`
+	}
+	tests := []struct {
+		name        string
+		body        string
+		limit       int64
+		wantName    string
+		wantPayload string
+		wantStatus  int
+	}{
+		{name: "in a field", body: `{"name":"a\u0000b\u0000"}`, wantName: "ab"},
+		{name: "in a nested raw part", body: `{"payload":{"content":["a\u0000b"]}}`, wantPayload: `{"content":["ab"]}`},
+		{name: "in a key", body: `{"payload":{"a\u0000b":1}}`, wantPayload: `{"ab":1}`},
+		{name: "after an escaped backslash", body: `{"name":"a\\\u0000b"}`, wantName: `a\b`},
+		{name: "text that looks like the escape", body: `{"name":"a\\u0000b","payload":"\\u0000"}`, wantName: `a\u0000b`, wantPayload: `"\\u0000"`},
+		{name: "after an escaped quote", body: `{"name":"\"\u0000\""}`, wantName: `""`},
+		{name: "body over its limit", body: `{"name":"a body longer than the limit"}`, limit: 10, wantStatus: http.StatusRequestEntityTooLarge},
+		{name: "not JSON", body: `{"name":`, wantStatus: http.StatusBadRequest},
+		{name: "escape outside a string", body: `{"name":"a"\u0000}`, wantStatus: http.StatusBadRequest},
+		{name: "empty body", body: "", wantStatus: http.StatusBadRequest},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			limit := tc.limit
+			if limit == 0 {
+				limit = 1 << 10
+			}
+			var got request
+			ok := DecodeJSON(context.Background(), maxBytesTestBody(w, tc.body, limit), w, logging.NewLogger(), &got)
+			if tc.wantStatus != 0 {
+				if ok || w.Code != tc.wantStatus {
+					t.Fatalf("ok %v, status %d, want %d", ok, w.Code, tc.wantStatus)
+				}
+				return
+			}
+			if !ok {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			if got.Name != tc.wantName || string(got.Payload) != tc.wantPayload {
+				t.Errorf("name %q payload %s, want %q and %s", got.Name, got.Payload, tc.wantName, tc.wantPayload)
+			}
+		})
+	}
+}
+
+func TestDecodeBody_KeepsNULCharacters(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(`{"prompt":"a\u0000b"}`))
+	var got struct {
+		Prompt json.RawMessage `json:"prompt"`
+	}
+	if err := DecodeBody(r, &got); err != nil {
+		t.Fatal(err)
+	}
+	if string(got.Prompt) != `"a\u0000b"` {
+		t.Errorf("prompt %s, want it unchanged", got.Prompt)
+	}
+}

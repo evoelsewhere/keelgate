@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
 import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
+import { segment } from '@keelgate/server/path-segment';
 
 /**
  * Single agent type draft — get, update (full payload replace), delete.
@@ -18,9 +19,7 @@ export const GET = withAuth<Params>(
     const { id } = await (context?.params ?? Promise.resolve({ id: '' }));
     try {
       const client = agentsClient(session.accessToken);
-      const draft = await client.get<unknown>(
-        `/api/v1/agent-type-drafts/${encodeURIComponent(id)}`,
-      );
+      const draft = await client.get<unknown>(`/api/v1/agent-type-drafts/${segment(id)}`);
       return NextResponse.json({ data: draft });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -43,10 +42,9 @@ export const PATCH = withAuth<Params>(
     }
     try {
       const client = agentsClient(session.accessToken);
-      const updated = await client.patch<unknown>(
-        `/api/v1/agent-type-drafts/${encodeURIComponent(id)}`,
-        { payload: body.payload },
-      );
+      const updated = await client.patch<unknown>(`/api/v1/agent-type-drafts/${segment(id)}`, {
+        payload: body.payload,
+      });
       return NextResponse.json({ data: updated });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -62,7 +60,7 @@ export const DELETE = withAuth<Params>(
     const { id } = await (context?.params ?? Promise.resolve({ id: '' }));
     try {
       const client = agentsClient(session.accessToken);
-      await client.delete<unknown>(`/api/v1/agent-type-drafts/${encodeURIComponent(id)}`);
+      await client.delete<unknown>(`/api/v1/agent-type-drafts/${segment(id)}`);
       return NextResponse.json({ data: { deleted: true } });
     } catch (err) {
       if (err instanceof ApiError) {

@@ -163,6 +163,25 @@ func TestHandlePutPreferences_ThenGet_ReturnsSameDoc(t *testing.T) {
 	}
 }
 
+func TestHandlePutPreferences_DropsNULCharacters(t *testing.T) {
+	c, _ := newTestControllerWithPrefs(t)
+	claims := humanClaims("t1", "user-1")
+
+	put := httptest.NewRequest(http.MethodPut, "/preferences", strings.NewReader(`{"name":"a\u0000b"}`))
+	putW := httptest.NewRecorder()
+	c.handlePutPreferences(putW, put.WithContext(token.WithClaims(put.Context(), claims)))
+	if putW.Code != http.StatusNoContent {
+		t.Fatalf("PUT status: got %d, want %d", putW.Code, http.StatusNoContent)
+	}
+
+	get := httptest.NewRequest(http.MethodGet, "/preferences", nil)
+	getW := httptest.NewRecorder()
+	c.handleGetPreferences(getW, get.WithContext(token.WithClaims(get.Context(), claims)))
+	if got := strings.TrimSpace(getW.Body.String()); got != `{"name":"ab"}` {
+		t.Errorf("stored %s, want the name without the NUL", got)
+	}
+}
+
 // ── handleDeletePreferences ───────────────────────────────────────────────────
 
 func TestHandleDeletePreferences_NoAuth_Returns401(t *testing.T) {

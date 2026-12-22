@@ -116,10 +116,10 @@ export interface WizardProps {
   /** Pass <Wizard.Footer> with the caller's step handlers. Omit when the active step is fullPage. */
   footer?: React.ReactElement<WizardFooterProps>;
   /**
-   * Validation hint text. When set, renders a fixed banner above the step content (below the mobile
-   * rail or the header on desktop). Pass `hintVariant` to control the colour: `'error'` (default,
-   * red) when the step is invalid; `'warning'` (amber) when the step is valid but advisory.
-   * The banner rolls down when a hint is set and rolls up when it clears.
+   * Validation hint text. An `'error'` (the default: the step is invalid) is drawn in the footer,
+   * beside the button it holds back (above the buttons on a narrow screen), and describes that
+   * button. A `'warning'` (the step is valid, with a caveat) is a banner above the step content
+   * that rolls down when set and up when it clears, as is an error where there is no footer.
    */
   hint?: string;
   /** @default 'error' */
@@ -128,6 +128,9 @@ export interface WizardProps {
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
+
+/** The error the root hands to its footer, and the id the footer's button is described by. */
+const FooterHintContext = React.createContext<{ hint: string; id: string } | null>(null);
 
 const WizardHeader = React.forwardRef<HTMLDivElement, WizardHeaderProps>(
   ({ icon, title, subtitle, actions, onClose }, ref) => (
@@ -151,7 +154,8 @@ const WizardHeader = React.forwardRef<HTMLDivElement, WizardHeaderProps>(
           {subtitle}
         </Text>
       )}
-      <Stack direction="horizontal" align="stretch" gap="none" className="h-full">
+      {/* The gap keeps the close button's focus ring off the text beside it. */}
+      <Stack direction="horizontal" align="stretch" gap="snug" className="h-full">
         {actions}
         <Button
           variant="ghost"
@@ -264,8 +268,14 @@ const WizardStepLine = ({ steps, current, maxVisited, onGoTo }: WizardRailProps)
             <Icon name="chevron-down" size="xs" color="subtle" label="" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" aria-label="Visited steps">
-          <Stack gap="none">
+        {/* Never wider than the screen less its margins; a long step name is cut with an ellipsis. */}
+        <PopoverContent
+          align="start"
+          aria-label="Visited steps"
+          collisionPadding={16}
+          className="max-w-[calc(100vw-2rem)]"
+        >
+          <Stack gap="none" minWidth="none">
             {steps.slice(0, maxVisited + 1).map((s, i) => (
               <Button
                 key={s.id}
@@ -278,9 +288,15 @@ const WizardStepLine = ({ steps, current, maxVisited, onGoTo }: WizardRailProps)
                   onGoTo(i);
                 }}
               >
-                <Stack grow textAlign="start">
-                  <Text as="span" size="supporting" weight={i === current ? 'emphasis' : 'regular'}>
-                    {i + 1}. {s.title}
+                <Stack grow textAlign="start" minWidth="none">
+                  <Text
+                    as="span"
+                    size="supporting"
+                    weight={i === current ? 'emphasis' : 'regular'}
+                    truncate
+                    title={s.title}
+                  >
+                    {`${i + 1}. ${s.title}`}
                   </Text>
                 </Stack>
               </Button>
@@ -452,90 +468,115 @@ const WizardFooter = React.forwardRef<HTMLDivElement, WizardFooterProps>(
       pendingLabel = 'Creating…',
     },
     ref,
-  ) => (
-    <Stack
-      ref={ref}
-      data-slot="wizard-footer"
-      direction="horizontal"
-      align="center"
-      padding="comfortable"
-      paddingInline="relaxed"
-      shrink={false}
-      className="lg:py-[--spacing-comfortable] py-[--spacing-relaxed] gap-3 lg:gap-[--spacing-comfortable] !px-4 lg:!px-6"
-    >
-      {/* Mobile: one-third back cell — omitted entirely when there is no back action */}
-      {onBack && (
-        <Stack grow className="basis-0 lg:hidden">
-          <Button
-            variant="secondary"
-            size="lg"
-            responsiveSize="xl"
-            onClick={onBack}
-            disabled={pending}
-          >
-            <Icon name="chevron-left" />
-            {backLabel}
-          </Button>
-        </Stack>
-      )}
-
-      {/* Desktop: back button */}
-      <Show above="lg">
-        {onBack && (
-          <Button variant="secondary" onClick={onBack} disabled={pending}>
-            <Icon name="chevron-left" />
-            {backLabel}
-          </Button>
-        )}
-      </Show>
-
-      {/* Desktop: grow spacer pushes right-side group to the right */}
-      <Stack grow className="hidden lg:flex" />
-
-      {/* Mobile: two-thirds continue cell (full-width when no back); Desktop: step count + continue grouped right */}
+  ) => {
+    const error = React.useContext(FooterHintContext);
+    const describedBy = error?.id;
+    return (
       <Stack
+        ref={ref}
+        data-slot="wizard-footer"
         direction="horizontal"
         align="center"
-        gap="comfortable"
-        className={`basis-0 lg:[flex-grow:0] lg:basis-auto${onBack ? ' [flex-grow:2]' : ' [flex-grow:1]'}`}
+        padding="comfortable"
+        paddingInline="relaxed"
+        shrink={false}
+        className="lg:py-[--spacing-comfortable] py-[--spacing-relaxed] gap-3 lg:gap-[--spacing-comfortable] !px-4 lg:!px-6 flex-wrap lg:flex-nowrap"
       >
-        <Text
-          as="span"
-          size="caption"
-          color="subtle"
-          align="center"
-          className="hidden lg:block whitespace-nowrap"
-        >
-          Step {step + 1} of {totalSteps}
-        </Text>
-        <Stack className="flex-1 lg:flex-none">
-          {onSubmit ? (
+        {/* Mobile: one-third back cell — omitted entirely when there is no back action */}
+        {onBack && (
+          <Stack grow className="basis-0 lg:hidden">
             <Button
-              fullWidth
-              size="md"
+              variant="secondary"
+              size="lg"
               responsiveSize="xl"
-              onClick={onSubmit}
-              disabled={pending || nextDisabled}
+              onClick={onBack}
+              disabled={pending}
             >
-              {pending ? pendingLabel : submitLabel}
-              <Icon name="rocket" />
+              <Icon name="chevron-left" />
+              {backLabel}
             </Button>
-          ) : (
-            <Button
-              fullWidth
-              size="md"
-              responsiveSize="xl"
-              onClick={onNext}
-              disabled={pending || nextDisabled}
-            >
-              {pending ? pendingLabel : 'Continue'}
-              <Icon name="arrow-right" />
+          </Stack>
+        )}
+
+        {/* Desktop: back button */}
+        <Show above="lg">
+          {onBack && (
+            <Button variant="secondary" onClick={onBack} disabled={pending}>
+              <Icon name="chevron-left" />
+              {backLabel}
             </Button>
           )}
+        </Show>
+
+        {/* Why the button is held back: its own line above the buttons on a phone, left of the
+          right-side group on desktop. Without one, a spacer pushes that group to the right. */}
+        {error ? (
+          <Stack
+            id={error.id}
+            data-slot="wizard-footer-hint"
+            role="alert"
+            direction="horizontal"
+            align="center"
+            gap="snug"
+            minWidth="none"
+            className="order-first basis-full lg:order-none lg:basis-0 lg:grow lg:justify-end"
+          >
+            <Icon name="alert-circle" size="xs" color="status-error" label="" />
+            <Text as="span" size="supporting" color="muted">
+              {error.hint}
+            </Text>
+          </Stack>
+        ) : (
+          <Stack grow className="hidden lg:flex" />
+        )}
+
+        {/* Mobile: two-thirds continue cell (full-width when no back); Desktop: step count + continue grouped right */}
+        <Stack
+          direction="horizontal"
+          align="center"
+          gap="comfortable"
+          className={`basis-0 lg:[flex-grow:0] lg:basis-auto${onBack ? ' [flex-grow:2]' : ' [flex-grow:1]'}`}
+        >
+          <Text
+            as="span"
+            size="caption"
+            color="subtle"
+            align="center"
+            className="hidden lg:block whitespace-nowrap"
+          >
+            Step {step + 1} of {totalSteps}
+          </Text>
+          <Stack className="flex-1 lg:flex-none">
+            {onSubmit ? (
+              <Button
+                fullWidth
+                size="md"
+                responsiveSize="xl"
+                onClick={onSubmit}
+                disabled={pending || nextDisabled}
+                aria-describedby={describedBy}
+              >
+                {pending ? pendingLabel : submitLabel}
+                <Icon name="rocket" />
+              </Button>
+            ) : (
+              <Button
+                fullWidth
+                size="md"
+                responsiveSize="xl"
+                onClick={onNext}
+                disabled={pending || nextDisabled}
+                aria-describedby={describedBy}
+              >
+                {pending ? pendingLabel : 'Continue'}
+                <Icon name="arrow-right" />
+              </Button>
+            )}
+          </Stack>
         </Stack>
       </Stack>
-    </Stack>
-  ),
+    );
+  },
 );
 WizardFooter.displayName = 'WizardFooter';
 
@@ -605,6 +646,10 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
     ref,
   ) => {
     const [frozenProgress, setFrozenProgress] = React.useState(0);
+    const hintId = React.useId();
+    // An error belongs beside the button it holds back; a warning, or an error with no footer to
+    // hold it, stays above the step.
+    const footerHint = hint && hintVariant === 'error' && footer ? { hint, id: hintId } : null;
 
     const childArray = React.Children.toArray(children);
     const activeIsFullPage = childArray.some(
@@ -668,10 +713,12 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
                   </Stack>
                 )}
                 <Stack grow overflow="hidden" gap="none">
-                  <WizardHint hint={hint} variant={hintVariant} />
+                  <WizardHint hint={footerHint ? undefined : hint} variant={hintVariant} />
                   {children}
                   <Separator />
-                  {footer}
+                  <FooterHintContext.Provider value={footerHint}>
+                    {footer}
+                  </FooterHintContext.Provider>
                 </Stack>
               </Stack>
             </Stack>

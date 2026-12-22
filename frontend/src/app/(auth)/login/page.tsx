@@ -31,8 +31,11 @@ const ERROR_MESSAGES: Record<string, string> = {
   server_error: 'An error occurred. Please try again.',
   invalid_callback: 'The sign-in request was invalid. Please try again.',
   invalid_request: 'The sign-in request was rejected. Please try again.',
-  access_denied: 'Access was denied by the identity provider.',
+  access_denied:
+    'Access was denied by your identity provider. Try again, or ask your admin for access.',
   login_required: 'Your session expired. Please sign in again.',
+  oidc_provider_unavailable:
+    "Your organisation's sign-in service is not responding. Try again in a few minutes.",
 };
 
 function errorMessage(code: string | null): string | null {

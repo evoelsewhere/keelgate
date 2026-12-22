@@ -6,10 +6,12 @@
  *
  *   1. Skips public paths (login page, BFF auth routes).
  *   2. Reads and unseals the iron-session cookie (Web Crypto API — Edge safe).
- *   3. Redirects to /login?next=<path> if no valid session exists.
+ *   3. Without a valid session, answers /api/* with 401 and leads a page to
+ *      /login?next=<path>.
  *   4. Attempts an inline token refresh when the access token expires within
  *      5 minutes, writing the updated session back to the response cookie.
- *      If the refresh fails the user is redirected to /login.
+ *      Requests that carry the same refresh token share one renewal. If it fails
+ *      for an expired token, the request is answered as in 3.
  *
  * IMPORTANT: Do NOT import `server-only` here — Edge Runtime does not run
  * Node.js built-ins. `iron-session` v8 uses the Web Crypto API exclusively.
@@ -24,6 +26,7 @@ import {
   refreshExpiresAt,
   tenantIdFromAccessToken,
   SESSION_COOKIE_NAME,
+  UNAUTHORIZED_BODY,
   type SessionPayload,
   type BackendSessionResponse,
 } from '@keelgate/server/auth-config';
@@ -65,6 +68,64 @@ async function tryRefresh(
   }
 }
 
+// ── Shared renewal ────────────────────────────────────────────────────────────
+
+/** A renewal answers late requests with the old cookie for this long. */
+const RENEWAL_KEPT_MS = 60_000;
+
+interface Renewal {
+  result: Promise<BackendSessionResponse | null>;
+  /** Set once the renewal succeeded. A pending one is kept. */
+  until?: number;
+}
+
+// By the hash of the refresh token. The identity service accepts a refresh token once, and a page
+// that wakes up sends several requests with the same one. One portal process runs.
+const renewals = new Map<string, Renewal>();
+
+async function renew(
+  refreshToken: string,
+  tenantId: string,
+): Promise<BackendSessionResponse | null> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(refreshToken));
+  const key = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+
+  // No await from here to the set, so that only the first request starts a renewal.
+  const now = Date.now();
+  for (const [other, { until }] of renewals) {
+    if (until !== undefined && until <= now) renewals.delete(other);
+  }
+  const running = renewals.get(key);
+  if (running) return running.result;
+
+  const renewal: Renewal = { result: tryRefresh(refreshToken, tenantId) };
+  renewals.set(key, renewal);
+  const result = await renewal.result;
+  // A failed one is removed at once, so the next request tries again.
+  if (result) renewal.until = Date.now() + RENEWAL_KEPT_MS;
+  else renewals.delete(key);
+  return result;
+}
+
+// ── No session ────────────────────────────────────────────────────────────────
+
+/**
+ * Answers a request that has no valid session. An API call gets 401: a redirect
+ * would hand the page's fetch the HTML of the sign-in page. A page is led to
+ * sign-in and back.
+ */
+function withoutSession(request: NextRequest): NextResponse {
+  const { pathname } = request.nextUrl;
+  if (pathname.startsWith('/api/')) {
+    return NextResponse.json(UNAUTHORIZED_BODY, { status: 401 });
+  }
+  const loginUrl = new URL(APP_ROUTES.login, request.url);
+  if (isSafeRedirectPath(pathname)) {
+    loginUrl.searchParams.set('next', pathname);
+  }
+  return NextResponse.redirect(loginUrl);
+}
+
 // ── Proxy ────────────────────────────────────────────────────────────────
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
@@ -83,13 +144,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   const session = await getIronSession<SessionPayload>(request, response, sessionOptions);
 
-  // 3. No valid session — redirect to login, preserving the destination path.
+  // 3. No valid session.
   if (!session.user || !session.accessToken) {
-    const loginUrl = new URL(APP_ROUTES.login, request.url);
-    if (isSafeRedirectPath(pathname)) {
-      loginUrl.searchParams.set('next', pathname);
-    }
-    return NextResponse.redirect(loginUrl);
+    return withoutSession(request);
   }
 
   // 4. Inline refresh when the token expires within 5 minutes.
@@ -97,7 +154,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const secondsUntilExpiry = session.expiresAt - nowSeconds;
 
   if (secondsUntilExpiry < 5 * 60) {
-    const refreshed = await tryRefresh(session.refreshToken, session.tenantId);
+    const refreshed = await renew(session.refreshToken, session.tenantId);
 
     if (!refreshed) {
       // Only destroy the session if the token is truly expired. When the
@@ -106,15 +163,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       // rather than logging the user out for a transient failure.
       if (secondsUntilExpiry <= 0) {
         await session.destroy();
-        const loginUrl = new URL(APP_ROUTES.login, request.url);
-        if (isSafeRedirectPath(pathname)) {
-          loginUrl.searchParams.set('next', pathname);
-        }
-        const loginRedirect = NextResponse.redirect(loginUrl);
-        for (const cookie of response.cookies.getAll()) {
-          loginRedirect.cookies.set(cookie);
-        }
-        return loginRedirect;
+        const ended = withoutSession(request);
+        // iron-session appends to the raw header, which response.cookies does not see.
+        const cleared = response.headers.get('set-cookie');
+        if (cleared) ended.headers.set('set-cookie', cleared);
+        return ended;
       }
       // Token still valid — pass through with stale data; refresh will be
       // retried on the next request.

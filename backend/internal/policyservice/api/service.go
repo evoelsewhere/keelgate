@@ -802,25 +802,21 @@ func (s *Service) upsertDeclaredScopes(ctx context.Context, service string, scop
 }
 
 // pruneOwnedScopes removes the scopes this service previously registered that
-// are no longer in its catalog, cascading each deletion into the grants and
-// roles that referenced it, and reports whether anything was removed. A
-// virtual model that was deleted is the usual reason one disappears.
+// are no longer in its catalog, from the vocabulary and from the grants and
+// roles that referenced them, and reports whether anything was removed. A
+// virtual model that was deleted is the usual reason one disappears. The
+// removal is all or nothing: a scope left behind in a grant would come back to
+// its holder with a later scope of the same name, and only a scope still in the
+// vocabulary is removed again by the next registration.
 func (s *Service) pruneOwnedScopes(ctx context.Context, service string, incomingScopes []string) (bool, error) {
-	deleted, err := s.vocabRepo.DeleteOrphans(ctx, service, incomingScopes)
+	deleted, err := s.vocabRepo.DeleteOrphans(ctx, service, incomingScopes, func(ctx context.Context, scope string) error {
+		if err := s.grantRepo.PurgeScopeFromAll(ctx, scope); err != nil {
+			return err
+		}
+		return s.roleRepo.PurgeScopeFromAll(ctx, scope)
+	})
 	if err != nil {
 		return false, fmt.Errorf("prune orphan scopes for %q: %w", service, err)
-	}
-	for _, scope := range deleted {
-		if pErr := s.grantRepo.PurgeScopeFromAll(ctx, scope); pErr != nil {
-			s.logger.Error(ctx, "purge deleted scope from grants",
-				logging.Field{Key: "scope", Value: scope},
-				logging.Field{Key: "error", Value: pErr})
-		}
-		if pErr := s.roleRepo.PurgeScopeFromAll(ctx, scope); pErr != nil {
-			s.logger.Error(ctx, "purge deleted scope from roles",
-				logging.Field{Key: "scope", Value: scope},
-				logging.Field{Key: "error", Value: pErr})
-		}
 	}
 	return len(deleted) > 0, nil
 }

@@ -94,6 +94,12 @@ describe('Agent runs tab', () => {
     expect(screen.queryByRole('button', { name: /^Delete run / })).not.toBeInTheDocument();
   });
 
+  it('leaves the run id off a row on a phone, so the duration and cost fit', () => {
+    renderTab(rawRuns(0, 1), null);
+    expect(screen.getByText('Task 0')).toBeInTheDocument();
+    expect(screen.queryByText(/run-0-co/)).not.toBeInTheDocument();
+  });
+
   it('says that the runs did not load and offers another try', () => {
     renderTab(rawRuns(0, 0), null, undefined, { error: 'The agent service did not answer.' });
     expect(screen.getByText('Runs did not load')).toBeInTheDocument();

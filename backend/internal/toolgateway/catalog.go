@@ -14,10 +14,14 @@ package toolgateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
 // CatalogTool is one row of the mcp_tools catalog.
@@ -34,7 +38,9 @@ type CatalogTool struct {
 // CatalogRepository is the storage contract for the mcp_tools catalog.
 type CatalogRepository interface {
 	// Replace rebuilds the entire catalog transactionally from the current
-	// introspection. The one tool-gateway publisher is the single writer.
+	// introspection. The one tool-gateway publisher is the single writer. A
+	// server whose rows cannot be stored keeps its earlier ones: the others are
+	// still written, and the failure is returned.
 	Replace(ctx context.Context, tools []CatalogTool) error
 	// ListByTenant returns the tenant's own tools plus all global ("") tools.
 	ListByTenant(ctx context.Context, tenantID string) ([]CatalogTool, error)
@@ -50,35 +56,77 @@ func NewPostgresCatalog(pool *pgxpool.Pool) *PostgresCatalog {
 	return &PostgresCatalog{pool: pool}
 }
 
-// Replace rebuilds the catalog: delete every row, insert the current set, in one
-// transaction so a reader never sees a half-rebuilt catalog.
+// Replace rebuilds the catalog in one transaction, so a reader never sees it
+// half rebuilt: the rows of servers that are gone are deleted, and each other
+// server's rows are replaced in a savepoint of their own. One server's text
+// cannot stop the catalog of the rest, whosever it is.
 func (c *PostgresCatalog) Replace(ctx context.Context, tools []CatalogTool) error {
-	tx, err := c.pool.Begin(ctx)
+	var refused []error
+	err := storage.WithTransaction(ctx, c.pool, func(ctx context.Context, tx pgx.Tx) error {
+		servers := byServer(tools)
+		tenants, slugs := make([]string, len(servers)), make([]string, len(servers))
+		for n, rows := range servers {
+			tenants[n], slugs[n] = rows[0].TenantID, rows[0].ServerSlug
+		}
+		if _, err := tx.Exec(ctx,
+			`DELETE FROM mcp_tools WHERE (tenant_id, server_slug) NOT IN (SELECT * FROM unnest($1::text[], $2::text[]))`,
+			tenants, slugs); err != nil {
+			return fmt.Errorf("delete the rows of removed servers: %w", err)
+		}
+		for n, rows := range servers {
+			if err := storage.WithSavepoint(ctx, func(ctx context.Context) error {
+				return replaceServer(ctx, tx, rows)
+			}); err != nil {
+				refused = append(refused, fmt.Errorf("server %q of tenant %q keeps its earlier tools: %w", slugs[n], tenants[n], err))
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("begin catalog tx: %w", err)
+		return fmt.Errorf("replace mcp_tools: %w", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	return errors.Join(refused...)
+}
 
-	if _, err := tx.Exec(ctx, `DELETE FROM mcp_tools`); err != nil {
-		return fmt.Errorf("clear mcp_tools: %w", err)
+// byServer splits tools into the rows of each server, in the order given.
+func byServer(tools []CatalogTool) [][]CatalogTool {
+	index := make(map[string]int)
+	var servers [][]CatalogTool
+	for _, t := range tools {
+		key := serverKey(t.TenantID, t.ServerSlug)
+		n, ok := index[key]
+		if !ok {
+			n = len(servers)
+			index[key] = n
+			servers = append(servers, nil)
+		}
+		servers[n] = append(servers[n], t)
 	}
+	return servers
+}
 
+// replaceServer replaces the rows of the one server that tools belong to.
+func replaceServer(ctx context.Context, tx pgx.Tx, tools []CatalogTool) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM mcp_tools WHERE tenant_id = $1 AND server_slug = $2`,
+		tools[0].TenantID, tools[0].ServerSlug); err != nil {
+		return fmt.Errorf("delete mcp_tools rows: %w", err)
+	}
 	for _, t := range tools {
 		schema := t.InputSchema
 		if len(schema) == 0 {
 			schema = json.RawMessage("{}")
 		}
+		var discovered *time.Time
+		if !t.DiscoveredAt.IsZero() {
+			discovered = &t.DiscoveredAt
+		}
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO mcp_tools (tenant_id, server_slug, tool_name, scope, description, input_schema, discovered_at)
-			 VALUES ($1, $2, $3, $4, $5, $6, now())`,
-			t.TenantID, t.ServerSlug, t.ToolName, t.Scope, t.Description, []byte(schema),
+			 VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, now()))`,
+			t.TenantID, t.ServerSlug, t.ToolName, t.Scope, t.Description, []byte(schema), discovered,
 		); err != nil {
-			return fmt.Errorf("insert mcp_tools row %q/%q: %w", t.ServerSlug, t.ToolName, err)
+			return fmt.Errorf("insert mcp_tools row %q: %w", t.ToolName, err)
 		}
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit catalog tx: %w", err)
 	}
 	return nil
 }
@@ -121,13 +169,20 @@ func CatalogToolsFromSnapshots(snapshots []ServerSnapshot) []CatalogTool {
 		snap := &snapshots[si]
 		for _, t := range snap.Tools {
 			scope := scopeString(toolScopePath(snap.Server.Name, t.Name))
+			// The tools of a server that does not answer keep the time of its
+			// last answer, so that they become stale.
+			var discovered time.Time
+			if snap.Failed {
+				discovered = snap.AnsweredAt
+			}
 			out = append(out, CatalogTool{
-				TenantID:    snap.Server.TenantID,
-				ServerSlug:  snap.Server.Name,
-				ToolName:    t.Name,
-				Scope:       scope,
-				Description: t.Description,
-				InputSchema: t.InputSchema,
+				TenantID:     snap.Server.TenantID,
+				ServerSlug:   snap.Server.Name,
+				ToolName:     t.Name,
+				Scope:        scope,
+				Description:  t.Description,
+				InputSchema:  t.InputSchema,
+				DiscoveredAt: discovered,
 			})
 		}
 	}

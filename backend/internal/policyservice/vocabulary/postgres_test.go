@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
 // Postgres integration tests for the vocabulary Repository. They run only when
@@ -37,7 +39,7 @@ func testVocabRepo(t *testing.T) (Repository, string) {
 		_, _ = pool.Exec(ctx, `DELETE FROM policy_scope_vocabulary WHERE registered_by = $1`, service)
 		pool.Close()
 	})
-	return NewPostgresRepository(pool), service
+	return NewPostgresRepository(storage.NewPool(pool)), service
 }
 
 // TestPostgres_UpsertReportsChange covers the signal that decides whether a

@@ -659,6 +659,7 @@ import { Modal, ModalAccessibleTitle, Wizard } from '@keelgate/hades';
 <Modal open onClose={onClose} size="builder" dismissOnOutsideClick={false}>
   <ModalAccessibleTitle>New agent</ModalAccessibleTitle>
   <Wizard
+    hint={!valid ? 'Name is required' : undefined}
     rail={
       <Wizard.Rail
         label="Create agent"
@@ -679,7 +680,6 @@ import { Modal, ModalAccessibleTitle, Wizard } from '@keelgate/hades';
         onSubmit={isLast ? handleSubmit : undefined}
         submitLabel="Create trigger"
         pending={submitting}
-        hint={!valid ? 'Name is required' : undefined}
       />
     }
   >
@@ -725,11 +725,11 @@ import { Modal, ModalAccessibleTitle, Wizard } from '@keelgate/hades';
 
 **`Wizard.ReviewCard`**: Props: `icon` (`IconName`), `title`, `rows` (`{ label, value, mono? }[]`), `onEdit?` (renders Edit button), `children?` (block-level content below rows, separated by a `Separator`).
 
-**`Wizard.Footer`**: Props: `step`, `totalSteps`, `onBack?` (omit to hide Back), `backLabel?` (default `"Back"`), `onNext` (required), `nextDisabled?`, `onSubmit?` (swaps Continue to Submit on the final step), `submitLabel?` (default `"Create"`), `pending?` (disables both buttons), `pendingLabel?` (default `"Creating…"`), `hint?`.
+**`Wizard.Footer`**: Props: `step`, `totalSteps`, `onBack?` (omit to hide Back), `backLabel?` (default `"Back"`), `onNext` (required), `nextDisabled?`, `onSubmit?` (swaps Continue to Submit on the final step), `submitLabel?` (default `"Create"`), `pending?` (disables both buttons), `pendingLabel?` (default `"Creating…"`).
 
 **`useWizardSteps`**: Step state for a wizard. `useWizardSteps({ stepCount, hints, locked?, reviewStep?, initialStep?, initialMaxVisited?, onNavigate? })` returns `{ step, maxVisited, goTo, next, back, isFirst, isLast, hint, nextDisabled, reset }`. `hints` has one entry per step (why it cannot be left yet, or `undefined`); on `reviewStep` the hint is the first defined entry. Pass the values to `Wizard.Rail`, `Wizard.Footer` and `Wizard`'s `hint` explicitly. Submit state, errors and the success screen stay in the wizard.
 
-**`Wizard` `hint`**: The validation banner rolls down when `hint` is set and rolls up when it clears (the `Collapsible` height animation, instant under `prefers-reduced-motion`). The content below moves with it.
+**`Wizard` `hint`**: An error (`hintVariant` `'error'`, the default) is drawn in the footer, left of the step count and Continue, or on its own line above the buttons below `lg`; it is announced and describes the button with `aria-describedby`. A `'warning'` is a banner above the step content that rolls down when set and up when cleared (instant under `prefers-reduced-motion`); so is an error in a wizard with no footer.
 
 ### Exported prop types
 

@@ -38,7 +38,7 @@ export function StepIdentity() {
     <Stack gap="relaxed">
       <SectionHeading
         title="Identity"
-        description="Give the agent a verified identity. This is who it is on the control plane, bound to your grants from the first call."
+        description="Every agent has its own identity. Access is checked before each action."
       >
         <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">
           <FormField label="Display name" required>
@@ -77,11 +77,11 @@ export function StepIdentity() {
 
         {/* ── Identity model ─────────────────────────────────────────────────── */}
         <Stack gap="cozy">
-          <Stack direction="horizontal" align="center">
+          {/* Side by side they squeeze each other on a phone. */}
+          <Stack direction={{ base: 'vertical', sm: 'horizontal' }} justify="between" gap="tight">
             <Text as="span" size="caption" weight="heavy" color="muted">
               Identity model
             </Text>
-            <Stack grow />
             <Text as="span" size="micro" color="subtle">
               Permanent: cannot be changed after creation.
             </Text>

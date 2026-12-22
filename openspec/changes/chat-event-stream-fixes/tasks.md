@@ -27,9 +27,9 @@ Run Go commands from `backend/` with `GOMAXPROCS=4`.
 
 ## 5. Order and reconnect
 
-- [ ] 5.1 Add a test for two recorded events at once. `zz_order_test.go.txt` in the team's `logic-tools` folder holds the proof. Verify that it fails today
-- [ ] 5.2 Hold a lock per run around storing and sending, in every place that does both. Verify that the test of 5.1 passes and that no lock stays behind
-- [ ] 5.3 Start the stream with `retry: 1000` and verify it in the handler test of the first comment
+- [x] 5.1 Add a test for two recorded events at once. `zz_order_test.go.txt` in the team's `logic-tools` folder holds the proof. Verify that it fails today
+- [x] 5.2 Hold a lock per run around storing and sending, in every place that does both. Verify that the test of 5.1 passes and that no lock stays behind
+- [x] 5.3 Start the stream with `retry: 1000` and verify it in the handler test of the first comment
 
 ## 6. Docs and checks
 

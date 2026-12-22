@@ -11,7 +11,7 @@
  */
 
 import Link from 'next/link';
-import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   CopyButton,
@@ -410,6 +410,15 @@ function TriggerDetailModalBody({
   // again whenever the filter changes.
   const [deliveryFilter, setDeliveryFilter] = useState<DeliveryFilter>('all');
   const deliveriesRef = useRef<HTMLDivElement>(null);
+  // The dialog would open with the focus on the switch, which one key press flips. It moves to the
+  // dialog itself a frame later: the dialog has to see what opened it first, to hand the focus back.
+  const tabsListRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() =>
+      tabsListRef.current?.closest<HTMLElement>('[role="dialog"]')?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const history = useTriggerDeliveries(
     trigger === null ? null : { triggerId: trigger.id, status: deliveryFilter, window: range },
   );
@@ -663,12 +672,12 @@ function TriggerDetailModalBody({
     : 'no event type (never fires)';
   const subtitle =
     trigger.kind === 'webhook'
-      ? `${kind === 'chat' ? 'Chat command' : 'Webhook'} · ${source?.name ?? (trigger.sourceMissing ? 'no source' : trigger.sourceId)} · ${firesOn}`
+      ? `${kind === 'chat' ? 'Chat command' : 'Webhook'}, ${source?.name ?? (trigger.sourceMissing ? 'no source' : trigger.sourceId)}, ${firesOn}`
       : trigger.kind === 'scheduled'
-        ? `Schedule · ${describeCron(trigger.scheduleConfig?.cronExpression ?? '')}`
+        ? `Schedule, ${describeCron(trigger.scheduleConfig?.cronExpression ?? '')}`
         : trigger.kind === 'event'
-          ? `Platform event · ${firesOn}`
-          : 'Manual · run on demand';
+          ? `Platform event, ${firesOn}`
+          : 'Manual, run on demand';
 
   const canTurn = canShapeRuns && triggerToggleOpen(trigger, tenantLocked);
 
@@ -918,7 +927,7 @@ function TriggerDetailModalBody({
             )}
             <Stack direction="horizontal" align="center" gap="snug">
               <Text as="span" size="supporting" color="muted">
-                On
+                {trigger.enabled ? 'On' : 'Off'}
               </Text>
               <Toggle
                 checked={trigger.enabled}
@@ -935,11 +944,8 @@ function TriggerDetailModalBody({
       {/* Tabs own the modal's vertical space so the strip sits flush under the
           header with its own full-bleed border, and only the body scrolls. */}
       <Tabs value={tab} onValueChange={setTab} size="compact" fill>
-        <TabsList>
-          {/* The dialog opens with the focus here, not on the switch, which one key press flips. */}
-          <TabsTrigger value="overview" autoFocus>
-            Overview
-          </TabsTrigger>
+        <TabsList ref={tabsListRef}>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="configuration">Configuration</TabsTrigger>
         </TabsList>
 
@@ -1426,7 +1432,7 @@ function TriggerDetailModalBody({
                               {f.label ?? f.name}
                             </Text>
                             <Text mono size="micro" color="subtle">
-                              {f.name} · {f.type}
+                              {f.name}, {f.type}
                             </Text>
                           </Stack>
                           <Text size="micro" color="subtle">

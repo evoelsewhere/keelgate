@@ -1190,7 +1190,7 @@ func (s *Service) ListBudgetPrincipals(ctx context.Context, tenantID string) (Bu
 			holders = nil
 		}
 		cats := budgetCategoriesFor(key, principalBudgets, holders, roleBudgets)
-		resp.Data = append(resp.Data, s.buildBudgetPrincipalRow(ctx, key, cats, spendByKey[key], weeklySpendByKey[key.String()]))
+		resp.Data = append(resp.Data, s.buildBudgetPrincipalRow(ctx, tenantID, key, cats, spendByKey[key], weeklySpendByKey[key.String()]))
 	}
 
 	sortBudgetPrincipals(resp.Data)
@@ -1285,6 +1285,7 @@ func budgetCategoriesFor(
 // shown in the per-category breakdown with their own windows.
 func (s *Service) buildBudgetPrincipalRow(
 	ctx context.Context,
+	tenantID string,
 	key policy.BudgetKey,
 	cats []policy.BudgetCategory,
 	sp PrincipalPeriodSpend,
@@ -1292,7 +1293,7 @@ func (s *Service) buildBudgetPrincipalRow(
 ) BudgetPrincipalStatus {
 	var catSpends []float64
 	if s.budgetCounter != nil && len(cats) > 0 {
-		if cs, csErr := s.budgetCounter.GetCategorySpends(ctx, key.ID, cats); csErr == nil {
+		if cs, csErr := s.budgetCounter.GetCategorySpends(ctx, tenantID, key.ID, cats); csErr == nil {
 			catSpends = cs
 		}
 	}

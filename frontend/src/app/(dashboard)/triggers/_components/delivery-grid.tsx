@@ -225,7 +225,7 @@ function DeliveryCard({
     <RecordCard
       title={title}
       mono={row.identity.kind === 'id'}
-      subtitle={[row.arrivedVia, row.eventType].filter((x) => x !== '').join(' · ')}
+      subtitle={[row.arrivedVia, row.eventType].filter((x) => x !== '').join(', ')}
       trailing={<StatusChip status={row.dot}>{row.label}</StatusChip>}
       fields={[
         { label: 'Received', value: relativeTime(row.receivedAt) },
@@ -271,8 +271,8 @@ interface DeliveryGridProps {
   /** The run page of a delivery's run, when the page can name it. Without it the run is text. */
   runHref?: (d: DeliveryRow) => string | undefined;
   /**
-   * Changes whenever the filters upstream change. A new value remounts the
-   * DataTable, resetting all internal state including the current page.
+   * Changes whenever the filters upstream change. A new value goes back to the first page,
+   * keeping the search text and the focus.
    */
   resetKey?: string;
   /** The server feed the rows come from; adds its loading and error states, and its next page to the pager. */
@@ -377,7 +377,7 @@ export function DeliveryGrid({
     <Stack gap="snug">
       {isWide ? (
         <DataTable
-          key={resetKey}
+          resetKey={resetKey}
           data={rows}
           columns={columns}
           getRowKey={(row) => row.id}
@@ -396,15 +396,11 @@ export function DeliveryGrid({
             onLoadMore: paging?.loadOlder,
           }}
         />
-      ) : nothing !== undefined ? (
-        // No rows to search; the filters stay, so they can still be changed.
-        <Stack gap="snug">
-          {quickFilters}
-          <Card>{nothing}</Card>
-        </Stack>
       ) : (
         <RecordCardView
-          key={resetKey}
+          resetKey={resetKey}
+          // No rows: the search and the filters stay, so they can still be changed.
+          bodyState={nothing && <Card>{nothing}</Card>}
           items={rows}
           getKey={(row) => row.id}
           noun="deliveries"

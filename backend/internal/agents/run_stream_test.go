@@ -660,12 +660,12 @@ func ended(t *testing.T, done <-chan struct{}, why string) {
 	}
 }
 
-func TestHandleStreamEvents_OpensWithAComment(t *testing.T) {
+func TestHandleStreamEvents_OpensWithAReconnectDelayAndAComment(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	rec, done := openRunEventStream(ctx, t, t1Claims(), nil)
 	waitFor(t, time.Second, func() bool { return rec.String() != "" })
-	if got := rec.String(); got != ": open\n\n" {
-		t.Errorf("first bytes %q, want the open comment", got)
+	if got := rec.String(); got != "retry: 1000\n: open\n\n" {
+		t.Errorf("first bytes %q, want the reconnect delay and the open comment", got)
 	}
 	cancel()
 	<-done

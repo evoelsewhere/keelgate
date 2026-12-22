@@ -22,6 +22,7 @@ import type {
   RunsPage,
   SkillUsageResponse,
 } from '@keelgate/shared/api';
+import { segment } from '@keelgate/server/path-segment';
 
 // ---------------------------------------------------------------------------
 // Core fetch helper
@@ -88,7 +89,7 @@ export async function fetchEffectiveAccess(
   agentTypeId: string,
 ): Promise<EffectiveAccess | undefined> {
   return request<EffectiveAccess>(
-    `/api/v1/agent-types/${agentTypeId}/effective-access`,
+    `/api/v1/agent-types/${segment(agentTypeId)}/effective-access`,
     accessToken,
   );
 }
@@ -142,7 +143,7 @@ export function openRunEventStream(
   lastEventId: string | null,
   signal: AbortSignal,
 ): Promise<Response> {
-  const url = `${config.keelgateAgentsUrl}/api/v1/runs/${encodeURIComponent(runId)}/events`;
+  const url = `${config.keelgateAgentsUrl}/api/v1/runs/${segment(runId)}/events`;
   return openSse(url, accessToken, lastEventId, signal);
 }
 
@@ -151,10 +152,7 @@ export async function fetchRunGrades(
   accessToken: string,
   runId: string,
 ): Promise<RunGradesResponse | undefined> {
-  return request<RunGradesResponse>(
-    `/api/v1/runs/${encodeURIComponent(runId)}/grades`,
-    accessToken,
-  );
+  return request<RunGradesResponse>(`/api/v1/runs/${segment(runId)}/grades`, accessToken);
 }
 
 /** The runs of the run's link chain the caller may read. keelgate-agents applies the run list's visibility rules. */
@@ -162,10 +160,7 @@ export async function fetchRunLinkChain(
   accessToken: string,
   runId: string,
 ): Promise<RunLinkChainResponse | undefined> {
-  return request<RunLinkChainResponse>(
-    `/api/v1/runs/${encodeURIComponent(runId)}/link-chain`,
-    accessToken,
-  );
+  return request<RunLinkChainResponse>(`/api/v1/runs/${segment(runId)}/link-chain`, accessToken);
 }
 
 /** The agent's Graders with their standing. */
@@ -174,7 +169,7 @@ export async function fetchAgentGraders(
   agentTypeId: string,
 ): Promise<AgentGradersResponse | undefined> {
   return request<AgentGradersResponse>(
-    `/api/v1/agent-types/${encodeURIComponent(agentTypeId)}/graders`,
+    `/api/v1/agent-types/${segment(agentTypeId)}/graders`,
     accessToken,
   );
 }
@@ -186,7 +181,7 @@ export async function fetchAgentGrader(
   name: string,
 ): Promise<GraderDetail | undefined> {
   return request<GraderDetail>(
-    `/api/v1/agent-types/${encodeURIComponent(agentTypeId)}/graders/${encodeURIComponent(name)}`,
+    `/api/v1/agent-types/${segment(agentTypeId)}/graders/${segment(name)}`,
     accessToken,
   );
 }

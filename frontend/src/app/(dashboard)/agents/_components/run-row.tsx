@@ -70,16 +70,17 @@ export function RunListRow({
   action,
 }: RunListRowProps) {
   const title = runTitle(row);
+  // A phone has no room for chips beside the title, and links under it would be targets too small to
+  // hit apart from the row: what started the run is named in text there.
+  const wide = useIsWide();
   const metaParts = [
     ...(showAgent ? [row.agentTypeName] : []),
-    row.id.slice(0, 8),
+    // A narrow row keeps its line for the duration and cost; the id is on the run's page.
+    ...(wide ? [row.id.slice(0, 8)] : []),
     formatDuration(row.durationMs),
     ...(row.costUsd != null ? [fmtUsd(row.costUsd)] : []),
   ];
   const when = rowTime(row, time);
-  // A phone has no room for chips beside the title, and links under it would be targets too small to
-  // hit apart from the row: what started the run is named in text there.
-  const wide = useIsWide();
   return (
     // The end padding keeps a trailing control's focus ring inside the cell, which clips overflow.
     <Stack

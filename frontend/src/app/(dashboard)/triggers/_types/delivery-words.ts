@@ -45,7 +45,7 @@ function statusReason(d: DeliveryRow): string {
 /** What came of a delivery. Never the payload: that is read on the delivery itself. */
 export function deliveryResult(d: DeliveryRow): DeliveryResult {
   if (d.runs.length > 1) return { text: `${d.runs.length} runs` };
-  if (d.runId !== null) return { text: `Run ${d.runId.slice(0, 8)}`, runId: d.runId };
+  if (d.runId !== null) return { text: d.runId.slice(0, 8), runId: d.runId };
   const reason = d.error ?? d.reason;
   if (reason !== null && reason !== '') {
     return { text: capitalise(failureSummary(reason)), title: reason };

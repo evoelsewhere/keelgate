@@ -201,7 +201,7 @@ function Summary({
                     {sentence}
                   </Text>
                   <Text as="span" size="supporting" color="muted">
-                    {` · ${zone}`}
+                    {`, ${zone}`}
                   </Text>
                 </>
               )}

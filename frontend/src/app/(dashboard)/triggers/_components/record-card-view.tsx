@@ -6,7 +6,8 @@
  * time. Promote to src/components/ if a second feature needs the same toolbar-plus-cards shell.
  *
  * It owns the search text and the reveal count, which is what the table's own toolbar and pager
- * do on a desktop, and shows the same empty message the table would.
+ * do on a desktop, and shows the same empty message the table would. A change of the caller's
+ * filters goes in `resetKey`, never in a `key`, which would drop the focus and the search text.
  */
 
 import { useMemo, useState } from 'react';
@@ -35,6 +36,12 @@ interface RecordCardViewProps<T> {
   searchPlaceholder: string;
   /** What the list says when there are no rows at all. */
   emptyMessage: string;
+  /** The sentence under it. */
+  emptyDescription?: string;
+  /** Shown in place of the rows, under the toolbar: the feed is loading, failed or empty. */
+  bodyState?: ReactNode;
+  /** A change of the caller's filters: the list goes back to its first ten. */
+  resetKey?: string;
   emptyIcon: IconName;
   /** Filters, rendered under the search box. */
   quickFilters?: ReactNode;
@@ -58,6 +65,9 @@ export function RecordCardView<T>({
   searchPlaceholder,
   emptyMessage,
   emptyIcon,
+  emptyDescription = 'Nothing to show here yet.',
+  bodyState,
+  resetKey = '',
   quickFilters,
   toolbarActions,
   filtered = false,
@@ -67,6 +77,11 @@ export function RecordCardView<T>({
 }: RecordCardViewProps<T>) {
   const [query, setQuery] = useState('');
   const [shown, setShown] = useState(PAGE);
+  const [shownFor, setShownFor] = useState(resetKey);
+  if (shownFor !== resetKey) {
+    setShownFor(resetKey);
+    setShown(PAGE);
+  }
 
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -109,7 +124,9 @@ export function RecordCardView<T>({
         </Stack>
       )}
 
-      {items.length === 0 && filtered ? (
+      {bodyState !== undefined ? (
+        bodyState
+      ) : items.length === 0 && filtered ? (
         <EmptyState
           icon="search-x"
           title={filteredEmptyMessage}
@@ -117,7 +134,11 @@ export function RecordCardView<T>({
           action={onClearFilters === undefined ? undefined : clearButton}
         />
       ) : items.length === 0 ? (
-        <EmptyState icon={emptyIcon} title={emptyMessage} description="Nothing to show here yet." />
+        <EmptyState
+          icon={emptyIcon}
+          title={emptyMessage.replace(/\.$/, '')}
+          description={emptyDescription}
+        />
       ) : matches.length === 0 ? (
         <EmptyState
           icon="search"
@@ -135,7 +156,7 @@ export function RecordCardView<T>({
         </RecordCardList>
       )}
 
-      {matches.length > 0 && (
+      {bodyState === undefined && matches.length > 0 && (
         <Stack direction="horizontal" align="center" justify="between" gap="snug">
           <Text size="caption" color="subtle">
             Showing {visible.length} of {matches.length}

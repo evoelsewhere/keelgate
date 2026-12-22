@@ -150,6 +150,7 @@ func (s *RunService) recordSandboxEnvironment(ctx context.Context, runID, action
 		"image":       spec.Image,
 	})
 	at := eventTime()
+	defer s.pubsub.LockRun(runID)()
 	seqNo, err := s.repo.AppendRunEvent(ctx, RunEvent{RunID: runID, EventType: eventSandboxEnvironment, Payload: payload, CreatedAt: at})
 	if err != nil {
 		s.logger.Warn(ctx, "persisting the sandbox_environment event failed",

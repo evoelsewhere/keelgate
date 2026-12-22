@@ -742,3 +742,29 @@ export const StepLine: Story = {
   },
   globals: { viewport: { value: 'phone' } },
 };
+
+function FooterHintDemo() {
+  const [open, setOpen] = React.useState(true);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Open the wizard</Button>
+      <Wizard
+        open={open}
+        onClose={() => setOpen(false)}
+        icon="layers"
+        title="New environment"
+        hint="Give the environment a name, then choose the image its sandbox starts from."
+        footer={
+          <Wizard.Footer step={0} totalSteps={3} onBack={() => {}} onNext={() => {}} nextDisabled />
+        }
+      >
+        <Wizard.Step>
+          <StepHeading title="Sandbox" description="Choose an image and size" />
+        </Wizard.Step>
+      </Wizard>
+    </>
+  );
+}
+
+/** A step that cannot be left yet says why beside the button it holds back. */
+export const FooterHint: Story = { render: () => <FooterHintDemo /> };

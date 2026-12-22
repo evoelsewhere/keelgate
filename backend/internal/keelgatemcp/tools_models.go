@@ -166,7 +166,7 @@ type routeArg struct {
 	ModelID  string `json:"model_id" jsonschema:"the provider model id to route to"`
 	Priority int    `json:"priority,omitempty" jsonschema:"routing priority (lower = preferred)"`
 	Weight   int    `json:"weight,omitempty" jsonschema:"weight for weighted strategies"`
-	Enabled  bool   `json:"enabled,omitempty" jsonschema:"whether this route is enabled"`
+	Enabled  bool   `json:"enabled,omitempty" jsonschema:"whether the route is enabled; off unless true"`
 }
 
 type virtualModelArgs struct {
@@ -175,7 +175,7 @@ type virtualModelArgs struct {
 	DisplayName string     `json:"display_name,omitempty" jsonschema:"human-friendly display name"`
 	Description string     `json:"description,omitempty" jsonschema:"what this model is for"`
 	Strategy    string     `json:"strategy,omitempty" jsonschema:"routing strategy across routes (e.g. priority, weighted)"`
-	Enabled     bool       `json:"enabled,omitempty" jsonschema:"whether the virtual model is enabled"`
+	Enabled     bool       `json:"enabled,omitempty" jsonschema:"whether the virtual model is enabled; off unless true"`
 	Routes      []routeArg `json:"routes,omitempty" jsonschema:"the provider models this alias routes to"`
 }
 
@@ -186,7 +186,7 @@ type updateVirtualModelArgs struct {
 	DisplayName string     `json:"display_name,omitempty" jsonschema:"human-friendly display name"`
 	Description string     `json:"description,omitempty" jsonschema:"what this model is for"`
 	Strategy    string     `json:"strategy,omitempty" jsonschema:"routing strategy across routes"`
-	Enabled     bool       `json:"enabled,omitempty" jsonschema:"whether the virtual model is enabled"`
+	Enabled     bool       `json:"enabled,omitempty" jsonschema:"whether the virtual model is enabled; off unless true"`
 	Routes      []routeArg `json:"routes,omitempty" jsonschema:"the provider models this alias routes to"`
 }
 

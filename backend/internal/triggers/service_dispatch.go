@@ -235,11 +235,9 @@ func (s *Service) noteFailure(ctx context.Context, t Trigger, cause error) {
 	s.countFailure(ctx, t)
 }
 
-// countFailure bumps the failure counter and auto-pauses the trigger at the threshold.
+// countFailure bumps the failure counter, which every trigger shows, and
+// auto-pauses a trigger that allows it at the threshold.
 func (s *Service) countFailure(ctx context.Context, t Trigger) {
-	if !t.AutopauseEnabled {
-		return
-	}
 	n, err := s.repo.BumpConsecutiveFailures(ctx, t.ID)
 	if err != nil {
 		s.logger.Error(ctx, "failed to count trigger failure",
@@ -248,7 +246,7 @@ func (s *Service) countFailure(ctx context.Context, t Trigger) {
 		)
 		return
 	}
-	if n < autoPauseThreshold {
+	if !t.AutopauseEnabled || n < autoPauseThreshold {
 		return
 	}
 	if err := s.repo.AutoPause(ctx, t.ID); err != nil {

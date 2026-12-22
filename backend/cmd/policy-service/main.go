@@ -81,7 +81,7 @@ func realMain() error {
 
 	pool := storage.NewPool(db.Pool())
 	grantRepo := grants.NewPostgresRepository(pool)
-	vocabRepo := vocabulary.NewPostgresRepository(db.Pool())
+	vocabRepo := vocabulary.NewPostgresRepository(pool)
 	roleRepo := roles.NewPostgresRepository(pool)
 	tenantBudgetRepo := tenantbudget.NewPostgresRepository(pool)
 	principalRolesRepo := principalroles.NewPostgresRepository(db.Pool())
@@ -279,6 +279,7 @@ func initServer(ctx context.Context, logger logging.Logger, metrics *platformmet
 		mw.MiddlewareChain(
 			mw.TracingMiddleware(notTimerPoll(basePath)),
 			mw.LoggingMiddleware(logger),
+			mw.URLTextMiddleware(),
 			// Rewrites /run/{run_id}/… to /… with the run in context, so an agent's
 			// call through the keelgate MCP carries its run (event spine ADR, section 7).
 			mw.NewMiddleware(mw.StripRunPrefix),

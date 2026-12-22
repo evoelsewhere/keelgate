@@ -73,18 +73,30 @@ func stopNote(product string) string {
 var (
 	ErrSessionNotFound = errors.New("session not found")
 	ErrSessionExists   = errors.New("session already exists")
-	// ErrResuming means a message arrived while the session was resuming after an
-	// interrupt and the resume did not finish within resumeWaitTimeout.
-	ErrResuming = errors.New("session is resuming")
+	// ErrResuming means a call arrived while the session was starting, or resuming
+	// after an interrupt, and that did not finish within resumeWaitTimeout.
+	ErrResuming = errors.New("session is starting or resuming")
 	// ErrDraining refuses a new session on an instance that is shutting down.
 	ErrDraining = errors.New("session-manager is draining")
+	// ErrStartAborted means the session was closed, or killed for memory, while it started.
+	ErrStartAborted = errors.New("the session was closed while it started")
 	// ErrSandboxIncomplete means keelgate-agents answered without both halves of the
 	// descriptor. An endpoint with no token cannot be used, so it is not cached.
 	ErrSandboxIncomplete = errors.New("sandbox response missing endpoint or exec token")
 )
 
-// resumeWaitTimeout bounds how long a message waits for a session to resume
-// after an interrupt. A variable so tests can shorten it.
+const (
+	// sessionStartLimit bounds a session start: initialize, the new or resumed session and its mode.
+	sessionStartLimit = 5 * time.Minute
+	// closeReportWait is how long a close waits for the report of the run's end. The report goes on without it.
+	closeReportWait = time.Second
+	// finalReportWait is how long CloseAll waits for the reports of the runs' ends. The engine kills the container
+	// after its stop timeout.
+	finalReportWait = 10 * time.Second
+)
+
+// resumeWaitTimeout bounds how long a call waits for a session to start, or to
+// resume after an interrupt. A variable so tests can shorten it.
 var resumeWaitTimeout = 30 * time.Second
 
 // SessionConfig holds parameters for creating a new session.
@@ -129,16 +141,26 @@ type session struct {
 	interruptClose   atomic.Bool // true when stopped by user interrupt: leaves run idle, not completed
 	// handoff is set while an interrupted session's resume is in flight and closed
 	// once the registry holds the resumed session, or none. Senders wait on it.
-	handoff         atomic.Pointer[chan struct{}]
+	handoff atomic.Pointer[chan struct{}]
+	// starting is set while the runner starts and closed once the start is over. Callers wait on it.
+	starting atomic.Pointer[chan struct{}]
+	// reported is closed once the run's end has been reported, or given up on.
+	reported chan struct{}
+	// sending counts the messages on their way to the runner, and messages those ever taken: the idle
+	// timer closes a session only when neither moved since it was armed.
+	sending, messages atomic.Int64
+	// messaged tells the drain a message was taken, so the idle timer stops before the turn's first
+	// event: a provider retrying for minutes emits no turn activity.
+	messaged        chan struct{}
 	isIdle          atomic.Bool // true when the agent has completed a turn and is waiting for input
 	budgetExhausted atomic.Bool // true when the runner surfaced a BUDGET_EXCEEDED rejection — run ends budget_exhausted, not failed
 	stoppedByUser   atomic.Bool // true on a session resumed after an interrupt, until the next message carries stopNote
 	// idleTimeout is how long the session may sit idle, in nanoseconds. A person
 	// messaging a trigger run changes it, so it is read when the timer is armed.
 	idleTimeout atomic.Int64
-	// wake tells drain a message was sent, so the idle timer stops before the
-	// turn's first event: a provider retrying for minutes emits no turn activity.
-	wake chan wakeKind
+	// rearm tells drain that the work holding the session active has ended. It carries the count of
+	// messages at that moment: a later message has started a turn.
+	rearm chan int64
 	// held is set when a turn ended with work in flight, so no idle timer is armed.
 	// activity counts the turn events seen, to tell a quiet session from a waking one.
 	held     atomic.Bool
@@ -185,10 +207,16 @@ type Registry struct {
 	guardrails  Guardrails
 	// workGrace is workIdleGrace, a field so tests can shorten it.
 	workGrace time.Duration
+	// startLimit bounds a session start. closeReportWait is how long a close waits for the report of the run's end,
+	// and finalReportWait how long CloseAll waits for the reports before the instance stops. Tests shorten them.
+	startLimit, closeReportWait, finalReportWait time.Duration
 	// draining is set on SIGTERM. The instance then takes no new sessions and reports itself unhealthy.
 	draining atomic.Bool
 	mu       sync.RWMutex
 	sessions map[string]*session
+	// reports counts the drains and the reports of runs' ends still on their way. A drain counts from before its
+	// session can leave the registry, so that CloseAll also waits for one that is closing.
+	reports sync.WaitGroup
 }
 
 // productNamer is the one brand method the registry calls.
@@ -207,7 +235,11 @@ func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier
 		idleTimeout: idleTimeout,
 		guardrails:  DefaultGuardrails(),
 		workGrace:   workIdleGrace,
+		startLimit:  sessionStartLimit,
 		sessions:    make(map[string]*session),
+
+		closeReportWait: closeReportWait,
+		finalReportWait: finalReportWait,
 	}
 }
 
@@ -216,7 +248,8 @@ func (reg *Registry) startRecord(runID, tenantID, agentTypeID string) (*StartRec
 	reg.mu.RLock()
 	defer reg.mu.RUnlock()
 	s := reg.sessions[runID]
-	if s == nil {
+	// A session still starting has no record to answer with yet.
+	if s == nil || s.starting.Load() != nil {
 		return nil, false
 	}
 	if s.tenantID != tenantID || s.agentTypeID != agentTypeID {
@@ -227,62 +260,127 @@ func (reg *Registry) startRecord(runID, tenantID, agentTypeID string) (*StartRec
 
 // Create starts a new session for the given run. The CLI subprocess is spawned
 // immediately and begins listening for messages.
+//
+// The runner starts outside the registry lock, so one slow start holds up no other
+// run. Until it is over the session is registered as starting: callers for the run
+// wait for it, and a second Create for the run answers once it knows the outcome.
 func (reg *Registry) Create(ctx context.Context, cfg SessionConfig) error {
+	s, err := reg.register(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	workDir := filepath.Join(reg.workspaces, cfg.RunID)
+	err = reg.startRunner(s, cfg.Runner, workDir)
+
 	reg.mu.Lock()
+	// A close, a drain deadline or the memory monitor cancels the session while it starts.
+	kept := reg.sessions[cfg.RunID] == s && s.runCtx.Err() == nil
+	started := *s.starting.Load()
+	if err == nil && kept {
+		s.starting.Store(nil)
+		reg.reports.Go(func() { reg.drain(s.runCtx, s, cfg, false) })
+		reg.mu.Unlock()
+		close(started)
+		reg.logger.Info(ctx, "Session created",
+			logging.Field{Key: "run_id", Value: cfg.RunID},
+			logging.Field{Key: "agent_type_id", Value: cfg.AgentTypeID},
+			logging.Field{Key: "tenant_id", Value: cfg.TenantID},
+		)
+		return nil
+	}
+	aborted := s.runCtx.Err() != nil && !errors.Is(err, errStartTimeout)
+	if reg.sessions[cfg.RunID] == s {
+		delete(reg.sessions, cfg.RunID)
+	}
+	reg.mu.Unlock()
+	s.cancel()
+	switch {
+	case err == nil:
+		_ = cfg.Runner.Close()
+		err = ErrStartAborted
+	case aborted:
+		err = fmt.Errorf("%w: %w", ErrStartAborted, err)
+	default:
+		err = fmt.Errorf("start runner: %w", err)
+	}
+	close(started)
+	close(s.done)
+	close(s.reported)
+	return err
+}
+
+// register adds a starting session for the run. It waits for another start of the
+// run to end, and returns ErrSessionExists when the run has a session.
+func (reg *Registry) register(ctx context.Context, cfg SessionConfig) (*session, error) {
+	for {
+		reg.mu.Lock()
+		existing, exists := reg.sessions[cfg.RunID]
+		if !exists {
+			break
+		}
+		starting := existing.starting.Load()
+		reg.mu.Unlock()
+		if starting == nil {
+			return nil, ErrSessionExists
+		}
+		select {
+		case <-*starting:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	defer reg.mu.Unlock()
 
-	if _, exists := reg.sessions[cfg.RunID]; exists {
-		return ErrSessionExists
-	}
 	if reg.draining.Load() {
-		return ErrDraining
+		return nil, ErrDraining
 	}
-
 	workDir := filepath.Join(reg.workspaces, cfg.RunID)
 	if err := os.MkdirAll(workDir, 0o700); err != nil {
-		return fmt.Errorf("create workspace %s: %w", workDir, err)
+		return nil, fmt.Errorf("create workspace %s: %w", workDir, err)
 	}
 
 	// The session outlives the create request but stays in its trace.
 	runCtx, cancel := context.WithCancel(trace.ContextWithSpanContext(context.Background(), trace.SpanContextFromContext(ctx)))
 
-	s := &session{
-		runID:        cfg.RunID,
-		tenantID:     cfg.TenantID,
-		agentTypeID:  cfg.AgentTypeID,
-		record:       cfg.Record,
-		runner:       cfg.Runner,
-		runCtx:       runCtx,
-		cancel:       cancel,
-		done:         make(chan struct{}),
-		wake:         make(chan wakeKind, 1),
-		model:        cfg.Model,
-		inferenceURL: cfg.InferenceURL,
-		guardrails:   cfg.Guardrails,
-		startedAt:    time.Now(),
-	}
+	s := newSession(cfg.Runner, runCtx, cancel)
+	s.runID, s.tenantID, s.agentTypeID, s.record = cfg.RunID, cfg.TenantID, cfg.AgentTypeID, cfg.Record
+	s.model, s.inferenceURL, s.guardrails, s.startedAt = cfg.Model, cfg.InferenceURL, cfg.Guardrails, time.Now()
 	s.idleTimeout.Store(int64(positiveOr(cfg.IdleTimeout, reg.idleTimeout)))
 	s.triggered.Store(cfg.Triggered)
+	started := make(chan struct{})
+	s.starting.Store(&started)
 	// Registered before the runner starts. Start spawns the agent, which calls
 	// back to /internal/runs/{id}/provision-sandbox, and that route answers only
 	// for runs this instance hosts — so the entry has to exist before the process that
 	// asks does. A failed Start takes it back out.
 	reg.sessions[cfg.RunID] = s
+	return s, nil
+}
 
-	if err := cfg.Runner.Start(runCtx, workDir); err != nil {
-		delete(reg.sessions, cfg.RunID)
-		cancel()
-		return fmt.Errorf("start runner: %w", err)
+// newSession is a session on runner with its channels.
+func newSession(runner Runner, runCtx context.Context, cancel context.CancelFunc) *session {
+	return &session{
+		runner: runner, runCtx: runCtx, cancel: cancel,
+		done: make(chan struct{}), reported: make(chan struct{}),
+		messaged: make(chan struct{}, 1), rearm: make(chan int64, 1),
 	}
+}
 
-	go reg.drain(runCtx, s, cfg, false)
+// errStartTimeout reports a session start past the start limit.
+var errStartTimeout = errors.New("the agent was not ready within the start limit")
 
-	reg.logger.Info(ctx, "Session created",
-		logging.Field{Key: "run_id", Value: cfg.RunID},
-		logging.Field{Key: "agent_type_id", Value: cfg.AgentTypeID},
-		logging.Field{Key: "tenant_id", Value: cfg.TenantID},
-	)
-	return nil
+// startRunner starts the runner on the session's context, which it cancels when the start takes longer than the
+// start limit: that ends the agent process. A start that succeeds keeps the context.
+func (reg *Registry) startRunner(s *session, runner Runner, workDir string) error {
+	limit := time.AfterFunc(reg.startLimit, s.cancel)
+	err := runner.Start(s.runCtx, workDir)
+	if limit.Stop() {
+		return err
+	}
+	if err == nil {
+		_ = runner.Close()
+	}
+	return errStartTimeout
 }
 
 // positiveOr returns d, or fallback when d is not positive.
@@ -316,38 +414,39 @@ func (reg *Registry) SetTriggered(runID string, triggered bool) bool {
 	return ok && s.triggered.Swap(triggered)
 }
 
-// lookupReady returns the session for runID. When the session's process exited
-// on an interrupt and its resume is in flight, it waits for the resumed session
-// to be registered, so the message does not go to the dead process. It returns
-// ErrSessionNotFound if the resume failed or was abandoned, ErrResuming if the
-// wait times out, and the context error if ctx ends first.
+// lookupReady returns the session for runID. It waits while the session starts, and,
+// when its process exited on an interrupt and its resume is in flight, for the
+// resumed session, so a call does not go to a process that is not there. It returns
+// ErrSessionNotFound if the start or resume failed or was abandoned, ErrResuming if
+// the wait times out, and the context error if ctx ends first.
 func (reg *Registry) lookupReady(ctx context.Context, runID string) (*session, error) {
-	reg.mu.RLock()
-	s, ok := reg.sessions[runID]
-	reg.mu.RUnlock()
-	if !ok {
-		return nil, ErrSessionNotFound
-	}
-	ch := s.handoff.Load()
-	if ch == nil {
-		return s, nil
-	}
 	timer := time.NewTimer(resumeWaitTimeout)
 	defer timer.Stop()
-	select {
-	case <-*ch:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-timer.C:
-		return nil, ErrResuming
+	var waited *chan struct{}
+	for {
+		reg.mu.RLock()
+		s, ok := reg.sessions[runID]
+		reg.mu.RUnlock()
+		if !ok {
+			return nil, ErrSessionNotFound
+		}
+		ch := s.starting.Load()
+		if ch == nil {
+			ch = s.handoff.Load()
+		}
+		// A resumed session takes the place of the one waited for, so the same channel means it stayed.
+		if ch == nil || ch == waited {
+			return s, nil
+		}
+		select {
+		case <-*ch:
+			waited = ch
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timer.C:
+			return nil, ErrResuming
+		}
 	}
-	reg.mu.RLock()
-	s, ok = reg.sessions[runID]
-	reg.mu.RUnlock()
-	if !ok {
-		return nil, ErrSessionNotFound
-	}
-	return s, nil
 }
 
 // Send delivers a user text message to an existing session.
@@ -366,6 +465,11 @@ func (reg *Registry) Send(ctx context.Context, runID, header, text string) error
 			reg.pushEvent(ctx, runID, ev)
 		}
 	}
+	// Counted while the session is still registered: the idle timer closes it under the same lock.
+	if !reg.countMessage(s) {
+		return ErrSessionNotFound
+	}
+	defer s.sending.Add(-1)
 	toAgent := header + text
 	noted := s.stoppedByUser.CompareAndSwap(true, false)
 	if noted {
@@ -378,7 +482,7 @@ func (reg *Registry) Send(ctx context.Context, runID, header, text string) error
 		return err
 	}
 	select {
-	case s.wake <- wakeMessage:
+	case s.messaged <- struct{}{}:
 	default:
 	}
 	reg.userReplied(s)
@@ -391,6 +495,18 @@ func (reg *Registry) Send(ctx context.Context, runID, header, text string) error
 		go reg.summarizeRun(s.traceCtx(), s.runID, s.inferenceURL, s.model, text)
 	})
 	return nil
+}
+
+// countMessage counts a message on its way to s and reports whether s still takes it.
+func (reg *Registry) countMessage(s *session) bool {
+	reg.mu.RLock()
+	defer reg.mu.RUnlock()
+	if reg.sessions[s.runID] != s {
+		return false
+	}
+	s.sending.Add(1)
+	s.messages.Add(1)
+	return true
 }
 
 // summarizeRun generates the run's task summary and reports it to keelgate-agents.
@@ -418,11 +534,9 @@ func (reg *Registry) summarizeRun(ctx context.Context, runID, inferenceURL, mode
 // SendToolResult injects a tool result for a pending AskFollowupQuestion in an
 // existing session. toolUseID must match the id from the tool_use event.
 func (reg *Registry) SendToolResult(ctx context.Context, runID, toolUseID, content string) error {
-	reg.mu.RLock()
-	s, ok := reg.sessions[runID]
-	reg.mu.RUnlock()
-	if !ok {
-		return ErrSessionNotFound
+	s, err := reg.lookupReady(ctx, runID)
+	if err != nil {
+		return err
 	}
 	if err := s.runner.SendToolResult(ctx, toolUseID, content); err != nil {
 		return err
@@ -438,11 +552,9 @@ func (reg *Registry) SendToolResult(ctx context.Context, runID, toolUseID, conte
 // If the subprocess exits despite the signal, completeDrain treats it as an
 // intentional idle transition rather than a failure.
 func (reg *Registry) Interrupt(ctx context.Context, runID string) error {
-	reg.mu.RLock()
-	s, ok := reg.sessions[runID]
-	reg.mu.RUnlock()
-	if !ok {
-		return ErrSessionNotFound
+	s, err := reg.lookupReady(ctx, runID)
+	if err != nil {
+		return err
 	}
 	s.interruptClose.Store(true)
 	if err := s.runner.Interrupt(); err != nil {
@@ -458,23 +570,39 @@ func (reg *Registry) Interrupt(ctx context.Context, runID string) error {
 	return nil
 }
 
-// Close terminates a session and cleans up its resources.
+// Close terminates a session and cleans up its resources. A session still starting
+// stops its start.
 func (reg *Registry) Close(ctx context.Context, runID string) error {
 	reg.mu.Lock()
 	s, ok := reg.sessions[runID]
-	if ok {
-		delete(reg.sessions, runID)
-	}
-	reg.mu.Unlock()
-
 	if !ok {
+		reg.mu.Unlock()
 		return ErrSessionNotFound
 	}
-
+	// Set under the lock that the drain reads it with before it resumes a stopped session.
 	s.intentionalClose.Store(true)
+	if starting := s.starting.Load(); starting != nil {
+		s.cancel()
+		reg.mu.Unlock()
+		// The start gives up with its context, and Create removes the session.
+		<-*starting
+		return nil
+	}
+	delete(reg.sessions, runID)
+	reg.mu.Unlock()
+
 	s.cancel()
 	closeErr := s.runner.Close()
-	<-s.done
+	// The drain ends and the run's end is reported before the close returns, unless keelgate-agents is away: a report
+	// then repeats, and both go on alone.
+	waitCtx, cancelWait := context.WithTimeout(ctx, reg.closeReportWait)
+	defer cancelWait()
+	for _, over := range []<-chan struct{}{s.done, s.reported} {
+		select {
+		case <-over:
+		case <-waitCtx.Done():
+		}
+	}
 	if closeErr != nil {
 		return closeErr
 	}
@@ -497,7 +625,8 @@ func (reg *Registry) Drain(ctx context.Context, poll time.Duration) {
 	}
 }
 
-// CloseAll ends every session as failed. A drain that hits its deadline uses it.
+// CloseAll ends every session as failed. A drain that hits its deadline uses it, and waits up to finalReportWait for
+// the reports of the runs' ends.
 func (reg *Registry) CloseAll(ctx context.Context) {
 	reg.mu.RLock()
 	ids := slices.Collect(maps.Keys(reg.sessions))
@@ -505,11 +634,26 @@ func (reg *Registry) CloseAll(ctx context.Context) {
 		s.cutByShutdown.Store(true)
 	}
 	reg.mu.RUnlock()
+	// At once, so one slow close does not spend the others' time.
+	var closing sync.WaitGroup
 	for _, id := range ids {
-		if err := reg.Close(ctx, id); err != nil && !errors.Is(err, ErrSessionNotFound) {
-			reg.logger.Warn(ctx, "close session at drain deadline failed",
-				logging.Field{Key: "run_id", Value: id}, logging.Field{Key: "error", Value: err.Error()})
-		}
+		closing.Go(func() {
+			if err := reg.Close(ctx, id); err != nil && !errors.Is(err, ErrSessionNotFound) {
+				reg.logger.Warn(ctx, "close session at drain deadline failed",
+					logging.Field{Key: "run_id", Value: id}, logging.Field{Key: "error", Value: err.Error()})
+			}
+		})
+	}
+	closing.Wait()
+	reported := make(chan struct{})
+	go func() {
+		reg.reports.Wait()
+		close(reported)
+	}()
+	select {
+	case <-reported:
+	case <-time.After(reg.finalReportWait):
+		reg.logger.Warn(ctx, "some runs' ends were not reported before the instance stops")
 	}
 }
 
@@ -948,12 +1092,14 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 
 	var idleTimerC <-chan time.Time // nil = no timer armed (blocks in select)
 	var idleTimer *time.Timer
+	var armedAt int64 // the messages taken when the timer was armed
 
 	idleTimeout := func() time.Duration { return time.Duration(s.idleTimeout.Load()) }
 	startTimer := func() {
 		if idleTimer != nil {
 			idleTimer.Stop()
 		}
+		armedAt = s.messages.Load()
 		idleTimer = time.NewTimer(idleTimeout())
 		idleTimerC = idleTimer.C
 		s.isIdle.Store(true)
@@ -984,18 +1130,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 			idleTimer.Stop()
 			idleTimer = nil
 			idleTimerC = nil
-			if s.isIdle.Load() {
-				s.isIdle.Store(false)
-				if err := reg.notifier.ActivateRun(ctx, cfg.RunID); err != nil {
-					reg.logger.Warn(ctx, "Failed to transition run to active",
-						logging.Field{Key: "run_id", Value: cfg.RunID},
-						logging.Field{Key: "error", Value: err.Error()},
-					)
-				}
-			}
-			reg.logger.Info(ctx, "Session new turn started",
-				logging.Field{Key: "run_id", Value: cfg.RunID},
-			)
+			reg.newTurn(ctx, s, cfg.RunID)
 		}
 	}
 
@@ -1009,6 +1144,9 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 				return
 			}
 
+			// The signal of a message can be queued beside the events of its turn. It is taken first: read after the
+			// turn's end, it would stop the idle timer for good.
+			takeMessaged(s, disarmIdle)
 			s.noteStop(ev.Type)
 			switch {
 			case reg.turnEnds(ctx, s, ev):
@@ -1037,20 +1175,71 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 			reg.pushEvent(ctx, cfg.RunID, s.labelGuardStop(ev))
 			reg.applyLoopGuard(ctx, s, ev)
 
-		case kind := <-s.wake:
-			handleWake(kind, armIdle, disarmIdle)
+		case <-s.messaged:
+			disarmIdle()
+
+		case seen := <-s.rearm:
+			handleRearm(s, seen, armIdle)
 
 		case <-idleTimerC:
+			if !reg.closeIdle(s, armedAt) {
+				startTimer()
+				continue
+			}
 			reg.logger.Info(ctx, "Session idle timeout — closing",
 				logging.Field{Key: "run_id", Value: cfg.RunID},
 				logging.Field{Key: "idle_timeout", Value: idleTimeout().String()},
 			)
-			s.intentionalClose.Store(true)
 			s.cancel()
 			_ = s.runner.Close()
 			return
 		}
 	}
+}
+
+// newTurn reports an idle session active again, since a turn has started.
+func (reg *Registry) newTurn(ctx context.Context, s *session, runID string) {
+	if s.isIdle.Swap(false) {
+		if err := reg.notifier.ActivateRun(ctx, runID); err != nil {
+			reg.logger.Warn(ctx, "Failed to transition run to active",
+				logging.Field{Key: "run_id", Value: runID},
+				logging.Field{Key: "error", Value: err.Error()},
+			)
+		}
+	}
+	reg.logger.Info(ctx, "Session new turn started", logging.Field{Key: "run_id", Value: runID})
+}
+
+// takeMessaged handles the signal of a taken message, if one is queued.
+func takeMessaged(s *session, disarmIdle func()) {
+	select {
+	case <-s.messaged:
+		disarmIdle()
+	default:
+	}
+}
+
+// handleRearm arms the idle timer once the work that held the session active has ended. seen counts the messages
+// taken at that moment: a later message has started a turn, and the session stays active.
+func handleRearm(s *session, seen int64, armIdle func()) {
+	if s.messages.Load() == seen {
+		armIdle()
+	}
+}
+
+// closeIdle marks an idle session closed and removes it, unless a message was taken since its timer was armed or is
+// on its way. A message sent later finds no session.
+func (reg *Registry) closeIdle(s *session, armedAt int64) bool {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if s.sending.Load() > 0 || s.messages.Load() != armedAt {
+		return false
+	}
+	s.intentionalClose.Store(true)
+	if reg.sessions[s.runID] == s {
+		delete(reg.sessions, s.runID)
+	}
+	return true
 }
 
 // traceCtx carries the session's trace without its cancellation, for work that outlives the session.
@@ -1103,19 +1292,16 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 		} else {
 			newRunner := s.runner.NewResumeRunner()
 			newCtx, newCancel := context.WithCancel(s.traceCtx())
+			newS := newSession(newRunner, newCtx, newCancel)
 			workDir := filepath.Join(reg.workspaces, s.runID)
-			if startErr := newRunner.Start(newCtx, workDir); startErr != nil {
+			if startErr := reg.startRunner(newS, newRunner, workDir); startErr != nil {
 				newCancel()
 				reg.logger.Error(bgCtx, "Failed to restart session after interrupt — falling back to idle",
 					logging.Field{Key: "run_id", Value: cfg.RunID},
 					logging.Field{Key: "error", Value: startErr.Error()},
 				)
 			} else {
-				newS := &session{
-					runID: s.runID, tenantID: s.tenantID, agentTypeID: s.agentTypeID, record: s.record,
-					runner: newRunner, startedAt: s.startedAt, runCtx: newCtx, cancel: newCancel,
-					done: make(chan struct{}), wake: make(chan wakeKind, 1),
-				}
+				newS.runID, newS.tenantID, newS.agentTypeID, newS.record, newS.startedAt = s.runID, s.tenantID, s.agentTypeID, s.record, s.startedAt
 				newS.idleTimeout.Store(s.idleTimeout.Load())
 				newS.triggered.Store(s.triggered.Load())
 				newS.isIdle.Store(true)
@@ -1129,8 +1315,8 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 					// Under the lock CloseAll flags either s, copied here, or newS.
 					newS.cutByShutdown.Store(s.cutByShutdown.Load())
 					reg.sessions[s.runID] = newS
+					reg.reports.Go(func() { reg.drain(newCtx, newS, cfg, true) })
 					reg.mu.Unlock()
-					go reg.drain(newCtx, newS, cfg, true)
 					resumed = true
 					reg.logger.Info(bgCtx, "Session restarted after interrupt — now idle",
 						logging.Field{Key: "run_id", Value: cfg.RunID},
@@ -1148,14 +1334,22 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 		}
 		// If we did not hand off to a resumed session, remove s ourselves (no-op if a
 		// concurrent Close already removed it).
+		closed := false
 		if !resumed {
 			reg.mu.Lock()
 			if reg.sessions[s.runID] == s {
 				delete(reg.sessions, s.runID)
 			}
+			// A close that landed during the resume ends the run, which the run's idle state does not.
+			closed = s.intentionalClose.Load() || s.cutByShutdown.Load()
 			reg.mu.Unlock()
 		}
 		close(handoff)
+		if closed {
+			reg.reportEnd(s, cfg.RunID, "idle")
+		} else {
+			close(s.reported)
+		}
 		close(s.done)
 		return
 	}
@@ -1167,34 +1361,44 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 	}
 	reg.mu.Unlock()
 
-	failed := s.endedFailed()
-	budgetExhausted := failed && s.budgetExhausted.Load()
-	reg.logger.Info(bgCtx, "Session drain complete",
-		logging.Field{Key: "run_id", Value: cfg.RunID},
-		logging.Field{Key: "failed", Value: failed},
-		logging.Field{Key: "budget_exhausted", Value: budgetExhausted},
-	)
-	if failed && !budgetExhausted {
-		reg.reportFailure(bgCtx, s)
-	}
 	fromState := "active"
 	if s.isIdle.Load() {
 		fromState = "idle"
 	}
-	var notifyErr error
-	if budgetExhausted {
-		notifyErr = reg.notifier.ExhaustRun(bgCtx, cfg.RunID, fromState)
-	} else {
-		notifyErr = reg.notifier.CompleteRun(bgCtx, cfg.RunID, fromState, failed)
-	}
-	if notifyErr != nil {
-		reg.logger.Warn(bgCtx, "Failed to notify run completion",
-			logging.Field{Key: "run_id", Value: cfg.RunID},
-			logging.Field{Key: "failed", Value: failed},
-			logging.Field{Key: "error", Value: notifyErr.Error()},
-		)
-	}
+	reg.reportEnd(s, cfg.RunID, fromState)
 	close(s.done)
+}
+
+// reportEnd reports how the run of a session that is not resumed ended. It goes on in the background, since it can
+// take as long as keelgate-agents is away: s.reported closes when it is over.
+func (reg *Registry) reportEnd(s *session, runID, fromState string) {
+	ctx := s.traceCtx()
+	failed := s.endedFailed()
+	budgetExhausted := failed && s.budgetExhausted.Load()
+	reg.logger.Info(ctx, "Session drain complete",
+		logging.Field{Key: "run_id", Value: runID},
+		logging.Field{Key: "failed", Value: failed},
+		logging.Field{Key: "budget_exhausted", Value: budgetExhausted},
+	)
+	reg.reports.Go(func() {
+		defer close(s.reported)
+		if failed && !budgetExhausted {
+			reg.reportFailure(ctx, s)
+		}
+		var err error
+		if budgetExhausted {
+			err = reg.notifier.ExhaustRun(ctx, runID, fromState)
+		} else {
+			err = reg.notifier.CompleteRun(ctx, runID, fromState, failed)
+		}
+		if err != nil {
+			reg.logger.Warn(ctx, "Failed to notify run completion",
+				logging.Field{Key: "run_id", Value: runID},
+				logging.Field{Key: "failed", Value: failed},
+				logging.Field{Key: "error", Value: err.Error()},
+			)
+		}
+	})
 }
 
 // beginResume reports whether an interrupted session resumes, and sets the handoff
@@ -1203,7 +1407,8 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 func (reg *Registry) beginResume(s *session) (chan struct{}, bool) {
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
-	if !s.interruptClose.Load() || s.failure.Load() != nil {
+	// A session closed during the stop, by a request or a drain deadline, is not resumed.
+	if !s.interruptClose.Load() || s.failure.Load() != nil || s.intentionalClose.Load() || s.cutByShutdown.Load() {
 		return nil, false
 	}
 	handoff := make(chan struct{})
@@ -1267,26 +1472,6 @@ type workReporter interface {
 	WorkChanged() <-chan struct{}
 }
 
-// wakeKind says why drain was woken outside the event stream.
-type wakeKind int
-
-const (
-	// wakeMessage: a message was sent, so the turn it starts stops the idle timer.
-	wakeMessage wakeKind = iota
-	// wakeRearm: the work that held the session active has ended and the agent
-	// has not started a new turn, so the session is idle after all.
-	wakeRearm
-)
-
-// handleWake acts on a wake: a message disarms the idle timer, a rearm arms it.
-func handleWake(kind wakeKind, armIdle, disarmIdle func()) {
-	if kind == wakeRearm {
-		armIdle()
-		return
-	}
-	disarmIdle()
-}
-
 // workIdleGrace is how long the agent gets to start a new turn after its last
 // subagent or background task ends. It normally does at once, to read the result.
 const workIdleGrace = 10 * time.Second
@@ -1308,7 +1493,7 @@ func (reg *Registry) watchWork(ctx context.Context, s *session) {
 		if !s.held.Load() || r.InFlightWork() > 0 {
 			continue
 		}
-		seen := s.activity.Load()
+		seen, messages := s.activity.Load(), s.messages.Load()
 		select {
 		case <-ctx.Done():
 			return
@@ -1316,7 +1501,7 @@ func (reg *Registry) watchWork(ctx context.Context, s *session) {
 		}
 		if s.held.Load() && r.InFlightWork() == 0 && s.activity.Load() == seen {
 			select {
-			case s.wake <- wakeRearm:
+			case s.rearm <- messages:
 			default:
 			}
 		}

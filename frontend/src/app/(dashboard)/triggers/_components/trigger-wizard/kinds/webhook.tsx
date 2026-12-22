@@ -53,7 +53,12 @@ import {
   firstUnknownChatField,
   placeholderKeys,
 } from '../../../_lib/chat';
-import { NEW_SOURCE_PROVIDERS, providerName, SENDER_ID_EXAMPLE } from '../../../_lib/providers';
+import {
+  NEW_SOURCE_PROVIDERS,
+  PROVIDERS,
+  providerName,
+  SENDER_ID_EXAMPLE,
+} from '../../../_lib/providers';
 import {
   defaultEventType,
   fixedEventType,
@@ -238,7 +243,7 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
                 value={s.id}
                 selected={state.sourceChoice === s.id}
                 onSelect={chooseSource}
-                icon={definition.icon}
+                icon={PROVIDERS.find((p) => p.id === s.provider)?.icon ?? definition.icon}
                 title={s.name}
                 description={sourceDescription(s, integrations)}
               />

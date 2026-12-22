@@ -2,6 +2,7 @@ import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
 import { config } from '@keelgate/server/config';
+import { segment } from '@keelgate/server/path-segment';
 
 type Params = { runId: string };
 
@@ -23,17 +24,14 @@ export const GET = withAuth(
       );
     }
 
-    const res = await fetch(
-      `${config.inferenceGatewayUrl}/usage/run/${encodeURIComponent(runId)}`,
-      {
-        headers: {
-          Authorization: `Bearer ${session.accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(10_000),
+    const res = await fetch(`${config.inferenceGatewayUrl}/usage/run/${segment(runId)}`, {
+      headers: {
+        Authorization: `Bearer ${session.accessToken}`,
+        'Content-Type': 'application/json',
       },
-    );
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    });
 
     if (!res.ok) {
       return NextResponse.json(

@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"go.opentelemetry.io/otel/trace"
@@ -111,18 +112,21 @@ func (g *grantManager) ensureAgentGrant(ctx context.Context, at AgentType) error
 			logging.Field{Key: "principal_id", Value: principalID},
 			logging.Field{Key: "tenant_id", Value: grantTenantID},
 		)
-		g.deleteStaleGrants(ctx, principalID, stale)
-		return nil
+		return g.deleteStaleGrants(ctx, principalID, stale)
 	}
-	g.deleteStaleGrants(ctx, principalID, stale)
+	staleErr := g.deleteStaleGrants(ctx, principalID, stale)
+	return errors.Join(staleErr, g.reconcileBudget(ctx, at, principalID, keepID, keptBudget))
+}
 
+// reconcileBudget brings the budget of the grant the agent keeps to the desired one.
+func (g *grantManager) reconcileBudget(ctx context.Context, at AgentType, principalID, keepID string, keptBudget *policyclient.BudgetAssignment) error {
 	// A scope-matching grant exists: reconcile only the budget, in place. This
 	// avoids a delete+create window that would briefly leave the agent with no
 	// authorization, and preserves the grant ID (and its attribution counters).
 	// at.Budget == nil means "leave budget unchanged".
 	if at.Budget != nil && !budgetMatches(at.Budget, keptBudget) {
 		if err := g.policyClient.UpdateGrantBudget(ctx, keepID, clientBudget(at.Budget)); err != nil {
-			observability.RecordFailure(span, err, errSpanUpdateAgentGrantBudget)
+			observability.RecordFailure(trace.SpanFromContext(ctx), err, errSpanUpdateAgentGrantBudget)
 			return fmt.Errorf("update agent grant budget for %s: %w", principalID, err)
 		}
 		g.logger.Info(ctx, "agent grant budget updated",
@@ -131,22 +135,25 @@ func (g *grantManager) ensureAgentGrant(ctx context.Context, at AgentType) error
 		)
 		return nil
 	}
-	g.logger.Info(ctx, "agent grant up to date",
+	g.logger.Debug(ctx, "agent grant up to date",
 		logging.Field{Key: "principal_id", Value: principalID},
 		logging.Field{Key: "grant_id", Value: keepID},
 	)
 	return nil
 }
 
-// deleteStaleGrants removes grants a reconcile replaced. A failed delete is
-// logged and retried by the next reconcile.
-func (g *grantManager) deleteStaleGrants(ctx context.Context, principalID string, stale []policyclient.Grant) {
+// deleteStaleGrants removes the grants a reconcile replaced. It tries every one
+// and reports each it could not remove: until then the agent holds what that
+// grant holds.
+func (g *grantManager) deleteStaleGrants(ctx context.Context, principalID string, stale []policyclient.Grant) error {
+	var errs []error
 	for _, gr := range stale {
-		if delErr := g.policyClient.DeleteGrant(ctx, gr.ID); delErr != nil {
-			g.logger.Warn(ctx, "delete stale agent grant failed",
-				logging.Field{Key: "grant_id", Value: gr.ID},
-				logging.Field{Key: "error", Value: delErr.Error()},
-			)
+		err := g.policyClient.DeleteGrant(ctx, gr.ID)
+		if errors.Is(err, policyclient.ErrGrantNotFound) {
+			continue
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("delete stale agent grant %s of %s: %w", gr.ID, principalID, err))
 			continue
 		}
 		g.logger.Info(ctx, "stale agent grant deleted",
@@ -154,6 +161,11 @@ func (g *grantManager) deleteStaleGrants(ctx context.Context, principalID string
 			logging.Field{Key: "principal_id", Value: principalID},
 		)
 	}
+	err := errors.Join(errs...)
+	if err != nil {
+		observability.RecordFailure(trace.SpanFromContext(ctx), err, errSpanDeleteStaleAgentGrant)
+	}
+	return err
 }
 
 // grantMatchesDesired reports whether an existing grant already reflects the

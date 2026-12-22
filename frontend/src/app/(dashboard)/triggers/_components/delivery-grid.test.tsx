@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { Text } from '@keelgate/hades';
+import { Button, Text } from '@keelgate/hades';
 
 import { DeliveryGrid } from './delivery-grid';
 import type { DeliveryRow } from '../_types';
@@ -87,7 +87,7 @@ describe('rows', () => {
         runHref: () => '/agents/coder/runs/run_3f61',
       }),
     );
-    const link = screen.getByRole('link', { name: 'Run run_3f61' });
+    const link = screen.getByRole('link', { name: 'run_3f61' });
     expect(link.getAttribute('href')).toBe('/agents/coder/runs/run_3f61');
     fireEvent.click(link);
     expect(onOpen).not.toHaveBeenCalled();
@@ -278,6 +278,16 @@ describe('without rows', () => {
     render(grid({ paging: { ...paging, loading: true }, quickFilters: <Text>a filter</Text> }));
     expect(screen.getByRole('status', { name: 'Loading deliveries' })).toBeTruthy();
     expect(screen.getByText('a filter')).toBeTruthy();
+  });
+
+  it.each([true, false])('keeps the focus on a filter that leaves none (wide: %s)', (wide) => {
+    mockViewport(wide);
+    const filter = <Button>a filter</Button>;
+    const { rerender } = render(grid({ deliveries: [makeDelivery()], quickFilters: filter }));
+    const button = screen.getByRole('button', { name: 'a filter' });
+    button.focus();
+    rerender(grid({ deliveries: [], quickFilters: filter, filtered: true }));
+    expect(document.activeElement).toBe(button);
   });
 
   it.each([true, false])('offers to clear a filter that leaves none (wide: %s)', (wide) => {

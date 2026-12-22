@@ -26,7 +26,8 @@ function RateText({ g }: { g: GraderSummary }) {
   const rate = passRate(g.passed, g.graded);
   if (rate === null) return null;
   return (
-    <Text size="supporting" tabular color={g.status === 'failing' ? 'status-error' : 'foreground'}>
+    // Status colour stays on the icon beside the name (DESIGN.md).
+    <Text size="supporting" tabular>
       {rate}% passed
       {g.min_pass_rate !== null && (
         <Text as="span" size="supporting" color="subtle">
@@ -197,8 +198,8 @@ export function GradersList({
         </Text>
       </Stack>
       <DataTable
-        // A new filter starts again from page one.
-        key={filter}
+        // A new filter starts again from page one, and keeps the search and the focus.
+        resetKey={filter}
         data={rows}
         columns={wide ? COLUMNS : STACKED_COLUMNS}
         hideHeader={!wide}

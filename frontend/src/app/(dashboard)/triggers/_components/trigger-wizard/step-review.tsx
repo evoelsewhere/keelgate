@@ -3,7 +3,7 @@
 /** @tier 3 — triggers-scoped. Shared Review step: the configuration grouped by
  * the step that owns it, each group jumping back to its step for edits. */
 
-import { Alert, Stack, Text, Wizard } from '@keelgate/hades';
+import { Alert, Icon, Stack, Text, Wizard } from '@keelgate/hades';
 import { coalesceDraftOf, coalesceFrom, isRouted, parallelWord } from './wizard-state';
 import type { RoutingDraft, RoutingOptions, StepComponentProps, WizardState } from './types';
 
@@ -112,6 +112,14 @@ export function StepReview({ state, context, definition, error, onGoTo }: StepCo
           ]}
         />
       </Wizard.ReviewStep>
+
+      <Stack direction="horizontal" align="start" gap="snug">
+        <Icon name="shield-check" size="xs" color="subtle" />
+        <Text size="supporting" color="muted">
+          A trigger starts work as the agent it targets. Every run it starts is checked against that
+          agent&apos;s grants before anything executes.
+        </Text>
+      </Stack>
     </Stack>
   );
 }

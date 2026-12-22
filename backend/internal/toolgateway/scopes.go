@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
 )
@@ -216,9 +217,13 @@ func toolDescription(server string, t Tool) string {
 		return fmt.Sprintf("%s · %s", server, t.Name)
 	}
 	d := t.Description
-	const max = 140
-	if len(d) > max {
-		d = d[:max] + "…"
+	const limit = 140
+	if len(d) > limit {
+		cut := limit
+		for !utf8.RuneStart(d[cut]) {
+			cut--
+		}
+		d = d[:cut] + "…"
 	}
 	return fmt.Sprintf("%s · %s — %s", server, t.Name, d)
 }

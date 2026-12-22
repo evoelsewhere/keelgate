@@ -22,6 +22,7 @@ import { fetchAgentType } from '../../_services/agents-api';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
 import { BUILDER_STEPS } from '../../_hooks/use-agent-builder';
 import { FRAMEWORK_LABELS } from '../motif/framework-cards';
+import { budgetWords, connectionWords, runBudgetWords, toolWords } from '../../_lib/config-words';
 import { StepIdentity } from './step-identity';
 import { StepBehaviour } from './step-behaviour';
 import { StepSkills } from './step-skills';
@@ -77,7 +78,6 @@ export function AgentBuilderModal({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       icon="zap"
       title="New agent"
-      subtitle={created ? undefined : (draftId ?? undefined)}
       actions={created ? undefined : saveIndicator}
       hint={created ? undefined : stepHint}
       hintVariant={step === 0 ? 'error' : 'warning'}
@@ -89,7 +89,6 @@ export function AgentBuilderModal({ onClose }: { onClose: () => void }) {
             current={step}
             maxVisited={maxVisited}
             onGoTo={goTo}
-            footer={<IdentityFirstInfo />}
           />
         )
       }
@@ -151,27 +150,6 @@ export function AgentBuilderModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function IdentityFirstInfo() {
-  return (
-    <Card subtle>
-      <CardContent padded compact>
-        <Stack gap="tight">
-          <Stack direction="horizontal" align="center" gap="snug">
-            <Icon name="info" size="xs" color="accent" label="" />
-            <Text as="span" size="caption" weight="heavy" color="muted">
-              Identity-first
-            </Text>
-          </Stack>
-          <Text size="micro" color="subtle">
-            Every agent gets a verified identity before it can touch a single tool. Access is
-            checked before execution, never after.
-          </Text>
-        </Stack>
-      </CardContent>
-    </Card>
-  );
-}
-
 const PROVISION_POLL_MS = 2000;
 const PROVISION_POLL_LIMIT = 45; // ~90s, then stop polling and say so
 
@@ -222,19 +200,24 @@ function SuccessPanel({ onClose }: { onClose: () => void }) {
   const summary: { icon: IconName; label: string; value: string }[] = [
     { icon: 'cpu', label: 'Model', value: model ? model.display_name || model.id : fields.modelId },
     { icon: 'square-terminal', label: 'Framework', value: frameworkName },
+    { icon: 'wrench', label: 'MCP tools', value: toolWords(fields.mcpTools) },
     {
-      icon: 'wrench',
-      label: 'Access',
-      value: `${fields.mcpTools.length} MCP tools · ${fields.connectors.length} connections`,
+      icon: 'network',
+      label: 'Connections',
+      value: fields.connectors.map(connectionWords).join('; ') || 'None',
     },
     {
       icon: 'dollar-sign',
-      label: 'Budget',
-      value: fields.agentBudgetOn
-        ? `$${fields.agentBudgetUsd} / ${fields.agentBudgetCadence}${fields.runBudgetOn ? ` · $${fields.runBudgetUsd} per run` : ''}`
-        : fields.runBudgetOn
-          ? `$${fields.runBudgetUsd} per run`
-          : 'No spend ceiling',
+      label: 'Agent budget',
+      value: budgetWords(
+        fields.agentBudgetOn ? fields.agentBudgetUsd : '',
+        fields.agentBudgetCadence,
+      ),
+    },
+    {
+      icon: 'dollar-sign',
+      label: 'Run budget',
+      value: runBudgetWords(fields.runBudgetOn ? fields.runBudgetUsd : ''),
     },
   ];
 

@@ -9,6 +9,7 @@
 - [ ] 2.3 Catalog header, tabs and tables
 - [ ] 2.4 Editor, pricing dialog
 - [ ] 2.5 States, loading files and stories
+- [ ] 2.6 Delete `StatTile`, its story and test, when the Skills and usage screens no longer use it
 
 ## 3. Checks
 
