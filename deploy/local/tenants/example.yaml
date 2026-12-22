@@ -1,0 +1,26 @@
+# KeelgateTenant for the local development tenant.
+#
+# `keelgate apply` registers the tenant in the registry that identity, the policy service, triggers and
+# events read, and keelgate-agents creates the tenant's Docker network (keelgate-t-example) for it.
+#
+# The OIDC client is public (no client secret); Dex is configured with
+# keelgate-local as a public client for Device Authorization Grant.
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: KeelgateTenant
+metadata:
+  name: example
+spec:
+  displayName: "keelgate Example"
+  active: true
+
+  oidc:
+    issuerURL: "https://dex.local.keelgate.evoelsewhere.asia:5556/dex"
+    clientID: "keelgate-local"
+    # No clientSecretRef; keelgate-local is a public Dex client (device flow).
+    scopes:
+      - openid
+      - profile
+      - email
+      - groups
+    emailDomains:
+      - local.keelgate.evoelsewhere.asia

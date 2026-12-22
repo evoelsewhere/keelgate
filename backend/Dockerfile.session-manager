@@ -1,0 +1,220 @@
+# syntax=docker/dockerfile:1
+#
+# Session-manager image: the Go binaries and the native agent CLIs, with no Node.js.
+# Claude Code and OpenCode (native binaries from npm), Codex (musl static binary) and the
+# ACP adapters claude-agent-acp and codex-acp (compiled with Bun) are installed here so all
+# three frameworks can run in the same container; framework selection stays a runtime concern.
+
+# ── Build stage ───────────────────────────────────────────────────────────────
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
+
+WORKDIR /app
+
+ENV GOPRIVATE=github.com/keelgate/*
+ENV GONOSUMDB=github.com/keelgate/*
+ENV GONOPROXY=github.com/keelgate/*
+
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download && go mod verify
+
+COPY . .
+
+# The builder runs on the native build platform and Go cross-compiles for the
+# target, so multi-arch builds never compile under QEMU emulation.
+ARG TARGETOS TARGETARCH
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/go/pkg/mod \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /keelgate ./cmd/session-manager/main.go && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /keelgate-shell ./cmd/keelgate-shell/main.go && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /keelgate-runtime-mcp ./cmd/keelgate-runtime-mcp/main.go && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /keelgate-session-runner ./cmd/keelgate-session-runner/
+
+# Stage only the YAML config files the session-manager binary loads at
+# runtime, keeping Go source (config.go) out of the runtime image.
+RUN mkdir -p /configs && \
+    find /app/cmd/session-manager/config \
+         /app/internal/platform/observability/config \
+         /app/internal/platform/brand/config \
+         /app/internal/platform/storage/config \
+         /app/internal/platform/token/config \
+         -maxdepth 2 -name '*.yaml' 2>/dev/null | while read -r f; do \
+        rel="${f#/app/}"; \
+        mkdir -p "/configs/$(dirname "$rel")"; \
+        cp "$f" "/configs/$rel"; \
+    done
+
+# ── codex-acp stage ───────────────────────────────────────────────────────────
+# codex-acp, the Codex ACP adapter, compiled from its pinned tag with Bun 1.4.4 or later
+# (a Bun 1.3.11 binary loses its environment under Landlock) and the target's Bun runtime
+# from the same pinned image. The autoload flags stop it loading a workspace bunfig.toml or .env.
+FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS bun-target
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS codex-acp
+ARG CODEX_ACP_VERSION=2.16.2
+ARG CODEX_ACP_COMMIT=d2dce1d8d893bb89d0a12002a5958f0ad75eadc5
+ARG TARGETARCH
+RUN apk add --no-cache git nodejs npm
+RUN git clone --depth 1 --branch "v${CODEX_ACP_VERSION}" https://github.com/agentclientprotocol/codex-acp.git /src && \
+    test "$(git -C /src rev-parse HEAD)" = "${CODEX_ACP_COMMIT}"
+WORKDIR /src
+# The bundled Codex binaries are skipped; the adapter runs the pinned codex through CODEX_PATH.
+RUN npm ci --omit=optional --ignore-scripts
+COPY --from=bun-target /usr/local/bin/bun /bun-target
+RUN case "$TARGETARCH" in \
+      amd64) target=bun-linux-x64-musl ;; \
+      arm64) target=bun-linux-arm64-musl ;; \
+      *) echo "Unsupported architecture: $TARGETARCH" >&2 && exit 1 ;; \
+    esac && \
+    bun build src/index.ts --minify --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv \
+      --target="$target" --compile-executable-path=/bun-target --outfile /codex-acp
+
+# ── claude-agent-acp stage ────────────────────────────────────────────────────
+# claude-agent-acp, the Claude Code ACP adapter, compiled from its pinned tag the same way.
+# Its own copy of the Claude CLI is skipped; the adapter runs the pinned claude through
+# CLAUDE_CODE_EXECUTABLE.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS claude-agent-acp
+ARG CLAUDE_AGENT_ACP_VERSION=0.119.1
+ARG CLAUDE_AGENT_ACP_COMMIT=9a33a8cab352b23cf7ec23d1a3e7d4d09d77a698
+ARG TARGETARCH
+RUN apk add --no-cache git nodejs npm
+RUN git clone --depth 1 --branch "v${CLAUDE_AGENT_ACP_VERSION}" https://github.com/agentclientprotocol/claude-agent-acp.git /src && \
+    test "$(git -C /src rev-parse HEAD)" = "${CLAUDE_AGENT_ACP_COMMIT}"
+WORKDIR /src
+RUN npm ci --omit=optional --ignore-scripts
+COPY --from=bun-target /usr/local/bin/bun /bun-target
+RUN case "$TARGETARCH" in \
+      amd64) target=bun-linux-x64-musl ;; \
+      arm64) target=bun-linux-arm64-musl ;; \
+      *) echo "Unsupported architecture: $TARGETARCH" >&2 && exit 1 ;; \
+    esac && \
+    bun build src/binary-entry.ts --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv \
+      --target="$target" --compile-executable-path=/bun-target --outfile /claude-agent-acp
+
+# ── Agent CLI stage ───────────────────────────────────────────────────────────
+# The claude and opencode CLIs from the lockfile in cmd/session-manager/agent-clis, so every
+# build gets the same versions. npm installs each one's native binary for the target, and
+# only those binaries reach the runtime image. Validate the opencode ACP protocol on upgrade.
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS agent-clis
+COPY cmd/session-manager/agent-clis/package.json cmd/session-manager/agent-clis/package-lock.json /src/
+RUN cd /src && \
+    npm ci --omit=dev && \
+    mkdir /out && \
+    cp node_modules/@anthropic-ai/claude-code/bin/claude.exe /out/claude && \
+    cp node_modules/opencode-ai/bin/opencode.exe /out/opencode
+
+# ── Codex stage ───────────────────────────────────────────────────────────────
+# Codex (musl-only statically linked binary; runs on Alpine without glibc) from the
+# npm registry's per-platform package, which carries the release's musl binary, so a
+# GitHub releases outage does not block the image. Pair the version with the
+# @openai/codex range that codex-acp declares.
+# Override at image build time: docker build --build-arg CODEX_VERSION=x.y.z, with
+# the digests of the new codex-<version>-linux-<x64|arm64>.tgz files.
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS codex
+ARG CODEX_VERSION=0.179.0
+ARG CODEX_SHA256_X64=d30846a4ec4cf6176887936b204af7cf2125c06869958194856a4cc5d08e4810
+ARG CODEX_SHA256_ARM64=8a712f8d26f108851f47c6c0ae84d6992b2e885bf5ef7754327824226307c233
+RUN apk add --no-cache curl jq
+RUN ARCH=$(uname -m) && \
+    if [ "$ARCH" = "x86_64" ]; then MUSL_ARCH="x86_64"; NPM_ARCH="x64"; SHA="${CODEX_SHA256_X64}"; \
+    elif [ "$ARCH" = "aarch64" ]; then MUSL_ARCH="aarch64"; NPM_ARCH="arm64"; SHA="${CODEX_SHA256_ARM64}"; \
+    else echo "Unsupported architecture: $ARCH" >&2 && exit 1; fi && \
+    tgz="codex-${CODEX_VERSION}-linux-${NPM_ARCH}.tgz" && \
+    curl -fsSLo "/tmp/${tgz}" "https://registry.npmjs.org/@openai/codex/-/${tgz}" && \
+    echo "${SHA}  /tmp/${tgz}" | sha256sum -c && \
+    tar -xzf "/tmp/${tgz}" -C /tmp "package/vendor/${MUSL_ARCH}-unknown-linux-musl/bin/codex" && \
+    mkdir /out && \
+    install -m 0755 "/tmp/package/vendor/${MUSL_ARCH}-unknown-linux-musl/bin/codex" /out/codex
+# The catalog codex ships, without tool_mode. The build fails if any model whose
+# shipped entry asks for code mode still gets code mode's exec tool, and not
+# exec_command, from that catalog. It also fails if no entry sets tool_mode,
+# which would leave nothing to check.
+RUN HOME=/tmp /out/codex debug models --bundled > /tmp/models.json && \
+    jq -ce 'del(.models[].tool_mode) | select(.models | length > 0)' /tmp/models.json > /out/models.json && \
+    slugs="$(jq -r '.models[] | select(.tool_mode != null) | .slug' /tmp/models.json)" && \
+    { [ -n "$slugs" ] || { echo "no codex catalog entry sets tool_mode: nothing for the guard to check" >&2; exit 1; }; } && \
+    for slug in $slugs; do \
+      HOME=/tmp /out/codex debug prompt-input -c "model=\"openai/${slug}\"" -c 'model_catalog_json="/out/models.json"' </dev/null > /tmp/prompt.json && \
+      jq -e '[.[] | select(.type == "additional_tools") | .tools[] | (.tools[]?.name // .name)] | (index("exec_command") != null) and (index("exec") == null)' /tmp/prompt.json >/dev/null || \
+        { echo "codex still offers code mode for ${slug}" >&2; exit 1; }; \
+    done
+
+# ── Runtime stage ─────────────────────────────────────────────────────────────
+# Alpine 3.24, the release the agent-clis stage is built on. Nothing here runs Node.js.
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+
+WORKDIR /app
+
+# bash, git: keelgate-session-runner does not let an agent execute either. Commands
+#       run in the sandbox.
+# ripgrep: OpenCode's grep, glob and list tools; it downloads rg from GitHub when none is on PATH,
+#          and the session-manager container cannot reach GitHub.
+# libgcc, libstdc++: the Bun-compiled opencode, claude-agent-acp and codex-acp link them.
+# tini: PID 1. Harness children orphaned when a harness is killed reparent to PID 1; only an
+#       init reaps them, so without it they stay as zombies. It forwards signals to ./keelgate.
+# Toolchains (Go and the rest) live only in the sandbox image, where commands run.
+RUN apk add --no-cache ca-certificates bash git ripgrep libgcc libstdc++ tini
+
+# How Claude Code's Bash tool is routed into the sandbox:
+#   - Claude Code IGNORES $SHELL; it resolves its shell from CLAUDE_CODE_SHELL.
+#   - It only honors a CLAUDE_CODE_SHELL whose basename is a known shell
+#     (bash/zsh/fish); anything else (e.g. "keelgate-shell") silently falls back to
+#     /bin/bash. Verified empirically — see keelgate-shell's package doc.
+#   - So keelgate-shell (the sandbox-routing Bash proxy) is exposed under a "bash"
+#     basename via the symlink created below, and CLAUDE_CODE_SHELL points at it.
+# keelgate-shell routes `-c` commands to the sandbox container's gRPC exec server and refuses
+# them when the run has no sandbox.
+ENV SHELL=/opt/keelgate/shell/bash
+ENV CLAUDE_CODE_SHELL=/opt/keelgate/shell/bash
+# Managed settings outrank the project settings an agent can write in its workspace.
+# They pin the shell to keelgate-shell, turn off every hook, skill hooks included, and
+# refuse every plugin marketplace.
+COPY cmd/session-manager/agent-clis/claude-managed-settings.json /etc/claude-code/managed-settings.json
+
+# keelgate-session-runner lets a run execute only its harness binary, keelgate-shell,
+# keelgate-runtime-mcp, their ELF interpreter, ripgrep for OpenCode, codex for codex-acp
+# and claude for claude-agent-acp.
+COPY --from=agent-clis /out/claude /out/opencode /usr/local/bin/
+RUN claude --version && opencode --version
+
+# Codex, its managed requirements and its model catalog. The catalog is the one
+# codex ships, minus each model's tool_mode. Every entry with tool_mode
+# code_mode_only, including gpt-5.6 and gpt-6, asks for code mode only, which
+# needs the codex-code-mode-host binary that Landlock does not let codex-acp
+# run. Without tool_mode every model gets the direct tools.
+COPY --from=codex /out/codex /usr/local/bin/codex
+COPY --from=codex /out/models.json /etc/codex/models.json
+COPY cmd/session-manager/agent-clis/codex-requirements.toml /etc/codex/requirements.toml
+RUN codex --version
+
+COPY --from=codex-acp /codex-acp /usr/local/bin/codex-acp
+COPY --from=claude-agent-acp /claude-agent-acp /usr/local/bin/claude-agent-acp
+
+# Non-root user: Claude Code refuses bypass permissions mode as root.
+RUN addgroup -S keelgate && adduser -S keelgate -G keelgate
+
+COPY --from=builder /configs/ ./
+COPY --from=builder /keelgate ./keelgate
+COPY --from=builder /keelgate-shell /usr/local/bin/keelgate-shell
+# Expose keelgate-shell under a "bash" basename so Claude Code's CLAUDE_CODE_SHELL accepts it
+# (it rejects non-shell basenames and falls back to /bin/bash). Dedicated dir, NOT on PATH,
+# so the real /bin/bash is unaffected for every other consumer in the image.
+RUN mkdir -p /opt/keelgate/shell && ln -sf /usr/local/bin/keelgate-shell /opt/keelgate/shell/bash
+# Codex resolves its shell from the running user's passwd entry, not $SHELL, and
+# classifies it by basename. Pointing keelgate's login shell at the proxy is what
+# routes its tool commands into the sandbox. Codex reads passwd before PATH, so
+# /bin/bash is unaffected for everything else, and a model naming /bin/bash is
+# re-resolved back through here. The grep fails the build if the sed missed.
+RUN sed -i 's#^keelgate:\(.*\):/sbin/nologin$#keelgate:\1:/opt/keelgate/shell/bash#' /etc/passwd && \
+    getent passwd keelgate | grep -q ':/opt/keelgate/shell/bash$'
+COPY --from=builder /keelgate-runtime-mcp /usr/local/bin/keelgate-runtime-mcp
+COPY --from=builder /keelgate-session-runner /usr/local/bin/keelgate-session-runner
+
+# Workspaces directory (matches config/base.yaml workspaces.basePath)
+RUN mkdir -p /workspaces && chown keelgate:keelgate /workspaces /app
+
+USER keelgate
+
+EXPOSE 8090
+
+ENTRYPOINT ["/sbin/tini", "--"]
+CMD ["./keelgate"]

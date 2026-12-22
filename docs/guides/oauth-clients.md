@@ -1,0 +1,47 @@
+# OAuth clients
+
+keelgate exposes an OAuth authorization server. A hosted application can send its users to keelgate to sign in and receive a token to act on their behalf against keelgate's APIs. An `OAuthClient` pre-registers that application: its client ID and the exact redirect URIs keelgate will return users to.
+
+Every client is public and uses PKCE. A platform owner registers an `OAuthClient` in a file. The app does not register itself at run time. Unlike dynamically-registered clients, it may declare non-loopback HTTPS redirect URIs.
+
+The following guide assumes keelgate is already installed. See [Deploying keelgate](deployment.md) for the install.
+
+## Configure an OAuth client
+
+Declare an `OAuthClient` in the [declared directory](declarative-resources.md#where-the-files-live):
+
+```yaml
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: OAuthClient
+metadata:
+  name: example-app
+spec:
+  clientId: example-app
+  clientName: Example App
+  redirectUris:
+    - https://app.example.com/auth/callback
+    # Loopback redirect for local development (RFC 8252 exact-match exception).
+    - http://localhost:3000/auth/callback
+```
+
+- `clientId`: the identifier the app presents at the authorize and token endpoints. It must be unique across the whole authorization server, since the identity service resolves clients by client ID alone, not per tenant.
+- `clientName`: the display name shown on the consent screen. Optional.
+- `redirectUris`: the exact permitted redirect URIs. The authorize endpoint requires an exact string match, with no prefix or wildcard, which is what makes non-loopback URIs safe. At least one is required. A URI uses `https`, or `http` on `localhost`, `127.0.0.1` or `::1`.
+
+## Apply it
+
+```powershell
+docker compose run --rm config apply /etc/keelgate/declared
+```
+
+The identity service picks the client up without a restart. A client that is not accepted gets a line with the reason:
+
+```
+Refused OAuthClient example/example-app: redirect URI "http://app.example.com/callback" must be https, or http on a loopback host
+```
+
+Two clients with one `clientId` do not load, even in different tenants.
+
+To remove a client, delete its file and apply again.
+
+See [identity](../architecture/identity.md) for keelgate's identity and token model.

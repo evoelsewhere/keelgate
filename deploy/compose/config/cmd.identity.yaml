@@ -1,0 +1,11 @@
+# Template for the Compose bundle (docs/adr/2026-12-15-docker-runtime.md, Decision 7).
+# The module name is the file name: cmd.identity.yaml loads as module "cmd/identity".
+# Service URLs are Compose service names on the keelgate-control network.
+# The render-config service substitutes ${KEELGATE_HOST}, ${KEELGATE_IMAGE_PREFIX}, ${KEELGATE_TAG} and
+# ${KEELGATE_HOST_MEMORY_BUDGET} into a volume that every service mounts at /etc/keelgate/config.
+publicHosts: ["${KEELGATE_HOST}", "api.${KEELGATE_HOST}"]
+policyServiceURL: http://policy-service:8083
+metrics:
+  port: 9464
+# The instance registry the egress gateway's questions about an instance are checked against.
+agentsURL: http://agents:8080

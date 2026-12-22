@@ -1,0 +1,31 @@
+app:
+  version: "0.1.0"
+
+server:
+  # Webhook ingestion, the trigger management API, and health.
+  port: 8097
+  # Must stay /api/v1: the inbound webhook path is basePath + /webhooks/, and
+  # every registered source posts to that address. The api VirtualService
+  # routes /api/v1/webhooks/ here; changing this breaks existing senders.
+  basePath: /api/v1
+  shutdownTimeoutSecs: 30
+
+# The Compose bundle renders the identity, agents, inference gateway, keelgate-events,
+# egress gateway and policy service URLs, and the console URL.
+policy:
+  # Short: a trigger's run grant is created moments before its first delivery,
+  # so a long poll interval shows up as a spurious first-fire denial.
+  bundlePollIntervalSecs: 3
+
+observability:
+  serviceName: keelgate-triggers
+
+metrics:
+  port: 9464
+  shutdownTimeoutSecs: 5
+
+registry:
+  # The tenants registry `keelgate apply` writes.
+  tenantsPath: /etc/keelgate/tenants.yaml
+  # The integrations `keelgate apply` writes.
+  integrationRegistryPath: /var/run/keelgate/integrations/integrations.json

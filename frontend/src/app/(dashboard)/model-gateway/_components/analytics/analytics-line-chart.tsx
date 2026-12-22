@@ -1,0 +1,159 @@
+'use client';
+
+/**
+ * @tier 3 — model-gateway-scoped. A titled card holding a multi-series line chart over time, in the
+ * DESIGN.md chart style: hairline gridlines, 11px muted axis labels, the first series in the accent,
+ * the next three in greys told apart by dash and marker, and a legend that draws each series' own
+ * swatch. The caller chooses the series and the number formats.
+ * @promote-to-tier-2 if: a second feature area draws line charts over time.
+ */
+import { useMemo } from 'react';
+import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from 'recharts';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  ChartContainer,
+  ChartTooltipContent,
+  Stack,
+  type ChartConfig,
+} from '@keelgate/hades';
+import { useIsDesktop } from '@keelgate/components';
+import { ChartMarkerShape } from './chart-marker';
+import { fmtPeriodTick } from './chart-format';
+import type { ChartSeriesStyle } from './chart-series';
+import { SeriesLegend } from './series-legend';
+
+export interface LineChartSeries {
+  /** The key of the value in each data row. */
+  key: string;
+  label: string;
+  style: ChartSeriesStyle;
+}
+
+export type LineChartRow = { period: string } & Record<string, string | number>;
+
+export interface AnalyticsLineChartProps {
+  title: string;
+  description: string;
+  data: ReadonlyArray<{ period: string }>;
+  series: LineChartSeries[];
+  /** A value in the tooltip. */
+  formatValue: (value: number) => string;
+  /** A tick on the value axis; defaults to `formatValue`. */
+  formatAxis?: (value: number) => string;
+  /** Width reserved for the value axis labels, in px. */
+  axisWidth?: number;
+  /** Controls for this chart, beside the title (under it on a narrow screen). */
+  actions?: React.ReactNode;
+}
+
+/** Below this many points a marker on each point reads cleanly; above it the line alone does. */
+const MARKER_MAX_POINTS = 14;
+
+const DESKTOP_HEIGHT = 280;
+const NARROW_HEIGHT = 220;
+
+export function AnalyticsLineChart({
+  title,
+  description,
+  data,
+  series,
+  formatValue,
+  formatAxis = formatValue,
+  axisWidth = 48,
+  actions,
+}: AnalyticsLineChartProps) {
+  const isDesktop = useIsDesktop();
+  const showMarkers = data.length <= MARKER_MAX_POINTS;
+
+  const config = useMemo<ChartConfig>(
+    () => Object.fromEntries(series.map((s) => [s.key, { label: s.label, color: s.style.color }])),
+    [series],
+  );
+  const legend = useMemo(
+    () => series.map((s) => ({ key: s.key, label: s.label, style: s.style })),
+    [series],
+  );
+
+  return (
+    <Card column>
+      <CardHeader compact>
+        <Stack
+          direction={{ base: 'vertical', md: 'horizontal' }}
+          align="start"
+          justify="between"
+          gap="snug"
+        >
+          <Stack gap="none" minWidth="none">
+            <CardTitle>{title}</CardTitle>
+            <CardDescription>{description}</CardDescription>
+          </Stack>
+          {actions}
+        </Stack>
+      </CardHeader>
+      <CardContent>
+        <Stack gap="cozy" minWidth="none">
+          <ChartContainer
+            config={config}
+            height={isDesktop ? DESKTOP_HEIGHT : NARROW_HEIGHT}
+            role="img"
+            aria-label={`${title}: ${series.map((s) => s.label).join(', ')}`}
+          >
+            <LineChart data={data} margin={{ top: 4, right: 12, bottom: 0, left: 0 }}>
+              <CartesianGrid stroke="var(--color-border-subtle)" vertical={false} />
+              <XAxis
+                dataKey="period"
+                tick={{ fill: 'var(--color-muted)', fontSize: 11 }}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={fmtPeriodTick}
+                minTickGap={isDesktop ? 32 : 24}
+              />
+              <YAxis
+                tick={{ fill: 'var(--color-muted)', fontSize: 11 }}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(n) => formatAxis(Number(n))}
+                width={axisWidth}
+              />
+              <Tooltip
+                cursor={{ stroke: 'var(--color-border)', strokeWidth: 1 }}
+                content={<ChartTooltipContent formatter={(v) => formatValue(Number(v))} />}
+              />
+              {series.map((s) => (
+                <Line
+                  key={s.key}
+                  type="monotone"
+                  dataKey={s.key}
+                  stroke={s.style.color}
+                  strokeWidth={s.style.strokeWidth}
+                  strokeDasharray={s.style.dash}
+                  dot={
+                    showMarkers
+                      ? (p: { cx?: number; cy?: number; index?: number }) => (
+                          <ChartMarkerShape
+                            key={`${s.key}-${p.index ?? 0}`}
+                            marker={s.style.marker}
+                            cx={p.cx ?? 0}
+                            cy={p.cy ?? 0}
+                            r={3}
+                            color={s.style.color}
+                          />
+                        )
+                      : false
+                  }
+                  activeDot={{ r: 4, fill: s.style.color, stroke: 'var(--color-surface)' }}
+                  isAnimationActive={false}
+                />
+              ))}
+            </LineChart>
+          </ChartContainer>
+          {series.length > 1 && <SeriesLegend items={legend} />}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}

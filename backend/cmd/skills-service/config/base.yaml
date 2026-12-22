@@ -1,0 +1,47 @@
+app:
+  version: "0.1.0"
+
+server:
+  port: 8098
+  shutdownTimeoutSecs: 10
+
+observability:
+  serviceName: keelgate-skills-service
+
+metrics:
+  port: 9464
+  shutdownTimeoutSecs: 5
+
+identity:
+  internalURL: "http://identity:8080"
+
+policy:
+  bundleEndpoint: "http://policy-service:8083/api/v1/policy/bundles"
+  bundlePollIntervalSecs: 30
+  policyServiceURL: "http://policy-service:8083"
+  registerRoutes: true
+
+marketplace:
+  sourcesPath: /etc/keelgate/skill-marketplaces/marketplaces.json
+  keysDir: /etc/keelgate/skill-marketplace-secrets
+  checkIntervalSecs: 600 # 10 minutes
+  failureTTLSecs: 60
+  # A crawl skips, and logs, skills and files over these limits. Zero is no
+  # cap.
+  limits:
+    skillsPerMarketplace: 500
+    filesPerSkill: 500
+    bytesPerFile: 131072 # 128 KiB
+    skillMdBytesPerMarketplace: 8388608 # 8 MiB
+    archiveBytes: 268435456 # 256 MiB
+    fallbackReads: 500
+    bytesPerTenant: 536870912 # 512 MiB
+
+skills:
+  # A skill that would take a run's skills past it is not delivered, as too_large.
+  runSkillBytes: 8388608 # 8 MiB
+  # Run resolutions served at once, the rest waiting in order. Each holds up to a few times runSkillBytes in memory.
+  runResolutions: 2
+
+github:
+  apiBaseURL: https://api.github.com

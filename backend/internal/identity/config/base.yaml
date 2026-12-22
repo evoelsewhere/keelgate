@@ -1,0 +1,31 @@
+token:
+  # Access token lifetime.
+  accessTokenTtlMinutes: 15
+  # Human refresh token lifetime.
+  refreshTokenTtlDays: 7
+  # Default PAT lifetime when the caller does not specify expires_in_days.
+  patDefaultTtlDays: 90
+  # Maximum PAT lifetime a caller may request.
+  patMaxTtlDays: 365
+  # JWT aud claim.
+  audience: keelgate-platform
+  # Delegation token lifetime (delegated-agent-identity ADR, Decision 3). A
+  # short backstop, not the revocation mechanism: retrieval re-signs from the
+  # live issuance record.
+  delegationTokenTtlMinutes: 60
+
+# The files `keelgate apply` writes: the tenant registry, OIDC client secrets,
+# pre-registered OAuth clients, integration registry and integration secrets.
+# The Compose bundle renders their paths.
+registry:
+  tenantsPath: /etc/keelgate/tenants.yaml
+  clientSecretsPath: /etc/keelgate/tenant-secrets/client-secrets.yaml
+  oauthClientsPath: /etc/keelgate/oauth-clients/oauth-clients.json
+  integrationsPath: /etc/keelgate/integrations/integrations.json
+  integrationSecretsPath: /etc/keelgate/integration-secrets
+  # Digests of the component credentials, written by the setup step.
+  componentCredentialsPath: /run/secrets/component_credentials
+
+# Account linking. The Compose bundle renders the console's callback route.
+integrationLinks:
+  callbackURL: ""

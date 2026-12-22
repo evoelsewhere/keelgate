@@ -1,0 +1,16 @@
+{
+  "name": "keelgate-diagrams",
+  "private": true,
+  "type": "module",
+  "description": "Diagram-design HTML -> SVG export pipeline for architecture diagrams",
+  "scripts": {
+    "export": "node export.mjs",
+    "check": "node check.mjs"
+  },
+  "dependencies": {
+    "@fontsource/geist-mono": "^5.3.1",
+    "@fontsource/geist-sans": "^5.3.1",
+    "@playwright/test": "^1.62.1",
+    "opentype.js": "^2.0.2"
+  }
+}

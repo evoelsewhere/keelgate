@@ -1,0 +1,50 @@
+app:
+  version: "0.1.0"
+
+server:
+  # CONNECT port, the HTTPS_PROXY of every agent. Credential-broker pipeline only.
+  httpPort: 8085
+  # Admin/read HTTP port. Plain HTTP, serving health, GET /api/v1/connections and
+  # the mint endpoint. Control network only.
+  adminHTTPPort: 8086
+  # Admin-API base path. Controller routes are registered RELATIVE to this
+  # (e.g. "/connections"), so the absolute path is "/api/v1/connections",
+  # matching ReadRoutes() and the keelgate admin-API convention (cf. identity).
+  basePath: "/api/v1"
+  shutdownTimeoutSecs: 30
+
+# The Compose bundle renders the identity, agents, events and policy service URLs.
+policy:
+  bundlePollIntervalSecs: 30
+
+# Host mode: the one enforcement proxy of a host (docs/adr/2026-12-15-docker-runtime.md, Decision 2).
+host:
+  # Written by keelgate-agents when it creates a tenant network. The proxy denies
+  # every connection whose source and listener address are not on one tenant's subnet.
+  tenantNetworksPath: /var/run/keelgate/tenant-networks/tenant-networks.json
+  # How long a registry answer is trusted when no bind or remove event arrives.
+  instanceMaxAgeSecs: 30
+  # The platform services agents call. keelgate-agents attaches the proxy to each tenant
+  # network with these aliases, so the base URLs agents receive keep their host names. Each
+  # upstream is the service's address on the control network, under a name that is NOT the
+  # alias: on a tenant network the alias resolves to the proxy itself.
+  routes:
+    - {alias: identity, port: 8080, upstream: "http://identity.control:8080"}
+    - {alias: inference-gateway, port: 8081, upstream: "http://inference-gateway.control:8081"}
+    - {alias: tool-gateway, port: 8096, upstream: "http://tool-gateway.control:8096"}
+    - {alias: skills-service, port: 8098, upstream: "http://skills-service.control:8098", paths: [/internal/v1/blobs]}
+    - {alias: keelgate-events, port: 8099, upstream: "http://keelgate-events.control:8099"}
+    # The session-managers' callbacks, and nothing else of the agents API. Each route needs its own port, and identity holds 8080.
+    - {alias: keelgate-agents, port: 8091, upstream: "http://keelgate-agents.control:8080", paths: [/internal/runs]}
+
+secrets:
+  tenantCARoot: "/var/run/keelgate/tenant-ca"
+  connectionSecretRoot: "/var/run/keelgate/connection-secrets"
+  connectionRegistryPath: "/var/run/keelgate/connections/connections.json"
+
+observability:
+  serviceName: "egress-gateway"
+
+metrics:
+  port: 9464
+  shutdownTimeoutSecs: 5

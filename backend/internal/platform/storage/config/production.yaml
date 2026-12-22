@@ -1,0 +1,33 @@
+# Production environment storage configuration
+
+postgres:
+  port: 5432
+  sslMode: require  # SECURITY: Always require TLS in production
+
+  # Per pool. Budget for every service and its dedicated listeners. An install tunes
+  # these in the rendered internal/platform/storage config file.
+  maxConnections: 25
+  minConnections: 1
+  maxConnLifetimeMinutes: 60
+  maxConnIdleTimeMinutes: 5
+  healthCheckPeriodSeconds: 60
+  connectTimeoutSeconds: 5
+  captureQueryText: false  # SECURITY: Disable SQL capture (prevents PII/schema exposure)
+
+redis:
+  port: 6379
+  db: 0
+
+  # Retry and timeout configuration
+  maxRetries: 3
+  dialTimeoutSeconds: 5
+  readTimeoutSeconds: 3
+  writeTimeoutSeconds: 3
+
+  # Connection pool — tuned for production workloads
+  poolSize: 20
+  minIdleConns: 5
+  connMaxIdleTimeMinutes: 30
+
+  # The rendered config file turns this off for a Redis without TLS.
+  tlsEnabled: true

@@ -1,0 +1,32 @@
+# Inference Gateway build-time defaults. The Compose bundle renders the
+# service URLs.
+
+app:
+  version: "0.1.0"
+
+server:
+  port: 8081
+  basePath: /v1
+  shutdownTimeoutSecs: 10
+
+observability:
+  serviceName: keelgate-inference-gateway
+
+metrics:
+  port: 9464
+  shutdownTimeoutSecs: 5
+
+pricing:
+  # How often the pricing cache refreshes (seconds). 3600 = 1 hour.
+  refreshIntervalSecs: 3600
+  # How often the pricing sync worker fetches upstream prices (seconds). 86400 = 24 hours.
+  syncIntervalSecs: 86400
+  # Upstream URL for LiteLLM's community-maintained pricing JSON.
+  sourceURL: "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
+
+policy:
+  bundlePollIntervalSecs: 30
+
+catalog:
+  # Virtual model writes through the API. Set it to false to accept only declared models.
+  apiAuthoring: true

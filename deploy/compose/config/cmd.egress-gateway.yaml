@@ -1,0 +1,22 @@
+# Template for the Compose bundle (docs/adr/2026-12-15-docker-runtime.md, Decision 7).
+# The module name is the file name: cmd.egress-gateway.yaml loads as module "cmd/egress-gateway".
+# Service URLs are Compose service names on the keelgate-control network.
+# The render-config service substitutes ${KEELGATE_HOST}, ${KEELGATE_IMAGE_PREFIX}, ${KEELGATE_TAG} and
+# ${KEELGATE_HOST_MEMORY_BUDGET} into a volume that every service mounts at /etc/keelgate/config.
+metrics:
+  port: 9464
+identity:
+  internalURL: http://identity:8080
+agents:
+  internalURL: http://agents:8080
+# The proxy decides every request itself: it loads each tenant's policy bundle from policyServiceInternalURL and
+# evaluates it in-process, and polls the registry change feed on Redis (the storage module). bundleEndpoint serves the
+# broker's own connection checks. The platform routes (identity, inference-gateway, tool-gateway, skills-service, keelgate-events and keelgate-agents,
+# each dialed as <alias>.control on the control network) and the tenant network table keep their defaults.
+policy:
+  bundleEndpoint: http://policy-service:8083/api/v1/policy/bundles
+  policyServiceInternalURL: http://policy-service:8083
+# Written by `keelgate apply` into the registry volume.
+secrets:
+  connectionRegistryPath: /etc/keelgate/registry/connections/connections.json
+  connectionSecretRoot: /etc/keelgate/registry/connection-secrets

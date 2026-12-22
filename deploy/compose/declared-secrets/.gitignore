@@ -1,0 +1,3 @@
+# Secret values for `keelgate apply`. Never commit them.
+*
+!.gitignore

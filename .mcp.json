@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "keelgate": {
+      "url": "https://api.local.keelgate.evoelsewhere.asia/v1/mcp/keelgate",
+      "type": "streamable-http"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: github-example-org
+  labels:
+    keelgate.evoelsewhere.asia/trigger-source: "true"
+stringData:
+  webhook-secret: test-only-webhook-secret
+  private-key.pem: test-only-private-key
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Integration
+metadata:
+  name: github-example-org
+spec:
+  provider: github
+  github:
+    appId: "1"
+    installationId: 1
+    owner: example-org
+    privateKeyRef: {name: github-example-org, key: private-key.pem}
+    webhookSecretRef: {name: github-example-org, key: webhook-secret}
+  tools:
+    enabled: false
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: review-pr
+spec:
+  kind: webhook
+  integration: github-example-org
+  eventType: pull_request
+  match:
+    action: [opened]
+  agent: reviewer
+  promptTemplate: "Review {{ pull_request.html_url }}"
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: weekly
+spec:
+  kind: scheduled
+  agent: reviewer
+  schedule:
+    cronExpression: "0 9 * * 1"
+  promptTemplate: "Summarise last week."
+  enabled: false

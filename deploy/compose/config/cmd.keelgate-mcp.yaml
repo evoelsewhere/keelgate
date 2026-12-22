@@ -1,0 +1,15 @@
+# Template for the Compose bundle (docs/adr/2026-12-15-docker-runtime.md, Decision 7).
+# The module name is the file name: cmd.keelgate-mcp.yaml loads as module "cmd/keelgate-mcp".
+# Service URLs are Compose service names on the keelgate-control network.
+# The render-config service substitutes ${KEELGATE_HOST}, ${KEELGATE_IMAGE_PREFIX}, ${KEELGATE_TAG} and
+# ${KEELGATE_HOST_MEMORY_BUDGET} into a volume that every service mounts at /etc/keelgate/config.
+metrics:
+  port: 9464
+backends:
+  agents: http://agents:8080
+  policy: http://policy-service:8083
+  inference: http://inference-gateway:8081
+  identity: http://identity:8080
+  triggers: http://triggers:8097
+  toolGateway: http://tool-gateway:8096
+  events: http://events:8099

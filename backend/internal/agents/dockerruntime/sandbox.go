@@ -1,0 +1,407 @@
+package dockerruntime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+)
+
+// Labels a sandbox container carries, besides the driver's own.
+const (
+	LabelEnvironment   = "keelgate.environment"
+	LabelEnvironmentID = "keelgate.environment-id"
+	// LabelHost is the id of the session-manager container whose workspace volume the sandbox shares.
+	LabelHost = "keelgate.host"
+)
+
+// Sandbox errors.
+var (
+	// ErrSandboxUnusable reports a sandbox container that exists but cannot serve its run.
+	ErrSandboxUnusable = errors.New("sandbox container unusable")
+	// ErrEnvironmentMismatch reports a live sandbox built for another environment than the one asked for.
+	ErrEnvironmentMismatch = errors.New("sandbox runs another environment")
+	// ErrHostMismatch refuses a sandbox request whose session-manager belongs to another tenant or does not exist.
+	ErrHostMismatch = errors.New("the run's session-manager is not an instance of the tenant")
+)
+
+// OutOfMemoryError reports a sandbox replaced because its sandbox-exec ran out of memory at a limit the
+// replacement does not raise. The replacement is running.
+type OutOfMemoryError struct{ Limit int64 }
+
+func (e *OutOfMemoryError) Error() string {
+	return fmt.Sprintf("the sandbox ran out of memory at its %d MiB limit and was restarted", e.Limit>>20)
+}
+
+// MountSource names the volume a sandbox mount reads from. The driver resolves it to a named volume.
+type MountSource string
+
+// Mount sources of a sandbox.
+const (
+	// SourceWorkspace is the workspace volume of the session-manager that hosts the run. The mount's subpath scopes it
+	// to the run's own directories, so a sandbox never sees a sibling run.
+	SourceWorkspace MountSource = "workspace"
+	// SourceLocal is the sandbox's own volume, `kg-sbx-<run>`.
+	SourceLocal MountSource = "local"
+	// SourceTenantCA is the named volume that holds the tenant CA root, which the sandbox reads.
+	SourceTenantCA MountSource = "tenant-ca"
+	// SourceTmpfs is a tmpfs with no volume behind it.
+	SourceTmpfs MountSource = "tmpfs"
+)
+
+// SandboxMount is one mount of the sandbox container.
+type SandboxMount struct {
+	Source    MountSource
+	Subpath   string
+	Target    string
+	ReadOnly  bool
+	TmpfsSize int64
+}
+
+// SandboxRequest is one sandbox container to provision for a run.
+type SandboxRequest struct {
+	TenantID      string
+	AgentTypeSlug string
+	RunID         string
+	// HostInstance is the id of the session-manager container the run lives on.
+	HostInstance string
+	// AgentTypeID is the agent type the run belongs to, which the registry records for the sandbox.
+	AgentTypeID   string
+	EnvironmentID string
+	Environment   string
+	Image         string
+	Command       []string
+	Env           []string
+	Mounts        []SandboxMount
+	// EnsureDirs lists the directories that must exist in a volume before a mount takes a subpath of it.
+	EnsureDirs map[MountSource][]string
+	Memory     int64
+	// Disk limits the run's sandbox volume in bytes, where the engine can limit a volume. Zero is no limit.
+	Disk      int64
+	NanoCPUs  int64
+	PidsLimit int64
+	User      string
+	Port      int
+	// TokenEnv names the environment variable that carries the run's exec token.
+	TokenEnv string
+	// TenantCAVolume names the volume SourceTenantCA reads. Empty drops such mounts.
+	TenantCAVolume string
+	// DirsImage creates EnsureDirs in a throwaway container. Empty uses Image.
+	DirsImage string
+}
+
+// SandboxResult is a ready sandbox.
+type SandboxResult struct {
+	// Addr is where sandbox-exec listens, "ip:port".
+	Endpoint  string
+	ExecToken string
+	// Created reports that this call started the container. A reused live container leaves it false.
+	Created bool
+	ID      string
+}
+
+// ProvisionSandbox creates the run's sandbox on the tenant network and waits until sandbox-exec serves. A live
+// sandbox of the run is reused, a dead one is replaced, and one that ran out of memory is replaced and reported.
+func (d *Driver) ProvisionSandbox(ctx context.Context, req SandboxRequest) (SandboxResult, error) {
+	ctx, span := tracer.Start(observability.WithRun(observability.WithTenant(ctx, req.TenantID), req.RunID), "dockerruntime.Driver.ProvisionSandbox")
+	defer span.End()
+
+	res, err := d.provisionSandbox(ctx, req)
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanSandbox)
+	}
+	return res, err
+}
+
+func (d *Driver) provisionSandbox(ctx context.Context, req SandboxRequest) (SandboxResult, error) {
+	host, err := d.reg.Get(ctx, req.HostInstance)
+	if err != nil || host.TenantID != req.TenantID {
+		return SandboxResult{}, fmt.Errorf("%w: %s", ErrHostMismatch, req.HostInstance)
+	}
+	hostInfo, err := d.engine.InspectContainer(ctx, req.HostInstance)
+	if err != nil {
+		return SandboxResult{}, fmt.Errorf("inspect the run's session-manager %s: %w", req.HostInstance, err)
+	}
+	name := SandboxContainerName(req.RunID)
+
+	var oom *OutOfMemoryError
+	existing, err := d.engine.InspectContainer(ctx, name)
+	switch {
+	case errors.Is(err, ErrNotFound):
+	case err != nil:
+		return SandboxResult{}, fmt.Errorf("inspect sandbox %s: %w", name, err)
+	case sandboxLive(existing):
+		return d.reuseSandbox(ctx, req, existing)
+	default:
+		// A dead sandbox is replaced. The same size would run out of memory again, so the caller is told.
+		if existing.OOMKilled && existing.Memory > 0 && req.Memory <= existing.Memory {
+			oom = &OutOfMemoryError{Limit: existing.Memory}
+		}
+		if err = d.removeSandbox(ctx, req.TenantID, req.RunID, existing); err != nil {
+			return SandboxResult{}, err
+		}
+	}
+
+	res, err := d.launchSandbox(ctx, req, hostInfo)
+	if err != nil {
+		return SandboxResult{}, err
+	}
+	if oom != nil {
+		return res, oom
+	}
+	return res, nil
+}
+
+// launchSandbox creates the run's sandbox beside its session-manager and waits for it to serve.
+func (d *Driver) launchSandbox(ctx context.Context, req SandboxRequest, hostInfo ContainerInfo) (SandboxResult, error) {
+	if err := d.prepareDirs(ctx, req, hostInfo.Name); err != nil {
+		return SandboxResult{}, err
+	}
+	spec := d.sandboxSpec(req, hostInfo.Name)
+	rec, err := d.launch(ctx, launchPlan{
+		kind: KindSandbox, tenantID: req.TenantID, agentTypeID: req.AgentTypeID, runID: req.RunID, spec: spec,
+		volumes: []string{SandboxVolume(req.RunID)}, volumeSize: req.Disk, volumeLabel: map[string]string{LabelManaged: "true", LabelTenant: req.TenantID, LabelRun: req.RunID},
+		port: req.Port,
+	})
+	if err != nil {
+		return SandboxResult{}, err
+	}
+	d.logger.Info(ctx, "sandbox container created, waiting for ready",
+		logging.Field{Key: "run_id", Value: req.RunID}, logging.Field{Key: "instance", Value: rec.ID})
+	if err = d.waitReady(ctx, rec, req.Port, d.cfg.sandboxReadyWait()); err != nil {
+		return SandboxResult{}, fmt.Errorf("wait for sandbox ready (run %s): %w", req.RunID, err)
+	}
+	if err = d.reg.SetState(ctx, rec.ID, StateReady); err != nil {
+		return SandboxResult{}, fmt.Errorf("mark sandbox ready: %w", err)
+	}
+	live, err := d.engine.InspectContainer(ctx, rec.ID)
+	if err != nil {
+		return SandboxResult{}, fmt.Errorf("inspect sandbox %s: %w", rec.ID, err)
+	}
+	return d.sandboxResult(live, req, true)
+}
+
+// reuseSandbox returns a live sandbox of the run after it checks its environment and waits for it to serve.
+func (d *Driver) reuseSandbox(ctx context.Context, req SandboxRequest, existing ContainerInfo) (SandboxResult, error) {
+	if existing.Labels[LabelEnvironmentID] != req.EnvironmentID {
+		return SandboxResult{}, fmt.Errorf("%w", ErrEnvironmentMismatch)
+	}
+	rec := Record{ID: existing.ID, TenantID: req.TenantID, Kind: KindSandbox, RunID: req.RunID}
+	if a, ok := existing.Addrs[d.NetworkName(req.TenantID)]; ok {
+		rec.Addr = a
+	}
+	if err := d.waitReady(ctx, rec, req.Port, d.cfg.sandboxReadyWait()); err != nil {
+		return SandboxResult{}, fmt.Errorf("wait for sandbox ready (run %s): %w", req.RunID, err)
+	}
+	return d.sandboxResult(existing, req, false)
+}
+
+// sandboxLive reports a sandbox container that runs.
+func sandboxLive(info ContainerInfo) bool {
+	return info.Running && !stopped(info) && info.Status != "removing"
+}
+
+// sandboxResult builds the endpoint and the exec token from the container. The token is read off the container,
+// not the request: a reused container holds the token it was created with.
+func (d *Driver) sandboxResult(info ContainerInfo, req SandboxRequest, created bool) (SandboxResult, error) {
+	addr, ok := info.Addrs[d.NetworkName(req.TenantID)]
+	if !ok {
+		return SandboxResult{}, fmt.Errorf("%w: sandbox %s has no address yet", ErrSandboxUnusable, info.ID)
+	}
+	token := envValue(info.Env, req.TokenEnv)
+	if token == "" {
+		return SandboxResult{}, fmt.Errorf("%w: sandbox %s carries no %s", ErrSandboxUnusable, info.ID, req.TokenEnv)
+	}
+	return SandboxResult{Endpoint: fmt.Sprintf("%s:%d", addr, req.Port), ExecToken: token, Created: created, ID: info.ID}, nil
+}
+
+// envValue returns the value of name in a KEY=value list.
+func envValue(env []string, name string) string {
+	for _, e := range env {
+		if v, ok := strings.CutPrefix(e, name+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// sandboxSpec is the hardened sandbox container: non-root, default seccomp, no-new-privileges, every capability
+// dropped, which includes NET_RAW and NET_ADMIN, so the container can neither forge a source address nor rewrite
+// its interface, and a read-only root with scratch tmpfs mounts for the tools that ignore HOME and TMPDIR.
+func (d *Driver) sandboxSpec(req SandboxRequest, hostName string) ContainerSpec {
+	var mounts []Mount
+	for _, m := range req.Mounts {
+		out := Mount{Target: m.Target, Subpath: m.Subpath, ReadOnly: m.ReadOnly}
+		switch m.Source {
+		case SourceWorkspace:
+			out.Volume = workspaceVolume(hostName)
+		case SourceLocal:
+			out.Volume = SandboxVolume(req.RunID)
+		case SourceTenantCA:
+			if req.TenantCAVolume == "" {
+				continue
+			}
+			out.Volume = req.TenantCAVolume
+		case SourceTmpfs:
+			out.Tmpfs, out.TmpfsSize, out.TmpfsMode = true, m.TmpfsSize, 0o1777
+		}
+		mounts = append(mounts, out)
+	}
+	return ContainerSpec{
+		Name: SandboxContainerName(req.RunID), Image: req.Image, Command: req.Command, Env: req.Env, User: req.User,
+		Labels: map[string]string{
+			LabelAgent: req.AgentTypeSlug, LabelEnvironment: req.Environment,
+			LabelEnvironmentID: req.EnvironmentID, LabelHost: req.HostInstance,
+		},
+		Mounts: mounts, Memory: req.Memory, MemoryReservation: req.Memory, NanoCPUs: req.NanoCPUs, PidsLimit: req.PidsLimit,
+		ReadOnlyRootfs: true, CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"}, Init: true,
+		StopTimeout: 10 * time.Second,
+	}
+}
+
+// dirsRoot is where prepareDirs mounts a volume. The platform images hold this directory, owned by the unprivileged user,
+// and the engine gives a new volume the owner of the directory it is mounted over. Elsewhere the volume would belong to root.
+const dirsRoot = "/workspaces"
+
+// prepareDirs creates the directories a subpath mount needs. The engine refuses a subpath that does not exist, and
+// the session-manager creates only the run's workspace, so a throwaway container creates the rest.
+func (d *Driver) prepareDirs(ctx context.Context, req SandboxRequest, hostName string) error {
+	image := req.DirsImage
+	if image == "" {
+		image = req.Image
+	}
+	if err := d.engine.EnsureImage(ctx, image); err != nil {
+		return fmt.Errorf("image %s: %w", image, err)
+	}
+	for _, source := range []MountSource{SourceWorkspace, SourceLocal} {
+		dirs := req.EnsureDirs[source]
+		if len(dirs) == 0 {
+			continue
+		}
+		volume := workspaceVolume(hostName)
+		if source == SourceLocal {
+			volume = SandboxVolume(req.RunID)
+			if err := d.ensureVolume(ctx, volume, map[string]string{LabelManaged: "true", LabelTenant: req.TenantID, LabelRun: req.RunID}, req.Disk); err != nil {
+				return fmt.Errorf("create volume %s: %w", volume, err)
+			}
+		}
+		script := "set -e; for d in \"$@\"; do mkdir -p \"$0/$d\"; done"
+		res, err := d.engine.RunOnce(ctx, ContainerSpec{
+			Name: "kg-dirs-" + req.RunID + "-" + string(source), Image: image, User: req.User,
+			Entrypoint: []string{"/bin/sh", "-c", script, dirsRoot}, Command: dirs,
+			Mounts:         []Mount{{Volume: volume, Target: dirsRoot}},
+			Memory:         64 << 20,
+			ReadOnlyRootfs: true, CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"},
+			Labels: map[string]string{LabelManaged: "true", LabelTenant: req.TenantID, LabelRun: req.RunID},
+			// The helper joins the tenant network's neighbor, none: it needs no network.
+			Remove: true,
+		})
+		if err != nil {
+			return fmt.Errorf("prepare %s directories: %w", source, err)
+		}
+		if res.ExitCode != 0 {
+			return fmt.Errorf("prepare %s directories: exit %d: %s", source, res.ExitCode, strings.TrimSpace(res.Output))
+		}
+	}
+	return nil
+}
+
+// removeSandbox removes a sandbox container with its row and its volume.
+func (d *Driver) removeSandbox(ctx context.Context, tenantID, runID string, info ContainerInfo) error {
+	recs, err := d.reg.List(ctx, tenantID)
+	if err != nil {
+		return fmt.Errorf("list instances: %w", err)
+	}
+	for _, r := range recs {
+		if r.Kind == KindSandbox && r.RunID == runID {
+			if stopErr := d.stopForRemoval(ctx, info); stopErr != nil {
+				return stopErr
+			}
+			d.removeWith(ctx, r, 10*time.Second)
+			return nil
+		}
+	}
+	// A container without a row: remove it directly.
+	if err = d.engine.RemoveContainer(ctx, info.ID); err != nil && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("remove sandbox %s: %w", info.ID, err)
+	}
+	d.dropVolumes(ctx, []string{SandboxVolume(runID)})
+	return nil
+}
+
+func (d *Driver) stopForRemoval(ctx context.Context, info ContainerInfo) error {
+	if !info.Running {
+		return nil
+	}
+	if err := d.engine.StopContainer(ctx, info.ID, 10*time.Second); err != nil && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("stop sandbox %s: %w", info.ID, err)
+	}
+	return nil
+}
+
+// sandboxContainer finds the run's sandbox container, or reports there is none.
+func (d *Driver) sandboxContainer(ctx context.Context, tenantID, runID string) (ContainerInfo, bool, error) {
+	infos, err := d.engine.ListContainers(ctx, map[string]string{LabelManaged: "true", LabelTenant: tenantID, LabelKind: string(KindSandbox), LabelRun: runID})
+	if err != nil {
+		return ContainerInfo{}, false, fmt.Errorf("list sandboxes: %w", err)
+	}
+	if len(infos) == 0 {
+		return ContainerInfo{}, false, nil
+	}
+	info, err := d.engine.InspectContainer(ctx, infos[0].ID)
+	if errors.Is(err, ErrNotFound) {
+		return ContainerInfo{}, false, nil
+	}
+	if err != nil {
+		return ContainerInfo{}, false, fmt.Errorf("inspect sandbox %s: %w", infos[0].ID, err)
+	}
+	return info, true, nil
+}
+
+// LookupSandbox returns the run's sandbox as its container describes it, and whether one exists. It creates nothing.
+// A container that exists but cannot be used is an error, not an absent sandbox: an absent sandbox tells keelgate-shell
+// that the run never had one.
+func (d *Driver) LookupSandbox(ctx context.Context, tenantID, runID, tokenEnv string, port int) (SandboxResult, bool, error) {
+	ctx, span := tracer.Start(observability.WithTenant(ctx, tenantID), "dockerruntime.Driver.LookupSandbox", trace.WithAttributes())
+	defer span.End()
+	info, found, err := d.sandboxContainer(ctx, tenantID, runID)
+	if err != nil || !found {
+		return SandboxResult{}, false, err
+	}
+	if !sandboxLive(info) {
+		return SandboxResult{}, false, fmt.Errorf("%w: sandbox %s is not running", ErrSandboxUnusable, info.ID)
+	}
+	res, err := d.sandboxResult(info, SandboxRequest{TenantID: tenantID, TokenEnv: tokenEnv, Port: port}, false)
+	if err != nil {
+		return SandboxResult{}, false, err
+	}
+	return res, true, nil
+}
+
+// SandboxEnvironment returns the environment id the run's live sandbox was built for.
+func (d *Driver) SandboxEnvironment(ctx context.Context, tenantID, runID string) (envID string, live bool, err error) {
+	info, found, err := d.sandboxContainer(ctx, tenantID, runID)
+	if err != nil || !found || !sandboxLive(info) {
+		return "", false, err
+	}
+	return info.Labels[LabelEnvironmentID], true, nil
+}
+
+// DeleteSandbox removes the run's sandbox, its row and its volume. It reports whether there was a sandbox.
+func (d *Driver) DeleteSandbox(ctx context.Context, tenantID, runID string) (bool, error) {
+	info, found, err := d.sandboxContainer(ctx, tenantID, runID)
+	if err != nil || !found {
+		return false, err
+	}
+	d.logger.Info(ctx, "deleting sandbox container", logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "instance", Value: info.ID})
+	if err = d.removeSandbox(ctx, tenantID, runID, info); err != nil {
+		return false, err
+	}
+	return true, nil
+}

@@ -1,0 +1,757 @@
+package agents
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+)
+
+const (
+	defaultStartBudget = 3 * time.Minute
+	// defaultProvisionBudget is how long a run may wait for its agent to finish provisioning.
+	defaultProvisionBudget   = 10 * time.Minute
+	defaultStartPollInterval = time.Second
+	// startAttemptTimeout bounds one attempt to start a claimed run.
+	startAttemptTimeout = 30 * time.Second
+	// initialMessageAttempts is how many times the run's first message is sent before the run fails.
+	initialMessageAttempts = 3
+	// initialMessageWindow bounds the delivery of a run's first message once its session exists. It runs past
+	// startAttemptTimeout, so a session that took long to create does not use up the time to deliver the task.
+	initialMessageWindow = 60 * time.Second
+	// staleRunClaimWindow outlasts an attempt, so only a dead worker's claim goes stale.
+	staleRunClaimWindow = 2 * startAttemptTimeout
+	// reclaimEvery is how many polls pass between stale-claim sweeps.
+	reclaimEvery = 10
+	// boundCheckInterval and boundCheckTimeout pace and bound the wait for an instance to serve its agent before
+	// the session is created (docs/adr/2026-11-22-agent-cold-tier.md, D5).
+	boundCheckInterval = 100 * time.Millisecond
+	boundCheckTimeout  = 10 * time.Second
+)
+
+// Span statuses of a start attempt that returned its run to the queue or failed it.
+var (
+	errStartReleased = errors.New("run start released")
+	errStartFailed   = errors.New("run start failed")
+)
+
+// runQueue is the run queue the scheduler and StartRun use.
+type runQueue interface {
+	QueueRun(ctx context.Context, runID string, notBefore time.Time) error
+	ClaimPendingRuns(ctx context.Context, limit int, now time.Time) ([]Run, error)
+	ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error
+	ReclaimStaleRunClaims(ctx context.Context, cutoff time.Time) ([]string, error)
+}
+
+// StartScheduler starts pending runs until ctx ends
+// (docs/adr/2026-10-12-run-scheduling.md). WaitScheduler waits for it to stop.
+func (s *RunService) StartScheduler(ctx context.Context) {
+	done := make(chan struct{})
+	s.schedulerDone = done
+	slots := make(chan struct{}, max(s.cfg.WorkerConcurrency, 1))
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(s.pollInterval())
+		defer ticker.Stop()
+		for tick := 0; ; tick++ {
+			select {
+			case <-ctx.Done():
+				s.attempts.Wait()
+				return
+			case <-ticker.C:
+			}
+			if tick%reclaimEvery == 0 {
+				s.reclaimStale(ctx)
+			}
+			s.pollQueue(ctx, slots)
+		}
+	}()
+}
+
+// WaitScheduler blocks until the scheduler and its attempts in flight have stopped, or ctx ends.
+func (s *RunService) WaitScheduler(ctx context.Context) {
+	if s.schedulerDone == nil {
+		return
+	}
+	select {
+	case <-s.schedulerDone:
+	case <-ctx.Done():
+	}
+}
+
+// pollQueue claims as many runs as slots has free and starts each in its own goroutine.
+func (s *RunService) pollQueue(ctx context.Context, slots chan struct{}) {
+	free := cap(slots) - len(slots)
+	if free == 0 {
+		return
+	}
+	now := time.Now()
+	// A claim that commits must be read, or its runs wait out the stale window.
+	runs, err := s.queue.ClaimPendingRuns(context.WithoutCancel(ctx), free, now)
+	if err != nil {
+		s.logger.Error(ctx, "claim pending runs failed", logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	for _, run := range runs {
+		slots <- struct{}{}
+		s.attempts.Go(func() {
+			defer func() { <-slots }()
+			// Shutdown does not cut an attempt short. A half-made start would leave the run in starting.
+			attemptCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), startAttemptTimeout)
+			defer cancel()
+			s.startClaimed(attemptCtx, run, now)
+		})
+	}
+}
+
+// reclaimStale releases claims that a dead worker left on pending runs.
+func (s *RunService) reclaimStale(ctx context.Context) {
+	ids, err := s.queue.ReclaimStaleRunClaims(ctx, time.Now().Add(-staleRunClaimWindow))
+	if err != nil {
+		s.logger.Error(ctx, "reclaim stale run claims failed", logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	for _, id := range ids {
+		s.logger.Warn(ctx, "reclaimed a run whose worker never started it", logging.Field{Key: "run_id", Value: id})
+	}
+}
+
+func (s *RunService) startBudget() time.Duration {
+	if s.cfg.StartBudget > 0 {
+		return s.cfg.StartBudget
+	}
+	return defaultStartBudget
+}
+
+func (s *RunService) provisionBudget() time.Duration {
+	if s.cfg.ProvisionBudget > 0 {
+		return s.cfg.ProvisionBudget
+	}
+	return defaultProvisionBudget
+}
+
+// pollInterval is how often the scheduler claims runs and how long a released run waits.
+func (s *RunService) pollInterval() time.Duration {
+	if s.cfg.StartPollInterval > 0 {
+		return s.cfg.StartPollInterval
+	}
+	return defaultStartPollInterval
+}
+
+// startClaimed makes one attempt to start a run claimed at claimedAt. It never waits for an instance.
+// A transient failure returns the run to the queue, and a run past its start or provisioning budget fails.
+func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.Time) {
+	// Every attempt continues the trace of the request that started the run.
+	ctx = observability.ContextWithTraceParent(ctx, run.TraceParent)
+	ctx, span := agentsTracer.Start(observability.WithTenant(observability.WithRun(ctx, run.ID), run.TenantID), "agents.startClaimed",
+		trace.WithAttributes(observability.AgentIDKey.String(run.AgentTypeID)),
+	)
+	defer span.End()
+
+	placed, ok := s.placeRun(ctx, span, run, claimedAt)
+	if !ok {
+		return
+	}
+	at, inst := placed.at, placed.inst
+	if err := s.growPlaced(ctx, placed); err != nil {
+		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("grow agent instance %s: %w", inst, err))
+		return
+	}
+
+	// A digest is stored before the session exists, so every run that reaches the agent carries one.
+	// An earlier attempt's digest is kept until this attempt's session is created.
+	access := s.briefAccess(ctx, *at, run.ID)
+	skills := s.resolveRunSkills(ctx, *at, run.ID)
+	digest := agentConfigDigest(*at, access, runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails), s.cfg.SandboxMount, s.cfg.Brand.ProductName(), skills.keys)
+	if err := s.repo.InitRunAgentConfig(ctx, run.ID, digest); err != nil {
+		s.releaseStart(ctx, span, run.ID, claimedAt, err)
+		return
+	}
+	target, err := s.boundPlaced(ctx, placed)
+	if err != nil {
+		s.releaseStart(ctx, span, run.ID, claimedAt, err)
+		return
+	}
+	req := s.sessionRequest(run, *at, access)
+	req.Skills = skills.deliver
+	req.Record = &sessionmanager.StartRecord{Digest: digest, Skills: skills.record}
+	err = s.sm.CreateSession(ctx, target, req)
+	switch {
+	case err == nil:
+		s.recordAgentConfig(ctx, run.ID, digest, skills.record)
+	case errors.Is(err, sessionmanager.ErrSessionConflict):
+		// A later attempt may have landed after the first failed. An older session-manager
+		// cannot report the winner, so retain only the initial digest.
+		if landed, ok := errors.AsType[*sessionmanager.SessionConflict](err); ok {
+			s.recordAgentConfig(ctx, run.ID, landed.Record.Digest, landed.Record.Skills)
+		}
+	case isRetryableSessionError(err) || ctx.Err() != nil:
+		s.closeSession(ctx, target, run.ID)
+		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("create session on instance %s: %w", inst, err))
+		return
+	default:
+		s.closeSession(ctx, target, run.ID)
+		s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent instance refused the run.")
+		return
+	}
+	// The session exists now, so the attempt timeout must not strand the run in starting.
+	if err = s.Transition(context.WithoutCancel(ctx), run.ID, RunStateStarting, RunStateActive); err != nil && !s.runIsActive(ctx, run.ID) {
+		closed := s.closeSession(ctx, target, run.ID)
+		switch {
+		case errors.Is(err, ErrConflict), errors.Is(err, ErrNotFound):
+			// Terminated while the session was created.
+		case closed:
+			s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("set run active: %w", err))
+		default:
+			// A retry on another instance would leave two live sessions for one run.
+			s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent instance did not confirm the run.")
+		}
+		return
+	}
+	if err := s.tryInitialMessage(ctx, target, run); err != nil {
+		// A run with a session and no task would sit active with zero requests.
+		s.logger.Error(ctx, "initial message could not be delivered; failing the run",
+			logging.Field{Key: "run_id", Value: run.ID},
+			logging.Field{Key: "instance", Value: inst},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		s.closeSession(ctx, target, run.ID)
+		s.failStart(ctx, span, err, run.ID, RunStateActive, "The agent could not take the run's first message.")
+		return
+	}
+	s.logger.Info(ctx, "Run started",
+		logging.Field{Key: "run_id", Value: run.ID},
+		logging.Field{Key: "agent_type_id", Value: run.AgentTypeID},
+		logging.Field{Key: "instance", Value: inst},
+	)
+}
+
+// growPlaced grows the placed instance to its full memory reservation before it takes the run.
+func (s *RunService) growPlaced(ctx context.Context, p placement) error {
+	if s.grower == nil {
+		return nil
+	}
+	return s.grower.Grow(ctx, p.inst)
+}
+
+// boundPlaced is boundTarget for the placed instance. It records the time from a cold wake's bind to the bound check.
+func (s *RunService) boundPlaced(ctx context.Context, p placement) (sessionmanager.Target, error) {
+	target, err := s.boundTarget(ctx, p.inst)
+	if err == nil && !p.wokeAt.IsZero() {
+		s.metrics.recordWakeBound(ctx, time.Since(p.wokeAt))
+	}
+	return target, err
+}
+
+// errNotBound means an instance did not serve its agent within boundCheckTimeout.
+var errNotBound = errors.New("instance did not serve its agent within the bound")
+
+// boundTarget is the session-manager target of the agent's instance id once its bound check returns 200.
+func (s *RunService) boundTarget(ctx context.Context, id string) (sessionmanager.Target, error) {
+	target, err := s.instanceTarget(ctx, id)
+	if err != nil {
+		return sessionmanager.Target{}, err
+	}
+	return target, waitBound(ctx, s.sm, target)
+}
+
+// boundChecker reads an instance's bound check.
+type boundChecker interface {
+	Bound(ctx context.Context, target sessionmanager.Target) (bool, error)
+}
+
+// waitBound polls the target's bound check every boundCheckInterval until it returns 200, up to boundCheckTimeout.
+func waitBound(ctx context.Context, sm boundChecker, target sessionmanager.Target) error {
+	var lastErr error
+	err := pollUntil(ctx, boundCheckInterval, boundCheckTimeout, func(ctx context.Context) (bool, error) {
+		bound, checkErr := sm.Bound(ctx, target)
+		lastErr = checkErr
+		return bound && checkErr == nil, nil
+	})
+	if errors.Is(err, errPollTimeout) && lastErr != nil {
+		return fmt.Errorf("%w: %s: last check: %w", errNotBound, target.URL, lastErr)
+	}
+	if errors.Is(err, errPollTimeout) {
+		return fmt.Errorf("%w: %s", errNotBound, target.URL)
+	}
+	return err
+}
+
+// placement is the instance placeRun assigned a run to. wokeAt is when the run's start bound the instance to its cold agent, zero when it did not.
+type placement struct {
+	at     *AgentType
+	inst   string
+	wokeAt time.Time
+}
+
+// placeRun checks the run's agent, picks an instance and assigns it under the claim. A run of an agent with no instance
+// binds a pool instance. It reports false when the run was released, failed or taken by another worker.
+func (s *RunService) placeRun(ctx context.Context, span trace.Span, run Run, claimedAt time.Time) (placement, bool) {
+	at, err := s.atRepo.GetAgentType(ctx, run.AgentTypeID)
+	if errors.Is(err, ErrNotFound) {
+		s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, "The agent no longer exists.")
+		return placement{}, false
+	}
+	if err != nil {
+		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("get agent type: %w", err))
+		return placement{}, false
+	}
+	// The agent can change while the run waits. Re-check what the start depends on.
+	switch at.State {
+	case AgentTypeStateDeleting:
+		s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, "The agent is being deleted.")
+		return placement{}, false
+	case AgentTypeStateProvisioning:
+		if time.Since(run.CreatedAt) > s.provisionBudget() {
+			s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, fmt.Sprintf("The agent did not finish provisioning within %s.", s.provisionBudget()))
+			return placement{}, false
+		}
+		s.releaseStart(ctx, span, run.ID, claimedAt, errAgentProvisioning)
+		return placement{}, false
+	}
+	placed, err := s.assignOrWake(ctx, run, claimedAt, at)
+	if err == nil {
+		return placed, true
+	}
+	s.unplaced(ctx, span, run, claimedAt, at, err)
+	return placement{}, false
+}
+
+// unplaced releases or fails a run that placeRun could not place for err.
+func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, claimedAt time.Time, at *AgentType, err error) {
+	switch {
+	case errors.Is(err, errAgentDeleting):
+		s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, "The agent is being deleted.")
+		return
+	case errors.Is(err, ErrConflict):
+		// The run was terminated, or another worker holds it now.
+		s.logger.Info(ctx, "run left the queue before its instance was assigned", logging.Field{Key: "run_id", Value: run.ID})
+		return
+	case !errors.Is(err, errNoReadyInstance):
+		// Full instances and the agent's total keep the run queued with no time limit.
+		s.releaseStart(ctx, span, run.ID, claimedAt, err)
+		return
+	}
+	// Only a run with no Ready instance is charged the start budget. Provisioning time is not part of it.
+	budgetStart := run.CreatedAt
+	if at.ActivatedAt.After(budgetStart) {
+		budgetStart = at.ActivatedAt
+	}
+	if time.Since(budgetStart) > s.startBudget() {
+		waits, waitErr := s.waitsPastBudget(ctx, at)
+		if waitErr != nil {
+			s.releaseStart(ctx, span, run.ID, claimedAt, waitErr)
+			return
+		}
+		if !waits {
+			s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, fmt.Sprintf("No agent instance could take the run within %s.", s.startBudget()))
+			return
+		}
+	}
+	// A missing tenant network or pool, after a runtime reset for example, leaves no Ready instance. Create them only
+	// then. A cold wake that waits for a pool instance, or for one another start bound, has its resources.
+	waitsForInstance := errors.Is(err, errAgentCold) || errors.Is(err, errNoPoolInstance)
+	if !waitsForInstance || errors.Is(err, errNoPoolTenant) {
+		if provErr := s.missing.ProvisionMissing(ctx, *at); provErr != nil {
+			err = fmt.Errorf("ensure agent infrastructure: %w", provErr)
+		}
+	}
+	s.releaseStart(ctx, span, run.ID, claimedAt, err)
+}
+
+// assignOrWake assigns the run to an instance of its agent, or binds a pool instance when the agent has none. A wake that
+// finds no pool instance, or an instance another start or the scaler bound, returns errNoReadyInstance.
+func (s *RunService) assignOrWake(ctx context.Context, run Run, claimedAt time.Time, at *AgentType) (placement, error) {
+	inst, err := s.assignInstance(ctx, run, claimedAt, at)
+	if !errors.Is(err, errAgentCold) {
+		return placement{at: at, inst: inst}, err
+	}
+	inst, wokeAt, err := s.wakeAgent(ctx, run, claimedAt, at)
+	if errors.Is(err, errNoPoolInstance) || errors.Is(err, errAgentCold) {
+		err = fmt.Errorf("%w: %w", errNoReadyInstance, err)
+	}
+	return placement{at: at, inst: inst, wokeAt: wokeAt}, err
+}
+
+// eventAgentWaking is the run event a start sends when it binds a pool instance to its cold agent.
+const eventAgentWaking = "agent_waking"
+
+// wakeAgent binds a pool instance to the run's cold agent and assigns the run to it under the agent lock, then
+// sends the "waking agent" event. It returns the instance and when the bind was made. An agent that has an
+// instance by then returns errAgentCold, and the run waits for that instance.
+func (s *RunService) wakeAgent(ctx context.Context, run Run, claimedAt time.Time, at *AgentType) (string, time.Time, error) {
+	var (
+		inst   string
+		wokeAt time.Time
+	)
+	err := s.placement.WithAgentLock(ctx, at.ID, func(ctx context.Context) error {
+		// An agent deleted since placement read it must not get an instance its deprovision would miss.
+		current, err := s.atRepo.GetAgentType(ctx, at.ID)
+		if errors.Is(err, ErrNotFound) || err == nil && current.State == AgentTypeStateDeleting {
+			return errAgentDeleting
+		}
+		if err != nil {
+			return err
+		}
+		counts, err := s.placement.AgentRunCounts(ctx, at.ID)
+		if err != nil {
+			return err
+		}
+		if counts.atTotal(at.MaxConcurrentRuns) {
+			return errAgentAtTotal
+		}
+		// Another start or the scaler may have bound an instance since placement read them.
+		live, err := s.runtime.Instances(ctx, *at)
+		if err != nil {
+			return err
+		}
+		if len(live.Live) > 0 {
+			return errAgentCold
+		}
+		wokeAt = time.Now()
+		if inst, err = s.runtime.BindInstance(ctx, *at, true); err != nil {
+			return err
+		}
+		return s.placement.AssignInstance(ctx, run.ID, claimedAt, inst)
+	})
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	s.noteWake(run.ID, wokeAt)
+	payload, err := json.Marshal(map[string]string{"instance": inst})
+	if err == nil {
+		err = s.PublishEvent(ctx, run.ID, PushedEvent{Type: eventAgentWaking, Payload: payload})
+	}
+	if err != nil {
+		s.logger.Warn(ctx, "send waking agent event failed",
+			logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
+	}
+	s.logger.Info(ctx, "bound a pool instance to a cold agent",
+		logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "agent_type_id", Value: at.ID},
+		logging.Field{Key: "instance", Value: inst})
+	return inst, wokeAt, nil
+}
+
+// firstModelEventWindow bounds how long a cold wake's start is kept for its first model event. A run may never
+// produce one.
+const firstModelEventWindow = 10 * time.Minute
+
+// modelEventTypes are the pushed events a model's output produces.
+var modelEventTypes = map[string]bool{"text_delta": true, "thinking_delta": true, "text_block": true, "tool_use": true}
+
+// noteWake keeps the start of the run's cold wake for its first model event, and drops the starts older than
+// firstModelEventWindow.
+func (s *RunService) noteWake(runID string, wokeAt time.Time) {
+	s.wakes.Range(func(k, v any) bool {
+		if time.Since(v.(time.Time)) > firstModelEventWindow {
+			s.wakes.Delete(k)
+		}
+		return true
+	})
+	s.wakes.Store(runID, wokeAt)
+}
+
+// noteFirstModelEvent records the time from the run's cold wake to ev when ev is the run's first model event
+// (docs/adr/2026-11-22-agent-cold-tier.md, B1).
+func (s *RunService) noteFirstModelEvent(ctx context.Context, runID string, ev PushedEvent) {
+	if !modelEventTypes[ev.Type] {
+		return
+	}
+	if v, ok := s.wakes.LoadAndDelete(runID); ok {
+		// ev.At is cut to a microsecond, so an event right after the wake can carry a time just before it.
+		if d := ev.At.Sub(v.(time.Time)); d > -time.Millisecond && d <= firstModelEventWindow {
+			s.metrics.recordWakeFirstModelEvent(ctx, max(d, 0))
+		}
+	}
+}
+
+// initialMessageBackoff is the wait before the first retry of the run's first
+// message. It doubles per retry. Tests shorten it.
+var initialMessageBackoff = 250 * time.Millisecond
+
+// liveInstances tells the start budget whether the agent has an instance that is coming up or Ready.
+type liveInstances interface {
+	LiveInstance(ctx context.Context, at AgentType, notReadyLimit time.Duration) (bool, error)
+}
+
+// waitsPastBudget reports whether a run with no Ready instance stays queued past the start budget:
+// an instance is coming up for it, or the agent is at its total (docs/adr/2026-11-09-demand-driven-agent-scaling.md).
+// An instance that turned Ready since placement looked also counts.
+func (s *RunService) waitsPastBudget(ctx context.Context, at *AgentType) (bool, error) {
+	up, err := s.live.LiveInstance(ctx, *at, s.startBudget())
+	if err != nil {
+		return false, fmt.Errorf("look up agent instances: %w", err)
+	}
+	if up {
+		return true, nil
+	}
+	counts, err := s.placement.AgentRunCounts(ctx, at.ID)
+	if err != nil {
+		return false, err
+	}
+	return counts.atTotal(at.MaxConcurrentRuns), nil
+}
+
+// sessionRequest is the session-manager request for a run of at, with the brief for access.
+func (s *RunService) sessionRequest(run Run, at AgentType, access *EffectiveAccess) sessionmanager.CreateSessionRequest {
+	req := sessionmanager.CreateSessionRequest{
+		RunID:       run.ID,
+		AgentTypeID: run.AgentTypeID,
+		AgentSlug:   at.Slug,
+		TenantID:    run.TenantID,
+		Framework:   string(at.Framework),
+		// One governed MCP endpoint per server the agent has tool grants on.
+		MCPServers: at.MCPServers(),
+		// The agent's own prompt plus the runtime-environment brief.
+		SystemPrompt: s.systemPromptWithBrief(at, access, run.ID),
+		Guardrails:   runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails),
+		// Chosen by how the run started; the session-manager arms its idle timer with it.
+		IdleTimeoutSecs: s.cfg.IdleTimeouts.ForRun(run.StartedBy, at.IdleTimeoutSecs),
+		Triggered:       run.StartedBy != nil,
+	}
+	if at.ModelID != nil {
+		req.Model = *at.ModelID
+	}
+	return req
+}
+
+// Placement errors: no Ready instance, every such instance is full, or the agent is at its total.
+var (
+	errNoReadyInstance = errors.New("no ready agent instance")
+	errNoFreeInstance  = errors.New("no ready agent instance with memory to spare")
+	errAgentAtTotal    = errors.New("agent is at its total of concurrent runs")
+	// errAgentCold means the agent has no bound instance, so the start binds one.
+	errAgentCold = errors.New("agent has no bound instance")
+	// errAgentDeleting means the agent was deleted while its run's start bound an instance.
+	errAgentDeleting = errors.New("agent is being deleted")
+)
+
+// errAgentProvisioning releases a run whose agent is still being created.
+var errAgentProvisioning = errors.New("agent is still provisioning")
+
+// placementStore is the run counts, agent lock and instance assignment that placing a run takes.
+type placementStore interface {
+	AgentRunCounts(ctx context.Context, agentTypeID string) (AgentRunCounts, error)
+	StartingRunsPerInstance(ctx context.Context, agentTypeID string, assignedSince time.Time) (map[string]int, error)
+	// WithAgentLock runs fn holding the agent's lock. Calls made with fn's ctx join its transaction.
+	WithAgentLock(ctx context.Context, agentTypeID string, fn func(ctx context.Context) error) error
+	AssignInstance(ctx context.Context, runID string, claimedAt time.Time, instanceID string) error
+}
+
+// memoryReadTimeout bounds one instance memory read. An instance that does not answer in time takes no run.
+const memoryReadTimeout = 2 * time.Second
+
+// assignInstance places a claimed run on the oldest instance with memory to spare
+// (docs/adr/2026-11-22-agent-cold-tier.md, O3). Instance memory is read before
+// the agent lock. A slow instance must never hold it, and the lock is taken only when an instance
+// has room by that reading.
+func (s *RunService) assignInstance(ctx context.Context, run Run, claimedAt time.Time, at *AgentType) (string, error) {
+	insts, err := s.runtime.Instances(ctx, *at)
+	if err != nil {
+		return "", fmt.Errorf("list agent instances: %w", err)
+	}
+	// During a roll the current instances take runs first, so the old instances drain.
+	config := agentConfigHash(*at)
+	ready := slices.Concat(readyOf(insts.current(config)), readyOf(insts.old(config)))
+	if len(insts.Live) == 0 {
+		return "", errAgentCold
+	}
+	if len(ready) == 0 {
+		return "", errNoReadyInstance
+	}
+	allowance, err := s.cfg.StartingRunAllowances.For(at.Framework)
+	if err != nil {
+		return "", err
+	}
+	readings := readMemory(ctx, s.sm, s.logger, readable(ready))
+	// A run for an agent whose instances are all full is released here. Many such runs at once would
+	// otherwise queue on the agent lock. The lock re-checks.
+	starting, err := s.placement.StartingRunsPerInstance(ctx, at.ID, time.Now().Add(-s.cfg.StartingRunWindow))
+	if err != nil {
+		return "", err
+	}
+	if _, ok := firstWithRoom(ready, readings, starting, allowance, s.cfg.PlacementWatermark); !ok {
+		return "", errNoFreeInstance
+	}
+	var placed agentInstance
+	err = s.placement.WithAgentLock(ctx, at.ID, func(ctx context.Context) error {
+		var lockedErr error
+		placed, lockedErr = s.assignLocked(ctx, run, claimedAt, at, ready, readings, allowance)
+		return lockedErr
+	})
+	return placed.ID, err
+}
+
+// assignLocked runs under the agent lock: it re-counts the agent's runs, checks the total, and assigns the
+// oldest Ready instance whose reading has room and that is still live.
+func (s *RunService) assignLocked(ctx context.Context, run Run, claimedAt time.Time, at *AgentType,
+	ready []agentInstance, readings map[string]sessionmanager.Memory, allowance int64) (agentInstance, error) {
+	counts, err := s.placement.AgentRunCounts(ctx, at.ID)
+	if err != nil {
+		return agentInstance{}, err
+	}
+	if counts.atTotal(at.MaxConcurrentRuns) {
+		return agentInstance{}, errAgentAtTotal
+	}
+	starting, err := s.placement.StartingRunsPerInstance(ctx, at.ID, time.Now().Add(-s.cfg.StartingRunWindow))
+	if err != nil {
+		return agentInstance{}, err
+	}
+	inst, ok := firstWithRoom(ready, readings, starting, allowance, s.cfg.PlacementWatermark)
+	if !ok {
+		return agentInstance{}, errNoFreeInstance
+	}
+	// The scaler may have removed the instance since the list was read. The busy mark keeps the scaler
+	// from removing the instance under the run.
+	live, err := s.runtime.MarkBusy(ctx, inst.ID)
+	if err != nil {
+		return agentInstance{}, err
+	}
+	if !live {
+		return agentInstance{}, errNoFreeInstance
+	}
+	return inst, s.placement.AssignInstance(ctx, run.ID, claimedAt, inst.ID)
+}
+
+// instanceGrower grows a warm agent instance before a run is sent to it (docs/adr/2026-11-09-demand-driven-agent-scaling.md, Amendment 3).
+type instanceGrower interface {
+	Grow(ctx context.Context, id string) error
+}
+
+// instanceTarget is the session-manager target of the bound instance id.
+func (s *RunService) instanceTarget(ctx context.Context, id string) (sessionmanager.Target, error) {
+	addr, err := s.runtime.InstanceAddr(ctx, id)
+	if err != nil {
+		return sessionmanager.Target{}, err
+	}
+	return sessionmanager.TargetAt(addr), nil
+}
+
+// memoryReader reads one instance's memory report.
+type memoryReader interface {
+	Memory(ctx context.Context, target sessionmanager.Target) (sessionmanager.Memory, error)
+}
+
+// readMemory reads the memory of each instance at once, keyed by instance ID. An instance whose read fails or
+// times out is left out.
+func readMemory(ctx context.Context, sm memoryReader, logger logging.Logger, insts []agentInstance) map[string]sessionmanager.Memory {
+	return readInstances(ctx, insts, func(ctx context.Context, inst agentInstance) (sessionmanager.Memory, error) {
+		m, err := sm.Memory(ctx, sessionmanager.TargetAt(inst.IP))
+		if err != nil {
+			logger.Warn(ctx, "instance memory read failed; the instance takes no run",
+				logging.Field{Key: "instance", Value: inst.ID}, logging.Field{Key: "error", Value: err.Error()})
+		}
+		return m, err
+	})
+}
+
+// readInstances calls read for each instance at once, each call bounded by memoryReadTimeout, and returns the results
+// by instance ID. An instance whose read fails or times out is left out.
+func readInstances[T any](ctx context.Context, insts []agentInstance, read func(ctx context.Context, inst agentInstance) (T, error)) map[string]T {
+	results := make([]*T, len(insts))
+	var wg sync.WaitGroup
+	for i, inst := range insts {
+		wg.Go(func() {
+			readCtx, cancel := context.WithTimeout(ctx, memoryReadTimeout)
+			defer cancel()
+			if v, err := read(readCtx, inst); err == nil {
+				results[i] = &v
+			}
+		})
+	}
+	wg.Wait()
+	out := make(map[string]T, len(insts))
+	for i, v := range results {
+		if v != nil {
+			out[insts[i].ID] = *v
+		}
+	}
+	return out
+}
+
+// firstWithRoom returns the first Ready instance in instances, oldest first, whose reading has room. An instance with no
+// reading takes no run. Placement and the scaler share it, so the scaler adds instances only when placement finds none.
+func firstWithRoom(insts []agentInstance, readings map[string]sessionmanager.Memory, starting map[string]int, allowance int64, watermark float64) (agentInstance, bool) {
+	for _, inst := range insts {
+		if m, ok := readings[inst.ID]; ok && inst.Ready && hasRoom(m, starting[inst.ID], allowance, watermark) {
+			return inst, true
+		}
+	}
+	return agentInstance{}, false
+}
+
+// hasRoom reports whether an instance stays below the watermark with its starting runs and the run being
+// placed counted at the allowance. An instance with no memory limit always has room.
+func hasRoom(m sessionmanager.Memory, starting int, allowance int64, watermark float64) bool {
+	if m.LimitBytes == 0 {
+		return true
+	}
+	return float64(m.WorkingSetBytes+int64(starting+1)*allowance) < watermark*float64(m.LimitBytes)
+}
+
+// releaseStart returns a claimed run to the queue after a transient failure.
+func (s *RunService) releaseStart(ctx context.Context, span trace.Span, runID string, claimedAt time.Time, cause error) {
+	observability.RecordFailure(span, cause, errStartReleased)
+	ctx = context.WithoutCancel(ctx)
+	if err := s.queue.ReleaseRunClaim(ctx, runID, claimedAt, time.Now().Add(s.pollInterval())); err != nil {
+		s.logger.Warn(ctx, "release run claim failed",
+			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	s.logger.Debug(ctx, "run start will retry",
+		logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: cause.Error()})
+}
+
+// failStart records why a run could not start and fails it.
+func (s *RunService) failStart(ctx context.Context, span trace.Span, err error, runID string, from RunState, reason string) {
+	observability.RecordFailure(span, err, errStartFailed)
+	ctx = context.WithoutCancel(ctx)
+	// A run terminated meanwhile fails the transition and gets no error event.
+	// The run_error follows the transition, so the failed event takes its code from ctx.
+	if err := s.Transition(withFailureCode(ctx, events.RunErrorStartFailed), runID, from, RunStateFailed); err != nil {
+		s.logger.Warn(ctx, "fail run after start failure failed",
+			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	payload, _ := json.Marshal(map[string]string{"code": events.RunErrorStartFailed, "message": reason})
+	if err := s.PublishEvent(ctx, runID, PushedEvent{Type: "run_error", Payload: payload}); err != nil {
+		s.logger.Warn(ctx, "record run start failure failed",
+			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
+	}
+}
+
+// closeSession removes a session the scheduler may have created on an instance and
+// reports whether the instance has none for the run.
+func (s *RunService) closeSession(ctx context.Context, target sessionmanager.Target, runID string) bool {
+	ctx = context.WithoutCancel(ctx)
+	if err := s.sm.CloseSession(ctx, target, runID); err != nil && !errors.Is(err, sessionmanager.ErrSessionNotFound) {
+		s.logger.Warn(ctx, "close session after a failed start failed",
+			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
+		return false
+	}
+	return true
+}
+
+// recordAgentConfig stores the digest and skills of the confirmed session. The session exists, so a failed write does not stop the start.
+func (s *RunService) recordAgentConfig(ctx context.Context, runID, digest string, skills json.RawMessage) {
+	if err := s.repo.SetRunAgentConfig(context.WithoutCancel(ctx), runID, digest, skills); err != nil {
+		s.logger.Warn(ctx, "set run agent config failed",
+			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
+	}
+}
+
+// runIsActive reports whether a run is active. A transition can commit and still return an error.
+func (s *RunService) runIsActive(ctx context.Context, runID string) bool {
+	run, err := s.repo.GetRun(context.WithoutCancel(ctx), runID)
+	return err == nil && run.State == RunStateActive
+}

@@ -1,0 +1,119 @@
+'use client';
+
+/** @tier 3 — skills-scoped. A bundle's skills as table columns or dense lines, each with its Marketplace pill. */
+
+import {
+  Button,
+  Separator,
+  Stack,
+  Text,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@keelgate/hades';
+import type { DataTableColumn } from '@keelgate/hades';
+import { MarketplaceBadge, RowActionIcon } from '@keelgate/components';
+import type { BundleSkill } from '@keelgate/shared/api';
+import { bundleSkillTitle, skillKey } from '../_types';
+
+/** A skill's title with its Marketplace pill beside it, over its one-line description. */
+function SkillNameCell({ skill }: { skill: BundleSkill }) {
+  return (
+    <Stack gap="tight" minWidth="none">
+      <Stack direction="horizontal" align="baseline" gap="snug" minWidth="none">
+        <Text as="span" size="supporting" weight="emphasis" truncate>
+          {bundleSkillTitle(skill)}
+        </Text>
+        <Stack shrink={false} noWrap>
+          <MarketplaceBadge name={skill.repository} />
+        </Stack>
+      </Stack>
+      <Text as="span" size="caption" color="muted" truncate>
+        {skill.skill?.description ?? 'Its Marketplace cannot be read right now.'}
+      </Text>
+    </Stack>
+  );
+}
+
+/** A bundle's skills as table columns. With `onRemove`, each row's Remove shows on hover or focus, as on the runs list.
+ * With `removeBlocked`, Remove is disabled and its tooltip gives the reason. */
+export function bundleSkillColumns(
+  onRemove?: (s: BundleSkill) => void,
+  removeBlocked?: string,
+): DataTableColumn<BundleSkill>[] {
+  const cols: DataTableColumn<BundleSkill>[] = [
+    {
+      id: 'skill',
+      header: 'Skill',
+      gridWidth: 'minmax(0, 1fr)',
+      minWidth: '14rem',
+      locked: true,
+      cell: (s) => <SkillNameCell skill={s} />,
+    },
+  ];
+  if (onRemove) {
+    cols.push({
+      id: 'remove',
+      header: '',
+      gridWidth: '3rem',
+      align: 'right',
+      locked: true,
+      pinEnd: true,
+      cell: (s) => {
+        const button = (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Remove ${bundleSkillTitle(s)}`}
+            disabled={!!removeBlocked}
+            onClick={(event) => {
+              event.stopPropagation();
+              onRemove(s);
+            }}
+          >
+            <RowActionIcon name="close" size="xs" />
+          </Button>
+        );
+        if (!removeBlocked) return button;
+        // A disabled button takes no pointer events, so the span carries the hover.
+        return (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Text as="span" onClick={(event) => event.stopPropagation()}>
+                {button}
+              </Text>
+            </TooltipTrigger>
+            <TooltipContent>{removeBlocked}</TooltipContent>
+          </Tooltip>
+        );
+      },
+    });
+  }
+  return cols;
+}
+
+/** "Skills 4", the bundle skill table's title. */
+export function SkillCountTitle({ count }: { count: number }) {
+  return (
+    <Stack direction="horizontal" align="baseline" gap="snug">
+      <Text size="supporting" weight="emphasis">
+        Skills
+      </Text>
+      <Text size="caption" color="subtle" tabular>
+        {count}
+      </Text>
+    </Stack>
+  );
+}
+
+/** Skills as dense lines with full-width rules between them, for the wizard's review card. */
+export function BundleSkillLines({ skills }: { skills: BundleSkill[] }) {
+  return skills.map((s, i) => (
+    <Stack key={skillKey(s)} gap="none">
+      {i > 0 && <Separator />}
+      <Stack paddingInline="cozy" paddingBlock="cozy" minWidth="none">
+        <SkillNameCell skill={s} />
+      </Stack>
+    </Stack>
+  ));
+}

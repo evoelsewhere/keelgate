@@ -1,0 +1,34 @@
+app:
+  version: "0.1.0"
+
+server:
+  port: 8099
+  basePath: /
+  shutdownTimeoutSecs: 10
+
+observability:
+  serviceName: keelgate-events
+
+metrics:
+  port: 9464
+  shutdownTimeoutSecs: 5
+
+identity:
+  internalURL: "http://identity:8080"
+
+policy:
+  bundleEndpoint: "http://policy-service:8083/api/v1/policy/bundles"
+  bundlePollIntervalSecs: 30
+  policyServiceURL: "http://policy-service:8083"
+
+registry:
+  # The tenants registry `keelgate apply` writes.
+  tenantsPath: /etc/keelgate/tenants.yaml
+
+retention:
+  # A tenant without its own retention keeps its events this long.
+  defaultDays: 30
+
+schema:
+  # The Compose bundle sets it to https://<API host>/v1/events/types/.
+  baseURL: ""

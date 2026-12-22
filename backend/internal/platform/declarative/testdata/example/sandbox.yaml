@@ -1,0 +1,7 @@
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: SandboxImage
+metadata:
+  name: golang
+spec:
+  image: ghcr.io/example-org/sandbox-go:1
+  description: Go toolchain.

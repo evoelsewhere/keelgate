@@ -1,0 +1,80 @@
+# White-labelling theme
+
+keelgate lets you customise your install to look and feel like your own brand. A theme sets the product name, colours, logo, favicon and fonts across the dashboard. Agents and tools use the same product name in the text they produce. A deployment has one theme.
+
+The following guide assumes keelgate is already installed. See [Deploying keelgate](deployment.md) for the install.
+
+## Write the theme document
+
+```yaml
+keelgateVersion: "0.11.0"
+productName: Northwind Agents
+tokens:
+  --hades-raw-100:
+    dark: "#0b1020"
+    light: "#f4f6fb"
+slots:
+  logo:
+    dark: https://assets.northwind.example/brand/2026-10/logo-dark.svg
+    light: https://assets.northwind.example/brand/2026-10/logo-light.svg
+  favicon:
+    dark: https://assets.northwind.example/brand/2026-10/favicon-dark.svg
+    light: https://assets.northwind.example/brand/2026-10/favicon-light.svg
+  font.sans: https://assets.northwind.example/brand/2026-10/inter.woff2
+  font.mono: https://assets.northwind.example/brand/2026-10/northwind-mono.woff2
+```
+
+- **`keelgateVersion`:** the release the theme is written against. It is required. Write it as a quoted `MAJOR.MINOR.PATCH`, such as `"0.11.0"`. keelgate currently only guarantees a theme's compatibility with the exact release it was written against. A theme written for a different release may require edits.
+- **`productName`:** the name shown in place of keelgate. It takes up to 40 letters, digits, spaces and `. - & '`.
+- **`tokens`:** design tokens, each with a `dark` and a `light` value. The `manifest.json` on each GitHub release lists every token and its format. A mode you leave out uses the keelgate default.
+- **`slots`:** the asset URLs. `logo` and `favicon` take a `dark` and a `light` URL. `font.sans` and `font.mono` take one URL each.
+
+## Host the assets
+
+Each visitor's browser loads the slot URLs directly, including on the login page. Host the files on any HTTPS host your users can reach, such as an object store behind a CDN. Logos and favicons must be `.svg` files. Fonts must be `.woff2` files.
+
+keelgate validates the form of each URL. It does not fetch the files. After a change, check the pages for broken images or fallback fonts.
+
+- Serve fonts with an `Access-Control-Allow-Origin` header for your frontend's origin. Without it, the browser shows the keelgate font.
+- Give a replaced file a new URL. Browsers and CDNs keep serving the old file from an unchanged URL. The dated paths in the example follow this pattern.
+
+## Install the theme
+
+The theme has two parts: the console reads the theme file, and the other services read the product name from their own setting.
+
+1.  Save the document as `theme/theme.yaml` next to `compose.yaml`. The file must have that name. It must be readable by every user.
+
+2.  Mount the folder into the console in a `compose.override.yaml` next to `compose.yaml`. Compose reads that file by itself.
+
+    ```yaml
+    services:
+      frontend:
+        volumes:
+          - ./theme:/etc/keelgate/theme:ro
+    ```
+
+3.  Set the same product name in `config/internal.platform.brand.yaml` of the bundle. Agents, tools and services use this one.
+
+    ```yaml
+    productName: Northwind Agents
+    ```
+
+4.  Check the document:
+
+    ```powershell
+    docker compose run --rm --no-deps frontend node /app/validate-theme.mjs /etc/keelgate/theme/theme.yaml
+    ```
+
+    The output lists every fault and every entry the release ignores. Each colour pair below its contrast minimum gets a `warning:` line. A theme that sets only some of `productName`, `logo` and `favicon` also gets a warning, because visitors would see a mix of both brands. Warnings do not stop the theme. A fault does, and the command exits with code 1.
+
+5.  Recreate the services:
+
+    ```powershell
+    docker compose up -d --force-recreate --wait
+    ```
+
+Run the check before every restart. With an invalid theme the console serves no page, and `docker compose logs frontend` shows the faults. To go back, restore the previous files and recreate the services again.
+
+## References
+
+- [White-labelling theme](../adr/2026-10-12-white-labelling-theme.md): how a theme reaches a deployment, and where it is validated.

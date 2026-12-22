@@ -1,0 +1,155 @@
+app:
+  version: "0.1.0"
+
+server:
+  port: 8080
+  basePath: ""
+  # Covers a run start in flight: 30 s attempt plus the 60 s first-message window. The Compose service's
+  # stop_grace_period (120 s) must stay above it.
+  shutdownTimeoutSecs: 100
+
+observability:
+  serviceName: keelgate-agents
+
+metrics:
+  port: 9464
+  shutdownTimeoutSecs: 5
+
+# The Docker runtime (docs/adr/2026-12-15-docker-runtime.md). Only keelgate-agents reaches the engine, and only through
+# the restricted socket proxy: see cmd/keelgate-agents/README.md.
+runtime:
+  # The engine API address. The Compose bundle sets the socket proxy, tcp://docker-socket-proxy:2375.
+  # Empty takes DOCKER_HOST, then the default socket.
+  host: ""
+  # One internal network per tenant, named prefix + tenant ID, with a /subnetBits subnet from the pool.
+  tenantNetworkPrefix: keelgate-t-
+  subnetPool: 172.30.0.0/16
+  subnetBits: 24
+  # The table the proxy reads to attribute a source address to a tenant. The proxy mounts the same volume read-only.
+  tenantNetworksPath: /var/run/keelgate/tenant-networks/tenant-networks.json
+  # The containers every tenant network attaches. keelgate-agents calls each session-manager by address, and the enforcement
+  # proxy stands behind the platform aliases, keelgate-agents included, and the egress proxy.
+  # Its container name must not be one of the aliases, or the name would resolve to both containers.
+  selfContainer: keelgate-agent-control
+  proxyContainer: keelgate-proxy
+  proxyAliases: [identity, inference-gateway, tool-gateway, keelgate-events, skills-service, keelgate-agents, egress-gateway]
+  # What the session-manager and the sandboxes call on the tenant network. Every host name is an alias of the proxy,
+  # keelgate-agents included: a session-manager calls it through the proxy, which injects the instance's token.
+  inferenceGatewayURL: http://inference-gateway:8081
+  toolGatewayURL: http://tool-gateway:8096
+  skillsServiceURL: http://skills-service:8098
+  # Each pair of host and port must be one of the proxy's platform routes (host.routes of cmd/egress-gateway).
+  agentsURL: http://keelgate-agents:8091
+  # A sandbox reaches an external host through this proxy address, and trusts its tenant's CA certificate from this volume.
+  egressProxyURL: http://egress-gateway:8085
+  # Each tenant's issuing CA is created here, in the volume tenantCAVolume names. The proxy reads the same directory.
+  tenantCADir: /var/run/keelgate/tenant-ca
+  tenantCAVolume: keelgate-tenant-ca
+  workspaceRoot: /workspaces
+  # The wait for a sandbox to serve, when the guardrails below set none.
+  sandboxReadyWaitSecs: 240
+  preflight:
+    # The throwaway containers of the startup preflight need sleep and getent.
+    image: ghcr.io/evoelsewhere/keelgate-sandbox-base:latest
+    # Empty checks Landlock in this process. The Compose bundle sets ["/usr/local/bin/keelgate-agents", "landlock-probe"]
+    # with the keelgate-agents image as preflight.image, which proves the kernel feature from inside a container.
+    landlockCommand: []
+    skip: []
+
+policy:
+  # Shorter than the platform default (30s): triggers.createScheduledTrigger /
+  # createManualTrigger mint a brand-new SERVICE principal and its grant, then
+  # immediately resolve the agent type through this bundle in the same
+  # request. A 30s poll window made that resolution fail every time; 3s bounds
+  # the wait to something a synchronous admin request can retry through (see
+  # resolveAgentType's bounded retry in internal/triggers/service.go).
+  bundlePollIntervalSecs: 3
+
+# Agent type draft reaper: sweep hourly, delete drafts untouched for 30 days.
+drafts:
+  reaperIntervalSecs: 3600
+  retentionDays: 30
+
+agents:
+  # The Compose bundle renders the images for each install.
+  sessionManagerImage: ghcr.io/evoelsewhere/keelgate-session-manager:latest
+  sandboxImage: ghcr.io/evoelsewhere/keelgate-sandbox-base:latest
+  # The other images every tenant may select. The engine pulls one the first time a sandbox uses it.
+  bundledSandboxImages:
+    go: ghcr.io/evoelsewhere/keelgate-sandbox-go:latest
+    python: ghcr.io/evoelsewhere/keelgate-sandbox-python:latest
+    node: ghcr.io/evoelsewhere/keelgate-sandbox-node:latest
+  # Default and maximum environment sizes. CPU is a quantity, memory and disk are quantities such as 4Gi.
+  environments:
+    defaultSize:
+      cpu: "2"
+      memory: 4Gi
+      disk: 10Gi
+    maxSize:
+      cpu: "2"
+      memory: 4Gi
+      disk: 10Gi
+  maxConcurrentRuns: 20
+  # Sandbox provisioning guardrails, sent with every run: attempts per request,
+  # the first backoff (doubling), and the budget across attempts. See
+  # docs/adr/2026-09-29-agent-run-guardrails.md.
+  guardrails:
+    sandboxProvisionAttempts: 3
+    sandboxProvisionBackoffSecs: 5
+    sandboxProvisionBudgetSecs: 600
+  # Idle timeouts by how the run started.
+  idleTimeout:
+    manualSecs: 1200
+    triggerSecs: 300
+  # Seconds an active run may record no events before it is failed as run_stalled.
+  silenceTimeoutSecs: 900
+  # Grading worker.
+  grading:
+    windowTokens: 247000
+    concurrency: 4
+    pollIntervalSecs: 2
+  # Unbound session-manager containers per tenant.
+  pool:
+    size: 2
+  # Run scheduler.
+  scheduling:
+    workerConcurrency: 16
+    scalerConcurrency: 4
+    pollIntervalSecs: 1
+    startBudgetSecs: 180
+    provisionBudgetSecs: 600
+    minReplicas: 1
+    maxReplicas: 10
+    drainGracePeriodSecs: 3600
+    # The most memory, as the sum of the hard limits of the runtime's containers, that the host may give the runtime.
+    # Placement refuses a container that would go past it. 0 means no budget; set it below the host's memory minus the
+    # control plane's.
+    hostMemoryBudget: 0
+    placementWatermark: 0.70
+    pressureLimit: 0.90
+    startingRunAllowance:
+      claudeCode: 220Mi
+      codex: 60Mi
+      openCode: 440Mi
+    startingRunWindowSecs: 30
+    warmAfterSecs: 300
+    coldAfterSecs: 1800
+  connectionRegistryPath: "/var/run/keelgate/connections/connections.json"
+  integrationRegistryPath: "/var/run/keelgate/integrations/integrations.json"
+  # The tenants registry. A missing file locks no tenant.
+  tenantsPath: /etc/keelgate/tenants.yaml
+  # A working folder in each run's sandbox, shared with the session-manager through the workspace volume.
+  sandboxMount: true
+  sessionManager:
+    # A session-manager container has a hard memory limit, a soft reservation at full size, and a smaller one when warm.
+    # An idle agent shrinks to the warm reservation, and the hard limit never changes.
+    memory: 1Gi
+    reservation: 1Gi
+    warmReservation: 128Mi
+    cpu: "1"
+    pidsLimit: 512
+    # The non-root user and group of the session-manager and the sandboxes. The images own /workspaces as this user.
+    user: "100:100"
+    # enforce keeps agents off a host whose kernel lacks Landlock ABI v2.
+    # bestEffort runs them with whatever confinement the kernel supports.
+    landlock: enforce

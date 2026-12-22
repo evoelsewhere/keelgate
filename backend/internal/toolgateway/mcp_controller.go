@@ -1,0 +1,345 @@
+// MCP request-path controller — the PEP.
+//
+// The gateway is a governing MCP proxy. Each upstream server is mounted at its
+// own path — POST /v1/mcp/<server> — so a client connects per server (ADR
+// Decision 5, the per-server-mount-paths option). The gateway authenticates the
+// caller (agent platform token or human OAuth token — both ordinary
+// PlatformClaims), filters tools/list to only the caller's granted tools on that
+// server, and checks every tools/call against mcp:<server>:<tool>:use before
+// forwarding to the upstream. Default-deny is structural: Query omits ungranted
+// tools; Check rejects an ungranted call even if the client guessed the name.
+//
+// See docs/adr/2026-06-29-mcp-tool-gateway.md.
+package toolgateway
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	platformtoken "github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+)
+
+// mcpProtocolVersion is the MCP protocol revision the gateway advertises.
+const mcpProtocolVersion = "2025-06-18"
+
+// jsonRPCVersion is the fixed JSON-RPC version string.
+const jsonRPCVersion = "2.0"
+
+// MCPController implements the governing MCP proxy.
+type MCPController struct {
+	verifier  *platformtoken.Verifier
+	blocklist mw.JTIBlocklist
+	eval      policy.Evaluator
+	catalog   CatalogRepository
+	registry  *Registry
+	proxy     *Proxy
+	basePath  string // the gateway base path (e.g. /v1), used to form the per-server resource
+	logger    logging.Logger
+	tracer    trace.Tracer
+}
+
+// NewMCPController constructs the request-path controller. basePath forms the
+// per-server resource in the 401 challenge (host derived per request).
+// blocklist holds revoked delegation JTIs.
+func NewMCPController(verifier *platformtoken.Verifier, eval policy.Evaluator, catalog CatalogRepository, registry *Registry, proxy *Proxy, blocklist mw.JTIBlocklist, basePath string, logger logging.Logger) *MCPController {
+	return &MCPController{
+		verifier:  verifier,
+		blocklist: blocklist,
+		eval:      eval,
+		catalog:   catalog,
+		registry:  registry,
+		proxy:     proxy,
+		basePath:  basePath,
+		logger:    logger,
+		tracer:    otel.Tracer("github.com/evoelsewhere/keelgate/backend/internal/toolgateway"),
+	}
+}
+
+// GroupedBy returns the route group prefix (none — the MCP route sits directly
+// under the server base path).
+func (c *MCPController) GroupedBy() string { return "" }
+
+// Middleware enforces platform JWT auth and verifies the optional delegation
+// token. The enforcement proxy checks the coarse mcp:invoke gate of an agent's
+// call (the registered route); this app-level PEP does the per-tool Check.
+func (c *MCPController) Middleware() mw.MiddlewareHandler {
+	// challengeMiddleware runs first so its writer wraps AuthMiddleware's 401,
+	// adding the RFC 9728 WWW-Authenticate pointer to the protected-resource metadata.
+	// The delegation middleware puts the run's verified delegator into context
+	// for every tool decision below and refuses a revoked delegation.
+	return mw.MiddlewareChain(
+		challengeMiddleware(c.basePath),
+		mw.AuthMiddleware(c.verifier, c.logger),
+		mw.DelegationMiddlewareWithBlocklist(c.logger, c.verifier, c.blocklist),
+	)
+}
+
+// Boot registers the per-server Streamable HTTP JSON-RPC entrypoint. The {server}
+// path segment selects the upstream server this connection is scoped to.
+func (c *MCPController) Boot(mux *api.Mux) {
+	mux.Handle("POST /mcp/{server}", c.handleMCP)
+}
+
+// jsonRPCRequest is an inbound JSON-RPC message.
+type jsonRPCRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+// jsonRPCResponse is an outbound JSON-RPC message.
+type jsonRPCResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *jsonRPCError   `json:"error,omitempty"`
+}
+
+type jsonRPCError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// handleMCP dispatches an MCP JSON-RPC request for the server named in the path.
+func (c *MCPController) handleMCP(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	claims, ok := platformtoken.ClaimsFromContext(ctx)
+	if !ok || claims.Keelgate.TenantID == "" {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.UnauthorizedError(api.ErrCodeUnauthorized, "missing tenant in token", nil), nil)
+		return
+	}
+
+	// The connection is scoped to one server, selected by the URL path.
+	server := r.PathValue("server")
+	srv, found := c.registry.lookup(server, claims.Keelgate.TenantID)
+	if !found {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.NotFoundError(api.ErrCodeResourceNotFound, "unknown MCP server", nil), nil)
+		return
+	}
+	// Tenant-ownership binding. A global server (TenantID == "") is reachable by
+	// every tenant; a tenant-scoped server only by its owner. lookup() is
+	// tenant-aware, but the scope vocabulary is tenant-blind in the MVP (two tenants'
+	// same-named servers share one scope string), so without this a tenant holding
+	// mcp:<server>:<tool>:use could reach — or shadow — another tenant's server.
+	// Reject as 404 (indistinguishable from an unknown server) so a cross-tenant
+	// server can't even be probed. Covers tools/list, tools/call, and initialize.
+	if srv.TenantID != "" && srv.TenantID != claims.Keelgate.TenantID {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.NotFoundError(api.ErrCodeResourceNotFound, "unknown MCP server", nil), nil)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		c.writeRPCError(ctx, w, nil, -32700, "parse error")
+		return
+	}
+	var req jsonRPCRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		c.writeRPCError(ctx, w, nil, -32700, "parse error")
+		return
+	}
+
+	// MCP notifications carry no id and expect no response body (202).
+	if strings.HasPrefix(req.Method, "notifications/") {
+		api.NoBody(w, http.StatusAccepted)
+		return
+	}
+
+	switch req.Method {
+	case "initialize":
+		c.writeRPCResult(ctx, w, req.ID, c.initializeResult(server))
+	case "ping":
+		c.writeRPCResult(ctx, w, req.ID, map[string]any{})
+	case "tools/list":
+		c.handleToolsList(ctx, w, req, claims, server)
+	case "tools/call":
+		c.handleToolsCall(ctx, w, r, req, claims, server, srv)
+	default:
+		c.writeRPCError(ctx, w, req.ID, -32601, "method not found")
+	}
+}
+
+// mcpTool is a tool in a tools/list result.
+type mcpTool struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description,omitempty"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+}
+
+// handleToolsList returns only the caller's granted tools on this server, with
+// plain (un-namespaced) tool names — the connection is already scoped to the
+// server by its path. The filter is one Query whose prefix rule lets a
+// server-level grant cover the whole list.
+func (c *MCPController) handleToolsList(ctx context.Context, w http.ResponseWriter, req jsonRPCRequest, claims *platformtoken.PlatformClaims, server string) {
+	tools, err := c.catalog.ListByTenant(ctx, claims.Keelgate.TenantID)
+	if err != nil {
+		c.writeRPCError(ctx, w, req.ID, -32603, "failed to load tool catalog")
+		return
+	}
+
+	candidates := make([]policy.Candidate, 0, len(tools))
+	byName := make(map[string]CatalogTool, len(tools))
+	for _, t := range tools {
+		if t.ServerSlug != server {
+			continue
+		}
+		byName[t.ToolName] = t
+		candidates = append(candidates, policy.Candidate{
+			ID:           t.ToolName,
+			PathSegments: toolScopePath(server, t.ToolName),
+		})
+	}
+
+	allowed, err := c.eval.Query(ctx, policy.QueryInput{
+		Claims:       claims,
+		Delegation:   policy.DelegationFromContext(ctx),
+		ResourceType: "mcp",
+		Action:       scopeAction,
+		Candidates:   candidates,
+	})
+	if err != nil {
+		c.writeRPCError(ctx, w, req.ID, -32603, "policy query failed")
+		return
+	}
+
+	out := make([]mcpTool, 0, len(allowed))
+	for _, name := range allowed {
+		t := byName[name]
+		out = append(out, mcpTool{Name: name, Description: t.Description, InputSchema: t.InputSchema})
+	}
+	c.logger.Info(ctx, "tools/list filtered",
+		logging.Field{Key: "tenant_id", Value: claims.Keelgate.TenantID},
+		logging.Field{Key: "server", Value: server},
+		logging.Field{Key: "candidates", Value: len(candidates)},
+		logging.Field{Key: "allowed", Value: len(out)})
+	c.writeRPCResult(ctx, w, req.ID, map[string]any{"tools": out})
+}
+
+// callParams is the params of a tools/call.
+type callParams struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments,omitempty"`
+}
+
+// handleToolsCall checks mcp:<server>:<tool>:use and, if allowed, forwards to the
+// upstream. The server is fixed by the connection's path; the tool name is plain.
+// Default-deny: an ungranted call is rejected before the upstream.
+func (c *MCPController) handleToolsCall(ctx context.Context, w http.ResponseWriter, r *http.Request, req jsonRPCRequest, claims *platformtoken.PlatformClaims, server string, srv Server) {
+	var params callParams
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		c.writeRPCError(ctx, w, req.ID, -32602, "invalid params")
+		return
+	}
+	tool := params.Name
+	if tool == "" {
+		c.writeRPCError(ctx, w, req.ID, -32602, "tool name is required")
+		return
+	}
+
+	ctx, span := c.tracer.Start(ctx, "tools/call "+tool)
+	defer span.End()
+	span.SetAttributes(
+		observability.MCPMethodNameKey.String("tools/call"),
+		observability.MCPServerKey.String(server),
+		observability.GenAIToolNameKey.String(tool),
+		observability.PrincipalIDKey.String(claims.Subject),
+	)
+
+	res, err := c.eval.Check(ctx, policy.CheckInput{
+		Claims:       claims,
+		Delegation:   policy.DelegationFromContext(ctx),
+		ResourceType: "mcp",
+		PathSegments: toolScopePath(server, tool),
+		Action:       scopeAction,
+		RunID:        mw.RunIDFromContext(ctx),
+	})
+	if err != nil {
+		span.SetAttributes(observability.MCPDecisionKey.String("error"))
+		c.writeRPCError(ctx, w, req.ID, -32603, "policy check failed")
+		return
+	}
+	if !res.Allow {
+		span.SetAttributes(observability.MCPDecisionKey.String("deny"))
+		c.logger.Info(ctx, "tools/call denied",
+			logging.Field{Key: "server", Value: server},
+			logging.Field{Key: "tool", Value: tool},
+			logging.Field{Key: "principal", Value: claims.Subject},
+			logging.Field{Key: "reason", Value: res.Reason})
+		// Pass the OPA deny reason through verbatim: it distinguishes which leg
+		// of the delegated intersection denied (deny:delegation_required,
+		// deny:no_delegator_grant, …) and this RPC error is what surfaces in
+		// the run's transcript (delegated-agent-identity ADR, Phase 5). Reasons
+		// are decision labels from our own bundle — same disclosure as the
+		// scope-enforcement middleware's writeForbidden.
+		c.writeRPCError(ctx, w, req.ID, -32001, "tool not permitted ("+res.Reason+")")
+		return
+	}
+	span.SetAttributes(observability.MCPDecisionKey.String("allow"))
+	c.logger.Info(ctx, "tools/call allowed",
+		logging.Field{Key: "server", Value: server},
+		logging.Field{Key: "tool", Value: tool},
+		logging.Field{Key: "principal", Value: claims.Subject})
+
+	caller := &Caller{Bearer: bearerFromRequest(r), Delegation: r.Header.Get(mw.DelegationTokenHeader), RunID: mw.ActingRunID(ctx)}
+	result, err := c.proxy.CallTool(ctx, srv, tool, params.Arguments, caller)
+	if err != nil {
+		span.RecordError(err)
+		c.logger.Error(ctx, "upstream tools/call failed",
+			logging.Field{Key: "server", Value: server},
+			logging.Field{Key: "tool", Value: tool},
+			logging.Field{Key: "reason", Value: failureReason(err)},
+			logging.Field{Key: "error", Value: err.Error()})
+		msg := "upstream call failed"
+		if errors.Is(err, ErrCredentialUnavailable) {
+			msg = "upstream credential unavailable"
+		}
+		c.writeRPCError(ctx, w, req.ID, -32603, msg)
+		return
+	}
+	c.writeRPCResult(ctx, w, req.ID, result)
+}
+
+// initializeResult is the gateway's MCP server capabilities for one mounted server.
+func (c *MCPController) initializeResult(server string) map[string]any {
+	return map[string]any{
+		"protocolVersion": mcpProtocolVersion,
+		"capabilities":    map[string]any{"tools": map[string]any{}},
+		"serverInfo":      map[string]any{"name": "keelgate/" + server, "version": "0.1.0"},
+	}
+}
+
+func (c *MCPController) writeRPCResult(ctx context.Context, w http.ResponseWriter, id json.RawMessage, result any) {
+	api.JSON(ctx, w, c.logger, http.StatusOK, jsonRPCResponse{JSONRPC: jsonRPCVersion, ID: id, Result: result})
+}
+
+func (c *MCPController) writeRPCError(ctx context.Context, w http.ResponseWriter, id json.RawMessage, code int, message string) {
+	api.JSON(ctx, w, c.logger, http.StatusOK, jsonRPCResponse{
+		JSONRPC: jsonRPCVersion, ID: id, Error: &jsonRPCError{Code: code, Message: message},
+	})
+}
+
+// bearerFromRequest extracts the raw bearer token from the Authorization header.
+func bearerFromRequest(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if after, ok := strings.CutPrefix(h, "Bearer "); ok {
+		return after
+	}
+	return ""
+}

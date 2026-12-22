@@ -1,0 +1,52 @@
+# The namespace is optional while the directory declares one tenant.
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Environment
+metadata:
+  name: base
+spec:
+  displayName: Base
+  sandboxImage: keelgate-base
+  egressHosts: [github.com]
+  connectors:
+    - connection: stripe
+      actions: [read]
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Agent
+metadata:
+  name: reviewer
+spec:
+  displayName: Reviewer
+  model: {family: example, name: sonnet}
+  environments:
+    - name: base
+      default: true
+  connectors:
+    - connection: stripe
+      actions: [read]
+  mcpTools:
+    - server: docs
+      tools: [search]
+  budget: {limitUSD: 5}
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Grader
+metadata:
+  name: reviewer-quality
+spec:
+  agent: reviewer
+  description: Checks the review is specific.
+  model: {family: example, name: sonnet}
+  questions:
+    - name: specific
+      type: boolean
+      question: Does the review point at a line?
+      expect: true
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: PolicyRole
+metadata:
+  name: reviewers
+spec:
+  scopes: ["agents:runs:reviewer:read"]
+  budget: {limitUSD: 20}

@@ -1,0 +1,13 @@
+# A tenant. Its resources sit in the namespace keelgate-tenant-example.
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: KeelgateTenant
+metadata:
+  name: example
+spec:
+  displayName: Example
+  oidc:
+    issuerURL: https://dex.example.test/dex
+    clientID: keelgate-example
+    emailDomains: [example.test]
+  budget: {limitUSD: 100}
+  events: {retentionDays: 30}

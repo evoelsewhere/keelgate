@@ -1,0 +1,43 @@
+# Platform-wide resources: they sit in the system namespace, which is the default for these kinds.
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: InferenceProvider
+metadata:
+  name: openrouter
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/example/config
+spec:
+  type: compatible
+  displayName: OpenRouter
+  compatible:
+    baseURL: https://openrouter.ai/api/v1
+    apis: [chatCompletions, messages]
+    apiKeySecretRef: {name: openrouter, key: api-key}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openrouter
+  namespace: keelgate-system
+stringData:
+  api-key: test-only-key
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: VirtualModel
+metadata:
+  name: example-sonnet
+spec:
+  family: example
+  name: sonnet
+  displayName: Example Sonnet
+  routes:
+    - provider: compatible:openrouter
+      modelID: anthropic/claude-sonnet
+---
+# A platform role that names its tenant.
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: PolicyRole
+metadata:
+  name: example-platform-admins
+spec:
+  tenant: example
+  scopes: ["platform:tenants:read"]

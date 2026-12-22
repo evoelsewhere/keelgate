@@ -1,0 +1,135 @@
+/**
+ * Hades design tokens
+ * ─────────────────────────────────────────────────────────────────────────────
+ * This single @import pulls in the entire Hades token sheet, which itself
+ * contains `@import 'tailwindcss'` — making it the single entry point for
+ * the Tailwind v4 CSS engine. Do not add a separate `@import 'tailwindcss'`
+ * anywhere in this file.
+ *
+ * WHY A RELATIVE PATH — NOT A PACKAGE SPECIFIER
+ * ─────────────────────────────────────────────────────────────────────────────
+ * You might expect to write:
+ *
+ *   @import '@keelgate/hades/src/tokens/tokens.css';   ← DOES NOT WORK
+ *
+ * This silently no-ops even though transpilePackages: ['@keelgate/hades'] is set
+ * in next.config.ts (which does work for JS/TS imports). The reason is that
+ * @tailwindcss/postcss resolves CSS @import paths using PostCSS's filesystem
+ * resolver — not Node.js module resolution. PostCSS does not follow pnpm
+ * workspace symlinks and does not honour package.json `exports` maps.
+ *
+ * Alternatives considered and rejected:
+ *
+ *  postcss-import — would run before @tailwindcss/postcss and greedily inline
+ *    the `@import 'tailwindcss'` inside tokens.css, breaking the Tailwind v4
+ *    engine. Configuring it to skip 'tailwindcss' is not officially supported
+ *    and the interaction is fragile. Rejected.
+ *
+ *  Turbopack resolveAlias — applies only to JavaScript module resolution, not
+ *    to PostCSS CSS @import processing. Rejected.
+ *
+ * The correct solution is a direct relative path. It is the only fully
+ * supported approach for Next.js + Tailwind v4 + pnpm workspaces today.
+ *
+ * PATH ANATOMY
+ * ─────────────────────────────────────────────────────────────────────────────
+ *   This file  →  frontend/src/app/globals.css
+ *   ../        →  frontend/src/
+ *   packages/hades/src/tokens/tokens.css  →  the real file on disk
+ *
+ *   (node_modules/@keelgate/hades is a pnpm symlink → ../../src/packages/hades)
+ */
+@import '../packages/hades/src/tokens/tokens.css';
+
+/**
+ * Tell Tailwind v4 to scan Hades component sources for class names.
+ * Path is relative to this file (frontend/src/app/globals.css).
+ * `../` → frontend/src/, then packages/hades/src contains all components.
+ */
+@source "../packages/hades/src";
+
+/* The keelgate fonts (Geist, Geist Mono). next/font sets the two variables on <html>. */
+:root {
+  --hades-raw-font-sans: var(--font-geist-sans, 'Geist'), ui-sans-serif, system-ui, sans-serif;
+  --hades-raw-font-mono:
+    var(--font-geist-mono, 'Geist Mono'), ui-monospace, 'Cascadia Code', monospace;
+}
+
+[data-theme-switch='light'] {
+  display: none;
+}
+[data-theme='light'] [data-theme-switch='light'] {
+  display: inline-flex;
+}
+[data-theme='light'] [data-theme-switch='dark'] {
+  display: none;
+}
+
+body {
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+  /* DESIGN.md: Geist and Geist Mono both enable the standard ligatures. */
+  font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* A phone must not enlarge text on rotation; the page's own sizes are the design. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* DESIGN.md: interactions are colour changes. A person who asks for less motion gets none. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/**
+ * MCP catalog — floating selection tray slide-up. Keeps the horizontal centering
+ * (translateX(-50%)) while easing in from below.
+ */
+@keyframes mcp-tray-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+/** MCP detail — pulsing health-badge dot. */
+@keyframes mcp-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+/**
+ * Account footer flyout — both panels fade in together, opacity only (no
+ * movement or scale). Closing is instant (no exit animation), so there is no
+ * corresponding "out" keyframe — the panels simply unmount. Applied via
+ * inline `style.animation` (see `sidebar-user-footer.tsx`), not a class —
+ * Hades components can't take a `className` outside the Hades package, and
+ * the reduced-motion check is done in JS there instead of a media query, so
+ * only the keyframe itself needs to live here.
+ */
+@keyframes account-flyout-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

@@ -1,0 +1,127 @@
+'use client';
+
+/**
+ * The dashboard chrome for page stories: sidebar, header and the providers the
+ * real layout wraps every page in. It mirrors `app/(dashboard)/layout.tsx`
+ * without the server-side session and preferences lookups.
+ */
+
+import * as React from 'react';
+import type { Decorator } from '@storybook/react';
+import { TooltipProvider } from '@keelgate/hades';
+import { DashboardShell, PermissionsProvider } from '../app/(dashboard)/_components';
+import { PreferencesProvider } from '../app/(dashboard)/_preferences/preferences-context';
+import {
+  PREFERENCE_DEFAULTS,
+  type UserPreferences,
+} from '../app/(dashboard)/_preferences/preferences.schema';
+import { mockApi, type MockRoutes } from './mock-api';
+
+/**
+ * Enough scopes to show every navigation entry and control. Two-part scopes
+ * cover every scope of the same type and action.
+ */
+export const ALL_NAV_SCOPES = [
+  'agents:read',
+  'agents:write',
+  'triggers:read',
+  'triggers:write',
+  'trigger:fire',
+  'platform:read',
+  'platform:write',
+  'inference:list',
+  'inference:use',
+  'skills:read',
+  'events:read',
+];
+
+/** Run stats with runs in flight and failures, so the sidebar and header show their live figures. */
+export const MOCK_RUN_STATS = {
+  total: 42,
+  triggered: 30,
+  completed: 36,
+  failed: 2,
+  durations: {
+    median_ms: 90_000,
+    p95_ms: 200_000,
+    p99_ms: 210_000,
+    longest_ms: 220_000,
+    capped: false,
+    buckets: [1, 0, 0, 2, 0, 0, 3, 1, 0, 1],
+    overflow: 0,
+  },
+  current: {
+    total: 12,
+    by_state: { completed: 8, failed: 2, active: 3 },
+    live: 3,
+    live_by_agent_type: { 'at-1': 2, 'at-2': 1 },
+    longest_live_ms: 60_000,
+  },
+};
+
+export const MOCK_USER = { sub: 'usr_42b7e9', email: 'dev@keelgate.example', name: 'Dev Operator' };
+
+/** The session answer the permissions provider asks for on mount. */
+export function sessionRoutes(scopes: string[] = ALL_NAV_SCOPES): MockRoutes {
+  return {
+    'GET /api/auth/session': {
+      user: MOCK_USER,
+      permissions: { scopes },
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    },
+    // The sidebar and the header read the live figures from here; a page story may mock it itself.
+    'GET /api/agents/runs/stats': { data: MOCK_RUN_STATS },
+  };
+}
+
+/** A route layout, such as `policy/grants/layout.tsx`, that adds a scope guard. */
+export type RouteLayout = React.ComponentType<{ children: React.ReactNode }>;
+
+export function DashboardFrame({
+  children,
+  routeLayout: RouteLayout,
+  preferences = PREFERENCE_DEFAULTS,
+}: {
+  children: React.ReactNode;
+  routeLayout?: RouteLayout;
+  /** What the viewer has saved: the sidebar's order, folding and collapsed state. */
+  preferences?: UserPreferences;
+}) {
+  return (
+    <TooltipProvider>
+      <PermissionsProvider>
+        <PreferencesProvider initialPreferences={preferences}>
+          <DashboardShell>
+            {RouteLayout ? <RouteLayout>{children}</RouteLayout> : children}
+          </DashboardShell>
+        </PreferencesProvider>
+      </PermissionsProvider>
+    </TooltipProvider>
+  );
+}
+
+/**
+ * Story decorator: wraps the story in the dashboard chrome and answers the
+ * session call plus whatever page routes the story passes in. Pass a route
+ * layout only when it does more than pad, such as a scope guard.
+ */
+export function dashboardPage(
+  routes: MockRoutes = {},
+  routeLayout?: RouteLayout,
+  preferences?: UserPreferences,
+): Decorator {
+  const withApi = mockApi({ ...sessionRoutes(), ...routes });
+  const WithDashboard: Decorator = (Story, context) =>
+    withApi(
+      () => (
+        <DashboardFrame
+          {...(routeLayout ? { routeLayout } : {})}
+          {...(preferences ? { preferences } : {})}
+        >
+          <Story />
+        </DashboardFrame>
+      ),
+      context,
+    );
+  return WithDashboard;
+}

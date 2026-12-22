@@ -1,0 +1,91 @@
+import type { Meta, StoryObj } from '@storybook/react';
+import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
+import {
+  DEFAULT_INTEGRATIONS,
+  listOf,
+} from '../../integrations/_components/integrations-mock-data';
+import { McpServerDetailShell } from './mcp-server-detail-shell';
+import {
+  GITHUB,
+  GITHUB_TOOLS,
+  KEELGATE,
+  KEELGATE_TOOLS,
+  MOCK_TOOLS,
+  POSTGRES,
+  SLACK,
+  SLACK_TOOLS,
+} from './mcp-mock-data';
+import { PHONE, TABLET } from '@keelgate/components/story-viewports';
+
+/** One MCP server's detail: tools by domain, connect snippet and trust card. */
+const meta: Meta<typeof McpServerDetailShell> = {
+  title: 'Pages/MCP Servers/Detail',
+  component: McpServerDetailShell,
+  parameters: {
+    layout: 'fullscreen',
+    nextjs: { appDirectory: true, navigation: { pathname: `/mcp-gateway/${GITHUB.name}` } },
+  },
+  // The integrations list names the connection an Integration's server mints its credential from.
+  decorators: [dashboardPage({ 'GET /api/integrations': { data: listOf(DEFAULT_INTEGRATIONS) } })],
+};
+
+export default meta;
+type Story = StoryObj<typeof McpServerDetailShell>;
+
+/**
+ * A GitHub Integration's server with a large tool catalog across five domains. The trust card
+ * names the integration and connection its credential comes from.
+ */
+export const ManyTools: Story = {
+  args: { serverSlug: GITHUB.name, server: GITHUB, tools: MOCK_TOOLS, error: null },
+};
+
+export const DelegatedIdentity: Story = {
+  parameters: { nextjs: { appDirectory: true, navigation: { pathname: '/mcp-gateway/keelgate' } } },
+  args: { serverSlug: 'keelgate', server: KEELGATE, tools: KEELGATE_TOOLS, error: null },
+};
+
+/** A service-identity server: the gateway injects its own credential. */
+export const Autonomous: Story = {
+  parameters: { nextjs: { appDirectory: true, navigation: { pathname: '/mcp-gateway/slack' } } },
+  args: { serverSlug: 'slack', server: SLACK, tools: SLACK_TOOLS, error: null },
+};
+
+/** Stale health, a tenant-scoped server and no tools introspected yet. */
+export const StaleNoTools: Story = {
+  parameters: {
+    nextjs: { appDirectory: true, navigation: { pathname: '/mcp-gateway/postgres-analytics' } },
+  },
+  args: {
+    serverSlug: POSTGRES.name,
+    server: { ...POSTGRES, tool_count: 0, domains: [] },
+    tools: [],
+    error: null,
+  },
+};
+
+export const LoadError: Story = {
+  args: {
+    serverSlug: GITHUB.name,
+    server: null,
+    tools: GITHUB_TOOLS,
+    error: 'Failed to load the MCP server',
+  },
+};
+
+export const NotFound: Story = {
+  parameters: { nextjs: { appDirectory: true, navigation: { pathname: '/mcp-gateway/jira' } } },
+  args: { serverSlug: 'jira', server: null, tools: [], error: null },
+};
+
+/** At a phone's width (360 px): cards, stacked sections, full-width controls. */
+export const Phone: Story = {
+  args: { serverSlug: GITHUB.name, server: GITHUB, tools: MOCK_TOOLS, error: null },
+  ...PHONE,
+};
+
+/** At a tablet's width (768 px): the narrowest width with the sidebar rail and tables. */
+export const Tablet: Story = {
+  args: { serverSlug: GITHUB.name, server: GITHUB, tools: MOCK_TOOLS, error: null },
+  ...TABLET,
+};

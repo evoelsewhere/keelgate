@@ -1,0 +1,140 @@
+# keelgate-agents
+
+The agent control plane: agent types, runs, sessions, the scheduler and the scaler. It runs every agent workload as a
+container on one host through the Docker Engine API (Docker Engine, Docker Desktop and rootless Podman all serve it).
+The design is [docs/adr/2026-12-15-docker-runtime.md](../../../docs/adr/2026-12-15-docker-runtime.md); the driver is
+`internal/agents/dockerruntime`.
+
+## Engine access: the socket proxy
+
+keelgate-agents holds the power to create containers, so it is the only service that reaches the engine, and it reaches it
+through a socket proxy that allows the calls the driver makes and nothing else (ADR Decision 1). No workload container,
+and not the enforcement proxy, mounts the engine socket. Set `runtime.host` to the proxy's address
+(`tcp://docker-socket-proxy:2375`); the proxy alone mounts the engine socket, read-only where the engine allows it.
+
+The driver makes these calls, and no others:
+
+| Area | Calls |
+| --- | --- |
+| Engine | `GET /_ping`, `GET /version`, `GET /info` |
+| Images | `GET /images/{name}/json`, `POST /images/create` (a pull, only for an image the engine does not hold) |
+| Containers | `GET /containers/json`, `POST /containers/create`, `GET /containers/{id}/json`, `POST /containers/{id}/start`, `POST /containers/{id}/stop`, `POST /containers/{id}/update`, `POST /containers/{id}/wait`, `GET /containers/{id}/logs`, `DELETE /containers/{id}` |
+| Networks | `GET /networks`, `GET /networks/{id}`, `POST /networks/create`, `POST /networks/{id}/connect`, `DELETE /networks/{id}` |
+| Volumes | `GET /volumes`, `POST /volumes/create`, `DELETE /volumes/{name}` |
+
+Not allowed: exec, attach, build, commit, copy to or from a container, image push or removal, swarm, secrets, configs,
+plugins, events, `system df`, and every call on a network or container the driver did not create is still reachable,
+because the proxy sees paths and not names. Keep the proxy on the control network only, with no published port.
+
+With [Tecnativa's docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy) the allowlist is:
+
+```yaml
+docker-socket-proxy:
+  image: tecnativa/docker-socket-proxy
+  environment:
+    PING: 1        # always on
+    VERSION: 1
+    INFO: 1
+    IMAGES: 1
+    CONTAINERS: 1
+    NETWORKS: 1
+    VOLUMES: 1
+    POST: 1        # create, start, stop, update, wait, connect
+    DELETE: 1      # remove a container, a network or a volume
+    EXEC: 0
+    BUILD: 0
+    COMMIT: 0
+    SERVICES: 0
+    SWARM: 0
+    SECRETS: 0
+    CONFIGS: 0
+    PLUGINS: 0
+    SYSTEM: 0
+    AUTH: 0
+    TASKS: 0
+    NODES: 0
+    DISTRIBUTION: 0
+  volumes:
+    - /var/run/docker.sock:/var/run/docker.sock:ro
+  networks: [keelgate-control]   # no published port
+```
+
+A path proxy cannot read a request body. Its allowlist therefore lets a compromised keelgate-agents ask for a privileged
+container, a host bind mount or the host network, none of which the driver ever sets. Treat the engine as reachable by
+keelgate-agents and contain the consequence instead: run the engine rootless (rootless Docker or rootless Podman), which
+puts a flaw in the controller in an unprivileged user namespace rather than in root on the host. A body-aware proxy that
+rejects `Privileged`, `Binds`, `NetworkMode: host`, `PidMode`, `CapAdd` beyond the driver's own and devices is a stronger
+fit when the engine must run as root, and the driver's calls above are the whole list it needs to allow.
+
+## Startup
+
+At startup keelgate-agents connects to the engine and runs the preflight
+(`dockerruntime.Driver.Preflight`, ADR Decision 9). It refuses to start, with a message that names the capability and the
+fix, when the engine lacks one of:
+
+- `engine-api-version`: the Docker API 1.45 or later, which volume subpaths need (Docker Engine 25, Podman 5).
+- `cgroup-v2`: cgroup v2, for the memory reservation update.
+- `rootless-cgroup-controllers`: for a rootless engine, the `memory` and `pids` controllers delegated to the user.
+- `internal-network-static-address`: an `internal: true` network on which a container gets a requested static address.
+- `memory-reservation-update`: a running container's memory reservation can change in place.
+- `landlock`: a throwaway container can create a Landlock ruleset (`keelgate-agents landlock-probe` in
+  `runtime.preflight.image`; in this process when the image is empty).
+- `no-external-dns`: a container on an internal network cannot resolve a public name. If it can, set the tenant containers'
+  resolver to the proxy's stub, which answers only the registered aliases.
+
+`runtime.preflight.skip` names checks to skip for an engine that cannot do one of them. Skipping weakens a guarantee, so
+read the ADR before using it.
+
+Then it reconciles the registry with the engine: an instance whose container is gone is marked lost, a labelled container
+or volume the registry does not know is removed, and each tenant's pool is topped up.
+
+## What the runtime creates
+
+| Object | Name | Notes |
+| --- | --- | --- |
+| Tenant network | `<runtime.tenantNetworkPrefix><tenant>` | `internal: true`, a `/runtime.subnetBits` subnet from `runtime.subnetPool`. keelgate-agents and the proxy attach at `.2` and `.3`; instances take `.10` and up |
+| Tenant network table | `runtime.tenantNetworksPath` | `{"networks":[{"tenant","subnet"}]}`, rewritten whenever a tenant network is created or found, and at startup. The proxy reads it to tie a source address to a tenant |
+| Tenant CA | `<runtime.tenantCADir>/<tenant>.ca.crt` and `.ca.key` | created with the tenant's network when missing; the proxy signs with it, and a sandbox mounts its own `.ca.crt` by subpath, never the volume's root, which holds the keys |
+| Pool and agent container | `kg-i-<key>` | hardened baseline below; one per instance, hosts every run placed on it |
+| Workspace volume | `kg-ws-<key>` | mounted at `/workspaces`; removed with its container |
+| Sandbox container | `sandbox-<run>` | mounts the host instance's workspace volume by subpath, scoped to the run |
+| Sandbox volume | `kg-sbx-<run>` | the sandbox's HOME, caches and installs; removed with the sandbox |
+
+Hardening baseline of every container: a non-root user (`agents.sessionManager.user`), the engine's default seccomp
+profile, `no-new-privileges`, every capability dropped (which includes `NET_RAW` and `NET_ADMIN`, so a container can neither
+forge a source address nor rewrite its interface), a read-only root filesystem with tmpfs mounts for `/tmp` and the home
+directory, memory and process limits, and no engine socket. The images must own `/workspaces` as that user, so a new
+workspace volume starts writable by it.
+
+## Placement and the host memory budget
+
+`agents.scheduling.hostMemoryBudget` is the sum of the hard memory limits the runtime may hold. The driver refuses a
+container that would go past it (a sandbox reports `sandbox_unschedulable`; a pending run fails after
+`agents.scheduling.startBudgetSecs`). A warm instance keeps its hard limit and drops its memory reservation to
+`agents.sessionManager.warmReservation`; a cold agent's instances are stopped and removed with their volumes.
+
+## The instance registry
+
+Every container is a row in `runtime_instances`, written before the container starts. The enforcement proxy reads it:
+
+```
+GET /internal/runtime/instances?tenant=<id>&addr=<ip>
+-> 200 {"id","tenant_id","kind","agent_type_id","run_id","addr","state","generation"}
+-> 404 when no live instance of the tenant holds the address
+```
+
+Only the SYSTEM principals `proxy` and `egress-gateway` may call it. A bind, a removal and a loss publish a message on the
+Redis pub/sub channel `keelgate:runtime:instances`, after the row is written, with the JSON payload
+`{"op":"bound|removed|lost","id","tenant_id","addr","generation"}`. A cache invalidates on it and refetches on a miss; a
+message that fails to publish is logged and healed by the cache's maximum age.
+
+An agent instance and its sandboxes are the principal `token.AgentPrincipalID(tenant, slug)` (`agent:<tenant>/<slug>`),
+which is also what the agent's policy grants and its delegations name.
+
+## Files the bundle mounts
+
+| Setting | File | Content |
+| --- | --- | --- |
+| `agents.connectionRegistryPath` | `connections.json` | the tenants' connections |
+| `agents.integrationRegistryPath` | `integrations.json` | the integrations |
+| `agents.tenantsPath` | `tenants.yaml` | the tenants registry |

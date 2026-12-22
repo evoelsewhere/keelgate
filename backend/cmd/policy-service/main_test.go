@@ -1,0 +1,204 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	platformmetrics "github.com/evoelsewhere/keelgate/backend/internal/platform/metrics"
+	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
+	"github.com/evoelsewhere/keelgate/backend/internal/policygw"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+)
+
+// TestSelfRegisteredRoutesDeclareTheirScopes guards the two halves of the
+// policy service's own registration against drifting apart: a route whose
+// required scope is not in the published vocabulary compiles into the bundle
+// with nothing able to satisfy it.
+func TestSelfRegisteredRoutesDeclareTheirScopes(t *testing.T) {
+	declared := make(map[string]struct{})
+	for _, s := range selfRegisteredScopes() {
+		declared[s.Scope] = struct{}{}
+	}
+
+	routeScopes := selfRegisteredRoutes()
+	if len(routeScopes) == 0 {
+		t.Fatal("the policy service registers no routes for itself")
+	}
+	for _, r := range routeScopes {
+		if r.RequiredScope == "" {
+			t.Errorf("route %s %s has no required scope", r.Method, r.PathPrefix)
+			continue
+		}
+		if _, ok := declared[r.RequiredScope]; !ok {
+			t.Errorf("route %s %s requires undeclared scope %q", r.Method, r.PathPrefix, r.RequiredScope)
+		}
+	}
+}
+
+// TestPolicyServiceRoutesCoverTheRegisteredTable keeps the locally enforced
+// route table (ScopeEnforcementMiddleware) a superset of the table registered
+// with the route store, with identical scopes for the shared entries. The two
+// enforcement layers disagreeing is how a route ends up guarded in one place
+// and open in the other.
+func TestPolicyServiceRoutesCoverTheRegisteredTable(t *testing.T) {
+	local := make(map[string]string)
+	for _, r := range policyServiceRoutes() {
+		local[r.Method+" "+r.PathPrefix] = r.RequiredScope
+	}
+
+	for _, r := range selfRegisteredRoutes() {
+		key := r.Method + " " + r.PathPrefix
+		got, ok := local[key]
+		if !ok {
+			t.Errorf("registered route %q is absent from the local enforcement table", key)
+			continue
+		}
+		if got != r.RequiredScope {
+			t.Errorf("route %q: registered scope %q, locally enforced scope %q", key, r.RequiredScope, got)
+		}
+	}
+}
+
+func TestNotTimerPoll_LeavesTimerPollsUntraced(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+
+	chain := mw.MiddlewareChain(mw.TracingMiddleware(notTimerPoll("/api/v1")))
+	handler := chain(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+
+	tests := []struct {
+		method, path string
+		wantSpans    int
+	}{
+		{http.MethodGet, "/api/v1/policy/bundles/tenant-1", 0},
+		{http.MethodGet, "/api/v1/policy/bundles/gateway", 0},
+		{http.MethodGet, "/api/v1/policy/grants", 1},
+		{http.MethodPost, "/api/v1/policy/bundles/tenant-1", 1},
+		{http.MethodPost, "/api/v1/policy/routes/register", 0},
+		{http.MethodGet, "/api/v1/policy/routes", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			before := len(recorder.Ended())
+			handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tt.method, tt.path, nil))
+			if got := len(recorder.Ended()) - before; got != tt.wantSpans {
+				t.Errorf("spans = %d, want %d", got, tt.wantSpans)
+			}
+		})
+	}
+
+	t.Run("a poll with a sampled parent stays traced", func(t *testing.T) {
+		otel.SetTextMapPropagator(propagation.TraceContext{})
+		parentCtx, parent := provider.Tracer("caller").Start(context.Background(), "evaluate")
+		defer parent.End()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/policy/bundles/tenant-1", nil)
+		otel.GetTextMapPropagator().Inject(parentCtx, propagation.HeaderCarrier(req.Header))
+
+		before := len(recorder.Ended())
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+		if got := len(recorder.Ended()) - before; got != 1 {
+			t.Errorf("spans = %d, want 1", got)
+		}
+	})
+}
+
+func TestRun_FailsWhenAListenerCannotBind(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = taken.Close() }()
+
+	healthy := &http.Server{Addr: "127.0.0.1:0", Handler: http.NewServeMux()}
+	blocked := &http.Server{Addr: taken.Addr().String(), Handler: http.NewServeMux()}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- run(context.Background(), logging.NewLogger(), &platformmetrics.Bootstrap{}, healthy, blocked)
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("run returned nil although a listener could not bind")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("run kept serving although a listener could not bind")
+	}
+}
+
+// allowAll is a policy evaluator stub that allows every check.
+type allowAll struct{ policy.Evaluator }
+
+func (allowAll) Check(context.Context, policy.CheckInput) (policy.Result, error) {
+	return policy.Result{Allow: true}, nil
+}
+
+// TestGatewayServer_ServesCheckOnTheSecondPort builds the API server and the
+// gateway server as realMain does. The check route answers on the gateway
+// server under its base path and not on the API server.
+func TestGatewayServer_ServesCheckOnTheSecondPort(t *testing.T) {
+	ctx := context.Background()
+	logger := logging.NewLogger()
+	metrics := &platformmetrics.Bootstrap{}
+	signer := tokentest.NewSigner(t)
+	apiServer := initServer(ctx, logger, metrics, 0, "/api/v1")
+	gwServer := initGatewayServer(ctx, logger, metrics, 0, "/v1", allowAll{}, signer.Verifier, tokentest.Blocklist{})
+
+	body, err := json.Marshal(policygw.CheckRequest{
+		Token:    signer.Agent(t, "agent:acme/coder", "acme"),
+		Resource: policygw.CheckResource{Type: "agents", PathSegments: []string{"types"}},
+		Action:   "read",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(server *http.Server, path string) int {
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.Handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	if got := post(gwServer, "/v1/policy/check"); got != http.StatusOK {
+		t.Errorf("check on the gateway server = %d, want 200", got)
+	}
+	if got := post(apiServer, "/api/v1/policy/check"); got == http.StatusOK {
+		t.Errorf("check on the API server = %d, want it not served", got)
+	}
+}
+
+func TestReadinessWaitsForFirstPublication(t *testing.T) {
+	ctx := t.Context()
+	logger := logging.NewLogger()
+	metrics := &platformmetrics.Bootstrap{}
+	var published bool
+	server := initServer(ctx, logger, metrics, 0, "/api/v1", readiness{logger: logger, published: func() bool { return published }})
+	live := initServer(ctx, logger, metrics, 0, "/v1")
+	check := func(s *http.Server, want int) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		s.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
+		if rec.Code != want {
+			t.Fatalf("health status %d, want %d", rec.Code, want)
+		}
+	}
+	check(server, 503)
+	check(live, 200)
+	published = true
+	check(server, 200)
+}

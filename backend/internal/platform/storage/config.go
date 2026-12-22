@@ -1,0 +1,64 @@
+package storage
+
+import (
+	"fmt"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
+)
+
+// StorageConfig is the single top-level configuration struct for all storage backends.
+// It is loaded from internal/platform/storage/config/{env}.yaml and the rendered
+// config file, using two nested keys: "postgres" and "redis".
+type StorageConfig struct {
+	Postgres PostgresConfig `yaml:"postgres"`
+	Redis    RedisConfig    `yaml:"redis"`
+}
+
+// LoadPostgresConfig loads storage YAML and the Postgres password. Use this in
+// services that only need a database connection.
+func LoadPostgresConfig() (*PostgresConfig, error) {
+	cfg, err := config.Load[StorageConfig]("internal/platform/storage", config.Environment())
+	if err != nil {
+		return nil, fmt.Errorf("load storage config: %w", err)
+	}
+
+	if err := loadPostgresConfig(&cfg.Postgres); err != nil {
+		return nil, err
+	}
+
+	return &cfg.Postgres, nil
+}
+
+// LoadRedisConfig loads storage YAML and the Redis password. Use this in
+// services that only need a Redis connection.
+func LoadRedisConfig() (*RedisConfig, error) {
+	cfg, err := config.Load[StorageConfig]("internal/platform/storage", config.Environment())
+	if err != nil {
+		return nil, fmt.Errorf("load storage config: %w", err)
+	}
+
+	if err := loadRedisConfig(&cfg.Redis); err != nil {
+		return nil, err
+	}
+
+	return &cfg.Redis, nil
+}
+
+// LoadStorageConfig loads the unified YAML once, then each backend's password.
+// Use this in services that need both Postgres and Redis.
+func LoadStorageConfig() (*StorageConfig, error) {
+	cfg, err := config.Load[StorageConfig]("internal/platform/storage", config.Environment())
+	if err != nil {
+		return nil, fmt.Errorf("load storage config: %w", err)
+	}
+
+	if err := loadPostgresConfig(&cfg.Postgres); err != nil {
+		return nil, err
+	}
+
+	if err := loadRedisConfig(&cfg.Redis); err != nil {
+		return nil, err
+	}
+
+	return cfg, nil
+}

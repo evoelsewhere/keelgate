@@ -1,0 +1,8 @@
+# Local development on one host (make up). The engine is the host's own socket.
+runtime:
+  host: ""
+
+# Leave policyServiceURL empty so grant management is skipped when running outside the Compose project
+# (no policy service reachable).
+platform:
+  policyServiceURL: ""

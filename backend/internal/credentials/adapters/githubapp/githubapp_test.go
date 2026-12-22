@@ -1,0 +1,689 @@
+package githubapp
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/credentials"
+	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+)
+
+// stubSecrets is a credentials.SecretResolver returning a fixed PEM (or error)
+// for tests.
+type stubSecrets struct {
+	pem []byte
+	err error
+}
+
+func (s stubSecrets) Resolve(context.Context, string) ([]byte, error) { return s.pem, s.err }
+
+func testKeyPEM(t *testing.T) []byte {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	return pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	})
+}
+
+// validConn is the minimum connection Open accepts, for tests about request
+// classification rather than configuration.
+func validConn(t *testing.T) credentials.Connection {
+	t.Helper()
+	return credentials.Connection{
+		ID: "conn-1", SecretRef: "ref", Adapter: credentials.AdapterGitHubApp,
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 1}),
+	}
+}
+
+// open binds an adapter to a connection, which is how the broker reaches it.
+// Open decodes and validates the config, so a test that expects a rejection
+// asserts on this rather than on Classify or Mint.
+func open(t *testing.T, a *Adapter, conn credentials.Connection) credentials.Connector {
+	t.Helper()
+	c, err := a.Open(conn)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	return c
+}
+
+func mustConfig(t *testing.T, cfg config) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal config: %v", err)
+	}
+	return b
+}
+
+func TestAdapter_CacheEvictsExpired(t *testing.T) {
+	a := New(nil, stubSecrets{}, logging.NewLoggerWithOutput(io.Discard))
+	now := time.Date(2026, 6, 6, 12, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return now }
+
+	// Lower the threshold so the next store() triggers a sweep.
+	orig := cacheEvictThreshold
+	cacheEvictThreshold = 2
+	defer func() { cacheEvictThreshold = orig }()
+
+	// Two expired entries that are never re-requested (cached() alone would never
+	// evict them), plus a live one.
+	a.cache["dead1"] = credentials.Credential{ExpiresAt: now.Add(-time.Hour)}
+	a.cache["dead2"] = credentials.Credential{ExpiresAt: now.Add(-time.Hour)}
+	a.cache["live"] = credentials.Credential{ExpiresAt: now.Add(time.Hour)}
+
+	// len(cache)==3 >= threshold(2) → store() sweeps expired entries before insert.
+	a.store("new", credentials.Credential{ExpiresAt: now.Add(time.Hour)})
+
+	for _, dead := range []string{"dead1", "dead2"} {
+		if _, ok := a.cache[dead]; ok {
+			t.Errorf("expired entry %q was not swept", dead)
+		}
+	}
+	for _, keep := range []string{"live", "new"} {
+		if _, ok := a.cache[keep]; !ok {
+			t.Errorf("live entry %q was wrongly evicted", keep)
+		}
+	}
+}
+
+func TestAdapter_Resolve_MintsAndCaches(t *testing.T) {
+	var (
+		calls   int
+		gotAuth string
+		gotBody ghclient.InstallationTokenRequest
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		gotAuth = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"token":                "ghs_exampletoken",
+			"expires_at":           "2026-06-06T13:00:00Z",
+			"permissions":          map[string]string{"contents": "write"},
+			"repository_selection": "selected",
+		})
+	}))
+	defer srv.Close()
+
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	adapter := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+	adapter.now = func() time.Time { return time.Date(2026, 6, 6, 12, 0, 0, 0, time.UTC) }
+
+	conn := credentials.Connection{
+		ID: "conn-1", TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp,
+		BaseHost: "github.com", SecretRef: "example.github.key",
+		Config: mustConfig(t, config{
+			AppID: "12345", InstallationID: 42,
+			Permissions: map[string]string{"contents": "write"},
+		}),
+	}
+	id := credentials.CallerIdentity{TenantID: "example", PrincipalID: "agent:example/coder", RunID: "run-9", Action: "contents:write", Qualifier: "keelgate"}
+
+	cred, err := open(t, adapter, conn).Mint(context.Background(), id)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	if cred.Token != "ghs_exampletoken" {
+		t.Errorf("Token = %q, want ghs_exampletoken", cred.Token)
+	}
+	wantValue := "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:ghs_exampletoken"))
+	if cred.Header != "Authorization" || cred.Value != wantValue {
+		t.Errorf("injection = %q: %q, want Authorization: %q", cred.Header, cred.Value, wantValue)
+	}
+	if want := time.Date(2026, 6, 6, 13, 0, 0, 0, time.UTC); !cred.ExpiresAt.Equal(want) {
+		t.Errorf("ExpiresAt = %v, want %v", cred.ExpiresAt, want)
+	}
+	if !strings.HasPrefix(gotAuth, "Bearer ") {
+		t.Errorf("GitHub call Authorization = %q, want Bearer <app-jwt>", gotAuth)
+	}
+	if len(gotBody.Repositories) != 1 || gotBody.Repositories[0] != "keelgate" {
+		t.Errorf("request repositories = %v, want [keelgate]", gotBody.Repositories)
+	}
+
+	// A second Resolve within validity must be served from cache (no new call).
+	if _, err := open(t, adapter, conn).Mint(context.Background(), id); err != nil {
+		t.Fatalf("second Resolve: %v", err)
+	}
+	if calls != 1 {
+		t.Errorf("github calls = %d, want 1 (second resolve should hit cache)", calls)
+	}
+}
+
+func TestAdapter_Resolve_GitHubError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"message":"Not Found"}`))
+	}))
+	defer srv.Close()
+
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	adapter := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+	conn := credentials.Connection{
+		ID: "conn-1", SecretRef: "ref", Adapter: credentials.AdapterGitHubApp,
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 1}),
+	}
+
+	_, err := open(t, adapter, conn).Mint(context.Background(), credentials.CallerIdentity{})
+	if !errors.Is(err, ghclient.ErrUnexpectedStatus) {
+		t.Fatalf("err = %v, want wrapped ErrUnexpectedStatus", err)
+	}
+}
+
+// TestAdapter_Resolve_InstallationPermissionCeiling locks the translation of a
+// GitHub 422 (the App installation lacks the requested permission level) into
+// the adapter-agnostic ErrCredentialScopeRejected, so the broker returns a
+// forbidden rather than a 500. See the 2026-07-22 category ADR.
+func TestAdapter_Resolve_InstallationPermissionCeiling(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The installation reports the permissions, and GitHub still refuses the mint.
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"permissions": map[string]string{"issues": "write", "members": "read"}})
+			return
+		}
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"message":"The level of access for permissions requested are not granted to this installation."}`))
+	}))
+	defer srv.Close()
+
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	adapter := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+	conn := credentials.Connection{
+		ID: "conn-1", SecretRef: "ref", Adapter: credentials.AdapterGitHubApp,
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 1, Owner: "evoelsewhere"}),
+	}
+
+	// members:read is unqualified and organization-wide, and an installation
+	// without the members permission refuses it the same way.
+	for _, id := range []credentials.CallerIdentity{
+		{Action: "issues:write", Qualifier: "keelgate"},
+		{Action: "members:read"},
+	} {
+		_, err := open(t, adapter, conn).Mint(context.Background(), id)
+		if !errors.Is(err, credentials.ErrCredentialScopeRejected) {
+			t.Fatalf("%s: err = %v, want wrapped ErrCredentialScopeRejected", id.Action, err)
+		}
+		if !errors.Is(err, ghclient.ErrInstallationPermissions) {
+			t.Fatalf("%s: err = %v, want the underlying ErrInstallationPermissions preserved", id.Action, err)
+		}
+	}
+}
+
+// TestAdapter_OpenRejectsInvalidConfig covers the rules a github_app
+// connection must satisfy. Open enforces them, so a connection that cannot be
+// opened never reaches Classify or Mint.
+func TestAdapter_OpenRejectsInvalidConfig(t *testing.T) {
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	adapter := New(nil, stubSecrets{pem: testKeyPEM(t)}, logger)
+
+	cases := map[string]json.RawMessage{
+		"missing app_id and installation_id": mustConfig(t, config{}),
+		"missing installation_id":            mustConfig(t, config{AppID: "1"}),
+		"malformed json":                     json.RawMessage(`{not json`),
+		"wrong type for app_id":              json.RawMessage(`{"app_id":1,"installation_id":2}`),
+	}
+	for name, cfg := range cases {
+		t.Run(name, func(t *testing.T) {
+			conn := credentials.Connection{
+				ID: "conn-1", SecretRef: "ref", Adapter: credentials.AdapterGitHubApp, Config: cfg,
+			}
+			if _, err := adapter.Open(conn); !errors.Is(err, credentials.ErrInvalidConfig) {
+				t.Fatalf("Open err = %v, want wrapped ErrInvalidConfig", err)
+			}
+		})
+	}
+}
+
+func TestAdapter_Type(t *testing.T) {
+	a := New(nil, stubSecrets{}, logging.NewLoggerWithOutput(io.Discard))
+	if a.Type() != credentials.AdapterGitHubApp {
+		t.Errorf("Type() = %q, want %q", a.Type(), credentials.AdapterGitHubApp)
+	}
+}
+
+func TestConnector_Classify(t *testing.T) {
+	a := New(nil, stubSecrets{}, logging.NewLoggerWithOutput(io.Discard))
+	conn := credentials.Connection{
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 1, Owner: "evoelsewhere"}),
+	}
+
+	cases := []struct {
+		name      string
+		method    string
+		url       string
+		want      string
+		qualifier string
+		err       bool
+	}{
+		// git smart-HTTP: discovery and pack transfer, with and without .git
+		{"git_clone_discovery", http.MethodGet, "https://github.com/evoelsewhere/keelgate.git/info/refs?service=git-upload-pack", "contents:read", "keelgate", false},
+		{"git_clone_no_dotgit", http.MethodGet, "https://github.com/evoelsewhere/keelgate/info/refs?service=git-upload-pack", "contents:read", "keelgate", false},
+		{"git_push_discovery", http.MethodGet, "https://github.com/evoelsewhere/keelgate.git/info/refs?service=git-receive-pack", "contents:write", "keelgate", false},
+		{"git_upload_pack", http.MethodPost, "https://github.com/evoelsewhere/keelgate.git/git-upload-pack", "contents:read", "keelgate", false},
+		{"git_receive_pack", http.MethodPost, "https://github.com/evoelsewhere/keelgate.git/git-receive-pack", "contents:write", "keelgate", false},
+		{"git_foreign_owner", http.MethodPost, "https://github.com/evil/keelgate.git/git-upload-pack", "", "", true},
+
+		// REST: bare repository object
+		{"repo_get", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate", "metadata:read", "keelgate", false},
+		{"repo_patch", http.MethodPatch, "https://api.github.com/repos/evoelsewhere/keelgate", "admin:write", "keelgate", false},
+		{"repo_delete", http.MethodDelete, "https://api.github.com/repos/evoelsewhere/keelgate", "admin:write", "keelgate", false},
+
+		// REST: category route families
+		{"contents_get", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/contents/README.md", "contents:read", "keelgate", false},
+		{"commits_get", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/commits/abc", "contents:read", "keelgate", false},
+		{"commit_status", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/commits/abc/status", "ci:read", "keelgate", false},
+		{"branches_get", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/branches/main", "contents:read", "keelgate", false},
+		{"branch_protection", http.MethodPut, "https://api.github.com/repos/evoelsewhere/keelgate/branches/main/protection", "admin:write", "keelgate", false},
+		{"issues_post", http.MethodPost, "https://api.github.com/repos/evoelsewhere/keelgate/issues", "issues:write", "keelgate", false},
+		{"labels_get", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/labels", "issues:read", "keelgate", false},
+		{"pulls_get", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/pulls/1", "pulls:read", "keelgate", false},
+		{"pull_merge", http.MethodPut, "https://api.github.com/repos/evoelsewhere/keelgate/pulls/1/merge", "contents:write", "keelgate", false},
+		{"actions_dispatch", http.MethodPost, "https://api.github.com/repos/evoelsewhere/keelgate/actions/workflows/ci.yml/dispatches", "ci:write", "keelgate", false},
+		{"actions_secrets", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/actions/secrets", "secrets:read", "keelgate", false},
+		{"actions_variables_patch", http.MethodPatch, "https://api.github.com/repos/evoelsewhere/keelgate/actions/variables/FOO", "secrets:write", "keelgate", false},
+		{"check_runs", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/check-runs/1", "ci:read", "keelgate", false},
+		{"statuses_post", http.MethodPost, "https://api.github.com/repos/evoelsewhere/keelgate/statuses/abc", "ci:write", "keelgate", false},
+		{"hooks_post", http.MethodPost, "https://api.github.com/repos/evoelsewhere/keelgate/hooks", "admin:write", "keelgate", false},
+		{"collaborators", http.MethodPut, "https://api.github.com/repos/evoelsewhere/keelgate/collaborators/x", "admin:write", "keelgate", false},
+		{"dependabot_secrets", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/dependabot/secrets", "secrets:read", "keelgate", false},
+		{"releases_post", http.MethodPost, "https://api.github.com/repos/evoelsewhere/keelgate/releases", "contents:write", "keelgate", false},
+		{"zipball", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/zipball/main", "contents:read", "keelgate", false},
+
+		// REST: account routes
+		{"org_repos", http.MethodGet, "https://api.github.com/orgs/evoelsewhere/repos", "metadata:read", "", false},
+		{"user_repos", http.MethodGet, "https://api.github.com/users/octocat/repos", "metadata:read", "", false},
+		{"org_repo_create", http.MethodPost, "https://api.github.com/orgs/evoelsewhere/repos", "admin:write", "", false},
+		{"org_invitations", http.MethodGet, "https://api.github.com/orgs/evoelsewhere/invitations", "members:read", "", false},
+		{"org_invite", http.MethodPost, "https://api.github.com/orgs/evoelsewhere/invitations", "members:write", "", false},
+		{"org_invitation_teams", http.MethodGet, "https://api.github.com/orgs/evoelsewhere/invitations/7/teams", "members:read", "", false},
+		{"org_members", http.MethodGet, "https://api.github.com/orgs/evoelsewhere/members", "members:read", "", false},
+		{"org_member_remove", http.MethodDelete, "https://api.github.com/orgs/evoelsewhere/members/octocat", "members:write", "", false},
+		{"org_member_codespaces", http.MethodGet, "https://api.github.com/orgs/evoelsewhere/members/octocat/codespaces", "", "", true},
+		{"org_membership_set", http.MethodPut, "https://api.github.com/orgs/evoelsewhere/memberships/octocat", "members:write", "", false},
+		{"org_teams", http.MethodGet, "https://api.github.com/orgs/evoelsewhere/teams", "members:read", "", false},
+		{"org_team_create", http.MethodPost, "https://api.github.com/orgs/evoelsewhere/teams", "members:write", "", false},
+		{"org_team_edit", http.MethodPatch, "https://api.github.com/orgs/evoelsewhere/teams/platform", "members:write", "", false},
+		{"org_team_members", http.MethodGet, "https://api.github.com/orgs/evoelsewhere/teams/platform/members", "members:read", "", false},
+		{"org_team_membership_add", http.MethodPut, "https://api.github.com/orgs/evoelsewhere/teams/platform/memberships/octocat", "members:write", "", false},
+		{"org_team_child_teams", http.MethodGet, "https://api.github.com/orgs/evoelsewhere/teams/platform/teams", "members:read", "", false},
+		{"org_team_repo_check", http.MethodGet, "https://api.github.com/orgs/evoelsewhere/teams/platform/repos/evoelsewhere/keelgate", "members:read", "", false},
+		{"org_team_repo_add", http.MethodPut, "https://api.github.com/orgs/evoelsewhere/teams/platform/repos/evoelsewhere/keelgate", "admin:write", "", false},
+		{"org_team_copilot", http.MethodGet, "https://api.github.com/orgs/evoelsewhere/teams/platform/copilot/customizations", "", "", true},
+		{"org_team_discussions", http.MethodGet, "https://api.github.com/orgs/evoelsewhere/teams/platform/discussions", "", "", true},
+
+		// REST: categories from GitHub's permission data
+		{"deployments", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/deployments", "deployments:read", "keelgate", false},
+		{"repos_owner_only", http.MethodGet, "https://api.github.com/repos/evoelsewhere", "", "", true},
+
+		// REST: owner mismatch on the API surface is denied outright
+		{"foreign_owner_api", http.MethodGet, "https://api.github.com/repos/evil/keelgate", "", "", true},
+
+		// Repo-less endpoints: unqualified. A GraphQL request with no body is denied.
+		{"graphql_no_body", http.MethodPost, "https://api.github.com/graphql", "", "", true},
+		{"search_code", http.MethodGet, "https://api.github.com/search/code?q=x", "contents:read", "", false},
+		{"search_issues_repo", http.MethodGet, "https://api.github.com/search/issues?q=is:open+repo:evoelsewhere/keelgate", "issues:read", "keelgate", false},
+		{"search_issues_no_repo_term", http.MethodGet, "https://api.github.com/search/issues?q=is:open", "issues:read", "", false},
+		{"issue_comment_by_id", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/issues/comments/7", "issues:read", "keelgate", false},
+		{"issue_number_comment_by_id", http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/issues/5/comments/7", "", "", true},
+		{"search_issues_two_repos", http.MethodGet, "https://api.github.com/search/issues?q=repo:evoelsewhere/keelgate+repo:evoelsewhere/other", "issues:read", "", false},
+		{"search_issues_negated_repo", http.MethodGet, "https://api.github.com/search/issues?q=-repo:evoelsewhere/keelgate+foo", "issues:read", "", false},
+		{"search_issues_negated_repo_with_scope", http.MethodGet, "https://api.github.com/search/issues?q=repo:evoelsewhere/keelgate+-repo:evoelsewhere/other", "issues:read", "", false},
+		{"search_issues_foreign_repo", http.MethodGet, "https://api.github.com/search/issues?q=repo:evil/keelgate", "issues:read", "", false},
+		{"search_issues_not_repo", http.MethodGet, "https://api.github.com/search/issues?q=NOT+repo:evoelsewhere/keelgate", "issues:read", "", false},
+		{"search_issues_or", http.MethodGet, "https://api.github.com/search/issues?q=repo:evoelsewhere/keelgate+OR+is:public", "issues:read", "", false},
+		{"search_issues_grouped_repo", http.MethodGet, "https://api.github.com/search/issues?q=(repo:evoelsewhere/other)+repo:evoelsewhere/keelgate", "issues:read", "", false},
+		{"search_issues_trailing_paren", http.MethodGet, "https://api.github.com/search/issues?q=(foo+repo:evoelsewhere/keelgate)", "issues:read", "", false},
+		{"search_issues_quoted_repo", http.MethodGet, "https://api.github.com/search/issues?q=%22repo:evoelsewhere/other%22+repo:evoelsewhere/keelgate", "issues:read", "", false},
+		{"search_issues_org", http.MethodGet, "https://api.github.com/search/issues?q=repo:evoelsewhere/keelgate+org:evoelsewhere", "issues:read", "", false},
+		{"search_issues_user", http.MethodGet, "https://api.github.com/search/issues?q=repo:evoelsewhere/keelgate+user:evoelsewhere", "issues:read", "", false},
+		{"search_issues_grouping_without_repo", http.MethodGet, "https://api.github.com/search/issues?q=(+deploy+)+repo:evoelsewhere/keelgate", "issues:read", "keelgate", false},
+		{"search_commits_repo", http.MethodGet, "https://api.github.com/search/commits?q=fix+repo:Evoelsewhere/Keelgate", "contents:read", "keelgate", false},
+		{"search_repositories", http.MethodGet, "https://api.github.com/search/repositories?q=x", "metadata:read", "", false},
+		{"search_unknown", http.MethodGet, "https://api.github.com/search/other?q=x", "", "", true},
+		{"search_write", http.MethodPost, "https://api.github.com/search/code?q=x", "", "", true},
+		{"rate_limit", http.MethodGet, "https://api.github.com/rate_limit", "metadata:read", "", false},
+		{"user", http.MethodGet, "https://api.github.com/user", "", "", true},
+		{"installation_repos", http.MethodGet, "https://api.github.com/installation/repositories", "metadata:read", "", false},
+		{"discovery_write", http.MethodPatch, "https://api.github.com/user", "", "", true},
+		{"api_root_write", http.MethodPost, "https://api.github.com/", "", "", true},
+		{"other_api_root", http.MethodGet, "https://api.github.com/gists", "", "", true},
+
+		// GitHub Enterprise path prefixes on the appliance host
+		{"ghe_issues", http.MethodGet, "https://ghe.example.com/api/v3/repos/evoelsewhere/keelgate/issues", "issues:read", "keelgate", false},
+		{"ghe_graphql_no_body", http.MethodPost, "https://ghe.example.com/api/graphql", "", "", true},
+
+		// Content-host family: reads only, qualified when owner-addressed
+		{"codeload", http.MethodGet, "https://codeload.github.com/evoelsewhere/keelgate/tar.gz/main", "contents:read", "keelgate", false},
+		{"raw", http.MethodGet, "https://raw.githubusercontent.com/evoelsewhere/keelgate/main/README.md", "contents:read", "keelgate", false},
+		{"objects_opaque", http.MethodGet, "https://objects.githubusercontent.com/blobs/deadbeef", "contents:read", "", false},
+		{"content_host_write", http.MethodPost, "https://codeload.github.com/evoelsewhere/keelgate/tar.gz/main", "", "", true},
+
+		// Actions results receiver: log reads map to ci:read
+		{"results_receiver_get", http.MethodGet, "https://results-receiver.actions.githubusercontent.com/logs/1", "ci:read", "", false},
+		{"results_receiver_twirp_read", http.MethodPost, "https://results-receiver.actions.githubusercontent.com/twirp/results.services.receiver.Receiver/GetJobLogs", "ci:read", "", false},
+		{"results_receiver_twirp_write", http.MethodPost, "https://results-receiver.actions.githubusercontent.com/twirp/results.services.receiver.Receiver/CreateStepLogsMetadata", "", "", true},
+		{"results_receiver_delete", http.MethodDelete, "https://results-receiver.actions.githubusercontent.com/logs/1", "", "", true},
+
+		// A repository-ID pagination link that did not resolve is denied
+		{"repository_id_page", http.MethodGet, "https://api.github.com/repositories/123/pulls/5/files?page=2", "", "", true},
+
+		// Anything else on the host family is denied
+		{"web_page", http.MethodGet, "https://github.com/evoelsewhere", "", "", true},
+		{"web_write", http.MethodPost, "https://github.com/evoelsewhere/keelgate/issues", "", "", true},
+
+		// Unknown verb (deny via ErrUnsupportedAction)
+		{"unknown_verb", "PROPFIND", "https://github.com/x", "", "", true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := http.NewRequest(tc.method, tc.url, nil)
+			if err != nil {
+				t.Fatalf("build req: %v", err)
+			}
+			got, err := open(t, a, conn).Classify(req)
+			if tc.err {
+				if err == nil {
+					t.Fatalf("expected error, got %+v", got)
+				}
+				if !errors.Is(err, credentials.ErrUnsupportedAction) {
+					t.Errorf("err = %v, want ErrUnsupportedAction", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected err: %v", err)
+			}
+			if got.Action != tc.want || got.Qualifier != tc.qualifier {
+				t.Errorf("Classify = %q/%q, want %q/%q", got.Action, got.Qualifier, tc.want, tc.qualifier)
+			}
+		})
+	}
+}
+
+func TestAdapter_Classify_NoDeclaredOwner(t *testing.T) {
+	a := New(nil, stubSecrets{}, logging.NewLoggerWithOutput(io.Discard))
+	conn := credentials.Connection{Config: mustConfig(t, config{AppID: "1", InstallationID: 1})}
+
+	// Without a declared owner no qualifier is ever extracted. Legacy
+	// connections keep pre-qualifier semantics (unqualified scopes only).
+	req, _ := http.NewRequest(http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/issues", nil)
+	got, err := open(t, a, conn).Classify(req)
+	if err != nil {
+		t.Fatalf("Classify: %v", err)
+	}
+	if got.Action != "issues:read" || got.Qualifier != "" {
+		t.Errorf("got %q/%q, want issues:read with empty qualifier", got.Action, got.Qualifier)
+	}
+}
+
+func TestAdapter_Classify_NilRequest(t *testing.T) {
+	a := New(nil, stubSecrets{}, logging.NewLoggerWithOutput(io.Discard))
+	if _, err := open(t, a, validConn(t)).Classify(nil); !errors.Is(err, credentials.ErrUnsupportedAction) {
+		t.Errorf("nil req: err = %v, want ErrUnsupportedAction", err)
+	}
+}
+
+func TestPermissionsFor(t *testing.T) {
+	cases := []struct {
+		name    string
+		action  string
+		ceiling map[string]string
+		want    map[string]string
+	}{
+		{"metadata", "metadata:read", nil, map[string]string{"metadata": "read"}},
+		{"contents_write", "contents:write", nil, map[string]string{"contents": "write", "metadata": "read"}},
+		{"issues_read", "issues:read", nil, map[string]string{"issues": "read", "metadata": "read"}},
+		// A pulls token carries contents only when the grant also holds contents.
+		{"pulls_write", "pulls:write", nil, map[string]string{"pull_requests": "write", "metadata": "read"}},
+		{"pulls_read", "pulls:read", nil, map[string]string{"pull_requests": "read", "metadata": "read"}},
+		{"ci_write", "ci:write", nil, map[string]string{"actions": "write", "checks": "write", "statuses": "write", "artifact_metadata": "write", "attestations": "write", "metadata": "read"}},
+		{"admin_read", "admin:read", nil, map[string]string{"administration": "read", "repository_hooks": "read", "repository_custom_properties": "read", "repository_creation": "read", "installation_repositories": "read", "metadata": "read"}},
+		{"members_read", "members:read", nil, map[string]string{"members": "read", "metadata": "read"}},
+		{"members_write", "members:write", nil, map[string]string{"members": "write", "metadata": "read"}},
+		{"ceiling_drops_and_lowers", "admin:write", map[string]string{"administration": "read", "metadata": "read"},
+			map[string]string{"administration": "read", "metadata": "read"}},
+		// An action outside the categories mints metadata alone, whatever the ceiling.
+		{"unknown_category", "other:write", map[string]string{"contents": "write"}, map[string]string{"metadata": "read"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := permissionsFor(tc.action, tc.ceiling)
+			if len(got) != len(tc.want) {
+				t.Fatalf("permissionsFor(%q) = %v, want %v", tc.action, got, tc.want)
+			}
+			for k, v := range tc.want {
+				if got[k] != v {
+					t.Errorf("permissionsFor(%q)[%s] = %q, want %q", tc.action, k, got[k], v)
+				}
+			}
+		})
+	}
+}
+
+// TestAdapter_Resolve_InstallationPermissionsCached verifies the installation
+// permission set is cached and that the adapter fetches it at most once per
+// instPermsCacheTTL window regardless of how many mints are requested.
+func TestAdapter_Resolve_InstallationPermissionsCached(t *testing.T) {
+	var instPermsCallCount int
+	// Two different tokens are returned so the credential cache never masks the
+	// second mint (the second token expires far in the future, after the clock
+	// advances, so only the credential for the first call is cached; the second
+	// call with different permissions needs a new credential).
+	var tokenCallCount int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/app/installations/"):
+			instPermsCallCount++
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"permissions": map[string]string{"contents": "write", "metadata": "read"},
+			})
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/access_tokens"):
+			tokenCallCount++
+			w.WriteHeader(http.StatusCreated)
+			// Expire 2 minutes from now so the credential stays cached within TTL test.
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"token":      "ghs_tok",
+				"expires_at": "2026-07-29T12:02:00Z",
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	now := time.Date(2026, 7, 29, 12, 0, 0, 0, time.UTC)
+	adapter := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+	adapter.now = func() time.Time { return now }
+
+	conn := credentials.Connection{
+		ID: "conn-1", TenantID: "example", Name: "github",
+		Adapter:   credentials.AdapterGitHubApp,
+		SecretRef: "ref",
+		Config:    mustConfig(t, config{AppID: "1", InstallationID: 42}),
+	}
+	id := credentials.CallerIdentity{TenantID: "example", Action: "contents:write"}
+
+	// First mint: calls GetInstallationPermissions once, then CreateInstallationToken.
+	if _, err := open(t, adapter, conn).Mint(context.Background(), id); err != nil {
+		t.Fatalf("first Resolve: %v", err)
+	}
+	if instPermsCallCount != 1 {
+		t.Fatalf("expected 1 GetInstallationPermissions call after first mint, got %d", instPermsCallCount)
+	}
+	if tokenCallCount != 1 {
+		t.Fatalf("expected 1 token mint after first Resolve, got %d", tokenCallCount)
+	}
+
+	// Within instPermsCacheTTL and within credential TTL: both caches hit.
+	now = now.Add(30 * time.Second)
+	if _, err := open(t, adapter, conn).Mint(context.Background(), id); err != nil {
+		t.Fatalf("second Resolve: %v", err)
+	}
+	if instPermsCallCount != 1 {
+		t.Errorf("installation permissions must be served from cache (within TTL); got %d calls", instPermsCallCount)
+	}
+
+	// Expire the credential cache but stay within instPermsCacheTTL.
+	// The credential expired at 12:02; now = 12:03 → credential cache miss,
+	// but instPermsCache still valid (TTL = 5min from 12:00 = expires 12:05).
+	now = now.Add(3 * time.Minute) // 12:03:30
+	if _, err := open(t, adapter, conn).Mint(context.Background(), id); err != nil {
+		t.Fatalf("third Resolve (post credential expiry): %v", err)
+	}
+	// instPermsCallCount must still be 1: the installation permission TTL has not expired.
+	if instPermsCallCount != 1 {
+		t.Errorf("installation permissions must still be cached (within TTL); got %d calls, want 1", instPermsCallCount)
+	}
+	// But a new token must have been minted (credential cache expired).
+	if tokenCallCount != 2 {
+		t.Errorf("expected a fresh token mint after credential expiry; got %d token calls, want 2", tokenCallCount)
+	}
+}
+
+// TestAdapter_Resolve_CeilingSkipsInstallationPermissions verifies that when a
+// connection declares a Permissions ceiling, a category mint is capped by it
+// without calling GetInstallationPermissions.
+func TestAdapter_Resolve_CeilingSkipsInstallationPermissions(t *testing.T) {
+	var instPermsCallCount int
+	var gotTokenBody ghclient.InstallationTokenRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/app/installations/"):
+			instPermsCallCount++
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"permissions": map[string]string{"contents": "write"},
+			})
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/access_tokens"):
+			_ = json.NewDecoder(r.Body).Decode(&gotTokenBody)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"token":      "ghs_tok",
+				"expires_at": "2026-07-29T14:00:00Z",
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	adapter := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+	adapter.now = func() time.Time { return time.Date(2026, 7, 29, 12, 0, 0, 0, time.UTC) }
+
+	conn := credentials.Connection{
+		ID: "conn-1", TenantID: "example", Name: "github",
+		Adapter:   credentials.AdapterGitHubApp,
+		SecretRef: "ref",
+		Config: mustConfig(t, config{
+			AppID: "1", InstallationID: 42,
+			Permissions: map[string]string{"contents": "write", "metadata": "read"},
+		}),
+	}
+
+	if _, err := open(t, adapter, conn).Mint(context.Background(),
+		credentials.CallerIdentity{TenantID: "example", Action: "contents:write"}); err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if instPermsCallCount != 0 {
+		t.Errorf("GetInstallationPermissions must not be called when ceiling is declared, got %d calls", instPermsCallCount)
+	}
+	if gotTokenBody.Permissions["contents"] != "write" || gotTokenBody.Permissions["metadata"] != "read" {
+		t.Errorf("minted permissions = %v, want {contents:write, metadata:read}", gotTokenBody.Permissions)
+	}
+}
+
+func TestAdapter_Resolve_QualifierNarrowsMint(t *testing.T) {
+	var gotBody ghclient.InstallationTokenRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"permissions": map[string]string{"issues": "write"}})
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"token": "ghs_tok", "expires_at": "2026-07-22T13:00:00Z"})
+	}))
+	defer srv.Close()
+
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	adapter := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+	adapter.now = func() time.Time { return time.Date(2026, 7, 22, 12, 0, 0, 0, time.UTC) }
+
+	conn := credentials.Connection{
+		ID: "conn-1", TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp,
+		SecretRef: "ref",
+		Config:    mustConfig(t, config{AppID: "1", InstallationID: 1, Owner: "evoelsewhere"}),
+	}
+	id := credentials.CallerIdentity{TenantID: "example", Action: "issues:write", Qualifier: "keelgate"}
+
+	if _, err := open(t, adapter, conn).Mint(context.Background(), id); err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if len(gotBody.Repositories) != 1 || gotBody.Repositories[0] != "keelgate" {
+		t.Errorf("minted repositories = %v, want [keelgate]", gotBody.Repositories)
+	}
+	if gotBody.Permissions["issues"] != "write" || gotBody.Permissions["metadata"] != "read" {
+		t.Errorf("minted permissions = %v, want issues:write + metadata:read", gotBody.Permissions)
+	}
+	if _, ok := gotBody.Permissions["contents"]; ok {
+		t.Errorf("issues:write token must not carry contents, got %v", gotBody.Permissions)
+	}
+}
+
+// A REST token carries exactly the permissions of the endpoint's set the grant
+// satisfied, plus metadata, not everything the category covers.
+func TestMint_RESTMintsTheEndpointPermissions(t *testing.T) {
+	c := open(t, New(nil, stubSecrets{}, logging.NewLoggerWithOutput(io.Discard)), validConn(t))
+	cases := []struct {
+		method, url string
+		want        map[string]string
+	}{
+		{http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/actions/runs", map[string]string{"actions": "read", "metadata": "read"}},
+		{http.MethodPut, "https://api.github.com/repos/evoelsewhere/keelgate/branches/main/protection", map[string]string{"administration": "write", "metadata": "read"}},
+		{http.MethodPost, "https://api.github.com/repos/evoelsewhere/keelgate/forks", map[string]string{"administration": "write", "contents": "read", "metadata": "read"}},
+		{http.MethodGet, "https://api.github.com/repos/evoelsewhere/keelgate/pulls/1", map[string]string{"pull_requests": "read", "metadata": "read"}},
+		{http.MethodPut, "https://api.github.com/repos/evoelsewhere/keelgate/contents/README.md", map[string]string{"contents": "write", "metadata": "read"}},
+	}
+	for _, tc := range cases {
+		req, err := http.NewRequest(tc.method, tc.url, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cls, err := c.Classify(req)
+		if err != nil {
+			t.Fatalf("%s %s: Classify: %v", tc.method, tc.url, err)
+		}
+		got := mintedPermissions(t, credentials.CallerIdentity{
+			Action: cls.Action, Qualifier: cls.Qualifier, AlsoAuthorized: cls.AlsoRequired, Permissions: cls.Permissions,
+		})
+		if !maps.Equal(got, tc.want) {
+			t.Errorf("%s %s: minted %v, want %v", tc.method, tc.url, got, tc.want)
+		}
+	}
+}

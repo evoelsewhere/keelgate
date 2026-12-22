@@ -1,0 +1,67 @@
+# A GitHub Integration with its labeled Secret, a webhook trigger on it and a scheduled trigger.
+# The Integration is named after its GitHub organization and creates the github-example-org trigger source and connection.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: github-example-org
+  namespace: keelgate-tenant-example
+  labels:
+    keelgate.evoelsewhere.asia/trigger-source: "true"
+# Local placeholder values. Keep real values out of Git.
+# The source verifies deliveries signed with webhook-secret. The connection mints no token until
+# the Integration names a real GitHub App and private-key.pem holds its key.
+stringData:
+  webhook-secret: local-only-webhook-secret
+  private-key.pem: local-only-placeholder
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Integration
+metadata:
+  name: github-example-org
+  namespace: keelgate-tenant-example
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate
+spec:
+  provider: github
+  github:
+    appId: "1"
+    installationId: 1
+    owner: example-org
+    privateKeyRef: {name: github-example-org, key: private-key.pem}
+    webhookSecretRef: {name: github-example-org, key: webhook-secret}
+  # No MCP server: GitHub's hosted server needs a token from a real App.
+  tools:
+    enabled: false
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: gitops-review-pr
+  namespace: keelgate-tenant-example
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate
+spec:
+  kind: webhook
+  integration: github-example-org
+  eventType: pull_request
+  match:
+    action: [opened]
+  agent: gitops-reviewer
+  promptTemplate: "Review {{ pull_request.html_url }}"
+---
+# Disabled to keep the local stack from starting a run every Monday. Set enabled to true to try it.
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Trigger
+metadata:
+  name: gitops-weekly-summary
+  namespace: keelgate-tenant-example
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate
+spec:
+  kind: scheduled
+  agent: gitops-reviewer
+  schedule:
+    cronExpression: "0 9 * * 1"
+    timezone: UTC
+  promptTemplate: "Summarise the pull requests merged in the week before {{ var.date }}."
+  enabled: false

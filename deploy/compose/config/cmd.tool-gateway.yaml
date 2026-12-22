@@ -1,0 +1,23 @@
+# Template for the Compose bundle (docs/adr/2026-12-15-docker-runtime.md, Decision 7).
+# The module name is the file name: cmd.tool-gateway.yaml loads as module "cmd/tool-gateway".
+# Service URLs are Compose service names on the keelgate-control network.
+# The render-config service substitutes ${KEELGATE_HOST}, ${KEELGATE_IMAGE_PREFIX}, ${KEELGATE_TAG} and
+# ${KEELGATE_HOST_MEMORY_BUDGET} into a volume that every service mounts at /etc/keelgate/config.
+# The request path. render-config writes a second copy with `mode: publisher` for the tool-gateway-publisher service.
+mode: proxy
+publicHosts: ["api.${KEELGATE_HOST}"]
+metrics:
+  port: 9464
+identity:
+  internalURL: http://identity:8080
+egressGateway:
+  internalURL: http://egress-gateway:8086/api/v1
+registry:
+  # Written by `keelgate apply` into the registry volume.
+  serversPath: /etc/keelgate/registry/mcp-servers/servers.json
+  secretsDir: /etc/keelgate/registry/mcp-server-secrets
+  # Equal to the address in KEELGATE_CONFIG_PLATFORM_MCP of the config service in compose.yaml.
+  platformEndpoints: ["http://slack-mcp:8100/mcp"]
+policy:
+  policyServiceInternalURL: http://policy-service:8083
+  bundleEndpoint: http://policy-service:8083/api/v1/policy/bundles

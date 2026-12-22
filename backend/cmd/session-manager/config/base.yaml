@@ -1,0 +1,66 @@
+app:
+  version: "0.1.0"
+
+server:
+  port: 8090
+  basePath: ""
+  shutdownTimeoutSecs: 30
+
+observability:
+  serviceName: keelgate-session-manager
+
+workspaces:
+  basePath: /workspaces
+
+# keelgate-agents overrides this with KEELGATE_AGENTS_URL.
+keelgateAgents:
+  url: "http://keelgate-agents:8091"
+
+# Settings shared by every agent framework.
+runner:
+  # Applies Landlock before the agent execs, for every framework.
+  # See docs/adr/2026-06-04-per-session-home-isolation.md.
+  wrapperPath: keelgate-session-runner
+  # The keelgate-shell proxy. Exposed under a "bash" basename by
+  # Dockerfile.session-manager, since shell detection keys on that.
+  shellPath: /opt/keelgate/shell/bash
+  # enforce refuses to run an agent on a kernel that lacks Landlock ABI v2.
+  # bestEffort runs them with whatever confinement the kernel supports.
+  landlock: enforce
+
+claude:
+  bare: false # bare mode restricts Claude to only Bash/Edit/Read; full tool set requires non-bare
+
+# inferenceGateway is the base for per-run Codex, OpenCode and summarizer URLs;
+# keelgate-agents overrides it with KEELGATE_INFERENCE_GATEWAY_URL.
+inferenceGateway:
+  url: "http://inference-gateway:8081"
+
+# toolGateway is the MCP tool-gateway written into each run's MCP config; the enforcement proxy adds the token.
+# keelgate-agents overrides it with KEELGATE_TOOL_GATEWAY_URL.
+toolGateway:
+  url: "http://tool-gateway:8096"
+
+# skillsService serves the files of each run's skills by blob SHA; the enforcement proxy adds the token.
+# keelgate-agents overrides it with KEELGATE_SKILLS_SERVICE_URL.
+skillsService:
+  url: "http://skills-service:8098"
+
+# auth guards the session-control API (create/message/interrupt/close). Every
+# caller must present a platform token AND be the keelgate-agents control plane;
+# see internal/agents/sessionmanager/server.go Middleware. /health stays open
+# for the readiness probe, and /internal/* is loopback-only because its
+# callers are child processes in the container that hold no token.
+session:
+  idleTimeoutSecs: 1200 # 20 minutes
+
+# The pressure monitor kills the most recently started run while the working set
+# is above pressureLimit × memory.max. keelgate-agents overrides pressureLimit
+# with KEELGATE_PRESSURE_LIMIT from agents.scheduling.pressureLimit of keelgate-agents.
+memory:
+  pressureLimit: 0.90
+  checkIntervalMs: 250
+
+metrics:
+  port: 9464
+  shutdownTimeoutSecs: 5

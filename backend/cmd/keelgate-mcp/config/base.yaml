@@ -1,0 +1,16 @@
+app:
+  version: "0.1.0"
+
+server:
+  httpPort: 8095
+  basePath: ""
+  shutdownTimeoutSecs: 30
+
+# The Compose bundle renders the backends' service URLs.
+
+observability:
+  serviceName: "keelgate-mcp"
+
+metrics:
+  port: 9464
+  shutdownTimeoutSecs: 5

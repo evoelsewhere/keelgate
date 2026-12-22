@@ -1,0 +1,171 @@
+name: Frontend CI
+
+on:
+  workflow_call:
+
+# The default token only reads the repository. Jobs that need more
+# declare it themselves.
+permissions:
+  contents: read
+
+# Tool versions — keep in sync with the pinned versions in versions.hcl.
+env:
+  NODE_VERSION: '24'
+  PNPM_VERSION: '10'
+
+jobs:
+  # ── Static analysis ───────────────────────────────────────────────────────
+  # Split from the test job: the two share nothing beyond setup, and running
+  # them serially in one job put ~45s of static checks on the critical path.
+  frontend-static:
+    name: Frontend Static Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      # Static Checks owns the pnpm store save. The other frontend jobs restore it.
+      - uses: ./.github/actions/pnpm-install
+        with:
+          save-cache: true
+
+      - name: Lint
+        run: make frontend-lint
+
+      - name: Type check
+        run: make frontend-type-check
+
+      - name: Format check
+        run: make frontend-fmt
+
+      # Fails when manifest.json no longer matches the token sources.
+      - name: Hades manifest in sync
+        run: make hades-check
+
+  # ── Unit + integration tests ──────────────────────────────────────────────
+  frontend-check:
+    name: Frontend Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: ./.github/actions/pnpm-install
+
+      # Hades has its own vitest config; the app's unit config excludes src/packages/**.
+      - name: Hades component tests
+        run: cd frontend && pnpm --filter @keelgate/hades run test:unit
+
+      - name: Unit tests
+        run: cd frontend && pnpm run test:coverage:unit
+
+      - name: Integration tests
+        if: always()
+        run: cd frontend && pnpm run test:coverage:integration
+
+      - name: Upload unit coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-unit
+          path: frontend/coverage/unit/
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Upload integration coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-integration
+          path: frontend/coverage/integration/
+          retention-days: 30
+          if-no-files-found: ignore
+
+  frontend-e2e:
+    name: Frontend E2E Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: ./.github/actions/pnpm-install
+
+      - name: Get Playwright version
+        id: playwright-version
+        run: echo "version=$(cd frontend && npx playwright --version | cut -d' ' -f2)" >> $GITHUB_OUTPUT
+
+      # Saved only on a push to main, where every later run can read it.
+      - name: Restore Playwright browsers
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright system dependencies
+        run: cd frontend && npx playwright install-deps chromium
+
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: cd frontend && npx playwright install chromium
+
+      - name: Save Playwright browsers
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright-cache.outputs.cache-primary-key }}
+
+      - name: Run E2E tests
+        run: make frontend-test-e2e
+
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Upload test results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: playwright-test-results
+          path: frontend/test-results/
+          retention-days: 30
+          if-no-files-found: ignore

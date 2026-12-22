@@ -1,0 +1,100 @@
+'use client';
+
+/**
+ * @tier 2 — App-level shared layout (no keelgate domain knowledge). Used by: agents, environments,
+ * events.
+ *
+ * The narrow form of a table: the table's search above a count and one `RecordCard` per row. A page
+ * swaps it in for its `DataTable` below `TABLE_BREAKPOINT` (`useFitsTable`), where columns can no
+ * longer share a row. It carries the same data and the same row action; the caller decides what a
+ * card says, so the most important figure leads and the detail sits behind the card's own link.
+ *
+ * Filters and sorting that the table keeps in its headers belong in `toolbar`, as controls that fit
+ * a phone, or are left to the page's detail view.
+ *
+ * @promote-to-tier-1 if: a surface outside the dashboard needs it; Hades candidate, which needs
+ * human approval before any Hades change.
+ */
+import { useMemo, useState, type ReactNode } from 'react';
+import { EmptyState, Icon, Input, Stack, Text } from '@keelgate/hades';
+
+export interface RecordListProps<T> {
+  data: T[];
+  getRowKey: (row: T) => string;
+  /** Orders the cards by this text, as the table's default sort does. Leave out to keep `data`'s order. */
+  sortBy?: (row: T) => string;
+  /** One row as a `RecordCard`, which owns the row's click, keyboard and label. */
+  renderItem: (row: T) => ReactNode;
+  /** What the rows are, plural, for the count: "agents". */
+  noun: string;
+  searchPlaceholder?: string;
+  /** Filters the rows by the search text. Leave it out for a list with no search box. */
+  searchFn?: (row: T, query: string) => boolean;
+  /** Controls under the search box, such as a filter row. */
+  toolbar?: ReactNode;
+  emptyMessage?: string;
+  filteredEmptyMessage?: string;
+  /** A loading, error or empty state of the page's own, shown in place of the cards. */
+  bodyState?: ReactNode;
+}
+
+export function RecordList<T>({
+  data,
+  getRowKey,
+  sortBy,
+  renderItem,
+  noun,
+  searchPlaceholder = 'Search…',
+  searchFn,
+  toolbar,
+  emptyMessage = 'Nothing here yet.',
+  filteredEmptyMessage = 'Nothing matches your search.',
+  bodyState,
+}: RecordListProps<T>) {
+  const [query, setQuery] = useState('');
+  const rows = useMemo(() => {
+    const q = query.trim();
+    const found = searchFn && q !== '' ? data.filter((row) => searchFn(row, q)) : data;
+    return sortBy ? [...found].sort((a, b) => sortBy(a).localeCompare(sortBy(b))) : found;
+  }, [data, query, searchFn, sortBy]);
+
+  return (
+    <Stack gap="cozy" data-slot="record-list">
+      {searchFn && (
+        <Input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={searchPlaceholder}
+          aria-label={searchPlaceholder}
+          startAdornment={<Icon name="search" size="2xs" label="" />}
+        />
+      )}
+      {toolbar}
+      {bodyState ??
+        (rows.length === 0 ? (
+          <EmptyState
+            icon="search-x"
+            title={query.trim() !== '' ? filteredEmptyMessage : emptyMessage}
+            description={
+              query.trim() !== '' ? 'Try a different search.' : 'Rows show here as they are added.'
+            }
+          />
+        ) : (
+          <>
+            <Text size="caption" color="subtle" mono tabular>
+              {rows.length === data.length ? rows.length : `${rows.length} of ${data.length}`}{' '}
+              {noun}
+            </Text>
+            <Stack gap="snug">
+              {rows.map((row) => (
+                <Stack key={getRowKey(row)} minWidth="none">
+                  {renderItem(row)}
+                </Stack>
+              ))}
+            </Stack>
+          </>
+        ))}
+    </Stack>
+  );
+}

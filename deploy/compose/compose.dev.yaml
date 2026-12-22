@@ -1,0 +1,111 @@
+# Development overlay for deploy/compose/compose.yaml. `make up` applies it; the bundle that ships does not.
+#
+# It adds a local OIDC provider (Dex backed by glauth), publishes Postgres and Redis on loopback so
+# `make db-shell` and the Go integration tests reach them, makes the services trust the local CA
+# that `make setup-tls` creates, and (profile `observability`) runs a Grafana LGTM stack.
+#
+# Dex answers on https://dex.<KEELGATE_HOST>:5556/dex. The wildcard DNS record points that name at
+# 127.0.0.1, which a container cannot use, so the control network gives Dex the same name as an alias.
+
+# The local CA that `make setup-tls` writes. Go reads extra roots from SSL_CERT_DIR, Node from NODE_EXTRA_CA_CERTS.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+
+  redis:
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+
+  # The integration tests (`make test-integration`) call the policy service directly.
+  policy-service:
+    ports:
+      - "127.0.0.1:8083:8083"
+
+  identity:
+    environment:
+      SSL_CERT_DIR: /usr/local/share/ca-certificates-extra:/etc/ssl/certs
+    volumes:
+      - ../../secrets/mkcert-ca.pem:/usr/local/share/ca-certificates-extra/mkcert-ca.pem:ro
+
+  frontend:
+    environment:
+      NODE_EXTRA_CA_CERTS: /usr/local/share/ca-certificates-extra/mkcert-ca.pem
+    volumes:
+      - ../../secrets/mkcert-ca.pem:/usr/local/share/ca-certificates-extra/mkcert-ca.pem:ro
+
+  # `make up` applies the example tenant and one of each declared kind. The other folders of deploy/local need a real
+  # credential, so they are not applied: add one here once its credential exists.
+  config:
+    volumes: !override
+      - registry:/var/lib/keelgate/registry
+      - ../local/tenants:/etc/keelgate/declared/tenants:ro
+      - ../local/declarative:/etc/keelgate/declared/declarative:ro
+      - ${KEELGATE_DECLARED_SECRETS_DIR:-./declared-secrets}:/run/declared-secrets:ro
+
+  # A lightweight LDAP directory behind Dex, so group membership reaches the OIDC token the way a
+  # corporate directory does. Test user: dev@local.keelgate.evoelsewhere.asia / password.
+  glauth:
+    image: ghcr.io/glauth/glauth:v2.5.4
+    restart: unless-stopped
+    networks: [keelgate-control]
+    # entrypoint.sh substitutes the password hash into the committed config at start (the image has no sed).
+    entrypoint: ["/bin/sh", "/etc/glauth/entrypoint.sh"]
+    environment:
+      GLAUTH_DEV_PASSWORD_HASH: ${GLAUTH_DEV_PASSWORD_HASH:-5e884898da28047151d0e56f8dc6292773603d0d6aabbdd62a11ef721d1542d8}
+    volumes:
+      - ./dev/glauth/config.cfg:/etc/glauth/config.cfg.in:ro
+      - ./dev/glauth/entrypoint.sh:/etc/glauth/entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "while IFS= read -r l; do case $$l in *:0F35*) exit 0;; esac; done </proc/net/tcp6; exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 3s
+
+  # A standards-compliant OIDC provider, so the Device Authorization Grant (RFC 8628) runs end to end
+  # without a cloud account. Public client `keelgate-local`, no secret.
+  dex:
+    image: ghcr.io/dexidp/dex:v2.45.1
+    restart: unless-stopped
+    command: ["dex", "serve", "/etc/dex/config.yaml"]
+    # On Linux a bind-mounted file keeps its host owner, so `make up` sets KEELGATE_UID and KEELGATE_GID
+    # to the host user and the private key can stay mode 600.
+    user: "${KEELGATE_UID:-1001}:${KEELGATE_GID:-1001}"
+    environment:
+      # The Dex image renders config.yaml with gomplate, which reads the domain from here.
+      KEELGATE_LOCAL_DOMAIN: ${KEELGATE_HOST}
+    ports:
+      - "5556:5556"
+    networks:
+      keelgate-control:
+        aliases:
+          - dex.${KEELGATE_HOST}
+    volumes:
+      - ./dev/dex/config.yaml:/etc/dex/config.yaml:ro
+      - ../../secrets/tls.crt:/etc/dex/tls.crt:ro
+      - ../../secrets/tls.key:/etc/dex/tls.key:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://localhost:5556/dex/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    depends_on:
+      glauth: {condition: service_healthy}
+
+  # Grafana, Tempo, Prometheus and Loki in one container. Start it with `--profile observability` and set
+  # OTEL_EXPORTER_OTLP_ENDPOINT to http://lgtm:4317 for the services you want to see. For the agents, set tenantOtlpEndpoint
+  # in config/internal.platform.observability.yaml to the same URL.
+  lgtm:
+    image: grafana/otel-lgtm:0.38.1
+    profiles: [observability]
+    restart: unless-stopped
+    networks: [keelgate-control]
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - lgtm_data:/data
+
+volumes:
+  lgtm_data:

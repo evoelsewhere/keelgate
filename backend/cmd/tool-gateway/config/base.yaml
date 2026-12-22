@@ -1,0 +1,33 @@
+app:
+  version: "0.1.0"
+
+# publisher (replicas=1 — introspection + scope publishing + catalog) or
+# proxy (scaled — request-path PEP + MCP proxy). The Compose bundle runs one
+# service for each mode.
+mode: "publisher"
+
+server:
+  # Health (and, in Phase 4, the MCP request path). keelgate-mcp serves on 8095;
+  # the tool-gateway takes 8096.
+  httpPort: 8096
+  basePath: "/v1"
+  shutdownTimeoutSecs: 30
+
+policy:
+  bundlePollIntervalSecs: 30
+
+registry:
+  # Written by keelgate-config and hot-reloaded on change.
+  serversPath: "/var/run/keelgate/mcp-servers/servers.json"
+  # The credentials of the MCP servers, read on each upstream request.
+  secretsDir: "/var/run/keelgate/mcp-server-secrets"
+
+introspection:
+  reintrospectIntervalSecs: 300
+
+observability:
+  serviceName: "tool-gateway"
+
+metrics:
+  port: 9464
+  shutdownTimeoutSecs: 5

@@ -1,0 +1,24 @@
+# Example Marketplace for the local example tenant. It reads the public
+# anthropics/skills repository through the local GitHub App named in
+# ../integrations/github.yaml, whose IDs it repeats. The App is not installed on
+# that repository, so skills-service reads it with a metadata-only token.
+# The App's private key comes from the secret skills-github-app, key private-key.pem.
+# Add it as a Secret document with the label keelgate.evoelsewhere.asia/trigger-source: "true",
+# or as a file. Without it the apply refuses the Marketplace.
+# `make up` does not apply this file. See deploy/local/README.md.
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: SkillMarketplace
+metadata:
+  name: team-skills
+  namespace: keelgate-tenant-example
+spec:
+  origin: external
+  github:
+    owner: anthropics
+    repo: skills
+    app:
+      appID: "4015347"
+      installationID: 139299720
+      privateKeySecretRef:
+        name: skills-github-app
+        key: private-key.pem

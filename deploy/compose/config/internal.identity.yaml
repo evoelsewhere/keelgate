@@ -1,0 +1,17 @@
+# Template for the Compose bundle (docs/adr/2026-12-15-docker-runtime.md, Decision 7).
+# The module name is the file name: internal.identity.yaml loads as module "internal/identity".
+# Service URLs are Compose service names on the keelgate-control network.
+# The render-config service substitutes ${KEELGATE_HOST}, ${KEELGATE_IMAGE_PREFIX}, ${KEELGATE_TAG} and
+# ${KEELGATE_HOST_MEMORY_BUDGET} into a volume that every service mounts at /etc/keelgate/config.
+token:
+  accessTokenTtlMinutes: 15
+integrationLinks:
+  callbackURL: https://${KEELGATE_HOST}/api/integration-links/callback
+registry:
+  tenantsPath: /etc/keelgate/registry/tenants.yaml
+  clientSecretsPath: /etc/keelgate/registry/tenant-oidc-secrets/client-secrets.yaml
+  oauthClientsPath: /etc/keelgate/registry/oauth-clients/oauth-clients.json
+  integrationsPath: /etc/keelgate/registry/integrations/integrations.json
+  integrationSecretsPath: /etc/keelgate/registry/integration-secrets
+# The digests of the component credentials: a Compose secret, written by `make up`.
+  componentCredentialsPath: /run/secrets/component_credentials

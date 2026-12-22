@@ -1,0 +1,43 @@
+# Template for the Compose bundle (docs/adr/2026-12-15-docker-runtime.md, Decision 7).
+# The module name is the file name: cmd.keelgate-agents.yaml loads as module "cmd/keelgate-agents".
+# Service URLs are Compose service names on the keelgate-control network.
+# The render-config service substitutes ${KEELGATE_HOST}, ${KEELGATE_IMAGE_PREFIX}, ${KEELGATE_TAG} and
+# ${KEELGATE_HOST_MEMORY_BUDGET} into a volume that every service mounts at /etc/keelgate/config.
+metrics:
+  port: 9464
+# The Docker runtime. Only keelgate-agents reaches the engine, through the socket-proxy service.
+runtime:
+  host: tcp://socket-proxy:2375
+  # The containers keelgate-agents attaches to every tenant network: itself and the enforcement proxy
+  # (the container_name of the agents and egress-gateway services). Neither name may be one of the proxy's aliases.
+  selfContainer: keelgate-agent-control
+  proxyContainer: keelgate-proxy
+  # The table of tenant networks the proxy reads, and the tenant CAs the proxy signs with, in the tenant-networks and
+  # tenant-ca volumes. The sandboxes mount the tenant-ca volume by its fixed name.
+  tenantNetworksPath: /var/run/keelgate/tenant-networks/tenant-networks.json
+  tenantCADir: /var/run/keelgate/tenant-ca
+  tenantCAVolume: keelgate-tenant-ca
+  # The throwaway containers of the startup preflight need sleep and getent, which the base sandbox image has.
+  preflight:
+    image: ${KEELGATE_IMAGE_PREFIX}sandbox-base:${KEELGATE_TAG}
+platform:
+  identityServiceURL: http://identity:8080
+  policyServiceURL: http://policy-service:8083
+  inferenceGatewayURL: http://inference-gateway:8081
+  eventsURL: http://events:8099
+  skillsServiceURL: http://skills-service:8098
+policy:
+  bundleEndpoint: http://policy-service:8083/api/v1/policy/bundles
+agents:
+  sessionManagerImage: ${KEELGATE_IMAGE_PREFIX}session-manager:${KEELGATE_TAG}
+  sandboxImage: ${KEELGATE_IMAGE_PREFIX}sandbox-base:${KEELGATE_TAG}
+  bundledSandboxImages:
+    go: ${KEELGATE_IMAGE_PREFIX}sandbox-go:${KEELGATE_TAG}
+    python: ${KEELGATE_IMAGE_PREFIX}sandbox-python:${KEELGATE_TAG}
+    node: ${KEELGATE_IMAGE_PREFIX}sandbox-node:${KEELGATE_TAG}
+  # Written by `keelgate apply` into the registry volume.
+  connectionRegistryPath: /etc/keelgate/registry/connections/connections.json
+  integrationRegistryPath: /etc/keelgate/registry/integrations/integrations.json
+  tenantsPath: /etc/keelgate/registry/tenants.yaml
+  scheduling:
+    hostMemoryBudget: ${KEELGATE_HOST_MEMORY_BUDGET}

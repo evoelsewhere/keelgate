@@ -1,0 +1,4 @@
+# The JWKS endpoint of the identity service in the Compose bundle.
+jwksURL: "http://identity:8080/api/v1/identity/.well-known/jwks.json"
+issuer: keelgate
+audience: keelgate-platform

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Identity</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #FAFAFA;
+      --color-ink:     #171717;
+      --color-muted:   #4D4D4D;
+      --color-accent:  #0072F5;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body { font-family: var(--font-sans); background: var(--color-paper); color: var(--color-ink); min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1248px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: var(--font-mono); font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: var(--color-muted); margin-bottom: 0.5rem; }
+    h1 { font-family: var(--font-serif); font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; color: var(--color-ink); margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 1168px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture</p>
+    <h1>Identity</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1168 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="identity-title identity-desc">
+        <title id="identity-title">Identity</title>
+        <desc id="identity-desc">Architecture diagram showing keelgate-agents holding the runtime registry of each container and its address, the enforcement proxy attributing a request by source address through the registry, exchanging the instance for a platform token at the identity service, and attaching that token to the call, while control-plane components present a credential file.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4D4D4D"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#0072F5"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#067A6E"/></marker>
+        </defs>
+        <rect width="100%" height="100%" fill="#FAFAFA"/>
+        <!-- Zones -->
+      <!-- Zone: Tenant network, no route out -->
+      <rect x="40" y="40" width="232" height="304" rx="8" fill="rgba(23,23,23,0.02)" stroke="rgba(23,23,23,0.14)" stroke-width="0.8"/>
+      <text x="56" y="58" fill="#666666" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">TENANT NETWORK, NO ROUTE OUT</text>
+      <!-- Zone: Control plane -->
+      <rect x="400" y="40" width="728" height="304" rx="8" fill="rgba(23,23,23,0.02)" stroke="rgba(0,114,245,0.5)" stroke-width="0.8"/>
+      <text x="416" y="58" fill="#0072F5" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">CONTROL PLANE</text>
+        <!-- Arrows first (behind boxes) -->
+      <path d="M 256,116 L 328,116 Q 336,116 336,124 L 336,172 Q 336,180 344,180 L 440,180" fill="none" stroke="#4D4D4D" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <path d="M 256,240 L 344,240 Q 352,240 352,232 L 352,220 Q 352,212 360,212 L 440,212" fill="none" stroke="#4D4D4D" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <path d="M 640,180 L 696,180 Q 704,180 704,172 L 704,124 Q 704,116 712,116 L 744,116" fill="none" stroke="#4D4D4D" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <path d="M 640,212 L 712,212 Q 720,212 720,220 L 720,244 Q 720,252 728,252 L 744,252" fill="none" stroke="#4D4D4D" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <line x1="920" y1="400" x2="920" y2="300" stroke="#4D4D4D" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Arrow labels -->
+      <rect x="344" y="142" width="80" height="12" rx="2" fill="#fafafa"/>
+      <text x="384" y="151" fill="#666666" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">BARE REQUEST</text>
+      <rect x="648" y="142" width="48" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="672" y="151" fill="#666666" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LOOKUP</text>
+      <rect x="656" y="226" width="56" height="12" rx="2" fill="#f5f5f5"/>
+      <text x="684" y="235" fill="#666666" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">EXCHANGE</text>
+      <rect x="928" y="344" width="68" height="12" rx="2" fill="#fafafa"/>
+      <text x="962" y="353" fill="#666666" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CREDENTIAL</text>
+      <!-- Node: Agent container -->
+      <rect x="56" y="92" width="200" height="72" rx="6" fill="#FAFAFA"/>
+      <rect x="56" y="92" width="200" height="72" rx="6" fill="#FFFFFF" stroke="#171717" stroke-width="1"/>
+      <text x="156" y="118" fill="#171717" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Agent container</text>
+      <text x="156" y="134" fill="#4D4D4D" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">session-manager</text>
+      <text x="156" y="146" fill="#4D4D4D" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">static address</text>
+      <!-- Node: Sandbox container -->
+      <rect x="56" y="204" width="200" height="72" rx="6" fill="#FAFAFA"/>
+      <rect x="56" y="204" width="200" height="72" rx="6" fill="#FFFFFF" stroke="#171717" stroke-width="1"/>
+      <text x="156" y="230" fill="#171717" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Sandbox container</text>
+      <text x="156" y="246" fill="#4D4D4D" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">sandbox-exec</text>
+      <text x="156" y="258" fill="#4D4D4D" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">static address</text>
+      <!-- Node: Enforcement proxy -->
+      <rect x="440" y="148" width="200" height="96" rx="6" fill="#FAFAFA"/>
+      <rect x="440" y="148" width="200" height="96" rx="6" fill="rgba(0,114,245,0.08)" stroke="#0072F5" stroke-width="1"/>
+      <rect x="448" y="156" width="28" height="12" rx="2" fill="transparent" stroke="rgba(0,114,245,0.4)" stroke-width="0.8"/>
+      <text x="462" y="165" fill="#0072F5" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">PEP</text>
+      <text x="540" y="190" fill="#171717" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Enforcement proxy</text>
+      <text x="540" y="206" fill="#4D4D4D" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">attribute by source</text>
+      <text x="540" y="218" fill="#4D4D4D" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">address, then token</text>
+      <!-- Node: keelgate-agents -->
+      <rect x="744" y="84" width="352" height="64" rx="6" fill="#FAFAFA"/>
+      <rect x="744" y="84" width="352" height="64" rx="6" fill="#FFFFFF" stroke="#171717" stroke-width="1"/>
+      <text x="920" y="112" fill="#171717" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">keelgate-agents</text>
+      <text x="920" y="128" fill="#4D4D4D" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">runtime registry: each container, tenant, address</text>
+      <!-- Node: identity -->
+      <rect x="744" y="204" width="352" height="96" rx="6" fill="#FAFAFA"/>
+      <rect x="744" y="204" width="352" height="96" rx="6" fill="rgba(0,114,245,0.08)" stroke="#0072F5" stroke-width="1"/>
+      <rect x="752" y="212" width="28" height="12" rx="2" fill="transparent" stroke="rgba(0,114,245,0.4)" stroke-width="0.8"/>
+      <text x="766" y="221" fill="#0072F5" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">IDP</text>
+      <text x="920" y="246" fill="#171717" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">identity</text>
+      <text x="920" y="262" fill="#4D4D4D" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">/exchange/instance, JWKS</text>
+      <text x="920" y="274" fill="#4D4D4D" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">component credentials</text>
+      <!-- Node: Control-plane components -->
+      <rect x="744" y="400" width="352" height="56" rx="6" fill="#FAFAFA"/>
+      <rect x="744" y="400" width="352" height="56" rx="6" fill="rgba(77,77,77,0.1)" stroke="#666666" stroke-width="1"/>
+      <text x="920" y="424" fill="#171717" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Control-plane components</text>
+      <text x="920" y="440" fill="#4D4D4D" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">credential file, system token</text>
+        <!-- Legend strip -->
+      <line x1="40" y1="464" x2="1128" y2="464" stroke="rgba(23,23,23,0.1)" stroke-width="0.8"/>
+      <text x="40" y="480" fill="#4D4D4D" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+      <rect x="40" y="496" width="14" height="10" rx="2" fill="#FFFFFF" stroke="#171717" stroke-width="1"/>
+      <text x="60" y="504" fill="#4D4D4D" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Service</text>
+      <rect x="120" y="496" width="14" height="10" rx="2" fill="rgba(0,114,245,0.08)" stroke="#0072F5" stroke-width="1"/>
+      <text x="140" y="504" fill="#4D4D4D" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Focal</text>
+      <rect x="190" y="496" width="14" height="10" rx="2" fill="rgba(77,77,77,0.1)" stroke="#666666" stroke-width="1"/>
+      <text x="210" y="504" fill="#4D4D4D" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Client / input</text>
+      <line x1="306" y1="501" x2="334" y2="501" stroke="#4D4D4D" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <text x="342" y="504" fill="#4D4D4D" font-size="8.5" font-family="'Geist', system-ui, sans-serif">Call</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

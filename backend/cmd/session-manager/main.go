@@ -1,0 +1,213 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"time"
+
+	"go.opentelemetry.io/otel/sdk/resource"
+
+	smConfig "github.com/evoelsewhere/keelgate/backend/cmd/session-manager/config"
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/landlockmode"
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sessionmanager"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
+	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	platformmetrics "github.com/evoelsewhere/keelgate/backend/internal/platform/metrics"
+	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+)
+
+func main() {
+	ctx := context.Background()
+
+	// keelgate-agents sets KEELGATE_PRODUCT_NAME on session-manager containers, which mount no rendered config file.
+	// Load the brand first so a bad name exits before observability starts.
+	b, err := brand.Load()
+	if err != nil {
+		log.Fatalf("Failed to load brand: %v", err)
+	}
+
+	logger := initLogger()
+	shutdownObs, res, err := initObservability(ctx, logger)
+	if err != nil {
+		log.Fatalf("Failed to setup observability: %v", err)
+	}
+	defer shutdownObs()
+
+	logger.Info(ctx, "Session-manager starting",
+		logging.Field{Key: "version", Value: smConfig.Current.App.Version},
+	)
+
+	// fatal flushes observability (the deferred shutdown above won't run
+	// after os.Exit) and exits.
+	fatal := func(msg string, err error) {
+		logger.Error(ctx, msg, logging.Field{Key: "error", Value: err})
+		shutdownObs()
+		os.Exit(1)
+	}
+
+	metrics, err := platformmetrics.Setup(ctx, smConfig.Current.Metrics, res, smConfig.Current.Observability.ServiceName, logger)
+	if err != nil {
+		fatal("Failed to setup metrics", err)
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), smConfig.Current.Metrics.ShutdownTimeout())
+		defer cancel()
+		metrics.Shutdown(shutdownCtx, logger)
+	}()
+
+	server, registry := initServer(ctx, logger, metrics, b)
+	run(ctx, logger, server, registry, metrics)
+}
+
+func initObservability(ctx context.Context, logger logging.Logger) (func(), *resource.Resource, error) {
+	shutdown, res, err := observability.Setup(ctx, observability.Config{
+		ServiceName:     smConfig.Current.Observability.ServiceName,
+		ServiceVersion:  smConfig.Current.App.Version,
+		Environment:     config.Environment(),
+		ShutdownTimeout: smConfig.Current.ShutdownTimeout(),
+		Logger:          logger,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), smConfig.Current.ShutdownTimeout())
+		defer cancel()
+		if err := shutdown(shutdownCtx); err != nil {
+			log.Printf("Error shutting down observability: %v", err)
+		}
+	}, res, nil
+}
+
+func initLogger() logging.Logger {
+	if observability.DefaultConfig.LogFormat == "console" {
+		return logging.NewDevelopmentLogger()
+	}
+	return logging.NewLogger()
+}
+
+func initServer(ctx context.Context, logger logging.Logger, metrics *platformmetrics.Bootstrap, b brand.Brand) (*http.Server, *sessionmanager.Registry) {
+	apiServer := api.NewAPI(ctx, logger)
+
+	cfg := smConfig.Current
+
+	var notifier sessionmanager.Notifier = sessionmanager.NoopNotifier{}
+	if cfg.KeelgateAgents.URL != "" {
+		notifier = sessionmanager.NewHTTPNotifier(cfg.KeelgateAgents.URL, logger)
+	}
+
+	// The session-control API can start, message, interrupt, and kill any run on
+	// this instance, so it is always authenticated. There is no opt-out: local
+	// development runs the Compose bundle with a real identity service, so a mode
+	// that serves this API unauthenticated would exist only to be switched on by
+	// mistake.
+	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
+
+	landlock, isolationErr := checkIsolation(ctx, logger, cfg.Runner.WrapperPath, cfg.Runner.Landlock)
+
+	idleTimeout := time.Duration(cfg.Session.IdleTimeoutSecs) * time.Second
+	registry := sessionmanager.NewRegistry(logger, cfg.Workspaces.BasePath, notifier, idleTimeout, b)
+	memory := sessionmanager.CgroupMemory{Dir: sessionmanager.CgroupDir}
+	go registry.WatchMemory(ctx, memory, cfg.Memory.PressureLimit, cfg.CheckInterval())
+	controller := sessionmanager.NewController(logger, sessionmanager.ControllerConfig{
+		WrapperPath:         cfg.Runner.WrapperPath,
+		ShellPath:           cfg.Runner.ShellPath,
+		ClaudeBare:          cfg.Claude.Bare,
+		SelfPort:            cfg.Server.Port,
+		WorkspacesBasePath:  cfg.Workspaces.BasePath,
+		InferenceGatewayURL: cfg.InferenceGateway.URL,
+		ToolGatewayURL:      cfg.ToolGateway.URL,
+		OTLPEndpoint:        observability.OTLPEndpoint(),
+		OTLPProtocol:        observability.OTLPProtocol(),
+		Landlock:            landlock,
+		IsolationErr:        isolationErr,
+		Brand:               b,
+		Memory:              memory,
+		// No token source: the enforcement proxy adds the agent's platform token.
+		SkillFiles: skillsclient.NewClient(cfg.SkillsService.URL, nil, logger),
+	}, registry, verifier)
+
+	// Per-route, not in the global chain below: it must run after RoutePattern
+	// has set the route on the request context. See Mux.HandleWithMiddleware.
+	apiServer.SetMetricsMiddleware(metrics.Middleware())
+
+	return apiServer.Server(
+		ctx,
+		cfg.Server.Port,
+		cfg.Server.BasePath,
+		mw.MiddlewareChain(
+			mw.TracingMiddleware(),
+			mw.LoggingMiddleware(logger),
+		),
+		controller,
+	), registry
+}
+
+// checkIsolation reports whether this host's kernel can confine agents in the
+// configured mode, and logs the confinement it cannot apply. Without a wrapper
+// there is nothing to check: that is a session-manager run outside its container.
+func checkIsolation(ctx context.Context, logger logging.Logger, wrapperPath, mode string) (landlockmode.Mode, error) {
+	m, err := landlockmode.Parse(mode)
+	if err != nil || wrapperPath == "" {
+		return m, err
+	}
+	abi := landlockmode.KernelABI()
+	if err := m.Check(abi); err != nil {
+		logger.Error(ctx, "Agents cannot run on this host", logging.Field{Key: "error", Value: err.Error()})
+		return m, err
+	}
+	for _, missing := range landlockmode.Missing(abi) {
+		logger.Warn(ctx, "Landlock confinement unavailable on this host's kernel",
+			logging.Field{Key: "missing", Value: missing},
+			logging.Field{Key: "landlock_abi", Value: abi},
+			logging.Field{Key: "mode", Value: string(m)},
+		)
+	}
+	return m, nil
+}
+
+func run(ctx context.Context, logger logging.Logger, server *http.Server, registry *sessionmanager.Registry, metrics *platformmetrics.Bootstrap) {
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+
+	go func() {
+		logger.Info(ctx, "Starting HTTP server", logging.Field{Key: "addr", Value: server.Addr})
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Failed to start server: %v", err)
+		}
+	}()
+	metrics.Start(ctx, logger)
+
+	<-quit
+	// The server keeps serving the runs on this instance while they finish. The
+	// engine kills the container when its stop timeout ends.
+	logger.Info(ctx, "Draining session-manager", logging.Field{Key: "active_sessions", Value: registry.ActiveCount()})
+	drainCtx, cancelDrain := ctx, context.CancelFunc(func() {})
+	if d, limited := smConfig.Current.DrainTimeout(); limited {
+		drainCtx, cancelDrain = context.WithTimeout(ctx, d)
+	}
+	registry.Drain(drainCtx, time.Second)
+	cancelDrain()
+	registry.CloseAll(ctx)
+	logger.Info(ctx, "Shutting down session-manager...")
+
+	shutdownCtx, cancel := context.WithTimeout(ctx, smConfig.Current.ShutdownTimeout())
+	defer cancel()
+
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		logger.Error(ctx, "Server forced to shutdown", logging.Field{Key: "error", Value: err.Error()})
+	}
+	metrics.StopServer(shutdownCtx, logger)
+
+	logger.Info(ctx, "Session-manager shutdown complete")
+}

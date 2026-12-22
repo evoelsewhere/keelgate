@@ -1,0 +1,64 @@
+import {
+  Card,
+  CardContent,
+  Skeleton,
+  Stack,
+  TableRoot,
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from '@keelgate/hades';
+
+export default function RolesLoading() {
+  return (
+    <Stack gap="comfortable">
+      <Stack direction="horizontal" align="center" justify="between">
+        <Skeleton shape="line" width="quarter" size="lg" />
+        <Skeleton shape="block" width="quarter" size="sm" />
+      </Stack>
+      <Card column>
+        <CardContent flush>
+          <TableRoot>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>
+                    <Skeleton shape="line" width="half" size="xs" />
+                  </TableHead>
+                  <TableHead>
+                    <Skeleton shape="line" width="half" size="xs" />
+                  </TableHead>
+                  <TableHead>
+                    <Skeleton shape="line" width="half" size="xs" />
+                  </TableHead>
+                  <TableHead srOnly>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <TableRow key={i}>
+                    <TableCell>
+                      <Skeleton shape="line" width="half" size="sm" />
+                    </TableCell>
+                    <TableCell>
+                      <Skeleton shape="line" width="full" size="sm" />
+                    </TableCell>
+                    <TableCell>
+                      <Skeleton shape="line" width="half" size="sm" />
+                    </TableCell>
+                    <TableCell>
+                      <Skeleton shape="circle" size="xs" />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableRoot>
+        </CardContent>
+      </Card>
+    </Stack>
+  );
+}

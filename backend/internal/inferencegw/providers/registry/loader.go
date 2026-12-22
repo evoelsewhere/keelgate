@@ -1,0 +1,217 @@
+package registry
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
+	dv1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
+	ip "github.com/evoelsewhere/keelgate/backend/internal/platform/inferenceproviders/v1alpha1"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+)
+
+// conditionLoaded reports whether the gateway loaded the provider.
+const conditionLoaded = "Loaded"
+
+// reloadDebounce coalesces a burst of changes into one rebuild.
+const reloadDebounce = 200 * time.Millisecond
+
+// discoveryTimeout bounds one model discovery across every provider.
+const discoveryTimeout = 2 * time.Minute
+
+// DefaultPollInterval is how often another replica's change, or a changed
+// credential file, is looked for.
+const DefaultPollInterval = 15 * time.Second
+
+// providerSink receives each provider set and rediscovers its models.
+type providerSink interface {
+	SetProviders(map[inferencegw.ProviderName]inferencegw.ProviderConnector, []inferencegw.ProviderInfo)
+	ListModels(ctx context.Context) ([]inferencegw.ProviderModel, error)
+}
+
+// Registry keeps the gateway's providers in step with the providers in the
+// Store and the credential files they name.
+//
+// Credentials are files: <secretsDir>/<secret name>/<key>, the layout a Docker
+// secret mount and the config command's provider secrets directory both have.
+// The Store holds no credential.
+type Registry struct {
+	store      Store
+	secretsDir string
+	logger     logging.Logger
+	// maxDecisionTimeout caps the System One timeout a caller may ask a
+	// compatible provider for.
+	maxDecisionTimeout time.Duration
+	poll               time.Duration
+	changed            chan struct{}
+}
+
+// New returns a Registry reading providers from store and credentials from
+// secretsDir. maxDecisionTimeout caps the System One timeout a caller may ask a
+// compatible provider for.
+func New(store Store, secretsDir string, maxDecisionTimeout time.Duration, logger logging.Logger) *Registry {
+	return &Registry{
+		store: store, secretsDir: secretsDir, logger: logger, maxDecisionTimeout: maxDecisionTimeout,
+		poll: DefaultPollInterval, changed: make(chan struct{}, 1),
+	}
+}
+
+// Changed asks Run to reload now. The Applier calls it after a write.
+func (r *Registry) Changed() {
+	select {
+	case r.changed <- struct{}{}:
+	default:
+	}
+}
+
+// Load builds a connector for every provider and records each outcome on its
+// status. A provider that fails to build is described without a connector.
+func (r *Registry) Load(ctx context.Context) (map[inferencegw.ProviderName]inferencegw.ProviderConnector, []inferencegw.ProviderInfo) {
+	connectors := map[inferencegw.ProviderName]inferencegw.ProviderConnector{}
+	var infos []inferencegw.ProviderInfo
+	stored, err := r.store.List(ctx)
+	if err != nil {
+		r.logger.Error(ctx, "list inference providers", logging.Field{Key: "error", Value: err.Error()})
+		return connectors, nil
+	}
+	for i := range stored {
+		p := &stored[i].Provider
+		conn, info, buildErr := buildConnector(ctx, p, r.secret, r.maxDecisionTimeout, r.logger)
+		infos = append(infos, info)
+		if conn != nil {
+			connectors[info.Name] = conn
+		}
+		r.writeStatus(ctx, &stored[i], buildErr)
+	}
+	return connectors, infos
+}
+
+// Run reloads the providers into sink when the Applier signals a change, when
+// another replica or a credential file changes, until ctx ends.
+func (r *Registry) Run(ctx context.Context, sink providerSink) error {
+	seen := r.fingerprint(ctx)
+	tick := time.NewTicker(r.poll)
+	defer tick.Stop()
+	cancelDiscovery := func() {}
+	defer func() { cancelDiscovery() }()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-r.changed:
+		case <-tick.C:
+			now := r.fingerprint(ctx)
+			if now == seen {
+				continue
+			}
+		}
+		time.Sleep(reloadDebounce)
+		select {
+		case <-r.changed:
+		default:
+		}
+		seen = r.fingerprint(ctx)
+		connectors, infos := r.Load(ctx)
+		sink.SetProviders(connectors, infos)
+		r.logger.Info(ctx, "inference providers loaded", logging.Field{Key: "providers", Value: len(connectors)})
+		// A newer set supersedes the previous discovery; the sink also drops
+		// results from a replaced set.
+		cancelDiscovery()
+		discoverCtx, cancel := context.WithTimeout(ctx, discoveryTimeout)
+		cancelDiscovery = cancel
+		go func() {
+			if _, err := sink.ListModels(discoverCtx); err != nil {
+				r.logger.Warn(ctx, "provider model discovery failed", logging.Field{Key: "error", Value: err.Error()})
+			}
+		}()
+	}
+}
+
+// fingerprint identifies the providers and the credential files: the store's
+// version and the names, sizes and modification times of the files.
+func (r *Registry) fingerprint(ctx context.Context) string {
+	version, err := r.store.Version(ctx)
+	if err != nil {
+		r.logger.Warn(ctx, "read the inference provider version", logging.Field{Key: "error", Value: err.Error()})
+		return "error"
+	}
+	var b strings.Builder
+	b.WriteString(version)
+	if r.secretsDir != "" {
+		_ = filepath.WalkDir(r.secretsDir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if info, statErr := os.Stat(path); statErr == nil {
+				fmt.Fprintf(&b, "|%s:%d:%d", path, info.Size(), info.ModTime().UnixNano())
+			}
+			return nil
+		})
+	}
+	return b.String()
+}
+
+// secret reads one key of a credential file. It returns a *buildError, which
+// names the Secret and the key and never a value, when the file is missing or empty.
+func (r *Registry) secret(_ context.Context, name, key string) (string, error) {
+	if r.secretsDir == "" || !validSecretPart(name) || !validSecretPart(key) {
+		return "", buildErr(reasonSecretNotFound, "Secret %q is not available: no credential directory is configured, or the name is not a file name", name)
+	}
+	dir := filepath.Join(r.secretsDir, name)
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return "", buildErr(reasonSecretNotFound, "Secret %q not found under the credential directory", name)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, key))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("read Secret %q: %w", name, err)
+	}
+	v := bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte("\n")), []byte("\r"))
+	if len(v) == 0 {
+		return "", buildErr(reasonSecretKeyNotFound, "Secret %q has no key %q", name, key)
+	}
+	return string(v), nil
+}
+
+// validSecretPart reports whether s is one file name: a Secret or key cannot
+// reach outside the credential directory.
+func validSecretPart(s string) bool {
+	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, `/\`)
+}
+
+// writeStatus records the build outcome. It writes only a change. Every
+// gateway replica computes the same status and calls it.
+func (r *Registry) writeStatus(ctx context.Context, st *Stored, loadErr error) {
+	p := &st.Provider
+	cond := dv1.Condition{Type: conditionLoaded, Status: dv1.ConditionTrue, Reason: reasonLoaded,
+		Message: "loaded by the inference gateway", ObservedGeneration: st.Generation}
+	next := ip.Status{Phase: ip.PhaseReady, ProviderName: p.ProviderName(), ObservedGeneration: st.Generation}
+	var be *buildError
+	if errors.As(loadErr, &be) {
+		cond.Status, cond.Reason, cond.Message = dv1.ConditionFalse, be.Reason, be.Message
+		next.Phase = ip.PhaseInvalid
+	}
+	dv1.SetCondition(&next.Conditions, cond)
+	if statusEqual(p.Status, next) {
+		return
+	}
+	if err := r.store.SetStatus(ctx, p.Name, next); err != nil {
+		r.logger.Warn(ctx, "record the inference provider status",
+			logging.Field{Key: "inferenceprovider", Value: p.Name},
+			logging.Field{Key: "error", Value: err.Error()})
+	}
+}
+
+func statusEqual(a, b ip.Status) bool {
+	if a.Phase != b.Phase || a.ProviderName != b.ProviderName || a.ObservedGeneration != b.ObservedGeneration {
+		return false
+	}
+	ca, cb := dv1.FindCondition(a.Conditions, conditionLoaded), dv1.FindCondition(b.Conditions, conditionLoaded)
+	return ca != nil && cb != nil && ca.Status == cb.Status && ca.Reason == cb.Reason && ca.Message == cb.Message
+}

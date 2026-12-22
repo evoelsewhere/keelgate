@@ -1,0 +1,25 @@
+# Template for the Compose bundle (docs/adr/2026-12-15-docker-runtime.md, Decision 7).
+# The module name is the file name: cmd.keelgate-triggers.yaml loads as module "cmd/keelgate-triggers".
+# Service URLs are Compose service names on the keelgate-control network.
+# The render-config service substitutes ${KEELGATE_HOST}, ${KEELGATE_IMAGE_PREFIX}, ${KEELGATE_TAG} and
+# ${KEELGATE_HOST_MEMORY_BUDGET} into a volume that every service mounts at /etc/keelgate/config.
+metrics:
+  port: 9464
+identity:
+  internalURL: http://identity:8080
+agents:
+  internalURL: http://agents:8080
+inference:
+  internalURL: http://inference-gateway:8081
+events:
+  internalURL: http://events:8099
+egressGateway:
+  internalURL: http://egress-gateway:8086/api/v1
+feedback:
+  consoleURL: https://${KEELGATE_HOST}
+policy:
+  policyServiceInternalURL: http://policy-service:8083
+  bundleEndpoint: http://policy-service:8083/api/v1/policy/bundles
+registry:
+  tenantsPath: /etc/keelgate/registry/tenants.yaml
+  integrationRegistryPath: /etc/keelgate/registry/integrations/integrations.json

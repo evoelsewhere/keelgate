@@ -1,0 +1,578 @@
+# keelgate on one host: Docker Engine, Docker Desktop (WSL2) or rootless Podman with Compose.
+# Design: docs/adr/2026-12-15-docker-runtime.md. Copy .env.example to .env, fill the values in, then run
+# `docker compose up -d --wait` from this directory.
+#
+# Networks:
+#   keelgate-control  the platform services, Postgres and Redis
+#   keelgate-egress   the only network with a route out: the enforcement proxy and the services that call the internet
+#   keelgate-engine   internal: keelgate-agents and the engine socket proxy
+#   keelgate-t-<id>   one internal network per tenant, created by keelgate-agents at run time. Agent and
+#                     sandbox containers live only there, with no route out; the proxy is their way out.
+name: keelgate
+
+# Every service runs the same way: not root, no capabilities, no privilege gain.
+x-hardened: &hardened
+  user: "65532:65532"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  networks: [keelgate-control]
+
+x-env: &service-env
+  APP_ENV: ${KEELGATE_APP_ENV:-production}
+
+x-health: &http-health
+  interval: 10s
+  timeout: 5s
+  retries: 6
+  start_period: 15s
+
+# Config modules are rendered once into the `config` volume (see render-config) and read by every service.
+# config/cmd.identity.yaml becomes /etc/keelgate/config/cmd/identity.yaml, the path the service loader reads.
+x-after-config: &after-config
+  render-config: {condition: service_completed_successfully}
+
+services:
+  # ---------------------------------------------------------------------------
+  # Backing services
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    networks: [keelgate-control]
+    environment:
+      POSTGRES_USER: keelgate
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: keelgate
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/<major>/docker.
+      - postgres_18_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keelgate -d keelgate"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    networks: [keelgate-control]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes"]
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Substitutes the host name, image prefix and tag into the config templates, once per start.
+  render-config:
+    image: busybox:1.37
+    restart: "no"
+    network_mode: none
+    environment:
+      KEELGATE_HOST: ${KEELGATE_HOST:?set KEELGATE_HOST in .env}
+      KEELGATE_IMAGE_PREFIX: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}
+      KEELGATE_TAG: ${KEELGATE_TAG:-latest}
+      KEELGATE_HOST_MEMORY_BUDGET: ${KEELGATE_HOST_MEMORY_BUDGET:-6Gi}
+    volumes:
+      - ./config:/in:ro
+      - config:/out
+      - config-publisher:/out-publisher
+      # Directories keelgate-agents writes and the proxy reads. The volumes are created root-owned, so the owner is set here.
+      - tenant-networks:/nets
+      - tenant-ca:/ca
+      # `keelgate apply` writes the registry as the same user.
+      - registry:/registry
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        for f in /in/*.yaml; do
+          n=$$(basename "$$f" .yaml | tr . /)
+          mkdir -p "/out/$$(dirname "$$n")"
+          # The backslash keeps the shell from expanding the placeholder before sed sees it.
+          sed -e "s|\$${KEELGATE_HOST}|$$KEELGATE_HOST|g" \
+              -e "s|\$${KEELGATE_IMAGE_PREFIX}|$$KEELGATE_IMAGE_PREFIX|g" \
+              -e "s|\$${KEELGATE_TAG}|$$KEELGATE_TAG|g" \
+              -e "s|\$${KEELGATE_HOST_MEMORY_BUDGET}|$$KEELGATE_HOST_MEMORY_BUDGET|g" \
+              "$$f" > "/out/$$n.yaml"
+        done
+        # A placeholder left in a value would reach a service as text, so stop here instead.
+        if grep -r -v '^ *#' /out | grep -F 'KEELGATE_'; then
+          echo "render-config: a config template names a setting this service does not substitute" >&2
+          exit 1
+        fi
+        # The tool gateway's publisher reads the same config in its other mode.
+        cp -r /out/. /out-publisher/
+        sed -i 's/^mode: proxy$$/mode: publisher/' /out-publisher/cmd/tool-gateway.yaml
+        chmod -R a+rX /out /out-publisher
+        # The tenant network table (read by the proxy) and the tenant CAs (certificates and keys, read by the proxy).
+        # keelgate-agents and the proxy run as the same user, so the keys stay owner-only.
+        chown 65532:65532 /nets /ca
+        # `keelgate apply` fills the registry through services that read it, so they need one to start on: no tenants,
+        # and every directory present, because the services watch the directories for changes.
+        for d in connections connection-secrets mcp-servers mcp-server-secrets oauth-clients skill-marketplaces \
+                 skill-marketplace-secrets integrations integration-secrets inference-provider-secrets \
+                 tenant-oidc-secrets sandbox-images; do
+          mkdir -p "/registry/$$d"
+        done
+        [ -s /registry/tenants.yaml ] || printf 'version: "v1"\ntenants: []\n' > /registry/tenants.yaml
+        chown -R 65532:65532 /registry
+        chmod 755 /nets
+        chmod 750 /ca
+
+  # Applies every service's migrations once, before the others start.
+  migrate:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}migrate:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    restart: "no"
+    entrypoint: ["./keelgate"]
+    command: ["up"]
+    environment:
+      <<: *service-env
+      DB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - config:/etc/keelgate/config:ro
+    depends_on:
+      <<: *after-config
+      postgres: {condition: service_healthy}
+
+  # ---------------------------------------------------------------------------
+  # Control plane
+  # ---------------------------------------------------------------------------
+  identity:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}identity:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    # `<name>.control` is the name the proxy dials, because the plain name resolves to the proxy on a tenant network.
+    networks:
+      keelgate-control: {aliases: [identity.control]}
+    environment:
+      <<: *service-env
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      KEELGATE_TOKEN_SIGNING_KEY_FILE: /run/secrets/signing_key
+    secrets: [signing_key, component_credentials]
+    volumes:
+      - config:/etc/keelgate/config:ro
+      # Written by `keelgate apply`: the tenant registry, OIDC client secrets, OAuth clients and integrations.
+      - registry:/etc/keelgate/registry:ro
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+    depends_on:
+      <<: *after-config
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  policy-service:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}policy-service:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    environment:
+      <<: *service-env
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes:
+      - config:/etc/keelgate/config:ro
+      - registry:/etc/keelgate/registry:ro
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8084/health"]
+    depends_on:
+      <<: *after-config
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  inference-gateway:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}inference-gateway:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    # Model providers are on the internet.
+    networks:
+      keelgate-control: {aliases: [inference-gateway.control]}
+      keelgate-egress:
+    environment:
+      <<: *service-env
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      KEELGATE_PROVIDER_SECRETS_DIR: /etc/keelgate/registry/inference-provider-secrets
+      KEELGATE_COMPONENT_NAME: inference-gateway
+      KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+    secrets: [{source: credential_inference_gateway, target: component_credential}]
+    volumes:
+      - config:/etc/keelgate/config:ro
+      # Written by `keelgate apply`.
+      - registry:/etc/keelgate/registry:ro
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/health"]
+    depends_on:
+      <<: *after-config
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  # The enforcement proxy. keelgate-agents attaches it to every tenant network when it creates the network.
+  # It decides every request itself: it loads each tenant's policy bundle from the policy service and evaluates it in-process.
+  egress-gateway:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}egress-gateway:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    # keelgate-agents names this container when it attaches the proxy to a tenant network.
+    container_name: keelgate-proxy
+    networks: [keelgate-control, keelgate-egress]
+    environment:
+      <<: *service-env
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      KEELGATE_COMPONENT_NAME: egress-gateway
+      KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+    secrets: [{source: credential_egress_gateway, target: component_credential}]
+    volumes:
+      - config:/etc/keelgate/config:ro
+      # Written by `keelgate apply`.
+      - registry:/etc/keelgate/registry:ro
+      # The table of tenant networks keelgate-agents writes, and the tenant CAs the proxy signs with.
+      - tenant-networks:/var/run/keelgate/tenant-networks:ro
+      - tenant-ca:/var/run/keelgate/tenant-ca:ro
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8086/health"]
+    depends_on:
+      <<: *after-config
+      redis: {condition: service_healthy}
+      policy-service: {condition: service_healthy}
+      identity: {condition: service_healthy}
+
+  # The MCP request path: per-tool authorization and forwarding.
+  tool-gateway:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}tool-gateway:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    # External MCP servers are on the internet.
+    networks:
+      keelgate-control: {aliases: [tool-gateway.control]}
+      keelgate-egress:
+    environment:
+      <<: *service-env
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      KEELGATE_COMPONENT_NAME: tool-gateway
+      KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+    secrets: [{source: credential_tool_gateway, target: component_credential}]
+    volumes:
+      - config:/etc/keelgate/config:ro
+      # Written by `keelgate apply`.
+      - registry:/etc/keelgate/registry:ro
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8096/health"]
+    depends_on:
+      <<: *after-config
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      identity: {condition: service_healthy}
+
+  # The same image in publisher mode: lists the tools of every MCP server and registers their scopes. One replica.
+  tool-gateway-publisher:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}tool-gateway:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    # It reaches external MCP servers to list their tools.
+    networks: [keelgate-control, keelgate-egress]
+    environment:
+      <<: *service-env
+      DB_PASSWORD: ${DB_PASSWORD}
+      KEELGATE_COMPONENT_NAME: tool-gateway
+      KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+    secrets: [{source: credential_tool_gateway, target: component_credential}]
+    volumes:
+      - config-publisher:/etc/keelgate/config:ro
+      # Written by `keelgate apply`.
+      - registry:/etc/keelgate/registry:ro
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8096/health"]
+    depends_on:
+      <<: *after-config
+      migrate: {condition: service_completed_successfully}
+      identity: {condition: service_healthy}
+
+  skills-service:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}skills-service:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    # Marketplaces are GitHub repositories.
+    networks:
+      keelgate-control: {aliases: [skills-service.control]}
+      keelgate-egress:
+    environment:
+      <<: *service-env
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      KEELGATE_COMPONENT_NAME: skills-service
+      KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+    secrets: [{source: credential_skills_service, target: component_credential}]
+    volumes:
+      - config:/etc/keelgate/config:ro
+      # Written by `keelgate apply`.
+      - registry:/etc/keelgate/registry:ro
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8098/health"]
+    depends_on:
+      <<: *after-config
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  agents:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}agents:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    # keelgate-agents names this container when it attaches itself to a tenant network. The name differs from
+    # `keelgate-agents`, which on a tenant network is the proxy.
+    container_name: keelgate-agent-control
+    # The control network for the platform and the engine network for the socket proxy. Tenant networks are attached
+    # at run time. `keelgate-agents.control` is the name the proxy dials for the session-managers' callbacks.
+    networks:
+      keelgate-control: {aliases: [keelgate-agents.control]}
+      keelgate-engine:
+    environment:
+      <<: *service-env
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      KEELGATE_COMPONENT_NAME: keelgate-agents
+      KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+    secrets: [{source: credential_keelgate_agents, target: component_credential}]
+    volumes:
+      - config:/etc/keelgate/config:ro
+      # Written by `keelgate apply`: connections, integrations and the tenants registry.
+      - registry:/etc/keelgate/registry:ro
+      # The tenant network table and the tenant CAs this service creates, which the proxy reads.
+      - tenant-networks:/var/run/keelgate/tenant-networks
+      - tenant-ca:/var/run/keelgate/tenant-ca
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+    depends_on:
+      <<: *after-config
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      socket-proxy: {condition: service_started}
+      egress-gateway: {condition: service_healthy}
+
+  # The only holder of the engine socket. It forwards the calls keelgate-agents needs and refuses the rest
+  # (exec, build, swarm, secrets, plugins, system).
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    restart: unless-stopped
+    networks: [keelgate-engine]
+    environment:
+      CONTAINERS: 1
+      NETWORKS: 1
+      VOLUMES: 1
+      IMAGES: 1
+      INFO: 1
+      VERSION: 1
+      POST: 1
+      DELETE: 1
+      EXEC: 0
+      BUILD: 0
+      COMMIT: 0
+      SECRETS: 0
+      SERVICES: 0
+      SWARM: 0
+      SYSTEM: 0
+      PLUGINS: 0
+    volumes:
+      # Docker Engine and Docker Desktop: /var/run/docker.sock. Rootless Podman: $XDG_RUNTIME_DIR/podman/podman.sock.
+      - ${KEELGATE_ENGINE_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
+
+  triggers:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}triggers:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    environment:
+      <<: *service-env
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      KEELGATE_TRIGGERS_ENCRYPTION_KEY: ${KEELGATE_TRIGGERS_ENCRYPTION_KEY:?set KEELGATE_TRIGGERS_ENCRYPTION_KEY in .env}
+      KEELGATE_COMPONENT_NAME: keelgate-triggers
+      KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+    secrets: [{source: credential_keelgate_triggers, target: component_credential}]
+    volumes:
+      - config:/etc/keelgate/config:ro
+      - registry:/etc/keelgate/registry:ro
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8097/health"]
+    depends_on:
+      <<: *after-config
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  events:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}events:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    networks:
+      keelgate-control: {aliases: [keelgate-events.control]}
+    environment:
+      <<: *service-env
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      KEELGATE_COMPONENT_NAME: keelgate-events
+      KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+    secrets: [{source: credential_keelgate_events, target: component_credential}]
+    volumes:
+      - config:/etc/keelgate/config:ro
+      - registry:/etc/keelgate/registry:ro
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8099/health"]
+    depends_on:
+      <<: *after-config
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  mcp:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}mcp:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    environment:
+      <<: *service-env
+    volumes:
+      - config:/etc/keelgate/config:ro
+    depends_on:
+      <<: *after-config
+
+  slack-mcp:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}slack-mcp:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    # Slack's API is on the internet.
+    networks: [keelgate-control, keelgate-egress]
+    environment:
+      <<: *service-env
+    volumes:
+      - config:/etc/keelgate/config:ro
+    depends_on:
+      <<: *after-config
+
+  frontend:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}frontend:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    environment:
+      NODE_OPTIONS: --max-old-space-size=384
+      BFF_SESSION_SECRET: ${BFF_SESSION_SECRET:?set BFF_SESSION_SECRET in .env (32 characters or more)}
+      KEELGATE_API_URL: http://identity:8080/api/v1
+      KEELGATE_TRIGGERS_URL: http://triggers:8097/api/v1
+      INFERENCE_GATEWAY_URL: http://inference-gateway:8081/v1
+      POLICY_GATEWAY_URL: http://policy-service:8084/v1
+      POLICY_SERVICE_URL: http://policy-service:8083/api/v1
+      KEELGATE_AGENTS_URL: http://agents:8080
+      TOOL_GATEWAY_URL: http://tool-gateway:8096
+      KEELGATE_EVENTS_URL: http://events:8099/v1
+      SKILLS_SERVICE_URL: http://skills-service:8098/v1
+      NEXT_PUBLIC_APP_URL: https://${KEELGATE_HOST}
+      KEELGATE_APP_URL: https://${KEELGATE_HOST}
+    healthcheck:
+      <<: *http-health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+    depends_on:
+      identity: {condition: service_healthy}
+
+  # ---------------------------------------------------------------------------
+  # Ingress: TLS termination and routing by host and path.
+  # ---------------------------------------------------------------------------
+  ingress:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    # Reads the TLS key as root, then runs as `haproxy` (haproxy.cfg, global).
+    user: root
+    networks: [keelgate-control]
+    ports:
+      - "${KEELGATE_HTTPS_PORT:-443}:443"
+      - "${KEELGATE_HTTP_PORT:-80}:80"
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      # HAProxy reads the key of tls.pem from tls.pem.key when the certificate file holds none.
+      - ${KEELGATE_TLS_CERT:-../../secrets/tls.crt}:/etc/haproxy/tls/tls.pem:ro
+      - ${KEELGATE_TLS_KEY:-../../secrets/tls.key}:/etc/haproxy/tls/tls.pem.key:ro
+    healthcheck:
+      test: ["CMD-SHELL", "haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      frontend: {condition: service_healthy}
+      identity: {condition: service_healthy}
+
+  # `docker compose run --rm config apply /etc/keelgate/declared` applies declared resources: tenants,
+  # agents, models and roles. The binary is cmd/keelgate-config (`keelgate apply`).
+  config:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}config:${KEELGATE_TAG:-latest}
+    profiles: [tools]
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [keelgate-control]
+    # The image's default command is the binary alone, so `run --rm config apply <dir>` needs it as the entrypoint.
+    entrypoint: ["./keelgate"]
+    environment:
+      # The files the services read go to the registry volume.
+      KEELGATE_CONFIG_OUT: /var/lib/keelgate/registry
+      # Secret values a resource names and no file declares: <owner>/<name>/<key>.
+      KEELGATE_CONFIG_SECRETS_DIR: /run/declared-secrets
+      # The MCP servers of this bundle: keelgate's own, and the one behind each Slack integration. The Slack address is
+      # also in registry.platformEndpoints of config/cmd.tool-gateway.yaml, and the two must be equal.
+      KEELGATE_CONFIG_KEELGATE_MCP: http://mcp:8095/mcp
+      KEELGATE_CONFIG_PLATFORM_MCP: slack=http://slack-mcp:8100/mcp
+      KEELGATE_COMPONENT_NAME: config
+      KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/config_credential
+    secrets: [config_credential]
+    volumes:
+      - registry:/var/lib/keelgate/registry
+      - ${KEELGATE_DECLARED_DIR:-./tenants}:/etc/keelgate/declared:ro
+      - ${KEELGATE_DECLARED_SECRETS_DIR:-./declared-secrets}:/run/declared-secrets:ro
+    depends_on:
+      identity: {condition: service_healthy}
+      agents: {condition: service_healthy}
+
+networks:
+  keelgate-control:
+    name: keelgate-control
+  # The only network with a route out.
+  keelgate-egress:
+    name: keelgate-egress
+  # No route out: keelgate-agents and the socket proxy talk over it and nowhere else.
+  keelgate-engine:
+    name: keelgate-engine
+    internal: true
+
+volumes:
+  postgres_18_data:
+  redis_data:
+  registry:
+  config:
+  config-publisher:
+  # The table of tenant networks: written by keelgate-agents, read by the proxy.
+  tenant-networks:
+  # Each tenant's issuing CA. Its fixed name is what keelgate-agents mounts into a sandbox, so it is not prefixed with the project.
+  tenant-ca:
+    name: keelgate-tenant-ca
+
+secrets:
+  signing_key:
+    file: ${KEELGATE_SIGNING_KEY_FILE:-../../secrets/signing.key}
+  config_credential:
+    file: ${KEELGATE_CONFIG_CREDENTIAL_FILE:-../../secrets/config.credential}
+  # The digests of the component credentials, read by identity. `make up` writes it with gen-component-credentials.sh.
+  component_credentials:
+    file: ${KEELGATE_COMPONENT_VERIFIER_FILE:-../../secrets/component-credentials.json}
+  # One credential per component that exchanges for a SYSTEM token.
+  credential_egress_gateway:
+    file: ${KEELGATE_COMPONENT_CREDENTIALS_DIR:-../../secrets/components}/egress-gateway
+  credential_keelgate_agents:
+    file: ${KEELGATE_COMPONENT_CREDENTIALS_DIR:-../../secrets/components}/keelgate-agents
+  credential_keelgate_triggers:
+    file: ${KEELGATE_COMPONENT_CREDENTIALS_DIR:-../../secrets/components}/keelgate-triggers
+  credential_keelgate_events:
+    file: ${KEELGATE_COMPONENT_CREDENTIALS_DIR:-../../secrets/components}/keelgate-events
+  credential_inference_gateway:
+    file: ${KEELGATE_COMPONENT_CREDENTIALS_DIR:-../../secrets/components}/inference-gateway
+  credential_tool_gateway:
+    file: ${KEELGATE_COMPONENT_CREDENTIALS_DIR:-../../secrets/components}/tool-gateway
+  credential_skills_service:
+    file: ${KEELGATE_COMPONENT_CREDENTIALS_DIR:-../../secrets/components}/skills-service

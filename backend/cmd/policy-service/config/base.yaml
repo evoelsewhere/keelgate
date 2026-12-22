@@ -1,0 +1,30 @@
+app:
+  version: "0.1.0"
+
+server:
+  port: 8083
+  basePath: "/api/v1"
+  shutdownTimeoutSecs: 30
+  gatewayPort: 8084
+  gatewayBasePath: "/v1"
+
+bundle:
+  # The Compose bundle renders jwksURL and frontendHost.
+  issuer: "keelgate"
+  audience: "keelgate-platform"
+  # The tenants registry `keelgate apply` writes.
+  tenantsPath: /etc/keelgate/tenants.yaml
+  # Every replica rebuilds every bundle from Postgres on this interval.
+  rebuildIntervalSecs: 5
+  # One rebuild stops reading at this deadline. It must be below failClosedAfterSecs.
+  rebuildTimeoutSecs: 30
+  # A tenant whose rebuild keeps failing serves its last good bundle for this
+  # long, then bundles that deny its requests until a rebuild succeeds.
+  failClosedAfterSecs: 300
+
+observability:
+  serviceName: "policy-service"
+
+metrics:
+  port: 9464
+  shutdownTimeoutSecs: 5

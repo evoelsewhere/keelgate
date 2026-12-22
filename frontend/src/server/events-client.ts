@@ -1,0 +1,38 @@
+import 'server-only';
+
+import type { EventPage } from '@keelgate/shared/api';
+import { config } from '@keelgate/server/config';
+import { ApiError } from './api-error';
+import { openSse } from './sse-proxy';
+
+const UPSTREAM_TIMEOUT_MS = 10_000;
+
+/** keelgate-events takes the tenant from the forwarded session token. */
+async function request<T>(path: string, accessToken: string): Promise<T> {
+  const response = await fetch(`${config.keelgateEventsUrl}${path}`, {
+    headers: { Accept: 'application/json', Authorization: `Bearer ${accessToken}` },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    const err = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
+    throw new ApiError(response.status, err.code ?? 'UNKNOWN', err.message ?? response.statusText);
+  }
+  return (await response.json()) as T;
+}
+
+/** GET /v1/events: one page of the tenant's events, newest first. */
+export function fetchEventPage(accessToken: string, params: URLSearchParams): Promise<EventPage> {
+  return request<EventPage>(`/events?${params.toString()}`, accessToken);
+}
+
+/** Opens GET /v1/events/stream. The caller passes the body through as SSE. */
+export function openEventStream(
+  accessToken: string,
+  params: URLSearchParams,
+  lastEventId: string | null,
+  signal: AbortSignal,
+): Promise<Response> {
+  const url = `${config.keelgateEventsUrl}/events/stream?${params.toString()}`;
+  return openSse(url, accessToken, lastEventId, signal);
+}

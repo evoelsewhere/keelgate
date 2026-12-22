@@ -1,0 +1,50 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: stripe
+stringData:
+  key: sk_test_example
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Connection
+metadata:
+  name: stripe
+spec:
+  adapter: apikey
+  baseHost: api.stripe.example
+  secretRef: stripe
+  secretKey: key
+  config:
+    headers:
+      - {name: Authorization, prefix: "Bearer "}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: docs-token
+  labels:
+    keelgate.evoelsewhere.asia/trigger-source: "true"
+stringData:
+  token: test-only-token
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: MCPServer
+metadata:
+  name: docs
+spec:
+  displayName: Docs
+  endpoint: https://mcp.docs.example/mcp
+  auth:
+    headers:
+      - name: Authorization
+        prefix: "Bearer "
+        secretRef: {name: docs-token, key: token}
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: OAuthClient
+metadata:
+  name: crm
+spec:
+  clientId: example-crm
+  clientName: Example CRM
+  redirectUris: [https://crm.example.test/callback]

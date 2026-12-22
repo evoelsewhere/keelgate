@@ -1,0 +1,74 @@
+// RSC — fetches per-principal budget status, roles, grants, and the tenant
+// user list (for principal display names) server-side.
+// Requires platform:budgets:read. Grant budget and tenant cap edits require
+// platform:budgets:write; role budget edits save through the role upsert, which
+// requires platform:roles:write. The role and grant tabs load on their own.
+
+import { getSession, isSessionValid } from '@keelgate/server/session';
+import { isDeclared } from '@keelgate/lib/declarative';
+import { loadErrorMessage } from '@keelgate/lib/load-error';
+import { fetchBudgetPrincipalsFromGateway } from '../_services/budgets-server';
+import { fetchAllTenantUsers } from '../_services/tokens-server';
+import { fetchRoles, fetchGrants, fetchTenantBudget } from '../../policy/_services/policy-server';
+import type { BudgetPrincipalsView, PrincipalIdentity } from '../_types';
+import { BudgetsShell } from './_components/budgets-shell';
+
+export default async function BudgetsPage() {
+  const session = await getSession();
+
+  if (!isSessionValid(session)) {
+    return (
+      <BudgetsShell
+        principals={null}
+        roles={[]}
+        grants={[]}
+        identities={{}}
+        initialError="Session expired. Please sign in again."
+      />
+    );
+  }
+
+  const [principalsResult, rolesResult, grantsResult, usersResult, tenantBudgetResult] =
+    await Promise.all([
+      fetchBudgetPrincipalsFromGateway(session.accessToken),
+      fetchRoles(session.accessToken, session.tenantId),
+      fetchGrants(session.accessToken, session.tenantId, 1, 500),
+      fetchAllTenantUsers(session.accessToken),
+      fetchTenantBudget(session.accessToken, session.tenantId),
+    ]);
+
+  // Identity attribution: principal_id → {email, display_name}, same pattern
+  // as the analytics principals BFF route. Best-effort — name resolution
+  // failing must not take down the budgets page.
+  const identities: Record<string, PrincipalIdentity> = {};
+  if (usersResult.ok) {
+    for (const u of usersResult.users) {
+      identities[u.id] = { email: u.email ?? null, display_name: u.display_name ?? null };
+    }
+  }
+
+  const principals: BudgetPrincipalsView | null = principalsResult.ok
+    ? {
+        period: principalsResult.data.period,
+        tenant_cap: principalsResult.data.tenant_cap,
+        data: principalsResult.data.data.map((row) => ({
+          ...row,
+          email: identities[row.principal_id]?.email ?? null,
+          display_name: identities[row.principal_id]?.display_name ?? null,
+        })),
+      }
+    : null;
+
+  return (
+    <BudgetsShell
+      principals={principals}
+      roles={rolesResult.ok ? (rolesResult.data.roles ?? []) : []}
+      grants={grantsResult.ok ? (grantsResult.data.grants ?? []) : []}
+      identities={identities}
+      initialError={principalsResult.ok ? null : principalsResult.message}
+      rolesError={rolesResult.ok ? null : loadErrorMessage(rolesResult.status, 'roles')}
+      grantsError={grantsResult.ok ? null : loadErrorMessage(grantsResult.status, 'grants')}
+      capDeclared={tenantBudgetResult.ok && isDeclared(tenantBudgetResult.data)}
+    />
+  );
+}

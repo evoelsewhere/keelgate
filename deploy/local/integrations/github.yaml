@@ -1,0 +1,30 @@
+# Example GitHub Integration for the local example tenant, named after its
+# organization. It creates the `github-evoelsewhere` trigger source, connection
+# and MCP server.
+# The App's private key comes from the secret github-app-key, key key.pem. Add it
+# as a Secret document with the label below, or as a file.
+# `make up` does not apply this file. See deploy/local/README.md.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: github-webhook
+  namespace: keelgate-tenant-example
+  labels:
+    keelgate.evoelsewhere.asia/trigger-source: "true"
+# A local placeholder value. Set the GitHub App's webhook secret to the same value to receive its events.
+stringData:
+  webhook-secret: local-only-webhook-secret
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Integration
+metadata:
+  name: github-evoelsewhere
+  namespace: keelgate-tenant-example
+spec:
+  provider: github
+  github:
+    appId: "4015347"          # string: your GitHub App's App ID
+    installationId: 139299720 # number: the installation on your org/repos
+    owner: evoelsewhere        # Restrict repository access to this owner.
+    privateKeyRef: {name: github-app-key, key: key.pem}
+    webhookSecretRef: {name: github-webhook, key: webhook-secret}

@@ -1,0 +1,15 @@
+# Template for the Compose bundle (docs/adr/2026-12-15-docker-runtime.md, Decision 7).
+# The module name is the file name: cmd.skills-service.yaml loads as module "cmd/skills-service".
+# Service URLs are Compose service names on the keelgate-control network.
+# The render-config service substitutes ${KEELGATE_HOST}, ${KEELGATE_IMAGE_PREFIX}, ${KEELGATE_TAG} and
+# ${KEELGATE_HOST_MEMORY_BUDGET} into a volume that every service mounts at /etc/keelgate/config.
+metrics:
+  port: 9464
+identity:
+  internalURL: http://identity:8080
+policy:
+  policyServiceURL: http://policy-service:8083
+# Written by `keelgate apply` into the registry volume.
+marketplace:
+  sourcesPath: /etc/keelgate/registry/skill-marketplaces/marketplaces.json
+  keysDir: /etc/keelgate/registry/skill-marketplace-secrets

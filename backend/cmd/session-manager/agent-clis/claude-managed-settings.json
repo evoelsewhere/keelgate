@@ -1,0 +1,9 @@
+{
+  "env": {
+    "CLAUDE_CODE_SHELL": "/opt/keelgate/shell/bash"
+  },
+  "allowManagedHooksOnly": true,
+  "disableAllHooks": true,
+  "allowedHttpHookUrls": [],
+  "strictKnownMarketplaces": []
+}
