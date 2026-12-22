@@ -220,6 +220,15 @@ describe('Text', () => {
   });
 
   describe('boolean style props', () => {
+    it('keeps the tail of letters such as g inside truncated small text', () => {
+      render(
+        <Text size="caption" truncate>
+          Triage Bot
+        </Text>,
+      );
+      expect(screen.getByText('Triage Bot')).toHaveClass('truncate', 'pb-[0.2em]', '-mb-[0.2em]');
+    });
+
     it('applies truncate class when truncate=true', () => {
       render(<Text truncate>Truncated text</Text>);
       expect(screen.getByText('Truncated text')).toHaveClass('truncate');

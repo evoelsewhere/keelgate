@@ -398,6 +398,9 @@ const Text = React.forwardRef<HTMLElement, TextProps>(
         className={cn(
           textVariants({ size, color, weight, transform, align }),
           truncate && 'truncate',
+          // These sizes have no room under the baseline, so clipping would cut the tail of a "g".
+          // The padding gives it room, and the margin takes the same height back.
+          truncate && (size === 'caption' || size === 'micro') && 'pb-[0.2em] -mb-[0.2em]',
           truncate === 'start' && '[direction:rtl]',
           mono && 'font-mono',
           tabular && 'tabular-nums',
