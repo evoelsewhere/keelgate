@@ -56,16 +56,17 @@ function renderTab(
   firstPage: ReturnType<typeof rawRuns>,
   nextCursor: string | null,
   gradeFilter?: GradeFilter,
+  { row = agent, error = null }: { row?: typeof agent; error?: string | null } = {},
 ) {
   const rows = firstPage.map((r) => toRunRow(r as never, indexAgentTypes([agent])));
   renderWithProviders(
     <AgentDetailProvider
-      initialAgent={agent}
+      initialAgent={row}
       initialRuns={rows}
       initialNextCursor={nextCursor}
       initialStateCounts={COUNTS}
-      initialError={null}
-      initialStatus="success"
+      initialError={error}
+      initialStatus={error ? 'error' : 'success'}
     >
       {gradeFilter && <WithGradeFilter filter={gradeFilter} />}
       <AgentRunsTab onStartRun={vi.fn()} />
@@ -87,6 +88,36 @@ function serveRuns(pages: Record<string, { data: unknown[]; next_cursor: string 
 }
 
 describe('Agent runs tab', () => {
+  it('leaves delete off a row on a phone when the person may not delete', () => {
+    renderTab(rawRuns(0, 2), null, undefined, { row: { ...agent, canRun: false } });
+    expect(screen.getByText('Task 0')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Delete run / })).not.toBeInTheDocument();
+  });
+
+  it('says that the runs did not load and offers another try', () => {
+    renderTab(rawRuns(0, 0), null, undefined, { error: 'The agent service did not answer.' });
+    expect(screen.getByText('Runs did not load')).toBeInTheDocument();
+    expect(screen.getByText('The agent service did not answer.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('offers to clear the filters that leave no runs', async () => {
+    serveRuns({
+      'failed,budget_exhausted:': { data: [], next_cursor: null },
+      ':': { data: rawRuns(20, 21), next_cursor: null },
+    });
+    renderTab(rawRuns(0, 3), null);
+    await userEvent.click(screen.getByRole('button', { name: /Failed/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('Task 20')).toBeInTheDocument();
+  });
+
+  it('offers Start run as a second action while there are no runs', () => {
+    renderTab(rawRuns(0, 0), null);
+    expect(screen.getByText('No runs yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start run' })).toBeInTheDocument();
+  });
+
   it('appends the next page on load more and hides the button on the last page', async () => {
     const queries = serveRuns({ ':page-2': { data: rawRuns(3, 5), next_cursor: null } });
     renderTab(rawRuns(0, 3), 'page-2');
@@ -167,7 +198,7 @@ describe('Agent runs tab', () => {
     await userEvent.type(screen.getByPlaceholderText('Search runs…'), 'Task');
     await userEvent.click(screen.getByRole('button', { name: /Failed/ }));
 
-    expect(await screen.findByText('Loading runs…')).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'Loading runs' })).toBeInTheDocument();
     release();
     await waitFor(() => expect(screen.getByText('Task 10')).toBeInTheDocument());
   });

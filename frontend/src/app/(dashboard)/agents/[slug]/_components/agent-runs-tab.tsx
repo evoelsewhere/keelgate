@@ -9,6 +9,7 @@ import {
   DataTable,
   Icon,
   SegmentedControl,
+  Skeleton,
   Stack,
   Text,
   ConfirmDialog,
@@ -17,7 +18,7 @@ import {
 
 import { DelegatedRunNotice } from '../../_components/motif/delegated-run-notice';
 import type { DataTableColumn } from '@keelgate/hades';
-import { PermissionHint, RowActionIcon, ScrollRow, useIsWide } from '@keelgate/components';
+import { PermissionHint, RowActionIcon, useFitsTable, useIsWide } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { RunStateCounts } from '@keelgate/shared/api';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
@@ -26,6 +27,7 @@ import type { RunFilter } from '../_hooks/use-agent-detail';
 import { runRowMatches } from '../../_types';
 import type { RunRow } from '../../_types';
 import { RunListRow } from '../../_components/run-row';
+import { canStartRun } from '../../_components/agent-actions';
 import { VERDICT_LABEL } from '../../_lib/grades';
 import type { GradeFilter } from '../../_services/agents-api';
 
@@ -69,6 +71,7 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
   } = useAgentDetailContext();
   const router = useRouter();
   const wide = useIsWide();
+  const roomy = useFitsTable();
   const pathname = usePathname();
   // The page reads the grade filter from the URL, so clearing it rewrites the query.
   const clearGradeFilter = () => window.history.replaceState(null, '', `${pathname}?tab=runs`);
@@ -106,22 +109,26 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
           <RunListRow
             row={row}
             action={
-              // The button keeps its width; only the icon shows, on row hover or focus.
-              <PermissionHint allowed={canRun} action="delete runs of this agent">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Delete run ${row.id.slice(0, 8)}`}
-                  disabled={!canRun}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDeleteError(null);
-                    setDeleteTarget(row);
-                  }}
-                >
-                  <RowActionIcon name="trash" />
-                </Button>
-              </PermissionHint>
+              // A wide row keeps the button, off with its reason. A phone row has no room for a
+              // control that can only refuse.
+              (canRun || wide) && (
+                // The button keeps its width; only the icon shows, on row hover or focus.
+                <PermissionHint allowed={canRun} action="delete runs of this agent">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Delete run ${row.id.slice(0, 8)}`}
+                    disabled={!canRun}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeleteError(null);
+                      setDeleteTarget(row);
+                    }}
+                  >
+                    <RowActionIcon name="trash" />
+                  </Button>
+                </PermissionHint>
+              )
             }
           />
         ),
@@ -138,24 +145,56 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
     !!gradeFilter ||
     runs.rows.length > 0;
   const statusFilter = (
-    <ScrollRow>
-      <SegmentedControl
-        aria-label="Filter runs by status"
-        value={runFilter}
-        onChange={(v) => setRunFilter(v as RunFilter)}
-        options={[
-          { value: 'all', label: 'All', count: filterCount(counts, 'all') },
-          { value: 'active', label: 'Active', count: filterCount(counts, 'active') },
-          {
-            value: 'completed',
-            label: 'Completed',
-            count: filterCount(counts, 'completed'),
-          },
-          { value: 'failed', label: 'Failed', count: filterCount(counts, 'failed') },
-        ]}
-      />
-    </ScrollRow>
+    <SegmentedControl
+      aria-label="Filter runs by status"
+      value={runFilter}
+      onChange={(v) => setRunFilter(v as RunFilter)}
+      options={[
+        { value: 'all', label: 'All', count: filterCount(counts, 'all') },
+        { value: 'active', label: 'Active', count: filterCount(counts, 'active') },
+        { value: 'completed', label: 'Completed', count: filterCount(counts, 'completed') },
+        { value: 'failed', label: 'Failed', count: filterCount(counts, 'failed') },
+      ]}
+    />
   );
+  const gradeChip = gradeFilter && (
+    <Stack direction="horizontal" align="center" gap="snug">
+      <Text size="supporting" tabular>
+        {gradeFilterText(gradeFilter)}
+      </Text>
+      <Button variant="ghost" size="sm" onClick={clearGradeFilter}>
+        <Icon name="close" size="xs" />
+        Clear filter
+      </Button>
+    </Stack>
+  );
+  const clearFilters = () => {
+    if (runFilter !== 'all') setRunFilter('all');
+    if (gradeFilter) clearGradeFilter();
+  };
+  const bodyState =
+    status === 'loading' ? (
+      // Stands in for the rows of the filter being read.
+      <Stack gap="snug" padding="comfortable" role="status" aria-label="Loading runs">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} shape="block" width="full" size="md" />
+        ))}
+      </Stack>
+    ) : status === 'error' ? (
+      <Stack role="alert">
+        <EmptyState
+          bare
+          icon="triangle-alert"
+          title="Runs did not load"
+          description={error ?? 'Something went wrong.'}
+          action={
+            <Button variant="outline" size="sm" onClick={() => void refresh()}>
+              Try again
+            </Button>
+          }
+        />
+      </Stack>
+    ) : undefined;
 
   // No paddingTop on the root: Hades' TabsContent already provides the
   // uniform gap below the tab rail; adding more here doubled it on this tab.
@@ -164,36 +203,29 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
       {/* Delegated agents run on behalf of their starter, so their runs are
           private — make that legible rather than leaving lists mysteriously short. */}
       {agent?.identityMode === 'delegated' && <DelegatedRunNotice />}
-      {gradeFilter && (
-        <Stack direction="horizontal" align="center" gap="snug">
-          <Text size="supporting" tabular>
-            {gradeFilterText(gradeFilter)}
-          </Text>
-          <Button variant="ghost" size="sm" onClick={clearGradeFilter}>
-            <Icon name="close" size="xs" />
-            Clear filter
-          </Button>
-        </Stack>
-      )}
-      {/* The table's toolbar grows to fit its filters, so on a phone they scroll above it. */}
-      {!wide && hasList && statusFilter}
-      {/* Show EmptyState when there are no runs and no error */}
+      {/* A narrow toolbar scrolls its filters sideways, which would cut the grade's name. */}
+      {!roomy && gradeChip}
       {!hasList ? (
         <EmptyState
           icon="play-circle"
           title="No runs yet"
-          description="Start your first run to execute tasks with this agent."
-          action={
-            <PermissionHint allowed={!!agent?.canRun} action="start runs of this agent">
-              <Button onClick={onStartRun} disabled={!agent?.canRun || agent.state !== 'active'}>
-                Start your first run
+          description="Runs of this agent show here."
+          {...(canRun && {
+            action: (
+              <Button
+                variant="outline"
+                onClick={onStartRun}
+                disabled={!agent || !canStartRun(agent)}
+                {...(agent?.state !== 'active' && { title: 'This agent is not ready' })}
+              >
+                Start run
               </Button>
-            </PermissionHint>
-          }
+            ),
+          })}
         />
       ) : (
         <DataTable
-          data={status === 'loading' ? [] : runs.rows}
+          data={status === 'success' || status === 'idle' ? runs.rows : []}
           columns={columns}
           getRowKey={(row) => row.id}
           noun="runs"
@@ -203,29 +235,17 @@ export function AgentRunsTab({ onStartRun }: AgentRunsTabProps) {
           columnToggle={false}
           searchFn={runRowMatches}
           searchPlaceholder="Search runs…"
-          {...(wide && { quickFilters: statusFilter })}
-          error={
-            status === 'error' ? (
-              <Stack align="center" paddingBlock="comfortable">
-                <Text size="supporting" color="muted">
-                  {error ?? 'Failed to load runs.'}
-                </Text>
-                <Button variant="outline" size="sm" onClick={() => void refresh()}>
-                  Try again
-                </Button>
-              </Stack>
-            ) : undefined
+          quickFilters={
+            <>
+              {statusFilter}
+              {roomy && gradeChip}
+            </>
           }
-          emptyMessage={
-            status === 'loading'
-              ? 'Loading runs…'
-              : runFilter === 'all' && !gradeFilter
-                ? 'No runs yet.'
-                : 'No runs match this filter.'
-          }
-          filteredEmptyMessage={
-            status === 'loading' ? 'Loading runs…' : 'No runs match your search.'
-          }
+          filtered={runFilter !== 'all' || !!gradeFilter}
+          onClearFilters={clearFilters}
+          bodyState={bodyState}
+          emptyMessage="No runs yet."
+          filteredEmptyMessage="No runs match."
           rowLabel={(row) => `Open run ${row.id.slice(0, 8)}`}
           onRowClick={(row) => {
             if (agent) {
