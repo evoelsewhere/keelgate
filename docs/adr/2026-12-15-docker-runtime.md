@@ -531,6 +531,12 @@ The retries live in the one `keelgate-agents` process of the bundle. A second re
 
 ---
 
+## Amendment 4 (2026-12-22): The proxy does not forward into its own networks
+
+Decision 2 gives the proxy a foot in every network. A target that a sandbox names is therefore refused when its address is inside one of those subnets, whatever policy says: see Amendment 8 of [jit-credential-brokering-egress-gateway](2026-06-06-jit-credential-brokering-egress-gateway.md). A service that an operator attaches to a platform network is reachable from a sandbox only on an address outside them.
+
+---
+
 ## Future Work
 
 - Stronger sandbox isolation per environment (gVisor, Sysbox or microVMs) selected in the `Environment` resource.

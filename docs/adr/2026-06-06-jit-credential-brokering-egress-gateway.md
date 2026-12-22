@@ -679,6 +679,18 @@ Amendment 2 listed SNI on the catch-all as proven on a sandbox but not in the ch
 
 [Run Linking](2026-12-07-run-linking.md) has the gateway parse the branches, pull requests and merge requests a run creates from the upstream responses it proxies. The gateway reports them to `keelgate-agents` asynchronously. It never alters a request or a response, and a report never delays or fails the agent's request.
 
+## Amendment 8 (2026-12-22): The proxy's own networks are refused
+
+**Status:** Accepted
+
+This widens item 5 of Amendment 6. The proxy is attached to the control network, to the egress network and to every tenant network, so an egress grant for any host let a sandbox reach Postgres, the internal APIs and the containers of other tenants through it.
+
+The gateway refuses a target that a sandbox names, on the relay and the forward leg, when its address is inside a subnet of one of the gateway's own network interfaces, next to loopback, unspecified and link-local addresses. It reads the interfaces on every dial, so a tenant network attached later is refused at once, and it refuses the target when it cannot read them. The gateway's own calls to platform services use other clients and are not checked.
+
+Other private addresses stay allowed, because self-hosted systems live there. The Docker host and the rest of the local network are outside this check: a tenant with an open egress grant can reach them.
+
+---
+
 ## Related Decisions
 
 - [credential-aware-outbound-gateway](2026-03-05-credential-aware-outbound-gateway.md) — **Superseded by this ADR.** Replaces the `/proxy/{service}` reverse-proxy model with transparent egress + JIT minting.
@@ -700,4 +712,4 @@ Amendment 2 listed SNI on the catch-all as proven on a sandbox but not in the ch
 
 The credential broker completes keelgate's traffic topology: inbound (edge OPA), east-west (sidecar mTLS + OPA), and now **outbound** (per-tenant egress gateway with credential injection). v1 lands GitHub bot authority; the design's load-bearing bet — TLS termination + platform-token auth + JIT mint at a per-tenant gateway — is provable in the milestone-0 spike before the rest is built. Delegated authority is the first follow-on and was deliberately scoped out without compromising the architecture: it arrives as an additional header on the same channel.
 
-**Last Updated:** 2026-12-07 (Amendment 7: created-object observation)
+**Last Updated:** 2026-12-22 (Amendment 8: the proxy's own networks are refused)
