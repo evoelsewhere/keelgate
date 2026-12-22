@@ -243,10 +243,10 @@ func TestPeriodStart_WeeklyIsISOMonday(t *testing.T) {
 func TestKeys_Formats(t *testing.T) {
 	t.Parallel()
 	ts := time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)
-	if got, want := principalKey("pid-1", "monthly", ts), "budget:pid-1:2026-06"; got != want {
+	if got, want := principalKey("t1", "pid-1", "monthly", ts), "budget:principal:t1:pid-1:2026-06"; got != want {
 		t.Errorf("principalKey = %q, want %q", got, want)
 	}
-	if got, want := principalKey("pid-1", "weekly", ts), "budget:pid-1:2026-W24"; got != want {
+	if got, want := principalKey("t1", "pid-1", "weekly", ts), "budget:principal:t1:pid-1:2026-W24"; got != want {
 		t.Errorf("principalKey weekly = %q, want %q", got, want)
 	}
 	if got, want := tenantKey("t1", "monthly", ts), "budget:tenant:t1:2026-06"; got != want {
@@ -259,7 +259,7 @@ func TestKeys_Formats(t *testing.T) {
 		t.Errorf("runKey = %q, want %q", got, want)
 	}
 	cat := policy.BudgetCategory{Source: "role", ID: "engineer", ResetCadence: "monthly"}
-	if got, want := categoryKey("pid-1", cat, ts), "budget:pid-1:role:engineer:2026-06"; got != want {
+	if got, want := categoryKey("t1", "pid-1", cat, ts), "budget:category:t1:pid-1:role:engineer:2026-06"; got != want {
 		t.Errorf("categoryKey = %q, want %q", got, want)
 	}
 }
@@ -270,8 +270,8 @@ func TestGetSpends_ReadsAllScopes(t *testing.T) {
 	t.Parallel()
 	now := time.Now().UTC()
 	rdb := &stubRedisOps{mgetVals: map[string]any{
-		principalKey("pid-1", "monthly", now):       "12.5",
-		principalKey("pid-1", "weekly", now):        "3.25",
+		principalKey("t1", "pid-1", "monthly", now): "12.5",
+		principalKey("t1", "pid-1", "weekly", now):  "3.25",
 		tenantKey("t1", "monthly", now):             "1800",
 		poolKey("t1", "engineering", "weekly", now): "240",
 		runKey("run-42"):                            "1.5",
@@ -381,11 +381,11 @@ func TestGetCategorySpends_AlignedToInput(t *testing.T) {
 	}
 	now := time.Now().UTC()
 	rdb := &stubRedisOps{
-		mgetVals: map[string]any{categoryKey("pid-1", cats[0], now): "30.5"}, // grant key absent → 0
+		mgetVals: map[string]any{categoryKey("t1", "pid-1", cats[0], now): "30.5"}, // grant key absent → 0
 	}
 	c := newBudgetCounter(rdb, &stubUsageRepo{})
 
-	got, err := c.GetCategorySpends(context.Background(), "pid-1", cats)
+	got, err := c.GetCategorySpends(context.Background(), "t1", "pid-1", cats)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -419,12 +419,12 @@ func TestIncrementSpends_WritesEveryApplicableCounter(t *testing.T) {
 	}
 
 	want := []string{
-		principalKey("pid-1", "monthly", now), // always written
-		principalKey("pid-1", "weekly", now),
+		principalKey("t1", "pid-1", "monthly", now), // always written
+		principalKey("t1", "pid-1", "weekly", now),
 		tenantKey("t1", "monthly", now),
 		poolKey("t1", "engineering", "weekly", now),
 		runKey("run-42"),
-		categoryKey("pid-1", cats[0], now),
+		categoryKey("t1", "pid-1", cats[0], now),
 	}
 	for _, k := range want {
 		if !slices.Contains(rdb.incrKeys, k) {
@@ -444,7 +444,7 @@ func TestIncrementSpends_MinimalScopes_CanonicalMonthlyOnly(t *testing.T) {
 	if _, err := c.IncrementSpends(context.Background(), SpendScopes{TenantID: "t1", PrincipalID: "pid-1"}, nil, 0.5); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	wantKey := principalKey("pid-1", "monthly", time.Now().UTC())
+	wantKey := principalKey("t1", "pid-1", "monthly", time.Now().UTC())
 	if len(rdb.incrKeys) != 1 || rdb.incrKeys[0] != wantKey {
 		t.Errorf("incremented keys = %v, want [%q]", rdb.incrKeys, wantKey)
 	}

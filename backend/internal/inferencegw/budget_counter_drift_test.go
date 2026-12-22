@@ -2,7 +2,9 @@ package inferencegw
 
 import (
 	"context"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -192,5 +194,102 @@ func TestBudgetCounter_IncrementReturnsTheFilledValue(t *testing.T) {
 	after = f.spend(t, scopes, 1)
 	if after.Principal[cadenceMonthly] != 502 || after.Tenant[cadenceMonthly] != 502 || after.Run != 502 {
 		t.Errorf("after = %+v, want every counter at 502", after)
+	}
+}
+
+// perTenantSpend is a usage log that holds each tenant's spend apart, as the
+// real one does.
+type perTenantSpend struct {
+	stubUsageRepo
+	spent map[string]float64
+}
+
+func (l *perTenantSpend) GetSpendSince(_ context.Context, tenantID, _ string, _ time.Time) (float64, error) {
+	return l.spent[tenantID], nil
+}
+
+// A person has one id in every tenant they belong to, and a budget in each.
+func TestBudgetCounter_APersonsSpendIsHeldToItsTenant(t *testing.T) {
+	log := &perTenantSpend{spent: map[string]float64{"acme": 500}}
+	counter := newBudgetCounter(newMemRedis(), log)
+	read := func(tenant string) float64 {
+		got, err := counter.GetSpends(context.Background(), SpendScopes{TenantID: tenant, PrincipalID: "user-1", PrincipalWindows: []string{cadenceMonthly}})
+		if err != nil {
+			t.Fatalf("GetSpends: %v", err)
+		}
+		return got.Principal[cadenceMonthly]
+	}
+
+	if got := read("acme"); got != 500 {
+		t.Fatalf("spend in acme = %v, want 500", got)
+	}
+	if got := read("globex"); got != 0 {
+		t.Errorf("spend in globex = %v, want 0: that was spent in acme", got)
+	}
+}
+
+func TestBudgetCounter_ADelegatorsCostCountsInTheTenantOfTheCall(t *testing.T) {
+	log := &perTenantSpend{spent: map[string]float64{}}
+	counter := newBudgetCounter(newMemRedis(), log)
+	scopes := func(tenant string) SpendScopes {
+		return SpendScopes{
+			TenantID: tenant, PrincipalID: "agent-1", DelegatorID: "user-1",
+			DelegatorWindows: []string{cadenceMonthly},
+		}
+	}
+	delegated := func(tenant string) float64 {
+		got, err := counter.GetSpends(context.Background(), scopes(tenant))
+		if err != nil {
+			t.Fatalf("GetSpends: %v", err)
+		}
+		return got.Delegator[cadenceMonthly]
+	}
+	delegated("acme")
+	delegated("globex")
+
+	log.spent["globex"] = 7
+	if _, err := counter.IncrementSpends(context.Background(), scopes("globex"), nil, 7); err != nil {
+		t.Fatalf("IncrementSpends: %v", err)
+	}
+
+	if acme, globex := delegated("acme"), delegated("globex"); acme != 0 || globex != 7 {
+		t.Errorf("the person's spend: acme = %v, globex = %v; want 0 and 7", acme, globex)
+	}
+}
+
+func TestBudgetCounter_SpendPerRoleAndGrantIsHeldToItsTenant(t *testing.T) {
+	counter := newBudgetCounter(newMemRedis(), &perTenantSpend{spent: map[string]float64{}})
+	categories := []policy.BudgetCategory{{Source: "role", ID: "engineer"}, {Source: "grant", ID: "g1"}}
+	if _, err := counter.IncrementSpends(context.Background(), SpendScopes{TenantID: "acme", PrincipalID: "user-1"}, categories, 3); err != nil {
+		t.Fatalf("IncrementSpends: %v", err)
+	}
+
+	for tenant, want := range map[string][]float64{"acme": {3, 3}, "globex": {0, 0}} {
+		got, err := counter.GetCategorySpends(context.Background(), tenant, "user-1", categories)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("spend per category in %s = %v, %v; want %v", tenant, got, err, want)
+		}
+	}
+}
+
+// A tenant's name is free text to the key layout, so it must not be able to
+// make the key of another kind of counter.
+func TestBudgetCounter_ATenantNameCannotFormAnotherKindOfKey(t *testing.T) {
+	at := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	category := policy.BudgetCategory{Source: "role", ID: "engineer"}
+	for _, tenant := range []string{"tenant", "rolepool", "run", "category", "principal"} {
+		for _, key := range []string{
+			principalKey(tenant, "p", cadenceMonthly, at),
+			categoryKey(tenant, "p", category, at),
+		} {
+			for _, other := range []string{"budget:tenant:", "budget:rolepool:", "budget:run:"} {
+				if strings.HasPrefix(key, other) {
+					t.Errorf("tenant %q: key %q reads as a %s counter", tenant, key, other)
+				}
+			}
+		}
+		if principalKey(tenant, "p", cadenceMonthly, at) == categoryKey(tenant, "p", category, at) {
+			t.Errorf("tenant %q: one key for two kinds", tenant)
+		}
 	}
 }

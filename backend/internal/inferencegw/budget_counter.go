@@ -76,7 +76,7 @@ type SpendCounter interface {
 
 	// GetCategorySpends returns the attributed spend per category, aligned to
 	// the input slice. Missing counters read as 0.
-	GetCategorySpends(ctx context.Context, principalID string, categories []policy.BudgetCategory) ([]float64, error)
+	GetCategorySpends(ctx context.Context, tenantID, principalID string, categories []policy.BudgetCategory) ([]float64, error)
 }
 
 // redisOps is the narrow set of Redis commands used by RedisBudgetCounter.
@@ -101,16 +101,16 @@ return redis.call('INCRBYFLOAT', KEYS[1], ARGV[1])`
 //
 // Key layout (see docs/adr/2026-06-10-hierarchical-budget-enforcement.md):
 //
-//	budget:{principal_id}:{period}                  canonical principal, per window
-//	budget:tenant:{tenant_id}:{period}              tenant rollup (all principals)
-//	budget:rolepool:{tenant_id}:{role}:{period}     shared role pool
-//	budget:run:{run_id}                             per-run
-//	budget:{principal_id}:{source}:{id}:{period}    attribution (never enforced)
+//	budget:principal:{tenant_id}:{principal_id}:{period}   canonical principal, per window
+//	budget:tenant:{tenant_id}:{period}                     tenant rollup (all principals)
+//	budget:rolepool:{tenant_id}:{role}:{period}            shared role pool
+//	budget:run:{run_id}                                    per-run
+//	budget:category:{tenant_id}:{principal_id}:{source}:{id}:{period}   attribution (never enforced)
 //
 // Period strings are window-specific and collision-free: "2026-06" (monthly),
-// "2026-W24" (ISO week, UTC). Principal IDs are globally unique UUIDs/URIs, so
-// principal keys omit the tenant; role names are tenant-scoped, so pool keys
-// include it.
+// "2026-W24" (ISO week, UTC). A person has the same principal ID in every tenant
+// they belong to, so each key names its tenant. The second segment names the
+// kind, so that no tenant or principal can form the key of another kind.
 type RedisBudgetCounter struct {
 	rdb redisOps
 	// available reports Redis reachability. Nil means always available.
@@ -163,8 +163,8 @@ func periodEnd(window string, t time.Time) time.Time {
 	return start.AddDate(0, 1, 0)
 }
 
-func principalKey(principalID, window string, t time.Time) string {
-	return fmt.Sprintf("budget:%s:%s", principalID, periodForCadence(window, t))
+func principalKey(tenantID, principalID, window string, t time.Time) string {
+	return fmt.Sprintf("budget:principal:%s:%s:%s", tenantID, principalID, periodForCadence(window, t))
 }
 
 func tenantKey(tenantID, window string, t time.Time) string {
@@ -180,9 +180,9 @@ func runKey(runID string) string {
 }
 
 // categoryKey builds the per-category attribution key for a single budget assignment.
-func categoryKey(principalID string, cat policy.BudgetCategory, t time.Time) string {
+func categoryKey(tenantID, principalID string, cat policy.BudgetCategory, t time.Time) string {
 	period := periodForCadence(cat.ResetCadence, t)
-	return fmt.Sprintf("budget:%s:%s:%s:%s", principalID, cat.Source, cat.ID, period)
+	return fmt.Sprintf("budget:category:%s:%s:%s:%s:%s", tenantID, principalID, cat.Source, cat.ID, period)
 }
 
 // ── reads ────────────────────────────────────────────────────────────────────
@@ -201,7 +201,7 @@ func (c *RedisBudgetCounter) spendReads(scopes SpendScopes, now time.Time) []spe
 	for _, w := range scopes.PrincipalWindows {
 		window := w
 		reads = append(reads, spendRead{
-			key: principalKey(scopes.PrincipalID, window, now),
+			key: principalKey(scopes.TenantID, scopes.PrincipalID, window, now),
 			rehydrate: func(ctx context.Context) (float64, error) {
 				return c.usage.GetSpendSince(ctx, scopes.TenantID, scopes.PrincipalID, periodStart(window, now))
 			},
@@ -216,7 +216,7 @@ func (c *RedisBudgetCounter) spendReads(scopes SpendScopes, now time.Time) []spe
 		for _, w := range scopes.DelegatorWindows {
 			window := w
 			reads = append(reads, spendRead{
-				key: principalKey(scopes.DelegatorID, window, now),
+				key: principalKey(scopes.TenantID, scopes.DelegatorID, window, now),
 				rehydrate: func(ctx context.Context) (float64, error) {
 					return c.usage.GetSpendSince(ctx, scopes.TenantID, scopes.DelegatorID, periodStart(window, now))
 				},
@@ -327,14 +327,14 @@ func (c *RedisBudgetCounter) fill(ctx context.Context, r spendRead) (float64, er
 
 // GetCategorySpends returns the attributed spend for each category, aligned to
 // the input order. Missing keys read as 0.
-func (c *RedisBudgetCounter) GetCategorySpends(ctx context.Context, principalID string, categories []policy.BudgetCategory) ([]float64, error) {
+func (c *RedisBudgetCounter) GetCategorySpends(ctx context.Context, tenantID, principalID string, categories []policy.BudgetCategory) ([]float64, error) {
 	if len(categories) == 0 {
 		return nil, nil
 	}
 	now := time.Now().UTC()
 	keys := make([]string, len(categories))
 	for i, cat := range categories {
-		keys[i] = categoryKey(principalID, cat, now)
+		keys[i] = categoryKey(tenantID, principalID, cat, now)
 	}
 
 	vals, err := c.rdb.MGet(ctx, keys...).Result()
@@ -387,7 +387,7 @@ func (c *RedisBudgetCounter) IncrementSpends(ctx context.Context, scopes SpendSc
 	}
 
 	for _, cat := range categories {
-		if _, err := c.incrementKey(ctx, categoryKey(scopes.PrincipalID, cat, now), amount, categoryKeyTTL); err != nil {
+		if _, err := c.incrementKey(ctx, categoryKey(scopes.TenantID, scopes.PrincipalID, cat, now), amount, categoryKeyTTL); err != nil {
 			return after, err
 		}
 	}

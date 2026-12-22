@@ -43,14 +43,14 @@ A budget assignment is `(scope, limit_usd, window, pooled?)`. Per-member assignm
 ### 3. Counter key layout
 
 ```
-budget:{principal_id}:{period}                       canonical per-principal, per window
+budget:principal:{tenant_id}:{principal_id}:{period}  canonical per-principal, per window
 budget:tenant:{tenant_id}:{period}                   tenant rollup (all principals' spend)
 budget:rolepool:{tenant_id}:{role}:{period}          shared pool (role names are tenant-scoped, hence the tenant segment)
 budget:run:{run_id}                                  per-run, TTL 7 days refreshed on write
-budget:{principal_id}:{source}:{id}:{period}         attribution (existing, unchanged)
+budget:category:{tenant_id}:{principal_id}:{source}:{id}:{period}   attribution
 ```
 
-Period strings are window-specific and collision-free: `2026-06` (monthly), `2026-W24` (ISO week, UTC — matches Postgres `date_trunc('week', …)` Monday start). The existing monthly canonical key is unchanged. Increment writes every applicable canonical counter + attribution counters; reads are per-ceiling. Rehydration on miss is window-aware:
+Period strings are window-specific and collision-free: `2026-06` (monthly), `2026-W24` (ISO week, UTC — matches Postgres `date_trunc('week', …)` Monday start). A person has the same principal id in every tenant they belong to, so their keys name the tenant. Increment writes every applicable canonical counter + attribution counters; reads are per-ceiling. Rehydration on miss is window-aware:
 
 - principal: `SUM(estimated_cost_usd) WHERE tenant_id, principal_id, created_at >= period_start`
 - tenant: same without principal filter
@@ -166,11 +166,11 @@ No other change was required: `budgetScopesFor` (inference gateway) already reso
 
 ## Amendment: budgets keyed by principal type (#720)
 
-`data.budgets` is keyed `<TYPE>:<principal_id>` (for example `AGENT:spiffe://…`, `HUMAN:<id>`, `PAT:<id>`), not by principal ID alone. Keyed by ID, a HUMAN grant naming an agent's, trigger's or PAT's ID merged into that principal's budget and could raise its limits. Delegator ceilings read the `HUMAN:` entry. Spend and budget counters are still keyed by bare principal ID.
+`data.budgets` is keyed `<TYPE>:<principal_id>` (for example `AGENT:spiffe://…`, `HUMAN:<id>`, `PAT:<id>`), not by principal ID alone. Keyed by ID, a HUMAN grant naming an agent's, trigger's or PAT's ID merged into that principal's budget and could raise its limits. Delegator ceilings read the `HUMAN:` entry. Spend and budget counters are keyed by the tenant and the bare principal ID (§3).
 
 ## Amendment (2026-12-22): counters are a cache of the usage log
 
-This replaces the lifetimes of §3, including the 7 days of the run counter. The key layout does not change.
+This replaces the lifetimes of §3, including the 7 days of the run counter.
 
 A principal, delegator, tenant, pool or run counter is a cache of `inference_usage`:
 
@@ -178,3 +178,5 @@ A principal, delegator, tenant, pool or run counter is a cache of `inference_usa
 - An increment changes a counter only when it exists, in one Lua script. A missing one is filled instead. The usage record is written first, so the log already holds the amount.
 
 An increment that Redis lost is therefore made good within 10 minutes, and a lost key does not restart near zero. An increment made between the read of the log and the `SET NX` can be lost or counted twice, also for 10 minutes at most. The attribution counters keep 35 days and their plain increment.
+
+The keys of a principal, a delegator and an attribution counter gained the tenant, as §3 now shows. Counters under the earlier keys are no longer read and expire by themselves. The budget counters are filled from the log again. The attribution counters are not in the log, so they start from zero for the current period.
