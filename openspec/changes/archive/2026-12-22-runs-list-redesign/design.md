@@ -38,7 +38,7 @@ Status            Run                              Agent         Source   By  St
 ```
 
 - Phone: title clamps at two lines; the second line wraps. Strip is 2 x 2. Toolbar: search on its own row; under it one scrolling row with Everyone/Mine and the two selects at their natural width.
-- First run starts within 420 px of the page top at 375 px. The strip replaces the filter row, so this page may exceed the 360 px rule.
+- First run starts within 450 px of the page top at 375 px. The strip replaces the filter row, so this page may exceed the 360 px rule.
 
 ### Text
 
