@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { Text } from '@keelgate/hades';
 
 import { DeliveryGrid } from './delivery-grid';
 import type { DeliveryRow } from '../_types';
@@ -67,8 +68,29 @@ describe('rows', () => {
         ],
       }),
     );
-    expect(screen.getByText('failed to start run')).toBeTruthy();
+    expect(screen.getByText('Failed to start run')).toBeTruthy();
     expect(screen.queryByText(/unexpected status from keelgate-agents/)).toBeNull();
+  });
+
+  it('writes the status in sentence case, "Started" for dispatched', () => {
+    render(grid({ deliveries: [makeDelivery({ status: 'dispatched' })] }));
+    expect(screen.getByText('Started')).toBeTruthy();
+    expect(screen.queryByText('dispatched')).toBeNull();
+  });
+
+  it('links the run when the page can name its run page', () => {
+    const onOpen = vi.fn();
+    render(
+      grid({
+        deliveries: [makeDelivery({ runId: 'run_3f61' })],
+        onOpen,
+        runHref: () => '/agents/coder/runs/run_3f61',
+      }),
+    );
+    const link = screen.getByRole('link', { name: 'Run run_3f61' });
+    expect(link.getAttribute('href')).toBe('/agents/coder/runs/run_3f61');
+    fireEvent.click(link);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it('shows the arrival time relatively, with the exact time on hover', () => {
@@ -168,7 +190,7 @@ describe('pagination', () => {
   it('offers no footer when there is nothing to page', () => {
     render(grid());
     expect(screen.queryByRole('button', { name: 'Next page' })).toBeNull();
-    expect(screen.getByText('No deliveries yet.')).toBeTruthy();
+    expect(screen.getByText('No deliveries yet')).toBeTruthy();
   });
 });
 
@@ -192,7 +214,7 @@ describe('on a narrow screen', () => {
   it('lists deliveries as cards with the outcome first', () => {
     render(grid({ deliveries: [makeDelivery({ status: 'failed', error: 'boom' })] }));
     expect(screen.queryByRole('table')).toBeNull();
-    expect(screen.getByText('failed')).toBeTruthy();
+    expect(screen.getByText('Failed')).toBeTruthy();
     expect(screen.getByText('gh-push')).toBeTruthy();
   });
 
@@ -217,6 +239,52 @@ describe('on a narrow screen', () => {
 
   it('says why there is nothing to show', () => {
     render(grid());
-    expect(screen.getByText('No deliveries yet.')).toBeTruthy();
+    expect(screen.getByText('No deliveries yet')).toBeTruthy();
+  });
+});
+
+describe('without rows', () => {
+  const paging = {
+    loading: false,
+    loadingMore: false,
+    hasMore: false,
+    error: null,
+    loadOlder: vi.fn(),
+  };
+
+  it.each([true, false])('says what the list will hold (wide: %s)', (wide) => {
+    mockViewport(wide);
+    render(grid({ emptyMessage: 'No deliveries in the last 24 hours.' }));
+    expect(screen.getByText('No deliveries in the last 24 hours')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Each webhook, message or scheduled time that reaches a trigger appears here.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it.each([true, false])('says that they did not load and tries again (wide: %s)', (wide) => {
+    mockViewport(wide);
+    const retry = vi.fn();
+    render(grid({ paging: { ...paging, error: 'Service is down.', retry } }));
+    expect(screen.getByRole('alert').textContent).toContain('Deliveries did not load');
+    expect(screen.getByRole('alert').textContent).toContain('Service is down.');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])('keeps the filters while loading (wide: %s)', (wide) => {
+    mockViewport(wide);
+    render(grid({ paging: { ...paging, loading: true }, quickFilters: <Text>a filter</Text> }));
+    expect(screen.getByRole('status', { name: 'Loading deliveries' })).toBeTruthy();
+    expect(screen.getByText('a filter')).toBeTruthy();
+  });
+
+  it.each([true, false])('offers to clear a filter that leaves none (wide: %s)', (wide) => {
+    mockViewport(wide);
+    const onClearFilters = vi.fn();
+    render(grid({ filtered: true, onClearFilters }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onClearFilters).toHaveBeenCalledOnce();
   });
 });

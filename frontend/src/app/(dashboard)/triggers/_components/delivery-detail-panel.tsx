@@ -12,7 +12,7 @@
 
 import {
   Anchor,
-  Button,
+  FactList,
   Modal,
   ModalBody,
   ModalHeader,
@@ -20,6 +20,7 @@ import {
   Stack,
   StatusDot,
   Text,
+  type Fact,
 } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import Link from 'next/link';
@@ -48,40 +49,7 @@ import type { DeliveryRow, TriggerRow } from '../_types';
 import { useHasScope } from '../../_components/permissions-provider';
 import type { RoutingAgentName } from './delivery-routing';
 import { DeliveryFrom } from './delivery-from';
-
-/**
- * One fact about the delivery: the label on the left, its value on the right.
- * A `control` value is a Button that already carries its own inline padding, so
- * the row drops its own to keep the value aligned with the plain ones.
- */
-function FactRow({
-  label,
-  control = false,
-  children,
-}: {
-  label: string;
-  control?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <Stack
-      direction="horizontal"
-      align="center"
-      justify="between"
-      gap="comfortable"
-      paddingBlock={control ? 'none' : 'tight'}
-    >
-      <Stack paddingInline="cozy">
-        <Text size="caption" color="muted">
-          {label}
-        </Text>
-      </Stack>
-      <Stack paddingInline={control ? 'none' : 'cozy'} minWidth="none">
-        {children}
-      </Stack>
-    </Stack>
-  );
-}
+import { deliveryResult, deliverySourceTitle, deliveryStatusLabel } from '../_types/delivery-words';
 
 /**
  * Where a run id links to for a delivery owned by `owner`.
@@ -113,6 +81,8 @@ export interface DeliveryDetailPanelProps {
   agents?: RoutingAgentName[];
   /** Where the run id links to. Without it the id is plain text. */
   runHref?: (runId: string) => string;
+  /** Names the source in the title, "pull_request from <source>". */
+  sourceName?: (id: string) => string;
 }
 
 /**
@@ -128,6 +98,7 @@ export function DeliveryDetailPanel({
   onOpenTrigger,
   agents,
   runHref,
+  sourceName,
 }: DeliveryDetailPanelProps) {
   const canWrite = useHasScope('triggers:write');
   // Read once into a const so the narrowing survives into the click handler.
@@ -158,13 +129,7 @@ export function DeliveryDetailPanel({
   const outcome = deliveryOutcome(delivery);
   const redeliver = useRedeliver(delivery, onRedeliver);
   const canRedeliver = onRedeliver !== undefined && outcome.redeliverable;
-  const hasOutcome =
-    outcome.routed.length > 0 ||
-    (outcome.error ?? '') !== '' ||
-    (outcome.note ?? '') !== '' ||
-    hasPayload(delivery) ||
-    canRedeliver;
-  const statusLabel = delivery.status.charAt(0).toUpperCase() + delivery.status.slice(1);
+  const statusLabel = deliveryStatusLabel(delivery.status);
   const via =
     delivery.kind === 'scheduled'
       ? 'Schedule'
@@ -173,113 +138,98 @@ export function DeliveryDetailPanel({
         : delivery.kind === 'event'
           ? 'Platform event'
           : 'Webhook';
+  const failed = (outcome.error ?? '') !== '' || (outcome.note ?? '') !== '';
+
+  const facts: Fact[] = [
+    {
+      label: 'Trigger',
+      // The name is the way to the trigger, where the caller has somewhere to go.
+      value:
+        triggerId !== null && onOpenTrigger !== undefined ? (
+          <Anchor
+            href={APP_ROUTES.trigger(triggerId)}
+            onClick={(e) => {
+              // The caller opens the trigger in place; the address still names it.
+              e.preventDefault();
+              onOpenTrigger(triggerId);
+            }}
+          >
+            {linkedName}
+          </Anchor>
+        ) : (
+          deliveryTriggerLabel(delivery)
+        ),
+    },
+    { label: 'Arrived via', value: via },
+    ...(delivery.sender === null
+      ? []
+      : [{ label: 'From', value: <DeliveryFrom delivery={delivery} /> }]),
+    { label: 'Received', value: formatTimestampUtc(delivery.receivedAt) },
+    { label: 'Dispatch time', value: deliveryDuration(delivery) },
+    {
+      // The run this delivery started, linked when there is a page for it.
+      label: 'Run',
+      mono: delivery.runId !== null,
+      value:
+        delivery.runId === null ? (
+          'No run started'
+        ) : runHref === undefined ? (
+          delivery.runId
+        ) : (
+          <Anchor asChild>
+            <Link href={runHref(delivery.runId)}>{delivery.runId}</Link>
+          </Anchor>
+        ),
+    },
+    ...coalesceKeys.map((c) => ({
+      label: forTrigger('Coalescing key', c.triggerId),
+      mono: !c.keyTooLong,
+      value: coalesceKeyText(c),
+    })),
+    ...superseded.map((r) => ({
+      label: forTrigger('Replaced by', r.triggerId),
+      mono: true,
+      value: r.supersededBy,
+    })),
+  ];
+  const hasMore = outcome.routed.length > 0 || hasPayload(delivery) || canRedeliver;
+
   return (
-    <Modal open onClose={onClose} size="lg">
+    <Modal open onClose={onClose} size="xl">
       <ModalHeader
-        title={delivery.eventType || delivery.kind}
+        title={deliverySourceTitle(delivery, sourceName)}
         description={`Delivery ${delivery.id}`}
       />
-
-      {/* Status strip: between header and body, as on the model detail modal. */}
-      <Stack
-        direction="horizontal"
-        align="center"
-        gap="snug"
-        paddingBlock="snug"
-        paddingInline="comfortable"
-      >
-        <StatusDot
-          status={deliveryDotStatus(delivery.status)}
-          glow
-          role="img"
-          aria-label={statusLabel}
-        />
-        <Text size="supporting">{statusLabel}</Text>
-      </Stack>
-      <Separator />
-
       <ModalBody flush gapless constrained>
-        <Stack padding="snug" gap="none">
-          {/* The name is the way to the trigger, where the caller has somewhere to go. */}
-          {triggerId !== null && onOpenTrigger !== undefined ? (
-            <FactRow label="Trigger" control>
-              <Button variant="ghost" size="xs" onClick={() => onOpenTrigger(triggerId)}>
-                <Text as="span" size="supporting" color="accent">
-                  {linkedName}
-                </Text>
-              </Button>
-            </FactRow>
-          ) : (
-            <FactRow label="Trigger">
-              <Text size="supporting" align="end">
-                {deliveryTriggerLabel(delivery)}
-              </Text>
-            </FactRow>
-          )}
-          <FactRow label="Arrived via">
-            <Text size="supporting">{via}</Text>
-          </FactRow>
-          {delivery.sender !== null && (
-            <FactRow label="From">
-              <DeliveryFrom delivery={delivery} />
-            </FactRow>
-          )}
-          <FactRow label="Received">
-            <Text size="supporting">{formatTimestampUtc(delivery.receivedAt)}</Text>
-          </FactRow>
-          <FactRow label="Dispatch time">
-            <Text mono size="supporting">
-              {deliveryDuration(delivery)}
+        {/* The status and why, first: it is what the delivery was opened to ask. */}
+        <Stack paddingInline="comfortable" paddingBlock="cozy" gap="snug">
+          <Stack direction="horizontal" align="center" gap="snug">
+            <StatusDot status={deliveryDotStatus(delivery.status)} size="sm" aria-hidden />
+            <Text as="span" size="supporting" weight="emphasis">
+              {statusLabel}
             </Text>
-          </FactRow>
-          {/* The run this delivery started, linked when there is a page for it. */}
-          <FactRow label="Run">
-            {delivery.runId === null ? (
-              <Text size="supporting" color="subtle">
-                No run started
-              </Text>
-            ) : runHref !== undefined ? (
-              <Text as="span" mono size="supporting" truncate title={delivery.runId}>
-                <Anchor asChild>
-                  <Link href={runHref(delivery.runId)}>{delivery.runId}</Link>
-                </Anchor>
-              </Text>
-            ) : (
-              <Text mono size="supporting" color="accent">
-                {delivery.runId}
+            {!failed && delivery.runId === null && (
+              <Text as="span" size="supporting" color="muted">
+                {deliveryResult(delivery).text}
               </Text>
             )}
-          </FactRow>
-          {coalesceKeys.map((c) => (
-            <FactRow key={`key-${c.triggerId}`} label={forTrigger('Coalescing key', c.triggerId)}>
-              <Text
-                mono={!c.keyTooLong}
-                size="supporting"
-                color={c.keyTooLong ? 'status-error' : undefined}
-                truncate
-                title={coalesceKeyText(c)}
-              >
-                {coalesceKeyText(c)}
-              </Text>
-            </FactRow>
-          ))}
-          {superseded.map((r) => (
-            <FactRow key={`by-${r.triggerId}`} label={forTrigger('Replaced by', r.triggerId)}>
-              <Text mono size="supporting" color="accent">
-                {r.supersededBy}
-              </Text>
-            </FactRow>
-          ))}
+          </Stack>
+          {failed && <DeliveryFailure error={outcome.error} note={outcome.note} />}
+          <RedeliverNotices redeliver={redeliver} />
+        </Stack>
+        <Separator />
+
+        <Stack paddingInline="comfortable" paddingBlock="snug">
+          <FactList facts={facts} />
         </Stack>
 
-        {/* The outcome and payload, composed from the delivery detail parts. Left out
-            entirely when there is nothing to say, so no empty block follows the facts. */}
-        {hasOutcome && (
+        {/* The routing decision and the payload. Left out entirely when there is nothing to
+            say, so no empty block follows the facts. */}
+        {hasMore && (
           <>
             <Separator />
             <Stack padding="comfortable" gap="cozy">
               <DeliveryRoutings routed={outcome.routed} agents={agents} />
-              <DeliveryFailure error={outcome.error} note={outcome.note} />
               <DeliveryPayload
                 delivery={delivery}
                 heading={
@@ -288,7 +238,6 @@ export function DeliveryDetailPanel({
                   </Text>
                 }
               />
-              <RedeliverNotices redeliver={redeliver} />
               {canRedeliver && (
                 <Stack direction="horizontal" justify="end">
                   <RedeliverButton redeliver={redeliver} allowed={canWrite && redeliverAllowed} />

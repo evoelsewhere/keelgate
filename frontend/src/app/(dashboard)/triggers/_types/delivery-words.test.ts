@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+
+import { makeDelivery } from './fixtures';
+import { deliveryResult, deliverySourceTitle, deliveryStatusLabel } from './delivery-words';
+
+const run = (status: string, runId: string | null = null) => ({
+  triggerId: 't1',
+  triggerName: 'gh-push',
+  runId,
+  status,
+  error: null,
+  createdAt: null,
+});
+
+describe('deliveryStatusLabel', () => {
+  it('says "Started" for dispatched, and writes the others in sentence case', () => {
+    expect(deliveryStatusLabel('dispatched')).toBe('Started');
+    expect(deliveryStatusLabel('failed')).toBe('Failed');
+    expect(deliveryStatusLabel('duplicate')).toBe('Duplicate');
+  });
+});
+
+describe('deliveryResult', () => {
+  const result = (overrides: Parameters<typeof makeDelivery>[0]) =>
+    deliveryResult(makeDelivery(overrides));
+
+  it('names the run, or counts several', () => {
+    expect(result({ runId: 'run_3f61' })).toEqual({ text: 'Run run_3f61', runId: 'run_3f61' });
+    expect(result({ runs: [run('dispatched'), run('dispatched')] }).text).toBe('2 runs');
+  });
+
+  it('gives the reason in words, with the whole chain for the tooltip', () => {
+    const error = 'start run: status 500: {"message":"failed to start run"}';
+    expect(result({ status: 'failed', error })).toEqual({
+      text: 'Failed to start run',
+      title: error,
+    });
+    expect(result({ status: 'missed', reason: 'platform was not running' }).text).toBe(
+      'Platform was not running',
+    );
+  });
+
+  it('says why nothing started, never the raw payload', () => {
+    const payload = '{"action":"opened"}';
+    expect(result({ status: 'skipped', payloadExcerpt: payload }).text).toBe(
+      'No trigger was listening',
+    );
+    expect(result({ status: 'skipped', runs: [run('filtered')] }).text).toBe('Filtered out');
+    expect(result({ status: 'skipped', runs: [run('paused')] }).text).toBe(
+      'The trigger was paused',
+    );
+    expect(result({ status: 'verified' }).text).toBe('Waiting to be matched');
+    expect(result({ status: 'failed' }).text).toBe('No run started');
+  });
+});
+
+describe('deliverySourceTitle', () => {
+  const sourceName = () => 'github-example-org';
+
+  it('says what arrived from where', () => {
+    expect(deliverySourceTitle(makeDelivery({ eventType: 'pull_request' }), sourceName)).toBe(
+      'pull_request from github-example-org',
+    );
+  });
+
+  it('names the trigger where there is no source', () => {
+    const scheduled = makeDelivery({ kind: 'scheduled', sourceId: '', eventType: '' });
+    expect(deliverySourceTitle(scheduled, sourceName)).toBe('gh-push, schedule');
+    const manual = makeDelivery({ kind: 'manual', sourceId: '', eventType: '' });
+    expect(deliverySourceTitle(manual, sourceName)).toBe('gh-push, manual fire');
+  });
+
+  it('keeps to the event where the source is not known', () => {
+    expect(deliverySourceTitle(makeDelivery({ eventType: 'push' }))).toBe('push');
+  });
+});

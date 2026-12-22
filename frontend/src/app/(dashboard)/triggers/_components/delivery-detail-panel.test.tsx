@@ -37,6 +37,17 @@ describe('DeliveryDetailPanel', () => {
     expect(screen.getByText('2026-07-28 09:00:00 UTC')).toBeInTheDocument();
   });
 
+  it('says what arrived from where, when it knows the source', () => {
+    renderPanel({ sourceName: () => 'github-example-org' });
+    expect(screen.getByRole('heading', { name: 'push from github-example-org' })).toBeTruthy();
+  });
+
+  it('puts the reason before the facts', () => {
+    renderPanel();
+    const dialog = screen.getByRole('dialog').textContent ?? '';
+    expect(dialog.indexOf('agent type not found')).toBeLessThan(dialog.indexOf('Arrived via'));
+  });
+
   it('shows the failure the delivery was opened to explain', () => {
     renderPanel();
     expect(screen.getAllByText(/agent type not found/).length).toBeGreaterThan(0);
@@ -45,13 +56,13 @@ describe('DeliveryDetailPanel', () => {
   it('makes the trigger name the way to the trigger only when the caller can go there', () => {
     const onOpenTrigger = vi.fn();
     const { unmount } = renderPanel();
-    expect(screen.queryByRole('button', { name: /gh-push/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /gh-push/ })).not.toBeInTheDocument();
     expect(screen.getByText('gh-push')).toBeInTheDocument();
     unmount();
 
     renderPanel({ onOpenTrigger });
     expect(screen.queryByRole('button', { name: /open trigger/i })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /gh-push/ }));
+    fireEvent.click(screen.getByRole('link', { name: /gh-push/ }));
     expect(onOpenTrigger).toHaveBeenCalledWith('t1');
   });
 
@@ -114,13 +125,13 @@ describe('DeliveryDetailPanel fan-out and long keys', () => {
         runs: [run('gh-push', 'gh-push'), run('gh-audit', 'gh-audit')],
       }),
     });
-    const link = screen.getByRole('button', { name: /gh-audit/ });
-    expect(screen.queryByRole('button', { name: /gh-push/ })).not.toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /gh-audit/ });
+    expect(screen.queryByRole('link', { name: /gh-push/ })).not.toBeInTheDocument();
     fireEvent.click(link);
     expect(onOpenTrigger).toHaveBeenCalledWith('gh-audit');
   });
 
-  it('truncates a long coalescing key and keeps the whole key on hover', () => {
+  it('shows a long coalescing key whole, wrapped', () => {
     const key = 'k'.repeat(256);
     renderPanel({
       delivery: makeDelivery({
@@ -129,9 +140,7 @@ describe('DeliveryDetailPanel fan-out and long keys', () => {
         coalesceKeys: [{ triggerId: 't1', key, keyTooLong: false }],
       }),
     });
-    const value = screen.getByText(key);
-    expect(value).toHaveAttribute('title', key);
-    expect(value.className).toMatch(/truncate/);
+    expect(screen.getByText(key).className).toContain('[overflow-wrap:anywhere]');
   });
 });
 

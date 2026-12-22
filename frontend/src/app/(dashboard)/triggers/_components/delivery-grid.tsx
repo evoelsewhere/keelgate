@@ -11,7 +11,18 @@
  */
 
 import { useMemo } from 'react';
-import { Badge, DataTable, Stack, StatusDot, Text } from '@keelgate/hades';
+import {
+  Anchor,
+  Button,
+  Card,
+  DataTable,
+  EmptyState,
+  Skeleton,
+  Stack,
+  StatusDot,
+  Text,
+} from '@keelgate/hades';
+import Link from 'next/link';
 import { RecordCard } from '@keelgate/components';
 import { useIsWide } from './use-is-wide';
 import { RecordCardView } from './record-card-view';
@@ -22,13 +33,14 @@ import {
   deliveryDotStatus,
   deliveryFrom,
   deliveryDuration,
-  deliverySummary,
   deliveryTriggerIdentity,
   formatTimestampUtc,
   relativeTime,
   shortId,
 } from '../_types';
 import type { DeliveryRow } from '../_types';
+import { deliveryResult, deliveryStatusLabel } from '../_types/delivery-words';
+import type { DeliveryResult } from '../_types/delivery-words';
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '@keelgate/lib/pagination';
 import { NextPageError } from './next-page-error';
 import type { TriggerDeliveries } from './use-trigger-deliveries';
@@ -36,15 +48,14 @@ import type { TriggerDeliveries } from './use-trigger-deliveries';
 // ── View-model type ───────────────────────────────────────────────────────────
 
 /**
- * DeliveryRow extended with display-specific derivations pre-computed once in
- * useMemo. Cells reference shared computed fields (dot, identity, summary,
- * arrivedVia) — the view model ensures they are computed once, not once per
- * cell.
+ * DeliveryRow extended with what the cells show, computed once per row rather
+ * than once per cell.
  */
 interface DeliveryDisplayRow extends DeliveryRow {
   dot: ReturnType<typeof deliveryDotStatus>;
+  label: string;
   identity: ReturnType<typeof deliveryTriggerIdentity>;
-  summary: ReturnType<typeof deliverySummary>;
+  result: DeliveryResult;
   arrivedVia: string;
 }
 
@@ -61,45 +72,59 @@ function computeArrivedVia(d: DeliveryRow, sourceName: (id: string) => string): 
   return d.sourceId === '' ? 'webhook' : sourceName(d.sourceId);
 }
 
+// ── Cells ─────────────────────────────────────────────────────────────────────
+
+/** What came of the delivery; the run is a link where the page can name its run page. */
+function Result({
+  row,
+  runHref,
+  size,
+}: {
+  row: DeliveryDisplayRow;
+  runHref: DeliveryGridProps['runHref'];
+  size: 'supporting' | 'caption';
+}) {
+  const { result } = row;
+  const href = result.runId === undefined ? undefined : runHref?.(row);
+  return (
+    <Text as="span" size={size} color="muted" truncate title={result.title ?? result.text}>
+      {href === undefined ? (
+        result.text
+      ) : (
+        // A click on the link goes to the run, not into the delivery.
+        <Anchor asChild>
+          <Link href={href} onClick={(e) => e.stopPropagation()}>
+            {result.text}
+          </Link>
+        </Anchor>
+      )}
+    </Text>
+  );
+}
+
 // ── Column definitions ────────────────────────────────────────────────────────
 
-function makeColumns(sourceName: (id: string) => string): DataTableColumn<DeliveryDisplayRow>[] {
-  // sourceName is captured in the closure but unused in cells — arrivedVia is
-  // pre-computed on the view model. It is referenced here to satisfy the
-  // dependency on the memoised column array.
-  void sourceName;
-
+function makeColumns(runHref: DeliveryGridProps['runHref']): DataTableColumn<DeliveryDisplayRow>[] {
   return [
     {
       id: 'status',
       header: 'Status',
-      gridWidth: '118px',
+      gridWidth: '7rem',
       minWidth: '6rem',
       locked: true,
       cell: (row) => (
         <Stack direction="horizontal" gap="snug" align="center" minWidth="none">
-          <StatusDot status={row.dot} size="sm" />
-          <Text size="supporting" weight="emphasis" truncate>
-            {row.status}
+          <StatusDot status={row.dot} size="sm" aria-hidden />
+          <Text as="span" size="supporting" truncate>
+            {row.label}
           </Text>
         </Stack>
       ),
     },
     {
-      id: 'received',
-      header: 'Received',
-      gridWidth: '96px',
-      minWidth: '5.5rem',
-      cell: (row) => (
-        <Text size="supporting" color="muted" title={formatTimestampUtc(row.receivedAt)}>
-          {relativeTime(row.receivedAt)}
-        </Text>
-      ),
-    },
-    {
       id: 'trigger',
       header: 'Trigger',
-      gridWidth: 'minmax(0, 1.1fr)',
+      gridWidth: 'minmax(0, 1.2fr)',
       minWidth: '9rem',
       cell: (row) => (
         <Stack gap="tight" minWidth="none">
@@ -109,17 +134,17 @@ function makeColumns(sourceName: (id: string) => string): DataTableColumn<Delive
             </Text>
           ) : (
             <Text
-              mono
               size="supporting"
               weight="emphasis"
+              mono={row.identity.kind === 'id'}
               color={row.identity.kind === 'id' ? 'muted' : undefined}
               truncate
-              title={row.triggerId ?? undefined}
+              title={row.identity.kind === 'id' ? (row.triggerId ?? undefined) : row.identity.label}
             >
               {row.identity.label}
             </Text>
           )}
-          <Text size="caption" color="subtle" truncate>
+          <Text size="caption" color="subtle" truncate title={row.arrivedVia}>
             {row.arrivedVia}
           </Text>
         </Stack>
@@ -128,30 +153,33 @@ function makeColumns(sourceName: (id: string) => string): DataTableColumn<Delive
     {
       id: 'from',
       header: 'From',
-      gridWidth: 'minmax(0, 0.8fr)',
-      minWidth: '7rem',
+      gridWidth: '9rem',
+      minWidth: '6rem',
       cell: (row) => <DeliveryFrom delivery={row} />,
     },
     {
       id: 'event',
       header: 'Event',
-      gridWidth: '148px',
-      minWidth: '8rem',
+      gridWidth: '8rem',
+      minWidth: '6rem',
       cell: (row) => (
-        <Stack direction="horizontal" minWidth="none">
-          {row.eventType !== '' && (
-            <Badge variant="elevated" size="sm" mono>
-              {row.eventType}
-            </Badge>
-          )}
-        </Stack>
+        <Text size="supporting" mono truncate title={row.eventType}>
+          {row.eventType}
+        </Text>
       ),
     },
     {
+      id: 'result',
+      header: 'Result',
+      gridWidth: 'minmax(0, 1fr)',
+      minWidth: '9rem',
+      cell: (row) => <Result row={row} runHref={runHref} size="supporting" />,
+    },
+    {
       id: 'duration',
-      header: 'Duration',
-      gridWidth: '76px',
-      minWidth: '4.5rem',
+      header: 'Time',
+      gridWidth: '5rem',
+      minWidth: '4rem',
       align: 'right',
       cell: (row) => (
         <Text mono tabular size="supporting" color="muted" align="end">
@@ -160,67 +188,51 @@ function makeColumns(sourceName: (id: string) => string): DataTableColumn<Delive
       ),
     },
     {
-      id: 'detail',
-      header: 'Detail',
-      gridWidth: 'minmax(0, 1.3fr)',
-      minWidth: '10rem',
+      id: 'received',
+      header: 'Received',
+      gridWidth: '5rem',
+      minWidth: '4.5rem',
+      align: 'right',
       cell: (row) => (
-        <Stack direction="horizontal" minWidth="none">
-          {row.summary.kind !== 'none' && (
-            <Text
-              size="caption"
-              color="muted"
-              mono={row.summary.kind === 'runId' || row.summary.kind === 'excerpt'}
-              truncate
-              title={row.summary.kind === 'error' ? (row.error ?? undefined) : undefined}
-            >
-              {row.summary.text}
-            </Text>
-          )}
-        </Stack>
+        <Text
+          size="supporting"
+          color="muted"
+          align="end"
+          title={formatTimestampUtc(row.receivedAt)}
+        >
+          {relativeTime(row.receivedAt)}
+        </Text>
       ),
     },
   ];
 }
 
-// ── Card ──────────────────────────────────────────────────────────────────────
+// ── Narrow row ────────────────────────────────────────────────────────────────
 
-/** One delivery on a narrow screen: the outcome and when, then who and what it did. */
+/** One delivery on a narrow screen: the trigger and the outcome, then who and what it did. */
 function DeliveryCard({
   row,
   onOpen,
+  runHref,
 }: {
   row: DeliveryDisplayRow;
   onOpen: (d: DeliveryRow) => void;
+  runHref: DeliveryGridProps['runHref'];
 }) {
   const title = row.identity.kind === 'none' ? 'No trigger matched' : row.identity.label;
   const from = deliveryFrom(row);
   return (
     <RecordCard
       title={title}
-      mono={row.identity.kind !== 'none'}
+      mono={row.identity.kind === 'id'}
       subtitle={[row.arrivedVia, row.eventType].filter((x) => x !== '').join(' · ')}
-      trailing={<StatusChip status={row.dot}>{row.status}</StatusChip>}
+      trailing={<StatusChip status={row.dot}>{row.label}</StatusChip>}
       fields={[
         { label: 'Received', value: relativeTime(row.receivedAt) },
-        { label: 'Duration', value: deliveryDuration(row) },
+        { label: 'Time', value: deliveryDuration(row) },
         ...(from === null ? [] : [{ label: 'From', value: from }]),
       ]}
-      footer={
-        row.summary.kind === 'none' ? undefined : (
-          <Text
-            size="caption"
-            color="muted"
-            mono={row.summary.kind === 'runId' || row.summary.kind === 'excerpt'}
-            truncate
-            title={
-              row.summary.kind === 'error' ? (row.error ?? row.summary.text) : row.summary.text
-            }
-          >
-            {row.summary.text}
-          </Text>
-        )
-      }
+      footer={<Result row={row} runHref={runHref} size="caption" />}
       onClick={() => onOpen(row)}
       label={`View payload and outcome for delivery ${shortId(row.id)}`}
     />
@@ -234,6 +246,7 @@ function deliveryMatchesSearch(row: DeliveryDisplayRow, q: string): boolean {
     row.id.toLowerCase().includes(q) ||
     row.eventType.toLowerCase().includes(q) ||
     row.status.toLowerCase().includes(q) ||
+    row.label.toLowerCase().includes(q) ||
     (row.identity.kind !== 'none' && row.identity.label.toLowerCase().includes(q)) ||
     (deliveryFrom(row)?.toLowerCase().includes(q) ?? false) ||
     row.arrivedVia.toLowerCase().includes(q)
@@ -247,24 +260,80 @@ interface DeliveryGridProps {
   /** Resolves a webhook source id to its name for the row subtitle. */
   sourceName: (id: string) => string;
   onOpen: (d: DeliveryRow) => void;
-  /** Shown inside the frame when there are no rows. */
+  /** What the list says when there are no rows. */
   emptyMessage: string;
-  /** Status filter or similar, rendered in the toolbar's right slot. */
+  /** Status filter or similar, rendered in the toolbar. */
   quickFilters?: React.ReactNode;
+  /** A filter the page holds is narrowing the deliveries. */
+  filtered?: boolean;
+  /** Clears the page's filters, offered when they leave no deliveries. */
+  onClearFilters?: () => void;
+  /** The run page of a delivery's run, when the page can name it. Without it the run is text. */
+  runHref?: (d: DeliveryRow) => string | undefined;
   /**
    * Changes whenever the filters upstream change. A new value remounts the
    * DataTable, resetting all internal state including the current page.
    */
   resetKey?: string;
   /** The server feed the rows come from; adds its loading and error states, and its next page to the pager. */
-  paging?: Pick<TriggerDeliveries, 'loading' | 'loadingMore' | 'hasMore' | 'error' | 'loadOlder'>;
+  paging?: Pick<TriggerDeliveries, 'loading' | 'loadingMore' | 'hasMore' | 'error' | 'loadOlder'> &
+    Partial<Pick<TriggerDeliveries, 'retry'>>;
 }
 
-/** The empty message, or why there are no rows yet. */
-function feedMessage(emptyMessage: string, paging: DeliveryGridProps['paging']): string {
-  if (paging?.loading) return 'Loading deliveries…';
-  if (paging?.error != null) return `Could not load deliveries: ${paging.error}`;
-  return emptyMessage;
+/** Why there are no rows: the feed is loading or failed, a filter left none, or none arrived. */
+function NoDeliveries({
+  emptyMessage,
+  paging,
+  filtered,
+  onClearFilters,
+}: Pick<DeliveryGridProps, 'emptyMessage' | 'paging' | 'filtered' | 'onClearFilters'>) {
+  if (paging?.loading) {
+    return (
+      <Stack role="status" aria-label="Loading deliveries" gap="cozy" padding="comfortable">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} shape="line" width="full" size="lg" />
+        ))}
+      </Stack>
+    );
+  }
+  if (paging?.error != null) {
+    return (
+      <Stack role="alert">
+        <EmptyState
+          bare
+          icon="triangle-alert"
+          title="Deliveries did not load"
+          description={paging.error}
+          action={
+            paging.retry === undefined ? undefined : (
+              <Button variant="outline" onClick={paging.retry}>
+                Try again
+              </Button>
+            )
+          }
+        />
+      </Stack>
+    );
+  }
+  return (
+    <EmptyState
+      bare
+      icon="activity"
+      title={emptyMessage.replace(/\.$/, '')}
+      description={
+        filtered
+          ? 'Try a different filter.'
+          : 'Each webhook, message or scheduled time that reaches a trigger appears here.'
+      }
+      action={
+        filtered && onClearFilters !== undefined ? (
+          <Button variant="outline" size="sm" onClick={onClearFilters}>
+            Clear filters
+          </Button>
+        ) : undefined
+      }
+    />
+  );
 }
 
 export function DeliveryGrid({
@@ -273,25 +342,36 @@ export function DeliveryGrid({
   onOpen,
   emptyMessage,
   quickFilters,
+  filtered = false,
+  onClearFilters,
+  runHref,
   resetKey = '',
   paging,
 }: DeliveryGridProps) {
-  // Pre-compute per-row derived values once. Multiple cells reference the same
-  // computed fields — the view model ensures one computation, not one per cell.
   const rows = useMemo<DeliveryDisplayRow[]>(
     () =>
       deliveries.map((d) => ({
         ...d,
         dot: deliveryDotStatus(d.status),
+        label: deliveryStatusLabel(d.status),
         identity: deliveryTriggerIdentity(d),
-        summary: deliverySummary(d),
+        result: deliveryResult(d),
         arrivedVia: computeArrivedVia(d, sourceName),
       })),
     [deliveries, sourceName],
   );
 
-  const columns = useMemo(() => makeColumns(sourceName), [sourceName]);
+  const columns = useMemo(() => makeColumns(runHref), [runHref]);
   const isWide = useIsWide();
+  const nothing =
+    rows.length === 0 ? (
+      <NoDeliveries
+        emptyMessage={emptyMessage}
+        paging={paging}
+        filtered={filtered}
+        {...(onClearFilters !== undefined && { onClearFilters })}
+      />
+    ) : undefined;
 
   return (
     <Stack gap="snug">
@@ -302,7 +382,7 @@ export function DeliveryGrid({
           columns={columns}
           getRowKey={(row) => row.id}
           noun="deliveries"
-          emptyMessage={feedMessage(emptyMessage, paging)}
+          bodyState={nothing}
           onRowClick={onOpen}
           rowLabel={(row) => `View payload and outcome for delivery ${shortId(row.id)}`}
           searchFn={deliveryMatchesSearch}
@@ -316,6 +396,12 @@ export function DeliveryGrid({
             onLoadMore: paging?.loadOlder,
           }}
         />
+      ) : nothing !== undefined ? (
+        // No rows to search; the filters stay, so they can still be changed.
+        <Stack gap="snug">
+          {quickFilters}
+          <Card>{nothing}</Card>
+        </Stack>
       ) : (
         <RecordCardView
           key={resetKey}
@@ -324,7 +410,7 @@ export function DeliveryGrid({
           noun="deliveries"
           searchFn={deliveryMatchesSearch}
           searchPlaceholder="Search deliveries…"
-          emptyMessage={feedMessage(emptyMessage, paging)}
+          emptyMessage={emptyMessage}
           emptyIcon="activity"
           quickFilters={quickFilters}
           more={{
@@ -332,7 +418,7 @@ export function DeliveryGrid({
             loadingMore: paging?.loadingMore,
             onLoadMore: paging?.loadOlder,
           }}
-          renderCard={(row) => <DeliveryCard row={row} onOpen={onOpen} />}
+          renderCard={(row) => <DeliveryCard row={row} onOpen={onOpen} runHref={runHref} />}
         />
       )}
       <NextPageError error={paging?.error ?? null} hasRows={rows.length > 0} />

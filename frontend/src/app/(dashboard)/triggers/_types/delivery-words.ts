@@ -1,0 +1,68 @@
+// What a delivery is called and what came of it, in words. One place, so the
+// Deliveries tab, the agent page and the delivery's own dialog agree.
+
+import { failureSummary } from './index';
+import type { DeliveryRow } from './index';
+
+const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A delivery's status in words: "Started" for dispatched, as a trigger's own list says it. */
+export function deliveryStatusLabel(status: string): string {
+  return status === 'dispatched' ? 'Started' : capitalise(status);
+}
+
+export interface DeliveryResult {
+  text: string;
+  /** The one run it started, when the text names it. */
+  runId?: string;
+  /** The whole of what `text` shortens, for a tooltip. */
+  title?: string;
+}
+
+/** Why a delivery that carries no run, error or reason ended as it did. */
+function statusReason(d: DeliveryRow): string {
+  switch (d.status) {
+    case 'skipped': {
+      const outcomes = d.runs.map((r) => r.status);
+      if (outcomes.includes('paused')) return 'The trigger was paused';
+      if (outcomes.includes('unrouted')) return 'No agent was chosen';
+      if (outcomes.includes('filtered')) return 'Filtered out';
+      return 'No trigger was listening';
+    }
+    case 'verified':
+      return 'Waiting to be matched';
+    case 'duplicate':
+      return 'Already handled';
+    case 'missed':
+      return 'Not run when due';
+    case 'failed':
+      return 'No run started';
+    default:
+      return '—';
+  }
+}
+
+/** What came of a delivery. Never the payload: that is read on the delivery itself. */
+export function deliveryResult(d: DeliveryRow): DeliveryResult {
+  if (d.runs.length > 1) return { text: `${d.runs.length} runs` };
+  if (d.runId !== null) return { text: `Run ${d.runId.slice(0, 8)}`, runId: d.runId };
+  const reason = d.error ?? d.reason;
+  if (reason !== null && reason !== '') {
+    return { text: capitalise(failureSummary(reason)), title: reason };
+  }
+  return { text: statusReason(d) };
+}
+
+/**
+ * What arrived from where, as a dialog's title. A schedule and a manual fire have
+ * no source, so the trigger names them.
+ */
+export function deliverySourceTitle(d: DeliveryRow, sourceName?: (id: string) => string): string {
+  const trigger = d.triggerName;
+  if (d.kind === 'scheduled') return trigger === null ? 'Schedule' : `${trigger}, schedule`;
+  if (d.kind === 'manual') return trigger === null ? 'Manual fire' : `${trigger}, manual fire`;
+  const event = d.eventType || d.kind;
+  return sourceName !== undefined && d.sourceId !== ''
+    ? `${event} from ${sourceName(d.sourceId)}`
+    : event;
+}
