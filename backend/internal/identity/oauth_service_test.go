@@ -395,3 +395,25 @@ func TestHandleCreateOAuthCode_HumanOnly(t *testing.T) {
 		})
 	}
 }
+
+// A store that fails is the service's fault, and its error text is not the client's.
+func TestHandleCreateOAuthCode_AFailedStoreAnswers500WithoutTheCause(t *testing.T) {
+	svc := newOAuthTestService(t)
+	c := NewController(svc, nil, nil, "", logging.NewLoggerWithOutput(io.Discard))
+	p := mkParams(registerTestClient(t, svc))
+	svc.authCodes.(*mockAuthCodeRepository).storeErr = errors.New("dial tcp redis:6379: connection refused")
+	body := fmt.Sprintf(`{"client_id":%q,"redirect_uri":%q,"code_challenge":%q,"code_challenge_method":"S256"}`, p.ClientID, p.RedirectURI, p.CodeChallenge)
+	claims := &token.PlatformClaims{}
+	claims.Subject = "sub-1"
+	claims.Keelgate.TenantID = "acme"
+	claims.Keelgate.PrincipalType = token.PrincipalTypeHuman
+	req := httptest.NewRequest(http.MethodPost, "/oauth/code", strings.NewReader(body))
+	req = req.WithContext(token.WithClaims(req.Context(), claims))
+	w := httptest.NewRecorder()
+
+	c.handleCreateOAuthCode(w, req)
+
+	if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "redis") {
+		t.Errorf("response = %d %s, want 500 without the cause", w.Code, w.Body)
+	}
+}

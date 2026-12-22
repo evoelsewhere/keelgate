@@ -110,9 +110,14 @@ func (c *Controller) handleCreateOAuthCode(w http.ResponseWriter, r *http.Reques
 		Claims: claims.Keelgate.Claims,
 	}
 	code, err := c.svc.CreateAuthCode(ctx, human, AuthorizeParams(req))
-	if err != nil {
+	if errors.Is(err, ErrInvalidOAuthRequest) {
 		api.ErrorResponse(ctx, w, c.logger,
 			api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil), nil)
+		return
+	}
+	if err != nil {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.InternalError(api.ErrCodeInternalError, "failed to create authorization code", nil), err)
 		return
 	}
 	writeOAuthJSON(ctx, w, c.logger, http.StatusOK, map[string]string{"code": code})
