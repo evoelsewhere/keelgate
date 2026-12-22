@@ -386,8 +386,9 @@ func TestStream_WithoutLastEventIDStartsLive(t *testing.T) {
 	store.records = append(store.records, record(2, "t1", "agents.run.failed.v1"))
 	store.mu.Unlock()
 	hub.fetch(context.Background())
-	if got := readSeqs(t, bufio.NewScanner(resp.Body), 1); !slices.Equal(got, []string{"2"}) {
-		t.Errorf("stream = %v, want only the live event 2", got)
+	// The position of the stream, then only the live event.
+	if got := readSeqs(t, bufio.NewScanner(resp.Body), 2); !slices.Equal(got, []string{"1", "2"}) {
+		t.Errorf("stream = %v, want the position 1 and the live event 2", got)
 	}
 }
 
@@ -451,8 +452,9 @@ func TestInternalStream_WithoutAfterStartsLive(t *testing.T) {
 	store.records = append(store.records, record(2, "t2", "agents.run.failed.v1"))
 	store.mu.Unlock()
 	hub.fetch(context.Background())
-	if got := readSeqs(t, bufio.NewScanner(resp.Body), 1); !slices.Equal(got, []string{"2"}) {
-		t.Errorf("stream = %v, want only the live event 2", got)
+	// The position of the stream, then only the live event.
+	if got := readSeqs(t, bufio.NewScanner(resp.Body), 2); !slices.Equal(got, []string{"1", "2"}) {
+		t.Errorf("stream = %v, want the position 1 and the live event 2", got)
 	}
 }
 
@@ -590,6 +592,63 @@ func TestSchemaURL(t *testing.T) {
 	} {
 		if got := SchemaURL(base, events.RunFailed); got != want {
 			t.Errorf("SchemaURL(%q) = %q, want %q", base, got, want)
+		}
+	}
+}
+
+// A stream that starts at the end of the log says where that is, so that a reader can resume before its first event.
+func TestStream_StartsWithItsPositionWhenNoneIsNamed(t *testing.T) {
+	routes := map[string]struct {
+		path   string
+		header map[string]string
+	}{
+		"public":   {"/v1/events/stream", map[string]string{"X-Tenant": "t1"}},
+		"internal": {"/internal/v1/events/stream", map[string]string{"X-Principal": "SYSTEM/keelgate-triggers"}},
+	}
+	logs := map[string][]Record{"0": nil, "1": {record(1, "t1", "agents.run.failed.v1")}}
+	for name, route := range routes {
+		for position, recorded := range logs {
+			t.Run(name+" at "+position, func(t *testing.T) {
+				store := &fakeStore{records: slices.Clone(recorded)}
+				hub := NewHub(store, testLogger)
+				hub.fetch(context.Background())
+				ts := server(t, store, hub)
+				// open reads the first id of a new stream, within a time the heartbeat does not reach.
+				open := func(lastEventID string) []string {
+					ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+					defer cancel()
+					target := ts.URL + route.path
+					if lastEventID != "" && name == "internal" {
+						target += "?after=" + lastEventID
+					}
+					req, _ := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+					for k, v := range route.header {
+						req.Header.Set(k, v)
+					}
+					if lastEventID != "" && name == "public" {
+						req.Header.Set("Last-Event-ID", lastEventID)
+					}
+					resp, err := http.DefaultClient.Do(req)
+					if err != nil {
+						return nil
+					}
+					defer resp.Body.Close()
+					return readSeqs(t, bufio.NewScanner(resp.Body), 1)
+				}
+
+				first := open("") // and the reader drops
+				if !slices.Equal(first, []string{position}) {
+					t.Fatalf("first id %v, want %s", first, position)
+				}
+				store.mu.Lock()
+				store.records = append(store.records, record(2, "t1", "agents.run.failed.v1"))
+				store.mu.Unlock()
+				hub.fetch(context.Background())
+
+				if got := open(first[0]); !slices.Equal(got, []string{"2"}) {
+					t.Errorf("after the drop %v, want event 2 first", got)
+				}
+			})
 		}
 	}
 }

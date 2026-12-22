@@ -89,8 +89,10 @@ type RunFeed struct {
 
 	mu   sync.Mutex
 	subs map[string]map[*runSubscriber]struct{}
-	// after is the last seq handled, the point a dropped feed reopens from. 0 opens at the hub.
-	after int64
+	// after is the last seq handled, or where the stream started: the point a dropped feed reopens from. The feed
+	// has none until positioned, and then opens at the hub. 0 is a position: an empty log.
+	after      int64
+	positioned bool
 	// last is the last seq handled per tenant, where a resuming stream's read stops.
 	last map[string]int64
 }
@@ -104,8 +106,8 @@ func NewRunFeed(events runEventStream, rows runRowReader, logger logging.Logger)
 // Start reads the feed until ctx ends, reopening a dropped stream from the last seq handled.
 func (f *RunFeed) Start(ctx context.Context) {
 	for ctx.Err() == nil {
-		after := f.position()
-		q := eventsclient.Query{After: after, Live: after == 0, Categories: []string{runEventCategory}}
+		after, positioned := f.position()
+		q := eventsclient.Query{After: after, Live: !positioned, OnPosition: f.moveTo, Categories: []string{runEventCategory}}
 		// A stream that ended at token expiry reopens after a second. A failed one waits for retry.
 		wait := time.Second
 		if err := f.events.Stream(ctx, q, func(rec eventsclient.Record) error { return f.handle(ctx, rec) }); err != nil && ctx.Err() == nil {
@@ -119,11 +121,19 @@ func (f *RunFeed) Start(ctx context.Context) {
 	}
 }
 
-func (f *RunFeed) position() int64 {
+func (f *RunFeed) position() (after int64, positioned bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.after
+	return f.after, f.positioned
 }
+
+func (f *RunFeed) moveTo(seq int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.moveLocked(seq)
+}
+
+func (f *RunFeed) moveLocked(seq int64) { f.after, f.positioned = seq, true }
 
 // runEnvelope is the part of an event envelope the feed reads.
 type runEnvelope struct {
@@ -162,7 +172,8 @@ func (f *RunFeed) watched(tenant string, seq int64) bool {
 	if len(f.subs[tenant]) > 0 {
 		return true
 	}
-	f.after, f.last[tenant] = seq, seq
+	f.moveLocked(seq)
+	f.last[tenant] = seq
 	return false
 }
 
@@ -201,7 +212,7 @@ func (f *RunFeed) loadRows(ctx context.Context, tenant string, ids []string) (ma
 func (f *RunFeed) publish(seq int64, tenant, eventType string, run *Run, body json.RawMessage) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.after = seq
+	f.moveLocked(seq)
 	if tenant == "" {
 		return
 	}
@@ -245,7 +256,8 @@ func (f *RunFeed) dropTenant(tenant string, seq int64) {
 	for sub := range f.subs[tenant] {
 		f.removeLocked(sub)
 	}
-	f.after, f.last[tenant] = seq, seq
+	f.moveLocked(seq)
+	f.last[tenant] = seq
 }
 
 func (f *RunFeed) removeLocked(sub *runSubscriber) {
@@ -345,6 +357,11 @@ func (c *Controller) handleStreamRuns(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	// A first body byte, before any resume read, makes browsers expose the open stream without waiting for the first event or heartbeat.
 	_, _ = io.WriteString(w, ": open\n\n")
+	// A stream with nothing to resume from says where it starts, as an id alone, so that a drop before its first
+	// change loses none.
+	if resume < 0 {
+		_, _ = io.WriteString(w, "id: "+strconv.FormatInt(position, 10)+"\n\n")
+	}
 	flusher.Flush()
 
 	floor := position

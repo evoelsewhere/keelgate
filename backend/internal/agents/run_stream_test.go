@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -159,8 +160,8 @@ func TestRunFeed_ARunThatWillNotLoadClosesOnlyItsTenant(t *testing.T) {
 	if _, open := <-bad.ch; open {
 		t.Error("t-1's stream stayed open after its run failed to load")
 	}
-	if len(good.ch) != 1 || feed.position() != 6 {
-		t.Errorf("t-2 queued %d at position %d, want its event and the feed past both", len(good.ch), feed.position())
+	if after, _ := feed.position(); len(good.ch) != 1 || after != 6 {
+		t.Errorf("t-2 queued %d at position %d, want its event and the feed past both", len(good.ch), after)
 	}
 }
 
@@ -730,4 +731,57 @@ func TestHandleStreamEvents_SendsRecordedTextLive(t *testing.T) {
 	}
 
 	waitFor(t, time.Second, func() bool { return strings.Contains(rec.String(), "id: 1\nevent: text_block\n") })
+}
+
+func TestRunFeed_ReopensAtThePositionItWasGivenBeforeItsFirstEvent(t *testing.T) {
+	for _, position := range []int64{0, 10} {
+		t.Run(strconv.FormatInt(position, 10), func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			events := &fakeRunEvents{serve: func(ctx context.Context, call int, q eventsclient.Query, _ func(eventsclient.Record) error) error {
+				if call == 1 {
+					if q.OnPosition != nil {
+						q.OnPosition(position)
+					}
+					return errors.New("dropped")
+				}
+				<-ctx.Done()
+				return nil
+			}}
+			feed, _ := newTestFeed(events)
+
+			go feed.Start(ctx)
+			waitFor(t, time.Second, func() bool { return len(events.seen()) == 2 })
+
+			queries := events.seen()
+			if !queries[0].Live || queries[1].Live || queries[1].After != position {
+				t.Errorf("first Live %v, then Live %v After %d, want live once and then from %d", queries[0].Live, queries[1].Live, queries[1].After, position)
+			}
+		})
+	}
+}
+
+// A run list stream with no position to resume from says the tenant's, which is 0 while the feed has seen no event of it.
+func TestHandleStreamRuns_SendsTheTenantsPosition(t *testing.T) {
+	for name, tt := range map[string]struct {
+		seen int64
+		want string
+	}{
+		"a tenant with earlier events": {10, ": open\n\nid: 10\n\n"},
+		"a tenant without":             {0, ": open\n\nid: 0\n\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			feed, _ := newTestFeed(&fakeRunEvents{})
+			if tt.seen > 0 {
+				feed.publish(tt.seen, "t-1", "", nil, nil)
+			}
+			c := streamController(t, feed, nil)
+			ctx, cancel := context.WithCancel(context.Background())
+			rec, done := openStream(ctx, c, t1Claims(), "", "")
+
+			waitFor(t, time.Second, func() bool { return rec.String() == tt.want })
+			cancel()
+			<-done
+		})
+	}
 }

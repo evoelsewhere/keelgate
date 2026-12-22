@@ -333,6 +333,9 @@ func stream(w http.ResponseWriter, r *http.Request, store logReader, hub subscri
 	s := &sseStream{w: w, flusher: flusher, store: store, filter: f, cursor: after}
 	if s.cursor == fromHub {
 		s.cursor = position
+		// The position goes first, as an id alone, so that a reader that drops before its first event resumes here.
+		_, _ = fmt.Fprintf(w, "id: %d\n\n", position)
+		flusher.Flush()
 	}
 	if err := s.catchUp(ctx); err != nil {
 		logStreamEnd(ctx, logger, err)

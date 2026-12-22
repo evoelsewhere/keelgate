@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -66,6 +67,9 @@ type Query struct {
 	Tenant string
 	// Categories limits the stream to these event categories, such as agents.run.
 	Categories []string
+	// OnPosition, when set, is called with each id that comes without an event: where the stream starts, which a
+	// caller that opened it Live resumes after when it drops.
+	OnPosition func(seq int64)
 }
 
 // Stream calls handle with each event q selects, in seq order, until the
@@ -104,18 +108,28 @@ func (c *Client) Stream(ctx context.Context, q Query, handle func(Record) error)
 		return c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 	}
 
-	scanner := bufio.NewScanner(resp.Body)
+	return c.read(ctx, resp.Body, q, handle)
+}
+
+// read parses the stream's messages: an event goes to handle, and an id without one to q.OnPosition.
+func (c *Client) read(ctx context.Context, body io.Reader, q Query, handle func(Record) error) error {
+	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 64<<10), maxEventBytes)
-	var data []byte
+	var id, data []byte
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		switch {
+		case bytes.HasPrefix(line, []byte("id:")):
+			id = append(id[:0], bytes.TrimSpace(line[len("id:"):])...)
 		case bytes.HasPrefix(line, []byte("data:")):
 			data = append(data, bytes.TrimSpace(line[len("data:"):])...)
-		case len(line) == 0 && len(data) > 0:
+		case len(line) == 0 && len(data) == 0:
+			reportPosition(q.OnPosition, id)
+			id = id[:0]
+		case len(line) == 0:
 			var rec Record
 			err := json.Unmarshal(data, &rec)
-			data = data[:0]
+			id, data = id[:0], data[:0]
 			// A message that never decodes would stop the stream at the same seq forever.
 			if err != nil {
 				c.Logger().Error(ctx, "skipping an event stream message that does not decode",
@@ -131,4 +145,14 @@ func (c *Client) Stream(ctx context.Context, q Query, handle func(Record) error)
 		return fmt.Errorf("read event stream: %w", err)
 	}
 	return nil
+}
+
+// reportPosition calls report with the id of a message that held no event.
+func reportPosition(report func(seq int64), id []byte) {
+	if report == nil || len(id) == 0 {
+		return
+	}
+	if seq, err := strconv.ParseInt(string(id), 10, 64); err == nil {
+		report(seq)
+	}
 }

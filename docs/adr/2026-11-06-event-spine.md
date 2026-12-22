@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-11-06-event-spine.md  (decision date + slug; no sequential number) -->
 
-**Status:** Accepted (Amended 2026-11-25: internal stream callers and filters, by [Runs List Live Stream](2026-11-25-runs-list-live-stream.md). Amended 2026-12-07: run sources and `agents.run.linked.v1`, by [Run Linking](2026-12-07-run-linking.md))  
+**Status:** Accepted (Amended 2026-11-25: internal stream callers and filters, by [Runs List Live Stream](2026-11-25-runs-list-live-stream.md). Amended 2026-12-07: run sources and `agents.run.linked.v1`, by [Run Linking](2026-12-07-run-linking.md). Amended 2026-12-23: a stream that starts at the end of the log sends its position first)  
 **Date:** 2026-11-06  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Event Spine PRD](../prd/event-spine.md). Record tenant-scoped platform events durably, fire triggers on them, and serve them to the Events page and the keelgate MCP.
@@ -311,8 +311,8 @@ Only the lock holder assigns `seq`, inside the batch transaction. A row whose en
 *   `category`, `type`, `agent` and `principal` take several values. A filter matches any of its values, and an event matches every filter.
 *   `q` matches a substring of the type, subject, principal, agent or run id with `ILIKE`. It does not search the payload.
 *   `GET /v1/events/{id}` returns one event in the caller's tenant, or 404.
-*   `GET /v1/events/stream` is an SSE stream of the caller's tenant with the `category`, `type`, `agent`, `principal` and `run_id` filters and no `q`. Each SSE message carries its seq as `id`, and a `Last-Event-ID` replays every matching event after that seq before the live events. A stream ends when the caller's token expires or is revoked.
-*   `GET /internal/v1/events/stream?after=<seq>` streams every tenant's events in seq order. An AuthorizationPolicy and `keelgate-events` itself allow only the `keelgate-triggers` and `keelgate-agents` identities, and `keelgate-agents` may read only the `agents.run` category. The stream takes the `tenant` and `category` filters and starts at the hub position when `after` is absent. With `tenant` and `after`, it answers 410 when the tenant holds no event with seq `after` ([Runs List Live Stream](2026-11-25-runs-list-live-stream.md), Decision 4).
+*   `GET /v1/events/stream` is an SSE stream of the caller's tenant with the `category`, `type`, `agent`, `principal` and `run_id` filters and no `q`. Each SSE message carries its seq as `id`, and a `Last-Event-ID` replays every matching event after that seq before the live events. A stream without one starts at the hub position and first sends that position as an `id` with no data, so that a reader that drops before its first event resumes there (amended 2026-12-23). A stream ends when the caller's token expires or is revoked.
+*   `GET /internal/v1/events/stream?after=<seq>` streams every tenant's events in seq order. An AuthorizationPolicy and `keelgate-events` itself allow only the `keelgate-triggers` and `keelgate-agents` identities, and `keelgate-agents` may read only the `agents.run` category. The stream takes the `tenant` and `category` filters and starts at the hub position when `after` is absent, which it then sends first as an `id` with no data. With `tenant` and `after`, it answers 410 when the tenant holds no event with seq `after` ([Runs List Live Stream](2026-11-25-runs-list-live-stream.md), Decision 4).
 *   `GET /v1/events/types` and `GET /v1/events/types/{type}` return the type catalog and each type's JSON Schema (section 14).
 
 The public event routes register `events:read` through `routescopes` and are enforced by `ScopeEnforcementMiddleware` ([Platform Scope Enforcement Middleware](2026-06-04-platform-scope-enforcement-middleware.md)). `platform-admin` and `keelgate-operator` hold `events:read`. Each replica holds one `LISTEN keelgate_events` connection and fans live events out to its open streams in memory.
