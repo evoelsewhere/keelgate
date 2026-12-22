@@ -79,11 +79,10 @@ func runProviderFlow(t *testing.T, store flowStore, name string) (*consoleAPI, s
 		}
 		_, err := connector.ChatCompletion(ctx, openai.ChatCompletionNewParams{Model: "m1",
 			Messages: []openai.ChatCompletionMessageParamUnion{openai.UserMessage("hi")}})
-		var ce *inferencegw.ConnectorError
 		if err == nil {
 			t.Fatal("the call did not fail")
 		}
-		if errors.As(err, &ce) {
+		if ce, ok := errors.AsType[*inferencegw.ConnectorError](err); ok {
 			fmt.Fprint(&inference, ce.ProviderMessage)
 		}
 		fmt.Fprint(&inference, err)
