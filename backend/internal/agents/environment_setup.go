@@ -472,10 +472,9 @@ func failedNote(r SetupResult, timeout time.Duration) string {
 	}
 	note := "## Setup script: failed\nThe environment's setup script " + how +
 		", so this sandbox has none of its result. Do what you need of it yourself."
-	if r.Output != "" && !r.Delegated {
+	// A delegated agent's result is keyed by the person who started the run, so this is output of their own access.
+	if r.Output != "" {
 		note += " The end of its output:\n```\n" + r.Output + "\n```"
-	} else if r.Output != "" {
-		note += " Ask for the run's own setup output if you need it."
 	}
 	return note
 }
