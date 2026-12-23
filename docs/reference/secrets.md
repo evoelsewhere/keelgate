@@ -20,7 +20,7 @@ Set these in `.env`. The bundle does not start without them.
 | `REDIS_PASSWORD` | Redis and the services that use it | The Redis password |
 | `BFF_SESSION_SECRET` | `frontend` | Signs the console's session cookie. 32 characters or more. |
 | `KEELGATE_TRIGGERS_ENCRYPTION_KEY` | `triggers` | Encrypts stored webhook signing secrets. Base64 of exactly 32 bytes (`openssl rand -base64 32`). A new key cannot read the old values. |
-| `KEELGATE_SECRETS_ENCRYPTION_KEY` | `inference-gateway`, `agents`, `config-sync`, `egress-gateway`, `identity` | Seals the credentials added in the console: provider API keys and integration credentials. Base64 of exactly 32 bytes (`openssl rand -base64 32`). A new key cannot read the old values: enter each one again. |
+| `KEELGATE_SECRETS_ENCRYPTION_KEY` | `inference-gateway`, `agents`, `config-sync`, `egress-gateway`, `identity`, `tool-gateway`, `tool-gateway-publisher` | Seals the credentials added in the console: provider API keys and the credentials of integrations, connections and MCP servers. Base64 of exactly 32 bytes (`openssl rand -base64 32`). A new key cannot read the old values: enter each one again. |
 
 ## Files
 
@@ -73,7 +73,7 @@ An [`Integration`](../guides/integrations.md) names these:
 - The signing secret of a trigger source is encrypted with `KEELGATE_TRIGGERS_ENCRYPTION_KEY` and stored in Postgres.
 - The registry credentials of a sandbox image are used to check and download the image and are not stored.
 
-The files of an integration added in the console are [sealed](#credentials-added-in-the-console). `keelgate apply` leaves them alone.
+The files of an integration, connection or MCP server added in the console are [sealed](#credentials-added-in-the-console). `keelgate apply` leaves them alone.
 
 Every platform service that mounts the `registry` volume can read all of it. Agent and sandbox containers never mount it.
 
@@ -85,6 +85,8 @@ The credentials of an integration added in the console are sealed the same way:
 
 - `keelgate-agents` stores them in Postgres, each bound to its tenant, integration and field.
 - `config-sync` sends the webhook secret to `triggers`, which encrypts it with its own key, and writes the private key and the client secret to the `registry` volume sealed, each bound to its file. `egress-gateway` and `identity` open them when they use them.
+
+The credentials of a connection or MCP server added in the console are sealed the same way. `config-sync` writes them to the `registry` volume sealed, each bound to its file, and `egress-gateway` and both tool gateway services open them when they use them. Without `KEELGATE_SECRETS_ENCRYPTION_KEY`, or with another key, only the sealed files fail: the call is refused and the log names the server and the header, never the value.
 
 A provider or integration whose credential does not open shows "The credential cannot be read. Enter it again." Others keep working.
 
