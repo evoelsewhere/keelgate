@@ -164,7 +164,7 @@ Providers serve every tenant, so these events are recorded in the tenant of the 
 
 Category `agents.integration`.
 
-These events record the integrations that are connected in the console. The payload has the name, the provider and the display name, and never a credential. A replaced private key or webhook secret is an update whose changed field is `credential_updated_at`. An integration declared in a file records none of these.
+These events record the integrations that are connected in the console. The payload has the name, the provider and the display name, and never a credential. A replaced private key, token, webhook secret or client secret is an update whose changed field is `credential_updated_at`. An integration declared in a file records none of these.
 
 | Type | Recorded when |
 | --- | --- |

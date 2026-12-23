@@ -60,7 +60,7 @@ The table `integration_setups` gains the column `provider`. A setup is started w
 *   A missing scope that only a feature needs, such as `reactions:write`, is a warning and the integration is saved. One that the integration cannot work without is an error.
 *   A webhook secret cannot be tested before the first event. The form checks its form: GitLab's begins with `whsec_`, and Slack's is 32 hexadecimal characters.
 *   Client id and secret of account linking are optional and are tested by the first person who links an account.
-*   A self-hosted GitLab or Plane has an address field. Calls go through the client for declared endpoints, which refuses private addresses, as today. `KEELGATE_ENDPOINTS_ALLOW_PRIVATE` does not change that for integrations, because the workers that call them later hold the same rule.
+*   A self-hosted GitLab or Plane has an address field. Public addresses are called; a private one needs `KEELGATE_ENDPOINTS_ALLOW_PRIVATE`, as for a connection and an MCP server added in the console. Every later caller of a console integration holds that rule: the egress gateway, the tool gateway and, for account linking, identity. A declared integration stays public only. Loopback, link-local, metadata addresses and keelgate's own networks are refused either way.
 
 ### 3. Slack
 

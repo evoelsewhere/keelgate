@@ -16,7 +16,7 @@ The following guide assumes keelgate is installed and your tenant exists. See [T
 
 ## Connect GitHub in the console
 
-You can connect GitHub without a file. keelgate creates the GitHub App for you, so no value is copied by hand. The other providers, and GitHub Enterprise Server, are [declared in a file](#declare-a-github-integration).
+You can connect GitHub without a file. keelgate creates the GitHub App for you, so no value is copied by hand. GitHub Enterprise Server is [declared in a file](#declare-a-github-integration).
 
 You need `platform:integrations:write`, which only `platform-admin` holds among the built-in roles, and a tenant whose `apiAuthoring` is not `Disabled`. GitHub must be able to reach `https://api.<host>`, or it refuses the App.
 
@@ -28,6 +28,49 @@ You need `platform:integrations:write`, which only `platform-admin` holds among 
 GitHub returns you to keelgate, which shows the integration as connecting until it is ready, a few seconds later. When an organization owner has to approve the installation, the page says so. Select **Check again** after the approval. An unfinished setup is listed on the Integrations page for seven days, where you can continue or cancel it.
 
 On the integration's page you can change its display name, tools, feedback and account linking, and replace the private key or the webhook secret with one made on GitHub. **Disconnect** removes the integration and its credentials from keelgate. The App stays registered on GitHub until you delete it there.
+
+## Connect Slack, GitLab, Plane or Atlassian in the console
+
+You need the same permission as [for GitHub](#connect-github-in-the-console). Open **Integrations**, select **Connect**, choose the provider and enter a name. The page then shows the webhook address and the callback address to copy. keelgate tests what you bring back with the provider and saves nothing until it passes. Your entries are kept only in the browser until then. An unfinished setup is listed on the Integrations page for seven days, and only the person who started it can finish it.
+
+Client id and secret of account linking are optional for each provider, and are tested by the first person who links an account.
+
+### Slack
+
+1. Create the app with the link the page shows. It opens Slack with a manifest that holds the name, the scopes, the events and both addresses. Install the app in your workspace.
+2. Copy back the **Signing Secret** and the **Bot User OAuth Token** (`xoxb-`), and for account linking the client id and client secret.
+3. After saving, open **Event Subscriptions** in the Slack app and verify the request URL. Slack can do this only now, because keelgate checks the signature of the request.
+
+The token must have `app_mentions:read`, `chat:write` and `im:history`. keelgate saves the integration without any other scope of the manifest and names what is missing: each is a tool or [run state on Slack](#show-run-state-on-slack).
+
+### GitLab
+
+1. Create the [service account and its token](#declare-a-gitlab-integration) and, for account linking, an OAuth application whose redirect URI is the callback address.
+2. Create the webhooks with the webhook address and a signing token (`whsec_`).
+3. Copy back the group's full path, the token and the signing token. For a self-managed GitLab, enter its address too.
+
+keelgate reads the token's own record, its scopes and expiry, and the group. The token needs `api` or `read_api`. keelgate names a missing `api`, `read_repository`, `write_repository` or `mcp`, and does not check the permissions of a fine-grained token.
+
+### Plane
+
+1. Create a workspace API token, and a workspace webhook with the webhook address. For account linking, create an OAuth app whose redirect URI is the callback address.
+2. Copy back the workspace slug, the token and the webhook secret. For a self-hosted Plane, enter its address too. Turn tools off for the Community Edition, which has no MCP server.
+
+### Atlassian
+
+1. [Set up the service account](#declare-an-atlassian-integration) and allow API token authentication for the MCP server.
+2. Create a Jira webhook with the webhook address and a secret of 16 characters or more. For account linking, create an OAuth 2.0 (3LO) app whose callback URL is the callback address.
+3. Copy back the site, the API key and the webhook secret. keelgate reads the site's cloud id itself.
+
+The key needs `read:jira-work`. With account linking, keelgate names a missing `read:jira-user`. It cannot check the other scopes.
+
+### After saving
+
+The integration's page shows **Waiting for the first event** until a delivery arrives, then the time of the last one, or why the last one was refused. You can replace each credential after the same test, and change the display name, tools, feedback and account linking. The workspace, group, site and address cannot change: connect another integration for another one. keelgate has one connection per host, so a tenant has one integration for each of GitLab, Plane and Atlassian on the same host.
+
+### A self-hosted system on a private address
+
+The address of a self-hosted GitLab or Plane is an `https` URL with a host name such as `git.example.org`. An IP address and a name under `.local`, `.internal`, `.svc` or `.localhost` are refused. If the name resolves to a private address, set `KEELGATE_ENDPOINTS_ALLOW_PRIVATE=true` in `.env`. The check of the form, agents' requests and git, the tools and account linking then reach it. Loopback, link-local and keelgate's own networks stay refused, so a private network that overlaps one of the bundle's networks cannot be used. The setting does not apply to an integration declared in a file.
 
 ### Console and file integrations
 
@@ -120,7 +163,7 @@ A tenant can declare one GitHub integration for each organization. A request to 
 
 ## Declare a Slack integration
 
-Create a Slack app in your workspace and subscribe it to the `app_mention` and `message.im` events. [Store](#store-the-credentials) its signing secret, bot token and OAuth client secret.
+You can also [connect Slack in the console](#slack). To declare it, create a Slack app in your workspace and subscribe it to the `app_mention` and `message.im` events. [Store](#store-the-credentials) its signing secret, bot token and OAuth client secret.
 
 ```yaml
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -159,13 +202,14 @@ The bundle names the server's address in two places, and they must be equal: `KE
 
 The server has six tools: `conversations_add_message`, `conversations_replies`, `conversations_history`, `reactions_add`, `users_search` and `channels_list`.
 
+- For events, give the bot token `app_mentions:read` and `im:history`.
 - Give the bot token these scopes for all six tools: `chat:write`, `channels:history`, `groups:history`, `im:history`, `mpim:history`, `reactions:write`, `users:read`, `users:read.email`, `channels:read`, `groups:read`, `im:read` and `mpim:read`.
 - The bot reads and posts only in the channels it is a member of.
 - A tool takes a channel ID such as `C0123456789`. `channels_list` finds the ID of a channel by its name.
 
 ## Declare a Plane integration
 
-Create a workspace API token in Plane and a workspace webhook under **Workspace settings > Webhooks**. [Store](#store-the-credentials) the token, the webhook's secret and, for account linking, the OAuth app's client secret.
+You can also [connect Plane in the console](#plane). To declare it, create a workspace API token in Plane and a workspace webhook under **Workspace settings > Webhooks**. [Store](#store-the-credentials) the token, the webhook's secret and, for account linking, the OAuth app's client secret.
 
 ```yaml
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -202,7 +246,7 @@ The Plane MCP server is Plane's hosted server at `https://mcp.plane.so/http/api-
 
 ## Declare a GitLab integration
 
-A GitLab integration connects one group on GitLab.com or a self-managed GitLab 19.5 or later. Create a service account in the group and give it a role such as Developer. Then create a personal access token for it of one of two kinds:
+You can also [connect GitLab in the console](#gitlab). A GitLab integration connects one group on GitLab.com or a self-managed GitLab 19.5 or later. Create a service account in the group and give it a role such as Developer. Then create a personal access token for it of one of two kinds:
 
 - **Legacy token:** the scopes `api`, `read_repository`, `write_repository` and `mcp`. GitLab.com offers only this kind for a group service account, and its token form does not show `mcp`. A group Owner creates the token through the API:
 
@@ -256,7 +300,7 @@ The OAuth application's redirect URI is the one a GitHub App uses. The tool gate
 
 ## Declare an Atlassian integration
 
-An Atlassian integration connects one Atlassian Cloud site, and a tenant connects at most one site. Set it up in Atlassian:
+You can also [connect Atlassian in the console](#atlassian). An Atlassian integration connects one Atlassian Cloud site, and a tenant connects at most one site. Set it up in Atlassian:
 
 1.  Create a service account under **Directory > Service accounts** in Atlassian Administration and give it access to Jira and Confluence on the site. Create an API key for it with these scopes:
     - `read:jira-work` and `write:jira-work` for agent calls to the Jira REST API.
@@ -316,7 +360,7 @@ Point the webhook at the trigger source's URL. The 3LO app's callback URL is the
 - **`endpoints.oauthToken`:** the endpoint that exchanges the sign-in code. The defaults are `https://github.com/login/oauth/access_token`, `https://slack.com/api/oauth.v2.access`, `<Plane API origin>/auth/o/token/` and `<GitLab origin>/oauth/token`.
 - **`endpoints.mcp`:** the MCP server endpoint. A GitHub or Slack integration that sets `endpoints.api` and no `endpoints.mcp` provides no MCP server. A Plane integration uses `<endpoints.api origin>/mcp/http/api-key/mcp`, and a GitLab integration `<endpoints.api origin>/api/v4/mcp`. A declared `endpoints.mcp` has no query string.
 
-A value is an `https` URL. Its host name must resolve to a public address. keelgate refuses to call a private one.
+A value is an `https` URL. Its host name must resolve to a public address. keelgate refuses to call a private one for a declared integration. See [A self-hosted system on a private address](#a-self-hosted-system-on-a-private-address) for the console.
 
 ## Start runs from its events
 
