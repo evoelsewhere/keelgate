@@ -248,6 +248,8 @@ describe('CreateGrantWizard', () => {
     // submitting is cleared: Create is enabled again and the wizard closes.
     expect(createButton()).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Close Create grant' }));
+    // What was chosen would be lost, so it asks first.
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

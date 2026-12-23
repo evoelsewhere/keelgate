@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { Wizard } from './wizard';
 
 type HintProps = { hint?: string; hintVariant?: 'error' | 'warning' };
@@ -373,5 +373,94 @@ describe('Wizard step line on narrow screens', () => {
   it('names the steps without drawing a title in it', () => {
     open();
     expect(screen.getByRole('group', { name: 'New thing' })).not.toHaveTextContent('New thing');
+  });
+});
+
+describe('Wizard closing', () => {
+  const show = (dirty: boolean) => {
+    const onClose = vi.fn();
+    render(
+      <Wizard open dirty={dirty} onClose={onClose} icon="rocket" title="Demo">
+        <Wizard.Step>
+          <button type="button">Content</button>
+        </Wizard.Step>
+      </Wizard>,
+    );
+    return onClose;
+  };
+  const close = () => fireEvent.click(screen.getByRole('button', { name: 'Close Demo' }));
+  const escape = () =>
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+
+  it('closes at once when nothing was entered', () => {
+    const onClose = show(false);
+    close();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the close button', close],
+    ['Escape', escape],
+  ])('asks before %s throws changes away', (_, leave) => {
+    const onClose = show(true);
+    leave();
+    const question = screen.getByRole('dialog', { name: 'Discard your changes?' });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    leave();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Wizard steps with the keyboard', () => {
+  const items = ['One', 'Two', 'Three'].map((title) => ({ id: title, title }));
+  const ui = (current: number) => (
+    <Wizard
+      open
+      onClose={() => {}}
+      icon="rocket"
+      title="Demo"
+      steps={
+        <Wizard.Steps
+          label="Demo"
+          steps={items}
+          current={current}
+          maxVisited={1}
+          onGoTo={() => {}}
+        />
+      }
+    >
+      <Wizard.Step>
+        <h3>{items[current]!.title} heading</h3>
+      </Wizard.Step>
+    </Wizard>
+  );
+  const pip = (name: string) =>
+    within(screen.getByRole('group', { name: 'Demo' })).getByRole('button', { name });
+  const stops = () => items.map((s) => pip(s.title).tabIndex);
+
+  it('moves the focus to the heading of the step after a change, and not on opening', () => {
+    const { rerender } = render(ui(0));
+    expect(screen.getByRole('heading', { name: 'One heading' })).not.toHaveFocus();
+    rerender(ui(1));
+    expect(screen.getByRole('heading', { name: 'Two heading' })).toHaveFocus();
+  });
+
+  it('has one tab stop among the pips, and moves between them with the arrows', () => {
+    render(ui(1));
+    expect(stops()).toEqual([-1, 0, -1]);
+    act(() => pip('Two').focus());
+    fireEvent.keyDown(pip('Two'), { key: 'ArrowRight' });
+    expect(pip('Three')).toHaveFocus();
+    expect(stops()).toEqual([-1, -1, 0]);
+    fireEvent.keyDown(pip('Three'), { key: 'ArrowRight' });
+    expect(pip('One')).toHaveFocus();
+    fireEvent.keyDown(pip('One'), { key: 'End' });
+    expect(pip('Three')).toHaveFocus();
+    act(() => pip('Three').blur());
+    expect(stops()).toEqual([-1, 0, -1]);
   });
 });

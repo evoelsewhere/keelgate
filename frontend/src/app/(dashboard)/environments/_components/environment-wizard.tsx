@@ -204,6 +204,38 @@ export function EnvironmentWizard({
   const [slugTyped, setSlugTyped] = useState<string | undefined>(environment?.slug);
   const slug = slugTyped ?? deriveSlug(name);
 
+  // What closing would throw away: everything that differs from what the form opened with.
+  const entered = JSON.stringify([
+    start,
+    copyFrom,
+    nameTyped,
+    slugTyped,
+    descriptionTyped,
+    image,
+    size,
+    software,
+    egressHosts,
+    connectors,
+    variables.filter((v) => v.name !== '' || v.value !== ''),
+    script,
+  ]);
+  const [untouched] = useState(() =>
+    JSON.stringify([
+      'blank',
+      '',
+      environment?.name,
+      environment?.slug,
+      environment?.description,
+      image,
+      sizes ? sizeChoiceFor(environment?.size, sizes) : null,
+      software,
+      egressHosts,
+      connectors,
+      variables,
+      script,
+    ]),
+  );
+
   // What a template or a copy filled in, back to a blank environment.
   const clear = () => {
     setCopyFrom('');
@@ -660,6 +692,7 @@ export function EnvironmentWizard({
     <Wizard
       open
       onClose={submitting ? () => undefined : onClose}
+      dirty={!submitting && entered !== untouched}
       icon="layers"
       title={isEdit ? 'Edit environment' : 'New environment'}
       subtitle={environment?.name}
