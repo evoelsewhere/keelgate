@@ -146,9 +146,9 @@ type AgentSpec struct {
 	Bundles []string `json:"bundles,omitempty"`
 	// RepositoryContent is whether runs use what their repositories bring.
 	// Unset takes the tenant's default, which is on.
-	RepositoryContent *bool `json:"repositoryContent,omitempty"`
-	Connectivity Connectivity `json:"connectivity,omitzero"`
-	Connectors   []Connector  `json:"connectors,omitempty"`
+	RepositoryContent *bool        `json:"repositoryContent,omitempty"`
+	Connectivity      Connectivity `json:"connectivity,omitzero"`
+	Connectors        []Connector  `json:"connectors,omitempty"`
 	// MCPTools are the tools the agent may call, per MCPServer.
 	MCPTools []MCPTools `json:"mcpTools,omitempty"`
 	// Scopes are further scopes on the agent's grant.

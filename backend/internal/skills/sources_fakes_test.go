@@ -26,9 +26,9 @@ import (
 type fakeRepos struct {
 	// archives counts the downloads.
 	archives int
-	mu      sync.Mutex
-	refs    map[string]map[string]string
-	commits map[string]map[string]string
+	mu       sync.Mutex
+	refs     map[string]map[string]string
+	commits  map[string]map[string]string
 	// private repositories are read with this token only.
 	private map[string]string
 	// web is the web address, github.com's when empty.
