@@ -33,7 +33,7 @@ A hook and a local MCP server are programs. Nothing of them runs until someone a
 2.  Read the command and the file.
 3.  Select **Accept**. **Take back** turns it off for the next run.
 
-An accepted program runs in the sandbox of the run. It reaches what the agent reaches: its requests pass the same proxy and the same policy, and it gets no credential. A hook runs only while the run has a sandbox.
+An accepted program runs in the sandbox of the run. It reaches what the agent reaches: its requests pass the same proxy and the same policy, and it gets no credential. When a local server asks for a variable, as in `TOKEN: ${MY_TOKEN}`, it gets the value that the sandbox has under that name, and nothing when there is none. A hook runs only while the run has a sandbox.
 
 A hook is not a security barrier. When it fails, takes too long or loses the sandbox, the agent goes on. Use [policy](policy-and-roles.md) to forbid something.
 
@@ -66,7 +66,9 @@ Many repositories hold skills, commands, agents and rules for one tool or severa
 
 Hooks, MCP servers and settings of a repository never run or apply. The run's page names them. To use one, select **Import from this repository** and accept it in Catalogs.
 
-Set it for one agent in its settings, or for the organization on the page of agents. When it is off, no repository is read before the start and none is announced.
+Set it for one agent in its settings, or for the organization on the page of agents. When it is off, no repository is read before the start and none is announced. An agent on Claude Code then does not load the skills and the `CLAUDE.md` of a checkout either.
+
+A skill of a repository never replaces one of the catalog: it has the name of the repository in front.
 
 ## Upload a plugin
 
