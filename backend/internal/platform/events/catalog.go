@@ -91,6 +91,10 @@ const (
 	IntegrationUpdated Type = "agents.integration.updated.v1"
 	IntegrationDeleted Type = "agents.integration.deleted.v1"
 
+	SandboxImageCreated Type = "platform.sandbox_image.created.v1"
+	SandboxImageUpdated Type = "platform.sandbox_image.updated.v1"
+	SandboxImageDeleted Type = "platform.sandbox_image.deleted.v1"
+
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
 
@@ -182,6 +186,10 @@ var catalog = map[Type]entry{
 	IntegrationUpdated: {kind[IntegrationPayload](), "An integration or one of its credentials was changed in the console."},
 	IntegrationDeleted: {kind[IntegrationPayload](), "An integration was disconnected in the console."},
 
+	SandboxImageCreated: {kind[SandboxImagePayload](), "A sandbox image was added in the console."},
+	SandboxImageUpdated: {kind[SandboxImagePayload](), "A sandbox image or its registry credentials were changed in the console."},
+	SandboxImageDeleted: {kind[SandboxImagePayload](), "A sandbox image was deleted in the console."},
+
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }
 
@@ -194,8 +202,9 @@ var hiddenChanges = map[reflect.Type][]string{
 	kind[EnvironmentPayload](): {"description", "egress_hosts", "connectors", "repository"},
 	kind[TriggerPayload](): {"match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
 		"coalesce", "routing"},
-	kind[SourcePayload]():      {"config"},
-	kind[IntegrationPayload](): {"account_linking", "credential_updated_at", "feedback", "tools"},
+	kind[SourcePayload]():       {"config"},
+	kind[IntegrationPayload]():  {"account_linking", "credential_updated_at", "feedback", "tools"},
+	kind[SandboxImagePayload](): {"credential_updated_at"},
 }
 
 // Types lists the catalog in name order.

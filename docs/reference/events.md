@@ -101,6 +101,18 @@ Category `agents.grader`.
 | `agents.grader.updated.v1` | A Grader was changed. |
 | `agents.grader.deleted.v1` | A Grader was deleted. |
 
+### Sandbox images
+
+Category `platform.sandbox_image`.
+
+These events record the sandbox images added in the console. The payload never has a credential. Replaced registry credentials are an update whose changed field is `credential_updated_at`. An image declared in a file records none of these.
+
+| Type | Recorded when |
+| --- | --- |
+| `platform.sandbox_image.created.v1` | A sandbox image was added in the console. |
+| `platform.sandbox_image.updated.v1` | A sandbox image or its registry credentials were changed in the console. |
+| `platform.sandbox_image.deleted.v1` | A sandbox image was deleted in the console. |
+
 ### Trigger deliveries
 
 Category `triggers.delivery`.
