@@ -404,17 +404,12 @@ const unreadableMessage = "The credential cannot be read. Enter it again."
 // checkAgainstOther refuses an Integration that cannot stand beside the items of
 // the other writer. What is in the files already stays.
 func (rn *run) checkAgainstOther(ig *integration) {
-	if ig.problem != "" {
+	if ig.problem != "" || ig.connection == nil {
 		return
 	}
-	switch {
-	case ig.connection != nil:
-		spec := ig.connection.Typed.(*v1.Connection).Spec
-		if other := rn.files.conflictingConnection(ig.res.Tenant, &spec); other != "" {
-			ig.problem = fmt.Sprintf("Connection %q, %s, already serves this account.", other, rn.otherSide())
-		}
-	}
-	if ig.problem != "" {
+	spec := ig.connection.Typed.(*v1.Connection).Spec
+	if other := rn.files.conflictingConnection(ig.res.Tenant, &spec); other != "" {
+		ig.problem = fmt.Sprintf("Connection %q, %s, already serves this account.", other, rn.otherSide())
 		ig.last, ig.triggerSource, ig.connection, ig.mcpServer = nil, nil, nil, nil
 	}
 }

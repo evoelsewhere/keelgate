@@ -100,7 +100,7 @@ func mcpAuth(s v1.MCPServerSpec, server Server) string {
 	case s.Auth.Connection != "" && len(s.Auth.Headers) > 0:
 		return "spec.auth sets headers and connection: set one"
 	case s.Auth.Connection != "":
-		if server.Owner == "" || s.Auth.Connection != server.Owner || server.HasConnection == nil || !server.HasConnection(s.Auth.Connection) {
+		if !ownConnection(s.Auth.Connection, server) {
 			return "spec.auth.connection is accepted only on the MCPServer an Integration projects beside that Connection"
 		}
 	case len(s.Auth.Headers) == 0 || len(s.Auth.Headers) > platformconns.MaxAPIKeyHeaders:
@@ -112,6 +112,11 @@ func mcpAuth(s v1.MCPServerSpec, server Server) string {
 		}
 	}
 	return ""
+}
+
+// ownConnection reports the Connection of the server's own Integration.
+func ownConnection(name string, server Server) bool {
+	return server.Owner != "" && name == server.Owner && server.HasConnection != nil && server.HasConnection(name)
 }
 
 func mcpHeaders(s v1.MCPServerSpec) string {

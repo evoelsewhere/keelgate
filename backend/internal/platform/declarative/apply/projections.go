@@ -162,12 +162,8 @@ func (rn *run) projectConnections() error {
 				continue
 			}
 		}
-		if problem := check.Connection(conn.Spec, res.Owner != ""); problem != "" {
+		if problem := usable(res, check.Connection(conn.Spec, res.Owner != "")); problem != "" {
 			rn.refuse(res, "%s", problem)
-			continue
-		}
-		if res.Unreadable {
-			rn.refuse(res, "%s", unreadableMessage)
 			continue
 		}
 		if other := firstConflict(res, kept); other != nil {
@@ -209,6 +205,14 @@ func (rn *run) projectConnections() error {
 		return err
 	}
 	return rn.writeSet(ConnectionSecretsDir, secrets)
+}
+
+// usable is the problem of a resource, or that a credential of it does not open.
+func usable(res *manifest.Resource, problem string) string {
+	if problem == "" && res.Unreadable {
+		return unreadableMessage
+	}
+	return problem
 }
 
 func firstConflict(c *manifest.Resource, kept []*manifest.Resource) *manifest.Resource {
@@ -308,12 +312,8 @@ func (rn *run) projectMCPServers() error {
 			System: res.Namespace == v1.SystemNamespace, Owner: res.Owner,
 			HasConnection: func(name string) bool { return rn.has(v1.KindConnection, res.Namespace, name) },
 		})
-		if msg != "" {
+		if msg = usable(res, msg); msg != "" {
 			rn.refuse(res, "%s", msg)
-			continue
-		}
-		if res.Unreadable {
-			rn.refuse(res, "%s", unreadableMessage)
 			continue
 		}
 		tenant := res.Tenant

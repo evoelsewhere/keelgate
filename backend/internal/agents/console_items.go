@@ -448,43 +448,51 @@ func (s *ConsoleItems) UpdateConnection(ctx context.Context, tenantID, principal
 	}
 	_, err := s.store.UpdateResource(ctx, tenantID, v1.KindConnection, name, req.Version,
 		func(ctx context.Context, before consoleResource) (consoleResource, []string, error) {
-			spec, err := specOf[v1.ConnectionSpec](before)
-			if err != nil {
-				return before, nil, err
-			}
-			changed, err := applyConnectionChange(&spec, req)
-			if err != nil {
-				return before, nil, err
-			}
-			if slices.Contains(changed, "base_host") && credential == nil {
-				return before, nil, errCredentialRequired
-			}
-			if err = validateConnection(name, spec); err != nil {
-				return before, nil, err
-			}
-			if slices.Contains(changed, "base_host") || slices.Contains(changed, "config") {
-				if err = s.checkConnectionFree(ctx, tenantID, name, spec); err != nil {
-					return before, nil, err
-				}
-			}
-			after := before
-			after.UpdatedBy = principalID
-			if after.Spec, err = encodeSpec(v1.KindConnection, name, spec); err != nil {
-				return before, nil, err
-			}
-			if credential != nil {
-				after.Sealed = maps.Clone(before.Sealed)
-				if after.Sealed[fieldCredential], err = s.seal(v1.KindConnection, tenantID, name, fieldCredential, credential); err != nil {
-					return before, nil, err
-				}
-				changed = append(changed, changedCredential)
-			}
-			return after, changed, nil
+			return s.changeConnection(ctx, before, principalID, req, credential)
 		})
 	if err != nil {
 		return none, err
 	}
 	return s.connection(ctx, tenantID, name)
+}
+
+// changeConnection is the row UpdateConnection writes. credential is nil to
+// keep the stored one. It runs under the tenant's lock.
+func (s *ConsoleItems) changeConnection(ctx context.Context, before consoleResource, principalID string, req ConnectionChange, credential []byte,
+) (consoleResource, []string, error) {
+	spec, err := specOf[v1.ConnectionSpec](before)
+	if err != nil {
+		return before, nil, err
+	}
+	changed, err := applyConnectionChange(&spec, req)
+	if err != nil {
+		return before, nil, err
+	}
+	moved := slices.Contains(changed, "base_host")
+	if moved && credential == nil {
+		return before, nil, errCredentialRequired
+	}
+	if err = validateConnection(before.Name, spec); err != nil {
+		return before, nil, err
+	}
+	if moved || slices.Contains(changed, "config") {
+		if err = s.checkConnectionFree(ctx, before.TenantID, before.Name, spec); err != nil {
+			return before, nil, err
+		}
+	}
+	after := before
+	after.UpdatedBy = principalID
+	if after.Spec, err = encodeSpec(v1.KindConnection, before.Name, spec); err != nil {
+		return before, nil, err
+	}
+	if credential != nil {
+		after.Sealed = maps.Clone(before.Sealed)
+		if after.Sealed[fieldCredential], err = s.seal(v1.KindConnection, before.TenantID, before.Name, fieldCredential, credential); err != nil {
+			return before, nil, err
+		}
+		changed = append(changed, changedCredential)
+	}
+	return after, changed, nil
 }
 
 // applyConnectionChange makes spec what was asked and names the fields that changed.
@@ -576,20 +584,43 @@ func destination(endpoint string) string {
 	return u.Scheme + "://" + strings.ToLower(u.Hostname()) + ":" + port
 }
 
+func (s *ConsoleItems) validateEndpoint(endpoint string) error {
+	u, err := url.Parse(endpoint)
+	switch {
+	case err != nil || len(endpoint) > maxAddressLength || u.Hostname() == "" || u.Scheme != "https" && u.Scheme != "http":
+		return invalidf("endpoint must be an https URL")
+	case u.Scheme == "http" && !s.cfg.AllowPrivateEndpoints:
+		return invalidf("endpoint must use https")
+	case u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(endpoint, "#"):
+		return invalidf("endpoint must not carry a user, a password, a query or a fragment")
+	}
+	return nil
+}
+
+// validateAuthHeaders applies what the reconciler does not: a header once, and
+// a prefix that can be sent.
+func validateAuthHeaders(headers []v1.MCPServerAuthHeader) error {
+	seen := map[string]bool{}
+	for _, h := range headers {
+		if seen[strings.ToLower(h.Name)] {
+			return invalidf("the header %q is listed twice", h.Name)
+		}
+		seen[strings.ToLower(h.Name)] = true
+		if len(h.Prefix) > platformconns.MaxHeaderPrefixLength || !platformconns.IsHeaderValue([]byte(h.Prefix)) {
+			return invalidf("the prefix of %q is over %d characters or contains a control character", h.Name, platformconns.MaxHeaderPrefixLength)
+		}
+	}
+	return nil
+}
+
 // validateMCPServer applies the rules of the reconciler, and those of an
 // address and headers a person typed.
 func (s *ConsoleItems) validateMCPServer(name string, spec v1.MCPServerSpec) error {
 	if name == reservedMCPServerName {
 		return invalidf("the name %q is the platform's own MCP server", name)
 	}
-	u, err := url.Parse(spec.Endpoint)
-	switch {
-	case err != nil || len(spec.Endpoint) > maxAddressLength || u.Hostname() == "" || u.Scheme != "https" && u.Scheme != "http":
-		return invalidf("endpoint must be an https URL")
-	case u.Scheme == "http" && !s.cfg.AllowPrivateEndpoints:
-		return invalidf("endpoint must use https")
-	case u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(spec.Endpoint, "#"):
-		return invalidf("endpoint must not carry a user, a password, a query or a fragment")
+	if err := s.validateEndpoint(spec.Endpoint); err != nil {
+		return err
 	}
 	resource := v1.MCPServer{ObjectMeta: v1.ObjectMeta{Name: name}, Spec: spec}
 	if err := resource.Validate(); err != nil {
@@ -598,17 +629,8 @@ func (s *ConsoleItems) validateMCPServer(name string, spec v1.MCPServerSpec) err
 	if problem := check.MCPServer(spec, check.Server{}); problem != "" {
 		return invalidf("%s", problem)
 	}
-	if spec.Auth != nil {
-		seen := map[string]bool{}
-		for _, h := range spec.Auth.Headers {
-			if seen[strings.ToLower(h.Name)] {
-				return invalidf("the header %q is listed twice", h.Name)
-			}
-			seen[strings.ToLower(h.Name)] = true
-			if len(h.Prefix) > platformconns.MaxHeaderPrefixLength || !platformconns.IsHeaderValue([]byte(h.Prefix)) {
-				return invalidf("the prefix of %q is over %d characters or contains a control character", h.Name, platformconns.MaxHeaderPrefixLength)
-			}
-		}
+	if err := validateAuthHeaders(headersOf(spec.Auth)); err != nil {
+		return err
 	}
 	if len(spec.DisplayName) > maxDisplayName || strings.IndexFunc(spec.DisplayName, unicode.IsControl) >= 0 {
 		return invalidf("display_name must be at most %d characters with no control character", maxDisplayName)
@@ -718,16 +740,13 @@ func (s *ConsoleItems) UpdateMCPServer(ctx context.Context, tenantID, principalI
 	return s.mcpServer(ctx, tenantID, name)
 }
 
-func (s *ConsoleItems) changeMCPServer(before consoleResource, principalID string, req MCPServerChange) (consoleResource, []string, error) {
-	spec, err := specOf[v1.MCPServerSpec](before)
-	if err != nil {
-		return before, nil, err
-	}
-	var changed []string
+// applyMCPServerChange makes spec what was asked, the credential headers
+// aside, and names the fields that changed. moved reports another scheme, host
+// or port.
+func applyMCPServerChange(spec *v1.MCPServerSpec, req MCPServerChange) (changed []string, moved bool) {
 	if req.DisplayName != nil && strings.TrimSpace(*req.DisplayName) != spec.DisplayName {
 		spec.DisplayName, changed = strings.TrimSpace(*req.DisplayName), append(changed, "display_name")
 	}
-	moved := false
 	if req.Endpoint != nil && strings.TrimSpace(*req.Endpoint) != spec.Endpoint {
 		endpoint := strings.TrimSpace(*req.Endpoint)
 		moved = destination(endpoint) != destination(spec.Endpoint)
@@ -739,6 +758,15 @@ func (s *ConsoleItems) changeMCPServer(before consoleResource, principalID strin
 	if req.Headers != nil && !slices.Equal(*req.Headers, spec.Headers) {
 		spec.Headers, changed = *req.Headers, append(changed, "headers")
 	}
+	return changed, moved
+}
+
+func (s *ConsoleItems) changeMCPServer(before consoleResource, principalID string, req MCPServerChange) (consoleResource, []string, error) {
+	spec, err := specOf[v1.MCPServerSpec](before)
+	if err != nil {
+		return before, nil, err
+	}
+	changed, moved := applyMCPServerChange(&spec, req)
 	after := before
 	after.UpdatedBy = principalID
 	keep := before.Sealed
