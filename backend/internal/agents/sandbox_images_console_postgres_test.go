@@ -58,7 +58,7 @@ func TestPostgres_ConsoleSandboxImages(t *testing.T) {
 	}
 
 	env := Environment{ID: uuid.NewString(), TenantID: tenant, Slug: "backend", Name: "Backend", SandboxImage: "go",
-		Size: EnvironmentSize{CPU: "1", Memory: "1Gi", Disk: "1Gi"}, holdImage: true}
+		EgressHosts: []string{}, Size: EnvironmentSize{CPU: "1", Memory: "1Gi", Disk: "1Gi"}, holdImage: true}
 	if err := r.CreateEnvironment(ctx, env); err != nil {
 		t.Fatalf("CreateEnvironment: %v", err)
 	}
@@ -81,12 +81,19 @@ func TestPostgres_ConsoleSandboxImageDeleteRace(t *testing.T) {
 			t.Fatal(err)
 		}
 		env := Environment{ID: uuid.NewString(), TenantID: tenant, Slug: "env-" + name, Name: name, SandboxImage: name,
-			Size: EnvironmentSize{CPU: "1", Memory: "1Gi", Disk: "1Gi"}, holdImage: true}
+			EgressHosts: []string{}, Size: EnvironmentSize{CPU: "1", Memory: "1Gi", Disk: "1Gi"}, holdImage: true}
 		var created, deleted error
 		var wg sync.WaitGroup
 		wg.Go(func() { created = r.CreateEnvironment(ctx, env) })
 		wg.Go(func() { deleted = s.DeleteConsole(ctx, tenant, name) })
 		wg.Wait()
+		var inUse *imageInUseError
+		if deleted != nil && !errors.As(deleted, &inUse) {
+			t.Fatalf("run %d: delete = %v, want a refusal that names the environment", i, deleted)
+		}
+		if created != nil && !errors.Is(created, ErrInvalidEnvironment) {
+			t.Fatalf("run %d: create = %v, want a refusal of the missing image", i, created)
+		}
 		if (created == nil) == (deleted == nil) {
 			t.Fatalf("run %d: create = %v, delete = %v, want exactly one to succeed", i, created, deleted)
 		}
