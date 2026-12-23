@@ -15,8 +15,8 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 )
 
-// Grader is a declared Grader. Graders are written only by `keelgate apply`, so every row is
-// projected from a resource (docs/adr/2026-11-19-graders.md).
+// Grader is a Grader of a file, projected from a resource by `keelgate apply`, or one of the console
+// (docs/adr/2026-11-19-graders.md, docs/adr/2026-12-23-console-sandbox-images-and-graders.md).
 type Grader struct {
 	ID          string
 	TenantID    string
@@ -32,10 +32,58 @@ type Grader struct {
 	ResourceUID        string
 	ResourceGeneration int64
 	Repository         string
+
+	// Origin is "console" for a Grader of the console and "" for one of a file.
+	Origin string
+	// Version counts the writes of the row. A change of the console is made on one.
+	Version   int64
+	CreatedBy string
+	UpdatedBy string
 }
 
 // ErrInvalidGrader is wrapped by a Grader spec that fails the apply rules.
 var ErrInvalidGrader = errors.New("invalid grader")
+
+// originConsole marks a row added in the console.
+const originConsole = "console"
+
+// ErrGraderNameHeld refuses a write of a name another Grader of the tenant holds.
+var ErrGraderNameHeld = errors.New("another Grader holds the name")
+
+// graderQuestionError is a rule one question breaks.
+type graderQuestionError struct {
+	question string
+	err      error
+}
+
+func (e *graderQuestionError) Error() string {
+	return fmt.Sprintf("question %q: %s", e.question, e.err)
+}
+
+func (e *graderQuestionError) Unwrap() error { return e.err }
+
+// compiledGrader is a Grader spec in the form a row stores.
+type compiledGrader struct {
+	spec        v1alpha1.GraderSpec
+	minPassRate *int
+	version     string
+	versionSpec []byte
+}
+
+// compileGrader checks the rules of a spec the resource schema leaves to the service and versions it. Every writer of
+// a Grader row uses it.
+func compileGrader(spec v1alpha1.GraderSpec) (compiledGrader, error) {
+	var out compiledGrader
+	var err error
+	if out.spec, err = normalizeGrader(spec); err != nil {
+		return out, err
+	}
+	if out.minPassRate, err = parseMinPassRate(out.spec.MinPassRate); err != nil {
+		return out, err
+	}
+	out.version, out.versionSpec, err = versionOf(out.spec)
+	return out, err
+}
 
 // noneOption is the option keelgate adds to every choice, so a run with no listed answer is answerable.
 var noneOption = v1alpha1.GraderAnswer{Name: "none", Description: "None of the other options."}
@@ -87,7 +135,7 @@ func normalizeGrader(spec v1alpha1.GraderSpec) (v1alpha1.GraderSpec, error) {
 	for i, q := range spec.Questions {
 		nq, err := normalizeQuestion(q)
 		if err != nil {
-			return spec, fmt.Errorf("%w: question %q: %w", ErrInvalidGrader, q.Name, err)
+			return spec, fmt.Errorf("%w: %w", ErrInvalidGrader, &graderQuestionError{question: q.Name, err: err})
 		}
 		// A question band equal to the Grader's judges the same, so it hashes as unset.
 		if nq.Threshold != nil && *nq.Threshold == spec.Threshold {
