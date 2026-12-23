@@ -63,7 +63,7 @@ func candidates(line string) []candidate {
 		}
 	}
 	for _, segment := range segments {
-		for _, word := range strings.Fields(segment) {
+		for word := range strings.FieldsSeq(segment) {
 			if m := pathWord.FindStringSubmatch(word); m != nil {
 				out = append(out, candidate{m[1], false})
 			}

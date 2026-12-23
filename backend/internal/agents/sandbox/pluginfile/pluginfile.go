@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
@@ -127,10 +128,8 @@ func Assignments(vars []EnvVar) []string {
 
 // IsPluginVar reports a variable that Env sets.
 func IsPluginVar(name string) bool {
-	for _, v := range rootVars {
-		if name == v {
-			return true
-		}
+	if slices.Contains(rootVars, name) {
+		return true
 	}
 	return name == "CLAUDE_PLUGIN_DATA" || name == "PLUGIN_DATA" || name == "CLAUDE_PROJECT_DIR"
 }

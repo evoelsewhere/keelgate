@@ -4,6 +4,7 @@ package sessionmanager
 
 import (
 	"encoding/json"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -77,9 +78,7 @@ func cleanFrontmatter(text string, set map[string]any) string {
 	for _, key := range forbiddenKeys {
 		delete(values, key)
 	}
-	for k, v := range set {
-		values[k] = v
-	}
+	maps.Copy(values, set)
 	return withFrontmatter(values, body)
 }
 
