@@ -4,7 +4,14 @@
 // (Environment) only appears at the service-layer boundary.
 
 import { isDeclared } from '@keelgate/lib/declarative';
-import type { Environment, Connector, EnvironmentSize } from '@keelgate/shared/api';
+import type {
+  Connector,
+  Environment,
+  EnvironmentFit,
+  EnvironmentSize,
+  EnvironmentVariable,
+  SoftwareSelection,
+} from '@keelgate/shared/api';
 
 export type { Connector };
 
@@ -20,6 +27,15 @@ export interface EnvironmentRow {
   size: EnvironmentSize;
   egressHosts: string[];
   connectors: Connector[];
+  software?: SoftwareSelection[];
+  variables?: EnvironmentVariable[];
+  setupScript?: string;
+  /** Whether the server can run it, and why not. */
+  fit?: EnvironmentFit;
+  /** What an agent is told about the software. */
+  agentGuide?: string;
+  /** Choices whose version the catalogue no longer has. */
+  outdatedSoftware?: NonNullable<Environment['outdated_software']>;
   createdAt: string;
   updatedAt: string;
   /** Declared in the configuration repository: read-only here. */
@@ -41,6 +57,12 @@ export function toEnvironmentRow(e: Environment): EnvironmentRow {
     size: e.size,
     egressHosts: e.egress_hosts ?? [],
     connectors: e.connectors ?? [],
+    software: e.software ?? [],
+    variables: e.variables ?? [],
+    setupScript: e.setup_script ?? '',
+    fit: e.fit,
+    agentGuide: e.agent_guide ?? '',
+    outdatedSoftware: e.outdated_software ?? [],
     createdAt: e.created_at,
     updatedAt: e.updated_at,
     declared: isDeclared(e),

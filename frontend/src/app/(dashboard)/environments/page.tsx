@@ -13,6 +13,7 @@ export default async function EnvironmentsPage() {
   const connections = result?.ok ? result.connections : [];
   const images = result?.ok ? result.images : null;
   const sizes = result?.ok ? result.sizes : null;
+  const software = result?.ok ? result.software : null;
   const initialError = result && !result.ok ? result.message : null;
 
   return (
@@ -21,6 +22,7 @@ export default async function EnvironmentsPage() {
       connections={connections}
       images={images}
       sizes={sizes}
+      software={software}
       initialError={initialError}
     />
   );

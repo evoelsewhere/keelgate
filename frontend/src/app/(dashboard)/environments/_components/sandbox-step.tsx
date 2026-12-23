@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * @tier 3 — environments-scoped. The environment wizard's image and size options: a searchable list
- * of sandbox images shown a few at a time, and the size presets with their numbers.
+ * @tier 3 — environments-scoped. The environment wizard's image options: a searchable list of sandbox
+ * images shown a few at a time.
  */
 
 import { useState } from 'react';
@@ -11,8 +11,6 @@ import {
   Anchor,
   Badge,
   Button,
-  FormField,
-  Grid,
   Icon,
   Input,
   RadioGroup,
@@ -25,25 +23,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@keelgate/hades';
-import type { EnvironmentSizes, SandboxImage } from '@keelgate/shared/api';
+import type { SandboxImage } from '@keelgate/shared/api';
 import { OptionRow } from '@keelgate/components';
 import { ExternalLink } from '@keelgate/components/links';
 import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import { BASE_IMAGE_NAME, imageProblem } from '@keelgate/lib/environments';
 import { ImageWarning } from './image-warning';
-import {
-  PRESET_OPTIONS,
-  SIZE_FIELDS,
-  UNIT,
-  customError,
-  presetsFor,
-  toAmount,
-  sizeLine,
-  withUnit,
-  type Preset,
-  type SizeChoice,
-  type SizeKey,
-} from './environment-size';
 
 export const SANDBOX_INTRO =
   'Agents run commands, builds and tests inside the sandbox. The image decides which tools are installed.';
@@ -206,86 +191,6 @@ export function ImageChoice({
           </Text>
         </>
       )}
-    </Stack>
-  );
-}
-
-/** The size presets as options, and the three fields of a size of one's own. */
-export function SizeOptions({
-  sizes,
-  value,
-  onChange,
-}: {
-  sizes: EnvironmentSizes;
-  value: SizeChoice;
-  onChange: (next: SizeChoice) => void;
-}) {
-  const presets = presetsFor(sizes);
-  const max = (key: SizeKey) => Math.round(toAmount(key, sizes.max[key]) * 100) / 100;
-  const setPreset = (preset: string) => onChange({ ...value, preset: preset as Preset });
-
-  return (
-    <Stack gap="snug">
-      <SectionLabel>Size</SectionLabel>
-      <RadioGroup value={value.preset} onValueChange={setPreset} aria-label="Size preset">
-        <Stack gap="snug">
-          {PRESET_OPTIONS.map((option) => {
-            const values = option.value === 'custom' ? undefined : presets[option.value];
-            return (
-              <OptionRow
-                key={option.value}
-                control={<RadioGroupItem value={option.value} aria-label={option.label} />}
-                title={option.label}
-                detail={values ? sizeLine(values) : 'Choose your own values'}
-                meta={option.value === 'medium' ? 'Default' : undefined}
-                selected={value.preset === option.value}
-                onSelect={() => setPreset(option.value)}
-              >
-                {option.value === 'custom' && value.preset === 'custom' && (
-                  <Stack padding="cozy">
-                    <Grid cols={{ base: 1, sm: 3 }} gap="cozy">
-                      {SIZE_FIELDS.map((field) => {
-                        const error = customError(value, sizes, field.key);
-                        return (
-                          <FormField
-                            key={field.key}
-                            id={`size-${field.key}`}
-                            label={field.label}
-                            hint={`${field.purpose} Maximum ${withUnit(field.key, max(field.key))}.`}
-                            error={error}
-                          >
-                            <Input
-                              id={`size-${field.key}`}
-                              type="number"
-                              inputMode="decimal"
-                              min={0}
-                              max={max(field.key)}
-                              step={field.key === 'cpu' ? 0.5 : 1}
-                              value={value.custom[field.key]}
-                              onChange={(e) =>
-                                onChange({
-                                  ...value,
-                                  custom: { ...value.custom, [field.key]: e.target.value },
-                                })
-                              }
-                              placeholder={String(
-                                Math.round(toAmount(field.key, sizes.default[field.key]) * 100) /
-                                  100,
-                              )}
-                              hasError={error !== undefined}
-                              endAdornment={UNIT[field.key]}
-                            />
-                          </FormField>
-                        );
-                      })}
-                    </Grid>
-                  </Stack>
-                )}
-              </OptionRow>
-            );
-          })}
-        </Stack>
-      </RadioGroup>
     </Stack>
   );
 }
