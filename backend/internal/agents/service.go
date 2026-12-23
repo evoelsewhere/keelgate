@@ -72,6 +72,8 @@ type CreateAgentTypeRequest struct {
 	ModelID         *string `json:"model_id"`
 	// ReasoningEffort is one of the effort levels, or empty for the model's default.
 	ReasoningEffort effort.Level `json:"reasoning_effort"`
+	// RunModelChoice is allowed or fixed. Empty is allowed.
+	RunModelChoice RunModelChoice `json:"run_model_choice"`
 	// Guardrails sets loop-guard thresholds; omitted fields take the defaults.
 	Guardrails *Guardrails `json:"guardrails"`
 	// Budget is applied to the agent's policy grant (nil = no budget).
@@ -92,6 +94,8 @@ type UpdateAgentTypeRequest struct {
 	ModelID         *string `json:"model_id"`
 	// ReasoningEffort replaces the agent's effort. nil = unchanged; empty is the model's default.
 	ReasoningEffort *effort.Level `json:"reasoning_effort"`
+	// RunModelChoice replaces the setting. nil = unchanged; empty is allowed.
+	RunModelChoice *RunModelChoice `json:"run_model_choice"`
 	// Guardrails replaces the loop-guard thresholds. nil = unchanged; an empty
 	// object restores every default.
 	Guardrails  *Guardrails `json:"guardrails"`
@@ -120,6 +124,11 @@ type StartRunRequest struct {
 	TenantID       string `json:"tenant_id"`
 	AgentTypeID    string `json:"agent_type_id"`
 	InitialMessage string `json:"initial_message"`
+	// ModelID and ReasoningEffort choose the model and effort of this run alone. Empty is the agent's. Only a person
+	// may set them, and only where the agent's run_model_choice allows it. A model without an effort runs on the
+	// model's default effort.
+	ModelID         string       `json:"model_id,omitempty"`
+	ReasoningEffort effort.Level `json:"reasoning_effort,omitempty"`
 	// CreatedBy is intentionally absent: the run creator is always derived from the
 	// verified platform token in ctx, never from the request body.
 

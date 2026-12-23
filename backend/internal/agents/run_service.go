@@ -245,26 +245,32 @@ func (s *RunService) authorizeStart(ctx context.Context, span trace.Span, req St
 
 // authorizeStartRun runs StartRun's authorization steps in order: may this
 // caller start this agent, may it also say a trigger is why, is the causal chain
-// valid, and may it record the sources and event.
-func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, req StartRunRequest, tenantID string) (*AgentType, *StartedByTrigger, runChain, []RunSource, error) {
+// valid, may it record the sources and event, and may it choose a model.
+func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, req StartRunRequest, tenantID string) (*AgentType, *StartedByTrigger, runChain, []RunSource, runModelRequest, error) {
+	var none runModelRequest
 	at, err := s.authorizeStart(ctx, span, req, tenantID)
 	if err != nil {
-		return nil, nil, runChain{}, nil, err
+		return nil, nil, runChain{}, nil, none, err
 	}
 	startedBy, err := s.authorizeAttribution(ctx, span, req)
 	if err != nil {
-		return nil, nil, runChain{}, nil, err
+		return nil, nil, runChain{}, nil, none, err
 	}
 	chain, err := requestChain(ctx, s.repo, startedBy, req.CausedBy, req.ChainDepth, "")
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanAuthorizeTriggerAttribution)
-		return nil, nil, runChain{}, nil, err
+		return nil, nil, runChain{}, nil, none, err
 	}
 	sources, err := authorizeRunRecord(ctx, span, req.Sources, req.Event)
 	if err != nil {
-		return nil, nil, runChain{}, nil, err
+		return nil, nil, runChain{}, nil, none, err
 	}
-	return at, startedBy, chain, sources, nil
+	chosen, err := s.authorizeRunModel(ctx, req, *at, startedBy)
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanAuthorizeRunModel)
+		return nil, nil, runChain{}, nil, none, err
+	}
+	return at, startedBy, chain, sources, chosen, nil
 }
 
 // StartRun writes a pending run and returns it. A RunScheduler starts it on a
@@ -291,9 +297,12 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	// Once the run row exists, a later failure fails it at once and revokes a
 	// delegation minted before the failure.
 	var createdRunID, mintedJTI string
+	var createdRun *Run
 	defer func() {
 		if retErr != nil {
 			s.cleanupFailedStart(ctx, createdRunID, mintedJTI)
+			// After the row is failed, so the grant no longer holds the run's model.
+			s.releaseRunModel(ctx, createdRun)
 		}
 	}()
 	req.TenantID = tenantID
@@ -304,7 +313,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		createdBy = claims.Subject
 	}
 
-	at, startedBy, chain, sources, err := s.authorizeStartRun(ctx, span, req, tenantID)
+	at, startedBy, chain, sources, chosen, err := s.authorizeStartRun(ctx, span, req, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -337,6 +346,11 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		TriggerIDs:     chain.triggers,
 		LinkRunID:      linkRunID,
 		References:     req.References,
+
+		ModelID:         chosen.model,
+		ReasoningEffort: chosen.effort,
+		ModelChosen:     chosen.choice != "",
+		modelChoice:     chosen.choice,
 	}
 	run.TraceID = observability.SampledTraceID(run.TraceParent)
 	span.SetAttributes(observability.RunIDKey.String(run.ID), observability.AgentSlugKey.String(at.Slug))
@@ -357,7 +371,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	if !inserted {
 		return s.existingRunForDelivery(ctx, span, startedBy)
 	}
-	createdRunID = run.ID
+	createdRunID, createdRun = run.ID, &run
 
 	// Mint the run's delegation from the CALLER's own bearer token (ADR Leg 1):
 	// identity never mints delegated authority the caller does not hold, and the
@@ -371,6 +385,12 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		}
 		mintedJTI = jti
 		run.DelegationJTI = &jti
+	}
+
+	// Before the run is queued, so no instance takes it while the agent cannot call its model.
+	if err := s.grantRunModel(ctx, &run); err != nil {
+		observability.RecordFailure(span, err, errSpanGrantRunModel)
+		return nil, err
 	}
 
 	// Recorded before the run is queued, so it is the run's first event. The
@@ -651,6 +671,7 @@ func (s *RunService) TerminateRun(ctx context.Context, id string) error {
 	}
 	// Termination ends the delegation and the sandbox whatever state the run was in.
 	s.revokeRunDelegation(ctx, terminated)
+	s.releaseRunModel(ctx, terminated)
 	s.deprovisionSandbox(ctx, terminated)
 	return nil
 }
@@ -716,6 +737,7 @@ func (s *RunService) Transition(ctx context.Context, runID string, from, to RunS
 		// The delegation ends with the run (delegated-agent-identity ADR,
 		// Decision 3): tombstone the issuance so no access survives terminal state.
 		s.revokeRunDelegation(ctx, run)
+		s.releaseRunModel(ctx, run)
 		s.deprovisionSandbox(ctx, run)
 	}
 	return nil
@@ -1670,6 +1692,7 @@ func (s *RunService) settleReaped(ctx context.Context, what string, reaped []Run
 		}
 		s.publishReapedState(ctx, run.ID, run.State)
 		s.revokeRunDelegation(ctx, &run)
+		s.releaseRunModel(ctx, &run)
 		s.deprovisionSandbox(ctx, &run)
 	}
 }

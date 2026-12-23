@@ -498,6 +498,17 @@ func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 			apiErr := api.InternalError(api.ErrCodeInternalError,
 				"this agent uses the delegated identity model and no delegation could be minted; the run was not started", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		case errors.Is(err, ErrRunModelFixed), errors.Is(err, ErrRunModelInvalid), errors.Is(err, ErrInvalidReasoningEffort):
+			apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		// The message names the scope a person lacks.
+		case errors.Is(err, ErrRunChoiceRefused), errors.Is(err, ErrRunModelNotHeld):
+			apiErr := api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		case errors.Is(err, ErrRunModelGrant):
+			apiErr := api.InternalError(api.ErrCodeInternalError,
+				"the agent's access to the chosen model could not be written; the run was not started", nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 		case errors.Is(err, ErrForbidden):
 			// A refused start is the caller's answer, not a server fault. It
 			// also has to arrive as 403 for the caller to tell it apart from a
@@ -1305,7 +1316,7 @@ type sandboxEnvironmentRequest struct {
 
 // invalidAgentTypeField reports an agent-type write the request itself got wrong. The handler answers it with a 400.
 func invalidAgentTypeField(err error) bool {
-	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrUnknownBundle, ErrTooManyBundles} {
+	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrInvalidRunModelChoice, ErrUnknownBundle, ErrTooManyBundles} {
 		if errors.Is(err, target) {
 			return true
 		}

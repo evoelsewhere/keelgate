@@ -256,6 +256,8 @@ type AgentType struct {
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	ModelID     *string   `json:"model_id,omitempty"`
+	// RunModelChoice says whether people may choose the model and effort of one run.
+	RunModelChoice RunModelChoice `json:"run_model_choice"`
 	// ReasoningEffort is how much the model thinks. Empty is the model's default.
 	ReasoningEffort effort.Level `json:"reasoning_effort,omitempty"`
 	// Budget mirrors the budget on the agent's policy grant. Transient: never
@@ -647,8 +649,15 @@ type Run struct {
 	// AgentConfig is the sha256 hex digest of the agent's effective config when the run started
 	// (docs/adr/2026-11-19-graders.md). Nil for a run that never reached a session attempt.
 	AgentConfig *string `json:"agent_config"`
+	// ModelID is the model the run started with: the one its starter chose, else the agent's, recorded when the run
+	// is placed.
+	ModelID string `json:"model_id,omitempty"`
 	// ReasoningEffort is the effort the run started with. Empty is the model's default.
 	ReasoningEffort effort.Level `json:"reasoning_effort,omitempty"`
+	// ModelChosen reports that the starter chose the model or the effort of this run.
+	ModelChosen bool `json:"model_chosen"`
+	// modelChoice is which of the two was chosen.
+	modelChoice runChoice
 	// Skills are the bundles and skills the run started with, each skill with its
 	// commit or why it was not delivered, without file content. Nil before the
 	// run's session is created (docs/adr/2026-11-26-skill-bundles.md, Decision 8).

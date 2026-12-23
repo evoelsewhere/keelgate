@@ -347,6 +347,7 @@ func (m *mockRepository) CreateRun(_ context.Context, r Run) (bool, error, error
 		cp.CreatedAt = time.Now()
 	}
 	m.runs[r.ID] = &cp
+	m.setRunModelLocked(r.ID, cp.ModelID)
 	return true, m.linkErr, nil
 }
 
@@ -623,7 +624,7 @@ func (m *mockRepository) InitRunAgentConfig(_ context.Context, runID, digest, mo
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r, ok := m.runs[runID]; ok && r.AgentConfig == nil {
-		r.AgentConfig = &digest
+		r.AgentConfig, r.ReasoningEffort = &digest, reasoning
 	}
 	if m.runModels[runID] == "" {
 		m.setRunModelLocked(runID, model)
@@ -632,9 +633,11 @@ func (m *mockRepository) InitRunAgentConfig(_ context.Context, runID, digest, mo
 }
 
 func (m *mockRepository) setRunModelLocked(runID, model string) {
-	if _, ok := m.runs[runID]; !ok || model == "" {
+	r, ok := m.runs[runID]
+	if !ok || model == "" {
 		return
 	}
+	r.ModelID = model
 	if m.runModels == nil {
 		m.runModels = map[string]string{}
 	}

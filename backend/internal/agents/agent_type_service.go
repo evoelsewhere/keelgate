@@ -255,6 +255,11 @@ func (s *AgentTypeService) validateAgentTypeUpdate(ctx context.Context, at *Agen
 			return err
 		}
 	}
+	if req.RunModelChoice != nil {
+		if err := validateRunModelChoice(*req.RunModelChoice); err != nil {
+			return err
+		}
+	}
 	if req.Connectivity != nil {
 		if vErr := req.Connectivity.Validate(); vErr != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidConnectivity, vErr)
@@ -290,6 +295,15 @@ func validateReasoningEffort(e effort.Level) error {
 		return nil
 	}
 	return fmt.Errorf("%w %q: supported values are %v", ErrInvalidReasoningEffort, e, effort.Levels())
+}
+
+// validateRunModelChoice accepts allowed, fixed and empty, which is allowed.
+func validateRunModelChoice(c RunModelChoice) error {
+	switch c {
+	case "", RunModelAllowed, RunModelFixed:
+		return nil
+	}
+	return fmt.Errorf("%w %q: supported values are %s and %s", ErrInvalidRunModelChoice, c, RunModelAllowed, RunModelFixed)
 }
 
 // validateFramework rejects a framework that is not a supported harness. The
@@ -360,6 +374,9 @@ func (s *AgentTypeService) validateAgentTypeCreate(ctx context.Context, req Crea
 		return out, ErrInvalidIdleTimeout
 	}
 	if err := validateReasoningEffort(req.ReasoningEffort); err != nil {
+		return out, err
+	}
+	if err := validateRunModelChoice(req.RunModelChoice); err != nil {
 		return out, err
 	}
 
@@ -495,6 +512,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 		IdleTimeoutSecs:   req.IdleTimeoutSecs,
 		ModelID:           req.ModelID,
 		ReasoningEffort:   req.ReasoningEffort,
+		RunModelChoice:    req.RunModelChoice.OrDefault(),
 		Budget:            req.Budget,
 		State:             AgentTypeStateProvisioning,
 		CreatedBy:         creatorSubject(ctx),
@@ -965,6 +983,9 @@ func applyAgentTypeUpdates(at *AgentType, req UpdateAgentTypeRequest) {
 	}
 	if req.ReasoningEffort != nil {
 		at.ReasoningEffort = *req.ReasoningEffort
+	}
+	if req.RunModelChoice != nil {
+		at.RunModelChoice = req.RunModelChoice.OrDefault()
 	}
 	if req.GrantScopes != nil {
 		at.GrantScopes = req.GrantScopes
