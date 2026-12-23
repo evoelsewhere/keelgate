@@ -193,7 +193,7 @@ func TestSuggestionRepositories(t *testing.T) {
 	eval := &onlyRepository{name: "web"}
 	s := testSuggestions(t, &fakeGitHub{}, gateway, eval)
 	got, err := s.Repositories(personContext(), "t-1", "github-acme")
-	if err != nil || !slices.Equal(got, []string{"web"}) {
+	if err != nil || !slices.Equal(got, []string{"acme/web"}) {
 		t.Errorf("%v %v", got, err)
 	}
 	for _, connection := range []string{"github-other", ""} {

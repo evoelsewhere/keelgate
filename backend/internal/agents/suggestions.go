@@ -218,31 +218,32 @@ func repositoryError(err error) error {
 	return err
 }
 
-// readable returns the claims of the caller and the repositories of the tenant's connection whose metadata the caller
-// may read, as the egress gateway lists them. why says why there are none to be had.
-func (s *SuggestionService) readable(ctx context.Context, tenantID, connection, owner string) (names []string, why string, err error) {
+// readable returns the account of the tenant's connection and its repositories whose metadata the caller may read, as
+// the egress gateway lists them. why says why there are none to be had. A given owner must be the connection's.
+func (s *SuggestionService) readable(ctx context.Context, tenantID, connection, owner string) (account string, names []string, why string, err error) {
 	bearer := callerBearerFromContext(ctx)
 	if s.src.Lister == nil || s.src.Minter == nil || s.src.Connections == nil || claimsFromContext(ctx) == nil || bearer == "" {
-		return nil, "no egress gateway or no caller", nil
+		return "", nil, "no egress gateway or no caller", nil
 	}
 	conns, err := (&repositorySource{connections: s.src.Connections}).gitConnections(ctx, tenantID)
 	if err != nil {
-		return nil, "", err
+		return "", nil, "", err
 	}
-	if !slices.ContainsFunc(conns, func(c gitConnection) bool {
+	i := slices.IndexFunc(conns, func(c gitConnection) bool {
 		return c.name == connection && c.provider == github.Provider && c.host == publicHost &&
 			(owner == "" || c.owner == strings.ToLower(owner))
-	}) {
-		return nil, "no GitHub connection of this owner", nil
+	})
+	if i < 0 {
+		return "", nil, "no GitHub connection of this owner", nil
 	}
 	names, err = s.src.Lister.ListConnectionResources(ctx, bearer, connection)
 	if errors.Is(err, egressgateway.ErrResourcesRefused) {
-		return nil, "the caller holds no read scope of the connection", nil
+		return "", nil, "the caller holds no read scope of the connection", nil
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("list the repositories of the connection: %w", err)
+		return "", nil, "", fmt.Errorf("list the repositories of the connection: %w", err)
 	}
-	return names, "", nil
+	return conns[i].owner, names, "", nil
 }
 
 // mayReadContents checks the caller's scope for the contents of one repository of the connection.
@@ -258,9 +259,9 @@ func (s *SuggestionService) mayReadContents(ctx context.Context, connection, rep
 	return decision.Allow, nil
 }
 
-// Repositories are the names of the repositories the caller may read through the tenant's connection.
+// Repositories are the repositories, as owner/name, the caller may read through the tenant's connection.
 func (s *SuggestionService) Repositories(ctx context.Context, tenantID, connection string) ([]string, error) {
-	names, why, err := s.readable(ctx, tenantID, connection, "")
+	owner, names, why, err := s.readable(ctx, tenantID, connection, "")
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +275,7 @@ func (s *SuggestionService) Repositories(ctx context.Context, tenantID, connecti
 			return nil, err
 		}
 		if ok {
-			out = append(out, name)
+			out = append(out, owner+"/"+name)
 		}
 	}
 	return out, nil
@@ -288,7 +289,7 @@ func (s *SuggestionService) connectionToken(ctx context.Context, tenantID, conne
 			logging.Field{Key: "connection", Value: connection}, logging.Field{Key: "reason", Value: why})
 		return "", errRepositoryForbidden
 	}
-	names, why, err := s.readable(ctx, tenantID, connection, owner)
+	_, names, why, err := s.readable(ctx, tenantID, connection, owner)
 	if err != nil {
 		return "", err
 	}
