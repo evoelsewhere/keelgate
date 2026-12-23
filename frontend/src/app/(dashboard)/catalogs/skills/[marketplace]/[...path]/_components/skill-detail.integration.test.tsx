@@ -4,6 +4,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { ALL_TEST_SCOPES, renderWithProviders, server } from '@keelgate/test-utils';
+import { setViewportWidth, VIEWPORT } from '@keelgate/test-utils/viewport';
 import type { UpdateBundleRequest } from '@keelgate/shared/api';
 import { BUNDLE_FIXTURES, bundleSkills } from '../../../../_components/bundle-story-fixtures';
 import { MARKETPLACE_FIXTURES, pdfSkill } from '../../../../_components/skills-story-fixtures';
@@ -11,12 +12,16 @@ import { BUNDLES_WRITE_SCOPE } from '../../../../_types';
 import { SkillDetail } from './skill-detail';
 
 const push = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push, refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 const WRITER = [...ALL_TEST_SCOPES, BUNDLES_WRITE_SCOPE];
 
 // jsdom has no ResizeObserver or scrollIntoView, which cmdk calls on the highlight.
 beforeEach(() => {
+  setViewportWidth(VIEWPORT.desktop);
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal(
     'ResizeObserver',
@@ -27,7 +32,10 @@ beforeEach(() => {
     },
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 // Opening a file renders Markdown and code, which takes longer than 5 s on a busy machine.
 vi.setConfig({ testTimeout: 15_000 });
@@ -46,20 +54,18 @@ function renderDetail(scopes = WRITER) {
 
 async function openLicense() {
   renderDetail();
-  await userEvent.click(screen.getByRole('tab', { name: /Files/ }));
-  await userEvent.click(screen.getAllByRole('button', { name: /LICENSE\.txt/ })[0]);
+  await userEvent.click(screen.getByRole('treeitem', { name: /LICENSE\.txt/ }));
 }
 
 describe('SkillDetail', () => {
-  it('renders SKILL.md without its frontmatter and title, and Raw shows the whole file', async () => {
+  it('draws SKILL.md without its frontmatter, and Source shows the whole file', async () => {
     renderDetail();
 
-    expect(screen.getAllByText('PDF Processing Guide')).toHaveLength(1);
     expect(screen.queryByText(/^name: pdf/)).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Overview' })).toBeVisible();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Raw' }));
-    expect(screen.getByText(/^--- name: pdf/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Source' }));
+    expect(screen.getByRole('region', { name: 'File source' })).toHaveTextContent('name: pdf');
   });
 
   it('shows the version and tags, and links View source to the folder at the commit', () => {
@@ -90,10 +96,12 @@ describe('SkillDetail', () => {
     await openLicense();
     expect(screen.getByRole('status', { name: 'Loading the file' })).toBeVisible();
     release();
-    expect(await screen.findByText('All rights reserved.')).toBeVisible();
+    expect(await screen.findByRole('region', { name: 'File source' })).toHaveTextContent(
+      'All rights reserved.',
+    );
 
-    await userEvent.click(screen.getByRole('button', { name: 'SKILL.md' }));
-    await userEvent.click(screen.getAllByRole('button', { name: /LICENSE\.txt/ })[0]);
+    await userEvent.click(screen.getByRole('treeitem', { name: /SKILL\.md/ }));
+    await userEvent.click(screen.getByRole('treeitem', { name: /LICENSE\.txt/ }));
     expect(requests).toEqual([
       { marketplace: 'anthropic-skills', path: 'skills/pdf', file: 'LICENSE.txt' },
     ]);
@@ -117,7 +125,9 @@ describe('SkillDetail', () => {
 
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('All rights reserved.')).toBeVisible();
+    expect(await screen.findByRole('region', { name: 'File source' })).toHaveTextContent(
+      'All rights reserved.',
+    );
   });
 
   it('adds the skill to the favourites', async () => {

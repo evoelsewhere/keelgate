@@ -17,10 +17,13 @@ import type {
   RunPlugin,
   RunSkills,
   Skill,
+  SkillDraft,
+  SkillDraftPlugin,
   SkillFile,
   SkillFileEntry,
   SkillFileType,
 } from '@keelgate/shared/api';
+import { draftSkill, marketplaceDraft } from './source-story-fixtures';
 
 const COMMIT = '3f2a9c1e0b7d4f5a6c8e9d0f1a2b3c4d5e6f7a8b';
 const AT = '2026-12-20T09:30:00Z';
@@ -674,3 +677,108 @@ export const RUN_SKILLS: RunSkills = {
   skills: [],
   plugins: [RUN_PLUGIN, runPlugin(OPTIONS_PLUGIN), REPOSITORY_PLUGIN],
 };
+
+const unaccepted = (part: PluginDetailComponent): PluginDetailComponent =>
+  part.acceptance
+    ? { ...part, acceptance: { digest: part.acceptance.digest, accepted: false } }
+    : part;
+
+/** CLAUDE_PLUGIN as a preview reads it before the first import. */
+export const DRAFT_PLUGIN: SkillDraftPlugin = {
+  name: CLAUDE_PLUGIN.name,
+  title: CLAUDE_PLUGIN.title,
+  description: CLAUDE_PLUGIN.description,
+  version: CLAUDE_PLUGIN.version,
+  plugin: true,
+  repository: CLAUDE_PLUGIN.repository,
+  commit: COMMIT,
+  read: true,
+  leftOut: [],
+  warnings: CLAUDE_PLUGIN.warnings ?? [],
+  readme: 'README.md',
+  network: CLAUDE_PLUGIN.network,
+  files: CLAUDE_PLUGIN.files,
+  omitted: [{ path: 'assets/demo.mov', reason: 'The file is over 4 MiB.' }],
+  options: OPTIONS_PLUGIN.options,
+  components: CLAUDE_PLUGIN.components.map(unaccepted),
+  skills: ['review', 'summarise'].map((name) =>
+    draftSkill({
+      path: `plugins/code-review/skills/${name}`,
+      name,
+      title: name === 'review' ? 'Review' : 'Summarise',
+      folder: `skills/${name}`,
+    }),
+  ),
+};
+
+export const pluginDraft = (): SkillDraft =>
+  marketplaceDraft({
+    id: 'draft-plugin',
+    plugins: [DRAFT_PLUGIN, marketplaceDraft().plugins[2]!, marketplaceDraft().plugins[3]!],
+  });
+
+/** A newer version of CLAUDE_PLUGIN: a changed command and hook script, a new server address. */
+export const UPDATED_PLUGIN: SkillDraftPlugin = {
+  ...DRAFT_PLUGIN,
+  version: '1.3.0',
+  status: 'changed',
+  warnings: [],
+  omitted: [],
+  components: DRAFT_PLUGIN.components!.filter((c) => c.id !== 'rule:typescript').map((c) =>
+    c.id === 'mcp_server:tracker'
+      ? { ...c, server: { ...c.server!, url: 'https://mcp.tracker.example.com/v2' } }
+      : c,
+  ),
+  changes: [
+    {
+      path: 'commands/review-pr.md',
+      status: 'changed',
+      before: 'Review pull request $ARGUMENTS.\n',
+      after: 'Review pull request $ARGUMENTS.\nSay what you did not check.\n',
+    },
+    {
+      path: 'hooks/guard.sh',
+      status: 'changed',
+      before: '#!/bin/sh\nexit 0\n',
+      after: '#!/bin/sh\nexit 0\n',
+      modeChanged: true,
+    },
+    { path: 'assets/logo.png', status: 'changed', binary: true },
+    { path: 'rules/typescript.md', status: 'removed', before: 'Use strict types.\n' },
+  ],
+  skills: [
+    draftSkill({
+      path: 'plugins/code-review/skills/review',
+      name: 'review',
+      title: 'Review',
+      status: 'changed',
+      changes: [
+        {
+          path: 'SKILL.md',
+          status: 'changed',
+          before: '# Review\n',
+          after: '# Review\n\nRead the diff.\n',
+        },
+      ],
+    }),
+    draftSkill({
+      path: 'plugins/code-review/skills/summarise',
+      name: 'summarise',
+      title: 'Summarise',
+      status: 'unchanged',
+    }),
+  ],
+};
+
+export const pluginUpdateDraft = (): SkillDraft => ({
+  ...marketplaceDraft(),
+  id: 'draft-plugin-update',
+  update: true,
+  source: {
+    ...marketplaceDraft().source,
+    slug: 'official',
+    name: 'claude-plugins-official',
+    exists: true,
+  },
+  plugins: [UPDATED_PLUGIN],
+});

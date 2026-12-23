@@ -38,6 +38,8 @@ export interface HeaderRowsProps {
   secretValue?: boolean;
   /** Shown in an empty value input, for a stored value that stays. */
   valuePlaceholder?: (row: HeaderRow) => string | undefined;
+  /** What a row's value is, when it has a name of its own, such as a plugin option's title. */
+  valueLabel?: (row: HeaderRow) => string | undefined;
 }
 
 export function HeaderRows({
@@ -49,6 +51,7 @@ export function HeaderRows({
   withValue = false,
   secretValue = false,
   valuePlaceholder,
+  valueLabel,
 }: HeaderRowsProps) {
   const addRef = useRef<HTMLButtonElement>(null);
   const set = (key: number, patch: Partial<HeaderRow>) =>
@@ -95,8 +98,8 @@ export function HeaderRows({
                     type={secretValue ? 'password' : 'text'}
                     autoComplete="off"
                     spellCheck={false}
-                    aria-label={`${nth} value`}
-                    placeholder={valuePlaceholder?.(row) ?? 'Value'}
+                    aria-label={valueLabel?.(row) ?? `${nth} value`}
+                    placeholder={valuePlaceholder?.(row) ?? valueLabel?.(row) ?? 'Value'}
                     value={row.value}
                     onChange={(e) => set(row.key, { value: e.target.value })}
                   />

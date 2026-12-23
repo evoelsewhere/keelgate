@@ -22,6 +22,7 @@ import { ConnectionsPage } from '../../connections/_components/connections-page'
 import type { ConnectionRow } from '../../connections/_types';
 import { McpServersPage } from '../../mcp-gateway/_components/mcp-servers-page';
 import type { McpServerRow } from '../../mcp-gateway/_types';
+import { ServerFormFromPlugin } from '../../mcp-gateway/_components/server-form-from-plugin';
 import { IntegrationsPage } from './integrations-page';
 
 const TABS: Record<IntegrationsTab, { label: string; scope?: string }> = {
@@ -80,13 +81,20 @@ function McpServersTab({
   integrations: ReadonlyMap<string, IntegrationSummary>;
 }) {
   const { servers, error, apiAuthoring } = use(data);
+  // Set by a plugin's "Connect".
+  const add = useSearchParams().get('add');
   return (
-    <McpServersPage
-      servers={servers}
-      error={error}
-      apiAuthoring={apiAuthoring}
-      integrations={integrations}
-    />
+    <>
+      <McpServersPage
+        servers={servers}
+        error={error}
+        apiAuthoring={apiAuthoring}
+        integrations={integrations}
+      />
+      {add && !error && (
+        <ServerFormFromPlugin key={add} add={add} servers={servers} apiAuthoring={apiAuthoring} />
+      )}
+    </>
   );
 }
 

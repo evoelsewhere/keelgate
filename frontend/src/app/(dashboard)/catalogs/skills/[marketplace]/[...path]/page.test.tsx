@@ -14,7 +14,10 @@ vi.mock('../../../_services/skills-server', () => ({
   loadBundles: vi.fn().mockResolvedValue({ ok: true, data: [] }),
   loadSource: vi.fn().mockResolvedValue({ ok: false, status: 404, message: '' }),
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 async function renderPage() {
   renderWithProviders(

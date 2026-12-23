@@ -5,8 +5,10 @@
  * and which copy of it this is.
  */
 
+import Link from 'next/link';
 import { Anchor, Card, CardContent, CardHeader, FactList, Stack, Text } from '@keelgate/hades';
 import { TimeAgo } from '@keelgate/components';
+import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { Marketplace, Skill } from '@keelgate/shared/api';
 import { SHORT_COMMIT, folderUrl, refLabel } from './skill-header';
 
@@ -67,6 +69,22 @@ export function SkillDetailsCard({
               ),
               mono: true,
             },
+            ...(skill.plugins?.length
+              ? [
+                  {
+                    label: skill.plugins.length > 1 ? 'Plugins' : 'Plugin',
+                    value: (
+                      <Stack gap="tight">
+                        {skill.plugins.map(({ source, name }) => (
+                          <Anchor key={`${source}/${name}`} asChild>
+                            <Link href={APP_ROUTES.catalogs.plugin(source, name)}>{name}</Link>
+                          </Anchor>
+                        ))}
+                      </Stack>
+                    ),
+                  },
+                ]
+              : []),
             ...(skill.tags.length ? [{ label: 'Tags', value: skill.tags.join(', ') }] : []),
             ...(marketplace?.syncedAt
               ? [{ label: 'Synced', value: <TimeAgo at={marketplace.syncedAt} /> }]

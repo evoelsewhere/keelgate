@@ -1,7 +1,7 @@
 'use client';
 
-/** @tier 3 — skills-scoped. The bundle wizard in the Agent Builder's chrome: Details, Skills, then Review. It creates
- * a bundle, or edits one with every step open. */
+/** @tier 3 — catalogs-scoped. The bundle wizard in the Agent Builder's chrome: Details, Skills and plugins, then
+ * Review. It creates a bundle, or edits one with every step open. */
 
 import { useCallback, useState } from 'react';
 import {
@@ -13,10 +13,17 @@ import {
   Grid,
   Input,
   SectionHeading,
+  Separator,
   Textarea,
   Wizard,
 } from '@keelgate/hades';
-import type { BundleSkill, Marketplace, SkillBundle, SkillSummary } from '@keelgate/shared/api';
+import type {
+  BundlePlugin,
+  BundleSkill,
+  Marketplace,
+  SkillBundle,
+  SkillSummary,
+} from '@keelgate/shared/api';
 import { useSaveBundle } from '../_hooks/use-save-bundle';
 import {
   MAX_BUNDLE_SLUG,
@@ -26,6 +33,8 @@ import {
   slugText,
   toBundleSkill,
 } from '../_types';
+import { MAX_BUNDLE_PLUGINS, pluginKey, pluginsOf } from './bundle-items';
+import { BundlePluginLines } from './bundle-plugin-row';
 import { BundleSkillLines } from './bundle-skill-row';
 import { SkillPicker } from './skill-picker';
 
@@ -40,6 +49,8 @@ interface Props {
   editing?: SkillBundle;
   /** The skills a new bundle starts with. */
   initialSkills?: BundleSkill[];
+  /** The plugins a new bundle starts with. */
+  initialPlugins?: BundlePlugin[];
   onClose: () => void;
   onSaved: (bundle: SkillBundle) => void;
 }
@@ -48,12 +59,13 @@ export function BundleWizard({
   marketplaces,
   editing,
   initialSkills = [],
+  initialPlugins = [],
   onClose,
   onSaved,
 }: Props) {
   const steps = [
     { id: 'details', title: 'Details' },
-    { id: 'skills', title: 'Skills' },
+    { id: 'skills', title: 'Skills and plugins' },
     editing ? { id: 'review', title: 'Review & save' } : { id: 'review', title: 'Review & create' },
   ];
   const last = steps.length - 1;
@@ -62,6 +74,7 @@ export function BundleWizard({
   const [name, setName] = useState(editing?.name ?? '');
   const [description, setDescription] = useState(editing?.description ?? '');
   const [skills, setSkills] = useState(editing?.skills ?? initialSkills);
+  const [plugins, setPlugins] = useState(editing ? pluginsOf(editing) : initialPlugins);
   // The slug follows the name until the user types their own.
   const [ownSlug, setOwnSlug] = useState<string | null>(null);
   const slug = editing?.slug ?? ownSlug ?? slugFromName(name);
@@ -87,11 +100,13 @@ export function BundleWizard({
       ? 'The slug takes lowercase letters, digits and hyphens, and starts and ends with a letter or digit.'
       : undefined;
   const skillsHint =
-    skills.length === 0
-      ? 'Add at least one skill.'
+    skills.length === 0 && plugins.length === 0
+      ? 'Add at least one skill or plugin.'
       : skills.length > MAX_SKILLS
         ? `A bundle holds at most ${MAX_SKILLS} skills.`
-        : undefined;
+        : plugins.length > MAX_BUNDLE_PLUGINS
+          ? `A bundle holds at most ${MAX_BUNDLE_PLUGINS} plugins.`
+          : undefined;
   // Review shows the first step's problem, since edit mode reaches it directly, or the save's failure.
   const blocked = step === 0 ? detailsHint : step === 1 ? skillsHint : (detailsHint ?? skillsHint);
   const hint = blocked ?? error ?? undefined;
@@ -101,7 +116,7 @@ export function BundleWizard({
     setMaxVisited((v) => Math.max(v, i));
   };
   const submit = async () => {
-    const saved = await save({ slug, name, description, skills }, editing);
+    const saved = await save({ slug, name, description, skills, plugins }, editing);
     if (saved) onSaved(saved);
   };
 
@@ -173,9 +188,14 @@ export function BundleWizard({
           </SectionHeading>
         )}
         {step === 1 && (
-          <SectionHeading title="Skills">
+          <SectionHeading title="Skills and plugins">
             <SkillPicker
               marketplaces={marketplaces}
+              chosenPlugins={plugins}
+              onAddPlugin={(p) => setPlugins((prev) => [...prev, p])}
+              onRemovePlugin={(p) =>
+                setPlugins((prev) => prev.filter((x) => pluginKey(x) !== pluginKey(p)))
+              }
               chosen={skills}
               onAdd={add}
               onRemove={(s) => setSkills(skills.filter((x) => skillKey(x) !== skillKey(s)))}
@@ -202,7 +222,7 @@ export function BundleWizard({
                   compact
                   divider
                   leadingIcon="scroll-text"
-                  title="Skills"
+                  title="Skills and plugins"
                   action={
                     <Button variant="ghost" size="xs" onClick={() => setStep(1)}>
                       Edit
@@ -210,6 +230,8 @@ export function BundleWizard({
                   }
                 />
                 <CardContent flush>
+                  <BundlePluginLines plugins={plugins} />
+                  {plugins.length > 0 && skills.length > 0 && <Separator />}
                   <BundleSkillLines skills={skills} />
                 </CardContent>
               </Card>

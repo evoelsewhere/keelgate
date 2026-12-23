@@ -272,6 +272,13 @@ export async function deleteUploadedSkill(accessToken: string, name: string): Pr
   });
 }
 
+/** DELETE /skill-sources/uploads/plugins/{name} */
+export async function deleteUploadedPlugin(accessToken: string, name: string): Promise<void> {
+  return request<void>(`/skill-sources/uploads/plugins/${segment(name)}`, accessToken, {
+    method: 'DELETE',
+  });
+}
+
 /** POST /skill-sources/{slug}/check */
 export async function checkSkillSource(
   accessToken: string,

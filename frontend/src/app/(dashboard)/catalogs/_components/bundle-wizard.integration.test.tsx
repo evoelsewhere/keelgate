@@ -8,6 +8,7 @@ import type { CreateBundleRequest } from '@keelgate/shared/api';
 import { toBrowse } from '../_types';
 import { BUNDLE_FIXTURES, bundleSkills } from './bundle-story-fixtures';
 import { BundleWizard } from './bundle-wizard';
+import { PLUGIN_SUMMARIES } from './plugin-story-fixtures';
 import { MARKETPLACE_FIXTURES, skillsPage } from './skills-story-fixtures';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -30,6 +31,7 @@ const next = () => userEvent.click(screen.getByRole('button', { name: /Continue/
 beforeEach(() => {
   onSaved.mockReset();
   server.use(
+    http.get('/api/skills/plugins', () => HttpResponse.json({ data: [] })),
     http.get('/api/skills', ({ request }) =>
       HttpResponse.json({
         data: skillsPage(toBrowse(Object.fromEntries(new URL(request.url).searchParams))),
@@ -55,6 +57,32 @@ describe('BundleWizard', () => {
     await userEvent.type(screen.getByLabelText('Slug'), 'v2');
     await userEvent.type(screen.getByPlaceholderText('Report writing'), '!');
     expect(screen.getByLabelText('Slug')).toHaveValue('reports-v2');
+  });
+
+  it('takes a plugin whole, and needs no skill beside it', async () => {
+    let sent: CreateBundleRequest | undefined;
+    server.use(
+      http.get('/api/skills/plugins', () => HttpResponse.json({ data: PLUGIN_SUMMARIES })),
+      http.post('/api/skills/bundles', async ({ request }) => {
+        sent = (await request.json()) as CreateBundleRequest;
+        return HttpResponse.json({ data: BUNDLE_FIXTURES[0] }, { status: 201 });
+      }),
+    );
+    renderWizard();
+
+    await userEvent.type(screen.getByPlaceholderText('Report writing'), 'Reviews');
+    await next();
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Code Review' }));
+    await next();
+    await userEvent.click(screen.getByRole('button', { name: /Create bundle/ }));
+
+    expect(sent).toEqual({
+      slug: 'reviews',
+      name: 'Reviews',
+      description: '',
+      skills: [],
+      plugins: [{ source: 'official', name: 'code-review' }],
+    });
   });
 
   it('creates the bundle with the picked skills and hands it back', async () => {

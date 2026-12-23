@@ -2020,6 +2020,8 @@ export interface PluginServerPart {
 
 /** One part of a plugin. Only the object of its kind is present. */
 export interface PluginComponent {
+  /** The author's file, where `file` was made from it, such as a Codex agent kept in TOML. */
+  sourceFile?: string;
   /** `<kind>:<name>`, unique in a plugin. */
   id: string;
   kind: PluginComponentKind;
@@ -2748,6 +2750,8 @@ export interface SkillSourceBundle {
   plugin?: string;
   edited: boolean;
   skills: string[];
+  /** The plugins of the source that the bundle holds whole. */
+  plugins?: string[];
 }
 
 export interface SkillSourceDetail extends SkillSourceSummary {
@@ -2900,4 +2904,8 @@ export interface CheckSkillSourceResponse {
 /** GET and PUT /api/v1/agent-defaults. */
 export interface AgentDefaults {
   repository_content: boolean;
+  /** Who saved them last; absent for the built-in ones. */
+  updated_by?: string;
+  updated_by_name?: string;
+  updated_at?: string;
 }

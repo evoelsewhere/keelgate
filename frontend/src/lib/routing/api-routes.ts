@@ -631,6 +631,8 @@ export const ApiRoute = {
     /** DELETE removes one uploaded skill. */
     uploadedSkill: (name: string): `${typeof API_BASE}/skills/uploads/skills/${string}` =>
       `${API_BASE}/skills/uploads/skills/${encodeURIComponent(name)}`,
+    uploadedPlugin: (name: string): `${typeof API_BASE}/skills/uploads/plugins/${string}` =>
+      `${API_BASE}/skills/uploads/plugins/${encodeURIComponent(name)}`,
   },
   /** The plugins of the tenant's sources. */
   skillPlugins: {

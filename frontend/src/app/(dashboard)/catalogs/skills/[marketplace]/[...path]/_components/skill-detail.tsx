@@ -1,64 +1,33 @@
 'use client';
 
-/** @tier 3 — skills/[marketplace]/[...path]-scoped. The skill page: the header, what the skill is for and who gets
- * it, then its tabs, with a column of cards beside SKILL.md. */
+/**
+ * @tier 3 — skills/[marketplace]/[...path]-scoped. The skill page: the header, what the skill is for
+ * and who gets it, then its files with what SKILL.md sets and names, and its usage.
+ */
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  Alert,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CodeBlock,
-  CopyButton,
-  Icon,
-  SegmentedControl,
-  Show,
-  Skeleton,
-  Stack,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-  Text,
-} from '@keelgate/hades';
-import {
-  ClampedMarkdownCard,
-  InstructionsMarkdown,
-  RawMarkdown,
-  useIsWide,
-} from '@keelgate/components';
+import { Alert, Stack, Tabs, TabsContent, TabsList, TabsTrigger, Text } from '@keelgate/hades';
+import { useMinWidth } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { BundleSkill, Marketplace, Skill } from '@keelgate/shared/api';
+import type { BundleSkill, Marketplace, Skill, SkillReference } from '@keelgate/shared/api';
 import { useHasScope } from '../../../../../_components/permissions-provider';
 import { BundleWizard } from '../../../../_components/bundle-wizard';
-import { LoadErrorAlert } from '../../../../_components/load-error-alert';
-import { formatBytes, plural } from '../../../../_components/skill-format';
-import { SKILL_MD, useSkillFiles } from '../../../../_hooks/use-skill-files';
-import { BUNDLES_WRITE_SCOPE, type BundleRow, type SkillsLoadError } from '../../../../_types';
-import { skillUsage } from '../../../../_services/skills-api';
+import { FileBrowser, useSelectedFile } from '../../../../_components/file-browser/file-browser';
+import { plural } from '../../../../_components/skill-format';
+import { BUNDLES_WRITE_SCOPE, type BundleRow } from '../../../../_types';
+import { fetchSkillFile, skillUsage } from '../../../../_services/skills-api';
 import { SkillUsage } from './skill-usage';
 import { useSkillBundles } from '../_hooks/use-skill-bundles';
 import { AddToBundle } from './add-to-bundle';
 import { SkillBundlesCard } from './skill-bundles-card';
 import { SkillDetailsCard, SkillToolsCard } from './skill-details-card';
-import { SkillFilesCard } from './skill-files-card';
+import { SkillFrontmatterCard, SkillOmittedCard, SkillReferencesCard } from './skill-facts';
 import { SkillHeader, type StoredSource } from './skill-header';
 
-type MarkdownView = 'rendered' | 'raw';
-
-/** The SKILL.md body without the frontmatter and first heading the header already shows. */
-function bodyWithoutTitle(content: string): string {
-  const frontmatter = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(content);
-  const body = frontmatter ? content.slice(frontmatter[0].length).trimStart() : content;
-  return body.replace(/^# .+\r?\n/, '').trimStart();
-}
-
-/** "1.8 KB, 55 lines". */
-const sizeLine = (bytes: number, text: string) =>
-  `${formatBytes(bytes)}, ${text.replace(/\n$/, '').split('\n').length} lines`;
+const SKILL_MD = 'SKILL.md';
+/** From this width the facts fit beside the files without squeezing the code. */
+const FACTS_BESIDE = 1680;
 
 interface SkillDetailProps {
   skill: Skill;
@@ -102,7 +71,24 @@ export function SkillDetail({
   stored,
 }: SkillDetailProps) {
   const router = useRouter();
-  const { files, selected, content, failure, open } = useSkillFiles(skill);
+  const { path: file, line, select } = useSelectedFile();
+  const [tab, setTab] = useState('files');
+  const browser = useRef<HTMLDivElement>(null);
+  const beside = useMinWidth(FACTS_BESIDE);
+  const size = useMemo(() => new TextEncoder().encode(skill.content).length, [skill.content]);
+  const files = useMemo(
+    () => [{ path: SKILL_MD, size, type: 'text' as const }, ...skill.files],
+    [skill.files, size],
+  );
+  const initial = useMemo(
+    () => ({ [SKILL_MD]: { path: SKILL_MD, size, type: 'text' as const, content: skill.content } }),
+    [skill.content, size],
+  );
+  const loadFile = useCallback(
+    (path: string, signal: AbortSignal) =>
+      fetchSkillFile({ marketplace: skill.marketplace, path: skill.path, file: path }, signal),
+    [skill.marketplace, skill.path],
+  );
   const loadUsage = useMemo(
     () => skillUsage(skill.marketplace, skill.path),
     [skill.marketplace, skill.path],
@@ -111,7 +97,12 @@ export function SkillDetail({
   const { holding, candidates, add, pending, error } = useSkillBundles(bundled, bundles);
   const canWrite = useHasScope(BUNDLES_WRITE_SCOPE) && !bundlesError;
   const [creating, setCreating] = useState(false);
-  const filesCard = <SkillFilesCard files={files} selectedPath={selected.path} onSelect={open} />;
+
+  /** Opens the line that names a file, wherever on the page that was asked from. */
+  function show(reference: SkillReference) {
+    select(reference.from, reference.line);
+    browser.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }
 
   // "Internal" says something only where third-party skills are listed beside this one.
   const internal = skill.origin === 'internal' && marketplaces.some((m) => m.origin !== 'internal');
@@ -155,9 +146,8 @@ export function SkillDetail({
         )}
       </Stack>
 
-      <Tabs defaultValue="overview">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="files">Files</TabsTrigger>
           <TabsTrigger value="usage">Usage</TabsTrigger>
         </TabsList>
@@ -165,55 +155,49 @@ export function SkillDetail({
           <SkillUsage key={skill.marketplace + '/' + skill.path} load={loadUsage} />
         </TabsContent>
 
-        <TabsContent value="overview">
-          {/* The agent overview's columns: full width stacked, side by side from xl. */}
-          <Stack direction={{ base: 'vertical', xl: 'horizontal' }} gap="comfortable">
-            <Stack gap="comfortable" grow minWidth="none">
-              <ClampedMarkdownCard
-                title={SKILL_MD}
-                description={sizeLine(
-                  new TextEncoder().encode(skill.content).length,
-                  skill.content,
-                )}
-                content={skill.content}
-                rendered={bodyWithoutTitle(skill.content)}
-                label={SKILL_MD}
-                fill
+        <TabsContent value="files">
+          <Stack direction={beside ? 'horizontal' : 'vertical'} align="stretch" gap="comfortable">
+            <Stack ref={browser} grow={beside} minWidth="none" align="stretch">
+              <FileBrowser
+                key={skill.marketplace + '/' + skill.path}
+                label={`Files of ${skill.title}`}
+                files={files}
+                initial={initial}
+                loadFile={loadFile}
+                selected={file}
+                line={line}
+                onSelect={select}
+                references={skill.references}
               />
             </Stack>
+            {/* What SKILL.md says on the left, the facts in a narrow column; neither is stretched. */}
             <Stack
+              direction={beside ? 'vertical' : { base: 'vertical', md: 'horizontal' }}
+              align="stretch"
               gap="comfortable"
-              minWidth={{ base: 'none', xl: 'detail-panel' }}
-              maxWidth={{ base: 'full', xl: 'detail-panel' }}
-              shrink={false}
+              {...(beside && { maxWidth: 'compact' as const, minWidth: 'compact' as const })}
             >
-              <SkillBundlesCard bundles={holding} error={bundlesError} />
-              <SkillToolsCard tools={skill.tools} />
-              <SkillDetailsCard skill={skill} marketplace={marketplace} stored={!!stored} />
-            </Stack>
-          </Stack>
-        </TabsContent>
-
-        <TabsContent value="files">
-          {/* Below xl the tree sits above the open file. */}
-          <Stack gap="comfortable">
-            <Show below="xl">{filesCard}</Show>
-            <Stack direction="horizontal" align="start" gap="comfortable">
-              <Stack grow minWidth="none">
-                <OpenFile
-                  path={selected.path}
-                  size={selected.size}
-                  content={content}
-                  failure={failure}
-                  onRetry={() => open(selected.path)}
-                  onBack={() => open(SKILL_MD)}
-                />
-              </Stack>
-              <Show above="xl">
-                <Stack gap="comfortable" minWidth="detail-panel" maxWidth="detail-panel">
-                  {filesCard}
+              {(!!skill.references?.length || !!skill.frontmatter?.length) && (
+                <Stack gap="comfortable" grow={!beside} minWidth="none" maxWidth="full">
+                  {!!skill.references?.length && (
+                    <SkillReferencesCard references={skill.references} onShow={show} />
+                  )}
+                  {!!skill.frontmatter?.length && (
+                    <SkillFrontmatterCard entries={skill.frontmatter} />
+                  )}
                 </Stack>
-              </Show>
+              )}
+              <Stack
+                gap="comfortable"
+                shrink
+                maxWidth={{ base: 'full', md: 'compact' }}
+                minWidth={{ base: 'full', md: 'compact' }}
+              >
+                <SkillBundlesCard bundles={holding} error={bundlesError} />
+                <SkillDetailsCard skill={skill} marketplace={marketplace} stored={!!stored} />
+                <SkillToolsCard tools={skill.tools} />
+                {!!skill.omitted?.length && <SkillOmittedCard omitted={skill.omitted} />}
+              </Stack>
             </Stack>
           </Stack>
         </TabsContent>
@@ -228,82 +212,5 @@ export function SkillDetail({
         />
       )}
     </Stack>
-  );
-}
-
-interface OpenFileProps {
-  path: string;
-  size: number;
-  /** Undefined while the file loads or after it failed. */
-  content: string | undefined;
-  failure: SkillsLoadError | undefined;
-  onRetry: () => void;
-  onBack: () => void;
-}
-
-/** SKILL.md, or the file picked in the tree. Markdown gets Rendered and Raw; any other file is plain text. */
-function OpenFile({ path, size, content, failure, onRetry, onBack }: OpenFileProps) {
-  const [view, setView] = useState<MarkdownView>('rendered');
-  const isSkillMd = path === SKILL_MD;
-  const isMarkdown = path.toLowerCase().endsWith('.md');
-  const wide = useIsWide();
-
-  const actions = (
-    <Stack direction="horizontal" align="center" gap="snug" wrap>
-      {isMarkdown && content !== undefined && (
-        <SegmentedControl
-          aria-label="File view"
-          value={view}
-          onChange={(value) => setView(value === 'raw' ? 'raw' : 'rendered')}
-          options={[
-            { value: 'rendered', label: 'Rendered' },
-            { value: 'raw', label: 'Raw' },
-          ]}
-        />
-      )}
-      {isMarkdown && content !== undefined && <CopyButton value={content} label={`Copy ${path}`} />}
-      {!isSkillMd && (
-        <Button variant="ghost" size="sm" onClick={onBack}>
-          <Icon name="arrow-left" size="xs" />
-          SKILL.md
-        </Button>
-      )}
-    </Stack>
-  );
-
-  return (
-    <Card>
-      <CardHeader
-        compact
-        leadingIcon={isMarkdown ? 'file' : 'file-code'}
-        title={path}
-        description={content === undefined ? formatBytes(size) : sizeLine(size, content)}
-        divider
-        action={wide ? actions : undefined}
-      />
-      <CardContent padded>
-        {/* A phone has no room beside the path for the file's controls, so they lead the body. */}
-        {!wide && (
-          <Stack paddingBottom="cozy" minWidth="none">
-            {actions}
-          </Stack>
-        )}
-        {failure ? (
-          <LoadErrorAlert error={failure} onRetry={onRetry} />
-        ) : content === undefined ? (
-          <Stack role="status" aria-label="Loading the file" gap="snug">
-            <Skeleton shape="line" width="full" />
-            <Skeleton shape="line" width="full" />
-            <Skeleton shape="block" width="full" size="xl" />
-          </Stack>
-        ) : isMarkdown && view === 'rendered' ? (
-          <InstructionsMarkdown content={isSkillMd ? bodyWithoutTitle(content) : content} />
-        ) : isMarkdown ? (
-          <RawMarkdown content={content} />
-        ) : (
-          <CodeBlock key={path} text={content} />
-        )}
-      </CardContent>
-    </Card>
   );
 }

@@ -167,10 +167,19 @@ const COMPONENTS: Components = {
   hr: Rule,
 };
 
-export function InstructionsMarkdown({ content }: { content: string }) {
+interface InstructionsMarkdownProps {
+  content: string;
+  /** Renderers for a place that treats links or images its own way. */
+  overrides?: Components;
+}
+
+export function InstructionsMarkdown({ content, overrides }: InstructionsMarkdownProps) {
   return (
     <Stack gap="snug" align="stretch">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTS}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={overrides ? { ...COMPONENTS, ...overrides } : COMPONENTS}
+      >
         {content}
       </ReactMarkdown>
     </Stack>

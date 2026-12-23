@@ -11,6 +11,7 @@ import {
   pdfFile,
   pdfSkill,
 } from '../../../../_components/skills-story-fixtures';
+import { NESTED_SKILL, nestedSkillFile } from '../../../../_components/plugin-story-fixtures';
 import SkillLoading from '../loading';
 import { SkillDetail } from './skill-detail';
 import { SkillLoadState } from './skill-load-state';
@@ -71,13 +72,14 @@ type Story = StoryObj<typeof SkillDetail>;
 
 const at940 = { viewport: { value: 'w940', isRotated: false } };
 
-/** Opens a file in the visible tree; the hidden copy of the rail is out of the accessibility tree. */
+/** Opens a file in the tree, its folder first. */
 async function openFile(canvasElement: HTMLElement, folder: string | null, file: RegExp) {
   const canvas = within(canvasElement);
-  await userEvent.click(await canvas.findByRole('tab', { name: /Files/ }));
-  if (folder)
-    await userEvent.click(await canvas.findByRole('button', { name: `${folder} folder` }));
-  await userEvent.click(await canvas.findByRole('button', { name: file }));
+  if (folder) {
+    const row = await canvas.findByRole('treeitem', { name: new RegExp(`^${folder}`) });
+    if (row.getAttribute('aria-expanded') === 'false') await userEvent.click(row);
+  }
+  await userEvent.click(await canvas.findByRole('treeitem', { name: file }));
 }
 
 export const Default: Story = {};
@@ -126,11 +128,18 @@ export const BundlesUnavailable: Story = {
 
 export const LongSkill: Story = { args: { skill: pdfSkill({ content: LONG_SKILL_MD }) } };
 
-export const OnlySkillMd: Story = {
-  args: { skill: pdfSkill({ files: [] }) },
-  play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('tab', { name: /Files/ }));
-  },
+export const OnlySkillMd: Story = { args: { skill: pdfSkill({ files: [] }) } };
+
+/** Frontmatter, references with a broken one, a file left out and the plugin it belongs to. */
+export const WholeSkill: Story = {
+  args: { skill: NESTED_SKILL },
+  decorators: [
+    mockApi({
+      'GET /api/skills/file': ({ url }: MockRequest) => ({
+        data: nestedSkillFile(url.searchParams.get('file') ?? ''),
+      }),
+    }),
+  ],
 };
 
 export const SelectedFile: Story = {
