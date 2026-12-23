@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -107,9 +108,7 @@ func TestAdmins_Matching(t *testing.T) {
 				t.Fatalf("NewService: %v", err)
 			}
 			claims := jwt.MapClaims{"email": "someone@acme.com", "groups": []string{"eng"}}
-			for k, v := range tc.claims {
-				claims[k] = v
-			}
+			maps.Copy(claims, tc.claims)
 			if _, ok := claims["roles"]; ok {
 				claims["groups"] = []string{"eng"}
 			}
