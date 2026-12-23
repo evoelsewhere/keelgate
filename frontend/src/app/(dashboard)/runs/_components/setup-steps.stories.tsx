@@ -1,0 +1,27 @@
+import type { Meta, StoryObj } from '@storybook/react';
+import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
+import { PHONE } from '@keelgate/components/story-viewports';
+import { SetupSteps } from './setup-steps';
+
+/** The open steps of a new install, above the Runs page. */
+const meta: Meta<typeof SetupSteps> = {
+  title: 'Pages/Runs/Setup steps',
+  component: SetupSteps,
+  parameters: {
+    layout: 'fullscreen',
+    nextjs: { appDirectory: true, navigation: { pathname: '/runs' } },
+  },
+  decorators: [
+    dashboardPage({
+      'GET /api/catalog/providers': { data: [], api_authoring: true },
+      'GET /api/integrations': { data: { integrations: [], apiAuthoring: true } },
+      'GET /api/agents/types': { data: [] },
+    }),
+  ],
+};
+
+export default meta;
+type Story = StoryObj<typeof SetupSteps>;
+
+export const Open: Story = {};
+export const Phone: Story = { globals: PHONE };
