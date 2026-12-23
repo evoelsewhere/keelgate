@@ -149,8 +149,8 @@ export const Loading: Story = {
   decorators: [dashboardPage({ 'GET /api/auth/session': () => new Promise(() => {}) })],
 };
 
-/** A viewer whose session holds no scopes sees only what needs none. */
-export const FewScopes: Story = {
+/** Someone without any role: the sidebar says there are no pages to open. */
+export const NoScopes: Story = {
   globals: { viewport: { value: 'desktop', isRotated: false } },
   decorators: [
     dashboardPage({
