@@ -77,7 +77,7 @@ func realMain() error {
 		metrics.Shutdown(shutdownCtx, logger)
 	}()
 
-	if err := ic.Current.Validate(); err != nil {
+	if err = ic.Current.Validate(); err != nil {
 		return err
 	}
 

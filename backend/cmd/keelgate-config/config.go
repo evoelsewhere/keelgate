@@ -117,12 +117,8 @@ func parse(args []string, getenv func(string) string, stderr io.Writer) (*option
 		return def
 	}
 	// A flag replaces the variable's endpoint for its provider and keeps the others.
-	if v := getenv("KEELGATE_CONFIG_PLATFORM_MCP"); v != "" {
-		for entry := range strings.SplitSeq(v, ",") {
-			if err := o.platformMCP.Set(strings.TrimSpace(entry)); err != nil {
-				return nil, fmt.Errorf("%w: KEELGATE_CONFIG_PLATFORM_MCP: %w", errUsage, err)
-			}
-		}
+	if err := o.addPlatformMCP(getenv("KEELGATE_CONFIG_PLATFORM_MCP")); err != nil {
+		return nil, fmt.Errorf("%w: KEELGATE_CONFIG_PLATFORM_MCP: %w", errUsage, err)
 	}
 	fs := flag.NewFlagSet("keelgate-config "+o.command, flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -148,27 +144,45 @@ func parse(args []string, getenv func(string) string, stderr io.Writer) (*option
 	if err := fs.Parse(args[1:]); err != nil {
 		return nil, fmt.Errorf("%w: %w", errUsage, err)
 	}
-	switch {
-	case o.command == cmdSyncConsole && fs.NArg() != 0:
-		fmt.Fprint(stderr, usage)
-		return nil, fmt.Errorf("%w: sync-console takes no directory", errUsage)
-	case o.command == cmdSyncConsole && o.out == "":
-		return nil, fmt.Errorf("%w: sync-console needs --out", errUsage)
-	case o.command != cmdSyncConsole && fs.NArg() != 1:
-		fmt.Fprint(stderr, usage)
-		return nil, fmt.Errorf("%w: give one directory", errUsage)
+	if err := o.check(fs.NArg(), stderr); err != nil {
+		return nil, err
 	}
 	o.dir = fs.Arg(0)
-	if o.watch && o.command == cmdValidate {
-		return nil, fmt.Errorf("%w: validate does not watch", errUsage)
-	}
-	if o.command == cmdValidate {
-		return o, nil
-	}
-	if o.token != "" && o.tokenFile != "" {
-		return nil, fmt.Errorf("%w: set --token or --token-file, not both", errUsage)
-	}
 	return o, nil
+}
+
+// addPlatformMCP sets each provider=endpoint of the comma-separated list, "" for none.
+func (o *options) addPlatformMCP(list string) error {
+	if list == "" {
+		return nil
+	}
+	for entry := range strings.SplitSeq(list, ",") {
+		if err := o.platformMCP.Set(strings.TrimSpace(entry)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// check refuses flags and a number of arguments that do not fit the command.
+func (o *options) check(args int, stderr io.Writer) error {
+	switch {
+	case o.command == cmdSyncConsole && args != 0:
+		fmt.Fprint(stderr, usage)
+		return fmt.Errorf("%w: sync-console takes no directory", errUsage)
+	case o.command == cmdSyncConsole && o.out == "":
+		return fmt.Errorf("%w: sync-console needs --out", errUsage)
+	case o.command != cmdSyncConsole && args != 1:
+		fmt.Fprint(stderr, usage)
+		return fmt.Errorf("%w: give one directory", errUsage)
+	}
+	if o.watch && o.command == cmdValidate {
+		return fmt.Errorf("%w: validate does not watch", errUsage)
+	}
+	if o.command != cmdValidate && o.token != "" && o.tokenFile != "" {
+		return fmt.Errorf("%w: set --token or --token-file, not both", errUsage)
+	}
+	return nil
 }
 
 // exitCode maps an error to the process exit code: 2 for a command line

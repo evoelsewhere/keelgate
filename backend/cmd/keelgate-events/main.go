@@ -169,7 +169,7 @@ func startLoops(ctx context.Context, db *storage.DB, store *keelgateevents.Postg
 	go listener.Run(ctx)
 	go keelgateevents.RunRelay(ctx, store, listener, deadLettered, logger)
 	hub := keelgateevents.NewHub(store, logger)
-	if err := hub.Run(ctx, listener); err != nil {
+	if err = hub.Run(ctx, listener); err != nil {
 		return nil, fmt.Errorf("start event hub: %w", err)
 	}
 	tenants := declarative.NewRegistry(ec.Current.Registry.TenantsPath)
