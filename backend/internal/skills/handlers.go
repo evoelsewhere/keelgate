@@ -276,6 +276,20 @@ func respondError(w http.ResponseWriter, r *http.Request, logger logging.Logger,
 
 // apiError maps an error to its status, code and product message.
 func apiError(err error) *api.APIError {
+	if e := sourceAPIError(err); e != nil {
+		return e
+	}
+	if e := catalogAPIError(err); e != nil {
+		return e
+	}
+	if e := loadAPIError(err); e != nil {
+		return e
+	}
+	return api.InternalError(api.ErrCodeInternalError, "Failed to read the Marketplace.", nil)
+}
+
+// sourceAPIError answers an error about a skill source or its preview, nil for any other.
+func sourceAPIError(err error) *api.APIError {
 	var inUse *SourceInUseError
 	switch {
 	case errors.As(err, &inUse):
@@ -293,6 +307,13 @@ func apiError(err error) *api.APIError {
 		return api.ConflictError(codeConflict, err.Error(), nil)
 	case errors.Is(err, ErrInvalidPage):
 		return api.ValidationError(codeInvalidRequest, "offset must be 0 or more and limit 1 or more.", nil)
+	}
+	return nil
+}
+
+// catalogAPIError answers an error about a bundle, a Marketplace or what it holds, nil for any other.
+func catalogAPIError(err error) *api.APIError {
+	switch {
 	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace), errors.Is(err, ErrBlobsTooLarge), errors.Is(err, ErrInvalidBlobsRequest):
 		return api.ValidationError(codeInvalidRequest, err.Error(), nil)
 	case errors.Is(err, ErrBundleNotFound):
@@ -309,6 +330,13 @@ func apiError(err error) *api.APIError {
 		return api.NotFoundError(codeNotFound, "File not found.", nil)
 	case errors.Is(err, ErrBundleForbidden):
 		return api.ForbiddenError(api.ErrCodeForbidden, "The agent may not use this skill bundle.", nil)
+	}
+	return nil
+}
+
+// loadAPIError answers a failure to load a Marketplace, nil for any other error.
+func loadAPIError(err error) *api.APIError {
+	switch {
 	case errors.Is(err, ErrCredentialUnavailable):
 		return statusError(http.StatusBadGateway, codeMarketplaceUnavailable, "The credential for this Marketplace is unavailable.")
 	case errors.Is(err, ErrMarketplaceTooLarge):
@@ -319,9 +347,8 @@ func apiError(err error) *api.APIError {
 		return statusError(http.StatusServiceUnavailable, codeUnavailable, "Skills are unavailable right now. Try again later.")
 	case errors.Is(err, context.DeadlineExceeded):
 		return statusError(http.StatusGatewayTimeout, codeTimeout, "Loading this Marketplace took too long. Try again later.")
-	default:
-		return api.InternalError(api.ErrCodeInternalError, "Failed to read the Marketplace.", nil)
 	}
+	return nil
 }
 
 // failureMessage is the product message for a Marketplace left out of a page.

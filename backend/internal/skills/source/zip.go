@@ -78,35 +78,18 @@ func ReadZip(data []byte, rules Rules, limits UploadLimits) (Tree, error) {
 		if err != nil {
 			return nil, err
 		}
-		switch {
-		case mode&fs.ModeSymlink != 0:
-			return nil, fmt.Errorf("%w: %q is a link", ErrUnsafeArchive, name)
-		case !isDir && !mode.IsRegular():
-			return nil, fmt.Errorf("%w: %q is not a regular file", ErrUnsafeArchive, name)
-		case e.Flags&0x1 != 0:
-			return nil, fmt.Errorf("%w: %q is encrypted", ErrUnsafeArchive, name)
-		case seen[strings.ToLower(name)]:
-			return nil, fmt.Errorf("%w: %q appears twice", ErrUnsafeArchive, name)
+		if err = checkZipEntry(mode, e.Flags, name, seen[strings.ToLower(name)]); err != nil {
+			return nil, err
 		}
 		seen[strings.ToLower(name)] = true
 		if isDir || packaging(name) {
 			continue
 		}
-		// The declared sizes are not trusted: the read stops one byte past
-		// what the limit still allows.
-		left := int64(1) << 62
-		if limits.Unpacked > 0 {
-			left = limits.Unpacked - unpacked
-		}
-		content, err := readEntry(e, left+1)
+		content, err := readZipContent(e, name, unpacked, limits.Unpacked)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %q cannot be read", ErrUnsafeArchive, name)
+			return nil, err
 		}
-		n := int64(len(content))
-		if n > left {
-			return nil, fmt.Errorf("%w: over %d bytes unpacked", ErrTooLarge, limits.Unpacked)
-		}
-		unpacked += n
+		unpacked += int64(len(content))
 		packed += int64(e.CompressedSize64) // #nosec G115 -- a size past int64 only tightens the ratio check
 		if limits.Ratio > 0 && unpacked > ratioFloor && unpacked/limits.Ratio > max(packed, 1) {
 			return nil, fmt.Errorf("%w: it unpacks to more than %d times its size", ErrTooLarge, limits.Ratio)
@@ -114,6 +97,38 @@ func ReadZip(data []byte, rules Rules, limits UploadLimits) (Tree, error) {
 		out[name] = entry(name, content, mode&0o111 != 0, rules)
 	}
 	return out, nil
+}
+
+// checkZipEntry refuses a link, a device, an encrypted entry and a repeated name.
+func checkZipEntry(mode fs.FileMode, flags uint16, name string, repeated bool) error {
+	switch {
+	case mode&fs.ModeSymlink != 0:
+		return fmt.Errorf("%w: %q is a link", ErrUnsafeArchive, name)
+	case !mode.IsDir() && !mode.IsRegular():
+		return fmt.Errorf("%w: %q is not a regular file", ErrUnsafeArchive, name)
+	case flags&0x1 != 0:
+		return fmt.Errorf("%w: %q is encrypted", ErrUnsafeArchive, name)
+	case repeated:
+		return fmt.Errorf("%w: %q appears twice", ErrUnsafeArchive, name)
+	}
+	return nil
+}
+
+// readZipContent reads an entry after unpacked bytes of the maxUnpacked allowed. The declared sizes are not
+// trusted: the read stops one byte past what the limit still allows.
+func readZipContent(e *zip.File, name string, unpacked, maxUnpacked int64) ([]byte, error) {
+	left := int64(1) << 62
+	if maxUnpacked > 0 {
+		left = maxUnpacked - unpacked
+	}
+	content, err := readEntry(e, left+1)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q cannot be read", ErrUnsafeArchive, name)
+	}
+	if int64(len(content)) > left {
+		return nil, fmt.Errorf("%w: over %d bytes unpacked", ErrTooLarge, maxUnpacked)
+	}
+	return content, nil
 }
 
 func readEntry(e *zip.File, limit int64) ([]byte, error) {

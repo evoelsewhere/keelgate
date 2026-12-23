@@ -47,24 +47,9 @@ func (s *SourceService) Update(ctx context.Context, tenantID string, actor Actor
 	// The reference is resolved before the lock: it is a call to GitHub.
 	var latest string
 	if req.Ref != nil {
-		state, err := s.store.GetSource(ctx, tenantID, slug)
-		if err != nil {
+		var err error
+		if latest, err = s.resolveRef(ctx, tenantID, slug, *req.Ref); err != nil {
 			return SourceDetail{}, err
-		}
-		if state.Kind == kindUpload {
-			return SourceDetail{}, fmt.Errorf("%w: uploads have no reference", ErrInvalidSource)
-		}
-		token, err := s.token(ctx, tenantID, state.Integration, state.Owner, state.Repo)
-		if err != nil {
-			return SourceDetail{}, err
-		}
-		refs, err := s.refs(ctx, token, state.Owner, state.Repo)
-		if err != nil {
-			return SourceDetail{}, err
-		}
-		var ok bool
-		if latest, ok = refs.Commit(*req.Ref); !ok {
-			return SourceDetail{}, fmt.Errorf("%w: no branch, tag or commit %q", ErrRepositoryNotFound, *req.Ref)
 		}
 	}
 	err := s.store.Write(ctx, tenantID, func(ctx context.Context) error {
@@ -76,32 +61,8 @@ func (s *SourceService) Update(ctx context.Context, tenantID string, actor Actor
 			return fmt.Errorf("%w: the source changed, read it again", ErrSourceConflict)
 		}
 		before := sourceEntity(state)
-		if req.Name != nil {
-			if *req.Name == "" || len([]rune(*req.Name)) > maxBundleName {
-				return fmt.Errorf("%w: name must be 1 to %d characters", ErrInvalidSource, maxBundleName)
-			}
-			state.Name = *req.Name
-		}
-		if req.Origin != nil {
-			if *req.Origin != originInternal && *req.Origin != originExternal {
-				return fmt.Errorf("%w: origin is internal or external", ErrInvalidSource)
-			}
-			state.Origin = *req.Origin
-		}
-		if req.Ref != nil {
-			// The plugins of the repository follow the new reference.
-			for i, p := range state.Plugins {
-				if strings.EqualFold(p.Owner, state.Owner) && strings.EqualFold(p.Repo, state.Repo) && !p.Pinned {
-					state.Plugins[i].Ref, state.Plugins[i].LatestCommit = *req.Ref, latest
-				}
-			}
-			state.Ref, state.LatestCommit = *req.Ref, latest
-		}
-		if req.Follow != nil {
-			state.Follow = *req.Follow
-		}
-		if state.Follow && (state.Origin != originInternal || state.Kind == kindUpload) {
-			return fmt.Errorf("%w: only a source that belongs to your organization can follow its branch", ErrInvalidSource)
+		if err = applySourceUpdate(&state, req, latest); err != nil {
+			return err
 		}
 		changed := events.Changed(before, sourceEntity(state))
 		if len(changed) == 0 {
@@ -118,6 +79,63 @@ func (s *SourceService) Update(ctx context.Context, tenantID string, actor Actor
 		return SourceDetail{}, err
 	}
 	return s.Get(ctx, tenantID, slug)
+}
+
+// resolveRef returns the commit that ref names now in the repository of a source.
+func (s *SourceService) resolveRef(ctx context.Context, tenantID, slug, ref string) (string, error) {
+	state, err := s.store.GetSource(ctx, tenantID, slug)
+	if err != nil {
+		return "", err
+	}
+	if state.Kind == kindUpload {
+		return "", fmt.Errorf("%w: uploads have no reference", ErrInvalidSource)
+	}
+	token, err := s.token(ctx, tenantID, state.Integration, state.Owner, state.Repo)
+	if err != nil {
+		return "", err
+	}
+	refs, err := s.refs(ctx, token, state.Owner, state.Repo)
+	if err != nil {
+		return "", err
+	}
+	commit, ok := refs.Commit(ref)
+	if !ok {
+		return "", fmt.Errorf("%w: no branch, tag or commit %q", ErrRepositoryNotFound, ref)
+	}
+	return commit, nil
+}
+
+// applySourceUpdate applies the fields a request sets to state. latest is the commit of req.Ref.
+func applySourceUpdate(state *SourceState, req UpdateSourceRequest, latest string) error {
+	if req.Name != nil {
+		if *req.Name == "" || len([]rune(*req.Name)) > maxBundleName {
+			return fmt.Errorf("%w: name must be 1 to %d characters", ErrInvalidSource, maxBundleName)
+		}
+		state.Name = *req.Name
+	}
+	if req.Origin != nil {
+		if *req.Origin != originInternal && *req.Origin != originExternal {
+			return fmt.Errorf("%w: origin is internal or external", ErrInvalidSource)
+		}
+		state.Origin = *req.Origin
+	}
+	if req.Ref != nil {
+		moveRef(state, *req.Ref, latest)
+	}
+	if req.Follow != nil {
+		state.Follow = *req.Follow
+	}
+	return checkFollow(*state)
+}
+
+// moveRef points a source, and the plugins of its repository that are not pinned, at ref, whose commit is latest.
+func moveRef(state *SourceState, ref, latest string) {
+	for i, p := range state.Plugins {
+		if strings.EqualFold(p.Owner, state.Owner) && strings.EqualFold(p.Repo, state.Repo) && !p.Pinned {
+			state.Plugins[i].Ref, state.Plugins[i].LatestCommit = ref, latest
+		}
+	}
+	state.Ref, state.LatestCommit = ref, latest
 }
 
 // inUse refuses a removal of skills that match while a bundle holds one.
@@ -254,8 +272,8 @@ func (s *SourceService) look(ctx context.Context, tenantID, slug string) (Source
 	state.CheckedAt = &now
 	state.UpdateAvailable = updateAvailable(state.Source, state.Plugins)
 	err = s.store.Write(ctx, tenantID, func(ctx context.Context) error {
-		if err := s.store.RecordCheck(ctx, state); err != nil {
-			return err
+		if recordErr := s.store.RecordCheck(ctx, state); recordErr != nil {
+			return recordErr
 		}
 		after := waiting(state)
 		if after == "" || after == before {
@@ -379,35 +397,46 @@ func (s *SourceService) updateDraft(ctx context.Context, actor Actor, state Sour
 	}
 	data.Format = catalogs[i].Format
 	for _, p := range state.Plugins {
-		j := slices.IndexFunc(catalogs[i].Plugins, func(e source.Entry) bool { return e.Name == p.Name })
-		if j < 0 {
-			// The catalog dropped the plugin, so its skills are removed.
-			unit := draftUnit{Name: p.Name, Description: p.Description, Plugin: p.IsPlugin, Owner: p.Owner, Repo: p.Repo, Folder: p.Folder, Ref: p.Ref, Commit: data.Commit, Read: true}
-			if err := s.compare(ctx, state.TenantID, data, &unit); err != nil {
-				return DraftView{}, err
-			}
-			data.Units = append(data.Units, unit)
-			continue
-		}
-		unit := catalogUnit(data, catalogs[i].Plugins[j])
-		if unit.Reason != "" {
-			// An entry that cannot be read any more leaves the plugin as it is.
-			continue
-		}
-		if !data.sameRepository(unit) && !unit.Pinned && strings.EqualFold(unit.Owner, p.Owner) && strings.EqualFold(unit.Repo, p.Repo) && unit.Ref == p.Ref {
-			unit.Commit = p.LatestCommit
-		}
-		read, err := s.readUnit(ctx, state.TenantID, data, unit, tree, blobs)
+		unit, changed, err := s.updatedUnit(ctx, state.TenantID, data, p, catalogs[i].Plugins, tree, blobs)
 		if err != nil {
-			// A plugin whose own repository is gone stays as it was accepted.
-			if !data.sameRepository(unit) && errors.Is(err, ErrRepositoryNotFound) {
-				continue
-			}
 			return DraftView{}, err
 		}
-		data.Units = append(data.Units, read)
+		if changed {
+			data.Units = append(data.Units, unit)
+		}
 	}
 	return s.insertDraft(ctx, state.TenantID, actor, data, blobs)
+}
+
+// updatedUnit previews the newest version of the plugin p of a catalog with these entries. ok is false when the
+// plugin stays as it was accepted.
+func (s *SourceService) updatedUnit(ctx context.Context, tenantID string, data draftData, p SourcePlugin, entries []source.Entry, tree source.Tree, blobs map[string][]byte) (unit draftUnit, ok bool, err error) {
+	j := slices.IndexFunc(entries, func(e source.Entry) bool { return e.Name == p.Name })
+	if j < 0 {
+		// The catalog dropped the plugin, so its skills are removed.
+		unit = draftUnit{Name: p.Name, Description: p.Description, Plugin: p.IsPlugin, Owner: p.Owner, Repo: p.Repo, Folder: p.Folder, Ref: p.Ref, Commit: data.Commit, Read: true}
+		if err = s.compare(ctx, tenantID, data, &unit); err != nil {
+			return draftUnit{}, false, err
+		}
+		return unit, true, nil
+	}
+	unit = catalogUnit(data, entries[j])
+	if unit.Reason != "" {
+		// An entry that cannot be read any more leaves the plugin as it is.
+		return draftUnit{}, false, nil
+	}
+	if !data.sameRepository(unit) && !unit.Pinned && strings.EqualFold(unit.Owner, p.Owner) && strings.EqualFold(unit.Repo, p.Repo) && unit.Ref == p.Ref {
+		unit.Commit = p.LatestCommit
+	}
+	read, err := s.readUnit(ctx, tenantID, data, unit, tree, blobs)
+	if err != nil {
+		// A plugin whose own repository is gone stays as it was accepted.
+		if !data.sameRepository(unit) && errors.Is(err, ErrRepositoryNotFound) {
+			return draftUnit{}, false, nil
+		}
+		return draftUnit{}, false, err
+	}
+	return read, true, nil
 }
 
 const (

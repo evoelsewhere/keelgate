@@ -294,28 +294,14 @@ func (s *SourceService) CreateDraft(ctx context.Context, tenantID string, actor 
 		Kind: kindRepository, Name: addr.Repo, Origin: originExternal, Owner: addr.Owner, Repo: addr.Repo,
 		Folder: folder, Ref: ref, Integration: req.Integration, Commit: commit,
 	}
-	catalogs := source.Catalogs(tree, s.repos.Host())
-	for _, c := range catalogs {
-		data.Catalogs = append(data.Catalogs, CatalogChoice{Path: c.Path, Format: c.Format, Plugins: len(c.Plugins)})
+	if err = readCatalogs(&data, source.Catalogs(tree, s.repos.Host()), req.Catalog); err != nil {
+		return DraftView{}, err
 	}
-	if req.Catalog != "" && !slices.ContainsFunc(catalogs, func(c source.Catalog) bool { return c.Path == req.Catalog }) {
-		return DraftView{}, fmt.Errorf("%w: the repository has no catalog %q", ErrInvalidSource, req.Catalog)
-	}
-	if len(catalogs) > 0 {
-		cat := catalogs[max(0, slices.IndexFunc(catalogs, func(c source.Catalog) bool { return c.Path == req.Catalog }))]
-		data.Kind, data.Catalog, data.Format = kindMarketplace, cat.Path, cat.Format
-		if cat.Name != "" {
-			data.Name = clipRunes(cat.Name, maxBundleName)
-		}
-		for _, e := range cat.Plugins {
-			data.Units = append(data.Units, catalogUnit(data, e))
-		}
-	}
-	if err := s.target(ctx, tenantID, &data); err != nil {
+	if err = s.target(ctx, tenantID, &data); err != nil {
 		return DraftView{}, err
 	}
 	blobs := map[string][]byte{}
-	if len(catalogs) == 0 {
+	if len(data.Catalogs) == 0 {
 		unit, err := s.repositoryUnit(ctx, tenantID, data, tree, blobs, "")
 		if err != nil {
 			return DraftView{}, err
@@ -323,6 +309,30 @@ func (s *SourceService) CreateDraft(ctx context.Context, tenantID string, actor 
 		data.Units = []draftUnit{unit}
 	}
 	return s.insertDraft(ctx, tenantID, actor, data, blobs)
+}
+
+// readCatalogs lists the catalogs of a repository in data. With any, data is a marketplace of the plugins of
+// the catalog at wanted, or of the first one.
+func readCatalogs(data *draftData, catalogs []source.Catalog, wanted string) error {
+	for _, c := range catalogs {
+		data.Catalogs = append(data.Catalogs, CatalogChoice{Path: c.Path, Format: c.Format, Plugins: len(c.Plugins)})
+	}
+	i := slices.IndexFunc(catalogs, func(c source.Catalog) bool { return c.Path == wanted })
+	if wanted != "" && i < 0 {
+		return fmt.Errorf("%w: the repository has no catalog %q", ErrInvalidSource, wanted)
+	}
+	if len(catalogs) == 0 {
+		return nil
+	}
+	cat := catalogs[max(0, i)]
+	data.Kind, data.Catalog, data.Format = kindMarketplace, cat.Path, cat.Format
+	if cat.Name != "" {
+		data.Name = clipRunes(cat.Name, maxBundleName)
+	}
+	for _, e := range cat.Plugins {
+		data.Units = append(data.Units, catalogUnit(*data, e))
+	}
+	return nil
 }
 
 func (s *SourceService) insertDraft(ctx context.Context, tenantID string, actor Actor, data draftData, blobs map[string][]byte) (DraftView, error) {
@@ -425,23 +435,28 @@ func (s *SourceService) draftSkills(folders []source.SkillFolder, pathOf func(fo
 		}
 		seen[k.Path] = true
 		if k.Problem == "" {
-			for i, file := range f.Files {
-				// SKILL.md is first and does not count against filesPerSkill.
-				if over(i, s.limits.FilesPerSkill) {
-					k.Omitted = append(k.Omitted, source.OmittedFile{Path: file.Path, Reason: fmt.Sprintf("over filesPerSkill (%d)", s.limits.FilesPerSkill)})
-					continue
-				}
-				sha := gitblob.SHA(file.Data)
-				blobs[sha] = file.Data
-				k.Files = append(k.Files, manifestFile{SkillFileInfo: SkillFileInfo{Path: file.Path, Size: int64(len(file.Data)), Executable: file.Executable}, SHA: sha})
-				if file.Executable || scriptExtensions[strings.ToLower(path.Ext(file.Path))] {
-					k.Scripts = append(k.Scripts, file.Path)
-				}
-			}
+			s.addSkillFiles(&k, f.Files, blobs)
 		}
 		out = append(out, k)
 	}
 	return out
+}
+
+// addSkillFiles adds the files of a skill folder to k, up to filesPerSkill, and their content to blobs.
+func (s *SourceService) addSkillFiles(k *draftSkill, files []source.SkillFile, blobs map[string][]byte) {
+	for i, file := range files {
+		// SKILL.md is first and does not count against filesPerSkill.
+		if over(i, s.limits.FilesPerSkill) {
+			k.Omitted = append(k.Omitted, source.OmittedFile{Path: file.Path, Reason: fmt.Sprintf("over filesPerSkill (%d)", s.limits.FilesPerSkill)})
+			continue
+		}
+		sha := gitblob.SHA(file.Data)
+		blobs[sha] = file.Data
+		k.Files = append(k.Files, manifestFile{SkillFileInfo: SkillFileInfo{Path: file.Path, Size: int64(len(file.Data)), Executable: file.Executable}, SHA: sha})
+		if file.Executable || scriptExtensions[strings.ToLower(path.Ext(file.Path))] {
+			k.Scripts = append(k.Scripts, file.Path)
+		}
+	}
 }
 
 func omittedReason(omitted []source.OmittedFile, p string) string {
