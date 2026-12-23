@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -275,5 +279,35 @@ func TestServer_RefusesURLTextPostgresCannotHold(t *testing.T) {
 		if w.Code != want || reached != (want == http.StatusOK) {
 			t.Errorf("%s: status %d, run list reached %v, want %d", target, w.Code, reached, want)
 		}
+	}
+}
+
+// Every /api/v1 route the agents package serves is in the route table: a missing one answers 403 "no route match" to
+// everybody, and no other test sees it.
+func TestAgentRoutesCoverEveryServedRoute(t *testing.T) {
+	files, err := filepath.Glob("../../internal/agents/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pattern := regexp.MustCompile(`Handle\("([A-Z]+) (/api/v1/[^"]*)"`)
+	param := regexp.MustCompile(`\{[^}]*\}`)
+	served := 0
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range pattern.FindAllStringSubmatch(string(src), -1) {
+			served++
+			if _, ok := mw.ResolveRequiredScope(agentRoutes(), m[1], param.ReplaceAllString(m[2], "x")); !ok {
+				t.Errorf("%s %s (%s) is not in agentRoutes", m[1], m[2], filepath.Base(file))
+			}
+		}
+	}
+	if served < 50 {
+		t.Fatalf("found %d routes, the pattern no longer fits the code", served)
 	}
 }
