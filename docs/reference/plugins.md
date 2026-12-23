@@ -54,7 +54,7 @@ All routes are under `/v1`. The tenant comes from the platform token.
 
 A header or an environment variable that holds a credential has `credential: true` and no value. Its value in the plugin's file is not copied.
 
-`file` is the file a part is delivered from. For an agent that Codex keeps in TOML it is a Markdown file made on import, and `sourceFile` is the author's file. Only the name, the description, the model and the instructions are taken from it.
+`file` is the file a part is delivered from. For an agent that Codex keeps in TOML it is a Markdown file made on import, and `sourceFile` is the author's file. Only the name, the description and the instructions reach an agent.
 
 ## Accept programs
 
