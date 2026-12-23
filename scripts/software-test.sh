@@ -97,7 +97,7 @@ sandbox() {
   local network=(--network none) # a test that reaches a service names that service's network itself
   case " $* " in *" --network "*) network=() ;; esac
   docker run --rm -i --label "$LABEL" "${network[@]}" --cap-drop ALL --security-opt no-new-privileges --read-only \
-    --user 100:100 --tmpfs /tmp -v "$(home_volume):/home/t" -e HOME=/home/t -w /home/t "${ARGS[@]}" "$@" "$BASE" \
+    --user 100:100 --tmpfs /tmp:exec,mode=1777 -v "$(home_volume):/home/t" -e HOME=/home/t -w /home/t "${ARGS[@]}" "$@" "$BASE" \
     bash -c 'export PATH="$SOFTWARE_PATH$PATH"; rm -rf "$HOME/w"; mkdir -p "$HOME/w"; cd "$HOME/w"; exec bash -euo pipefail -s'
 }
 
