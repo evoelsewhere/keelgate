@@ -31,6 +31,7 @@ import { TriggerStatsStrip } from './trigger-stats-strip';
 import { TriggerDetailModal } from './trigger-detail-modal';
 import { TriggerList } from './trigger-list';
 import { DeliveryGrid } from './delivery-grid';
+import { PayloadRetention } from './payload-retention';
 import { consoleKindOf, runTargets } from '../_types';
 import { STATS_RANGE_OPTIONS, needsAttention, statsWindowOf } from '../_types/stats';
 import type { StatsRange, TenantStatsRow } from '../_types/stats';
@@ -504,6 +505,11 @@ export function TriggersPage({
                     : `No ${DELIVERY_STATUS_OPTIONS.find((o) => o.value === deliveryStatus)?.label.toLowerCase() ?? deliveryStatus} deliveries${PERIOD[range].suffix}.`
               }
             />
+            {canWrite && (
+              <Stack paddingTop="comfortable">
+                <PayloadRetention />
+              </Stack>
+            )}
           </TabsContent>
         </Tabs>
       )}

@@ -488,6 +488,9 @@ export const ApiRoute = {
       `${API_BASE}/triggers/schedule-preview`,
   },
 
+  /** How long delivery payloads are kept (GET and PUT). */
+  triggerRetention: (): `${typeof API_BASE}/trigger-retention` => `${API_BASE}/trigger-retention`,
+
   triggerDeliveries: {
     /**
      * A page of deliveries, newest first. `triggerId` matches every delivery that reached the

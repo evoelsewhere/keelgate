@@ -31,6 +31,7 @@ import type {
   WebhookSourceCreateRequest,
   WebhookSourceResponse,
   WebhookSourceUpdateRequest,
+  TriggerRetention,
 } from '@keelgate/shared/api';
 
 interface ErrorBody {
@@ -86,6 +87,19 @@ function json(method: string, payload: unknown): RequestInit {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   };
+}
+
+// ── Payload retention ─────────────────────────────────────────────────────────
+
+export function fetchRetention() {
+  return send<TriggerRetention>(ApiRoute.triggerRetention());
+}
+
+export function saveRetention(payloadDays: number) {
+  return send<TriggerRetention>(
+    ApiRoute.triggerRetention(),
+    json('PUT', { payload_days: payloadDays }),
+  );
 }
 
 // ── Lists ─────────────────────────────────────────────────────────────────────

@@ -939,6 +939,13 @@ export interface AgentOverviewResponse {
   failed?: ('insights' | 'runStats')[];
 }
 
+/** How long delivery payloads are kept. Mirrors Go: triggers.RetentionSettings. */
+export interface TriggerRetention {
+  payload_days: number;
+  /** True while the organization has chosen nothing and takes the platform's time. */
+  is_default: boolean;
+}
+
 /** Request body for POST /api/agents/types. */
 export interface CreateAgentTypeRequest {
   name: string;
