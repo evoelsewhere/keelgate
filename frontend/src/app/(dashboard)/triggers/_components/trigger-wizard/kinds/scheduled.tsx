@@ -50,7 +50,7 @@ function validateSchedule(state: WizardState) {
 
 function DoneContent({ state }: DoneContentProps) {
   return (
-    <Stack minWidth="prose" maxWidth="prose">
+    <Stack minWidth={{ base: 'full', sm: 'prose' }} maxWidth={{ base: 'full', sm: 'prose' }}>
       <Card inset>
         <CardContent padded compact>
           <Stack direction="horizontal" align="center" gap="cozy">

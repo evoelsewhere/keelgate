@@ -474,7 +474,12 @@ function IntegrationDone({
 }) {
   const displayName = useIntegrationSummaries().get(name)?.displayName;
   return (
-    <Stack gap="snug" minWidth="prose" maxWidth="prose" align="center">
+    <Stack
+      gap="snug"
+      minWidth={{ base: 'full', sm: 'prose' }}
+      maxWidth={{ base: 'full', sm: 'prose' }}
+      align="center"
+    >
       <IntegrationNote integration={name} provider={provider} displayName={displayName} />
       {chat && (
         <Text size="caption" color="subtle" align="center">
@@ -493,7 +498,11 @@ function ChatDoneContent({ state, context, endpoint }: DoneContentProps) {
   const provider = catalogProvider(state, context.sources);
   const note = `Set this request URL in your ${providerName(provider)} app’s event settings.`;
   return (
-    <Stack gap="snug" minWidth="prose" maxWidth="prose">
+    <Stack
+      gap="snug"
+      minWidth={{ base: 'full', sm: 'prose' }}
+      maxWidth={{ base: 'full', sm: 'prose' }}
+    >
       <FieldRow
         leading={
           <Text as="span" size="caption" mono color="subtle">
@@ -522,7 +531,11 @@ function WebhookDoneContent({ state, context, endpoint, secret }: DoneContentPro
     state.newSourceProvider === GENERIC_PROVIDER &&
     pastesSecret(state.newSourceGeneric);
   return (
-    <Stack gap="snug" minWidth="prose" maxWidth="prose">
+    <Stack
+      gap="snug"
+      minWidth={{ base: 'full', sm: 'prose' }}
+      maxWidth={{ base: 'full', sm: 'prose' }}
+    >
       <FieldRow
         leading={<Icon name="lock" size="2xs" color="muted" label="" />}
         actions={<CopyButton value={endpoint} label="Copy webhook URL" />}

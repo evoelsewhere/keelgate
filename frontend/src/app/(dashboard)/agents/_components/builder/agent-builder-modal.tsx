@@ -257,7 +257,7 @@ function SuccessPanel({ onClose }: { onClose: () => void }) {
         </Text>
       </Stack>
 
-      <Stack minWidth="prose" maxWidth="prose">
+      <Stack minWidth={{ base: 'full', sm: 'prose' }} maxWidth={{ base: 'full', sm: 'prose' }}>
         <Card subtle>
           {/* Identity + live provisioning state, then the shape of what was granted. */}
           <CardContent flush>

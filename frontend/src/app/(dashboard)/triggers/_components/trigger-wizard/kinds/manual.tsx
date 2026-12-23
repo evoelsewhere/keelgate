@@ -210,7 +210,11 @@ function validateInputs(state: WizardState) {
 function DoneContent({ triggerId }: DoneContentProps) {
   const path = firePath(triggerId);
   return (
-    <Stack gap="snug" minWidth="prose" maxWidth="prose">
+    <Stack
+      gap="snug"
+      minWidth={{ base: 'full', sm: 'prose' }}
+      maxWidth={{ base: 'full', sm: 'prose' }}
+    >
       <FieldRow actions={<CopyButton value={path} label="Copy fire endpoint" />}>
         <Text as="span" size="caption" mono color="accent" truncate>
           {path}
