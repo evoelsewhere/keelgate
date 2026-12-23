@@ -99,7 +99,9 @@ type composeService struct {
 	Networks    any               `json:"networks"`
 	Ports       []string          `json:"ports"`
 	Volumes     []string          `json:"volumes"`
-	Environment map[string]string `json:"-"`
+	// StopGracePeriod is how long Docker waits for the container before it kills it.
+	StopGracePeriod string            `json:"stop_grace_period"`
+	Environment     map[string]string `json:"-"`
 	RawEnv      map[string]any    `json:"environment"`
 }
 
