@@ -153,12 +153,12 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 // recordDispatchFailure records a start or join that failed, and counts it
 // toward auto-pause when the failure is the trigger's own.
 func (s *Service) recordDispatchFailure(ctx context.Context, t Trigger, deliveryID string, err error) {
-	s.recordFailedDispatch(ctx, t, deliveryID, err, true)
+	s.recordFailedDispatch(ctx, t, deliveryID, err)
+	s.noteFailure(ctx, t, err)
 }
 
-// recordFailedDispatch is recordDispatchFailure that counts the failure only
-// when count is set: a delivery that started another run is not a failed one.
-func (s *Service) recordFailedDispatch(ctx context.Context, t Trigger, deliveryID string, err error, count bool) {
+// recordFailedDispatch is recordDispatchFailure without the count.
+func (s *Service) recordFailedDispatch(ctx context.Context, t Trigger, deliveryID string, err error) {
 	span := trace.SpanFromContext(ctx)
 	observability.RecordFailure(span, err, errDispatchFailed)
 	s.logger.Error(ctx, "pending dispatch failed",
@@ -187,9 +187,6 @@ func (s *Service) recordFailedDispatch(ctx context.Context, t Trigger, deliveryI
 			TenantID: t.TenantID, TriggerID: t.ID, Status: runStatusForDispatchError(err),
 		})
 	}
-	if count {
-		s.noteFailure(ctx, t, err)
-	}
 }
 
 // recordedOutcomes are the outcomes the delivery already holds for the trigger,
@@ -207,17 +204,18 @@ func (s *Service) recordedOutcomes(ctx context.Context, t Trigger, deliveryID st
 }
 
 // recordStarted records a delivery that started or joined runID. status is
-// RunStatusDispatched for a new run and RunStatusJoined for a joined one.
+// RunStatusDispatched for a new run and RunStatusJoined for a joined one. An
+// outcome a dead dispatcher left behind is not written again, but what follows
+// it may be missing, and writing that twice changes nothing.
 func (s *Service) recordStarted(ctx context.Context, t Trigger, deliveryID, status, runID string) {
 	ctx = observability.WithRun(ctx, runID)
-	if slices.ContainsFunc(s.recordedOutcomes(ctx, t, deliveryID), func(r DeliveryRun) bool { return deref(r.RunID) == runID }) {
-		return
+	if !slices.ContainsFunc(s.recordedOutcomes(ctx, t, deliveryID), func(r DeliveryRun) bool { return deref(r.RunID) == runID }) {
+		s.outcomes.insert(ctx, &DeliveryRun{
+			TenantID: t.TenantID, DeliveryID: deliveryID,
+			TriggerID: t.ID, TriggerName: t.Name,
+			Status: status, RunID: &runID,
+		})
 	}
-	s.outcomes.insert(ctx, &DeliveryRun{
-		TenantID: t.TenantID, DeliveryID: deliveryID,
-		TriggerID: t.ID, TriggerName: t.Name,
-		Status: status, RunID: &runID,
-	})
 	_ = s.repo.UpdateDeliveryOutcome(ctx, deliveryID, StatusDispatched, &t.ID, &runID, nil)
 	s.noteSuccess(ctx, t)
 	s.outcomes.derive(ctx, deliveryID)

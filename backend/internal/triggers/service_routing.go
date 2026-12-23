@@ -76,12 +76,15 @@ func (s *Service) dispatchRouted(ctx context.Context, t Trigger, p PendingDelive
 func (s *Service) recordRouted(ctx context.Context, t Trigger, deliveryID string, d *RoutingDecision, errs map[string]error) {
 	recorded := s.recordedOutcomes(ctx, t, deliveryID)
 	if d.Outcome == RouteOutcomeNoRun {
-		if !slices.ContainsFunc(recorded, func(r DeliveryRun) bool { return r.Status == RunStatusUnrouted }) {
-			s.recordUnrouted(ctx, t, deliveryID, d)
+		if slices.ContainsFunc(recorded, func(r DeliveryRun) bool { return r.Status == RunStatusUnrouted }) {
+			s.outcomes.derive(ctx, deliveryID)
+			return
 		}
+		s.recordUnrouted(ctx, t, deliveryID, d)
 		return
 	}
 	started := slices.ContainsFunc(d.Candidates, func(p RoutePick) bool { return p.RunID != nil && p.Status != PickFailed })
+	var counted error
 	for _, pick := range d.Candidates {
 		if pick.Status != PickFailed {
 			continue
@@ -90,10 +93,17 @@ func (s *Service) recordRouted(ctx context.Context, t Trigger, deliveryID string
 		if err == nil {
 			err = errors.New(deref(pick.Error))
 		}
-		if slices.ContainsFunc(recorded, func(r DeliveryRun) bool { return r.RunID == nil && deref(r.Error) == cleanText(err.Error()) }) {
+		if slices.ContainsFunc(recorded, func(r DeliveryRun) bool { return r.RunID == nil && deref(r.Error) == deref(pick.Error) }) {
 			continue
 		}
-		s.recordFailedDispatch(ctx, t, deliveryID, err, !started)
+		s.recordFailedDispatch(ctx, t, deliveryID, err)
+		if counted == nil && countsTowardAutoPause(err) {
+			counted = err
+		}
+	}
+	// The delivery is one failure, however many of its agents failed.
+	if !started && counted != nil {
+		s.noteFailure(ctx, t, counted)
 	}
 	for _, pick := range d.Candidates {
 		status := RunStatusDispatched

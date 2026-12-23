@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
@@ -625,5 +626,67 @@ func TestRouter_FailureTextThatPostgresRefusesStillReachesTheFallback(t *testing
 	}
 	if text := deref(deps.repo.decisionFor("d1").Error); len(text) > maxDecisionErrorBytes+len("…") {
 		t.Errorf("error is %d bytes", len(text))
+	}
+}
+
+// One delivery is one failure toward auto-pause, however many agents it chose.
+func TestSeveralAgents_AllFailCountsOneFailure(t *testing.T) {
+	svc, deps, model, src := routedHarness(t)
+	model.resp = noulAnswers(0.9, 0.95, 0.8)
+	tr := mustRouted(t, deps, src.ID, severalAgents)
+	deps.repo.triggers[tr.ID].CreatedAt = time.Now().Add(-time.Hour)
+	deps.repo.triggers[tr.ID].UpdatedAt = time.Now().Add(-time.Hour)
+	// The first one is the platform's fault, which says nothing about the trigger.
+	deps.agents.statusFor = map[string]int{"at-a": http.StatusBadGateway, "at-b": http.StatusForbidden, "at-c": http.StatusForbidden}
+	fireRouted(t, svc, deps, tr, "d1", nil)
+
+	if rows := deps.repo.deliveryRunsFor("d1"); len(rows) != 3 {
+		t.Fatalf("outcomes = %+v", rows)
+	}
+	if got := deps.repo.triggers[tr.ID].ConsecutiveFailures; got != 1 {
+		t.Errorf("failures = %d, want 1", got)
+	}
+}
+
+// A dispatcher that died right after it wrote an outcome left the delivery
+// reading as in progress, with no feedback. The next one finishes that.
+func TestRouter_ResumeSettlesADeliveryWithARecordedOutcome(t *testing.T) {
+	for name, tt := range map[string]struct {
+		decision RoutingDecision
+		outcome  DeliveryRun
+		want     string
+	}{
+		"started": {
+			decision: RoutingDecision{Outcome: RouteOutcomeNewRun, Candidates: []RoutePick{{AgentTypeID: "at-a", Chosen: true, Status: PickStarted, RunID: new("run-9")}}},
+			outcome:  DeliveryRun{Status: RunStatusDispatched, RunID: new("run-9")}, want: StatusDispatched,
+		},
+		"unrouted": {
+			decision: RoutingDecision{Outcome: RouteOutcomeNoRun},
+			outcome:  DeliveryRun{Status: RunStatusUnrouted}, want: StatusSkipped,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, deps, _, src := routedHarness(t)
+			tr := mustRouted(t, deps, src.ID, nil)
+			ctx := context.Background()
+			d, row := tt.decision, tt.outcome
+			d.DeliveryID, d.TriggerID, d.TenantID = "d1", tr.ID, testTenant
+			row.ID, row.DeliveryID, row.TriggerID, row.TenantID = "o1", "d1", tr.ID, testTenant
+			if _, err := deps.repo.InsertRoutingDecision(ctx, &d); err != nil {
+				t.Fatal(err)
+			}
+			if err := deps.repo.InsertDeliveryRun(ctx, &row); err != nil {
+				t.Fatal(err)
+			}
+			fireRouted(t, svc, deps, tr, "d1", nil)
+
+			if got := onlyRun(t, deps, "d1"); got.ID != "o1" {
+				t.Errorf("outcome = %+v", got)
+			}
+			stored, err := deps.repo.GetDelivery(ctx, testTenant, "d1")
+			if err != nil || stored.Status != tt.want {
+				t.Errorf("delivery = %+v, %v; want %s", stored, err, tt.want)
+			}
+		})
 	}
 }
