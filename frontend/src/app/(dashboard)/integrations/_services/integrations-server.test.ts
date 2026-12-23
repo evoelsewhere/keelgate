@@ -21,12 +21,14 @@ import {
   deleteIntegration,
   exchangeGithubSetup,
   finishGithubSetup,
+  finishProviderSetup,
   loadIntegration,
   loadIntegrationMembers,
   loadIntegrationSetups,
   loadIntegrations,
   replaceIntegrationCredentials,
   startGithubSetup,
+  startProviderSetup,
   updateIntegration,
 } from './integrations-server';
 
@@ -134,6 +136,28 @@ describe('the console writes', () => {
     await expect(deleteIntegration('token', '..')).rejects.toMatchObject({ status: 404 });
     await expect(finishGithubSetup('token', '.')).rejects.toMatchObject({ status: 404 });
     expect(agents.delete).not.toHaveBeenCalled();
+    expect(agents.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('the setups of the providers with a form', () => {
+  it('call keelgate-agents with the provider in the route', async () => {
+    agents.post.mockResolvedValue({ id: 'setup-1' });
+
+    await startProviderSetup('token', 'slack', { name: 'slack' });
+    await finishProviderSetup('token', 'gitlab', 'setup-1', { group: 'acme' });
+
+    expect(agents.post.mock.calls).toEqual([
+      ['/api/v1/integrations/slack/setups', { name: 'slack' }],
+      ['/api/v1/integrations/gitlab/setups/setup-1/finish', { group: 'acme' }, 30_000],
+    ]);
+  });
+
+  it.each(['github', 'setups', '..', 'slack/x'])('refuse the provider %s', async (provider) => {
+    await expect(startProviderSetup('token', provider, {})).rejects.toMatchObject({ status: 404 });
+    await expect(finishProviderSetup('token', provider, 'setup-1', {})).rejects.toMatchObject({
+      status: 404,
+    });
     expect(agents.post).not.toHaveBeenCalled();
   });
 });

@@ -75,8 +75,8 @@ export async function readJsonObject<T>(
  * - An `ApiError` thrown by the handler (an upstream refusal surfaced by the
  *   typed server clients) becomes its own JSON response, code and status
  *   preserved. Handlers pass upstream verdicts through by not catching them.
- *   Of the upstream `details`, only a `missing_scopes` string list reaches the
- *   browser.
+ *   Of the upstream `details`, only a `missing_scopes` string list and the
+ *   field, reason and scopes of a refused integration form reach the browser.
  *
  * The proxy (src/proxy.ts) already answers these: pages with a redirect to
  * /login, API calls with the same 401. This guard covers the routes the proxy
@@ -97,11 +97,12 @@ export function withAuth<TParams = Record<string, string>>(
     } catch (err) {
       if (err instanceof ApiError) {
         const missing = missingScopes(err.details);
+        const details = missing ? { missing_scopes: missing } : checkDetails(err);
         return NextResponse.json(
           {
             code: err.code,
             message: err.message,
-            ...(missing && { details: { missing_scopes: missing } }),
+            ...(details && { details }),
           },
           { status: err.status },
         );
@@ -111,9 +112,19 @@ export function withAuth<TParams = Record<string, string>>(
   };
 }
 
+const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((s) => typeof s === 'string');
+
+/** Which value of an integration form was refused, and why: the console words it. */
+function checkDetails({ code, details }: ApiError) {
+  if (code !== 'integration_check_failed') return undefined;
+  const { field, reason, scopes } = details ?? {};
+  if (typeof field !== 'string' || typeof reason !== 'string') return undefined;
+  return { field, reason, ...(isStringList(scopes) && { scopes }) };
+}
+
 /** The upstream's missing scopes when they are a list of strings, the one detail the browser needs. */
 function missingScopes(details: Record<string, unknown> | undefined): string[] | undefined {
   const scopes = details?.missing_scopes;
-  if (!Array.isArray(scopes) || !scopes.every((s) => typeof s === 'string')) return undefined;
-  return scopes;
+  return isStringList(scopes) ? scopes : undefined;
 }

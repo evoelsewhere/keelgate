@@ -53,8 +53,17 @@ async function request<T>(
 
   if (!response.ok) {
     const errJson = await response.json().catch(() => ({}));
-    const err = errJson as { code?: string; message?: string };
-    throw new ApiError(response.status, err.code ?? 'UNKNOWN', err.message ?? response.statusText);
+    const err = errJson as {
+      code?: string;
+      message?: string;
+      details?: Record<string, unknown>;
+    };
+    throw new ApiError(
+      response.status,
+      err.code ?? 'UNKNOWN',
+      err.message ?? response.statusText,
+      err.details,
+    );
   }
 
   if (response.status === 204 || response.headers.get('Content-Length') === '0') {
