@@ -22,3 +22,14 @@
     - {version: "8", download_mb: 10}
   commands: [redis-cli]
   usage: "redis-cli is on the PATH."
+
+- name: mysql-client
+  label: MySQL client
+  group: databases
+  description: mysql and mysqldump.
+  homepage: https://www.mysql.com
+  default: "9"
+  versions:
+    - {version: "9", download_mb: 30}
+  commands: [mysql, mysqldump]
+  usage: "mysql and mysqldump are on the PATH."

@@ -35,7 +35,9 @@ var (
 	labelPattern    = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 	digestPattern   = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	variablePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	userPattern     = regexp.MustCompile(`^[1-9][0-9]*:[1-9][0-9]*$`)
+	// A variable of a service's own container may hold dots, as settings of some servers do.
+	settingPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*$`)
+	userPattern    = regexp.MustCompile(`^[1-9][0-9]*:[1-9][0-9]*$`)
 )
 
 // Catalog is the set of entries an environment can name.
@@ -223,7 +225,7 @@ func validateService(e Entry) error {
 		}
 	}
 	for name := range e.Env {
-		if !variablePattern.MatchString(name) {
+		if !settingPattern.MatchString(name) {
 			return fmt.Errorf("%q is not a variable name", name)
 		}
 	}

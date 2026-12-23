@@ -214,7 +214,7 @@ func (d *Driver) reclaimPool(ctx context.Context, p launchPlan) bool {
 	}
 	free := reclaimable(recs, p, held, waits)
 	take := 0
-	for left := total + p.spec.Memory - d.budget(); left > 0; take++ {
+	for left := total + p.memory() - d.budget(); left > 0; take++ {
 		if take == len(free) {
 			return false
 		}
@@ -230,7 +230,7 @@ func (d *Driver) reclaimPool(ctx context.Context, p launchPlan) bool {
 		// A failed removal leaves the memory held, which the budget check sees.
 		_ = d.removeNow(ctx, r, 0)
 	}
-	return d.checkBudget(ctx, p.spec.Memory) == nil
+	return d.checkBudget(ctx, p.memory()) == nil
 }
 
 // heldMemory is the hard memory limit of each container, by id, and their sum.
@@ -652,10 +652,20 @@ func (d *Driver) markDraining(ctx context.Context, rec Record) {
 	}
 }
 
-// removeWith stops and removes the instance, its volume and its row.
+// removeWith stops and removes the instance, its volume and its row. A sandbox's services go first.
 func (d *Driver) removeWith(ctx context.Context, rec Record, grace time.Duration) error {
 	ctx, span := tracer.Start(observability.WithTenant(ctx, rec.TenantID), "dockerruntime.Driver.remove")
 	defer span.End()
+
+	if rec.Kind == KindSandbox {
+		// Held until the sandbox is gone, so no service is added to it meanwhile.
+		defer d.lockRun(rec.RunID)()
+		if err := d.removeServices(ctx, rec.TenantID, rec.RunID); err != nil {
+			observability.RecordFailure(span, err, errSpanRemove)
+			d.logger.Warn(ctx, "remove the services of a sandbox failed", logging.Field{Key: "instance", Value: rec.ID}, logging.Field{Key: "error", Value: err.Error()})
+			return err
+		}
+	}
 
 	info, err := d.engine.InspectContainer(ctx, rec.ID)
 	switch {

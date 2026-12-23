@@ -215,7 +215,10 @@ func containerConfigs(spec ContainerSpec) (*container.Config, *container.HostCon
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 		Resources:     container.Resources{Memory: spec.Memory, MemoryReservation: spec.MemoryReservation, NanoCPUs: spec.NanoCPUs},
 	}
-	if spec.Network == "" {
+	switch {
+	case spec.NetworkOf != "":
+		host.NetworkMode = container.NetworkMode("container:" + spec.NetworkOf)
+	case spec.Network == "":
 		host.NetworkMode = "none"
 	}
 	if spec.PidsLimit > 0 {
