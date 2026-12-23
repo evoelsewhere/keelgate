@@ -158,9 +158,8 @@ function peopleColumn(counts: IntegrationLinkCounts): DataTableColumn<Integratio
 export function IntegrationsPage() {
   const router = useRouter();
   const fitsTable = useFitsTable();
-  // Each try is a new read: the name is not sent anywhere.
   const [attempt, setAttempt] = useState(0);
-  const load = useLoad(String(attempt), fetchIntegrations);
+  const load = useLoad('', fetchIntegrations, attempt);
   const [filter, setFilter] = useState('all');
   const linkCounts = load.status === 'ready' ? load.data.linkCounts : null;
   const integrations = useMemo(

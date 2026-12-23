@@ -24,9 +24,8 @@ function at(name: string, routes: MockRoutes): Story {
 }
 
 /**
- * One integration: the account it connects, how many triggers and agents use
- * it, and the people who have linked an account. A fault shows as one alert
- * under the header.
+ * One integration: whether it works and what to do if not, what uses it, and
+ * the people who have linked an account.
  */
 const meta: Meta<typeof IntegrationDetailPage> = {
   title: 'Pages/Integrations/Detail',
@@ -80,7 +79,15 @@ export const LoadError: Story = at(GITHUB_NAME, {
   'GET /api/integrations/:name': () => failure(503),
 });
 
-/** At a phone's width (360 px): the people as cards. */
+export const Loading: Story = at(GITHUB_NAME, {
+  'GET /api/integrations/:name': () => new Promise<Response>(() => {}),
+});
+
+export const NotFound: Story = at(GITHUB_NAME, {
+  'GET /api/integrations/:name': () => failure(404),
+});
+
+/** At a phone's width (360 px): the people as rows. */
 export const Phone: Story = {
   ...GitHub,
   globals: PHONE.globals,
