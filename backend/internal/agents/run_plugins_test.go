@@ -206,3 +206,44 @@ func TestResolveRunSkills_OpenCodeBareName(t *testing.T) {
 		t.Errorf("record = %s, %v", got.record, err)
 	}
 }
+
+// A Claude Code run without repository content gets its loose skills in a plugin
+// folder of their own, so the record names them by it. Its name is free of the
+// delivered plugins'.
+func TestResolveRunSkills_CatalogWhenRepositoryOff(t *testing.T) {
+	off, on := false, true
+	for _, tc := range []struct {
+		name      string
+		framework AgentFramework
+		content   *bool
+		plugin    string
+		want      []string
+	}{
+		{name: "off", framework: AgentFrameworkClaudeCode, content: &off, plugin: "one", want: []string{"catalog:review", "one:review"}},
+		{name: "a plugin holds the name", framework: AgentFrameworkClaudeCode, content: &off, plugin: "catalog", want: []string{"catalog-2:review", "catalog:review"}},
+		{name: "on", framework: AgentFrameworkClaudeCode, content: &on, plugin: "one", want: []string{"", "one:review"}},
+		{name: "codex", framework: AgentFrameworkCodex, content: &off, plugin: "one", want: []string{"", "one:review"}},
+	} {
+		plugin := reviewPlugin()
+		plugin.Name = tc.plugin
+		res := pluginSkills(plugin)
+		for _, p := range []string{"", tc.plugin} {
+			res.Skills = append(res.Skills, skillsclient.RunSkill{Marketplace: "m" + p, Path: "s", Name: "review", Commit: "c", Plugin: p, PluginSource: "official",
+				Files: manifest(skillsclient.SkillFile{Path: "SKILL.md", SHA: shaBody})})
+		}
+		f, _, _, _ := schedulerService(t)
+		f.run.SetSkillResolver(&fakeSkillResolver{res: res})
+		got := f.run.resolveRunSkills(context.Background(), AgentType{TenantID: "t", Framework: tc.framework, Bundles: []string{"platform"}, RepositoryContent: tc.content}, "run-1")
+		var record skillsclient.RunSkills
+		if err := json.Unmarshal(got.record, &record); err != nil {
+			t.Fatal(err)
+		}
+		var loads []string
+		for _, s := range record.Skills {
+			loads = append(loads, s.Load)
+		}
+		if !slices.Equal(loads, tc.want) {
+			t.Errorf("%s: loads %q, want %q", tc.name, loads, tc.want)
+		}
+	}
+}

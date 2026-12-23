@@ -3,7 +3,6 @@ package sessionmanager
 import (
 	"errors"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 
@@ -44,7 +43,7 @@ func indexACPSkills(workDir string, plugins *runPlugins) acpSkills {
 			// Codex reaches the folder through the link in its skills folders.
 			if plugins.harness == harnesses.Codex {
 				for _, base := range []string{skillsClaudeDir, skillsAgentsDir} {
-					out.plugin[filepath.Join(out.root, base, path.Base(codexPluginsLink), rp.folder, dir)] = s.load
+					out.plugin[filepath.Join(out.root, base, plugins.link, rp.folder, dir)] = s.load
 				}
 			}
 		}

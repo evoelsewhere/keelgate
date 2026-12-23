@@ -174,3 +174,22 @@ func TestPluginCommand(t *testing.T) {
 		t.Errorf("got %q, %v, want %q", got, err, want)
 	}
 }
+
+// A value from a variable is exported only when the sandbox has the variable.
+func TestPluginCommand_Variable(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	ws := t.TempDir()
+	command := pluginCommand(ws, pluginfile.Server{
+		Command: "sh", Root: ws, Args: []string{"-c", `printf '%s|%s|%s' "${A-unset}" "${B-unset}" "${C-unset}"`},
+		Env: []pluginfile.EnvVar{{Name: "A", Variable: "SRC"}, {Name: "B", Variable: "MISSING"}, {Name: "C", Variable: "EMPTY"}},
+	})
+	cmd := exec.Command(sh, "-c", command)
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "SRC=a'b $(id)", "EMPTY="}
+	got, err := cmd.Output()
+	if want := "a'b $(id)|unset|"; err != nil || string(got) != want {
+		t.Errorf("got %q, %v, want %q", got, err, want)
+	}
+}

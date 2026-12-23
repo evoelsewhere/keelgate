@@ -2,6 +2,7 @@ package agents
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
@@ -21,7 +22,13 @@ type skillNames struct {
 	taken map[[2]string]bool
 	// flat are the names of OpenCode, which has no namespaces.
 	flat map[string]bool
+	// own is the plugin folder session-manager puts the skills of no plugin in,
+	// or "" when they stay alone.
+	own string
 }
+
+// catalogPlugin names that folder. It takes a number while a plugin holds it.
+const catalogPlugin = "catalog"
 
 func newSkillNames(harness string, plugins []sessionmanager.SessionPlugin, skills []skillsclient.RunSkill) *skillNames {
 	n := &skillNames{harness: harness, plugins: map[string]string{}, taken: map[[2]string]bool{}, flat: map[string]bool{}}
@@ -37,6 +44,28 @@ func newSkillNames(harness string, plugins []sessionmanager.SessionPlugin, skill
 		}
 	}
 	return n
+}
+
+// wrapLoose follows session-manager for a run without repository content: Claude
+// Code then gets the skills of no plugin in a plugin folder of their own, after
+// those of the plugins.
+func (n *skillNames) wrapLoose(plugins []sessionmanager.SessionPlugin) {
+	if n.harness != harnesses.ClaudeCode {
+		return
+	}
+	folders := map[string]bool{}
+	free := func(name string) string {
+		out := name
+		for i := 2; folders[out]; i++ {
+			out = name + "-" + strconv.Itoa(i)
+		}
+		folders[out] = true
+		return out
+	}
+	for _, p := range plugins {
+		free(loadPart(p.Name))
+	}
+	n.own = free(catalogPlugin)
 }
 
 // space is the plugin whose namespace holds s, "" when none does.
@@ -70,7 +99,10 @@ func (n *skillNames) take(s sessionmanager.SessionSkill) string {
 	plugin := n.space(s)
 	n.taken[[2]string{plugin, s.Name}] = true
 	if plugin == "" {
-		return ""
+		if n.own == "" {
+			return ""
+		}
+		return sessionmanager.PluginPartName(n.harness, "skill", n.own, loadPart(s.Name))
 	}
 	folder, name := loadPart(plugin), loadPart(s.Name)
 	load := sessionmanager.PluginPartName(n.harness, "skill", folder, name)

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,7 +30,7 @@ func (m *skillMentions) skills(ctx context.Context, q *mentionQuery) (skillsclie
 	if m.runs.skills == nil || len(q.at.Bundles) == 0 {
 		return none, nil
 	}
-	key := q.at.TenantID + "\x00" + string(q.at.Framework) + "\x00" + strings.Join(q.at.Bundles, "\x00")
+	key := q.at.TenantID + "\x00" + string(q.at.Framework) + "\x00" + strconv.FormatBool(q.at.repositoryContentOn()) + "\x00" + strings.Join(q.at.Bundles, "\x00")
 	if cached, ok := m.cache.get(key); ok {
 		return cached, nil
 	}
@@ -38,7 +39,7 @@ func (m *skillMentions) skills(ctx context.Context, q *mentionQuery) (skillsclie
 		return none, err
 	}
 	// The run's record form, so that the list offers what a run would get.
-	m.runs.acceptRunSkills(ctx, "", string(q.at.Framework), &out)
+	m.runs.acceptRunSkills(ctx, "", q.at, &out)
 	m.cache.put(key, out)
 	return out, nil
 }

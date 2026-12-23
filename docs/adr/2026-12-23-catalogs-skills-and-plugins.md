@@ -252,18 +252,18 @@ session-manager writes below the run's config folder, which the agent can only r
 | `plugins.json` | The hooks and local servers of the run | No |
 
 *   **Claude Code** gets each plugin folder with the session option `plugins`.
-*   **Codex** finds the folders below its additional directory. A command becomes a skill of the plugin that the model does not start by itself. An agent becomes a role in `config.toml` with a file of its own.
+*   **Codex** finds the folders below its additional directory. A command becomes a skill of the plugin that the model does not start by itself. Codex fills in no arguments, so `$ARGUMENTS` and `$1` become words that point to the text after the name. An agent becomes a role in `config.toml` with a file of its own.
 *   **OpenCode** reads its config folder, and the plugins' skills through `skills.paths`. Its skills have no namespace: a name that is taken gets the plugin's name in front.
 
 Rules become instructions. The frontmatter of a command, a skill or an agent keeps what says how to use it and loses `hooks`, `mcpServers`, `permissionMode` and `model`.
 
-No text of a plugin goes into OpenCode's config variable, which replaces `{env:NAME}` in its text. An opening brace is escaped there all the same. Codex gets skill descriptions in its list.
+No text of a plugin goes into OpenCode's config variable, which replaces `{env:NAME}` in its text. An opening brace is escaped there all the same. Codex gets skill descriptions in its list. It reads skills with a tool that its adapter does not report, so session-manager counts these reads from the session file of the thread after each turn.
 
 ### 7. Hooks
 
 The managed settings of the image change from "no hooks" to "managed hooks only", and list one hook for each supported event: `keelgate-shell plugin-hook`. Hooks from the workspace, from skills and from agents stay off, as before.
 
-The binary reads `plugins.json`, picks the hooks whose event and matcher fit, and runs each command in the sandbox with the event on standard input, `CLAUDE_PLUGIN_ROOT` set, and the hook's timeout. It passes on exit code 2, a block, a denial, changed input and added context, and nothing else. Without a sandbox it does nothing: the agent cannot run commands then either. `SessionStart` hooks therefore run after the sandbox has started, before the next event is answered. A `Stop` hook that blocks ten times in a row is no longer asked.
+The binary reads `plugins.json`, picks the hooks whose event and matcher fit, and runs each command in the sandbox with the event on standard input, `CLAUDE_PLUGIN_ROOT` set, and the hook's timeout. A hook is not a security barrier: one that fails, takes too long or loses the sandbox has no say, and the agent goes on. The binary passes on exit code 2, a block, a denial, changed input and added context, and nothing else. Without a sandbox it does nothing: the agent cannot run commands then either. `SessionStart` hooks therefore run after the sandbox has started, before the next event is answered. A `Stop` hook that blocks ten times in a row is no longer asked.
 
 `sandbox-exec` gains `Attach`, an exec with standard input, for hooks and servers. It has the token check of `Execute`.
 
@@ -273,7 +273,7 @@ The agent could make the binary read another file by changing its own environmen
 
 Each accepted server is declared to the harness as `keelgate-runtime-mcp plugin-server <name>`. It offers two tools, `list_tools` and `call_tool`. The first use starts the program in the sandbox. Before there is a sandbox, both answer that the agent has to provision one. Two fixed tools work in every harness, also in those that read the tool list only once.
 
-`${NAME}` in a definition is filled from the environment of the sandbox. A server that needs a credential gets one only when that environment has it.
+`${NAME}` in a definition is filled from the environment of the sandbox. An entry such as `TOKEN: ${MY_TOKEN}` keeps the name of the variable and no value, and the sandbox passes it on when it is set there.
 
 These calls do not pass the tool gateway and have no tool scopes. The program can do what a command of the agent can do: its requests leave through the proxy, which decides on each one and adds credentials.
 

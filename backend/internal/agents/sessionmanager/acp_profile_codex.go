@@ -85,6 +85,22 @@ type CodexRunnerConfig struct {
 // writeCodexHome rewrites in CODEX_HOME before every start.
 type codexProfile struct {
 	cfg CodexRunnerConfig
+	// rollout is the session file of the open thread.
+	rollout *codexRollout
+}
+
+func (p *codexProfile) threadOpened(workDir, session string, resumed bool) {
+	p.rollout = &codexRollout{workDir: workDir, thread: session}
+	if resumed {
+		p.rollout.skip()
+	}
+}
+
+func (p *codexProfile) turnSkillReads(skills acpSkills) []skillRead {
+	if p.rollout == nil {
+		return nil
+	}
+	return p.rollout.reads(skills)
 }
 
 func (p *codexProfile) usePlugins(plugins *runPlugins) { p.cfg.plugins = plugins }

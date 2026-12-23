@@ -284,8 +284,12 @@ func pluginCommand(workspace string, server pluginfile.Server) string {
 	var b strings.Builder
 	b.WriteString(`mkdir -p "$CLAUDE_PLUGIN_DATA" 2>/dev/null` + "\n")
 	for _, v := range server.Env {
-		if isEnvName(v.Name) {
+		switch {
+		case !isEnvName(v.Name):
+		case v.Variable == "":
 			b.WriteString("export " + v.Name + "=" + pluginfile.Word(v.Value, nil) + "\n")
+		case isEnvName(v.Variable):
+			b.WriteString(`if [ -n "${` + v.Variable + `+set}" ]; then export ` + v.Name + `="$` + v.Variable + `"; fi` + "\n")
 		}
 	}
 	dir := workspace

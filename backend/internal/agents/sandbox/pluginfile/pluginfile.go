@@ -54,7 +54,9 @@ type Server struct {
 // EnvVar is an environment variable of a server's definition.
 type EnvVar struct {
 	Name  string `json:"name"`
-	Value string `json:"value"`
+	Value string `json:"value,omitempty"`
+	// Variable names the sandbox variable to take the value from, when it is set.
+	Variable string `json:"variable,omitempty"`
 }
 
 // Path is plugins.json of the run in workspace: in its config folder, which the

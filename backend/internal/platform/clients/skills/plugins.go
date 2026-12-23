@@ -112,6 +112,9 @@ type ServerValue struct {
 	Value      string `json:"value,omitempty"`
 	Prefix     string `json:"prefix,omitempty"`
 	Credential bool   `json:"credential,omitempty"`
+	// Variable is the sandbox variable an environment entry takes its value
+	// from, when its value is that one placeholder.
+	Variable string `json:"variable,omitempty"`
 	// Option is the option the value comes from, and Label its title.
 	Option string `json:"option,omitempty"`
 	Label  string `json:"label,omitempty"`

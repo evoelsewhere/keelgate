@@ -32,8 +32,12 @@ type SessionPlugin = smclient.SessionPlugin
 const (
 	// pluginsDir holds one folder per plugin under the skills root.
 	pluginsDir = "plugins"
-	// codexPluginsLink puts the plugin folders where Codex looks for skills.
-	codexPluginsLink = skillsClaudeDir + "/run-plugins"
+	// codexPluginsLink names the link that puts the plugin folders where Codex
+	// looks for skills, when no skill holds the name.
+	codexPluginsLink = "run-plugins"
+	// catalogPlugin names the folder of the run's own skills in a run without
+	// repository content.
+	catalogPlugin = "catalog"
 	// codexAgentsDir and openCodeDir are in the config folder.
 	codexAgentsDir = "codex-agents"
 	openCodeDir    = "opencode"
@@ -61,6 +65,8 @@ type runPlugins struct {
 	plugins []*runPlugin
 	// loose are the run's skills that no delivered plugin holds.
 	loose []SessionSkill
+	// link is the name of the link Codex finds the plugin folders through.
+	link string
 }
 
 type runPlugin struct {
@@ -74,6 +80,8 @@ type runPlugin struct {
 	rules, hooks              []skillsclient.Component
 	// moved maps a part's file to where it lies in the folder, when that differs.
 	moved map[string]string
+	// own marks the folder of the run's own skills, which are no plugin's.
+	own bool
 }
 
 type pluginSkill struct {
@@ -129,6 +137,11 @@ func planPlugins(workDir, harness string, plugins []SessionPlugin, skills []Sess
 	for _, s := range servers {
 		serverNames[s] = true
 	}
+	linkTaken := map[string]bool{}
+	for _, s := range skills {
+		linkTaken[s.Name] = true
+	}
+	out.link = unique(codexPluginsLink, linkTaken)
 	placed := make([]bool, len(skills))
 	for _, p := range plugins {
 		// keelgate-agents records a plugin that fails the check as not delivered.
@@ -148,6 +161,39 @@ func planPlugins(workDir, harness string, plugins []SessionPlugin, skills []Sess
 		}
 	}
 	return out
+}
+
+// wrapLoose moves the run's own skills into a plugin folder, for a Claude Code
+// run that must not read project settings: Claude Code finds the skills of an
+// additional directory through them, and the skills of a checkout too.
+func (r *runPlugins) wrapLoose(workDir string) {
+	if r.harness != harnesses.ClaudeCode || len(r.loose) == 0 {
+		return
+	}
+	folders := map[string]bool{}
+	for _, rp := range r.plugins {
+		folders[rp.folder] = true
+	}
+	folder := unique(catalogPlugin, folders)
+	rp := &runPlugin{
+		SessionPlugin: SessionPlugin{Name: folder}, folder: folder, own: true, moved: map[string]string{},
+		root: filepath.Join(runfs.SkillsDir(workDir), pluginsDir, folder),
+	}
+	written, dirs := map[string]bool{}, map[string]bool{}
+	for _, s := range r.loose {
+		if skillRejection(s, written) != "" {
+			continue
+		}
+		written[s.Name] = true
+		name := pluginName(s.Name)
+		at := "skills/" + unique(name, dirs)
+		for _, f := range s.Files {
+			f.Path = path.Join(at, f.Path)
+			rp.Files = append(rp.Files, f)
+		}
+		rp.skills = append(rp.skills, pluginSkill{dir: at, at: at, skill: s, name: name, load: smclient.PluginPartName(r.harness, "skill", folder, name)})
+	}
+	r.plugins, r.loose = append(r.plugins, rp), nil
 }
 
 // planSkills takes the run's skills that are the plugin's and marks them as
@@ -335,8 +381,12 @@ func (r *runPlugins) programs() pluginfile.File {
 			env := rp.optionEnv()
 			for _, v := range s.Env {
 				// A credential has no value: the program gets the sandbox's, if it holds one.
-				if !v.Credential && envName.MatchString(v.Name) {
+				switch {
+				case !envName.MatchString(v.Name):
+				case !v.Credential:
 					env = append(env, pluginfile.EnvVar{Name: v.Name, Value: v.Value})
+				case envName.MatchString(v.Variable):
+					env = append(env, pluginfile.EnvVar{Name: v.Name, Variable: v.Variable})
 				}
 			}
 			out.Servers = append(out.Servers, pluginfile.Server{
@@ -449,7 +499,7 @@ func (r *runPlugins) write(workDir string, store *skillStore) error {
 		}
 	}
 	if r.harness == harnesses.Codex {
-		if err = skills.Symlink("../../"+pluginsDir, codexPluginsLink); err != nil {
+		if err = skills.Symlink("../../"+pluginsDir, path.Join(skillsClaudeDir, r.link)); err != nil {
 			return fmt.Errorf("link the plugins: %w", err)
 		}
 	}
@@ -531,7 +581,9 @@ func (r *runPlugins) writePlugin(skills, config *os.Root, rp *runPlugin, store *
 	}
 	for _, s := range rp.skills {
 		text := cleanFrontmatter(texts[path.Join(s.dir, skillFile)], map[string]any{"name": s.name})
-		text = strings.TrimRight(text, "\n") + "\n\nThe files of the " + rp.folder + " plugin are in `" + rp.root + "`.\n"
+		if !rp.own {
+			text = strings.TrimRight(text, "\n") + "\n\nThe files of the " + rp.folder + " plugin are in `" + rp.root + "`.\n"
+		}
 		if err = w.put(path.Join(s.at, skillFile), []byte(text), 0o644); err != nil {
 			return err
 		}
@@ -632,7 +684,10 @@ func (r *runPlugins) copyPlugin(w pluginWriter, rp *runPlugin) (map[string]strin
 
 // delivered is a text of a plugin as the run gets it. part is zero for a text of a skill.
 func (r *runPlugins) delivered(rp *runPlugin, part skillsclient.Component, text string) string {
-	text = rp.fill(r.harness, text)
+	// A skill of the run's own has no plugin to name.
+	if !rp.own {
+		text = rp.fill(r.harness, text)
+	}
 	switch part.Kind {
 	case skillsclient.KindCommand:
 		return cleanFrontmatter(text, nil)
@@ -707,6 +762,7 @@ func partDescription(c skillsclient.Component) string {
 func (r *runPlugins) writeCodexParts(w pluginWriter, config *os.Root, rp *runPlugin, texts map[string]string) error {
 	for _, p := range rp.commands {
 		_, body := splitFrontmatter(texts[path.Clean(p.component.File)])
+		body = codexArguments("$"+smclient.PluginPartName(r.harness, skillsclient.KindCommand, rp.folder, p.name), body)
 		dir := "skills/" + p.name
 		if slices.ContainsFunc(rp.Files, func(f SkillFile) bool { return underDir(f.Path, dir) }) {
 			dir = "command-skills/" + p.name

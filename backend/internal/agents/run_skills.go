@@ -67,7 +67,7 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 		out.keys = []string{skillsUnavailable}
 	}
 	s.addRepositoryPlugins(ctx, at, runID, &resolved, repos)
-	delivered := s.acceptRunSkills(ctx, runID, string(at.Framework), &resolved)
+	delivered := s.acceptRunSkills(ctx, runID, at, &resolved)
 	out.deliver, out.plugins = delivered.deliver, delivered.plugins
 	out.keys = append(out.keys, delivered.keys...)
 	slices.Sort(out.keys)
@@ -78,11 +78,14 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 
 // acceptRunSkills picks what session-manager gets of resolved and turns resolved
 // into the run's record. The composer's list reads the same form before a run.
-func (s *RunService) acceptRunSkills(ctx context.Context, runID, harness string, resolved *skillsclient.RunSkills) runSkills {
+func (s *RunService) acceptRunSkills(ctx context.Context, runID string, at AgentType, resolved *skillsclient.RunSkills) runSkills {
 	var out runSkills
 	plugins, pluginKeys, refused := s.acceptRunPlugins(ctx, runID, resolved)
 	out.plugins, out.keys = plugins, pluginKeys
-	names := newSkillNames(harness, plugins, resolved.Skills)
+	names := newSkillNames(string(at.Framework), plugins, resolved.Skills)
+	if !at.repositoryContentOn() {
+		names.wrapLoose(plugins)
+	}
 	for i, skill := range resolved.Skills {
 		// A skill of a refused plugin would read the files of another one.
 		if skill.Error == "" && skill.Plugin != "" {

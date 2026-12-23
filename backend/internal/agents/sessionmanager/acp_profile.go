@@ -64,6 +64,14 @@ func acpPluginServers(names []string, sessionManagerURL, runID, workDir string) 
 	return servers
 }
 
+// sideReader is a profile that learns of skill reads apart from the protocol.
+type sideReader interface {
+	// threadOpened is called once the session is open, resumed or new.
+	threadOpened(workDir, session string, resumed bool)
+	// turnSkillReads returns the reads since the last call.
+	turnSkillReads(skills acpSkills) []skillRead
+}
+
 // acpToolView is a tool call as keelgate records it. Output and IsError matter once
 // the call has ended.
 type acpToolView struct {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -122,6 +123,7 @@ func stdioPart(part *ServerPart, def map[string]any, refs optionRefs) string {
 	part.Args = scrubArgs(args[:min(len(args), maxListed)])
 	part.Cwd = clip(text(def["cwd"]), maxPluginDescription)
 	part.Env = serverValues(def["env"], refs)
+	nameVariables(part.Env, def["env"])
 	for _, name := range textList(def["env_vars"]) {
 		part.Env = append(part.Env, ServerValue{Name: clip(name, maxPluginName), Credential: true})
 	}
@@ -189,6 +191,28 @@ func serverValue(name, value string, refs optionRefs) ServerValue {
 	}
 	s.Value = clip(value, maxCommandBytes)
 	return s
+}
+
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// nameVariables keeps, for an environment entry whose value is one placeholder
+// and no option, the variable to take it from. The value itself is not kept.
+func nameVariables(env []ServerValue, v any) {
+	values, _ := v.(map[string]any)
+	byName := map[string]string{}
+	for name, value := range values {
+		byName[clip(name, maxPluginName)] = fmt.Sprint(value)
+	}
+	for i, e := range env {
+		value := byName[e.Name]
+		m := variable.FindStringSubmatch(value)
+		if !e.Credential || e.Option != "" || m == nil || m[0] != value {
+			continue
+		}
+		if name := variableName(m[1]); envName.MatchString(name) && !slices.Contains(rootVarNames, name) {
+			env[i].Variable = name
+		}
+	}
 }
 
 // serverPlaceholders are the variables of the definition that someone has to fill.

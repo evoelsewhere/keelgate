@@ -285,3 +285,90 @@ func TestClaudeSettingSources(t *testing.T) {
 		}
 	}
 }
+
+// Without repository content Claude Code gets the run's own skills as a plugin,
+// so that it can do without the project settings.
+func TestWritePlugins_CatalogFolder(t *testing.T) {
+	blobs := &fakeBlobs{}
+	plugin, sk := testPlugin(blobs)
+	plugin.Name, sk.Plugin = "catalog", "catalog"
+	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "---\nname: pdf\ndescription: d\nhooks: {}\n---\n${PLUGIN_ROOT} stays\n", "run.sh": "#!/bin/sh\n"}, "run.sh")
+	workDir := filepath.Join(t.TempDir(), "run-1")
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store := testStore(t, blobs)
+	if err := store.prepare(context.Background(), "run-1", []SessionSkill{pdf, sk}, []SessionPlugin{plugin}); err != nil {
+		t.Fatal(err)
+	}
+	plan := planPlugins(workDir, "claude-code", []SessionPlugin{plugin}, []SessionSkill{pdf, sk}, nil)
+	plan.wrapLoose(workDir)
+	if _, err := writeRunSkills(workDir, plan.loose, store); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.write(workDir, store); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(runfs.SkillsDir(workDir), "plugins", "catalog-2")
+	want := []string{".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "skills/pdf/SKILL.md", "skills/pdf/run.sh"}
+	if got := tree(t, root); !slices.Equal(got, want) {
+		t.Errorf("files = %v, want %v", got, want)
+	}
+	if got := readFile(t, filepath.Join(root, "skills/pdf/SKILL.md")); got != "---\ndescription: \"d\"\nname: \"pdf\"\n---\n${PLUGIN_ROOT} stays\n" {
+		t.Errorf("SKILL.md = %q", got)
+	}
+	if len(plan.loose) != 0 || !indexACPSkills(workDir, plan).uniqueClaudeSkill("catalog-2:pdf") {
+		t.Errorf("loose = %v; the use of catalog-2:pdf is not counted", plan.loose)
+	}
+	if got := tree(t, filepath.Join(runfs.SkillsDir(workDir), ".claude")); len(got) != 0 {
+		t.Errorf("loose skills = %v", got)
+	}
+	p := &claudeProfile{cfg: ClaudeRunnerConfig{RepositoryContentOff: true}}
+	p.usePlugins(plan)
+	if got := p.settingSources(); len(got) != 0 {
+		t.Errorf("settingSources = %v", got)
+	}
+	// Other harnesses keep their loose skills where they are.
+	codex := planPlugins(workDir, "codex", nil, []SessionSkill{pdf}, nil)
+	codex.wrapLoose(workDir)
+	if len(codex.loose) != 1 || len(codex.plugins) != 0 {
+		t.Errorf("codex plan = %+v", codex)
+	}
+}
+
+// The link to the plugin folders takes a name no skill holds.
+func TestWritePlugins_CodexLinkName(t *testing.T) {
+	blobs := &fakeBlobs{}
+	plugin, sk := testPlugin(blobs)
+	loose := skill(blobs, "run-plugins", map[string]string{"SKILL.md": "x"})
+	workDir, plan := writeTestPlugins(t, "codex", []SessionPlugin{plugin}, []SessionSkill{loose, sk}, blobs)
+	linked := filepath.Join(runfs.SkillsDir(workDir), ".claude/skills/run-plugins-2/tools/skills/a")
+	if _, err := os.Stat(filepath.Join(linked, "SKILL.md")); err != nil || indexACPSkills(workDir, plan).loadName(linked) != "tools:a" {
+		t.Errorf("link: %v, plan %q", err, plan.link)
+	}
+}
+
+// Codex fills no argument, so the command's skill says where they are.
+func TestCodexArguments(t *testing.T) {
+	got := codexArguments("$plug:go", "All: $ARGUMENTS. First $1, second $ARGUMENTS[1]; $10 stays $VAR $$\n")
+	want := "The text after `$plug:go` in the user's message is this command's arguments.\n\n" +
+		"All: (the arguments). First (argument 1), second (argument 2); (argument 10) stays $VAR $$\n"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A server takes a placeholder's value from the sandbox, never from a file.
+func TestPrograms_Variable(t *testing.T) {
+	plan := &runPlugins{plugins: []*runPlugin{{folder: "p", servers: []pluginPart{{name: "s", component: skillsclient.Component{Server: &skillsclient.ServerPart{
+		Command: "c", Env: []skillsclient.ServerValue{
+			{Name: "TOKEN", Credential: true, Variable: "MY_TOKEN"},
+			{Name: "BAD", Credential: true, Variable: "x; y"},
+			{Name: "OTHER", Credential: true},
+		},
+	}}}}}}}
+	want := []pluginfile.EnvVar{{Name: "TOKEN", Variable: "MY_TOKEN"}}
+	if got := plan.programs().Servers[0].Env; !slices.Equal(got, want) {
+		t.Errorf("env = %+v, want %+v", got, want)
+	}
+}

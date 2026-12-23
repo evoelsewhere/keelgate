@@ -85,7 +85,7 @@ The announcement stays, for repositories that nobody named before and for what a
 
 ### 4. The setting
 
-An agent has "Use what the repository brings", and the organization has a default, which is on. Off means that nothing is read before the start and nothing is announced.
+An agent has "Use what the repository brings", and the organization has a default, which is on. Off means that nothing is read before the start and nothing is announced. Claude Code then gets no project settings, so that it does not find skills and `CLAUDE.md` in a checkout by itself. The skills that are in a bundle alone come as a plugin folder named `catalog` in that case.
 
 ### 5. On the run
 
@@ -118,6 +118,7 @@ Another decision of the same day, on environment software and sizes, lets a setu
 
 *   A change in the pull request itself, to a skill for example, is seen only after a merge, or as an announcement.
 *   Repositories on other hosts than GitHub have the announcement only.
+*   A skill of a checkout that Claude Code finds by itself has the name of its folder in front when a catalog skill has the same name, such as `sandbox/api:pdf`. Claude Code tells the model to prefer it for files in that folder.
 *   Claude Code can list a skill twice: from the snapshot with the repository's name, and from the checkout with its folder.
 
 ### Neutral

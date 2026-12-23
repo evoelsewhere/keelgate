@@ -3,6 +3,7 @@ package source
 import (
 	"archive/tar"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -186,10 +187,18 @@ func TestServers_NoCredentialSurvives(t *testing.T) {
 		t.Errorf("server = %+v", d)
 	}
 	b := find(t, p, "mcp_server:b").Server
+	variables := map[string]string{}
 	for _, e := range b.Env {
+		if e.Variable != "" {
+			variables[e.Name] = e.Variable
+		}
 		if e.Name == "HOME_DIR" && e.Value != "${CLAUDE_PLUGIN_ROOT}/h" || e.Name == "REGION" && e.Value != "eu" {
 			t.Errorf("env = %+v", e)
 		}
+	}
+	// Only a value that is one placeholder names the variable to take it from, and never a header's.
+	if !maps.Equal(variables, map[string]string{"T": "MY_TOKEN"}) || d.Headers[0].Variable != "" {
+		t.Errorf("variables = %v, header %q", variables, d.Headers[0].Variable)
 	}
 }
 
@@ -298,5 +307,14 @@ func TestShebangIsExecutable(t *testing.T) {
 	z, err := ReadZip(zipFile(t, zipEntry{name: "win", content: "#!x"}, zipEntry{name: "unix", content: "#!x", mode: 0o644}), Rules{}, DefaultUploadLimits)
 	if err != nil || !z["win"].Executable || z["unix"].Executable {
 		t.Errorf("zip = %+v %v", z, err)
+	}
+}
+
+// A marketplace entry often repeats what the manifest declares.
+func TestReadPlugin_ServerDeclaredTwice(t *testing.T) {
+	cats := Catalogs(tree(map[string]string{".claude-plugin/marketplace.json": `{"plugins":[{"name":"go","source":"./go","strict":false,"lspServers":{"gopls":{"command":"gopls"}}}]}`}), host)
+	p := ReadPlugin(fullTree(map[string]string{".claude-plugin/plugin.json": `{"name":"go","lspServers":{"gopls":{"command":"gopls"}}}`}), cats[0].Plugins[0], FormatClaude, false)
+	if len(p.Components) != 1 || p.Components[0].ID != "lsp_server:gopls" {
+		t.Errorf("components = %+v", p.Components)
 	}
 }

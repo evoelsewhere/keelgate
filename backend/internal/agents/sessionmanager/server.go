@@ -289,6 +289,11 @@ type CreateSessionRequest struct {
 	Record            *StartRecord `json:"record,omitempty"`
 }
 
+// The nil value is a run of a keelgate-agents that does not send it.
+func (r CreateSessionRequest) repositoryContentOff() bool {
+	return r.RepositoryContent != nil && !*r.RepositoryContent
+}
+
 // SessionSkill and SkillFile are the wire form of a skill and its manifest,
 // shared with the client, which owns the rule that checks them.
 type (
@@ -397,6 +402,7 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 	runner := newACPRunner(acpRunnerConfig{
 		Profile: profile, Framework: framework, WrapperPath: c.cfg.WrapperPath, RunID: req.RunID, Model: req.Model, Logger: c.logger,
 		Skills: req.Skills, Plugins: req.Plugins, GatewayServers: req.MCPServers, SkillStore: c.skills,
+		RepositoryContentOff: req.repositoryContentOff(),
 	})
 
 	cfg := SessionConfig{
@@ -478,12 +484,11 @@ func (c *Controller) profileFor(ctx context.Context, req CreateSessionRequest, r
 		}
 		extraEnv = append(extraEnv, claudeTelemetryEnv(ctx, c.cfg.OTLPEndpoint, c.cfg.OTLPProtocol, req.RunID, req.TenantID, req.AgentTypeID, req.AgentSlug)...)
 		profile = &claudeProfile{cfg: ClaudeRunnerConfig{
-			Model:           req.Model,
-			ReasoningEffort: req.ReasoningEffort,
-			SystemPrompt:    req.SystemPrompt,
-			Bare:            c.cfg.ClaudeBare,
-			// The nil value is a run of a keelgate-agents that does not send it.
-			RepositoryContentOff: req.RepositoryContent != nil && !*req.RepositoryContent,
+			Model:                req.Model,
+			ReasoningEffort:      req.ReasoningEffort,
+			SystemPrompt:         req.SystemPrompt,
+			Bare:                 c.cfg.ClaudeBare,
+			RepositoryContentOff: req.repositoryContentOff(),
 			SessionManagerURL:    fmt.Sprintf("http://localhost:%d", c.cfg.SelfPort),
 			ToolGatewayURL:       toolGatewayURLForRun(c.cfg.ToolGatewayURL, req.RunID),
 			MCPServers:           req.MCPServers,

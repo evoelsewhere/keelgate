@@ -4,7 +4,9 @@ package sessionmanager
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"sigs.k8s.io/yaml"
@@ -13,6 +15,29 @@ import (
 // forbiddenKeys are the frontmatter keys that would start a program, change
 // what the agent may do, or name a model the run may not use.
 var forbiddenKeys = []string{"hooks", "mcpServers", "permissionMode", "model"}
+
+var codexArgument = regexp.MustCompile(`\$ARGUMENTS(?:\[([0-9]+)\])?|\$([1-9][0-9]*)\b`)
+
+// codexArguments is a command's body for Codex, which fills no argument: it says
+// where they are, and words stand where Claude Code would have put them.
+func codexArguments(invocation, body string) string {
+	body = codexArgument.ReplaceAllStringFunc(body, func(ref string) string {
+		m := codexArgument.FindStringSubmatch(ref)
+		switch {
+		case m[2] != "":
+			return "(argument " + m[2] + ")"
+		case m[1] != "":
+			// $ARGUMENTS[0] is the first one.
+			n, err := strconv.Atoi(m[1])
+			if err != nil {
+				return ref
+			}
+			return "(argument " + strconv.Itoa(n+1) + ")"
+		}
+		return "(the arguments)"
+	})
+	return "The text after `" + invocation + "` in the user's message is this command's arguments.\n\n" + body
+}
 
 // splitFrontmatter is the YAML block at the top of text, and what follows it.
 // A text without one is all body.

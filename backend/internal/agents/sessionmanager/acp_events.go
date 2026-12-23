@@ -167,6 +167,21 @@ func (t *acpTranslator) setRoot(session string) {
 	t.root = session
 }
 
+// skillRead records a read the adapter did not report, as a finished call. It
+// leaves the buffered reply alone.
+func (t *acpTranslator) skillRead(read skillRead) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	input, err := json.Marshal(map[string]string{"package": read.pkg})
+	if err != nil {
+		input = []byte(`{}`)
+	}
+	t.emit(EventTypeToolUse, ToolUsePayload{ID: read.id, Name: codexSkillsTool, Input: input})
+	result := newToolResult(read.id, read.resource, false, "")
+	result.SkillLoad = &read.load
+	t.emit(EventTypeToolResult, result)
+}
+
 // subagent records a child session as a finished call keyed by its session id,
 // so the child's calls nest under it. A child is recorded once.
 func (t *acpTranslator) subagent(child string, view acpToolView, result string) {
