@@ -4,9 +4,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"sigs.k8s.io/yaml"
 
 	egressConfig "github.com/evoelsewhere/keelgate/backend/cmd/egress-gateway/config"
 	identityConfig "github.com/evoelsewhere/keelgate/backend/cmd/identity/config"
@@ -83,6 +86,84 @@ func TestComposePlatformMCPAddressesAgree(t *testing.T) {
 		if !strings.Contains(gateway, strconv.Quote(endpoint)) {
 			t.Errorf("platformEndpoints of cmd.tool-gateway.yaml does not list %q", endpoint)
 		}
+	}
+}
+
+// composeService is the part of a service of compose.yaml the bundle tests read.
+type composeService struct {
+	Image       string            `json:"image"`
+	User        string            `json:"user"`
+	Restart     string            `json:"restart"`
+	ReadOnly    bool              `json:"read_only"`
+	Command     []string          `json:"command"`
+	Networks    any               `json:"networks"`
+	Ports       []string          `json:"ports"`
+	Volumes     []string          `json:"volumes"`
+	Environment map[string]string `json:"-"`
+	RawEnv      map[string]any    `json:"environment"`
+}
+
+func composeServices(t *testing.T) map[string]composeService {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "deploy", "compose", "compose.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Services map[string]composeService `json:"services"`
+	}
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	for name, s := range file.Services {
+		s.Environment = map[string]string{}
+		for k, v := range s.RawEnv {
+			if text, ok := v.(string); ok {
+				s.Environment[k] = text
+			}
+		}
+		file.Services[name] = s
+	}
+	return file.Services
+}
+
+// config-sync writes the registry and holds the secrets key, so it gets no route out and nothing more than that needs.
+func TestComposeConfigSync(t *testing.T) {
+	services := composeServices(t)
+	sync, config := services["config-sync"], services["config"]
+
+	if sync.Image != config.Image || !slices.Equal(sync.Command, []string{"sync-console"}) {
+		t.Errorf("image %q command %q, want the config image running sync-console", sync.Image, sync.Command)
+	}
+	if networks, ok := sync.Networks.([]any); !ok || len(networks) != 1 || networks[0] != "keelgate-control" {
+		t.Errorf("networks = %v, want keelgate-control only", sync.Networks)
+	}
+	if !sync.ReadOnly || len(sync.Ports) != 0 || sync.User != "65532:65532" || sync.Restart != "unless-stopped" {
+		t.Errorf("config-sync = %+v", sync)
+	}
+	if !slices.Equal(sync.Volumes, []string{"registry:/var/lib/keelgate/registry"}) {
+		t.Errorf("volumes = %q, want the registry, writable", sync.Volumes)
+	}
+	// Both writers register the same platform MCP servers, into the same directory, as the same principal.
+	for _, name := range []string{"KEELGATE_CONFIG_OUT", "KEELGATE_CONFIG_PLATFORM_MCP", "KEELGATE_COMPONENT_NAME"} {
+		if sync.Environment[name] == "" || sync.Environment[name] != config.Environment[name] {
+			t.Errorf("%s = %q, config has %q", name, sync.Environment[name], config.Environment[name])
+		}
+	}
+}
+
+// The services that seal or open a stored credential hold the key of the install, and no other does.
+func TestComposeSecretsKeyHolders(t *testing.T) {
+	var holders []string
+	for name, s := range composeServices(t) {
+		if _, ok := s.Environment["KEELGATE_SECRETS_ENCRYPTION_KEY"]; ok {
+			holders = append(holders, name)
+		}
+	}
+	slices.Sort(holders)
+	want := []string{"agents", "config-sync", "egress-gateway", "identity", "inference-gateway"}
+	if !slices.Equal(holders, want) {
+		t.Errorf("services with the secrets key = %v, want %v", holders, want)
 	}
 }
 
