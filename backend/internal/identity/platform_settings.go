@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/platformsettings"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
 // Where the value of a setting comes from.
@@ -47,7 +49,8 @@ type platformTenants interface {
 }
 
 // SettingView is one setting as the API returns it. Value and Default are a string for the product name and the theme,
-// a number for the days events are kept and an object for the environment sizes. The theme's are null without one.
+// a number for the days events are kept, an object for the environment sizes and a list of names for the software
+// settings. The theme's are null without one.
 type SettingView struct {
 	Key     string `json:"key"`
 	Value   any    `json:"value"`
@@ -207,6 +210,8 @@ func (p *PlatformSettings) Saved(ctx context.Context) (platformsettings.Values, 
 		platformsettings.KeyProductName:        &out.ProductName,
 		platformsettings.KeyEventRetentionDays: &out.EventRetentionDays,
 		platformsettings.KeyEnvironmentSizes:   &out.EnvironmentSizes,
+		platformsettings.KeyDisabledSoftware:   &out.DisabledSoftware,
+		platformsettings.KeyAcceptedTerms:      &out.AcceptedTerms,
 	} {
 		if _, set := fileSetting(key, file); set || rows[key].Value == nil {
 			continue
@@ -254,6 +259,8 @@ func defaultSetting(key string) any {
 		return platformsettings.DefaultRetentionDays
 	case platformsettings.KeyEnvironmentSizes:
 		return platformsettings.DefaultSizes()
+	case platformsettings.KeyDisabledSoftware, platformsettings.KeyAcceptedTerms:
+		return []string{}
 	}
 	return nil
 }
@@ -311,6 +318,14 @@ func parseStored(key string, raw json.RawMessage) (any, error) {
 		var v platformsettings.Sizes
 		err = json.Unmarshal(raw, &v)
 		return v, wrapSetting(key, err)
+	case platformsettings.KeyDisabledSoftware:
+		var v []string
+		err = json.Unmarshal(raw, &v)
+		return disabledSoftware(v), wrapSetting(key, err)
+	case platformsettings.KeyAcceptedTerms:
+		var v []string
+		err = json.Unmarshal(raw, &v)
+		return acceptedTerms(v), wrapSetting(key, err)
 	}
 	return nil, ErrSettingUnknown
 }
@@ -348,8 +363,31 @@ func parseSetting(key string, raw json.RawMessage) (any, error) {
 		return v, platformsettings.CheckRetentionDays(v)
 	case platformsettings.Sizes:
 		return v, v.Check()
+	case disabledSoftware:
+		return checkSoftwareNames(v, func(software.Entry) bool { return true }, "is not in the software catalogue")
+	case acceptedTerms:
+		return checkSoftwareNames(v, func(e software.Entry) bool { return e.Terms != "" }, "has no terms to accept")
 	}
 	return value, nil
+}
+
+// disabledSoftware and acceptedTerms are the two lists of catalogue names, told apart by type.
+type (
+	disabledSoftware []string
+	acceptedTerms    []string
+)
+
+// checkSoftwareNames returns the names sorted, each once, when every one names an entry that allowed admits.
+func checkSoftwareNames(names []string, allowed func(software.Entry) bool, otherwise string) ([]string, error) {
+	catalog := software.Default()
+	for _, name := range names {
+		if e, ok := catalog.Entry(name); !ok || !allowed(e) {
+			return nil, fmt.Errorf("%w: %q %s", platformsettings.ErrInvalid, name, otherwise)
+		}
+	}
+	out := append([]string{}, names...)
+	slices.Sort(out)
+	return slices.Compact(out), nil
 }
 
 // settingEventValue is a value as an event carries it: the default for an unset one, and a theme as its hash only.
@@ -374,6 +412,13 @@ func settingEventValue(key string, raw json.RawMessage) (*events.PlatformSetting
 			return &events.EnvironmentSize{CPU: s.CPU, Memory: s.Memory, Disk: s.Disk}
 		}
 		return &events.PlatformSettingValue{DefaultSize: size(v.Default), MaxSize: size(v.Max)}, nil
+	case disabledSoftware:
+		return &events.PlatformSettingValue{DisabledSoftware: v}, nil
+	case acceptedTerms:
+		return &events.PlatformSettingValue{AcceptedTerms: v}, nil
+	case []string:
+		// The default of either list, which is empty.
+		return &events.PlatformSettingValue{}, nil
 	}
 	return nil, nil
 }

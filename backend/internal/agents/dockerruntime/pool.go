@@ -214,7 +214,7 @@ func (d *Driver) reclaimPool(ctx context.Context, p launchPlan) bool {
 	}
 	free := reclaimable(recs, p, held, waits)
 	take := 0
-	for left := total + p.memory() - d.cfg.HostMemoryBudget; left > 0; take++ {
+	for left := total + p.memory() - d.budget(); left > 0; take++ {
 		if take == len(free) {
 			return false
 		}

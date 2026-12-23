@@ -250,7 +250,7 @@ Each route names a provider as `<type>:<InferenceProvider name>`. A provider mod
 
 ## Create an environment
 
-An `Environment` gives agents a sandbox image, a size, egress hosts and connectors.
+An `Environment` gives agents a sandbox image, a size, software, egress hosts and connectors.
 
 ```yaml
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -261,6 +261,13 @@ spec:
   displayName: Go build
   sandboxImage: keelgate-go
   size: { cpu: "2", memory: 4Gi, disk: 10Gi }
+  software:
+    - { name: postgresql, version: "18", memory: 1Gi }
+    - { name: redis }
+  variables:
+    - { name: LOG_LEVEL, value: debug }
+  setupScript: |
+    git clone https://github.com/example-org/api && cd api && go mod download
   egressHosts: [proxy.golang.org]
   connectors:
     - connection: github-example-org
@@ -268,6 +275,9 @@ spec:
 ```
 
 - `sandboxImage`: `keelgate-base`, `keelgate-go`, `keelgate-python` or `keelgate-node`, which every tenant has, or a `SandboxImage` the tenant declares. Without it the environment runs `keelgate-base`.
+- `software`: tools and services from the catalogue, which `GET /api/v1/environment-software` lists. Without a `version` the default one is saved. `memory` raises the limit of a service, and the memory of the services counts towards the largest size with `size.memory`. An unknown or turned-off entry, one entry twice and two services on one port are refused.
+- `variables`: plain settings of the sandbox. A variable is not a secret: a value that looks like a key is refused, and so is a name that the platform or the software sets.
+- `setupScript`: a shell script, at most 64 KiB, that prepares the home folder before the agent's first command.
 - `connection`: a `Connection` of the tenant, or the connection an `Integration` of that name provides.
 
 See [Create an environment](create-an-environment.md) for images and sizes.

@@ -152,6 +152,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	c.bootImageWrites(mux)
 	c.bootGraderWrites(mux)
 	mux.Handle("GET /api/v1/environment-sizes", c.handleEnvironmentSizes)
+	mux.Handle("GET /api/v1/environment-software", c.handleEnvironmentSoftware)
 	mux.Handle("POST /api/v1/runs", c.handleStartRun)
 	mux.Handle("GET /api/v1/runs", c.handleListRuns)
 	mux.Handle("GET /api/v1/runs/stats", c.handleTenantRunStats)
@@ -1309,7 +1310,7 @@ func (c *Controller) handleProvisionSandbox(w http.ResponseWriter, r *http.Reque
 // too small for its work, with a 409 whose message the agent reads. It reports
 // whether err was one.
 func (c *Controller) writeEnvironmentChoiceError(ctx context.Context, w http.ResponseWriter, err error) bool {
-	for _, target := range []error{ErrEnvironmentNotAttached, ErrEnvironmentSwitch, ErrEnvironmentRequired, ErrSandboxImageUnavailable, ErrSandboxOutOfMemory} {
+	for _, target := range []error{ErrEnvironmentNotAttached, ErrEnvironmentSwitch, ErrEnvironmentRequired, ErrSandboxImageUnavailable, ErrSandboxOutOfMemory, ErrEnvironmentUnfit} {
 		if errors.Is(err, target) {
 			api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeConflict, err.Error(), nil), nil)
 			return true

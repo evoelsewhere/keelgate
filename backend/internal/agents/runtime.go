@@ -58,6 +58,8 @@ type SandboxSpec struct {
 	Software software.Resolved
 	// Variables are the environment's own variables. None is a secret.
 	Variables []software.Variable
+	// SetupScript prepares the home folder before the agent's first command. Empty runs none.
+	SetupScript string
 }
 
 // RuntimeConfig holds what the provisioner needs that the agent type and the run model do not decide.
@@ -110,6 +112,7 @@ type runtimeDriver interface {
 	MemoryInUse(ctx context.Context) (used, budget int64, err error)
 	MemoryShortage(ctx context.Context) (int64, error)
 	Counts(ctx context.Context) (map[dockerruntime.Kind]int, error)
+	Figures() dockerruntime.Figures
 }
 
 // RuntimeProvisioner runs the workloads of keelgate-agents on the Docker runtime: the tenant networks and pools, the
@@ -410,3 +413,17 @@ func (p *RuntimeProvisioner) DeleteSandbox(ctx context.Context, runID, tenantID 
 // Wait blocks until the runtime's background pool fills and removals have finished. keelgate-agents calls it at
 // shutdown, after the scheduler stopped, so a removal in flight is not cut off.
 func (p *RuntimeProvisioner) Wait() { p.driver.Wait() }
+
+// Server is what the server can give sandboxes, from the figures the driver last read. It never calls the engine.
+func (p *RuntimeProvisioner) Server() ServerFigures {
+	f := p.driver.Figures()
+	budget := f.Budget
+	if budget <= 0 {
+		// Without a budget nothing is refused, and sizes still follow the engine.
+		budget = dockerruntime.AutoBudget(f.MemoryBytes)
+	}
+	return ServerFigures{
+		CPUs: f.CPUs, Memory: f.MemoryBytes, AgentMemory: budget, Used: f.Used,
+		AgentContainer: p.cfg.SessionManagerMemory, DiskLimit: string(f.DiskLimit),
+	}
+}

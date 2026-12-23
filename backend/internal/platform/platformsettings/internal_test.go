@@ -3,6 +3,7 @@ package platformsettings
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -19,7 +20,7 @@ func TestFollower(t *testing.T) {
 		}
 		now = now.Add(statEvery)
 	}
-	if got := f.Values(); got != (Values{}) {
+	if got := f.Values(); !reflect.DeepEqual(got, Values{}) {
 		t.Errorf("values without a file = %+v", got)
 	}
 	write(`{"product_name":"Acme"}`)
@@ -46,7 +47,7 @@ func TestFollower(t *testing.T) {
 		t.Errorf("name without the file = %q, want the last good one", got)
 	}
 	write(`{}`)
-	if got := f.Values(); got != (Values{}) {
+	if got := f.Values(); !reflect.DeepEqual(got, Values{}) {
 		t.Errorf("values after a return to the defaults = %+v", got)
 	}
 }
@@ -56,7 +57,7 @@ func TestOperatorValues(t *testing.T) {
 	files := map[string]map[string]any{}
 	overlay := func(module string) (map[string]any, error) { return files[module], nil }
 	got, err := operatorValues(overlay)
-	if err != nil || got != (Values{}) {
+	if err != nil || !reflect.DeepEqual(got, Values{}) {
 		t.Fatalf("values without files = %+v, %v", got, err)
 	}
 	files[brandModule] = map[string]any{"productName": "Acme"}

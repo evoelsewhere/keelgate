@@ -16,6 +16,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
 	si "github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages/v1alpha1"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
 // ── Environments ────────────────────────────────────────────────────────────
@@ -50,9 +51,9 @@ type EnvironmentSizes struct {
 	Max     EnvironmentSize `json:"max"`
 }
 
-// Validate checks every maximum is a positive quantity and the default fits within it.
+// Validate checks the default is a size and fits the maximum. An empty maximum dimension is automatic.
 func (s EnvironmentSizes) Validate() error {
-	if err := s.Max.positive(); err != nil {
+	if err := s.Max.withDefaults(s.Default).positive(); err != nil {
 		return fmt.Errorf("maximum environment %w", err)
 	}
 	if err := s.Default.within(s.Max); err != nil {
@@ -76,6 +77,17 @@ type Environment struct {
 	Size         EnvironmentSize `json:"size"`
 	EgressHosts  []string        `json:"egress_hosts"`
 	Connectors   []Connector     `json:"connectors"`
+	// Software is what every sandbox of the environment starts with, Variables are plain settings and SetupScript
+	// prepares the home folder.
+	Software    []software.Selection `json:"software"`
+	Variables   []software.Variable  `json:"variables"`
+	SetupScript string               `json:"setup_script"`
+	// Fit, SoftwareMemory, AgentGuide and OutdatedSoftware are read from the catalogue and the server, not stored.
+	// SoftwareMemory is the memory of the services in bytes, and AgentGuide what an agent is told about the software.
+	Fit              *Fit               `json:"fit,omitempty"`
+	SoftwareMemory   int64              `json:"software_memory_bytes"`
+	AgentGuide       string             `json:"agent_guide,omitempty"`
+	OutdatedSoftware []OutdatedSoftware `json:"outdated_software,omitempty"`
 	// Source is declarative.SourceAPI or SourceDeclared. A declared row is read-only through the API.
 	Source string `json:"source"`
 	// ResourceUID is the UID of the Environment resource a declared row projects.
@@ -103,6 +115,8 @@ func DefaultEnvironment(size EnvironmentSize, product string) Environment {
 		Size:         size,
 		EgressHosts:  []string{},
 		Connectors:   []Connector{},
+		Software:     []software.Selection{},
+		Variables:    []software.Variable{},
 	}
 }
 
@@ -191,6 +205,10 @@ type EnvironmentRequest struct {
 	Size         EnvironmentSize `json:"size"`
 	EgressHosts  []string        `json:"egress_hosts"`
 	Connectors   []Connector     `json:"connectors"`
+
+	Software    []software.Selection `json:"software"`
+	Variables   []software.Variable  `json:"variables"`
+	SetupScript string               `json:"setup_script"`
 }
 
 // ── Service ────────────────────────────────────────────────────────────────
@@ -200,6 +218,12 @@ type EnvironmentServiceConfig struct {
 	EnvironmentSizes EnvironmentSizes
 	// CurrentSizes returns the sizes of the moment, which the console may change. Nil keeps EnvironmentSizes.
 	CurrentSizes func() EnvironmentSizes
+	// Server returns what the server can give, which decides the largest size. Nil knows nothing of it.
+	Server func() ServerFigures
+	// Catalog is the software an environment may name. Nil is the catalogue of this release.
+	Catalog *software.Catalog
+	// SoftwarePolicy returns what the administrator decided about the catalogue. Nil turns nothing off.
+	SoftwarePolicy func() SoftwarePolicy
 }
 
 // TenantNamespaceFn returns the tenant ID, the key of the tenant's sandbox images. ListSandboxImages calls it.
@@ -255,6 +279,8 @@ type EnvironmentService struct {
 	authoring authoringSwitch
 	// host tells which images need no download. Nil reports none.
 	host imageHost
+	// softwareHost tells which software is downloaded. Nil cannot tell.
+	softwareHost softwareHost
 	// resolver checks connector actions against their adapters; nil skips it.
 	resolver *ScopeResolver
 }
@@ -303,25 +329,51 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, req Environm
 		observability.RecordFailure(span, err, errSpanCreateEnvironment)
 		return nil, fmt.Errorf("create environment: %w", err)
 	}
+	s.describe(&env)
 	return &env, nil
 }
 
 // GetEnvironment returns an environment by ID, tenant-scoped from ctx.
 func (s *EnvironmentService) GetEnvironment(ctx context.Context, id string) (*Environment, error) {
-	return s.repo.GetEnvironment(ctx, tenantFromContext(ctx), id)
+	env, err := s.repo.GetEnvironment(ctx, tenantFromContext(ctx), id)
+	if err != nil {
+		return nil, err
+	}
+	s.describe(env)
+	return env, nil
 }
 
 // ListEnvironments returns all environments for the caller's tenant.
 func (s *EnvironmentService) ListEnvironments(ctx context.Context) ([]Environment, error) {
-	return s.repo.ListEnvironments(ctx, tenantFromContext(ctx))
+	envs, err := s.repo.ListEnvironments(ctx, tenantFromContext(ctx))
+	if err != nil {
+		return nil, err
+	}
+	for i := range envs {
+		s.describe(&envs[i])
+	}
+	return envs, nil
 }
 
-// Sizes are the install's default and maximum environment sizes.
-func (s *EnvironmentService) Sizes() EnvironmentSizes {
+// Sizes are the default and maximum environment sizes in force: those set, bounded by what the server can run.
+func (s *EnvironmentService) Sizes() EnvironmentSizes { return ResolveSizes(s.setSizes(), s.server()) }
+
+// SizeReport is the sizes in force with the presets and the server's figures.
+func (s *EnvironmentService) SizeReport() SizeReport { return sizeReport(s.setSizes(), s.server()) }
+
+// setSizes are the sizes a file or the console set.
+func (s *EnvironmentService) setSizes() EnvironmentSizes {
 	if s.cfg.CurrentSizes != nil {
 		return s.cfg.CurrentSizes()
 	}
 	return s.cfg.EnvironmentSizes
+}
+
+func (s *EnvironmentService) server() ServerFigures {
+	if s.cfg.Server == nil {
+		return ServerFigures{}
+	}
+	return s.cfg.Server()
 }
 
 // UpdateEnvironment replaces an environment's fields and recompiles the grants
@@ -370,6 +422,7 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, req Environm
 		return nil, fmt.Errorf("update environment: %w", err)
 	}
 	s.reReconcileAgents(ctx, affected)
+	s.describe(&env)
 	return &env, nil
 }
 
@@ -419,12 +472,18 @@ func (s *EnvironmentService) fromRequest(tenantID, id string, req EnvironmentReq
 		Size:         req.Size.withDefaults(s.Sizes().Default),
 		EgressHosts:  trimNonEmpty(req.EgressHosts),
 		Connectors:   connectors,
+		Software:     append([]software.Selection{}, req.Software...),
+		Variables:    append([]software.Variable{}, req.Variables...),
+		SetupScript:  req.SetupScript,
 	}
 }
 
 // validate checks the fields and that the named SandboxImage is valid.
 func (s *EnvironmentService) validate(ctx context.Context, env *Environment) error {
 	if err := env.Validate(s.Sizes().Max); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
+	}
+	if err := s.checkExtras(env); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 	}
 	if s.resolver != nil {

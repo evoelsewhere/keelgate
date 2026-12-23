@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
@@ -273,5 +275,46 @@ func TestPostgres_ListEnvironmentsByIDs(t *testing.T) {
 	}
 	if got, err := r.ListEnvironmentsByIDs(ctx, tenant, nil); err != nil || len(got) != 0 {
 		t.Errorf("no ids = %v, %v", got, err)
+	}
+}
+
+func TestPostgres_EnvironmentSoftware(t *testing.T) {
+	r, tenant := testEnvironmentRepo(t)
+	ctx := context.Background()
+	env := testEnvironment(t, r, tenant, "web")
+
+	got, err := r.GetEnvironment(ctx, tenant, env.ID)
+	if err != nil {
+		t.Fatalf("GetEnvironment: %v", err)
+	}
+	if got.Software == nil || len(got.Software) != 0 || got.Variables == nil || len(got.Variables) != 0 || got.SetupScript != "" {
+		t.Errorf("an environment without software = %+v, %+v, %q; want empty lists", got.Software, got.Variables, got.SetupScript)
+	}
+
+	env.Software = []software.Selection{{Name: "postgresql", Version: "18", Memory: "1Gi"}, {Name: "redis", Version: "8"}}
+	env.Variables = []software.Variable{{Name: "LOG_LEVEL", Value: "debug"}}
+	env.SetupScript = "make deps\n"
+	if err = r.UpdateEnvironment(ctx, env); err != nil {
+		t.Fatalf("UpdateEnvironment: %v", err)
+	}
+	got, err = r.GetEnvironment(ctx, tenant, env.ID)
+	if err != nil {
+		t.Fatalf("GetEnvironment: %v", err)
+	}
+	if !slices.Equal(got.Software, env.Software) || !slices.Equal(got.Variables, env.Variables) || got.SetupScript != env.SetupScript {
+		t.Errorf("stored = %+v, %+v, %q; want what was written", got.Software, got.Variables, got.SetupScript)
+	}
+
+	created := env
+	created.ID, created.Slug = uuid.NewString(), "web-2"
+	if err = r.CreateEnvironment(ctx, created); err != nil {
+		t.Fatalf("CreateEnvironment: %v", err)
+	}
+	got, err = r.GetEnvironment(ctx, tenant, created.ID)
+	if err != nil {
+		t.Fatalf("GetEnvironment: %v", err)
+	}
+	if !slices.Equal(got.Software, env.Software) || got.SetupScript != env.SetupScript {
+		t.Errorf("created = %+v, %q", got.Software, got.SetupScript)
 	}
 }

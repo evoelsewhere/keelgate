@@ -20,10 +20,15 @@ const (
 	KeyTheme              = "theme"
 	KeyEventRetentionDays = "event_retention_days"
 	KeyEnvironmentSizes   = "environment_sizes"
+	// KeyDisabledSoftware names the catalogue entries turned off, and KeyAcceptedTerms those whose terms were accepted.
+	KeyDisabledSoftware = "disabled_software"
+	KeyAcceptedTerms    = "accepted_terms"
 )
 
 // Keys lists every setting in the order the API returns them.
-var Keys = []string{KeyProductName, KeyTheme, KeyEventRetentionDays, KeyEnvironmentSizes}
+var Keys = []string{
+	KeyProductName, KeyTheme, KeyEventRetentionDays, KeyEnvironmentSizes, KeyDisabledSoftware, KeyAcceptedTerms,
+}
 
 // Bounds. Those of the product name are the ones of the theme contract, and MaxThemeBytes is what the theme loader of
 // the console reads.
@@ -49,16 +54,16 @@ type Size struct {
 	Disk   string `json:"disk"`
 }
 
-// Sizes are the default and the largest size of an environment.
+// Sizes are the default and the largest size of an environment. An empty dimension of the largest size is automatic:
+// what the server can run.
 type Sizes struct {
 	Default Size `json:"default"`
 	Max     Size `json:"max"`
 }
 
-// DefaultSizes are the sizes of an environment when nothing says otherwise.
+// DefaultSizes are the sizes of an environment when nothing says otherwise. The largest size is automatic.
 func DefaultSizes() Sizes {
-	size := Size{CPU: "2", Memory: "4Gi", Disk: "10Gi"}
-	return Sizes{Default: size, Max: size}
+	return Sizes{Default: Size{CPU: "2", Memory: "4Gi", Disk: "10Gi"}}
 }
 
 func invalid(format string, args ...any) error {
@@ -86,7 +91,8 @@ func CheckRetentionDays(days int) error {
 	return nil
 }
 
-// Check requires every dimension to be a quantity above zero and the largest size to hold the default.
+// Check requires the default to be quantities above zero, and each dimension of the largest size to be one that holds
+// the default or empty.
 func (s Sizes) Check() error {
 	for _, d := range []struct {
 		name, def, max string
@@ -100,9 +106,12 @@ func (s Sizes) Check() error {
 		if err != nil || def <= 0 {
 			return invalid("default.%s must be a quantity above zero", d.name)
 		}
+		if d.max == "" {
+			continue
+		}
 		largest, err := d.parse(d.max)
 		if err != nil || largest <= 0 {
-			return invalid("max.%s must be a quantity above zero", d.name)
+			return invalid("max.%s must be a quantity above zero, or empty for automatic", d.name)
 		}
 		if def > largest {
 			return invalid("default.%s %s is above max.%s %s", d.name, d.def, d.name, d.max)

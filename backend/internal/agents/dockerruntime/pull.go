@@ -120,6 +120,7 @@ func (d *Driver) ensureVolume(ctx context.Context, name string, labels map[strin
 	}
 	limited := d.engine.EnsureVolume(ctx, name, labels, size)
 	if limited == nil {
+		d.quota.Store(true)
 		return nil
 	}
 	if err := d.engine.EnsureVolume(ctx, name, labels, 0); err != nil {

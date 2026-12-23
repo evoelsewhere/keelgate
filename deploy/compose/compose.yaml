@@ -22,7 +22,7 @@ x-env: &service-env
   APP_ENV: ${KEELGATE_APP_ENV:-production}
   # What render-config puts into the config files. No service reads this variable: a service reads the files when it
   # starts, and this makes `docker compose up -d` recreate it after one of these settings changed in .env.
-  KEELGATE_RENDERED_FROM: "${KEELGATE_HOST} ${KEELGATE_API_HOST:-} ${KEELGATE_IMAGE_PREFIX:-} ${KEELGATE_TAG:-} ${KEELGATE_HOST_MEMORY_BUDGET:-}"
+  KEELGATE_RENDERED_FROM: "${KEELGATE_HOST} ${KEELGATE_API_HOST:-} ${KEELGATE_IMAGE_PREFIX:-} ${KEELGATE_TAG:-} ${KEELGATE_HOST_MEMORY_BUDGET:-auto}"
 
 x-health: &http-health
   interval: 10s
@@ -80,7 +80,7 @@ services:
       KEELGATE_API_HOST: ${KEELGATE_API_HOST:-}
       KEELGATE_IMAGE_PREFIX: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}
       KEELGATE_TAG: ${KEELGATE_TAG:-latest}
-      KEELGATE_HOST_MEMORY_BUDGET: ${KEELGATE_HOST_MEMORY_BUDGET:-6Gi}
+      KEELGATE_HOST_MEMORY_BUDGET: ${KEELGATE_HOST_MEMORY_BUDGET:-auto}
     volumes:
       - ./config:/in:ro
       - config:/out

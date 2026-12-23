@@ -56,11 +56,13 @@ If a saved theme stops passing after an upgrade, the console shows the default t
 
 | Route | Does |
 | --- | --- |
-| `GET /api/v1/identity/platform-settings` | Lists the settings `product_name`, `theme`, `event_retention_days` and `environment_sizes`, each with its value, default, source (`default`, `console` or `file`), version and who changed it |
+| `GET /api/v1/identity/platform-settings` | Lists the settings `product_name`, `theme`, `event_retention_days`, `environment_sizes`, `disabled_software` and `accepted_terms`, each with its value, default, source (`default`, `console` or `file`), version and who changed it |
 | `PUT /api/v1/identity/platform-settings/{key}` | Saves `{"value": …, "version": …}`, where `version` is the one you read. A later change in between answers `409` |
 | `DELETE /api/v1/identity/platform-settings/{key}` | Goes back to the default |
 
 Reading needs `platform:settings:read` and changing `platform:settings:write`, which `platform-admin` holds. These settings hold for every tenant, so your tenant must be the only one of the install, or its [`KeelgateTenant` file](tenants.md) must set `managesPlatform: true`.
+
+`disabled_software` lists the software an environment may not name, such as `["mysql"]`. `accepted_terms` lists the entries whose publisher's terms you accept: an entry with terms is off until it is there. In `environment_sizes`, an empty dimension of `max` is automatic: what the server can run.
 
 A name set in `config/internal.platform.brand.yaml` of the bundle wins: it is shown as `file` and the API refuses to change it.
 

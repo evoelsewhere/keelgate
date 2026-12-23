@@ -420,14 +420,14 @@ func TestHandleUpdateAgentType_InvalidEnvironmentsIs400(t *testing.T) {
 	}
 }
 
-// The sizes endpoint returns the install's default and maximum sizes.
+// The sizes endpoint returns the default and maximum sizes, then what they come from.
 func TestHandleEnvironmentSizes(t *testing.T) {
 	svc := newEnvironmentService(&fakeEnvStore{envs: map[string]Environment{}}, &mockRuntime{})
 	c := NewController(nil, nil, svc, nil, nil, nil, tokentest.Blocklist{}, &allowAllEvaluator{}, nil, "", logging.NewLoggerWithOutput(io.Discard))
 	w := httptest.NewRecorder()
 	c.handleEnvironmentSizes(w, withTenantRequest(httptest.NewRequest(http.MethodGet, "/api/v1/environment-sizes", http.NoBody), "t-1"))
-	want := `{"default":{"cpu":"2","memory":"4Gi","disk":"10Gi"},"max":{"cpu":"8","memory":"16Gi","disk":"50Gi"}}`
-	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != want {
+	want := `{"default":{"cpu":"2","memory":"4Gi","disk":"10Gi"},"max":{"cpu":"8","memory":"16Gi","disk":"50Gi"},"automatic":`
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Body.String(), want) {
 		t.Errorf("status %d body %s, want %s", w.Code, w.Body.String(), want)
 	}
 }

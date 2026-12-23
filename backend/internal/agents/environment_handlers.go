@@ -113,7 +113,12 @@ func (c *Controller) writeEnvironmentError(ctx context.Context, w http.ResponseW
 	}
 }
 
-// handleEnvironmentSizes returns the install's default and maximum environment sizes.
+// handleEnvironmentSizes returns the default and maximum environment sizes, the presets and the server's figures.
 func (c *Controller) handleEnvironmentSizes(w http.ResponseWriter, r *http.Request) {
-	api.JSON(r.Context(), w, c.logger, http.StatusOK, c.environments.Sizes())
+	api.JSON(r.Context(), w, c.logger, http.StatusOK, c.environments.SizeReport())
+}
+
+// handleEnvironmentSoftware returns the software catalogue and its templates.
+func (c *Controller) handleEnvironmentSoftware(w http.ResponseWriter, r *http.Request) {
+	api.JSON(r.Context(), w, c.logger, http.StatusOK, c.environments.SoftwareCatalog(r.Context()))
 }
