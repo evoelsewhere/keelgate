@@ -259,7 +259,23 @@ func hookCommand(h pluginfile.Hook) string {
 		}
 		command = strings.Join(words, " ")
 	}
+	if h.Async {
+		command = detached(command, hookTimeout(h.TimeoutSecs))
+	}
 	return `mkdir -p "$CLAUDE_PLUGIN_DATA" 2>/dev/null` + "\n" + command
+}
+
+// detached is a shell command that starts command with this one's input and
+// does not wait for it. A session of its own keeps it when the exec server ends
+// what is left of this one. An image without setsid waits.
+func detached(command string, limit time.Duration) string {
+	run := `timeout "$2" "${SHELL:-/bin/sh}" -c "$1" <"$0" >/dev/null 2>&1; rm -f "$0"`
+	return `input=$(mktemp) && cat >"$input" || exit 0
+if command -v setsid >/dev/null; then
+  setsid sh -c ` + pluginfile.Quote(run) + ` "$input" ` + pluginfile.Quote(command) + " " + strconv.Itoa(int(limit.Seconds())) + ` >/dev/null 2>&1 </dev/null &
+else
+  sh -c ` + pluginfile.Quote(run) + ` "$input" ` + pluginfile.Quote(command) + " " + strconv.Itoa(int(limit.Seconds())) + `
+fi`
 }
 
 // runHook runs one hook. A hook that did not finish, on its timeout or a lost

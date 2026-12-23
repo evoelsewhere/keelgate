@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/pluginfile"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
@@ -203,5 +204,30 @@ func TestPluginHook_StopLimit(t *testing.T) {
 	_, _, _ = relay(`{"hook_event_name":"UserPromptSubmit","session_id":"s"}`)
 	if code, _, _ := relay(stop); code != 2 {
 		t.Errorf("after a prompt = %d", code)
+	}
+}
+
+// Claude Code does not wait for an async hook, so the relay does not either,
+// and the hook still ends its work.
+func TestPluginHook_Async(t *testing.T) {
+	ws := hookRunFixture(t, true, pluginfile.Hook{Event: "PostToolUse", Async: true, Command: `sleep 2; cat > "$CLAUDE_PROJECT_DIR/it's done"`})
+	event := `{"hook_event_name":"PostToolUse","tool_name":"Bash","session_id":"s"}`
+	start := time.Now()
+	if code, out, errOut := relay(event); code != 0 || out+errOut != "" {
+		t.Errorf("got %d %q %q", code, out, errOut)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("the relay waited %s for the hook", took)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		data, err := os.ReadFile(filepath.Join(ws, "it's done"))
+		if err == nil && string(data) == event {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the hook left %q, %v", data, err)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
