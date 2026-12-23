@@ -226,11 +226,12 @@ func (r *Registry) reload(ctx context.Context) {
 }
 
 // load reads servers.json and marks the servers at a platform endpoint. The
-// match is on the whole endpoint string.
+// match is on the whole endpoint string. A server made in the console never is
+// one: its address is typed, and would otherwise skip the address check.
 func (r *Registry) load(ctx context.Context) ([]Server, bool, error) {
 	servers, found, err := loadServers(ctx, r.path, r.logger)
 	for i := range servers {
-		servers[i].PlatformEndpoint = slices.Contains(r.platformEndpoints, servers[i].Endpoint)
+		servers[i].PlatformEndpoint = !servers[i].guarded() && slices.Contains(r.platformEndpoints, servers[i].Endpoint)
 	}
 	return servers, found, err
 }

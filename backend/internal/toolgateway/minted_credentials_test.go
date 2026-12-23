@@ -111,7 +111,7 @@ func TestMintRefusedForUncheckedEndpoints(t *testing.T) {
 	}
 
 	// The dial refuses the address even when the name resolved to a public one a moment before.
-	client, _ := upstreamClient(time.Second, http.Header{}, srv)
+	client, _ := upstreamClient(time.Second, http.Header{}, srv, nil)
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, endpoint, nil)
 	if err != nil {
 		t.Fatal(err)

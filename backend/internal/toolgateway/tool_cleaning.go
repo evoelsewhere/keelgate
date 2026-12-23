@@ -20,7 +20,7 @@ const maxToolNameBytes = 256
 // removed from descriptions, input schemas and requires, and half a surrogate
 // pair in a schema is replaced. A tool that still
 // cannot be stored, or that repeats an earlier name, is left out with a warning.
-func (i *Introspector) cleanTools(ctx context.Context, srv Server, tools []Tool) []Tool {
+func cleanTools(ctx context.Context, logger logging.Logger, srv Server, tools []Tool) []Tool {
 	seen := make(map[string]bool, len(tools))
 	kept := make([]Tool, 0, len(tools))
 	for _, t := range tools {
@@ -37,7 +37,7 @@ func (i *Introspector) cleanTools(ctx context.Context, srv Server, tools []Tool)
 			why = "its input schema is not valid JSON"
 		}
 		if why != "" {
-			i.logger.Warn(ctx, "MCP tool left out: "+why,
+			logger.Warn(ctx, "MCP tool left out: "+why,
 				logging.Field{Key: "server", Value: srv.Name},
 				logging.Field{Key: "tenant_id", Value: srv.TenantID},
 				logging.Field{Key: "tool", Value: t.Name})
