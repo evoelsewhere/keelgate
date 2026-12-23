@@ -35,6 +35,22 @@ Through the API, `POST /api/v1/runs` takes `model_id` and `reasoning_effort`:
 
 The agent's grant holds the chosen model while the run is open, so other sessions of the agent can call it during that time. The run records `model_id`, `reasoning_effort` and, when its starter chose either, `model_chosen`.
 
+### Tags in a message
+
+A message to an agent can tag what the task is about. `POST /api/v1/runs` and `POST /api/v1/runs/{id}/messages` take `mentions`, at most 20, each a `kind`, an `id` and the `label` that the text holds after `@`. `GET /api/v1/agent-types/{id}/mentionables?q=&kind=&run=` lists what can be tagged, at most 8 items a group, and needs the permission to start runs of the agent.
+
+| Kind | `id` |
+| --- | --- |
+| `skill` | `<marketplace>/<path>` of a skill in the agent's bundles |
+| `tool` | `connection:<name>` or `mcp:<server>` |
+| `repository` | `github:github.com/<owner>/<name>`, or a pasted `https` address |
+| `object` | the object's key, such as `github:github.com/<owner>/<name>#12`, or a pasted address of an issue or pull request |
+| `run` | the run id |
+| `agent` | the agent type id |
+| `file` | `workspace:<path>`, a file in the workspace of a running run |
+
+A tag grants nothing. The platform checks each one against what the agent and the person may already use, and a tag that does not resolve refuses the whole message with its kind, label and reason. Only a person may send tags. The agent reads a block after the message that says what each tag is, and the text of a tagged run is marked there as data. Repositories are listed for GitHub connections. A GitLab repository, issue or merge request is tagged by its pasted address. Uploading files is not supported yet.
+
 ### Idle timeout
 
 A run's session closes after it has been idle for a while. A run a person or another agent starts takes the install's `agents.idleTimeout.manualSecs` (1200 seconds by default). Set `idleTimeoutSecs` on an agent (1 to 86400 seconds) to give its runs their own timeout, for example 300 seconds on a sub-agent that a parent run starts, so its sandbox is freed sooner. In an `Agent` file the field is `spec.idleTimeoutSecs`. Through the API it is `idle_timeout_secs`, and sending `0` on an update clears it. The timeout does not apply to a run a trigger starts: that run takes the trigger's `idleTimeoutSecs`, else the install's `agents.idleTimeout.triggerSecs`. A message from a person moves a trigger run to the agent's timeout. A message from another agent leaves a run's timeout unchanged.
