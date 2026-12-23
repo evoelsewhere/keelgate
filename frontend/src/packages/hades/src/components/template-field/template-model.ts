@@ -22,6 +22,10 @@
  * snap.)
  */
 
+import { CARET_ANCHOR, editableText, type DomPosition } from '../editable-text/editable-text';
+
+export type { DomPosition };
+
 /**
  * The token grammar this editor recognises: a dotted path of word characters
  * inside double braces, optionally padded (`{{ pr.title }}` and `{{pr.title}}`
@@ -69,12 +73,6 @@ export interface TokenSpan {
 export interface TemplateEdit {
   value: string;
   caret: number;
-}
-
-/** A DOM caret position: a container node and an offset inside it. */
-export interface DomPosition {
-  node: Node;
-  offset: number;
 }
 
 // ── Serialization ─────────────────────────────────────────────────────────────
@@ -349,6 +347,8 @@ export function renderPreview(value: string, examples: ReadonlyMap<string, strin
 /** The `data-slot` marking an atomic token pill in the rendered DOM. */
 export const TOKEN_SLOT = 'template-token';
 
+export { CARET_ANCHOR };
+
 /** Is this node one of our atomic, non-editable token pills? */
 export function isTokenPill(node: Node | null | undefined): node is HTMLElement {
   return (
@@ -356,131 +356,16 @@ export function isTokenPill(node: Node | null | undefined): node is HTMLElement 
   );
 }
 
-function isTextNode(node: Node): node is Text {
-  return node.nodeType === 3;
-}
+export const tokenDom = editableText({
+  isAtom: (node): node is HTMLElement => isTokenPill(node),
+  atomText: (pill) => serializeToken(pill.getAttribute('data-token') ?? ''),
+});
 
-/**
- * Zero-width space used as a caret anchor. A contenteditable=false pill with
- * nothing after it is unreachable by arrow keys: the browser has no caret
- * position to give. The editor therefore keeps an anchor text node around
- * edge pills; it is invisible, holds the caret, and never enters the model.
- */
-export const CARET_ANCHOR = '\u200B';
-
-/** Strips caret anchors: DOM text may carry them, the model never does. */
-function stripAnchors(text: string): string {
-  return text.split(CARET_ANCHOR).join('');
-}
-
-/**
- * The model text a DOM subtree stands for. Text nodes contribute verbatim,
- * pills contribute their canonical serialization, and a `<br>` contributes a
- * newline (browsers insert them even when we intercept Enter).
- */
-export function modelTextOf(node: Node): string {
-  if (isTextNode(node)) return stripAnchors(node.nodeValue ?? '');
-  if (isTokenPill(node)) return serializeToken(node.getAttribute('data-token') ?? '');
-  if (node.nodeName === 'BR') return '\n';
-  let out = '';
-  node.childNodes.forEach((child) => {
-    out += modelTextOf(child);
-  });
-  return out;
-}
-
+/** The model text a DOM subtree stands for. */
+export const modelTextOf = tokenDom.textOf;
 /** Read the editor DOM back to a template string. */
-export function readModelFromDom(root: Node): string {
-  let out = '';
-  root.childNodes.forEach((child) => {
-    out += modelTextOf(child);
-  });
-  return out;
-}
-
-/** Model length of everything before `node`, walking up to `root`. */
-function modelOffsetBefore(root: Node, node: Node): number {
-  let acc = 0;
-  let cursor: Node | null = node;
-  while (cursor && cursor !== root) {
-    let sibling = cursor.previousSibling;
-    while (sibling) {
-      acc += modelTextOf(sibling).length;
-      sibling = sibling.previousSibling;
-    }
-    cursor = cursor.parentNode;
-  }
-  return acc;
-}
-
-/** The pill containing `node`, if `node` sits at or inside one. */
-function enclosingPill(root: Node, node: Node): HTMLElement | null {
-  let cursor: Node | null = node;
-  while (cursor && cursor !== root) {
-    if (isTokenPill(cursor)) return cursor;
-    cursor = cursor.parentNode;
-  }
-  return null;
-}
-
-/**
- * Map a DOM caret position to a model offset. Positions at or inside a pill
- * snap to one of its edges, because the caret is never allowed to live inside
- * a token.
- */
-export function domPositionToModelOffset(root: Node, node: Node | null, offset: number): number {
-  if (!node) return 0;
-
-  const pill = enclosingPill(root, node);
-  if (pill) {
-    const base = modelOffsetBefore(root, pill);
-    const atStart = node === pill && offset === 0;
-    return atStart ? base : base + modelTextOf(pill).length;
-  }
-
-  if (isTextNode(node)) {
-    // Count only model characters before the raw offset: an anchor occupies a
-    // DOM position but zero model width.
-    const raw = node.nodeValue ?? '';
-    const before = stripAnchors(raw.slice(0, Math.max(0, Math.min(offset, raw.length))));
-    return modelOffsetBefore(root, node) + before.length;
-  }
-
-  let acc = modelOffsetBefore(root, node);
-  const children = node.childNodes;
-  const upto = Math.max(0, Math.min(offset, children.length));
-  for (const child of Array.from(children).slice(0, upto)) acc += modelTextOf(child).length;
-  return acc;
-}
-
-/**
- * Map a model offset back to a DOM caret position. Boundaries next to a pill
- * resolve to a position in the pill's parent (before or after it), never into
- * the pill's own text, so the caret can never be trapped inside one.
- */
-export function modelOffsetToDom(root: Node, offset: number): DomPosition {
-  const target = Math.max(0, offset);
-  let acc = 0;
-  const children = Array.from(root.childNodes);
-
-  for (const [i, child] of children.entries()) {
-    const len = modelTextOf(child).length;
-
-    if (isTextNode(child)) {
-      if (target <= acc + len) return { node: child, offset: Math.max(0, target - acc) };
-    } else if (isTokenPill(child) || child.nodeName === 'BR') {
-      if (target <= acc) return { node: root, offset: i };
-      if (target < acc + len) {
-        return { node: root, offset: target - acc <= len / 2 ? i : i + 1 };
-      }
-      if (target === acc + len) return { node: root, offset: i + 1 };
-    } else {
-      if (target < acc + len) return modelOffsetToDom(child, target - acc);
-      if (target === acc + len) return { node: root, offset: i + 1 };
-    }
-
-    acc += len;
-  }
-
-  return { node: root, offset: children.length };
-}
+export const readModelFromDom = tokenDom.read;
+/** Map a DOM caret position to a model offset. */
+export const domPositionToModelOffset = tokenDom.positionToOffset;
+/** Map a model offset back to a DOM caret position. */
+export const modelOffsetToDom = tokenDom.offsetToPosition;
