@@ -40,6 +40,7 @@ find "$T" -name cacert.pem -type f | while read -r bundle; do
   ln -sfn /etc/ssl/certs/ca-certificates.crt "$bundle"
 done
 
+# shellcheck disable=SC2013 # one word a command
 for command in $(cat /src/tool/commands 2>/dev/null); do
   if [ -f "/src/tool/wrap/$command" ]; then
     install -m 0755 "/src/tool/wrap/$command" "$T/exports/$command"

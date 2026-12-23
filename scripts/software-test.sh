@@ -104,7 +104,7 @@ sandbox() {
 # setup reads a script and runs it with the network on and a writable home, before the test itself.
 setup() {
   docker run --rm -i --label "$LABEL" --user 100:100 -v "$(home_volume):/home/t" -e HOME=/home/t -w /home/t \
-    "${ARGS[@]}" "$@" "$BASE" bash -c 'export PATH="$SOFTWARE_PATH$PATH"; exec bash -euo pipefail -s'
+    "${ARGS[@]}" "$BASE" bash -c 'export PATH="$SOFTWARE_PATH$PATH"; exec bash -euo pipefail -s'
 }
 
 # service NAME starts the service image of services.yaml with no network, which a test joins.

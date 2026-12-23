@@ -1,5 +1,6 @@
 # The Document Foundation's build, which runs from any folder, with the Debian libraries it needs.
 # shellcheck shell=bash
+# shellcheck source=/dev/null
 . /src/desktop.sh
 desktop_libs
 cp -a "$DL"/root/opt/libreoffice* "$T/app"
