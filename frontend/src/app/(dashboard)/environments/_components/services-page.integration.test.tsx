@@ -40,7 +40,14 @@ describe('ServicesPage', () => {
     let added: Record<string, unknown> | undefined;
     server.use(
       http.post('/api/agents/sandbox-service-check', () =>
-        HttpResponse.json({ image: 'r.example/q:1', digest: `sha256:${'f'.repeat(64)}` }),
+        HttpResponse.json({
+          image: 'r.example/q:1',
+          digest: `sha256:${'f'.repeat(64)}`,
+          user: '1001',
+          ports: [5672, 15672],
+          command: ['serve'],
+          volumes: ['/data'],
+        }),
       ),
       http.post('/api/agents/sandbox-services', async ({ request }) => {
         added = (await request.json()) as Record<string, unknown>;
@@ -50,16 +57,23 @@ describe('ServicesPage', () => {
     show({ services: [] });
     await userEvent.click(screen.getByRole('button', { name: /Add service/ }));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText(/must listen on 127\.0\.0\.1 only/)).toBeInTheDocument();
-
-    await userEvent.type(dialog.getByLabelText('Name'), 'queue');
+    // Only the image is asked until it was read.
+    expect(dialog.queryByLabelText('Name')).not.toBeInTheDocument();
     await userEvent.type(dialog.getByLabelText('Image reference'), 'r.example/q:1');
     await userEvent.click(dialog.getByRole('button', { name: 'Check' }));
     await dialog.findByText(/The image can be read/);
+    expect(dialog.getByText(/must listen on 127\.0\.0\.1 only/)).toBeInTheDocument();
+    expect(dialog.getByLabelText('Name')).toHaveValue('q');
+    expect(dialog.getByLabelText('Port')).toHaveValue('5672');
+    expect(
+      dialog.getByText(/Runs as 1001:1001, 512Mi, 60 s to start, command serve/),
+    ).toBeInTheDocument();
+    await userEvent.clear(dialog.getByLabelText('Name'));
+    await userEvent.type(dialog.getByLabelText('Name'), 'queue');
 
     await userEvent.type(dialog.getByLabelText('Description'), 'A queue.');
     await userEvent.type(dialog.getByLabelText('How an agent uses it'), 'Use $QUEUE_URL.');
-    await userEvent.type(dialog.getByLabelText('Port'), '5672');
+    await userEvent.click(dialog.getByRole('button', { name: 'Advanced' }));
     await userEvent.type(
       dialog.getByLabelText('Variables given to the sandbox'),
       'QUEUE_URL=amqp://localhost:5672/?a=b',
@@ -70,7 +84,10 @@ describe('ServicesPage', () => {
     expect(added).toMatchObject({
       name: 'queue',
       port: 5672,
-      user: '1000:1000',
+      also_ports: [15672],
+      user: '1001:1001',
+      command: ['serve'],
+      volumes: ['/data'],
       tmpfs: ['/tmp'],
       variables: { QUEUE_URL: 'amqp://localhost:5672/?a=b' },
     });
@@ -92,8 +109,11 @@ describe('ServicesPage', () => {
     show();
     await act('billing-stub', 'Edit');
     const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryByLabelText('User (uid:gid)')).not.toBeInTheDocument();
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    // The refusal is of a folded field, so its part opens.
     expect(await dialog.findByText('Give the user as uid:gid')).toBeInTheDocument();
+    expect(dialog.getByLabelText('User (uid:gid)')).toHaveValue('1000:1000');
     expect(changed).toMatchObject({ version: 3, port: 8099, also_ports: [8100] });
     expect(changed).not.toHaveProperty('password');
     expect(changed).not.toHaveProperty('username');

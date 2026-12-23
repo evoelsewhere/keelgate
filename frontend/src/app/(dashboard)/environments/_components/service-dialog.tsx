@@ -1,23 +1,25 @@
 'use client';
 
 /**
- * @tier 3 — environments-scoped. Adds or changes a service of the team's own. The image can be
- * checked against its registry before anything is saved.
+ * @tier 3 — environments-scoped. Adds or changes a service of the team's own. A new one starts with
+ * its image, whose check fills in what the image says of itself. The rest is under Advanced.
  */
 
 import { useId, useState } from 'react';
 import {
   Alert,
   Button,
-  Callout,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   Form,
   FormField,
+  Icon,
   Input,
   Modal,
   ModalBody,
   ModalFooter,
   ModalHeader,
-  SectionLabel,
   SegmentedControl,
   Stack,
   Text,
@@ -29,7 +31,17 @@ import { slugInput } from '@keelgate/lib/slug';
 import type { TeamService, TeamServiceCheck } from '@keelgate/shared/api';
 import { addService, changeService, checkService, serviceFailure } from '../_services/services-api';
 import { shortDigest } from '../_lib/image-words';
-import { EMPTY_SERVICE, serviceForm, serviceSpec, type ServiceForm } from '../_lib/service-form';
+import {
+  advancedSummary,
+  EMPTY_SERVICE,
+  fromImage,
+  serviceForm,
+  serviceSpec,
+  suggestedName,
+  withImage,
+  type ImageValues,
+  type ServiceForm,
+} from '../_lib/service-form';
 import { RegistryLoginFields } from './registry-login-fields';
 
 type Login = 'keep' | 'replace' | 'remove';
@@ -41,13 +53,8 @@ interface Problem {
 
 const USAGE_LIMIT = 300;
 
-/** The fields that show a refusal of their own; anything else is said under the form. */
-const SHOWN = [
-  'name',
-  'image',
-  'description',
-  'usage',
-  'port',
+/** The fields under Advanced, which opens for a refusal of one of them. */
+const ADVANCED = [
   'also_ports',
   'user',
   'memory',
@@ -57,8 +64,10 @@ const SHOWN = [
   'variables',
   'volumes',
   'tmpfs',
-  'password',
 ];
+
+/** The fields that show a refusal of their own; anything else is said under the form. */
+const SHOWN = [...ADVANCED, 'name', 'image', 'description', 'usage', 'port', 'password'];
 
 export function ServiceDialog({
   service,
@@ -81,6 +90,11 @@ export function ServiceDialog({
   const [verdict, setVerdict] = useState<TeamServiceCheck | null>(null);
   const [busy, setBusy] = useState<'check' | 'save' | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [advanced, setAdvanced] = useState(false);
+  const [filled, setFilled] = useState<ImageValues>();
+  const [suggested, setSuggested] = useState('');
+  // A new service shows nothing but its image until the image was read.
+  const read = service !== undefined || verdict !== null;
 
   const enters = service?.has_credentials ? login === 'replace' : signIn;
   const credentials = () => {
@@ -93,10 +107,19 @@ export function ServiceDialog({
     setProblem(null);
     if (key === 'image') setVerdict(null);
   };
-  const refused = (res: Parameters<typeof serviceFailure>[0]): Problem => ({
-    field: typeof res.details.field === 'string' ? res.details.field : '',
-    message: serviceFailure(res),
-  });
+  /** Another sign-in makes the verdict on the image stale. */
+  function signInChanged<T>(setValue: (value: T) => void) {
+    return (value: T) => {
+      setValue(value);
+      setVerdict(null);
+      setProblem(null);
+    };
+  }
+  function refuse(res: Parameters<typeof serviceFailure>[0]) {
+    const field = typeof res.details.field === 'string' ? res.details.field : '';
+    if (ADVANCED.includes(field)) setAdvanced(true);
+    setProblem({ field, message: serviceFailure(res) });
+  }
   const at = (field: string) => (problem?.field === field ? { error: problem.message } : {});
 
   async function check() {
@@ -105,12 +128,19 @@ export function ServiceDialog({
     setVerdict(null);
     const res = await checkService({ image: form.image.trim(), ...credentials() });
     setBusy(null);
-    if (!res.ok) return setProblem(refused(res));
+    if (!res.ok) return refuse(res);
     setVerdict(res.data);
+    if (service) return;
+    setForm((now) => withImage(now, res.data, filled));
+    setFilled(fromImage(res.data));
+    const next = suggestedName(res.data.image);
+    if (!name || name === suggested) setName(next);
+    setSuggested(next);
   }
 
   async function submit() {
-    if (busy) return;
+    if (busy || !form.image.trim()) return;
+    if (!read) return check();
     setBusy('save');
     setProblem(null);
     const body = { ...serviceSpec(form), ...credentials() };
@@ -118,7 +148,7 @@ export function ServiceDialog({
       ? await changeService(service.name, { ...body, version: service.version })
       : await addService({ ...body, name });
     setBusy(null);
-    if (!res.ok) return setProblem(refused(res));
+    if (!res.ok) return refuse(res);
     onSaved();
   }
 
@@ -161,23 +191,6 @@ export function ServiceDialog({
             void submit();
           }}
         >
-          <Callout variant="info">
-            <Text size="supporting">
-              The service must listen on 127.0.0.1 only. If it also answers on the sandbox&apos;s
-              network address, other containers could reach it, so it is stopped: the sandbox starts
-              without it and the agent is told why.
-            </Text>
-          </Callout>
-
-          {!service && (
-            <FormField
-              label="Name"
-              hint={`Environments name it custom/${name || '<name>'}. It cannot be changed later.`}
-              {...at('name')}
-            >
-              <Input mono value={name} onChange={(e) => setName(slugInput(e.target.value))} />
-            </FormField>
-          )}
           {text('image', 'image', 'Image reference', {
             hint: 'With a version tag or a digest. It is pinned to the digest it points at now.',
             placeholder: 'registry.example.com/team/search:2.1',
@@ -190,7 +203,7 @@ export function ServiceDialog({
               <SegmentedControl
                 aria-label="Registry sign-in"
                 value={login}
-                onChange={(value) => setLogin(value as Login)}
+                onChange={(value) => signInChanged(setLogin)(value as Login)}
                 options={[
                   { value: 'keep', label: 'Keep saved' },
                   { value: 'replace', label: 'Replace' },
@@ -199,27 +212,33 @@ export function ServiceDialog({
               />
             </Stack>
           ) : (
-            <ToggleRow label="The registry needs a sign-in" checked={signIn} onChange={setSignIn} />
+            <ToggleRow
+              label="The registry needs a sign-in"
+              checked={signIn}
+              onChange={signInChanged(setSignIn)}
+            />
           )}
           {enters && (
             <RegistryLoginFields
               username={username}
               password={password}
-              onUsername={setUsername}
-              onPassword={setPassword}
+              onUsername={signInChanged(setUsername)}
+              onPassword={signInChanged(setPassword)}
               {...at('password')}
             />
           )}
           <Stack direction="horizontal" align="center" gap="snug" wrap>
-            <Button
-              type="button"
-              variant="outline"
-              size={size}
-              disabled={busy !== null || !form.image.trim()}
-              onClick={() => void check()}
-            >
-              {busy === 'check' ? 'Checking…' : 'Check'}
-            </Button>
+            {service && (
+              <Button
+                type="button"
+                variant="outline"
+                size={size}
+                disabled={busy !== null || !form.image.trim()}
+                onClick={() => void check()}
+              >
+                {busy === 'check' ? 'Checking…' : 'Check'}
+              </Button>
+            )}
             <Stack role="status" minWidth="none">
               {verdict && (
                 <Text size="caption" color="muted">
@@ -230,44 +249,98 @@ export function ServiceDialog({
             </Stack>
           </Stack>
 
-          {text('description', 'description', 'Description', {
-            hint: 'What environment authors are told about it.',
-            mono: false,
-          })}
-          <FormField
-            label="How an agent uses it"
-            hint={`${[...form.usage].length} of ${USAGE_LIMIT} characters. Say its address, the variable to read and what an agent gets wrong without it.`}
-            {...at('usage')}
-          >
-            <Textarea rows={3} value={form.usage} onChange={(e) => set('usage')(e.target.value)} />
-          </FormField>
+          {read && (
+            <Stack gap="comfortable">
+              {!service && (
+                <FormField
+                  label="Name"
+                  hint={`Environments name it custom/${name || '<name>'}. It cannot be changed later.`}
+                  {...at('name')}
+                >
+                  <Input mono value={name} onChange={(e) => setName(slugInput(e.target.value))} />
+                </FormField>
+              )}
+              {text('description', 'description', 'Description', {
+                hint: 'What environment authors are told about it.',
+                mono: false,
+              })}
+              {text('port', 'port', 'Port', {
+                placeholder: '8080',
+                hint: "The service must listen on 127.0.0.1 only. One that also answers on the sandbox's network address is stopped, and the agent is told why.",
+              })}
+              <FormField
+                label="How an agent uses it"
+                hint={`${[...form.usage].length} of ${USAGE_LIMIT}. Its address, the variable to read, what to avoid.`}
+                {...at('usage')}
+              >
+                <Textarea
+                  rows={3}
+                  value={form.usage}
+                  onChange={(e) => set('usage')(e.target.value)}
+                />
+              </FormField>
 
-          <Stack direction={{ base: 'vertical', sm: 'horizontal' }} gap="cozy">
-            {text('port', 'port', 'Port', { placeholder: '8080' })}
-            {text('alsoPorts', 'also_ports', 'Other ports', { placeholder: '8081, 8082' })}
-          </Stack>
-          <Stack direction={{ base: 'vertical', sm: 'horizontal' }} gap="cozy">
-            {text('user', 'user', 'User (uid:gid)', { hint: 'Never root.' })}
-            {text('memory', 'memory', 'Memory', { placeholder: '512Mi' })}
-            {text('startSeconds', 'start_seconds', 'Start time (seconds)')}
-          </Stack>
-
-          <SectionLabel>Container</SectionLabel>
-          {area('command', 'command', 'Command', "One argument a line. Empty keeps the image's.")}
-          {area(
-            'env',
-            'env',
-            'Variables of the service',
-            'NAME=value a line. No secrets: {{password}} is a password made up for each sandbox.',
+              <Collapsible open={advanced} onOpenChange={setAdvanced}>
+                <Stack gap="snug">
+                  <Stack direction="horizontal">
+                    <CollapsibleTrigger asChild>
+                      <Button type="button" variant="ghost" size={size}>
+                        <Icon
+                          name={advanced ? 'chevron-down' : 'chevron-right'}
+                          size="2xs"
+                          label=""
+                        />
+                        Advanced
+                      </Button>
+                    </CollapsibleTrigger>
+                  </Stack>
+                  {!advanced && (
+                    <Text size="caption" color="muted">
+                      {advancedSummary(form)}
+                    </Text>
+                  )}
+                  <CollapsibleContent>
+                    {/* The padding keeps the focus outlines inside the part, which clips them. */}
+                    <Stack gap="comfortable" padding="tight">
+                      <Stack direction={{ base: 'vertical', sm: 'horizontal' }} gap="cozy">
+                        {text('user', 'user', 'User (uid:gid)', { hint: 'Never root.' })}
+                        {text('memory', 'memory', 'Memory', { placeholder: '512Mi' })}
+                        {text('startSeconds', 'start_seconds', 'Start time (seconds)')}
+                      </Stack>
+                      {text('alsoPorts', 'also_ports', 'Other ports', {
+                        placeholder: '8081, 8082',
+                      })}
+                      {area(
+                        'command',
+                        'command',
+                        'Command',
+                        "One argument a line. Empty keeps the image's.",
+                      )}
+                      {area(
+                        'env',
+                        'env',
+                        'Variables of the service',
+                        'NAME=value a line. No secrets: {{password}} is a password made up for each sandbox.',
+                      )}
+                      {area(
+                        'variables',
+                        'variables',
+                        'Variables given to the sandbox',
+                        'Such as SEARCH_URL=http://localhost:8080.',
+                      )}
+                      {area(
+                        'volumes',
+                        'volumes',
+                        'Writable folders',
+                        'One a line. Removed with the sandbox.',
+                      )}
+                      {area('tmpfs', 'tmpfs', 'Temporary folders', 'One a line. Held in memory.')}
+                    </Stack>
+                  </CollapsibleContent>
+                </Stack>
+              </Collapsible>
+            </Stack>
           )}
-          {area(
-            'variables',
-            'variables',
-            'Variables given to the sandbox',
-            'Such as SEARCH_URL=http://localhost:8080.',
-          )}
-          {area('volumes', 'volumes', 'Writable folders', 'One a line. Removed with the sandbox.')}
-          {area('tmpfs', 'tmpfs', 'Temporary folders', 'One a line. Held in memory.')}
 
           {problem && !SHOWN.includes(problem.field) && (
             <Alert variant="error">{problem.message}</Alert>
@@ -278,8 +351,21 @@ export function ServiceDialog({
         <Button variant="ghost" size={size} onClick={onClose} disabled={busy !== null}>
           Cancel
         </Button>
-        <Button type="submit" form={formId} size={size} disabled={busy !== null}>
-          {busy === 'save' ? 'Saving…' : service ? 'Save' : 'Add service'}
+        <Button
+          type="submit"
+          form={formId}
+          size={size}
+          disabled={busy !== null || !form.image.trim()}
+        >
+          {!read
+            ? busy
+              ? 'Checking…'
+              : 'Check'
+            : busy === 'save'
+              ? 'Saving…'
+              : service
+                ? 'Save'
+                : 'Add service'}
         </Button>
       </ModalFooter>
     </Modal>

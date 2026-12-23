@@ -2644,6 +2644,10 @@ export interface TeamServiceCheck {
   digest: string;
   /** The user the image runs as by itself, when it names one. */
   user?: string;
+  /** What the image says, to start the form from. */
+  ports?: number[];
+  command?: string[];
+  volumes?: string[];
 }
 
 /** Body of POST /api/v1/environment-suggestions: a repository or files. */

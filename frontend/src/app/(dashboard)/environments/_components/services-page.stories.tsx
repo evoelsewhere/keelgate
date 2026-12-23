@@ -21,6 +21,8 @@ const meta: Meta<typeof ServicesPage> = {
         image: 'registry.acme.example/team/queue:4.2',
         digest: `sha256:${'e'.repeat(64)}`,
         user: '1001',
+        ports: [5672, 15672],
+        volumes: ['/var/lib/queue'],
       },
     }),
   ],
@@ -40,19 +42,40 @@ export const DidNotLoad: Story = {
   args: { services: [], error: 'Your services could not be read.' },
 };
 
+const openAdd = async (canvasElement: HTMLElement) => {
+  const add = () => within(canvasElement).getByRole('button', { name: 'Add service' });
+  await waitFor(() => expect(add()).toBeEnabled(), { timeout: 10_000 });
+  await userEvent.click(add());
+  return within(await within(document.body).findByRole('dialog'));
+};
+
+/** The add dialog before its image was read. */
+export const AddStart: Story = {
+  play: async ({ canvasElement }) => {
+    await openAdd(canvasElement);
+  },
+};
+
 /** The add dialog after a check that passed. */
 export const AddChecked: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const add = () => canvas.getByRole('button', { name: 'Add service' });
-    await waitFor(() => expect(add()).toBeEnabled(), { timeout: 10_000 });
-    await userEvent.click(add());
-    const dialog = within(await within(document.body).findByRole('dialog'));
+    const dialog = await openAdd(canvasElement);
     await userEvent.type(
       dialog.getByLabelText('Image reference'),
       'registry.acme.example/team/queue:4.2',
     );
     await userEvent.click(dialog.getByRole('button', { name: 'Check' }));
     await dialog.findByText(/The image can be read/);
+  },
+};
+
+export const EditAdvanced: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'Actions for billing-stub' }),
+    );
+    await userEvent.click(await within(document.body).findByRole('menuitem', { name: 'Edit' }));
+    const dialog = within(await within(document.body).findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Advanced' }));
   },
 };

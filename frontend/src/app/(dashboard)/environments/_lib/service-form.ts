@@ -1,6 +1,7 @@
 // The form of a team's own service: its text fields and the request they make.
 
-import type { TeamService, TeamServiceSpec } from '@keelgate/shared/api';
+import { deriveSlug } from '@keelgate/lib/slug';
+import type { TeamService, TeamServiceCheck, TeamServiceSpec } from '@keelgate/shared/api';
 
 export interface ServiceForm {
   image: string;
@@ -94,4 +95,66 @@ export function serviceSpec(form: ServiceForm): TeamServiceSpec {
     volumes: lines(form.volumes),
     tmpfs: lines(form.tmpfs),
   };
+}
+
+/** The repository's last part, without a tag or digest. */
+export const suggestedName = (reference: string) =>
+  deriveSlug(reference.split('@')[0]!.split('/').pop()!.split(':')[0]!);
+
+/** "uid:gid" of an image's user that is a number other than root, else none. */
+function userOf(user = ''): string | undefined {
+  const [, uid, gid = uid] = /^([1-9]\d*)(?::([1-9]\d*))?$/.exec(user) ?? [];
+  return uid && `${uid}:${gid}`;
+}
+
+/** The arguments as the field holds them, none when a line could not hold one of them as it is. */
+const commandText = (command: string[] = []) =>
+  command.every((arg) => arg !== '' && arg === arg.trim() && !arg.includes('\n'))
+    ? command.join('\n')
+    : '';
+
+/** The fields a check can fill, with what the image says or the default of the form. */
+export function fromImage(check: TeamServiceCheck) {
+  const [port, ...others] = check.ports ?? [];
+  return {
+    port: port ? String(port) : EMPTY_SERVICE.port,
+    alsoPorts: others.join(', '),
+    user: userOf(check.user) ?? EMPTY_SERVICE.user,
+    command: commandText(check.command),
+    volumes: (check.volumes ?? []).join('\n'),
+  };
+}
+
+export type ImageValues = ReturnType<typeof fromImage>;
+
+/**
+ * The form with what the image says, in the fields a person has not changed: those that hold the
+ * default or what the check before had filled in.
+ */
+export function withImage(form: ServiceForm, check: TeamServiceCheck, before?: ImageValues) {
+  const next = { ...form };
+  for (const [key, value] of Object.entries(fromImage(check)) as [keyof ImageValues, string][]) {
+    if (form[key] === EMPTY_SERVICE[key] || form[key] === before?.[key]) next[key] = value;
+  }
+  return next;
+}
+
+const count = (n: number, noun: string) => `${n || 'no'} ${noun}${n === 1 ? '' : 's'}`;
+
+/** The advanced values in force, in one line. */
+export function advancedSummary(form: ServiceForm): string {
+  const spec = serviceSpec(form);
+  const command = (spec.command ?? []).join(' ');
+  const folders = (spec.volumes ?? []).length + (spec.tmpfs ?? []).length;
+  const variables = Object.keys({ ...spec.env }).length + Object.keys({ ...spec.variables }).length;
+  return [
+    `Runs as ${spec.user || 'nobody yet'}`,
+    spec.memory || 'no memory limit',
+    `${spec.start_seconds} s to start`,
+    command
+      ? `command ${command.length > 30 ? `${command.slice(0, 30)}…` : command}`
+      : "the image's command",
+    count(folders, 'writable folder'),
+    count(variables, 'variable'),
+  ].join(', ');
 }
