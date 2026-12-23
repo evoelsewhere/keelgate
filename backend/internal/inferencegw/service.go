@@ -377,7 +377,7 @@ func (s *Service) ChatCompletionStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan OpenAIStreamResult, error) {
 			q := streamParams
 			q.Model = target.ModelID
-			ch, err := c.ChatCompletionStream(ctx, q)
+			ch, err := c.ChatCompletionStream(s.withReasoning(ctx, target), q)
 			return awaitFirst(ctx, ch, err, func(r OpenAIStreamResult) error { return r.Err })
 		})
 
@@ -1796,7 +1796,7 @@ func (s *Service) callWithFailover(
 		func(c ProviderConnector, target RouteTarget) (*OpenAIResult, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.ChatCompletion(ctx, q)
+			return c.ChatCompletion(s.withReasoning(ctx, target), q)
 		})
 }
 
@@ -2090,7 +2090,7 @@ func (s *Service) Responses(
 		func(c ProviderConnector, target RouteTarget) (*ResponsesResult, error) {
 			q := params
 			q.Model = target.ModelID
-			return c.Responses(ctx, q)
+			return c.Responses(s.withReasoning(ctx, target), q)
 		})
 
 	latencyMS := int(time.Since(start).Milliseconds())
@@ -2217,7 +2217,7 @@ func (s *Service) ResponsesStream(
 		func(c ProviderConnector, target RouteTarget) (<-chan ResponsesStreamResult, error) {
 			q := params
 			q.Model = target.ModelID
-			ch, err := c.ResponsesStream(ctx, q)
+			ch, err := c.ResponsesStream(s.withReasoning(ctx, target), q)
 			return awaitFirst(ctx, ch, err, func(r ResponsesStreamResult) error { return r.Err })
 		})
 
@@ -2841,4 +2841,14 @@ func recordSpanUsage(span trace.Span, providerModelID string, input, output, cac
 		observability.GenAIUsageCacheReadTokensKey.Int(cacheRead),
 		observability.GenAIUsageCacheCreationTokensKey.Int(cacheWrite),
 	)
+}
+
+// reasoningOf is what the model of a route takes as a reasoning effort.
+func (s *Service) reasoningOf(provider ProviderName, modelID string) Reasoning {
+	return ReasoningFor(modelID, s.pricing.ReasoningEfforts(provider, modelID))
+}
+
+// withReasoning tells the connector of target what its model takes.
+func (s *Service) withReasoning(ctx context.Context, target RouteTarget) context.Context {
+	return ContextWithReasoning(ctx, target.ModelID, s.reasoningOf(target.Provider, target.ModelID))
 }

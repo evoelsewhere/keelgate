@@ -246,6 +246,16 @@ export const ApiRoute = {
   },
 
   /**
+   * `/api/usage/stats`
+   *
+   * GET — how many requests the caller's key `token` (its id) has made.
+   */
+  usageStats: {
+    GET: (token: string): `${typeof API_BASE}/usage/stats?token=${string}` =>
+      `${API_BASE}/usage/stats?token=${encodeURIComponent(token)}`,
+  },
+
+  /**
    * `/api/analytics/me`
    *
    * GET — proxies to the Go inference gateway `GET /v1/analytics/me` and returns
@@ -721,6 +731,7 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['policyExplain']['GET']>
   | ReturnType<(typeof ApiRoute)['policySimulate']['POST']>
   | ReturnType<(typeof ApiRoute)['usage']['GET']>
+  | ReturnType<(typeof ApiRoute)['usageStats']['GET']>
   | ReturnType<(typeof ApiRoute)['events']['page']>
   | ReturnType<(typeof ApiRoute)['events']['stream']>
   | ReturnType<(typeof ApiRoute)['integrations']['list']>

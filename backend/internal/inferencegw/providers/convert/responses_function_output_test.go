@@ -1,6 +1,7 @@
 package convert_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -35,7 +36,7 @@ const imageOnlyOutput = `[{"type": "input_image", "image_url": "data:image/png;b
 
 func TestFunctionCallOutputList_ChatCompletions(t *testing.T) {
 	t.Parallel()
-	got, err := convert.ResponsesParamsToChatCompletionParams(functionOutputRequest(t, listOutput))
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), functionOutputRequest(t, listOutput))
 	if err != nil {
 		t.Fatalf("convert: %v", err)
 	}
@@ -47,7 +48,7 @@ func TestFunctionCallOutputList_ChatCompletions(t *testing.T) {
 
 func TestFunctionCallOutputList_Anthropic(t *testing.T) {
 	t.Parallel()
-	got, err := convert.ResponsesParamsToAnthropicParams(functionOutputRequest(t, listOutput))
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), functionOutputRequest(t, listOutput))
 	if err != nil {
 		t.Fatalf("convert: %v", err)
 	}
@@ -59,10 +60,10 @@ func TestFunctionCallOutputList_Anthropic(t *testing.T) {
 
 func TestFunctionCallOutputImageOnly(t *testing.T) {
 	t.Parallel()
-	if _, err := convert.ResponsesParamsToAnthropicParams(functionOutputRequest(t, imageOnlyOutput)); err == nil {
+	if _, err := convert.ResponsesParamsToAnthropicParams(context.Background(), functionOutputRequest(t, imageOnlyOutput)); err == nil {
 		t.Error("Anthropic: want an error for a tool result with no text")
 	}
-	got, err := convert.ResponsesParamsToChatCompletionParams(functionOutputRequest(t, imageOnlyOutput))
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), functionOutputRequest(t, imageOnlyOutput))
 	if err != nil {
 		t.Fatalf("chat completions convert: %v", err)
 	}

@@ -13,6 +13,6 @@ policy:
 retention:
   defaultDays: 30
 schema:
-  baseURL: https://api.${KEELGATE_HOST}/v1/events/types/
+  baseURL: https://${KEELGATE_API_HOST}/v1/events/types/
 registry:
   tenantsPath: /etc/keelgate/registry/tenants.yaml

@@ -8,7 +8,7 @@ To try keelgate on a laptop first, clone the repository and run `make setup`, th
 
 - **The platform services**: identity, policy, agents, triggers, events, skills, the inference and tool gateways, and the console. They share one internal network with Postgres and Redis.
 - **The enforcement proxy**: the only way out of a tenant network. It decides every request of an agent.
-- **The ingress**: terminates TLS. The console answers on `<host>` and the API on `api.<host>`.
+- **The ingress**: terminates TLS. The console answers on `<host>` and the API on `api.<host>`, or on the host `KEELGATE_API_HOST` names.
 - **Agent and sandbox containers**: `keelgate-agents` starts and removes them through a socket proxy. Each tenant gets its own internal network with no route out.
 
 [Runtime topology](../architecture/runtime-topology.md) shows how they connect.
@@ -92,7 +92,8 @@ KEELGATE_HOST_MEMORY_BUDGET=6Gi
 
 | Setting | Holds |
 |---|---|
-| `KEELGATE_HOST` | The console host name. The API is `api.<host>`. Tokens and cookies carry it, so keep it once people sign in. |
+| `KEELGATE_HOST` | The console host name. The API is `api.<host>` unless `KEELGATE_API_HOST` is set. Tokens and cookies carry it, so keep it once people sign in. |
+| `KEELGATE_API_HOST` | Optional. The API's host, such as `gateway.example.com`. See [Choose the API address](#choose-the-api-address). |
 | `DB_PASSWORD`, `REDIS_PASSWORD` | Passwords of the bundled Postgres and Redis. Postgres stores `DB_PASSWORD` in its volume on first start. |
 | `BFF_SESSION_SECRET` | Signs the console's session cookie. 32 characters or more. |
 | `KEELGATE_TRIGGERS_ENCRYPTION_KEY` | Encrypts stored webhook secrets. Without it they cannot be read again. |
@@ -107,6 +108,22 @@ KEELGATE_HOST_MEMORY_BUDGET=6Gi
 | `KEELGATE_HOST_MEMORY_BUDGET` | The most memory agent and sandbox containers may hold together. See [Size the host](#size-the-host). |
 | `KEELGATE_ENGINE_SOCKET` | The engine socket. The default is `/var/run/docker.sock`. For rootless Podman set the full path of `$XDG_RUNTIME_DIR/podman/podman.sock`. |
 | `KEELGATE_HTTPS_PORT`, `KEELGATE_HTTP_PORT` | The published ports, 443 and 80 by default. A rootless engine cannot use ports below 1024 unless the host allows it. |
+
+## Choose the API address
+
+The API answers at `api.<host>`. To give it another name, set `KEELGATE_API_HOST` in `.env`:
+
+```bash
+KEELGATE_API_HOST=gateway.example.com
+```
+
+- It is a host with an optional port, without a scheme and without a path, and it is not `KEELGATE_HOST`. The start fails otherwise.
+- The name must resolve to this machine, and the TLS certificate must cover it and `<host>`.
+- Add the port when the ingress publishes one other than 443, such as `gateway.example.com:8443`. Leave `:443` out.
+- The console's setup commands, webhook URLs, MCP server addresses, the GitHub App and the OAuth metadata use it. Wherever this documentation says `api.<host>`, use your name.
+- The ingress still sends a host that begins with `api.` to the platform, but sign-in discovery for MCP clients trusts the configured name only.
+
+Set it before people connect tools. After a change, run `docker compose up -d --force-recreate`, then update every address that was copied out: tool settings, webhook URLs at the sender, and the webhook URL of a connected GitHub App.
 
 ## Start the platform
 

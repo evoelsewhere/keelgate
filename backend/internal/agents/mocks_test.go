@@ -17,6 +17,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	dv1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	si "github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages/v1alpha1"
@@ -615,7 +616,7 @@ func (m *mockRepository) SetRunEnvironment(_ context.Context, runID string, envi
 	return nil
 }
 
-func (m *mockRepository) InitRunAgentConfig(_ context.Context, runID, digest, model string) error {
+func (m *mockRepository) InitRunAgentConfig(_ context.Context, runID, digest, model string, reasoning effort.Level) error {
 	if m.initRunAgentConfigErr != nil {
 		return m.initRunAgentConfigErr
 	}
@@ -640,7 +641,7 @@ func (m *mockRepository) setRunModelLocked(runID, model string) {
 	m.runModels[runID] = model
 }
 
-func (m *mockRepository) SetRunAgentConfig(_ context.Context, runID, digest, model string, skills json.RawMessage) error {
+func (m *mockRepository) SetRunAgentConfig(_ context.Context, runID, digest, model string, reasoning effort.Level, skills json.RawMessage) error {
 	if m.setRunAgentConfigErr != nil {
 		return m.setRunAgentConfigErr
 	}

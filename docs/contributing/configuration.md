@@ -106,11 +106,12 @@ func LoadConfig() (*Config, error) {
 
 The Compose bundle keeps one template for each module in `deploy/compose/config/`. The dots in a file name are the slashes of the module: `cmd.identity.yaml` is the module `cmd/identity`.
 
-At start, the `render-config` service fills in four placeholders and writes the files to the `config` volume. Every service mounts the volume at `/etc/keelgate/config`.
+At start, the `render-config` service fills in these placeholders and writes the files to the `config` volume. Every service mounts the volume at `/etc/keelgate/config`.
 
 | Placeholder | Comes from |
 | --- | --- |
 | `${KEELGATE_HOST}` | `.env` |
+| `${KEELGATE_API_HOST}`, `${KEELGATE_API_HOSTNAME}` | `KEELGATE_API_HOST` of `.env`, or `api.<host>`; the second is without the port |
 | `${KEELGATE_IMAGE_PREFIX}`, `${KEELGATE_TAG}` | `.env`, or the defaults of `compose.yaml` |
 | `${KEELGATE_HOST_MEMORY_BUDGET}` | `.env`, or `6Gi` |
 

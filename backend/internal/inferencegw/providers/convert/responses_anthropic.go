@@ -1,6 +1,7 @@
 package convert
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -184,7 +185,7 @@ func newOutputTextContent(text string) responses.ResponseOutputMessageContentUni
 //     dropped — Anthropic does not host them.
 //   - Input items of types other than easy_input_message / message /
 //     function_call / function_call_output are skipped.
-func ResponsesParamsToAnthropicParams(params responses.ResponseNewParams) (anthropic.MessageNewParams, error) {
+func ResponsesParamsToAnthropicParams(ctx context.Context, params responses.ResponseNewParams) (anthropic.MessageNewParams, error) {
 	if params.PreviousResponseID.Valid() {
 		return anthropic.MessageNewParams{}, &TranslationError{
 			Message: "previous_response_id is not supported via the Anthropic bridge; " +
@@ -223,6 +224,7 @@ func ResponsesParamsToAnthropicParams(params responses.ResponseNewParams) (anthr
 	if params.TopP.Valid() {
 		out.TopP = anthropic.Float(params.TopP.Value)
 	}
+	applyAnthropicEffort(ctx, &out, string(params.Reasoning.Effort))
 	applyPromptCaching(&out)
 	return out, nil
 }

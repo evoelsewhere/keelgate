@@ -337,6 +337,22 @@ To keep virtual models in files, declare a `VirtualModel` as described in [Decla
 curl -H "Authorization: Bearer $TOKEN" "$API/v1/models?capability=embedding"
 ```
 
+## Reasoning effort
+
+`GET /v1/models` lists in `reasoning_efforts` the levels of `low`, `medium`, `high`, `xhigh` and `max` that a model takes, lowest first. A model without the field takes none. A virtual model takes the levels that every enabled route takes. Claude models are decided by their family and version. Other models are decided by the catalog that prices are read from, and a gpt-5 or o-series model it does not list takes `low`, `medium` and `high`. A provider model whose ID names no model, such as a Bedrock application inference profile or an Azure deployment with a name of its own, is read as a model the catalog does not know.
+
+## Connect a coding tool
+
+People connect their own Claude Code, Codex or OpenCode under **Model Gateway**, **Setup**. They choose the tool, the system (macOS or Linux, Windows) and a model. keelgate creates an API key and shows one command that holds it. The command is shown once, and the page then shows when the first request with the key has arrived.
+
+- The list offers the models that serve the API the tool speaks: Messages for Claude Code, Responses for Codex and Chat Completions for OpenCode.
+- The key needs `inference:invoke`, `inference:list` and `inference:<family>:use` for the model's family, so a person can make one only if they hold those scopes. It is named after the tool and the system and expires after 90 days unless another choice is made.
+- On macOS and Linux the command writes to `~/.zshrc` or `~/.bashrc`, between marker lines, and for Codex and OpenCode also to their config. On Windows it sets user environment variables. Running it again replaces what it wrote.
+- It changes nothing when a setting it would write is already there, and prints what to add instead.
+- The key stays in the shell's history. Revoke it under **Keys** if others can read that history.
+
+**Set it up by hand** on the same page lists the files to edit, also for VS Code.
+
 ## Prices
 
 - Bedrock, Vertex AI and Azure: synced automatically.

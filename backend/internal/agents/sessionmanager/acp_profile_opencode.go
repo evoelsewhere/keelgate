@@ -50,6 +50,9 @@ type OpenCodeRunnerConfig struct {
 	// written into the OpenCode config as the only model OpenCode can use.
 	Model string
 
+	// ReasoningEffort is the model's reasoningEffort option. Empty leaves the model's default.
+	ReasoningEffort string
+
 	// InferenceGatewayURL is written directly into the OpenCode config so OpenCode
 	// routes all LLM calls through the keelgate inference gateway. Must be non-empty.
 	InferenceGatewayURL string
@@ -196,6 +199,15 @@ const openCodeProvider = "keelgate"
 // keelgate-runtime-mcp reports the real outcome.
 const openCodeMCPTimeoutMs = 720000
 
+// openCodeModel is the config entry of the run's model. OpenCode sends the
+// reasoningEffort option as reasoning_effort.
+func openCodeModel(effort string) map[string]any {
+	if effort == "" {
+		return map[string]any{}
+	}
+	return map[string]any{"options": map[string]any{"reasoningEffort": effort}}
+}
+
 // openCodeConfig is the run's OpenCode config. The agent type's model is the
 // only model on offer, served by the inference gateway, and every other provider
 // (OpenCode's hosted free models included) is switched off. It reaches OpenCode
@@ -218,7 +230,7 @@ func openCodeConfig(c OpenCodeRunnerConfig, workDir string) ([]byte, error) {
 					// Placeholder: the enforcement proxy replaces the Authorization header.
 					"apiKey": "keelgate-managed",
 				},
-				"models": map[string]any{c.Model: map[string]any{}},
+				"models": map[string]any{c.Model: openCodeModel(c.ReasoningEffort)},
 			},
 		},
 		"share":      "disabled",

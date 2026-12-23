@@ -215,6 +215,8 @@ func TestComposeConfigDecodes(t *testing.T) {
 	root := t.TempDir()
 	replacer := strings.NewReplacer(
 		"${KEELGATE_HOST}", "keelgate.example.com",
+		"${KEELGATE_API_HOST}", "api.keelgate.example.com",
+		"${KEELGATE_API_HOSTNAME}", "api.keelgate.example.com",
 		"${KEELGATE_IMAGE_PREFIX}", "ghcr.io/evoelsewhere/keelgate-",
 		"${KEELGATE_TAG}", "latest",
 		"${KEELGATE_HOST_MEMORY_BUDGET}", "6Gi",

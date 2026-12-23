@@ -74,6 +74,10 @@ func realMain() error {
 		metrics.Shutdown(shutdownCtx, logger)
 	}()
 
+	if err := ic.Current.Validate(); err != nil {
+		return err
+	}
+
 	// Trusted-host allowlist for host-derived OAuth discovery metadata (ADR 2026-07-04).
 	api.ConfigureTrustedHosts(ic.Current.PublicHosts)
 
@@ -243,7 +247,8 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 		return scopeClient.Register(ctx, identity.ServiceName, identityRoutes(), identityScopes())
 	})
 
-	controller := identity.NewController(svc, policyEval, identityRoutes(), ic.Current.Server.BasePath, logger)
+	controller := identity.NewController(svc, policyEval, identityRoutes(), ic.Current.Server.BasePath, logger).
+		WithConsoleURL(ic.Current.Console.URL)
 	// The key opens the client secrets of the integrations added in the console.
 	var box *secretbox.Box
 	if os.Getenv(secretbox.EnvKey) != "" {

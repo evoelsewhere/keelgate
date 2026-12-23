@@ -6,7 +6,9 @@ import { connection } from 'next/server';
 import { ThemeProvider } from 'next-themes';
 import { TooltipProvider } from '@keelgate/hades';
 import { RenderedAtProvider } from '@keelgate/components/local-time';
+import { getApiHost } from '@keelgate/server/api-host';
 import { getTheme } from '@keelgate/server/theme';
+import { ApiHostProvider } from '@keelgate/lib/api-host';
 import { BrandProvider } from '@keelgate/theme/brand-provider';
 import type { IdentityTheme } from '@keelgate/theme/default';
 import './globals.css';
@@ -101,9 +103,11 @@ export default async function RootLayout({
       <body className="antialiased bg-background text-foreground">
         <ThemeProvider attribute="data-theme" defaultTheme="system" enableSystem>
           <BrandProvider brand={brand}>
-            <RenderedAtProvider value={renderedAt}>
-              <TooltipProvider>{children}</TooltipProvider>
-            </RenderedAtProvider>
+            <ApiHostProvider apiHost={getApiHost()}>
+              <RenderedAtProvider value={renderedAt}>
+                <TooltipProvider>{children}</TooltipProvider>
+              </RenderedAtProvider>
+            </ApiHostProvider>
           </BrandProvider>
         </ThemeProvider>
       </body>

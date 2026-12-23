@@ -510,7 +510,7 @@ func (rn *run) prepareAgent(p *prepared, res *manifest.Resource, t *v1.Agent) {
 	for _, e := range t.Spec.Environments {
 		rn.declaredID(p, v1.KindEnvironment, declarative.RefEnvironment(e.Name), res.Namespace, e.Name)
 	}
-	rn.model(p, t.Spec.Model)
+	rn.model(p, t.Spec.Model.ModelRef)
 	rn.connections(p, res.Namespace, t.Spec.Connectors)
 	for _, m := range t.Spec.MCPTools {
 		// A global MCP server lives in the system namespace.

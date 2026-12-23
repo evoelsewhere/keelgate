@@ -35,6 +35,9 @@ type ClaudeRunnerConfig struct {
 	// Model is the agent type's model (e.g. "anthropic/claude-sonnet-5").
 	Model string
 
+	// ReasoningEffort is the agent's effort. Empty leaves the model's default.
+	ReasoningEffort string
+
 	// SystemPrompt is appended to Claude's default system prompt. Empty adds nothing.
 	SystemPrompt string
 
@@ -122,6 +125,11 @@ func (p *claudeProfile) Prepare(workDir string) ([]string, error) {
 	env = append(env, "CLAUDE_CODE_EXECUTABLE="+claudePath)
 	if p.cfg.Model != "" {
 		env = append(env, "ANTHROPIC_MODEL="+p.cfg.Model)
+	}
+	if p.cfg.ReasoningEffort != "" {
+		// Claude Code drops the effort of a model whose name it does not know
+		// without the second variable.
+		env = append(env, "CLAUDE_CODE_EFFORT_LEVEL="+p.cfg.ReasoningEffort, "CLAUDE_CODE_ALWAYS_ENABLE_EFFORT=1")
 	}
 	// HOME and TMPDIR last: nothing earlier may move the agent off the only
 	// directory Landlock makes writable.

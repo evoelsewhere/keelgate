@@ -52,7 +52,13 @@ func New(cfg *Config, name inferencegw.ProviderName, logger logging.Logger) (*Co
 	)
 
 	anthropicClient := anthropic.NewClient(
+		// The key of this provider and nothing else: without the first option the
+		// SDK would add credentials it finds in the environment of the gateway.
+		anthropicopt.WithoutEnvironmentDefaults(),
 		anthropicopt.WithBaseURL(cfg.AnthropicEndpoint),
+		// The SDK sends no request without its own credential, x-api-key, which
+		// Azure reads for Claude. api-key serves an Azure gateway in front of it.
+		anthropicopt.WithAPIKey(cfg.APIKey),
 		anthropicopt.WithHeader("api-key", cfg.APIKey),
 		anthropicopt.WithHTTPClient(httpclient.NewStreamingHTTPClient(
 			httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/azure", "", nil),

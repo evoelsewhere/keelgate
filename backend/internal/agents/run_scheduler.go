@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
@@ -173,7 +174,7 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	access := s.briefAccess(ctx, *at, run.ID)
 	skills := s.resolveRunSkills(ctx, *at, run.ID)
 	digest := agentConfigDigest(*at, access, runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails), s.cfg.SandboxMount, s.cfg.Brand.ProductName(), skills.keys)
-	if err := s.repo.InitRunAgentConfig(ctx, run.ID, digest, at.model()); err != nil {
+	if err := s.repo.InitRunAgentConfig(ctx, run.ID, digest, at.model(), at.ReasoningEffort); err != nil {
 		s.releaseStart(ctx, span, run.ID, claimedAt, err)
 		return
 	}
@@ -184,7 +185,7 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	}
 	req := s.sessionRequest(run, *at, access)
 	req.Skills = skills.deliver
-	req.Record = &sessionmanager.StartRecord{Digest: digest, Model: req.Model, Skills: skills.record}
+	req.Record = &sessionmanager.StartRecord{Digest: digest, Model: req.Model, ReasoningEffort: req.ReasoningEffort, Skills: skills.record}
 	err = s.sm.CreateSession(ctx, target, req)
 	switch {
 	case err == nil:
@@ -520,6 +521,7 @@ func (s *RunService) sessionRequest(run Run, at AgentType, access *EffectiveAcce
 		Triggered:       run.StartedBy != nil,
 	}
 	req.Model = at.model()
+	req.ReasoningEffort = string(at.ReasoningEffort)
 	return req
 }
 
@@ -742,7 +744,7 @@ func (s *RunService) closeSession(ctx context.Context, target sessionmanager.Tar
 
 // recordAgentConfig stores the digest, model and skills of the confirmed session. The session exists, so a failed write does not stop the start.
 func (s *RunService) recordAgentConfig(ctx context.Context, runID string, record sessionmanager.StartRecord) {
-	if err := s.repo.SetRunAgentConfig(context.WithoutCancel(ctx), runID, record.Digest, record.Model, record.Skills); err != nil {
+	if err := s.repo.SetRunAgentConfig(context.WithoutCancel(ctx), runID, record.Digest, record.Model, effort.Level(record.ReasoningEffort), record.Skills); err != nil {
 		s.logger.Warn(ctx, "set run agent config failed",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 	}

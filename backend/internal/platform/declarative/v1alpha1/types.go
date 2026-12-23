@@ -15,6 +15,14 @@ type ModelRef struct {
 	Name   string `json:"name"`
 }
 
+// AgentModel is the VirtualModel an Agent runs on and how much it thinks.
+type AgentModel struct {
+	ModelRef
+	// ReasoningEffort is low, medium, high, xhigh or max. Empty is the
+	// model's default.
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+}
+
 // SecretKeyRef names one key of a Secret in the resource's namespace.
 type SecretKeyRef struct {
 	Name string `json:"name"`
@@ -126,7 +134,7 @@ type AgentSpec struct {
 	// IdentityMode is who the agent acts as. Recreate the Agent to change it.
 	IdentityMode string `json:"identityMode"`
 	// Model is the VirtualModel the agent runs on.
-	Model ModelRef `json:"model"`
+	Model AgentModel `json:"model"`
 	// Environments the agent may run in, by name. One is the default. Empty
 	// runs keelgate-base.
 	Environments []AgentEnvironment `json:"environments,omitempty"`

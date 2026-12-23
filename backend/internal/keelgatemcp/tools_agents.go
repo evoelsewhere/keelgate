@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/keelgatejson"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -42,7 +43,7 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, pr
 		"Create an agent type (agent definition) in the caller's tenant. Returns the created agent type. "+
 			"Supplying name, slug and model_id is enough — grant_scopes are auto-derived from the model. "+
 			guardrailsDescription(product),
-		map[string][]any{"framework": agentFrameworks, "identity_mode": agentIdentityModes},
+		map[string][]any{"framework": agentFrameworks, "identity_mode": agentIdentityModes, "reasoning_effort": agentEfforts()},
 		func(ctx context.Context, a createAgentArgs) (*sdk.CallToolResult, error) {
 			if a.Name == "" || a.Slug == "" {
 				return toolError(errors.New("name and slug are required")), nil
@@ -54,7 +55,8 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, pr
 		"Update an agent type by id. Only the fields you supply are changed; omitted fields are left untouched. "+
 			"If you change model_id without setting grant_scopes, the inference grant_scopes are re-derived to match. "+
 			guardrailsDescription(product),
-		map[string][]any{"framework": agentFrameworks},
+		// Empty returns an agent to the model's default.
+		map[string][]any{"framework": agentFrameworks, "reasoning_effort": append(agentEfforts(), "")},
 		func(ctx context.Context, a updateAgentArgs) (*sdk.CallToolResult, error) {
 			if a.AgentTypeID == "" {
 				return toolError(errors.New("agent_type_id is required")), nil
@@ -127,6 +129,16 @@ type listAgentsArgs struct {
 	Include string `json:"include,omitempty" jsonschema:"comma list of heavy fields to add to each agent: system_prompt, mcp_tools, connectors, grant_scopes, or all"`
 }
 
+// agentEfforts are the values reasoning_effort takes.
+func agentEfforts() []any {
+	levels := effort.Levels()
+	out := make([]any, len(levels))
+	for i, l := range levels {
+		out[i] = string(l)
+	}
+	return out
+}
+
 // createAgentArgs is the input to agents.create. The tenant is derived from the
 // caller's token by the agents service; any tenant in the body is ignored.
 type createAgentArgs struct {
@@ -137,6 +149,7 @@ type createAgentArgs struct {
 	Framework         string           `json:"framework,omitempty" jsonschema:"agent CLI framework"`
 	IdentityMode      string           `json:"identity_mode,omitempty" jsonschema:"identity model, immutable after creation (default autonomous): autonomous = the agent acts as itself on its own grant; delegated = the agent acts on behalf of the person who runs it, bounded by the intersection of its grant and that person's live access"`
 	ModelID           string           `json:"model_id" jsonschema:"inference model id — call the models.list tool first to get valid ids (e.g. anthropic/claude-sonnet-5)"`
+	ReasoningEffort   string           `json:"reasoning_effort,omitempty" jsonschema:"how much the model thinks; omit for the model's default. The model's levels are in reasoning_efforts of models.list"`
 	GrantScopes       []string         `json:"grant_scopes,omitempty" jsonschema:"platform grant scopes for the agent. Optional — the server derives the inference scopes from model_id automatically; set this only to override the inference grant or add other scopes"`
 	Connectivity      *connectivityArg `json:"connectivity,omitempty" jsonschema:"outbound egress posture for the agent's sandboxes (default: none)"`
 	Connectors        []connectorArg   `json:"connectors,omitempty" jsonschema:"credential connections the agent may use and the actions allowed — call the agents.connectors tool to list available connections"`
@@ -194,6 +207,7 @@ type updateAgentArgs struct {
 	SystemPrompt      *string           `json:"system_prompt,omitempty" jsonschema:"new system prompt"`
 	Framework         *string           `json:"framework,omitempty" jsonschema:"new agent CLI framework"`
 	ModelID           *string           `json:"model_id,omitempty" jsonschema:"new inference model id — call the models.list tool first to get valid ids"`
+	ReasoningEffort   *string           `json:"reasoning_effort,omitempty" jsonschema:"new reasoning effort; an empty string returns to the model's default"`
 	MaxConcurrentRuns *int              `json:"max_concurrent_runs,omitempty" jsonschema:"new total of concurrent runs of the agent across all its instances, at least 1"`
 	IdleTimeoutSecs   *int              `json:"idle_timeout_secs,omitempty" jsonschema:"new idle timeout in seconds for runs a person or another agent starts, 1 to 86400; 0 restores the install default"`
 	Guardrails        *guardrailsArg    `json:"guardrails,omitempty" jsonschema:"replacement loop-guard thresholds; omitted fields return to the platform defaults, an empty object restores all of them"`

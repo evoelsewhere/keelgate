@@ -412,6 +412,8 @@ type ModelPricing struct {
 	// HasOverride is set when an admin overrode any price on the row, so an
 	// override of 0 reads as a free model, not as a missing price.
 	HasOverride bool
+	// ReasoningEfforts is nil for a row the catalog source never described.
+	ReasoningEfforts []Effort
 }
 
 // EstimatedCostUSD returns the estimated total cost for the given token counts,

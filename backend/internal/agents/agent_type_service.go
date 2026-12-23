@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -249,6 +250,11 @@ func (s *AgentTypeService) validateAgentTypeUpdate(ctx context.Context, at *Agen
 	if err := validateRunLimits(req); err != nil {
 		return err
 	}
+	if req.ReasoningEffort != nil {
+		if err := validateReasoningEffort(*req.ReasoningEffort); err != nil {
+			return err
+		}
+	}
 	if req.Connectivity != nil {
 		if vErr := req.Connectivity.Validate(); vErr != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidConnectivity, vErr)
@@ -272,6 +278,18 @@ func (s *AgentTypeService) validateAgentTypeUpdate(ctx context.Context, at *Agen
 		*req.Environments = envs
 	}
 	return nil
+}
+
+// ErrInvalidReasoningEffort rejects a reasoning_effort outside the vocabulary.
+var ErrInvalidReasoningEffort = errors.New("invalid reasoning_effort")
+
+// validateReasoningEffort checks the vocabulary only: this service does not
+// know the levels a model takes.
+func validateReasoningEffort(e effort.Level) error {
+	if e == "" || effort.Valid(e) {
+		return nil
+	}
+	return fmt.Errorf("%w %q: supported values are %v", ErrInvalidReasoningEffort, e, effort.Levels())
 }
 
 // validateFramework rejects a framework that is not a supported harness. The
@@ -340,6 +358,9 @@ func (s *AgentTypeService) validateAgentTypeCreate(ctx context.Context, req Crea
 	}
 	if !validIdleTimeout(req.IdleTimeoutSecs) {
 		return out, ErrInvalidIdleTimeout
+	}
+	if err := validateReasoningEffort(req.ReasoningEffort); err != nil {
+		return out, err
 	}
 
 	// An empty framework defaults to harnesses.Default in CreateAgentType.
@@ -473,6 +494,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 		MaxConcurrentRuns: maxRuns,
 		IdleTimeoutSecs:   req.IdleTimeoutSecs,
 		ModelID:           req.ModelID,
+		ReasoningEffort:   req.ReasoningEffort,
 		Budget:            req.Budget,
 		State:             AgentTypeStateProvisioning,
 		CreatedBy:         creatorSubject(ctx),
@@ -940,6 +962,9 @@ func applyAgentTypeUpdates(at *AgentType, req UpdateAgentTypeRequest) {
 	}
 	if req.ModelID != nil {
 		at.ModelID = req.ModelID
+	}
+	if req.ReasoningEffort != nil {
+		at.ReasoningEffort = *req.ReasoningEffort
 	}
 	if req.GrantScopes != nil {
 		at.GrantScopes = req.GrantScopes

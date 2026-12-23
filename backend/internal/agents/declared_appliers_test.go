@@ -185,7 +185,7 @@ func newAgentApplier() (*AgentApplier, *mockRepository, *countingWriter) {
 func agentSpec() v1alpha1.AgentSpec {
 	return v1alpha1.AgentSpec{
 		DisplayName: "Code reviewer", Framework: "claude-code", IdentityMode: "autonomous",
-		Model:        v1alpha1.ModelRef{Family: "anthropic", Name: "sonnet"},
+		Model:        v1alpha1.AgentModel{ModelRef: v1alpha1.ModelRef{Family: "anthropic", Name: "sonnet"}},
 		Environments: []v1alpha1.AgentEnvironment{{Name: "go-build"}},
 		MCPTools:     []v1alpha1.MCPTools{{Server: "github", Tools: []string{"create_review", "list_prs"}}},
 	}
@@ -248,6 +248,28 @@ func TestAgentApplier(t *testing.T) {
 
 	if got, _ := a.List(ctx, applierTenant); !slices.Equal(got, []declarative.Declared{{Name: "code-reviewer", UID: "uid-1"}}) {
 		t.Errorf("list = %+v", got)
+	}
+}
+
+// spec.model.reasoningEffort reaches the agent, and unsetting it returns to the model's default.
+func TestAgentApplierReasoningEffort(t *testing.T) {
+	ctx := context.Background()
+	a, repo, _ := newAgentApplier()
+	spec := agentSpec()
+	spec.Model.ReasoningEffort = "xhigh"
+	res, err := a.Apply(ctx, item(t, "code-reviewer", "uid-1", 1, spec, agentRefs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at, _ := repo.GetAgentType(ctx, res.ID); at.ReasoningEffort != "xhigh" {
+		t.Errorf("effort = %q, want xhigh", at.ReasoningEffort)
+	}
+	waitActive(t, repo, res.ID)
+	if _, err := a.Apply(ctx, item(t, "code-reviewer", "uid-1", 2, agentSpec(), agentRefs)); err != nil {
+		t.Fatal(err)
+	}
+	if at, _ := repo.GetAgentType(ctx, res.ID); at.ReasoningEffort != "" {
+		t.Errorf("effort = %q, want it cleared", at.ReasoningEffort)
 	}
 }
 

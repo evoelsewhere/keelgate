@@ -63,7 +63,7 @@ Endpoints once it finishes:
 - Backend API: `https://api.local.keelgate.evoelsewhere.asia`
 - Grafana: start the `observability` profile (`make up` with `COMPOSE_PROFILES=observability`), then open `http://localhost:3000`
 
-`KEELGATE_LOCAL_DOMAIN` in `.env` sets the domain these endpoints use and defaults to `local.keelgate.evoelsewhere.asia`. The dashboard is at `https://<domain>`, the API at `https://api.<domain>` and Dex at `https://dex.<domain>:5556`. A subdomain such as `fix-123.local.keelgate.evoelsewhere.asia` resolves to `127.0.0.1` through the same record, so two stacks need different domains and different ports.
+`KEELGATE_LOCAL_DOMAIN` in `.env` sets the domain these endpoints use and defaults to `local.keelgate.evoelsewhere.asia`. The dashboard is at `https://<domain>`, the API at `https://api.<domain>` (or `KEELGATE_API_HOST`, which `setup-tls` puts on the certificate) and Dex at `https://dex.<domain>:5556`. A subdomain such as `fix-123.local.keelgate.evoelsewhere.asia` resolves to `127.0.0.1` through the same record, so two stacks need different domains and different ports.
 
 The ingress publishes ports 443 and 80. If something else on your machine holds one of them, set `KEELGATE_HTTPS_PORT` and `KEELGATE_HTTP_PORT` in `.env`.
 

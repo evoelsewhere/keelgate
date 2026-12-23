@@ -49,6 +49,8 @@ type PricingCatalogEntry struct {
 	SyncedSecondOutputCost        float64 // USD per-second output (per-unit, not scaled)
 	SyncedAudioInputCostPer1M     float64 // USD per 1M audio tokens input
 	SyncedAudioOutputCostPer1M    float64 // USD per 1M audio tokens output
+	// ReasoningEfforts is nil for a row the source never described.
+	ReasoningEfforts []Effort
 }
 
 // HasOverride reports whether an admin set any override on the row. An override
@@ -131,8 +133,8 @@ const upsertSyncedSQL = `
 		synced_request_input_cost, synced_request_output_cost,
 		synced_second_input_cost, synced_second_output_cost,
 		synced_audio_input_cost_per_1m, synced_audio_output_cost_per_1m,
-		last_synced_at, created_at, updated_at
-	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now(), now())
+		last_synced_at, reasoning_efforts, created_at, updated_at
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now(), now())
 	ON CONFLICT (provider, model_id) DO UPDATE SET
 		synced_input_cost_per_1m           = EXCLUDED.synced_input_cost_per_1m,
 		synced_output_cost_per_1m          = EXCLUDED.synced_output_cost_per_1m,
@@ -147,6 +149,7 @@ const upsertSyncedSQL = `
 		synced_audio_input_cost_per_1m     = EXCLUDED.synced_audio_input_cost_per_1m,
 		synced_audio_output_cost_per_1m    = EXCLUDED.synced_audio_output_cost_per_1m,
 		last_synced_at                     = EXCLUDED.last_synced_at,
+		reasoning_efforts                  = EXCLUDED.reasoning_efforts,
 		updated_at                         = now()`
 
 // UpsertSynced writes the synced prices of entries in one transaction.
@@ -189,7 +192,7 @@ func (r *PostgresPricingCatalogRepository) ReplaceSynced(ctx context.Context, pr
 				synced_request_input_cost = 0, synced_request_output_cost = 0,
 				synced_second_input_cost = 0, synced_second_output_cost = 0,
 				synced_audio_input_cost_per_1m = 0, synced_audio_output_cost_per_1m = 0,
-				last_synced_at = 'epoch', updated_at = now()
+				last_synced_at = 'epoch', reasoning_efforts = NULL, updated_at = now()
 			WHERE provider = $1 AND NOT (model_id = ANY($2)) AND last_synced_at <> 'epoch'`
 		if _, err := tx.Exec(ctx, unsync, string(provider), ids); err != nil {
 			return fmt.Errorf("pricing catalog unsync unlisted (%s): %w", provider, err)
@@ -210,7 +213,7 @@ func upsertSynced(ctx context.Context, tx pgx.Tx, entries []ModelPriceEntry) err
 			e.RequestInputCost, e.RequestOutputCost,
 			e.SecondInputCost, e.SecondOutputCost,
 			e.AudioInputCostPer1M, e.AudioOutputCostPer1M,
-			now,
+			now, e.ReasoningEfforts,
 		); err != nil {
 			return fmt.Errorf("pricing catalog upsert (%s/%s): %w", e.Provider, e.ModelID, err)
 		}
@@ -326,7 +329,8 @@ func (r *PostgresPricingCatalogRepository) LoadAll(ctx context.Context) ([]Prici
 		       synced_image_input_cost_per_image, synced_image_output_cost_per_image,
 		       synced_request_input_cost, synced_request_output_cost,
 		       synced_second_input_cost, synced_second_output_cost,
-		       synced_audio_input_cost_per_1m, synced_audio_output_cost_per_1m
+		       synced_audio_input_cost_per_1m, synced_audio_output_cost_per_1m,
+		       reasoning_efforts
 		FROM model_pricing
 		ORDER BY provider, model_id`
 
@@ -351,6 +355,7 @@ func (r *PostgresPricingCatalogRepository) LoadAll(ctx context.Context) ([]Prici
 			&e.SyncedRequestInputCost, &e.SyncedRequestOutputCost,
 			&e.SyncedSecondInputCost, &e.SyncedSecondOutputCost,
 			&e.SyncedAudioInputCostPer1M, &e.SyncedAudioOutputCostPer1M,
+			&e.ReasoningEfforts,
 		); err != nil {
 			return nil, fmt.Errorf("pricing catalog load all scan: %w", err)
 		}

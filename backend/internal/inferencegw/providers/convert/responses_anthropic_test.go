@@ -1,6 +1,7 @@
 package convert_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -20,7 +21,7 @@ func TestResponsesParamsToAnthropicParams_PreviousResponseIDRejected(t *testing.
 	params := responses.ResponseNewParams{Model: "claude-sonnet-4-6"}
 	params.PreviousResponseID = openai.String("resp_abc")
 
-	_, err := convert.ResponsesParamsToAnthropicParams(params)
+	_, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err == nil {
 		t.Fatal("expected TranslationError for previous_response_id, got nil")
 	}
@@ -34,7 +35,7 @@ func TestResponsesParamsToAnthropicParams_StringInput(t *testing.T) {
 	params := responses.ResponseNewParams{Model: "claude-sonnet-4-6"}
 	params.Input.OfString = openai.String("Hello, Claude.")
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -57,7 +58,7 @@ func TestResponsesParamsToAnthropicParams_ExplicitMaxOutputTokensForwarded(t *te
 	params.Input.OfString = openai.String("hi")
 	params.MaxOutputTokens = openai.Int(12_345)
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -72,7 +73,7 @@ func TestResponsesParamsToAnthropicParams_InstructionsHoistedToSystem(t *testing
 	params.Instructions = openai.String("You are a careful assistant.")
 	params.Input.OfString = openai.String("hi")
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -97,7 +98,7 @@ func TestResponsesParamsToAnthropicParams_SystemRoleInputItemHoisted(t *testing.
 		responses.ResponseInputItemParamOfMessage("hi there", responses.EasyInputMessageRoleUser),
 	}
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -126,7 +127,7 @@ func TestResponsesParamsToAnthropicParams_FunctionCallRoundTrip(t *testing.T) {
 		responses.ResponseInputItemParamOfMessage("thanks", responses.EasyInputMessageRoleUser),
 	}
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -169,7 +170,7 @@ func TestResponsesParamsToAnthropicParams_ToolDefsTranslated(t *testing.T) {
 		},
 	}
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -446,7 +447,7 @@ func TestResponsesParamsToAnthropicParams_ToolChoice(t *testing.T) {
 				p.ToolChoice.OfFunctionTool = &responses.ToolChoiceFunctionParam{Name: tc.fnName}
 			}
 
-			got, err := convert.ResponsesParamsToAnthropicParams(p)
+			got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), p)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -514,7 +515,7 @@ func TestResponsesParamsToAnthropicParams_ImageURLInput(t *testing.T) {
 		},
 	}
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -551,7 +552,7 @@ func TestResponsesParamsToAnthropicParams_ImageBase64Input(t *testing.T) {
 		},
 	}
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -591,7 +592,7 @@ func TestResponsesParamsToAnthropicParams_FileIDImageSkipped(t *testing.T) {
 		},
 	}
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -688,7 +689,7 @@ func TestResponsesParamsToAnthropicParams_InstructionsPrecedeSystemInputItems(t 
 		responses.ResponseInputItemParamOfMessage("hi", responses.EasyInputMessageRoleUser),
 	}
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -712,7 +713,7 @@ func TestResponsesParamsToAnthropicParams_TemperatureTopPForwarded(t *testing.T)
 	params.Temperature = openai.Float(0.4)
 	params.TopP = openai.Float(0.85)
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -729,7 +730,7 @@ func TestResponsesParamsToAnthropicParams_TemperatureTopPUnset(t *testing.T) {
 	params := responses.ResponseNewParams{Model: "claude-sonnet-4-6"}
 	params.Input.OfString = openai.String("hi")
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

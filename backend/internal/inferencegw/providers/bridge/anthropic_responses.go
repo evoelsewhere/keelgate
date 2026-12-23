@@ -42,7 +42,7 @@ func (b *AnthropicResponsesBridge) Execute(ctx context.Context, params responses
 		logging.Field{Key: "model", Value: params.Model},
 	)
 
-	anthropicParams, err := convert.ResponsesParamsToAnthropicParams(params)
+	anthropicParams, err := convert.ResponsesParamsToAnthropicParams(ctx, params)
 	if err != nil {
 		return nil, convert.WrapTranslationError(b.provider, err)
 	}
@@ -70,7 +70,7 @@ func (b *AnthropicResponsesBridge) ExecuteStream(ctx context.Context, params res
 		logging.Field{Key: "model", Value: params.Model},
 	)
 
-	anthropicParams, err := convert.ResponsesParamsToAnthropicParams(params)
+	anthropicParams, err := convert.ResponsesParamsToAnthropicParams(ctx, params)
 	if err != nil {
 		return nil, convert.WrapTranslationError(b.provider, err)
 	}

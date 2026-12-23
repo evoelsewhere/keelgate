@@ -1,6 +1,7 @@
 package convert_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -64,7 +65,7 @@ func TestResponsesParamsToAnthropicParams_CacheBreakpoints(t *testing.T) {
 		{OfFunction: &responses.FunctionToolParam{Name: "lookup"}},
 	}
 
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("ResponsesParamsToAnthropicParams: %v", err)
 	}
@@ -78,7 +79,7 @@ func TestResponsesParamsToAnthropicParams_CacheBreakpoints(t *testing.T) {
 func TestOpenAIParamsToAnthropicParams_CacheBreakpoints(t *testing.T) {
 	t.Parallel()
 
-	got := convert.OpenAIParamsToAnthropicParams(openai.ChatCompletionNewParams{
+	got := convert.OpenAIParamsToAnthropicParams(context.Background(), openai.ChatCompletionNewParams{
 		Model: "claude-sonnet-4-6",
 		Messages: []openai.ChatCompletionMessageParamUnion{
 			openai.SystemMessage("You are a helpful assistant."),
@@ -102,7 +103,7 @@ func TestPromptCaching_StaysUnderTheBreakpointLimit(t *testing.T) {
 		msgs = append(msgs, openai.UserMessage("Question."), openai.AssistantMessage("Answer."))
 	}
 
-	system, tools, messages := breakpoints(t, convert.OpenAIParamsToAnthropicParams(openai.ChatCompletionNewParams{
+	system, tools, messages := breakpoints(t, convert.OpenAIParamsToAnthropicParams(context.Background(), openai.ChatCompletionNewParams{
 		Model:    "claude-sonnet-4-6",
 		Messages: msgs,
 	}))

@@ -66,7 +66,7 @@ func WrapTranslationError(provider inferencegw.ProviderName, err error) error {
 // client sets neither the bridge falls back to the model's documented maximum output (see
 // AnthropicModelMaxOutputTokens) rather than imposing an arbitrary cap —
 // silent caps truncate long-form coding-agent output and are hard to diagnose.
-func OpenAIParamsToAnthropicParams(params openai.ChatCompletionNewParams) anthropic.MessageNewParams {
+func OpenAIParamsToAnthropicParams(ctx context.Context, params openai.ChatCompletionNewParams) anthropic.MessageNewParams {
 	var systemBlocks []anthropic.TextBlockParam
 	messages := make([]anthropic.MessageParam, 0, len(params.Messages))
 
@@ -121,6 +121,7 @@ func OpenAIParamsToAnthropicParams(params openai.ChatCompletionNewParams) anthro
 			p.ToolChoice = tc
 		}
 	}
+	applyAnthropicEffort(ctx, &p, string(params.ReasoningEffort))
 	applyPromptCaching(&p)
 	return p
 }

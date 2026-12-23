@@ -17,6 +17,10 @@ type PricingCache interface {
 	// pricing data is available (provider disabled, model unknown, cache cold).
 	Price(provider ProviderName, modelID string) (ModelPricing, bool)
 
+	// ReasoningEfforts is what the catalog lists for a provider+model pair: nil
+	// when it has no entry, empty when the model takes no effort.
+	ReasoningEfforts(provider ProviderName, modelID string) []Effort
+
 	// Refresh triggers an immediate out-of-band refresh of the cache.
 	// It is safe to call concurrently with Price.
 	Refresh(ctx context.Context) error
@@ -26,24 +30,41 @@ type PricingCache interface {
 // rows. It is used in tests and in early development before provider price APIs
 // are integrated. The Start and Refresh methods are no-ops.
 type StaticPricingCache struct {
-	index *pricingIndex[ModelPricing]
+	index   *pricingIndex[ModelPricing]
+	efforts *pricingIndex[ModelPricing]
 }
 
 // NewStaticPricingCache constructs a StaticPricingCache from the given entries.
 func NewStaticPricingCache(entries []ModelPricing) *StaticPricingCache {
-	return &StaticPricingCache{index: newModelPricingIndex(entries)}
+	return &StaticPricingCache{index: newModelPricingIndex(entries), efforts: newEffortIndex(entries)}
 }
 
 // NewNopPricingCache returns a PricingCache with no pricing data.
 // All Price calls return (ModelPricing{}, false) and EstimatedCostUSD returns 0.
 // Use this until a live pricing source is wired in.
 func NewNopPricingCache() *StaticPricingCache {
-	return &StaticPricingCache{index: newModelPricingIndex(nil)}
+	return NewStaticPricingCache(nil)
 }
 
 // newModelPricingIndex indexes ModelPricing rows for Resolve.
 func newModelPricingIndex(rows []ModelPricing) *pricingIndex[ModelPricing] {
 	return newPricingIndex(rows, modelPricingProvider, modelPricingModelID, hasAnyModelPrice)
+}
+
+// newEffortIndex resolves a route's efforts as its price is resolved, among the
+// rows the source described: a row the admin or an endpoint priced has none.
+func newEffortIndex(rows []ModelPricing) *pricingIndex[ModelPricing] {
+	return newPricingIndex(rows, modelPricingProvider, modelPricingModelID,
+		func(p ModelPricing) bool { return p.ReasoningEfforts != nil })
+}
+
+// effortsOf is the efforts of the row the index resolves, nil without one.
+func effortsOf(index *pricingIndex[ModelPricing], provider ProviderName, modelID string) []Effort {
+	row, _, ok := index.Resolve(provider, modelID)
+	if !ok {
+		return nil
+	}
+	return row.ReasoningEfforts
 }
 
 // hasAnyModelPrice reports whether a row carries a price: an override (even of
@@ -57,6 +78,11 @@ func (c *StaticPricingCache) Start(_ context.Context) {}
 func (c *StaticPricingCache) Price(provider ProviderName, modelID string) (ModelPricing, bool) {
 	p, _, ok := c.index.Resolve(provider, modelID)
 	return p, ok
+}
+
+// ReasoningEfforts implements PricingCache.
+func (c *StaticPricingCache) ReasoningEfforts(provider ProviderName, modelID string) []Effort {
+	return effortsOf(c.efforts, provider, modelID)
 }
 
 func (c *StaticPricingCache) Refresh(_ context.Context) error { return nil }

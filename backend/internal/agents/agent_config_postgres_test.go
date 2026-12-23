@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
 
 // A run's agent_config digest round-trips through real SQL; gated on KEELGATE_TEST_DB_URL (see testRunRepo).
@@ -33,11 +35,11 @@ func TestPostgres_SetRunAgentConfig(t *testing.T) {
 	}{{false, "first", "first"}, {false, "second", "first"}, {true, "second", "second"}, {false, "third", "second"}} {
 		write := r.InitRunAgentConfig
 		if step.replace {
-			write = func(ctx context.Context, runID, digest, model string) error {
-				return r.SetRunAgentConfig(ctx, runID, digest, model, json.RawMessage(`{"bundles":[],"skills":[{"marketplace":"m","path":"p","commit":"c","bundles":["b"]}]}`))
+			write = func(ctx context.Context, runID, digest, model string, reasoning effort.Level) error {
+				return r.SetRunAgentConfig(ctx, runID, digest, model, reasoning, json.RawMessage(`{"bundles":[],"skills":[{"marketplace":"m","path":"p","commit":"c","bundles":["b"]}]}`))
 			}
 		}
-		if err := write(ctx, run.ID, step.digest, ""); err != nil {
+		if err := write(ctx, run.ID, step.digest, "", ""); err != nil {
 			t.Fatalf("write agent_config %q: %v", step.digest, err)
 		}
 		got, err := r.GetRun(ctx, run.ID)
@@ -61,7 +63,7 @@ func TestPostgres_SetRunAgentConfig(t *testing.T) {
 	if err := json.Unmarshal(listed[0].Skills, &skills); err != nil || len(skills.Skills) != 1 || skills.Skills[0].Commit != "c" {
 		t.Errorf("run skills = %s, %v, want the stored record", listed[0].Skills, err)
 	}
-	if err := r.SetRunAgentConfig(ctx, uuid.NewString(), "x", "", nil); err != nil {
+	if err := r.SetRunAgentConfig(ctx, uuid.NewString(), "x", "", "", nil); err != nil {
 		t.Errorf("SetRunAgentConfig on a missing run: %v", err)
 	}
 }
@@ -78,7 +80,7 @@ func TestPostgres_ListOpenRunModels(t *testing.T) {
 		if _, _, err := r.CreateRun(ctx, Run{ID: id, TenantID: tenant, AgentTypeID: agentTypeID}); err != nil {
 			t.Fatalf("CreateRun: %v", err)
 		}
-		if err := r.InitRunAgentConfig(ctx, id, "d", model); err != nil {
+		if err := r.InitRunAgentConfig(ctx, id, "d", model, ""); err != nil {
 			t.Fatalf("InitRunAgentConfig: %v", err)
 		}
 		return id
@@ -107,16 +109,60 @@ func TestPostgres_ListOpenRunModels(t *testing.T) {
 	want("after a run ended", "anthropic/sonnet")
 
 	// A second attempt keeps the recorded model until its session is created.
-	if err := r.InitRunAgentConfig(ctx, first, "d2", "anthropic/opus"); err != nil {
+	if err := r.InitRunAgentConfig(ctx, first, "d2", "anthropic/opus", ""); err != nil {
 		t.Fatalf("InitRunAgentConfig: %v", err)
 	}
 	want("a later attempt", "anthropic/sonnet")
-	if err := r.SetRunAgentConfig(ctx, first, "d2", "anthropic/opus", nil); err != nil {
+	if err := r.SetRunAgentConfig(ctx, first, "d2", "anthropic/opus", "", nil); err != nil {
 		t.Fatalf("SetRunAgentConfig: %v", err)
 	}
 	want("the session that won", "anthropic/opus", "anthropic/sonnet")
-	if err := r.SetRunAgentConfig(ctx, first, "d3", "", nil); err != nil {
+	if err := r.SetRunAgentConfig(ctx, first, "d3", "", "", nil); err != nil {
 		t.Fatalf("SetRunAgentConfig: %v", err)
 	}
 	want("a session that names no model", "anthropic/opus", "anthropic/sonnet")
+}
+
+// An agent keeps its effort, and a run the one it started with.
+func TestPostgres_ReasoningEffort(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+
+	at.ReasoningEffort = effort.XHigh
+	if err := r.UpdateAgentType(ctx, at); err != nil {
+		t.Fatalf("UpdateAgentType: %v", err)
+	}
+	got, err := r.GetAgentType(ctx, at.ID)
+	if err != nil || got.ReasoningEffort != effort.XHigh {
+		t.Fatalf("agent effort = %+v, %v", got, err)
+	}
+
+	runID := uuid.NewString()
+	if _, _, err := r.CreateRun(ctx, Run{ID: runID, TenantID: tenant, AgentTypeID: at.ID}); err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	want := func(step string, e effort.Level) {
+		t.Helper()
+		run, err := r.GetRun(ctx, runID)
+		if err != nil || run.ReasoningEffort != e {
+			t.Errorf("%s: run effort = %v, %v, want %q", step, run, err, e)
+		}
+	}
+	if err := r.InitRunAgentConfig(ctx, runID, "d", "a/m", effort.Low); err != nil {
+		t.Fatal(err)
+	}
+	want("first attempt", effort.Low)
+	if err := r.InitRunAgentConfig(ctx, runID, "d2", "a/m", effort.Max); err != nil {
+		t.Fatal(err)
+	}
+	want("a later attempt", effort.Low)
+	if err := r.SetRunAgentConfig(ctx, runID, "d3", "", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	want("a session that names no model", effort.Low)
+	if err := r.SetRunAgentConfig(ctx, runID, "d4", "a/m", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	want("the session that won", "")
 }

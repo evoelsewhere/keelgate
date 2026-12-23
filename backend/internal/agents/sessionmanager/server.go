@@ -19,6 +19,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -253,13 +254,15 @@ func (c *Controller) handleBound(w http.ResponseWriter, r *http.Request) {
 // separate because the client package cannot import the server package (the
 // dependency direction would be backwards).
 type CreateSessionRequest struct {
-	RunID        string `json:"run_id"`
-	AgentTypeID  string `json:"agent_type_id"`
-	AgentSlug    string `json:"agent_slug"`
-	TenantID     string `json:"tenant_id"`
-	Framework    string `json:"framework"`
-	Model        string `json:"model"`
-	SystemPrompt string `json:"system_prompt"`
+	RunID       string `json:"run_id"`
+	AgentTypeID string `json:"agent_type_id"`
+	AgentSlug   string `json:"agent_slug"`
+	TenantID    string `json:"tenant_id"`
+	Framework   string `json:"framework"`
+	Model       string `json:"model"`
+	// ReasoningEffort is the agent's effort. Empty leaves the model's default.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	SystemPrompt    string `json:"system_prompt"`
 	// MCPServers are the distinct MCP servers the agent has tool grants on; one
 	// governed endpoint (/v1/mcp/<server>) is provisioned per entry.
 	MCPServers []string `json:"mcp_servers"`
@@ -352,6 +355,13 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 	}
 	if !validRunID.MatchString(req.RunID) {
 		apiErr := api.ValidationError(api.ErrCodeInvalidField, "run_id must be a single path-safe segment", map[string]any{"field": "run_id"})
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		return
+	}
+
+	// The value goes into an environment variable or a config file of the harness.
+	if req.ReasoningEffort != "" && !effort.Valid(effort.Level(req.ReasoningEffort)) {
+		apiErr := api.ValidationError(api.ErrCodeInvalidField, "reasoning_effort is not one of the effort levels", map[string]any{"field": "reasoning_effort"})
 		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 		return
 	}
@@ -463,6 +473,7 @@ func (c *Controller) profileFor(ctx context.Context, req CreateSessionRequest, r
 		extraEnv = append(extraEnv, claudeTelemetryEnv(ctx, c.cfg.OTLPEndpoint, c.cfg.OTLPProtocol, req.RunID, req.TenantID, req.AgentTypeID, req.AgentSlug)...)
 		profile = &claudeProfile{cfg: ClaudeRunnerConfig{
 			Model:             req.Model,
+			ReasoningEffort:   req.ReasoningEffort,
 			SystemPrompt:      req.SystemPrompt,
 			Bare:              c.cfg.ClaudeBare,
 			SessionManagerURL: fmt.Sprintf("http://localhost:%d", c.cfg.SelfPort),
@@ -475,6 +486,7 @@ func (c *Controller) profileFor(ctx context.Context, req CreateSessionRequest, r
 		inferenceURL = inferenceURLForRun(c.cfg.InferenceGatewayURL, req.RunID)
 		profile = &codexProfile{cfg: CodexRunnerConfig{
 			Model:               req.Model,
+			ReasoningEffort:     req.ReasoningEffort,
 			InferenceGatewayURL: c.cfg.InferenceGatewayURL,
 			Logger:              c.logger,
 			TraceCtx:            context.WithoutCancel(ctx),
@@ -491,6 +503,7 @@ func (c *Controller) profileFor(ctx context.Context, req CreateSessionRequest, r
 		profile = &openCodeProfile{cfg: OpenCodeRunnerConfig{
 			ShellPath:           c.cfg.ShellPath,
 			Model:               req.Model,
+			ReasoningEffort:     req.ReasoningEffort,
 			InferenceGatewayURL: c.cfg.InferenceGatewayURL,
 			RunID:               req.RunID,
 			SystemPrompt:        req.SystemPrompt,

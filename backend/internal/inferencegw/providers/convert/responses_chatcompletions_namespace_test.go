@@ -1,6 +1,7 @@
 package convert_test
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -38,7 +39,7 @@ func chatNamespaceParams(t *testing.T) responses.ResponseNewParams {
 // a namespaced call in the history keeps that name.
 func TestResponsesParamsToChatCompletionParams_NamespaceTools(t *testing.T) {
 	t.Parallel()
-	got, err := convert.ResponsesParamsToChatCompletionParams(chatNamespaceParams(t))
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), chatNamespaceParams(t))
 	if err != nil {
 		t.Fatalf("ResponsesParamsToChatCompletionParams: %v", err)
 	}

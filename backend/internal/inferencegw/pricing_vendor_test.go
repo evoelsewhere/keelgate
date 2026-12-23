@@ -3,6 +3,7 @@ package inferencegw
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 )
 
@@ -130,7 +131,7 @@ func TestVendorRowsLeaveOtherResolutionsAlone(t *testing.T) {
 		for _, m := range models {
 			was, wasMatch, wasOK := before.Resolve(p, m)
 			is, isMatch, isOK := after.Resolve(p, m)
-			if was != is || wasMatch != isMatch || wasOK != isOK {
+			if !reflect.DeepEqual(was, is) || wasMatch != isMatch || wasOK != isOK {
 				t.Errorf("%s %s: was %+v by %v, is %+v by %v", p, m, was, wasMatch, is, isMatch)
 			}
 		}

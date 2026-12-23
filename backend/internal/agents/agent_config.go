@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
 
 // agentConfig is the effective agent config a run starts with, in canonical form for agentConfigDigest.
@@ -21,8 +22,10 @@ type agentConfig struct {
 	Guardrails   sessionmanager.RunGuardrails `json:"guardrails"`
 	MCPTools     []string                     `json:"mcp_tools"`
 	Model        string                       `json:"model"`
-	Skills       []string                     `json:"skills"`
-	SystemPrompt string                       `json:"system_prompt"`
+	// Omitted when unset, so the digest of an agent without an effort stays what it was.
+	ReasoningEffort effort.Level `json:"reasoning_effort,omitempty"`
+	Skills          []string     `json:"skills"`
+	SystemPrompt    string       `json:"system_prompt"`
 }
 
 // agentConfigBrief holds what the runtime-environment brief is rendered from, except the run's workspace dir.
@@ -55,6 +58,7 @@ func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails session
 	if at.ModelID != nil {
 		cfg.Model = *at.ModelID
 	}
+	cfg.ReasoningEffort = at.ReasoningEffort
 	if access != nil {
 		hosts := make(map[string][]string, len(access.ConnectorEgress))
 		for _, ce := range access.ConnectorEgress {

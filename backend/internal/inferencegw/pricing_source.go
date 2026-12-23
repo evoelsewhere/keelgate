@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
 
 // ModelPriceEntry is a provider/model price tuple produced by a PricingSource.
@@ -43,6 +45,9 @@ type ModelPriceEntry struct {
 	SecondOutputCost     float64 // USD per-second output (per-unit, not scaled)
 	AudioInputCostPer1M  float64 // USD per 1M audio tokens input (source value ×1,000,000)
 	AudioOutputCostPer1M float64 // USD per 1M audio tokens output (source value ×1,000,000)
+	// ReasoningEfforts are the efforts the model takes: empty for a model the
+	// source lists without them, nil when the source says nothing.
+	ReasoningEfforts []Effort
 }
 
 // PricingSource abstracts the upstream price catalog. The interface does not
@@ -84,6 +89,38 @@ type liteLLMEntry struct {
 	OutputCostPerSecond         *float64 `json:"output_cost_per_second"`
 	InputCostPerAudioToken      *float64 `json:"input_cost_per_audio_token"`
 	OutputCostPerAudioToken     *float64 `json:"output_cost_per_audio_token"`
+
+	SupportsReasoning            bool     `json:"supports_reasoning"`
+	SupportsLowReasoningEffort   *bool    `json:"supports_low_reasoning_effort"`
+	SupportsXHighReasoningEffort bool     `json:"supports_xhigh_reasoning_effort"`
+	SupportsMaxReasoningEffort   bool     `json:"supports_max_reasoning_effort"`
+	ReasoningEffortLevels        []string `json:"reasoning_effort_levels"`
+}
+
+// reasoningEfforts are the levels of the platform's vocabulary that the entry
+// takes, lowest first. It is empty, not nil, for a model that takes none.
+func (e liteLLMEntry) reasoningEfforts() []Effort {
+	out := []Effort{}
+	for _, l := range effort.Levels() {
+		var takes bool
+		switch {
+		case len(e.ReasoningEffortLevels) > 0:
+			takes = slices.Contains(e.ReasoningEffortLevels, string(l))
+		case !e.SupportsReasoning:
+		case l == effort.Low:
+			takes = e.SupportsLowReasoningEffort == nil || *e.SupportsLowReasoningEffort
+		case l == effort.XHigh:
+			takes = e.SupportsXHighReasoningEffort
+		case l == effort.Max:
+			takes = e.SupportsMaxReasoningEffort
+		default:
+			takes = true
+		}
+		if takes {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // liteLLMProviderToKeelgate maps LiteLLM litellm_provider field values to keelgate ProviderNames.
@@ -421,6 +458,7 @@ func (s *LiteLLMPricingSource) Fetch(ctx context.Context) ([]ModelPriceEntry, er
 			OutputCostPer1M:     entry.OutputCostPerToken * perTokenToPerMillion,
 			CacheReadCostPer1M:  entry.CacheReadInputTokenCost * perTokenToPerMillion,
 			CacheWriteCostPer1M: entry.CacheCreationInputTokenCost * perTokenToPerMillion,
+			ReasoningEfforts:    entry.reasoningEfforts(),
 		}
 		applyNonTokenCosts(&e, entry)
 		entries = append(entries, e)

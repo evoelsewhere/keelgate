@@ -67,13 +67,14 @@ services:
       timeout: 5s
       retries: 5
 
-  # Substitutes the host name, image prefix and tag into the config templates, once per start.
+  # Substitutes the host names, image prefix and tag into the config templates, once per start.
   render-config:
     image: busybox:1.37
     restart: "no"
     network_mode: none
     environment:
       KEELGATE_HOST: ${KEELGATE_HOST:?set KEELGATE_HOST in .env}
+      KEELGATE_API_HOST: ${KEELGATE_API_HOST:-}
       KEELGATE_IMAGE_PREFIX: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}
       KEELGATE_TAG: ${KEELGATE_TAG:-latest}
       KEELGATE_HOST_MEMORY_BUDGET: ${KEELGATE_HOST_MEMORY_BUDGET:-6Gi}
@@ -91,11 +92,25 @@ services:
       - -c
       - |
         set -eu
+        # The API host, `host[:port]`, and its name without the port, which is what a service trusts.
+        api="$${KEELGATE_API_HOST:-api.$$KEELGATE_HOST}"
+        name="$${api%:*}"
+        if ! printf '%s\n' "$$api" | grep -Eqx '[A-Za-z0-9.-]+(:[0-9]+)?' || [ "$${api##*:}" = 443 ]; then
+          echo "render-config: KEELGATE_API_HOST is a host with an optional port: no scheme, path or space, and no :443" >&2
+          exit 1
+        fi
+        # Both hosts serve paths under /api, so one name cannot be both.
+        if [ "$$(echo "$$name" | tr A-Z a-z)" = "$$(echo "$$KEELGATE_HOST" | tr A-Z a-z)" ]; then
+          echo "render-config: KEELGATE_API_HOST must not be KEELGATE_HOST" >&2
+          exit 1
+        fi
         for f in /in/*.yaml; do
           n=$$(basename "$$f" .yaml | tr . /)
           mkdir -p "/out/$$(dirname "$$n")"
           # The backslash keeps the shell from expanding the placeholder before sed sees it.
           sed -e "s|\$${KEELGATE_HOST}|$$KEELGATE_HOST|g" \
+              -e "s|\$${KEELGATE_API_HOST}|$$api|g" \
+              -e "s|\$${KEELGATE_API_HOSTNAME}|$$name|g" \
               -e "s|\$${KEELGATE_IMAGE_PREFIX}|$$KEELGATE_IMAGE_PREFIX|g" \
               -e "s|\$${KEELGATE_TAG}|$$KEELGATE_TAG|g" \
               -e "s|\$${KEELGATE_HOST_MEMORY_BUDGET}|$$KEELGATE_HOST_MEMORY_BUDGET|g" \
@@ -502,6 +517,8 @@ services:
       SKILLS_SERVICE_URL: http://skills-service:8098/v1
       NEXT_PUBLIC_APP_URL: https://${KEELGATE_HOST}
       KEELGATE_APP_URL: https://${KEELGATE_HOST}
+      # Empty when unset: the console then derives api.<its own host>, which keeps a published port.
+      KEELGATE_API_HOST: ${KEELGATE_API_HOST:-}
     healthcheck:
       <<: *http-health
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
@@ -516,6 +533,9 @@ services:
     restart: unless-stopped
     # Reads the TLS key as root, then runs as `haproxy` (haproxy.cfg, global).
     user: root
+    environment:
+      # haproxy.cfg routes this host to the services.
+      KEELGATE_API_HOST: ${KEELGATE_API_HOST:-api.${KEELGATE_HOST:?set KEELGATE_HOST in .env}}
     networks: [keelgate-control]
     ports:
       - "${KEELGATE_HTTPS_PORT:-443}:443"

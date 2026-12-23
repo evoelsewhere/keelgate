@@ -1,6 +1,7 @@
 package convert_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -20,7 +21,7 @@ func TestResponsesParamsToChatCompletionParams_PreviousResponseIDRejected(t *tes
 	params := responses.ResponseNewParams{Model: "amazon.nova-pro-v1:0"}
 	params.PreviousResponseID = openai.String("resp_abc")
 
-	_, err := convert.ResponsesParamsToChatCompletionParams(params)
+	_, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), params)
 	if err == nil {
 		t.Fatal("expected TranslationError for previous_response_id")
 	}
@@ -35,7 +36,7 @@ func TestResponsesParamsToChatCompletionParams_InstructionsBecomeSystemMessage(t
 	params.Instructions = openai.String("You are terse.")
 	params.Input.OfString = openai.String("hi")
 
-	got, err := convert.ResponsesParamsToChatCompletionParams(params)
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -58,7 +59,7 @@ func TestResponsesParamsToChatCompletionParams_FunctionCallRoundTrip(t *testing.
 		responses.ResponseInputItemParamOfMessage("thanks", responses.EasyInputMessageRoleUser),
 	}
 
-	got, err := convert.ResponsesParamsToChatCompletionParams(params)
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -348,7 +349,7 @@ func TestResponsesParamsToChatCompletionParams_MultipleAdjacentFunctionCalls(t *
 		functionCallOutput("call_b", `{"result":"2"}`),
 	}
 
-	got, err := convert.ResponsesParamsToChatCompletionParams(params)
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -381,7 +382,7 @@ func TestChatCompletionToolChoice_Modes(t *testing.T) {
 			p.Input.OfString = openai.String("hi")
 			p.ToolChoice.OfToolChoiceMode = param.NewOpt(tc.mode)
 
-			got, err := convert.ResponsesParamsToChatCompletionParams(p)
+			got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), p)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -404,7 +405,7 @@ func TestChatCompletionToolChoice_SpecificFunction(t *testing.T) {
 	p.Input.OfString = openai.String("hi")
 	p.ToolChoice.OfFunctionTool = &responses.ToolChoiceFunctionParam{Name: "my_fn"}
 
-	got, err := convert.ResponsesParamsToChatCompletionParams(p)
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), p)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -425,7 +426,7 @@ func TestChatCompletionToolChoice_Unset(t *testing.T) {
 	p := responses.ResponseNewParams{Model: "gpt-4o"}
 	p.Input.OfString = openai.String("hi")
 
-	got, err := convert.ResponsesParamsToChatCompletionParams(p)
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), p)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -447,7 +448,7 @@ func TestChatCompletionResponseFormat_JSONSchema(t *testing.T) {
 		Description: openai.String("a structured reply"),
 	}
 
-	got, err := convert.ResponsesParamsToChatCompletionParams(p)
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), p)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -475,7 +476,7 @@ func TestChatCompletionResponseFormat_JSONObject(t *testing.T) {
 	p.Input.OfString = openai.String("hi")
 	p.Text.Format.OfJSONObject = &shared.ResponseFormatJSONObjectParam{}
 
-	got, err := convert.ResponsesParamsToChatCompletionParams(p)
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), p)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -493,7 +494,7 @@ func TestChatCompletionResponseFormat_Text(t *testing.T) {
 	p.Input.OfString = openai.String("hi")
 	p.Text.Format.OfText = &shared.ResponseFormatTextParam{}
 
-	got, err := convert.ResponsesParamsToChatCompletionParams(p)
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), p)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -510,7 +511,7 @@ func TestChatCompletionResponseFormat_Unset(t *testing.T) {
 	p := responses.ResponseNewParams{Model: "gpt-4o"}
 	p.Input.OfString = openai.String("hi")
 
-	got, err := convert.ResponsesParamsToChatCompletionParams(p)
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), p)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -533,7 +534,7 @@ func TestChatCompletionScalarFields_Forwarded(t *testing.T) {
 	p.TopP = openai.Float(0.9)
 	p.ParallelToolCalls = openai.Bool(false) // false is the interesting case: zero value but explicitly set
 
-	got, err := convert.ResponsesParamsToChatCompletionParams(p)
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), p)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -556,7 +557,7 @@ func TestChatCompletionScalarFields_Unset(t *testing.T) {
 	p := responses.ResponseNewParams{Model: "gpt-4o"}
 	p.Input.OfString = openai.String("hi")
 
-	got, err := convert.ResponsesParamsToChatCompletionParams(p)
+	got, err := convert.ResponsesParamsToChatCompletionParams(context.Background(), p)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
