@@ -33,14 +33,15 @@ import {
 import type { DataTableColumn } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { PAT } from '@keelgate/shared/api';
+import { useBrand } from '@keelgate/theme/brand-provider';
 import { fmtDate, fmtNumCompact } from '@keelgate/utils';
 import { KeyMenu } from './key-menu';
 import { keyStatus, lastUsedWords, permissionWords, type KeyStatus } from './key-words';
 
 export interface KeyRow extends PAT {
-  /** Left out when the usage did not load. */
+  /** Model calls; the other services keep no figures per key. Left out when the usage did not load. */
   requests?: number;
-  /** Undefined for a key never used, null when the usage did not load. */
+  /** The last model call: undefined when there was none, null when the usage did not load. */
   lastUsedAt?: string | null;
 }
 
@@ -111,11 +112,11 @@ function Permissions({ scopes }: { scopes: string[] }) {
 const requestsWords = (requests: number | undefined) =>
   requests === undefined ? NOT_AVAILABLE : fmtNumCompact(requests);
 
-/** "48.2K requests, last used today", as far as the usage loaded. */
+/** "48.2K model calls, last one today", as far as the usage loaded. */
 function usageLine({ requests, lastUsed }: Row): string {
-  if (requests === undefined) return 'Usage not available';
-  const used = lastUsed === 'Never' ? 'never used' : `last used ${lowerDay(lastUsed)}`;
-  return `${fmtNumCompact(requests)} requests, ${used}`;
+  if (requests === undefined) return 'Model calls not available';
+  if (!requests || lastUsed === 'Never') return 'No model calls';
+  return `${fmtNumCompact(requests)} model ${requests === 1 ? 'call' : 'calls'}, last one ${lowerDay(lastUsed)}`;
 }
 
 const lowerDay = (day: string) =>
@@ -169,6 +170,7 @@ export function KeysView({
   onRetry,
 }: KeysViewProps) {
   const fitsTable = useFitsTable();
+  const { productName } = useBrand();
   const now = useNow();
   const timeZone = useTimeZone();
   const [filter, setFilter] = useState('all');
@@ -229,9 +231,9 @@ export function KeysView({
     },
     {
       id: 'requests',
-      header: 'Requests',
-      gridWidth: '8rem',
-      minWidth: '8rem',
+      header: 'Model calls',
+      gridWidth: '7rem',
+      minWidth: '7rem',
       align: 'right',
       sortable: true,
       sortAccessor: (r) => r.requests ?? -1,
@@ -243,9 +245,9 @@ export function KeysView({
     },
     {
       id: 'lastUsed',
-      header: 'Last used',
-      gridWidth: '7.5rem',
-      minWidth: '7rem',
+      header: 'Last model call',
+      gridWidth: '8.5rem',
+      minWidth: '8.5rem',
       sortable: true,
       sortAccessor: (r) => (r.lastUsedAt ? Date.parse(r.lastUsedAt) : 0),
       cell: (r) => (
@@ -346,7 +348,7 @@ export function KeysView({
     <Stack gap="comfortable">
       <PageHeader
         title="API keys"
-        description="Keys let tools and scripts call the gateway as you."
+        description={`Keys let tools and scripts use ${productName} as you, with the permissions you give them.`}
         primaryAction={createButton}
       />
 
