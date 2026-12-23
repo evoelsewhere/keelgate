@@ -329,6 +329,8 @@ services:
       <<: *service-env
       DB_PASSWORD: ${DB_PASSWORD}
       REDIS_PASSWORD: ${REDIS_PASSWORD}
+      # Opens the sealed key of a GitHub integration, to read a private repository.
+      KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
       KEELGATE_COMPONENT_NAME: skills-service
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
     secrets: [{source: credential_skills_service, target: component_credential}]

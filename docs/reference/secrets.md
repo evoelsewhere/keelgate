@@ -20,7 +20,7 @@ Set these in `.env`. The bundle does not start without them.
 | `REDIS_PASSWORD` | Redis and the services that use it | The Redis password |
 | `BFF_SESSION_SECRET` | `frontend` | Signs the console's session cookie. 32 characters or more. |
 | `KEELGATE_TRIGGERS_ENCRYPTION_KEY` | `triggers` | Encrypts stored webhook signing secrets. Base64 of exactly 32 bytes (`openssl rand -base64 32`). A new key cannot read the old values. |
-| `KEELGATE_SECRETS_ENCRYPTION_KEY` | `inference-gateway`, `agents`, `config-sync`, `egress-gateway`, `identity` | Seals the credentials added in the console: provider API keys and integration credentials. Base64 of exactly 32 bytes (`openssl rand -base64 32`). A new key cannot read the old values: enter each one again. |
+| `KEELGATE_SECRETS_ENCRYPTION_KEY` | `inference-gateway`, `agents`, `config-sync`, `egress-gateway`, `identity`, `skills-service` | Seals the credentials added in the console: provider API keys and integration credentials. Base64 of exactly 32 bytes (`openssl rand -base64 32`). A new key cannot read the old values: enter each one again. |
 
 ## Files
 
