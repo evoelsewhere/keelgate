@@ -62,6 +62,19 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.handleBrokerError(w, r, ErrUnauthenticated)
 		return
 	}
+	// Ahead of the broker, so no adapter classifies what it would not forward.
+	// The target stays out of the log: it can carry a token.
+	if !forwardableTarget(r) {
+		p.logger.Info(ctx, "egress denied: request target refused",
+			logging.Field{Key: "host", Value: r.Host},
+			logging.Field{Key: "method", Value: r.Method},
+			logging.Field{Key: "tenant_id", Value: claims.Keelgate.TenantID},
+			logging.Field{Key: "principal_id", Value: claims.Subject},
+		)
+		platformapi.ErrorResponse(ctx, w, p.logger,
+			platformapi.BadRequestError(platformapi.ErrCodeValidationFailed, "request target is not forwardable", nil), nil)
+		return
+	}
 
 	egress := FromHTTP(r)
 	decision, err := p.broker.Authorize(ctx, claims, egress)

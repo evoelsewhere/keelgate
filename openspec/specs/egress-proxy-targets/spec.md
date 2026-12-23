@@ -6,6 +6,18 @@ Defines which network addresses a sandbox can reach through the egress proxy, wh
 
 ## Requirements
 
+### Requirement: A request is decided on the path that is forwarded
+
+The proxy SHALL answer 400, before it classifies the request or injects a credential, to a request inside a tunnel or on a platform listener whose path is not the one its upstream would receive: an opaque request-target, a path that does not start with `/` (`*`, an authority or an empty path), a `CONNECT` inside a tunnel, or a path with a `.` or `..` segment, encoded or not. A platform listener that serves only some paths SHALL match them against the encoded path. A Kubernetes connection SHALL refuse a path with an empty segment. A request inside a tunnel goes to the `CONNECT` target, whatever host its request line or `Host` header names.
+
+#### Scenario: A scheme written twice
+- **WHEN** an agent with only `connection:prod:cluster:read` sends `GET https:https://k8s.test/api/v1/namespaces/default/secrets` inside the tunnel
+- **THEN** the proxy answers 400 and the cluster receives nothing
+
+#### Scenario: An empty segment
+- **WHEN** an agent sends `GET /api/v1/namespaces//secrets` to a Kubernetes connection
+- **THEN** the proxy refuses it as a request it cannot classify
+
 ### Requirement: The platform's own networks are out of reach
 
 The proxy SHALL refuse a target chosen by a client when its address is inside a subnet of one of the proxy's own network interfaces. It MUST check the address after name resolution, for tunnels and for intercepted requests.

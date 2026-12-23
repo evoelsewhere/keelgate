@@ -326,7 +326,8 @@ func (h *PlatformHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			err: errors.New("CONNECT is not served on a platform listener")})
 		return
 	}
-	if !h.route.serves(r.URL.Path) {
+	// The escaped path: an encoded slash separates nothing for the upstream.
+	if !forwardableTarget(r) || !h.route.serves(r.URL.EscapedPath()) {
 		h.gate.deny(w, r, nil, hostDenial{reason: HostDenyPathNotServed, status: http.StatusForbidden,
 			err: fmt.Errorf("the platform route %q does not serve this path to an instance", h.route.Alias)})
 		return

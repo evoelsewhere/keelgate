@@ -184,6 +184,11 @@ func (c *connector) Classify(req *http.Request) (credentials.Classification, err
 	if isUpgradeRequest(req) {
 		return credentials.Classification{}, credentials.ErrUnsupportedAction
 	}
+	// The API server keeps an empty segment, so "namespaces//secrets" names
+	// Secrets there and a namespace once the segment is dropped.
+	if strings.Contains(req.URL.Path, "//") {
+		return credentials.Classification{}, credentials.ErrUnsupportedAction
+	}
 
 	// Classify the resolved path. The API server resolves dot segments, so
 	// classifying the raw path would let "/api/v1/.../pods/../../../secrets"
