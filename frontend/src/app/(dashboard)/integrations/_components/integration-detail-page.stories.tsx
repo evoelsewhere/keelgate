@@ -1,11 +1,15 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { userEvent, within } from 'storybook/test';
 import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
 import { IntegrationDetailPage } from './integration-detail-page';
 import {
+  CONNECTING_GITHUB,
+  CONSOLE_GITHUB,
   GITHUB,
   SLACK,
   SLACK_NEEDS_SETUP,
+  UNREADABLE_GITHUB,
   buildIntegration,
   detailRoutes,
   failure,
@@ -39,6 +43,39 @@ type Story = StoryObj<typeof IntegrationDetailPage>;
 const GITHUB_NAME = GITHUB.integration.name;
 
 export const GitHub: Story = at(GITHUB_NAME, detailRoutes(GITHUB));
+
+/** Created in the console, with its actions. `GitHub` above is declared in a file and has none. */
+export const Console: Story = at(CONSOLE_GITHUB.integration.name, detailRoutes(CONSOLE_GITHUB));
+
+/** Saved, and not yet running. */
+export const Connecting: Story = at('github', detailRoutes(CONNECTING_GITHUB));
+
+/** The saved key cannot be read: it has to be entered again. */
+export const CredentialFault: Story = at(
+  UNREADABLE_GITHUB.integration.name,
+  detailRoutes(UNREADABLE_GITHUB),
+);
+
+/** Opens one of the actions of a console integration. */
+const press =
+  (name: string): NonNullable<Story['play']> =>
+  async ({ canvasElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await canvas.findByRole('button', { name }));
+  };
+
+export const Edit: Story = { ...Console, play: press('Edit') };
+
+export const ReplacePrivateKey: Story = { ...Console, play: press('Replace private key') };
+
+export const Disconnect: Story = {
+  ...at(CONSOLE_GITHUB.integration.name, {
+    ...detailRoutes(CONSOLE_GITHUB),
+    'GET /api/triggers': { data: { triggers: [], stats: null } },
+    'GET /api/agents/types': { data: [{ id: 'a1', name: 'Reviewer', mcp_tools: [] }] },
+  }),
+  play: press('Disconnect'),
+};
 
 /** Slack, with three people matched by email. */
 export const Slack: Story = at(SLACK.integration.name, detailRoutes(SLACK));
@@ -92,6 +129,12 @@ export const Phone: Story = {
   ...GitHub,
   globals: PHONE.globals,
   parameters: { ...GitHub.parameters, ...PHONE.parameters },
+};
+
+export const ConsolePhone: Story = {
+  ...Console,
+  globals: PHONE.globals,
+  parameters: { ...Console.parameters, ...PHONE.parameters },
 };
 
 /** At a tablet's width (768 px). */

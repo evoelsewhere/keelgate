@@ -10,10 +10,12 @@ const FAULT_WORDS: Record<IntegrationFault['kind'], string> = {
   invalid_manifest: 'Refused',
 };
 
-export function statusOf({ fault }: Integration): {
+export function statusOf({ fault, state }: Integration): {
   label: string;
-  dot: 'healthy' | 'degraded' | 'error';
+  dot: 'healthy' | 'degraded' | 'error' | 'pending';
 } {
+  // Not yet running is a step on the way, not something to act on.
+  if (fault === undefined && state === 'connecting') return { label: 'Connecting', dot: 'pending' };
   if (fault === undefined) return { label: 'Working', dot: 'healthy' };
   return {
     label: FAULT_WORDS[fault.kind],

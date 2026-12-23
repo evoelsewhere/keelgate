@@ -41,6 +41,7 @@ describe('IntegrationsPage', () => {
   const serve = (rows = DEFAULT_INTEGRATIONS, people = true) =>
     server.use(
       http.get('/api/integrations', () => HttpResponse.json({ data: listOf(rows, people) })),
+      http.get('/api/integrations/setups', () => HttpResponse.json({ data: { setups: [] } })),
     );
 
   it('lists problems first, with the state and the reason in words', async () => {

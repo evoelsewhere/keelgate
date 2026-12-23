@@ -585,7 +585,10 @@ export const ApiRoute = {
       `${API_BASE}/events/stream?${params.toString()}`,
   },
 
-  /** The declared integrations, one integration, and its tenant members with their link state. */
+  /**
+   * The integrations, one integration, its tenant members with their link state, and the steps
+   * that create one in the console.
+   */
   integrations: {
     list: (): `${typeof API_BASE}/integrations` => `${API_BASE}/integrations`,
     detail: (name: string): `${typeof API_BASE}/integrations/${string}` =>
@@ -606,6 +609,22 @@ export const ApiRoute = {
     /** POST starts linking and returns the outside system's sign-in URL. */
     linkStart: (name: string): `${typeof API_BASE}/integrations/${string}/link/start` =>
       `${API_BASE}/integrations/${encodeURIComponent(name)}/link/start`,
+    /** PUT replaces credentials. */
+    credentials: (name: string): `${typeof API_BASE}/integrations/${string}/credentials` =>
+      `${API_BASE}/integrations/${encodeURIComponent(name)}/credentials`,
+    /** GET lists the unfinished setups. */
+    setups: (): `${typeof API_BASE}/integrations/setups` => `${API_BASE}/integrations/setups`,
+    /** DELETE cancels an unfinished setup. */
+    setup: (id: string): `${typeof API_BASE}/integrations/setups/${string}` =>
+      `${API_BASE}/integrations/setups/${encodeURIComponent(id)}`,
+    startGithubSetup: (): `${typeof API_BASE}/integrations/github/setups` =>
+      `${API_BASE}/integrations/github/setups`,
+    exchangeGithubSetup: (): `${typeof API_BASE}/integrations/github/setups/exchange` =>
+      `${API_BASE}/integrations/github/setups/exchange`,
+    finishGithubSetup: (
+      id: string,
+    ): `${typeof API_BASE}/integrations/github/setups/${string}/finish` =>
+      `${API_BASE}/integrations/github/setups/${encodeURIComponent(id)}/finish`,
   },
 
   /** The signed-in person's linked accounts, and the route an outside sign-in returns to. */
@@ -709,6 +728,12 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['integrations']['members']>
   | ReturnType<(typeof ApiRoute)['integrations']['link']>
   | ReturnType<(typeof ApiRoute)['integrations']['linkStart']>
+  | ReturnType<(typeof ApiRoute)['integrations']['credentials']>
+  | ReturnType<(typeof ApiRoute)['integrations']['setups']>
+  | ReturnType<(typeof ApiRoute)['integrations']['setup']>
+  | ReturnType<(typeof ApiRoute)['integrations']['startGithubSetup']>
+  | ReturnType<(typeof ApiRoute)['integrations']['exchangeGithubSetup']>
+  | ReturnType<(typeof ApiRoute)['integrations']['finishGithubSetup']>
   | ReturnType<(typeof ApiRoute)['integrationLinks']['list']>
   | ReturnType<(typeof ApiRoute)['integrationLinks']['callback']>
   | ReturnType<(typeof ApiRoute)['skills']['GET']>

@@ -120,8 +120,13 @@ function withoutSession(request: NextRequest): NextResponse {
     return NextResponse.json(UNAUTHORIZED_BODY, { status: 401 });
   }
   const loginUrl = new URL(APP_ROUTES.login, request.url);
-  if (isSafeRedirectPath(pathname)) {
-    loginUrl.searchParams.set('next', pathname);
+  // GitHub's return is worth nothing without its query, so that page keeps it through sign-in.
+  const next =
+    pathname === APP_ROUTES.integrations.githubCreated
+      ? `${pathname}${request.nextUrl.search}`
+      : pathname;
+  if (isSafeRedirectPath(next)) {
+    loginUrl.searchParams.set('next', next);
   }
   return NextResponse.redirect(loginUrl);
 }

@@ -71,7 +71,9 @@ export function DashboardHeader() {
   // The Policy entry opens the section's overview page and carries the section's own name, which
   // would read Policy › Policy.
   const navLabel = pageLabel === header.title ? 'Overview' : pageLabel;
-  const detailLabel = navLabel ?? slug;
+  // GitHub's return pages end in `created` or a setup id, neither of which names the page.
+  const returning = section === 'integrations' && segments[1] === 'github' && segments.length > 2;
+  const detailLabel = returning ? 'Connect GitHub' : (navLabel ?? slug);
 
   const tenantName = tenants.find((t) => t.active)?.displayName ?? tenantId;
   const failed = badges['runs-attention'];
@@ -112,7 +114,13 @@ export function DashboardHeader() {
                 <Icon name="chevron-right" size="xs" color="subtle" />
               </Stack>
             </Show>
-            <Text as="span" size="supporting" weight="emphasis" mono={!navLabel} truncate>
+            <Text
+              as="span"
+              size="supporting"
+              weight="emphasis"
+              mono={!navLabel && !returning}
+              truncate
+            >
               {detailLabel}
             </Text>
           </Stack>

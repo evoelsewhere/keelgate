@@ -81,3 +81,24 @@ describe('proxy token refresh', () => {
     expect(resealed.tenantId).toBe('keelgate');
   });
 });
+
+describe('proxy without a session', () => {
+  async function loginAddress(path: string) {
+    vi.mocked(getIronSession).mockResolvedValueOnce({} as unknown as IronSession<SessionPayload>);
+    const res = await proxy(new NextRequest(`https://local.keelgate.evoelsewhere.asia${path}`));
+    return new URL(res.headers.get('location') ?? '');
+  }
+
+  it('keeps the query of the return from GitHub through sign-in', async () => {
+    const login = await loginAddress('/integrations/github/created?code=c1&state=s1');
+
+    expect(login.pathname).toBe('/login');
+    expect(login.searchParams.get('next')).toBe('/integrations/github/created?code=c1&state=s1');
+  });
+
+  it('drops the query of any other page', async () => {
+    const login = await loginAddress('/integrations/github/installed/x?installation_id=1');
+
+    expect(login.searchParams.get('next')).toBe('/integrations/github/installed/x');
+  });
+});
