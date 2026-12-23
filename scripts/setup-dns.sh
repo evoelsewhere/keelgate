@@ -60,6 +60,17 @@ else
   die "Add the missing record(s) above, then re-run: make setup-dns"
 fi
 
+# A custom API host must reach this machine too. A warning only: a hosts file entry is invisible to dig.
+API_NAME="${KEELGATE_API_HOST:-}"
+API_NAME="${API_NAME%:*}"
+if [[ -n "${API_NAME}" ]]; then
+  if [[ "$(dig +short "${API_NAME}" @8.8.8.8 2>/dev/null | tail -1)" == "127.0.0.1" ]]; then
+    ok "${API_NAME} → 127.0.0.1  ✓"
+  else
+    warn "KEELGATE_API_HOST: ${API_NAME} does not resolve to 127.0.0.1 in public DNS. Add an A record or a hosts file entry."
+  fi
+fi
+
 echo ""
 echo -e "${GREEN}══════════════════════════════════════════════════${RESET}"
 echo -e "${GREEN}  DNS for *.local.keelgate.evoelsewhere.asia is ready   ${RESET}"

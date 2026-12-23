@@ -4,7 +4,7 @@
  * @tier 3 — model-gateway-scoped. Setup in three steps: make a key, point a coding tool at the
  * gateway, then see the first request arrive in Logs.
  */
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import {
   Button,
@@ -23,13 +23,14 @@ import {
   Text,
 } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
+import { useApiHost } from '@keelgate/lib/api-host';
 import { deriveSlug } from '@keelgate/lib/slug';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { PageHeader, ScrollRow } from '@keelgate/components';
 import type { ScopeOption } from '@keelgate/components';
 import type { CreatePATRequest } from '@keelgate/shared/api';
 import type { CreatePATResult } from '../_services/tokens-server';
-import { GATEWAY_BASE_URL_FALLBACK, gatewayBaseUrlFromWindow } from '../_utils';
+import { GATEWAY_BASE_URL_FALLBACK } from '../_utils';
 import { CreateApiKeyWizard } from './create-api-key-wizard';
 
 /** One of the page's three steps. */
@@ -265,13 +266,6 @@ const TOOLS = [
 
 // ── SetupTab (exported) ──────────────────────────────────────────────────────
 
-// useSyncExternalStore plumbing for reading the browser host: the host never
-// changes, so the store has no subscription. Hydration uses the server
-// snapshot (the placeholder), so the snippets match the SSR markup; React then
-// re-renders with the real host after mount.
-const subscribeNoop = () => () => {};
-const getServerBaseUrl = () => GATEWAY_BASE_URL_FALLBACK;
-
 export interface SetupTabProps {
   /** The `?tool=` of the address. */
   initialTool?: string;
@@ -283,7 +277,8 @@ export interface SetupTabProps {
 }
 
 export function SetupTab({ initialTool, scopes, scopeOptions, create }: SetupTabProps) {
-  const baseUrl = useSyncExternalStore(subscribeNoop, gatewayBaseUrlFromWindow, getServerBaseUrl);
+  const apiHost = useApiHost();
+  const baseUrl = apiHost ? `https://${apiHost}` : GATEWAY_BASE_URL_FALLBACK;
   const [tool, setTool] = useState(
     TOOLS.some((t) => t.value === initialTool) ? initialTool! : TOOLS[0]!.value,
   );

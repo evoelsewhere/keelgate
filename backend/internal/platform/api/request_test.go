@@ -56,8 +56,26 @@ func TestAppBaseURL(t *testing.T) {
 		{"https://api.apiary.example.com", "https://apiary.example.com"},
 	}
 	for _, tc := range cases {
-		if got := AppBaseURL(tc.in); got != tc.want {
+		if got := AppBaseURL(tc.in, ""); got != tc.want {
 			t.Errorf("AppBaseURL(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestAppBaseURLConfigured(t *testing.T) {
+	cases := []struct {
+		name, api, console, want string
+	}{
+		{"default install", "https://api.example.com", "https://example.com", "https://example.com"},
+		{"published port", "https://api.example.com:8443", "https://example.com", "https://example.com:8443"},
+		{"custom API host", "https://gateway.example.net", "https://console.example.com", "https://console.example.com"},
+		{"custom API host with port", "https://gateway.example.net:8443", "https://console.example.com", "https://console.example.com:8443"},
+		{"setting with its own port", "https://gateway.example.net:8443", "https://console.example.com:9443", "https://console.example.com:9443"},
+		{"trailing slash", "https://gateway.example.net", "https://console.example.com/", "https://console.example.com"},
+	}
+	for _, tc := range cases {
+		if got := AppBaseURL(tc.api, tc.console); got != tc.want {
+			t.Errorf("%s: AppBaseURL(%q, %q) = %q, want %q", tc.name, tc.api, tc.console, got, tc.want)
 		}
 	}
 }

@@ -19,7 +19,9 @@ type Controller struct {
 	eval     policy.Evaluator
 	routes   []routescopes.RouteScope
 	basePath string
-	logger   logging.Logger
+	// consoleURL is the console's origin, empty when the install names none.
+	consoleURL string
+	logger     logging.Logger
 }
 
 // NewController creates a ready-to-boot identity Controller.
@@ -33,6 +35,12 @@ type Controller struct {
 // paths after http.StripPrefix.
 func NewController(svc *Service, eval policy.Evaluator, routes []routescopes.RouteScope, basePath string, logger logging.Logger) *Controller {
 	return &Controller{svc: svc, eval: eval, routes: routes, basePath: basePath, logger: logger}
+}
+
+// WithConsoleURL sets the console's origin for the OAuth metadata. See api.AppBaseURL.
+func (c *Controller) WithConsoleURL(consoleURL string) *Controller {
+	c.consoleURL = consoleURL
+	return c
 }
 
 // GroupedBy returns the route prefix shared by all identity endpoints.

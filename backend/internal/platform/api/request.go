@@ -83,18 +83,26 @@ func RequestBaseURL(r *http.Request) string {
 	return scheme + "://" + enforceTrustedHost(host)
 }
 
-// AppBaseURL derives the app/frontend origin from an API-host origin by stripping
-// the leading "api." label — the north-south exposure convention where
-// api.<domain> is the unified backend API host and <domain> is the app host
-// (ADR 2026-07-04). A host with no "api." prefix (e.g. a request that already
-// arrived on the app host) is returned unchanged. Used to point OAuth discovery
-// metadata's authorization_endpoint at the browser-facing consent page, which
-// lives on the app host rather than the API host that serves the metadata.
-func AppBaseURL(apiBase string) string {
+// AppBaseURL returns the console's origin for a request that reached the API at apiBase: the
+// browser-facing consent page lives there, not on the API host that serves the OAuth metadata.
+// consoleURL is the install's setting. A setting without a port takes the request's, because one
+// ingress publishes both hosts. Without a setting, the origin is apiBase less its leading "api."
+// label (ADR 2026-07-04).
+func AppBaseURL(apiBase, consoleURL string) string {
 	u, err := url.Parse(apiBase)
 	if err != nil {
 		return apiBase
 	}
-	u.Host = strings.TrimPrefix(u.Host, "api.")
-	return u.String()
+	if consoleURL == "" {
+		u.Host = strings.TrimPrefix(u.Host, "api.")
+		return u.String()
+	}
+	console, err := url.Parse(consoleURL)
+	if err != nil {
+		return consoleURL
+	}
+	if console.Port() == "" && u.Port() != "" {
+		console.Host = net.JoinHostPort(console.Hostname(), u.Port())
+	}
+	return strings.TrimSuffix(console.String(), "/")
 }

@@ -48,11 +48,11 @@ func (c *Controller) handleAuthorizationServerMetadata(w http.ResponseWriter, r 
 	// The issuer is the API host root (RFC 8414) — the metadata is served at the
 	// root /.well-known/oauth-authorization-server (ADR 2026-07-04). Endpoints are
 	// absolute under the identity service's path; authorization_endpoint is the
-	// browser-facing BFF consent page on the app host (strip the api. label).
+	// browser-facing BFF consent page on the console's host.
 	idPath := base + c.basePath + c.GroupedBy()
 	meta := authorizationServerMetadata{
 		Issuer:                            base,
-		AuthorizationEndpoint:             api.AppBaseURL(base) + bffAuthorizePath,
+		AuthorizationEndpoint:             api.AppBaseURL(base, c.consoleURL) + bffAuthorizePath,
 		TokenEndpoint:                     idPath + "/oauth/token",
 		RegistrationEndpoint:              idPath + "/oauth/register",
 		JWKSURI:                           idPath + "/.well-known/jwks.json",

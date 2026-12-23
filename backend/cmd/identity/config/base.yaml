@@ -9,6 +9,10 @@ server:
 observability:
   serviceName: keelgate-identity
 
+# The console's origin. The bundle sets it; empty derives it from the API's host less `api.`.
+console:
+  url: ""
+
 metrics:
   port: 9464
   shutdownTimeoutSecs: 5

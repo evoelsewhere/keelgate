@@ -5,9 +5,11 @@ import { useState } from 'react';
 import { SegmentedControl, Stack, Text } from '@keelgate/hades';
 import { ScrollRow } from '@keelgate/components';
 import { buildMcpConfig, isCommandClient, MCP_CLIENTS, type McpClient } from '@keelgate/lib/mcp';
+import { useApiHost } from '@keelgate/lib/api-host';
 import { ConfigBlock } from './config-block';
 
 export function ConnectSection({ slug }: { slug: string }) {
+  const apiHost = useApiHost();
   const [client, setClient] = useState<McpClient>('desktop');
   const chosen = MCP_CLIENTS.find((c) => c.id === client) ?? MCP_CLIENTS[0]!;
 
@@ -25,7 +27,7 @@ export function ConnectSection({ slug }: { slug: string }) {
         />
       </ScrollRow>
       <ConfigBlock
-        text={buildMcpConfig(client, [slug])}
+        text={buildMcpConfig(apiHost, client, [slug])}
         filename={chosen.file}
         command={isCommandClient(client)}
       />

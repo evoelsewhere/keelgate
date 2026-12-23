@@ -2,6 +2,8 @@
 package identityConfig
 
 import (
+	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
@@ -36,6 +38,12 @@ type Config struct {
 	// canonical host first (ADR 2026-07-04). Empty disables validation.
 	PublicHosts []string `yaml:"publicHosts"`
 
+	// Console.URL is the console's origin, which the OAuth metadata names. Empty derives it from
+	// the request's host less a leading "api.".
+	Console struct {
+		URL string `yaml:"url"`
+	} `yaml:"console"`
+
 	// PolicyServiceURL is the policy service's base URL, for PAT
 	// grant management and the policy bundle.
 	PolicyServiceURL string `yaml:"policyServiceURL"`
@@ -45,6 +53,18 @@ type Config struct {
 	AgentsURL string `yaml:"agentsURL"`
 
 	Metrics platformmetrics.Config `yaml:"metrics"`
+}
+
+// Validate refuses a console address a browser could not be sent to.
+func (c *Config) Validate() error {
+	if c.Console.URL == "" {
+		return nil
+	}
+	u, err := url.Parse(c.Console.URL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return fmt.Errorf("console.url must be an absolute http(s) URL, got %q", c.Console.URL)
+	}
+	return nil
 }
 
 // ShutdownTimeout returns the server shutdown timeout as a time.Duration.

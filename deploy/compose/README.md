@@ -19,13 +19,13 @@ deploy/compose/
 
 | Piece | What it does |
 |-------|--------------|
-| `render-config` | Substitutes `KEELGATE_HOST`, the image prefix, the tag and the memory budget into `config/*.yaml` and writes the result to the `config` volume. A file named `cmd.identity.yaml` becomes `/etc/keelgate/config/cmd/identity.yaml`, the path the service loader reads. |
+| `render-config` | Substitutes `KEELGATE_HOST`, the API host, the image prefix, the tag and the memory budget into `config/*.yaml` and writes the result to the `config` volume. A file named `cmd.identity.yaml` becomes `/etc/keelgate/config/cmd/identity.yaml`, the path the service loader reads. |
 | `migrate` | Runs every service's migrations once. The services wait for it. |
 | `egress-gateway` | The enforcement proxy. It sits on the control, egress and every tenant network. It listens on the port of each platform route (`identity`, `inference-gateway`, `tool-gateway`, `keelgate-events`) under that alias on every tenant network, and dials the service as `<alias>.control` on the control network. It loads each tenant's policy bundle from `policy-service` and decides every request itself, reads the instance registry from `agents` and the tenant networks from the `tenant-networks` volume, and drops its cache when `agents` publishes a change on the Redis channel `keelgate:runtime:instances`. |
 | `agents` | Starts agent and sandbox containers through `socket-proxy`, which holds the engine socket and forwards only container, network, volume and image calls. |
 | `config-sync` | `keelgate sync-console`, the image of `config`: reads the integrations added in the console from `agents`, sends their webhook sources to `triggers` and writes their entries to the `registry` volume, with the credentials sealed. It holds `KEELGATE_SECRETS_ENCRYPTION_KEY` and has no route out. |
 | `config` (profile `tools`) | `keelgate apply <dir>`: applies tenants, agents, models and roles from files. It writes the tenant registry to the `registry` volume, which identity, the policy service, triggers and events read. |
-| `ingress` | HAProxy. `<host>` goes to the console, `api.<host>` to the platform services by path. |
+| `ingress` | HAProxy. `<host>` goes to the console, the API host (`api.<host>`, or `KEELGATE_API_HOST`) to the platform services by path. |
 
 Tenant networks (`keelgate-t-<id>`) are not in `compose.yaml`: `keelgate-agents` creates them when a tenant is registered.
 

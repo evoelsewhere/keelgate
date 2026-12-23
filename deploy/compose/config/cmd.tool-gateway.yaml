@@ -5,7 +5,7 @@
 # ${KEELGATE_HOST_MEMORY_BUDGET} into a volume that every service mounts at /etc/keelgate/config.
 # The request path. render-config writes a second copy with `mode: publisher` for the tool-gateway-publisher service.
 mode: proxy
-publicHosts: ["api.${KEELGATE_HOST}"]
+publicHosts: ["${KEELGATE_API_HOSTNAME}"]
 metrics:
   port: 9464
 identity:
