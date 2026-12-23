@@ -93,7 +93,8 @@ func ReadPlugin(t Tree, entry Entry, format Format, atRoot bool) Plugin {
 
 	all := skillDirs(t)
 	dirs := pluginDirs(t, all, searchRoots(entry, man, format, atRoot), entry.HasSkills || man.HasSkills)
-	p.Skills = collect(t, dirs, all, treeHas(t))
+	known := treePaths(t)
+	p.Skills = collect(t, dirs, all, func(p string) bool { return known[p] })
 	refs := newOptionRefs(format, p.Options)
 	for i := range p.Skills {
 		p.Skills[i].Options = refs.of(p.Skills[i].Files)
@@ -103,8 +104,11 @@ func ReadPlugin(t Tree, entry Entry, format Format, atRoot bool) Plugin {
 	}
 
 	onlyListed := atRoot && entry.HasSkills
-	components, written := readComponents(t, &readerConfig{format: format, name: p.Name, man: man, entry: entry, refs: refs, onlyDeclared: onlyListed})
+	components, written, cut := readComponents(t, known, &readerConfig{format: format, name: p.Name, man: man, entry: entry, refs: refs, onlyDeclared: onlyListed})
 	p.Components = components
+	if cut {
+		p.Warnings = append(p.Warnings, fmt.Sprintf("The plugin has more than %d parts. The others are left out.", maxComponents))
+	}
 	var scope []string
 	if onlyListed {
 		scope = listedScope(dirs, p.Components)
@@ -147,19 +151,15 @@ func describe(entry Entry, man Manifest) Plugin {
 	}
 }
 
-// treeHas reports whether a path names a file or folder of t.
-func treeHas(t Tree) func(string) bool {
-	return func(p string) bool {
-		if _, ok := t[p]; ok || p == "" {
-			return true
+// treePaths are the files and folders of t, and "" for its root.
+func treePaths(t Tree) map[string]bool {
+	out := map[string]bool{"": true}
+	for p := range t {
+		for ; p != "." && !out[p]; p = path.Dir(p) {
+			out[p] = true
 		}
-		for f := range t {
-			if strings.HasPrefix(f, p+"/") {
-				return true
-			}
-		}
-		return false
 	}
+	return out
 }
 
 // withWritten adds the generated files.

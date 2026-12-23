@@ -120,7 +120,7 @@ func stdioPart(part *ServerPart, def map[string]any, refs optionRefs) string {
 		args = slices.Concat(words[1:], args)
 		part.Command = scrubText(words[0])
 	}
-	part.Args = scrubArgs(args[:min(len(args), maxListed)])
+	part.Args = scrubArgs(args)
 	part.Cwd = clip(text(def["cwd"]), maxPluginDescription)
 	part.Env = serverValues(def["env"], refs)
 	nameVariables(part.Env, def["env"])
@@ -130,7 +130,7 @@ func stdioPart(part *ServerPart, def map[string]any, refs optionRefs) string {
 	switch {
 	case part.Command == "":
 		return "It has no command."
-	case len(part.Command)+len(strings.Join(part.Args, " ")) > maxCommandBytes:
+	case tooLong(part.Command, part.Args):
 		part.Command, part.Args = "", nil
 		return "Its command is over the size limit."
 	}

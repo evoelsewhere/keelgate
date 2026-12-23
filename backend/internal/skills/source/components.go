@@ -38,9 +38,13 @@ type readerConfig struct {
 // componentReader gathers the parts of one plugin.
 type componentReader struct {
 	*readerConfig
+	// t is the plugin's files and the generated ones, and known its paths.
 	t     Tree
+	known map[string]bool
 	paths []string
 	out   []Component
+	// cut says that parts past maxComponents were left out.
+	cut bool
 	// written are the generated files: commands whose text the manifest holds
 	// and agents made from TOML.
 	written   map[string][]byte
@@ -50,9 +54,9 @@ type componentReader struct {
 	hookSeen  map[string]bool
 }
 
-func readComponents(t Tree, cfg *readerConfig) ([]Component, map[string][]byte) {
+func readComponents(t Tree, known map[string]bool, cfg *readerConfig) (parts []Component, written map[string][]byte, cut bool) {
 	r := &componentReader{
-		readerConfig: cfg, t: t, paths: slices.Sorted(maps.Keys(t)), written: map[string][]byte{},
+		readerConfig: cfg, t: maps.Clone(t), known: known, paths: slices.Sorted(maps.Keys(t)), written: map[string][]byte{},
 		index: map[string]int{}, seenFiles: map[string]bool{}, hookCount: map[string]int{}, hookSeen: map[string]bool{},
 	}
 	r.badManifests()
@@ -63,7 +67,14 @@ func readComponents(t Tree, cfg *readerConfig) ([]Component, map[string][]byte) 
 	r.servers()
 	r.lspServers()
 	r.otherKinds()
-	return r.out, r.written
+	return r.out, r.written, r.cut
+}
+
+// full reports, and remembers, that no more parts are taken, so that a plugin
+// of many thousand files is not read to the end for nothing.
+func (r *componentReader) full() bool {
+	r.cut = r.cut || len(r.out) >= maxComponents
+	return r.cut
 }
 
 // add takes a part. Its name is made unique within its kind.
@@ -77,7 +88,7 @@ func (r *componentReader) add(c Component) {
 		}
 		c.Name = fmt.Sprintf("%s-%d", name, n)
 	}
-	if len(r.out) >= maxComponents {
+	if r.full() {
 		return
 	}
 	c.Description = clip(c.Description, maxPluginDescription)
@@ -196,7 +207,7 @@ func (r *componentReader) declaredPath(kind, raw string) (string, bool) {
 	switch {
 	case !ok:
 		r.problem(kind, path.Base(raw), "", clip(raw, maxPluginName)+" leaves the plugin folder.")
-	case !treeHas(r.t)(clean):
+	case !r.known[clean]:
 		r.problem(kind, path.Base(raw), "", clip(raw, maxPluginName)+" is not in the plugin.")
 	default:
 		return clean, true
@@ -293,6 +304,9 @@ func (r *componentReader) commands() {
 		found = append(found, r.under("prompts", ".prompt.md")...)
 	}
 	for _, f := range found {
+		if r.full() {
+			return
+		}
 		stem := stemOf(f.rel, ".prompt.md", ".md", ".txt")
 		r.command(strings.ReplaceAll(stem, "/", "-"), r.native(strings.Split(stem, "/")...), f.path, commandFields{})
 	}
@@ -341,7 +355,10 @@ func (r *componentReader) command(name, native, p string, said commandFields) {
 func (r *componentReader) namedCommands() {
 	for _, v := range r.values("commands") {
 		named, _ := v.(map[string]any)
-		for _, name := range slices.Sorted(maps.Keys(named))[:min(len(named), maxComponents)] {
+		for _, name := range slices.Sorted(maps.Keys(named)) {
+			if r.full() {
+				return
+			}
 			def, _ := named[name].(map[string]any)
 			said := commandFields{description: text(def["description"]), argumentHint: text(def["argumentHint"]), tools: textList(def["allowedTools"])}
 			p, ok := "", false
@@ -377,6 +394,9 @@ func (r *componentReader) write(name string, def map[string]any) string {
 
 func (r *componentReader) agents() {
 	for _, f := range r.files(skillsclient.KindAgent, "agents", []string{"agents", copilotDir + "/agents"}, ".md", ".toml") {
+		if r.full() {
+			return
+		}
 		r.agent(f)
 	}
 }
@@ -465,17 +485,20 @@ func markdown(head map[string]string, body string) (text string, bodyStart int) 
 // holds that path, and returns its path.
 func (r *componentReader) generate(stem, ext, text string) string {
 	p := stem + ext
-	for n := 2; treeHas(r.t)(p); n++ {
+	for n := 2; r.known[p]; n++ {
 		p = fmt.Sprintf("%s-%d%s", stem, n, ext)
 	}
 	r.written[p] = []byte(text)
-	r.t = withWritten(r.t, map[string][]byte{p: r.written[p]})
+	r.t[p], r.known[p] = File{Size: int64(len(text)), Data: r.written[p]}, true
 	return p
 }
 
 func (r *componentReader) rules() {
 	const kind = skillsclient.KindRule
 	for _, f := range r.files(kind, "rules", []string{"rules", copilotDir + "/rules"}, ".mdc", ".md") {
+		if r.full() {
+			return
+		}
 		name := joined(f.rel, ".instructions.md", ".mdc", ".md")
 		data, why := r.content(f.path)
 		if why != "" {

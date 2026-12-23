@@ -16,6 +16,10 @@ import (
 // not cut, because half a command does something else.
 const maxCommandBytes = 8000
 
+func tooLong(command string, args []string) bool {
+	return len(args) > maxListed || len(command)+len(strings.Join(args, " ")) > maxCommandBytes
+}
+
 // hooks reads the hook files and the inline hooks of a plugin.
 func (r *componentReader) hooks() {
 	for _, v := range r.values("hooks") {
@@ -139,7 +143,7 @@ func (r *componentReader) hook(event, matcher string, h map[string]any, wrapped 
 	part := &HookPart{
 		Event: clip(event, maxPluginName), Matcher: clip(matcher, maxPluginDescription),
 		Type: clip(firstText(h["type"], "command"), maxPluginName), Command: scrubText(firstText(h["command"], h["bash"], h["exec"])),
-		Args: clipped(scrubArgs(textList(h["args"])), maxListed), If: clip(text(h["if"]), maxPluginDescription),
+		Args: scrubArgs(textList(h["args"])), If: clip(text(h["if"]), maxPluginDescription),
 		Async: h["async"] == true, Format: string(r.hookFormat(event, wrapped)),
 	}
 	for _, key := range []string{"timeout", "timeoutSec", "timeoutSecs"} {
@@ -161,8 +165,8 @@ func (r *componentReader) hook(event, matcher string, h map[string]any, wrapped 
 		Description: hookDescription(h), Options: r.usedBy(h),
 	}
 	switch {
-	case len(part.Command) > maxCommandBytes:
-		part.Command, c.Problem = "", "Its command is over the size limit."
+	case tooLong(part.Command, part.Args):
+		part.Command, part.Args, c.Problem = "", nil, "Its command is over the size limit."
 	case part.Type == "command" && part.Command == "" && text(h["powershell"]) != "":
 		c.Problem = "It has only a PowerShell command."
 	case part.Type == "command" && part.Command == "":

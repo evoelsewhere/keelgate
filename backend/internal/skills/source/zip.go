@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ErrUnsafeArchive is an upload with an entry that is refused.
@@ -48,10 +51,33 @@ func packaging(name string) bool {
 // uploadPath returns name as a path inside the upload.
 func uploadPath(name string) (string, error) {
 	clean, ok := CleanPath(name)
-	if !ok || clean == "" || clean != name || strings.Contains(name, ":") {
+	if !ok || clean == "" || clean != name || strings.Contains(name, ":") || !printable(name) {
 		return "", fmt.Errorf("%w: %q is not a path inside the upload", ErrUnsafeArchive, name)
 	}
 	return clean, nil
+}
+
+// printable reports a name that is text without control characters, which could
+// forge lines where the name is written.
+func printable(name string) bool {
+	return utf8.ValidString(name) && !strings.ContainsFunc(name, unicode.IsControl)
+}
+
+// checkFolders refuses an upload with a file at the path of a folder, which
+// cannot be written anywhere. Names that differ in case only are one.
+func checkFolders(t Tree) error {
+	files := map[string]bool{}
+	for p := range t {
+		files[strings.ToLower(p)] = true
+	}
+	for p := range t {
+		for dir := path.Dir(p); dir != "."; dir = path.Dir(dir) {
+			if files[strings.ToLower(dir)] {
+				return fmt.Errorf("%w: %q is a file and a folder", ErrUnsafeArchive, dir)
+			}
+		}
+	}
+	return nil
 }
 
 // ReadZip reads an uploaded ZIP file into memory. It refuses paths that leave
@@ -96,7 +122,7 @@ func ReadZip(data []byte, rules Rules, limits UploadLimits) (Tree, error) {
 		}
 		out[name] = entry(name, content, zipExecutable(e, content), rules)
 	}
-	return out, nil
+	return out, checkFolders(out)
 }
 
 // checkZipEntry refuses a link, a device, an encrypted entry and a repeated name.
@@ -199,5 +225,5 @@ func ReadFiles(files []UploadedFile, rules Rules, limits UploadLimits) (Tree, er
 			out[name] = entry(name, f.Data, hasShebang(f.Data), rules)
 		}
 	}
-	return out, nil
+	return out, checkFolders(out)
 }
