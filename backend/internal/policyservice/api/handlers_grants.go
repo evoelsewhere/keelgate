@@ -25,17 +25,8 @@ func (c *Controller) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.PrincipalType == "" || req.PrincipalID == "" || len(req.Scopes) == 0 {
-		platformapi.ErrorResponse(ctx, w, c.logger,
-			platformapi.ValidationError(platformapi.ErrCodeMissingField,
-				"principal_type, principal_id, and scopes are required", nil), nil)
-		return
-	}
-
-	if len(req.PrincipalID) > 255 {
-		platformapi.ErrorResponse(ctx, w, c.logger,
-			platformapi.ValidationError(platformapi.ErrCodeInvalidField,
-				"principal_id must not exceed 255 characters", nil), nil)
+	if apiErr := checkGrantFields(req); apiErr != nil {
+		platformapi.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 		return
 	}
 
@@ -83,6 +74,19 @@ func (c *Controller) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	platformapi.JSON(ctx, w, c.logger, http.StatusCreated, grantWriteResponse{Grant: g, Warnings: c.svc.LintScopes(ctx, req.Scopes)})
+}
+
+// checkGrantFields says which field a new grant lacks or has too long, nil for none.
+func checkGrantFields(req createGrantRequest) *platformapi.APIError {
+	if req.PrincipalType == "" || req.PrincipalID == "" || len(req.Scopes) == 0 {
+		return platformapi.ValidationError(platformapi.ErrCodeMissingField,
+			"principal_type, principal_id, and scopes are required", nil)
+	}
+	if len(req.PrincipalID) > 255 {
+		return platformapi.ValidationError(platformapi.ErrCodeInvalidField,
+			"principal_id must not exceed 255 characters", nil)
+	}
+	return nil
 }
 
 // newGrantBudget returns the budget a new grant carries, nil for none. It writes
