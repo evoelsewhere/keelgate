@@ -1,23 +1,25 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { userEvent, within } from 'storybook/test';
 import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
+import type { McpCatalogTool } from '@keelgate/shared/api';
 import {
   DEFAULT_INTEGRATIONS,
   listOf,
 } from '../../integrations/_components/integrations-mock-data';
+import McpServerDetailLoading from '../[server]/loading';
 import { McpServerDetailShell } from './mcp-server-detail-shell';
 import {
   GITHUB,
   GITHUB_TOOLS,
   KEELGATE,
   KEELGATE_TOOLS,
-  MOCK_TOOLS,
   POSTGRES,
   SLACK,
   SLACK_TOOLS,
 } from './mcp-mock-data';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 
-/** One MCP server's detail: tools by domain, connect snippet and trust card. */
+/** One MCP server: its tools by group, how to connect a client and what it is. */
 const meta: Meta<typeof McpServerDetailShell> = {
   title: 'Pages/MCP Servers/Detail',
   component: McpServerDetailShell,
@@ -32,33 +34,96 @@ const meta: Meta<typeof McpServerDetailShell> = {
 export default meta;
 type Story = StoryObj<typeof McpServerDetailShell>;
 
-/**
- * A GitHub Integration's server with a large tool catalog across five domains. The trust card
- * names the integration and connection its credential comes from.
- */
-export const ManyTools: Story = {
-  args: { serverSlug: GITHUB.name, server: GITHUB, tools: MOCK_TOOLS, error: null },
-};
+/** The address of a server's page, which the breadcrumb reads. */
+const at = (slug: string) => ({
+  nextjs: { appDirectory: true, navigation: { pathname: `/mcp-gateway/${slug}` } },
+});
 
-export const DelegatedIdentity: Story = {
-  parameters: { nextjs: { appDirectory: true, navigation: { pathname: '/mcp-gateway/keelgate' } } },
+const github = { serverSlug: GITHUB.name, server: GITHUB, tools: GITHUB_TOOLS, error: null };
+
+/** A GitHub Integration's server: 24 tools in five groups, folded. */
+export const ManyTools: Story = { args: github };
+
+/** A server given the caller's token: it acts as you. */
+export const ActsAsYou: Story = {
+  parameters: at('keelgate'),
   args: { serverSlug: 'keelgate', server: KEELGATE, tools: KEELGATE_TOOLS, error: null },
 };
 
-/** A service-identity server: the gateway injects its own credential. */
-export const Autonomous: Story = {
-  parameters: { nextjs: { appDirectory: true, navigation: { pathname: '/mcp-gateway/slack' } } },
+/** Three groups, so all open, and nine tools. */
+export const FewGroups: Story = {
+  parameters: at('slack'),
   args: { serverSlug: 'slack', server: SLACK, tools: SLACK_TOOLS, error: null },
 };
 
-/** Stale health, a tenant-scoped server and no tools introspected yet. */
-export const StaleNoTools: Story = {
-  parameters: {
-    nextjs: { appDirectory: true, navigation: { pathname: '/mcp-gateway/postgres-analytics' } },
+/** Eight tools or fewer: Connect comes first and the page is one column. */
+export const FewTools: Story = {
+  parameters: at('slack'),
+  args: {
+    serverSlug: 'slack',
+    server: { ...SLACK, tool_count: 4 },
+    tools: SLACK_TOOLS.slice(0, 4),
+    error: null,
   },
+};
+
+/** A tool's row opened, to its scope. */
+export const ToolOpen: Story = {
+  parameters: at('slack'),
+  args: { serverSlug: 'slack', server: SLACK, tools: SLACK_TOOLS, error: null },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: /^chat\.post_message/ }),
+    );
+  },
+};
+
+const LONG_SLUG = 'internal-engineering-productivity-metrics-warehouse-eu-west';
+const LONG_TOOLS: McpCatalogTool[] = Array.from({ length: 63 }, (_, i) => {
+  const name = `deployment-frequency-and-lead-time.list_change_failure_rate_incidents_${i + 1}`;
+  return {
+    tenant_id: 'ten_1',
+    server_slug: LONG_SLUG,
+    tool_name: name,
+    scope: `mcp:${LONG_SLUG}:${name.replace('.', ':')}:use`,
+    description:
+      'Read the change failure rate of every team, with the incidents behind it and the deployments that started them, over the window you give.',
+  };
+});
+
+/** 63 tools with names and descriptions far longer than a phone is wide. */
+export const LongNames: Story = {
+  parameters: at(LONG_SLUG),
+  args: {
+    serverSlug: LONG_SLUG,
+    server: {
+      ...SLACK,
+      name: LONG_SLUG,
+      display_name: 'Engineering productivity metrics warehouse (EU West, production replica)',
+      tool_count: LONG_TOOLS.length,
+    },
+    tools: LONG_TOOLS,
+    error: null,
+  },
+};
+
+/** Not read for a day. */
+export const Stale: Story = {
+  parameters: at(POSTGRES.name),
   args: {
     serverSlug: POSTGRES.name,
-    server: { ...POSTGRES, tool_count: 0, domains: [] },
+    server: POSTGRES,
+    tools: GITHUB_TOOLS.slice(0, 3).map((t) => ({ ...t, server_slug: POSTGRES.name })),
+    error: null,
+  },
+};
+
+/** Never read, so no tools. */
+export const NeverRead: Story = {
+  parameters: at(POSTGRES.name),
+  args: {
+    serverSlug: POSTGRES.name,
+    server: { ...POSTGRES, status: 'unknown', last_synced: '', tool_count: 0, domains: [] },
     tools: [],
     error: null,
   },
@@ -68,24 +133,20 @@ export const LoadError: Story = {
   args: {
     serverSlug: GITHUB.name,
     server: null,
-    tools: GITHUB_TOOLS,
+    tools: [],
     error: 'Failed to load the MCP server',
   },
 };
 
 export const NotFound: Story = {
-  parameters: { nextjs: { appDirectory: true, navigation: { pathname: '/mcp-gateway/jira' } } },
+  parameters: at('jira'),
   args: { serverSlug: 'jira', server: null, tools: [], error: null },
 };
 
-/** At a phone's width (360 px): cards, stacked sections, full-width controls. */
-export const Phone: Story = {
-  args: { serverSlug: GITHUB.name, server: GITHUB, tools: MOCK_TOOLS, error: null },
-  ...PHONE,
-};
+export const Loading: Story = { args: github, render: () => <McpServerDetailLoading /> };
 
-/** At a tablet's width (768 px): the narrowest width with the sidebar rail and tables. */
-export const Tablet: Story = {
-  args: { serverSlug: GITHUB.name, server: GITHUB, tools: MOCK_TOOLS, error: null },
-  ...TABLET,
-};
+/** At a phone's width (360 px). */
+export const Phone: Story = { args: github, ...PHONE };
+
+/** At a tablet's width (768 px). */
+export const Tablet: Story = { args: github, ...TABLET };
