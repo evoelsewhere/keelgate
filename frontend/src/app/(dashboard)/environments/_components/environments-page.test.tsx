@@ -15,6 +15,8 @@ vi.mock('../_services/environments-api', () => ({
   createEnvironment: vi.fn(),
   updateEnvironment: vi.fn(),
   previewEnvironmentAccess: () => new Promise(() => {}),
+  fetchSetupResults: () => Promise.resolve({ results: [], error: null }),
+  fetchAgentsById: () => Promise.resolve(new Map()),
 }));
 
 const row = (id: string, name: string, sandboxImage: string): EnvironmentRow => ({
@@ -106,7 +108,8 @@ describe('EnvironmentsPage', () => {
       !(screen.getByRole('button', { name: /new environment/i }) as HTMLButtonElement).disabled,
     ).toBe(may);
     await openMenu('Go services');
-    expect(screen.getByRole('menuitem', { name: may ? 'Edit' : 'View' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'View' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Edit' }) !== null).toBe(may);
     expect(screen.queryByRole('menuitem', { name: 'Delete' }) !== null).toBe(may);
   });
 

@@ -543,6 +543,33 @@ describe('EnvironmentWizard software, size and setup', () => {
     );
   });
 
+  it('says what runs used at the Size step and applies the suggested size', async () => {
+    const usage = {
+      runs: 9,
+      days: 30,
+      peak_memory_bytes: 2 ** 30,
+      cpu_seconds: 1,
+      out_of_memory_runs: 0,
+      services: [],
+      suggestion: { size: 'small' as const, memory: '2Gi', reason: 'Small leaves room.' },
+    };
+    const { dialog, onSaved } = renderWizard({ ...EVERYTHING, software: [], usage });
+    goToStep(dialog, 'Size');
+    expect(
+      dialog.getByText('9 runs of the last 30 days used at most 1 GB of 8 GB of memory.'),
+    ).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Apply Small' }));
+    expect(dialog.getByRole('radio', { name: 'Small' })).toBeChecked();
+    expect(dialog.queryByRole('button', { name: 'Apply Small' })).toBeNull();
+    goToStep(dialog, 'Review');
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(updateEnvironment).toHaveBeenCalledWith(
+      'env-2',
+      expect.objectContaining({ size: { cpu: '1', memory: '2Gi', disk: '5Gi' } }),
+    );
+  });
+
   it('keeps them when the catalogue did not load', async () => {
     const { dialog, onSaved } = renderWizard(EVERYTHING, { catalog: null, sizes: null });
     goToStep(dialog, 'Software');

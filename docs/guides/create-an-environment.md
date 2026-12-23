@@ -149,6 +149,8 @@ The default and maximum sizes are the [platform setting](white-labelling.md#chan
 
 The memory of the services comes on top of the size. Each service has its own limit, which you can raise in the Size step. The step shows the figures of the server, why a preset does not fit and how many runs fit at once.
 
+After five runs in 30 days, the Size step and the view say how much memory the runs used at most, against the size. They name a service that ran out of memory. When another preset fits better, they say why, and **Apply** selects it. Nothing changes until you save.
+
 ### Disk size
 
 The size limits the volume that holds a sandbox's home folder and temporary files. It does not limit the run's workspace, which the sandbox shares with the agent.
@@ -158,6 +160,8 @@ The container engine enforces it only when its data directory is on XFS or ext4 
 ### Setup
 
 The setup script runs once, before the first command of the agent, with the software and access of the environment. It has 10 minutes. The home folder is kept for the agent, so the next run starts from it. A script that fails does not stop the run.
+
+**View** on an environment shows **Setup results**: for each agent, whether the script worked, how long it took, the size that is kept and until when it is used. The end of the output of a failed script is shown on demand. The output of an agent that acts for a person is not shown here. **Clear results** deletes what is kept, so the script runs again on the next run. The run page says on its timeline what each sandbox got.
 
 Variables are plain settings, such as a log level. Anyone who can read the environment sees them, so do not put secrets there. Add a key or a password as a [connection](register-connection.md). A variable that the platform or the software sets is refused.
 

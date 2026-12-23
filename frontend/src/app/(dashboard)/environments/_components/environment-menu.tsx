@@ -16,7 +16,7 @@ import type { EnvironmentRow } from '../_types';
 
 export interface EnvironmentMenuProps {
   environment: EnvironmentRow;
-  /** Whether the person may edit and delete; without it they may only view. */
+  /** Whether the person may edit and delete beside viewing. */
   canWrite: boolean;
   /** Managed in git, so there is nothing to edit or delete here. */
   readOnly: boolean;
@@ -44,9 +44,8 @@ export function EnvironmentMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {readOnly || !canWrite ? (
-            <DropdownMenuItem onSelect={() => onView(environment)}>View</DropdownMenuItem>
-          ) : (
+          <DropdownMenuItem onSelect={() => onView(environment)}>View</DropdownMenuItem>
+          {!readOnly && canWrite && (
             <DropdownMenuItem onSelect={() => onEdit(environment)}>Edit</DropdownMenuItem>
           )}
           {/* The menu stays open to say what happened. */}

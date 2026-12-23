@@ -20,6 +20,7 @@ import {
 import { OptionRow } from '@keelgate/components';
 import type {
   EnvironmentSizeReport,
+  EnvironmentUsage,
   SoftwareCatalog,
   SoftwareSelection,
 } from '@keelgate/shared/api';
@@ -206,7 +207,8 @@ export interface SizeStepProps {
   onSoftwareChange: (next: SoftwareSelection[]) => void;
   catalog: SoftwareCatalog | null;
   softwareBytes: number;
-  environmentId: string | null;
+  /** What recent runs of the saved environment used. */
+  usage: EnvironmentUsage | undefined;
 }
 
 export function SizeStep({
@@ -217,7 +219,7 @@ export function SizeStep({
   onSoftwareChange,
   catalog,
   softwareBytes,
-  environmentId,
+  usage,
 }: SizeStepProps) {
   const { server } = report;
   const chosen = chosenAmounts(value, report);
@@ -348,7 +350,16 @@ export function SizeStep({
         onChange={onSoftwareChange}
         most={toAmount('memory', report.max.memory) * GIB}
       />
-      <SizeUsageNote environmentId={environmentId} />
+      <SizeUsageNote
+        usage={usage}
+        limitBytes={chosen.memory * GIB}
+        catalog={catalog}
+        onApply={
+          usage?.suggestion && usage.suggestion.size !== value.preset
+            ? (suggestion) => setPreset(suggestion.size)
+            : undefined
+        }
+      />
     </Stack>
   );
 }

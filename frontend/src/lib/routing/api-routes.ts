@@ -435,6 +435,9 @@ export const ApiRoute = {
       `${API_BASE}/agents/environments/${id}`,
     delete: (id: string): `${typeof API_BASE}/agents/environments/${string}` =>
       `${API_BASE}/agents/environments/${id}`,
+    /** GET lists what the setup script did and DELETE clears what it kept. */
+    setup: (id: string): `${typeof API_BASE}/agents/environments/${string}/setup` =>
+      `${API_BASE}/agents/environments/${encodeURIComponent(id)}/setup`,
   },
 
   /** GET: the default and largest environment size, the presets and what the server has. */

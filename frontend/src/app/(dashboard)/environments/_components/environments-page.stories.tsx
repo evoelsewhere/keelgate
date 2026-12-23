@@ -10,6 +10,8 @@ import {
   MOCK_CATALOG,
   MOCK_ENVIRONMENTS,
   MOCK_IMAGES,
+  MOCK_SETUP_AGENTS,
+  MOCK_SETUP_RESULTS,
   previewHandler,
 } from './environments-mock-data';
 import { MOCK_SIZE_REPORT, MOCK_SOFTWARE, UNKNOWN_SIZE_REPORT } from './software-mock-data';
@@ -70,7 +72,12 @@ export const Wildcard: Story = {
 };
 
 /** A person who may read environments and not change them. */
-const readOnlySession = mockApi(sessionRoutes(['agents:read']));
+const SETUP_ROUTES = {
+  'GET /api/agents/environments/:id/setup': { data: MOCK_SETUP_RESULTS },
+  'DELETE /api/agents/environments/:id/setup': () => new Response(null, { status: 204 }),
+  'GET /api/agents/types': { data: MOCK_SETUP_AGENTS },
+};
+const readOnlySession = mockApi({ ...sessionRoutes(['agents:read']), ...SETUP_ROUTES });
 
 export const ReadOnly: Story = { decorators: [readOnlySession] };
 
@@ -394,4 +401,24 @@ export const DefaultTablet: Story = {
   ...Default,
   ...TABLET,
   parameters: { ...Default.parameters, ...TABLET.parameters },
+};
+
+/** What runs used and what the setup script did, with clearing for a person who may. */
+export const ViewUseAndSetup: Story = {
+  decorators: [mockApi({ ...sessionRoutes(), ...SETUP_ROUTES })],
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await enabledButton(canvasElement, 'Actions for Code review'));
+    await userEvent.click(await within(document.body).findByRole('menuitem', { name: 'View' }));
+  },
+};
+
+/** The Size step of an edit, with what recent runs used. */
+export const EditWizardUsage: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByLabelText('Open Code review'));
+    const dialog = within(
+      await within(document.body).findByRole('dialog', { name: 'Edit environment' }),
+    );
+    await onward(dialog, 3);
+  },
 };
