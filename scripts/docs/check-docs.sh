@@ -151,7 +151,7 @@ check_targets() {
       # Skip variable assignments (make FOO=bar), flags, and glob placeholders
       # such as `make frontend-*` used to refer to a family of targets.
       case "$target" in -*|*=*|*\**|*-) continue ;; esac
-      if ! printf '%s\n' "$targets" | grep -qx "$target"; then
+      if ! grep -qxF -- "$target" <<<"$targets"; then
         local line; line=$(grep -nE "make +$target\b" "$file" | head -1 | cut -d: -f1)
         fail "$file:${line:-?} → 'make $target' is not a Makefile target"
         found=1
