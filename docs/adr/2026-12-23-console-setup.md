@@ -121,7 +121,7 @@ func (b *Box) Open(place, sealed string) ([]byte, error)
 func Sealed(data []byte) bool
 ```
 
-*   `place` is the additional authenticated data: `inference-provider/<name>/api-key`, `integration/<tenant>/<name>/<field>`, `integration-setup/<id>` or `registry/<directory>/<file>`. A ciphertext copied to another row or file does not open.
+*   `place` is the additional authenticated data: `inference-provider/<name>/api-key`, `console-resource/<kind>/<tenant>/<name>/<field>`, `integration-setup/<id>/<field>` or `registry/<directory>/<file>`. A ciphertext copied to another row or file does not open.
 *   The inference gateway, `keelgate-agents`, `config-sync`, the egress gateway and identity hold the key. `keelgate apply` does not need it. Compose refuses to start without it, as it does for the triggers key. `make setup` and the deployment guide generate it.
 *   A credential that does not open marks its item as failing with the reason "The credential cannot be read. Enter it again." Other items are not affected.
 *   A credential type in Go has `String`, `GoString`, `LogValue` and `MarshalJSON` methods that return `[redacted]`. Request bodies that carry one are never logged.
@@ -197,6 +197,7 @@ CREATE TABLE console_resources (
   kind TEXT NOT NULL,                 -- a v1alpha1 kind; this decision writes Integration only
   name TEXT NOT NULL,
   spec JSONB NOT NULL,                -- the v1alpha1 spec of the kind, with its secret references
+  details JSONB NOT NULL,             -- what the API of the kind keeps and the spec has no field for: the GitHub App's slug, owner type and client id
   sealed_credentials JSONB NOT NULL,  -- field name -> sealed value
   version BIGINT NOT NULL DEFAULT 1,
   credential_updated_at TIMESTAMPTZ NOT NULL,
@@ -217,7 +218,8 @@ CREATE TABLE integration_setups (
   app JSONB,                          -- app id, slug, owner, client id
   sealed_credentials JSONB,
   expires_at TIMESTAMPTZ NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, name)
 );
 ```
 
