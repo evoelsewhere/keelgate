@@ -322,7 +322,7 @@ async function chooseKeelgate(
     fallback = candidates[0],
   }: { model?: string | null; fallback?: string } = {},
 ) {
-  await userEvent.click(await body.findByRole('radio', { name: /Let keelgate choose/ }));
+  await userEvent.click(await body.findByRole('radio', { name: /Let Keelgate choose/ }));
   for (const name of candidates) {
     await userEvent.click(await body.findByRole('checkbox', { name }));
   }
@@ -394,7 +394,7 @@ export const WizardNoDecisionModels: Story = {
   decorators: routingFrame({ 'GET /api/models': { data: modelCatalog(false) } }),
   play: async ({ canvasElement }) => {
     const body = await openTargetStep(canvasElement);
-    await userEvent.click(await body.findByRole('radio', { name: /Let keelgate choose/ }));
+    await userEvent.click(await body.findByRole('radio', { name: /Let Keelgate choose/ }));
   },
 };
 

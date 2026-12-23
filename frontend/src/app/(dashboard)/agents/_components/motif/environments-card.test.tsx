@@ -20,9 +20,9 @@ const env = (id: string, name: string, sandboxImage = 'keelgate-base'): Environm
 const ENVIRONMENTS = [env('go', 'Go services', 'acme-go'), env('node', 'Node apps')];
 
 describe('EnvironmentsCard', () => {
-  it('says an agent with no environments runs on the keelgate base image', () => {
+  it('says an agent with no environments runs on the Keelgate base image', () => {
     render(<EnvironmentsCard environments={ENVIRONMENTS} value={[]} onChange={vi.fn()} />);
-    expect(screen.getByText(/runs on the keelgate base image/)).toBeInTheDocument();
+    expect(screen.getByText(/runs on the Keelgate base image/)).toBeInTheDocument();
     expect(screen.getByText('acme-go, 2 CPU, 4 GB, 10 GB disk')).toBeInTheDocument();
     expect(screen.getByText('keelgate-base, 2 CPU, 4 GB, 10 GB disk')).toBeInTheDocument();
   });

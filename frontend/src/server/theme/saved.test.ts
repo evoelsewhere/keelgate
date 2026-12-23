@@ -21,7 +21,7 @@ let reads: number;
 const appearance = (
   text: string | null,
   source: 'default' | 'console' | 'file' = 'default',
-  name = 'keelgate',
+  name = 'Keelgate',
 ) => HttpResponse.json({ product_name: name, product_name_source: source, theme: text });
 
 async function load() {
@@ -91,7 +91,7 @@ describe('the saved appearance', () => {
     const { getEffectiveTheme } = await load();
     const loaded = await getEffectiveTheme();
     expect(loaded.css).toBe('');
-    expect(loaded.brand.productName).toBe('keelgate');
+    expect(loaded.brand.productName).toBe('Keelgate');
   });
 
   it('does not use a saved theme that fails the validator', async () => {
@@ -106,7 +106,7 @@ describe('the saved appearance', () => {
     answer = () => appearance(theme(hex('112233')), 'console', 'Northwind');
     const { getEffectiveTheme } = await load();
     expect((await getEffectiveTheme()).brand.productName).toBe('Northwind');
-    answer = () => appearance(theme(hex('112233')), 'default', 'keelgate');
+    answer = () => appearance(theme(hex('112233')), 'default', 'Keelgate');
     vi.advanceTimersByTime(10_000);
     expect((await getEffectiveTheme()).brand.productName).toBe('From Theme');
   });

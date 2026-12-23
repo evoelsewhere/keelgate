@@ -15,8 +15,8 @@ const SIZES = { default: SIZE, max: SIZE };
 export const DEFAULT_SETTINGS: PlatformSetting[] = [
   {
     key: 'product_name',
-    value: 'keelgate',
-    default: 'keelgate',
+    value: 'Keelgate',
+    default: 'Keelgate',
     source: 'default',
     version: 0,
   },
@@ -35,7 +35,7 @@ export const CHANGED_SETTINGS: PlatformSetting[] = [
   {
     key: 'product_name',
     value: 'Northwind Agents',
-    default: 'keelgate',
+    default: 'Keelgate',
     source: 'console',
     version: 2,
     ...CHANGED,

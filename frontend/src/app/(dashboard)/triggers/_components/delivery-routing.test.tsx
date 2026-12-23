@@ -121,7 +121,7 @@ describe('DeliveryRouting', () => {
     expect(screen.getByText('decision model: context deadline exceeded')).toBeTruthy();
   });
 
-  it('shows no run when keelgate was unsure and no fallback is set', () => {
+  it('shows no run when Keelgate was unsure and no fallback is set', () => {
     render(
       <DeliveryRouting
         routing={decision({ outcome: 'no_run', agent_type_id: null, probability: 0.48 })}
@@ -130,7 +130,7 @@ describe('DeliveryRouting', () => {
       />,
     );
     expect(screen.getAllByText('No run started').length).toBe(2);
-    expect(screen.getByText('keelgate was not sure enough to route')).toBeTruthy();
+    expect(screen.getByText('Keelgate was not sure enough to route')).toBeTruthy();
     expect(screen.getByText('Not set. Best score 0.48 is below Balanced (0.70).')).toBeTruthy();
   });
 
