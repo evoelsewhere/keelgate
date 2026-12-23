@@ -10,7 +10,7 @@
 
 ## Executive Summary
 
-In the chat composer a person will type `@` to tag what a task is about: a skill, a tool, a repository, a pull request, an earlier run, another agent or a file. They will also be able to choose another model and effort for one run. Tagging says what to use. It never gives an agent access it does not have.
+In the chat composer a person will type `@` to tag what a task is about: a skill, a tool, a repository, a pull request, an earlier run, another agent or a file of the workspace. They will also be able to choose another model and effort for one run. Tagging says what to use. It never gives an agent access it does not have.
 
 ---
 
@@ -48,6 +48,8 @@ None at this time.
 *   Tags in messages from Slack, GitHub and other systems.
 *   Voice input.
 
+Uploading files (US-004) is deferred as of 2026-12-23: it is agreed, but not planned.
+
 ---
 
 ## User Stories
@@ -71,7 +73,7 @@ None at this time.
 | Issues and pull requests | Those that runs of this tenant have worked on, and any pasted link | The object, with its address |
 | Runs | Earlier runs the person can read | The run's task, result and changes, as information |
 | Agents | The agents the person can see | To give a part of the work to this agent |
-| Files | Uploaded files, and in an open run the files of its workspace | The path of the file |
+| Files | In an open run, the files of its workspace. Uploaded files come with US-004. | The path of the file |
 
 - [ ] A group without items does not show.
 - [ ] A picked item becomes a tag in the text, with its icon and name. Backspace removes it as a whole.
@@ -107,7 +109,7 @@ None at this time.
 - [ ] With "Always this model" the composer shows the model and does not open the list.
 - [ ] The agent's budget and guardrails apply to a run with a chosen model as to any other.
 
-### US-004: Give an agent a file
+### US-004: Give an agent a file (deferred)
 
 **As a** person starting or following a run,  
 **I want to** drop, paste or choose a file,  
@@ -152,7 +154,8 @@ Each part is useful alone and ships as its own pull request.
 | 1 | Model and effort for one run (US-002, US-003) |
 | 2 | `@` with skills, tools, agents and runs, and the tags in the thread (US-001) |
 | 3 | Repositories, issues and pull requests, and pasted links (US-001) |
-| 4 | Uploaded files and the files of an open run's workspace (US-004, US-001) |
+| 4 | The files of an open run's workspace (US-001) |
+| Deferred | Uploaded files (US-004) |
 
 ---
 

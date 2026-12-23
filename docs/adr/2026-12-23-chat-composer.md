@@ -133,6 +133,8 @@ Only the chosen run could call the model. But the gateways take an agent's acces
 
 ## Decision 5: Uploaded Files in Postgres
 
+**Deferred on 2026-12-23.** Nothing of this decision is built: there is no `run_files` table and no upload route, and a `file` mention is a path in the workspace of a run. The decision holds when the work is taken up.
+
 `POST /api/v1/run-files` takes one file and returns its id. The table `run_files` holds the bytes, the name, the size, the detected type, the tenant and the uploader. The message names the id in a `file` mention, and that binds the file to the run.
 
 *   Limits are 10 MB a file, 10 files a message and 50 MB a run. They are settings of the platform.
@@ -190,7 +192,8 @@ There is no workspace before the run exists, and the first message is where file
 | 1 | Decision 4, the model button in the composer, `run_model_choice` in the agent form, the model on the run page |
 | 2 | Decisions 1 to 3 and `MentionField`, for skills, tools, agents and runs |
 | 3 | Repositories, objects and pasted links |
-| 4 | Decision 5, and files of the workspace |
+| 4 | Files of the workspace |
+| Deferred | Decision 5 |
 
 Tests beside those of each part: a caller without the model's scope is refused, a trigger with the new fields is refused, a run that the caller cannot read is neither listed nor resolved, a file name with a path stays in its directory, and a link in a workspace does not lead the search outside.
 
