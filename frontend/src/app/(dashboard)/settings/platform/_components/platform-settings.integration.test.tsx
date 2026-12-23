@@ -230,6 +230,27 @@ describe('the theme editor', () => {
     expect(bar()).toHaveTextContent('Changed: accent');
   });
 
+  it('sets one colour of one mode by hand, and gives it back when it is emptied', async () => {
+    serve(view(DEFAULT_SETTINGS));
+    show();
+    const scope = await theme();
+    await userEvent.click(scope.getByRole('button', { name: 'Adjust each colour' }));
+    const field = scope.getByRole('textbox', { name: 'Panels, light' });
+    const before = (field as HTMLInputElement).value;
+    await userEvent.clear(field);
+    await userEvent.type(field, 'nope');
+    await userEvent.tab();
+    expect(scope.getByRole('alert')).toHaveTextContent('Write the colour as # and 6 digits.');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'eeeeee');
+    expect(bar()).toHaveTextContent('Changed: greys');
+    expect(scope.getByRole('textbox', { name: 'Panels, dark' })).not.toHaveValue(hex('eeeeee'));
+    await userEvent.clear(field);
+    await userEvent.tab();
+    expect(field).toHaveValue(before);
+    expect(bar()).toBeNull();
+  });
+
   it('stores a dropped logo and names its address for both modes', async () => {
     const url = 'https://console.test/theme-assets/a.svg';
     answerUpload(() =>

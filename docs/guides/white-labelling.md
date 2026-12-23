@@ -46,7 +46,7 @@ A platform admin can save the product name and the theme under **Platform › Se
 
 ### Make a theme
 
-Open **Theme** on that page. The controls are on one side and a picture of the console and the sign-in page, on dark and on light, on the other. The picture follows every change at once. Nobody else sees a change before you save it.
+Open **Theme** on that page. The controls are on one side and a picture of the console and the sign-in page, on dark and on light, on the other. On a phone the picture is below the colours. The picture follows every change at once. Nobody else sees a change before you save it.
 
 1.  **Colour.** Choose a palette, or enter the colour of your brand. The console derives the accents of both modes from it and makes them lighter or darker where they would be hard to read. **Greys** gives the backgrounds, lines and texts a cool, warm or brand tint. If a colour is hard to read, the page says where and offers the nearest one that reads. **Adjust each colour** has the single colours of each mode.
 2.  **Logo and favicon.** Drop an SVG on the picture or select **Choose SVG**. **One each** takes a file for dark and another for light. **Address** takes the address of a file you host yourself.

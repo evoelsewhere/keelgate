@@ -70,6 +70,15 @@ export const HardToRead: Story = {
   decorators: [withSettings({ data: view(withTheme(PALE_THEME)) })],
 };
 
+/** Every colour of both modes, for a person who wants to set one alone. */
+export const EachColour: Story = {
+  decorators: [withSettings({ data: view(CHANGED_SETTINGS) })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Adjust each colour' }));
+  },
+};
+
 /** A saved theme that a release stopped accepting: each fault stands where it belongs. */
 export const ThemeWithFaults: Story = {
   decorators: [

@@ -6,7 +6,7 @@
  */
 
 import { useId, useState } from 'react';
-import { FormField, Input, Stack } from '@keelgate/hades';
+import { FormField, Input, Stack, Text } from '@keelgate/hades';
 import { asHex, parseHexColour } from './theme-colours';
 
 export interface SwatchProps {
@@ -34,26 +34,21 @@ export function Swatch({ colour, size = 14 }: SwatchProps) {
 /** Keeps a colour apart from a surface of the same colour. */
 const EDGE = 'inset 0 0 0 1px color-mix(in oklch, var(--color-foreground) 16%, transparent)';
 
+const WRONG = 'Write the colour as # and 6 digits.';
+
 const FOCUS = '0 0 0 2px var(--color-background), 0 0 0 4px var(--color-accent)';
 
 export interface ColourFieldProps {
   label: string;
   value: string;
-  hint?: string;
-  labelSize?: 'sm' | 'xs';
+  /** One of many: a dot and a hex value without a box, whose label stands elsewhere. */
+  quiet?: boolean;
   onChange: (hex: string) => void;
   /** An emptied field goes back to the default. Without it, the last colour returns. */
   onClear?: () => void;
 }
 
-export function ColourField({
-  label,
-  value,
-  hint,
-  labelSize = 'sm',
-  onChange,
-  onClear,
-}: ColourFieldProps) {
+export function ColourField({ label, value, quiet = false, onChange, onClear }: ColourFieldProps) {
   const pickerId = useId();
   const hex = asHex(value);
   const [draft, setDraft] = useState<string | null>(null);
@@ -81,55 +76,74 @@ export function ColourField({
     if (draft.trim() === '' || parseHexColour(draft)) setDraft(null);
   }
 
-  return (
-    <FormField
-      label={label}
-      labelSize={labelSize}
-      {...(hint !== undefined && { hint })}
-      {...(wrong && { error: 'Write the colour as # and 6 digits.' })}
+  const width = quiet ? 24 : 36;
+  const picker = (
+    <Stack
+      position="relative"
+      shrink
+      style={{
+        width,
+        height: width,
+        borderRadius: quiet ? 'var(--radius-full)' : 'var(--radius-md)',
+        background: hex,
+        boxShadow: picking ? FOCUS : EDGE,
+      }}
     >
-      <Stack direction="horizontal" align="center" gap="snug">
-        <Stack
-          position="relative"
-          shrink
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: 'var(--radius-md)',
-            background: hex,
-            boxShadow: picking ? FOCUS : EDGE,
-          }}
-        >
-          <Input
-            type="color"
-            id={pickerId}
-            aria-label={`Pick: ${label}`}
-            value={hex}
-            onChange={(e) => {
-              setDraft(null);
-              onChange(e.target.value);
-            }}
-            onFocus={() => setPicking(true)}
-            onBlur={() => setPicking(false)}
-            style={{
-              position: 'absolute',
-              inset: 0,
-              height: '100%',
-              opacity: 0,
-              cursor: 'pointer',
-            }}
-          />
-        </Stack>
-        <Input
-          mono
-          spellCheck={false}
-          autoComplete="off"
-          value={draft ?? hex}
-          hasError={wrong}
-          onChange={(e) => type(e.target.value)}
-          onBlur={leave}
-        />
+      <Input
+        type="color"
+        id={pickerId}
+        aria-label={`Pick: ${label}`}
+        value={hex}
+        onChange={(e) => {
+          setDraft(null);
+          onChange(e.target.value);
+        }}
+        onFocus={() => setPicking(true)}
+        onBlur={() => setPicking(false)}
+        style={{
+          position: 'absolute',
+          inset: 0,
+          height: '100%',
+          opacity: 0,
+          cursor: 'pointer',
+        }}
+      />
+    </Stack>
+  );
+  const field = (
+    <Input
+      mono
+      spellCheck={false}
+      autoComplete="off"
+      value={draft ?? hex}
+      hasError={wrong}
+      onChange={(e) => type(e.target.value)}
+      onBlur={leave}
+      {...(quiet && { variant: 'inline', 'aria-label': label, style: { width: '9ch' } })}
+    />
+  );
+  const both = (
+    <Stack direction="horizontal" align="center" gap={quiet ? 'tight' : 'snug'} minWidth="none">
+      {picker}
+      {field}
+    </Stack>
+  );
+
+  if (quiet) {
+    return (
+      <Stack gap="tight" minWidth="none">
+        {both}
+        {wrong && (
+          <Text size="caption" color="status-error" {...{ role: 'alert' }}>
+            {WRONG}
+          </Text>
+        )}
       </Stack>
+    );
+  }
+  return (
+    <FormField label={label} {...(wrong && { error: WRONG })}>
+      {both}
     </FormField>
   );
 }

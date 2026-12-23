@@ -166,7 +166,7 @@ function BrandColour({ tokens, onEdit }: ThemeColourControlsProps) {
       }
       result={MODES.map((mode) => (
         <Stack key={mode} direction="horizontal" align="center" gap="snug">
-          <Swatch colour={valueOf(tokens, ACCENT_TOKEN, mode)} />
+          <Swatch colour={asHex(valueOf(tokens, ACCENT_TOKEN, mode)) || 'transparent'} />
           <Text as="span" size="caption" color="muted">
             {brand
               ? `On ${mode}: ${lightness(tokens, mode, brand)}`
@@ -233,7 +233,7 @@ function Issue({ issue, onFix }: { issue: ContrastIssue; onFix: () => void }) {
     <Stack direction="horizontal" align="center" justify="between" gap="cozy" wrap>
       <Stack
         direction="horizontal"
-        align="start"
+        align="center"
         gap="snug"
         minWidth="none"
         style={{ flex: '1 1 14rem' }}
@@ -261,7 +261,7 @@ function Contrast({ tokens, onEdit }: ThemeColourControlsProps) {
       {issues.length === 0 ? (
         <Stack direction="horizontal" align="center" gap="snug">
           <Icon name="check" size="xs" color="status-healthy" />
-          <Text as="span" size="caption" color="muted">
+          <Text size="caption" color="muted">
             Text, links and buttons read well on dark and on light.
           </Text>
         </Stack>
@@ -282,14 +282,23 @@ function Contrast({ tokens, onEdit }: ThemeColourControlsProps) {
 
 const BY_HAND: { token: string; label: string }[] = [
   { token: ACCENT_TOKEN, label: 'Accent' },
-  { token: HOVER_TOKEN, label: 'Accent under the pointer' },
-  { token: ON_ACCENT_TOKEN, label: 'Text on the accent' },
+  { token: HOVER_TOKEN, label: 'Accent on hover' },
+  { token: ON_ACCENT_TOKEN, label: 'Text on accent' },
   { token: BACKGROUND_TOKEN, label: 'Background' },
   { token: SURFACE_TOKEN, label: 'Panels' },
   { token: BORDER_TOKEN, label: 'Borders' },
   { token: TEXT_TOKEN, label: 'Text' },
   { token: MUTED_TOKEN, label: 'Secondary text' },
 ];
+
+/** A line of the list: what the colour is for, and the colour of each mode. */
+const ROW = {
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr) 7.5rem 7.5rem',
+  alignItems: 'center',
+  columnGap: 8,
+  minHeight: 40,
+} as const;
 
 function ByHand({ tokens, onEdit }: ThemeColourControlsProps) {
   const set = (token: string, mode: Mode, hex: string) =>
@@ -301,22 +310,43 @@ function ByHand({ tokens, onEdit }: ThemeColourControlsProps) {
   return (
     <Stack gap="comfortable">
       <Text size="caption" color="muted">
-        An empty field goes back to the default.
+        Press a dot to pick a colour, or write over its value. An emptied one goes back to the
+        default.
       </Text>
-      <Grid cols={2} gapX="comfortable" gapY="cozy">
-        {BY_HAND.flatMap(({ token, label }) =>
-          MODES.map((mode) => (
-            <ColourField
-              key={`${token}:${mode}`}
-              label={`${label}, ${mode}`}
-              labelSize="xs"
-              value={valueOf(tokens, token, mode)}
-              onChange={(hex) => set(token, mode, hex)}
-              onClear={() => onEdit([{ path: ['tokens', token, mode], value: null }])}
-            />
-          )),
-        )}
-      </Grid>
+      <Stack gap="none">
+        <Stack style={ROW}>
+          <Text as="span" size="caption" color="muted">
+            Colour
+          </Text>
+          {MODES.map((mode) => (
+            <Text key={mode} as="span" size="caption" color="muted">
+              {`On ${mode}`}
+            </Text>
+          ))}
+        </Stack>
+        {BY_HAND.map(({ token, label }) => (
+          <Stack
+            key={token}
+            style={{ ...ROW, borderTop: '1px solid var(--color-border-subtle)' }}
+            role="group"
+            aria-label={label}
+          >
+            <Text as="span" size="supporting">
+              {label}
+            </Text>
+            {MODES.map((mode) => (
+              <ColourField
+                key={mode}
+                quiet
+                label={`${label}, ${mode}`}
+                value={valueOf(tokens, token, mode)}
+                onChange={(hex) => set(token, mode, hex)}
+                onClear={() => onEdit([{ path: ['tokens', token, mode], value: null }])}
+              />
+            ))}
+          </Stack>
+        ))}
+      </Stack>
     </Stack>
   );
 }

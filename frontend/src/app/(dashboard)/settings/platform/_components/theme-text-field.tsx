@@ -37,6 +37,9 @@ export function ThemeTextField({
     .map((fault) => ({ line: lineOf(value, fault.path), message: fault.message }))
     .sort((a, b) => a.line - b.line);
   const marked = new Set(found.map(({ line }) => line));
+  const written = value.split('\n');
+  /** On a long line the words would cover the text. The list below has them as well. */
+  const hasRoom = (line: number) => (written[line - 1]?.length ?? 0) <= 24;
 
   return (
     <Stack gap="cozy" minWidth="none">
@@ -99,7 +102,7 @@ export function ThemeTextField({
           />
           {/* On a phone the text needs the whole line, and the list below says the same. */}
           <Show above="sm">
-            {[...marked].map((line) => (
+            {[...marked].filter(hasRoom).map((line) => (
               <Stack
                 key={line}
                 aria-hidden

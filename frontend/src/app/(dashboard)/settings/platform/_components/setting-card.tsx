@@ -58,10 +58,13 @@ export function SettingRegion({ title, children }: { title: string; children: Re
   );
 }
 
-/** Two halves side by side, and one below the other where a half would be narrower than 310 px. */
+/**
+ * Two halves side by side, and one below the other where a half would be narrower than 310 px. More
+ * than a third for each keeps a third column away.
+ */
 export const HALVES = {
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 1fr))',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, max(310px, 34%)), 1fr))',
   columnGap: 40,
   rowGap: 20,
   alignItems: 'start',

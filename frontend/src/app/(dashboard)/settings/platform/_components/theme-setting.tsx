@@ -48,20 +48,31 @@ const RECOVERY_ADDRESS = '/settings/platform?theme=default';
 /** The icon the product comes with, which Next serves from app/icon.svg. */
 const DEFAULT_FAVICON = { dark: '/icon.svg', light: '/icon.svg' };
 
+/** The words of a quiet button stand in line with what is above and below them. */
+const FLUSH = { marginInline: -12 };
+
 /** The parts a control names its own faults at. The rest is said under "Advanced". */
 const NAMED_PARTS = ['slots.logo', 'slots.favicon', 'slots.font.sans', 'slots.font.mono'];
 
 function PreviewPane({
   values,
   fonts,
+  beside = false,
   children,
 }: {
   values: ThemeValues;
   fonts: ReturnType<typeof useThemeFonts>;
+  /** Stands between two parts of the controls: beside both, or below the first on a phone. */
+  beside?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <Stack gap="cozy" minWidth="none" style={{ position: 'sticky', top: 16 }}>
+    <Stack
+      gap="cozy"
+      minWidth="none"
+      paddingBottom={beside ? 'relaxed' : 'none'}
+      style={{ position: 'sticky', top: 16, ...(beside && { gridRow: 'span 2' }) }}
+    >
       {/* As high as the heading of the controls beside it, whatever button it holds. */}
       <Stack
         direction="horizontal"
@@ -122,7 +133,7 @@ export function ThemeCard(props: ThemeCardProps) {
           />
         </Stack>
         {canChange && setting.source === 'console' && (
-          <Button variant="ghost" size="sm" onClick={() => setRestoring(true)}>
+          <Button variant="ghost" size="sm" style={FLUSH} onClick={() => setRestoring(true)}>
             Restore default theme
           </Button>
         )}
@@ -276,6 +287,9 @@ function ThemeEditor({
     redraw('');
   }
 
+  // Nothing can be written into a document that cannot be read.
+  const waiting = read === null && { inert: true, style: { opacity: 0.5 } };
+
   const nameField = (
     <FormField
       label="Name in the theme"
@@ -320,14 +334,31 @@ function ThemeEditor({
           </Text>
         </Callout>
       )}
-      <Stack style={HALVES}>
-        <Stack gap="none" minWidth="none">
-          <Stack
-            gap="none"
-            minWidth="none"
-            {...(read === null && { inert: true, style: { opacity: 0.5 } })}
+      {/* The colours come first, so that on a phone the picture is right below them. */}
+      <Stack style={{ ...HALVES, gridTemplateRows: 'auto 1fr', rowGap: 0 }}>
+        <Stack minWidth="none" {...waiting}>
+          <ThemeColourControls tokens={values.tokens} onEdit={edit} />
+        </Stack>
+        <PreviewPane values={values} fonts={fonts} beside>
+          <Button
+            variant="ghost"
+            size="sm"
+            style={FLUSH}
+            aria-pressed={trying}
+            disabled={!trying && check.css === null}
+            onClick={() => setTrying(!trying)}
           >
-            <ThemeColourControls tokens={values.tokens} onEdit={edit} />
+            <Icon name={trying ? 'close' : 'eye'} size="2xs" />
+            {trying ? 'Stop trying it' : 'Try it on the whole console'}
+          </Button>
+          {css !== null && (
+            <Text size="caption" color="muted" {...{ role: 'status' }}>
+              The whole console has these colours and fonts, for you only. Escape ends it.
+            </Text>
+          )}
+        </PreviewPane>
+        <Stack gap="none" minWidth="none">
+          <Stack gap="none" minWidth="none" {...waiting}>
             {nameHere && <SettingGroup title="Name">{nameField}</SettingGroup>}
             <ThemeImageControl
               slot="logo"
@@ -419,23 +450,6 @@ function ThemeEditor({
             {!advancedOpen && <Faults faults={unplaced} />}
           </Stack>
         </Stack>
-        <PreviewPane values={values} fonts={fonts}>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-pressed={trying}
-            disabled={!trying && check.css === null}
-            onClick={() => setTrying(!trying)}
-          >
-            <Icon name={trying ? 'close' : 'eye'} size="2xs" />
-            {trying ? 'Stop trying it' : 'Try it on the whole console'}
-          </Button>
-          {css !== null && (
-            <Text size="caption" color="muted" {...{ role: 'status' }}>
-              The whole console has these colours and fonts, for you only. Escape ends it.
-            </Text>
-          )}
-        </PreviewPane>
       </Stack>
       <SaveBar
         visible={dirty}

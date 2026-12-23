@@ -5,17 +5,19 @@
  * once on dark and on light, with one file for both or one for each.
  */
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   BrandLogo,
   Button,
   FormField,
   Grid,
+  Icon,
   Input,
   SegmentedControl,
   Stack,
   Text,
 } from '@keelgate/hades';
+import { useBrand } from '@keelgate/theme/brand-provider';
 import type { ThemeFault, ThemeValues } from '../_types';
 import { SettingGroup } from './setting-group';
 import { faultsAt, type ImageSlot, type Mode, type ThemeEdit } from './theme-document';
@@ -44,9 +46,11 @@ interface TileProps {
   own: boolean;
   size: number;
   over: boolean;
+  /** Drawn in place of the image alone. */
+  children?: ReactNode;
 }
 
-function Tile({ values, mode, source, own, size, over }: TileProps) {
+function Tile({ values, mode, source, own, size, over, children }: TileProps) {
   /** The address that gave no image, so that another one is tried again. */
   const [broken, setBroken] = useState<string | null>(null);
   return (
@@ -72,12 +76,41 @@ function Tile({ values, mode, source, own, size, over }: TileProps) {
             No image at this address
           </Text>
         ) : (
-          <BrandLogo dark={source} light={source} size={size} />
+          children || <BrandLogo dark={source} light={source} size={size} />
         )}
       </ThemeScope>
       <Text as="span" size="caption" color="muted">
         {`On ${mode}${own ? '' : ', the default'}`}
       </Text>
+    </Stack>
+  );
+}
+
+/** The favicon where it is seen: in a tab of the browser, at the size it has there. */
+function BrowserTab({ source }: { source: string }) {
+  const { productName } = useBrand();
+  return (
+    <Stack
+      direction="horizontal"
+      align="center"
+      gap="snug"
+      paddingInline="cozy"
+      minWidth="none"
+      style={{
+        height: 34,
+        width: 176,
+        maxWidth: '100%',
+        borderRadius: 'var(--radius-md)',
+        background: 'var(--color-surface-elevated)',
+      }}
+    >
+      <BrandLogo dark={source} light={source} size={16} />
+      <Stack grow minWidth="none">
+        <Text as="span" size="caption" truncate>
+          {productName}
+        </Text>
+      </Stack>
+      <Icon name="close" size="2xs" color="subtle" />
     </Stack>
   );
 }
@@ -94,7 +127,7 @@ function Source({
   modes: readonly Mode[];
   current: string | undefined;
   onSet: (modes: readonly Mode[], url: string | null) => void;
-  children: (over: boolean) => React.ReactNode;
+  children: (over: boolean) => ReactNode;
 }) {
   const upload = useThemeUpload('svg', (url) => onSet(modes, url));
   const [byAddress, setByAddress] = useState(false);
@@ -174,7 +207,9 @@ export function ThemeImageControl({
       own={set[mode] !== undefined}
       size={size}
       over={over}
-    />
+    >
+      {slot === 'favicon' && <BrowserTab source={set[mode] ?? fallback[mode]} />}
+    </Tile>
   );
 
   return (
