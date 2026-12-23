@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
@@ -702,6 +704,8 @@ type Sandbox struct {
 	// CanaryHost is a host the agent may reach, probed before the sandbox is
 	// handed over. Empty when the agent has none, which skips the probe.
 	CanaryHost string `json:"canary_host,omitempty"`
+	// Software is what the agent is told about the sandbox's tools and services, empty without any.
+	Software string `json:"software,omitempty"`
 }
 
 // ProvisionSandbox requests keelgate-agents to provision a sandbox container for the
@@ -737,8 +741,9 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 	s.provisionMu.Lock()
 	defer s.provisionMu.Unlock()
 
-	// A named environment or a replacement always asks keelgate-agents.
-	if environment == "" && !replace {
+	// A named environment or a replacement always asks keelgate-agents, and so does a sandbox with software: a service
+	// that stopped is started again there, and the agent is told of it.
+	if environment == "" && !replace && reg.softwareGuide(runID) == "" {
 		if endpoint, ok := reg.cachedSandbox(ctx, runID); ok {
 			return endpoint, nil
 		}
@@ -795,6 +800,11 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 	if err := writeSandboxDescriptor(runDir, sandbox); err != nil {
 		reg.sandboxStatus(ctx, runID, SandboxPhaseFailed, started, "sandbox provisioning failed")
 		return "", err
+	}
+	if err := writeSoftwareGuide(runDir, sandbox.Software); err != nil {
+		// The provision's own answer still names the services.
+		reg.logger.Warn(ctx, "Writing the sandbox's software file failed",
+			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
 	}
 	// Recorded only once the agent can use the sandbox, so the log never ends
 	// on a success phase for a provision that failed.
@@ -1626,4 +1636,47 @@ func isStatusEvent(t EventType) bool {
 		return true
 	}
 	return false
+}
+
+// softwareGuide returns what the run's workspace says about its sandbox's software, empty without any.
+func (reg *Registry) softwareGuide(runID string) string {
+	runDir, ok := reg.runDir(runID)
+	if !ok {
+		return ""
+	}
+	root, err := os.OpenRoot(runDir)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	text, err := root.ReadFile(software.GuideFile)
+	if err != nil {
+		return ""
+	}
+	return string(text)
+}
+
+// writeSoftwareGuide writes what the agent is told about the software into the run's workspace, where it, and a helper
+// it starts, read it again. An empty guide removes the file of an earlier sandbox. It is written through an os.Root,
+// as the descriptor is.
+func writeSoftwareGuide(runDir, guide string) error {
+	root, err := os.OpenRoot(runDir)
+	if err != nil {
+		return fmt.Errorf("open run workspace: %w", err)
+	}
+	defer root.Close()
+	// Removed first, so that a link planted at the name is replaced and not followed.
+	if err := root.Remove(software.GuideFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove the software file: %w", err)
+	}
+	if guide == "" {
+		return nil
+	}
+	if err := root.MkdirAll(path.Dir(software.GuideFile), 0o755); err != nil {
+		return fmt.Errorf("create the software folder: %w", err)
+	}
+	if err := root.WriteFile(software.GuideFile, []byte(guide), 0o644); err != nil {
+		return fmt.Errorf("write the software file: %w", err)
+	}
+	return nil
 }

@@ -299,6 +299,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		SoftwarePolicy:   followSoftwarePolicy(platformsettings.NewFollower(platformsettings.Path, logger)),
 	}, logger)
 	envSvc.SetImageHost(rt)
+	envSvc.SetSoftwareHost(rt)
 	// The registry of a console image is an address an admin entered, so it is read through the guard, as is the token
 	// server the registry names.
 	consoleImages := agents.NewConsoleImages(imageStore, consoleRegistry(os.Getenv(allowPrivateEndpointsEnv) == "true"), rt, box, tenants, logger)

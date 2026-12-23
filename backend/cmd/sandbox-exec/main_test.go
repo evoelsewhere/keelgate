@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -174,5 +175,21 @@ func TestExecute_SerializesConcurrentSends(t *testing.T) {
 	}
 	if stream.raced.Load() {
 		t.Error("Send was called concurrently on one stream")
+	}
+}
+
+func TestSoftwarePathComesBeforePath(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env     []string
+		folders string
+		want    []string
+	}{
+		"no tools": {[]string{"PATH=/usr/bin"}, "", []string{"PATH=/usr/bin"}},
+		"tools":    {[]string{"A=1", "PATH=/usr/bin"}, "/opt/a/exports:/opt/b/exports", []string{"A=1", "PATH=/opt/a/exports:/opt/b/exports:/usr/bin"}},
+		"no PATH":  {[]string{"A=1"}, "/opt/a/exports", []string{"A=1", "PATH=/opt/a/exports"}},
+	} {
+		if got := softwarePath(tc.env, tc.folders); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
 	}
 }
