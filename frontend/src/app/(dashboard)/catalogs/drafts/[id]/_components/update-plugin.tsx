@@ -84,7 +84,7 @@ export function UpdatePlugin({ draft, plugin, accepted, onAccept, refused, openC
     <Stack gap="comfortable" align="stretch" minWidth="none">
       <Stack gap="tight">
         <Stack direction="horizontal" align="baseline" gap="snug" wrap>
-          <Text weight="strong" role="heading">
+          <Text weight="strong" role="heading" aria-level={2}>
             {plugin.plugin ? plugin.title || plugin.name : 'Skills'}
           </Text>
           {versions && (
@@ -126,7 +126,7 @@ export function UpdatePlugin({ draft, plugin, accepted, onAccept, refused, openC
       </Stack>
 
       {parts.length > 0 && (
-        <PreviewSection title="Parts">
+        <PreviewSection level={3} title="Parts">
           <Card column divide>
             {parts.map(({ status, part }) => (
               <Stack
@@ -157,6 +157,7 @@ export function UpdatePlugin({ draft, plugin, accepted, onAccept, refused, openC
 
       {moved.length > 0 && (
         <PreviewSection
+          level={3}
           title="Server addresses"
           note="A connected MCP server keeps what was saved until someone reviews it on the plugin's page."
         >
@@ -190,7 +191,7 @@ export function UpdatePlugin({ draft, plugin, accepted, onAccept, refused, openC
       )}
 
       {changes.length > 0 && (
-        <PreviewSection title={`Plugin files (${changes.length})`}>
+        <PreviewSection level={3} title={`Plugin files (${changes.length})`}>
           {changes.length > OPEN_UP_TO && !openChanges ? (
             <Text size="caption" color="subtle">
               {changes.map((c) => c.path).join(', ')}
@@ -207,7 +208,7 @@ export function UpdatePlugin({ draft, plugin, accepted, onAccept, refused, openC
       )}
 
       {skills.length > 0 && (
-        <PreviewSection title="Skills">
+        <PreviewSection level={3} title="Skills">
           <Card column divide>
             {skills.map((skill) => (
               <SkillPreview
@@ -225,6 +226,7 @@ export function UpdatePlugin({ draft, plugin, accepted, onAccept, refused, openC
 
       {programs.length > 0 && (
         <PreviewSection
+          level={3}
           title="Programs"
           note={`An update ends every acceptance of the plugin. Read a command again to accept it in the same step.${hasHook(programs) ? ` ${HOOK_WARNING}` : ''}`}
         >

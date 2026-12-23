@@ -37,7 +37,7 @@ export function AddPluginToBundle({ candidates, onAdd, onNew, disabled }: Props)
           Add to bundle
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end">
+      <PopoverContent align="end" aria-label="Add to bundle">
         <Combobox label="Search bundles">
           <ComboboxInput placeholder="Search bundles" />
           <ComboboxList label="Bundles">

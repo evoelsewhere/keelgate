@@ -29,17 +29,20 @@ import { hasHook, ProgramChoice, ProgramList } from './program-choice';
 export function PreviewSection({
   title,
   note,
+  level = 2,
   children,
 }: {
   title: string;
   note?: React.ReactNode;
+  /** Of the heading: 3 below the name of a plugin. */
+  level?: 2 | 3;
   children: React.ReactNode;
 }) {
   const id = useId();
   return (
     <Stack role="region" aria-labelledby={id} gap="snug" align="stretch" minWidth="none">
       <Stack gap="tight">
-        <Text id={id} size="supporting" weight="strong" role="heading">
+        <Text id={id} size="supporting" weight="strong" role="heading" aria-level={level}>
           {title}
         </Text>
         {note && (
