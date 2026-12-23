@@ -21,7 +21,7 @@ coder  agent              $802.50 of $800.00 a month      Role: Engineering . Bl
 - The cap row is part of the strip's card, above the figures. No cap: "No tenant cap" with "Set a tenant cap" as outline. Reached: error callout above the block.
 - "Edit tenant cap" is a secondary header action; the page has no primary button because its main job is reading.
 - Figures: `onSelect` filters the Principals tab and switches to it.
-- About budgets: "A principal's limit is the lowest limit among its roles and grants, the team pools and the tenant cap." Check the sentence against the code before using it; the old text says the highest across roles and grants applies.
+- About budgets: "For each period, a caller's limit is the highest limit among their roles and grants. Shared team budgets and the tenant cap are limits of their own: requests stop when any one of them is reached." Checked against `budget.rego`.
 - Spend and limit: 15rem, text over a 4 px bar with the share right-aligned. Bar is accent under 80%, amber dot in Status from 80%, red dot when blocked; the bar itself keeps the accent.
 - "Comes from": "Role: Engineering", "Grant to coder". An id only when no name is known, shortened with the full id as tooltip.
 - Status: Blocked, Near limit, OK reads "Within limit", "No limit".
