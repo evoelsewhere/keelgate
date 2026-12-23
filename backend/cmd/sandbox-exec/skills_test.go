@@ -11,9 +11,11 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
 
 // recordingExecStream keeps every response of one Execute call in order.
@@ -386,5 +388,31 @@ func BenchmarkAnnounce_ManyFolders(b *testing.B) {
 	a := &skillAnnouncer{dir: base, announced: map[string]bool{}}
 	for b.Loop() {
 		a.announce(0)
+	}
+}
+
+// What a setup script checks out into the home folder is told to the agent with
+// its first command, not to the platform whose commands ran before it.
+func TestExecute_PlatformCommandsUseUpNoAnnouncement(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	home := t.TempDir()
+	t.Setenv(runfs.HomeVariable, home)
+	srv := &execServer{skills: newSkillAnnouncer(t.TempDir())}
+	writeSkill(t, filepath.Join(home, "repo", ".claude", "skills", "deploy", "SKILL.md"), "---\nname: deploy\ndescription: Deploy it.\n---\n")
+	if err := os.Mkdir(filepath.Join(home, "repo", ".git"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	outgoing, _ := metadata.FromOutgoingContext(execauth.AsPlatform(t.Context()))
+	for _, c := range []struct {
+		ctx  context.Context
+		want bool
+	}{{metadata.NewIncomingContext(t.Context(), outgoing), false}, {t.Context(), true}} {
+		stream := &recordingExecStream{ctx: c.ctx}
+		if err := srv.Execute(&execpb.ExecuteRequest{Command: "echo hi"}, stream); err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := stream.result(t); strings.Contains(out, "deploy: Deploy it.") != c.want {
+			t.Errorf("output = %q, want the skill %t", out, c.want)
+		}
 	}
 }

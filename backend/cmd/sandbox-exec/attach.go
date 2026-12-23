@@ -42,7 +42,7 @@ func (s *execServer) Attach(stream grpc.BidiStreamingServer[execpb.AttachRequest
 			cmd.Dir = start.WorkingDir
 		}
 	}
-	cmd.Env = append(commandEnv(os.Environ()), filterEnv(start.Env)...)
+	cmd.Env = sandboxCommandEnv(start.Env)
 	// Its own process group, so that the children go with it.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

@@ -27,7 +27,7 @@ func (ExecRunner) Run(ctx context.Context, endpoint, token, command string) (int
 		return 0, "", fmt.Errorf("dial the sandbox: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
-	stream, err := execpb.NewExecServiceClient(conn).Execute(execauth.WithToken(ctx, token), &execpb.ExecuteRequest{Command: command})
+	stream, err := execpb.NewExecServiceClient(conn).Execute(execauth.AsPlatform(execauth.WithToken(ctx, token)), &execpb.ExecuteRequest{Command: command})
 	if err != nil {
 		return 0, "", fmt.Errorf("execute: %w", err)
 	}

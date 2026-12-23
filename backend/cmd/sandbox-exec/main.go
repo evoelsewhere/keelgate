@@ -126,12 +126,17 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 			cmd.Dir = req.WorkingDir
 		}
 	}
-	cmd.Env = append(softwarePath(commandEnv(os.Environ()), os.Getenv(software.PathVariable)), filterEnv(req.Env)...)
+	cmd.Env = sandboxCommandEnv(req.Env)
 
 	// gRPC forbids concurrent Send on one stream, so both pipes share a lock
 	out := &lockedSender{send: stream.Send}
+	// A setup script or a probe must not use up what the agent is told once.
+	skills := s.skills
+	if execauth.ByPlatform(stream.Context()) {
+		skills = nil
+	}
 	// Repository skills held back by a large output go first (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
-	if err := s.skills.sendHeld(out.sendText); err != nil {
+	if err := skills.sendHeld(out.sendText); err != nil {
 		return err
 	}
 	// Only the command's own output counts toward the size that holds the next announcement.
@@ -178,7 +183,7 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	// Repository skills the command brought in follow its output (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
 	// An interrupted command announces nothing, so its skills follow the next command.
 	if stream.Context().Err() == nil {
-		if err := out.sendText(s.skills.announce(out.written)); err != nil {
+		if err := out.sendText(skills.announce(out.written)); err != nil {
 			return err
 		}
 	}
@@ -210,6 +215,12 @@ var deniedEnvNames = map[string]bool{
 // serverOnlyEnv is sandbox-exec's own configuration, kept from the commands it runs.
 // Anyone holding the exec token can run commands in this sandbox, so a command must not be able to read it.
 var serverOnlyEnv = []string{execauth.TokenEnv, "SANDBOX_EXEC_PORT"}
+
+// sandboxCommandEnv is what a command, a plugin hook or a plugin server runs
+// with: the container's environment, its tools on PATH, and what the caller adds.
+func sandboxCommandEnv(more []string) []string {
+	return append(softwarePath(commandEnv(os.Environ()), os.Getenv(software.PathVariable)), filterEnv(more)...)
+}
 
 // commandEnv is the container environment a command runs with, minus serverOnlyEnv.
 func commandEnv(env []string) []string {

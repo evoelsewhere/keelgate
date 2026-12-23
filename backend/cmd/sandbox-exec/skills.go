@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -68,7 +69,7 @@ func newSkillAnnouncer(workspace string) *skillAnnouncer {
 	if workspace == "" || os.Getenv(repositoryContentEnv) == "off" {
 		return nil
 	}
-	return &skillAnnouncer{dir: filepath.Join(workspace, runfs.SandboxDir), home: runfs.LocalDir(workspace), announced: map[string]bool{}}
+	return &skillAnnouncer{dir: filepath.Join(workspace, runfs.SandboxDir), home: cmp.Or(os.Getenv(runfs.HomeVariable), runfs.LocalDir(workspace)), announced: map[string]bool{}}
 }
 
 // announce returns the skills not announced yet, as text to append to a command's output of

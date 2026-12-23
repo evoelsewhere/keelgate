@@ -14,6 +14,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execclient"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -130,4 +131,20 @@ func TestAttach_WrongToken(t *testing.T) {
 func isZombie(pid int) bool {
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	return err != nil || strings.Contains(string(data), ") Z ")
+}
+
+// A plugin's hook or server finds the tools of the environment, as the agent's
+// commands do.
+func TestAttach_FindsTheEnvironmentsTools(t *testing.T) {
+	sb := attachServer(t)
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv(software.PathVariable, "/opt/tools/exports")
+	p, err := execclient.Attach(t.Context(), sb, execclient.Command{Command: `echo "$PATH"`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if out, _, _, err := drain(p); err != nil || !strings.HasPrefix(out, "/opt/tools/exports:") {
+		t.Errorf("PATH = %q, %v", out, err)
+	}
 }
