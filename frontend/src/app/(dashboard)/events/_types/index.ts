@@ -46,6 +46,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
       'identity.delegation',
       'identity.tenant',
       'identity.integration_link',
+      'platform.setting',
     ],
   },
   { value: 'policy', label: 'Policy', categories: ['policy.grant', 'policy.role'] },
@@ -158,6 +159,19 @@ const DELIVERY_REASONS: Record<string, string> = {
   dispatch_failed: '',
 };
 
+const SETTING_WORDS: Record<string, string> = {
+  product_name: 'product name',
+  theme: 'theme',
+  event_retention_days: 'days events are kept',
+  environment_sizes: 'environment sizes',
+};
+
+/** ": theme" for a change of the theme, and nothing when the event names no known setting. */
+function settingName(e: KeelgateEvent): string {
+  const words = SETTING_WORDS[str(e.data.entity.key) ?? ''];
+  return words ? `: ${words}` : '';
+}
+
 /** One short sentence saying what happened, without the principal. */
 export function eventSummary(e: KeelgateEvent): string {
   const bare = bareType(e.type);
@@ -240,6 +254,10 @@ export function eventSummary(e: KeelgateEvent): string {
       return str(entity.direction) === 'in'
         ? 'Switched into this tenant'
         : 'Switched to another tenant';
+    case 'platform.setting.updated':
+      return `Platform setting changed${settingName(e)}`;
+    case 'platform.setting.reset':
+      return `Platform setting restored to default${settingName(e)}`;
     case 'declarative.resource.failed':
       return `Declared ${str(entity.kind) ?? 'resource'} not applied${name ? `: ${name}` : ''}`;
   }
@@ -265,6 +283,7 @@ const RESOURCE_KIND: Record<string, string> = {
   agents: 'Agent',
   environments: 'Environment',
   declared: 'Declared resource',
+  'platform-settings': 'Platform setting',
 };
 
 /** What the event concerns, from its subject: `runs/2b4e8c1d-…` reads as Run 2b4e8c1d. */
