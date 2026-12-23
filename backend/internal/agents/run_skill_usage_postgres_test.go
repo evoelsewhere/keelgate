@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -177,5 +178,59 @@ func TestPostgres_RunSkillProjection(t *testing.T) {
 	assertCount(3, 0, -1)
 	if run, err := r.GetRun(ctx, id); err != nil || run.AgentConfig == nil || *run.AgentConfig != "winner" {
 		t.Fatalf("winning config lost: %v", err)
+	}
+}
+
+// A bundle that holds only a plugin without skills is attached, and counts as delivered when the plugin was.
+func TestPostgres_RunPluginOnlyBundle(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	id := uuid.NewString()
+	if _, _, err := r.CreateRun(ctx, Run{ID: id, TenantID: tenant, AgentTypeID: at.ID}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := json.RawMessage(`{"bundles":[{"slug":"a","skills":[]},{"slug":"b","skills":[]}],"skills":[],
+		"plugins":[{"name":"p","bundles":["a"],"parts":[]},{"name":"q","bundles":["b"],"parts":[],"error":"too_large"}]}`)
+	if err := r.SetRunAgentConfig(ctx, id, "d", "", "", snapshot); err != nil {
+		t.Fatal(err)
+	}
+	var delivered []string
+	if err := r.pool.QueryRow(ctx, `SELECT array_agg(bundle_slug ORDER BY bundle_slug) FROM run_skill_attachments WHERE run_id=$1 AND delivered`, id).
+		Scan(&delivered); err != nil || !slices.Equal(delivered, []string{"a"}) {
+		t.Fatalf("delivered = %v, %v", delivered, err)
+	}
+	raw, err := r.RunSkillsWithUsage(ctx, tenant, id)
+	if err != nil || !strings.Contains(string(raw), `"plugins"`) {
+		t.Fatalf("run detail = %s, %v", raw, err)
+	}
+}
+
+// A plugin's skill is loaded by its namespaced name, so it and a skill of the same name are counted apart.
+func TestPostgres_RunSkillLoadName(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	id := uuid.NewString()
+	if _, _, err := r.CreateRun(ctx, Run{ID: id, TenantID: tenant, AgentTypeID: at.ID}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := json.RawMessage(`{"bundles":[{"slug":"a","skills":[{"marketplace":"m","path":"loose"},{"marketplace":"m","path":"plugin"}]}],
+		"skills":[{"name":"review","marketplace":"m","path":"loose","commit":"c","bundles":["a"]},
+			{"name":"review","marketplace":"m","path":"plugin","commit":"c","bundles":["a"],"plugin":"p","load":"p:review"}]}`)
+	if err := r.SetRunAgentConfig(ctx, id, "d", "", "", snapshot); err != nil {
+		t.Fatal(err)
+	}
+	for tool, name := range map[string]string{"1": "review", "2": "p:review"} {
+		e := skillResult(tool, "", name, "claude-code", "native", false)
+		e.RunID, e.CreatedAt = id, time.Now().UTC()
+		if _, err := r.AppendRunEvent(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var paths []string
+	if err := r.pool.QueryRow(ctx, `SELECT array_agg(path ORDER BY tool_use_id) FROM run_skill_invocations WHERE run_id=$1`, id).
+		Scan(&paths); err != nil || !slices.Equal(paths, []string{"loose", "plugin"}) {
+		t.Fatalf("invocations = %v, %v", paths, err)
 	}
 }

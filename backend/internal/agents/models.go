@@ -231,6 +231,10 @@ type AgentType struct {
 	// order. A read leaves out a slug whose bundle no longer exists. Each
 	// compiles to a skills:bundle:<slug>:use scope in EffectiveGrantScopes.
 	Bundles []string `json:"bundles"`
+	// RepositoryContent is whether runs use what their repositories bring. nil takes the tenant's default.
+	RepositoryContent *bool `json:"repository_content"`
+	// RepositoryContentEffective is the setting in force. Only a read of the store sets it; nil is on.
+	RepositoryContentEffective *bool `json:"repository_content_effective,omitempty"`
 	// MaxConcurrentRuns caps the agent's concurrent runs.
 	MaxConcurrentRuns int `json:"max_concurrent_runs"`
 	// IdleTimeoutSecs is how long the agent's runs stay idle before their session closes, when a person or another

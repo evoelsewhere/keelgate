@@ -303,6 +303,7 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 		createdEvent(linked), linkedEvent(linked, runLink{chainID: linked.LinkChainID, merged: []string{uuid.NewString()}, objects: linked.Sources[:1]}),
 		agentEvent(events.AgentUpdated, at, nil), environmentEvent(events.EnvironmentUpdated, env, nil),
 		graderEvent(events.GraderUpdated, grader, nil),
+		agentDefaultsEvent("t1", AgentDefaults{RepositoryContent: false, UpdatedBy: "user:1", UpdatedByName: "Ann"}),
 	} {
 		if err := events.ValidatePayload(ev.Type, ev.Entity); err != nil {
 			t.Errorf("%s: %v", ev.Type, err)

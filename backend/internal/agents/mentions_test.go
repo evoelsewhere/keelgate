@@ -54,7 +54,7 @@ func (f *fakeRepositories) ListConnectionResources(_ context.Context, bearer, co
 
 type fakeSkills struct{ skills skillsclient.RunSkills }
 
-func (f fakeSkills) ResolveRunSkills(context.Context, string, []string) (skillsclient.RunSkills, error) {
+func (f fakeSkills) ResolveRunSkills(context.Context, string, string, []string) (skillsclient.RunSkills, error) {
 	return f.skills, nil
 }
 

@@ -20,16 +20,18 @@ import (
 // runSkillResolver resolves an agent's bundles to the skills a run starts with.
 // The skills-service client implements it.
 type runSkillResolver interface {
-	ResolveRunSkills(ctx context.Context, tenantID string, bundles []string) (skillsclient.RunSkills, error)
+	ResolveRunSkills(ctx context.Context, tenantID, harness string, bundles []string) (skillsclient.RunSkills, error)
 }
 
 // SetSkillResolver starts each run with the skills of its agent's bundles.
 func (s *RunService) SetSkillResolver(r runSkillResolver) { s.skills = r }
 
 // runSkills is what a run starts with: the manifests to deliver, the record
-// kept on the run without manifests, and the digest key of each delivered skill.
+// kept on the run without manifests, and the digest key of each delivered skill
+// and plugin.
 type runSkills struct {
 	deliver []sessionmanager.SessionSkill
+	plugins []sessionmanager.SessionPlugin
 	record  json.RawMessage
 	keys    []string
 }
@@ -41,16 +43,20 @@ const (
 	skillDuplicateName = "duplicate_name"
 )
 
-// resolveRunSkills resolves at's bundles. A failed call starts the run with no
+// resolveRunSkills resolves at's bundles and what repos hold. A failed call starts the run with no
 // skills and records skills_unavailable. A skill session-manager would not
 // write, for its name or a file path, or for a name an earlier skill holds, is
 // recorded as not delivered with why.
-func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID string) runSkills {
+func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID string, repos ...skillsclient.RepositoryRef) runSkills {
 	out := runSkills{keys: []string{}}
-	if s.skills == nil || len(at.Bundles) == 0 {
+	if s.skills == nil || len(at.Bundles) == 0 && len(repos) == 0 {
 		return out
 	}
-	resolved, err := s.skills.ResolveRunSkills(ctx, at.TenantID, at.Bundles)
+	resolved := skillsclient.RunSkills{Bundles: []skillsclient.RunBundle{}, Skills: []skillsclient.RunSkill{}}
+	var err error
+	if len(at.Bundles) > 0 {
+		resolved, err = s.skills.ResolveRunSkills(ctx, at.TenantID, string(at.Framework), at.Bundles)
+	}
 	if err != nil {
 		s.logger.Warn(ctx, "skill resolution failed, the run starts without skills",
 			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
@@ -60,13 +66,33 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 		}
 		out.keys = []string{skillsUnavailable}
 	}
-	names := map[string]bool{}
+	s.addRepositoryPlugins(ctx, at, runID, &resolved, repos)
+	delivered := s.acceptRunSkills(ctx, runID, string(at.Framework), &resolved)
+	out.deliver, out.plugins = delivered.deliver, delivered.plugins
+	out.keys = append(out.keys, delivered.keys...)
+	slices.Sort(out.keys)
+	// Marshal cannot fail: the record holds only strings, numbers and slices of them.
+	out.record, _ = json.Marshal(resolved)
+	return out
+}
+
+// acceptRunSkills picks what session-manager gets of resolved and turns resolved
+// into the run's record. The composer's list reads the same form before a run.
+func (s *RunService) acceptRunSkills(ctx context.Context, runID, harness string, resolved *skillsclient.RunSkills) runSkills {
+	var out runSkills
+	plugins, pluginKeys, refused := s.acceptRunPlugins(ctx, runID, resolved)
+	out.plugins, out.keys = plugins, pluginKeys
+	names := newSkillNames(harness, plugins, resolved.Skills)
 	for i, skill := range resolved.Skills {
+		// A skill of a refused plugin would read the files of another one.
+		if skill.Error == "" && skill.Plugin != "" {
+			skill.Error = refused[pluginRef(skill)]
+		}
 		if skill.Error == "" {
 			deliver := sessionmanager.SessionSkill{Name: skill.Name, Marketplace: skill.Marketplace, Path: skill.Path, Commit: skill.Commit,
-				Bundles: skill.Bundles, Files: sessionFiles(skill.Files)}
-			if skill.Error = skillRejection(deliver, names); skill.Error == "" {
-				names[skill.Name] = true
+				Bundles: skill.Bundles, Plugin: skill.Plugin, Files: sessionFiles(skill.Files)}
+			if skill.Error = names.reject(deliver); skill.Error == "" {
+				skill.Load = names.take(deliver)
 				skill.Digest = manifestDigest(deliver.Files)
 				out.deliver = append(out.deliver, deliver)
 				out.keys = append(out.keys, skill.Marketplace+":"+skill.Path+"@"+skill.Commit)
@@ -79,9 +105,6 @@ func (s *RunService) resolveRunSkills(ctx context.Context, at AgentType, runID s
 		skill.Files = nil
 		resolved.Skills[i] = skill
 	}
-	slices.Sort(out.keys)
-	// Marshal cannot fail: the record holds only strings, numbers and slices of them.
-	out.record, _ = json.Marshal(resolved)
 	return out
 }
 
@@ -105,15 +128,13 @@ func manifestDigest(files []sessionmanager.SkillFile) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// skillRejection is the reason code session-manager would not write s for, or "".
-func skillRejection(s sessionmanager.SessionSkill, names map[string]bool) string {
-	switch err := s.Check(); {
+// checkReason is the reason code of an error of a session-manager Check, or "".
+func checkReason(err error) string {
+	switch {
 	case errors.Is(err, sessionmanager.ErrSkillName):
 		return sessionmanager.ErrSkillName.Error()
 	case errors.Is(err, sessionmanager.ErrSkillPath):
 		return sessionmanager.ErrSkillPath.Error()
-	case names[s.Name]:
-		return skillDuplicateName
 	}
 	return ""
 }

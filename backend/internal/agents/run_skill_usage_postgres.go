@@ -44,7 +44,10 @@ func (r *PostgresRepository) SetRunAgentConfig(ctx context.Context, runID, diges
 			SELECT $1, b->>'slug', COALESCE(b->>'name', ''),
 			       COALESCE(ref->>'marketplace', ''), COALESCE(ref->>'path', ''),
 			       COALESCE(s->>'name', ''), COALESCE(s->>'commit', ''),
-			       COALESCE(s->>'name', '') <> '' AND COALESCE(s->>'commit', '') <> '' AND COALESCE(s->>'error', '') = ''
+			       (COALESCE(s->>'name', '') <> '' AND COALESCE(s->>'commit', '') <> '' AND COALESCE(s->>'error', '') = '')
+			       -- A bundle without skills reached the run when one of its plugins did.
+			       OR (ref IS NULL AND EXISTS (SELECT FROM jsonb_array_elements(NULLIF($2::jsonb->'plugins', 'null')) p
+			           WHERE p->'bundles' ? (b->>'slug') AND COALESCE(p->>'error', '') = ''))
 			FROM jsonb_array_elements(NULLIF($2::jsonb->'bundles', 'null')) b
 			LEFT JOIN LATERAL jsonb_array_elements(NULLIF(b->'skills', 'null')) ref ON true
 			LEFT JOIN jsonb_array_elements(NULLIF($2::jsonb->'skills', 'null')) s
@@ -95,15 +98,19 @@ func confirmedSkillLoad(e RunEvent) *skillLoadResult {
 	return nil
 }
 
-// A shared skill has one attachment per bundle. A name that identifies several skills is ambiguous.
+// A shared skill has one attachment per bundle. A name that identifies several skills is ambiguous. A plugin's
+// skill is loaded by the name the run's record gives it, which tells it apart from a skill of the same name.
 func (r *PostgresRepository) recordSkillInvocation(ctx context.Context, e RunEvent, seqNo int64, load *skillLoadResult) error {
 	_, err := r.pool.Exec(ctx, `
 		INSERT INTO run_skill_invocations
 			(run_id, parent_tool_use_id, tool_use_id, marketplace, path, created_at, harness, kind, sequence_no)
-		SELECT $1, $2, $3, min(marketplace), min(path), $4, $5, $6, $7
-		FROM run_skill_attachments
-		WHERE run_id = $1 AND delivered AND name = $8
-		HAVING count(DISTINCT (marketplace, path)) = 1
+		SELECT $1, $2, $3, min(a.marketplace), min(a.path), $4, $5, $6, $7
+		FROM run_skill_attachments a
+		JOIN runs r ON r.id = a.run_id
+		LEFT JOIN LATERAL jsonb_array_elements(NULLIF(r.skills->'skills', 'null')) s
+		  ON s->>'marketplace' = a.marketplace AND s->>'path' = a.path
+		WHERE a.run_id = $1 AND a.delivered AND COALESCE(s->>'load', a.name) = $8
+		HAVING count(DISTINCT (a.marketplace, a.path)) = 1
 		ON CONFLICT (run_id, parent_tool_use_id, tool_use_id) DO NOTHING`,
 		e.RunID, load.ParentID, load.ToolID, e.CreatedAt, load.Load.Harness, load.Load.Kind, seqNo, load.Load.Name)
 	if err != nil {

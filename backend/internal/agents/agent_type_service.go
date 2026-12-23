@@ -514,6 +514,7 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 		MCPTools:          mcpTools,
 		Environments:      validated.environments,
 		Bundles:           bundles,
+		RepositoryContent: req.RepositoryContent,
 		Guardrails:        guardrailsOrDefault(req.Guardrails),
 		MaxConcurrentRuns: maxRuns,
 		IdleTimeoutSecs:   req.IdleTimeoutSecs,
@@ -543,6 +544,8 @@ func (s *AgentTypeService) CreateAgentType(ctx context.Context, req CreateAgentT
 	if s.hook != nil {
 		s.hook()
 	}
+
+	s.readRepositoryContent(ctx, &at)
 
 	// Return immediately with state=provisioning; the tenant's network,
 	// its pool and the agent's grant are set up in the background so the caller can redirect to the detail page and poll.
@@ -871,6 +874,7 @@ func (s *AgentTypeService) UpdateAgentType(ctx context.Context, req UpdateAgentT
 		return nil, err
 	}
 
+	s.readRepositoryContent(ctx, at)
 	// The response reads like a GET, without the slugs of deleted bundles.
 	out := []AgentType{*at}
 	s.liveBundles(ctx, at.TenantID, out)
@@ -975,6 +979,20 @@ func applyAgentTypeUpdates(at *AgentType, req UpdateAgentTypeRequest) {
 	if req.Environments != nil {
 		at.Environments = *req.Environments
 	}
+	if req.RepositoryContent.Set {
+		at.RepositoryContent, at.RepositoryContentEffective = req.RepositoryContent.Value, nil
+	}
+}
+
+// readRepositoryContent fills the setting in force of an agent just written, which the store computes.
+func (s *AgentTypeService) readRepositoryContent(ctx context.Context, at *AgentType) {
+	saved, err := s.repo.GetAgentType(ctx, at.ID)
+	if err != nil {
+		s.logger.Warn(ctx, "failed to read the agent's setting in force",
+			logging.Field{Key: "agent_type_id", Value: at.ID}, logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	at.RepositoryContentEffective = saved.RepositoryContentEffective
 }
 
 // applyDefinitionUpdates copies what the agent is and the model it runs with.

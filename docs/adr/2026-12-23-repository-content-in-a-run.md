@@ -69,7 +69,7 @@ They become one plugin named after the repository, with the delivery of [Catalog
 
 Instruction files such as `CLAUDE.md` and `AGENTS.md` are not in it. They belong to the checkout, where Claude Code reads them and the announcement names them.
 
-The read uses no token, or the token of the GitHub integration whose connection the agent holds. So a run learns nothing from a repository that its agent cannot read. It has 15 seconds and limits of 500 files and 4 MiB. When it fails, the run starts without it and says so. The result is kept in the cache for the commit.
+The read uses no token, or the token of the GitHub integration whose connection the agent holds. So a run learns nothing from a repository that its agent cannot read. The files are given only to the agent and the run they were read for, although the tenant's cache holds them longer: another agent that knows the commit gets the same answer as for a commit that was never read. It has 15 seconds and limits of 500 files and 4 MiB. When it fails, the run starts without it and says so. The result is kept in the cache for the commit.
 
 ### 2. After a clone
 

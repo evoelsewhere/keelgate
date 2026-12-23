@@ -80,6 +80,8 @@ type CreateAgentTypeRequest struct {
 	Budget *AgentBudget `json:"budget"`
 	// Bundles assigns skill bundles by slug. Each must be a bundle of the tenant.
 	Bundles []string `json:"bundles"`
+	// RepositoryContent is whether runs use what their repositories bring. nil takes the tenant's default.
+	RepositoryContent *bool `json:"repository_content"`
 }
 
 type UpdateAgentTypeRequest struct {
@@ -114,6 +116,8 @@ type UpdateAgentTypeRequest struct {
 	// Bundles replaces the assigned skill bundles. nil leaves them unchanged and
 	// an empty list clears them.
 	Bundles *[]string `json:"bundles"`
+	// RepositoryContent replaces the setting. Left out = unchanged; null is the tenant's default.
+	RepositoryContent OptionalBool `json:"repository_content"`
 	// IdentityMode is accepted only to be validated: the identity model is
 	// immutable after creation, so any value other than the current one is
 	// rejected with ErrIdentityModeImmutable. nil/empty = untouched.

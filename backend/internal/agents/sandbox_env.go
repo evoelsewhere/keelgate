@@ -33,6 +33,9 @@ func sandboxEnv(cfg RuntimeConfig, spec SandboxSpec, workspaceDir, execToken str
 		// WORKSPACE is this run's workspace. sandbox-exec derives the run's local dir from it for HOME and the caches.
 		"WORKSPACE=" + workspaceDir,
 	}
+	if spec.RepositoryContentOff {
+		env = append(env, "KEELGATE_REPOSITORY_CONTENT=off")
+	}
 	// Git identity for commits the agent makes in the sandbox. Setting both GIT_AUTHOR_* and GIT_COMMITTER_* makes the
 	// platform identity the author and committer; these override any repo or global git config the agent inherits.
 	if cfg.GitAuthorName != "" && cfg.GitAuthorEmail != "" {

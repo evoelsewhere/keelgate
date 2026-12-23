@@ -88,8 +88,8 @@ func (r *repositorySource) gitConnections(ctx context.Context, tenantID string) 
 	return out, nil
 }
 
-// gitlabConnectionNames are the connections of the tenant that a GitLab integration uses.
-func (r *repositorySource) gitlabConnectionNames(tenantID string) ([]string, error) {
+// integrationEntries are the integrations of the registry file.
+func (r *repositorySource) integrationEntries() ([]integrationRegistryEntry, error) {
 	if r.integrationsPath == "" {
 		return nil, nil
 	}
@@ -102,6 +102,15 @@ func (r *repositorySource) gitlabConnectionNames(tenantID string) ([]string, err
 		if err := json.Unmarshal(body, &listed); err != nil {
 			return nil, fmt.Errorf("parse integrations: %w", err)
 		}
+	}
+	return listed, nil
+}
+
+// gitlabConnectionNames are the connections of the tenant that a GitLab integration uses.
+func (r *repositorySource) gitlabConnectionNames(tenantID string) ([]string, error) {
+	listed, err := r.integrationEntries()
+	if err != nil {
+		return nil, err
 	}
 	var out []string
 	for _, i := range listed {

@@ -53,6 +53,8 @@ type SandboxSpec struct {
 	// PlaceholderEnvs names env vars set to placeholderToken, one per
 	// granted apikey connection with config.placeholderEnv.
 	PlaceholderEnvs []string
+	// RepositoryContentOff tells the sandbox not to offer what the repositories in it hold.
+	RepositoryContentOff bool
 }
 
 // RuntimeConfig holds what the provisioner needs that the agent type and the run model do not decide.
