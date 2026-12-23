@@ -62,7 +62,7 @@ When a run starts, keelgate-agents takes the repositories it knows: those of the
 | --- | --- |
 | Skills | `.claude/skills`, `.agents/skills`, `.codex/skills`, `.cursor/skills`, `.github/skills`, `.opencode/skill` |
 | Commands | `.claude/commands`, `.cursor/commands`, `.opencode/command`, `.github/prompts` |
-| Agents | `.claude/agents`, `.codex/agents`, `.cursor/agents`, `.github/agents`, `.opencode/agent` |
+| Agents | `.claude/agents`, `.codex/agents` (TOML), `.cursor/agents`, `.github/agents`, `.opencode/agent` |
 | Rules | `.claude/rules`, `.cursor/rules`, `.github/instructions` |
 
 They become one plugin named after the repository, with the delivery of [Catalogs](2026-12-23-catalogs-skills-and-plugins.md): `/api:review` in Claude Code, `$api:review` in Codex, `/api/review` in OpenCode. A part of a package has the package in its name.
