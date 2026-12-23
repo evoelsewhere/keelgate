@@ -5,6 +5,7 @@
  * decision, the figures that open the other policy pages, and the newest grants.
  */
 
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import {
   Alert,
@@ -36,6 +37,7 @@ import type {
   PATAttributionEntry,
   PATGrantAttribution,
 } from '../../model-gateway/_services/tokens-server';
+import { OverviewSections } from './overview-sections';
 import type {
   Grant,
   RouteRegistration,
@@ -379,6 +381,11 @@ function Recent({ recent }: { recent: RecentGrants | null }) {
   );
 }
 
+function Sections({ applications, children }: { applications: ReactNode; children: ReactNode }) {
+  if (!applications) return <>{children}</>;
+  return <OverviewSections overview={children} applications={applications} />;
+}
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export const OVERVIEW_DESCRIPTION = 'Who may do what in this tenant.';
@@ -391,7 +398,10 @@ export function OverviewTab({
   recent,
   vocabulary,
   routes,
+  applications,
 }: {
+  /** The Applications tab, beside the overview. */
+  applications?: ReactNode;
   /** Null when the figures could not be read. */
   stats: StatsResponse | null;
   recent: RecentGrants | null;
@@ -402,7 +412,12 @@ export function OverviewTab({
     return (
       <Stack gap="comfortable">
         <PageHeader title="Policy" description={OVERVIEW_DESCRIPTION} about={ABOUT} />
-        <DidNotLoad title="Policy did not load" description="The policy service did not answer." />
+        <Sections applications={applications}>
+          <DidNotLoad
+            title="Policy did not load"
+            description="The policy service did not answer."
+          />
+        </Sections>
       </Stack>
     );
   }
@@ -429,9 +444,13 @@ export function OverviewTab({
           </Button>
         }
       />
-      <NotLive status={status} lastBuilt={stats.bundles.tenants[0]?.last_compiled_at} />
-      <MetricStrip aria-label="Policy figures" metrics={metrics(stats, vocabulary, routes)} />
-      <Recent recent={recent} />
+      <Sections applications={applications}>
+        <Stack gap="comfortable">
+          <NotLive status={status} lastBuilt={stats.bundles.tenants[0]?.last_compiled_at} />
+          <MetricStrip aria-label="Policy figures" metrics={metrics(stats, vocabulary, routes)} />
+          <Recent recent={recent} />
+        </Stack>
+      </Sections>
     </Stack>
   );
 }

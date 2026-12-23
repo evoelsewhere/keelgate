@@ -16,7 +16,7 @@ export async function clickWhenEnabled(find: () => HTMLElement) {
 }
 
 /** Storybook parameters shared by every policy page story. */
-export const policyParameters = (pathname: string) => ({
+export const policyParameters = (pathname: string, query: Record<string, string> = {}) => ({
   layout: 'fullscreen' as const,
-  nextjs: { appDirectory: true, navigation: { pathname } },
+  nextjs: { appDirectory: true, navigation: { pathname, query } },
 });
