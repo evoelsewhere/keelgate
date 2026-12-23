@@ -1856,6 +1856,8 @@ export interface Skill {
   description: string;
   origin: MarketplaceOrigin;
   repository: string;
+  /** The web address `repository` is below, which GitHub Enterprise Server has of its own. */
+  githubWebUrl: string;
   ref: string;
   commit: string;
   /** The same frontmatter values as the skill's list item. */
@@ -2281,6 +2283,8 @@ export interface SkillSourceSummary {
   origin: MarketplaceOrigin;
   /** Declared in files, and changed there. */
   declared: boolean;
+  /** The web address `repository` is below. */
+  githubWebUrl: string;
   repository?: string;
   folder?: string;
   ref?: string;
@@ -2417,6 +2421,8 @@ export interface SkillDraft {
   kind: SkillSourceKind;
   /** The accept takes the whole preview as the source's new version. */
   update: boolean;
+  /** The web address the repositories of the preview are below. */
+  githubWebUrl: string;
   source: {
     slug: string;
     name: string;

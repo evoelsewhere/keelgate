@@ -63,6 +63,7 @@ function skill(source: Marketplace, path: string, title: string): FixtureSkill {
       description,
       origin: source.origin,
       repository: source.repository,
+      githubWebUrl: 'https://github.com',
       ref: source.ref,
       commit: COMMIT,
       version: null,

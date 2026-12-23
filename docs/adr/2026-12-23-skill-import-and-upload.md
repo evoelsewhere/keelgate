@@ -134,11 +134,14 @@ All routes are under `/v1` of skills-service:
 | `POST /skill-drafts` | Starts a preview from an address |
 | `POST /skill-uploads` | Starts a preview from files |
 | `GET /skill-drafts/{id}`, `GET /skill-drafts/{id}/plugins/{name}` | Reads a preview |
+| `GET /skill-drafts/{id}/plugins/{name}/file` | Reads one file of a previewed skill, from what the preview stored |
 | `POST /skill-drafts/{id}/accept` | Imports the choice, or accepts an update |
 | `POST /skill-sources/{slug}/check` | Looks for an update, and starts its preview |
 | `PUT /skill-sources/{slug}`, `DELETE /skill-sources/{slug}` | Changes the name, the reference or `follow`, or removes it |
 | `DELETE /skill-sources/uploads/skills/{name}` | Removes an uploaded skill |
 | `GET /skill-sources/{slug}/archive/{path...}` | Downloads a skill |
+
+Previews, sources and skills answer with `githubWebUrl`, the configured web address of GitHub, so that links also hold on GitHub Enterprise Server.
 
 Reading a source needs `skills:read`. Everything else needs the new scope `skills:write`. A tenant that is locked to files refuses writes. Removing a source or skill that a bundle holds is refused with the names of the bundles.
 

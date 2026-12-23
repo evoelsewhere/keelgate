@@ -88,6 +88,7 @@ export function marketplaceDraft(overrides: Partial<SkillDraft> = {}): SkillDraf
     expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     kind: 'marketplace',
     update: false,
+    githubWebUrl: 'https://github.com',
     source: {
       slug: 'market',
       name: 'Acme market',
@@ -233,6 +234,7 @@ export function sourceSummary(overrides: Partial<SkillSourceSummary> = {}): Skil
     kind: 'marketplace',
     origin: 'external',
     declared: false,
+    githubWebUrl: 'https://github.com',
     repository: 'acme/market',
     ref: 'main',
     commit: COMMIT,

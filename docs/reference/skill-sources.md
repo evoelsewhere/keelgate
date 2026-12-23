@@ -11,12 +11,15 @@ All routes are under `/v1`. The tenant comes from the platform token.
 | `POST /skill-drafts` | `skills:write` | Starts a preview from a repository address |
 | `POST /skill-uploads` | `skills:write` | Starts a preview from files |
 | `GET /skill-drafts/{id}`, `GET /skill-drafts/{id}/plugins/{name}` | `skills:write` | Reads a preview |
+| `GET /skill-drafts/{id}/plugins/{name}/file` | `skills:write` | Reads one file of a previewed skill |
 | `POST /skill-drafts/{id}/accept` | `skills:write` | Imports the choice, or accepts an update |
 | `POST /skill-sources/{slug}/check` | `skills:write` | Looks for an update and starts its preview |
 | `PUT /skill-sources/{slug}`, `DELETE /skill-sources/{slug}` | `skills:write` | Changes or removes a source |
 | `DELETE /skill-sources/uploads/skills/{name}` | `skills:write` | Removes an uploaded skill |
 
-A preview lives for one hour, and only the person who started it can read or accept it. A person holds at most five previews; a new one drops the oldest. A tenant with `apiAuthoring: Disabled` gets `403` with the code `api_authoring_disabled` on every route that needs `skills:write`, except the two `GET /skill-drafts` routes.
+A preview lives for one hour, and only the person who started it can read or accept it. A person holds at most five previews; a new one drops the oldest. A tenant with `apiAuthoring: Disabled` gets `403` with the code `api_authoring_disabled` on every route that needs `skills:write`, except the three `GET /skill-drafts` routes.
+
+A preview, a source and a skill of `GET /marketplaces/{slug}/skills/{path...}` carry `githubWebUrl`, the web address their `repository` is below. It is `github.webBaseURL` of skills-service, so it is the GitHub Enterprise Server address where one is set.
 
 A stored source is also a marketplace of `GET /marketplaces`, `GET /marketplaces/skills` and the skill bundles, under its slug. Its `commit` there, and in a run, is a hash over its stored skills, not a Git commit.
 
@@ -28,7 +31,7 @@ A stored source is also a marketplace of `GET /marketplaces`, `GET /marketplaces
 {"address": "anthropics/claude-plugins-official", "catalog": "", "integration": ""}
 ```
 
-`address` is `owner/repo`, `owner/repo@ref`, or an `https://github.com/` link to a repository, branch, tag, commit or folder. `catalog` picks one of several catalogs. `integration` names the connected GitHub integration of a private repository.
+`address` is `owner/repo`, `owner/repo@ref`, or a link on the host of `github.webBaseURL`, such as `https://github.com/`, to a repository, branch, tag, commit or folder. `catalog` picks one of several catalogs. `integration` names the connected GitHub integration of a private repository.
 
 `201` with the preview:
 
@@ -38,6 +41,7 @@ A stored source is also a marketplace of `GET /marketplaces`, `GET /marketplaces
   "expiresAt": "2026-12-23T13:00:00Z",
   "kind": "marketplace",
   "update": false,
+  "githubWebUrl": "https://github.com",
   "source": {"slug": "claude-plugins-official", "name": "claude-plugins-official", "exists": false, "origin": "external",
     "repository": "anthropics/claude-plugins-official", "ref": "", "folder": "", "commit": "0123…", "integration": ""},
   "catalog": ".claude-plugin/marketplace.json",
@@ -77,6 +81,16 @@ A stored source is also a marketplace of `GET /marketplaces`, `GET /marketplaces
 
 `problem` is set on a skill that cannot be imported. `status` is `new`, `changed`, `unchanged` or `removed`. A change's `status` is `added`, `changed` or `removed`. `before` and `after` come only from this route.
 
+## Read a file of a preview
+
+`GET /skill-drafts/{id}/plugins/{name}/file?skill={path}&file={path}` returns the text of one file, to read before importing it. `skill` is the `path` of a skill of the plugin and `file` the `path` of one of its `files`.
+
+```json
+{"path": "run.sh", "content": "#!/bin/sh\n…"}
+```
+
+The content is the one stored with the preview, so it is that of the previewed commit or upload. Read the plugin first: an unread plugin lists no file. A plugin, skill or file that the preview does not list answers `404`, and a file over `bytesPerFile` answers `413`.
+
 ## Upload
 
 `POST /skill-uploads` takes `multipart/form-data`. Send one `.zip` or `.skill` file, or the files of a folder, one part each, with the path in the folder as the part's file name, for example with `formData.append("files", file, file.webkitRelativePath)`. The field name is not read. The answer is a preview with `kind: "upload"` and the source slug `uploads`.
@@ -100,7 +114,7 @@ A stored source is also a marketplace of `GET /marketplaces`, `GET /marketplaces
 }
 ```
 
-Every field is optional. `slug` and `name` apply to a new source. A plugin without `skills` is taken whole and becomes a bundle unless `bundle` is `false`. `bundle` at the top makes one bundle of every chosen skill. `follow` needs `origin: "internal"`.
+Every field is optional. `slug` and `name` apply to a new source. The slugs `bundles`, `drafts`, `sources` and `uploads` are reserved; a preview proposes a free slug such as `drafts-2` instead. A plugin without `skills` is taken whole and becomes a bundle unless `bundle` is `false`. `bundle` at the top makes one bundle of every chosen skill. `follow` needs `origin: "internal"`.
 
 ```json
 {
@@ -117,7 +131,7 @@ Every field is optional. `slug` and `name` apply to a new source. A plugin witho
 ```json
 {
   "slug": "acme-tools", "name": "Acme Tools", "kind": "marketplace", "origin": "external", "declared": false,
-  "repository": "acme/market", "commit": "0123…", "latestCommit": "4567…", "updateAvailable": true, "follow": false,
+  "githubWebUrl": "https://github.com", "repository": "acme/market", "commit": "0123…", "latestCommit": "4567…", "updateAvailable": true, "follow": false,
   "checkedAt": "2026-12-23T12:00:00Z", "checkError": "", "skillCount": 3, "version": 2,
   "createdBy": {"id": "…", "name": "Alice"}, "createdAt": "…", "updatedBy": {"id": "…", "name": "Alice"}, "updatedAt": "…",
   "plugins": [{"name": "docs", "description": "", "plugin": true, "whole": true, "repository": "acme/market",
@@ -139,7 +153,7 @@ A declared source has `declared: true`, `skillCount: null` and empty lists but `
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `invalid_request` | An address of another host, a refused archive, a choice the preview does not hold, an integration that cannot read the repository |
+| 400 | `invalid_request` | An address of a host other than the configured GitHub, a refused archive, a choice the preview does not hold, an integration that cannot read the repository |
 | 403 | `api_authoring_disabled` | The tenant is changed in files only |
 | 404 | `not_found` | No such source, preview, repository, reference or skill |
 | 409 | `conflict` | A taken slug, a stale `version` or preview, a declared source |

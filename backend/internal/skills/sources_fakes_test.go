@@ -3,6 +3,7 @@ package skills
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha1" // #nosec G505 -- names a fake commit.
@@ -28,6 +29,8 @@ type fakeRepos struct {
 	commits map[string]map[string]string
 	// private repositories are read with this token only.
 	private map[string]string
+	// web is the web address, github.com's when empty.
+	web string
 	// down makes every call fail, as GitHub that cannot be reached.
 	down   bool
 	tokens []string
@@ -55,7 +58,8 @@ func (f *fakeRepos) push(repo, branch string, files map[string]string) string {
 	return sha
 }
 
-func (f *fakeRepos) Host() string { return "github.com" }
+func (f *fakeRepos) Host() string   { return "github.com" }
+func (f *fakeRepos) WebURL() string { return cmp.Or(f.web, "https://github.com") }
 
 func (f *fakeRepos) access(token, repo string) error {
 	f.tokens = append(f.tokens, repo+" "+token)

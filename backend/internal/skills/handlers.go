@@ -59,6 +59,14 @@ type Controller struct {
 	service    skillReader
 	logger     logging.Logger
 	middleware mw.MiddlewareHandler
+	// githubWebURL is the web address the repositories of skills are below.
+	githubWebURL string
+}
+
+// WithGitHubWebURL sets the address a skill's answer gives for its repository.
+func (c *Controller) WithGitHubWebURL(url string) *Controller {
+	c.githubWebURL = url
+	return c
 }
 
 // NewController protects every route with authentication, delegation and the
@@ -226,6 +234,7 @@ func (c *Controller) handleGetSkill(w http.ResponseWriter, r *http.Request) {
 		respondError(w, r, c.logger, err)
 		return
 	}
+	skill.GitHubWebURL = c.githubWebURL
 	api.JSON(r.Context(), w, c.logger, http.StatusOK, skill)
 }
 

@@ -128,7 +128,11 @@ function facts(source: SkillSourceDetail): PageFact[] {
             label: 'Repository',
             icon: 'github' as const,
             value: (
-              <Anchor href={githubUrl(repository)} target="_blank" rel="noopener noreferrer">
+              <Anchor
+                href={githubUrl(source.githubWebUrl, repository)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 {source.folder ? `${repository}/${source.folder}` : repository}
               </Anchor>
             ),

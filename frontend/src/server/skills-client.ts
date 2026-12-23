@@ -229,6 +229,18 @@ export async function fetchSkillDraftPlugin(
   });
 }
 
+/** GET /skill-drafts/{id}/plugins/{name}/file: one file of a previewed skill. */
+export async function fetchSkillDraftFile(
+  accessToken: string,
+  id: string,
+  name: string,
+  skill: string,
+  file: string,
+): Promise<SkillFile> {
+  const query = new URLSearchParams({ skill, file });
+  return request<SkillFile>(`${draftPath(id)}/plugins/${segment(name)}/file?${query}`, accessToken);
+}
+
 /** POST /skill-drafts/{id}/accept */
 export async function acceptSkillDraft(
   accessToken: string,

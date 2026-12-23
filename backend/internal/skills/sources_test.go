@@ -426,3 +426,20 @@ func TestSources_AGonePluginRepositoryDoesNotBlockUpdates(t *testing.T) {
 		t.Errorf("files = %v", files)
 	}
 }
+
+// A repository whose name is a page of the console gets another slug, and no
+// request can give a source one.
+func TestSources_ReservedSlugs(t *testing.T) {
+	f := newSourceFixture(t)
+	for _, name := range []string{"bundles", "drafts", "sources"} {
+		f.repos.push("acme/"+name, "main", map[string]string{"skills/a/SKILL.md": importedMD("a", "x")})
+		d, err := f.sources.CreateDraft(t.Context(), "t1", alice, CreateDraftRequest{Address: "acme/" + name})
+		if err != nil || d.Source.Slug != name+"-2" {
+			t.Fatalf("%s: %+v %v", name, d.Source, err)
+		}
+		_, err = f.sources.Accept(t.Context(), "t1", alice, d.ID, AcceptRequest{Slug: name})
+		if !errors.Is(err, ErrInvalidSource) || !strings.Contains(err.Error(), "reserved") {
+			t.Errorf("accept as %q = %v", name, err)
+		}
+	}
+}

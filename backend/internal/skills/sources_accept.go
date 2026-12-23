@@ -246,7 +246,7 @@ func (s *SourceService) Accept(ctx context.Context, tenantID string, actor Actor
 	// The accept is committed, so a failed read must not answer as a failure.
 	if out.Source, err = s.Get(ctx, tenantID, slug); err != nil {
 		s.logger.Warn(ctx, "failed to read an accepted skill source", logging.Field{Key: "slug", Value: slug}, logging.Field{Key: "error", Value: err.Error()})
-		out.Source = SourceDetail{SourceSummary: SourceSummary{Slug: slug}, Plugins: []SourcePluginView{}, Skills: []SourceSkillView{}, Bundles: []SourceBundleView{}}
+		out.Source = SourceDetail{SourceSummary: s.linked(SourceSummary{Slug: slug}), Plugins: []SourcePluginView{}, Skills: []SourceSkillView{}, Bundles: []SourceBundleView{}}
 	}
 	return out, nil
 }
@@ -275,8 +275,11 @@ func (s *SourceService) base(ctx context.Context, tenantID string, actor Actor, 
 	default:
 		return state, false, nil
 	}
-	if !slugPattern.MatchString(slug) || (reservedSlug(slug) && data.Kind != kindUpload) {
-		return SourceState{}, false, fmt.Errorf("%w: slug must be a lowercase DNS label that is not reserved", ErrInvalidSource)
+	if !slugPattern.MatchString(slug) {
+		return SourceState{}, false, fmt.Errorf("%w: slug must be a lowercase DNS label", ErrInvalidSource)
+	}
+	if reservedSlug(slug) && data.Kind != kindUpload {
+		return SourceState{}, false, fmt.Errorf("%w: the slug %q is reserved by keelgate, choose another", ErrInvalidSource, slug)
 	}
 	name := data.Name
 	if req.Name != "" && data.Kind != kindUpload {

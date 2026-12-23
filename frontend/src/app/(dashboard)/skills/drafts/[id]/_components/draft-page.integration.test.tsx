@@ -221,3 +221,89 @@ describe('an expired preview', () => {
     );
   });
 });
+
+describe('the files of a preview', () => {
+  const TEXT =
+    '# PDF\n\n![logo](https://img.example.test/x.png) <img src="https://img.example.test/y.png">';
+  let asked: string[];
+
+  function serveFile(status = () => 200) {
+    asked = [];
+    server.use(
+      http.get('/api/skills/drafts/:id/plugins/:name/file', ({ request, params }) => {
+        const query = new URL(request.url).searchParams;
+        asked.push(`${params.name} ${query.get('skill')} ${query.get('file')}`);
+        return status() === 200
+          ? HttpResponse.json({ data: { path: query.get('file'), content: TEXT } })
+          : HttpResponse.json({ message: 'File not found.' }, { status: status() });
+      }),
+    );
+  }
+
+  it('opens a file of a new skill in place, as plain text', async () => {
+    serve(marketplaceDraft(), { docs: DOCS_READ });
+    serveFile();
+    const { container } = page();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Show docs' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Files of PDF' }));
+    expect(asked).toEqual([]);
+    const row = screen.getByRole('button', { name: /SKILL\.md/ });
+    await userEvent.click(row);
+
+    await waitFor(() => expect(container.querySelector('pre')?.textContent).toBe(TEXT));
+    expect(container.querySelector('img')).toBeNull();
+    expect(asked).toEqual([`docs ${PDF} SKILL.md`]);
+
+    await userEvent.click(row);
+    expect(container.querySelector('pre')).toBeNull();
+    await userEvent.click(row);
+    expect(container.querySelector('pre')).not.toBeNull();
+    expect(asked).toHaveLength(1);
+  });
+
+  it('says why a file cannot be read, and tries again', async () => {
+    let status = 404;
+    serve(marketplaceDraft(), { docs: DOCS_READ });
+    serveFile(() => status);
+    const { container } = page();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Show docs' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Files of PDF' }));
+    await userEvent.click(screen.getByRole('button', { name: /scripts\/fill\.py.*can be run/ }));
+    expect(await screen.findByText('File not found.')).toBeVisible();
+    status = 200;
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(container.querySelector('pre')).not.toBeNull());
+  });
+
+  it('reads the files of a new and of a changed skill of an update', async () => {
+    serve(updateDraft(), { docs: UPDATE_PLUGIN });
+    serveFile();
+    page({ source: 'acme-tools' });
+
+    // The new skill of an update is listed with its files open.
+    const slides = (await screen.findByText('Slides')).closest<HTMLElement>(
+      '[data-slot="skill-preview"]',
+    )!;
+    await userEvent.click(within(slides).getByRole('button', { name: /^SKILL\.md/ }));
+    expect(await within(slides).findByRole('figure')).toBeVisible();
+    const changed = screen
+      .getByText('All files', { selector: 'p' })
+      .closest<HTMLElement>('[data-slot="skill-preview"]')!;
+    await userEvent.click(within(changed).getByRole('button', { name: /^SKILL\.md/ }));
+    expect(await within(changed).findByRole('figure')).toBeVisible();
+    expect(asked).toEqual(['docs plugins/docs/skills/slides SKILL.md', `docs ${PDF} SKILL.md`]);
+  });
+
+  it('links to the GitHub the service reads', async () => {
+    serve(marketplaceDraft({ githubWebUrl: 'https://ghe.example.test' }));
+    page();
+
+    expect(await screen.findByRole('link', { name: /View on GitHub/ })).toHaveAttribute(
+      'href',
+      `https://ghe.example.test/acme/market/tree/${marketplaceDraft().source.commit}`,
+    );
+  });
+});

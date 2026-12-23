@@ -23,6 +23,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/gitblob"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/marketplace"
 	"github.com/evoelsewhere/keelgate/backend/internal/skills/source"
 )
 
@@ -133,6 +134,7 @@ func (s draftSkill) importable() bool { return s.Problem == "" && s.Status != st
 // repositories reads repositories. *github.PublicClient implements it.
 type repositories interface {
 	Host() string
+	WebURL() string
 	ListRefs(ctx context.Context, token, owner, repo string) (map[string]string, error)
 	GetArchive(ctx context.Context, token, owner, repo, sha string, read func(io.Reader) error) error
 }
@@ -330,7 +332,14 @@ func (s *SourceService) insertDraft(ctx context.Context, tenantID string, actor 
 	if err := s.store.InsertDraft(ctx, d, blobs); err != nil {
 		return DraftView{}, err
 	}
-	return draftView(d), nil
+	return s.draftView(d), nil
+}
+
+// draftView is the view of d with the address its repository links start at.
+func (s *SourceService) draftView(d draft) DraftView {
+	v := draftView(d)
+	v.GitHubWebURL = s.repos.WebURL()
+	return v
 }
 
 // catalogUnit is the unit of a catalog entry before it is read.
@@ -585,7 +594,7 @@ func (s *SourceService) GetDraft(ctx context.Context, tenantID string, actor Act
 	if err != nil {
 		return DraftView{}, err
 	}
-	return draftView(d), nil
+	return s.draftView(d), nil
 }
 
 // GetDraftPlugin returns a plugin of a preview, reading it on first use. The
@@ -622,6 +631,50 @@ func (s *SourceService) GetDraftPlugin(ctx context.Context, tenantID string, act
 	return s.pluginView(ctx, d, d.Data.Units[i])
 }
 
+// GetDraftFile returns the text of one file of a skill in a preview, from the
+// content stored with the draft. plugin, skill and file only look up what the
+// preview lists; the blob SHA comes from the draft.
+func (s *SourceService) GetDraftFile(ctx context.Context, tenantID string, actor Actor, id, plugin, skill, file string) (SkillFileContent, error) {
+	d, err := s.store.GetDraft(ctx, tenantID, actor.ID, id)
+	if err != nil {
+		return SkillFileContent{}, err
+	}
+	f, ok := d.Data.file(plugin, skill, file)
+	if !ok {
+		return SkillFileContent{}, ErrFileNotFound
+	}
+	if limit := s.limits.BytesPerFile; limit > 0 && f.Size > limit {
+		return SkillFileContent{}, fmt.Errorf("%w: the file is over bytesPerFile (%d)", source.ErrTooLarge, limit)
+	}
+	blobs, err := s.store.DraftBlobs(ctx, d.ID, []string{f.SHA})
+	if err != nil {
+		return SkillFileContent{}, err
+	}
+	data, ok := blobs[f.SHA]
+	if !ok {
+		return SkillFileContent{}, fmt.Errorf("the draft lists %s and does not hold it", f.SHA)
+	}
+	return SkillFileContent{Path: f.Path, Content: string(data)}, nil
+}
+
+// file returns the file a preview lists at these three names.
+func (d draftData) file(plugin, skill, file string) (manifestFile, bool) {
+	for _, u := range d.Units {
+		if u.Name != plugin {
+			continue
+		}
+		for _, k := range u.Skills {
+			if k.Path != skill {
+				continue
+			}
+			if i := slices.IndexFunc(k.Files, func(f manifestFile) bool { return f.Path == file }); i >= 0 {
+				return k.Files[i], true
+			}
+		}
+	}
+	return manifestFile{}, false
+}
+
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
 // slugOf makes a slug from a name.
@@ -636,7 +689,8 @@ func slugOf(name string) string {
 	return s
 }
 
-func reservedSlug(slug string) bool { return slug == ReservedMarketplaceSlug || slug == UploadsSlug }
+// reservedSlug reports whether a repository cannot be imported under slug.
+func reservedSlug(slug string) bool { return marketplace.ReservedSlug(slug) || slug == UploadsSlug }
 
 // target finds the source an import adds to, or a free slug for a new one.
 func (s *SourceService) target(ctx context.Context, tenantID string, data *draftData) error {

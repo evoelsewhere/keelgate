@@ -8,7 +8,7 @@ A skill is text that instructs an agent, and scripts the agent may run. keelgate
 
 1.  Open **Skills > Add skills**. The button shows when you hold `skills:write` and the tenant is not changed in files only.
 2.  Choose a well-known marketplace of Claude Code, Codex, Cursor or Copilot, or enter a repository: `owner/repo`, `owner/repo@ref` or a link to a folder. A repository with `SKILL.md` files and no marketplace works too.
-3.  The preview opens. Nothing is saved yet. Open a plugin to see its skills, files and scripts, the parts that are not imported (hooks, commands, agents, servers) and warnings. Choose whole plugins or single skills. **Read the files on GitHub** shows the text at the previewed commit.
+3.  The preview opens. Nothing is saved yet. Open a plugin to see its skills, files and scripts, the parts that are not imported (hooks, commands, agents, servers) and warnings. Choose whole plugins or single skills. Open **Files** of a skill and select a file to read its text, as it is, before you import it. **Read the files on GitHub** shows the repository at the previewed commit.
 4.  Select **Import**. Name the source, say whether your organization writes these skills, and decide about bundles. A plugin taken whole becomes a bundle unless you clear **Make a bundle of this plugin**.
 5.  The source's page names the bundles that were made. Assign a bundle on an agent's page, under **Skills**.
 

@@ -60,6 +60,8 @@ type SkillDetail struct {
 	Commit     string          `json:"commit"`
 	Content    string          `json:"content"`
 	Files      []SkillFileInfo `json:"files"`
+	// GitHubWebURL is the web address Repository is below.
+	GitHubWebURL string `json:"githubWebUrl"`
 }
 
 // SkillFileContent is the response of a skill request with ?file=.

@@ -43,7 +43,7 @@ spec:
         key: private-key.pem
 ```
 
-- `metadata.name`: the marketplace's slug in keelgate. The name `bundles` is reserved, and a marketplace with that name is not served.
+- `metadata.name`: the marketplace's slug in keelgate. The names `bundles`, `drafts` and `sources` are reserved for pages of the console. `keelgate apply` refuses them, and a marketplace with one is not served.
 - `origin`: whether the skills are your organisation's own (`internal`) or a third party's (`external`). The Skills page shows this as a badge on every skill.
 - `github.owner` and `github.repo`: the repository holding the skills. A tenant can register a repository once.
 - `github.ref`: the branch to track, or a commit SHA to pin. keelgate tracks the default branch when this is left out.

@@ -99,7 +99,7 @@ func newAPIFixture(t *testing.T, allow bool, ms ...*Marketplace) *apiFixture {
 	g := sampleRepo()
 	svc, _, _ := newTestService(t, g, ms...)
 	eval := &fakeEvaluator{allow: allow}
-	c := NewController(logger, svc, signer.verifier, eval, noBlocklist{})
+	c := NewController(logger, svc, signer.verifier, eval, noBlocklist{}).WithGitHubWebURL("https://ghe.example.test")
 	server := api.NewAPI(context.Background(), logger).Server(context.Background(), 0, "/", nil, c)
 	bearer := signer.sign(token.KeelgateClaims{TenantID: "example", PrincipalType: token.PrincipalTypeHuman})
 	return &apiFixture{t: t, handler: server.Handler, eval: eval, token: bearer, github: g}
@@ -162,7 +162,8 @@ func TestAPI_Contract(t *testing.T) {
 	var skill map[string]any
 	if code := f.get("/marketplaces/team-skills/skills/skills/pdf", &skill); code != http.StatusOK || skill["path"] != "skills/pdf" || skill["content"] == "" ||
 		skill["marketplace"] != "team-skills" || skill["title"] != "pdf" || skill["commit"] != testSHA || skill["ref"] != "" ||
-		skill["origin"] != "external" || skill["version"] != nil || !reflect.DeepEqual(skill["tags"], []any{}) || !reflect.DeepEqual(skill["tools"], []any{}) || skill["manualOnly"] != false {
+		skill["origin"] != "external" || skill["version"] != nil || !reflect.DeepEqual(skill["tags"], []any{}) || !reflect.DeepEqual(skill["tools"], []any{}) || skill["manualOnly"] != false ||
+		skill["githubWebUrl"] != "https://ghe.example.test" {
 		t.Errorf("GET skill = %d %+v", code, skill)
 	}
 	if files, _ := skill["files"].([]any); len(files) != 1 || !reflect.DeepEqual(files[0], map[string]any{"path": "forms.md", "size": float64(5)}) {

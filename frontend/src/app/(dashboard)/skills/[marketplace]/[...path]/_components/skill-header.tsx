@@ -21,7 +21,7 @@ export const refLabel = (ref: string) => ref || 'default branch';
 
 const encode = (value: string) => value.split('/').map(encodeURIComponent).join('/');
 
-export const repoUrl = (skill: Skill) => `https://github.com/${encode(skill.repository)}`;
+export const repoUrl = (skill: Skill) => `${skill.githubWebUrl}/${encode(skill.repository)}`;
 
 /** The skill folder on its host at the served commit, the same files this page shows. */
 export function folderUrl(skill: Skill): string {
