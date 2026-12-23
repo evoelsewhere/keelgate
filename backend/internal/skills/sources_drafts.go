@@ -230,7 +230,7 @@ type SourceService struct {
 	// runReads bounds the repositories read at once for runs, whose start must
 	// not wait for an import.
 	runReads *semaphore.Weighted
-	held        heldRepository
+	held     heldRepository
 }
 
 // NewSourceService returns a SourceService whose sources are held to limits

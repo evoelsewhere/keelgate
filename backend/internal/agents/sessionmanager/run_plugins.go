@@ -45,8 +45,8 @@ const (
 	maxRuleBytes = 32 << 10
 )
 
-// claudeTools are the tools a plugin agent may be limited to. A list with
-// another name is of another tool or version, and is dropped as a whole.
+// claudeTools are the tools a plugin agent may be limited to. Another name is
+// of another tool or version, and is left out.
 var claudeTools = []string{
 	"Agent", "AskUserQuestion", "Bash", "BashOutput", "Edit", "EnterPlanMode", "ExitPlanMode", "Glob", "Grep",
 	"KillBash", "KillShell", "LS", "LSP", "ListMcpResourcesTool", "Monitor", "MultiEdit", "NotebookEdit",
@@ -762,23 +762,32 @@ func (r *runPlugins) manifest(rp *runPlugin) ([]byte, error) {
 	return data, nil
 }
 
-// claudeAgent keeps of an agent's frontmatter its name, description and, when
-// they are all Claude Code's, its tools. It never keeps a model, a permission
-// mode, hooks or MCP servers.
+// claudeAgent keeps of an agent's frontmatter its name, description and the
+// tools of Claude Code it is limited to or kept from. It never keeps a model, a
+// permission mode, hooks or MCP servers.
 func (r *runPlugins) claudeAgent(c skillsclient.Component, text string) string {
-	_, body := splitFrontmatter(text)
+	block, body := splitFrontmatter(text)
 	front := map[string]any{"name": smclient.PluginFolder(c.Name), "description": partDescription(c)}
-	if a := c.Agent; a != nil && a.Format == agentFormatClaude && len(a.Tools) > 0 &&
-		!slices.ContainsFunc(a.Tools, func(t string) bool { return !knownTool(t) }) {
-		front["tools"] = strings.Join(a.Tools, ", ")
+	if a := c.Agent; a != nil && a.Format == agentFormatClaude {
+		if tools := knownTools(a.Tools); len(tools) > 0 {
+			front["tools"] = strings.Join(tools, ", ")
+		}
+		if tools := knownTools(frontmatterList(block, "disallowedTools")); len(tools) > 0 {
+			front["disallowedTools"] = strings.Join(tools, ", ")
+		}
 	}
 	return withFrontmatter(front, body)
 }
 
 const agentFormatClaude = "claude"
 
-func knownTool(name string) bool {
-	return slices.Contains(claudeTools, name) || strings.HasPrefix(name, "mcp__")
+// knownTools are the tools of the list that Claude Code has, with what a rule
+// such as Bash(git *) says in brackets.
+func knownTools(list []string) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(tool string) bool {
+		name, _, _ := strings.Cut(tool, "(")
+		return !slices.Contains(claudeTools, name) && !strings.HasPrefix(name, "mcp__")
+	})
 }
 
 func partDescription(c skillsclient.Component) string {

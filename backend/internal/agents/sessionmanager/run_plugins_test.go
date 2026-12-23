@@ -3,6 +3,7 @@ package sessionmanager
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"maps"
 	"os"
@@ -572,6 +573,41 @@ func TestWritePlugins_CommandFiles(t *testing.T) {
 		if got := readFile(t, filepath.Join(runfs.ConfigDir(workDir), "opencode/command/tools/plain.md")); !strings.HasSuffix(got, "PLAIN\n") {
 			t.Errorf("OpenCode command = %q", got)
 		}
+	}
+}
+
+// An agent keeps the limits its author gave it: dropping them would give a
+// reviewer that may only read every tool.
+func TestClaudeAgent_ToolLimits(t *testing.T) {
+	r := &runPlugins{harness: harnesses.ClaudeCode}
+	for _, c := range []struct {
+		tools []string
+		front string
+		want  string
+	}{
+		{[]string{"Read", "Bash(git log:*)", "Frobnicate"}, "", `tools: "Read, Bash(git log:*)"`},
+		{nil, "disallowedTools: Write, Edit, Nope\n", `disallowedTools: "Write, Edit"`},
+		{nil, "disallowedTools: [Bash]\nmodel: opus\n", `disallowedTools: "Bash"`},
+	} {
+		got := r.claudeAgent(skillsclient.Component{Name: "a", Agent: &skillsclient.AgentPart{Format: "claude", Tools: c.tools}}, "---\nname: a\n"+c.front+"---\nbody\n")
+		if !strings.Contains(got, c.want+"\n") || strings.Contains(got, "opus") {
+			t.Errorf("%v %q = %s, want %s", c.tools, c.front, got, c.want)
+		}
+	}
+}
+
+// A file at the path of a folder cannot be written, so what holds one is
+// refused before the run starts and not at each attempt.
+func TestCheck_FileThatIsAFolder(t *testing.T) {
+	files := []SkillFile{{Path: "a", SHA: strings.Repeat("0", 40)}, {Path: "a/b", SHA: strings.Repeat("0", 40)}}
+	if err := (SessionPlugin{Name: "p", Files: files}).Check(); !errors.Is(err, smclient.ErrSkillPath) {
+		t.Errorf("plugin = %v", err)
+	}
+	if err := (SessionSkill{Name: "s", Files: files}).Check(); !errors.Is(err, smclient.ErrSkillPath) {
+		t.Errorf("skill = %v", err)
+	}
+	if err := (SessionPlugin{Name: "p", Files: files[1:]}).Check(); err != nil {
+		t.Errorf("a file in a folder = %v", err)
 	}
 }
 

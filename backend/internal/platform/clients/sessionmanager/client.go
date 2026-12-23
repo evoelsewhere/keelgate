@@ -217,7 +217,7 @@ func (s SessionSkill) Check() error {
 			return fmt.Errorf("%w: file %q is outside the skill folder or names no blob", ErrSkillPath, f.Path)
 		}
 	}
-	return nil
+	return checkFolders(s.Files)
 }
 
 // RunGuardrails carries the install's sandbox settings and the agent type's

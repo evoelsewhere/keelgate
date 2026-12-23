@@ -46,6 +46,23 @@ func (p SessionPlugin) Check() error {
 			return fmt.Errorf("%w: file %q is outside the plugin's folder or names no blob", ErrSkillPath, f.Path)
 		}
 	}
+	return checkFolders(p.Files)
+}
+
+// checkFolders refuses a file at the path of another one's folder, which cannot
+// be written and would fail every start of the run.
+func checkFolders(files []SkillFile) error {
+	held := make(map[string]bool, len(files))
+	for _, f := range files {
+		held[path.Clean(f.Path)] = true
+	}
+	for _, f := range files {
+		for dir := path.Dir(path.Clean(f.Path)); dir != "."; dir = path.Dir(dir) {
+			if held[dir] {
+				return fmt.Errorf("%w: %q is a file and a folder", ErrSkillPath, dir)
+			}
+		}
+	}
 	return nil
 }
 

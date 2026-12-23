@@ -83,6 +83,29 @@ func cleanFrontmatter(text string, set map[string]any) string {
 	return withFrontmatter(values, body)
 }
 
+// frontmatterList is the value of key as a list, which is written as one or as
+// names with commas between them.
+func frontmatterList(front, key string) []string {
+	var values map[string]any
+	if yaml.Unmarshal([]byte(front), &values) != nil {
+		return nil
+	}
+	var out []string
+	switch v := values[key].(type) {
+	case string:
+		for item := range strings.SplitSeq(v, ",") {
+			out = append(out, strings.TrimSpace(item))
+		}
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
 // frontmatterLine is the value of a plain `key: value` line.
 func frontmatterLine(front, key string) string {
 	for line := range strings.SplitSeq(front, "\n") {
