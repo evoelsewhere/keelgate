@@ -193,7 +193,7 @@ func setupKey(run Run, at AgentType, spec SandboxSpec) string {
 	if at.IsDelegated() {
 		delegator = run.CreatedBy
 	}
-	// Marshalling these types cannot fail.
+	// Marshaling these types cannot fail.
 	data, _ := json.Marshal([]any{
 		run.TenantID, at.ID, spec.EnvironmentID, spec.SetupScript, spec.Image, chosen, spec.Variables,
 		spec.Access, at.Connectors, at.Connectivity, at.MCPTools, delegator,
@@ -212,46 +212,13 @@ func (s *RunService) provisionPrepared(ctx context.Context, run Run, at AgentTyp
 	key := setupKey(run, at, spec)
 	spec.Setup = &SandboxSetup{Key: key}
 
-	current, found, err := s.runtime.LookupSandbox(ctx, run.ID, run.TenantID)
-	if err != nil {
-		// A sandbox that cannot be used is replaced by the provision.
-		found = false
+	sandbox, done, err := s.startInCurrent(ctx, run, at, spec)
+	if err != nil || done {
+		return sandbox, err
 	}
-	if found {
-		record, err := p.store.RunSetup(ctx, run.ID)
-		if err != nil {
-			return Sandbox{}, fmt.Errorf("read the run's setup: %w", err)
-		}
-		done := record.ContainerID == current.ID && !record.Running
-		if current.SetupKey == "" || done {
-			sandbox, err := s.runtime.ProvisionSandbox(ctx, run, at.Slug, spec)
-			if err == nil && done && record.ContainerID == sandbox.ID {
-				addNote(&sandbox, record.Note)
-			}
-			return sandbox, err
-		}
-		// The script was cut short in this sandbox, or never ran in it.
-		if _, err = s.runtime.DeleteSandbox(ctx, run.ID, run.TenantID); err != nil {
-			return Sandbox{}, fmt.Errorf("delete the unprepared sandbox: %w", err)
-		}
-	}
-
-	result, ok, err := p.store.SetupResult(ctx, run.TenantID, key)
-	if err != nil {
-		return Sandbox{}, fmt.Errorf("read the setup result: %w", err)
-	}
-	if ok && result.usable(p.now()) {
-		sandbox, restored, err := s.startFromResult(ctx, run, at, spec, result)
-		if err != nil || restored {
-			return sandbox, err
-		}
-		// The volume is gone, so the script runs again, in a new sandbox.
-		if _, err = s.runtime.DeleteSandbox(ctx, run.ID, run.TenantID); err != nil {
-			return Sandbox{}, fmt.Errorf("delete the unprepared sandbox: %w", err)
-		}
-		if err = p.store.DeleteSetup(ctx, run.TenantID, key); err != nil {
-			return Sandbox{}, fmt.Errorf("forget the setup result: %w", err)
-		}
+	sandbox, done, err = s.startFromStored(ctx, run, at, spec)
+	if err != nil || done {
+		return sandbox, err
 	}
 
 	// One run at a time runs the script of a key. The others wait and start from its result. When it failed they go
@@ -263,20 +230,79 @@ func (s *RunService) provisionPrepared(ctx context.Context, run Run, at AgentTyp
 	}
 	defer release()
 	if waited {
-		result, ok, err = p.store.SetupResult(ctx, run.TenantID, key)
-		switch {
-		case err != nil:
-			return Sandbox{}, fmt.Errorf("read the setup result: %w", err)
-		case ok && result.usable(p.now()):
-			sandbox, restored, err := s.startFromResult(ctx, run, at, spec, result)
-			if err != nil || restored {
-				return sandbox, err
-			}
-		case ok && result.Status == SetupFailed && !result.RanAt.Before(waitFrom.Add(-setupTimeout)):
-			return s.startWithout(ctx, run, at, spec, result)
+		sandbox, done, err = s.startAfterAnother(ctx, run, at, spec, waitFrom)
+		if err != nil || done {
+			return sandbox, err
 		}
 	}
 	return s.runScript(ctx, run, at, spec)
+}
+
+// startInCurrent keeps the run's live sandbox when it was prepared or has nothing to prepare, and reports whether it
+// did. One whose script was cut short, or never ran, is deleted.
+func (s *RunService) startInCurrent(ctx context.Context, run Run, at AgentType, spec SandboxSpec) (Sandbox, bool, error) {
+	current, found, err := s.runtime.LookupSandbox(ctx, run.ID, run.TenantID)
+	// A sandbox that cannot be used is replaced by the provision.
+	if err != nil || !found {
+		return Sandbox{}, false, nil
+	}
+	record, err := s.setups.store.RunSetup(ctx, run.ID)
+	if err != nil {
+		return Sandbox{}, false, fmt.Errorf("read the run's setup: %w", err)
+	}
+	done := record.ContainerID == current.ID && !record.Running
+	if current.SetupKey == "" || done {
+		sandbox, provisionErr := s.runtime.ProvisionSandbox(ctx, run, at.Slug, spec)
+		if provisionErr == nil && done && record.ContainerID == sandbox.ID {
+			addNote(&sandbox, record.Note)
+		}
+		return sandbox, true, provisionErr
+	}
+	if _, err = s.runtime.DeleteSandbox(ctx, run.ID, run.TenantID); err != nil {
+		return Sandbox{}, false, fmt.Errorf("delete the unprepared sandbox: %w", err)
+	}
+	return Sandbox{}, false, nil
+}
+
+// startFromStored starts from the kept result of the key when there is a usable one, and reports whether it did.
+func (s *RunService) startFromStored(ctx context.Context, run Run, at AgentType, spec SandboxSpec) (Sandbox, bool, error) {
+	p := s.setups
+	result, ok, err := p.store.SetupResult(ctx, run.TenantID, spec.Setup.Key)
+	if err != nil {
+		return Sandbox{}, false, fmt.Errorf("read the setup result: %w", err)
+	}
+	if !ok || !result.usable(p.now()) {
+		return Sandbox{}, false, nil
+	}
+	sandbox, restored, err := s.startFromResult(ctx, run, at, spec, result)
+	if err != nil || restored {
+		return sandbox, true, err
+	}
+	// The volume is gone, so the script runs again, in a new sandbox.
+	if _, err = s.runtime.DeleteSandbox(ctx, run.ID, run.TenantID); err != nil {
+		return Sandbox{}, false, fmt.Errorf("delete the unprepared sandbox: %w", err)
+	}
+	if err = p.store.DeleteSetup(ctx, run.TenantID, spec.Setup.Key); err != nil {
+		return Sandbox{}, false, fmt.Errorf("forget the setup result: %w", err)
+	}
+	return Sandbox{}, false, nil
+}
+
+// startAfterAnother uses what the run that was waited for left: its result, or its failure, and reports whether it did.
+func (s *RunService) startAfterAnother(ctx context.Context, run Run, at AgentType, spec SandboxSpec, waitFrom time.Time) (Sandbox, bool, error) {
+	p := s.setups
+	result, ok, err := p.store.SetupResult(ctx, run.TenantID, spec.Setup.Key)
+	switch {
+	case err != nil:
+		return Sandbox{}, false, fmt.Errorf("read the setup result: %w", err)
+	case ok && result.usable(p.now()):
+		sandbox, restored, err := s.startFromResult(ctx, run, at, spec, result)
+		return sandbox, err != nil || restored, err
+	case ok && result.Status == SetupFailed && !result.RanAt.Before(waitFrom.Add(-setupTimeout)):
+		sandbox, err := s.startWithout(ctx, run, at, spec, result)
+		return sandbox, true, err
+	}
+	return Sandbox{}, false, nil
 }
 
 // startFromResult provisions a sandbox whose home folder starts as the kept one, and reports whether it did.
@@ -332,48 +358,14 @@ func (s *RunService) runScript(ctx context.Context, run Run, at AgentType, spec 
 		return Sandbox{}, fmt.Errorf("record the setup: %w", err)
 	}
 
-	s.awaitSetupEgress(ctx, at, sandbox)
-	scriptCtx, cancel := context.WithTimeout(ctx, p.timeout)
-	started := p.now()
-	code, output, execErr := p.exec.Run(scriptCtx, sandbox.Endpoint, sandbox.ExecToken, "cd \"$HOME\" || exit 97\n"+spec.SetupScript)
-	timedOut := errors.Is(scriptCtx.Err(), context.DeadlineExceeded)
-	cancel()
-	result.Duration, result.ExitCode, result.Output = p.now().Sub(started), code, output
-	switch {
-	case timedOut:
-		result.Status, result.ExitCode = SetupFailed, -1
-	case execErr != nil:
-		s.logger.Warn(ctx, "running a setup script failed", runFields(run, execErr)...)
-		result.Status, result.ExitCode = SetupFailed, -1
-		result.Output = strings.TrimSpace(output + "\nThe sandbox stopped answering while the script ran.")
-	case code != 0:
-		result.Status = SetupFailed
-	default:
-		result.Status = SetupReady
-	}
+	s.executeScript(ctx, run, at, sandbox, spec, &result)
 
 	// A run that ended while the script ran has no use for a sandbox.
-	if now, err := s.repo.GetRun(ctx, run.ID); err != nil || now.State.Terminal() || now.DeletedAt != nil {
-		if _, err := s.runtime.DeleteSandbox(ctx, run.ID, run.TenantID); err != nil {
-			s.logger.Warn(ctx, "Sandbox container deletion failed", runFields(run, err)...)
-		}
-		result.Status, result.Output = SetupUnsaved, "The run ended while the script ran."
-		if _, err := p.store.FinishSetup(ctx, result); err != nil {
-			s.logger.Warn(ctx, "recording a setup failed", runFields(run, err)...)
-		}
+	if s.runEnded(ctx, run) {
+		s.dropEndedSetup(ctx, run, result)
 		return Sandbox{}, fmt.Errorf("%w: the run ended", ErrNotFound)
 	}
-
-	if result.Status == SetupReady {
-		limit := int64(setupMaxSize)
-		if disk, err := quantity.Parse(spec.Size.Disk); err == nil {
-			limit = min(limit, disk)
-		}
-		if result.Size, err = p.runtime.SaveSetup(ctx, run.ID, run.TenantID, result.Key, limit); err != nil {
-			s.logger.Warn(ctx, "keeping a prepared home folder failed", runFields(run, err)...)
-			result.Status, result.Output = SetupUnsaved, "The home folder could not be kept: "+err.Error()
-		}
-	}
+	s.keepHome(ctx, run, spec, &result)
 	kept, err := p.store.FinishSetup(ctx, result)
 	if err != nil {
 		return Sandbox{}, fmt.Errorf("record the setup: %w", err)
@@ -402,6 +394,64 @@ func (s *RunService) runScript(ctx context.Context, run Run, at AgentType, spec 
 	s.recordSetup(ctx, run.ID, spec, string(result.Status), result)
 	addNote(&sandbox, record.Note)
 	return sandbox, nil
+}
+
+// executeScript runs the script in the sandbox and writes how it went into result.
+func (s *RunService) executeScript(ctx context.Context, run Run, at AgentType, sandbox Sandbox, spec SandboxSpec, result *SetupResult) {
+	p := s.setups
+	s.awaitSetupEgress(ctx, at, sandbox)
+	scriptCtx, cancel := context.WithTimeout(ctx, p.timeout)
+	started := p.now()
+	code, output, execErr := p.exec.Run(scriptCtx, sandbox.Endpoint, sandbox.ExecToken, "cd \"$HOME\" || exit 97\n"+spec.SetupScript)
+	timedOut := errors.Is(scriptCtx.Err(), context.DeadlineExceeded)
+	cancel()
+	result.Duration, result.ExitCode, result.Output = p.now().Sub(started), code, output
+	switch {
+	case timedOut:
+		result.Status, result.ExitCode = SetupFailed, -1
+	case execErr != nil:
+		s.logger.Warn(ctx, "running a setup script failed", runFields(run, execErr)...)
+		result.Status, result.ExitCode = SetupFailed, -1
+		result.Output = strings.TrimSpace(output + "\nThe sandbox stopped answering while the script ran.")
+	case code != 0:
+		result.Status = SetupFailed
+	default:
+		result.Status = SetupReady
+	}
+}
+
+// runEnded reports a run that needs no sandbox any more, or cannot be read.
+func (s *RunService) runEnded(ctx context.Context, run Run) bool {
+	now, err := s.repo.GetRun(ctx, run.ID)
+	return err != nil || now.State.Terminal() || now.DeletedAt != nil
+}
+
+// dropEndedSetup removes the sandbox of a run that ended and records that nothing was kept.
+func (s *RunService) dropEndedSetup(ctx context.Context, run Run, result SetupResult) {
+	if _, err := s.runtime.DeleteSandbox(ctx, run.ID, run.TenantID); err != nil {
+		s.logger.Warn(ctx, "Sandbox container deletion failed", runFields(run, err)...)
+	}
+	result.Status, result.Output = SetupUnsaved, "The run ended while the script ran."
+	if _, err := s.setups.store.FinishSetup(ctx, result); err != nil {
+		s.logger.Warn(ctx, "recording a setup failed", runFields(run, err)...)
+	}
+}
+
+// keepHome keeps the home folder of a script that ended well.
+func (s *RunService) keepHome(ctx context.Context, run Run, spec SandboxSpec, result *SetupResult) {
+	if result.Status != SetupReady {
+		return
+	}
+	limit := int64(setupMaxSize)
+	if disk, err := quantity.Parse(spec.Size.Disk); err == nil {
+		limit = min(limit, disk)
+	}
+	size, err := s.setups.runtime.SaveSetup(ctx, run.ID, run.TenantID, result.Key, limit)
+	result.Size = size
+	if err != nil {
+		s.logger.Warn(ctx, "keeping a prepared home folder failed", runFields(run, err)...)
+		result.Status, result.Output = SetupUnsaved, "The home folder could not be kept: "+err.Error()
+	}
 }
 
 // awaitSetupEgress waits until the proxy attributes the new sandbox, so that the script's first call out does not

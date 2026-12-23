@@ -40,6 +40,40 @@ func (c *capped) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// archiveRead keeps the wanted files of an archive as its entries go by.
+type archiveRead struct {
+	folder      string
+	root, below map[string][]byte
+	// found reports that the folder is in the archive, and held the bytes kept so far.
+	found bool
+	held  int
+}
+
+// entry keeps the content of a wanted regular file.
+func (a *archiveRead) entry(h *tar.Header, content io.Reader) error {
+	_, name, _ := strings.Cut(h.Name, "/")
+	if name == "" || path.Clean(name) != strings.TrimSuffix(name, "/") {
+		return nil
+	}
+	into := a.root
+	if a.folder != "" {
+		if rest, ok := strings.CutPrefix(name, a.folder+"/"); ok {
+			a.found, into, name = true, a.below, rest
+		}
+	}
+	if h.Typeflag != tar.TypeReg || !Wanted(name) || len(into) >= 4*MaxFiles || a.held > 4*MaxTotalBytes {
+		return nil
+	}
+	// One byte over the bound tells that the file is too large.
+	data, err := io.ReadAll(io.LimitReader(content, MaxFileBytes+1))
+	if err != nil {
+		return fmt.Errorf("read archive: %w", err)
+	}
+	a.held += len(data)
+	into[name] = data
+	return nil
+}
+
 // ReadArchive reads the gzip archive of a commit, whose entries sit below one top folder, and returns the files that
 // are wanted of the root and of folder. A file of folder takes the place of the one of the same name of the root.
 // Only the content of a regular file is read: a link is skipped. Nothing is written anywhere.
@@ -49,9 +83,8 @@ func ReadArchive(r io.Reader, folder string, limits ArchiveLimits) ([]File, erro
 		return nil, fmt.Errorf("read archive: %w", err)
 	}
 	tr := tar.NewReader(&capped{r: zr, left: limits.Unpacked})
-	root, below := map[string][]byte{}, map[string][]byte{}
-	found, entries, held := folder == "", 0, 0
-	for {
+	read := archiveRead{folder: folder, root: map[string][]byte{}, below: map[string][]byte{}, found: folder == ""}
+	for entries := 1; ; entries++ {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -59,37 +92,21 @@ func ReadArchive(r io.Reader, folder string, limits ArchiveLimits) ([]File, erro
 		if err != nil {
 			return nil, fmt.Errorf("read archive: %w", err)
 		}
-		if entries++; entries > limits.Entries {
+		if entries > limits.Entries {
 			return nil, ErrTooLarge
 		}
-		_, name, _ := strings.Cut(h.Name, "/")
-		if name == "" || path.Clean(name) != strings.TrimSuffix(name, "/") {
-			continue
+		if err := read.entry(h, tr); err != nil {
+			return nil, err
 		}
-		into := root
-		if folder != "" {
-			if rest, ok := strings.CutPrefix(name, folder+"/"); ok {
-				found, into, name = true, below, rest
-			}
-		}
-		if h.Typeflag != tar.TypeReg || !Wanted(name) || len(into) >= 4*MaxFiles || held > 4*MaxTotalBytes {
-			continue
-		}
-		// One byte over the bound tells that the file is too large.
-		data, err := io.ReadAll(io.LimitReader(tr, MaxFileBytes+1))
-		if err != nil {
-			return nil, fmt.Errorf("read archive: %w", err)
-		}
-		held += len(data)
-		into[name] = data
 	}
+	root, below, found := read.root, read.below, read.found
 	if !found {
 		return nil, ErrNoFolder
 	}
 	if folder != "" {
 		// A folder is looked at with what the root says, and its own files first. The other packages of the root are
 		// not its own.
-		maps.DeleteFunc(root, func(name string, _ []byte) bool { return path.Base(name) == "package.json" && name != "package.json" })
+		maps.DeleteFunc(root, func(name string, _ []byte) bool { return path.Base(name) == packageFile && name != packageFile })
 		maps.Copy(root, below)
 	}
 	out := make([]File, 0, len(root))

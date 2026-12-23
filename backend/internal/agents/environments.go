@@ -82,7 +82,7 @@ type Environment struct {
 	Software    []software.Selection `json:"software"`
 	Variables   []software.Variable  `json:"variables"`
 	SetupScript string               `json:"setup_script"`
-	// Fit, SoftwareMemory, AgentGuide and OutdatedSoftware are read from the catalogue and the server, not stored.
+	// Fit, SoftwareMemory, AgentGuide and OutdatedSoftware are read from the catalog and the server, not stored.
 	// SoftwareMemory is the memory of the services in bytes, and AgentGuide what an agent is told about the software.
 	Fit              *Fit               `json:"fit,omitempty"`
 	SoftwareMemory   int64              `json:"software_memory_bytes"`
@@ -222,11 +222,11 @@ type EnvironmentServiceConfig struct {
 	CurrentSizes func() EnvironmentSizes
 	// Server returns what the server can give, which decides the largest size. Nil knows nothing of it.
 	Server func() ServerFigures
-	// Catalog is the software an environment may name. Nil is the catalogue of this release.
+	// Catalog is the software an environment may name. Nil is the catalog of this release.
 	Catalog *software.Catalog
-	// SoftwarePolicy returns what the administrator decided about the catalogue. Nil turns nothing off.
+	// SoftwarePolicy returns what the administrator decided about the catalog. Nil turns nothing off.
 	SoftwarePolicy func() SoftwarePolicy
-	// TeamServices adds the services of a tenant to the catalogue. Nil has none.
+	// TeamServices adds the services of a tenant to the catalog. Nil has none.
 	TeamServices teamCatalog
 }
 

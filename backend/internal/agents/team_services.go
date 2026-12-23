@@ -26,7 +26,7 @@ import (
 )
 
 // The services of a team's own (docs/adr/2026-12-23-environment-software-and-sizes.md, D10). They are checked against
-// their registry and pinned as the sandbox images of the console are, and join the catalogue as custom/<name>, so that
+// their registry and pinned as the sandbox images of the console are, and join the catalog as custom/<name>, so that
 // the runtime sees one kind of service.
 
 const (
@@ -109,7 +109,7 @@ func imageRepository(ref string) string {
 	return ref
 }
 
-// entry is the service as an entry of the catalogue.
+// entry is the service as an entry of the catalog.
 func (r TeamServiceRecord) entry() software.Entry {
 	tag, _, _ := strings.Cut(r.Spec.Image, "@")
 	s := r.Spec
@@ -138,7 +138,7 @@ type teamServiceStore interface {
 	SetServiceDownload(ctx context.Context, tenantID, name, digest, problem string) error
 }
 
-// TeamServices adds, changes, checks and deletes the services of a team, and puts them into the catalogue. registry
+// TeamServices adds, changes, checks and deletes the services of a team, and puts them into the catalog. registry
 // reads their registries through a transport that admits only the addresses the console may reach.
 type TeamServices struct {
 	store    teamServiceStore
@@ -156,7 +156,7 @@ func NewTeamServices(store teamServiceStore, registry sandboximages.Registry, pu
 	return &TeamServices{store: store, registry: registry, puller: puller, box: box, tenants: tenants, logger: logger}
 }
 
-// Catalog is base with the tenant's services added. A stored service the catalogue no longer accepts is left out, so
+// Catalog is base with the tenant's services added. A stored service the catalog no longer accepts is left out, so
 // that it cannot take the other services with it.
 func (s *TeamServices) Catalog(ctx context.Context, tenantID string, base software.Catalog) (software.Catalog, error) {
 	recs, err := s.store.ListTeamServices(ctx, tenantID)
@@ -166,7 +166,7 @@ func (s *TeamServices) Catalog(ctx context.Context, tenantID string, base softwa
 	for _, r := range recs {
 		extended, err := base.Extend(r.entry())
 		if err != nil {
-			s.logger.Warn(ctx, "a service of the team is left out of the catalogue",
+			s.logger.Warn(ctx, "a service of the team is left out of the catalog",
 				logging.Field{Key: "service", Value: r.Name}, logging.Field{Key: "error", Value: err.Error()})
 			continue
 		}
@@ -233,7 +233,7 @@ func (req TeamServiceRequest) spec(base TeamServiceSpec) TeamServiceSpec {
 	return base
 }
 
-// checkServiceReference refuses a reference that moves without anybody seeing it: a catalogue entry names a version.
+// checkServiceReference refuses a reference that moves without anybody seeing it: a catalog entry names a version.
 func checkServiceReference(ref string) (string, error) {
 	host, err := checkReference(ref)
 	if err != nil {
@@ -249,7 +249,7 @@ func checkServiceReference(ref string) (string, error) {
 	return host, nil
 }
 
-// checkServiceSpec holds a service to the rules of a catalogue entry, each refusal naming its field.
+// checkServiceSpec holds a service to the rules of a catalog entry, each refusal naming its field.
 func checkServiceSpec(spec TeamServiceSpec) error {
 	switch {
 	case spec.Description == "" || len(spec.Description) > maxImageDescription:
@@ -265,6 +265,11 @@ func checkServiceSpec(spec TeamServiceSpec) error {
 	case spec.StartSeconds < 1 || spec.StartSeconds > maxStartSeconds:
 		return invalidField("start_seconds", "give a start time of 1 to 600 seconds")
 	}
+	return checkServiceContainer(spec)
+}
+
+// checkServiceContainer holds what the container of a service is given to the rules.
+func checkServiceContainer(spec TeamServiceSpec) error {
 	if m, err := quantity.Parse(spec.Memory); err != nil || m < minServiceMemory || m > maxServiceMemory {
 		return invalidField("memory", "give a memory limit from 16Mi to 64Gi, such as 512Mi")
 	}
@@ -467,15 +472,8 @@ func (s *TeamServices) Create(ctx context.Context, tenantID, principalID string,
 	if err != nil {
 		return none, err
 	}
-	held, err := s.store.ListTeamServices(ctx, tenantID)
-	if err != nil {
+	if err = s.roomFor(ctx, tenantID, req.Name); err != nil {
 		return none, err
-	}
-	if len(held) >= maxTeamServices {
-		return none, invalidField("name", "an organization has at most 50 services of its own")
-	}
-	if slices.ContainsFunc(held, func(r TeamServiceRecord) bool { return r.Name == req.Name }) {
-		return none, serviceTaken()
 	}
 	cfg, err := s.resolve(ctx, spec.Image, host, l)
 	if err != nil {
@@ -485,7 +483,7 @@ func (s *TeamServices) Create(ctx context.Context, tenantID, principalID string,
 		TenantID: tenantID, Name: req.Name, Spec: spec, Digest: cfg.Digest, Version: 1,
 		CreatedBy: principalID, UpdatedBy: principalID, RegistryHost: host,
 	}
-	// The catalogue has the last word, so that what is stored can always be resolved.
+	// The catalog has the last word, so that what is stored can always be resolved.
 	if _, err = software.Default().Extend(rec.entry()); err != nil {
 		return none, invalidField("name", err.Error())
 	}
@@ -501,6 +499,21 @@ func (s *TeamServices) Create(ctx context.Context, tenantID, principalID string,
 		s.download(ctx, rec, l)
 	}
 	return rec, nil
+}
+
+// roomFor refuses a name the tenant holds, and a service over the number it may have.
+func (s *TeamServices) roomFor(ctx context.Context, tenantID, serviceName string) error {
+	held, err := s.store.ListTeamServices(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if len(held) >= maxTeamServices {
+		return invalidField("name", "an organization has at most 50 services of its own")
+	}
+	if slices.ContainsFunc(held, func(r TeamServiceRecord) bool { return r.Name == serviceName }) {
+		return serviceTaken()
+	}
+	return nil
 }
 
 func serviceTaken() error {
@@ -544,28 +557,15 @@ func (s *TeamServices) Update(ctx context.Context, tenantID, principalID, servic
 	if err != nil {
 		return none, err
 	}
-	// A stored credential is only ever sent to the registry it was entered for.
-	if !given && rec.RegistryHost != before.RegistryHost && before.SealedCredentials != "" {
-		return none, unprocessable(errCodeCredentialRequired, "Enter the credentials for the new registry.", map[string]any{"field": "password"})
-	}
-	rotated := given && (l.set() || before.SealedCredentials != "")
-	if given {
-		if rec.SealedCredentials, err = s.seal(tenantID, serviceName, rec.RegistryHost, l); err != nil {
-			return none, err
-		}
+	rotated, err := s.changeLogin(&rec, before, l, given)
+	if err != nil {
+		return none, err
 	}
 	reread := rec.Spec.Image != before.Spec.Image || rotated
 	if reread {
-		if !given {
-			if l, err = s.open(before); err != nil {
-				return none, err
-			}
-		}
-		cfg, err := s.resolve(ctx, rec.Spec.Image, rec.RegistryHost, l)
-		if err != nil {
+		if l, err = s.reread(ctx, &rec, before, l, given); err != nil {
 			return none, err
 		}
-		rec.Digest = cfg.Digest
 	}
 	out, err := s.store.UpdateTeamService(ctx, rec, rotated)
 	if err != nil {
@@ -575,6 +575,40 @@ func (s *TeamServices) Update(ctx context.Context, tenantID, principalID, servic
 		s.download(ctx, out, l)
 	}
 	return out, nil
+}
+
+// changeLogin seals the credentials a change gives into rec, and reports whether the stored ones change.
+func (s *TeamServices) changeLogin(rec *TeamServiceRecord, before TeamServiceRecord, l registryLogin, given bool) (bool, error) {
+	// A stored credential is only ever sent to the registry it was entered for.
+	if !given && rec.RegistryHost != before.RegistryHost && before.SealedCredentials != "" {
+		return false, unprocessable(errCodeCredentialRequired, "Enter the credentials for the new registry.", map[string]any{"field": "password"})
+	}
+	if !given {
+		return false, nil
+	}
+	sealed, err := s.seal(rec.TenantID, rec.Name, rec.RegistryHost, l)
+	if err != nil {
+		return false, err
+	}
+	rec.SealedCredentials = sealed
+	return l.set() || before.SealedCredentials != "", nil
+}
+
+// reread pins rec to what its registry says now, with the given credentials or the stored ones, and returns them.
+func (s *TeamServices) reread(ctx context.Context, rec *TeamServiceRecord, before TeamServiceRecord, l registryLogin, given bool) (registryLogin, error) {
+	if !given {
+		stored, err := s.open(before)
+		if err != nil {
+			return l, err
+		}
+		l = stored
+	}
+	cfg, err := s.resolve(ctx, rec.Spec.Image, rec.RegistryHost, l)
+	if err != nil {
+		return l, err
+	}
+	rec.Digest = cfg.Digest
+	return l, nil
 }
 
 // Recheck reads the tag again and pins what it now points at. A registry that cannot be read keeps the pinned digest,

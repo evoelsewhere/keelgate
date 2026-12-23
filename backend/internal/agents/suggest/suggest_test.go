@@ -65,7 +65,7 @@ services:
 		},
 		"an older major": {
 			files: map[string]string{"docker-compose.yml": "services: {db: {image: 'postgres:15'}, geo: {image: postgis/postgis}}"},
-			image: "img-base", size: "medium", software: "postgresql@18", said: "asks for PostgreSQL 15. The catalogue has 18",
+			image: "img-base", size: "medium", software: "postgresql@18", said: "asks for PostgreSQL 15. The catalog has 18",
 		},
 		"node": {
 			files: map[string]string{
@@ -123,7 +123,7 @@ services:
 				"composer.json": `{"require":{"php":"^8.2","ext-pdo_pgsql":"*"}}`, "Gemfile": "gem 'rails'\ngem \"pg\"\n",
 			},
 			image: "img-base", size: "large", software: "dotnet@10 php@8.5 postgresql@18 ruby@3.4 rust@1.100",
-			said: "asks for .NET 8. The catalogue has 10",
+			said: "asks for .NET 8. The catalog has 10",
 		},
 		"devcontainer": {
 			files: map[string]string{".devcontainer/devcontainer.json": `{

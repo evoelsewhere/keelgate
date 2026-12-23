@@ -52,7 +52,7 @@ var knownKeys = regexp.MustCompile(strings.Join([]string{
 	`\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`,
 }, "|"))
 
-// SoftwarePolicy is what the administrator decided about the catalogue.
+// SoftwarePolicy is what the administrator decided about the catalog.
 type SoftwarePolicy struct {
 	// Disabled names the entries turned off, and AcceptedTerms the entries whose terms were accepted.
 	Disabled      []string
@@ -65,7 +65,7 @@ func (p SoftwarePolicy) Enabled(e software.Entry) bool {
 }
 
 // checkSoftware resolves the software of a new or changed environment and writes the version of each choice into it,
-// so that a later default does not move it. It refuses what the catalogue lacks and what is turned off.
+// so that a later default does not move it. It refuses what the catalog lacks and what is turned off.
 func checkSoftware(env *Environment, catalog software.Catalog, policy SoftwarePolicy) (software.Resolved, error) {
 	resolved, err := catalog.Resolve(env.Software)
 	if err != nil {
@@ -137,7 +137,7 @@ func checkSetupScript(script string) error {
 	return nil
 }
 
-// catalog is the software catalogue in force.
+// catalog is the software catalog in force.
 func (s *EnvironmentService) catalog() software.Catalog {
 	if s.cfg.Catalog != nil {
 		return *s.cfg.Catalog
@@ -152,13 +152,13 @@ func (s *EnvironmentService) softwarePolicy() SoftwarePolicy {
 	return s.cfg.SoftwarePolicy()
 }
 
-// teamCatalog adds the services of a tenant to the catalogue and gives the credentials of their images.
+// teamCatalog adds the services of a tenant to the catalog and gives the credentials of their images.
 type teamCatalog interface {
 	Catalog(ctx context.Context, tenantID string, base software.Catalog) (software.Catalog, error)
 	PullAuths(ctx context.Context, tenantID string, resolved software.Resolved) PullAuths
 }
 
-// tenantCatalog is the catalogue of the tenant: that of the release and the services of its own. When those cannot be
+// tenantCatalog is the catalog of the tenant: that of the release and the services of its own. When those cannot be
 // read it is the release's alone, with the error.
 func (s *EnvironmentService) tenantCatalog(ctx context.Context, tenantID string) (software.Catalog, error) {
 	if s.cfg.TeamServices == nil {
@@ -201,7 +201,7 @@ func (s *EnvironmentService) checkExtras(ctx context.Context, env *Environment) 
 	return nil
 }
 
-// describe fills the fields of an environment that are read from the catalogue and the server, not stored.
+// describe fills the fields of an environment that are read from the catalog and the server, not stored.
 func (s *EnvironmentService) describe(env *Environment, catalog software.Catalog) {
 	resolved, err := catalog.Resolve(env.Software)
 	if err != nil {
@@ -230,21 +230,21 @@ func softwareSummary(catalog software.Catalog, selection []software.Selection) s
 	return resolved.Summary()
 }
 
-// OutdatedSoftware is a choice whose version the catalogue no longer has.
+// OutdatedSoftware is a choice whose version the catalog no longer has.
 type OutdatedSoftware struct {
 	Name        string `json:"name"`
 	Version     string `json:"version"`
 	RunsVersion string `json:"runs_version"`
 }
 
-// ── Catalogue ──────────────────────────────────────────────────────────────
+// ── Catalog ──────────────────────────────────────────────────────────────
 
 // softwareHost tells whether the server holds what a version of an entry downloads. known is false when it cannot tell.
 type softwareHost interface {
 	SoftwareOnHost(ctx context.Context, entry software.Entry, version software.Version) (onHost, known bool)
 }
 
-// SoftwareVersionView is one version of a catalogue entry.
+// SoftwareVersionView is one version of a catalog entry.
 type SoftwareVersionView struct {
 	Version string `json:"version"`
 	// DownloadMB is what the first use downloads, zero when not stated.
@@ -253,7 +253,7 @@ type SoftwareVersionView struct {
 	OnHost *bool `json:"on_host"`
 }
 
-// SoftwareView is one entry of the catalogue as the console reads it.
+// SoftwareView is one entry of the catalog as the console reads it.
 type SoftwareView struct {
 	Name        string `json:"name"`
 	Label       string `json:"label"`
@@ -308,7 +308,7 @@ func templateImage(key string) string {
 	return key
 }
 
-// SoftwareCatalog lists the catalogue with what the administrator decided and what the server holds.
+// SoftwareCatalog lists the catalog with what the administrator decided and what the server holds.
 func (s *EnvironmentService) SoftwareCatalog(ctx context.Context) SoftwareCatalogView {
 	catalog, policy := s.listCatalog(ctx, tenantFromContext(ctx)), s.softwarePolicy()
 	out := SoftwareCatalogView{Groups: software.Groups, Software: []SoftwareView{}, Templates: []TemplateView{}}
@@ -345,7 +345,7 @@ func (s *EnvironmentService) SoftwareCatalog(ctx context.Context) SoftwareCatalo
 	return out
 }
 
-// catalog is the software catalogue of the run service.
+// catalog is the software catalog of the run service.
 func (c RunServiceConfig) catalog() software.Catalog {
 	if c.Catalog != nil {
 		return *c.Catalog
@@ -353,7 +353,7 @@ func (c RunServiceConfig) catalog() software.Catalog {
 	return software.Default()
 }
 
-// tenantCatalog is the catalogue of the run service with the services of the tenant.
+// tenantCatalog is the catalog of the run service with the services of the tenant.
 func (c RunServiceConfig) tenantCatalog(ctx context.Context, tenantID string) (software.Catalog, error) {
 	if c.TeamServices == nil {
 		return c.catalog(), nil

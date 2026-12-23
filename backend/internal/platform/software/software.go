@@ -1,6 +1,6 @@
-// Package software is the catalogue of what an environment can hold besides its image: tools, which are folders
+// Package software is the catalog of what an environment can hold besides its image: tools, which are folders
 // mounted read-only into a sandbox, and services, which are containers beside it
-// (docs/adr/2026-12-23-environment-software-and-sizes.md). The catalogue is data: services.yaml, tools.yaml and
+// (docs/adr/2026-12-23-environment-software-and-sizes.md). The catalog is data: services.yaml, tools.yaml and
 // templates.yaml. The package resolves the choice of an environment and writes what the agent is told about it.
 package software
 
@@ -33,7 +33,7 @@ const (
 // CustomGroup is the group of the services of a team's own.
 const CustomGroup = "custom"
 
-// Groups are the groups of the catalogue, in the order the form shows them.
+// Groups are the groups of the catalog, in the order the form shows them.
 var Groups = []string{
 	"databases", "search", "queues", "stand-ins", "browsers", "languages", "quality", "infrastructure", "documents",
 	CustomGroup,
@@ -51,7 +51,7 @@ type Version struct {
 	DownloadMB int `json:"download_mb,omitempty"`
 }
 
-// Entry is one tool or service of the catalogue.
+// Entry is one tool or service of the catalog.
 type Entry struct {
 	// Name is the key of the entry in an environment: a DNS label, or "custom/<label>" for a service of the team.
 	Name        string `json:"name"`
@@ -145,7 +145,7 @@ type Item struct {
 	Chosen Version
 	// MemoryBytes is the memory limit of a service, zero for a tool.
 	MemoryBytes int64
-	// RequestedVersion is the version the environment names when the catalogue no longer has it, and the default
+	// RequestedVersion is the version the environment names when the catalog no longer has it, and the default
 	// runs in its place. Empty otherwise.
 	RequestedVersion string
 	// Implicit reports a tool that came with another entry.

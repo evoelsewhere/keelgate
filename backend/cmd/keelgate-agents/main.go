@@ -256,7 +256,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	imageStore := agents.NewSandboxImageStore(pool)
 	// The services look images up by tenant ID, so the catalog has no prefix to strip.
 	images := agents.NewSandboxImageCatalog(imageStore, "", b, cfg.Agents.SandboxImage, cfg.Agents.BundledSandboxImages)
-	// The services of the team's own join the catalogue of each tenant.
+	// The services of the team's own join the catalog of each tenant.
 	teamServices := agents.NewTeamServices(agents.NewTeamServiceStore(pool),
 		consoleRegistry(os.Getenv(allowPrivateEndpointsEnv) == "true"), rt, box, tenants, logger)
 

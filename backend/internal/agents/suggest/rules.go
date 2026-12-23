@@ -98,8 +98,8 @@ func (a *analysis) missing(file, name, reason string) {
 	}
 }
 
-// add suggests an entry of the catalogue, once. version is what the project asks for, "" for the default; a version
-// the catalogue does not have gives the default and a hint.
+// add suggests an entry of the catalog, once. version is what the project asks for, "" for the default; a version
+// the catalog does not have gives the default and a hint.
 func (a *analysis) add(name, version, file, reason string) {
 	if a.picked[name] {
 		return
@@ -107,7 +107,7 @@ func (a *analysis) add(name, version, file, reason string) {
 	e, ok := a.in.Catalog.Entry(name)
 	switch {
 	case !ok:
-		a.missing(file, name, "The catalogue does not have it.")
+		a.missing(file, name, "The catalog does not have it.")
 		return
 	case slices.Contains(a.in.Disabled, name):
 		a.missing(file, e.Label, "An administrator turned it off.")
@@ -118,7 +118,7 @@ func (a *analysis) add(name, version, file, reason string) {
 		if _, has := e.Version(version); has {
 			chosen = version
 		} else {
-			a.hint(file, "The project asks for %s %s. The catalogue has %s.", e.Label, Clean(version), e.Default)
+			a.hint(file, "The project asks for %s %s. The catalog has %s.", e.Label, Clean(version), e.Default)
 		}
 	}
 	a.picked[name] = true
@@ -241,45 +241,61 @@ func objectOf(raw json.RawMessage) map[string]json.RawMessage {
 
 // relaxed removes the comments and trailing commas of JSON with comments.
 func relaxed(s string) string {
+	// comma is where the last comma was written while only space and comments followed it, -1 otherwise.
 	comma := -1
 	out := make([]byte, 0, len(s))
 	for i := 0; i < len(s); i++ {
+		if end, blank, ok := comment(s, i); ok {
+			out = append(out, blank)
+			i = end
+			continue
+		}
 		c := s[i]
-		switch {
-		case c == '"':
-			start := i
-			for i++; i < len(s) && s[i] != '"'; i++ {
-				if s[i] == '\\' {
-					i++
-				}
-			}
-			out = append(out, s[start:min(i+1, len(s))]...)
-			comma = -1
+		switch c {
+		case '"':
+			end := stringEnd(s, i)
+			out = append(out, s[i:end]...)
+			i, comma = end-1, -1
 			continue
-		case c == '/' && i+1 < len(s) && s[i+1] == '/':
-			for i < len(s) && s[i] != '\n' {
-				i++
-			}
-			out = append(out, '\n')
-			continue
-		case c == '/' && i+1 < len(s) && s[i+1] == '*':
-			end := strings.Index(s[i+2:], "*/")
-			if end < 0 {
-				i = len(s)
-				continue
-			}
-			i += end + 3
-			out = append(out, ' ')
-			continue
-		case c == ',':
+		case ',':
 			comma = len(out)
-		case (c == '}' || c == ']') && comma >= 0:
-			out[comma] = ' '
+		case '}', ']':
+			if comma >= 0 {
+				out[comma] = ' '
+			}
 			comma = -1
-		case c != ' ' && c != '\t' && c != '\n' && c != '\r':
+		case ' ', '\t', '\n', '\r':
+		default:
 			comma = -1
 		}
 		out = append(out, c)
 	}
 	return string(out)
+}
+
+// stringEnd is the index after the string that starts at i, or the end of s when it does not close.
+func stringEnd(s string, i int) int {
+	for i++; i < len(s) && s[i] != '"'; i++ {
+		if s[i] == '\\' {
+			i++
+		}
+	}
+	return min(i+1, len(s))
+}
+
+// comment reports a comment that starts at i, with the index of its last byte and the space that takes its place.
+func comment(s string, i int) (last int, blank byte, ok bool) {
+	switch {
+	case strings.HasPrefix(s[i:], "//"):
+		if n := strings.IndexByte(s[i:], '\n'); n >= 0 {
+			return i + n, '\n', true
+		}
+		return len(s), '\n', true
+	case strings.HasPrefix(s[i:], "/*"):
+		if n := strings.Index(s[i+2:], "*/"); n >= 0 {
+			return i + n + 3, ' ', true
+		}
+		return len(s), ' ', true
+	}
+	return 0, 0, false
 }

@@ -26,7 +26,7 @@ var ErrEnvironmentRequired = errors.New("environment is required")
 // ErrSandboxImageUnavailable means the environment's SandboxImage is missing or rejected.
 var ErrSandboxImageUnavailable = errors.New("sandbox image unavailable")
 
-// ErrEnvironmentUnfit means the server cannot run the environment, or its software left the catalogue.
+// ErrEnvironmentUnfit means the server cannot run the environment, or its software left the catalog.
 var ErrEnvironmentUnfit = errors.New("environment cannot run here")
 
 // errSandboxImagePending means the current image has not been validated yet. A later attempt can succeed.

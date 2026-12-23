@@ -175,7 +175,7 @@ type EnvironmentPayload struct {
 
 // EnvironmentSoftware is one tool or service of an environment.
 type EnvironmentSoftware struct {
-	Name    string `json:"name" doc:"The catalogue entry."`
+	Name    string `json:"name" doc:"The catalog entry."`
 	Version string `json:"version" doc:"Its version."`
 	Memory  string `json:"memory,omitempty" doc:"The memory limit of a service, when the environment raises it."`
 }
@@ -345,8 +345,8 @@ type PlatformSettingValue struct {
 	EventRetentionDays int              `json:"event_retention_days,omitempty" doc:"The days events are kept."`
 	DefaultSize        *EnvironmentSize `json:"default_size,omitempty" doc:"The default environment size."`
 	MaxSize            *EnvironmentSize `json:"max_size,omitempty" doc:"The largest environment size."`
-	DisabledSoftware   []string         `json:"disabled_software,omitempty" doc:"The catalogue entries turned off."`
-	AcceptedTerms      []string         `json:"accepted_terms,omitempty" doc:"The catalogue entries whose terms were accepted."`
+	DisabledSoftware   []string         `json:"disabled_software,omitempty" doc:"The catalog entries turned off."`
+	AcceptedTerms      []string         `json:"accepted_terms,omitempty" doc:"The catalog entries whose terms were accepted."`
 }
 
 // PATPayload is a personal access token after the change.

@@ -12,7 +12,7 @@ import (
 
 // drivers name the service a dependency is a client of. It says less than a Compose file does.
 var drivers = map[string]map[string][]string{
-	"package.json": {
+	packageFile: {
 		"postgresql": {"pg", "postgres"}, "mysql": {"mysql", "mysql2"}, "mongodb": {"mongodb", "mongoose"},
 		"redis": {"redis", "ioredis", "bullmq", "bull"}, "rabbitmq": {"amqplib"}, "kafka": {"kafkajs"},
 		"clickhouse": {"@clickhouse/client"}, "nats": {"nats"}, "mailpit": {"nodemailer"}, "s3": {"@aws-sdk/client-s3", "minio"},
@@ -124,24 +124,24 @@ type packageJSON struct {
 
 // packages reads the root package.json and, in a monorepo, those of its workspaces.
 func (a *analysis) packages() []packageJSON {
-	root := a.object("package.json")
+	root := a.object(packageFile)
 	var files []string
-	if _, ok := a.files["package.json"]; ok {
-		files = append(files, "package.json")
+	if _, ok := a.files[packageFile]; ok {
+		files = append(files, packageFile)
 	}
 	_, pnpm := a.files["pnpm-workspace.yaml"]
 	if root["workspaces"] != nil || pnpm {
 		for _, f := range sortedKeys(a.files) {
-			if f != "package.json" && path.Base(f) == "package.json" {
+			if f != packageFile && path.Base(f) == packageFile {
 				files = append(files, f)
 			}
 		}
-		a.needsRoom("package.json", "The repository holds several packages.")
+		a.needsRoom(packageFile, "The repository holds several packages.")
 	}
 	var out []packageJSON
 	for _, f := range files {
 		raw := root
-		if f != "package.json" {
+		if f != packageFile {
 			raw = a.object(f)
 		}
 		p := packageJSON{file: f, raw: raw, deps: map[string]string{}}
@@ -173,28 +173,36 @@ func (a *analysis) node() {
 			reason = "The project uses " + Clean(name) + "."
 		}
 		a.language(imageNode, p.file, reason)
-		engine := stringOf(objectOf(p.raw["engines"])["node"])
-		if wanted == "" && engine != "" && !nodeAllows(engine, imageNodeMajor) {
-			for _, major := range []int{22, 20, 26} {
-				if nodeAllows(engine, major) {
-					wanted, file = strconv.Itoa(major), p.file
-					break
-				}
-			}
-			if wanted == "" {
-				a.hint(p.file, "engines.node asks for %s. The image has Node.js %d.", Clean(engine), imageNodeMajor)
+		if wanted == "" {
+			if wanted = a.engineMajor(p); wanted != "" {
+				file = p.file
 			}
 		}
 		if strings.HasPrefix(manager, "yarn@") {
 			a.add("node", "", p.file, "The project uses Yarn, which the image does not have.")
 		}
-		a.driverServices("package.json", p.file, func(client string) bool { _, ok := p.deps[client]; return ok })
+		a.driverServices(packageFile, p.file, func(client string) bool { _, ok := p.deps[client]; return ok })
 		a.testcontainers(p.file)
 		a.playwright(p)
 	}
 	if wanted != "" && wanted != strconv.Itoa(imageNodeMajor) {
 		a.add("node", wanted, file, "The project asks for Node.js "+Clean(wanted)+".")
 	}
+}
+
+// engineMajor is the Node.js major that engines.node asks for when the image's does not fit, "" otherwise.
+func (a *analysis) engineMajor(p packageJSON) string {
+	engine := stringOf(objectOf(p.raw["engines"])["node"])
+	if engine == "" || nodeAllows(engine, imageNodeMajor) {
+		return ""
+	}
+	for _, major := range []int{22, 20, 26} {
+		if nodeAllows(engine, major) {
+			return strconv.Itoa(major)
+		}
+	}
+	a.hint(p.file, "engines.node asks for %s. The image has Node.js %d.", Clean(engine), imageNodeMajor)
+	return ""
 }
 
 // playwright suggests the browsers the Playwright configuration names, Chromium without one.
@@ -211,17 +219,8 @@ func (a *analysis) playwright(p packageJSON) {
 	if m := playwrightAt.FindStringSubmatch(version); m != nil {
 		minor = m[1] + "." + m[2]
 	}
-	var config strings.Builder
-	for _, f := range sortedKeys(a.files) {
-		if strings.HasPrefix(f, "playwright.config.") {
-			config.WriteString(a.files[f])
-		}
-	}
-	text := config.String()
-	firefox := strings.Contains(text, "Desktop Firefox") || strings.Contains(text, "'firefox'") || strings.Contains(text, `"firefox"`)
-	webkit := strings.Contains(text, "Desktop Safari") || strings.Contains(text, "iPhone") || strings.Contains(text, "iPad") ||
-		strings.Contains(text, "'webkit'") || strings.Contains(text, `"webkit"`)
-	if !firefox && !webkit || strings.Contains(text, "Desktop Chrome") || strings.Contains(text, "chromium") || strings.Contains(text, "Pixel") {
+	chromium, firefox, webkit := a.browsers()
+	if chromium {
 		a.add("chromium", "", p.file, "The project tests with Playwright "+Clean(version)+".")
 		if minor != "" && !slices.Contains([]string{"1.63", "1.64", "1.65", "1.66"}, minor) {
 			a.hint(p.file, "Chromium stands in for Playwright 1.63 to 1.66. The project has %s.", minor)
@@ -235,6 +234,23 @@ func (a *analysis) playwright(p packageJSON) {
 			a.add(b.name, minor, p.file, "The Playwright configuration tests with it.")
 		}
 	}
+}
+
+// browsers are those the Playwright configurations name: Chromium when they name no other.
+func (a *analysis) browsers() (chromium, firefox, webkit bool) {
+	var config strings.Builder
+	for _, f := range sortedKeys(a.files) {
+		if strings.HasPrefix(f, "playwright.config.") {
+			config.WriteString(a.files[f])
+		}
+	}
+	text := config.String()
+	names := func(words ...string) bool {
+		return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(text, w) })
+	}
+	firefox = names("Desktop Firefox", "'firefox'", `"firefox"`)
+	webkit = names("Desktop Safari", "iPhone", "iPad", "'webkit'", `"webkit"`)
+	return !firefox && !webkit || names("Desktop Chrome", "chromium", "Pixel"), firefox, webkit
 }
 
 var (
@@ -269,13 +285,9 @@ func pythonAllows(expression string, minor int) bool {
 	return true
 }
 
-func (a *analysis) python() {
-	project, hasProject := a.files["pyproject.toml"]
-	requirements, hasRequirements := a.files["requirements.txt"]
-	pinned, hasPinned := a.files[".python-version"]
-	if !hasProject && !hasRequirements && !hasPinned {
-		return
-	}
+// pythonVersion takes the language from the version the project names, and adds Python as a tool when the image's does
+// not fit.
+func (a *analysis) pythonVersion(project, pinned string, hasProject, hasPinned bool) {
 	imageMinor, _ := strconv.Atoi(strings.TrimPrefix(imagePythonText, "3."))
 	switch m := requiresPython.FindStringSubmatch(project); {
 	case hasPinned && pythonCompare.MatchString(pinned):
@@ -307,6 +319,16 @@ func (a *analysis) python() {
 		}
 		a.language(imagePython, file, "The project is written in Python.")
 	}
+}
+
+func (a *analysis) python() {
+	project, hasProject := a.files["pyproject.toml"]
+	requirements, hasRequirements := a.files["requirements.txt"]
+	pinned, hasPinned := a.files[".python-version"]
+	if !hasProject && !hasRequirements && !hasPinned {
+		return
+	}
+	a.pythonVersion(project, pinned, hasProject, hasPinned)
 	names := map[string]map[string]bool{"requirements.txt": {}, "pyproject.toml": {}}
 	for _, m := range requirement.FindAllStringSubmatch(requirements, 1000) {
 		names["requirements.txt"][strings.ToLower(m[1])] = true

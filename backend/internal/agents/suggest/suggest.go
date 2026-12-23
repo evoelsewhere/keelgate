@@ -29,6 +29,9 @@ const (
 	maxName = 80
 )
 
+// packageFile is read at the root and in the workspaces below it.
+const packageFile = "package.json"
+
 // File is one file of the repository, its path below the folder that is looked at.
 type File struct {
 	Path string
@@ -57,7 +60,7 @@ type Result struct {
 	Software     []Choice `json:"software"`
 	Size         *Choice  `json:"size,omitempty"`
 	Template     *Choice  `json:"template,omitempty"`
-	// Missing is what the files name that the catalogue does not have.
+	// Missing is what the files name that the catalog does not have.
 	Missing []Note `json:"missing"`
 	Hints   []Note `json:"hints"`
 	// Files are the files that were read.
@@ -74,12 +77,12 @@ func Wanted(name string) bool {
 	case ".devcontainer/":
 		return base == "devcontainer.json"
 	}
-	return base == "package.json" && strings.Count(name, "/") <= 2 && !strings.Contains("/"+dir, "/node_modules/")
+	return base == packageFile && strings.Count(name, "/") <= 2 && !strings.Contains("/"+dir, "/node_modules/")
 }
 
 var rootFiles = map[string]bool{
 	"compose.yaml": true, "compose.yml": true, "docker-compose.yaml": true, "docker-compose.yml": true,
-	"package.json": true, "pnpm-workspace.yaml": true, ".nvmrc": true, ".node-version": true, "go.mod": true,
+	packageFile: true, "pnpm-workspace.yaml": true, ".nvmrc": true, ".node-version": true, "go.mod": true,
 	"pyproject.toml": true, "requirements.txt": true, ".python-version": true, "pom.xml": true, "build.gradle": true,
 	"build.gradle.kts": true, "Cargo.toml": true, "rust-toolchain": true, "rust-toolchain.toml": true,
 	"composer.json": true, "Gemfile": true, ".ruby-version": true, "global.json": true, ".devcontainer.json": true,

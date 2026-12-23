@@ -76,9 +76,9 @@ type RunServiceConfig struct {
 	// Server returns what the server can give. An environment it cannot run is refused with the reason. Nil refuses
 	// none.
 	Server func() ServerFigures
-	// Catalog is the software an environment names. Nil is the catalogue of this release.
+	// Catalog is the software an environment names. Nil is the catalog of this release.
 	Catalog *software.Catalog
-	// TeamServices adds the services of a tenant to the catalogue. Nil has none.
+	// TeamServices adds the services of a tenant to the catalog. Nil has none.
 	TeamServices teamCatalog
 	// SandboxMount tells the agent, in its brief, to work in the sandbox's local folder.
 	SandboxMount bool
@@ -1532,9 +1532,9 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 	flow := context.WithoutCancel(ctx)
 	go func() {
 		defer release()
-		ctx, cancel := context.WithTimeout(flow, setupFlowTimeout)
+		flowCtx, cancel := context.WithTimeout(flow, setupFlowTimeout)
 		defer cancel()
-		sandbox, err := s.provisionForRun(ctx, span, runID, environment, replace)
+		sandbox, err := s.provisionForRun(flowCtx, span, runID, environment, replace)
 		done <- answer{sandbox, err}
 	}()
 	select {

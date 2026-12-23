@@ -118,7 +118,7 @@ func (c *Controller) handleEnvironmentSizes(w http.ResponseWriter, r *http.Reque
 	api.JSON(r.Context(), w, c.logger, http.StatusOK, c.environments.SizeReport())
 }
 
-// handleEnvironmentSoftware returns the software catalogue and its templates.
+// handleEnvironmentSoftware returns the software catalog and its templates.
 func (c *Controller) handleEnvironmentSoftware(w http.ResponseWriter, r *http.Request) {
 	api.JSON(r.Context(), w, c.logger, http.StatusOK, c.environments.SoftwareCatalog(r.Context()))
 }

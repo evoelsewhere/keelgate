@@ -282,7 +282,7 @@ func (r *ScopeResolver) EffectiveAccess(ctx context.Context, at AgentType) (*Eff
 		hosts := trimNonEmpty(env.EgressHosts)
 		entry := EnvironmentAccess{ID: env.ID, Name: env.Name, Hosts: hosts, Slug: env.Slug}
 		entry.Default = slices.ContainsFunc(at.Environments, func(a AgentEnvironment) bool { return a.EnvironmentID == env.ID && a.IsDefault })
-		// Software that left the catalogue is not listed. Provisioning says why.
+		// Software that left the catalog is not listed. Provisioning says why.
 		entry.Software, entry.Services = accessSoftware(env.Software)
 		ea.Environments = append(ea.Environments, entry)
 		envHosts = append(envHosts, hosts...)

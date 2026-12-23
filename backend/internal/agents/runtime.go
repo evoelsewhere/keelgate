@@ -64,7 +64,7 @@ type SandboxSpec struct {
 	// PlaceholderEnvs names env vars set to placeholderToken, one per
 	// granted apikey connection with config.placeholderEnv.
 	PlaceholderEnvs []string
-	// Software is the environment's tools and services, resolved against the catalogue.
+	// Software is the environment's tools and services, resolved against the catalog.
 	Software software.Resolved
 	// Catalog is what Software was resolved against, nil for that of the release.
 	Catalog *software.Catalog

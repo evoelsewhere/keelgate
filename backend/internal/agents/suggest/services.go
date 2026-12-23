@@ -12,7 +12,7 @@ import (
 // stand is the entry that stands for a Compose image, with what the person should know about it.
 type stand struct{ entry, hint string }
 
-// composeImages maps the repository of a Compose image to the catalogue.
+// composeImages maps the repository of a Compose image to the catalog.
 var composeImages = func() map[string]stand {
 	out := map[string]stand{}
 	add := func(entry, hint string, repositories ...string) {
@@ -50,7 +50,7 @@ var composeImages = func() map[string]stand {
 	return out
 }()
 
-// notNeeded are images whose work a catalogue service does by itself.
+// notNeeded are images whose work a catalog service does by itself.
 var notNeeded = []string{"zookeeper", "confluentinc/cp-zookeeper", "bitnami/zookeeper"}
 
 var variableDefault = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*:?-([^}$]*)\}`)
@@ -72,7 +72,7 @@ func repository(image string) (repo, tag string) {
 
 var leadingVersion = regexp.MustCompile(`^(?:pg|v)?([0-9]{1,4})(?:\.([0-9]{1,4}))?`)
 
-// tagVersion is the version of the entry a tag asks for: the major, or major.minor where the catalogue names both.
+// tagVersion is the version of the entry a tag asks for: the major, or major.minor where the catalog names both.
 func tagVersion(e software.Entry, tag string) string {
 	m := leadingVersion.FindStringSubmatch(tag)
 	if m == nil {

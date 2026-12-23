@@ -154,18 +154,40 @@ func plainText(s string, limit int) bool {
 	return len(s) <= limit && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
-func (s *SuggestionService) read(ctx context.Context, tenantID string, req SuggestionRequest) ([]suggest.File, error) {
+// parseSuggestionSource is the repository, folder and branch of a request, each checked.
+func parseSuggestionSource(req SuggestionRequest) (owner, repo, folder, branch string, err error) {
 	owner, repo, ok := parseRepository(req.Repository)
 	if !ok {
-		return nil, invalidField("repository", "give a repository of github.com as owner/name")
+		return "", "", "", "", invalidField("repository", "give a repository of github.com as owner/name")
 	}
-	folder := strings.Trim(strings.TrimSpace(req.Folder), "/")
+	folder = strings.Trim(strings.TrimSpace(req.Folder), "/")
 	if folder != "" && (!plainText(folder, maxFolder) || path.Clean(folder) != folder || folder == ".." || strings.HasPrefix(folder, "../")) {
-		return nil, invalidField("folder", "give a folder of the repository, such as apps/web")
+		return "", "", "", "", invalidField("folder", "give a folder of the repository, such as apps/web")
 	}
-	branch := strings.TrimSpace(req.Branch)
+	branch = strings.TrimSpace(req.Branch)
 	if !plainText(branch, maxBranch) {
-		return nil, invalidField("branch", "give the name of a branch or a tag")
+		return "", "", "", "", invalidField("branch", "give the name of a branch or a tag")
+	}
+	return owner, repo, folder, branch, nil
+}
+
+// commitOf is the commit of a branch or tag, of the default branch for "", and "" when there is none.
+func commitOf(refs map[string]string, branch string) string {
+	if branch == "" {
+		return refs["HEAD"]
+	}
+	for _, ref := range []string{"refs/heads/" + branch, "refs/tags/" + branch + "^{}", "refs/tags/" + branch} {
+		if sha := refs[ref]; sha != "" {
+			return sha
+		}
+	}
+	return ""
+}
+
+func (s *SuggestionService) read(ctx context.Context, tenantID string, req SuggestionRequest) ([]suggest.File, error) {
+	owner, repo, folder, branch, err := parseSuggestionSource(req)
+	if err != nil {
+		return nil, err
 	}
 	select {
 	case s.busy <- struct{}{}:
@@ -178,7 +200,6 @@ func (s *SuggestionService) read(ctx context.Context, tenantID string, req Sugge
 
 	token := ""
 	if req.Connection != "" {
-		var err error
 		if token, err = s.connectionToken(ctx, tenantID, req.Connection, owner, repo); err != nil {
 			return nil, err
 		}
@@ -187,15 +208,7 @@ func (s *SuggestionService) read(ctx context.Context, tenantID string, req Sugge
 	if err != nil {
 		return nil, repositoryError(err)
 	}
-	sha := refs["HEAD"]
-	if branch != "" {
-		sha = ""
-		for _, ref := range []string{"refs/heads/" + branch, "refs/tags/" + branch + "^{}", "refs/tags/" + branch} {
-			if sha = refs[ref]; sha != "" {
-				break
-			}
-		}
-	}
+	sha := commitOf(refs, branch)
 	if sha == "" {
 		return nil, errNoBranch
 	}

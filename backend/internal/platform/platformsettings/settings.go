@@ -20,7 +20,7 @@ const (
 	KeyTheme              = "theme"
 	KeyEventRetentionDays = "event_retention_days"
 	KeyEnvironmentSizes   = "environment_sizes"
-	// KeyDisabledSoftware names the catalogue entries turned off, and KeyAcceptedTerms those whose terms were accepted.
+	// KeyDisabledSoftware names the catalog entries turned off, and KeyAcceptedTerms those whose terms were accepted.
 	KeyDisabledSoftware = "disabled_software"
 	KeyAcceptedTerms    = "accepted_terms"
 )
