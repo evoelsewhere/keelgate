@@ -391,6 +391,16 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	}
 	agents.NewMentionService(runSvc, mentionSources, logger)
 
+	suggestions := agents.SuggestionSources{
+		Repositories: ghclient.NewPublicClient(ghclient.PublicConfig{}, &httpclient.EndpointGuard{}, logger),
+		Connections:  catalog, Policy: eval,
+	}
+	if url := cfg.Platform.EgressGatewayURL; url != "" {
+		gateway := egressgateway.NewClient(url, selfToken, logger)
+		suggestions.Lister, suggestions.Minter = gateway, gateway
+	}
+	controller.SetSuggestions(agents.NewSuggestionService(envSvc, suggestions, logger))
+
 	// The grading principal's grant follows the models of each tenant's Graders.
 	grader := agents.NewGraderPrincipal(pc, idClient, logger)
 
@@ -600,6 +610,7 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/environments/", Method: "DELETE", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/sandbox-images", Method: "GET", RequiredScope: "agents:environments:read"},
 		{PathPrefix: "/api/v1/sandbox-services", Method: "GET", RequiredScope: "agents:environments:read"},
+		{PathPrefix: "/api/v1/environment-suggestions", Method: "POST", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/sandbox-services", Method: "POST", RequiredScope: "platform:sandbox-images:write"},
 		{PathPrefix: "/api/v1/sandbox-services", Method: "PATCH", RequiredScope: "platform:sandbox-images:write"},
 		{PathPrefix: "/api/v1/sandbox-services", Method: "DELETE", RequiredScope: "platform:sandbox-images:write"},
