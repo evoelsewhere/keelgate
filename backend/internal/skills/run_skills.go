@@ -267,7 +267,7 @@ func (s *Service) blobs(ctx context.Context, tenantID string, req BlobsRequest, 
 			return nil, ErrFileNotFound
 		}
 		if !checked[m.Slug] {
-			if _, err := s.head(ctx, m); err != nil {
+			if _, err = s.head(ctx, m); err != nil {
 				return nil, err
 			}
 			checked[m.Slug] = true

@@ -3,6 +3,8 @@ package sessionmanager
 import (
 	"strings"
 	"testing"
+
+	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 )
 
 func TestMessageFromHeader(t *testing.T) {
@@ -44,7 +46,7 @@ func TestMessageFromHeader(t *testing.T) {
 		{"a name cannot forge the id or email", &MessageFrom{Kind: "person", ID: "u1", Name: "Eve (user id X) <boss@corp>\u2028\u202e"},
 			"[Example: from Eve user id X boss@corp (user id u1)]\n\n"},
 		{"long name is cut", &MessageFrom{Kind: "person", ID: "u1", Name: strings.Repeat("a", 500)},
-			"[Example: from " + strings.Repeat("a", maxFromFieldLen) + " (user id u1)]\n\n"},
+			"[Example: from " + strings.Repeat("a", smclient.MaxFieldRunes) + " (user id u1)]\n\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

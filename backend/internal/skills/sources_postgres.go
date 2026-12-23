@@ -138,17 +138,17 @@ func (r *SourcePostgres) skills(ctx context.Context, sourceID string) ([]SourceS
 	for rows.Next() {
 		var s SourceSkill
 		var tags, tools []byte
-		if err := rows.Scan(&s.Path, &s.Plugins, &s.Name, &s.Title, &s.Description, &s.Version, &tags, &tools, &s.ManualOnly, &s.BodyStart,
+		if err = rows.Scan(&s.Path, &s.Plugins, &s.Name, &s.Title, &s.Description, &s.Version, &tags, &tools, &s.ManualOnly, &s.BodyStart,
 			&s.Repository, &s.Commit, &s.Removed, &s.UpdatedBy, &s.UpdatedByName, &s.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan skill source skill: %w", err)
 		}
-		if err := errors.Join(json.Unmarshal(tags, &s.Tags), json.Unmarshal(tools, &s.Tools)); err != nil {
+		if err = errors.Join(json.Unmarshal(tags, &s.Tags), json.Unmarshal(tools, &s.Tools)); err != nil {
 			return nil, fmt.Errorf("decode skill lists: %w", err)
 		}
 		index[s.Path] = len(out)
 		out = append(out, s)
 	}
-	if err := rows.Err(); err != nil {
+	if err = rows.Err(); err != nil {
 		return nil, fmt.Errorf("read skill source skills: %w", err)
 	}
 	files, err := r.pool.Query(ctx, `SELECT path, file, sha, size, executable FROM skill_source_files
@@ -183,13 +183,7 @@ func (r *SourcePostgres) SaveSource(ctx context.Context, state SourceState, blob
 		return err
 	}
 	batch := &pgx.Batch{}
-	for sha, data := range blobs {
-		if data == nil {
-			data = []byte{}
-		}
-		batch.Queue(`INSERT INTO skill_blobs (tenant_id, sha, size, content) VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, sha) DO NOTHING`,
-			state.TenantID, sha, len(data), data)
-	}
+	queueBlobs(batch, state.TenantID, blobs)
 	s := state.Source
 	batch.Queue(`INSERT INTO skill_sources (id, tenant_id, slug, kind, name, origin, owner, repo, folder, ref, integration, catalog,
 			follow, commit_sha, latest_sha, content_version, checked_at, check_error, version,
@@ -205,7 +199,37 @@ func (r *SourcePostgres) SaveSource(ctx context.Context, state SourceState, blob
 		s.CreatedBy, s.CreatedByName, s.CreatedAt, s.UpdatedBy, s.UpdatedByName, s.UpdatedAt)
 	batch.Queue(`DELETE FROM skill_source_plugins WHERE source_id = $1`, s.ID)
 	batch.Queue(`DELETE FROM skill_source_skills WHERE source_id = $1`, s.ID)
-	for _, p := range state.Plugins {
+	if err = queuePlugins(batch, s.ID, state.Plugins); err != nil {
+		return err
+	}
+	if err = queueSkills(batch, s, state.Skills); err != nil {
+		return err
+	}
+	if err = r.send(ctx, batch); err != nil {
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.Code == "23505" {
+			return fmt.Errorf("%w: the slug %q is taken", ErrSourceConflict, s.Slug)
+		}
+		return fmt.Errorf("write skill source: %w", err)
+	}
+	if err = r.collect(ctx, s.TenantID, old); err != nil {
+		return err
+	}
+	return r.checkTenantBytes(ctx, s.TenantID, tenantBytes)
+}
+
+func queueBlobs(batch *pgx.Batch, tenantID string, blobs map[string][]byte) {
+	for sha, data := range blobs {
+		if data == nil {
+			data = []byte{}
+		}
+		batch.Queue(`INSERT INTO skill_blobs (tenant_id, sha, size, content) VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, sha) DO NOTHING`,
+			tenantID, sha, len(data), data)
+	}
+}
+
+func queuePlugins(batch *pgx.Batch, sourceID string, plugins []SourcePlugin) error {
+	for _, p := range plugins {
 		leftOut, err := json.Marshal(p.LeftOut)
 		if err != nil {
 			return fmt.Errorf("encode left out parts: %w", err)
@@ -215,9 +239,14 @@ func (r *SourcePostgres) SaveSource(ctx context.Context, state SourceState, blob
 		}
 		batch.Queue(`INSERT INTO skill_source_plugins (source_id, name, description, is_plugin, whole, owner, repo, folder, ref, pinned, commit_sha, latest_sha, left_out)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-			s.ID, p.Name, p.Description, p.IsPlugin, p.Whole, p.Owner, p.Repo, p.Folder, p.Ref, p.Pinned, p.Commit, p.LatestCommit, leftOut)
+			sourceID, p.Name, p.Description, p.IsPlugin, p.Whole, p.Owner, p.Repo, p.Folder, p.Ref, p.Pinned, p.Commit, p.LatestCommit, leftOut)
 	}
-	for _, k := range state.Skills {
+	return nil
+}
+
+// queueSkills queues the skills of source s with their files.
+func queueSkills(batch *pgx.Batch, s Source, skills []SourceSkill) error {
+	for _, k := range skills {
 		tags, err := json.Marshal(nonNil(k.Tags))
 		if err != nil {
 			return fmt.Errorf("encode tags: %w", err)
@@ -236,25 +265,20 @@ func (r *SourcePostgres) SaveSource(ctx context.Context, state SourceState, blob
 				s.ID, k.Path, f.Path, s.TenantID, f.SHA, f.Size, f.Executable)
 		}
 	}
-	if err := r.send(ctx, batch); err != nil {
-		var pg *pgconn.PgError
-		if errors.As(err, &pg) && pg.Code == "23505" {
-			return fmt.Errorf("%w: the slug %q is taken", ErrSourceConflict, s.Slug)
-		}
-		return fmt.Errorf("write skill source: %w", err)
-	}
-	if err := r.collect(ctx, s.TenantID, old); err != nil {
-		return err
-	}
-	if tenantBytes <= 0 {
+	return nil
+}
+
+// checkTenantBytes refuses a write that leaves the tenant holding more than limit bytes of files, 0 for no limit.
+func (r *SourcePostgres) checkTenantBytes(ctx context.Context, tenantID string, limit int64) error {
+	if limit <= 0 {
 		return nil
 	}
 	var held int64
-	if err := r.pool.QueryRow(ctx, `SELECT COALESCE(sum(size), 0)::bigint FROM skill_blobs WHERE tenant_id = $1`, s.TenantID).Scan(&held); err != nil {
+	if err := r.pool.QueryRow(ctx, `SELECT COALESCE(sum(size), 0)::bigint FROM skill_blobs WHERE tenant_id = $1`, tenantID).Scan(&held); err != nil {
 		return fmt.Errorf("sum the tenant's skill files: %w", err)
 	}
-	if held > tenantBytes {
-		return fmt.Errorf("%w: %d bytes of %d", ErrMarketplaceTooLarge, held, tenantBytes)
+	if held > limit {
+		return fmt.Errorf("%w: %d bytes of %d", ErrMarketplaceTooLarge, held, limit)
 	}
 	return nil
 }

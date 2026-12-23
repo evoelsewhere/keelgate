@@ -431,8 +431,8 @@ func newSourceFixture(t *testing.T) *sourceFixture {
 // restart builds the serving side again, as a new process with an empty Redis.
 func (f *sourceFixture) restart() {
 	f.cache = newMemStore()
-	catalogue := NewCatalogue(f.declared, f.store)
+	catalog := NewCatalog(f.declared, f.store)
 	crawler := NewStoredCrawler(failingCrawler{err: ghclient.ErrUnavailable}, f.store)
-	f.skills = NewService(catalogue, f.cache, crawler, time.Hour, 1<<20, discard())
-	f.runs = NewBundleService(f.bundles, catalogue, f.skills, RunLimits{SkillBytes: 1 << 20}, discard())
+	f.skills = NewService(catalog, f.cache, crawler, time.Hour, 1<<20, discard())
+	f.runs = NewBundleService(f.bundles, catalog, f.skills, RunLimits{SkillBytes: 1 << 20}, discard())
 }

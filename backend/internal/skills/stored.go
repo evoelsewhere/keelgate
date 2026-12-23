@@ -47,21 +47,21 @@ type sourceLister interface {
 	ListSources(ctx context.Context, tenantID string) ([]Source, error)
 }
 
-// Catalogue is every Marketplace of a tenant: the declared ones and the
+// Catalog is every Marketplace of a tenant: the declared ones and the
 // sources of the database. A declared slug wins.
-type Catalogue struct {
+type Catalog struct {
 	declared declaredRegistry
 	stored   sourceLister
 }
 
-// NewCatalogue merges declared and stored.
-func NewCatalogue(declared declaredRegistry, stored sourceLister) *Catalogue {
-	return &Catalogue{declared: declared, stored: stored}
+// NewCatalog merges declared and stored.
+func NewCatalog(declared declaredRegistry, stored sourceLister) *Catalog {
+	return &Catalog{declared: declared, stored: stored}
 }
 
 // Marketplaces returns the tenant's declared Marketplaces, oldest first, then
 // its sources by slug.
-func (c *Catalogue) Marketplaces(ctx context.Context, tenantID string) ([]*Marketplace, error) {
+func (c *Catalog) Marketplaces(ctx context.Context, tenantID string) ([]*Marketplace, error) {
 	out := slices.Clone(c.declared.Marketplaces(tenantID))
 	sources, err := c.stored.ListSources(ctx, tenantID)
 	if err != nil {
@@ -76,7 +76,7 @@ func (c *Catalogue) Marketplaces(ctx context.Context, tenantID string) ([]*Marke
 }
 
 // Find returns the tenant's Marketplace with this slug.
-func (c *Catalogue) Find(ctx context.Context, tenantID, slug string) (*Marketplace, bool, error) {
+func (c *Catalog) Find(ctx context.Context, tenantID, slug string) (*Marketplace, bool, error) {
 	if m, ok := c.declared.Find(tenantID, slug); ok {
 		return m, true, nil
 	}
@@ -94,7 +94,7 @@ func (c *Catalogue) Find(ctx context.Context, tenantID, slug string) (*Marketpla
 
 // All returns the declared Marketplaces of every tenant. The check loop keeps
 // only those current: a stored source changes only through this service.
-func (c *Catalogue) All() []*Marketplace { return c.declared.All() }
+func (c *Catalog) All() []*Marketplace { return c.declared.All() }
 
 // storedReader reads the accepted files of a source.
 type storedReader interface {

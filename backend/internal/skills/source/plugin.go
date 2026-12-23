@@ -1,6 +1,7 @@
 package source
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -112,29 +113,36 @@ func ReadPlugin(t Tree, entry Entry, format Format, atRoot bool) Plugin {
 	if hasManifest && format == FormatGeneric {
 		format = man.Format
 	}
-	p := Plugin{Name: entry.Name, Description: entry.Description}
-	if p.Name == "" {
-		p.Name = man.Name
-	}
-	if p.Description == "" {
-		p.Description = man.Description
-	}
+	p := Plugin{Name: cmp.Or(entry.Name, man.Name), Description: cmp.Or(entry.Description, man.Description)}
 
-	listed := slices.Concat(entry.Skills, man.Skills)
-	hasKey := entry.HasSkills || man.HasSkills
-	replaces := format == FormatCursor || format == FormatCodex
+	all := skillDirs(t)
+	dirs := pluginDirs(t, all, searchRoots(entry, man, format, atRoot), entry.HasSkills || man.HasSkills)
+	p.Skills = collect(t, dirs, all)
+	p.LeftOut = leftOut(t, slices.Concat(entry.Parts, man.Parts))
+	return p
+}
+
+// searchRoots are the folders a plugin's skills are searched in: the ones its entry and manifest list, and
+// skills/ unless the list replaces it.
+func searchRoots(entry Entry, man Manifest, format Format, atRoot bool) []string {
 	var roots []string
-	for _, s := range listed {
+	for _, s := range slices.Concat(entry.Skills, man.Skills) {
 		if clean, ok := CleanPath(strings.TrimPrefix(s, "./")); ok {
 			roots = append(roots, clean)
 		}
 	}
+	hasKey := entry.HasSkills || man.HasSkills
+	replaces := format == FormatCursor || format == FormatCodex
 	onlyListed := atRoot && entry.HasSkills
 	if !onlyListed && (!hasKey || !replaces) {
 		roots = append(roots, skillsDir)
 	}
+	return roots
+}
 
-	all := skillDirs(t)
+// pluginDirs are the folders of all, the skill folders of t, that belong to a plugin searched in roots. hasKey
+// says the plugin lists its skills.
+func pluginDirs(t Tree, all, roots []string, hasKey bool) []string {
 	var dirs []string
 	for _, dir := range all {
 		if dir != "" && slices.ContainsFunc(roots, func(root string) bool { return root == "" || dir == root || strings.HasPrefix(dir, root+"/") }) {
@@ -146,9 +154,7 @@ func ReadPlugin(t Tree, entry Entry, format Format, atRoot bool) Plugin {
 	if slices.Contains(all, "") && (rootListed || (!hasKey && !hasSkillsDir)) {
 		dirs = append(dirs, "")
 	}
-	p.Skills = collect(t, dirs, all)
-	p.LeftOut = leftOut(t, slices.Concat(entry.Parts, man.Parts))
-	return p
+	return dirs
 }
 
 // skillDirs returns every folder of t with a SKILL.md, in order. A SKILL.md

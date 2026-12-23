@@ -179,14 +179,23 @@ func (a *Applier) Apply(ctx context.Context, item declarative.Item) (declarative
 	} else if err != nil {
 		return declarative.Result{}, fmt.Errorf("record sandbox image %s: %w", item.Name, err)
 	}
-	if res.Ready && a.puller != nil && (spec.Warm || len(item.Secret) > 0) {
-		auths, err := EngineAuths(item.Secret, res.ID)
-		if err != nil {
-			return declarative.Result{}, fmt.Errorf("read the pull credentials of sandbox image %s: %w", item.Name, err)
-		}
-		a.puller.PrefetchImage(ctx, res.ID, auths)
+	if err := a.prefetch(ctx, item, spec.Warm, res); err != nil {
+		return declarative.Result{}, err
 	}
 	return res, nil
+}
+
+// prefetch pulls an accepted image to the host when it is warm or has pull credentials.
+func (a *Applier) prefetch(ctx context.Context, item declarative.Item, warm bool, res declarative.Result) error {
+	if !res.Ready || a.puller == nil || (!warm && len(item.Secret) == 0) {
+		return nil
+	}
+	auths, err := EngineAuths(item.Secret, res.ID)
+	if err != nil {
+		return fmt.Errorf("read the pull credentials of sandbox image %s: %w", item.Name, err)
+	}
+	a.puller.PrefetchImage(ctx, res.ID, auths)
+	return nil
 }
 
 func nameHeld(name string) declarative.Result {

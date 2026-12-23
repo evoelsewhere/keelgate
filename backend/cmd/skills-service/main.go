@@ -176,7 +176,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	// Imported and uploaded sources are served like declared Marketplaces.
 	sourceStore := skills.NewSourcePostgres(pool)
-	catalogue := skills.NewCatalogue(registry, sourceStore)
+	catalog := skills.NewCatalog(registry, sourceStore)
 
 	pol := policy.NewEvaluatorWithToken(
 		sc.Current.Policy.BundleEndpoint,
@@ -188,7 +188,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	bundles := skills.NewBundlePostgres(pool)
-	svc := skills.NewService(catalogue, cache, skills.NewStoredCrawler(crawler, sourceStore), sc.Current.CheckInterval(), limits.BytesPerTenant, logger)
+	svc := skills.NewService(catalog, cache, skills.NewStoredCrawler(crawler, sourceStore), sc.Current.CheckInterval(), limits.BytesPerTenant, logger)
 	// The check loop keeps every Marketplace current and reads them all again
 	// when Redis loses a tenant's keys, first start included.
 	go svc.Run(ctx)
@@ -199,10 +199,10 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	// `keelgate apply` declares SkillBundle resources (docs/adr/2026-10-24-declarative-resources.md).
 	declared := declarative.NewController(verifier, logger, map[string]declarative.Applier{
-		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, catalogue),
+		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, catalog),
 	}).WithEvents(pool)
 
-	bundleSvc := skills.NewBundleService(bundles, catalogue, svc, skills.RunLimits{
+	bundleSvc := skills.NewBundleService(bundles, catalog, svc, skills.RunLimits{
 		SkillBytes:  sc.Current.Skills.RunSkillBytes,
 		Resolutions: sc.Current.Skills.RunResolutions,
 	}, logger)

@@ -65,6 +65,12 @@ func (s *SourceService) Apply(ctx context.Context, item declarative.Item) (decla
 	default:
 		return s.updateDeclaredSource(ctx, stored, want, secret)
 	}
+	return s.createDeclaredSource(ctx, want, secret)
+}
+
+// createDeclaredSource seals the secret into want and inserts it.
+func (s *SourceService) createDeclaredSource(ctx context.Context, want *WebhookSource, secret string) (declarative.Result, error) {
+	var err error
 	if want.SecretCiphertext, err = s.sealSecret(secret); err != nil {
 		return declarative.Result{}, err
 	}

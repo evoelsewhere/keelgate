@@ -132,7 +132,7 @@ func (c *SourceController) handleArchive(w http.ResponseWriter, r *http.Request)
 	h.Set("Content-Type", "application/zip")
 	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(p) + ".zip"}))
 	h.Set("X-Content-Type-Options", "nosniff")
-	if _, err := w.Write(data); err != nil {
+	if _, err := io.Copy(w, bytes.NewReader(data)); err != nil {
 		c.logger.Debug(r.Context(), "skill download stopped", logging.Field{Key: "error", Value: err.Error()})
 	}
 }

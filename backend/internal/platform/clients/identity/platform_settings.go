@@ -12,7 +12,7 @@ import (
 // PlatformSettings returns the settings saved in the console, as config-sync (bearer) hands them to the services.
 func (c *Client) PlatformSettings(ctx context.Context, bearer string) (platformsettings.Values, error) {
 	var out platformsettings.Values
-	ctx, span, resp, err := c.Do(ctx, httpclient.Request{
+	_, span, resp, err := c.Do(ctx, httpclient.Request{
 		Method: http.MethodGet, BaseURL: c.baseURL, Path: "/api/v1/identity/internal/platform-settings",
 		Header: httpclient.BearerHeader(bearer),
 	})

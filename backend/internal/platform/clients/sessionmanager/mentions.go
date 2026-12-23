@@ -52,7 +52,7 @@ func (c *Client) files(ctx context.Context, target Target, runID string, query u
 	if err != nil {
 		return Files{}, err
 	}
-	defer resp.Body.Close() //nolint:errcheck
+	defer resp.Body.Close()
 
 	switch resp.StatusCode {
 	case http.StatusOK:

@@ -69,11 +69,14 @@ type chosenUnit struct {
 	skills []draftSkill
 }
 
-// choose applies the request to the draft.
-func choose(data draftData, req AcceptRequest) ([]chosenUnit, error) {
-	invalid := func(format string, args ...any) error {
-		return fmt.Errorf("%w: "+format, append([]any{ErrInvalidSource}, args...)...)
-	}
+// choiceError refuses the choice an accept request makes.
+func choiceError(format string, args ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrInvalidSource}, args...)...)
+}
+
+// pluginChoices are the plugins a request takes: all of them for an update, and the only one of a draft when
+// the request names none.
+func pluginChoices(data draftData, req AcceptRequest) ([]PluginChoice, error) {
 	choices := req.Plugins
 	switch {
 	case data.Update:
@@ -84,46 +87,74 @@ func choose(data draftData, req AcceptRequest) ([]chosenUnit, error) {
 	case len(choices) == 0 && len(data.Units) == 1:
 		choices = []PluginChoice{{Name: data.Units[0].Name}}
 	case len(choices) == 0:
-		return nil, invalid("choose at least one plugin")
+		return nil, choiceError("choose at least one plugin")
+	}
+	return choices, nil
+}
+
+// choosableUnit is the unit of the preview named name, which must be readable and not yet seen. It marks the
+// name as seen.
+func choosableUnit(data draftData, name string, seen map[string]bool) (draftUnit, error) {
+	i := slices.IndexFunc(data.Units, func(u draftUnit) bool { return u.Name == name })
+	if i < 0 || seen[name] {
+		return draftUnit{}, choiceError("the preview has no plugin %q, or it is chosen twice", name)
+	}
+	seen[name] = true
+	u := data.Units[i]
+	if u.Reason != "" {
+		return draftUnit{}, choiceError("plugin %q cannot be imported: %s", u.Name, u.Reason)
+	}
+	// Only what was previewed is stored.
+	if !u.Read {
+		return draftUnit{}, choiceError("open plugin %q before importing it", u.Name)
+	}
+	return u, nil
+}
+
+// chosenSkills are the importable skills of u that c takes. A new import needs at least one.
+func chosenSkills(u draftUnit, c PluginChoice, update bool) ([]draftSkill, error) {
+	var out []draftSkill
+	for _, k := range u.Skills {
+		if k.importable() && (c.Skills == nil || slices.Contains(c.Skills, k.Path)) {
+			out = append(out, k)
+		}
+	}
+	for _, p := range c.Skills {
+		if !slices.ContainsFunc(out, func(k draftSkill) bool { return k.Path == p }) {
+			return nil, choiceError("plugin %q has no importable skill at %q", u.Name, p)
+		}
+	}
+	if len(out) == 0 && !update {
+		return nil, choiceError("plugin %q has no skill that can be imported", u.Name)
+	}
+	return out, nil
+}
+
+// choose applies the request to the draft.
+func choose(data draftData, req AcceptRequest) ([]chosenUnit, error) {
+	choices, err := pluginChoices(data, req)
+	if err != nil {
+		return nil, err
 	}
 	var out []chosenUnit
 	external := 0
 	seen := map[string]bool{}
 	for _, c := range choices {
-		i := slices.IndexFunc(data.Units, func(u draftUnit) bool { return u.Name == c.Name })
-		if i < 0 || seen[c.Name] {
-			return nil, invalid("the preview has no plugin %q, or it is chosen twice", c.Name)
-		}
-		seen[c.Name] = true
-		u := data.Units[i]
-		if u.Reason != "" {
-			return nil, invalid("plugin %q cannot be imported: %s", u.Name, u.Reason)
-		}
-		// Only what was previewed is stored.
-		if !u.Read {
-			return nil, invalid("open plugin %q before importing it", u.Name)
+		u, err := choosableUnit(data, c.Name, seen)
+		if err != nil {
+			return nil, err
 		}
 		if !data.sameRepository(u) {
 			external++
 		}
 		cu := chosenUnit{draftUnit: u, whole: c.Skills == nil, bundle: u.Plugin && c.Skills == nil && !data.Update && (c.Bundle == nil || *c.Bundle)}
-		for _, k := range u.Skills {
-			if k.importable() && (c.Skills == nil || slices.Contains(c.Skills, k.Path)) {
-				cu.skills = append(cu.skills, k)
-			}
-		}
-		for _, p := range c.Skills {
-			if !slices.ContainsFunc(cu.skills, func(k draftSkill) bool { return k.Path == p }) {
-				return nil, invalid("plugin %q has no importable skill at %q", u.Name, p)
-			}
-		}
-		if len(cu.skills) == 0 && !data.Update {
-			return nil, invalid("plugin %q has no skill that can be imported", u.Name)
+		if cu.skills, err = chosenSkills(u, c, data.Update); err != nil {
+			return nil, err
 		}
 		out = append(out, cu)
 	}
 	if external > maxExternalPlugins && !data.Update {
-		return nil, invalid("one import takes up to %d plugins from other repositories", maxExternalPlugins)
+		return nil, choiceError("one import takes up to %d plugins from other repositories", maxExternalPlugins)
 	}
 	return out, nil
 }
@@ -134,45 +165,16 @@ func choose(data draftData, req AcceptRequest) ([]chosenUnit, error) {
 // the chosen files by SHA.
 func merge(state *SourceState, data draftData, chosen []chosenUnit, actor Actor, now time.Time) error {
 	for _, u := range chosen {
-		prev, existed := state.plugin(u.Name)
-		// A later update keeps the choice: a plugin taken whole stays whole.
-		whole := u.whole
-		if data.Update {
-			whole = prev.Whole
-		} else if existed {
-			whole = whole || prev.Whole
-		}
-		p := SourcePlugin{
-			Name: u.Name, Description: u.Description, IsPlugin: u.Plugin, Whole: whole,
-			Owner: u.Owner, Repo: u.Repo, Folder: u.Folder, Ref: u.Ref, Pinned: u.Pinned,
-			Commit: u.Commit, LatestCommit: u.Commit, LeftOut: u.LeftOut,
-		}
-		if existed {
-			state.Plugins[slices.IndexFunc(state.Plugins, func(o SourcePlugin) bool { return o.Name == u.Name })] = p
-		} else {
-			state.Plugins = append(state.Plugins, p)
-		}
-
+		prevWhole := putPlugin(state, u, data.Update)
 		kept := u.skills
-		if data.Update && !prev.Whole {
+		if data.Update && !prevWhole {
 			kept = slices.DeleteFunc(slices.Clone(kept), func(k draftSkill) bool {
 				old, ok := state.skill(k.Path)
 				return !ok || !slices.Contains(old.Plugins, u.Name)
 			})
 		}
-		present := map[string]bool{}
-		for _, k := range kept {
-			present[k.Path] = true
-		}
 		if data.Kind != kindUpload && (data.Update || u.whole) {
-			for i := range state.Skills {
-				old := &state.Skills[i]
-				if present[old.Path] || !slices.Contains(old.Plugins, u.Name) {
-					continue
-				}
-				old.Plugins = slices.DeleteFunc(slices.Clone(old.Plugins), func(n string) bool { return n == u.Name })
-				old.Removed = len(old.Plugins) == 0
-			}
+			dropPluginSkills(state, u.Name, kept)
 		}
 		repository := ""
 		if u.Owner != "" {
@@ -184,30 +186,77 @@ func merge(state *SourceState, data draftData, chosen []chosenUnit, actor Actor,
 				Tags: k.Tags, Tools: k.Tools, ManualOnly: k.ManualOnly, BodyStart: k.BodyStart,
 				Repository: repository, Commit: u.Commit, UpdatedBy: actor.ID, UpdatedByName: actor.Name, UpdatedAt: now, Files: k.Files,
 			}
-			i := slices.IndexFunc(state.Skills, func(o SourceSkill) bool { return o.Path == k.Path })
-			if i < 0 {
-				state.Skills = append(state.Skills, next)
-				continue
+			if err := putSkill(state, next, data.Kind == kindUpload); err != nil {
+				return err
 			}
-			old := state.Skills[i]
-			// One path names one skill. Another repository cannot take it over,
-			// except an upload, which replaces by name.
-			if data.Kind != kindUpload && old.Repository != repository && !old.Removed && !slices.Contains(old.Plugins, u.Name) {
-				return fmt.Errorf("%w: %q is already a skill of %s", ErrSourceConflict, k.Path, old.Repository)
-			}
-			for _, n := range old.Plugins {
-				if !slices.Contains(next.Plugins, n) {
-					next.Plugins = append(next.Plugins, n)
-				}
-			}
-			// An unchanged skill keeps who accepted it and when.
-			if len(fileChanges(old.Files, next.Files)) == 0 {
-				next.UpdatedBy, next.UpdatedByName, next.UpdatedAt = old.UpdatedBy, old.UpdatedByName, old.UpdatedAt
-			}
-			state.Skills[i] = next
 		}
 	}
 	slices.SortFunc(state.Skills, func(a, b SourceSkill) int { return strings.Compare(a.Path, b.Path) })
+	return nil
+}
+
+// putPlugin adds the plugin of a chosen unit to state or replaces it, and reports whether it was taken whole
+// before.
+func putPlugin(state *SourceState, u chosenUnit, update bool) (wasWhole bool) {
+	prev, existed := state.plugin(u.Name)
+	// A later update keeps the choice: a plugin taken whole stays whole.
+	whole := u.whole
+	if update {
+		whole = prev.Whole
+	} else if existed {
+		whole = whole || prev.Whole
+	}
+	p := SourcePlugin{
+		Name: u.Name, Description: u.Description, IsPlugin: u.Plugin, Whole: whole,
+		Owner: u.Owner, Repo: u.Repo, Folder: u.Folder, Ref: u.Ref, Pinned: u.Pinned,
+		Commit: u.Commit, LatestCommit: u.Commit, LeftOut: u.LeftOut,
+	}
+	if existed {
+		state.Plugins[slices.IndexFunc(state.Plugins, func(o SourcePlugin) bool { return o.Name == u.Name })] = p
+	} else {
+		state.Plugins = append(state.Plugins, p)
+	}
+	return prev.Whole
+}
+
+// dropPluginSkills takes plugin from the skills that are not in kept. A skill no plugin holds is marked removed.
+func dropPluginSkills(state *SourceState, plugin string, kept []draftSkill) {
+	present := map[string]bool{}
+	for _, k := range kept {
+		present[k.Path] = true
+	}
+	for i := range state.Skills {
+		old := &state.Skills[i]
+		if present[old.Path] || !slices.Contains(old.Plugins, plugin) {
+			continue
+		}
+		old.Plugins = slices.DeleteFunc(slices.Clone(old.Plugins), func(n string) bool { return n == plugin })
+		old.Removed = len(old.Plugins) == 0
+	}
+}
+
+// putSkill adds next, a skill of one plugin, to state, or replaces the skill at its path. One path names one
+// skill: another repository cannot take it over, except an upload, which replaces by name.
+func putSkill(state *SourceState, next SourceSkill, upload bool) error {
+	i := slices.IndexFunc(state.Skills, func(o SourceSkill) bool { return o.Path == next.Path })
+	if i < 0 {
+		state.Skills = append(state.Skills, next)
+		return nil
+	}
+	old := state.Skills[i]
+	if !upload && old.Repository != next.Repository && !old.Removed && !slices.Contains(old.Plugins, next.Plugins[0]) {
+		return fmt.Errorf("%w: %q is already a skill of %s", ErrSourceConflict, next.Path, old.Repository)
+	}
+	for _, n := range old.Plugins {
+		if !slices.Contains(next.Plugins, n) {
+			next.Plugins = append(next.Plugins, n)
+		}
+	}
+	// An unchanged skill keeps who accepted it and when.
+	if len(fileChanges(old.Files, next.Files)) == 0 {
+		next.UpdatedBy, next.UpdatedByName, next.UpdatedAt = old.UpdatedBy, old.UpdatedByName, old.UpdatedAt
+	}
+	state.Skills[i] = next
 	return nil
 }
 
@@ -304,23 +353,10 @@ func (s *SourceService) accept(ctx context.Context, tenantID string, actor Actor
 		return "", err
 	}
 	before := sourceEntity(state)
-	switch req.Origin {
-	case "":
-	case originInternal, originExternal:
-		state.Origin = req.Origin
-	default:
-		return "", fmt.Errorf("%w: origin is internal or external", ErrInvalidSource)
+	if err = applyAcceptSettings(&state, data, req); err != nil {
+		return "", err
 	}
-	if req.Follow != nil {
-		state.Follow = *req.Follow
-	}
-	if state.Follow && (state.Origin != originInternal || state.Kind == kindUpload) {
-		return "", fmt.Errorf("%w: only a source that belongs to your organization can follow its branch", ErrInvalidSource)
-	}
-	if data.Integration != "" {
-		state.Integration = data.Integration
-	}
-	if err := merge(&state, data, chosen, actor, now); err != nil {
+	if err = merge(&state, data, chosen, actor, now); err != nil {
 		return "", err
 	}
 
@@ -328,7 +364,83 @@ func (s *SourceService) accept(ctx context.Context, tenantID string, actor Actor
 	if err != nil {
 		return "", err
 	}
-	// The bundles made from a plugin follow it, unless a person edited them.
+	next := followingBundles(state, bundles)
+	dropUnheldSkills(&state, bundles, next)
+	if err = s.checkSourceSize(state.Skills); err != nil {
+		return "", err
+	}
+	if data.Commit != "" {
+		advanceCommits(&state, data, chosen)
+	}
+	// A plugin the catalog dropped is no longer checked once it has no skill left.
+	if data.Update && state.Catalog != "" {
+		dropEmptyPlugins(&state)
+	}
+	state.UpdatedBy, state.UpdatedByName, state.UpdatedAt = actor.ID, actor.Name, now
+	state.Version++
+	state.ContentVersion = contentVersion(state.Skills)
+
+	blobs, err := s.chosenBlobs(ctx, d.ID, chosen)
+	if err != nil {
+		return "", err
+	}
+	if err = s.store.SaveSource(ctx, state, blobs, s.tenantBytes); err != nil {
+		return "", err
+	}
+	if err = s.setBundleSkills(ctx, bundles, next); err != nil {
+		return "", err
+	}
+	if err = s.createBundles(ctx, state, chosen, bundles, req.Bundle, out); err != nil {
+		return "", err
+	}
+
+	return state.Slug, s.publishAccepted(ctx, tenantID, before, sourceEntity(state), created)
+}
+
+// publishAccepted records that an accept created the source, or what it changed.
+func (s *SourceService) publishAccepted(ctx context.Context, tenantID string, before, after events.SkillSourcePayload, created bool) error {
+	if created {
+		return s.store.Publish(ctx, sourceEvent(events.SkillSourceCreated, tenantID, after, nil))
+	}
+	changed := events.Changed(before, after)
+	if len(changed) == 0 {
+		return nil
+	}
+	return s.store.Publish(ctx, sourceEvent(events.SkillSourceUpdated, tenantID, after, changed))
+}
+
+// applyAcceptSettings sets the origin and follow a request gives and the integration of the preview.
+func applyAcceptSettings(state *SourceState, data draftData, req AcceptRequest) error {
+	switch req.Origin {
+	case "":
+	case originInternal, originExternal:
+		state.Origin = req.Origin
+	default:
+		return fmt.Errorf("%w: origin is internal or external", ErrInvalidSource)
+	}
+	if req.Follow != nil {
+		state.Follow = *req.Follow
+	}
+	if err := checkFollow(*state); err != nil {
+		return err
+	}
+	if data.Integration != "" {
+		state.Integration = data.Integration
+	}
+	return nil
+}
+
+// checkFollow refuses to follow the branch of a source that is not the organization's own repository.
+func checkFollow(state SourceState) error {
+	if state.Follow && (state.Origin != originInternal || state.Kind == kindUpload) {
+		return fmt.Errorf("%w: only a source that belongs to your organization can follow its branch", ErrInvalidSource)
+	}
+	return nil
+}
+
+// followingBundles are the new skills of the bundles made from a plugin, by bundle id. Such a bundle follows its
+// plugin, unless a person edited it.
+func followingBundles(state SourceState, bundles []Bundle) map[string][]SkillRef {
 	next := map[string][]SkillRef{}
 	for _, b := range bundles {
 		if b.SourceID != state.ID || b.Plugin == "" || b.Edited {
@@ -341,6 +453,12 @@ func (s *SourceService) accept(ctx context.Context, tenantID string, actor Actor
 			}
 		}
 	}
+	return next
+}
+
+// dropUnheldSkills drops the removed skills that no bundle holds, taking next for the skills of the bundles that
+// change.
+func dropUnheldSkills(state *SourceState, bundles []Bundle, next map[string][]SkillRef) {
 	held := map[string]bool{}
 	for _, b := range bundles {
 		refs, ok := next[b.ID]
@@ -354,10 +472,13 @@ func (s *SourceService) accept(ctx context.Context, tenantID string, actor Actor
 		}
 	}
 	state.Skills = slices.DeleteFunc(state.Skills, func(k SourceSkill) bool { return k.Removed && !held[k.Path] })
+}
 
+// checkSourceSize holds the skills of a source to the limits of a Marketplace.
+func (s *SourceService) checkSourceSize(skills []SourceSkill) error {
 	current := 0
 	var mdBytes int64
-	for _, k := range state.Skills {
+	for _, k := range skills {
 		if !k.Removed {
 			current++
 		}
@@ -366,68 +487,53 @@ func (s *SourceService) accept(ctx context.Context, tenantID string, actor Actor
 		}
 	}
 	if over(current, s.limits.SkillsPerMarketplace) {
-		return "", fmt.Errorf("%w: %d skills, over skillsPerMarketplace (%d)", ErrInvalidSource, current, s.limits.SkillsPerMarketplace)
+		return fmt.Errorf("%w: %d skills, over skillsPerMarketplace (%d)", ErrInvalidSource, current, s.limits.SkillsPerMarketplace)
 	}
 	if over(mdBytes, s.limits.SkillMdBytesPerMarketplace) {
-		return "", fmt.Errorf("%w: the SKILL.md files are over skillMdBytesPerMarketplace (%d)", ErrInvalidSource, s.limits.SkillMdBytesPerMarketplace)
+		return fmt.Errorf("%w: the SKILL.md files are over skillMdBytesPerMarketplace (%d)", ErrInvalidSource, s.limits.SkillMdBytesPerMarketplace)
 	}
+	return nil
+}
 
-	if data.Commit != "" {
-		state.Commit, state.LatestCommit, state.CheckError = data.Commit, data.Commit, ""
-		for i, p := range state.Plugins {
-			if slices.ContainsFunc(chosen, func(u chosenUnit) bool { return u.Name == p.Name }) {
-				continue
-			}
-			own := strings.EqualFold(p.Owner, state.Owner) && strings.EqualFold(p.Repo, state.Repo) && !p.Pinned && p.Ref == state.Ref
-			switch {
-			// An update leaves a plugin it could not read as it is, and is done with it.
-			case data.Update && own:
-				state.Plugins[i].Commit, state.Plugins[i].LatestCommit = data.Commit, data.Commit
-			case data.Update:
-				state.Plugins[i].LatestCommit = p.Commit
-			// A plugin that was not taken now stays at its commit, with an update waiting.
-			case own:
-				state.Plugins[i].LatestCommit = data.Commit
-			}
+// advanceCommits moves the source to the commit of the preview, and records what that means for each plugin
+// that was not chosen.
+func advanceCommits(state *SourceState, data draftData, chosen []chosenUnit) {
+	state.Commit, state.LatestCommit, state.CheckError = data.Commit, data.Commit, ""
+	for i, p := range state.Plugins {
+		if slices.ContainsFunc(chosen, func(u chosenUnit) bool { return u.Name == p.Name }) {
+			continue
+		}
+		own := strings.EqualFold(p.Owner, state.Owner) && strings.EqualFold(p.Repo, state.Repo) && !p.Pinned && p.Ref == state.Ref
+		switch {
+		// An update leaves a plugin it could not read as it is, and is done with it.
+		case data.Update && own:
+			state.Plugins[i].Commit, state.Plugins[i].LatestCommit = data.Commit, data.Commit
+		case data.Update:
+			state.Plugins[i].LatestCommit = p.Commit
+		// A plugin that was not taken now stays at its commit, with an update waiting.
+		case own:
+			state.Plugins[i].LatestCommit = data.Commit
 		}
 	}
-	// A plugin the catalog dropped is no longer checked once it has no skill left.
-	if data.Update && state.Catalog != "" {
-		state.Plugins = slices.DeleteFunc(state.Plugins, func(p SourcePlugin) bool {
-			return !slices.ContainsFunc(state.Skills, func(k SourceSkill) bool { return slices.Contains(k.Plugins, p.Name) })
-		})
-	}
-	state.UpdatedBy, state.UpdatedByName, state.UpdatedAt = actor.ID, actor.Name, now
-	state.Version++
-	state.ContentVersion = contentVersion(state.Skills)
+}
 
-	blobs, err := s.chosenBlobs(ctx, d.ID, chosen)
-	if err != nil {
-		return "", err
-	}
-	if err := s.store.SaveSource(ctx, state, blobs, s.tenantBytes); err != nil {
-		return "", err
-	}
+// dropEmptyPlugins drops the plugins that no skill belongs to.
+func dropEmptyPlugins(state *SourceState) {
+	state.Plugins = slices.DeleteFunc(state.Plugins, func(p SourcePlugin) bool {
+		return !slices.ContainsFunc(state.Skills, func(k SourceSkill) bool { return slices.Contains(k.Plugins, p.Name) })
+	})
+}
+
+// setBundleSkills gives each bundle in next its new skills.
+func (s *SourceService) setBundleSkills(ctx context.Context, bundles []Bundle, next map[string][]SkillRef) error {
 	for _, b := range bundles {
 		if refs, ok := next[b.ID]; ok {
 			if err := s.store.SetBundleSkills(ctx, b, refs); err != nil {
-				return "", err
+				return err
 			}
 		}
 	}
-	if err := s.createBundles(ctx, state, chosen, bundles, req.Bundle, out); err != nil {
-		return "", err
-	}
-
-	after := sourceEntity(state)
-	if created {
-		return state.Slug, s.store.Publish(ctx, sourceEvent(events.SkillSourceCreated, tenantID, after, nil))
-	}
-	changed := events.Changed(before, after)
-	if len(changed) == 0 {
-		return state.Slug, nil
-	}
-	return state.Slug, s.store.Publish(ctx, sourceEvent(events.SkillSourceUpdated, tenantID, after, changed))
+	return nil
 }
 
 // chosenBlobs reads from the draft the files of the chosen skills. Every SHA

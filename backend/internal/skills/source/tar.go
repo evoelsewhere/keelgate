@@ -63,37 +63,49 @@ func ReadTarGz(r io.Reader, folder string, rules Rules, limits TarLimits) (Tree,
 		if entries++; limits.Entries > 0 && entries > limits.Entries {
 			return nil, fmt.Errorf("%w: over %d entries", ErrTooLarge, limits.Entries)
 		}
-		_, name, _ := strings.Cut(h.Name, "/")
-		if folder != "" {
-			var below bool
-			if name, below = strings.CutPrefix(name, folder+"/"); !below {
-				continue
-			}
-		}
-		clean, ok := CleanPath(name)
-		if !ok || clean == "" || clean != name {
+		name, ok := tarEntryName(h.Name, folder)
+		if !ok {
 			continue
 		}
 		switch h.Typeflag {
 		case tar.TypeSymlink, tar.TypeLink:
 			out[name] = File{Omitted: OmittedLink}
 		case tar.TypeReg:
-			limit, why := rules.limit(name)
-			switch {
-			case why != "":
-				out[name] = File{Size: h.Size, Omitted: why}
-			case limit > 0 && h.Size > limit:
-				out[name] = File{Size: h.Size, Omitted: OmittedTooLarge}
-			default:
-				if kept += h.Size; limits.Kept > 0 && kept > limits.Kept {
-					return nil, fmt.Errorf("%w: over %d bytes of text files", ErrTooLarge, limits.Kept)
-				}
-				data, err := io.ReadAll(tr)
-				if err != nil {
-					return nil, fmt.Errorf("read archive: %w", err)
-				}
-				out[name] = file(data, h.Mode&0o111 != 0)
+			if out[name], err = readTarFile(tr, h, name, rules, &kept, limits.Kept); err != nil {
+				return nil, err
 			}
 		}
 	}
+}
+
+// tarEntryName is the path of an archive entry below folder of its top folder. ok is false for an entry outside
+// folder and for a path that is not clean.
+func tarEntryName(entry, folder string) (name string, ok bool) {
+	_, name, _ = strings.Cut(entry, "/")
+	if folder != "" {
+		if name, ok = strings.CutPrefix(name, folder+"/"); !ok {
+			return "", false
+		}
+	}
+	clean, ok := CleanPath(name)
+	return name, ok && clean != "" && clean == name
+}
+
+// readTarFile applies rules to a regular entry. It adds the bytes it holds in memory to kept, up to maxKept.
+func readTarFile(r io.Reader, h *tar.Header, name string, rules Rules, kept *int64, maxKept int64) (File, error) {
+	limit, why := rules.limit(name)
+	switch {
+	case why != "":
+		return File{Size: h.Size, Omitted: why}, nil
+	case limit > 0 && h.Size > limit:
+		return File{Size: h.Size, Omitted: OmittedTooLarge}, nil
+	}
+	if *kept += h.Size; maxKept > 0 && *kept > maxKept {
+		return File{}, fmt.Errorf("%w: over %d bytes of text files", ErrTooLarge, maxKept)
+	}
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return File{}, fmt.Errorf("read archive: %w", err)
+	}
+	return file(data, h.Mode&0o111 != 0), nil
 }

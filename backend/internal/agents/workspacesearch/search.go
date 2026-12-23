@@ -54,32 +54,11 @@ func Search(ctx context.Context, dir, query string, limits Limits) (found []stri
 		next := queue[0]
 		queue = queue[1:]
 		ignores := next.ignores.with(root, next.dir)
-		f, err := root.Open(next.dir)
+		entries, cut, err := listDir(ctx, root, next.dir, &visited, limits.Entries, deadline)
 		if err != nil {
-			continue
+			return nil, false, err
 		}
-		var entries []fs.DirEntry
-		for {
-			if ctx.Err() != nil {
-				_ = f.Close()
-				return nil, false, ctx.Err()
-			}
-			batch, err := f.ReadDir(readBatch)
-			visited += len(batch)
-			entries = append(entries, batch...)
-			if visited > limits.Entries || time.Now().After(deadline) {
-				truncated = true
-				break
-			}
-			if err != nil {
-				if !errors.Is(err, io.EOF) {
-					truncated = true
-				}
-				break
-			}
-		}
-		_ = f.Close()
-		slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+		truncated = cut
 		for _, e := range entries {
 			name := e.Name()
 			if name == ".git" || !printable(name) {
@@ -107,6 +86,35 @@ func Search(ctx context.Context, dir, query string, limits Limits) (found []stri
 	return found, truncated, nil
 }
 
+// listDir reads the entries of dir in name order and adds their number to visited. cut reports that more than most
+// entries, the deadline or a failed read ended the listing early. A directory that cannot be opened has no entries.
+// The error is that of ctx.
+func listDir(ctx context.Context, root *os.Root, dir string, visited *int, most int, deadline time.Time) (entries []fs.DirEntry, cut bool, err error) {
+	f, openErr := root.Open(dir)
+	if openErr != nil {
+		return nil, false, nil
+	}
+	defer func() { _ = f.Close() }()
+	for {
+		if ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
+		batch, readErr := f.ReadDir(readBatch)
+		*visited += len(batch)
+		entries = append(entries, batch...)
+		if *visited > most || time.Now().After(deadline) {
+			cut = true
+			break
+		}
+		if readErr != nil {
+			cut = !errors.Is(readErr, io.EOF)
+			break
+		}
+	}
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return entries, cut, nil
+}
+
 // Has reports whether rel is a file under dir that Search would list: a regular file reached through no link, not
 // in .git and not ignored.
 func Has(dir, rel string) (bool, error) {
@@ -129,8 +137,9 @@ func Has(dir, rel string) (bool, error) {
 		ignores = ignores.with(root, at)
 		at = path.Join(at, part)
 		info, err := root.Lstat(at)
+		// A path that cannot be read is not a file of the workspace.
 		if err != nil {
-			return false, nil //nolint:nilerr // a path that cannot be read is not a file of the workspace
+			return false, nil
 		}
 		last := i == len(parts)-1
 		if last && !info.Mode().IsRegular() || !last && !info.IsDir() || ignores.ignored(at, !last) {

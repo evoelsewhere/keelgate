@@ -268,18 +268,9 @@ func (s *MentionService) List(ctx context.Context, agentTypeID, runID string, ki
 	if err != nil {
 		return nil, err
 	}
-	var run *Run
-	if runID != "" {
-		var runAgent *AgentType
-		if run, runAgent, err = s.runs.loadRunForAction(ctx, runID, "write"); err != nil {
-			return nil, err
-		}
-		if run.AgentTypeID != at.ID {
-			return nil, ErrNotFound
-		}
-		if err = checkDelegatedRunSteer(ctx, runAgent, run); err != nil {
-			return nil, err
-		}
+	run, err := s.messagedRun(ctx, at.ID, runID)
+	if err != nil {
+		return nil, err
 	}
 	q := s.query(*at, run)
 	text = strings.TrimSpace(text)
@@ -308,6 +299,25 @@ func (s *MentionService) List(ctx context.Context, agentTypeID, runID string, ki
 		return nil, ctx.Err()
 	}
 	return slices.DeleteFunc(groups, func(g MentionGroup) bool { return len(g.Items) == 0 && g.Notice == "" }), nil
+}
+
+// messagedRun is the run a message with mentions goes to, nil when runID is empty. It must be a run of the
+// agent that the caller may message.
+func (s *MentionService) messagedRun(ctx context.Context, agentTypeID, runID string) (*Run, error) {
+	if runID == "" {
+		return nil, nil
+	}
+	run, runAgent, err := s.runs.loadRunForAction(ctx, runID, "write")
+	if err != nil {
+		return nil, err
+	}
+	if run.AgentTypeID != agentTypeID {
+		return nil, ErrNotFound
+	}
+	if err = checkDelegatedRunSteer(ctx, runAgent, run); err != nil {
+		return nil, err
+	}
+	return run, nil
 }
 
 // mentionGroupLimit is the most items of one group.

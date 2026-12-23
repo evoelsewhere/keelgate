@@ -110,12 +110,12 @@ func (c *PublicClient) ListRefs(ctx context.Context, token, owner, repo string) 
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		err := c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+		refused := c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 		// An anonymous read of a repository that is not public is a 401.
 		if token == "" && resp.StatusCode == http.StatusUnauthorized {
-			return nil, fmt.Errorf("%w: %w", ErrNotFound, err)
+			return nil, fmt.Errorf("%w: %w", ErrNotFound, refused)
 		}
-		return nil, statusError(resp, err, http.StatusNotFound)
+		return nil, statusError(resp, refused, http.StatusNotFound)
 	}
 	refs, err := parseRefs(io.LimitReader(resp.Body, maxRefsBytes))
 	if err != nil {

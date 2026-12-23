@@ -91,12 +91,18 @@ func (s *Set) checkUnique() []error {
 		case *v1.Connection:
 			conns[r.Tenant] = append(conns[r.Tenant], r)
 		case *v1.MCPServer:
-			if r.Namespace != v1.SystemNamespace && t.Spec.CallerIdentity == v1.CallerIdentityForward {
-				errs = append(errs, &FileError{File: r.File, Err: fmt.Errorf("%w: MCPServer %q sets callerIdentity: forward, which only a server in the %s namespace may", ErrNamespace, r.Name, v1.SystemNamespace)})
-			}
+			errs = append(errs, checkCallerIdentity(r, t)...)
 		}
 	}
 	return append(errs, checkConnections(conns)...)
+}
+
+// checkCallerIdentity refuses callerIdentity: forward on a server outside the system namespace.
+func checkCallerIdentity(r *Resource, t *v1.MCPServer) []error {
+	if r.Namespace == v1.SystemNamespace || t.Spec.CallerIdentity != v1.CallerIdentityForward {
+		return nil
+	}
+	return []error{&FileError{File: r.File, Err: fmt.Errorf("%w: MCPServer %q sets callerIdentity: forward, which only a server in the %s namespace may", ErrNamespace, r.Name, v1.SystemNamespace)}}
 }
 
 // claimRole records the role's claim and name as taken. It returns the role that holds one of them already, or nil.

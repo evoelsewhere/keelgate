@@ -482,8 +482,14 @@ func (a *GraderApplier) Apply(ctx context.Context, item declarative.Item) (decla
 		}
 		return declarative.Result{Outcome: declarative.OutcomeProjected, ID: row.ID, Ready: true}, nil
 	}
+	return a.putGrader(ctx, item, g, c)
+}
+
+// putGrader stores a new or changed Grader with the model it asks added to the grading grant, then
+// narrows the grant to the models the tenant's Graders ask.
+func (a *GraderApplier) putGrader(ctx context.Context, item declarative.Item, g Grader, c compiledGrader) (declarative.Result, error) {
 	var stored *Grader
-	err = writeWithGraderGrant(ctx, a.store, a.principal, item.TenantID, modelUseScope(c.spec.Model.Family, c.spec.Model.Name),
+	err := writeWithGraderGrant(ctx, a.store, a.principal, item.TenantID, modelUseScope(c.spec.Model.Family, c.spec.Model.Name),
 		func(ctx context.Context) error {
 			var putErr error
 			stored, putErr = a.store.PutGrader(ctx, g, c.versionSpec)

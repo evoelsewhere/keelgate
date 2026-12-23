@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -86,11 +87,19 @@ func parseLink(raw, host string) (Address, error) {
 	if !ValidRepository(a.Owner, a.Repo) {
 		return Address{}, fmt.Errorf("%w: the link names no repository", ErrAddress)
 	}
-	rest := parts[2:]
-	for _, p := range rest {
-		if p == "" || p == "." || p == ".." {
-			return Address{}, fmt.Errorf("%w: the link has an empty or relative segment", ErrAddress)
-		}
+	if err := a.readTarget(parts[2:]); err != nil {
+		return Address{}, err
+	}
+	return a, nil
+}
+
+// emptyOrRelative reports a segment of a link that names nothing below its parent.
+func emptyOrRelative(segment string) bool { return segment == "" || segment == "." || segment == ".." }
+
+// readTarget sets the reference, or the segments that hold one, from what follows owner/repo in a link.
+func (a *Address) readTarget(rest []string) error {
+	if slices.ContainsFunc(rest, emptyOrRelative) {
+		return fmt.Errorf("%w: the link has an empty or relative segment", ErrAddress)
 	}
 	switch {
 	case len(rest) == 0:
@@ -104,12 +113,12 @@ func parseLink(raw, host string) (Address, error) {
 	case len(rest) >= 3 && rest[0] == "releases" && rest[1] == "tag":
 		a.Ref = strings.Join(rest[2:], "/")
 	default:
-		return Address{}, fmt.Errorf("%w: link to a repository, a branch, a tag or a folder", ErrAddress)
+		return fmt.Errorf("%w: link to a repository, a branch, a tag or a folder", ErrAddress)
 	}
 	if a.Ref != "" && !validRef(a.Ref) {
-		return Address{}, fmt.Errorf("%w: %q is not a branch, tag or commit", ErrAddress, a.Ref)
+		return fmt.Errorf("%w: %q is not a branch, tag or commit", ErrAddress, a.Ref)
 	}
-	return a, nil
+	return nil
 }
 
 func validRef(ref string) bool {
