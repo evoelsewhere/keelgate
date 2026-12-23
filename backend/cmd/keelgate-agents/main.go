@@ -16,6 +16,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	eventsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/events"
+	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
 	inferenceclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
@@ -30,6 +31,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
@@ -49,6 +51,14 @@ func main() {
 func realMain() error {
 	if err := agentsConfig.Validate(agentsConfig.Current); err != nil {
 		return fmt.Errorf("config: %w", err)
+	}
+	if err := agentsConfig.ValidateConsole(agentsConfig.Current); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	// The key seals the credentials of the integrations connected in the console; there is no fallback.
+	box, err := secretbox.Load()
+	if err != nil {
+		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -105,7 +115,7 @@ func realMain() error {
 		return fmt.Errorf("load brand: %w", err)
 	}
 
-	server, repo, atSvc, runSvc, draftSvc, scaler, rt, err := initServer(ctx, logger, db, storage.NewJTIBlocklist(redis), runtimeSignal(redis), eval, idClient, selfToken, metrics, b)
+	server, repo, atSvc, runSvc, draftSvc, scaler, rt, err := initServer(ctx, logger, db, storage.NewJTIBlocklist(redis), runtimeSignal(redis), eval, idClient, selfToken, metrics, b, box)
 	if err != nil {
 		return fmt.Errorf("initialize server: %w", err)
 	}
@@ -181,7 +191,7 @@ func initStorage(ctx context.Context, logger logging.Logger) (*storage.DB, *stor
 	return db, rc, nil
 }
 
-func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, blocklist mw.JTIBlocklist, signal agents.RuntimeSignal, eval policy.Evaluator, idClient *identityclient.Client, selfToken func(context.Context) (string, error), metrics *platformmetrics.Bootstrap, b brand.Brand) (*http.Server, *agents.PostgresRepository, *agents.AgentTypeService, *agents.RunService, *agents.DraftService, *agents.Scaler, *agents.RuntimeProvisioner, error) {
+func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, blocklist mw.JTIBlocklist, signal agents.RuntimeSignal, eval policy.Evaluator, idClient *identityclient.Client, selfToken func(context.Context) (string, error), metrics *platformmetrics.Bootstrap, b brand.Brand, box *secretbox.Box) (*http.Server, *agents.PostgresRepository, *agents.AgentTypeService, *agents.RunService, *agents.DraftService, *agents.Scaler, *agents.RuntimeProvisioner, error) {
 	apiServer := api.NewAPI(ctx, logger)
 
 	cfg := agentsConfig.Current
@@ -290,9 +300,21 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	catalog := agents.NewConnectionCatalog(cfg.Agents.ConnectionRegistryPath, logger)
 	catalogController := agents.NewConnectionCatalogController(catalog, verifier, blocklist, eval, connectionCatalogRoutes(), cfg.Server.BasePath, logger)
 
-	// Read-only integration list and detail, from the registry file `keelgate apply` renders.
-	integrationSvc := agents.NewIntegrationService(cfg.Agents.IntegrationRegistryPath, repo, logger)
-	integrationController := agents.NewIntegrationController(integrationSvc, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger)
+	// The integrations: those of the registry file `keelgate apply` renders, and the ones connected in the console
+	// (docs/adr/2026-12-23-console-setup.md).
+	consoleStore := agents.NewConsoleStore(pool)
+	integrationSvc := agents.NewIntegrationService(cfg.Agents.IntegrationRegistryPath, repo, logger).
+		WithConsole(consoleStore, tenants, cfg.GitHub.WebURL)
+	authoring := agents.NewIntegrationAuthoring(consoleStore, ghclient.NewClient(cfg.GitHub.APIURL, logger), box, tenants, integrationSvc,
+		agents.IntegrationAuthoringConfig{
+			ConsoleURL: cfg.Console.URL, APIURL: cfg.Console.APIURL,
+			GitHubWebURL: cfg.GitHub.WebURL, GitHubAPIURL: cfg.GitHub.APIURL, ProductName: b.ProductName(),
+			IntegrationsPath: cfg.Agents.IntegrationRegistryPath, ConnectionsPath: cfg.Agents.ConnectionRegistryPath,
+			MCPServersPath: cfg.MCPServersPath(),
+		}, logger)
+	go authoring.StartReaper(ctx, cfg.Drafts.ReaperInterval())
+	integrationController := agents.NewIntegrationController(integrationSvc, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger).
+		WithAuthoring(authoring)
 
 	// The scope resolver adds the attached environments' egress, connectors and connector auto-egress to each agent's grant.
 	// The agent type service validates attachments against the same environment store.
@@ -349,6 +371,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		controller,
 		catalogController,
 		integrationController,
+		agents.NewConsoleResourcesController(consoleStore, verifier, logger),
 		declaredController(verifier, logger, repo, atSvc, envSvc, grader, imageStore, rt).WithEvents(pool),
 		agents.NewRuntimeInstancesController(instances, verifier, logger),
 	)
@@ -494,8 +517,12 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/environments/", Method: "DELETE", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/sandbox-images", Method: "GET", RequiredScope: "agents:environments:read"},
 		{PathPrefix: "/api/v1/environment-sizes", Method: "GET", RequiredScope: "agents:environments:read"},
-		// Integrations are declared resources. The list and detail are the only routes.
+		// Integrations: every write needs the write scope, and so does the list of unfinished setups.
 		{PathPrefix: "/api/v1/integrations", Method: "GET", RequiredScope: "platform:integrations:read"},
+		{PathPrefix: "/api/v1/integrations/setups", Method: "GET", RequiredScope: "platform:integrations:write"},
+		{PathPrefix: "/api/v1/integrations", Method: "POST", RequiredScope: "platform:integrations:write"},
+		{PathPrefix: "/api/v1/integrations", Method: "PUT", RequiredScope: "platform:integrations:write"},
+		{PathPrefix: "/api/v1/integrations", Method: "DELETE", RequiredScope: "platform:integrations:write"},
 		// Starting a run is authenticated-only at the route layer, on the same
 		// reasoning as the agent-type writes above: the scope that governs it is
 		// per-agent (agents:runs:{slug}:write), and the slug comes from the agent
@@ -551,6 +578,7 @@ func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 		{Scope: "agents:environments:read", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "read", Description: "View and list sandbox environments and the registered sandbox images"},
 		{Scope: "agents:environments:write", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "write", Description: "Create, edit, and delete sandbox environments"},
 		{Scope: "platform:integrations:read", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "read", Description: "View integrations and their status"},
+		{Scope: "platform:integrations:write", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "write", Description: "Connect, change and disconnect integrations in the console"},
 	}
 	for _, slug := range slugs {
 		decls = append(decls,

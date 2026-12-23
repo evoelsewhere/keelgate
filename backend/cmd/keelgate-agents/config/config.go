@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/quantity"
@@ -56,6 +59,19 @@ type Config struct {
 		// tenant's skill bundles. When empty, bundle assignments are not checked.
 		SkillsServiceURL string `yaml:"skillsServiceURL"`
 	} `yaml:"platform"`
+
+	// Console is the public addresses of this install, which the GitHub App of an integration connected in the console
+	// points at. Neither has a trailing slash.
+	Console struct {
+		URL    string `yaml:"url"`
+		APIURL string `yaml:"apiURL"`
+	} `yaml:"console"`
+
+	// GitHub is GitHub's addresses. A request cannot change them.
+	GitHub struct {
+		WebURL string `yaml:"webURL"`
+		APIURL string `yaml:"apiURL"`
+	} `yaml:"github"`
 
 	Policy PolicyConfig `yaml:"policy"`
 
@@ -149,6 +165,9 @@ type Config struct {
 		// IntegrationRegistryPath is the mounted integrations.json, the registry of the integrations.
 		// An absent file yields no integrations.
 		IntegrationRegistryPath string `yaml:"integrationRegistryPath"`
+		// MCPServerRegistryPath is the mounted servers.json, whose names an integration connected in the console must not
+		// take. Empty takes mcp-servers/servers.json beside the directory of connections.json.
+		MCPServerRegistryPath string `yaml:"mcpServerRegistryPath"`
 		// TenantsPath is the tenants registry, which can lock a tenant's agents and environments to its declarative resources.
 		TenantsPath string `yaml:"tenantsPath"`
 		// SessionManager sizes and configures the session-manager containers keelgate-agents runs.
@@ -386,4 +405,46 @@ func validateSessionManager(cfg *Config) error {
 		}
 	}
 	return nil
+}
+
+// errConsoleURL means a console or API address a GitHub App cannot be pointed at.
+var errConsoleURL = errors.New("must be an https URL with no trailing slash, query or user (http only for localhost)")
+
+// errGitHubURL means a GitHub address that is not a plain http or https URL.
+var errGitHubURL = errors.New("must be an http or https URL with no trailing slash, query or user")
+
+// ValidateConsole checks the addresses the console's GitHub integration uses. main calls it at startup.
+func ValidateConsole(cfg *Config) error {
+	for _, a := range []struct{ setting, value string }{{"console.url", cfg.Console.URL}, {"console.apiURL", cfg.Console.APIURL}} {
+		u, ok := plainURL(a.value)
+		if !ok || (u.Scheme != "https" && !localHost(u.Hostname())) {
+			return fmt.Errorf("%s %w", a.setting, errConsoleURL)
+		}
+	}
+	for _, a := range []struct{ setting, value string }{{"github.webURL", cfg.GitHub.WebURL}, {"github.apiURL", cfg.GitHub.APIURL}} {
+		if _, ok := plainURL(a.value); !ok {
+			return fmt.Errorf("%s %w", a.setting, errGitHubURL)
+		}
+	}
+	return nil
+}
+
+func plainURL(raw string) (*url.URL, bool) {
+	u, err := url.Parse(raw)
+	ok := err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil &&
+		u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && !strings.HasSuffix(raw, "/")
+	return u, ok
+}
+
+func localHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == "localhost" || strings.HasSuffix(host, ".localhost")
+}
+
+// MCPServersPath is where servers.json is read.
+func (c *Config) MCPServersPath() string {
+	if c.Agents.MCPServerRegistryPath != "" || c.Agents.ConnectionRegistryPath == "" {
+		return c.Agents.MCPServerRegistryPath
+	}
+	return path.Join(path.Dir(path.Dir(c.Agents.ConnectionRegistryPath)), "mcp-servers", "servers.json")
 }

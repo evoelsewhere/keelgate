@@ -62,6 +62,18 @@ policy:
   # bundle before it refuses.
   bundlePollIntervalSecs: 3
 
+# The public addresses of the console and the API, such as https://keelgate.example.com and
+# https://api.keelgate.example.com, with no trailing slash. They go into the GitHub App of an integration connected in
+# the console. The Compose bundle sets them; keelgate-agents refuses to start without them.
+console:
+  url: ""
+  apiURL: ""
+
+# GitHub's addresses. Change them only for a GitHub Enterprise Server.
+github:
+  webURL: https://github.com
+  apiURL: https://api.github.com
+
 # Agent type draft reaper: sweep hourly, delete drafts untouched for 30 days.
 drafts:
   reaperIntervalSecs: 3600

@@ -167,3 +167,35 @@ func TestValidate_PoolSize(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateConsole(t *testing.T) {
+	cfg, err := config.LoadService[Config]("cmd/keelgate-agents", "production")
+	if err != nil {
+		t.Fatalf("load base config: %v", err)
+	}
+	if ValidateConsole(cfg) == nil {
+		t.Error("a start with no console address was accepted")
+	}
+	for value, valid := range map[string]bool{
+		"https://keelgate.example.com": true, "http://localhost:3000": true, "http://keelgate.localhost": true,
+		"": false, "http://keelgate.example.com": false, "https://keelgate.example.com/": false, "keelgate.example.com": false,
+		"https://u@keelgate.example.com": false, "https://keelgate.example.com?x=1": false,
+	} {
+		cfg.Console.URL, cfg.Console.APIURL = value, "https://api.keelgate.example.com"
+		if err := ValidateConsole(cfg); (err == nil) != valid {
+			t.Errorf("ValidateConsole(url=%q) error = %v, want valid %v", value, err, valid)
+		}
+	}
+	cfg.Console.URL, cfg.GitHub.APIURL = "https://keelgate.example.com", "not a url"
+	if ValidateConsole(cfg) == nil {
+		t.Error("a GitHub address that is no URL was accepted")
+	}
+}
+
+func TestMCPServersPath(t *testing.T) {
+	cfg := &Config{}
+	cfg.Agents.ConnectionRegistryPath = "/etc/keelgate/registry/connections/connections.json"
+	if got := cfg.MCPServersPath(); got != "/etc/keelgate/registry/mcp-servers/servers.json" {
+		t.Errorf("MCPServersPath() = %q", got)
+	}
+}

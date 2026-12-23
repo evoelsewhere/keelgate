@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
 )
 
 // stubSlugLister is the whole repository surface scope registration uses.
@@ -172,6 +174,43 @@ func TestIntegrationRoutesNeedIntegrationsRead(t *testing.T) {
 			t.Errorf("GET %s resolves to %q (matched %v), want platform:integrations:read", path, got, ok)
 		}
 	}
+}
+
+// Every write of an integration, and the list of unfinished setups, needs the write scope; the reads need read.
+func TestIntegrationWriteRoutesNeedIntegrationsWrite(t *testing.T) {
+	for _, tt := range []struct{ method, path string }{
+		{"POST", "/api/v1/integrations/github/setups"},
+		{"GET", "/api/v1/integrations/setups"},
+		{"POST", "/api/v1/integrations/github/setups/exchange"},
+		{"POST", "/api/v1/integrations/github/setups/0b6c1f0e-0000-0000-0000-000000000000/finish"},
+		{"DELETE", "/api/v1/integrations/setups/0b6c1f0e-0000-0000-0000-000000000000"},
+		{"PUT", "/api/v1/integrations/github-example-org"},
+		{"PUT", "/api/v1/integrations/github-example-org/credentials"},
+		{"DELETE", "/api/v1/integrations/github-example-org"},
+	} {
+		got, ok := mw.ResolveRequiredScope(agentRoutes(), tt.method, tt.path)
+		if !ok || got != "platform:integrations:write" {
+			t.Errorf("%s %s resolves to %q (matched %v), want platform:integrations:write", tt.method, tt.path, got, ok)
+		}
+	}
+	// A name that only starts like the setups route is an integration's detail.
+	if got, _ := mw.ResolveRequiredScope(agentRoutes(), "GET", "/api/v1/integrations/setups-acme"); got != "platform:integrations:read" {
+		t.Errorf("GET of an integration resolves to %q", got)
+	}
+	if !slices.ContainsFunc(agentScopes(nil), func(d routescopes.ScopeDeclaration) bool { return d.Scope == "platform:integrations:write" }) {
+		t.Error("platform:integrations:write is not declared")
+	}
+}
+
+// The controllers share one mux, which panics on two patterns that conflict.
+func TestIntegrationRoutesRegisterTogether(t *testing.T) {
+	logger := logging.NewLogger()
+	mux := api.NewMux(context.Background(), logger)
+	agents.NewIntegrationController(nil, nil, tokentest.Blocklist{}, nil, agentRoutes(), "", logger).
+		WithAuthoring(&agents.IntegrationAuthoring{}).Boot(mux)
+	agents.NewConsoleResourcesController(nil, nil, logger).Boot(mux)
+	agents.NewRuntimeInstancesController(nil, nil, logger).Boot(mux)
+	declaredController(nil, logger, nil, nil, nil, nil, nil, nil).Boot(mux)
 }
 
 func TestSkillUsageScope(t *testing.T) {
