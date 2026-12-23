@@ -22,10 +22,8 @@ const ServiceName = "egress-gateway"
 // (GET /api/v1/connections, served by keelgate-agents, which enforces it too).
 const readConnectionsScope = "platform:connections:read"
 
-// writeConnectionsScope is the connection-management scope. Connections are
-// declared resources, so no write route binds it. The reserved
-// platform-admin roles reference it, so it must exist in the vocabulary to be
-// grantable, for instance via a PAT. It is published without a route binding.
+// writeConnectionsScope is the connection-management scope. keelgate-agents
+// binds its write routes to it; the gateway only publishes it.
 const writeConnectionsScope = "platform:connections:write"
 
 // openEgressScope is the open egress posture: any host. Its two-part form
@@ -52,15 +50,15 @@ func ReadScope() routescopes.ScopeDeclaration {
 	}
 }
 
-// WriteScope returns the declaration for the connection-management scope. It is
-// declaration-only, with no bound route. See writeConnectionsScope.
+// WriteScope returns the declaration for the connection-management scope. The
+// gateway binds no route to it. See writeConnectionsScope.
 func WriteScope() routescopes.ScopeDeclaration {
 	return routescopes.ScopeDeclaration{
 		Scope:        writeConnectionsScope,
 		ResourceType: "platform",
 		PathSegments: []string{"connections"},
 		Action:       "write",
-		Description:  "Manage connections (reserved-role scope; connections are declared resources)",
+		Description:  "Add, change and delete connections in the console",
 	}
 }
 

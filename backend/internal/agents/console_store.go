@@ -106,32 +106,203 @@ func (s *ConsoleStore) AllResources(ctx context.Context) ([]consoleResource, err
 	return s.resources(ctx, `ORDER BY tenant_id, kind, name`)
 }
 
+// ListResources returns the tenant's console resources of kind by name.
+func (s *ConsoleStore) ListResources(ctx context.Context, tenantID, kind string) ([]consoleResource, error) {
+	return s.resources(ctx, `WHERE tenant_id = $1 AND kind = $2 ORDER BY name`, tenantID, kind)
+}
+
+// TenantResources returns every console resource of the tenant.
+func (s *ConsoleStore) TenantResources(ctx context.Context, tenantID string) ([]consoleResource, error) {
+	return s.resources(ctx, `WHERE tenant_id = $1 ORDER BY kind, name`, tenantID)
+}
+
+// ResourcesOfKind returns the console resources of kind of every tenant.
+func (s *ConsoleStore) ResourcesOfKind(ctx context.Context, kind string) ([]consoleResource, error) {
+	return s.resources(ctx, `WHERE kind = $1 ORDER BY tenant_id, name`, kind)
+}
+
+// GetResource returns the tenant's console resource of kind and name, or ErrResourceNotFound.
+func (s *ConsoleStore) GetResource(ctx context.Context, tenantID, kind, name string) (consoleResource, error) {
+	return s.resourceRow(ctx, `name = $3`, tenantID, kind, name)
+}
+
+func (s *ConsoleStore) resourceRow(ctx context.Context, cond, tenantID, kind, value string) (consoleResource, error) {
+	r, err := scanResource(s.pool.QueryRow(ctx,
+		`SELECT `+resourceColumns+` FROM console_resources WHERE tenant_id = $1 AND kind = $2 AND `+cond,
+		tenantID, kind, value))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return consoleResource{}, ErrResourceNotFound
+	}
+	if err != nil {
+		return consoleResource{}, fmt.Errorf("read console resource: %w", err)
+	}
+	return r, nil
+}
+
 // ListIntegrations returns the tenant's console integrations by name.
 func (s *ConsoleStore) ListIntegrations(ctx context.Context, tenantID string) ([]consoleResource, error) {
-	return s.resources(ctx, `WHERE tenant_id = $1 AND kind = $2 ORDER BY name`, tenantID, v1.KindIntegration)
+	return s.ListResources(ctx, tenantID, v1.KindIntegration)
 }
 
 // GetIntegration returns the tenant's console integration of name, or ErrIntegrationNotFound.
 func (s *ConsoleStore) GetIntegration(ctx context.Context, tenantID, name string) (consoleResource, error) {
-	return s.integrationRow(ctx, `name = $3`, tenantID, name)
+	r, err := s.GetResource(ctx, tenantID, v1.KindIntegration, name)
+	return r, integrationError(err)
 }
 
 // IntegrationByID returns the tenant's console integration with id, or ErrIntegrationNotFound.
 func (s *ConsoleStore) IntegrationByID(ctx context.Context, tenantID, id string) (consoleResource, error) {
-	return s.integrationRow(ctx, `id = $3`, tenantID, id)
+	r, err := s.resourceRow(ctx, `id = $3`, tenantID, v1.KindIntegration, id)
+	return r, integrationError(err)
 }
 
-func (s *ConsoleStore) integrationRow(ctx context.Context, cond, tenantID, value string) (consoleResource, error) {
-	r, err := scanResource(s.pool.QueryRow(ctx,
-		`SELECT `+resourceColumns+` FROM console_resources WHERE tenant_id = $1 AND kind = $2 AND `+cond,
-		tenantID, v1.KindIntegration, value))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return consoleResource{}, ErrIntegrationNotFound
+// integrationError names the errors of a resource as the integration routes do.
+func integrationError(err error) error {
+	switch {
+	case errors.Is(err, ErrResourceNotFound):
+		return ErrIntegrationNotFound
+	case errors.Is(err, ErrResourceVersion):
+		return ErrIntegrationVersion
+	}
+	return err
+}
+
+// lockTenant serializes the writes of one tenant's console resources until the
+// transaction ends, so that a check of names, hosts and users holds. A save of
+// an agent or environment shares the lock (lockAttachments).
+func (s *ConsoleStore) lockTenant(ctx context.Context, tenantID string) error {
+	if _, err := s.pool.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, consoleLockKey(tenantID)); err != nil {
+		return fmt.Errorf("lock the console resources of the tenant: %w", err)
+	}
+	return nil
+}
+
+func consoleLockKey(tenantID string) string { return "console-items/" + tenantID }
+
+// CreateResource inserts what build makes, in one transaction with its event.
+// build runs under the tenant's lock and reads what the new resource must not
+// clash with. A client id is unique in the install, so the creates of OAuth
+// clients are serialized across tenants too.
+func (s *ConsoleStore) CreateResource(ctx context.Context, tenantID, kind string,
+	build func(ctx context.Context) (consoleResource, error),
+) (consoleResource, error) {
+	var out consoleResource
+	err := storage.WithTransaction(ctx, s.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if err := s.lockTenant(ctx, tenantID); err != nil {
+			return err
+		}
+		if kind == v1.KindOAuthClient {
+			if _, err := s.pool.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('console-oauth-clients', 0))`); err != nil {
+				return fmt.Errorf("lock the oauth clients: %w", err)
+			}
+		}
+		r, err := build(ctx)
+		if err != nil {
+			return err
+		}
+		out, err = s.insert(ctx, r)
+		return err
+	})
+	if err != nil {
+		return consoleResource{}, err
+	}
+	return out, nil
+}
+
+// insert stores a new row and records its event. The caller holds a transaction.
+func (s *ConsoleStore) insert(ctx context.Context, r consoleResource) (consoleResource, error) {
+	details, sealed, err := encodeResource(r)
+	if err != nil {
+		return consoleResource{}, err
+	}
+	out, err := scanResource(s.pool.QueryRow(ctx, `
+		INSERT INTO console_resources (id, tenant_id, kind, name, spec, details, sealed_credentials,
+			credential_updated_at, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, $8)
+		RETURNING `+resourceColumns,
+		r.ID, r.TenantID, r.Kind, r.Name, []byte(r.Spec), details, sealed, r.CreatedBy))
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return consoleResource{}, errResourceNameTaken
 	}
 	if err != nil {
-		return consoleResource{}, fmt.Errorf("read console integration: %w", err)
+		return consoleResource{}, fmt.Errorf("insert console resource: %w", err)
 	}
-	return r, nil
+	return out, events.Publish(ctx, s.pool, resourceEvent(changeCreated, out, nil))
+}
+
+// UpdateResource locks the row of name and writes what decide makes of it.
+// decide also names the changed fields; none writes nothing and records no
+// event. version must be the row's.
+func (s *ConsoleStore) UpdateResource(ctx context.Context, tenantID, kind, name string, version int64,
+	decide func(ctx context.Context, before consoleResource) (consoleResource, []string, error),
+) (consoleResource, error) {
+	var out consoleResource
+	err := storage.WithTransaction(ctx, s.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if err := s.lockTenant(ctx, tenantID); err != nil {
+			return err
+		}
+		before, err := s.resourceRow(ctx, `name = $3 FOR UPDATE`, tenantID, kind, name)
+		if err != nil {
+			return err
+		}
+		if version != before.Version {
+			return ErrResourceVersion
+		}
+		after, changed, err := decide(ctx, before)
+		if err != nil {
+			return err
+		}
+		if len(changed) == 0 {
+			out = before
+			return nil
+		}
+		details, sealed, err := encodeResource(after)
+		if err != nil {
+			return err
+		}
+		out, err = scanResource(s.pool.QueryRow(ctx, `
+			UPDATE console_resources SET spec = $2, details = $3, sealed_credentials = $4, updated_by = $5,
+				credential_updated_at = CASE WHEN $6 THEN now() ELSE credential_updated_at END,
+				version = version + 1, updated_at = now()
+			WHERE id = $1
+			RETURNING `+resourceColumns,
+			before.ID, []byte(after.Spec), details, sealed, after.UpdatedBy, slices.Contains(changed, changedCredential)))
+		if err != nil {
+			return fmt.Errorf("update console resource: %w", err)
+		}
+		return events.Publish(ctx, s.pool, resourceEvent(changeUpdated, out, changed))
+	})
+	if err != nil {
+		return consoleResource{}, err
+	}
+	return out, nil
+}
+
+// DeleteResource deletes the row of name and its credentials. A connection or
+// MCP server that a live agent uses stays, with an *inUseError: the check and
+// the delete hold the tenant's lock and the rows of the agents.
+func (s *ConsoleStore) DeleteResource(ctx context.Context, tenantID, kind, name string) error {
+	return storage.WithTransaction(ctx, s.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if err := s.lockTenant(ctx, tenantID); err != nil {
+			return err
+		}
+		before, err := s.resourceRow(ctx, `name = $3 FOR UPDATE`, tenantID, kind, name)
+		if err != nil {
+			return err
+		}
+		users, err := s.agentsUsing(ctx, tenantID, kind, name)
+		if err != nil {
+			return err
+		}
+		if len(users) > 0 {
+			return &inUseError{Agents: users}
+		}
+		if _, err = s.pool.Exec(ctx, `DELETE FROM console_resources WHERE id = $1`, before.ID); err != nil {
+			return fmt.Errorf("delete console resource: %w", err)
+		}
+		return events.Publish(ctx, s.pool, resourceEvent(changeDeleted, before, nil))
+	})
 }
 
 const setupColumns = `id::text, tenant_id, principal_id, name, organization, state_hash, app, sealed_credentials, expires_at, created_at`
@@ -258,15 +429,15 @@ func (s *ConsoleStore) CreateFromSetup(ctx context.Context, tenantID, id string,
 ) (consoleResource, error) {
 	var out consoleResource
 	err := storage.WithTransaction(ctx, s.pool, func(ctx context.Context, _ pgx.Tx) error {
-		if _, err := s.pool.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "console-integrations/"+tenantID); err != nil {
-			return fmt.Errorf("lock the integrations of the tenant: %w", err)
+		if err := s.lockTenant(ctx, tenantID); err != nil {
+			return err
 		}
 		st, err := scanSetup(s.pool.QueryRow(ctx, `SELECT `+setupColumns+` FROM integration_setups
 			WHERE tenant_id = $1 AND id = $2 AND expires_at > now() FOR UPDATE`, tenantID, id))
 		if err != nil {
 			return err
 		}
-		others, err := s.ListIntegrations(ctx, tenantID)
+		others, err := s.TenantResources(ctx, tenantID)
 		if err != nil {
 			return err
 		}
@@ -274,27 +445,13 @@ func (s *ConsoleStore) CreateFromSetup(ctx context.Context, tenantID, id string,
 		if err != nil {
 			return err
 		}
-		details, sealed, err := encodeResource(r)
-		if err != nil {
+		if out, err = s.insert(ctx, r); err != nil {
 			return err
-		}
-		out, err = scanResource(s.pool.QueryRow(ctx, `
-			INSERT INTO console_resources (id, tenant_id, kind, name, spec, details, sealed_credentials,
-				credential_updated_at, created_by, updated_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, $8)
-			RETURNING `+resourceColumns,
-			r.ID, r.TenantID, r.Kind, r.Name, []byte(r.Spec), details, sealed, r.CreatedBy))
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-			return errResourceNameTaken
-		}
-		if err != nil {
-			return fmt.Errorf("insert console integration: %w", err)
 		}
 		if _, err = s.pool.Exec(ctx, `DELETE FROM integration_setups WHERE id = $1`, id); err != nil {
 			return fmt.Errorf("delete integration setup %s: %w", id, err)
 		}
-		return events.Publish(ctx, s.pool, integrationEvent(events.IntegrationCreated, out, nil))
+		return nil
 	})
 	if err != nil {
 		return consoleResource{}, err
@@ -302,63 +459,18 @@ func (s *ConsoleStore) CreateFromSetup(ctx context.Context, tenantID, id string,
 	return out, nil
 }
 
-// UpdateIntegration locks the row of name and writes what decide makes of it.
-// decide also names the changed fields; none writes nothing and records no
-// event. version must be the row's.
+// UpdateIntegration is UpdateResource for a console integration.
 func (s *ConsoleStore) UpdateIntegration(ctx context.Context, tenantID, name string, version int64,
 	decide func(consoleResource) (consoleResource, []string, error),
 ) (consoleResource, error) {
-	var out consoleResource
-	err := storage.WithTransaction(ctx, s.pool, func(ctx context.Context, _ pgx.Tx) error {
-		before, err := s.integrationRow(ctx, `name = $3 FOR UPDATE`, tenantID, name)
-		if err != nil {
-			return err
-		}
-		if version != before.Version {
-			return ErrIntegrationVersion
-		}
-		after, changed, err := decide(before)
-		if err != nil {
-			return err
-		}
-		if len(changed) == 0 {
-			out = before
-			return nil
-		}
-		details, sealed, err := encodeResource(after)
-		if err != nil {
-			return err
-		}
-		out, err = scanResource(s.pool.QueryRow(ctx, `
-			UPDATE console_resources SET spec = $2, details = $3, sealed_credentials = $4, updated_by = $5,
-				credential_updated_at = CASE WHEN $6 THEN now() ELSE credential_updated_at END,
-				version = version + 1, updated_at = now()
-			WHERE id = $1
-			RETURNING `+resourceColumns,
-			before.ID, []byte(after.Spec), details, sealed, after.UpdatedBy, slices.Contains(changed, changedCredential)))
-		if err != nil {
-			return fmt.Errorf("update console integration: %w", err)
-		}
-		return events.Publish(ctx, s.pool, integrationEvent(events.IntegrationUpdated, out, changed))
-	})
-	if err != nil {
-		return consoleResource{}, err
-	}
-	return out, nil
+	out, err := s.UpdateResource(ctx, tenantID, v1.KindIntegration, name, version,
+		func(_ context.Context, before consoleResource) (consoleResource, []string, error) { return decide(before) })
+	return out, integrationError(err)
 }
 
 // DeleteIntegration deletes the row of name and its credentials.
 func (s *ConsoleStore) DeleteIntegration(ctx context.Context, tenantID, name string) error {
-	return storage.WithTransaction(ctx, s.pool, func(ctx context.Context, _ pgx.Tx) error {
-		before, err := s.integrationRow(ctx, `name = $3 FOR UPDATE`, tenantID, name)
-		if err != nil {
-			return err
-		}
-		if _, err = s.pool.Exec(ctx, `DELETE FROM console_resources WHERE id = $1`, before.ID); err != nil {
-			return fmt.Errorf("delete console integration: %w", err)
-		}
-		return events.Publish(ctx, s.pool, integrationEvent(events.IntegrationDeleted, before, nil))
-	})
+	return integrationError(s.DeleteResource(ctx, tenantID, v1.KindIntegration, name))
 }
 
 func encodeResource(r consoleResource) (details, sealed []byte, err error) {
@@ -371,12 +483,48 @@ func encodeResource(r consoleResource) (details, sealed []byte, err error) {
 	return details, sealed, nil
 }
 
-// integrationEvent is the event of a change of a console integration. Its payload has no credential.
-func integrationEvent(t events.Type, r consoleResource, changed []string) events.Event {
-	// A spec this service wrote always decodes; a payload without a display name is still an event.
-	var spec v1.IntegrationSpec
-	_ = json.Unmarshal(r.Spec, &spec)
-	return events.Event{Type: t, Tenant: r.TenantID, Subject: "integrations/" + r.Name,
-		Entity:  events.IntegrationPayload{Name: r.Name, Provider: spec.Provider, DisplayName: spec.DisplayName},
-		Changed: changed, Version: r.Version}
+// The changes a console resource records an event for.
+const (
+	changeCreated = iota
+	changeUpdated
+	changeDeleted
+)
+
+// resourceEventTypes are the types of the three changes of each kind, and the
+// prefix of the event's subject.
+var resourceEventTypes = map[string]struct {
+	subject string
+	types   [3]events.Type
+}{
+	v1.KindIntegration: {"integrations", [3]events.Type{events.IntegrationCreated, events.IntegrationUpdated, events.IntegrationDeleted}},
+	v1.KindConnection:  {"connections", [3]events.Type{events.ConnectionCreated, events.ConnectionUpdated, events.ConnectionDeleted}},
+	v1.KindMCPServer:   {"mcp-servers", [3]events.Type{events.MCPServerCreated, events.MCPServerUpdated, events.MCPServerDeleted}},
+	v1.KindOAuthClient: {"oauth-clients", [3]events.Type{events.OAuthClientCreated, events.OAuthClientUpdated, events.OAuthClientDeleted}},
+}
+
+// resourceEvent is the event of a change of a console resource. Its payload has no credential.
+func resourceEvent(change int, r consoleResource, changed []string) events.Event {
+	kind := resourceEventTypes[r.Kind]
+	// A spec this service wrote always decodes; a payload with empty fields is still an event.
+	var entity any
+	switch r.Kind {
+	case v1.KindIntegration:
+		var spec v1.IntegrationSpec
+		_ = json.Unmarshal(r.Spec, &spec)
+		entity = events.IntegrationPayload{Name: r.Name, Provider: spec.Provider, DisplayName: spec.DisplayName}
+	case v1.KindConnection:
+		var spec v1.ConnectionSpec
+		_ = json.Unmarshal(r.Spec, &spec)
+		entity = events.ConnectionPayload{Name: r.Name, Adapter: spec.Adapter, BaseHost: spec.BaseHost, CredentialUpdatedAt: &r.CredentialUpdatedAt}
+	case v1.KindMCPServer:
+		var spec v1.MCPServerSpec
+		_ = json.Unmarshal(r.Spec, &spec)
+		entity = events.MCPServerPayload{Name: r.Name, DisplayName: spec.DisplayName, Endpoint: spec.Endpoint, CredentialUpdatedAt: &r.CredentialUpdatedAt}
+	case v1.KindOAuthClient:
+		var spec v1.OAuthClientSpec
+		_ = json.Unmarshal(r.Spec, &spec)
+		entity = events.OAuthClientPayload{Name: r.Name, ClientID: spec.ClientID, ClientName: spec.ClientName, RedirectURIs: spec.RedirectURIs}
+	}
+	return events.Event{Type: kind.types[change], Tenant: r.TenantID, Subject: kind.subject + "/" + r.Name,
+		Entity: entity, Changed: changed, Version: r.Version}
 }

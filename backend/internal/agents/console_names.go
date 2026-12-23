@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	githubintegration "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/github"
 )
@@ -26,6 +27,9 @@ type integrationFiles struct {
 type registryItem struct {
 	TenantID string `json:"tenant_id"`
 	Name     string `json:"name"`
+	// Origin is declarative.OriginConsole for an entry of a console item, which
+	// its row stands for: a deleted one leaves the file a little later.
+	Origin string `json:"origin"`
 	// integrations.json
 	Provider       string `json:"provider"`
 	Connection     string `json:"connection"`
@@ -33,7 +37,11 @@ type registryItem struct {
 		ExternalAccount string `json:"external_account"`
 	} `json:"account_linking"`
 	// connections.json
-	Config json.RawMessage `json:"config"`
+	Adapter  string          `json:"adapter"`
+	BaseHost string          `json:"base_host"`
+	Config   json.RawMessage `json:"config"`
+	// oauth-clients.json
+	ClientID string `json:"client_id"`
 }
 
 // readRegistryItems reads one registry file. A file that is not there holds
@@ -60,8 +68,15 @@ func readRegistryItems(path string) ([]registryItem, error) {
 	return items, nil
 }
 
-// checkNameFree refuses a name that an integration, connection or MCP server of
-// the tenant holds in the registry files, or a platform-wide MCP server holds.
+// readDeclaredItems is readRegistryItems without the entries of console items.
+func readDeclaredItems(path string) ([]registryItem, error) {
+	items, err := readRegistryItems(path)
+	return slices.DeleteFunc(items, func(it registryItem) bool { return it.Origin == declarative.OriginConsole }), err
+}
+
+// checkNameFree refuses a name that a declared integration, connection or MCP
+// server of the tenant holds in the registry files, or a platform-wide MCP
+// server holds. The console's own items are checked by their rows.
 func (f integrationFiles) checkNameFree(tenantID, name string) error {
 	for _, file := range []struct {
 		path, what string
@@ -71,7 +86,7 @@ func (f integrationFiles) checkNameFree(tenantID, name string) error {
 		{f.Connections, "a connection", false},
 		{f.MCPServers, "an MCP server", true},
 	} {
-		items, err := readRegistryItems(file.path)
+		items, err := readDeclaredItems(file.path)
 		if err != nil {
 			return err
 		}
@@ -97,6 +112,9 @@ func (f integrationFiles) checkOwnerFree(tenantID, owner string, rows []consoleR
 		return conflictf("the GitHub account %q is already connected by the integration %q", owner, name)
 	}
 	for _, r := range rows {
+		if r.Kind != v1.KindIntegration {
+			continue
+		}
 		var spec v1.IntegrationSpec
 		if err := json.Unmarshal(r.Spec, &spec); err != nil {
 			return fmt.Errorf("decode the spec of console integration %s: %w", r.ID, err)
@@ -120,11 +138,11 @@ func (f integrationFiles) checkOwnerFree(tenantID, owner string, rows []consoleR
 // declaredOwners maps each GitHub integration of the tenant in the registry
 // files to the accounts it names.
 func (f integrationFiles) declaredOwners(tenantID string) (map[string][]string, error) {
-	entries, err := readRegistryItems(f.Integrations)
+	entries, err := readDeclaredItems(f.Integrations)
 	if err != nil {
 		return nil, err
 	}
-	connections, err := readRegistryItems(f.Connections)
+	connections, err := readDeclaredItems(f.Connections)
 	if err != nil {
 		return nil, err
 	}
@@ -153,4 +171,26 @@ func (f integrationFiles) declaredOwners(tenantID string) (map[string][]string, 
 		}
 	}
 	return out, nil
+}
+
+// readFile reads the entries of a registry file as T. A file that is not there holds nothing.
+func readFile[T any](path string) ([]T, error) {
+	if path == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read registry %q: %w", path, err)
+	}
+	var items []T
+	if len(bytes.TrimSpace(data)) == 0 {
+		return items, nil
+	}
+	if err := json.Unmarshal(data, &items); err != nil {
+		return nil, fmt.Errorf("parse registry %q: %w", path, err)
+	}
+	return items, nil
 }

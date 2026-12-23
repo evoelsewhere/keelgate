@@ -294,11 +294,8 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	go feed.Start(ctx)
 	controller := agents.NewController(atSvc, runSvc, envSvc, draftSvc, feed, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger)
 
-	// Read-only connection catalog (GET /api/v1/connections), tenant scoped from
-	// the verified token and gated on platform:connections:read. Reads the same
-	// connections.json the egress-gateway brokers from.
+	// connections.json, which the egress gateway brokers from: the console's connections and the grant compiler read it.
 	catalog := agents.NewConnectionCatalog(cfg.Agents.ConnectionRegistryPath, logger)
-	catalogController := agents.NewConnectionCatalogController(catalog, verifier, blocklist, eval, connectionCatalogRoutes(), cfg.Server.BasePath, logger)
 
 	// The integrations: those of the registry file `keelgate apply` renders, and the ones connected in the console
 	// (docs/adr/2026-12-23-console-setup.md).
@@ -315,6 +312,15 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	go authoring.StartReaper(ctx, cfg.Drafts.ReaperInterval())
 	integrationController := agents.NewIntegrationController(integrationSvc, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger).
 		WithAuthoring(authoring)
+
+	// Connections, MCP servers and OAuth clients: those of the registry files and the ones added in the console
+	// (docs/adr/2026-12-23-console-connections-tools-and-clients.md).
+	items := agents.NewConsoleItems(consoleStore, box, tenants, authz, catalog, agents.ConsoleItemsConfig{
+		IntegrationsPath: cfg.Agents.IntegrationRegistryPath, ConnectionsPath: cfg.Agents.ConnectionRegistryPath,
+		MCPServersPath: cfg.MCPServersPath(), OAuthClientsPath: cfg.OAuthClientsPath(),
+		AllowPrivateEndpoints: os.Getenv(allowPrivateEndpointsEnv) == "true",
+	})
+	itemController := agents.NewConsoleItemController(items, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger)
 
 	// The scope resolver adds the attached environments' egress, connectors and connector auto-egress to each agent's grant.
 	// The agent type service validates attachments against the same environment store.
@@ -369,7 +375,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		cfg.Server.BasePath,
 		serverMiddleware(logger),
 		controller,
-		catalogController,
+		itemController,
 		integrationController,
 		agents.NewConsoleResourcesController(consoleStore, verifier, logger),
 		declaredController(verifier, logger, repo, atSvc, envSvc, grader, imageStore, rt).WithEvents(pool),
@@ -468,13 +474,9 @@ func initScopeRegistration(logger logging.Logger, selfToken routescopes.TokenSou
 	return register
 }
 
-// connectionCatalogRoutes is the connection catalog's route table. The egress
-// gateway publishes the same route and scope to the policy service.
-func connectionCatalogRoutes() []routescopes.RouteScope {
-	return []routescopes.RouteScope{
-		{PathPrefix: "/api/v1/connections", Method: "GET", RequiredScope: "platform:connections:read"},
-	}
-}
+// allowPrivateEndpointsEnv lets an address typed into the console use http.
+// The services that call the address read it too, for private addresses.
+const allowPrivateEndpointsEnv = "KEELGATE_ENDPOINTS_ALLOW_PRIVATE"
 
 // agentRoutes returns the static route→scope bindings for keelgate-agents.
 //
@@ -523,6 +525,19 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/integrations", Method: "POST", RequiredScope: "platform:integrations:write"},
 		{PathPrefix: "/api/v1/integrations", Method: "PUT", RequiredScope: "platform:integrations:write"},
 		{PathPrefix: "/api/v1/integrations", Method: "DELETE", RequiredScope: "platform:integrations:write"},
+		// Connections, MCP servers and OAuth clients. The egress gateway publishes the connections' two scopes.
+		{PathPrefix: "/api/v1/connections", Method: "GET", RequiredScope: "platform:connections:read"},
+		{PathPrefix: "/api/v1/connections", Method: "POST", RequiredScope: "platform:connections:write"},
+		{PathPrefix: "/api/v1/connections", Method: "PATCH", RequiredScope: "platform:connections:write"},
+		{PathPrefix: "/api/v1/connections", Method: "DELETE", RequiredScope: "platform:connections:write"},
+		{PathPrefix: "/api/v1/mcp-servers", Method: "GET", RequiredScope: "platform:mcp-servers:read"},
+		{PathPrefix: "/api/v1/mcp-servers", Method: "POST", RequiredScope: "platform:mcp-servers:write"},
+		{PathPrefix: "/api/v1/mcp-servers", Method: "PATCH", RequiredScope: "platform:mcp-servers:write"},
+		{PathPrefix: "/api/v1/mcp-servers", Method: "DELETE", RequiredScope: "platform:mcp-servers:write"},
+		{PathPrefix: "/api/v1/oauth-clients", Method: "GET", RequiredScope: "platform:oauth-clients:read"},
+		{PathPrefix: "/api/v1/oauth-clients", Method: "POST", RequiredScope: "platform:oauth-clients:write"},
+		{PathPrefix: "/api/v1/oauth-clients", Method: "PATCH", RequiredScope: "platform:oauth-clients:write"},
+		{PathPrefix: "/api/v1/oauth-clients", Method: "DELETE", RequiredScope: "platform:oauth-clients:write"},
 		// Starting a run is authenticated-only at the route layer, on the same
 		// reasoning as the agent-type writes above: the scope that governs it is
 		// per-agent (agents:runs:{slug}:write), and the slug comes from the agent
@@ -579,6 +594,10 @@ func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 		{Scope: "agents:environments:write", ResourceType: "agents", PathSegments: []string{"environments"}, Action: "write", Description: "Create, edit, and delete sandbox environments"},
 		{Scope: "platform:integrations:read", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "read", Description: "View integrations and their status"},
 		{Scope: "platform:integrations:write", ResourceType: "platform", PathSegments: []string{"integrations"}, Action: "write", Description: "Connect, change and disconnect integrations in the console"},
+		{Scope: "platform:mcp-servers:read", ResourceType: "platform", PathSegments: []string{"mcp-servers"}, Action: "read", Description: "View MCP servers and their settings"},
+		{Scope: "platform:mcp-servers:write", ResourceType: "platform", PathSegments: []string{"mcp-servers"}, Action: "write", Description: "Add, test, change and delete MCP servers in the console"},
+		{Scope: "platform:oauth-clients:read", ResourceType: "platform", PathSegments: []string{"oauth-clients"}, Action: "read", Description: "View the applications that sign people in"},
+		{Scope: "platform:oauth-clients:write", ResourceType: "platform", PathSegments: []string{"oauth-clients"}, Action: "write", Description: "Add, change and delete OAuth clients in the console"},
 	}
 	for _, slug := range slugs {
 		decls = append(decls,

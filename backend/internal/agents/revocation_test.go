@@ -26,7 +26,7 @@ func TestPublicRoutes_RefuseARevokedToken(t *testing.T) {
 	})
 	t.Run("connections", func(t *testing.T) {
 		s.CheckRevocation(t, http.MethodGet, "/api/v1/connections", func(list tokentest.RevocationList) http.Handler {
-			return NewConnectionCatalogController(nil, s.Verifier, list, &allowAllEvaluator{}, routes("/api/v1/connections"), "", log).Middleware()(ok)
+			return NewConsoleItemController(nil, s.Verifier, list, &allowAllEvaluator{}, routes("/api/v1/connections"), "", log).Middleware()(ok)
 		})
 	})
 	t.Run("integrations", func(t *testing.T) {

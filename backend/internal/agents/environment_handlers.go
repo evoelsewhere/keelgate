@@ -102,6 +102,8 @@ func (c *Controller) writeEnvironmentError(ctx context.Context, w http.ResponseW
 	case errors.Is(err, ErrIdentityModeWriteForbidden), errors.Is(err, ErrScopeCeiling):
 		api.ErrorResponse(ctx, w, c.logger,
 			api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil), nil)
+	case errors.Is(err, ErrAttachmentDeleted):
+		api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeConflict, attachmentDeletedMessage(err), nil), nil)
 	case errors.Is(err, ErrInvalidEnvironment):
 		api.ErrorResponse(ctx, w, c.logger,
 			api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil), nil)

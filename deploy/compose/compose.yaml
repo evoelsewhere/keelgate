@@ -360,6 +360,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KEELGATE_COMPONENT_NAME: keelgate-agents
+      # Lets an address typed into the console use http.
+      KEELGATE_ENDPOINTS_ALLOW_PRIVATE: ${KEELGATE_ENDPOINTS_ALLOW_PRIVATE:-false}
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
       # Seals the credentials of integrations added in the console.
       KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
