@@ -160,9 +160,15 @@ export function SoftwareCard({ disabled, terms, editable, onChanged }: SoftwareC
   const busy = offChange.busy || termsChange.busy;
   const withTerms = catalog?.software.filter((e) => e.terms !== '') ?? [];
 
+  // The setting names entries of the release: not the services of a team, and none a release dropped.
+  const ofRelease = catalog?.software.filter((e) => !e.name.startsWith('custom/')) ?? [];
+
   async function save() {
     if (termsChanged && (await termsChange.save(accepted, terms.version))) setTermsDraft(null);
-    if (offChanged && (await offChange.save(off, disabled.version))) setOffDraft(null);
+    if (offChanged && (await offChange.save(
+        off.filter((name) => ofRelease.some((e) => e.name === name)),
+        disabled.version,
+      ))) setOffDraft(null);
   }
 
   const toggleOff = (name: string, available: boolean) => {
@@ -244,7 +250,7 @@ export function SoftwareCard({ disabled, terms, editable, onChanged }: SoftwareC
           )}
           <Stack gap="none" role="group" aria-label="Available software">
             {catalog.groups.map((group) => {
-              const entries = catalog.software.filter((e) => e.group === group);
+              const entries = ofRelease.filter((e) => e.group === group);
               return entries.length === 0 ? null : (
                 <Group
                   key={group}

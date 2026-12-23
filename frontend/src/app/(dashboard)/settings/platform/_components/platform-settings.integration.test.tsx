@@ -164,6 +164,28 @@ describe('platform settings page', () => {
     expect(writes[0]!.body).toMatchObject({ value: { max: { cpu: '8', memory: '' } } });
   });
 
+  it('offers and saves only what the release has', async () => {
+    const stored = { ...CHANGED_SETTINGS.find((s) => s.key === 'disabled_software')! };
+    stored.value = ['mongodb', 'dropped-since'];
+    serve(view([...CHANGED_SETTINGS.filter((s) => s.key !== 'disabled_software'), stored]));
+    const own = { ...MOCK_SOFTWARE.software[0]!, name: 'custom/search', label: 'search' };
+    server.use(
+      http.get('/api/environment-software', () =>
+        HttpResponse.json({
+          data: { ...MOCK_SOFTWARE, software: [...MOCK_SOFTWARE.software, own] },
+        }),
+      ),
+    );
+    show();
+    const software = await card('Software');
+    await userEvent.click(await software.findByRole('button', { name: /^Databases/ }));
+    expect(software.queryByRole('checkbox', { name: 'search' })).toBeNull();
+    await userEvent.click(software.getByRole('checkbox', { name: 'MySQL' }));
+    await userEvent.click(software.getByRole('button', { name: 'Save software' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.body).toMatchObject({ value: ['mongodb', 'mysql'] });
+  });
+
   it('turns an entry off and accepts terms, each as its own setting', async () => {
     serve();
     show();
