@@ -1,16 +1,20 @@
 /**
- * The loaded theme, read once from `theme.yaml` in the mounted theme directory and held per process.
- * An invalid document throws, so no page serves. `KEELGATE_THEME_DIR` overrides the directory for tests.
+ * The theme a page is drawn with. A `theme.yaml` in the mounted theme directory is read once and held
+ * per process, and an invalid one throws, so no page serves. Without one, the theme saved in the
+ * console is used, and the default without that too. `KEELGATE_THEME_DIR` overrides the directory for
+ * tests.
  */
 import 'server-only';
 
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
+import { headers } from 'next/headers';
 import defaults from '@keelgate/hades/defaults.json';
 import manifest from '@keelgate/hades/manifest.json';
 import {
   fontPreloads,
   generateThemeCss,
+  themeHash,
   validateTheme,
   type Theme,
   type ThemeError,
@@ -19,7 +23,16 @@ import {
 } from '@keelgate/hades/theme';
 import { instanceKeelgateVersion } from '@keelgate/lib/keelgate-version';
 import { defaultTheme, type IdentityTheme } from '@keelgate/theme/default';
-import { ThemeYamlTooLargeError, isMissing, readThemeDocument } from '@keelgate/lib/theme-document';
+import {
+  MAX_THEME_YAML_BYTES,
+  ThemeYamlTooLargeError,
+  isMissing,
+  readThemeDocument,
+} from '@keelgate/lib/theme-document';
+import { THEME_OVERRIDE_HEADER } from '@keelgate/lib/theme-override';
+import { savedAppearance, type Appearance } from './appearance';
+
+export { forgetAppearance } from './appearance';
 
 export const DEFAULT_THEME_DIR = '/etc/keelgate/theme';
 
@@ -154,31 +167,37 @@ export async function loadThemeFrom(dir: string): Promise<LoadedTheme> {
       console.error(`[theme] ${error.message}`);
       throw error;
     }
-    const loaded: LoadedTheme = {
-      keelgateVersion,
-      theme: null,
-      report: EMPTY_REPORT,
-      css: '',
-      fontPreloads: [],
-      brand: defaultTheme,
-    };
+    const loaded = withoutTheme(keelgateVersion);
     logLoaded(dir, loaded);
     return loaded;
   }
 
-  const result = await validateTheme(text, {
-    manifest: hadesManifest,
-    defaults,
-    keelgateVersion,
-  });
+  const result = await check(text);
   if (!result.ok) {
     const error = new ThemeLoadError(dir, result.errors);
     console.error(`[theme] ${error.message}`);
     throw error;
   }
 
-  const { theme, report } = result;
-  const loaded: LoadedTheme = {
+  const loaded = fromResult(keelgateVersion, result.theme, result.report);
+  logLoaded(dir, loaded);
+  return loaded;
+}
+
+function check(text: string) {
+  return validateTheme(text, {
+    manifest: hadesManifest,
+    defaults,
+    keelgateVersion: instanceKeelgateVersion(),
+  });
+}
+
+function fromResult(
+  keelgateVersion: string | null,
+  theme: Theme,
+  report: ThemeReport,
+): LoadedTheme {
+  return {
     keelgateVersion,
     theme,
     report,
@@ -186,19 +205,90 @@ export async function loadThemeFrom(dir: string): Promise<LoadedTheme> {
     fontPreloads: fontPreloads(theme),
     brand: brandFromTheme(theme),
   };
-  logLoaded(dir, loaded);
-  return loaded;
+}
+
+function withoutTheme(keelgateVersion: string | null): LoadedTheme {
+  return {
+    keelgateVersion,
+    theme: null,
+    report: EMPTY_REPORT,
+    css: '',
+    fontPreloads: [],
+    brand: defaultTheme,
+  };
+}
+
+/** A theme document a person wrote, checked as a mounted one is, with what it would draw. */
+export type ThemeCheck =
+  | { readonly ok: true; readonly loaded: LoadedTheme }
+  | { readonly ok: false; readonly errors: readonly ThemeError[] };
+
+export async function checkThemeDocument(text: string): Promise<ThemeCheck> {
+  if (Buffer.byteLength(text, 'utf8') > MAX_THEME_YAML_BYTES) {
+    return {
+      ok: false,
+      errors: [{ path: '', message: `the theme ${new ThemeYamlTooLargeError().message}` }],
+    };
+  }
+  const result = await check(text);
+  if (!result.ok) return { ok: false, errors: result.errors };
+  return { ok: true, loaded: fromResult(instanceKeelgateVersion(), result.theme, result.report) };
 }
 
 let loading: Promise<LoadedTheme> | null = null;
 
-/** The loaded theme, read once per process on first call. Rejects when the document is invalid. */
+/** The mounted theme, read once per process on first call. Rejects when the document is invalid. */
 export function getTheme(): Promise<LoadedTheme> {
   loading ??= loadThemeFrom(themeDir());
   return loading;
 }
 
-/** The effective brand: the keelgate default overlaid by the loaded theme. */
+/** The last saved theme that was checked, by hash: null for one that does not pass. */
+let saved: { hash: string; loaded: LoadedTheme | null } | null = null;
+
+async function savedTheme(text: string): Promise<LoadedTheme | null> {
+  const hash = await themeHash(text);
+  if (saved?.hash === hash) return saved.loaded;
+  let loaded: LoadedTheme | null = null;
+  try {
+    const result = await checkThemeDocument(text);
+    if (result.ok) loaded = result.loaded;
+    else {
+      // A release can tighten the rules after a theme was saved. The console has to stay usable.
+      console.error(`[theme] the saved theme is not used: ${result.errors[0]?.message}`);
+    }
+  } catch (err) {
+    console.error(`[theme] the saved theme is not used: ${(err as Error).message}`);
+  }
+  saved = { hash, loaded };
+  return loaded;
+}
+
+/** The name saved in the console or set in a file replaces the one of the theme. */
+function named(loaded: LoadedTheme, appearance: Appearance | null): LoadedTheme {
+  if (!appearance || appearance.product_name_source === 'default') return loaded;
+  return { ...loaded, brand: { ...loaded.brand, productName: appearance.product_name } };
+}
+
+/** The mounted theme, or without one the saved theme, or the default. */
+export async function getEffectiveTheme(): Promise<LoadedTheme> {
+  const mounted = await getTheme();
+  const appearance = await savedAppearance();
+  if (mounted.theme || !appearance?.theme) return named(mounted, appearance);
+  return named((await savedTheme(appearance.theme)) ?? mounted, appearance);
+}
+
+/**
+ * The theme of the page being drawn. `?theme=default` draws it with the default, for this request
+ * only, so that a theme that cannot be read can be replaced.
+ */
+export async function getPageTheme(): Promise<LoadedTheme> {
+  if ((await headers()).get(THEME_OVERRIDE_HEADER) !== 'default') return getEffectiveTheme();
+  const { keelgateVersion } = await getTheme();
+  return named(withoutTheme(keelgateVersion), await savedAppearance());
+}
+
+/** The effective brand: the default overlaid by the theme and the saved product name. */
 export async function getBrand(): Promise<IdentityTheme> {
-  return (await getTheme()).brand;
+  return (await getEffectiveTheme()).brand;
 }

@@ -31,6 +31,11 @@ import {
   type BackendSessionResponse,
 } from '@keelgate/server/auth-config';
 import { APP_ROUTES, PUBLIC_PATHS, isSafeRedirectPath } from '@keelgate/lib/routing';
+import {
+  THEME_OVERRIDE_HEADER,
+  THEME_PARAM,
+  wantsDefaultTheme,
+} from '@keelgate/lib/theme-override';
 
 // ── Inline refresh ────────────────────────────────────────────────────────────
 
@@ -121,14 +126,33 @@ function withoutSession(request: NextRequest): NextResponse {
   }
   const loginUrl = new URL(APP_ROUTES.login, request.url);
   // GitHub's return is worth nothing without its query, so that page keeps it through sign-in.
-  const next =
+  let next =
     pathname === APP_ROUTES.integrations.githubCreated
       ? `${pathname}${request.nextUrl.search}`
       : pathname;
+  // A theme that cannot be read is repaired with the default one, sign-in included.
+  if (wantsDefaultTheme(request.nextUrl.searchParams)) {
+    loginUrl.searchParams.set(THEME_PARAM, 'default');
+    next = `${pathname}?${THEME_PARAM}=default`;
+  }
   if (isSafeRedirectPath(next)) {
     loginUrl.searchParams.set('next', next);
   }
   return NextResponse.redirect(loginUrl);
+}
+
+// ── Passing on ───────────────────────────────────────────────────────────────
+
+/** The request headers the page sees, when they differ from the browser's. */
+function pageHeaders(request: NextRequest): Headers | undefined {
+  if (!wantsDefaultTheme(request.nextUrl.searchParams)) return undefined;
+  const headers = new Headers(request.headers);
+  headers.set(THEME_OVERRIDE_HEADER, 'default');
+  return headers;
+}
+
+function passOn(headers: Headers | undefined): NextResponse {
+  return headers ? NextResponse.next({ request: { headers } }) : NextResponse.next();
 }
 
 // ── Proxy ────────────────────────────────────────────────────────────────
@@ -137,14 +161,15 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
 
   // 1. Skip public paths — no session check required.
+  const forwarded = pageHeaders(request);
   if (PUBLIC_PATHS.has(pathname)) {
-    return NextResponse.next();
+    return passOn(forwarded);
   }
 
   // 2. Read and unseal the session cookie.
   //    iron-session writes back to `response.cookies` when `session.save()` is
   //    called, so we pass in the mutable response cookies jar.
-  const response = NextResponse.next();
+  const response = passOn(forwarded);
   const sessionOptions = getSessionOptions();
 
   const session = await getIronSession<SessionPayload>(request, response, sessionOptions);
@@ -228,7 +253,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
         `${SESSION_COOKIE_NAME}=${refreshedCookieValue}`,
       ].join('; ');
 
-      const requestHeaders = new Headers(request.headers);
+      const requestHeaders = new Headers(forwarded ?? request.headers);
       requestHeaders.set('cookie', updatedCookieHeader);
 
       const forwardedResponse = NextResponse.next({ request: { headers: requestHeaders } });

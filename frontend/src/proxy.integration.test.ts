@@ -102,3 +102,24 @@ describe('proxy without a session', () => {
     expect(login.searchParams.get('next')).toBe('/integrations/github/installed/x');
   });
 });
+
+describe('?theme=default', () => {
+  const signedOut = () =>
+    vi.mocked(getIronSession).mockResolvedValueOnce({} as IronSession<SessionPayload>);
+
+  it('tells only the request that asks to draw the default theme', async () => {
+    const asked = await proxy(new NextRequest('http://localhost/login?theme=default'));
+    expect(asked.headers.get('x-middleware-request-x-theme-override')).toBe('default');
+    const other = await proxy(new NextRequest('http://localhost/login'));
+    expect(other.headers.get('x-middleware-request-x-theme-override')).toBeNull();
+  });
+
+  it('keeps the parameter through sign-in', async () => {
+    signedOut();
+    const res = await proxy(new NextRequest('http://localhost/settings/platform?theme=default'));
+    const login = new URL(res.headers.get('location')!);
+    expect(login.pathname).toBe('/login');
+    expect(login.searchParams.get('theme')).toBe('default');
+    expect(login.searchParams.get('next')).toBe('/settings/platform?theme=default');
+  });
+});
