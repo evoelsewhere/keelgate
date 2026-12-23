@@ -1,49 +1,23 @@
-import { Card, CardContent, CardHeader, CardTitle, Grid, Skeleton, Stack } from '@keelgate/hades';
+import { Card, MetricStrip, Skeleton, Stack } from '@keelgate/hades';
+import { PageHeader } from '@keelgate/components';
 
-function KPISkeleton() {
-  return (
-    <Card column>
-      <CardHeader compact>
-        <CardTitle>
-          <Skeleton shape="line" width="half" size="xs" />
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <Stack gap="snug">
-          <Skeleton shape="line" width="quarter" size="lg" />
-          <Skeleton shape="line" width="three-quarters" size="xs" />
-        </Stack>
-      </CardContent>
-    </Card>
-  );
-}
+const FIGURES = ['Last built', 'Grants', 'Roles', 'Scopes', 'Routes'];
 
 export default function PolicyOverviewLoading() {
   return (
-    <Stack gap="comfortable">
-      <Stack gap="snug">
-        <Skeleton shape="line" width="quarter" size="lg" />
-        <Skeleton shape="line" width="half" size="xs" />
-      </Stack>
-      <Grid cols={{ base: 1, sm: 2, lg: 4 }} gap="comfortable">
-        <KPISkeleton />
-        <KPISkeleton />
-        <KPISkeleton />
-        <KPISkeleton />
-      </Grid>
-      <Card column>
-        <CardHeader compact>
-          <CardTitle>
-            <Skeleton shape="line" width="quarter" size="xs" />
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Stack gap="snug">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <Skeleton key={i} shape="line" width="full" size="sm" />
-            ))}
-          </Stack>
-        </CardContent>
+    <Stack gap="comfortable" role="status" aria-label="Loading policy" aria-busy="true">
+      <PageHeader title="Policy" description="Who may do what in this tenant." />
+      <MetricStrip
+        aria-label="Policy figures"
+        loading
+        metrics={FIGURES.map((label) => ({ id: label, label, value: '' }))}
+      />
+      <Card>
+        <Stack gap="cozy" padding="comfortable">
+          {Array.from({ length: 5 }, (_, i) => (
+            <Skeleton key={i} shape="block" width="full" size="md" />
+          ))}
+        </Stack>
       </Card>
     </Stack>
   );

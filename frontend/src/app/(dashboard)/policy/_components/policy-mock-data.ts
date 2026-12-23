@@ -302,10 +302,18 @@ export const ROUTE_REGISTRATIONS: RouteRegistration[] = [
 
 // ── Overview stats ───────────────────────────────────────────────────────────
 
+const grantsOf = (type: Grant['principal_type']) =>
+  GRANTS.filter((g) => g.principal_type === type).length;
+
 export const STATS: StatsResponse = {
   grants: {
     total: GRANTS.length,
-    by_principal_type: { AGENT: 3, HUMAN: 2, PAT: 1, SERVICE: 1 },
+    by_principal_type: {
+      AGENT: grantsOf('AGENT'),
+      HUMAN: grantsOf('HUMAN'),
+      PAT: grantsOf('PAT'),
+      SERVICE: grantsOf('SERVICE'),
+    },
   },
   roles: { total: ROLES.length, reserved: 1, custom: ROLES.length - 1 },
   vocabulary: {
