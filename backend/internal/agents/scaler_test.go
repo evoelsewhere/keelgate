@@ -894,3 +894,5 @@ func TestScalerSkipsInstanceAfterRefusedShrink(t *testing.T) {
 		t.Errorf("shrinks %v and %d warnings, want one of each", f.shrunk, strings.Count(logs.String(), "cannot be resized"))
 	}
 }
+
+func (f *scalerFake) MemoryShortage(context.Context) (int64, error) { return 0, nil }

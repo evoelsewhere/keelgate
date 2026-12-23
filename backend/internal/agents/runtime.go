@@ -103,6 +103,7 @@ type runtimeDriver interface {
 	PrefetchImageThen(ctx context.Context, ref string, auths []string, then func(context.Context, error))
 	ImageOnHost(ctx context.Context, ref string) (bool, error)
 	MemoryInUse(ctx context.Context) (used, budget int64, err error)
+	MemoryShortage(ctx context.Context) (int64, error)
 	Counts(ctx context.Context) (map[dockerruntime.Kind]int, error)
 }
 
@@ -278,6 +279,11 @@ func (p *RuntimeProvisioner) Grow(ctx context.Context, id string) error {
 // SizePool sets the tenant pool to its configured size plus the cold waits.
 func (p *RuntimeProvisioner) SizePool(ctx context.Context, tenantID string, waits int32) error {
 	return p.driver.SizePool(ctx, tenantID, waits)
+}
+
+// MemoryShortage is how many bytes of the host memory budget the waiting runs and sandboxes still miss.
+func (p *RuntimeProvisioner) MemoryShortage(ctx context.Context) (int64, error) {
+	return p.driver.MemoryShortage(ctx)
 }
 
 // Repair retries failed removals and attaches missing control containers.

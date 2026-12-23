@@ -58,6 +58,8 @@ type scalerRuntime interface {
 	SizePool(ctx context.Context, tenantID string, waits int32) error
 	// Repair retries failed removals and attaches missing control containers.
 	Repair(ctx context.Context) error
+	// MemoryShortage is how many bytes of the host memory budget the waiting runs and sandboxes miss.
+	MemoryShortage(ctx context.Context) (int64, error)
 }
 
 // ScalerConfig holds the scaler's settings.
@@ -80,7 +82,7 @@ type ScalerConfig struct {
 
 // Scaler binds and removes each agent's instances from its runs and instance memory, and rolls the instances a pool
 // template or agent config change left behind (docs/adr/2026-11-09-demand-driven-agent-scaling.md,
-// docs/adr/2026-11-22-agent-cold-tier.md).
+// docs/adr/2026-11-22-agent-cold-tier.md). Under memory pressure it lets idle agents go cold early (reclaimIdle).
 type Scaler struct {
 	store   scalerStore
 	runtime scalerRuntime
@@ -91,6 +93,9 @@ type Scaler struct {
 	refused sync.Map
 	// stalled counts, per agent ID, the passes in a row in which a roll changed no instance.
 	stalled sync.Map
+	// early holds, per agent ID, the idle-since time of each agent that went cold early. It stays cold while that
+	// time stands.
+	early sync.Map
 	// waits counts, per tenant ID, the agents in this pass with a pending run and no bound instance.
 	// unsized holds the tenants with an agent whose check failed this pass, whose pool is left as it is.
 	waitsMu sync.Mutex
@@ -156,6 +161,14 @@ func (s *Scaler) pass(ctx context.Context) {
 	s.waitsMu.Lock()
 	s.waits, s.unsized = waits, map[string]bool{}
 	s.waitsMu.Unlock()
+	s.early.Range(func(id, _ any) bool {
+		if !listed[id.(string)] {
+			s.early.Delete(id)
+		}
+		return true
+	})
+	// First, so that the checks below see the instances that went.
+	s.reclaimIdle(ctx, ats)
 	var g errgroup.Group
 	g.SetLimit(max(s.cfg.Concurrency, 1))
 	for _, at := range ats {
@@ -279,6 +292,10 @@ func (s *Scaler) scaleLocked(ctx context.Context, at AgentType, insts agentInsta
 	occupied, err := s.occupiedInstances(ctx, at, insts.Live)
 	if err != nil {
 		return err
+	}
+	// An agent that has an instance again is not cold.
+	if len(insts.Live) > 0 {
+		s.early.Delete(at.ID)
 	}
 	floor, err := s.floor(ctx, at, counts)
 	if err != nil {
@@ -510,15 +527,23 @@ func (s *Scaler) idleSince(ctx context.Context, at AgentType) (time.Time, error)
 
 // floor is the agent's floor of instances: MinReplicas, at least 1, while the agent is warm, and 0 once it has had
 // no pending, starting, active or idle run for ColdAfter (docs/adr/2026-11-22-agent-cold-tier.md, D6).
-// A cold agent's next run binds a pool instance.
+// An agent that went cold early has floor 0 until a run of it appears or ends. A cold agent's next run binds a pool
+// instance.
 func (s *Scaler) floor(ctx context.Context, at AgentType, counts AgentRunCounts) (int, error) {
 	warm := int(max(s.cfg.MinReplicas, 1))
 	if s.cfg.ColdAfter <= 0 || counts.Pending+counts.Starting+counts.Active > 0 {
+		s.early.Delete(at.ID)
 		return warm, nil
 	}
 	idleSince, err := s.idleSince(ctx, at)
 	if err != nil {
 		return 0, err
+	}
+	if since, ok := s.early.Load(at.ID); ok {
+		if !idleSince.After(since.(time.Time)) {
+			return 0, nil
+		}
+		s.early.Delete(at.ID)
 	}
 	if time.Since(idleSince) < s.cfg.ColdAfter {
 		return warm, nil
