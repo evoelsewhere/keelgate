@@ -33,7 +33,7 @@ func operatorValues(overlay func(module string) (map[string]any, error)) (Values
 		return Values{}, err
 	}
 	if days != nil {
-		if err := convert(days, &v.EventRetentionDays); err != nil {
+		if err = convert(days, &v.EventRetentionDays); err != nil {
 			return Values{}, fmt.Errorf("%s: retention.defaultDays: %w", eventsModule, err)
 		}
 	}
