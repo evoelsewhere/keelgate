@@ -94,6 +94,10 @@ export function BundleWizard({
     [editing, marketplaces],
   );
 
+  // Closing throws away what differs from how the wizard opened.
+  const entered = JSON.stringify([name, description, skills, ownSlug]);
+  const [untouched] = useState(entered);
+
   const detailsHint = !name.trim()
     ? 'Name the bundle.'
     : !isBundleSlug(slug)
@@ -124,6 +128,7 @@ export function BundleWizard({
     <Wizard
       open
       onClose={onClose}
+      dirty={!pending && entered !== untouched}
       icon="library"
       title={editing ? 'Edit bundle' : 'New bundle'}
       hint={hint}

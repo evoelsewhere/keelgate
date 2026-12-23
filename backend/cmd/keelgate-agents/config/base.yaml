@@ -88,13 +88,13 @@ agents:
     go: ghcr.io/evoelsewhere/keelgate-sandbox-go:latest
     python: ghcr.io/evoelsewhere/keelgate-sandbox-python:latest
     node: ghcr.io/evoelsewhere/keelgate-sandbox-node:latest
-  # Default and maximum environment sizes. CPU is a quantity, memory and disk are quantities such as 4Gi.
+  # The images of the software tools are <prefix>software-<name>-<version>:<tag>.
+  softwareImagePrefix: ghcr.io/evoelsewhere/keelgate-
+  softwareImageTag: latest
+  # Default and maximum environment sizes. CPU is a quantity, memory and disk are quantities such as 4Gi. A dimension
+  # of maxSize left out is automatic: what the engine can run.
   environments:
     defaultSize:
-      cpu: "2"
-      memory: 4Gi
-      disk: 10Gi
-    maxSize:
       cpu: "2"
       memory: 4Gi
       disk: 10Gi
@@ -132,8 +132,8 @@ agents:
     drainGracePeriodSecs: 3600
     # The most memory, as the sum of the hard limits of the runtime's containers, that the host may give the runtime.
     # Placement refuses a container that would go past it. 0 means no budget; set it below the host's memory minus the
-    # control plane's.
-    hostMemoryBudget: 0
+    # control plane's. "auto" is the engine's memory less 2Gi, and at least half of it.
+    hostMemoryBudget: auto
     placementWatermark: 0.70
     pressureLimit: 0.90
     startingRunAllowance:

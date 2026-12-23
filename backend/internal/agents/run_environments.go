@@ -26,6 +26,9 @@ var ErrEnvironmentRequired = errors.New("environment is required")
 // ErrSandboxImageUnavailable means the environment's SandboxImage is missing or rejected.
 var ErrSandboxImageUnavailable = errors.New("sandbox image unavailable")
 
+// ErrEnvironmentUnfit means the server cannot run the environment, or its software left the catalog.
+var ErrEnvironmentUnfit = errors.New("environment cannot run here")
+
 // errSandboxImagePending means the current image has not been validated yet. A later attempt can succeed.
 var errSandboxImagePending = errors.New("sandbox image not validated yet")
 
@@ -62,6 +65,8 @@ type RunEnvironment struct {
 	Size        EnvironmentSize `json:"size"`
 	Default     bool            `json:"default"`
 	Current     bool            `json:"current"`
+	// Software names the environment's software with its versions, empty without any.
+	Software string `json:"software,omitempty"`
 }
 
 // agentEnvironments lists the environments the agent may use, default first.
@@ -143,8 +148,34 @@ func (s *RunService) sandboxSpec(ctx context.Context, tenantID string, env Envir
 		Environment:   env.Slug,
 		Image:         img.PinnedRef(),
 		Size:          env.Size,
+		Variables:     env.Variables,
+		SetupScript:   env.SetupScript,
+		Access:        environmentAccessKey{Hosts: env.EgressHosts, Connectors: env.Connectors},
+	}
+	catalog, err := s.cfg.tenantCatalog(ctx, tenantID)
+	if err != nil {
+		return SandboxSpec{}, err
+	}
+	spec.Catalog = &catalog
+	if spec.Software, err = catalog.Resolve(env.Software); err != nil {
+		return SandboxSpec{}, fmt.Errorf("%w: %q: %w", ErrEnvironmentUnfit, env.Slug, err)
+	}
+	// Said here, so that a server that shrank is not reported as having no room.
+	if s.cfg.Server != nil {
+		if fit := serverFit(env.Size, spec.Software.Memory(), s.cfg.Server()); !fit.OK {
+			return SandboxSpec{}, fmt.Errorf("%w: %q: %s", ErrEnvironmentUnfit, env.Slug, fit.Reason)
+		}
+	}
+	if s.cfg.TeamServices != nil {
+		spec.ServiceAuths = s.cfg.TeamServices.PullAuths(ctx, tenantID, spec.Software)
 	}
 	return spec, nil
+}
+
+// environmentAccessKey is what an environment adds to what its sandbox may reach.
+type environmentAccessKey struct {
+	Hosts      []string
+	Connectors []Connector
 }
 
 // recordSandboxEnvironment stores the run's environment and emits the event
@@ -188,6 +219,10 @@ func (s *RunService) ListRunEnvironments(ctx context.Context, runID string) ([]R
 	if err != nil {
 		return nil, err
 	}
+	catalog, err := s.cfg.tenantCatalog(ctx, at.TenantID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]RunEnvironment, 0, len(envs))
 	for i, e := range envs {
 		out = append(out, RunEnvironment{
@@ -198,6 +233,7 @@ func (s *RunService) ListRunEnvironments(ctx context.Context, runID string) ([]R
 			Size:        e.Size,
 			Default:     i == 0,
 			Current:     live && e.ID == current,
+			Software:    softwareSummary(catalog, e.Software),
 		})
 	}
 	return out, nil

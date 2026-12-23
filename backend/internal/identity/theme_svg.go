@@ -153,18 +153,27 @@ func (c *svgCheck) token(tok xml.Token) error {
 	return nil
 }
 
-func (c *svgCheck) start(t xml.StartElement) error {
-	drawn := t.Name.Space == svgNamespace
+// allowed refuses an element that may not stand where it does.
+func (c *svgCheck) allowed(name xml.Name) error {
+	drawn := name.Space == svgNamespace
 	switch {
-	case !c.rooted && (!drawn || t.Name.Local != "svg"):
+	case !c.rooted && (!drawn || name.Local != "svg"):
 		return badSVG("must start with <svg xmlns=%q>", svgNamespace)
-	case drawn && !svgElements[t.Name.Local]:
-		return badSVG("has a <%s> element, which a logo may not have", t.Name.Local)
-	case !drawn && !svgMetadataNamespaces[t.Name.Space]:
-		return badSVG("has a <%s> element that is not part of SVG", t.Name.Local)
+	case drawn && !svgElements[name.Local]:
+		return badSVG("has a <%s> element, which a logo may not have", name.Local)
+	case !drawn && !svgMetadataNamespaces[name.Space]:
+		return badSVG("has a <%s> element that is not part of SVG", name.Local)
 	case len(c.open) >= maxSVGDepth:
 		return badSVG("has more than %d elements inside each other", maxSVGDepth)
 	}
+	return nil
+}
+
+func (c *svgCheck) start(t xml.StartElement) error {
+	if err := c.allowed(t.Name); err != nil {
+		return err
+	}
+	drawn := t.Name.Space == svgNamespace
 	c.rooted = true
 	el := svgOpen{}
 	if drawn && t.Name.Local == "style" {

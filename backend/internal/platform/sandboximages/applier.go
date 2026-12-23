@@ -42,6 +42,10 @@ type ImageConfig struct {
 	Digest string
 	User   string
 	Labels map[string]string
+	// Cmd, ExposedPorts and Volumes are what the image says about how it runs, as the registry gave them.
+	Cmd          []string
+	ExposedPorts []string
+	Volumes      []string
 }
 
 // Registry reads the config of an image. pullAuth is the content of a Docker

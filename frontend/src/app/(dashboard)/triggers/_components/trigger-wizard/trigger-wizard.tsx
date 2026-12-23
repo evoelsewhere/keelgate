@@ -147,6 +147,13 @@ export function TriggerWizard({
     });
   }, [definition, state, validation.valid, pending, isLast, step, onCreate, createdSource]);
 
+  // Closing throws away what differs from how the chosen kind starts.
+  const dirty =
+    !created &&
+    definition !== null &&
+    state !== null &&
+    JSON.stringify(state) !== JSON.stringify(initialState(definition, sources));
+
   const StepBody = currentStep?.Component;
   const hasKind = definition !== null && state !== null;
 
@@ -154,6 +161,7 @@ export function TriggerWizard({
     <Wizard
       open
       onClose={onClose}
+      dirty={dirty}
       icon={definition?.icon ?? 'zap'}
       title="New trigger"
       subtitle={definition ? definition.id : undefined}

@@ -18,6 +18,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
 // provisionTimeout sits above the session-manager's worst case for a provision:
@@ -209,11 +211,13 @@ func (s *mcpServer) handleToolsCall(req jsonRPCRequest) jsonRPCResponse {
 	case "list_environments":
 		text, err = s.listEnvironments()
 	case "provision_sandbox":
-		err = s.post("provision-sandbox", env)
-		text = "Sandbox provisioned. Bash commands will now execute in the sandbox environment."
+		var guide string
+		guide, err = s.post("provision-sandbox", env)
+		text = withSoftware("Sandbox provisioned. Bash commands will now execute in the sandbox environment.", guide)
 	case "replace_environment":
-		err = s.post("replace-environment", env)
-		text = fmt.Sprintf("Sandbox replaced. Bash commands now execute in the %s environment.", env)
+		var guide string
+		guide, err = s.post("replace-environment", env)
+		text = withSoftware(fmt.Sprintf("Sandbox replaced. Bash commands now execute in the %s environment.", env), guide)
 	default:
 		return errResponse(req.ID, -32601, fmt.Sprintf("unknown tool: %s", params.Name))
 	}
@@ -236,14 +240,30 @@ func (s *mcpServer) handleToolsCall(req jsonRPCRequest) jsonRPCResponse {
 	}
 }
 
-// post sends a sandbox request for this run to the session-manager.
-func (s *mcpServer) post(action, environment string) error {
+// withSoftware adds what the session-manager says about the sandbox's software, and where to read it again.
+func withSoftware(text, guide string) string {
+	if guide == "" {
+		return text
+	}
+	return text + "\n\n" + guide + "\nRead this again in $WORKSPACE/" + software.GuideFile + "."
+}
+
+// post sends a sandbox request for this run to the session-manager, and returns what it says about the software.
+func (s *mcpServer) post(action, environment string) (string, error) {
 	body, err := json.Marshal(map[string]string{"environment": environment})
 	if err != nil {
-		return fmt.Errorf("marshal request: %w", err)
+		return "", fmt.Errorf("marshal request: %w", err)
 	}
-	_, err = s.call(http.MethodPost, action, bytes.NewReader(body))
-	return err
+	raw, err := s.call(http.MethodPost, action, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	// The session-manager of the release before answers without the software.
+	var answer struct {
+		Software string `json:"software"`
+	}
+	_ = json.Unmarshal(raw, &answer)
+	return answer.Software, nil
 }
 
 // environment is one entry of the session-manager's environment list.
@@ -257,8 +277,9 @@ type environment struct {
 		Memory string `json:"memory"`
 		Disk   string `json:"disk"`
 	} `json:"size"`
-	Default bool `json:"default"`
-	Current bool `json:"current"`
+	Default  bool   `json:"default"`
+	Current  bool   `json:"current"`
+	Software string `json:"software"`
 }
 
 // listEnvironments renders the run's environments as one line each.
@@ -298,7 +319,11 @@ func (s *mcpServer) listEnvironments() (string, error) {
 		if desc := strings.TrimSuffix(strings.TrimSpace(e.Description), "."); desc != "" {
 			fmt.Fprintf(&b, " %s.", desc)
 		}
-		fmt.Fprintf(&b, " Image %s. %s CPU, %s memory, %s local disk.\n", e.Image, e.Size.CPU, e.Size.Memory, e.Size.Disk)
+		fmt.Fprintf(&b, " Image %s. %s CPU, %s memory, %s local disk.", e.Image, e.Size.CPU, e.Size.Memory, e.Size.Disk)
+		if e.Software != "" {
+			fmt.Fprintf(&b, " Software: %s.", e.Software)
+		}
+		b.WriteString("\n")
 	}
 	return b.String(), nil
 }

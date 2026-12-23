@@ -4,8 +4,10 @@ import { ApiError } from './client';
 import type {
   Environment,
   EnvironmentRequest,
-  EnvironmentSizes,
+  EnvironmentSizeReport,
   SandboxImage,
+  SetupResult,
+  SoftwareCatalog,
 } from '@keelgate/shared/api';
 import { segment } from '@keelgate/server/path-segment';
 
@@ -90,6 +92,25 @@ export async function deleteEnvironment(accessToken: string, id: string): Promis
   await request<void>(`/api/v1/environments/${segment(id)}`, accessToken, { method: 'DELETE' });
 }
 
+/** What the setup script of an environment did, one result for each agent. */
+export async function getEnvironmentSetups(
+  accessToken: string,
+  id: string,
+): Promise<SetupResult[]> {
+  const body = await request<{ results?: SetupResult[] }>(
+    `/api/v1/environments/${segment(id)}/setup`,
+    accessToken,
+  );
+  return body?.results ?? [];
+}
+
+/** Clears what the setup script of an environment kept, so that the next run runs it again (204). */
+export async function clearEnvironmentSetups(accessToken: string, id: string): Promise<void> {
+  await request<void>(`/api/v1/environments/${segment(id)}/setup`, accessToken, {
+    method: 'DELETE',
+  });
+}
+
 /** Lists the sandbox images registered in the caller's tenant, with their validity. */
 export async function listSandboxImages(accessToken: string): Promise<SandboxImage[]> {
   const body = await request<{ sandbox_images?: SandboxImage[] }>(
@@ -99,7 +120,14 @@ export async function listSandboxImages(accessToken: string): Promise<SandboxIma
   return body?.sandbox_images ?? [];
 }
 
-/** Reads the platform's default and maximum environment sizes. */
-export async function getEnvironmentSizes(accessToken: string): Promise<EnvironmentSizes | null> {
-  return (await request<EnvironmentSizes>('/api/v1/environment-sizes', accessToken)) ?? null;
+/** Reads the default and maximum environment sizes, the presets and what the server has. */
+export async function getEnvironmentSizes(
+  accessToken: string,
+): Promise<EnvironmentSizeReport | null> {
+  return (await request<EnvironmentSizeReport>('/api/v1/environment-sizes', accessToken)) ?? null;
+}
+
+/** Reads the software catalogue and its templates. */
+export async function getEnvironmentSoftware(accessToken: string): Promise<SoftwareCatalog | null> {
+  return (await request<SoftwareCatalog>('/api/v1/environment-software', accessToken)) ?? null;
 }

@@ -1,0 +1,4 @@
+clang=23
+clangxx=23
+cmake
+ninja

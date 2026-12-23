@@ -238,6 +238,11 @@ export function CreateGrantWizard({
     <Wizard
       open
       onClose={submitting ? () => undefined : onClose}
+      dirty={
+        !submitting &&
+        !created &&
+        (userId !== '' || scopes.length > 0 || limits !== EMPTY_BUDGET_LIMIT_VALUES)
+      }
       icon="shield-check"
       title="Create grant"
       hint={created ? undefined : steps.hint}

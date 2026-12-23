@@ -33,3 +33,17 @@ func TestSavedSizes(t *testing.T) {
 		t.Errorf("sizes = %+v, want the saved ones", got)
 	}
 }
+
+// Without a maximum set, what a server can run decides it.
+func TestSavedSizesAutomaticMaximum(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "platform.json")
+	content := `{"environment_sizes":{"default":{"cpu":"2","memory":"2Gi","disk":"5Gi"},"max":{"cpu":"","memory":"8Gi","disk":""}}}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := savedSizes(agents.EnvironmentSizes{}, platformsettings.NewFollower(path, nil))()
+	want := agents.EnvironmentSize{Memory: "8Gi"}
+	if got.Max != want {
+		t.Errorf("max = %+v, want %+v", got.Max, want)
+	}
+}

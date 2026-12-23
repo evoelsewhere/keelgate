@@ -342,6 +342,7 @@ export function entriesOf(
             id,
             text: el.message,
             ...(el.tone ? { tone: el.tone } : {}),
+            ...(el.output ? { output: el.output } : {}),
           });
           break;
       }

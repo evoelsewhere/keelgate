@@ -240,6 +240,11 @@ export function CreateRoleWizard({
     <Wizard
       open
       onClose={submitting ? () => undefined : onClose}
+      dirty={
+        !submitting &&
+        !created &&
+        (roleName !== '' || scopes.length > 0 || limits !== EMPTY_BUDGET_LIMIT_VALUES)
+      }
       icon="user-check"
       title="Create role"
       hint={created ? undefined : steps.hint}

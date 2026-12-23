@@ -14,6 +14,15 @@ import {
 } from './platform-settings-mock-data';
 import { readTheme } from './theme-document';
 import { PHONE } from '@keelgate/components/story-viewports';
+import {
+  MOCK_SIZE_REPORT,
+  MOCK_SOFTWARE,
+} from '../../../environments/_components/software-mock-data';
+
+const SERVER = {
+  'GET /api/environment-sizes': { data: MOCK_SIZE_REPORT },
+  'GET /api/environment-software': { data: MOCK_SOFTWARE },
+};
 
 const IN_USE = readTheme(THEME_DOCUMENT);
 
@@ -24,6 +33,7 @@ const REFUSED = {
 
 const withSettings = (answer: MockHandler) =>
   dashboardPage({
+    ...SERVER,
     'GET /api/platform-settings': answer,
     'PUT /api/platform-settings/:key': { data: {} },
     'DELETE /api/platform-settings/:key': { data: {} },
@@ -126,6 +136,7 @@ export const ReadOnly: Story = {
   decorators: [
     dashboardPage({
       ...sessionRoutes(ALL_NAV_SCOPES.filter((s) => s !== 'platform:write')),
+      ...SERVER,
       'GET /api/platform-settings': { data: view(CHANGED_SETTINGS) },
     }),
   ],

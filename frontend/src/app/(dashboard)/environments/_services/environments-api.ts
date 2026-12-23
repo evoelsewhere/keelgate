@@ -6,11 +6,13 @@
 import { declarativeRefusal, writeErrorMessage } from '@keelgate/lib/declarative';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type {
+  AgentType,
   Connector,
   EffectiveAccess,
   EffectiveAccessPreviewRequest,
   Environment,
   EnvironmentRequest,
+  SetupResult,
 } from '@keelgate/shared/api';
 import { toEnvironmentRow } from '../_types';
 import type { EnvironmentRow } from '../_types';
@@ -146,4 +148,47 @@ export async function deleteEnvironment(id: string): Promise<{ error: string | n
     return { error: writeErrorMessage(res.status, body) };
   }
   return { error: null };
+}
+
+// ── Setup results ─────────────────────────────────────────────────────────────
+
+const UNREACHABLE = 'Network error: could not reach the server.';
+
+export async function fetchSetupResults(
+  id: string,
+): Promise<{ results: SetupResult[]; error: string | null }> {
+  try {
+    const res = await fetch(ApiRoute.environments.setup(id), { cache: 'no-store' });
+    const body = (await res.json().catch(() => ({}))) as {
+      data?: SetupResult[];
+      message?: string;
+    };
+    if (!res.ok) return { results: [], error: body.message ?? `Request failed (${res.status})` };
+    return { results: body.data ?? [], error: null };
+  } catch {
+    return { results: [], error: UNREACHABLE };
+  }
+}
+
+export async function clearSetupResults(id: string): Promise<{ error: string | null }> {
+  try {
+    const res = await fetch(ApiRoute.environments.setup(id), { method: 'DELETE' });
+    if (res.ok) return { error: null };
+    const body = await res.json().catch(() => ({}));
+    return { error: writeErrorMessage(res.status, body) };
+  } catch {
+    return { error: UNREACHABLE };
+  }
+}
+
+/** The agents by id, to name them in the results. Empty for a person who may not list them. */
+export async function fetchAgentsById(): Promise<Map<string, AgentType>> {
+  try {
+    const res = await fetch(ApiRoute.agentTypes.list(), { cache: 'no-store' });
+    if (!res.ok) return new Map();
+    const body = (await res.json()) as { data?: AgentType[] };
+    return new Map((body.data ?? []).map((a) => [a.id, a]));
+  } catch {
+    return new Map();
+  }
 }

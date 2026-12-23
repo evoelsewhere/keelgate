@@ -336,6 +336,97 @@ export interface Environment {
   source?: ResourceSource;
   /** The repository that drives a declared item, if its resource names one. */
   repository?: string;
+  /** The software every sandbox of the environment starts with. */
+  software?: SoftwareSelection[];
+  /** Plain settings of the sandbox. None is a secret. */
+  variables?: EnvironmentVariable[];
+  /** The script that prepares the home folder, empty for none. */
+  setup_script?: string;
+  /** Whether the server can run it, and why not. */
+  fit?: EnvironmentFit;
+  /** The memory of its services in bytes, beside `size.memory`. */
+  software_memory_bytes?: number;
+  /** What an agent is told about the software, with `<password>` for the passwords. */
+  agent_guide?: string;
+  /** Choices whose version the catalogue no longer has. */
+  /** What recent runs used; left out until enough of them were measured. */
+  usage?: EnvironmentUsage;
+  outdated_software?: { name: string; version: string; runs_version: string }[];
+}
+
+/** One entry an environment names. An empty version is the default, and memory raises a service's limit. */
+export interface SoftwareSelection {
+  name: string;
+  version?: string;
+  memory?: string;
+}
+
+export interface EnvironmentVariable {
+  name: string;
+  value: string;
+}
+
+/** What one service of an environment used across the runs. */
+export interface ServiceUsageStats {
+  name: string;
+  peak_memory_bytes: number;
+  memory_limit_bytes: number;
+  out_of_memory_runs: number;
+}
+
+/** A preset that fits the runs better than the environment's size. */
+export interface SizeSuggestion {
+  size: 'small' | 'medium' | 'large' | 'x-large';
+  memory: string;
+  reason: string;
+}
+
+/** What the runs of an environment used in the last `days` days. Mirrors Go: agents.EnvironmentUsage. */
+export interface EnvironmentUsage {
+  runs: number;
+  days: number;
+  peak_memory_bytes: number;
+  cpu_seconds: number;
+  out_of_memory_runs: number;
+  services: ServiceUsageStats[];
+  suggestion?: SizeSuggestion;
+}
+
+/** `unsaved` is a script that ended well and whose home folder could not be kept. */
+export type SetupStatus = 'running' | 'ready' | 'failed' | 'unsaved';
+
+/** What the setup script of an environment last did for one agent. Mirrors Go: agents.SetupView. */
+export interface SetupResult {
+  agent_type_id: string;
+  run_id: string;
+  status: SetupStatus;
+  ran_at: string;
+  used_at: string;
+  /** When a ready result stops being used. */
+  expires_at?: string;
+  duration_seconds: number;
+  /** -1 is a script that timed out or was cut short. */
+  exit_code: number;
+  size_bytes: number;
+  /** The end of what a script that did not end well wrote; never that of an agent that acts for people. */
+  output?: string;
+  /** There is output, and the caller may not read the runs it is of. */
+  output_hidden?: boolean;
+}
+
+/** Payload of a `sandbox_setup` run event: what the run's sandbox got of the setup script. */
+export interface SandboxSetupPayload {
+  environment: string;
+  status: 'ready' | 'restored' | 'failed' | 'unsaved';
+  exit_code: number;
+  duration_seconds: number;
+  ran_at: string;
+  output?: string;
+}
+
+export interface EnvironmentFit {
+  ok: boolean;
+  reason: string;
 }
 
 /** A sandbox's CPU, memory and local disk as quantity strings, e.g. "2", "4Gi". */
@@ -354,6 +445,72 @@ export interface EnvironmentSizes {
   max: EnvironmentSize;
 }
 
+/** The answer of GET /api/v1/environment-sizes. Mirrors Go: agents.SizeReport. */
+export interface EnvironmentSizeReport extends EnvironmentSizes {
+  /** The dimensions of the largest size that follow the server. */
+  automatic: { cpu: boolean; memory: boolean; disk: boolean };
+  presets: {
+    name: 'small' | 'medium' | 'large' | 'x-large';
+    label: string;
+    size: EnvironmentSize;
+    fits: boolean;
+    reason: string;
+    /** How many sandboxes of this size fit at once. 0 when unknown or when it does not fit. */
+    at_once: number;
+  }[];
+  server: {
+    /** False until the engine's figures were read. The other figures are then 0. */
+    known: boolean;
+    cpus: number;
+    memory_bytes: number;
+    agent_memory_bytes: number;
+    free_memory_bytes: number;
+    /** The memory of the agent container that runs beside each sandbox. */
+    agent_container_bytes: number;
+    disk_limit: 'enforced' | 'not_enforced' | 'unknown';
+  };
+}
+
+/** The answer of GET /api/v1/environment-software. Mirrors Go: agents.SoftwareCatalogView. */
+export interface SoftwareCatalog {
+  groups: string[];
+  software: SoftwareEntry[];
+  templates: SoftwareTemplate[];
+}
+
+export interface SoftwareEntry {
+  name: string;
+  label: string;
+  group: string;
+  kind: 'tool' | 'service';
+  description: string;
+  homepage: string;
+  /** The address of terms an administrator has to accept, empty for none. */
+  terms: string;
+  terms_accepted: boolean;
+  turned_off: boolean;
+  /** Whether an environment may name the entry. */
+  enabled: boolean;
+  default_version: string;
+  versions: { version: string; download_mb: number; on_host: boolean | null }[];
+  /** The default memory limit of a service, 0 for a tool. */
+  memory_bytes: number;
+  port: number;
+  variables: string[];
+  commands: string[];
+  uses: string[];
+  usage: string;
+}
+
+export interface SoftwareTemplate {
+  name: string;
+  label: string;
+  description: string;
+  sandbox_image: string;
+  size: 'small' | 'medium' | 'large' | 'x-large';
+  software: SoftwareSelection[];
+}
+
 /** Top-level response from GET /api/v1/environments. */
 export interface EnvironmentsListResponse {
   environments: Environment[];
@@ -370,6 +527,10 @@ export interface EnvironmentRequest {
   size: EnvironmentSize;
   egress_hosts: string[];
   connectors: Connector[];
+  /** PUT replaces these too: left out, they are cleared. */
+  software?: SoftwareSelection[];
+  variables?: EnvironmentVariable[];
+  setup_script?: string;
 }
 
 /**
@@ -1150,6 +1311,8 @@ interface EnvironmentAccess {
   id: string;
   name: string;
   hosts: string[];
+  /** The names and versions of the software its sandboxes start with, left out without any. */
+  software?: string;
 }
 
 /**
@@ -2959,4 +3122,98 @@ export interface AgentDefaults {
   updated_by?: string;
   updated_by_name?: string;
   updated_at?: string;
+}
+
+/** A service of a team's own, as an environment runs it. Mirrors Go: agents.TeamServiceSpec. */
+export interface TeamServiceSpec {
+  image: string;
+  description: string;
+  /** How an agent uses it, at most 300 characters. */
+  usage: string;
+  port: number;
+  also_ports?: number[];
+  /** "uid:gid", never root. */
+  user: string;
+  command?: string[];
+  /** The environment of the service's container. */
+  env?: Record<string, string>;
+  /** Variables set in the sandbox. */
+  variables?: Record<string, string>;
+  volumes?: string[];
+  tmpfs?: string[];
+  memory: string;
+  start_seconds: number;
+}
+
+/** Mirrors Go: agents.TeamServiceView. Credentials are never returned. */
+export interface TeamService extends TeamServiceSpec {
+  name: string;
+  /** The name an environment uses, "custom/<name>". */
+  software: string;
+  digest: string;
+  version: number;
+  has_credentials?: boolean;
+  registry_host: string;
+  download_error?: string;
+  environments?: string[];
+  /** Why a new check could not read the registry. The pinned digest then stays in use. */
+  read_problem?: string;
+}
+
+export interface TeamServicesResponse {
+  services: TeamService[];
+  api_authoring: boolean;
+}
+
+/** Body of a create, a change and a check. In a change a field that is left out keeps its value. */
+export interface TeamServiceRequest extends Partial<TeamServiceSpec> {
+  name?: string;
+  username?: string;
+  password?: string;
+  version?: number;
+}
+
+export interface TeamServiceCheck {
+  image: string;
+  digest: string;
+  /** The user the image runs as by itself, when it names one. */
+  user?: string;
+  /** What the image says, to start the form from. */
+  ports?: number[];
+  command?: string[];
+  volumes?: string[];
+}
+
+/** Body of POST /api/v1/environment-suggestions: a repository or files. */
+export interface SuggestionRequest {
+  repository?: string;
+  branch?: string;
+  folder?: string;
+  connection?: string;
+  files?: { name: string; content: string }[];
+}
+
+export interface SuggestionChoice {
+  name: string;
+  label?: string;
+  version?: string;
+  reason: string;
+  file?: string;
+}
+
+export interface SuggestionNote {
+  name?: string;
+  text: string;
+  file?: string;
+}
+
+/** What the files of a project ask for. Mirrors Go: suggest.Result. */
+export interface EnvironmentSuggestion {
+  sandbox_image?: SuggestionChoice;
+  software: SuggestionChoice[];
+  size?: SuggestionChoice;
+  template?: SuggestionChoice;
+  missing: SuggestionNote[];
+  hints: SuggestionNote[];
+  files: string[];
 }

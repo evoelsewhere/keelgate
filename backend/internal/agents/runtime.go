@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/mount"
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
 // SessionManagerPort is the port each session-manager container listens on. It must match
@@ -38,8 +42,15 @@ type Sandbox struct {
 	// CanaryHost is a host the agent may reach, which the session-manager probes before handing the sandbox over.
 	// Empty skips the probe.
 	CanaryHost string `json:"canary_host,omitempty"`
+	// Software is what the agent is told about the sandbox's tools and services, empty without any.
+	Software string `json:"software,omitempty"`
 	// Created reports that this call started the container. It is false for a reused live container.
 	Created bool `json:"-"`
+	// ID is the sandbox's container. SetupKey is the setup it was made for, and SetupRestored that its home folder
+	// started as a copy of the kept one.
+	ID            string `json:"-"`
+	SetupKey      string `json:"-"`
+	SetupRestored bool   `json:"-"`
 }
 
 // SandboxSpec is what the run's environment decides about its sandbox container.
@@ -55,6 +66,27 @@ type SandboxSpec struct {
 	PlaceholderEnvs []string
 	// RepositoryContentOff tells the sandbox not to offer what the repositories in it hold.
 	RepositoryContentOff bool
+	// Software is the environment's tools and services, resolved against the catalog.
+	Software software.Resolved
+	// Catalog is what Software was resolved against, nil for that of the release.
+	Catalog *software.Catalog
+	// ServiceAuths pull the images of the team's services. They go to the engine and nowhere else.
+	ServiceAuths PullAuths
+	// Variables are the environment's own variables. None is a secret.
+	Variables []software.Variable
+	// SetupScript prepares the home folder before the agent's first command. Empty runs none.
+	SetupScript string
+	// Setup is the setup the sandbox belongs to, nil without a script.
+	Setup *SandboxSetup
+	// Access is what the environment adds to what the sandbox may reach, which keys a setup's result.
+	Access environmentAccessKey
+}
+
+// SandboxSetup is the setup of one sandbox.
+type SandboxSetup struct {
+	Key string
+	// Restore starts the home folder as a copy of the kept one.
+	Restore bool
 }
 
 // RuntimeConfig holds what the provisioner needs that the agent type and the run model do not decide.
@@ -78,6 +110,10 @@ type RuntimeConfig struct {
 	SandboxMount bool
 	// HelperImage creates the directories a sandbox mounts by subpath. Empty uses the sandbox image.
 	HelperImage string
+	// SoftwareImagePrefix and SoftwareImageTag name the images of the catalogue's tools:
+	// `<prefix>software-<name>-<version>:<tag>`.
+	SoftwareImagePrefix string
+	SoftwareImageTag    string
 }
 
 // runtimeDriver is what the provisioner asks of the Docker driver.
@@ -104,9 +140,14 @@ type runtimeDriver interface {
 	PrefetchImage(ctx context.Context, ref string, auths []string)
 	PrefetchImageThen(ctx context.Context, ref string, auths []string, then func(context.Context, error))
 	ImageOnHost(ctx context.Context, ref string) (bool, error)
+	SaveSetup(ctx context.Context, tenantID, runID, key string, maxBytes int64) (int64, error)
+	RemoveSetup(ctx context.Context, key string) error
+	SetupKeys(ctx context.Context) ([]string, error)
 	MemoryInUse(ctx context.Context) (used, budget int64, err error)
 	MemoryShortage(ctx context.Context) (int64, error)
 	Counts(ctx context.Context) (map[dockerruntime.Kind]int, error)
+	Figures() dockerruntime.Figures
+	SetUsageSink(sink func(context.Context, dockerruntime.SandboxUsage))
 }
 
 // RuntimeProvisioner runs the workloads of keelgate-agents on the Docker runtime: the tenant networks and pools, the
@@ -345,13 +386,55 @@ func (p *RuntimeProvisioner) ProvisionSandbox(ctx context.Context, run Run, agen
 			Source: driverSource(e.Source), Subpath: e.Subpath, Target: e.Target, ReadOnly: e.ReadOnly, TmpfsSize: e.Size,
 		})
 	}
+	if strings.TrimSpace(spec.SetupScript) != "" {
+		keepHomeAtOnePath(&req)
+	}
+	if spec.Setup != nil {
+		req.Setup = &dockerruntime.SetupRequest{Key: spec.Setup.Key, Restore: spec.Setup.Restore}
+	}
+	if err = p.addSoftware(&req, spec); err != nil {
+		return Sandbox{}, err
+	}
 	res, err := p.driver.ProvisionSandbox(ctx, req)
 	if err != nil {
 		// A replacement after an out-of-memory exit is running, and the caller is told why it was replaced. Its next call
 		// reuses the replacement.
 		return Sandbox{}, mapSandboxError(err, workspace)
 	}
-	return Sandbox{Endpoint: res.Endpoint, ExecToken: res.ExecToken, Created: res.Created}, nil
+	return Sandbox{
+		Endpoint: res.Endpoint, ExecToken: res.ExecToken, Created: res.Created, Software: softwareGuide(spec, res),
+		ID: res.ID, SetupKey: res.SetupKey, SetupRestored: res.SetupRestored,
+	}, nil
+}
+
+// keepHomeAtOnePath makes the sandbox's home folder the same path in every run. A setup's result is copied from one
+// run into another, and much of what a script installs, such as a Python environment, holds the path it was made at.
+// The folder stays mounted at the run's own path too.
+func keepHomeAtOnePath(req *dockerruntime.SandboxRequest) {
+	home := ""
+	for _, m := range req.Mounts {
+		if m.Source == dockerruntime.SourceLocal && m.Target != "/tmp" {
+			home = m.Subpath
+		}
+	}
+	req.Mounts = slices.DeleteFunc(req.Mounts, func(m dockerruntime.SandboxMount) bool { return m.Target == mount.ImageHome })
+	req.Mounts = append(req.Mounts, dockerruntime.SandboxMount{Source: dockerruntime.SourceLocal, Subpath: home, Target: mount.ImageHome})
+	req.Env = append(req.Env, runfs.HomeVariable+"="+mount.ImageHome)
+}
+
+// SaveSetup keeps the home folder of the run's sandbox. See dockerruntime.Driver.SaveSetup.
+func (p *RuntimeProvisioner) SaveSetup(ctx context.Context, runID, tenantID, key string, maxBytes int64) (int64, error) {
+	return p.driver.SaveSetup(ctx, tenantID, runID, key, maxBytes)
+}
+
+// RemoveSetup removes a kept home folder.
+func (p *RuntimeProvisioner) RemoveSetup(ctx context.Context, key string) error {
+	return p.driver.RemoveSetup(ctx, key)
+}
+
+// SetupKeys lists the keys that have a kept home folder.
+func (p *RuntimeProvisioner) SetupKeys(ctx context.Context) ([]string, error) {
+	return p.driver.SetupKeys(ctx)
 }
 
 // PrefetchImage pulls a sandbox image to the host in the background. See dockerruntime.Driver.PrefetchImage.
@@ -390,7 +473,7 @@ func (p *RuntimeProvisioner) LookupSandbox(ctx context.Context, runID, tenantID 
 	if err != nil || !found {
 		return Sandbox{}, false, mapSandboxError(err, runWorkspaceDir(runID))
 	}
-	return Sandbox{Endpoint: res.Endpoint, ExecToken: res.ExecToken}, true, nil
+	return Sandbox{Endpoint: res.Endpoint, ExecToken: res.ExecToken, ID: res.ID, SetupKey: res.SetupKey}, true, nil
 }
 
 // SandboxEnvironment returns the environment ID the run's live sandbox was built for.
@@ -407,3 +490,17 @@ func (p *RuntimeProvisioner) DeleteSandbox(ctx context.Context, runID, tenantID 
 // Wait blocks until the runtime's background pool fills and removals have finished. keelgate-agents calls it at
 // shutdown, after the scheduler stopped, so a removal in flight is not cut off.
 func (p *RuntimeProvisioner) Wait() { p.driver.Wait() }
+
+// Server is what the server can give sandboxes, from the figures the driver last read. It never calls the engine.
+func (p *RuntimeProvisioner) Server() ServerFigures {
+	f := p.driver.Figures()
+	budget := f.Budget
+	if budget <= 0 {
+		// Without a budget nothing is refused, and sizes still follow the engine.
+		budget = dockerruntime.AutoBudget(f.MemoryBytes)
+	}
+	return ServerFigures{
+		CPUs: f.CPUs, Memory: f.MemoryBytes, AgentMemory: budget, Used: f.Used,
+		AgentContainer: p.cfg.SessionManagerMemory, DiskLimit: string(f.DiskLimit),
+	}
+}

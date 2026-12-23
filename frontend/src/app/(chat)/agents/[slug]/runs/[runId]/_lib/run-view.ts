@@ -190,7 +190,15 @@ export type Entry =
   | { type: 'text'; id: string; text: string; streaming?: boolean }
   | { type: 'plan'; id: string; plan: Plan }
   | { type: 'call'; id: string; call: AcpToolCall }
-  | { type: 'notice'; id: string; text: string; tone?: 'error'; detail?: string };
+  | {
+      type: 'notice';
+      id: string;
+      text: string;
+      tone?: 'error';
+      detail?: string;
+      /** Long text behind a button, such as the end of a setup script's output. */
+      output?: string;
+    };
 
 export interface QueuedMessage {
   id: string;

@@ -1,0 +1,40 @@
+# syntax=docker/dockerfile:1
+#
+# keelgate-software-<name>-<version>: one tool of the software catalogue, with its payload in /software. keelgate
+# copies /software into a volume and mounts it at /opt/keelgate/software/<name> in a sandbox, so every file is
+# built for that path. docker-bake.hcl builds one image for each folder software/<name>/<version>, with software/
+# as the context. See docs/adr/2026-12-23-environment-software-and-sizes.md, D4.
+#
+# Every input is pinned: conda-forge packages in <platform>.lock, other downloads in files-<platform>.lock and
+# Python packages in requirements-<platform>.lock, each with its sha256. No stage runs a program of the target
+# architecture, so both architectures build without emulation.
+
+ARG NAME
+ARG VERSION
+
+# ── Download and unpack what files-<platform>.lock names ─────────────────────
+FROM --platform=$BUILDPLATFORM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS fetch
+ARG NAME VERSION TARGETARCH
+COPY fetch.py /fetch.py
+COPY ${NAME}/${VERSION}/ /lock/
+RUN case "$TARGETARCH" in amd64) p=linux-64 ;; arm64) p=linux-aarch64 ;; *) exit 1 ;; esac; \
+    python3 /fetch.py "/lock/files-$p.lock" /dl
+
+FROM --platform=$BUILDPLATFORM ghcr.io/astral-sh/uv:0.11.0@sha256:e49fde5daf002023f0a2e2643861ce9ca8a8da5b73d0e6db83ef82ff99969baf AS uv
+
+# ── Lay the tool out under its fixed path ────────────────────────────────────
+FROM --platform=$BUILDPLATFORM mambaorg/micromamba:2.10.0-ubuntu24.04@sha256:c3897a06f87c1c13f038188b3665a8c4162da62eac5109ae6a939d1e290dcefa AS build
+ARG NAME VERSION TARGETARCH BUILDARCH
+USER 0
+COPY --from=uv /uv /usr/local/bin/uv
+COPY build.sh desktop.sh /src/
+COPY ${NAME}/tool/ /src/tool/
+COPY ${NAME}/${VERSION}/ /src/version/
+RUN --mount=type=cache,id=keelgate-software-conda,target=/pkgs,sharing=locked \
+    --mount=type=bind,from=fetch,source=/dl,target=/dl \
+    CONDA_PKGS_DIRS=/pkgs bash /src/build.sh
+
+# ── The image: the payload and enough of a system to copy it ─────────────────
+FROM busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+ARG NAME
+COPY --from=build /opt/keelgate/software/${NAME}/ /software/

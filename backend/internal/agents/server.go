@@ -37,9 +37,11 @@ type Controller struct {
 	routes       []routescopes.RouteScope
 	basePath     string
 	logger       logging.Logger
-	// images and graders add their write routes when set.
-	images  *ConsoleImages
-	graders *ConsoleGraders
+	// images, graders, services and suggestions add their routes when set.
+	images      *ConsoleImages
+	graders     *ConsoleGraders
+	services    *TeamServices
+	suggestions *SuggestionService
 	// defaults adds the routes of the tenant's agent defaults when set.
 	defaults *AgentDefaultsService
 }
@@ -151,10 +153,18 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /api/v1/environments/{id}", c.handleGetEnvironment)
 	mux.Handle("PUT /api/v1/environments/{id}", c.handleUpdateEnvironment)
 	mux.Handle("DELETE /api/v1/environments/{id}", c.handleDeleteEnvironment)
+	mux.Handle("GET /api/v1/environments/{id}/setup", c.handleEnvironmentSetup)
+	mux.Handle("DELETE /api/v1/environments/{id}/setup", c.handleClearEnvironmentSetup)
 	mux.Handle("GET /api/v1/sandbox-images", c.handleListSandboxImages)
 	c.bootImageWrites(mux)
+	c.bootTeamServices(mux)
+	if c.suggestions != nil {
+		mux.Handle("POST /api/v1/environment-suggestions", c.handleSuggestEnvironment)
+		mux.Handle("GET /api/v1/environment-suggestions/repositories", c.handleSuggestionRepositories)
+	}
 	c.bootGraderWrites(mux)
 	mux.Handle("GET /api/v1/environment-sizes", c.handleEnvironmentSizes)
+	mux.Handle("GET /api/v1/environment-software", c.handleEnvironmentSoftware)
 	mux.Handle("POST /api/v1/runs", c.handleStartRun)
 	mux.Handle("GET /api/v1/runs", c.handleListRuns)
 	mux.Handle("GET /api/v1/runs/stats", c.handleTenantRunStats)
@@ -1273,8 +1283,13 @@ func (c *Controller) handleProvisionSandbox(w http.ResponseWriter, r *http.Reque
 		api.ErrorResponse(ctx, w, c.logger, api.ClassifyDecodeError(err), err)
 		return
 	}
-	sandbox, err := c.runs.ProvisionSandbox(ctx, id, req.Environment, req.Replace)
+	sandbox, err := c.runs.ProvisionSandboxWithin(ctx, id, req.Environment, req.Replace, time.Duration(max(0, req.PatienceSeconds))*time.Second)
 	if err != nil {
+		if errors.Is(err, errSandboxPreparing) {
+			// Not a failure: the session-manager asks again and waits for the same sandbox.
+			api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(sessionmanager.ErrCodeSandboxPreparing, err.Error(), nil), nil)
+			return
+		}
 		if c.writeEnvironmentChoiceError(ctx, w, err) {
 			return
 		}
@@ -1312,7 +1327,7 @@ func (c *Controller) handleProvisionSandbox(w http.ResponseWriter, r *http.Reque
 // too small for its work, with a 409 whose message the agent reads. It reports
 // whether err was one.
 func (c *Controller) writeEnvironmentChoiceError(ctx context.Context, w http.ResponseWriter, err error) bool {
-	for _, target := range []error{ErrEnvironmentNotAttached, ErrEnvironmentSwitch, ErrEnvironmentRequired, ErrSandboxImageUnavailable, ErrSandboxOutOfMemory} {
+	for _, target := range []error{ErrEnvironmentNotAttached, ErrEnvironmentSwitch, ErrEnvironmentRequired, ErrSandboxImageUnavailable, ErrSandboxOutOfMemory, ErrEnvironmentUnfit} {
 		if errors.Is(err, target) {
 			api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeConflict, err.Error(), nil), nil)
 			return true
@@ -1342,6 +1357,9 @@ func (c *Controller) handleListRunEnvironments(w http.ResponseWriter, r *http.Re
 type sandboxEnvironmentRequest struct {
 	Environment string `json:"environment"`
 	Replace     bool   `json:"replace"`
+	// PatienceSeconds is how long the session-manager waits for an answer. After it, a sandbox whose software or setup
+	// script still takes time is answered as such. Zero, as an older session-manager sends, waits for the end.
+	PatienceSeconds int `json:"patience_seconds"`
 }
 
 // attachmentDeletedMessage is the part of a save's failure that names what was deleted.

@@ -221,7 +221,7 @@ func TestComposeConfigDecodes(t *testing.T) {
 		"${KEELGATE_API_HOSTNAME}", "api.keelgate.example.com",
 		"${KEELGATE_IMAGE_PREFIX}", "ghcr.io/evoelsewhere/keelgate-",
 		"${KEELGATE_TAG}", "latest",
-		"${KEELGATE_HOST_MEMORY_BUDGET}", "6Gi",
+		"${KEELGATE_HOST_MEMORY_BUDGET}", "auto",
 	)
 	var modules []string
 	for _, e := range entries {

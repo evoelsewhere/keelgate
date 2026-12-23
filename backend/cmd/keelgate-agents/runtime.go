@@ -44,11 +44,15 @@ func initRuntime(ctx context.Context, logger logging.Logger, registry dockerrunt
 	if err = driver.Reconcile(ctx); err != nil {
 		return nil, fmt.Errorf("reconcile the runtime with the engine: %w", err)
 	}
+	if err = driver.RefreshFigures(ctx); err != nil {
+		return nil, err
+	}
+	driver.FollowFigures(context.WithoutCancel(ctx))
 	rt := agents.NewRuntimeProvisioner(driver, runtimeCfg, pc, logger)
 	logger.Info(ctx, "container runtime ready",
 		logging.Field{Key: "engine", Value: cfg.Runtime.Host},
 		logging.Field{Key: "pool_size", Value: cfg.Agents.Pool.Size},
-		logging.Field{Key: "host_memory_budget_bytes", Value: cfg.Agents.Scheduling.HostMemoryBudget.Int64()})
+		logging.Field{Key: "host_memory_budget_bytes", Value: driver.Figures().Budget})
 	return rt, nil
 }
 
@@ -96,9 +100,10 @@ func runtimeConfigs(cfg *agentsConfig.Config, b brand.Brand) (dockerruntime.Conf
 			TmpSize: 256 << 20, HomeSize: 64 << 20, HomeDir: "/home/keelgate",
 		},
 		SandboxGRPCPort: ports.SandboxExecGRPC, SandboxReadyWait: sandboxReadyWait(cfg),
-		PoolSize: int(cfg.Agents.Pool.Size), HostMemoryBudget: cfg.Agents.Scheduling.HostMemoryBudget.Int64(),
-		DrainGrace:  time.Duration(cfg.Agents.Scheduling.DrainGracePeriodSecs) * time.Second,
-		DeleteGrace: 30 * time.Second,
+		PoolSize: int(cfg.Agents.Pool.Size), HostMemoryBudget: cfg.Agents.Scheduling.HostMemoryBudget.Bytes.Int64(),
+		AutoHostMemoryBudget: cfg.Agents.Scheduling.HostMemoryBudget.Auto,
+		DrainGrace:           time.Duration(cfg.Agents.Scheduling.DrainGracePeriodSecs) * time.Second,
+		DeleteGrace:          30 * time.Second,
 		Preflight: dockerruntime.PreflightConfig{
 			Image: rt.Preflight.Image, LandlockCommand: rt.Preflight.LandlockCommand, Skip: skip,
 			ProbeLandlock: landlockmode.KernelABI, RequiredLandlockABI: required,
@@ -109,7 +114,8 @@ func runtimeConfigs(cfg *agentsConfig.Config, b brand.Brand) (dockerruntime.Conf
 		SandboxUser: sm.User, SandboxPidsLimit: sm.PidsLimit,
 		GitAuthorName: cfg.Agents.SandboxGitAuthorName, GitAuthorEmail: cfg.Agents.SandboxGitAuthorEmail,
 		EgressProxyURL: rt.EgressProxyURL, TenantCAVolume: rt.TenantCAVolume, SandboxMount: cfg.Agents.SandboxMount,
-		HelperImage: rt.Preflight.Image,
+		HelperImage:         rt.Preflight.Image,
+		SoftwareImagePrefix: cfg.Agents.SoftwareImagePrefix, SoftwareImageTag: cfg.Agents.SoftwareImageTag,
 	}
 	return driver, provisioner, nil
 }

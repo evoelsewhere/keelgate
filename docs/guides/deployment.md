@@ -43,7 +43,7 @@ chmod 600 .env
 
 It holds `compose.yaml`, the config templates and the ingress configuration, and it runs the images of its own release. `images.lock.env` lists the digest of each image, so you can check what you pulled.
 
-To run images you build yourself, clone the repository instead, run `make images IMAGE_TAG=<tag>`, work in `deploy/compose` and set `KEELGATE_TAG=<tag>` in `.env`.
+To run images you build yourself, clone the repository instead, run `make images IMAGE_TAG=<tag>` (and `make software-images IMAGE_TAG=<tag>` for the tools environments can choose), work in `deploy/compose` and set `KEELGATE_TAG=<tag>` in `.env`.
 
 ## Create the secrets
 
@@ -87,7 +87,7 @@ KEELGATE_TLS_CERT=/etc/keelgate/tls/fullchain.pem
 KEELGATE_TLS_KEY=/etc/keelgate/tls/privkey.pem
 
 KEELGATE_DECLARED_DIR=/etc/keelgate/declared
-KEELGATE_HOST_MEMORY_BUDGET=6Gi
+# KEELGATE_HOST_MEMORY_BUDGET=6Gi
 ```
 
 | Setting | Holds |
@@ -105,7 +105,7 @@ KEELGATE_HOST_MEMORY_BUDGET=6Gi
 | `KEELGATE_TLS_CERT`, `KEELGATE_TLS_KEY` | Your certificate chain and key. |
 | `KEELGATE_DECLARED_DIR` | The directory `keelgate apply` reads. |
 | `KEELGATE_DECLARED_SECRETS_DIR` | An optional directory of secret values, one file for each key, for people who keep them out of the declared files. See [Declarative resources](declarative-resources.md). |
-| `KEELGATE_HOST_MEMORY_BUDGET` | The most memory agent and sandbox containers may hold together. See [Size the host](#size-the-host). |
+| `KEELGATE_HOST_MEMORY_BUDGET` | Optional. The most memory agent and sandbox containers may hold together. See [Size the host](#size-the-host). |
 | `KEELGATE_ENGINE_SOCKET` | The engine socket. The default is `/var/run/docker.sock`. For rootless Podman set the full path of `$XDG_RUNTIME_DIR/podman/podman.sock`. |
 | `KEELGATE_HTTPS_PORT`, `KEELGATE_HTTP_PORT` | The published ports, 443 and 80 by default. A rootless engine cannot use ports below 1024 unless the host allows it. |
 
@@ -247,7 +247,7 @@ The rest goes to the containers `keelgate-agents` starts:
 | Agent | 1 GiB | Two idle ones for each tenant, plus one or more for each agent that has run in the last 30 minutes. Fewer when memory is short |
 | Sandbox | 4 GiB, or the size of the agent's environment | One for each run that uses an environment, until the run ends or has been idle for 20 minutes |
 
-`KEELGATE_HOST_MEMORY_BUDGET` caps the sum of these limits. Set it to the memory of the machine, or of the WSL2 virtual machine, minus 2 GiB. A run whose agent does not fit waits as `pending`, and fails after 3 minutes when none of the agent's containers is running. When a run or a sandbox does not fit, keelgate first removes the spare containers that no agent uses. Then it removes the containers of agents that have no run, the agent that has been idle the longest first. An agent keeps its containers for 1 minute after its last run. It loses the files of its finished runs when its containers go, and its next run takes a few seconds longer to start. With `coldAfterSecs: 0` or `minReplicas` above 1, keelgate keeps the containers of idle agents. A sandbox gets an error when there is still no room. Below `5Gi` no sandbox of the default size ever fits, since the agent that asks for it holds 1 GiB. To run several agents with sandboxes at once on a small host, lower the memory of their [environments](create-an-environment.md) in the console.
+`KEELGATE_HOST_MEMORY_BUDGET` caps the sum of these limits. Left out, or `auto`, it is the memory the container engine reports, on Docker Desktop that of the WSL2 virtual machine, less 2 GiB and at least half of it. keelgate reads it again every minute. A run whose agent does not fit waits as `pending`, and fails after 3 minutes when none of the agent's containers is running. When a run or a sandbox does not fit, keelgate first removes the spare containers that no agent uses. Then it removes the containers of agents that have no run, the agent that has been idle the longest first. An agent keeps its containers for 1 minute after its last run. It loses the files of its finished runs when its containers go, and its next run takes a few seconds longer to start. With `coldAfterSecs: 0` or `minReplicas` above 1, keelgate keeps the containers of idle agents. A sandbox gets an error when there is still no room. Below `5Gi` no sandbox of the default size ever fits, since the agent that asks for it holds 1 GiB. To run several agents with sandboxes at once on a small host, lower the memory of their [environments](create-an-environment.md) in the console.
 
 The images take about 6 GB of disk. Plan more for the workspaces of your agents and for Postgres.
 

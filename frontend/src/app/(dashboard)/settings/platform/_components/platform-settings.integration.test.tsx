@@ -15,6 +15,10 @@ import {
   withTheme,
 } from './platform-settings-mock-data';
 import { PlatformSettingsPage } from './platform-settings-page';
+import {
+  MOCK_SIZE_REPORT,
+  MOCK_SOFTWARE,
+} from '../../../environments/_components/software-mock-data';
 import { paletteTokens } from './theme-colours';
 import { readTheme } from './theme-document';
 
@@ -27,6 +31,8 @@ let writes: { method: string; key: string; body: unknown }[];
 function serve(data: PlatformSettingsView = view(CHANGED_SETTINGS)) {
   server.use(
     http.get('/api/platform-settings', () => HttpResponse.json({ data })),
+    http.get('/api/environment-sizes', () => HttpResponse.json({ data: MOCK_SIZE_REPORT })),
+    http.get('/api/environment-software', () => HttpResponse.json({ data: MOCK_SOFTWARE })),
     http.put('/api/platform-settings/:key', async ({ request, params }) => {
       writes.push({ method: 'PUT', key: String(params.key), body: await request.json() });
       return HttpResponse.json({ data: {} });
@@ -143,6 +149,67 @@ describe('platform settings page', () => {
     await userEvent.click(name.getByRole('button', { name: 'Save name' }));
     expect(await name.findByRole('alert')).toHaveTextContent('Someone else changed this setting');
     expect(input).toHaveValue('Northwind Agents');
+  });
+
+  it('saves a largest size as automatic, and says what that is here', async () => {
+    serve();
+    show();
+    const sizes = await card('Environment sizes');
+    await userEvent.click(sizes.getByRole('checkbox', { name: 'Automatic largest memory' }));
+    const memory = sizes.getByRole('textbox', { name: 'Largest memory' });
+    expect(memory).toBeDisabled();
+    await waitFor(() => expect(memory).toHaveAttribute('placeholder', '13Gi'));
+    await userEvent.click(sizes.getByRole('button', { name: 'Save sizes' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.body).toMatchObject({ value: { max: { cpu: '8', memory: '' } } });
+  });
+
+  it('offers and saves only what the release has', async () => {
+    const stored = { ...CHANGED_SETTINGS.find((s) => s.key === 'disabled_software')! };
+    stored.value = ['mongodb', 'dropped-since'];
+    serve(view([...CHANGED_SETTINGS.filter((s) => s.key !== 'disabled_software'), stored]));
+    const own = { ...MOCK_SOFTWARE.software[0]!, name: 'custom/search', label: 'search' };
+    server.use(
+      http.get('/api/environment-software', () =>
+        HttpResponse.json({
+          data: { ...MOCK_SOFTWARE, software: [...MOCK_SOFTWARE.software, own] },
+        }),
+      ),
+    );
+    show();
+    const software = await card('Software');
+    await userEvent.click(await software.findByRole('button', { name: /^Databases/ }));
+    expect(software.queryByRole('checkbox', { name: 'search' })).toBeNull();
+    await userEvent.click(software.getByRole('checkbox', { name: 'MySQL' }));
+    await userEvent.click(software.getByRole('button', { name: 'Save software' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0]!.body).toMatchObject({ value: ['mongodb', 'mysql'] });
+  });
+
+  it('turns an entry off and accepts terms, each as its own setting', async () => {
+    serve();
+    show();
+    const software = await card('Software');
+    await userEvent.click(
+      await software.findByRole('checkbox', { name: 'Accept the terms of SQL Server' }),
+    );
+    expect(software.getByRole('link', { name: 'Read them' })).toHaveAttribute(
+      'href',
+      'https://www.microsoft.com/licensing/terms',
+    );
+    await userEvent.click(software.getByRole('button', { name: /^Databases/ }));
+    expect(software.getByRole('checkbox', { name: 'MongoDB' })).not.toBeChecked();
+    await userEvent.click(software.getByRole('checkbox', { name: 'MySQL' }));
+    await userEvent.click(software.getByRole('button', { name: 'Save software' }));
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes).toEqual([
+      { method: 'PUT', key: 'accepted_terms', body: { value: ['sqlserver'], version: 0 } },
+      {
+        method: 'PUT',
+        key: 'disabled_software',
+        body: { value: ['mongodb', 'mysql'], version: 1 },
+      },
+    ]);
   });
 });
 

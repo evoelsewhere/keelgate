@@ -29,6 +29,7 @@ var (
 	errSpanLaunch  = errors.New("launch instance")
 	errSpanRemove  = errors.New("remove instance")
 	errSpanSandbox = errors.New("provision sandbox")
+	errSpanService = errors.New("run service")
 )
 
 // Driver errors.
@@ -86,12 +87,33 @@ type Driver struct {
 	// template is the hash of the pool template, "" until Reconcile resolved it.
 	template string
 
-	// noQuota is set once the engine refused to limit a volume.
+	// noQuota is set once the engine refused to limit a volume, and quota once it limited one.
 	noQuota atomic.Bool
+	quota   atomic.Bool
+
+	// engineCPUs and engineMemory are the engine's figures as last read, and used is the memory last counted.
+	engineCPUs   atomic.Int64
+	engineMemory atomic.Int64
+	used         atomic.Int64
 
 	// tableMu guards lastTable, the tenant network table last written.
 	tableMu   sync.Mutex
 	lastTable []byte
+
+	// runLocks serializes the changes to a run's services with the removal of its sandbox.
+	runLocks map[string]*runLock
+	// fills holds the tool volumes being filled, toolFilled those filled, and toolUnused when the sweep first saw
+	// each tool volume that no container mounts.
+	fills      map[string]*fill
+	toolFilled map[string]bool
+	toolUnused map[string]time.Time
+
+	// usageSink takes what each removed sandbox used.
+	usageSink func(context.Context, SandboxUsage)
+	// usage holds what was last read of each running sandbox and service, and sampled when. Guarded by mu.
+	usage    map[string]ContainerUsage
+	sampled  time.Time
+	sampling bool
 
 	// bg tracks the background pool fills and removals, so a test and a shutdown can wait for them.
 	bg sync.WaitGroup
@@ -106,6 +128,7 @@ func New(engine Engine, reg Registry, cfg Config, logger logging.Logger) (*Drive
 		engine: engine, reg: reg, cfg: cfg, logger: logger, probe: dialProbe,
 		nets: map[string]Network{}, locks: map[string]*sync.Mutex{}, busy: map[string]bool{},
 		waits: map[string]int32{}, waiting: map[string]waiter{}, filling: map[string]bool{}, readyAt: map[string]time.Time{},
+		runLocks: map[string]*runLock{}, usage: map[string]ContainerUsage{}, fills: map[string]*fill{}, toolFilled: map[string]bool{},
 		pulls: map[string]*pull{}, pullSlot: make(chan struct{}, 1), removals: map[string]removal{}, now: time.Now,
 	}, nil
 }
@@ -154,7 +177,12 @@ type launchPlan struct {
 	// volumeSize limits each volume in bytes, where the engine can. Zero is no limit.
 	volumeSize int64
 	port       int
+	// beside is the memory of the containers that come with this one, which its label holds and the budget counts.
+	beside int64
 }
+
+// memory is what the container takes of the host budget.
+func (p launchPlan) memory() int64 { return p.spec.Memory + p.beside }
 
 // launch creates the container on the tenant network at a static address, records it, and starts it. The record is
 // written before the container starts, so the proxy never sees a source address it cannot attribute.
@@ -197,7 +225,7 @@ func (d *Driver) launch(ctx context.Context, p launchPlan) (Record, error) {
 	p.spec.Labels[LabelManaged] = "true"
 	p.spec.Labels[LabelTenant] = p.tenantID
 	p.spec.Labels[LabelKind] = string(p.kind)
-	p.spec.Labels[LabelMemory] = strconv.FormatInt(p.spec.Memory, 10)
+	p.spec.Labels[LabelMemory] = strconv.FormatInt(p.memory(), 10)
 	if p.runID != "" {
 		p.spec.Labels[LabelRun] = p.runID
 	}
@@ -254,14 +282,8 @@ func (d *Driver) createWithAddr(ctx context.Context, p launchPlan, net Network) 
 			return "", netip.Addr{}, fmt.Errorf("%w: a run or a sandbox waits for it", ErrHostBudget)
 		}
 	}
-	if err := d.checkBudget(ctx, p.spec.Memory); err != nil {
-		if !errors.Is(err, ErrHostBudget) || !d.reclaimPool(ctx, p) {
-			// A pool instance's waiter is the run whose bind found none, which Bind records.
-			if errors.Is(err, ErrHostBudget) && p.kind == KindSandbox {
-				d.noteWaiter(sandboxWaiter(p.runID), waiter{kind: KindSandbox, tenantID: p.tenantID, bytes: p.spec.Memory})
-			}
-			return "", netip.Addr{}, err
-		}
+	if err := d.takeRoom(ctx, p); err != nil {
+		return "", netip.Addr{}, err
 	}
 	taken, err := d.takenAddrs(ctx, p.tenantID, net)
 	if err != nil {
@@ -282,18 +304,33 @@ func (d *Driver) createWithAddr(ctx context.Context, p launchPlan, net Network) 
 	return id, addr, nil
 }
 
+// takeRoom refuses the plan's container when it does not fit the host memory budget, also with the memory the pool can
+// spare. A sandbox that is refused counts as waiting. The caller holds budgetMu.
+func (d *Driver) takeRoom(ctx context.Context, p launchPlan) error {
+	err := d.checkBudget(ctx, p.memory())
+	if err == nil || errors.Is(err, ErrHostBudget) && d.reclaimPool(ctx, p) {
+		return nil
+	}
+	// A pool instance's waiter is the run whose bind found none, which Bind records.
+	if errors.Is(err, ErrHostBudget) && p.kind == KindSandbox {
+		d.noteWaiter(sandboxWaiter(p.runID), waiter{kind: KindSandbox, tenantID: p.tenantID, bytes: p.memory()})
+	}
+	return err
+}
+
 // checkBudget refuses a container that would take the sum of hard limits past the host memory budget.
 func (d *Driver) checkBudget(ctx context.Context, want int64) error {
-	if d.cfg.HostMemoryBudget <= 0 {
+	budget := d.budget()
+	if budget <= 0 {
 		return nil
 	}
 	used, err := d.memoryInUse(ctx)
 	if err != nil {
 		return err
 	}
-	if used+want > d.cfg.HostMemoryBudget {
+	if used+want > budget {
 		return fmt.Errorf("%w: %d MiB held of %d MiB, %d MiB requested", ErrHostBudget,
-			used>>20, d.cfg.HostMemoryBudget>>20, want>>20)
+			used>>20, budget>>20, want>>20)
 	}
 	return nil
 }
@@ -311,13 +348,14 @@ func (d *Driver) memoryInUse(ctx context.Context) (int64, error) {
 			used += n
 		}
 	}
+	d.used.Store(used)
 	return used, nil
 }
 
 // MemoryInUse is the sum of the hard limits the runtime holds, and the budget it must stay within.
 func (d *Driver) MemoryInUse(ctx context.Context) (used, budget int64, err error) {
 	used, err = d.memoryInUse(ctx)
-	return used, d.cfg.HostMemoryBudget, err
+	return used, d.budget(), err
 }
 
 func (d *Driver) dropVolumes(ctx context.Context, volumes []string) {
@@ -412,3 +450,7 @@ func newKey() (string, error) {
 
 // fieldInstance is the log field that names an instance.
 func fieldInstance(id string) logging.Field { return logging.Field{Key: "instance", Value: id} }
+
+func fieldVolume(name string) logging.Field { return logging.Field{Key: "volume", Value: name} }
+
+func fieldError(err error) logging.Field { return logging.Field{Key: "error", Value: err.Error()} }

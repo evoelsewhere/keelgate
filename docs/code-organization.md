@@ -131,6 +131,7 @@ keelgate/
 │
 ├── frontend/                         # Next.js app + Hades design system (see frontend/README.md)
 ├── deploy/                           # compose/ (the bundle), local/ (development tenant resources)
+├── software/                         # tool images of the software catalogue: inputs and locks, built by backend/Dockerfile.software
 ├── scripts/                          # auth-device.sh, setup helpers
 ├── secrets/                          # gitignored — local signing key etc.
 ├── docs/                             # ADRs, PRDs, guides, this file (see docs/README.md)

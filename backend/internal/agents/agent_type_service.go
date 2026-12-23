@@ -86,6 +86,8 @@ type AgentTypeService struct {
 	bundles bundleSlugSource
 	// bundleAgents serves the bundle filter of the agent list; nil lists no agents.
 	bundleAgents agentsByBundle
+	// removeSetups removes what the setup scripts of a deleted agent kept; nil = skip.
+	removeSetups func(ctx context.Context, tenantID, agentTypeID string) error
 	// started is when this process began to create agents. An agent in provisioning from before has no creation running.
 	started time.Time
 }
@@ -94,6 +96,11 @@ type AgentTypeService struct {
 // of runs cancelled by agent-type deletion
 // (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 3).
 func (s *AgentTypeService) SetDelegationBroker(b *DelegationBroker) { s.delegation = b }
+
+// SetSetupRemover installs what removes the kept setup results of a deleted agent.
+func (s *AgentTypeService) SetSetupRemover(remove func(ctx context.Context, tenantID, agentTypeID string) error) {
+	s.removeSetups = remove
+}
 
 // NewAgentTypeService creates an AgentTypeService with the given dependencies.
 func NewAgentTypeService(
@@ -1116,10 +1123,22 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 		observability.RecordFailure(span, err, errSpanSoftDeleteAgentType)
 		return fmt.Errorf("soft delete agent type: %w", err)
 	}
+	s.dropSetups(ctx, *at)
 	if s.hook != nil {
 		s.hook()
 	}
 	return nil
+}
+
+// dropSetups removes what the setup scripts of a deleted agent kept. The sweep removes what stays behind here.
+func (s *AgentTypeService) dropSetups(ctx context.Context, at AgentType) {
+	if s.removeSetups == nil {
+		return
+	}
+	if err := s.removeSetups(ctx, at.TenantID, at.ID); err != nil {
+		s.logger.Warn(ctx, "removing the setup results of a deleted agent failed",
+			logging.Field{Key: "agent_type_id", Value: at.ID}, logging.Field{Key: "error", Value: err.Error()})
+	}
 }
 
 // cleanupCancelledRun records and publishes the run's terminal state and why it failed, revokes its delegation and deletes its

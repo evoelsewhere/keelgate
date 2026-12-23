@@ -573,6 +573,35 @@ describe('useRun — activity, delivery and stops', () => {
     });
   });
 
+  it('shows what a sandbox got of the setup script', async () => {
+    const { result, emit } = await start();
+    const setup = {
+      environment: 'go',
+      exit_code: 0,
+      duration_seconds: 41,
+      ran_at: '2026-12-23T09:12:00Z',
+    };
+    emit('sandbox_setup', { ...setup, status: 'ready' });
+    emit('sandbox_setup', { ...setup, status: 'restored' });
+    emit('sandbox_setup', { ...setup, status: 'failed', exit_code: 2, output: 'boom' });
+    emit('sandbox_setup', { ...setup, status: 'failed', exit_code: -1 });
+    const turn = result.current.turns.at(-1);
+    expect(turn?.type === 'agent' && turn.elements).toEqual([
+      { kind: 'notice', message: 'Setup script ran in 41 s' },
+      {
+        kind: 'notice',
+        message: expect.stringMatching(/^Started from the setup result of Dec 2\d/),
+      },
+      {
+        kind: 'notice',
+        message: 'Setup script failed with exit code 2',
+        tone: 'error',
+        output: 'boom',
+      },
+      { kind: 'notice', message: 'Setup script timed out or was cut short', tone: 'error' },
+    ]);
+  });
+
   it('reports a waking agent before a sandbox start, and a retry before both', () => {
     expect(deriveActivity([], null, true, true)).toEqual({ kind: 'waking' });
     expect(deriveActivity([], null, true, false)).toEqual({ kind: 'sandbox' });

@@ -1033,7 +1033,7 @@ type mockRuntime struct {
 	sandboxLive bool
 	// sandboxImages overrides the SandboxImages. Unset serves a valid keelgate-base.
 	sandboxImages       map[string]*si.SandboxImage
-	imageLookups        int
+	imageLookups        atomic.Int32
 	provisionSandboxErr error
 	deleteSandboxErr    error
 	// sandboxes are the runs whose sandbox container exists.
@@ -1182,7 +1182,7 @@ func validSandboxImage(name, image, digest string) *si.SandboxImage {
 }
 
 func (m *mockRuntime) SandboxImage(_ context.Context, _, name string) (*si.SandboxImage, error) {
-	m.imageLookups++
+	m.imageLookups.Add(1)
 	if m.sandboxImages == nil && name == si.BaseName {
 		return validSandboxImage(si.BaseName, "ghcr.io/evoelsewhere/keelgate-sandbox-base:1", "sha256:base"), nil
 	}

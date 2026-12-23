@@ -12,6 +12,14 @@ Each sandbox is a single container named `sandbox-<run>` that runs `sandbox-exec
 
 A sandbox runs the agent's own code. It runs as a non-root user with the default seccomp profile, `no-new-privileges`, all capabilities dropped and a read-only root file system. The environment's size sets its CPU and memory limits. Its home directory, `/tmp`, build caches and installed tools live on a volume of its own, which the engine does not cap by size. The container holds no engine socket and no credential.
 
+## Services and tools
+
+A service of the environment's software is a container named `kg-svc-<run>-<name>` that joins the sandbox's network namespace. It has no address of its own: it answers on `localhost`, and what it sends carries the sandbox's address, so the proxy checks it as the run. It gets the sandbox's hardening, neither the proxy variables nor the organization's CA, and writes only to anonymous volumes and tmpfs, which go with it. The driver waits for its ports from a throwaway container in the same namespace, which also reads the kernel's socket tables: a service that listens anywhere outside the loopback, on any port, TCP or UDP, is refused and removed. The driver then dials the ports on the sandbox's own address and refuses the service when one answers there. Both are done again at each later provision.
+
+A service has no registry row. The driver finds it by the label `keelgate.sandbox-run`, removes it before its sandbox, and sweeps a service whose sandbox is gone. A service that does not start is named in the agent's answer and does not fail the sandbox. The next provision tries it again, and starts one that stopped.
+
+A tool is the volume `kg-software-<name>-<version>-<digest>`, filled once from the tool's image by a container without a network and marked with `.complete`. Every run mounts it read-only, and `sandbox-exec` puts its `exports` folder before `PATH`. A tool volume that no sandbox mounted for 14 days is removed. The 14 days count from the last start of `keelgate-agents` at the earliest.
+
 ## Running commands
 
 Commands reach the sandbox over gRPC:
@@ -27,7 +35,7 @@ After each command, `sandbox-exec` adds a line for each new skill, command, agen
 
 ## Volumes
 
-The driver creates two kinds of named volume:
+The driver creates two kinds of named volume for runs, besides the shared tool volumes:
 
 | Volume | Holds | Removed with |
 | --- | --- | --- |
@@ -38,7 +46,7 @@ A pool container exists before its runs, and an engine cannot add a volume to a 
 
 ## Capacity
 
-A sandbox counts against the host memory budget, `agents.scheduling.hostMemoryBudget`, with the agent containers. A sandbox that cannot be placed inside the budget stays pending until capacity frees. When the provisioning budget runs out, the run records `sandbox_lost` with the reason.
+A sandbox counts against the host memory budget, `agents.scheduling.hostMemoryBudget`, with the agent containers. The memory of its services counts with it, in one decision before the sandbox is created. A sandbox that cannot be placed inside the budget stays pending until capacity frees. When the provisioning budget runs out, the run records `sandbox_lost` with the reason.
 
 ## When a sandbox dies
 
@@ -63,4 +71,5 @@ When every attempt fails, the run records `sandbox_lost` with the reason: the en
 - [Sandbox exec trust boundary](../adr/2026-09-18-sandbox-exec-trust-boundary.md)
 - [Agent workspace model](../adr/2026-05-11-agent-workspace-model.md)
 - [Sandbox environments](../adr/2026-10-03-sandbox-environments.md)
+- [Environment software and sizes](../adr/2026-12-23-environment-software-and-sizes.md)
 - [Agent run guardrails](../adr/2026-09-29-agent-run-guardrails.md)

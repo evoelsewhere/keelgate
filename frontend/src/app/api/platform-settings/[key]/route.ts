@@ -18,7 +18,14 @@ import {
   themeFaults,
 } from '../../../(dashboard)/settings/platform/_services/settings-server';
 
-const KEYS = new Set(['product_name', 'theme', 'event_retention_days', 'environment_sizes']);
+const KEYS = new Set([
+  'product_name',
+  'theme',
+  'event_retention_days',
+  'environment_sizes',
+  'disabled_software',
+  'accepted_terms',
+]);
 
 async function settingKey(params: Promise<{ key: string }> | undefined): Promise<string> {
   const key = (await params)?.key ?? '';

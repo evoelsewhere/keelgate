@@ -260,6 +260,31 @@ func TestProvisionSandbox_RetriesThenSucceeds(t *testing.T) {
 	}
 }
 
+// A setup script may take as long as the whole budget. That is no failed attempt and loses no sandbox.
+func TestProvisionSandbox_SetupScriptThatOutlastsTheBudgetLosesNothing(t *testing.T) {
+	n := &failingNotifier{failures: 1 << 30, failWith: ErrSandboxPreparing}
+	reg, ws := newTestRegistry(t, n)
+	limits := fastGuardrails()
+	limits.SandboxProvisionBudget = 50 * time.Millisecond
+	setGuardrails(reg, limits)
+	hostSession(reg, "run-1")
+	if err := os.MkdirAll(filepath.Join(ws, "run-1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false); !errors.Is(err, ErrSandboxPreparing) || errors.Is(err, ErrSandboxLost) {
+		t.Fatalf("err = %v, want that the script still runs", err)
+	}
+	n.mu.Lock()
+	if n.calls <= limits.SandboxProvisionAttempts || len(n.runErrors) != 0 {
+		t.Errorf("calls = %d, run errors = %v", n.calls, n.runErrors)
+	}
+	n.failures = n.calls + 5
+	n.mu.Unlock()
+	if _, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false); err != nil {
+		t.Errorf("the next request: %v", err)
+	}
+}
+
 func TestProvisionSandbox_LostAfterAttemptsFailsFastUntilUserReplies(t *testing.T) {
 	n := &failingNotifier{failures: 100}
 	reg, ws := newTestRegistry(t, n)

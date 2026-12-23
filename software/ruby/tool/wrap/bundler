@@ -1,0 +1,5 @@
+#!/bin/sh
+# Gems go to the home folder, since the tool is read-only.
+export GEM_HOME="${GEM_HOME:-$HOME/.gem}"
+PATH="$GEM_HOME/bin:$PATH"
+exec /opt/keelgate/software/ruby/env/bin/bundler "$@"

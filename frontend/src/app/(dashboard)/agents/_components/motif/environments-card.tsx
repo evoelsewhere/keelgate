@@ -3,13 +3,32 @@
 /** @tier 3 — agents-scoped. Attaches environments to an agent and marks the
  * default. Used by the builder wizard and the detail Configuration tab. */
 
+import { useEffect, useState } from 'react';
 import { Alert, Button, Checkbox, Stack, Text } from '@keelgate/hades';
-import { OptionRow } from '@keelgate/components';
+import { OptionRow, SoftwareChips } from '@keelgate/components';
 import { useBrand } from '@keelgate/theme/brand-provider';
-import type { Environment } from '@keelgate/shared/api';
+import type { Environment, SoftwareCatalog } from '@keelgate/shared/api';
+import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import { sizeLabel } from '@keelgate/lib/environments';
 import { setDefaultEnvironment, toggleEnvironment } from '../../_types';
 import type { AgentEnvironment } from '../../_types';
+
+/** The catalogue, for the names of the software. Without it a chip shows the entry's key. */
+function useSoftwareNames(needed: boolean): SoftwareCatalog | null {
+  const [catalog, setCatalog] = useState<SoftwareCatalog | null>(null);
+  useEffect(() => {
+    if (!needed) return;
+    let current = true;
+    void fetch(ApiRoute.environmentSoftware.get())
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: { data?: SoftwareCatalog } | null) => current && setCatalog(body?.data ?? null))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [needed]);
+  return catalog;
+}
 
 export function EnvironmentsCard({
   environments,
@@ -29,6 +48,7 @@ export function EnvironmentsCard({
   error?: string | null;
 }) {
   const { productName } = useBrand();
+  const catalog = useSoftwareNames(environments.some((e) => (e.software ?? []).length > 0));
   const attached = new Map(value.map((e) => [e.environment_id, e.is_default]));
   // A restored draft can hold a deleted environment. Listing it lets the user detach it.
   const missing = value.filter((v) => !environments.some((e) => e.id === v.environment_id));
@@ -66,7 +86,14 @@ export function EnvironmentsCard({
               <OptionRow
                 key={env.id}
                 title={env.name}
-                detail={[env.sandbox_image, sizeLabel(env.size)].filter(Boolean).join(', ')}
+                detail={
+                  <Stack gap="tight">
+                    <Text as="span" size="caption" color="muted">
+                      {[env.sandbox_image, sizeLabel(env.size)].filter(Boolean).join(', ')}
+                    </Text>
+                    <SoftwareChips software={env.software ?? []} catalog={catalog} limit={4} />
+                  </Stack>
+                }
                 meta={isDefault && value.length > 1 ? 'Default' : undefined}
                 selected={isAttached}
                 onSelect={toggle}

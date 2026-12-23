@@ -1,7 +1,6 @@
 package dockerruntime
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -70,7 +69,7 @@ func (m *Moby) Info(ctx context.Context) (EngineInfo, error) {
 	}
 	in := res.Info
 	out := EngineInfo{
-		APIVersion: ping.APIVersion, CgroupVersion: in.CgroupVersion, MemTotal: in.MemTotal,
+		APIVersion: ping.APIVersion, CgroupVersion: in.CgroupVersion, MemTotal: in.MemTotal, NCPU: in.NCPU,
 		Name: strings.TrimSpace(in.Name + " " + in.ServerVersion),
 	}
 	for _, o := range in.SecurityOptions {
@@ -215,8 +214,19 @@ func containerConfigs(spec ContainerSpec) (*container.Config, *container.HostCon
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 		Resources:     container.Resources{Memory: spec.Memory, MemoryReservation: spec.MemoryReservation, NanoCPUs: spec.NanoCPUs},
 	}
-	if spec.Network == "" {
+	if spec.LogBytes > 0 {
+		host.LogConfig = container.LogConfig{Type: "json-file", Config: map[string]string{
+			"max-size": strconv.FormatInt(spec.LogBytes, 10), "max-file": "1",
+		}}
+	}
+	switch {
+	case spec.NetworkOf != "":
+		host.NetworkMode = container.NetworkMode("container:" + spec.NetworkOf)
+	case spec.Network == "":
 		host.NetworkMode = "none"
+	}
+	if spec.HostCgroups {
+		host.CgroupnsMode = container.CgroupnsModeHost
 	}
 	if spec.PidsLimit > 0 {
 		limit := spec.PidsLimit
@@ -252,6 +262,9 @@ func toMount(m Mount) mount.Mount {
 	}
 	out := mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly}
 	out.VolumeOptions = &mount.VolumeOptions{NoCopy: false, Subpath: m.Subpath}
+	if m.Volume == "" && m.Size > 0 {
+		out.VolumeOptions.DriverConfig = &mount.Driver{Name: "local", Options: map[string]string{"size": strconv.FormatInt(m.Size, 10)}}
+	}
 	return out
 }
 
@@ -291,7 +304,7 @@ func (m *Moby) InspectContainer(ctx context.Context, id string) (ContainerInfo, 
 	c := res.Container
 	info := ContainerInfo{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Addrs: map[string]netip.Addr{}}
 	if c.Config != nil {
-		info.Labels, info.Env = c.Config.Labels, c.Config.Env
+		info.Labels, info.Env, info.User = c.Config.Labels, c.Config.Env, c.Config.User
 	}
 	if s := c.State; s != nil {
 		info.Status, info.Running, info.ExitCode, info.OOMKilled, info.Error = string(s.Status), s.Running, s.ExitCode, s.OOMKilled, s.Error
@@ -400,12 +413,27 @@ func (m *Moby) RunOnce(ctx context.Context, spec ContainerSpec) (RunResult, erro
 		return RunResult{ExitCode: code}, nil
 	}
 	defer func() { _ = logs.Close() }()
-	var out bytes.Buffer
+	var out tail
 	if _, err = stdcopy.StdCopy(&out, &out, logs); err != nil && !errors.Is(err, context.Canceled) {
 		return RunResult{ExitCode: code, Output: out.String()}, nil
 	}
 	return RunResult{ExitCode: code, Output: out.String()}, nil
 }
+
+// tail keeps the last maxRunOutput bytes that are written to it.
+type tail struct{ b []byte }
+
+func (t *tail) Write(p []byte) (int, error) {
+	n := len(p)
+	p = p[max(0, n-maxRunOutput):]
+	if over := len(t.b) + len(p) - maxRunOutput; over > 0 {
+		t.b = append(t.b[:0], t.b[over:]...)
+	}
+	t.b = append(t.b, p...)
+	return n, nil
+}
+
+func (t *tail) String() string { return string(t.b) }
 
 var (
 	_ Engine          = (*Moby)(nil)

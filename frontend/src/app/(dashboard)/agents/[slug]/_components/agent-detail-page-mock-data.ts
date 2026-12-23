@@ -113,7 +113,14 @@ function effectiveAccess(agent: AgentType): EffectiveAccess {
   return {
     open: agent.connectivity.mode === 'open',
     own_hosts: own,
-    environments: envs.map((e) => ({ id: e.id, name: e.name, hosts: e.egress_hosts })),
+    environments: envs.map((e) => ({
+      id: e.id,
+      name: e.name,
+      hosts: e.egress_hosts,
+      ...(e.software && {
+        software: e.software.map((s) => `${s.name} ${s.version ?? ''}`.trim()).join(', '),
+      }),
+    })),
     environment_hosts: envHosts,
     connector_egress: connectorEgress,
     connectors: agent.connectors ?? [],
@@ -155,6 +162,17 @@ function detailRoutes(
     // The pickers label a connection or server from an Integration with its account.
     'GET /api/integrations': { data: listOf(DEFAULT_INTEGRATIONS) },
     'GET /api/agents/environments': { data: ENVIRONMENTS },
+    'GET /api/environment-software': {
+      data: {
+        groups: [],
+        templates: [],
+        software: [
+          { name: 'postgresql', label: 'PostgreSQL' },
+          { name: 'redis', label: 'Redis' },
+          { name: 'node', label: 'Node.js' },
+        ],
+      },
+    },
     'GET /api/skills/bundles': { data: BUNDLE_FIXTURES },
     'GET /api/triggers': {
       data: {

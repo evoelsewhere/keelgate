@@ -1,0 +1,363 @@
+# The services of the catalogue (docs/adr/2026-12-23-environment-software-and-sizes.md, D5). Each image is the
+# publisher's own, pinned by the digest of its multi-arch index. Each binds 127.0.0.1 only. Each was run beside a
+# sandbox under the hardening of D2, with its default memory limit: memory and start_seconds come from that run.
+# Add to also_ports every port a service listens on, so that the driver checks it too.
+
+- name: postgresql
+  label: PostgreSQL
+  group: databases
+  description: SQL database, with pgvector.
+  homepage: https://www.postgresql.org
+  default: "18"
+  versions:
+    - {version: "18", tag: "pgvector/pgvector:pg18-trixie", digest: "sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d", download_mb: 174}
+    - {version: "17", tag: "pgvector/pgvector:pg17-trixie", digest: "sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061", download_mb: 172}
+  uses: [postgresql-client]
+  port: 5432
+  user: "999:999"
+  command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+  env: {POSTGRES_USER: dev, POSTGRES_DB: dev, POSTGRES_PASSWORD: "{{password}}"}
+  volumes: [/var/lib/postgresql]
+  tmpfs: [/var/run/postgresql, /tmp]
+  memory: 512Mi
+  start_seconds: 60
+  variables:
+    DATABASE_URL: "postgresql://dev:{{password}}@localhost:5432/dev"
+    PGHOST: localhost
+    PGUSER: dev
+    PGDATABASE: dev
+    PGPASSWORD: "{{password}}"
+  usage: "Connect with $DATABASE_URL, or run psql, which is signed in. The database is empty: run the project's migrations first. CREATE EXTENSION vector enables pgvector."
+
+- name: mysql
+  label: MySQL
+  group: databases
+  description: SQL database.
+  homepage: https://www.mysql.com
+  default: "8.4"
+  versions:
+    - {version: "8.4", tag: "mysql:8.4", digest: "sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea", download_mb: 231}
+    - {version: "9", tag: "mysql:9", digest: "sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96", download_mb: 263}
+  uses: [mysql-client]
+  port: 3306
+  user: "999:999"
+  command: ["mysqld", "--bind-address=127.0.0.1", "--mysqlx=OFF", "--performance-schema=OFF", "--skip-name-resolve"]
+  env: {MYSQL_DATABASE: dev, MYSQL_USER: dev, MYSQL_PASSWORD: "{{password}}", MYSQL_ROOT_PASSWORD: "{{password}}"}
+  volumes: [/var/lib/mysql]
+  tmpfs: [/var/run/mysqld, /tmp]
+  memory: 512Mi
+  start_seconds: 90
+  variables: &mysql
+    DATABASE_URL: "mysql://dev:{{password}}@127.0.0.1:3306/dev"
+    MYSQL_HOST: 127.0.0.1
+    MYSQL_TCP_PORT: "3306"
+    MYSQL_PWD: "{{password}}"
+  usage: "Connect with $DATABASE_URL, or run mysql -u dev dev, which takes the password from MYSQL_PWD. Use 127.0.0.1, not localhost, which means a socket here. The database is empty."
+
+- name: mariadb
+  label: MariaDB
+  group: databases
+  description: SQL database, compatible with MySQL.
+  homepage: https://mariadb.org
+  default: "11.8"
+  versions:
+    - {version: "11.8", tag: "mariadb:11.8", digest: "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8", download_mb: 104}
+  uses: [mysql-client]
+  port: 3306
+  user: "999:999"
+  command: ["mariadbd", "--bind-address=127.0.0.1", "--skip-name-resolve"]
+  env: {MARIADB_DATABASE: dev, MARIADB_USER: dev, MARIADB_PASSWORD: "{{password}}", MARIADB_ROOT_PASSWORD: "{{password}}"}
+  volumes: [/var/lib/mysql]
+  tmpfs: [/run/mysqld, /tmp]
+  memory: 512Mi
+  start_seconds: 60
+  variables: *mysql
+  usage: "Connect with $DATABASE_URL, or run mysql -u dev dev, which takes the password from MYSQL_PWD. Use 127.0.0.1, not localhost, which means a socket here. The database is empty."
+
+- name: redis
+  label: Redis
+  group: databases
+  description: In-memory key-value store.
+  homepage: https://redis.io
+  default: "8"
+  versions:
+    - {version: "8", tag: "redis:8-alpine", digest: "sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2", download_mb: 45}
+  uses: [redis-client]
+  port: 6379
+  user: "999:1000"
+  command: ["redis-server", "--bind", "127.0.0.1", "--save", "", "--appendonly", "no"]
+  volumes: [/data]
+  tmpfs: [/tmp]
+  memory: 128Mi
+  start_seconds: 30
+  variables: {REDIS_URL: "redis://localhost:6379"}
+  usage: "Connect with $REDIS_URL or run redis-cli. There is no password."
+
+- name: mongodb
+  label: MongoDB
+  group: databases
+  description: Document database. Its server has the Server Side Public License.
+  homepage: https://www.mongodb.com
+  default: "8"
+  versions:
+    - {version: "8", tag: "mongo:8", digest: "sha256:34be06c7f5c32c92e765027e9a06b6dd7765906e724a809e3e988155695bf236", download_mb: 306}
+  port: 27017
+  user: "999:999"
+  command: ["mongod", "--bind_ip", "127.0.0.1", "--wiredTigerCacheSizeGB", "0.25"]
+  volumes: [/data/db, /data/configdb]
+  tmpfs: [/tmp]
+  memory: 768Mi
+  start_seconds: 30
+  variables: {MONGODB_URL: "mongodb://localhost:27017/dev", MONGODB_URI: "mongodb://localhost:27017/dev"}
+  usage: "Connect with $MONGODB_URL from the project's driver. There is no password and no mongosh here."
+
+- name: clickhouse
+  label: ClickHouse
+  group: databases
+  description: Column database for analytics.
+  homepage: https://clickhouse.com
+  default: "26.8"
+  versions:
+    - {version: "26.8", tag: "clickhouse:26.8", digest: "sha256:c23667d740a2858fd26033303d9bde4cda06b21cb7ba439aa841fd7613069793", download_mb: 281}
+  port: 8123
+  also_ports: [9000, 9004, 9005, 9009]
+  user: "101:101"
+  env: {CLICKHOUSE_USER: dev, CLICKHOUSE_DB: dev, CLICKHOUSE_PASSWORD: "{{password}}"}
+  volumes: [/var/lib/clickhouse, /var/log/clickhouse-server]
+  # The empty config.d hides the image's file that listens on every address.
+  tmpfs: [/etc/clickhouse-server/config.d, /etc/clickhouse-server/users.d, /tmp]
+  memory: 1Gi
+  start_seconds: 60
+  variables:
+    CLICKHOUSE_URL: "http://dev:{{password}}@localhost:8123/dev"
+    CLICKHOUSE_HOST: localhost
+    CLICKHOUSE_USER: dev
+    CLICKHOUSE_PASSWORD: "{{password}}"
+    CLICKHOUSE_DATABASE: dev
+  usage: "HTTP is on $CLICKHOUSE_URL and the native protocol on localhost:9000, user dev. There is no clickhouse-client here: use curl or the project's driver."
+
+- name: opensearch
+  label: OpenSearch
+  group: search
+  description: Search and vector engine, compatible with much of the Elasticsearch API.
+  homepage: https://opensearch.org
+  default: "3"
+  versions:
+    - {version: "3", tag: "opensearchproject/opensearch:3", digest: "sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108", download_mb: 1161}
+  port: 9200
+  also_ports: [9300]
+  user: "1000:1000"
+  env:
+    discovery.type: single-node
+    network.host: 127.0.0.1
+    DISABLE_SECURITY_PLUGIN: "true"
+    DISABLE_INSTALL_DEMO_CONFIG: "true"
+    DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: "true"
+    OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+  # /tmp is a volume: the engine loads libraries from it, which a tmpfs does not allow.
+  volumes: [/usr/share/opensearch/config, /usr/share/opensearch/data, /usr/share/opensearch/logs, /tmp]
+  memory: 1536Mi
+  start_seconds: 180
+  variables: {OPENSEARCH_URL: "http://localhost:9200"}
+  usage: "Plain HTTP on $OPENSEARCH_URL, without a password. One node: create indexes with number_of_replicas 0 to keep them green."
+
+- name: qdrant
+  label: Qdrant
+  group: search
+  description: Vector database.
+  homepage: https://qdrant.tech
+  default: "1.21"
+  versions:
+    - {version: "1.21", tag: "qdrant/qdrant:v1.21.0-unprivileged", digest: "sha256:fb311b3c104360680119824dd722ba596c89a9bea94abb05bbad6f00aaa261da", download_mb: 75}
+  port: 6333
+  also_ports: [6334]
+  user: "1000:1000"
+  env:
+    QDRANT__SERVICE__HOST: 127.0.0.1
+    QDRANT__TELEMETRY_DISABLED: "true"
+    QDRANT_INIT_FILE_PATH: /tmp/.qdrant-initialized
+  volumes: [/qdrant/storage, /qdrant/snapshots]
+  tmpfs: [/tmp]
+  memory: 512Mi
+  start_seconds: 30
+  variables: {QDRANT_URL: "http://localhost:6333"}
+  usage: "REST on $QDRANT_URL and gRPC on localhost:6334, without an API key."
+
+- name: rabbitmq
+  label: RabbitMQ
+  group: queues
+  description: Message broker for AMQP.
+  homepage: https://www.rabbitmq.com
+  default: "4"
+  versions:
+    - {version: "4", tag: "rabbitmq:4-alpine", digest: "sha256:7238c0fb55d0f18f338b675113e8d09222a2bf9749cd3bccc74e88a8fae99151", download_mb: 91}
+  port: 5672
+  also_ports: [4369, 15692, 25672]
+  user: "100:101"
+  env:
+    RABBITMQ_NODENAME: rabbit@localhost
+    RABBITMQ_NODE_IP_ADDRESS: 127.0.0.1
+    ERL_EPMD_ADDRESS: 127.0.0.1
+    RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: >-
+      -kernel inet_dist_use_interface {127,0,0,1} -rabbitmq_prometheus tcp_config [{ip,"127.0.0.1"},{port,15692}]
+  volumes: [/var/lib/rabbitmq, /var/log/rabbitmq]
+  tmpfs: [/tmp]
+  memory: 512Mi
+  start_seconds: 60
+  variables: {AMQP_URL: "amqp://guest:guest@localhost:5672/", RABBITMQ_URL: "amqp://guest:guest@localhost:5672/"}
+  usage: "Connect with $AMQP_URL. The guest user works from localhost only. The management web page is not enabled."
+
+- name: kafka
+  label: Kafka
+  group: queues
+  description: Event streaming, one broker.
+  homepage: https://kafka.apache.org
+  default: "4.1"
+  versions:
+    - {version: "4.1", tag: "apache/kafka:4.1.0", digest: "sha256:bff074a5d0051dbc0bbbcd25b045bb1fe84833ec0d3c7c965d1797dd289ec88f", download_mb: 236}
+  port: 9092
+  also_ports: [9093]
+  user: "1000:1000"
+  env:
+    KAFKA_NODE_ID: "1"
+    KAFKA_PROCESS_ROLES: broker,controller
+    KAFKA_LISTENERS: PLAINTEXT://127.0.0.1:9092,CONTROLLER://127.0.0.1:9093
+    KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+    KAFKA_CONTROLLER_QUORUM_VOTERS: 1@127.0.0.1:9093
+    KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+    KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+    KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+    KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+    KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+    KAFKA_LOG_DIRS: /var/lib/kafka/data
+    KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    # A blank value keeps JMX off, whose port would listen on every address.
+    KAFKA_JMX_OPTS: " "
+    LOG_DIR: /tmp/logs
+  volumes: [/opt/kafka/config, /var/lib/kafka/data]
+  tmpfs: [/tmp]
+  memory: 1Gi
+  start_seconds: 90
+  variables: {KAFKA_BOOTSTRAP_SERVERS: "localhost:9092"}
+  usage: "Connect to $KAFKA_BOOTSTRAP_SERVERS in plain text. One broker: create topics with replication factor 1."
+
+- name: nats
+  label: NATS
+  group: queues
+  description: Messaging system, with JetStream.
+  homepage: https://nats.io
+  default: "2"
+  versions:
+    - {version: "2", tag: "nats:2-alpine", digest: "sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523", download_mb: 12}
+  port: 4222
+  user: "1000:1000"
+  command: ["nats-server", "-a", "127.0.0.1", "-p", "4222", "-js", "-sd", "/data"]
+  tmpfs: [/data, /tmp]
+  memory: 128Mi
+  start_seconds: 30
+  variables: {NATS_URL: "nats://localhost:4222"}
+  usage: "Connect with $NATS_URL, without a password. JetStream is on and keeps its streams in memory."
+
+- name: mailpit
+  label: Mailpit
+  group: stand-ins
+  description: Catches e-mail, and shows it over an API.
+  homepage: https://mailpit.axllent.org
+  default: "1.35"
+  versions:
+    - {version: "1.35", tag: "axllent/mailpit:v1.35.1", digest: "sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721", download_mb: 15}
+  port: 1025
+  also_ports: [8025]
+  user: "1000:1000"
+  command: ["--smtp", "127.0.0.1:1025", "--listen", "127.0.0.1:8025"]
+  tmpfs: [/tmp]
+  memory: 128Mi
+  start_seconds: 30
+  variables: {SMTP_HOST: localhost, SMTP_PORT: "1025", SMTP_URL: "smtp://localhost:1025", MAILPIT_URL: "http://localhost:8025"}
+  usage: "Send mail to $SMTP_URL without a password: nothing leaves the sandbox. Read what arrived from $MAILPIT_URL/api/v1/messages."
+
+- name: s3
+  label: S3 storage
+  group: stand-ins
+  description: Object storage with the S3 API, served by SeaweedFS.
+  homepage: https://github.com/seaweedfs/seaweedfs
+  default: "4"
+  versions:
+    - {version: "4", tag: "chrislusf/seaweedfs:4.59", digest: "sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef", download_mb: 301}
+  port: 8333
+  also_ports: [7333, 8090, 8181, 8888, 9101, 9333, 9340, 23646]
+  user: "1000:1000"
+  command: ["mini", "-dir=/data", "-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-s3.port=8333"]
+  volumes: [/data]
+  tmpfs: [/tmp]
+  memory: 512Mi
+  start_seconds: 45
+  variables:
+    AWS_ENDPOINT_URL_S3: "http://localhost:8333"
+    AWS_ACCESS_KEY_ID: dev
+    AWS_SECRET_ACCESS_KEY: devsecret
+    AWS_DEFAULT_REGION: us-east-1
+  usage: "S3 is on $AWS_ENDPOINT_URL_S3 and accepts the set keys. Use path-style addresses, and create the buckets the project needs first."
+
+- name: wiremock
+  label: WireMock
+  group: stand-ins
+  description: Made-up HTTP APIs.
+  homepage: https://wiremock.org
+  default: "3"
+  versions:
+    - {version: "3", tag: "wiremock/wiremock:3.13.3-alpine", digest: "sha256:4bba8a13dcdbd2e822f204fc3920527655db766e43758f91e5a65a2dbe5fbea2", download_mb: 98}
+  port: 8089
+  user: "1000:1000"
+  command: ["--bind-address", "127.0.0.1", "--port", "8089"]
+  volumes: [/home/wiremock]
+  tmpfs: [/tmp]
+  memory: 512Mi
+  start_seconds: 45
+  variables: {WIREMOCK_URL: "http://localhost:8089"}
+  usage: "Add made-up answers with POST $WIREMOCK_URL/__admin/mappings, then point the code under test at $WIREMOCK_URL."
+
+- name: oidc
+  label: OpenID Connect provider
+  group: stand-ins
+  description: A sign-in provider for tests, served by Dex, with a test client and user.
+  homepage: https://dexidp.io
+  default: "2.45"
+  versions:
+    - {version: "2.45", tag: "ghcr.io/dexidp/dex:v2.45.1", digest: "sha256:8499afd690c437f52301efd2b05b2455da5bd2dfc20332cd697dc9937f808462", download_mb: 48}
+  port: 5556
+  user: "1001:1001"
+  env: {CLIENT_SECRET: "{{password}}"}
+  # The configuration is written at the start, since the image has none of this kind.
+  entrypoint: ["/bin/sh", "-ec"]
+  command:
+    - |
+      cat > /tmp/dex.yaml <<'EOC'
+      issuer: http://localhost:5556/dex
+      storage: {type: memory}
+      web: {http: 127.0.0.1:5556}
+      oauth2: {passwordConnector: local, skipApprovalScreen: true}
+      enablePasswordDB: true
+      staticClients:
+        - id: dev
+          name: dev
+          secretEnv: CLIENT_SECRET
+          redirectURIs:
+            - http://localhost:3000/callback
+            - http://localhost:3000/api/auth/callback/dex
+            - http://localhost:5173/callback
+            - http://localhost:8000/callback
+            - http://localhost:8080/callback
+        - {id: dev-public, name: dev-public, public: true}
+      staticPasswords:
+        - {email: dev@example.com, username: dev, userID: "08a8684b-db88-4b73-90a9-3cd1661f5466", hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"}
+      EOC
+      exec dex serve /tmp/dex.yaml
+  tmpfs: [/tmp]
+  memory: 128Mi
+  start_seconds: 30
+  variables:
+    OIDC_ISSUER: "http://localhost:5556/dex"
+    OIDC_CLIENT_ID: dev
+    OIDC_CLIENT_SECRET: "{{password}}"
+  usage: "Sign in as dev@example.com with the password 'password'. Client dev has $OIDC_CLIENT_SECRET and callbacks on localhost 3000, 5173, 8000, 8080. dev-public takes any localhost callback."

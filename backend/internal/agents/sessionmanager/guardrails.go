@@ -124,6 +124,7 @@ func (reg *Registry) provisionWithRetry(ctx context.Context, s *session, environ
 	perAttempt := g.SandboxProvisionBudget / time.Duration(g.SandboxProvisionAttempts)
 
 	backoff := g.SandboxProvisionBackoff
+	preparing := false
 	var lastErr error
 	for attempt := 1; attempt <= g.SandboxProvisionAttempts; attempt++ {
 		attemptCtx, attemptCancel := context.WithTimeout(ctx, perAttempt)
@@ -138,6 +139,15 @@ func (reg *Registry) provisionWithRetry(ctx context.Context, s *session, environ
 		// A refused environment choice fails the same way on every attempt.
 		if errors.Is(err, ErrEnvironmentRejected) {
 			return Sandbox{}, attempt, err
+		}
+		// A sandbox that is being prepared is no failed attempt. The wait ends with the budget, and the agent asks again.
+		preparing = errors.Is(err, ErrSandboxPreparing) || preparing && ctx.Err() != nil
+		if preparing {
+			if ctx.Err() != nil {
+				return Sandbox{}, attempt, ErrSandboxPreparing
+			}
+			attempt--
+			continue
 		}
 		lastErr = err
 		reg.logger.Warn(ctx, "Sandbox provision attempt failed",

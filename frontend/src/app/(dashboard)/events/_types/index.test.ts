@@ -120,6 +120,14 @@ describe('event display', () => {
     expect(eventSummary(event())).toBe('Run failed: sandbox_lost');
   });
 
+  it('says in words that setup results were cleared', () => {
+    const cleared = event({
+      type: 'agents.environment.setup_cleared.v1',
+      data: { entity: { name: 'Go services' }, links: {} },
+    } as never);
+    expect(eventSummary(cleared)).toBe('Setup results cleared: Go services');
+  });
+
   it('names the side of a tenant switch without the other tenant', () => {
     const e = (direction: string) =>
       event({

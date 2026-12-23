@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -88,6 +89,10 @@ type Config struct {
 		// BundledSandboxImages are the other images the platform provides in every tenant, by their key: go, python and
 		// node. A key without a reference is not offered.
 		BundledSandboxImages map[string]string `yaml:"bundledSandboxImages"`
+		// SoftwareImagePrefix and SoftwareImageTag name the images of the software tools:
+		// `<prefix>software-<name>-<version>:<tag>`.
+		SoftwareImagePrefix string `yaml:"softwareImagePrefix"`
+		SoftwareImageTag    string `yaml:"softwareImageTag"`
 		// Environments bounds environment sizes. Default also sizes the
 		// built-in default environment. CPU is a quantity such as "2" or "500m", memory and disk
 		// are quantities such as "4Gi".
@@ -145,8 +150,8 @@ type Config struct {
 			DrainGracePeriodSecs int64 `yaml:"drainGracePeriodSecs"`
 			// HostMemoryBudget is the most memory, as the sum of the hard limits of the runtime's containers, that the runtime
 			// may hold at once. Placement refuses a container that would exceed it, and a pending run that cannot be placed
-			// inside it fails after the start budget. Zero means no budget.
-			HostMemoryBudget quantity.Bytes `yaml:"hostMemoryBudget"`
+			// inside it fails after the start budget. Zero means no budget, and "auto" takes it from the engine's memory.
+			HostMemoryBudget MemoryBudget `yaml:"hostMemoryBudget"`
 			// PlacementWatermark is the fraction of a container's memory.max below which it takes a run.
 			PlacementWatermark float64 `yaml:"placementWatermark"`
 			// PressureLimit is the fraction of memory.max at which the session-manager kills its newest run.
@@ -290,6 +295,25 @@ var errSubnetPool = errors.New("runtime.subnetPool must be an IPv4 prefix shorte
 // errTenantNetworkPrefix means no prefix to name tenant networks.
 var errTenantNetworkPrefix = errors.New("runtime.tenantNetworkPrefix must be set")
 
+// autoBudget is the host memory budget that follows the engine's memory.
+const autoBudget = "auto"
+
+// MemoryBudget is the host memory budget: a quantity such as "6Gi", or "auto" for one taken from the engine's memory.
+type MemoryBudget struct {
+	Auto  bool
+	Bytes quantity.Bytes
+}
+
+// UnmarshalJSON implements json.Unmarshaler, which the configuration loader's decode hook uses.
+func (b *MemoryBudget) UnmarshalJSON(data []byte) error {
+	if string(data) == strconv.Quote(autoBudget) {
+		*b = MemoryBudget{Auto: true}
+		return nil
+	}
+	*b = MemoryBudget{}
+	return b.Bytes.UnmarshalJSON(data)
+}
+
 // EnvironmentSize is a sandbox's CPU, memory and local disk.
 type EnvironmentSize struct {
 	CPU    string `yaml:"cpu"`
@@ -381,7 +405,7 @@ func validateScheduling(cfg *Config) error {
 	if cfg.Agents.Scheduling.ColdAfterSecs < 0 {
 		return errColdAfter
 	}
-	if cfg.Agents.Scheduling.HostMemoryBudget < 0 {
+	if cfg.Agents.Scheduling.HostMemoryBudget.Bytes < 0 {
 		return errHostMemoryBudget
 	}
 	if cfg.Agents.Pool.Size < 0 {

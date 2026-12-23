@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -178,7 +179,7 @@ func TestPlatformSettingsFileWins(t *testing.T) {
 		t.Errorf("writes of a file value = %v, %v", putErr, resetErr)
 	}
 	saved, err := svc.Saved(ctx)
-	if err != nil || saved != (platformsettings.Values{EventRetentionDays: 7}) {
+	if err != nil || !reflect.DeepEqual(saved, platformsettings.Values{EventRetentionDays: 7}) {
 		t.Errorf("Saved() = %+v, %v, want the days only", saved, err)
 	}
 	appearance, err := svc.Appearance(ctx)
@@ -294,6 +295,31 @@ func TestPlatformSettingsRoutes(t *testing.T) {
 		status, body := call(tc.allow, tc.principal, tc.method, tc.path, tc.body)
 		if status != tc.status || !strings.Contains(body, tc.contains) {
 			t.Errorf("%s: %d %s, want %d with %q", tc.name, status, body, tc.status, tc.contains)
+		}
+	}
+}
+
+func TestPlatformSettings_Software(t *testing.T) {
+	for _, tc := range []struct {
+		key, value string
+		ok         bool
+	}{
+		{"disabled_software", `["redis","postgresql","redis"]`, true},
+		{"disabled_software", `[]`, true},
+		{"disabled_software", `["oracle"]`, false},
+		{"disabled_software", `"redis"`, false},
+		{"accepted_terms", `[]`, true},
+		{"accepted_terms", `["redis"]`, false},
+		{"environment_sizes", `{"default":{"cpu":"2","memory":"4Gi","disk":"10Gi"},"max":{"cpu":"","memory":"","disk":""}}`, true},
+	} {
+		value, err := parseSetting(tc.key, []byte(tc.value))
+		if (err == nil) != tc.ok {
+			t.Errorf("%s %s: error = %v, want ok %v", tc.key, tc.value, err, tc.ok)
+		}
+		if tc.value == `["redis","postgresql","redis"]` {
+			if got, _ := json.Marshal(value); string(got) != `["postgresql","redis"]` {
+				t.Errorf("stored names = %s, want each once, sorted", got)
+			}
 		}
 	}
 }
