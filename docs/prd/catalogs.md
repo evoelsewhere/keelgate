@@ -100,7 +100,7 @@ Skills are imported from the marketplaces of Claude Code, Codex, Cursor and Copi
 **Acceptance Criteria:**
 
 - [ ] The preview shows the same structure as the plugin's page, before anything is saved.
-- [ ] A plugin without skills can be imported. When no harness uses any of its parts, the preview says so and no bundle is made of it.
+- [ ] A plugin without skills can be imported. When no harness uses any of its parts, the import says so and no bundle is made of it.
 - [ ] A plugin of `github/awesome-copilot` that names files at the root of the repository gets those files.
 - [ ] An upload of a plugin folder or ZIP file works the same way.
 

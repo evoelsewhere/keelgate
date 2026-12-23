@@ -14,6 +14,11 @@ A run that starts with a known GitHub repository SHALL have the skills, commands
 - **WHEN** the repository has `.cursor/agents/tester.md` and the agent runs on Codex
 - **THEN** the agent can start a subagent `api-tester`
 
+#### Scenario: An agent in TOML
+
+- **WHEN** the repository has `.codex/agents/rev.toml` with a sandbox mode and a server, and the agent runs on any harness
+- **THEN** the agent can start the subagent `rev` with its instructions, and the sandbox mode and the server have no effect
+
 #### Scenario: A monorepo
 
 - **WHEN** two packages of the repository each have a skill `deploy`
@@ -59,7 +64,7 @@ An agent SHALL have the setting "Use what the repository brings", and the organi
 #### Scenario: Off
 
 - **WHEN** the setting is off
-- **THEN** no repository is read before the start and none is announced
+- **THEN** no repository is read before the start and none is announced, and Claude Code loads no skill and no `CLAUDE.md` of a checkout
 
 #### Scenario: Import it
 

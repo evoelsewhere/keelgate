@@ -9,6 +9,11 @@ An import SHALL read the skills, commands, agents, rules, hooks and servers of a
 - **WHEN** a person imports a plugin that has only commands
 - **THEN** it is imported, and its page lists the commands
 
+#### Scenario: A plugin that no harness uses
+
+- **WHEN** every part of a plugin is one that no harness uses
+- **THEN** it is imported with all its parts and files, the import says that no harness uses a part of it, and no bundle is made of it
+
 #### Scenario: Files at the root of the repository
 
 - **WHEN** a plugin of `github/awesome-copilot` names skills that lie outside its folder
@@ -62,6 +67,11 @@ A hook or a local server of a plugin SHALL run only after a person with `skills:
 - **WHEN** an accepted `PreToolUse` hook of a Claude Code agent ends with exit code 2
 - **THEN** the command does not run, and the agent reads the hook's message
 
+#### Scenario: A hook that fails
+
+- **WHEN** an accepted hook ends with an error other than exit code 2 or takes too long
+- **THEN** the agent goes on, and every place where a hook can be accepted says that a hook is not a security barrier
+
 #### Scenario: Before there is a sandbox
 
 - **WHEN** an event fires and the run has no sandbox
@@ -94,7 +104,7 @@ A remote server of a plugin SHALL reach an agent only as an MCP server that an a
 #### Scenario: Assign the plugin alone
 
 - **WHEN** an agent gets a bundle with the plugin and has no grant for the server's tools
-- **THEN** a run of the agent has none of these tools
+- **THEN** a run of the agent has none of these tools, and the settings of the agent name the server whose tools it lacks
 
 ### Requirement: Fill in options
 
