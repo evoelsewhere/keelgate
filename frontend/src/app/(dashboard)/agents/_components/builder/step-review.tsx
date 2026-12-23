@@ -157,6 +157,12 @@ export function StepReview() {
               value: fields.capacityOn ? `${fields.capacity} runs at once` : 'Platform default',
             },
             {
+              label: 'Idle timeout',
+              value: fields.idleTimeoutOn
+                ? `${fields.idleTimeoutSecs} seconds`
+                : 'Platform default',
+            },
+            {
               label: 'Repeated calls',
               value: loopWords(
                 fields.repeatedCallOn,

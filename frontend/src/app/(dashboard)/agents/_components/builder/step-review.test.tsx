@@ -88,8 +88,8 @@ describe('StepReview', () => {
     expect(screen.getByText('Claude Sonnet on bedrock')).toBeInTheDocument();
     expect(screen.getByText('$150 per month')).toBeInTheDocument();
     expect(screen.getByText('No cap')).toBeInTheDocument();
-    // Capacity and the two loop limits.
-    expect(screen.getAllByText('Platform default')).toHaveLength(3);
+    // Capacity, the idle timeout and the two loop limits.
+    expect(screen.getAllByText('Platform default')).toHaveLength(4);
     builder.catalogues.models = [];
     Object.assign(builder.fields, { modelId: '', agentBudgetOn: false });
   });

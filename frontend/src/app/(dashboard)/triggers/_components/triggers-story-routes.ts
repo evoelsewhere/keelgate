@@ -143,6 +143,7 @@ export const catalogRoutes: MockRoutes = {
   ...deliveryRoutes(DELIVERIES),
   'GET /api/triggers/routing/candidates': { data: routingCandidates(4) },
   'GET /api/models': { data: modelCatalog(true) },
+  'GET /api/trigger-retention': { data: { payload_days: 30, is_default: true } },
   'GET /api/trigger-sources/:id/event-types': (req: MockRequest) => {
     const id = segmentAfter(req, 'trigger-sources');
     return providerEventTypes(SOURCES.find((s) => s.id === id)?.provider ?? 'github');

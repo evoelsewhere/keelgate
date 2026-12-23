@@ -33,6 +33,8 @@ A grant or role write returns `warnings` for scopes that do nothing without a co
 
 A role name matches an IdP role or group of the same name literally. Your identity provider decides who holds a role. Adding a person to the `keelgate-user` group in the IdP gives them the `keelgate-user` scopes with no policy change.
 
+The one other source of a role is [`admins`](tenants.md#admins) of the `KeelgateTenant`, which gives the people it names `platform-admin` at sign-in.
+
 ### How IdP Groups Reach the Token
 
 1.  At sign-in the identity service reads the `roles` and `groups` claims of the IdP's ID token (`internal/identity/service.go`). Entra and Auth0 typically send `roles`, and Dex and Okta typically send `groups`.

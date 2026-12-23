@@ -13,6 +13,7 @@ import type {
   TriggerField,
   TriggerFireRequest,
   TriggerFireResponse,
+  TriggerRetention,
   TriggerRoutingCandidate,
   TriggerUpdateRequest,
   WebhookSource,
@@ -284,6 +285,21 @@ export async function schedulePreview(
   return request<SchedulePreviewResponse>('/triggers/schedule-preview', accessToken, {
     method: 'POST',
     body: { schedule_config: payload },
+  });
+}
+
+// GET and PUT /api/v1/trigger-retention: how long delivery payloads are kept.
+export async function getRetention(accessToken: string): Promise<TriggerRetention | undefined> {
+  return request<TriggerRetention>('/trigger-retention', accessToken);
+}
+
+export async function setRetention(
+  accessToken: string,
+  payloadDays: number,
+): Promise<TriggerRetention | undefined> {
+  return request<TriggerRetention>('/trigger-retention', accessToken, {
+    method: 'PUT',
+    body: { payload_days: payloadDays },
   });
 }
 

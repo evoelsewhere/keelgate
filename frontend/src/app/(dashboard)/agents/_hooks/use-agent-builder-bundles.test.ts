@@ -113,3 +113,40 @@ describe('useAgentBuilder effort', () => {
     expect(result.current.fields.reasoningEffort).toBe('');
   });
 });
+
+describe('useAgentBuilder idle timeout', () => {
+  it('restores a draft’s timeout, sends it on create and refuses a bad one', async () => {
+    const empty = { data: [], error: null };
+    api.fetchModels.mockResolvedValue(empty);
+    api.fetchConnections.mockResolvedValue(empty);
+    api.fetchEnvironments.mockResolvedValue(empty);
+    api.fetchSkillBundles.mockResolvedValue(empty);
+    api.fetchMcpCatalogue.mockResolvedValue({ data: { servers: [], catalog: [] }, error: null });
+    api.createAgentType.mockReset().mockResolvedValue({ agentType: { id: 'a1' }, error: null });
+    api.updateDraft.mockResolvedValue({ draft: { id: 'd3' }, error: null });
+    api.fetchDraft.mockResolvedValue({
+      draft: {
+        id: 'd3',
+        payload: {
+          name: 'Docs Writer',
+          slug: 'docs-writer',
+          model_id: 'model-a',
+          system_prompt: 'Write docs.',
+          idle_timeout_secs: 300,
+        },
+      },
+    });
+
+    const { result } = renderHook(() => useAgentBuilder({ initialDraftId: 'd3' }));
+    await waitFor(() => expect(result.current.fields.idleTimeoutOn).toBe(true));
+    expect(result.current.fields.idleTimeoutSecs).toBe('300');
+
+    act(() => result.current.setField('idleTimeoutSecs', '90000'));
+    expect(result.current.createBlockers).toContain('Guardrails need a valid idle timeout.');
+    act(() => result.current.setField('idleTimeoutSecs', '600'));
+    await act(() => result.current.submit());
+
+    const sent = api.createAgentType.mock.calls[0]![0] as CreateAgentTypeRequest;
+    expect(sent.idle_timeout_secs).toBe(600);
+  });
+});

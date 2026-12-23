@@ -467,6 +467,8 @@ export interface AgentType {
   /** Governed MCP tools the agent may call (mcp:<server>:<tool>:use). */
   mcp_tools?: string[];
   max_concurrent_runs: number;
+  /** How long an idle run waits before its session closes. Absent takes the platform default. */
+  idle_timeout_secs?: number;
   /** Loop-guard thresholds; an absent field takes the platform default. */
   guardrails?: AgentTypeGuardrails;
   state: AgentTypeState;
@@ -1037,6 +1039,13 @@ export interface AgentOverviewResponse {
   failed?: ('insights' | 'runStats')[];
 }
 
+/** How long delivery payloads are kept. Mirrors Go: triggers.RetentionSettings. */
+export interface TriggerRetention {
+  payload_days: number;
+  /** True while the organization has chosen nothing and takes the platform's time. */
+  is_default: boolean;
+}
+
 /** Request body for POST /api/agents/types. */
 export interface CreateAgentTypeRequest {
   name: string;
@@ -1052,6 +1061,8 @@ export interface CreateAgentTypeRequest {
   /** Governed MCP tools the agent may call (mcp:<server>:<tool>:use). */
   mcp_tools?: string[];
   max_concurrent_runs?: number;
+  /** 1 to 86400. Omit for the platform default. */
+  idle_timeout_secs?: number;
   /** Loop-guard thresholds; an absent field takes the platform default. */
   guardrails?: AgentTypeGuardrails;
   model_id?: string;
@@ -1178,6 +1189,8 @@ export interface UpdateAgentTypeRequest {
   framework?: AgentFramework;
   system_prompt?: string;
   max_concurrent_runs?: number;
+  /** Absent keeps the stored timeout; 0 returns to the platform default. */
+  idle_timeout_secs?: number;
   /** Loop-guard thresholds; an absent field takes the platform default. */
   guardrails?: AgentTypeGuardrails;
   model_id?: string;

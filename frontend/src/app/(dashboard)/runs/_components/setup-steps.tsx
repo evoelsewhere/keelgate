@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * @tier 3 — runs-scoped. What a new install still lacks: a model provider, GitHub and a first
- * agent. Each step is for the people who may do it, and all of them go when dismissed.
+ * @tier 3 — runs-scoped. What a new install still lacks: a model provider, GitHub, a first agent
+ * and a role that lets colleagues use a model. Each step is for the people who may do it, and all of them go when dismissed.
  */
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -13,7 +13,7 @@ import { useHasScope, useTenantLocked } from '../../_components/permissions-prov
 import { usePreferences } from '../../_preferences/preferences-context';
 
 interface Step {
-  id: 'provider' | 'github' | 'agent';
+  id: 'provider' | 'github' | 'agent' | 'roles';
   title: string;
   detail: string;
   href: string;
@@ -38,6 +38,12 @@ const STEPS: Step[] = [
     detail: 'Give it instructions and tools.',
     href: APP_ROUTES.agents.new,
   },
+  {
+    id: 'roles',
+    title: 'Give colleagues a role with a model scope',
+    detail: 'Without one they cannot run a model. Add it under Policy, Roles.',
+    href: APP_ROUTES.policy.roles,
+  },
 ];
 
 async function read(url: string): Promise<unknown> {
@@ -45,6 +51,9 @@ async function read(url: string): Promise<unknown> {
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
   return res.json();
 }
+
+/** A scope that lets a person use a model: inference:use, or one of a family or a model. */
+const isModelScope = (scope: string) => scope.startsWith('inference:') && scope.endsWith(':use');
 
 /**
  * Whether the step is still open. It is not when it is done, when the console does not take that
@@ -67,6 +76,13 @@ async function isOpen(id: Step['id']): Promise<boolean> {
         data?.apiAuthoring === true && !data.integrations?.some((i) => i.provider === 'github')
       );
     }
+    if (id === 'roles') {
+      const { data } = (await read('/api/policy/roles')) as {
+        data?: { roles?: { reserved?: boolean; scopes: string[] }[] };
+      };
+      const roles = data?.roles;
+      return roles !== undefined && !roles.some((r) => !r.reserved && r.scopes.some(isModelScope));
+    }
     const body = (await read('/api/agents/types')) as { data?: unknown[] };
     return body.data?.length === 0;
   } catch {
@@ -84,11 +100,12 @@ export function SetupSteps() {
   const mayDelegated = useHasScope('agents:types:delegated:write');
   const mayAutonomous = useHasScope('agents:types:autonomous:write');
   const mayAgent = (mayDelegated || mayAutonomous) && !locked;
+  const mayRoles = useHasScope('platform:roles:write') && !locked;
   const [open, setOpen] = useState<Step[]>([]);
 
   useEffect(() => {
     if (dismissed) return;
-    const may = { provider: mayProvider, github: mayGithub, agent: mayAgent };
+    const may = { provider: mayProvider, github: mayGithub, agent: mayAgent, roles: mayRoles };
     let current = true;
     void Promise.all(
       STEPS.map(async (step) => (may[step.id] && (await isOpen(step.id)) ? step : null)),
@@ -98,7 +115,7 @@ export function SetupSteps() {
     return () => {
       current = false;
     };
-  }, [dismissed, mayProvider, mayGithub, mayAgent]);
+  }, [dismissed, mayProvider, mayGithub, mayAgent, mayRoles]);
 
   if (dismissed || open.length === 0) return null;
 

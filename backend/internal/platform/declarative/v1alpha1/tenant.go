@@ -34,6 +34,18 @@ type KeelgateTenantSpec struct {
 	// ManagesPlatform lets this tenant's admins change the settings that hold for every tenant, such as the product
 	// name and the theme. At most one tenant sets it. An install with one tenant needs none.
 	ManagesPlatform bool `json:"managesPlatform,omitempty"`
+	// Admins names the people who get the platform-admin role of this tenant when they sign in.
+	Admins *TenantAdmins `json:"admins,omitempty"`
+}
+
+// TenantAdmins names the admins of a tenant. A person is one when any of the lists names them.
+type TenantAdmins struct {
+	// Groups are compared exactly with the roles and groups claims of the ID token.
+	Groups []string `json:"groups,omitempty"`
+	// Emails are compared without case, and only when the ID token says email_verified is true.
+	Emails []string `json:"emails,omitempty"`
+	// Subjects are exact sub claims, for a provider that sends no verified email and no groups.
+	Subjects []string `json:"subjects,omitempty"`
 }
 
 // IsActive reports whether the tenant is active.

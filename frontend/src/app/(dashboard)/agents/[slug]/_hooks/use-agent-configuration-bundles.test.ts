@@ -71,3 +71,29 @@ describe('useAgentConfiguration effort', () => {
     expect(sentBodies().map((body) => body.reasoning_effort)).toEqual(['high', '']);
   });
 });
+
+describe('useAgentConfiguration idle timeout', () => {
+  it('sends a set timeout once, clears it with zero and refuses a bad one', async () => {
+    detail.updateAgentType.mockReset().mockResolvedValue({ agentType: agent, error: null });
+    detail.fetchAgentDetail.mockResolvedValue({ agentType: null, error: 'skip' });
+    detail.previewEffectiveAccess.mockResolvedValue({ access: null, error: null });
+    const { result } = renderHook(() => useAgentConfiguration());
+
+    act(() => result.current.setName('Renamed'));
+    await act(() => result.current.handleSave());
+    act(() => result.current.setIdleTimeoutOn(true));
+    act(() => result.current.setIdleTimeoutInput('300'));
+    expect(result.current.changes).toEqual(['the idle timeout']);
+    await act(() => result.current.handleSave());
+    act(() => result.current.setIdleTimeoutOn(false));
+    await act(() => result.current.handleSave());
+
+    expect(sentBodies().map((body) => body.idle_timeout_secs)).toEqual([undefined, 300, 0]);
+
+    act(() => result.current.setIdleTimeoutOn(true));
+    act(() => result.current.setIdleTimeoutInput(''));
+    await act(() => result.current.handleSave());
+    expect(result.current.saveError).toContain('1 to 86400');
+    expect(sentBodies()).toHaveLength(3);
+  });
+});

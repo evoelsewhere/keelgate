@@ -39,6 +39,7 @@ keelgate records every significant technical decision as an ADR. This index is t
 - [Home Realm Discovery and Email-Based Tenant Routing](2026-04-01-home-realm-discovery-and-email-based-tenant-routing.md) — `Accepted` · 2026-04-01
 - [Tenant Claim Binding and Shared Email Domains](2026-10-26-tenant-claim-binding-and-shared-email-domains.md) — `Accepted (Amended 2026-11-04)` · 2026-10-26
 - [Tenant Switching](2026-11-04-tenant-switching.md) — `Accepted` · 2026-11-04
+- [Organization Admins](2026-12-23-organization-admins.md) — `Accepted` · 2026-12-23
 - [Personal Access Tokens for Inference](2026-04-02-personal-access-tokens.md) — `Accepted (Amended 2026-12-23)` · 2026-04-02
 - [User Profiles Table for Principal Attribution](2026-04-19-user-profiles-table-for-principal-attribution.md) — `Accepted` · 2026-04-19
 - [User App Preferences](2026-05-08-user-app-preferences.md) — `Proposed` · 2026-05-08
@@ -410,6 +411,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-23 | [Connect Slack, GitLab, Plane and Atlassian in the Console](2026-12-23-console-slack-gitlab-plane-atlassian.md) | Accepted | — |
 | 2026-12-23 | [Console: Platform Settings](2026-12-23-console-platform-settings.md) | Accepted | — |
 | 2026-12-23 | [Console: Sandbox Images and Graders](2026-12-23-console-sandbox-images-and-graders.md) | Accepted | — |
+| 2026-12-23 | [Organization Admins](2026-12-23-organization-admins.md) | Accepted | — |
 | 2026-12-23 | [Skill Import and Upload](2026-12-23-skill-import-and-upload.md) | Accepted | — |
 | 2026-12-23 | [Refresh the Policy Bundle Before Refusing](2026-12-23-refresh-policy-before-refusing.md) | Accepted | — |
 | 2026-12-23 | [Reasoning Effort](2026-12-23-reasoning-effort.md) | Accepted | — |

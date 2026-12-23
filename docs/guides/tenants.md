@@ -35,16 +35,35 @@ spec:
       name: keelgate-example-oidc
     scopes: [openid, profile, email, groups]
     emailDomains: [example.com]
+
+  admins:
+    groups: [engineering-leads]
+    emails: [ana@example.com]
 ```
 
 - **`metadata.name`:** the tenant's ID. It uses lowercase letters, digits and hyphens, and has at most 47 characters.
 - **`oidc.issuerURL`:** the identity provider. The `identity` service must be able to reach it.
 - **`oidc.clientID`:** the client registered with the provider. Register `https://<host>/auth/callback` as its redirect URI.
 - **`oidc.clientSecretRef`:** the Secret that holds the client secret. Leave it out for a public client.
-- **`oidc.scopes`:** `openid`, `profile` and `email` when unset. Add `groups` when your provider sends group membership that way.
+- **`oidc.scopes`:** `openid`, `profile` and `email` when unset. Add `groups` when your provider sends group membership that way, as Dex and Okta do. Okta also needs a groups claim on the application.
+- **`admins`:** who gets the `platform-admin` role. See [Admins](#admins).
 - **`events.retentionDays`:** how long the tenant's events are kept. Unset uses the [platform setting](white-labelling.md#change-it-in-the-console) `event_retention_days`, or `retention.defaultDays` in `config/cmd.keelgate-events.yaml` of the bundle when you add it there, and 30 without either.
 - **`managesPlatform`:** `true` lets this tenant's admins change the settings that hold for every tenant: the product name, the theme, the days events are kept and the environment sizes. An install with one tenant needs none. At most one tenant may set it, and with several tenants and none set, nobody can change them through the API.
 - **`apiAuthoring`** and **`budget`:** see [Lock a tenant](declarative-resources.md#lock-a-tenant).
+
+### Admins
+
+A new organization has no access rules of its own, so name its first admins here. Without them, only a person in a provider group or role called exactly `platform-admin` can administer it.
+
+| List | Names | Matches |
+| --- | --- | --- |
+| `groups` | Groups or roles at the provider | A value of the `roles` or `groups` claim, exactly |
+| `emails` | Email addresses | The `email` claim, without case, and only when the ID token says `email_verified: true` |
+| `subjects` | The provider's own IDs of people | The `sub` claim, exactly |
+
+`subjects` is for a provider that sends no verified email and no groups. Microsoft Entra ID sends no `email_verified`, so use `subjects` there, or `groups` with its app roles or group IDs. Each list takes up to 50 entries of up to 255 characters, without commas.
+
+An admin of one organization gets no role in another. A change takes effect at the person's next sign-in: a session that is renewed keeps the roles it has, as it does when someone leaves a group at the provider. The `identity` log says `listed admin signed in`, with the tenant, the `sub` and which list matched.
 
 ### The client secret
 
@@ -79,7 +98,18 @@ docker compose logs identity
 
 Then sign in at `https://<host>` with an account of the tenant.
 
-Next, give people access with [policy and roles](policy-and-roles.md), and define the tenant's agents and triggers as [declarative resources](declarative-resources.md).
+Next, [give people access](#give-people-access), and define the tenant's agents and triggers as [declarative resources](declarative-resources.md).
+
+## Give people access
+
+Everyone at the provider whose email domain reaches the tenant can sign in, but a person without any role sees **No pages to open** and can do nothing.
+
+A person who runs agents needs two things:
+
+1.  A role to use the console and start runs, such as the built-in [`keelgate-user`](policy-and-roles.md#built-in-roles).
+2.  A role with a model scope, such as `inference:anthropic:use`. No built-in role but `platform-admin` has one.
+
+A role reaches the people whose provider group or role has its name. So put people in a group `keelgate-user`, and add a role of your own with the model scope under **Policy > Roles**, named like a group they are in. When your provider sends no groups, write a [grant](policy-and-roles.md#grants-and-roles) for each person instead. See [Policy and roles](policy-and-roles.md).
 
 ## Suspend or remove a tenant
 

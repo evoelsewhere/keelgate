@@ -26,6 +26,7 @@ export function StepGuardrails() {
           setField(key, value);
           // Until the value is changed the create request leaves it to the service's default.
           if (key === 'capacity') setField('capacityOn', true);
+          if (key === 'idleTimeoutSecs') setField('idleTimeoutOn', true);
         }}
       />
     </Stack>

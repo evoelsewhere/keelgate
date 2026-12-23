@@ -43,7 +43,9 @@ import {
   updateDraft,
 } from '../_services/agents-api';
 import {
+  DEFAULT_IDLE_TIMEOUT_SECS,
   DEFAULT_MAX_CONCURRENT_RUNS,
+  idleTimeoutError,
   loopGuardrailErrors,
   loopGuardrailsPayload,
   loopGuardrailValues,
@@ -104,6 +106,8 @@ export interface BuilderFields extends LoopGuardrailValues {
   runBudgetUsd: string;
   capacityOn: boolean;
   capacity: string;
+  idleTimeoutOn: boolean;
+  idleTimeoutSecs: string;
 }
 
 export interface BuilderCatalogues {
@@ -182,6 +186,8 @@ const EMPTY_FIELDS: BuilderFields = {
   runBudgetUsd: '5.00',
   capacityOn: false,
   capacity: String(DEFAULT_MAX_CONCURRENT_RUNS),
+  idleTimeoutOn: false,
+  idleTimeoutSecs: String(DEFAULT_IDLE_TIMEOUT_SECS),
   ...loopGuardrailValues(undefined),
 };
 
@@ -240,6 +246,9 @@ function toPayload(fields: BuilderFields, step: number): DraftPayload {
   if (fields.capacityOn && Number(fields.capacity) > 0) {
     payload.max_concurrent_runs = Number(fields.capacity);
   }
+  if (fields.idleTimeoutOn && Number(fields.idleTimeoutSecs) > 0) {
+    payload.idle_timeout_secs = Number(fields.idleTimeoutSecs);
+  }
   const guardrails = loopGuardrailsPayload(fields);
   if (Object.keys(guardrails).length > 0) payload.guardrails = guardrails;
   return payload;
@@ -275,6 +284,8 @@ function fromPayload(payload: DraftPayload): { fields: BuilderFields; step: numb
     capacity: payload.max_concurrent_runs
       ? String(payload.max_concurrent_runs)
       : String(DEFAULT_MAX_CONCURRENT_RUNS),
+    idleTimeoutOn: (payload.idle_timeout_secs ?? 0) > 0,
+    idleTimeoutSecs: String(payload.idle_timeout_secs || DEFAULT_IDLE_TIMEOUT_SECS),
     ...loopGuardrailValues(payload.guardrails),
   };
   const step = Math.min(Math.max(payload._builder?.step ?? 0, 0), BUILDER_STEPS.length - 1);
@@ -605,6 +616,8 @@ export function useAgentBuilder(params: {
     if (!fields.systemPrompt.trim()) blockers.push('Behaviour needs system instructions.');
     if (Object.keys(loopGuardrailErrors(fields)).length > 0)
       blockers.push('Guardrails need valid loop thresholds.');
+    if (fields.idleTimeoutOn && idleTimeoutError(fields.idleTimeoutSecs))
+      blockers.push('Guardrails need a valid idle timeout.');
     return blockers;
   }, [fields]);
 

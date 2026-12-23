@@ -59,7 +59,7 @@ Some settings are files of the Compose bundle: the product name and theme, how l
 ### Success Metrics
 
 *   An operator runs the install commands, declares the organization, opens the console, and completes a first agent run without another file.
-*   Every kind that `keelgate apply` accepts can also be created in the console, except `KeelgateTenant`.
+*   Every kind that `keelgate apply` accepts can also be created in the console, except `KeelgateTenant` and what [What stays on the server](#what-stays-on-the-server) lists: some providers and MCP servers.
 
 ### Non-Goals
 
@@ -153,13 +153,28 @@ Part 2 changes in one way: it stores console items in a form that every kind can
 
 ### What stays on the server
 
-These are needed before the platform can serve a page, or are given to the container engine. They stay on the server and are set once:
+These stay on the server. Most are needed before the platform can serve a page, or are given to the container engine, and are set once:
 
 *   the organizations and their sign-in, in `KeelgateTenant` files,
 *   in `.env`: the host names, the ports and the TLS certificate,
 *   the database and Redis passwords, the session secret, the signing key and the two encryption keys,
+*   the component credentials and their digests,
 *   the container engine's socket, the memory agents may use together, and the versions of the images,
-*   where telemetry is sent.
+*   where telemetry is sent,
+*   a private certificate authority, through `compose.override.yaml`.
+
+In a `KeelgateTenant` file, besides sign-in:
+
+*   its `admins` ([Organization Admins](../adr/2026-12-23-organization-admins.md)),
+*   its own event retention, `managesPlatform` and `apiAuthoring`.
+
+Options that an operator sets for what the console does not offer:
+
+*   `KEELGATE_ENDPOINTS_ALLOW_PRIVATE`, so that the console accepts an address on the operator's own network,
+*   Bedrock, Vertex AI and Azure model providers, as `InferenceProvider` files,
+*   MCP servers for every organization, and those that forward the caller's identity, as `MCPServer` files,
+*   the addresses of a GitHub Enterprise Server, in the configuration of `keelgate-agents` and the skills service,
+*   the limits of the install, such as the concurrent runs, the idle timeouts and the pool of idle containers.
 
 Upgrades and backups also stay commands on the server.
 

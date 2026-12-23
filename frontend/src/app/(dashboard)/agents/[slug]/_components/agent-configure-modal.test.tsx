@@ -49,6 +49,8 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
     budgetCadence: 'monthly',
     budgetPerRunUSD: '',
     maxConcurrentRuns: '10',
+    idleTimeoutOn: false,
+    idleTimeoutInput: '1200',
     loopGuardrails: {},
     isDirty: dirty,
     changes: dirty ? changed : [],

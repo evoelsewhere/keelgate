@@ -7,6 +7,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/claimbinding"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 )
 
 // ─── Tenant Registry ──────────────────────────────────────────────────────────
@@ -27,10 +28,11 @@ import (
 //	      scopes: [openid, profile, email]
 //	      emailDomains: [acme.com]
 //	      claimBinding: {claim: groups, values: [engineering]}  # optional
+//	    admins: {groups: [leads], emails: [ana@acme.com]}  # optional
 //	    apiAuthoring: "Enabled"   # Enabled | Disabled
 //	    budget: {limitUSD: 1000, resetCadence: monthly}  # optional
 //
-// identity reads id, displayName, state and oidc here, and apiAuthoring through
+// identity reads id, displayName, state, oidc and admins here, and apiAuthoring through
 // internal/platform/declarative. Services that own declarative resources read
 // apiAuthoring and budget the same way.
 //
@@ -50,6 +52,9 @@ type tenantEntry struct {
 	DisplayName string          `json:"displayName"`
 	State       string          `json:"state"`
 	OIDC        tenantOIDCEntry `json:"oidc"`
+	// Admins is nil when the tenant names none.
+	// See docs/adr/2026-12-23-organization-admins.md
+	Admins *declarative.Admins `json:"admins,omitempty"`
 }
 
 // tenantOIDCEntry holds per-tenant OIDC config from the registry file.
@@ -84,6 +89,8 @@ type TenantOIDCConfig struct {
 	EmailDomains []string
 	// ClaimBinding is nil when the issuer alone determines membership.
 	ClaimBinding *claimbinding.Binding
+	// Admins names the people who get the platform-admin role when they sign in.
+	Admins declarative.Admins
 }
 
 // loadTenantRegistry reads the tenant registry at path and returns a map keyed
@@ -140,7 +147,12 @@ func loadTenantRegistry(path string, clientSecrets map[string]string) (map[strin
 		}
 		active = append(active, cur)
 
+		var admins declarative.Admins
+		if t.Admins != nil {
+			admins = *t.Admins
+		}
 		out[t.ID] = TenantOIDCConfig{
+			Admins:       admins,
 			DisplayName:  t.DisplayName,
 			IssuerURL:    t.OIDC.IssuerURL,
 			ClientID:     t.OIDC.ClientID,

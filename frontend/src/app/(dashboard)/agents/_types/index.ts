@@ -68,6 +68,8 @@ export interface AgentTypeRow {
   /** Governed MCP tools the agent may call (mcp:<server>:<tool>:use). */
   mcpTools: string[];
   maxConcurrentRuns: number;
+  /** Absent takes the platform default. */
+  idleTimeoutSecs?: number;
   /** Loop-guard thresholds as stored; absent fields take the platform defaults. */
   guardrails: AgentTypeGuardrails;
   systemPrompt: string;
@@ -159,6 +161,7 @@ export function toAgentTypeRow(a: AgentType): AgentTypeRow {
     connectors: a.connectors ?? [],
     mcpTools: a.mcp_tools ?? [],
     maxConcurrentRuns: a.max_concurrent_runs,
+    ...(a.idle_timeout_secs ? { idleTimeoutSecs: a.idle_timeout_secs } : {}),
     guardrails: a.guardrails ?? {},
     systemPrompt: a.system_prompt,
     createdAt: a.created_at,
@@ -341,6 +344,17 @@ export function formatRelativeTime(iso: string, now = Date.now()): string {
 
 /** The install's default run cap for a new agent; it matches the keelgate-agents config. */
 export const DEFAULT_MAX_CONCURRENT_RUNS = 20;
+
+/** The value an idle timeout starts from when it is switched on: the install's own default. */
+export const DEFAULT_IDLE_TIMEOUT_SECS = 1200;
+
+/** Why the API would refuse this idle timeout, or undefined. */
+export function idleTimeoutError(value: string): string | undefined {
+  const secs = Number(value);
+  return Number.isInteger(secs) && secs >= 1 && secs <= 86400
+    ? undefined
+    : 'Idle timeout must be a whole number from 1 to 86400 seconds.';
+}
 
 // ── Loop guardrails ───────────────────────────────────────────────────────────
 
