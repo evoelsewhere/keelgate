@@ -202,7 +202,7 @@ stringData:
 | Sends groups. Dex and Okta need `groups` in `scopes`, and Okta also a groups claim on the application | `admins.groups` |
 | Sends neither, or no `email_verified`, as Microsoft Entra ID does | `admins.subjects`, the `sub` of each person, or `admins.groups` with app roles or group IDs |
 
-Ask only for scopes your provider knows: Microsoft Entra ID refuses a `groups` scope. See [Admins](tenants.md#admins).
+Ask only for scopes your provider knows: Microsoft Entra ID has no `groups` scope, and its groups claim is set on the app registration. See [Admins](tenants.md#admins).
 
 Check the files, then apply them:
 
