@@ -107,8 +107,8 @@
   homepage: https://playwright.dev
   default: "1.66"
   versions:
-    - {version: "1.66"}
-    - {version: "1.65"}
+    - {version: "1.66", download_mb: 224}
+    - {version: "1.65", download_mb: 222}
   uses: [playwright]
   commands: [firefox]
   usage: "The version is Playwright's: the project needs that exact minor version of playwright. Never run playwright install. In other versions firefox.launch() says the executable is missing."
@@ -121,8 +121,8 @@
   homepage: https://playwright.dev
   default: "1.66"
   versions:
-    - {version: "1.66"}
-    - {version: "1.65"}
+    - {version: "1.66", download_mb: 395}
+    - {version: "1.65", download_mb: 385}
   uses: [playwright]
   usage: "The version is Playwright's: the project needs that exact minor version of playwright. Use webkit.launch(); there is no command. Never run playwright install."
 
