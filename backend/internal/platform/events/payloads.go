@@ -175,7 +175,7 @@ type EnvironmentPayload struct {
 
 // EnvironmentSoftware is one tool or service of an environment.
 type EnvironmentSoftware struct {
-	Name    string `json:"name" doc:"The catalogue entry."`
+	Name    string `json:"name" doc:"The catalog entry."`
 	Version string `json:"version" doc:"Its version."`
 	Memory  string `json:"memory,omitempty" doc:"The memory limit of a service, when the environment raises it."`
 }
@@ -207,6 +207,19 @@ type SandboxImagePayload struct {
 	Digest         string `json:"digest,omitempty" doc:"The digest the image is pinned to."`
 	Description    string `json:"description,omitempty" doc:"What environment authors are told about the image."`
 	Warm           bool   `json:"warm" doc:"Whether the image is downloaded ahead of its first use."`
+	HasCredentials bool   `json:"has_credentials" doc:"Whether registry credentials are stored for the image."`
+}
+
+// SandboxServicePayload is a service of the team's own after the change, or before it for a delete. It has no
+// credential and none of the variables.
+type SandboxServicePayload struct {
+	Name           string `json:"name" doc:"The service name, which an environment names as custom/<name>."`
+	Image          string `json:"image" doc:"The image reference."`
+	Digest         string `json:"digest" doc:"The digest the image is pinned to."`
+	Description    string `json:"description" doc:"What environment authors are told about the service."`
+	Port           int    `json:"port" doc:"The port the service listens on."`
+	User           string `json:"user" doc:"The uid:gid the service runs as."`
+	Memory         string `json:"memory" doc:"The memory limit of the service."`
 	HasCredentials bool   `json:"has_credentials" doc:"Whether registry credentials are stored for the image."`
 }
 
@@ -332,8 +345,8 @@ type PlatformSettingValue struct {
 	EventRetentionDays int              `json:"event_retention_days,omitempty" doc:"The days events are kept."`
 	DefaultSize        *EnvironmentSize `json:"default_size,omitempty" doc:"The default environment size."`
 	MaxSize            *EnvironmentSize `json:"max_size,omitempty" doc:"The largest environment size."`
-	DisabledSoftware   []string         `json:"disabled_software,omitempty" doc:"The catalogue entries turned off."`
-	AcceptedTerms      []string         `json:"accepted_terms,omitempty" doc:"The catalogue entries whose terms were accepted."`
+	DisabledSoftware   []string         `json:"disabled_software,omitempty" doc:"The catalog entries turned off."`
+	AcceptedTerms      []string         `json:"accepted_terms,omitempty" doc:"The catalog entries whose terms were accepted."`
 }
 
 // PATPayload is a personal access token after the change.

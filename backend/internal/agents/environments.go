@@ -82,7 +82,7 @@ type Environment struct {
 	Software    []software.Selection `json:"software"`
 	Variables   []software.Variable  `json:"variables"`
 	SetupScript string               `json:"setup_script"`
-	// Fit, SoftwareMemory, AgentGuide and OutdatedSoftware are read from the catalogue and the server, not stored.
+	// Fit, SoftwareMemory, AgentGuide and OutdatedSoftware are read from the catalog and the server, not stored.
 	// SoftwareMemory is the memory of the services in bytes, and AgentGuide what an agent is told about the software.
 	Fit              *Fit               `json:"fit,omitempty"`
 	SoftwareMemory   int64              `json:"software_memory_bytes"`
@@ -222,10 +222,12 @@ type EnvironmentServiceConfig struct {
 	CurrentSizes func() EnvironmentSizes
 	// Server returns what the server can give, which decides the largest size. Nil knows nothing of it.
 	Server func() ServerFigures
-	// Catalog is the software an environment may name. Nil is the catalogue of this release.
+	// Catalog is the software an environment may name. Nil is the catalog of this release.
 	Catalog *software.Catalog
-	// SoftwarePolicy returns what the administrator decided about the catalogue. Nil turns nothing off.
+	// SoftwarePolicy returns what the administrator decided about the catalog. Nil turns nothing off.
 	SoftwarePolicy func() SoftwarePolicy
+	// TeamServices adds the services of a tenant to the catalog. Nil has none.
+	TeamServices teamCatalog
 }
 
 // TenantNamespaceFn returns the tenant ID, the key of the tenant's sandbox images. ListSandboxImages calls it.
@@ -335,7 +337,7 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, req Environm
 		observability.RecordFailure(span, err, errSpanCreateEnvironment)
 		return nil, fmt.Errorf("create environment: %w", err)
 	}
-	s.describe(&env)
+	s.describe(&env, s.listCatalog(ctx, env.TenantID))
 	return &env, nil
 }
 
@@ -345,7 +347,7 @@ func (s *EnvironmentService) GetEnvironment(ctx context.Context, id string) (*En
 	if err != nil {
 		return nil, err
 	}
-	s.describe(env)
+	s.describe(env, s.listCatalog(ctx, env.TenantID))
 	s.addUsage(ctx, env.TenantID, env)
 	return env, nil
 }
@@ -356,9 +358,10 @@ func (s *EnvironmentService) ListEnvironments(ctx context.Context) ([]Environmen
 	if err != nil {
 		return nil, err
 	}
+	catalog := s.listCatalog(ctx, tenantFromContext(ctx))
 	all := make([]*Environment, len(envs))
 	for i := range envs {
-		s.describe(&envs[i])
+		s.describe(&envs[i], catalog)
 		all[i] = &envs[i]
 	}
 	s.addUsage(ctx, tenantFromContext(ctx), all...)
@@ -432,7 +435,7 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, req Environm
 		return nil, fmt.Errorf("update environment: %w", err)
 	}
 	s.reReconcileAgents(ctx, affected)
-	s.describe(&env)
+	s.describe(&env, s.listCatalog(ctx, env.TenantID))
 	return &env, nil
 }
 
@@ -498,7 +501,7 @@ func (s *EnvironmentService) validate(ctx context.Context, env *Environment) err
 	if err := env.Validate(s.Sizes().Max); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 	}
-	if err := s.checkExtras(env); err != nil {
+	if err := s.checkExtras(ctx, env); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 	}
 	if s.resolver != nil {

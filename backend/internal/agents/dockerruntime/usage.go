@@ -101,9 +101,9 @@ func (d *Driver) SampleUsage(ctx context.Context) error {
 	}
 	ctx = context.WithoutCancel(ctx)
 	d.bg.Go(func() {
-		ctx, cancel := context.WithTimeout(ctx, usageReadTimeout)
+		readCtx, cancel := context.WithTimeout(ctx, usageReadTimeout)
 		defer cancel()
-		read := d.readCgroups(ctx, running)
+		read := d.readCgroups(readCtx, running)
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		for id, u := range read {

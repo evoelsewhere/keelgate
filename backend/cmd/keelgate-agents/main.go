@@ -256,6 +256,10 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	imageStore := agents.NewSandboxImageStore(pool)
 	// The services look images up by tenant ID, so the catalog has no prefix to strip.
 	images := agents.NewSandboxImageCatalog(imageStore, "", b, cfg.Agents.SandboxImage, cfg.Agents.BundledSandboxImages)
+	// The services of the team's own join the catalog of each tenant.
+	teamServices := agents.NewTeamServices(agents.NewTeamServiceStore(pool),
+		consoleRegistry(os.Getenv(allowPrivateEndpointsEnv) == "true"), rt, box, tenants, logger)
+
 	runSvc, err := agents.NewRunService(repo, repo, sm, rt, pubsub, authz, repo, images, rt, rt, repo, repo, agents.RunServiceConfig{
 		DefaultEnvironmentSize: sizes.Default,
 		Server:                 rt.Server,
@@ -275,6 +279,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		StartingRunAllowances: allowances,
 		StartingRunWindow:     time.Duration(cfg.Agents.Scheduling.StartingRunWindowSecs) * time.Second,
 		Brand:                 b,
+		TeamServices:          teamServices,
 	}, logger)
 	if err != nil {
 		return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("initialize run service: %w", err)
@@ -299,6 +304,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		CurrentSizes:     currentSizes,
 		Server:           rt.Server,
 		SoftwarePolicy:   followSoftwarePolicy(platformsettings.NewFollower(platformsettings.Path, logger)),
+		TeamServices:     teamServices,
 	}, logger)
 	envSvc.SetUsageReader(repo)
 	envSvc.SetSetups(repo, rt)
@@ -325,6 +331,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	go feed.Start(ctx)
 	controller := agents.NewController(atSvc, runSvc, envSvc, draftSvc, feed, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger)
 	controller.SetConsoleImages(consoleImages)
+	controller.SetTeamServices(teamServices)
 
 	// connections.json, which the egress gateway brokers from: the console's connections and the grant compiler read it.
 	catalog := agents.NewConnectionCatalog(cfg.Agents.ConnectionRegistryPath, logger)
@@ -387,6 +394,16 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		mentionSources.Repositories = egressgateway.NewClient(url, selfToken, logger)
 	}
 	agents.NewMentionService(runSvc, mentionSources, logger)
+
+	suggestions := agents.SuggestionSources{
+		Repositories: ghclient.NewPublicClient(ghclient.PublicConfig{}, &httpclient.EndpointGuard{}, logger),
+		Connections:  catalog, Policy: eval,
+	}
+	if url := cfg.Platform.EgressGatewayURL; url != "" {
+		gateway := egressgateway.NewClient(url, selfToken, logger)
+		suggestions.Lister, suggestions.Minter = gateway, gateway
+	}
+	controller.SetSuggestions(agents.NewSuggestionService(envSvc, suggestions, logger))
 
 	// The grading principal's grant follows the models of each tenant's Graders.
 	grader := agents.NewGraderPrincipal(pc, idClient, logger)
@@ -596,6 +613,12 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/environments/", Method: "PUT", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/environments/", Method: "DELETE", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/sandbox-images", Method: "GET", RequiredScope: "agents:environments:read"},
+		{PathPrefix: "/api/v1/sandbox-services", Method: "GET", RequiredScope: "agents:environments:read"},
+		{PathPrefix: "/api/v1/environment-suggestions", Method: "POST", RequiredScope: "agents:environments:write"},
+		{PathPrefix: "/api/v1/environment-suggestions/", Method: "GET", RequiredScope: "agents:environments:write"},
+		{PathPrefix: "/api/v1/sandbox-services", Method: "POST", RequiredScope: "platform:sandbox-images:write"},
+		{PathPrefix: "/api/v1/sandbox-services", Method: "PATCH", RequiredScope: "platform:sandbox-images:write"},
+		{PathPrefix: "/api/v1/sandbox-services", Method: "DELETE", RequiredScope: "platform:sandbox-images:write"},
 		{PathPrefix: "/api/v1/environment-sizes", Method: "GET", RequiredScope: "agents:environments:read"},
 		{PathPrefix: "/api/v1/sandbox-images", Method: "POST", RequiredScope: "platform:sandbox-images:write"},
 		{PathPrefix: "/api/v1/sandbox-images", Method: "PATCH", RequiredScope: "platform:sandbox-images:write"},
@@ -679,7 +702,7 @@ func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 		{Scope: "platform:mcp-servers:write", ResourceType: "platform", PathSegments: []string{"mcp-servers"}, Action: "write", Description: "Add, test, change and delete MCP servers in the console"},
 		{Scope: "platform:oauth-clients:read", ResourceType: "platform", PathSegments: []string{"oauth-clients"}, Action: "read", Description: "View the applications that sign people in"},
 		{Scope: "platform:oauth-clients:write", ResourceType: "platform", PathSegments: []string{"oauth-clients"}, Action: "write", Description: "Add, change and delete OAuth clients in the console"},
-		{Scope: "platform:sandbox-images:write", ResourceType: "platform", PathSegments: []string{"sandbox-images"}, Action: "write", Description: "Add, change, check and delete sandbox images in the console"},
+		{Scope: "platform:sandbox-images:write", ResourceType: "platform", PathSegments: []string{"sandbox-images"}, Action: "write", Description: "Add, change, check and delete sandbox images and the team's own services in the console"},
 	}
 	for _, slug := range slugs {
 		decls = append(decls,

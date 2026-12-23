@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { TooltipProvider } from '@keelgate/hades';
+import type * as Hades from '@keelgate/hades';
 import type { EnvironmentSizeReport, SandboxImage } from '@keelgate/shared/api';
 import { EnvironmentWizard, nameFromImage, stepForError } from './environment-wizard';
 import type { EnvironmentRow } from '../_types';
 import { MOCK_SIZE_REPORT, MOCK_SOFTWARE } from './software-mock-data';
+import type { RepositorySuggestion } from './suggest/suggest-from-repository';
 
 const createEnvironment = vi.fn();
 const updateEnvironment = vi.fn();
@@ -20,6 +22,19 @@ vi.mock('@keelgate/components', async () => ({
   ...(await vi.importActual<object>('@keelgate/components/software-chips')),
   ConnectionCards: () => null,
 }));
+
+// The dialog of the suggestions has its own tests; here each press applies the next one.
+const suggestions: RepositorySuggestion[] = [];
+vi.mock('./suggest/suggest-from-repository', async () => {
+  const { Button } = await vi.importActual<typeof Hades>('@keelgate/hades');
+  return {
+    SuggestFromRepository: ({ onApply }: { onApply: (s: RepositorySuggestion) => void }) => (
+      <Button type="button" onClick={() => onApply(suggestions.shift() ?? {})}>
+        Apply a suggestion
+      </Button>
+    ),
+  };
+});
 
 const IMAGES: SandboxImage[] = [
   { name: 'acme-go', description: 'Go and buf.', image: 'r/go:1', valid: true, warm: true },
@@ -813,5 +828,33 @@ describe('stepForError', () => {
 
   it('routes a name that is taken to the review of a new environment', () => {
     expect(stepForError('environment slug already taken for this tenant', false)).toBe(6);
+  });
+});
+
+describe('EnvironmentWizard suggestions', () => {
+  beforeEach(() => {
+    createEnvironment.mockReset().mockResolvedValue({ environment: null, error: null });
+  });
+
+  it('adds suggested software to what is chosen', async () => {
+    suggestions.push(
+      { sandboxImage: 'acme-go', software: [{ name: 'postgresql' }] },
+      { software: [{ name: 'redis' }] },
+    );
+    const { dialog, onSaved } = renderWizard(null);
+    onward(dialog, TO_SOFTWARE);
+    const apply = () => fireEvent.click(dialog.getByRole('button', { name: 'Apply a suggestion' }));
+    apply();
+    apply();
+    onward(dialog, 6 - TO_SOFTWARE);
+    type(dialog, 'Name', 'Shop');
+    fireEvent.click(dialog.getByRole('button', { name: 'Create environment' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const sent = createEnvironment.mock.calls[0]![0] as {
+      sandbox_image: string;
+      software: { name: string }[];
+    };
+    expect(sent.sandbox_image).toBe('acme-go');
+    expect(sent.software.map((s) => s.name)).toEqual(['postgresql', 'redis']);
   });
 });

@@ -2647,3 +2647,97 @@ export interface CheckSkillSourceResponse {
   /** Null when the source is up to date. */
   draft: SkillDraft | null;
 }
+
+/** A service of a team's own, as an environment runs it. Mirrors Go: agents.TeamServiceSpec. */
+export interface TeamServiceSpec {
+  image: string;
+  description: string;
+  /** How an agent uses it, at most 300 characters. */
+  usage: string;
+  port: number;
+  also_ports?: number[];
+  /** "uid:gid", never root. */
+  user: string;
+  command?: string[];
+  /** The environment of the service's container. */
+  env?: Record<string, string>;
+  /** Variables set in the sandbox. */
+  variables?: Record<string, string>;
+  volumes?: string[];
+  tmpfs?: string[];
+  memory: string;
+  start_seconds: number;
+}
+
+/** Mirrors Go: agents.TeamServiceView. Credentials are never returned. */
+export interface TeamService extends TeamServiceSpec {
+  name: string;
+  /** The name an environment uses, "custom/<name>". */
+  software: string;
+  digest: string;
+  version: number;
+  has_credentials?: boolean;
+  registry_host: string;
+  download_error?: string;
+  environments?: string[];
+  /** Why a new check could not read the registry. The pinned digest then stays in use. */
+  read_problem?: string;
+}
+
+export interface TeamServicesResponse {
+  services: TeamService[];
+  api_authoring: boolean;
+}
+
+/** Body of a create, a change and a check. In a change a field that is left out keeps its value. */
+export interface TeamServiceRequest extends Partial<TeamServiceSpec> {
+  name?: string;
+  username?: string;
+  password?: string;
+  version?: number;
+}
+
+export interface TeamServiceCheck {
+  image: string;
+  digest: string;
+  /** The user the image runs as by itself, when it names one. */
+  user?: string;
+  /** What the image says, to start the form from. */
+  ports?: number[];
+  command?: string[];
+  volumes?: string[];
+}
+
+/** Body of POST /api/v1/environment-suggestions: a repository or files. */
+export interface SuggestionRequest {
+  repository?: string;
+  branch?: string;
+  folder?: string;
+  connection?: string;
+  files?: { name: string; content: string }[];
+}
+
+export interface SuggestionChoice {
+  name: string;
+  label?: string;
+  version?: string;
+  reason: string;
+  file?: string;
+}
+
+export interface SuggestionNote {
+  name?: string;
+  text: string;
+  file?: string;
+}
+
+/** What the files of a project ask for. Mirrors Go: suggest.Result. */
+export interface EnvironmentSuggestion {
+  sandbox_image?: SuggestionChoice;
+  software: SuggestionChoice[];
+  size?: SuggestionChoice;
+  template?: SuggestionChoice;
+  missing: SuggestionNote[];
+  hints: SuggestionNote[];
+  files: string[];
+}

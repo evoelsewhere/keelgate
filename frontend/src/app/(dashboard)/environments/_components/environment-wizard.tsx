@@ -264,7 +264,14 @@ export function EnvironmentWizard({
 
   const applySuggestion = (suggestion: RepositorySuggestion) => {
     if (suggestion.sandboxImage) setImage(suggestion.sandboxImage);
-    if (suggestion.software) setSoftware(currentVersions(suggestion.software, catalog));
+    // What was chosen stays; a suggested entry is added, or takes the suggested version.
+    if (suggestion.software) {
+      const added = currentVersions(suggestion.software, catalog);
+      setSoftware((now) => [
+        ...now.filter((c) => !added.some((a) => a.name === c.name)),
+        ...added.map((a) => ({ ...now.find((c) => c.name === a.name), ...a })),
+      ]);
+    }
     const preset = sizes?.presets.find((p) => p.name === suggestion.size);
     if (preset && sizes) setSize(sizeChoiceFor(preset.size, sizes));
   };

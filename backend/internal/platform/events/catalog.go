@@ -110,6 +110,9 @@ const (
 	SandboxImageCreated    Type = "platform.sandbox_image.created.v1"
 	SandboxImageUpdated    Type = "platform.sandbox_image.updated.v1"
 	SandboxImageDeleted    Type = "platform.sandbox_image.deleted.v1"
+	SandboxServiceCreated  Type = "platform.sandbox_service.created.v1"
+	SandboxServiceUpdated  Type = "platform.sandbox_service.updated.v1"
+	SandboxServiceDeleted  Type = "platform.sandbox_service.deleted.v1"
 	PlatformSettingUpdated Type = "platform.setting.updated.v1"
 	PlatformSettingReset   Type = "platform.setting.reset.v1"
 
@@ -222,6 +225,9 @@ var catalog = map[Type]entry{
 	SandboxImageCreated:    {kind[SandboxImagePayload](), "A sandbox image was added in the console."},
 	SandboxImageUpdated:    {kind[SandboxImagePayload](), "A sandbox image or its registry credentials were changed in the console."},
 	SandboxImageDeleted:    {kind[SandboxImagePayload](), "A sandbox image was deleted in the console."},
+	SandboxServiceCreated:  {kind[SandboxServicePayload](), "A service of the team was added in the console."},
+	SandboxServiceUpdated:  {kind[SandboxServicePayload](), "A service of the team or its registry credentials were changed in the console."},
+	SandboxServiceDeleted:  {kind[SandboxServicePayload](), "A service of the team was deleted in the console."},
 	PlatformSettingUpdated: {kind[PlatformSettingPayload](), "A setting of the install was changed in the console."},
 	PlatformSettingReset:   {kind[PlatformSettingPayload](), "A setting of the install went back to its default."},
 
@@ -237,11 +243,12 @@ var hiddenChanges = map[reflect.Type][]string{
 	kind[EnvironmentPayload](): {"description", "egress_hosts", "connectors", "repository", "variables", "setup_script"},
 	kind[TriggerPayload](): {"match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
 		"coalesce", "routing"},
-	kind[SourcePayload]():       {"config"},
-	kind[IntegrationPayload]():  {"account_linking", "credential_updated_at", "feedback", "tools"},
-	kind[ConnectionPayload]():   {"ca_cert", "config"},
-	kind[MCPServerPayload]():    {"auth_headers", "headers", "reintrospect_interval_seconds"},
-	kind[SandboxImagePayload](): {"credential_updated_at"},
+	kind[SourcePayload]():         {"config"},
+	kind[IntegrationPayload]():    {"account_linking", "credential_updated_at", "feedback", "tools"},
+	kind[ConnectionPayload]():     {"ca_cert", "config"},
+	kind[MCPServerPayload]():      {"auth_headers", "headers", "reintrospect_interval_seconds"},
+	kind[SandboxImagePayload]():   {"credential_updated_at"},
+	kind[SandboxServicePayload](): {"command", "credential_updated_at", "env", "tmpfs", "usage", "variables", "volumes"},
 }
 
 // Types lists the catalog in name order.

@@ -364,14 +364,14 @@ func parseSetting(key string, raw json.RawMessage) (any, error) {
 	case platformsettings.Sizes:
 		return v, v.Check()
 	case disabledSoftware:
-		return checkSoftwareNames(v, func(software.Entry) bool { return true }, "is not in the software catalogue")
+		return checkSoftwareNames(v, func(software.Entry) bool { return true }, "is not in the software catalog")
 	case acceptedTerms:
 		return checkSoftwareNames(v, func(e software.Entry) bool { return e.Terms != "" }, "has no terms to accept")
 	}
 	return value, nil
 }
 
-// disabledSoftware and acceptedTerms are the two lists of catalogue names, told apart by type.
+// disabledSoftware and acceptedTerms are the two lists of catalog names, told apart by type.
 type (
 	disabledSoftware []string
 	acceptedTerms    []string

@@ -21,8 +21,8 @@ const MaxUsage = 300
 // CustomPrefix starts the name of a service of the team's own.
 const CustomPrefix = "custom/"
 
-// ErrInvalid reports a catalogue the package refuses.
-var ErrInvalid = errors.New("software catalogue")
+// ErrInvalid reports a catalog the package refuses.
+var ErrInvalid = errors.New("software catalog")
 
 var (
 	//go:embed services.yaml
@@ -49,7 +49,7 @@ type Catalog struct {
 
 var builtin = sync.OnceValues(func() (Catalog, error) { return Load(servicesYAML, toolsYAML, templatesYAML) })
 
-// Default is the catalogue of this release. The files are part of the binary and their test loads them, so it
+// Default is the catalog of this release. The files are part of the binary and their test loads them, so it
 // panics only on a build that test did not see.
 func Default() Catalog {
 	c, err := builtin()
@@ -59,26 +59,14 @@ func Default() Catalog {
 	return c
 }
 
-// Load reads a catalogue. It refuses unknown fields and any entry that could not run or be explained.
+// Load reads a catalog. It refuses unknown fields and any entry that could not run or be explained.
 func Load(services, tools, templates []byte) (Catalog, error) {
 	c := Catalog{entries: map[string]Entry{}}
-	for _, f := range []struct {
-		kind Kind
-		data []byte
-	}{{KindService, services}, {KindTool, tools}} {
-		var entries []Entry
-		if err := yaml.UnmarshalStrict(f.data, &entries); err != nil {
-			return Catalog{}, fmt.Errorf("%w: %ss: %w", ErrInvalid, f.kind, err)
-		}
-		for _, e := range entries {
-			e.Kind = f.kind
-			if strings.HasPrefix(e.Name, CustomPrefix) {
-				return Catalog{}, fmt.Errorf("%w: %q: the prefix %q is for the services of a team", ErrInvalid, e.Name, CustomPrefix)
-			}
-			if err := c.add(e); err != nil {
-				return Catalog{}, err
-			}
-		}
+	if err := c.load(KindService, services); err != nil {
+		return Catalog{}, err
+	}
+	if err := c.load(KindTool, tools); err != nil {
+		return Catalog{}, err
 	}
 	if err := c.checkUses(); err != nil {
 		return Catalog{}, err
@@ -86,26 +74,52 @@ func Load(services, tools, templates []byte) (Catalog, error) {
 	if err := yaml.UnmarshalStrict(templates, &c.templates); err != nil {
 		return Catalog{}, fmt.Errorf("%w: templates: %w", ErrInvalid, err)
 	}
-	seen := map[string]bool{}
-	for _, t := range c.templates {
-		if !labelPattern.MatchString(t.Name) || t.Label == "" || t.Image == "" || t.Size == "" || seen[t.Name] {
-			return Catalog{}, fmt.Errorf("%w: template %q needs a unique name, a label, an image and a size", ErrInvalid, t.Name)
-		}
-		seen[t.Name] = true
-		r, err := c.Resolve(t.Software)
-		if err != nil {
-			return Catalog{}, fmt.Errorf("%w: template %q: %w", ErrInvalid, t.Name, err)
-		}
-		for _, i := range slices.Concat(r.Tools, r.Services) {
-			if i.RequestedVersion != "" {
-				return Catalog{}, fmt.Errorf("%w: template %q: %s has no version %q", ErrInvalid, t.Name, i.Name, i.RequestedVersion)
-			}
-		}
+	if err := c.checkTemplates(); err != nil {
+		return Catalog{}, err
 	}
 	return c, nil
 }
 
-// Extend returns the catalogue with the services of a team added. Their names start with CustomPrefix, and they are
+// load adds the entries of one file.
+func (c *Catalog) load(kind Kind, data []byte) error {
+	var entries []Entry
+	if err := yaml.UnmarshalStrict(data, &entries); err != nil {
+		return fmt.Errorf("%w: %ss: %w", ErrInvalid, kind, err)
+	}
+	for _, e := range entries {
+		e.Kind = kind
+		if strings.HasPrefix(e.Name, CustomPrefix) {
+			return fmt.Errorf("%w: %q: the prefix %q is for the services of a team", ErrInvalid, e.Name, CustomPrefix)
+		}
+		if err := c.add(e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkTemplates refuses a template that could not fill an environment.
+func (c Catalog) checkTemplates() error {
+	seen := map[string]bool{}
+	for _, t := range c.templates {
+		if !labelPattern.MatchString(t.Name) || t.Label == "" || t.Image == "" || t.Size == "" || seen[t.Name] {
+			return fmt.Errorf("%w: template %q needs a unique name, a label, an image and a size", ErrInvalid, t.Name)
+		}
+		seen[t.Name] = true
+		r, err := c.Resolve(t.Software)
+		if err != nil {
+			return fmt.Errorf("%w: template %q: %w", ErrInvalid, t.Name, err)
+		}
+		for _, i := range slices.Concat(r.Tools, r.Services) {
+			if i.RequestedVersion != "" {
+				return fmt.Errorf("%w: template %q: %s has no version %q", ErrInvalid, t.Name, i.Name, i.RequestedVersion)
+			}
+		}
+	}
+	return nil
+}
+
+// Extend returns the catalog with the services of a team added. Their names start with CustomPrefix, and they are
 // held to the rules of a built-in service except that they need no tag and digest of a public registry's form.
 func (c Catalog) Extend(services ...Entry) (Catalog, error) {
 	out := Catalog{entries: map[string]Entry{}, templates: c.templates}
@@ -146,7 +160,7 @@ func (c Catalog) Entries() []Entry {
 // Templates lists the templates.
 func (c Catalog) Templates() []Template { return slices.Clone(c.templates) }
 
-// add validates an entry and puts it into the catalogue.
+// add validates an entry and puts it into the catalog.
 func (c *Catalog) add(e Entry) error {
 	bad := func(format string, args ...any) error {
 		return fmt.Errorf("%w: %q: %s", ErrInvalid, e.Name, fmt.Sprintf(format, args...))
@@ -166,23 +180,8 @@ func (c *Catalog) add(e Entry) error {
 	if n := utf8.RuneCountInString(e.Usage); n == 0 || n > MaxUsage {
 		return bad("usage is required and has at most %d characters, not %d", MaxUsage, n)
 	}
-	seen := map[string]bool{}
-	for _, v := range e.Versions {
-		if v.Version == "" || seen[v.Version] {
-			return bad("each version needs its own name")
-		}
-		seen[v.Version] = true
-		if e.Kind == KindService {
-			if v.Tag == "" || !digestPattern.MatchString(v.Digest) {
-				return bad("version %s needs a tag and a sha256 digest", v.Version)
-			}
-			if strings.HasSuffix(v.Tag, ":latest") {
-				return bad("version %s: pin a version tag, not latest", v.Version)
-			}
-		}
-	}
-	if !seen[e.Default] {
-		return bad("the default %q is not one of its versions", e.Default)
+	if err := checkVersions(e); err != nil {
+		return bad("%s", err)
 	}
 	for name := range e.Variables {
 		if !variablePattern.MatchString(name) {
@@ -200,6 +199,29 @@ func (c *Catalog) add(e Entry) error {
 	}
 	c.entries[e.Name] = e
 	c.order = append(c.order, e.Name)
+	return nil
+}
+
+// checkVersions refuses versions that cannot be told apart or run, and a default that is none of them.
+func checkVersions(e Entry) error {
+	seen := map[string]bool{}
+	for _, v := range e.Versions {
+		if v.Version == "" || seen[v.Version] {
+			return errors.New("each version needs its own name")
+		}
+		seen[v.Version] = true
+		if e.Kind == KindService {
+			if v.Tag == "" || !digestPattern.MatchString(v.Digest) {
+				return fmt.Errorf("version %s needs a tag and a sha256 digest", v.Version)
+			}
+			if strings.HasSuffix(v.Tag, ":latest") {
+				return fmt.Errorf("version %s: pin a version tag, not latest", v.Version)
+			}
+		}
+	}
+	if !seen[e.Default] {
+		return fmt.Errorf("the default %q is not one of its versions", e.Default)
+	}
 	return nil
 }
 
