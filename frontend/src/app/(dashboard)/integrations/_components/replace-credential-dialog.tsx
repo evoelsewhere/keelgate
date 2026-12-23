@@ -20,41 +20,87 @@ import {
   Text,
   Textarea,
 } from '@keelgate/hades';
-import { useIsDesktop } from '@keelgate/components';
-import type { Integration } from '@keelgate/shared/api';
-import { replaceIntegrationCredentials } from '../_services/integrations-api';
+import { PROVIDER_LABEL, useIsDesktop } from '@keelgate/components';
+import type { Integration, IntegrationProvider } from '@keelgate/shared/api';
+import { isFormProvider, PROVIDER_GUIDES, refusalWords } from '../_providers';
+import { replaceIntegrationCredentials, type Refusal } from '../_services/integrations-api';
 
-export type CredentialKind = 'private_key' | 'webhook_secret';
+/** `private_key` is GitHub's. `token` and `client` are of the providers with a form. */
+export type CredentialKind = 'private_key' | 'webhook_secret' | 'token' | 'client';
 
-const WORDS: Record<CredentialKind, { title: string; label: string; help: string; save: string }> =
-  {
-    private_key: {
-      title: 'Replace private key',
-      label: 'New private key',
-      help: 'Make a new key on the settings page of the app, under Private keys. GitHub downloads a file: paste all of its text here. Delete the old key there once this one is saved.',
-      save: 'Save key',
-    },
-    webhook_secret: {
-      title: 'Replace webhook secret',
-      label: 'New webhook secret',
-      help: 'Set the same value on the settings page of the app, under Webhook. GitHub events are refused while the two differ.',
-      save: 'Save secret',
-    },
-  };
+interface Words {
+  title: string;
+  label: string;
+  help: string;
+  save: string;
+  link: string;
+  problem: (value: string) => string | null;
+}
 
-function problemOf(kind: CredentialKind, value: string): string | null {
-  if (!value.trim()) return null;
-  if (kind === 'webhook_secret' && !/^[\x20-\x7e]{16,256}$/.test(value.trim())) {
-    return 'Use 16 to 256 letters, digits or symbols.';
+const githubSecretProblem = (value: string) =>
+  /^[\x20-\x7e]{16,256}$/.test(value) ? null : 'Use 16 to 256 letters, digits or symbols.';
+
+function wordsFor(provider: IntegrationProvider, kind: CredentialKind): Words {
+  if (!isFormProvider(provider)) {
+    return kind === 'private_key'
+      ? {
+          title: 'Replace private key',
+          label: 'New private key',
+          help: 'Make a new key on the settings page of the app, under Private keys. GitHub downloads a file: paste all of its text here. Delete the old key there once this one is saved.',
+          save: 'Save key',
+          link: 'Open the settings page of the app on GitHub',
+          problem: () => null,
+        }
+      : {
+          title: 'Replace webhook secret',
+          label: 'New webhook secret',
+          help: 'Set the same value on the settings page of the app, under Webhook. GitHub events are refused while the two differ.',
+          save: 'Save secret',
+          link: 'Open the settings page of the app on GitHub',
+          problem: githubSecretProblem,
+        };
   }
-  return null;
+  const guide = PROVIDER_GUIDES[provider];
+  const name = PROVIDER_LABEL[provider];
+  const link = guide.settingsLabel;
+  if (kind === 'token') {
+    return {
+      title: guide.token.replace,
+      label: `New ${guide.token.label}`,
+      help: `Create it in ${name}. It is tested before it is saved. Remove the old one there afterwards.`,
+      save: 'Save',
+      link,
+      problem: (value) => (/^[\x21-\x7e]+$/.test(value) ? null : 'Paste the value with no spaces.'),
+    };
+  }
+  if (kind === 'client') {
+    return {
+      title: 'Replace client id and secret',
+      label: `New ${guide.client.secret}`,
+      help: `The sign-in client of account linking, from ${name}. Saving it turns account linking on.`,
+      save: 'Save client',
+      link,
+      problem: () => null,
+    };
+  }
+  return {
+    title: guide.secret.replace,
+    label: `New ${guide.secret.label}`,
+    help: `Set the same value in ${name}. Events are refused while the two differ.`,
+    save: 'Save',
+    link,
+    problem: guide.secret.problem,
+  };
 }
 
 interface ReplaceCredentialDialogProps {
   kind: CredentialKind;
   name: string;
+  provider: IntegrationProvider;
   version: number;
   settingsUrl: string;
+  /** The stored client id, which is not a secret. */
+  clientId?: string | undefined;
   onClose: () => void;
   onSaved: (integration: Integration) => void;
   /** Someone else changed it: the page reads it again. */
@@ -64,8 +110,10 @@ interface ReplaceCredentialDialogProps {
 export function ReplaceCredentialDialog({
   kind,
   name,
+  provider,
   version: currentVersion,
   settingsUrl,
+  clientId: storedClientId,
   onClose,
   onSaved,
   onStale,
@@ -74,22 +122,44 @@ export function ReplaceCredentialDialog({
   const formId = useId();
   const [version] = useState(currentVersion);
   const [value, setValue] = useState('');
+  const [clientId, setClientId] = useState(storedClientId ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const words = WORDS[kind];
-  const problem = problemOf(kind, value);
-  const ready = value.trim() !== '' && problem === null;
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const words = wordsFor(provider, kind);
+  const field = kind === 'client' ? 'client_secret' : kind;
+  const refused = (at: string) =>
+    refusal?.field === at && isFormProvider(provider)
+      ? refusalWords(PROVIDER_GUIDES[provider], refusal)
+      : null;
+  const problem = value.trim() ? words.problem(value.trim()) : null;
+  const shown = problem ?? refused(field);
+  const ready =
+    value.trim() !== '' && problem === null && (kind !== 'client' || clientId.trim() !== '');
 
   async function save() {
     if (busy || !ready) return;
     setBusy(true);
     setError(null);
-    const res = await replaceIntegrationCredentials(name, { version, [kind]: value });
+    setRefusal(null);
+    const res = await replaceIntegrationCredentials(
+      name,
+      kind === 'client'
+        ? { version, client_id: clientId.trim(), client_secret: value.trim() }
+        : { version, [kind]: value },
+    );
     if (res.ok) {
       setValue('');
       return onSaved(res.data);
     }
     setBusy(false);
+    if (res.refusal && isFormProvider(provider)) {
+      // A refusal of another field than the ones here is said below them.
+      if (res.refusal.field === field || (kind === 'client' && res.refusal.field === 'client_id')) {
+        return setRefusal(res.refusal);
+      }
+      return setError(refusalWords(PROVIDER_GUIDES[provider], res.refusal));
+    }
     // A `conflict` here is a change by someone else: this form holds the old version.
     setError(
       res.code === 'conflict'
@@ -102,7 +172,10 @@ export function ReplaceCredentialDialog({
   function change(next: string) {
     setValue(next);
     setError(null);
+    setRefusal(null);
   }
+
+  const clientIdError = refused('client_id');
 
   return (
     <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
@@ -113,7 +186,7 @@ export function ReplaceCredentialDialog({
         </Text>
         <Text size="supporting">
           <Anchor href={settingsUrl} target="_blank" rel="noopener noreferrer">
-            Open the settings page of the app on GitHub
+            {words.link}
           </Anchor>
         </Text>
         <Form
@@ -126,10 +199,27 @@ export function ReplaceCredentialDialog({
             void save();
           }}
         >
+          {kind === 'client' && isFormProvider(provider) && (
+            <FormField
+              label={PROVIDER_GUIDES[provider].client.id}
+              {...(clientIdError && { error: clientIdError })}
+            >
+              <Input
+                mono
+                autoComplete="off"
+                spellCheck={false}
+                value={clientId}
+                onChange={(e) => {
+                  setClientId(e.target.value);
+                  setRefusal(null);
+                }}
+              />
+            </FormField>
+          )}
           <FormField
             label={words.label}
             hint="Stored encrypted. It is never shown again."
-            {...(problem && { error: problem })}
+            {...(shown && { error: shown })}
           >
             {kind === 'private_key' ? (
               <Textarea

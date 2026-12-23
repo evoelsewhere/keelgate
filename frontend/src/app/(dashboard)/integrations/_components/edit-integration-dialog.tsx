@@ -16,12 +16,14 @@ import {
   Stack,
   ToggleRow,
 } from '@keelgate/hades';
-import { useIsDesktop } from '@keelgate/components';
-import type { Integration, IntegrationConsole } from '@keelgate/shared/api';
+import { ACCOUNT_KIND, PROVIDER_LABEL, useIsDesktop } from '@keelgate/components';
+import type { Integration, IntegrationConsole, IntegrationProvider } from '@keelgate/shared/api';
+import { isFormProvider, PROVIDER_GUIDES } from '../_providers';
 import { updateIntegration } from '../_services/integrations-api';
 
 interface EditIntegrationDialogProps {
   name: string;
+  provider: IntegrationProvider;
   displayName: string;
   settings: IntegrationConsole;
   onClose: () => void;
@@ -32,6 +34,7 @@ interface EditIntegrationDialogProps {
 
 export function EditIntegrationDialog({
   name,
+  provider,
   displayName,
   settings,
   onClose,
@@ -48,6 +51,10 @@ export function EditIntegrationDialog({
   const [linking, setLinking] = useState(settings.account_linking);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const providerName = PROVIDER_LABEL[provider];
+  const guide = isFormProvider(provider) ? PROVIDER_GUIDES[provider] : undefined;
+  // A form's client id is optional: without one there is nothing to link with.
+  const noClient = guide !== undefined && !settings.client_id && !settings.account_linking;
 
   async function save() {
     if (busy) return;
@@ -85,27 +92,43 @@ export function EditIntegrationDialog({
             void save();
           }}
         >
-          <FormField label="Display name" hint="Leave empty to use the name of the GitHub account.">
+          <FormField
+            label="Display name"
+            hint={`Leave empty to use the name of the ${guide ? ACCOUNT_KIND[provider] : 'GitHub account'}.`}
+          >
             <Input maxLength={128} value={label} onChange={(e) => setLabel(e.target.value)} />
           </FormField>
           <Stack gap="none">
             <ToggleRow
-              label="GitHub tools for agents"
-              description="Agents that are allowed to can use GitHub tools."
+              label={`${providerName} tools for agents`}
+              description={
+                guide?.toolsNote ?? `Agents that are allowed to can use ${providerName} tools.`
+              }
               checked={tools}
               onChange={setTools}
             />
-            <ToggleRow
-              label="Write results back to GitHub"
-              description="A run shows how it went on the issue, pull request or commit that started it."
-              checked={feedback}
-              onChange={setFeedback}
-            />
+            {(guide?.feedback ?? true) && (
+              <ToggleRow
+                label={`Write results back to ${providerName}`}
+                description={
+                  guide
+                    ? 'A run shows how it went on the message that started it.'
+                    : 'A run shows how it went on the issue, pull request or commit that started it.'
+                }
+                checked={feedback}
+                onChange={setFeedback}
+              />
+            )}
             <ToggleRow
               label="Account linking"
-              description="People can link their GitHub account, so that runs they start count as theirs."
+              description={
+                noClient
+                  ? 'Add a client id and secret first, under Replace credential. That turns it on.'
+                  : `People can link their ${providerName} account, so that runs they start count as theirs.`
+              }
               checked={linking}
               onChange={setLinking}
+              disabled={noClient}
             />
           </Stack>
           {error && <Alert variant="error">{error}</Alert>}

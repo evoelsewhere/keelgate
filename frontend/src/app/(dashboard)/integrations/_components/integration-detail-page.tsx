@@ -9,8 +9,21 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Alert, Anchor, Button, EmptyState, Skeleton, Stack, Text } from '@keelgate/hades';
-import { ACCOUNT_KIND, PageHeader, ProviderLogo } from '@keelgate/components';
+import {
+  Alert,
+  Anchor,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  EmptyState,
+  Icon,
+  Skeleton,
+  Stack,
+  Text,
+} from '@keelgate/hades';
+import { ACCOUNT_KIND, PageHeader, PROVIDER_LABEL, ProviderLogo } from '@keelgate/components';
 import type { PageFact } from '@keelgate/components';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { APP_ROUTES, CONNECTION_PARAM } from '@keelgate/lib/routing';
@@ -19,10 +32,12 @@ import type { Integration } from '@keelgate/shared/api';
 import { fmtDate } from '@keelgate/utils';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { useIntegration } from '../_hooks/use-integration';
+import { isFormProvider, PROVIDER_GUIDES } from '../_providers';
 import { faultVariant } from '../_types';
 import { DisconnectDialog } from './disconnect-dialog';
 import { EditIntegrationDialog } from './edit-integration-dialog';
 import { faultWords } from './fault-words';
+import { FirstEvent } from './first-event';
 import { IntegrationPeopleTab } from './integration-people-tab';
 import { IntegrationStatus } from './integration-status';
 import { ReplaceCredentialDialog, type CredentialKind } from './replace-credential-dialog';
@@ -53,8 +68,20 @@ function externalFact(label: string, href: string, words: string): PageFact {
   };
 }
 
+/** The account, the address and the provider's page of an integration connected with a form. */
+function formFacts({ provider, console: settings }: Integration): PageFact[] {
+  if (!settings || !isFormProvider(provider)) return [];
+  const { account, address, settings_url: url } = settings;
+  return [
+    ...(account ? [{ label: ACCOUNT_KIND[provider], value: account, mono: true }] : []),
+    ...(address ? [{ label: 'Address', value: address, mono: true }] : []),
+    ...(url ? [externalFact('Settings', url, PROVIDER_GUIDES[provider].settingsLabel)] : []),
+  ];
+}
+
 /** Where the integration is managed. */
-function originOf({ console: settings, repository }: Integration): PageFact[] {
+function originOf(integration: Integration): PageFact[] {
+  const { console: settings, repository, provider } = integration;
   if (!settings) {
     return [
       {
@@ -69,8 +96,12 @@ function originOf({ console: settings, repository }: Integration): PageFact[] {
       label: 'Credentials',
       value: `Credentials changed ${fmtDate(settings.credential_updated_at)}`,
     },
-    externalFact('App', settings.settings_url, 'App settings on GitHub'),
-    externalFact('Repositories', settings.installation_url, 'Choose repositories on GitHub'),
+    ...(isFormProvider(provider)
+      ? formFacts(integration)
+      : [
+          externalFact('App', settings.settings_url, 'App settings on GitHub'),
+          externalFact('Repositories', settings.installation_url, 'Choose repositories on GitHub'),
+        ]),
   ];
 }
 
@@ -107,6 +138,57 @@ function factsOf(integration: Integration): PageFact[] {
     factLink('Agents', 'bot', APP_ROUTES.agents.list, plural(integration.agents, 'agent')),
     ...originOf(integration),
   ];
+}
+
+/** What a feature lacks. The integration works without it, so it is a warning. */
+function Warnings({ integration }: { integration: Integration }) {
+  const scopes = integration.console?.warnings?.flatMap((warning) => warning.scopes ?? []) ?? [];
+  if (scopes.length === 0) return null;
+  return (
+    <Alert variant="warning">
+      <Stack gap="tight" minWidth="none">
+        <Text size="supporting" weight="strong">
+          The token lacks some permissions
+        </Text>
+        <Text size="supporting" style={{ overflowWrap: 'anywhere' }}>
+          What needs them does not work until you add them in {PROVIDER_LABEL[integration.provider]}{' '}
+          and replace the token: {scopes.join(', ')}.
+        </Text>
+      </Stack>
+    </Alert>
+  );
+}
+
+/** The credentials of a provider with a form, in one menu so that the header stays short. */
+function CredentialMenu({
+  integration,
+  onChoose,
+}: {
+  integration: Integration;
+  onChoose: (kind: CredentialKind) => void;
+}) {
+  if (!isFormProvider(integration.provider)) return null;
+  const { token, secret } = PROVIDER_GUIDES[integration.provider];
+  return (
+    // Not modal: an item opens a dialog, and two modal layers can leave the page unclickable.
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm">
+          Replace credential
+          <Icon name="chevron-down" size="2xs" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => onChoose('token')}>{token.replace}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onChoose('webhook_secret')}>
+          {secret.replace}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onChoose('client')}>
+          Replace client id and secret
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 type Change = 'edit' | 'disconnect' | CredentialKind;
@@ -186,12 +268,18 @@ export function IntegrationDetailPage({ name }: { name: string }) {
               <Button variant="outline" size="sm" onClick={() => setChange('edit')}>
                 Edit
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setChange('private_key')}>
-                Replace private key
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setChange('webhook_secret')}>
-                Replace webhook secret
-              </Button>
+              {isFormProvider(integration.provider) ? (
+                <CredentialMenu integration={integration} onChoose={setChange} />
+              ) : (
+                <>
+                  <Button variant="outline" size="sm" onClick={() => setChange('private_key')}>
+                    Replace private key
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => setChange('webhook_secret')}>
+                    Replace webhook secret
+                  </Button>
+                </>
+              )}
               <Button variant="ghost" size="sm" onClick={() => setChange('disconnect')}>
                 Disconnect
               </Button>
@@ -223,6 +311,12 @@ export function IntegrationDetailPage({ name }: { name: string }) {
         </Alert>
       )}
 
+      <Warnings integration={integration} />
+
+      {isFormProvider(integration.provider) && integration.trigger_source && (
+        <FirstEvent integration={integration} />
+      )}
+
       {integration.account_linking.enabled && (
         <IntegrationPeopleTab name={integration.name} provider={integration.provider} />
       )}
@@ -230,6 +324,7 @@ export function IntegrationDetailPage({ name }: { name: string }) {
       {changeable && change === 'edit' && (
         <EditIntegrationDialog
           name={integration.name}
+          provider={integration.provider}
           displayName={integration.display_name}
           settings={settings}
           onClose={close}
@@ -237,10 +332,12 @@ export function IntegrationDetailPage({ name }: { name: string }) {
           onStale={stale}
         />
       )}
-      {changeable && (change === 'private_key' || change === 'webhook_secret') && (
+      {changeable && change !== null && change !== 'edit' && change !== 'disconnect' && (
         <ReplaceCredentialDialog
           kind={change}
           name={integration.name}
+          provider={integration.provider}
+          clientId={settings.client_id}
           version={settings.version}
           settingsUrl={settings.settings_url}
           onClose={close}

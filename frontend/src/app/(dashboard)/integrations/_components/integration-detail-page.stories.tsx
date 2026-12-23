@@ -6,7 +6,12 @@ import { IntegrationDetailPage } from './integration-detail-page';
 import {
   CONNECTING_GITHUB,
   CONSOLE_GITHUB,
+  CONSOLE_SLACK,
   GITHUB,
+  NO_EVENTS,
+  WARNED_GITLAB,
+  fromForm,
+  sourceOf,
   SLACK,
   SLACK_NEEDS_SETUP,
   UNREADABLE_GITHUB,
@@ -75,6 +80,45 @@ export const Disconnect: Story = {
     'GET /api/agents/types': { data: [{ id: 'a1', name: 'Reviewer', mcp_tools: [] }] },
   }),
   play: press('Disconnect'),
+};
+
+/** Slack just after it was saved: the address still has to be verified in Slack. */
+export const SlackWaiting: Story = at(CONSOLE_SLACK.integration.name, {
+  ...detailRoutes(CONSOLE_SLACK),
+  'GET /api/trigger-sources': { data: [sourceOf(CONSOLE_SLACK, NO_EVENTS)] },
+});
+
+/** A token without the scopes of two features. */
+export const MissingScopes: Story = at(WARNED_GITLAB.integration.name, {
+  ...detailRoutes(WARNED_GITLAB),
+  'GET /api/trigger-sources': { data: [sourceOf(WARNED_GITLAB, NO_EVENTS)] },
+});
+
+const ATLASSIAN = fromForm('atlassian');
+
+export const DeliveryRefused: Story = at(ATLASSIAN.integration.name, {
+  ...detailRoutes(ATLASSIAN),
+  'GET /api/trigger-sources': {
+    data: [
+      sourceOf(ATLASSIAN, {
+        ...NO_EVENTS,
+        rejection_count: 3,
+        last_rejection_at: new Date().toISOString(),
+        last_rejection_reason: 'invalid signature',
+      }),
+    ],
+  },
+});
+
+export const ReplaceClient: Story = {
+  ...at(CONSOLE_SLACK.integration.name, detailRoutes(CONSOLE_SLACK)),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Replace credential' }));
+    await userEvent.click(
+      await canvas.findByRole('menuitem', { name: 'Replace client id and secret' }),
+    );
+  },
 };
 
 /** Slack, with three people matched by email. */
