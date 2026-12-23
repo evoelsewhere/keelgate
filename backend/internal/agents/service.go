@@ -38,7 +38,7 @@ type provisioner interface {
 type smClient interface {
 	CreateSession(ctx context.Context, target sessionmanager.Target, req sessionmanager.CreateSessionRequest) error
 	// idleTimeoutSecs, when above zero, replaces the session's idle timeout from this message on.
-	SendMessage(ctx context.Context, target sessionmanager.Target, runID, content string, idleTimeoutSecs int, fromPerson bool, from *sessionmanager.From) error
+	SendMessage(ctx context.Context, target sessionmanager.Target, runID, content string, idleTimeoutSecs int, fromPerson bool, from *sessionmanager.From, opts ...sessionmanager.SendOption) error
 	InterruptSession(ctx context.Context, target sessionmanager.Target, runID string) error
 	CloseSession(ctx context.Context, target sessionmanager.Target, runID string) error
 	Memory(ctx context.Context, target sessionmanager.Target) (sessionmanager.Memory, error)
@@ -124,6 +124,8 @@ type StartRunRequest struct {
 	TenantID       string `json:"tenant_id"`
 	AgentTypeID    string `json:"agent_type_id"`
 	InitialMessage string `json:"initial_message"`
+	// Mentions are the things InitialMessage tags. Only a person may send them.
+	Mentions []Mention `json:"mentions,omitempty"`
 	// ModelID and ReasoningEffort choose the model and effort of this run alone. Empty is the agent's. Only a person
 	// may set them, and only where the agent's run_model_choice allows it. A model without an effort runs on the
 	// model's default effort.
@@ -173,6 +175,8 @@ type StartRunRequest struct {
 // SendMessageRequest is the body of POST /api/v1/runs/{id}/messages.
 type SendMessageRequest struct {
 	Content string `json:"content"`
+	// Mentions are the things Content tags. Only a person may send them.
+	Mentions []Mention `json:"mentions,omitempty"`
 	// TriggerID, TriggerName and DeliveryID name the trigger and delivery that
 	// sent the message. Only a SERVICE principal may set them, under the same
 	// check as a run start's attribution.

@@ -26,6 +26,7 @@ platform:
   inferenceGatewayURL: http://inference-gateway:8081
   eventsURL: http://events:8099
   skillsServiceURL: http://skills-service:8098
+  egressGatewayURL: http://egress-gateway:8086/api/v1
 policy:
   bundleEndpoint: http://policy-service:8083/api/v1/policy/bundles
 agents:

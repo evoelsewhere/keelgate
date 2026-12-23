@@ -695,6 +695,8 @@ type Run struct {
 	// InitialMessage is the run's first message. Only a claimed run carries it, and
 	// the scheduling worker sends it when it creates the session.
 	InitialMessage string `json:"-"`
+	// InitialTagged is what the agent is told about the things InitialMessage tags. Only a claimed run carries it.
+	InitialTagged string `json:"-"`
 	// TraceParent is the StartRun span's traceparent; the scheduler and later run actions continue or link to it.
 	TraceParent string `json:"-"`
 	// TraceID is the run's trace, read from TraceParent. Nil when the run was not sampled.

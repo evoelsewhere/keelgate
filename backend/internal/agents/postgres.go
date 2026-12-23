@@ -431,15 +431,14 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted b
 				(id, tenant_id, agent_type_id, state, created_by, created_at, updated_at,
 				 trigger_id, trigger_name, trigger_kind, delivery_id, initial_message, trace_parent, caused_by, chain_depth, trigger_ids, sources,
 				 started_by_user_id, sender_external_id, sender_name, sender_match, sender_provider, trigger_idle_timeout_secs,
-				 model_id, reasoning_effort, model_choice)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)`+conflict,
+				 model_id, reasoning_effort, model_choice, initial_tagged)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)`+conflict,
 			run.ID, run.TenantID, run.AgentTypeID, string(RunStatePending), run.CreatedBy, now, now,
 			triggerID, triggerName, triggerKind, deliveryID, run.InitialMessage, storage.NullIfZero(run.TraceParent),
 			storage.NullIfZero(run.CausedBy), run.ChainDepth, triggerIDs, sourcesJSON,
 			storage.NullIfZero(sender.UserID), storage.NullIfZero(sender.ExternalID), storage.NullIfZero(sender.Name), storage.NullIfZero(sender.Match),
 			storage.NullIfZero(sender.Provider), triggerIdleTimeout,
-			storage.NullIfZero(run.ModelID), string(run.ReasoningEffort), storage.NullIfZero(string(run.modelChoice)),
-		)
+			storage.NullIfZero(run.ModelID), string(run.ReasoningEffort), storage.NullIfZero(string(run.modelChoice)), run.InitialTagged)
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}
@@ -858,8 +857,8 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 		        ORDER  BY q.not_before, q.created_at
 		        LIMIT  $1
 		        FOR UPDATE OF q SKIP LOCKED)
-		    RETURNING id, initial_message)
-		SELECT `+runColumns+`, c.initial_message
+		    RETURNING id, initial_message, initial_tagged)
+		SELECT `+runColumns+`, c.initial_message, c.initial_tagged
 		FROM runs r JOIN agent_types at ON at.id = r.agent_type_id JOIN claimed c ON c.id = r.id
 		ORDER BY r.created_at`,
 		limit, claimToken(now))
@@ -869,12 +868,12 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 	defer rows.Close()
 	var out []Run
 	for rows.Next() {
-		var msg string
-		run, err := scanRun(rows, &msg)
+		var msg, tagged string
+		run, err := scanRun(rows, &msg, &tagged)
 		if err != nil {
 			return nil, err
 		}
-		run.InitialMessage = msg
+		run.InitialMessage, run.InitialTagged = msg, tagged
 		out = append(out, *run)
 	}
 	return out, rows.Err()

@@ -452,8 +452,8 @@ func (reg *Registry) lookupReady(ctx context.Context, runID string) (*session, e
 // Send delivers a user text message to an existing session.
 //
 // header is the sender line for the agent, or empty for none. It goes to the agent
-// after any stop note and before text. The task summary is built from text alone.
-func (reg *Registry) Send(ctx context.Context, runID, header, text string) error {
+// after any stop note and before text. tagged goes after text. The task summary is built from text alone.
+func (reg *Registry) Send(ctx context.Context, runID, header, text string, tagged ...string) error {
 	s, err := reg.lookupReady(ctx, runID)
 	if err != nil {
 		return err
@@ -467,6 +467,11 @@ func (reg *Registry) Send(ctx context.Context, runID, header, text string) error
 	}
 	defer s.sending.Add(-1)
 	toAgent := header + text
+	for _, block := range tagged {
+		if block != "" {
+			toAgent += "\n\n" + block
+		}
+	}
 	noted := s.stoppedByUser.CompareAndSwap(true, false)
 	if noted {
 		toAgent = stopNote(reg.brand.ProductName()) + toAgent

@@ -445,7 +445,7 @@ type firstMessageErrs struct {
 	errs []error
 }
 
-func (f *firstMessageErrs) SendMessage(ctx context.Context, inst sessionmanager.Target, runID, content string, idle int, fromPerson bool, from *sessionmanager.From) error {
+func (f *firstMessageErrs) SendMessage(ctx context.Context, inst sessionmanager.Target, runID, content string, idle int, fromPerson bool, from *sessionmanager.From, _ ...sessionmanager.SendOption) error {
 	f.mu.Lock()
 	n := f.sendMessageCalls
 	f.mu.Unlock()

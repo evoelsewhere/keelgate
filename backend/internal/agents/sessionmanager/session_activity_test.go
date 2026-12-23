@@ -471,6 +471,9 @@ func TestSend_HeaderOrderAndSummaryInput(t *testing.T) {
 	if err := reg.Send(context.Background(), "run-1", "", "plain"); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
+	if err := reg.Send(context.Background(), "run-1", "", "see @x", "[Tagged in this message]"); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
 	reg.mu.RLock()
 	reg.sessions["run-1"].stoppedByUser.Store(true)
 	reg.mu.RUnlock()
@@ -480,6 +483,7 @@ func TestSend_HeaderOrderAndSummaryInput(t *testing.T) {
 	want := []string{
 		"[Acme: from Ada (user id u1)]\n\nfix the build",
 		"plain",
+		"see @x\n\n[Tagged in this message]",
 		stopNote("Acme") + "[Acme: from Ada (user id u1)]\n\nafter stop",
 	}
 	if got := r.sentTexts(); !slices.Equal(got, want) {

@@ -135,6 +135,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /api/v1/agent-types", c.handleListAgentTypes)
 	mux.Handle("GET /api/v1/agent-types/{id}", c.handleGetAgentType)
 	mux.Handle("GET /api/v1/agent-types/{id}/effective-access", c.handleGetEffectiveAccess)
+	mux.Handle("GET /api/v1/agent-types/{id}/mentionables", c.handleMentionables)
 	mux.Handle("GET /api/v1/agent-types/{id}/graders", c.handleAgentGraders)
 	mux.Handle("GET /api/v1/agent-types/{id}/graders/{name}", c.handleAgentGrader)
 	mux.Handle("PATCH /api/v1/agent-types/{id}", c.handleUpdateAgentType)
@@ -454,6 +455,7 @@ func (c *Controller) handleDeleteAgentType(w http.ResponseWriter, r *http.Reques
 func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var req StartRunRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxMessageBody)
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
@@ -472,6 +474,7 @@ func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	run, err := c.runs.StartRun(ctx, req)
 	if err != nil {
 		switch {
+		case c.writeMentionError(ctx, w, err):
 		case errors.Is(err, ErrNotFound):
 			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
@@ -694,6 +697,7 @@ func (c *Controller) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
 	var req SendMessageRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxMessageBody)
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
@@ -703,7 +707,11 @@ func (c *Controller) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := c.runs.SendMessage(ctx, id, req); err != nil {
+	// Mentions of repositories are checked with the caller's own token.
+	if err := c.runs.SendMessage(withCallerBearerFrom(ctx, r), id, req); err != nil {
+		if c.writeMentionError(ctx, w, err) {
+			return
+		}
 		if errors.Is(err, ErrNotFound) {
 			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "run not found", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)

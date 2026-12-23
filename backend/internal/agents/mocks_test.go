@@ -1240,6 +1240,7 @@ type mockSMClient struct {
 	sentIdleTimeouts []int
 	sentFromPerson   []bool
 	sentFrom         []*sessionmanager.From
+	sentTagged       []string
 	closedSessions   []string
 	interruptedRuns  []string
 
@@ -1268,7 +1269,12 @@ func (m *mockSMClient) CreateSession(_ context.Context, _ sessionmanager.Target,
 	return nil
 }
 
-func (m *mockSMClient) SendMessage(_ context.Context, _ sessionmanager.Target, _, content string, idleTimeoutSecs int, fromPerson bool, from *sessionmanager.From) error {
+func (m *mockSMClient) SendMessage(_ context.Context, _ sessionmanager.Target, _, content string, idleTimeoutSecs int, fromPerson bool, from *sessionmanager.From, opts ...sessionmanager.SendOption) error {
+	payload := map[string]any{}
+	for _, opt := range opts {
+		opt(payload)
+	}
+	tagged, _ := payload["tagged"].(string)
 	m.mu.Lock()
 	m.sendMessageCalls++
 	m.mu.Unlock()
@@ -1283,6 +1289,7 @@ func (m *mockSMClient) SendMessage(_ context.Context, _ sessionmanager.Target, _
 	m.sentIdleTimeouts = append(m.sentIdleTimeouts, idleTimeoutSecs)
 	m.sentFromPerson = append(m.sentFromPerson, fromPerson)
 	m.sentFrom = append(m.sentFrom, from)
+	m.sentTagged = append(m.sentTagged, tagged)
 	m.mu.Unlock()
 	return nil
 }

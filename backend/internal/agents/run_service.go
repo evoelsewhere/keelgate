@@ -104,6 +104,7 @@ type RunService struct {
 	grades     gradeReader
 	chains     linkChainReader
 	skills     runSkillResolver // resolves the agent's bundles at run start; nil = no skills
+	mentions   *MentionService  // resolves what a message tags; nil = mentions are refused
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.
@@ -325,6 +326,13 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
 		return nil, err
 	}
+	if len(req.Mentions) > 0 && req.InitialMessage == "" {
+		return nil, fmt.Errorf("%w: they need an initial_message", ErrInvalidMentions)
+	}
+	tagged, mentions, err := s.tagMessage(ctx, *at, nil, req.Mentions)
+	if err != nil {
+		return nil, err
+	}
 
 	run := Run{
 		ID:          uuid.NewString(),
@@ -340,6 +348,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		StartedBy:      startedBy,
 		Sources:        sources,
 		InitialMessage: req.InitialMessage,
+		InitialTagged:  tagged,
 		TraceParent:    observability.TraceParent(ctx),
 		CausedBy:       chain.causedBy,
 		ChainDepth:     chain.depth,
@@ -396,7 +405,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	// Recorded before the run is queued, so it is the run's first event. The
 	// starter's claims are only in this request.
 	if run.InitialMessage != "" {
-		s.emitHumanMessage(ctx, run.ID, humanMessagePayload{Content: run.InitialMessage, Sender: messageSender(ctx), Event: req.Event})
+		s.emitHumanMessage(ctx, run.ID, humanMessagePayload{Content: run.InitialMessage, Sender: messageSender(ctx), Event: req.Event, Mentions: mentions})
 	}
 
 	// Queued last, so the scheduler never claims a run whose delegation is not yet stored.
@@ -891,6 +900,10 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	if err = checkRunAcceptsMessage(ctx, at, run); err != nil {
 		return err
 	}
+	tagged, mentions, err := s.tagMessage(ctx, *at, run, req.Mentions)
+	if err != nil {
+		return err
+	}
 	s.nameMessageSender(ctx, run.TenantID, from)
 	linkRunID, err := s.messageLinkRun(ctx, span, from, req, run)
 	if err != nil {
@@ -934,7 +947,7 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	}
 
 	idleTimeout, fromPerson := s.messageIdleTimeout(run, at, from, sender)
-	if err := s.sm.SendMessage(ctx, target, runID, content, idleTimeout, fromPerson, messageFrom(from, sender)); err != nil {
+	if err := s.sm.SendMessage(ctx, target, runID, content, idleTimeout, fromPerson, messageFrom(from, sender), sessionmanager.WithTagged(tagged)); err != nil {
 		observability.RecordFailure(span, err, errSpanForwardMessageToSessionManager)
 		return s.forwardFailed(ctx, run, at, activated, err)
 	}
@@ -943,7 +956,7 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 		s.emitTriggerMessage(ctx, runID, content, *from, req.Event)
 		return nil
 	}
-	s.emitHumanMessage(ctx, runID, humanMessagePayload{Content: content, Sender: sender, Event: req.Event})
+	s.emitHumanMessage(ctx, runID, humanMessagePayload{Content: content, Sender: sender, Event: req.Event, Mentions: mentions})
 	return nil
 }
 
@@ -1101,7 +1114,7 @@ func (s *RunService) tryInitialMessage(ctx context.Context, target sessionmanage
 	backoff := initialMessageBackoff
 	for attempt := 1; attempt <= initialMessageAttempts; attempt++ {
 		// The first message is the run's task, not a person's turn: the timeout set at creation stands.
-		if err = s.sm.SendMessage(ctx, target, runID, msg, 0, false, from); err == nil {
+		if err = s.sm.SendMessage(ctx, target, runID, msg, 0, false, from, sessionmanager.WithTagged(run.InitialTagged)); err == nil {
 			return nil
 		}
 		if ctx.Err() != nil || attempt == initialMessageAttempts {
@@ -1184,6 +1197,8 @@ type humanMessagePayload struct {
 	Content string           `json:"content"`
 	Sender  *MessageSender   `json:"sender,omitempty"`
 	Event   *RunEventSummary `json:"event,omitempty"`
+	// Mentions are the things the content tags. Content stays what the person wrote.
+	Mentions []Mention `json:"mentions,omitempty"`
 }
 
 // emitHumanMessage persists a human message to run_events and fans it out via

@@ -192,6 +192,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /health/bound", c.handleBound)
 	mux.Handle("POST /session", c.handleCreateSession)
 	mux.Handle("POST /session/{runID}/messages", c.handleSendMessage)
+	mux.Handle("GET /session/{runID}/files", c.handleSearchFiles)
 	mux.Handle("POST /session/{runID}/tool-results", c.handleSendToolResult)
 	mux.Handle("POST /session/{runID}/interrupt", c.handleInterruptSession)
 	mux.Handle("DELETE /session/{runID}", c.handleCloseSession)
@@ -607,6 +608,8 @@ type SendMessageRequest struct {
 	// From names who sent the message. The session manager turns it into the header line the agent reads.
 	// keelgate-agents sets it from the verified token, never from the message body. Nil sends no header.
 	From *MessageFrom `json:"from,omitempty"`
+	// Tagged is the block keelgate-agents wrote about what the message tags. The agent reads it after the message.
+	Tagged string `json:"tagged,omitempty"`
 }
 
 // handleSendMessage delivers a user message to an active session.
@@ -627,7 +630,7 @@ func (c *Controller) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	// The switch comes before delivery, so a turn that ends while the message
 	// is on its way already belongs to a person.
 	wasTriggered := req.FromPerson && c.registry.SetTriggered(runID, false)
-	if err := c.registry.Send(ctx, runID, req.From.header(c.registry.brand.ProductName()), req.Content); err != nil {
+	if err := c.registry.Send(ctx, runID, req.From.header(c.registry.brand.ProductName()), req.Content, req.Tagged); err != nil {
 		if wasTriggered {
 			c.registry.SetTriggered(runID, true)
 		}

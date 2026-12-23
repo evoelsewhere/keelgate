@@ -15,6 +15,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/egressgateway"
 	eventsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/events"
 	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
@@ -342,6 +343,13 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	runSvc.SetDelegationBroker(broker)
 	atSvc.SetDelegationBroker(broker)
 	runSvc.SetPersonNames(repo)
+	mentionSources := agents.MentionSources{
+		Connections: catalog, IntegrationsPath: cfg.Agents.IntegrationRegistryPath, Store: repo, Files: sm,
+	}
+	if url := cfg.Platform.EgressGatewayURL; url != "" {
+		mentionSources.Repositories = egressgateway.NewClient(url, selfToken, logger)
+	}
+	agents.NewMentionService(runSvc, mentionSources, logger)
 
 	// The grading principal's grant follows the models of each tenant's Graders.
 	grader := agents.NewGraderPrincipal(pc, idClient, logger)
