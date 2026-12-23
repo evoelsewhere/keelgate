@@ -85,7 +85,7 @@ type Environment struct {
 	// Repository is the repository that drives a declared row, if its resource names one.
 	Repository string    `json:"repository,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 
 	// holdImage asks the write to lock the row of SandboxImage, which a registered image has, so that a delete of
 	// the image at the same time is seen.
