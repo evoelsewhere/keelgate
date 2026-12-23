@@ -69,17 +69,51 @@ A hook or a local server of a plugin SHALL run only after a person with `skills:
 
 ### Requirement: Connect a remote server through the tool gateway
 
-A remote server of a plugin SHALL reach an agent only as a server of the tool gateway that an admin added, and by tool grant.
+A remote server of a plugin SHALL reach an agent only as an MCP server that an admin connected, and by tool grant. The plugin's page SHALL show each server as connected, not connected, changed or not possible, with the reason.
 
-#### Scenario: Add it
+#### Scenario: Connect
 
-- **WHEN** an admin selects "Add to the tool gateway" on a remote server
-- **THEN** the form for MCP servers opens with its name and address, and with empty credentials
+- **WHEN** an admin selects "Connect" on a remote server
+- **THEN** the form for MCP servers opens with its name, address and header names, and every secret field is empty
+
+#### Scenario: After saving
+
+- **WHEN** the admin saved the server
+- **THEN** the plugin's page shows it as connected and leads to granting its tools
+
+#### Scenario: It cannot be connected
+
+- **WHEN** the address is not `https`, is private, or needs an option without a value
+- **THEN** the page says so in place of "Connect"
+
+#### Scenario: An update changes the address
+
+- **WHEN** an accepted update gives a connected server another address
+- **THEN** the MCP server keeps its address, and the page shows the difference and asks for a review
 
 #### Scenario: Assign the plugin alone
 
 - **WHEN** an agent gets a bundle with the plugin and has no grant for the server's tools
 - **THEN** a run of the agent has none of these tools
+
+### Requirement: Fill in options
+
+The console SHALL let a person with `skills:write` set the options of a plugin that are not secret, checked against their type.
+
+#### Scenario: A wrong value
+
+- **WHEN** a person enters text for an option of the type number
+- **THEN** the option is not saved and the field says why
+
+#### Scenario: A secret option
+
+- **WHEN** a plugin has an option that is marked as sensitive
+- **THEN** the options have no field for it, and the form of the MCP server that uses it has an empty secret field with its title
+
+#### Scenario: An empty option
+
+- **WHEN** a hook needs an option without a value and without a default
+- **THEN** the hook stays off, also when it is accepted, and the page names the option
 
 ### Requirement: Know what a run got
 

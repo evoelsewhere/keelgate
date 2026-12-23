@@ -120,14 +120,29 @@ Skills are imported from the marketplaces of Claude Code, Codex, Cursor and Copi
 ### US-005: Connect a remote server
 
 **As a** tenant admin,  
-**I want to** add a plugin's remote MCP server to the tool gateway,  
-**So that** agents use it under the usual tool grants.
+**I want to** connect a plugin's MCP server from the plugin's page,  
+**So that** agents use its tools under the usual grants.
 
 **Acceptance Criteria:**
 
-- [ ] The plugin's page opens the usual form for an MCP server with the name and address filled in. Credentials are entered there.
-- [ ] The page says when a server with that address is already set up.
+- [ ] The page shows for each server the address, what it asks for, and whether it is connected. When it cannot be, it says why.
+- [ ] **Connect** opens the usual form with everything filled in but the secrets. I can test before I save.
+- [ ] Afterwards the page leads to the server and to granting its tools to an agent.
+- [ ] When an update changes a server's address or headers, the page asks me to review it. Until then nothing changes for agents.
 - [ ] Assigning the plugin gives no agent a tool of the server. That takes a tool grant, as before.
+
+### US-009: Fill in a plugin's options
+
+**As a** tenant admin,  
+**I want to** fill in what a plugin asks for,  
+**So that** it works with our account and our addresses.
+
+**Acceptance Criteria:**
+
+- [ ] The page shows each option with its title and description, and a field for its type.
+- [ ] A wrong value is refused with the reason.
+- [ ] A secret option is entered only in the form of an MCP server and is stored with its credentials.
+- [ ] A part that needs an empty option stays off and says which one.
 
 ### US-006: Give a plugin to an agent
 

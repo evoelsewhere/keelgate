@@ -179,7 +179,7 @@ A catalog item is a skill or a plugin. A plugin has a manifest, files and compon
 
 A header or environment value that has a placeholder, or whose name reads like a credential, is not stored in the definition. Only its name is.
 
-A plugin also has its options, with defaults except for secret ones, and its dependencies. An option without a default that a part needs is shown on that part. Every part is read, stored and shown, also when no harness here uses it.
+A plugin also has its options and its dependencies, see section 12 for the options. Every part is read, stored and shown, also when no harness here uses it.
 
 The formats differ in the place of the manifest, in what a manifest key replaces, and in the spelling of hook events. `source.ReadPlugin` maps them, with the rules of the import ADR for skills applied to each kind. A plugin of `github/awesome-copilot` that names files under `extensions` gets them from the root of the repository, at the paths that its build gives them.
 
@@ -207,6 +207,8 @@ A plugin agent runs on the run's model. The `model` of its file names a model of
 
 *   `skill_source_plugin_files`: source, plugin, file, blob, size, mode. All files of the plugin, those of its skills included. Blobs are shared with skills, and are deleted when neither refers to them.
 *   `skill_plugin_programs`: source, plugin, component, digest, and who accepted it when.
+*   `skill_plugin_options`: source, plugin, option, value, and who set it when. Never a secret one.
+*   `skill_plugin_servers`: source, plugin, component, the MCP server it was connected as, the digest of its address and headers, and who connected it when.
 
 `skill_bundles` gains `plugins`, a list of source and plugin.
 
@@ -277,7 +279,16 @@ These calls do not pass the tool gateway and have no tool scopes. The program ca
 
 ### 9. Remote MCP servers
 
-The console opens its form for MCP servers with the name and the address of the component. An admin enters credentials there. The tool gateway reads the tools, and an agent gets them by tool grant. The plugin's page compares addresses to say that a server exists. No part of this is automatic, and an address on the local machine is not offered.
+Most plugins that are not only skills are a remote MCP server. The way from the plugin to an agent's tool is:
+
+1.  The plugin's page shows each server with its address, the headers it wants and which of them are secrets.
+2.  **Connect** opens the console's form for MCP servers with the name, the address and the header names filled in. Values that are not secret come from the options and the plugin. Every secret field is empty.
+3.  The admin tests and saves it there. From then on it is a server like any other: the tool gateway holds its credentials sealed, reads its tools, and an agent gets them by tool grant.
+4.  The console records which MCP server the component was connected as, with a digest of the address and the headers.
+
+The page shows each server as connected, not connected, changed or not possible, with the reason: it is a program and runs in the sandbox instead, the address is not `https`, it is private or on the author's own computer, or an option it needs is empty. **Changed** means that an update gave the component another address or other headers. The MCP server stays as the admin saved it, and the page asks to review the difference and connect again. A connection whose MCP server was deleted counts as not connected.
+
+Assigning the plugin gives no tool. The page and the agent's settings say when an agent has the plugin and lacks the grant.
 
 ### 10. API
 
@@ -289,12 +300,24 @@ New routes of skills-service, beside the existing ones:
 | `GET /v1/plugins/{source}/{name}` | A plugin with its components, files and bundles | `skills:read` |
 | `GET /v1/plugins/{source}/{name}/file?path=` | One file | `skills:read` |
 | `PUT /v1/plugins/{source}/{name}/programs` | Accepts programs or takes them back | `skills:write` |
+| `PUT /v1/plugins/{source}/{name}/options` | Sets option values | `skills:write` |
+| `PUT`, `DELETE /v1/plugins/{source}/{name}/servers/{server}` | Records what a remote server was connected as | `skills:write` |
 
 A skill's answer gains its frontmatter, its references and its plugins. A file's answer says whether it is text, an image or binary. Image bytes come in base64 inside JSON, so no address of the console serves a file from a plugin with a type of its own.
 
 ### 11. Console
 
 The pages move from `/skills` to `/catalogs`, and the old addresses redirect. The API paths of the console's server stay. The Model Gateway page "Catalog" becomes "Model catalog".
+
+### 12. Options
+
+An option has a key, a type, a title, and can be required, secret, and limited to choices or a range. Its value belongs to the plugin in the tenant, and stays when the plugin is updated, as long as the option still exists with a type that takes it.
+
+*   **An option that is not secret** is checked against its type and saved. It fills `${user_config.KEY}` in the definition of a server and in the text of skills, commands and agents, and is `CLAUDE_PLUGIN_OPTION_<KEY>` for hooks and local servers. A shell-form hook is not filled in, as in Claude Code. Without a value, the default counts.
+*   **A secret option** is never saved with the plugin. Its place is the credential of an MCP server: the form for the server shows a secret field with the option's title. A local server, a hook or a text that needs one stays off, because an agent can read what reaches its sandbox.
+*   **A part that needs an option without a value and without a default** stays off, and says which one.
+
+The values a program uses are part of its digest, so changing one asks for acceptance again.
 
 ---
 
@@ -306,6 +329,8 @@ The pages move from `/skills` to `/catalogs`, and the old addresses redirect. Th
 *   An unaccepted hook or server is in the run record as not accepted and is in no file of the run.
 *   The hook binary runs nothing without a sandbox, passes a denial on, and drops other fields.
 *   With the pinned Claude Code under Landlock, a hook of the workspace does not run and a managed one does.
+*   A secret option is refused by the options route, and its key with a value is in no table, answer, event or file of a run.
+*   A changed address of a connected server shows as changed, and the MCP server keeps its address.
 *   A user of another tenant, and a bundle that does not hold the plugin, get no plugin file.
 
 ---
