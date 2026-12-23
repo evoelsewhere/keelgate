@@ -108,6 +108,7 @@ export const APP_ROUTES = {
   },
   environments: '/environments',
   sandboxImages: '/environments/images',
+  teamServices: '/environments/services',
   triggers: '/triggers',
   /** The Triggers page listing only the triggers on one source, by its name. */
   triggersOnSource: (name: string) =>

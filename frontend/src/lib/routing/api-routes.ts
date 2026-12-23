@@ -437,6 +437,25 @@ export const ApiRoute = {
       `${API_BASE}/agents/environments/${id}`,
   },
 
+  sandboxServices: {
+    list: (): `${typeof API_BASE}/agents/sandbox-services` => `${API_BASE}/agents/sandbox-services`,
+    check: (): `${typeof API_BASE}/agents/sandbox-service-check` =>
+      `${API_BASE}/agents/sandbox-service-check`,
+    detail: (name: string): `${typeof API_BASE}/agents/sandbox-services/${string}` =>
+      `${API_BASE}/agents/sandbox-services/${encodeURIComponent(name)}`,
+    recheck: (name: string): `${typeof API_BASE}/agents/sandbox-services/${string}/check` =>
+      `${API_BASE}/agents/sandbox-services/${encodeURIComponent(name)}/check`,
+  },
+
+  environmentSuggestions: {
+    suggest: (): `${typeof API_BASE}/agents/environment-suggestions` =>
+      `${API_BASE}/agents/environment-suggestions`,
+    repositories: (
+      connection: string,
+    ): `${typeof API_BASE}/agents/environment-suggestions?${string}` =>
+      `${API_BASE}/agents/environment-suggestions?${new URLSearchParams({ connection })}`,
+  },
+
   sandboxImages: {
     list: (): `${typeof API_BASE}/agents/sandbox-images` => `${API_BASE}/agents/sandbox-images`,
     check: (): `${typeof API_BASE}/agents/sandbox-image-check` =>
@@ -853,6 +872,12 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['agentTypes']['graders']>
   | ReturnType<(typeof ApiRoute)['agentTypes']['grader']>
   | ReturnType<(typeof ApiRoute)['agentTypes']['graderModels']>
+  | ReturnType<(typeof ApiRoute)['sandboxServices']['list']>
+  | ReturnType<(typeof ApiRoute)['sandboxServices']['check']>
+  | ReturnType<(typeof ApiRoute)['sandboxServices']['detail']>
+  | ReturnType<(typeof ApiRoute)['sandboxServices']['recheck']>
+  | ReturnType<(typeof ApiRoute)['environmentSuggestions']['suggest']>
+  | ReturnType<(typeof ApiRoute)['environmentSuggestions']['repositories']>
   | ReturnType<(typeof ApiRoute)['sandboxImages']['list']>
   | ReturnType<(typeof ApiRoute)['sandboxImages']['check']>
   | ReturnType<(typeof ApiRoute)['sandboxImages']['detail']>

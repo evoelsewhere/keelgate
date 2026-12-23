@@ -1,0 +1,116 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { renderWithProviders, server } from '@keelgate/test-utils';
+
+const refresh = vi.fn();
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh }),
+}));
+
+import { ServicesPage } from './services-page';
+import { SERVICE_LIST } from './services-mock-data';
+
+const WRITE = ['platform:sandbox-images:write'];
+const show = (props: Partial<Parameters<typeof ServicesPage>[0]> = {}, scopes = WRITE) =>
+  renderWithProviders(
+    <ServicesPage services={SERVICE_LIST} apiAuthoring error={null} {...props} />,
+    {
+      scopes,
+    },
+  );
+
+async function act(name: string, item: string) {
+  await userEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
+describe('ServicesPage', () => {
+  // A test that ends with a dialog open leaves the lock it put on the page.
+  beforeEach(() => document.body.removeAttribute('style'));
+
+  it('offers no change without the scope', () => {
+    show({}, []);
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add service/ })).toBeDisabled();
+  });
+
+  it('checks the image, says where the service must listen and adds it', async () => {
+    let added: Record<string, unknown> | undefined;
+    server.use(
+      http.post('/api/agents/sandbox-service-check', () =>
+        HttpResponse.json({ image: 'r.example/q:1', digest: `sha256:${'f'.repeat(64)}` }),
+      ),
+      http.post('/api/agents/sandbox-services', async ({ request }) => {
+        added = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ name: 'queue' }, { status: 201 });
+      }),
+    );
+    show({ services: [] });
+    await userEvent.click(screen.getByRole('button', { name: /Add service/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(/must listen on 127\.0\.0\.1 only/)).toBeInTheDocument();
+
+    await userEvent.type(dialog.getByLabelText('Name'), 'queue');
+    await userEvent.type(dialog.getByLabelText('Image reference'), 'r.example/q:1');
+    await userEvent.click(dialog.getByRole('button', { name: 'Check' }));
+    await dialog.findByText(/The image can be read/);
+
+    await userEvent.type(dialog.getByLabelText('Description'), 'A queue.');
+    await userEvent.type(dialog.getByLabelText('How an agent uses it'), 'Use $QUEUE_URL.');
+    await userEvent.type(dialog.getByLabelText('Port'), '5672');
+    await userEvent.type(
+      dialog.getByLabelText('Variables given to the sandbox'),
+      'QUEUE_URL=amqp://localhost:5672/?a=b',
+    );
+    await userEvent.click(dialog.getByRole('button', { name: 'Add service' }));
+
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(added).toMatchObject({
+      name: 'queue',
+      port: 5672,
+      user: '1000:1000',
+      tmpfs: ['/tmp'],
+      variables: { QUEUE_URL: 'amqp://localhost:5672/?a=b' },
+    });
+    expect(added).not.toHaveProperty('password');
+    // Typing into ten fields takes longer than the default on a busy machine.
+  }, 30_000);
+
+  it('changes a service on the version it read and keeps the saved sign-in', async () => {
+    let changed: Record<string, unknown> | undefined;
+    server.use(
+      http.patch('/api/agents/sandbox-services/billing-stub', async ({ request }) => {
+        changed = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(
+          { code: 'validation', message: 'give the user as uid:gid', details: { field: 'user' } },
+          { status: 422 },
+        );
+      }),
+    );
+    show();
+    await act('billing-stub', 'Edit');
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Give the user as uid:gid')).toBeInTheDocument();
+    expect(changed).toMatchObject({ version: 3, port: 8099, also_ports: [8100] });
+    expect(changed).not.toHaveProperty('password');
+    expect(changed).not.toHaveProperty('username');
+  });
+
+  it('names the environments that keep a service from being deleted', async () => {
+    server.use(
+      http.delete('/api/agents/sandbox-services/billing-stub', () =>
+        HttpResponse.json(
+          { code: 'service_in_use', message: 'in use', details: { environments: ['Payments'] } },
+          { status: 409 },
+        ),
+      ),
+    );
+    show();
+    await act('billing-stub', 'Delete');
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete service' }));
+    expect(await screen.findByText(/Take it out of them first/)).toBeInTheDocument();
+  });
+});
