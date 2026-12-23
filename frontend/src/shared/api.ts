@@ -47,6 +47,12 @@ export type ModelCapability =
   | 'audio' // TTS / live audio (no standard endpoint yet)
   | 'decision'; // POST /v1/systemone
 
+/**
+ * How much a model thinks, lowest first.
+ * Mirrors Go: effort.Level
+ */
+export type ReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
 /** Effective per-million-token prices for a virtual model. */
 export interface ModelObjectPricing {
   /** Effective per-1M token input cost (0 for free-tier; absent only when non_token_only). */
@@ -90,6 +96,8 @@ export interface ModelObject {
   capabilities?: ModelCapability[];
   /** Effective pricing derived from the lowest-cost enabled route. Absent when no pricing data exists. */
   pricing?: ModelObjectPricing;
+  /** The efforts the model takes, lowest first. Absent for a model that takes none. */
+  reasoning_efforts?: ReasoningEffort[];
 }
 
 /** Top-level response from GET /v1/models. */
@@ -413,6 +421,8 @@ export interface AgentType {
   updated_at: string;
   /** Optional model identifier, e.g. "anthropic/claude-sonnet-4-6". */
   model_id?: string;
+  /** Absent is the model's default. */
+  reasoning_effort?: ReasoningEffort;
   /** Budget on the agent's policy grant. Present on detail reads when configured. */
   budget?: AgentBudget;
   /** Attached environments. None means the agent runs on the keelgate base image. */
@@ -598,6 +608,8 @@ export interface Run {
   trace_id?: string | null;
   /** sha256 hex digest of the agent's effective config when the run started; null before its first start attempt. */
   agent_config?: string | null;
+  /** The effort the run started with. Absent is the model's default. */
+  reasoning_effort?: ReasoningEffort;
   /** The bundles and skills the run started with. Absent before the run's session is created. */
   skills?: RunSkills;
   /**
@@ -934,6 +946,8 @@ export interface CreateAgentTypeRequest {
   /** Loop-guard thresholds; an absent field takes the platform default. */
   guardrails?: AgentTypeGuardrails;
   model_id?: string;
+  /** Absent or empty is the model's default. */
+  reasoning_effort?: ReasoningEffort | '';
   /** Budget applied to the agent's policy grant. */
   budget?: AgentBudget;
   /** Environments to attach. One is the default. Omit for none (the keelgate base image). */
@@ -1026,6 +1040,8 @@ export interface UpdateAgentTypeRequest {
   /** Loop-guard thresholds; an absent field takes the platform default. */
   guardrails?: AgentTypeGuardrails;
   model_id?: string;
+  /** Absent keeps the stored effort; empty returns to the model's default. */
+  reasoning_effort?: ReasoningEffort | '';
   grant_scopes?: string[];
   /** Budget update: omit = unchanged; both limits zero = remove. */
   budget?: AgentBudget;
