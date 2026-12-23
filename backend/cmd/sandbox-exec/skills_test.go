@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -370,5 +371,20 @@ func TestAnnounce_RepositoryContent(t *testing.T) {
 	t.Setenv(repositoryContentEnv, "off")
 	if got := newSkillAnnouncer(workspace).announce(0); got != "" {
 		t.Errorf("announce when off = %q", got)
+	}
+}
+
+// The announcement runs after every command, so a repository of many folders
+// must not cost a second each time.
+func BenchmarkAnnounce_ManyFolders(b *testing.B) {
+	base := b.TempDir()
+	for i := range maxRepositoryDirs {
+		if err := os.MkdirAll(filepath.Join(base, "repo", strconv.Itoa(i/50), strconv.Itoa(i)), 0o755); err != nil {
+			b.Fatal(err)
+		}
+	}
+	a := &skillAnnouncer{dir: base, announced: map[string]bool{}}
+	for b.Loop() {
+		a.announce(0)
 	}
 }

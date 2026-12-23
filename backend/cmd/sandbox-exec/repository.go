@@ -126,6 +126,10 @@ type scan struct {
 	repo, real string
 	seen       map[string]bool
 	parts      []repositoryPart
+	// walked counts the folders looked at, and unused says that one holds a
+	// program or settings.
+	walked int
+	unused bool
 }
 
 // inside reports a path whose target is in the repository, and its file info.
@@ -179,26 +183,65 @@ func (s *scan) files(kind partKind, dir string, suffixes []string, below bool) {
 	}
 }
 
-// folder takes what one package folder holds.
-func (s *scan) folder(dir string) (unused bool) {
+// folder takes what one package folder holds. names are its entries: this runs
+// after every command, so only what is there is looked into.
+func (s *scan) folder(dir string, names map[string]bool) {
+	has := func(rel string) bool {
+		first, _, _ := strings.Cut(rel, "/")
+		return names[first]
+	}
 	for _, skills := range skillFolders {
+		if !has(skills) {
+			continue
+		}
 		base := filepath.Join(dir, filepath.FromSlash(skills))
 		for _, e := range s.entries(base) {
 			s.add(kindSkill, filepath.Join(base, e.Name(), "SKILL.md"))
 		}
 	}
 	for _, f := range toolFolders {
-		s.files(f.kind, filepath.Join(dir, filepath.FromSlash(f.dir)), f.suffixes, true)
-	}
-	for _, name := range instructionFiles {
-		s.add(kindInstruction, filepath.Join(dir, filepath.FromSlash(name)))
-	}
-	for _, name := range unusedPaths {
-		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(name))); err == nil {
-			unused = true
+		if has(f.dir) {
+			s.files(f.kind, filepath.Join(dir, filepath.FromSlash(f.dir)), f.suffixes, true)
 		}
 	}
-	return unused
+	for _, name := range instructionFiles {
+		if has(name) {
+			s.add(kindInstruction, filepath.Join(dir, filepath.FromSlash(name)))
+		}
+	}
+	for _, name := range unusedPaths {
+		if !has(name) {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(name))); err == nil {
+			s.unused = true
+		}
+	}
+}
+
+// walk takes what the folder at dir and its packages hold. It never follows a
+// link, and a tool's own folder is read from the package that holds it.
+func (s *scan) walk(dir string, depth int) {
+	if s.walked++; s.walked > maxRepositoryDirs {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	names := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		names[e.Name()] = true
+	}
+	s.folder(dir, names)
+	if depth >= maxPackageDepth {
+		return
+	}
+	for _, e := range entries {
+		if name := e.Name(); e.IsDir() && !strings.HasPrefix(name, ".") && name != "node_modules" && name != "vendor" {
+			s.walk(filepath.Join(dir, name), depth+1)
+		}
+	}
 }
 
 func repositoryParts(repo string) []repositoryPart {
@@ -207,36 +250,14 @@ func repositoryParts(repo string) []repositoryPart {
 		return nil
 	}
 	s := &scan{repo: filepath.Base(repo), real: real, seen: map[string]bool{}}
-	walked, unused := 0, false
-	// The walk itself never follows a link.
-	_ = filepath.WalkDir(repo, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.IsDir() {
-			return nil
-		}
-		if path != repo {
-			name := d.Name()
-			// A tool's own folder is read from the package that holds it.
-			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" {
-				return filepath.SkipDir
-			}
-		}
-		if walked++; walked > maxRepositoryDirs {
-			return filepath.SkipAll
-		}
-		unused = s.folder(path) || unused
-		rel, err := filepath.Rel(repo, path)
-		if err == nil && rel != "." && strings.Count(rel, string(filepath.Separator))+1 >= maxPackageDepth {
-			return filepath.SkipDir
-		}
-		return nil
-	})
+	s.walk(repo, 0)
 	slices.SortStableFunc(s.parts, func(a, b repositoryPart) int {
 		if a.kind != b.kind {
 			return int(a.kind - b.kind)
 		}
 		return strings.Compare(a.path, b.path)
 	})
-	if unused {
+	if s.unused {
 		s.parts = append(s.parts, repositoryPart{repo: s.repo, kind: kindUnused, path: repo})
 	}
 	return s.parts
