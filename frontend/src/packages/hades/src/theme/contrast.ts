@@ -4,7 +4,7 @@
  */
 
 /** Linear-light sRGB channels, each in [0, 1]. */
-interface LinearRgb {
+export interface LinearRgb {
   readonly r: number;
   readonly g: number;
   readonly b: number;
@@ -34,6 +34,27 @@ function channel(token: string, percentBase: number): number | null {
   return m[2] === '%' ? (n / 100) * percentBase : n;
 }
 
+/** Linear-light sRGB of an OKLCH colour. A channel outside [0, 1] says that sRGB cannot show it. */
+export function oklchToLinear(L: number, C: number, H: number): LinearRgb {
+  const hue = (H * Math.PI) / 180;
+  const a = C * Math.cos(hue);
+  const b = C * Math.sin(hue);
+  const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
+  const mm = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
+  const s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+  return {
+    r: 4.0767416621 * l - 3.3077115913 * mm + 0.2309699292 * s,
+    g: -1.2684380046 * l + 2.6097574011 * mm - 0.3413193965 * s,
+    b: -0.0041960863 * l - 0.7034186147 * mm + 1.707614701 * s,
+  };
+}
+
+const clipped = ({ r, g, b }: LinearRgb): LinearRgb => ({
+  r: clamp01(r),
+  g: clamp01(g),
+  b: clamp01(b),
+});
+
 function parseOklch(value: string): LinearRgb | null {
   // Split into tokens. A single regex of `\S+\s+\S+` groups backtracks quadratically.
   const v = value.trim();
@@ -52,23 +73,11 @@ function parseOklch(value: string): LinearRgb | null {
   const c0 = channel(parts[1]!, 0.4);
   const H = channel(parts[2]!, 360);
   if (l0 === null || c0 === null || H === null) return null;
-  const L = clamp01(l0);
-  const C = Math.max(0, c0);
-  const hue = (H * Math.PI) / 180;
-  const a = C * Math.cos(hue);
-  const b = C * Math.sin(hue);
-  const l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3);
-  const mm = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3);
-  const s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
-  return {
-    r: clamp01(4.0767416621 * l - 3.3077115913 * mm + 0.2309699292 * s),
-    g: clamp01(-1.2684380046 * l + 2.6097574011 * mm - 0.3413193965 * s),
-    b: clamp01(-0.0041960863 * l - 0.7034186147 * mm + 1.707614701 * s),
-  };
+  return clipped(oklchToLinear(clamp01(l0), Math.max(0, c0), H));
 }
 
 /** The colour as linear-light sRGB, or null when the value is neither a hex nor an `oklch()` colour. */
-function parseColor(value: string): LinearRgb | null {
+export function parseColor(value: string): LinearRgb | null {
   return parseHex(value) ?? parseOklch(value);
 }
 

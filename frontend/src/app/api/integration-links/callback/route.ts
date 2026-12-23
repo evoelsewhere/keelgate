@@ -11,21 +11,10 @@ import 'server-only';
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { ApiError } from '@keelgate/server/api-error';
+import { publicOrigin } from '@keelgate/server/public-origin';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { APP_ROUTES, PROFILE_LINK, isSafeRedirectPath } from '@keelgate/lib/routing';
 import { completeIntegrationLink } from '../../../(dashboard)/profile/_services/integration-links-server';
-
-/**
- * The console's public origin: the configured public URL, else the request's
- * Host with the request's own scheme. In the container `request.url` holds the
- * bind address, and a forwarded-host header is the client's to forge.
- */
-function publicOrigin(request: NextRequest): string {
-  const configured = process.env.KEELGATE_APP_URL;
-  if (configured && URL.canParse(configured)) return new URL(configured).origin;
-  const host = request.headers.get('host');
-  return host ? `${request.nextUrl.protocol}//${host}` : request.nextUrl.origin;
-}
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const params = request.nextUrl.searchParams;

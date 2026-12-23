@@ -440,13 +440,16 @@ func writeRoute(ctx context.Context, tx pgx.Tx, t *Trigger) error {
 	}
 	rt := t.Routing
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO trigger_routes (trigger_id, tenant_id, model, confidence, fallback_agent_type_id, join_runs, join_key)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO trigger_routes (trigger_id, tenant_id, model, confidence, fallback_agent_type_id, join_runs, join_key,
+			router_kind, multiple_agents)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (trigger_id) DO UPDATE
 		SET model = EXCLUDED.model, confidence = EXCLUDED.confidence,
 		    fallback_agent_type_id = EXCLUDED.fallback_agent_type_id,
-		    join_runs = EXCLUDED.join_runs, join_key = EXCLUDED.join_key
-	`, t.ID, t.TenantID, rt.Model, rt.Confidence, rt.FallbackAgentTypeID, rt.joins(), storage.NullIfZero(rt.JoinKey)); err != nil {
+		    join_runs = EXCLUDED.join_runs, join_key = EXCLUDED.join_key,
+		    router_kind = EXCLUDED.router_kind, multiple_agents = EXCLUDED.multiple_agents
+	`, t.ID, t.TenantID, rt.Model, rt.Confidence, rt.FallbackAgentTypeID, rt.joins(), storage.NullIfZero(rt.JoinKey),
+		rt.routerKind(), rt.Multiple); err != nil {
 		return fmt.Errorf("write trigger route: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM trigger_route_candidates WHERE trigger_id = $1`, t.ID); err != nil {
@@ -479,7 +482,7 @@ func (r *postgresRepository) attachRoutes(ctx context.Context, ts []*Trigger) er
 	}
 	rows, err := r.pool.Query(ctx, `
 		SELECT rt.trigger_id, rt.model, rt.confidence, rt.fallback_agent_type_id, rt.join_runs, rt.join_key,
-		       c.agent_type_id, c.agent_slug
+		       rt.router_kind, rt.multiple_agents, c.agent_type_id, c.agent_slug
 		FROM   trigger_routes rt
 		JOIN   trigger_route_candidates c ON c.trigger_id = rt.trigger_id
 		WHERE  rt.trigger_id = ANY($1)
@@ -492,14 +495,15 @@ func (r *postgresRepository) attachRoutes(ctx context.Context, ts []*Trigger) er
 	for rows.Next() {
 		var triggerID, model, confidence, agentTypeID, slug string
 		var fallback, joinKey *string
-		var joinRuns bool
-		if err := rows.Scan(&triggerID, &model, &confidence, &fallback, &joinRuns, &joinKey, &agentTypeID, &slug); err != nil {
+		var router string
+		var joinRuns, multiple bool
+		if err := rows.Scan(&triggerID, &model, &confidence, &fallback, &joinRuns, &joinKey, &router, &multiple, &agentTypeID, &slug); err != nil {
 			return fmt.Errorf("scan trigger route: %w", err)
 		}
 		t := byID[triggerID]
 		if t.Routing == nil {
 			t.Routing = &RoutingConfig{
-				Model: model, Confidence: confidence, FallbackAgentTypeID: fallback,
+				Model: model, Router: router, Multiple: multiple, Confidence: confidence, FallbackAgentTypeID: fallback,
 				JoinRuns: &joinRuns, JoinKey: deref(joinKey), candidateSlugs: map[string]string{},
 			}
 		}
@@ -1058,11 +1062,11 @@ func reachDeliveriesQuery(tenantID string, filter DeliveryFilter, limit int) (st
 // outcome of its own.
 const reachedSQL = `
 	WITH reached AS (
-		SELECT trigger_id, received_at, status, created_at AS run_at
+		SELECT trigger_id, received_at, status, created_at AS run_at, delivery_id
 		FROM   trigger_delivery_runs
 		WHERE  tenant_id = $1 AND received_at >= $2 AND received_at <= $3
 		UNION ALL
-		SELECT trigger_id, received_at, status, NULL
+		SELECT trigger_id, received_at, status, NULL, id
 		FROM   trigger_deliveries
 		WHERE  tenant_id = $1 AND trigger_id IS NOT NULL AND status IN ` + recordedStatusesSQL + `
 		  AND  received_at >= $2 AND received_at <= $3
@@ -1100,7 +1104,13 @@ func (r *postgresRepository) windowedTriggerStats(ctx context.Context, tenantID 
 	firstBucket := w.firstBucket(now)
 	rows, err := r.pool.Query(ctx, reachedSQL+`
 		SELECT trigger_id, status, date_bin($4::interval, received_at, TIMESTAMPTZ '2000-01-01 00:00:00+00'), count(*)
-		FROM   reached
+		FROM (
+			-- One delivery counts once for a trigger, however many runs it started.
+			SELECT DISTINCT ON (trigger_id, delivery_id) trigger_id, status, received_at
+			FROM   reached
+			ORDER  BY trigger_id, delivery_id,
+			          CASE status WHEN 'dispatched' THEN 0 WHEN 'joined' THEN 1 WHEN 'failed' THEN 2 WHEN 'denied' THEN 3 ELSE 4 END
+		) per_delivery
 		GROUP  BY 1, 2, 3`, tenantID, now.Add(-w.Span), now, w.BucketWidth)
 	if err != nil {
 		return tenant, fmt.Errorf("trigger stats: %w", err)
@@ -1240,7 +1250,7 @@ func (r *postgresRepository) ListDeliveryRunsForDeliveries(ctx context.Context, 
 		SELECT dr.id, dr.tenant_id, dr.delivery_id, dr.trigger_id, dr.trigger_name, dr.run_id, dr.status, dr.error,
 		       dr.created_at, dr.superseded_by,
 		       rd.outcome, rd.key_matched, rd.join_key, rd.model, rd.agent_type_id, rd.probability, rd.threshold,
-		       rd.scores, rd.fallback_reason, rd.error
+		       rd.scores, rd.fallback_reason, rd.error, rd.router_kind, rd.preset, rd.candidates
 		FROM   trigger_delivery_runs dr
 		LEFT   JOIN trigger_routing_decisions rd ON rd.delivery_id = dr.delivery_id AND rd.trigger_id = dr.trigger_id
 		WHERE  dr.tenant_id = $1 AND dr.delivery_id = ANY($2)
@@ -1255,13 +1265,14 @@ func (r *postgresRepository) ListDeliveryRunsForDeliveries(ctx context.Context, 
 		var dr DeliveryRun
 		var triggerName, outcome *string
 		var keyMatched *bool
-		var scores []byte
+		var scores, candidates []byte
+		var router, preset *string
 		var rd RoutingDecision
 		if err := rows.Scan(
 			&dr.ID, &dr.TenantID, &dr.DeliveryID, &dr.TriggerID, &triggerName,
 			&dr.RunID, &dr.Status, &dr.Error, &dr.CreatedAt, &dr.SupersededBy,
 			&outcome, &keyMatched, &rd.JoinKey, &rd.Model, &rd.AgentTypeID, &rd.Probability, &rd.Threshold,
-			&scores, &rd.FallbackReason, &rd.Error,
+			&scores, &rd.FallbackReason, &rd.Error, &router, &preset, &candidates,
 		); err != nil {
 			return nil, fmt.Errorf("scan delivery run: %w", err)
 		}
@@ -1270,6 +1281,10 @@ func (r *postgresRepository) ListDeliveryRunsForDeliveries(ctx context.Context, 
 			rd.Outcome, rd.KeyMatched = *outcome, deref(keyMatched)
 			if err := json.Unmarshal(scores, &rd.Scores); err != nil {
 				return nil, fmt.Errorf("unmarshal routing scores: %w", err)
+			}
+			rd.Router, rd.Preset = deref(router), deref(preset)
+			if err := json.Unmarshal(candidates, &rd.Candidates); err != nil {
+				return nil, fmt.Errorf("unmarshal routing candidates: %w", err)
 			}
 			dr.Routing = &rd
 		}
@@ -1613,11 +1628,11 @@ func (r *postgresRepository) EnqueueWithinCeiling(ctx context.Context, p *Pendin
 			return fmt.Errorf("lock trigger for admission: %w", err)
 		}
 
-		var occupied int
-		if err := tx.QueryRow(ctx, occupancySQL, p.TriggerID, StaleClaimWindow.Seconds()).Scan(&occupied); err != nil {
+		var occupied, width int
+		if err := tx.QueryRow(ctx, occupancySQL, p.TriggerID, StaleClaimWindow.Seconds()).Scan(&occupied, &width); err != nil {
 			return fmt.Errorf("count occupancy: %w", err)
 		}
-		if occupied >= maxParallel {
+		if occupied+width > maxParallel {
 			// Refused, not failed: commit the (empty) transaction and report it.
 			return nil
 		}
@@ -1692,16 +1707,19 @@ func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]Pen
 		          AND  dr.created_at > now() - interval '1 hour'
 		          AND  (ru.id IS NULL OR ru.state NOT IN `+settledRunStatesSQL+`)
 		        UNION ALL
-		        SELECT trigger_id
-		        FROM   trigger_pending_deliveries
-		        WHERE  claimed_at IS NOT NULL
-		          AND  claimed_at > now() - make_interval(secs => $2)
+		        SELECT pd.trigger_id
+		        FROM   trigger_pending_deliveries pd
+		        CROSS  JOIN generate_series(1, COALESCE(
+		                   (SELECT `+widthSQL+` FROM trigger_routes rt WHERE rt.trigger_id = pd.trigger_id), 1)) AS slot
+		        WHERE  pd.claimed_at IS NOT NULL
+		          AND  pd.claimed_at > now() - make_interval(secs => $2)
 		    ) x GROUP BY trigger_id
 		),
 		ranked AS (
 		    SELECT p.id, p.enqueued_at,
 		           row_number() OVER (PARTITION BY p.trigger_id ORDER BY p.enqueued_at) AS position,
 		           COALESCE(f.n, 0) AS in_flight,
+		           COALESCE((SELECT `+widthSQL+` FROM trigger_routes rt WHERE rt.trigger_id = p.trigger_id), 1) AS width,
 		           t.max_parallel
 		    FROM   trigger_pending_deliveries p
 		    JOIN   triggers t ON t.id = p.trigger_id
@@ -1714,7 +1732,7 @@ func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]Pen
 		    SELECT p.id
 		    FROM   trigger_pending_deliveries p
 		    JOIN   ranked k ON k.id = p.id
-		    WHERE  k.in_flight + k.position <= k.max_parallel
+		    WHERE  k.in_flight + k.position * k.width <= k.max_parallel
 		    ORDER  BY k.enqueued_at
 		    LIMIT  $1
 		    FOR UPDATE OF p SKIP LOCKED
@@ -1800,8 +1818,16 @@ func (r *postgresRepository) InFlightCount(ctx context.Context, triggerID string
 	return n, nil
 }
 
-// inFlightSQL counts the work a trigger currently has running. $1 is the trigger
-// id, $2 the stale-claim window in seconds.
+// widthSQL is the runs one fire of a trigger_routes row can start: maxChosenAgents
+// for a trigger that may start several agents.
+const widthSQL = `CASE WHEN multiple_agents THEN 3 ELSE 1 END`
+
+// fireWidthSQL is widthSQL for the trigger in $1.
+const fireWidthSQL = `COALESCE((SELECT ` + widthSQL + ` FROM trigger_routes WHERE trigger_id = $1), 1)`
+
+// inFlightSQL counts the work a trigger currently has running. A claimed fire
+// holds as many slots as it can start runs. $1 is the trigger id, $2 the
+// stale-claim window in seconds.
 const inFlightSQL = `
 	SELECT
 	    (SELECT count(*)
@@ -1811,7 +1837,7 @@ const inFlightSQL = `
 	       AND  dr.status = 'dispatched'
 	       AND  dr.created_at > now() - interval '1 hour'
 	       AND  (ru.id IS NULL OR ru.state NOT IN ` + settledRunStatesSQL + `))
-	  + (SELECT count(*)
+	  + (SELECT count(*) * ` + fireWidthSQL + `
 	     FROM   trigger_pending_deliveries
 	     WHERE  trigger_id = $1
 	       AND  claimed_at IS NOT NULL
@@ -1821,12 +1847,13 @@ const inFlightSQL = `
 // occupancySQL is what "refuse" measures against the ceiling: work in flight
 // plus fires still waiting. Waiting fires count because in-flight alone only
 // sees what a worker has already picked up, and the worker polls on an interval,
-// so two fires a moment apart would both read an empty count. Same parameters as
-// inFlightSQL.
+// so two fires a moment apart would both read an empty count. The second column
+// is the slots one more fire needs. Same parameters as inFlightSQL.
 const occupancySQL = inFlightSQL + `
-	  + (SELECT count(*)
+	  + (SELECT count(*) * ` + fireWidthSQL + `
 	     FROM   trigger_pending_deliveries
-	     WHERE  trigger_id = $1 AND claimed_at IS NULL)
+	     WHERE  trigger_id = $1 AND claimed_at IS NULL),
+	    ` + fireWidthSQL + `
 `
 
 // SupersedeAndEnqueue replaces a replace-overflow trigger's waiting backlog
@@ -2317,10 +2344,87 @@ func (r *postgresRepository) LatestJoinKeyRun(ctx context.Context, tenantID, tri
 	return runID, deref(agentTypeID), true, nil
 }
 
-func (r *postgresRepository) InsertRoutingDecision(ctx context.Context, d *RoutingDecision) error {
+func (r *postgresRepository) InsertRoutingDecision(ctx context.Context, d *RoutingDecision) (bool, error) {
 	scores, err := json.Marshal(d.Scores)
 	if err != nil {
-		return fmt.Errorf("marshal routing scores: %w", err)
+		return false, fmt.Errorf("marshal routing scores: %w", err)
+	}
+	var startFields []byte
+	if len(d.StartFields) > 0 {
+		if startFields, err = json.Marshal(d.StartFields); err != nil {
+			return false, fmt.Errorf("marshal start fields: %w", err)
+		}
+	}
+	candidates, err := marshalPicks(d.Candidates)
+	if err != nil {
+		return false, err
+	}
+	tag, err := r.pool.Exec(ctx, `
+		INSERT INTO trigger_routing_decisions
+			(delivery_id, trigger_id, tenant_id, question_version, model, outcome, join_key, key_matched,
+			 agent_type_id, run_id, threshold, probability, confidence, scores, fallback_reason, error, start_fields,
+			 router_kind, preset, candidates)
+		VALUES
+			($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+		ON CONFLICT (delivery_id, trigger_id) DO NOTHING
+	`, d.DeliveryID, d.TriggerID, d.TenantID, d.QuestionVersion, d.Model, d.Outcome, d.JoinKey, d.KeyMatched,
+		d.AgentTypeID, d.RunID, d.Threshold, d.Probability, d.Confidence, scores, d.FallbackReason, d.Error, startFields,
+		cmp.Or(d.Router, RouterDecision), storage.NullIfZero(d.Preset), candidates)
+	if err != nil {
+		return false, fmt.Errorf("insert routing decision: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func marshalPicks(picks []RoutePick) ([]byte, error) {
+	if picks == nil {
+		picks = []RoutePick{}
+	}
+	b, err := json.Marshal(picks)
+	if err != nil {
+		return nil, fmt.Errorf("marshal routing candidates: %w", err)
+	}
+	return b, nil
+}
+
+func (r *postgresRepository) GetRoutingDecision(ctx context.Context, deliveryID, triggerID string) (*RoutingDecision, error) {
+	d := &RoutingDecision{DeliveryID: deliveryID, TriggerID: triggerID}
+	var preset *string
+	var scores, candidates, startFields []byte
+	err := r.pool.QueryRow(ctx, `
+		SELECT tenant_id, question_version, model, outcome, join_key, key_matched, agent_type_id, run_id,
+		       threshold, probability, confidence, scores, fallback_reason, error, start_fields,
+		       router_kind, preset, candidates
+		FROM   trigger_routing_decisions
+		WHERE  delivery_id = $1 AND trigger_id = $2
+	`, deliveryID, triggerID).Scan(&d.TenantID, &d.QuestionVersion, &d.Model, &d.Outcome, &d.JoinKey, &d.KeyMatched,
+		&d.AgentTypeID, &d.RunID, &d.Threshold, &d.Probability, &d.Confidence, &scores, &d.FallbackReason, &d.Error, &startFields,
+		&d.Router, &preset, &candidates)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read routing decision: %w", err)
+	}
+	d.Preset = deref(preset)
+	if err := json.Unmarshal(scores, &d.Scores); err != nil {
+		return nil, fmt.Errorf("unmarshal routing scores: %w", err)
+	}
+	if err := json.Unmarshal(candidates, &d.Candidates); err != nil {
+		return nil, fmt.Errorf("unmarshal routing candidates: %w", err)
+	}
+	if startFields != nil {
+		if err := json.Unmarshal(startFields, &d.StartFields); err != nil {
+			return nil, fmt.Errorf("unmarshal start fields: %w", err)
+		}
+	}
+	return d, nil
+}
+
+func (r *postgresRepository) UpdateRoutingDecision(ctx context.Context, d *RoutingDecision) error {
+	candidates, err := marshalPicks(d.Candidates)
+	if err != nil {
+		return err
 	}
 	var startFields []byte
 	if len(d.StartFields) > 0 {
@@ -2328,17 +2432,12 @@ func (r *postgresRepository) InsertRoutingDecision(ctx context.Context, d *Routi
 			return fmt.Errorf("marshal start fields: %w", err)
 		}
 	}
-	_, err = r.pool.Exec(ctx, `
-		INSERT INTO trigger_routing_decisions
-			(delivery_id, trigger_id, tenant_id, question_version, model, outcome, join_key, key_matched,
-			 agent_type_id, run_id, threshold, probability, confidence, scores, fallback_reason, error, start_fields)
-		VALUES
-			($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-		ON CONFLICT (delivery_id, trigger_id) DO NOTHING
-	`, d.DeliveryID, d.TriggerID, d.TenantID, d.QuestionVersion, d.Model, d.Outcome, d.JoinKey, d.KeyMatched,
-		d.AgentTypeID, d.RunID, d.Threshold, d.Probability, d.Confidence, scores, d.FallbackReason, d.Error, startFields)
-	if err != nil {
-		return fmt.Errorf("insert routing decision: %w", err)
+	if _, err = r.pool.Exec(ctx, `
+		UPDATE trigger_routing_decisions
+		SET    outcome = $3, run_id = $4, fallback_reason = $5, start_fields = $6, candidates = $7
+		WHERE  delivery_id = $1 AND trigger_id = $2
+	`, d.DeliveryID, d.TriggerID, d.Outcome, d.RunID, d.FallbackReason, startFields, candidates); err != nil {
+		return fmt.Errorf("update routing decision: %w", err)
 	}
 	return nil
 }

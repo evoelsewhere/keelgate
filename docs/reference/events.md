@@ -341,6 +341,14 @@ A change of a setting of the install, recorded in the tenant of the person who m
 | `platform.setting.updated.v1` | A setting of the install was changed in the console. |
 | `platform.setting.reset.v1` | A setting of the install went back to its default. |
 
+### Theme files
+
+Category `platform.theme_asset`. The payload has the name, type and size of the file and never the file.
+
+| Type | Recorded when |
+| --- | --- |
+| `platform.theme_asset.uploaded.v1` | A logo, favicon or font was uploaded for the theme in the console. |
+
 ### Declared resources
 
 Category `declarative.resource`.

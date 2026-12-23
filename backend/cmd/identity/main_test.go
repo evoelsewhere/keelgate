@@ -37,6 +37,14 @@ func TestIdentityRoutes_RevokingAnothersTokenNeedsAScope(t *testing.T) {
 	}
 }
 
+// TestIdentityRoutes_ThemeUpload keeps uploads behind the scope that changes the theme.
+func TestIdentityRoutes_ThemeUpload(t *testing.T) {
+	got, ok := mw.ResolveRequiredScope(identityRoutes(), "POST", "/api/v1/identity/platform-settings/theme-assets")
+	if !ok || got != "platform:settings:write" {
+		t.Errorf("resolves to %q (matched %v), want platform:settings:write", got, ok)
+	}
+}
+
 // TestIdentityScopes_DeclaresUsersRead locks the scope that gates the user
 // directory.
 func TestIdentityScopes_DeclaresUsersRead(t *testing.T) {

@@ -11,7 +11,7 @@ import { KindPicker } from './kind-picker';
 import { SuccessPanel } from './success-panel';
 import { SHARED_STEPS } from './shared-steps';
 import { TRIGGER_KINDS } from './kinds';
-import { initialState, routable, stepsFor, toDraft } from './wizard-state';
+import { initialState, stepsFor, toDraft } from './wizard-state';
 import { useRoutingOptions } from './use-routing-options';
 import {
   brandedCopy,
@@ -53,7 +53,7 @@ export function TriggerWizard({
   const [created, setCreated] = useState<Created | null>(null);
   const [createdSource, setCreatedSource] = useState<CreatedSource | null>(null);
 
-  const routing = useRoutingOptions(allowRouting && kind !== null && routable(TRIGGER_KINDS[kind]));
+  const routing = useRoutingOptions(allowRouting && kind !== null);
   // A retry must not reuse a source that was deleted after the failed attempt created it.
   const removal = useMemo<SourceRemoval | undefined>(
     () =>

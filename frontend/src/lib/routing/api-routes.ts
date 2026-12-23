@@ -494,6 +494,9 @@ export const ApiRoute = {
     /** Agent types a routed trigger may name, each marked runnable for the caller. */
     routingCandidates: (): `${typeof API_BASE}/triggers/routing/candidates` =>
       `${API_BASE}/triggers/routing/candidates`,
+    /** What a router would choose for a delivery or a text. Starts nothing. */
+    routingPreview: (): `${typeof API_BASE}/triggers/routing/preview` =>
+      `${API_BASE}/triggers/routing/preview`,
     /** The platform event types an event trigger can listen for. */
     eventTypes: (): `${typeof API_BASE}/triggers/event-types` => `${API_BASE}/triggers/event-types`,
     /** Next fires for a cron expression, resolved by the scheduler itself. */
@@ -766,9 +769,9 @@ export const ApiRoute = {
     /** PUT saves one setting and DELETE goes back to its default. */
     setting: (key: string): `${typeof API_BASE}/platform-settings/${string}` =>
       `${API_BASE}/platform-settings/${encodeURIComponent(key)}`,
-    /** POST checks a theme document without saving it. */
-    themeCheck: (): `${typeof API_BASE}/platform-settings/theme-check` =>
-      `${API_BASE}/platform-settings/theme-check`,
+    /** POST stores a logo, favicon or font for the theme. */
+    themeAssets: (): `${typeof API_BASE}/platform-settings/theme-assets` =>
+      `${API_BASE}/platform-settings/theme-assets`,
   },
 
   /** The signed-in person's linked accounts, and the route an outside sign-in returns to. */

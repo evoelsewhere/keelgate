@@ -57,6 +57,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
       'identity.tenant',
       'identity.integration_link',
       'platform.setting',
+      'platform.theme_asset',
     ],
   },
   { value: 'policy', label: 'Policy', categories: ['policy.grant', 'policy.role'] },
@@ -150,6 +151,7 @@ const ENTITY_NOUN: Record<string, string> = {
   'agents.environment': 'Environment',
   'agents.grader': 'Grader',
   'platform.sandbox_image': 'Sandbox image',
+  'platform.theme_asset': 'Theme file',
   'skills.bundle': 'Bundle',
   'skills.plugin': 'Plugin',
   'skills.source': 'Catalog source',
@@ -296,6 +298,10 @@ export function eventSummary(e: KeelgateEvent): string {
       return `Platform setting changed${settingName(e)}`;
     case 'platform.setting.reset':
       return `Platform setting restored to default${settingName(e)}`;
+    case 'platform.theme_asset.uploaded':
+      return entity.content_type === 'font/woff2'
+        ? 'Font uploaded for the theme'
+        : 'Image uploaded for the theme';
     case 'skills.plugin.updated':
       return pluginChange(entity);
     case 'agents.defaults.updated':
@@ -327,6 +333,7 @@ const RESOURCE_KIND: Record<string, string> = {
   'sandbox-images': 'Sandbox image',
   declared: 'Declared resource',
   'platform-settings': 'Platform setting',
+  'theme-assets': 'Theme file',
   'skill-plugins': 'Plugin',
   'agent-defaults': 'Agent defaults',
 };

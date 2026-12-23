@@ -6,6 +6,7 @@
 
 import { useState } from 'react';
 import {
+  Anchor,
   Button,
   Callout,
   Card,
@@ -26,10 +27,23 @@ import {
   Text,
   ToggleRow,
 } from '@keelgate/hades';
-import type { DataTableColumn } from '@keelgate/hades';
+import type { DataTableColumn, IconName } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import type { TriggerRoutingConfidence } from '@keelgate/shared/api';
-import { needsDescription, noDecisionModels } from './wizard-state';
+import {
+  joinable,
+  needsDescription,
+  noRouterModels,
+  routerModels,
+  routingRowOf,
+  SEVERAL_AGENTS,
+} from './wizard-state';
+import { RouteFlow } from '../route-flow';
+import { TryRouter } from '../try-router';
+import { ACCEPTED_LEVELS } from '../routing-words';
+import { toRoutingRequest } from '../../_types';
+import { APP_ROUTES } from '@keelgate/lib/routing';
+import NextLink from 'next/link';
 import type {
   DecisionModel,
   RoutingAgent,
@@ -40,6 +54,7 @@ import type {
   TriggerWizardAgent,
   UnsureAction,
 } from './types';
+import { NEW_SOURCE } from './types';
 import { AgentAvatar, OptionRow, permissionHintText } from '@keelgate/components';
 
 function agentLabel(agent: TriggerWizardAgent): string {
@@ -52,63 +67,90 @@ const AGENT_SEARCH_THRESHOLD = 6;
 /** Agents shown per page: enough to scan, few enough to never scroll. */
 const AGENT_PAGE_SIZE = 5;
 
-function confidenceOptions(productName: string): {
+function confidenceOptions(mode: RoutingMode): {
   id: TriggerRoutingConfidence;
   title: string;
   description: string;
 }[] {
+  const description = (preset: TriggerRoutingConfidence, probability: number) =>
+    mode === 'chat'
+      ? `Acts on ${preset === 'loose' ? 'any answer' : `${ACCEPTED_LEVELS[preset]} confidence`}.`
+      : `Acts at ${probability}% or more.`;
   return [
-    {
-      id: 'strict',
-      title: 'Strict',
-      description: `Only routes when ${productName} is sure. More deliveries go to the fallback.`,
-    },
-    {
-      id: 'balanced',
-      title: 'Balanced (default)',
-      description: `Routes when ${productName} is fairly sure. Suits most triggers.`,
-    },
-    {
-      id: 'loose',
-      title: 'Loose',
-      description: `Routes on ${productName}’s best guess. Fewer fallbacks, more wrong picks.`,
-    },
+    { id: 'strict', title: 'Strict', description: description('strict', 85) },
+    { id: 'balanced', title: 'Balanced (default)', description: description('balanced', 70) },
+    { id: 'loose', title: 'Loose', description: description('loose', 50) },
   ];
 }
 
+const TARGETS: { mode: RoutingMode; icon: IconName; title: string; description: string }[] = [
+  {
+    mode: 'one',
+    icon: 'bot',
+    title: 'One agent',
+    description: 'Every event starts a run of the agent you pick.',
+  },
+  {
+    mode: 'decision',
+    icon: 'route',
+    title: 'A decision model chooses',
+    description: 'Fast, with a real probability. Needs a decision provider.',
+  },
+  {
+    mode: 'chat',
+    icon: 'sparkles',
+    title: 'A language model chooses',
+    description: 'No extra provider. Costs more and only estimates how sure it is.',
+  },
+];
+
 export function StepTarget(props: StepComponentProps) {
   const { state, patch, context, definition } = props;
-  const { productName } = useBrand();
   const options = context.routing;
   if (options === undefined) return <AgentPicker {...props} />;
   const routing = state.routing;
   const onRouting = (next: Partial<RoutingDraft>) => patch({ routing: { ...routing, ...next } });
+  // A model of one kind is not a model of the other.
+  const choose = (mode: RoutingMode) => {
+    if (mode !== routing.mode) onRouting({ mode, modelId: '' });
+  };
+  const candidates =
+    options.candidates.status === 'ready'
+      ? options.candidates.items.filter((a) => routing.candidateIds.includes(a.id))
+      : [];
+  const picked = context.agents.filter((a) => a.id === state.agentTypeId);
   return (
     <Stack gap="relaxed">
       <RadioGroup
         value={routing.mode}
-        onValueChange={(v) => onRouting({ mode: v as RoutingMode })}
-        aria-label="How deliveries reach an agent"
+        onValueChange={(v) => choose(v as RoutingMode)}
+        aria-label="How events reach an agent"
       >
-        <Grid cols={{ base: 1, sm: 2 }} gap="cozy">
-          <RadioCard
-            value="one"
-            selected={routing.mode === 'one'}
-            onSelect={() => onRouting({ mode: 'one' })}
-            icon="bot"
-            title="Route to one agent"
-            description="Every delivery starts a run of the agent you pick."
-          />
-          <RadioCard
-            value="choose"
-            selected={routing.mode === 'choose'}
-            onSelect={() => onRouting({ mode: 'choose' })}
-            icon="route"
-            title={`Let ${productName} choose`}
-            description={`${productName} picks the agent for each delivery, and whether it starts a run or joins an open one.`}
-          />
+        <Grid cols={{ base: 1, md: 3 }} gap="cozy">
+          {TARGETS.map((t) => (
+            <RadioCard
+              key={t.mode}
+              value={t.mode}
+              selected={routing.mode === t.mode}
+              onSelect={() => choose(t.mode)}
+              icon={t.icon}
+              title={t.title}
+              description={t.description}
+            />
+          ))}
         </Grid>
       </RadioGroup>
+      <Card inset>
+        <CardContent padded compact>
+          <RouteFlow
+            event={definition.title}
+            eventIcon={definition.icon}
+            router={routing.mode === 'one' ? null : { kind: routing.mode, model: routing.modelId }}
+            agents={routing.mode === 'one' ? picked : candidates}
+            multiple={routing.multiple}
+          />
+        </CardContent>
+      </Card>
       {routing.mode === 'one' ? (
         <AgentPicker {...props} />
       ) : (
@@ -116,7 +158,26 @@ export function StepTarget(props: StepComponentProps) {
           routing={routing}
           onRouting={onRouting}
           options={options}
+          joins={joinable(definition)}
+          onMultiple={(multiple) =>
+            patch({
+              routing: { ...routing, multiple },
+              ...(multiple &&
+                state.maxParallel < SEVERAL_AGENTS && { maxParallel: SEVERAL_AGENTS }),
+            })
+          }
           joinKeyExample={definition.coalesceKeyExample?.(state.eventType)}
+        />
+      )}
+      {routing.mode !== 'one' && routing.modelId !== '' && candidates.length > 0 && (
+        <TryRouter
+          kind={definition.apiKind}
+          promptTemplate={state.promptTemplate}
+          routing={toRoutingRequest(routingRowOf(routing, joinable(definition)))}
+          agents={candidates}
+          {...(state.sourceChoice !== '' &&
+            state.sourceChoice !== NEW_SOURCE &&
+            definition.apiKind === 'webhook' && { sourceId: state.sourceChoice })}
         />
       )}
     </Stack>
@@ -302,36 +363,37 @@ function ChooseSettings({
   routing,
   onRouting,
   options,
+  joins,
+  onMultiple,
   joinKeyExample = '{{ repository.full_name }}#{{ issue.number }}',
-}: ChooseProps & { joinKeyExample?: string }) {
+}: ChooseProps & {
+  /** The kind has a subject, so an event can join an open run. */
+  joins: boolean;
+  onMultiple: (multiple: boolean) => void;
+  joinKeyExample?: string;
+}) {
   const { productName } = useBrand();
-  // With no decision model the mode cannot work, so nothing else is offered.
-  if (noDecisionModels(options)) {
-    return (
-      <Callout variant="warning">
-        <Stack gap="tight">
-          <Text size="caption" weight="emphasis">
-            No decision model is enabled for this workspace.
-          </Text>
-          <Text size="caption" color="muted">
-            Let {productName} choose needs one. Ask your platform team to enable a decision model in
-            the model catalog. Until then, route this trigger to one agent.
-          </Text>
-        </Stack>
-      </Callout>
-    );
+  // With no model of this kind the target cannot work, so nothing else is offered.
+  if (noRouterModels(routing.mode, options)) {
+    return <NoRouterModel mode={routing.mode} />;
   }
   const agents = options.candidates.status === 'ready' ? options.candidates.items : [];
   const candidates = agents.filter((a) => routing.candidateIds.includes(a.id));
   return (
     <Stack gap="relaxed">
-      <CandidatePicker routing={routing} onRouting={onRouting} options={options} />
       <ModelPicker routing={routing} onRouting={onRouting} options={options} />
+      <CandidatePicker routing={routing} onRouting={onRouting} options={options} />
+      <ToggleRow
+        label="May start more than one agent"
+        description="One event starts a run of each agent that fits, at most 3. These runs are new: they join no open run."
+        checked={routing.multiple}
+        onChange={onMultiple}
+      />
 
       <Stack gap="snug">
         <SectionLabel>Confidence</SectionLabel>
         <Text size="caption" color="subtle">
-          How sure {productName} must be before it routes a delivery.
+          How sure the model must be before an event is routed.
         </Text>
         <RadioGroup
           value={routing.confidence}
@@ -339,7 +401,7 @@ function ChooseSettings({
           aria-label="Confidence"
         >
           <Grid cols={{ base: 1, sm: 2, md: 3 }} gap="cozy">
-            {confidenceOptions(productName).map((o) => (
+            {confidenceOptions(routing.mode).map((o) => (
               <RadioCard
                 key={o.id}
                 value={o.id}
@@ -415,33 +477,35 @@ function ChooseSettings({
         )}
       </Stack>
 
-      <Stack gap="cozy">
-        <ToggleRow
-          label="Join open runs"
-          description={`${productName} may send a delivery to an open run of a candidate agent started by a trigger. Runs people started are never joined.`}
-          checked={routing.joinOpenRuns}
-          onChange={(next) => onRouting({ joinOpenRuns: next })}
-        />
-        {routing.joinOpenRuns && (
-          <Card inset>
-            <CardContent padded compact>
-              <FormField
-                label="Join key"
-                id="routing-join-key"
-                hint={`Optional. Template, same syntax as the prompt. A delivery whose key matches an open run of this trigger joins it without asking ${productName}.`}
-              >
-                <Input
+      {joins && !routing.multiple && (
+        <Stack gap="cozy">
+          <ToggleRow
+            label="Join open runs"
+            description={`${productName} may send a delivery to an open run of a candidate agent started by a trigger. Runs people started are never joined.`}
+            checked={routing.joinOpenRuns}
+            onChange={(next) => onRouting({ joinOpenRuns: next })}
+          />
+          {routing.joinOpenRuns && (
+            <Card inset>
+              <CardContent padded compact>
+                <FormField
+                  label="Join key"
                   id="routing-join-key"
-                  mono
-                  value={routing.joinKey}
-                  onChange={(e) => onRouting({ joinKey: e.target.value })}
-                  placeholder={joinKeyExample}
-                />
-              </FormField>
-            </CardContent>
-          </Card>
-        )}
-      </Stack>
+                  hint={`Optional. Template, same syntax as the prompt. A delivery whose key matches an open run of this trigger joins it without asking ${productName}.`}
+                >
+                  <Input
+                    id="routing-join-key"
+                    mono
+                    value={routing.joinKey}
+                    onChange={(e) => onRouting({ joinKey: e.target.value })}
+                    placeholder={joinKeyExample}
+                  />
+                </FormField>
+              </CardContent>
+            </Card>
+          )}
+        </Stack>
+      )}
 
       <Callout variant="info">
         <Stack direction="horizontal" gap="cozy" align="center">
@@ -453,6 +517,30 @@ function ChooseSettings({
         </Stack>
       </Callout>
     </Stack>
+  );
+}
+
+/** Says what is missing and leads to where it is added. */
+function NoRouterModel({ mode }: { mode: RoutingMode }) {
+  const noun = mode === 'chat' ? 'chat model' : 'decision model';
+  return (
+    <Callout variant="warning">
+      <Stack gap="snug" align="start">
+        <Text size="caption" weight="emphasis">
+          No {noun} is offered to you yet.
+        </Text>
+        <Text size="caption" color="muted">
+          {mode === 'chat'
+            ? 'Offer a chat model in the model catalog, or ask an administrator to let you use one.'
+            : 'Add a provider that serves decisions and offer one of its models, or ask an administrator to let you use one.'}
+        </Text>
+        <Anchor asChild size="sm">
+          <NextLink href={`${APP_ROUTES.modelGateway.catalog}?tab=providers`}>
+            {mode === 'chat' ? 'Open the providers' : 'Add a decision provider'}
+          </NextLink>
+        </Anchor>
+      </Stack>
+    </Callout>
   );
 }
 
@@ -636,22 +724,24 @@ const MODEL_COLUMNS: DataTableColumn<DecisionModel>[] = [
 ];
 
 function ModelPicker({ routing, onRouting, options }: ChooseProps) {
-  const { productName } = useBrand();
-  const list = options.models;
+  const list = routerModels(routing.mode, options);
+  const noun = routing.mode === 'chat' ? 'language model' : 'decision model';
+  const title = routing.mode === 'chat' ? 'Language model' : 'Decision model';
   // The selected model always matches, so filtering never hides the current choice.
   const searchModels = (m: DecisionModel, query: string) =>
     m.id === routing.modelId ||
     [m.name, m.id].some((v) => v.toLowerCase().includes(query.toLowerCase()));
   return (
     <Stack gap="cozy">
-      <SectionLabel>Decision model</SectionLabel>
+      <SectionLabel>{title}</SectionLabel>
       <Text size="caption" color="subtle">
-        The model {productName} asks which agent fits. Only decision models from your model catalog
-        are listed.
+        {routing.mode === 'chat'
+          ? 'It reads each event and the candidates’ descriptions, with no tools, and answers with an agent and a short reason.'
+          : 'It reads each event and the candidates’ descriptions and gives each a probability.'}
       </Text>
       {list.status === 'loading' && (
         <Text size="caption" color="subtle">
-          Loading decision models…
+          Loading {noun}s…
         </Text>
       )}
       {list.status === 'error' && <Callout variant="error">{list.message}</Callout>}
@@ -659,7 +749,7 @@ function ModelPicker({ routing, onRouting, options }: ChooseProps) {
         <RadioGroup
           value={routing.modelId}
           onValueChange={(v) => onRouting({ modelId: v })}
-          aria-label="Decision model"
+          aria-label={title}
         >
           <DataTable
             data={list.items}
@@ -667,11 +757,11 @@ function ModelPicker({ routing, onRouting, options }: ChooseProps) {
             getRowKey={(m) => m.id}
             onRowClick={(m) => onRouting({ modelId: m.id })}
             rowLabel={(m) => `Use ${m.name}`}
-            emptyMessage="No decision models are enabled."
-            filteredEmptyMessage="No decision models match. Only models with the decision capability are listed."
+            emptyMessage={`No ${noun}s are offered.`}
+            filteredEmptyMessage={`No ${noun}s match.`}
             searchFn={searchModels}
-            searchPlaceholder="Search decision models"
-            noun="decision models"
+            searchPlaceholder={`Search ${noun}s`}
+            noun={`${noun}s`}
             pagination={{ pageSizeOptions: [5, 10, 20], defaultPageSize: 5 }}
           />
         </RadioGroup>

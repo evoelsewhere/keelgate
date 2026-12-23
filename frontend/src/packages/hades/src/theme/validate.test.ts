@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import manifestJson from '../../manifest.json';
 import { FULL_DOCUMENT, MANIFEST } from './fixtures.test-support';
@@ -55,6 +55,12 @@ describe('validateTheme: a full theme', () => {
       versionCheckSkipped: false,
       contrastWarnings: [],
     });
+  });
+
+  it('passes in a page opened over http, which has no crypto.subtle', async () => {
+    vi.stubGlobal('crypto', {});
+    const result = await run(FULL_DOCUMENT).finally(() => vi.unstubAllGlobals());
+    expect(result).toMatchObject({ ok: true, theme: { hash: '' } });
   });
 
   it('accepts JSON, which is YAML', async () => {

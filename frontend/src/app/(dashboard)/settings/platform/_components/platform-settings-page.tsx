@@ -3,16 +3,17 @@
 /** @tier 3 — settings-scoped. The settings that hold for the whole install. */
 
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Button, EmptyState, Skeleton, Stack } from '@keelgate/hades';
+import { Alert, Button, EmptyState, Heading, Skeleton, Stack } from '@keelgate/hades';
 import { PageHeader } from '@keelgate/components/page-header';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
-import type { PlatformSetting, PlatformSettingsView, SettingKey } from '../_types';
+import type { PlatformSetting, PlatformSettingsView, SettingKey, ThemeValues } from '../_types';
 import { fetchPlatformSettings, type Failure } from '../_services/settings-api';
 import { ProductNameCard } from './product-name-setting';
 import { RetentionCard } from './retention-setting';
+import { SettingRegion } from './setting-card';
 import { SizesCard } from './sizes-setting';
-import { ThemeCard } from './theme-setting';
+import { ThemeCard, ThemeInUse } from './theme-setting';
 
 function find<K extends SettingKey>(view: PlatformSettingsView, key: K) {
   return view.settings.find((s): s is Extract<PlatformSetting, { key: K }> => s.key === key);
@@ -30,8 +31,11 @@ function Loading() {
 
 export function PlatformSettingsPage({
   defaultThemeShown = false,
+  themeInUse = null,
 }: {
   defaultThemeShown?: boolean;
+  /** The theme the console is drawn with, for a person who cannot read the setting. */
+  themeInUse?: ThemeValues | null;
 }) {
   const [view, setView] = useState<PlatformSettingsView | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -59,11 +63,19 @@ export function PlatformSettingsPage({
   let body;
   if (failure?.code === 'not_platform_tenant') {
     body = (
-      <EmptyState
-        icon="settings"
-        title="Another organization manages the platform"
-        description="These settings hold for every organization, so only the one that manages the platform can see and change them. With several organizations, set spec.managesPlatform: true in the KeelgateTenant file of one and apply it."
-      />
+      <Stack gap="loose">
+        <EmptyState
+          icon="settings"
+          title="Another organization manages the platform"
+          description="These settings hold for every organization, so only the one that manages the platform can see and change them. With several organizations, set spec.managesPlatform: true in the KeelgateTenant file of one and apply it."
+        />
+        {themeInUse && (
+          <SettingRegion title="Theme in use">
+            <Heading variant="subsection">Theme in use</Heading>
+            <ThemeInUse values={themeInUse} />
+          </SettingRegion>
+        )}
+      </Stack>
     );
   } else if (!view) {
     body = failure ? (
@@ -84,7 +96,8 @@ export function PlatformSettingsPage({
     const retention = find(view, 'event_retention_days');
     const sizes = find(view, 'environment_sizes');
     body = (
-      <Stack gap="comfortable">
+      // The room at the end lets the last buttons stand above the save bar.
+      <Stack gap="none" style={{ paddingBottom: 56 }}>
         {failure && (
           <Alert variant="error">
             {loadErrorMessage(failure.status, 'platform settings', failure.message)}
@@ -104,8 +117,10 @@ export function PlatformSettingsPage({
         {theme && (
           <ThemeCard
             setting={theme}
+            productName={name}
             editable={editable}
             themeFile={view.theme_file}
+            themeInUse={themeInUse}
             savedFaults={view.theme_errors}
             release={view.release}
             defaultThemeShown={defaultThemeShown}

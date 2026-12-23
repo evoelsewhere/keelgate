@@ -71,6 +71,7 @@ type Appearance struct {
 // PlatformSettings reads and changes the settings of the install.
 type PlatformSettings struct {
 	store   platformSettingStore
+	assets  themeAssetStore
 	tenants platformTenants
 	// operator returns the values set in files, which win.
 	operator func() (platformsettings.Values, error)
@@ -78,10 +79,10 @@ type PlatformSettings struct {
 }
 
 // NewPlatformSettings returns the service. publish records an event in the transaction of ctx.
-func NewPlatformSettings(store platformSettingStore, tenants platformTenants,
+func NewPlatformSettings(store platformSettingStore, assets themeAssetStore, tenants platformTenants,
 	operator func() (platformsettings.Values, error), publish func(ctx context.Context, e events.Event) error,
 ) *PlatformSettings {
-	return &PlatformSettings{store: store, tenants: tenants, operator: operator, publish: publish}
+	return &PlatformSettings{store: store, assets: assets, tenants: tenants, operator: operator, publish: publish}
 }
 
 // authorize admits the only active tenant of the install, or the one whose file sets managesPlatform.
@@ -169,6 +170,15 @@ func (p *PlatformSettings) writable(tenantID, key string) (platformsettings.Valu
 
 func (p *PlatformSettings) write(ctx context.Context, tenantID string, file platformsettings.Values, change SettingChange) (SettingView, error) {
 	row, err := p.store.Write(ctx, change, func(ctx context.Context, before, after PlatformSetting) error {
+		if change.Key == platformsettings.KeyTheme {
+			names, err := themeAssetNames(after.Value)
+			if err != nil {
+				return err
+			}
+			if err := p.assets.Use(ctx, names); err != nil {
+				return err
+			}
+		}
 		typ := events.PlatformSettingUpdated
 		if after.Value == nil {
 			typ = events.PlatformSettingReset

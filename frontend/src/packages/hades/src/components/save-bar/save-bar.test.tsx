@@ -33,6 +33,12 @@ describe('SaveBar', () => {
     expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled();
   });
 
+  it('disables saving alone while there are faults', () => {
+    render(<SaveBar visible saveDisabled onSave={noop} onDiscard={noop} />);
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeEnabled();
+  });
+
   it('shows the success state without actions', () => {
     render(<SaveBar visible={false} success onSave={noop} onDiscard={noop} />);
     expect(screen.getByText('Changes saved')).toBeInTheDocument();
@@ -63,6 +69,6 @@ describe('SaveBar', () => {
   it('pins itself to the bottom-centre of the viewport', () => {
     render(<SaveBar visible onSave={noop} onDiscard={noop} />);
     const bar = document.querySelector('[data-slot="save-bar"]');
-    expect(bar).toHaveClass('fixed', 'bottom-5', 'left-1/2', '-translate-x-1/2', 'z-40');
+    expect(bar).toHaveClass('fixed', 'bottom-5', 'inset-x-3', 'mx-auto', 'w-fit');
   });
 });

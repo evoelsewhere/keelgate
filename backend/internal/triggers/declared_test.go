@@ -256,6 +256,25 @@ func TestTriggerApply_Routed(t *testing.T) {
 	}
 }
 
+// A declared trigger states its router kind, and several agents, on any kind.
+func TestTriggerApply_ChatRouterWithSeveralAgents(t *testing.T) {
+	_, deps := newTestService(t)
+	src := projectedSource(t, deps, "uid-s")
+	spec := webhookSpec("")
+	spec.MaxParallel = new(int16(3))
+	spec.Routing = &v1alpha1.Routing{
+		Candidates: []string{"code-reviewer", "fixer"}, Model: v1alpha1.ModelRef{Family: "openai", Name: "mini"},
+		Router: RouterChat, Multiple: true,
+	}
+	item := triggerItem(t, "uid-t", spec, agentRefs(src.ID))
+
+	res := mustApply(t, deps.triggers, item, declarative.OutcomeProjected)
+	row, _ := deps.repo.GetTrigger(context.Background(), testTenant, res.ID)
+	if row.Routing == nil || row.Routing.Router != RouterChat || !row.Routing.Multiple || row.Routing.joins() {
+		t.Fatalf("routing = %+v", row.Routing)
+	}
+}
+
 func TestTriggerApply_Outcomes(t *testing.T) {
 	_, deps := newTestService(t)
 	src := projectedSource(t, deps, "uid-s")

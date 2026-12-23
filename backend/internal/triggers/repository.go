@@ -45,8 +45,12 @@ type RoutingStore interface {
 	// trigger with this join key and a run. found is false when there is none.
 	LatestJoinKeyRun(ctx context.Context, tenantID, triggerID, joinKey string) (runID, agentTypeID string, found bool, err error)
 	// InsertRoutingDecision records one routed delivery's decision. A second
-	// decision for the same delivery and trigger is ignored.
-	InsertRoutingDecision(ctx context.Context, d *RoutingDecision) error
+	// decision for the same delivery and trigger is ignored, with inserted=false.
+	InsertRoutingDecision(ctx context.Context, d *RoutingDecision) (inserted bool, err error)
+	// GetRoutingDecision returns the decision of a delivery and trigger, or nil.
+	GetRoutingDecision(ctx context.Context, deliveryID, triggerID string) (*RoutingDecision, error)
+	// UpdateRoutingDecision writes what came of a recorded decision.
+	UpdateRoutingDecision(ctx context.Context, d *RoutingDecision) error
 	// StartFieldsByDelivery returns the start fields recorded for the given
 	// deliveries of a trigger, keyed by delivery id. A delivery with none is absent.
 	StartFieldsByDelivery(ctx context.Context, tenantID, triggerID string, deliveryIDs []string) (map[string]map[string]string, error)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
@@ -27,10 +28,11 @@ const (
 	maxProbePages = 10
 )
 
-// Probe tests an endpoint that is not saved.
+// Probe tests an endpoint that is not saved. A compatible one that names no API
+// is also asked which it serves.
 func (c *Console) Probe(ctx context.Context, req inferencegw.ProviderProbe) (inferencegw.ProbeResult, error) {
 	var none inferencegw.ProbeResult
-	baseURL, apis, err := c.endpoint(req.Preset, req.BaseURL, req.APIs)
+	baseURL, apis, err := c.probeEndpoint(req.Preset, req.BaseURL, req.APIs)
 	if err != nil {
 		return none, err
 	}
@@ -41,7 +43,104 @@ func (c *Console) Probe(ctx context.Context, req inferencegw.ProviderProbe) (inf
 	if key == "" && req.Preset != inferencegw.PresetCompatible {
 		return none, invalid("api_key is required")
 	}
-	return c.probe(ctx, baseURL, apis, key), nil
+	result := c.probe(ctx, baseURL, apis, key)
+	if req.Preset == inferencegw.PresetCompatible && len(req.APIs) == 0 {
+		c.detect(ctx, baseURL, key, &result)
+	}
+	return result, nil
+}
+
+// probeEndpoint is endpoint for a test, where a compatible one may name no API.
+func (c *Console) probeEndpoint(preset, baseURL string, apis []string) (string, []ip.API, error) {
+	if preset == inferencegw.PresetCompatible && len(apis) == 0 && baseURL != "" {
+		parsed, err := parseBaseURL(baseURL)
+		return parsed, nil, err
+	}
+	return c.endpoint(preset, baseURL, apis)
+}
+
+// probedRoutes are the routes a test posts an empty object to. An endpoint that
+// serves one refuses the body with 400 or 422, which costs nothing.
+var probedRoutes = []struct {
+	api  ip.API
+	path string
+}{
+	{ip.APIChatCompletions, "/chat/completions"},
+	{ip.APIResponses, "/responses"},
+	{ip.APIEmbeddings, "/embeddings"},
+	{ip.APISystemOne, "/systemone"},
+}
+
+// maxDetectedModels bounds the decision models a test names.
+const maxDetectedModels = 200
+
+// detect adds to result the APIs the endpoint serves and the models it marks as
+// decision models. A test that never reached the endpoint is left as it is.
+func (c *Console) detect(ctx context.Context, baseURL, key string, result *inferencegw.ProbeResult) {
+	switch result.Result {
+	case inferencegw.TestKeyRefused, inferencegw.TestUnreachable, inferencegw.TestAddressRefused:
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	client, done := c.probeClient(key)
+	defer done()
+	header := http.Header{}
+	header.Set("Accept", "application/json")
+	header.Set("Content-Type", "application/json")
+	if key != "" {
+		header.Set("Authorization", "Bearer "+key)
+	}
+	result.DecisionModels = decisionModelsOf(ctx, client, baseURL, header)
+	for _, route := range probedRoutes {
+		listed := route.api == ip.APISystemOne && len(result.DecisionModels) > 0
+		if listed || serves(ctx, client, baseURL, route.path, header) {
+			result.APIs = append(result.APIs, string(route.api))
+		}
+	}
+}
+
+func serves(ctx context.Context, client *httpclient.Base, baseURL, path string, header http.Header) bool {
+	_, span, resp, err := client.Do(ctx, httpclient.Request{
+		Method: http.MethodPost, BaseURL: baseURL, Path: path, Header: header.Clone(), Body: strings.NewReader("{}"),
+	})
+	defer span.End()
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity
+}
+
+// decisionModelsOf lists the models whose entry declares the decisions output
+// modality, as OpenRouter publishes it.
+func decisionModelsOf(ctx context.Context, client *httpclient.Base, baseURL string, header http.Header) []string {
+	page, result := listPage(ctx, client, baseURL, header, url.Values{"output_modalities": {"decisions"}})
+	if result.Result != inferencegw.TestOK {
+		return nil
+	}
+	var out []string
+	for _, raw := range page.Data {
+		var m struct {
+			ID           string `json:"id"`
+			Architecture struct {
+				OutputModalities []string `json:"output_modalities"`
+			} `json:"architecture"`
+		}
+		if json.Unmarshal(raw, &m) == nil && m.ID != "" && len(m.ID) <= maxModelIDLength &&
+			slices.Contains(m.Architecture.OutputModalities, "decisions") && len(out) < maxDetectedModels {
+			out = append(out, m.ID)
+		}
+	}
+	return out
+}
+
+// probeClient is a guarded client for one test, which done closes.
+func (c *Console) probeClient(key string) (*httpclient.Base, func()) {
+	transport := c.guard.Transport()
+	client := httpclient.NewWithTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/registry",
+		c.logger, probeTimeout, compatible.Scrubbed(transport, key), c.guard.CheckRedirect)
+	return client, transport.CloseIdleConnections
 }
 
 // ProbeSaved tests a saved provider at its saved address, with apiKey or, when
@@ -79,11 +178,9 @@ func (c *Console) probe(ctx context.Context, baseURL string, apis []ip.API, key 
 	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	transport := c.guard.Transport()
 	// The transport lives for this test only.
-	defer transport.CloseIdleConnections()
-	client := httpclient.NewWithTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/registry",
-		c.logger, probeTimeout, compatible.Scrubbed(transport, key), c.guard.CheckRedirect)
+	client, done := c.probeClient(key)
+	defer done()
 
 	// The endpoint is read the way its connector lists it: with the Anthropic
 	// headers only when it serves messages and no OpenAI API.

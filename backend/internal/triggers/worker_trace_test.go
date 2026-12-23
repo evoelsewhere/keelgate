@@ -56,7 +56,7 @@ func TestWorkerDispatchContinuesFireTrace(t *testing.T) {
 	svc.admit(fireCtx, trig, "d-1", nil)
 	fire.End()
 
-	NewWorker(svc, deps.repo, silentLogger()).drain(context.Background())
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), context.Background())
 
 	s := endedSpan(rec, "triggers.Worker.dispatch", fire.SpanContext().TraceID())
 	if s == nil || s.Parent().SpanID() != fire.SpanContext().SpanID() {
@@ -83,7 +83,7 @@ func TestWorkerDispatchCarriesSources(t *testing.T) {
 	svc.admit(fireCtx, trig, "d-1", map[string]string{metaSourceLinks: links})
 	fire.End()
 
-	NewWorker(svc, deps.repo, silentLogger()).drain(context.Background())
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), context.Background())
 
 	s := endedSpan(rec, "triggers.Worker.dispatch", fire.SpanContext().TraceID())
 	if s == nil || !hasStringAttr(s, observability.IssueKeyKey, "KEELGATE-12") {
@@ -108,7 +108,7 @@ func TestTickScheduledRootsRunTrace(t *testing.T) {
 	if len(queued) != 1 {
 		t.Fatalf("queued %d rows, want 1", len(queued))
 	}
-	NewWorker(svc, deps.repo, silentLogger()).drain(context.Background())
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), context.Background())
 
 	queuedSC := trace.SpanContextFromContext(observability.ContextWithTraceParent(context.Background(), queued[0].TraceParent))
 	tick := endedSpan(rec, "triggers.Service.TickScheduled", queuedSC.TraceID())

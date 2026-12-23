@@ -68,6 +68,12 @@ export const Options: Story = {
         >
           <Sample error="Could not save. Try again." />
         </Option>
+        <Option
+          name="saveDisabled"
+          use="What was entered has faults. The label says so, and Discard stays available."
+        >
+          <Sample saveDisabled dirtyLabel="2 faults to fix" />
+        </Option>
         <Option name="success" use="The last save worked. The buttons are hidden.">
           <Sample visible={false} success />
         </Option>

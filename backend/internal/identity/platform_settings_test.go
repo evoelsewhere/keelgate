@@ -40,6 +40,33 @@ func (m *memorySettings) Write(ctx context.Context, change SettingChange, record
 	return after, record(ctx, before, after)
 }
 
+// memoryAssets keeps the stored files and the names of the last theme.
+type memoryAssets struct {
+	stored map[string]ThemeAsset
+	used   []string
+}
+
+func (m *memoryAssets) Save(ctx context.Context, asset ThemeAsset, _ string, record func(context.Context) error) error {
+	if _, ok := m.stored[asset.Name]; ok {
+		return nil
+	}
+	m.stored[asset.Name] = asset
+	return record(ctx)
+}
+
+func (m *memoryAssets) Use(_ context.Context, names []string) error {
+	m.used = names
+	return nil
+}
+
+func (m *memoryAssets) Asset(_ context.Context, name string) (ThemeAsset, error) {
+	asset, ok := m.stored[name]
+	if !ok {
+		return ThemeAsset{}, ErrThemeAssetUnknown
+	}
+	return asset, nil
+}
+
 type fakePlatformTenants struct {
 	ids      []string
 	managing string
@@ -52,7 +79,7 @@ func (f fakePlatformTenants) APIAuthoringEnabled(string) bool { return !f.locked
 
 func testPlatformSettings(tenants fakePlatformTenants, file platformsettings.Values) (*PlatformSettings, *[]events.Event) {
 	var published []events.Event
-	return NewPlatformSettings(&memorySettings{rows: map[string]PlatformSetting{}}, tenants,
+	return NewPlatformSettings(&memorySettings{rows: map[string]PlatformSetting{}}, &memoryAssets{stored: map[string]ThemeAsset{}}, tenants,
 		func() (platformsettings.Values, error) { return file, nil },
 		func(_ context.Context, e events.Event) error {
 			published = append(published, e)

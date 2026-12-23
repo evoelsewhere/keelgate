@@ -34,7 +34,7 @@ func (r *Registry) buildConsole(st *Stored) (inferencegw.ProviderConnector, infe
 		Version:             st.Generation,
 	}
 	if c := p.Spec.Compatible; c != nil {
-		info.Location, info.APIs = c.BaseURL, apiNames(c.APIs)
+		info.Location, info.APIs, info.DecisionModels = c.BaseURL, apiNames(c.APIs), c.DecisionModels
 	}
 	if st.SealedAPIKey != "" {
 		info.CredentialMode = inferencegw.CredentialModeSecret
@@ -61,7 +61,7 @@ func (r *Registry) connectConsole(st *Stored, name inferencegw.ProviderName) (in
 		return nil, buildErr(reasonCredentialUnreadable, "%s", credentialUnreadable)
 	}
 	conn, err := compatible.New(compatible.Config{
-		BaseURL: c.BaseURL, APIs: c.APIs, APIKey: key, MaxDecisionTimeout: r.maxDecisionTimeout,
+		BaseURL: c.BaseURL, APIs: c.APIs, DecisionModels: c.DecisionModels, APIKey: key, MaxDecisionTimeout: r.maxDecisionTimeout,
 		Transport: r.guard, CheckRedirect: r.checkRedirect, HideErrorBodies: true,
 	}, name, r.logger)
 	if err != nil {

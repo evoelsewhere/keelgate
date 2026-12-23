@@ -25,6 +25,8 @@ import type {
   TriggerField,
   TriggerList,
   TriggerRoutingCandidate,
+  TriggerRoutingDecision,
+  TriggerRoutingPreviewRequest,
   TriggerStatsWindow,
   TriggerUpdateRequest,
   WebhookSource,
@@ -170,6 +172,17 @@ export async function listRoutingCandidates(): Promise<{
 export async function listModels(): Promise<{ models: ModelObject[]; error: string | null }> {
   const res = await send<ModelObject[]>(ApiRoute.models.GET(), { cache: 'no-store' });
   return { models: res.data ?? [], error: res.error };
+}
+
+/** Asks a router what it would choose. It costs one model call and starts nothing. */
+export async function previewRouting(
+  payload: TriggerRoutingPreviewRequest,
+): Promise<{ decision: TriggerRoutingDecision | null; error: string | null }> {
+  const res = await send<TriggerRoutingDecision>(
+    ApiRoute.triggers.routingPreview(),
+    json('POST', payload),
+  );
+  return { decision: res.data, error: res.error };
 }
 
 // ── Sources ─────────────────────────────────────────────────────────────────

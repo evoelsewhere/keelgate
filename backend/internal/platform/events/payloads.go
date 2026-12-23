@@ -332,6 +332,13 @@ type PlatformSettingValue struct {
 	MaxSize            *EnvironmentSize `json:"max_size,omitempty" doc:"The largest environment size."`
 }
 
+// ThemeAssetPayload is a file a person uploaded for the theme. It never holds the file.
+type ThemeAssetPayload struct {
+	Name        string `json:"name" doc:"The file's name: the SHA-256 of its bytes and its extension."`
+	ContentType string `json:"content_type" doc:"The file's media type."`
+	Size        int    `json:"size" doc:"The file's size in bytes."`
+}
+
 // PATPayload is a personal access token after the change.
 type PATPayload struct {
 	ID        string     `json:"id" doc:"The token id."`
@@ -476,6 +483,7 @@ type InferenceProviderPayload struct {
 	Models              []string   `json:"models" doc:"The model ids offered. Empty offers every discovered model."`
 	Enabled             bool       `json:"enabled" doc:"Whether the provider gets requests."`
 	CredentialUpdatedAt *time.Time `json:"credential_updated_at,omitempty" doc:"When the API key was last set."`
+	DecisionModels      []string   `json:"decision_models,omitempty" doc:"Model ids served on systemone that the address does not mark."`
 }
 
 // IntegrationPayload is an integration made in the console after the change, or

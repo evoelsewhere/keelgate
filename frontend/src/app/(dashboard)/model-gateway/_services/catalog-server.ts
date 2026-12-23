@@ -166,6 +166,8 @@ export interface ProviderStatusWire {
   preset?: '' | 'anthropic' | 'openai' | 'compatible';
   enabled?: boolean;
   apis?: string[];
+  /** Models named as decision models, for an endpoint that does not mark them. */
+  decision_models?: string[];
   /** RFC3339. Only for a console provider with a key. */
   credential_updated_at?: string;
   /** Only for a console provider. */

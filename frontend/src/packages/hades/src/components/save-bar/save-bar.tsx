@@ -18,6 +18,8 @@ export interface SaveBarProps {
   error?: string | null;
   /** Called when the save action is clicked. */
   onSave: () => void;
+  /** Disables saving alone, while what was entered has faults. */
+  saveDisabled?: boolean;
   /** Called when the discard action is clicked. */
   onDiscard: () => void;
   /** Status label while dirty. @default 'Unsaved changes' */
@@ -33,7 +35,8 @@ export interface SaveBarProps {
 /**
  * SaveBar
  *
- * A floating save bar pinned to the bottom-centre of the viewport. Appears
+ * A floating save bar pinned to the bottom-centre of the viewport, as wide as its text and at most
+ * the screen, where the label wraps. Appears
  * when a form goes dirty (`visible`), pulses an amber dot until saved, and
  * settles to a green "saved" state (`success`). Returns `null` when there is
  * nothing to show.
@@ -56,6 +59,7 @@ const SaveBar = React.forwardRef<HTMLDivElement, SaveBarProps>(
       saving = false,
       success = false,
       error = null,
+      saveDisabled = false,
       onSave,
       onDiscard,
       dirtyLabel = 'Unsaved changes',
@@ -68,11 +72,15 @@ const SaveBar = React.forwardRef<HTMLDivElement, SaveBarProps>(
     if (!visible && !success) return null;
 
     return (
-      <div ref={ref} data-slot="save-bar" className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40">
+      <div
+        ref={ref}
+        data-slot="save-bar"
+        className="fixed inset-x-3 bottom-5 z-40 mx-auto w-fit max-w-3xl"
+      >
         <Card border="default" subtle>
           <CardContent padded compact>
-            <Stack direction="horizontal" align="center" gap="comfortable">
-              <Stack direction="horizontal" align="center" gap="snug">
+            <Stack direction="horizontal" align="center" justify="between" gap="comfortable">
+              <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
                 <StatusDot size="sm" status={success ? 'healthy' : 'degraded'} pulse={!success} />
                 <Text as="span" size="caption" color={success ? 'foreground' : 'muted'}>
                   {success ? successLabel : dirtyLabel}
@@ -84,11 +92,11 @@ const SaveBar = React.forwardRef<HTMLDivElement, SaveBarProps>(
                 </Text>
               )}
               {!success && (
-                <Stack direction="horizontal" align="center" gap="snug">
+                <Stack direction="horizontal" align="center" gap="snug" shrink>
                   <Button variant="secondary" size="sm" onClick={onDiscard} disabled={saving}>
                     {discardLabel}
                   </Button>
-                  <Button size="sm" onClick={onSave} disabled={saving}>
+                  <Button size="sm" onClick={onSave} disabled={saving || saveDisabled}>
                     {saving ? 'Saving…' : saveLabel}
                   </Button>
                 </Stack>

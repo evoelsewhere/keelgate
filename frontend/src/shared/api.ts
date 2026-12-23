@@ -1527,15 +1527,49 @@ export interface TenantTriggerStats {
 /** What a trigger starts. Mirrors Go: triggers.TargetKindAgent, TargetKindRouted. */
 export type TriggerTargetKind = 'agent' | 'routed';
 
-/** How sure the decision model must be before a delivery is routed. */
+/** How a routed trigger's model is asked. Mirrors Go: triggers.RouterDecision, RouterChat. */
+export type TriggerRouterKind = 'decision' | 'chat';
+
+/** How sure a language model router says it is. */
+export type TriggerRouteLevel = 'high' | 'medium' | 'low';
+
+/** A router's answer for one candidate and what came of it. Mirrors Go: triggers.RoutePick. */
+export interface TriggerRoutePick {
+  agent_type_id: string;
+  chosen: boolean;
+  /** A decision model's probability. */
+  probability?: number;
+  /** A language model's confidence word and short reason. */
+  level?: TriggerRouteLevel;
+  reason?: string;
+  /** Absent until a chosen agent is started or joined. */
+  status?: 'started' | 'joined' | 'failed';
+  run_id?: string;
+  error?: string;
+}
+
+/** Request body for POST /api/triggers/routing/preview. Exactly one of delivery_id and text. */
+export interface TriggerRoutingPreviewRequest {
+  routing: TriggerRouting;
+  kind: TriggerKind;
+  prompt_template: string;
+  delivery_id?: string;
+  text?: string;
+}
+
+/** How sure the router model must be before a delivery is routed. */
 export type TriggerRoutingConfidence = 'strict' | 'balanced' | 'loose';
 
 /** A routed trigger's routing object. Mirrors Go: triggers.RoutingConfig. */
 export interface TriggerRouting {
-  /** Agent type ids a delivery may start or join, 2..20. */
+  /** Agent type ids a delivery may start or join, 1..20. */
   candidates: string[];
-  /** The decision model's catalog id, e.g. "liquid/d1". */
+  /** The router model's catalog id, e.g. "liquid/d1". */
   model: string;
+  /** Read from the model; a request that names it is only checked. */
+  router?: TriggerRouterKind;
+  /** The router may start up to 3 agents. Such a trigger joins no run. */
+  multiple?: boolean;
   confidence: TriggerRoutingConfidence;
   /** The candidate that takes a delivery routing is unsure about; null starts no run. */
   fallback_agent_type_id: string | null;
@@ -1570,6 +1604,10 @@ export type TriggerRouteOutcome = 'new_run' | 'joined_run' | 'fallback_run' | 'n
  */
 export interface TriggerRoutingDecision {
   outcome: TriggerRouteOutcome;
+  /** Absent on a decision recorded before routers had a kind. */
+  router?: TriggerRouterKind;
+  preset?: TriggerRoutingConfidence;
+  candidates?: TriggerRoutePick[];
   key_matched: boolean;
   join_key: string | null;
   /** Null when the join key decided without a model call. */
@@ -1597,7 +1635,7 @@ export interface TriggerCreateRequest {
   name: string;
   /** Required unless `target_kind` is "routed". */
   agent_type_id?: string;
-  /** Defaults to "agent". "routed" is for webhook and event triggers and needs `routing`. */
+  /** Defaults to "agent". "routed" needs `routing`. */
   target_kind?: TriggerTargetKind;
   routing?: TriggerRouting;
   /**

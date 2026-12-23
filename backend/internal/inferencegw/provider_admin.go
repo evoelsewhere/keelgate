@@ -70,8 +70,10 @@ type ConsoleProvider struct {
 	BaseURL     string
 	APIs        []string
 	Models      []string
-	Enabled     bool
-	HasKey      bool
+	// DecisionModels are model ids served on systemone that the endpoint does not mark.
+	DecisionModels []string
+	Enabled        bool
+	HasKey         bool
 	// CredentialUpdatedAt is when the key was set, nil without a key.
 	CredentialUpdatedAt *time.Time
 	Version             int64
@@ -88,10 +90,11 @@ type ProviderCreate struct {
 	Preset      string
 	DisplayName string
 	APIKey      secretbox.Secret
-	// BaseURL and APIs are for the compatible preset only.
-	BaseURL string
-	APIs    []string
-	Models  []string
+	// BaseURL, APIs and DecisionModels are for the compatible preset only.
+	BaseURL        string
+	APIs           []string
+	Models         []string
+	DecisionModels []string
 }
 
 // ProviderUpdate replaces the editable fields of a provider.
@@ -104,6 +107,8 @@ type ProviderUpdate struct {
 	// compatible preset only.
 	BaseURL string
 	APIs    []string
+	// DecisionModels keeps the stored list when nil and clears it when empty.
+	DecisionModels []string
 	// APIKey keeps the stored key when empty.
 	APIKey secretbox.Secret
 }
@@ -122,4 +127,8 @@ type ProbeResult struct {
 	Result     string `json:"result"`
 	ModelCount *int   `json:"model_count,omitempty"`
 	StatusCode *int   `json:"status_code,omitempty"`
+	// APIs are the APIs the test found an unsaved compatible endpoint to serve.
+	APIs []string `json:"apis,omitempty"`
+	// DecisionModels are the models the endpoint marks as decision models.
+	DecisionModels []string `json:"decision_models,omitempty"`
 }

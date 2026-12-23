@@ -179,8 +179,7 @@ export function connectionOf(
 /** The name each harness gives a skill, command or agent of a plugin. */
 export function harnessNames(kind: 'skill' | 'command' | 'agent', title: string, name: string) {
   // The folder of the plugin in a run, which session-manager makes the same way.
-  const plugin =
-    title.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'plugin';
+  const plugin = title.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'plugin';
   const names = {
     skill: [`${plugin}:${name}`, `$${plugin}:${name}`, name],
     command: [`/${plugin}:${name}`, `$${plugin}:${name}`, `/${plugin}/${name}`],

@@ -7,6 +7,7 @@ import {
   Button,
   Form,
   FormField,
+  Grid,
   Input,
   Modal,
   ModalBody,
@@ -21,15 +22,19 @@ import { useIsDesktop, brandIcon } from '@keelgate/components';
 import type { ProviderStatusWire } from '../../../_services/catalog-server';
 import {
   addressProblem,
+  canMarkDecisionModels,
+  choicePreset,
+  ENDPOINT_ENTRIES,
+  parseModelIds,
   PRESET_CHOICES,
-  presetTitle,
   providerNameProblem,
-  type ProviderPreset,
+  type ProviderChoice,
 } from '../../_utils/providers';
 import { createProvider, testNewProvider } from '../../_utils/providers-api';
 import { TestResultLine, useConnectionTest } from './connection-test';
 import { OfferModelsStep, type OfferModelsActions } from './offer-models-step';
 import { ProviderApisField } from './provider-apis-field';
+import { DecisionModelsField } from './decision-models-field';
 import { ProviderKeyField } from './provider-key-field';
 
 interface AddProviderDialogProps extends OfferModelsActions {
@@ -73,23 +78,32 @@ function ConnectionStep({
   onSaved: (provider: ProviderStatusWire) => void;
 }) {
   const isDesktop = useIsDesktop();
-  const [preset, setPreset] = useState<ProviderPreset>('anthropic');
+  const [choice, setChoice] = useState<ProviderChoice>('anthropic');
   /** Null until the person types a name; the choice names it until then. */
   const [typedName, setTypedName] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState('');
   const [address, setAddress] = useState('');
   const [apis, setApis] = useState<string[]>([]);
+  /** Set once the person ticks an API, so that a test no longer ticks them. */
+  const [apisTouched, setApisTouched] = useState(false);
+  const [decisionModels, setDecisionModels] = useState('');
+  /** The models the endpoint itself marks, as the last test found them. */
+  const [marked, setMarked] = useState<string[]>([]);
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const test = useConnectionTest();
   const formId = useId();
 
-  const name = typedName ?? preset;
+  const name = typedName ?? choice;
+  const preset = choicePreset(choice);
   const compatible = preset === 'compatible';
+  // A model server of your own may take no key.
+  const keyOptional = choice === 'compatible';
+  const title = PRESET_CHOICES.find((c) => c.value === choice)?.title ?? choice;
   const problems = {
     name: providerNameProblem(name),
-    key: !compatible && !apiKey.trim() ? 'Enter the API key.' : null,
+    key: !keyOptional && !apiKey.trim() ? 'Enter the API key.' : null,
     address: compatible ? addressProblem(address.trim()) : null,
     apis: compatible && apis.length === 0 ? 'Choose at least one API.' : null,
   };
@@ -99,13 +113,20 @@ function ConnectionStep({
     return (value: T) => {
       set(value);
       setError(null);
+      setMarked([]);
       test.reset();
     };
   }
 
-  function choose(next: ProviderPreset) {
-    if (next === preset) return;
-    setPreset(next);
+  function choose(next: ProviderChoice) {
+    if (next === choice) return;
+    setChoice(next);
+    const entry = ENDPOINT_ENTRIES[next];
+    setAddress(entry?.address ?? '');
+    setApis(entry?.apis ?? []);
+    setApisTouched(Boolean(entry));
+    setDecisionModels('');
+    setMarked([]);
     // A key belongs to one vendor, so another choice starts without it.
     setApiKey('');
     setSubmitted(false);
@@ -116,13 +137,28 @@ function ConnectionStep({
   const connection = () => ({
     preset,
     ...(apiKey.trim() && { api_key: apiKey.trim() }),
-    ...(compatible && { base_url: address.trim(), apis }),
+    ...(compatible && { base_url: address.trim() }),
   });
 
   function handleTest() {
     setSubmitted(true);
-    if (problems.key || problems.address || problems.apis) return;
-    void test.run(() => testNewProvider(connection()));
+    if (problems.key || problems.address) return;
+    void test.run(async () => {
+      // A test that names no API also asks which the endpoint serves.
+      const res = await testNewProvider(connection());
+      if (res.ok) {
+        const found = res.data.data;
+        setMarked(found.decision_models ?? []);
+        if (!apisTouched && found.apis?.length) setApis(found.apis);
+      }
+      return res;
+    });
+  }
+
+  function handleApis(next: string[]) {
+    setApisTouched(true);
+    setApis(next);
+    setError(null);
   }
 
   async function handleSave() {
@@ -130,10 +166,13 @@ function ConnectionStep({
     if (saving || Object.values(problems).some(Boolean)) return;
     setSaving(true);
     setError(null);
+    const named = parseModelIds(decisionModels);
     const res = await createProvider({
       name,
-      ...(!compatible && { display_name: presetTitle(preset) }),
+      ...(choice !== 'compatible' && { display_name: title }),
       ...connection(),
+      ...(compatible && { apis }),
+      ...(compatible && canMarkDecisionModels(apis) && named.length && { decision_models: named }),
     });
     setSaving(false);
     if (!res.ok) {
@@ -157,22 +196,22 @@ function ConnectionStep({
         {/* Outside the form: inside one, the radio group also sends a click to its card. */}
         <RadioGroup
           aria-label="Provider"
-          value={preset}
-          onValueChange={(v) => choose(v as ProviderPreset)}
+          value={choice}
+          onValueChange={(v) => choose(v as ProviderChoice)}
         >
-          <Stack gap="snug">
-            {PRESET_CHOICES.map((choice) => (
+          <Grid cols={{ base: 1, sm: 2 }} gap="snug">
+            {PRESET_CHOICES.map((entry) => (
               <RadioCard
-                key={choice.value}
-                value={choice.value}
-                selected={preset === choice.value}
-                onSelect={(v) => choose(v as ProviderPreset)}
-                icon={brandIcon(choice.value) ?? 'server'}
-                title={choice.title}
-                description={choice.description}
+                key={entry.value}
+                value={entry.value}
+                selected={choice === entry.value}
+                onSelect={(v) => choose(v as ProviderChoice)}
+                icon={brandIcon(entry.value) ?? 'server'}
+                title={entry.title}
+                description={entry.description}
               />
             ))}
-          </Stack>
+          </Grid>
         </RadioGroup>
 
         <Form
@@ -204,13 +243,22 @@ function ConnectionStep({
                   onChange={(e) => edited(setAddress)(e.target.value)}
                 />
               </FormField>
-              <ProviderApisField value={apis} onChange={edited(setApis)} />
+              <ProviderApisField value={apis} onChange={handleApis} />
               {submitted && problems.apis && <Alert variant="error">{problems.apis}</Alert>}
+              {/* OpenRouter marks its decision models itself. */}
+              {choice !== 'openrouter' && (
+                <DecisionModelsField
+                  apis={apis}
+                  marked={marked}
+                  value={decisionModels}
+                  onChange={setDecisionModels}
+                />
+              )}
             </>
           )}
 
           <ProviderKeyField
-            label={compatible ? 'API key (optional)' : 'API key'}
+            label={keyOptional ? 'API key (optional)' : 'API key'}
             hint="Stored encrypted. It is never shown again."
             value={apiKey}
             onChange={edited(setApiKey)}

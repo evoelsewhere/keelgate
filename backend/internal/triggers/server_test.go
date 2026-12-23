@@ -1161,10 +1161,12 @@ func TestHandleListDeliveries_EventPayloadNeedsEventsRead(t *testing.T) {
 		return body.Deliveries[0]
 	}
 	_ = deps.repo.InsertDeliveryKey(context.Background(), &DeliveryKey{DeliveryID: "d-ev", TenantID: testTenant, TriggerID: "t-1", Key: "Ada"})
+	routing := &RoutingDecision{Outcome: RouteOutcomeNewRun, Error: new("model said Ada"), JoinKey: new("Ada"),
+		Candidates: []RoutePick{{AgentTypeID: "at-a", Chosen: true, Level: LevelHigh, Reason: "Ada asks for it", Error: new("upstream said Ada")}}}
 	_ = deps.repo.InsertDeliveryRun(context.Background(), &DeliveryRun{ID: "r-1", TenantID: testTenant, DeliveryID: "d-ev", TriggerID: "t-1",
-		Status: RunStatusFailed, Error: new("upstream said Ada")})
+		Status: RunStatusFailed, Error: new("upstream said Ada"), Routing: routing})
 	_ = deps.repo.InsertDeliveryRun(context.Background(), &DeliveryRun{ID: "r-2", TenantID: testTenant, DeliveryID: "d-ev", TriggerID: "t-2",
-		Status: RunStatusFiltered, Error: new(reasonChainDepth)})
+		Status: RunStatusFiltered, Error: new(reasonChainDepth), Routing: routing})
 	d := list(c)
 	if d.Payload != nil || d.PayloadExcerpt != "" || d.EventID != "e-1" || len(d.CoalesceKeys) != 0 {
 		t.Errorf("without events:read: %+v, want the delivery without its event", d)
@@ -1173,6 +1175,9 @@ func TestHandleListDeliveries_EventPayloadNeedsEventsRead(t *testing.T) {
 		t.Fatalf("runs = %d, want both outcomes listed", len(d.Runs))
 	}
 	for _, run := range d.Runs {
+		if raw, _ := json.Marshal(run.Routing); strings.Contains(string(raw), "Ada") || !strings.Contains(string(raw), LevelHigh) {
+			t.Errorf("routing = %s, want the choice without the event's words", raw)
+		}
 		if run.Status == RunStatusFailed && run.Error != nil {
 			t.Errorf("failed outcome kept its upstream error %q", *run.Error)
 		}
@@ -1181,7 +1186,7 @@ func TestHandleListDeliveries_EventPayloadNeedsEventsRead(t *testing.T) {
 		}
 	}
 	c.eval = &mockEvaluator{allow: true}
-	if d := list(c); len(d.Payload) == 0 || d.PayloadExcerpt == "" {
+	if d := list(c); len(d.Payload) == 0 || d.PayloadExcerpt == "" || d.Runs[0].Routing.Candidates[0].Reason == "" {
 		t.Errorf("with events:read: %+v, want the event", d)
 	}
 	if stored, _ := deps.repo.GetDelivery(context.Background(), testTenant, "d-ev"); len(stored.Payload) == 0 {

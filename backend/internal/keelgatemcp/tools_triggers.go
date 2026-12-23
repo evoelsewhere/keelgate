@@ -153,9 +153,11 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 			"prompt_template, e.g. {{ repository.full_name }}#{{ pull_request.number }}, and window_seconds (1 to 300) is how long the "+
 			"first event waits. Events with the same rendered key inside the window start one run from the newest payload; "+
 			"coalesce needs overflow wait, which is the webhook default. "+
-			"A webhook or event trigger with target_kind routed has no agent_type_id: routing.candidates lists 1 to 20 agent type ids, "+
-			"routing.model names a decision model (e.g. liquid/d1), and "+product+" picks the agent or an open run for each event; "+
-			"the caller must be able to run every candidate and hold inference:invoke and the model's use scope. "+
+			"A trigger of any kind with target_kind routed has no agent_type_id: routing.candidates lists 1 to 20 agent type ids, "+
+			"routing.model names a decision model (e.g. liquid/d1) or a chat model, and "+product+" asks it which agent, or on a "+
+			"webhook or event trigger which open run, takes each event. routing.multiple lets it start up to 3 agents, which needs "+
+			"max_parallel of 3 or more and joins no run. The caller must be able to run every candidate and hold inference:invoke "+
+			"and the model's use scope. "+
 			"scheduled: fires on a cron schedule; schedule_config (cron_expression, timezone, catch_up) is required and "+
 			"source_id and event_type are not used. Check it with triggers.schedule_preview first. "+
 			"manual: fires when someone runs it; source_id and event_type are not used, and manual_config.inputs declares the "+
@@ -385,7 +387,7 @@ type createTriggerArgs struct {
 	PromptTemplate    string              `json:"prompt_template,omitempty" jsonschema:"the prompt the run starts with; {{ path }} placeholders name delivery fields (e.g. {{ comment.body }}), whose values follow in an untrusted data block; a manual trigger's inputs fill {{ var.key }} placeholders"`
 	SenderRestriction *senderRestriction  `json:"sender_restriction,omitempty" jsonschema:"optional: only these senders can fire it; a sender passes when its id or any of its roles is listed"`
 	Coalesce          *coalesceConfig     `json:"coalesce,omitempty" jsonschema:"optional: start one run for a burst of events with the same rendered key (webhook and event triggers only)"`
-	TargetKind        string              `json:"target_kind,omitempty" jsonschema:"agent (default) starts agent_type_id; routed chooses among routing.candidates for each event (webhook and event triggers only)"`
+	TargetKind        string              `json:"target_kind,omitempty" jsonschema:"agent (default) starts agent_type_id; routed chooses among routing.candidates for each event"`
 	Routing           *routingConfig      `json:"routing,omitempty" jsonschema:"the candidates and settings of a routed trigger; required when target_kind is routed"`
 	ScheduleConfig    *scheduleConfig     `json:"schedule_config,omitempty" jsonschema:"the cron schedule (scheduled triggers only; required for them)"`
 	ManualConfig      *manualConfig       `json:"manual_config,omitempty" jsonschema:"the inputs the caller supplies when firing (manual triggers only)"`
@@ -417,8 +419,10 @@ type coalesceConfig struct {
 
 type routingConfig struct {
 	Candidates          []string `json:"candidates" jsonschema:"1 to 20 agent type ids a routed event may start or join"`
-	Model               string   `json:"model" jsonschema:"the decision model's catalog name, e.g. liquid/d1"`
-	Confidence          string   `json:"confidence,omitempty" jsonschema:"strict, balanced (default) or loose: how sure the decision model must be before routing acts on its answer"`
+	Model               string   `json:"model" jsonschema:"the router model's catalog name: a decision model (e.g. liquid/d1) or a chat model"`
+	Router              string   `json:"router,omitempty" jsonschema:"decision or chat; optional, derived from the model and only checked"`
+	Multiple            bool     `json:"multiple,omitempty" jsonschema:"let the router start up to 3 agents for one event; off by default, joins no run and needs max_parallel of 3 or more"`
+	Confidence          string   `json:"confidence,omitempty" jsonschema:"strict, balanced (default) or loose: how sure the router model must be before routing acts on its answer"`
 	FallbackAgentTypeID *string  `json:"fallback_agent_type_id,omitempty" jsonschema:"the candidate that takes an event routing is unsure about; omitted, such an event starts no run"`
 	JoinRuns            *bool    `json:"join_runs,omitempty" jsonschema:"let an event join an open trigger-started run of a candidate; on by default"`
 	JoinKey             string   `json:"join_key,omitempty" jsonschema:"template naming the subject, e.g. {{ repository.full_name }}#{{ issue.number }}; an event whose key matches an earlier event of this trigger joins that event's run"`
