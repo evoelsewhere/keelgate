@@ -18,6 +18,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/egressgateway"
 	eventsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/events"
 	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
 	inferenceclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
@@ -279,8 +280,13 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		EnvironmentSizes: sizes,
 	}, logger)
 	envSvc.SetImageHost(rt)
+	// The registry of a console image is an address an admin entered, so it is read through the guard, as is the token
+	// server the registry names.
+	consoleImages := agents.NewConsoleImages(imageStore, consoleRegistry(os.Getenv(allowPrivateEndpointsEnv) == "true"), rt, box, tenants, logger)
+	images.SetConsoleImages(consoleImages)
 	// Lists the images and returns; the pulls run in the background, one at a time.
 	agents.PullWarmImages(ctx, imageStore, rt, logger)
+	consoleImages.PullWarm(ctx, imageStore)
 
 	draftSvc := agents.NewDraftService(repo, authz, agents.DraftServiceConfig{
 		ReaperInterval: cfg.Drafts.ReaperInterval(),
@@ -294,6 +300,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	feed := agents.NewRunFeed(eventsclient.NewClient(cfg.Platform.EventsURL, selfToken, logger), repo, logger)
 	go feed.Start(ctx)
 	controller := agents.NewController(atSvc, runSvc, envSvc, draftSvc, feed, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger)
+	controller.SetConsoleImages(consoleImages)
 
 	// connections.json, which the egress gateway brokers from: the console's connections and the grant compiler read it.
 	catalog := agents.NewConnectionCatalog(cfg.Agents.ConnectionRegistryPath, logger)
@@ -359,6 +366,11 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 
 	// The grading principal's grant follows the models of each tenant's Graders.
 	grader := agents.NewGraderPrincipal(pc, idClient, logger)
+
+	// Graders written in the console. Without an inference gateway no model can be chosen.
+	consoleGraders := agents.NewConsoleGraders(atSvc, repo, grader, decisionModels(cfg.Platform.InferenceGatewayURL, logger), authz, logger)
+	controller.SetConsoleGraders(consoleGraders)
+	go consoleGraders.StartReconcile(ctx, tenants)
 
 	// A budget stop records the ceiling the gateway says the run reached
 	// (docs/adr/2026-11-11-run-page-record.md, Decision 6).
@@ -427,6 +439,25 @@ func declaredController(verifier *token.Verifier, logger logging.Logger, repo *a
 	})
 }
 
+// consoleRegistry reads the registries of console images. It reaches only the addresses the console may, and only
+// over https unless private addresses are allowed.
+func consoleRegistry(allowPrivate bool) sandboximages.Registry {
+	guard := &httpclient.EndpointGuard{AllowPrivate: allowPrivate}
+	transport := http.RoundTripper(guard.Transport())
+	if !allowPrivate {
+		transport = httpclient.HTTPSOnly(transport)
+	}
+	return sandboximages.RemoteRegistry{Transport: transport}
+}
+
+// decisionModels lists the models that can grade, or is nil without an inference gateway.
+func decisionModels(url string, logger logging.Logger) agents.DecisionModels {
+	if url == "" {
+		return nil
+	}
+	return inferenceclient.NewClient(url, logger)
+}
+
 // sandboxGuardrails reads the install's sandbox provisioning settings.
 func sandboxGuardrails(cfg *agentsConfig.Config) agents.SandboxGuardrails {
 	return agents.SandboxGuardrails{
@@ -482,7 +513,7 @@ func initScopeRegistration(logger logging.Logger, selfToken routescopes.TokenSou
 	return register
 }
 
-// allowPrivateEndpointsEnv lets an address typed into the console use http.
+// allowPrivateEndpointsEnv lets an address typed into the console use http, and an image registry private addresses.
 // The services that call the address read it too, for private addresses.
 const allowPrivateEndpointsEnv = "KEELGATE_ENDPOINTS_ALLOW_PRIVATE"
 
@@ -509,6 +540,8 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/agent-types", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/agent-types/", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/agent-types/", Method: "PATCH", RequiredScope: ""},
+		// Replacing a Grader of an agent needs what editing the agent needs.
+		{PathPrefix: "/api/v1/agent-types/", Method: "PUT", RequiredScope: ""},
 		{PathPrefix: "/api/v1/agent-types/", Method: "DELETE", RequiredScope: ""},
 		// Drafts: sibling prefix (ServeMux ambiguity — see server.go Boot).
 		// Draft writes mirror the agent-type write posture: authenticated-only
@@ -527,6 +560,9 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/environments/", Method: "DELETE", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/sandbox-images", Method: "GET", RequiredScope: "agents:environments:read"},
 		{PathPrefix: "/api/v1/environment-sizes", Method: "GET", RequiredScope: "agents:environments:read"},
+		{PathPrefix: "/api/v1/sandbox-images", Method: "POST", RequiredScope: "platform:sandbox-images:write"},
+		{PathPrefix: "/api/v1/sandbox-images", Method: "PATCH", RequiredScope: "platform:sandbox-images:write"},
+		{PathPrefix: "/api/v1/sandbox-images", Method: "DELETE", RequiredScope: "platform:sandbox-images:write"},
 		// Integrations: every write needs the write scope, and so does the list of unfinished setups.
 		{PathPrefix: "/api/v1/integrations", Method: "GET", RequiredScope: "platform:integrations:read"},
 		{PathPrefix: "/api/v1/integrations/setups", Method: "GET", RequiredScope: "platform:integrations:write"},
@@ -606,6 +642,7 @@ func agentScopes(slugs []string) []routescopes.ScopeDeclaration {
 		{Scope: "platform:mcp-servers:write", ResourceType: "platform", PathSegments: []string{"mcp-servers"}, Action: "write", Description: "Add, test, change and delete MCP servers in the console"},
 		{Scope: "platform:oauth-clients:read", ResourceType: "platform", PathSegments: []string{"oauth-clients"}, Action: "read", Description: "View the applications that sign people in"},
 		{Scope: "platform:oauth-clients:write", ResourceType: "platform", PathSegments: []string{"oauth-clients"}, Action: "write", Description: "Add, change and delete OAuth clients in the console"},
+		{Scope: "platform:sandbox-images:write", ResourceType: "platform", PathSegments: []string{"sandbox-images"}, Action: "write", Description: "Add, change, check and delete sandbox images in the console"},
 	}
 	for _, slug := range slugs {
 		decls = append(decls,

@@ -25,7 +25,9 @@ func (c *Controller) handleAgentGraders(w http.ResponseWriter, r *http.Request) 
 	if c.gradeReadFailed(w, r, err, "agent type not found") {
 		return
 	}
-	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"graders": graders})
+	// canEdit is apart from the agent's own: an agent of a file can have Graders of the console.
+	canEdit := c.graders != nil && c.graders.CanWrite(withCallerBearerFrom(ctx, r), r.PathValue("id"))
+	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"graders": graders, "can_edit": canEdit})
 }
 
 // handleAgentGrader handles GET /api/v1/agent-types/{id}/graders/{name}.

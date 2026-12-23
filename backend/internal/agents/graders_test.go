@@ -267,6 +267,10 @@ func (f *fakeGraderStore) graderModelScopes(context.Context, string) ([]string, 
 	return out, nil
 }
 
+func (f *fakeGraderStore) WithGrantLock(ctx context.Context, _ string, fn func(ctx context.Context) error) error {
+	return fn(ctx)
+}
+
 func (f *fakeGraderStore) ListDeclaredGraders(context.Context, string) ([]declarative.Declared, error) {
 	var out []declarative.Declared
 	for _, g := range f.graders {

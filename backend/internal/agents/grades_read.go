@@ -59,6 +59,9 @@ type storedGrader struct {
 	Version     string
 	Spec        []byte
 	TooLarge    int
+	// Origin and Revision are of the row: who may change it, and the revision a change is made on.
+	Origin   string
+	Revision int64
 	// Window is the newest graded runs, at most grading.PassRateWindow of them.
 	Window []windowRun
 }
@@ -117,6 +120,10 @@ type GraderSummary struct {
 	Graded      int                    `json:"graded"`
 	// TooLarge counts the current version's runs whose state did not fit the model.
 	TooLarge int `json:"too_large"`
+	// Origin is "console" for a Grader that can be changed here and "file" for a declared one.
+	Origin string `json:"origin"`
+	// Revision is what a replace of the Grader names.
+	Revision int64 `json:"revision"`
 }
 
 // GraderDetail is a Grader's summary, its version spec and its questions' failed and
@@ -359,7 +366,8 @@ func summaryOf(g storedGrader) GraderSummary {
 	}
 	w := grading.Window(minRate, verdicts)
 	return GraderSummary{Name: g.Name, Description: g.Description, MinPassRate: g.MinPassRate, Version: g.Version,
-		Status: w.Status, Passed: w.Passed, Graded: w.Graded, TooLarge: g.TooLarge}
+		Status: w.Status, Passed: w.Passed, Graded: w.Graded, TooLarge: g.TooLarge,
+		Origin: cmp.Or(g.Origin, "file"), Revision: g.Revision}
 }
 
 // compareGraders puts failing Graders first, then orders by pass rate, lowest first. A Grader

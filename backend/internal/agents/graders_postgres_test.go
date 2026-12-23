@@ -112,3 +112,54 @@ func TestPostgres_DeclaredGraders(t *testing.T) {
 		t.Errorf("after the agent's delete = %v, want ErrNotFound", err)
 	}
 }
+
+// A file leaves a Grader of the console alone, a replace is made on a revision, and the agent's delete takes it.
+func TestPostgres_ConsoleGraders(t *testing.T) {
+	r, tenant := testEnvironmentRepo(t)
+	ctx := context.Background()
+	at := testAgentType(tenant)
+	if err := r.CreateAgentType(ctx, at); err != nil {
+		t.Fatalf("CreateAgentType: %v", err)
+	}
+	v1, v2 := "test-"+uuid.NewString(), "test-"+uuid.NewString()
+	t.Cleanup(func() {
+		_, _ = r.pool.Exec(ctx, `DELETE FROM graders WHERE tenant_id = $1`, tenant)
+		_, _ = r.pool.Exec(ctx, `DELETE FROM grader_versions WHERE version = ANY($1)`, []string{v1, v2})
+	})
+	g := Grader{TenantID: tenant, Name: "reviews", AgentTypeID: at.ID, Description: "Checks reviews.", CurrentVersion: v1,
+		ResourceUID: "console:1", CreatedBy: "person"}
+	spec := []byte(`{"model":{"family":"a","name":"b"},"threshold":{"pass":0.7,"fail":0.3},"questions":[]}`)
+	created, err := r.InsertConsoleGrader(ctx, g, spec)
+	if err != nil || created.Version != 1 || created.Origin != originConsole {
+		t.Fatalf("InsertConsoleGrader = %+v, %v", created, err)
+	}
+	if _, err := r.InsertConsoleGrader(ctx, g, spec); !errors.Is(err, ErrGraderNameHeld) {
+		t.Errorf("second insert = %v", err)
+	}
+	file := g
+	file.ResourceUID = "uid"
+	if _, err := r.PutGrader(ctx, file, spec); !errors.Is(err, ErrGraderNameHeld) {
+		t.Errorf("PutGrader over a console Grader = %v", err)
+	}
+	if list, err := r.ListDeclaredGraders(ctx, tenant); err != nil || len(list) != 0 {
+		t.Errorf("ListDeclaredGraders = %+v, %v", list, err)
+	}
+	if err := r.DeleteGrader(ctx, tenant, "reviews"); err != nil {
+		t.Fatal(err)
+	}
+	next := *created
+	next.CurrentVersion, next.UpdatedBy = v2, "other"
+	out, err := r.UpdateConsoleGrader(ctx, next, spec)
+	if err != nil || out.Version != 2 || out.CurrentVersion != v2 || out.UpdatedBy != "other" {
+		t.Fatalf("UpdateConsoleGrader = %+v, %v", out, err)
+	}
+	if _, err := r.UpdateConsoleGrader(ctx, next, spec); !errors.Is(err, errGraderVersion) {
+		t.Errorf("replace on a stale revision = %v", err)
+	}
+	if err := r.SoftDeleteAgentType(ctx, at.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.GetGraderByName(ctx, tenant, "reviews"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("after the agent's delete = %v, want ErrNotFound", err)
+	}
+}

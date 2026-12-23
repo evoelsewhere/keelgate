@@ -40,6 +40,9 @@ func (r *PostgresRepository) CreateEnvironment(ctx context.Context, env Environm
 		if err := r.lockAttachments(ctx, env.TenantID, attached, attachedBefore); err != nil {
 			return err
 		}
+		if err := r.holdSandboxImage(ctx, env); err != nil {
+			return err
+		}
 		_, err := r.pool.Exec(ctx, `
 			INSERT INTO environments (id, tenant_id, name, display_name, description, sandbox_image, cpu, memory, disk, egress_hosts, connectors, source, resource_uid, resource_generation, repository, created_at, updated_at)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,NULLIF($13, ''),$14,NULLIF($15, ''),$16,$17)`,
@@ -148,6 +151,9 @@ func (r *PostgresRepository) UpdateEnvironment(ctx context.Context, env Environm
 		if err != nil {
 			return err
 		}
+		if err = r.holdSandboxImage(ctx, env); err != nil {
+			return err
+		}
 		if _, err = r.pool.Exec(ctx, `
 			UPDATE environments
 			SET display_name=$1, description=$2, sandbox_image=$3, cpu=$4, memory=$5, disk=$6, egress_hosts=$7, connectors=$8::jsonb, updated_at=$9, resource_uid=NULLIF($12, ''), resource_generation=$13, repository=NULLIF($14, '')
@@ -167,6 +173,24 @@ func (r *PostgresRepository) UpdateEnvironment(ctx context.Context, env Environm
 		}
 		return events.Publish(ctx, r.pool, environmentEvent(events.EnvironmentUpdated, *after, changed))
 	})
+}
+
+// holdSandboxImage locks the registered image env names until the transaction in ctx ends. An image deleted since it
+// was validated refuses the write.
+func (r *PostgresRepository) holdSandboxImage(ctx context.Context, env Environment) error {
+	if !env.holdImage {
+		return nil
+	}
+	var one int
+	err := r.pool.QueryRow(ctx, `SELECT 1 FROM sandbox_images WHERE tenant_id = $1 AND name = $2 FOR SHARE`,
+		env.TenantID, env.SandboxImage).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: sandbox image %q is not registered", ErrInvalidEnvironment, env.SandboxImage)
+	}
+	if err != nil {
+		return fmt.Errorf("lock sandbox image %q: %w", env.SandboxImage, err)
+	}
+	return nil
 }
 
 // DeleteEnvironment refuses an environment an agent has attached.

@@ -63,7 +63,8 @@ func (r *PostgresRepository) runGrades(ctx context.Context, tenantID, agentTypeI
 // graderRowColumns reads a Grader with its current version spec and its current version's
 // too_large count.
 const graderRowColumns = `g.id, g.name, g.description, g.min_pass_rate, g.current_version, v.spec,
-	(SELECT count(*) FROM grades t WHERE t.grader_id = g.id AND t.version = g.current_version AND t.status = 'too_large')`
+	(SELECT count(*) FROM grades t WHERE t.grader_id = g.id AND t.version = g.current_version AND t.status = 'too_large'),
+	g.origin, g.version`
 
 // agentGraders returns the agent's Graders, each with its window.
 func (r *PostgresRepository) agentGraders(ctx context.Context, tenantID, agentTypeID string) ([]storedGrader, error) {
@@ -110,7 +111,7 @@ func scanStoredGrader(row pgx.Row) (storedGrader, string, error) {
 	var g storedGrader
 	var id string
 	var minPassRate *int16
-	if err := row.Scan(&id, &g.Name, &g.Description, &minPassRate, &g.Version, &g.Spec, &g.TooLarge); err != nil {
+	if err := row.Scan(&id, &g.Name, &g.Description, &minPassRate, &g.Version, &g.Spec, &g.TooLarge, &g.Origin, &g.Revision); err != nil {
 		return g, "", err
 	}
 	if minPassRate != nil {

@@ -86,6 +86,10 @@ type Environment struct {
 	Repository string    `json:"repository,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
+
+	// holdImage asks the write to lock the row of SandboxImage, which a registered image has, so that a delete of
+	// the image at the same time is seen.
+	holdImage bool
 }
 
 // DefaultEnvironment is the environment of an agent with none attached. It runs
@@ -287,7 +291,7 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, req Environm
 		return nil, fmt.Errorf("%w: slug %q is not a name; supply a slug of lowercase letters, digits and hyphens",
 			ErrInvalidEnvironment, env.Slug)
 	}
-	if err := s.validate(ctx, env); err != nil {
+	if err := s.validate(ctx, &env); err != nil {
 		return nil, err
 	}
 	if err := s.repo.CreateEnvironment(ctx, env); err != nil {
@@ -343,7 +347,7 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, req Environm
 		return nil, fmt.Errorf("%w: slug cannot change after create", ErrInvalidEnvironment)
 	}
 	env.CreatedAt = existing.CreatedAt
-	if err = s.validate(ctx, env); err != nil {
+	if err = s.validate(ctx, &env); err != nil {
 		return nil, err
 	}
 	// The edit rewrites every attached agent's grant. It needs the authority to write each of those agents.
@@ -414,7 +418,7 @@ func (s *EnvironmentService) fromRequest(tenantID, id string, req EnvironmentReq
 }
 
 // validate checks the fields and that the named SandboxImage is valid.
-func (s *EnvironmentService) validate(ctx context.Context, env Environment) error {
+func (s *EnvironmentService) validate(ctx context.Context, env *Environment) error {
 	if err := env.Validate(s.cfg.EnvironmentSizes.Max); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 	}
@@ -423,8 +427,12 @@ func (s *EnvironmentService) validate(ctx context.Context, env Environment) erro
 			return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 		}
 	}
-	_, err := usableSandboxImage(ctx, s.images, env.TenantID, env.SandboxImage, ErrInvalidEnvironment, ErrInvalidEnvironment)
-	return err
+	img, err := usableSandboxImage(ctx, s.images, env.TenantID, env.SandboxImage, ErrInvalidEnvironment, ErrInvalidEnvironment)
+	if err != nil {
+		return err
+	}
+	env.holdImage = !img.Builtin
+	return nil
 }
 
 // usableSandboxImage returns the named SandboxImage when it is registered and valid.

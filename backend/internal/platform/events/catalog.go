@@ -96,15 +96,18 @@ const (
 	IntegrationUpdated Type = "agents.integration.updated.v1"
 	IntegrationDeleted Type = "agents.integration.deleted.v1"
 
-	ConnectionCreated  Type = "agents.connection.created.v1"
-	ConnectionUpdated  Type = "agents.connection.updated.v1"
-	ConnectionDeleted  Type = "agents.connection.deleted.v1"
-	MCPServerCreated   Type = "agents.mcp_server.created.v1"
-	MCPServerUpdated   Type = "agents.mcp_server.updated.v1"
-	MCPServerDeleted   Type = "agents.mcp_server.deleted.v1"
-	OAuthClientCreated Type = "agents.oauth_client.created.v1"
-	OAuthClientUpdated Type = "agents.oauth_client.updated.v1"
-	OAuthClientDeleted Type = "agents.oauth_client.deleted.v1"
+	ConnectionCreated   Type = "agents.connection.created.v1"
+	ConnectionUpdated   Type = "agents.connection.updated.v1"
+	ConnectionDeleted   Type = "agents.connection.deleted.v1"
+	MCPServerCreated    Type = "agents.mcp_server.created.v1"
+	MCPServerUpdated    Type = "agents.mcp_server.updated.v1"
+	MCPServerDeleted    Type = "agents.mcp_server.deleted.v1"
+	OAuthClientCreated  Type = "agents.oauth_client.created.v1"
+	OAuthClientUpdated  Type = "agents.oauth_client.updated.v1"
+	OAuthClientDeleted  Type = "agents.oauth_client.deleted.v1"
+	SandboxImageCreated Type = "platform.sandbox_image.created.v1"
+	SandboxImageUpdated Type = "platform.sandbox_image.updated.v1"
+	SandboxImageDeleted Type = "platform.sandbox_image.deleted.v1"
 
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
@@ -202,15 +205,18 @@ var catalog = map[Type]entry{
 	IntegrationUpdated: {kind[IntegrationPayload](), "An integration or one of its credentials was changed in the console."},
 	IntegrationDeleted: {kind[IntegrationPayload](), "An integration was disconnected in the console."},
 
-	ConnectionCreated:  {kind[ConnectionPayload](), "A connection was added in the console."},
-	ConnectionUpdated:  {kind[ConnectionPayload](), "A connection or its credential was changed in the console."},
-	ConnectionDeleted:  {kind[ConnectionPayload](), "A connection was deleted in the console."},
-	MCPServerCreated:   {kind[MCPServerPayload](), "An MCP server was added in the console."},
-	MCPServerUpdated:   {kind[MCPServerPayload](), "An MCP server or its credentials were changed in the console."},
-	MCPServerDeleted:   {kind[MCPServerPayload](), "An MCP server was deleted in the console."},
-	OAuthClientCreated: {kind[OAuthClientPayload](), "An OAuth client was added in the console."},
-	OAuthClientUpdated: {kind[OAuthClientPayload](), "An OAuth client was changed in the console."},
-	OAuthClientDeleted: {kind[OAuthClientPayload](), "An OAuth client was deleted in the console."},
+	ConnectionCreated:   {kind[ConnectionPayload](), "A connection was added in the console."},
+	ConnectionUpdated:   {kind[ConnectionPayload](), "A connection or its credential was changed in the console."},
+	ConnectionDeleted:   {kind[ConnectionPayload](), "A connection was deleted in the console."},
+	MCPServerCreated:    {kind[MCPServerPayload](), "An MCP server was added in the console."},
+	MCPServerUpdated:    {kind[MCPServerPayload](), "An MCP server or its credentials were changed in the console."},
+	MCPServerDeleted:    {kind[MCPServerPayload](), "An MCP server was deleted in the console."},
+	OAuthClientCreated:  {kind[OAuthClientPayload](), "An OAuth client was added in the console."},
+	OAuthClientUpdated:  {kind[OAuthClientPayload](), "An OAuth client was changed in the console."},
+	OAuthClientDeleted:  {kind[OAuthClientPayload](), "An OAuth client was deleted in the console."},
+	SandboxImageCreated: {kind[SandboxImagePayload](), "A sandbox image was added in the console."},
+	SandboxImageUpdated: {kind[SandboxImagePayload](), "A sandbox image or its registry credentials were changed in the console."},
+	SandboxImageDeleted: {kind[SandboxImagePayload](), "A sandbox image was deleted in the console."},
 
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }
@@ -224,10 +230,11 @@ var hiddenChanges = map[reflect.Type][]string{
 	kind[EnvironmentPayload](): {"description", "egress_hosts", "connectors", "repository"},
 	kind[TriggerPayload](): {"match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
 		"coalesce", "routing"},
-	kind[SourcePayload]():      {"config"},
-	kind[IntegrationPayload](): {"account_linking", "credential_updated_at", "feedback", "tools"},
-	kind[ConnectionPayload]():  {"ca_cert", "config"},
-	kind[MCPServerPayload]():   {"auth_headers", "headers", "reintrospect_interval_seconds"},
+	kind[SourcePayload]():       {"config"},
+	kind[IntegrationPayload]():  {"account_linking", "credential_updated_at", "feedback", "tools"},
+	kind[ConnectionPayload]():   {"ca_cert", "config"},
+	kind[MCPServerPayload]():    {"auth_headers", "headers", "reintrospect_interval_seconds"},
+	kind[SandboxImagePayload](): {"credential_updated_at"},
 }
 
 // Types lists the catalog in name order.

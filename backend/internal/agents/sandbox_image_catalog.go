@@ -22,6 +22,30 @@ type SandboxImageCatalog struct {
 	records       sandboxImageRecords
 	builtin       []si.SandboxImage
 	networkPrefix string
+	console       *ConsoleImages
+}
+
+// SetConsoleImages lets PrepareImage download the images of the console.
+func (c *SandboxImageCatalog) SetConsoleImages(console *ConsoleImages) { c.console = console }
+
+// PrepareImage downloads the image of the console a sandbox is about to start from.
+func (c *SandboxImageCatalog) PrepareImage(ctx context.Context, namespace, name string) {
+	if c.console != nil {
+		c.console.Prepare(ctx, c.tenantOf(namespace), name)
+	}
+}
+
+// Rows returns the tenant's declared and console images by name.
+func (c *SandboxImageCatalog) Rows(ctx context.Context, namespace string) (map[string]sandboximages.Record, error) {
+	recs, err := c.records.List(ctx, c.tenantOf(namespace))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]sandboximages.Record, len(recs))
+	for _, r := range recs {
+		out[r.Name] = r
+	}
+	return out, nil
 }
 
 // NewSandboxImageCatalog builds a catalog. baseImage is the reference of the base image, and bundled holds the references

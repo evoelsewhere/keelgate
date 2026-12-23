@@ -372,7 +372,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KEELGATE_COMPONENT_NAME: keelgate-agents
-      # true lets an address typed into the console use http.
+      # true lets an address typed into the console use http, and an image registry be on a private address.
       KEELGATE_ENDPOINTS_ALLOW_PRIVATE: ${KEELGATE_ENDPOINTS_ALLOW_PRIVATE:-false}
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
       # Seals the credentials of integrations added in the console.

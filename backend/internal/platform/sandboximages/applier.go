@@ -31,6 +31,12 @@ const (
 // ErrReserved refuses an image named like one the platform provides.
 var ErrReserved = errors.New("the name belongs to an image the platform provides")
 
+// ErrNameHeld refuses a file's image whose name an image of the console holds.
+var ErrNameHeld = errors.New("an image added in the console holds the name")
+
+// OriginConsole marks an image added in the console. A file's image has no origin.
+const OriginConsole = "console"
+
 // ImageConfig is what the registry says about an image.
 type ImageConfig struct {
 	Digest string
@@ -60,6 +66,18 @@ type Record struct {
 	Generation int64
 	Spec       siv1.Spec
 	Status     siv1.Status
+
+	// The fields below are of an image of the console. A file's image leaves them zero.
+	Origin    string
+	Version   int64
+	CreatedBy string
+	UpdatedBy string
+	// SealedCredentials are the registry user and password, sealed for the tenant, the name and RegistryHost.
+	SealedCredentials string
+	RegistryHost      string
+	// DownloadError says why the last download failed, and DownloadFailedAt when.
+	DownloadError    string
+	DownloadFailedAt *time.Time
 }
 
 // SandboxImage returns the record as the resource keelgate-agents reads.
@@ -74,9 +92,10 @@ func (r Record) SandboxImage() *siv1.SandboxImage {
 type Store interface {
 	// Get returns the record, or nil when the tenant has none of that name.
 	Get(ctx context.Context, tenantID, name string) (*Record, error)
-	// Put inserts the record or replaces the one of its tenant and name.
+	// Put inserts the record or replaces the one of its tenant and name. It returns ErrNameHeld, and writes nothing,
+	// when the console holds the name.
 	Put(ctx context.Context, r Record) error
-	// Delete removes the record. A missing one is not an error.
+	// Delete removes the record of a file. A missing one is not an error.
 	Delete(ctx context.Context, tenantID, name string) error
 	// List returns the tenant's records.
 	List(ctx context.Context, tenantID string) ([]Record, error)
@@ -141,6 +160,9 @@ func (a *Applier) Apply(ctx context.Context, item declarative.Item) (declarative
 	if err != nil {
 		return declarative.Result{}, fmt.Errorf("read sandbox image %s: %w", item.Name, err)
 	}
+	if prev != nil && prev.Origin == OriginConsole {
+		return nameHeld(item.Name), nil
+	}
 	rec := Record{
 		TenantID: item.TenantID, Namespace: item.Namespace, Name: item.Name, UID: item.UID,
 		Repository: item.Repository, Generation: item.Generation, Spec: spec,
@@ -150,15 +172,15 @@ func (a *Applier) Apply(ctx context.Context, item declarative.Item) (declarative
 	}
 	rec.Status.ObservedGeneration = item.Generation
 
-	readCtx, cancel := context.WithTimeout(ctx, registryReadTimeout)
-	defer cancel()
-	cfg, readErr := a.registry.Read(readCtx, spec.Image, item.Secret)
-	res := a.judge(&rec, cfg, readErr)
-	if err := a.store.Put(ctx, rec); err != nil {
+	cfg, readErr := Check(ctx, a.registry, spec.Image, item.Secret)
+	res := Judge(&rec, cfg, readErr)
+	if err := a.store.Put(ctx, rec); errors.Is(err, ErrNameHeld) {
+		return nameHeld(item.Name), nil
+	} else if err != nil {
 		return declarative.Result{}, fmt.Errorf("record sandbox image %s: %w", item.Name, err)
 	}
 	if res.Ready && a.puller != nil && (spec.Warm || len(item.Secret) > 0) {
-		auths, err := engineAuths(item.Secret, res.ID)
+		auths, err := EngineAuths(item.Secret, res.ID)
 		if err != nil {
 			return declarative.Result{}, fmt.Errorf("read the pull credentials of sandbox image %s: %w", item.Name, err)
 		}
@@ -167,8 +189,19 @@ func (a *Applier) Apply(ctx context.Context, item declarative.Item) (declarative
 	return res, nil
 }
 
-// judge records the verdict on rec and returns the Result for it.
-func (a *Applier) judge(rec *Record, cfg ImageConfig, readErr error) declarative.Result {
+func nameHeld(name string) declarative.Result {
+	return declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: fmt.Sprintf("%q: %v", name, ErrNameHeld)}
+}
+
+// Check reads the image ref from its registry, within the time one read may take.
+func Check(ctx context.Context, registry Registry, ref string, pullAuth []byte) (ImageConfig, error) {
+	ctx, cancel := context.WithTimeout(ctx, registryReadTimeout)
+	defer cancel()
+	return registry.Read(ctx, ref, pullAuth)
+}
+
+// Judge records on rec the verdict on what the registry said and returns the Result for it.
+func Judge(rec *Record, cfg ImageConfig, readErr error) declarative.Result {
 	img := rec.SandboxImage()
 	switch {
 	case readErr != nil && img.Valid():
@@ -188,7 +221,7 @@ func (a *Applier) judge(rec *Record, cfg ImageConfig, readErr error) declarative
 		return declarative.Result{Outcome: declarative.OutcomePending, Message: readErr.Error()}
 	}
 	rec.Status.Image = rec.Spec.Image
-	if reason, message := validateImageConfig(cfg); reason != "" {
+	if reason, message := Problem(cfg); reason != "" {
 		rec.Status.Digest = ""
 		dv1.SetCondition(&rec.Status.Conditions, dv1.Condition{Type: siv1.ConditionValid, Status: dv1.ConditionFalse, Reason: reason,
 			Message: message, ObservedGeneration: rec.Generation})
@@ -200,9 +233,9 @@ func (a *Applier) judge(rec *Record, cfg ImageConfig, readErr error) declarative
 	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: rec.SandboxImage().PinnedRef(), Ready: true}
 }
 
-// validateImageConfig checks an image is built on the base image. It returns the
+// Problem checks an image is built on the base image. It returns the
 // failure reason and message, or empty strings for a valid image.
-func validateImageConfig(cfg ImageConfig) (reason, message string) {
+func Problem(cfg ImageConfig) (reason, message string) {
 	uid, _, _ := strings.Cut(cfg.User, ":")
 	if uid != strconv.Itoa(siv1.SandboxUID) {
 		return siv1.ReasonWrongUser, fmt.Sprintf("image runs as user %q; sandbox images run as uid %d", cfg.User, siv1.SandboxUID)
@@ -213,12 +246,12 @@ func validateImageConfig(cfg ImageConfig) (reason, message string) {
 	return "", ""
 }
 
-// Delete removes the image's record. A missing one is success.
+// Delete removes the record of a file's image. A missing one is success, and an image of the console stays.
 func (a *Applier) Delete(ctx context.Context, tenantID, name string) error {
 	return a.store.Delete(ctx, tenantID, name)
 }
 
-// List returns the tenant's images.
+// List returns the tenant's images of files. `keelgate apply` neither sees nor prunes those of the console.
 func (a *Applier) List(ctx context.Context, tenantID string) ([]declarative.Declared, error) {
 	recs, err := a.store.List(ctx, tenantID)
 	if err != nil {
@@ -226,7 +259,9 @@ func (a *Applier) List(ctx context.Context, tenantID string) ([]declarative.Decl
 	}
 	out := make([]declarative.Declared, 0, len(recs))
 	for _, r := range recs {
-		out = append(out, declarative.Declared{Name: r.Name, UID: r.UID})
+		if r.Origin != OriginConsole {
+			out = append(out, declarative.Declared{Name: r.Name, UID: r.UID})
+		}
 	}
 	return out, nil
 }

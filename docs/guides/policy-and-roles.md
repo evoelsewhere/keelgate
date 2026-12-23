@@ -134,11 +134,15 @@ Firing a manual trigger (`POST /api/v1/trigger-fires/{id}`) needs `trigger:<trig
 
 `platform:connections:write`, `platform:mcp-servers:write` and `platform:oauth-clients:write` add, change and delete [connections](register-connection.md#add-a-connection-through-the-api), [MCP servers](register-mcp-server.md#add-a-server-through-the-api) and [OAuth clients](oauth-clients.md#add-a-client-through-the-api). `platform:mcp-servers:read` and `platform:oauth-clients:read` list the last two, and `platform:connections:read` lists connections. Among the built-in roles only `platform-admin` holds the write scopes and the two new read scopes. Do not add them to other roles without review: a connection or server decides where a credential is sent, and a client decides which application may sign people in.
 
+## Sandbox Images
+
+`platform:sandbox-images:write` [adds sandbox images in the console](create-an-environment.md#add-it-in-the-console), changes, checks and deletes them. Among the built-in roles only `platform-admin` holds it. A tenant whose `apiAuthoring` is `Disabled` refuses these writes whatever the caller holds. A Grader needs no scope of its own: whoever may change an agent may change its Graders.
+
 ## Scopes to Keep Out of Non-Admin Roles
 
 These scopes administer the tenant or confer authority beyond the holder. Keep them in `platform-admin` and in narrow, reviewed grants:
 
-*   `platform:grants:write`, `platform:roles:write`, `platform:catalog:write`, and `platform:integrations:write`.
+*   `platform:grants:write`, `platform:roles:write`, `platform:catalog:write`, `platform:integrations:write` and `platform:sandbox-images:write`.
 *   `agents:types:write`, `agents:runs:write`, and `agents:environments:write`.
 *   Any `connection:<name>:write` parent, GitHub `admin:write`, `members:write`, `secrets:write` and `workflows:write`, and Kubernetes `secrets` and `rbac:write`.
 *   `mcp:<server>:use` on a server with write tools.

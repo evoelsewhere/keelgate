@@ -103,6 +103,7 @@ type runtimeDriver interface {
 	DeleteSandbox(ctx context.Context, tenantID, runID string) (bool, error)
 	Wait()
 	PrefetchImage(ctx context.Context, ref string, auths []string)
+	PrefetchImageThen(ctx context.Context, ref string, auths []string, then func(context.Context, error))
 	ImageOnHost(ctx context.Context, ref string) (bool, error)
 	MemoryInUse(ctx context.Context) (used, budget int64, err error)
 	Counts(ctx context.Context) (map[dockerruntime.Kind]int, error)
@@ -351,6 +352,11 @@ func (p *RuntimeProvisioner) ProvisionSandbox(ctx context.Context, run Run, agen
 // PrefetchImage pulls a sandbox image to the host in the background. See dockerruntime.Driver.PrefetchImage.
 func (p *RuntimeProvisioner) PrefetchImage(ctx context.Context, ref string, auths []string) {
 	p.driver.PrefetchImage(ctx, ref, auths)
+}
+
+// PrefetchImageThen is PrefetchImage with a call of then when the pull ends.
+func (p *RuntimeProvisioner) PrefetchImageThen(ctx context.Context, ref string, auths []string, then func(context.Context, error)) {
+	p.driver.PrefetchImageThen(ctx, ref, auths, then)
 }
 
 // ImageOnHost reports whether the host holds the image.

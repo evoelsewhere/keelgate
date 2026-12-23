@@ -190,6 +190,17 @@ type GraderPayload struct {
 	Repository  string `json:"repository,omitempty" doc:"The repository that declares the Grader."`
 }
 
+// SandboxImagePayload is a sandbox image of the console after the change, or before it for a delete. It has no
+// credential.
+type SandboxImagePayload struct {
+	Name           string `json:"name" doc:"The image name."`
+	Image          string `json:"image" doc:"The image reference."`
+	Digest         string `json:"digest,omitempty" doc:"The digest the image is pinned to."`
+	Description    string `json:"description,omitempty" doc:"What environment authors are told about the image."`
+	Warm           bool   `json:"warm" doc:"Whether the image is downloaded ahead of its first use."`
+	HasCredentials bool   `json:"has_credentials" doc:"Whether registry credentials are stored for the image."`
+}
+
 // TriggerPayload is a trigger after the change, or before it for a delete.
 type TriggerPayload struct {
 	ID               string           `json:"id" doc:"The trigger id."`

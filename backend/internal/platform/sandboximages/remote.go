@@ -25,6 +25,8 @@ type RemoteRegistry struct {
 	// Mirrors maps a registry host prefix to the registry that serves it instead,
 	// as host or http://host for a plain-HTTP local registry.
 	Mirrors map[string]string
+	// Transport carries the requests to the registry and to its token server. Nil uses the library's default.
+	Transport http.RoundTripper
 }
 
 var _ Registry = RemoteRegistry{}
@@ -57,7 +59,7 @@ func (r RemoteRegistry) Read(ctx context.Context, ref string, pullAuth []byte) (
 	if err != nil {
 		return ImageConfig{}, err
 	}
-	desc, err := getManifest(ctx, parsed, auths)
+	desc, err := getManifest(ctx, parsed, auths, r.Transport)
 	if err != nil {
 		return ImageConfig{}, fmt.Errorf("read manifest: %w", err)
 	}
@@ -74,12 +76,16 @@ func (r RemoteRegistry) Read(ctx context.Context, ref string, pullAuth []byte) (
 
 // getManifest reads the manifest of the image of this machine's architecture,
 // trying each authenticator until one is not refused.
-func getManifest(ctx context.Context, ref name.Reference, auths []authn.Authenticator) (*remote.Descriptor, error) {
+func getManifest(ctx context.Context, ref name.Reference, auths []authn.Authenticator, rt http.RoundTripper) (*remote.Descriptor, error) {
 	var err error
 	for _, a := range auths {
 		var desc *remote.Descriptor
-		desc, err = remote.Get(ref, remote.WithContext(ctx), remote.WithAuth(a),
-			remote.WithPlatform(v1.Platform{OS: "linux", Architecture: runtime.GOARCH}))
+		opts := []remote.Option{remote.WithContext(ctx), remote.WithAuth(a),
+			remote.WithPlatform(v1.Platform{OS: "linux", Architecture: runtime.GOARCH})}
+		if rt != nil {
+			opts = append(opts, remote.WithTransport(rt))
+		}
+		desc, err = remote.Get(ref, opts...)
 		if err == nil {
 			return desc, nil
 		}
@@ -109,9 +115,27 @@ func authenticators(raw []byte, registry string) ([]authn.Authenticator, error) 
 	return append(out, authn.Anonymous), nil
 }
 
-// engineAuths returns the config's credentials for ref's registry the way the
+// RegistryHost returns the host of the registry that serves ref.
+func RegistryHost(ref string) (string, error) {
+	parsed, err := name.ParseReference(ref)
+	if err != nil {
+		return "", fmt.Errorf("parse image reference: %w", err)
+	}
+	return parsed.Context().RegistryStr(), nil
+}
+
+// PullAuth returns the content of a Docker config.json that holds the user and password of the registry host.
+func PullAuth(host, username, password string) ([]byte, error) {
+	out, err := json.Marshal(dockerConfig{Auths: map[string]authn.AuthConfig{host: {Username: username, Password: password}}})
+	if err != nil {
+		return nil, fmt.Errorf("encode pull credentials: %w", err)
+	}
+	return out, nil
+}
+
+// EngineAuths returns the config's credentials for ref's registry the way the
 // Docker Engine API takes them, then "" for an anonymous pull.
-func engineAuths(raw []byte, ref string) ([]string, error) {
+func EngineAuths(raw []byte, ref string) ([]string, error) {
 	parsed, err := name.ParseReference(ref)
 	if err != nil {
 		return nil, fmt.Errorf("parse image reference: %w", err)

@@ -404,15 +404,15 @@ func connectorsOf(in []v1alpha1.Connector) []Connector {
 
 // ── Grader ──────────────────────────────────────────────────────────────────
 
-// declaredGraderStore reads and writes the rows the Grader applier projects into. Graders have no
-// API, so the applier is their only writer.
+// declaredGraderStore reads and writes the rows the Grader applier projects into. It leaves those of the console
+// alone.
 type declaredGraderStore interface {
 	GetAgentTypeBySlug(ctx context.Context, tenantID, slug string) (*AgentType, error)
 	GetGraderByName(ctx context.Context, tenantID, name string) (*Grader, error)
 	PutGrader(ctx context.Context, g Grader, versionSpec []byte) (*Grader, error)
 	DeleteGrader(ctx context.Context, tenantID, name string) error
 	ListDeclaredGraders(ctx context.Context, tenantID string) ([]declarative.Declared, error)
-	graderModelScopes(ctx context.Context, tenantID string) ([]string, error)
+	graderGrantStore
 }
 
 // graderGrant sets the tenant's grading grant. *GraderPrincipal implements it.
@@ -440,14 +440,7 @@ func newGraderApplier(store declaredGraderStore, principal graderGrant) *GraderA
 // Grader apply and delete, so a removed model leaves the grant at once. A failure fails the
 // apply, and the next `keelgate apply` tries it again.
 func (a *GraderApplier) syncGrant(ctx context.Context, tenantID string) error {
-	scopes, err := a.store.graderModelScopes(ctx, tenantID)
-	if err != nil {
-		return err
-	}
-	if err := a.principal.Ensure(ctx, tenantID, scopes); err != nil {
-		return fmt.Errorf("sync grading grant: %w", err)
-	}
-	return nil
+	return narrowGraderGrant(ctx, a.store, a.principal, tenantID)
 }
 
 // Apply validates the spec, stores its version and points the Grader named item.Name at it. A
@@ -457,32 +450,30 @@ func (a *GraderApplier) Apply(ctx context.Context, item declarative.Item) (decla
 	if err := json.Unmarshal(item.Spec, &spec); err != nil {
 		return invalidResult(fmt.Errorf("decode spec: %w", err)), nil
 	}
-	spec, err := normalizeGrader(spec)
-	if err != nil {
+	c, err := compileGrader(spec)
+	if errors.Is(err, ErrInvalidGrader) {
 		return invalidResult(err), nil
 	}
-	minPassRate, err := parseMinPassRate(spec.MinPassRate)
-	if err != nil {
-		return invalidResult(err), nil
-	}
-	version, versionSpec, err := versionOf(spec)
 	if err != nil {
 		return declarative.Result{}, err
 	}
-	agentID, err := a.agentID(ctx, item, spec.Agent)
+	agentID, err := a.agentID(ctx, item, c.spec.Agent)
 	if err != nil {
 		return declarative.Result{}, err
 	}
 	if agentID == "" {
-		return declarative.Result{Outcome: declarative.OutcomePending, Message: fmt.Sprintf("agent %q is not resolved yet", spec.Agent)}, nil
+		return declarative.Result{Outcome: declarative.OutcomePending, Message: fmt.Sprintf("agent %q is not resolved yet", c.spec.Agent)}, nil
 	}
 	g := Grader{
-		TenantID: item.TenantID, Name: item.Name, AgentTypeID: agentID, Description: spec.Description, MinPassRate: minPassRate,
-		CurrentVersion: version, ResourceUID: item.UID, ResourceGeneration: item.Generation, Repository: item.Repository,
+		TenantID: item.TenantID, Name: item.Name, AgentTypeID: agentID, Description: c.spec.Description, MinPassRate: c.minPassRate,
+		CurrentVersion: c.version, ResourceUID: item.UID, ResourceGeneration: item.Generation, Repository: item.Repository,
 	}
 	row, err := a.store.GetGraderByName(ctx, item.TenantID, item.Name)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return declarative.Result{}, fmt.Errorf("get grader %q: %w", item.Name, err)
+	}
+	if row != nil && row.Origin == originConsole {
+		return graderNameHeld(item.Name), nil
 	}
 	if row != nil && sameGrader(*row, g) {
 		// The grant is synced again, so a sync that failed after the write is retried here.
@@ -491,7 +482,16 @@ func (a *GraderApplier) Apply(ctx context.Context, item declarative.Item) (decla
 		}
 		return declarative.Result{Outcome: declarative.OutcomeProjected, ID: row.ID, Ready: true}, nil
 	}
-	stored, err := a.store.PutGrader(ctx, g, versionSpec)
+	var stored *Grader
+	err = writeWithGraderGrant(ctx, a.store, a.principal, item.TenantID, modelUseScope(c.spec.Model.Family, c.spec.Model.Name),
+		func(ctx context.Context) error {
+			var putErr error
+			stored, putErr = a.store.PutGrader(ctx, g, c.versionSpec)
+			return putErr
+		})
+	if errors.Is(err, ErrGraderNameHeld) {
+		return graderNameHeld(item.Name), a.syncGrant(ctx, item.TenantID)
+	}
 	if err != nil {
 		return declarative.Result{}, fmt.Errorf("apply grader %q: %w", item.Name, err)
 	}
@@ -499,6 +499,10 @@ func (a *GraderApplier) Apply(ctx context.Context, item declarative.Item) (decla
 		return declarative.Result{}, err
 	}
 	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: stored.ID, Ready: true}, nil
+}
+
+func graderNameHeld(name string) declarative.Result {
+	return declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: fmt.Sprintf("a Grader named %q was added in the console", name)}
 }
 
 // agentID returns the id of the tenant's live agent named slug when it matches the id
@@ -525,6 +529,7 @@ func (a *GraderApplier) agentID(ctx context.Context, item declarative.Item, slug
 func sameGrader(row, g Grader) bool {
 	rate, gRate := row.MinPassRate, g.MinPassRate
 	row.ID, row.AgentSlug, row.MinPassRate, g.AgentSlug, g.MinPassRate = "", "", nil, "", nil
+	row.Version, row.CreatedBy, row.UpdatedBy, g.ID, g.Version, g.CreatedBy, g.UpdatedBy = 0, "", "", "", 0, "", ""
 	return row == g && (rate == nil) == (gRate == nil) && (rate == nil || *rate == *gRate)
 }
 

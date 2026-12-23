@@ -119,12 +119,20 @@ func (s *RunService) currentEnvironment(ctx context.Context, run Run) (id string
 	return recordedEnvironment(run), false, nil
 }
 
+// imagePreparer brings an image to the host before a sandbox starts from it, when the start alone cannot.
+type imagePreparer interface {
+	PrepareImage(ctx context.Context, tenantID, name string)
+}
+
 // sandboxSpec resolves the environment's image to its pinned digest. A missing
 // or invalid SandboxImage cannot start a sandbox.
 func (s *RunService) sandboxSpec(ctx context.Context, tenantID string, env Environment) (SandboxSpec, error) {
 	img, err := usableSandboxImage(ctx, s.images, tenantID, env.SandboxImage, ErrSandboxImageUnavailable, errSandboxImagePending)
 	if err != nil {
 		return SandboxSpec{}, err
+	}
+	if p, ok := s.images.(imagePreparer); ok {
+		p.PrepareImage(ctx, tenantID, env.SandboxImage)
 	}
 	spec := SandboxSpec{
 		EnvironmentID: env.ID,
