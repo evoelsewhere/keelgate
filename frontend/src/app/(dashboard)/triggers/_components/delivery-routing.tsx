@@ -22,7 +22,7 @@ import { useBrand } from '@keelgate/theme/brand-provider';
 import { confidencePresetOf } from '../_types';
 import type { DeliveryRoutingRow } from '../_types';
 import { RouteCandidates } from './route-candidates';
-import { ACCEPTED_LEVELS, PRESET_LABEL, ROUTER_NAME } from './routing-words';
+import { ACCEPTED_LEVELS, breakable, PRESET_LABEL, ROUTER_NAME } from './routing-words';
 
 /** An agent the panel can name; an id it cannot find is shown as the id. */
 export interface RoutingAgentName {
@@ -169,7 +169,7 @@ export function DeliveryRouting({
                 : 'The routing decision failed, so the delivery went to the fallback agent.'}
             </Text>
             <Text mono size="micro" color="subtle" preserveWhitespace>
-              {d.error}
+              {breakable(d.error)}
             </Text>
           </Stack>
         </Callout>

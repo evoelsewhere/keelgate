@@ -4,6 +4,7 @@
 
 import { Badge, Progress, Stack, StatusDot, Text } from '@keelgate/hades';
 import type { RoutePickRow } from '../_types';
+import { breakable } from './routing-words';
 
 const STATUS: Record<NonNullable<RoutePickRow['status']>, string> = {
   started: 'Started',
@@ -79,12 +80,12 @@ export function RouteCandidates({
             )}
             {pick.reason !== null && pick.reason !== '' && (
               <Text size="caption" color="muted">
-                {pick.reason}
+                {breakable(pick.reason)}
               </Text>
             )}
             {pick.error !== null && (
               <Text size="micro" mono color="subtle" preserveWhitespace>
-                {pick.error}
+                {breakable(pick.error)}
               </Text>
             )}
           </Stack>

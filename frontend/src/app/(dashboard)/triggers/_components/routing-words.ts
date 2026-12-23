@@ -6,6 +6,9 @@ export const ROUTER_NAME: Record<TriggerRouterKind, string> = {
   chat: 'A language model chooses',
 };
 
+/** Text of a model or an upstream, where a word of any length may wrap. */
+export const breakable = (text: string): string => text.replace(/\S{30}/gu, '$&\u200b');
+
 export const PRESET_LABEL: Record<TriggerRoutingConfidence, string> = {
   strict: 'Strict',
   balanced: 'Balanced',

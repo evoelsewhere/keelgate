@@ -260,6 +260,22 @@ describe('DeliveryRouting with a language model and several agents', () => {
     expect(screen.getByText('Not chosen')).toBeTruthy();
   });
 
+  it('lets a long word of the model wrap, and shows markup as text', () => {
+    const word = 'x'.repeat(300);
+    const [first, ...rest] = several.candidates!;
+    const { container } = render(
+      <DeliveryRouting
+        routing={{ ...several, candidates: [{ ...first, reason: `<b>${word}</b>` }, ...rest] }}
+        runId="run_1"
+        agents={AGENTS}
+      />,
+    );
+    expect(container.querySelector('b')).toBeNull();
+    const shown = screen.getByText(/^<b>x/).textContent ?? '';
+    expect(Math.max(...shown.split('\u200b').map((part) => part.length))).toBeLessThanOrEqual(30);
+    expect(shown.replaceAll('\u200b', '')).toBe(`<b>${word}</b>`);
+  });
+
   it('says what would happen on a try, with no run or key', () => {
     render(
       <DeliveryRouting
