@@ -35,6 +35,10 @@ const (
 	startingRunHoldDelay = 10 * time.Second
 )
 
+// routedTimeout bounds one routed dispatch, asking the router included. It must
+// end well inside StaleClaimWindow, as the claim is stamped before it starts.
+func routedTimeout(t Trigger) time.Duration { return t.dispatchTimeout() + routerTimeout }
+
 // holdForStartingRun is returned by route when the fire should wait for runID to start.
 type holdForStartingRun struct{ runID string }
 
@@ -171,6 +175,8 @@ func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*Rou
 	if r == nil {
 		return nil, nil, errNoRouting
 	}
+	ctx, cancelAll := context.WithTimeout(ctx, routedTimeout(t))
+	defer cancelAll()
 	tok, err := s.triggerToken(ctx, t)
 	if err != nil {
 		return nil, nil, err
@@ -217,6 +223,17 @@ func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*Rou
 		d.Error, d.decideErr = new(decisionErrorText(decideErr)), decideErr
 	}
 	applyChoice(d, r, choice)
+	if choice.outcome != RouteOutcomeNoRun {
+		// The router may have taken a good part of the first token's life.
+		if fresh, mintErr := s.triggerToken(ctx, t); mintErr == nil {
+			tok = fresh
+		} else {
+			s.logger.Warn(ctx, "minting a token after the router answered failed; using the first one",
+				logging.Field{Key: "trigger_id", Value: t.ID},
+				logging.Field{Key: "error", Value: mintErr.Error()},
+			)
+		}
+	}
 	if choice.outcome == RouteOutcomeNewRun || choice.outcome == RouteOutcomeFallbackRun {
 		d.StartFields = startFields(t.PromptTemplate, p.Fields)
 	}
@@ -239,14 +256,18 @@ func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*Rou
 }
 
 // adoptOldDecision completes a decision written before candidates were kept,
-// which a dispatcher left behind across an upgrade.
+// which a dispatcher left behind across an upgrade. That dispatcher wrote it
+// after it acted, so a run on it was started or joined already.
 func adoptOldDecision(d *RoutingDecision) {
 	if len(d.Candidates) > 0 || d.Outcome == RouteOutcomeNoRun || d.AgentTypeID == nil {
 		return
 	}
 	pick := RoutePick{AgentTypeID: *d.AgentTypeID, Chosen: true}
-	if d.Outcome == RouteOutcomeJoinedRun {
-		pick.RunID = d.RunID
+	if d.RunID != nil {
+		pick.RunID, pick.Status = d.RunID, PickStarted
+		if d.Outcome == RouteOutcomeJoinedRun {
+			pick.Status = PickJoined
+		}
 	}
 	d.Candidates = []RoutePick{pick}
 }
@@ -350,8 +371,10 @@ func (s *Service) joinByKey(ctx context.Context, t Trigger, tok, prompt, key str
 	case runClosed(err), errors.Is(err, agentsclient.ErrRunStarting):
 		return false, nil
 	default:
+		err = fmt.Errorf("join run: %w", err)
 		d.Outcome, d.KeyMatched, d.AgentTypeID = RouteOutcomeJoinedRun, true, &agentID
-		return false, fmt.Errorf("join run: %w", err)
+		d.Candidates = []RoutePick{{AgentTypeID: agentID, Chosen: true, Status: PickFailed, Error: new(decisionErrorText(err))}}
+		return false, err
 	}
 }
 

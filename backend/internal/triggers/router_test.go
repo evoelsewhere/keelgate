@@ -53,6 +53,14 @@ func chatRouted(mutate func(*RoutingConfig)) func(*CreateTriggerRequest) {
 	}
 }
 
+// countingMinter numbers the tokens it mints.
+type countingMinter struct{ n int }
+
+func (m *countingMinter) MintServiceToken(context.Context, string, string, string, time.Duration) (string, error) {
+	m.n++
+	return fmt.Sprintf("token-%d", m.n), nil
+}
+
 func severalAgents(r *CreateTriggerRequest) {
 	r.Routing.Multiple = true
 	r.MaxParallel = new(int16(3))
@@ -686,5 +694,102 @@ func TestRouter_ResumeSettlesADeliveryWithARecordedOutcome(t *testing.T) {
 				t.Error("the delivery's own status was not settled")
 			}
 		})
+	}
+}
+
+// Asking the router takes up to a minute, so the runs start under a token
+// minted after it answered.
+func TestRouter_StartsRunsUnderAFreshToken(t *testing.T) {
+	svc, deps, model, src := routedHarness(t)
+	model.resp = noulAnswers(0.9, 0.1, 0.8)
+	tr := mustRouted(t, deps, src.ID, severalAgents)
+	minter := &countingMinter{}
+	svc.minter = minter
+	fireRouted(t, svc, deps, tr, "d1", nil)
+	if last, _ := deps.agents.lastCall(); last.bearer != "Bearer token-2" {
+		t.Errorf("run started under %q, want the second token", last.bearer)
+	}
+}
+
+// A whole dispatch ends inside the stale-claim window, or another worker would
+// take a live fire and send its message twice.
+func TestRouter_DispatchEndsInsideTheClaimWindow(t *testing.T) {
+	longest := Trigger{TimeoutSeconds: maxTimeoutSeconds}
+	if got := routedTimeout(longest); got >= StaleClaimWindow-time.Minute {
+		t.Errorf("a routed dispatch may take %s, the claim window is %s", got, StaleClaimWindow)
+	}
+	svc, deps, model, src := routedHarness(t)
+	model.resp = decisionAnswers(0.9, "", 0)
+	tr := mustRouted(t, deps, src.ID, nil)
+	fireRouted(t, svc, deps, tr, "d1", nil)
+	if limit := time.Until(model.deadline); limit <= 0 || limit > routerTimeout {
+		t.Errorf("the router call may take %s, want at most %s", limit, routerTimeout)
+	}
+}
+
+// What an old dispatcher recorded had already happened: its run is not started
+// again and its message not sent again.
+func TestRouter_OldDecisionWithARunIsOnlyRecorded(t *testing.T) {
+	for outcome, want := range map[string]string{
+		RouteOutcomeNewRun: RunStatusDispatched, RouteOutcomeFallbackRun: RunStatusDispatched, RouteOutcomeJoinedRun: RunStatusJoined,
+	} {
+		t.Run(outcome, func(t *testing.T) {
+			svc, deps, _, src := routedHarness(t)
+			tr := mustRouted(t, deps, src.ID, nil)
+			if _, err := deps.repo.InsertRoutingDecision(context.Background(), &RoutingDecision{
+				DeliveryID: "d1", TriggerID: tr.ID, TenantID: testTenant, Outcome: outcome, AgentTypeID: new("at-b"), RunID: new("run-7"),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			fireRouted(t, svc, deps, tr, "d1", nil)
+			if starts, sent := deps.agents.callCount(), len(deps.agents.messages); starts != 0 || sent != 0 {
+				t.Errorf("starts = %d, messages = %d, want none", starts, sent)
+			}
+			if row := onlyRun(t, deps, "d1"); row.Status != want || deref(row.RunID) != "run-7" {
+				t.Errorf("outcome = %+v, want %s", row, want)
+			}
+		})
+	}
+}
+
+// A join by key that failed is recorded as failed, so a dispatcher that dies
+// before it writes the outcome does not make the next one start a run.
+func TestRouter_FailedJoinByKeyStaysFailedOnResume(t *testing.T) {
+	svc, deps, model, src := routedHarness(t)
+	model.resp = decisionAnswers(0.9, "", 0)
+	tr := mustRouted(t, deps, src.ID, func(r *CreateTriggerRequest) { r.Routing.JoinKey = "{{ issue.number }}" })
+	fireRouted(t, svc, deps, tr, "d1", routedFields)
+	deps.agents.messageStatus = map[string]int{"run-1": http.StatusBadGateway}
+	fireRouted(t, svc, deps, tr, "d2", routedFields)
+
+	if d := deps.repo.decisionFor("d2"); len(d.Candidates) != 1 || d.Candidates[0].Status != PickFailed || d.Candidates[0].Error == nil {
+		t.Fatalf("decision = %+v", d)
+	}
+	starts := deps.agents.callCount()
+	svc.DispatchPending(context.Background(), PendingDelivery{TenantID: testTenant, TriggerID: tr.ID, DeliveryID: "d2", Fields: routedFields})
+	if deps.agents.callCount() != starts {
+		t.Error("the resumed dispatch started a run")
+	}
+	if row := onlyRun(t, deps, "d2"); row.Status != RunStatusFailed {
+		t.Errorf("outcome = %+v", row)
+	}
+}
+
+// The stored kind holds while nobody questions it. A request that names another
+// one makes the catalog answer again.
+func TestUpdateRoutedTrigger_NamedRouterIsReadAgain(t *testing.T) {
+	_, deps, _, src := chatHarness(t)
+	tr := mustRouted(t, deps, src.ID, nil)
+	update := func() (*Trigger, error) {
+		return deps.triggers.UpdateTrigger(context.Background(), testTenant, tr.ID, routingClaims,
+			UpdateTriggerRequest{Routing: routingReq(func(r *RoutingConfig) { r.Router = RouterChat })})
+	}
+	if _, err := update(); !errors.Is(err, ErrValidation) {
+		t.Fatalf("a wrong kind: err = %v", err)
+	}
+	// The model now serves chat.
+	deps.triggers.WithModelCatalog(fakeModels{byCapability: map[string][]string{"chat": {"liquid/d1"}}})
+	if got, err := update(); err != nil || got.Routing.Router != RouterChat {
+		t.Errorf("trigger = %+v, %v", got, err)
 	}
 }

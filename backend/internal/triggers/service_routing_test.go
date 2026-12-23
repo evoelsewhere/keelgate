@@ -29,11 +29,14 @@ type fakeDecisions struct {
 	chats    []inferenceclient.ChatRequest
 	replies  []string
 	chatErrs []error
+	// deadline is when the last call had to end.
+	deadline time.Time
 }
 
-func (f *fakeDecisions) Chat(_ context.Context, _ string, req inferenceclient.ChatRequest) (string, error) {
+func (f *fakeDecisions) Chat(ctx context.Context, _ string, req inferenceclient.ChatRequest) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.deadline, _ = ctx.Deadline()
 	f.chats = append(f.chats, req)
 	if n := len(f.chats) - 1; n < len(f.chatErrs) && f.chatErrs[n] != nil {
 		return "", f.chatErrs[n]
@@ -48,9 +51,10 @@ func (f *fakeDecisions) Chat(_ context.Context, _ string, req inferenceclient.Ch
 	return reply, nil
 }
 
-func (f *fakeDecisions) SystemOne(_ context.Context, _ string, req inferenceclient.SystemOneRequest) (inferenceclient.SystemOneResponse, error) {
+func (f *fakeDecisions) SystemOne(ctx context.Context, _ string, req inferenceclient.SystemOneRequest) (inferenceclient.SystemOneResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.deadline, _ = ctx.Deadline()
 	f.calls = append(f.calls, req)
 	return f.resp, f.err
 }

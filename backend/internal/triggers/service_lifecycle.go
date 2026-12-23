@@ -98,7 +98,8 @@ func (s *TriggerService) WithModelCatalog(models modelCatalog) *TriggerService {
 
 // resolveRouter sets r.Router from the capability of its model, read as the
 // caller. requested is what the request named, which is only checked. An
-// unchanged model keeps the stored kind (routers ADR, section 2).
+// unchanged model keeps the stored kind unless the request names another
+// (routers ADR, section 2).
 func (s *TriggerService) resolveRouter(ctx context.Context, requested string, r, stored *RoutingConfig) error {
 	kind, err := s.routerKindOf(ctx, requested, r.Model, stored)
 	if err != nil {
@@ -112,7 +113,7 @@ func (s *TriggerService) resolveRouter(ctx context.Context, requested string, r,
 }
 
 func (s *TriggerService) routerKindOf(ctx context.Context, requested, model string, stored *RoutingConfig) (string, error) {
-	if stored != nil && stored.Model == model {
+	if stored != nil && stored.Model == model && (requested == "" || requested == stored.routerKind()) {
 		return stored.routerKind(), nil
 	}
 	if s.models == nil {
