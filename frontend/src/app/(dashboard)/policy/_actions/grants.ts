@@ -2,7 +2,10 @@
 
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { createGrant, deleteGrant, updateGrantBudget } from '../_services/policy-server';
-import { revokeTenantPATInIdentity, searchUsers } from '../../model-gateway/_services/tokens-server';
+import {
+  revokeTenantPATInIdentity,
+  searchUsers,
+} from '../../model-gateway/_services/tokens-server';
 import type { PATAttributionEntry } from '../../model-gateway/_services/tokens-server';
 import type { BudgetAssignment, CreateGrantRequest, Grant } from '../_types/api';
 
