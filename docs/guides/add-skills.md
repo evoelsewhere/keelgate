@@ -22,7 +22,7 @@ Runs get the accepted files, also while GitHub cannot be reached or after the re
 
 Name a GitHub integration of your tenant in `integration`. Its account must own the repository and its App installation must include it. keelgate mints a token for that repository alone with `contents: read`. Plugins that a catalog takes from other repositories are read without a token.
 
-An integration declared in files works as it is. An integration connected in the console keeps its private key sealed, and skills-service opens it only when `KEELGATE_SECRETS_ENCRYPTION_KEY` is set in its environment. The Compose bundle does not set it for this service, because the key also opens the other sealed credentials. To allow it, add the variable to the `skills-service` environment in `compose.yaml`.
+An integration declared in files works, and so does one connected in the console. skills-service opens its sealed private key with `KEELGATE_SECRETS_ENCRYPTION_KEY`, which the Compose bundle passes to it.
 
 ## GitHub Enterprise Server
 
