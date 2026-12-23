@@ -21,6 +21,9 @@ type AgentModel struct {
 	// ReasoningEffort is low, medium, high, xhigh or max. Empty is the
 	// model's default.
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	// RunChoice is allowed or fixed: whether people may choose another model
+	// and effort for one run. Empty is allowed.
+	RunChoice string `json:"runChoice,omitempty"`
 }
 
 // SecretKeyRef names one key of a Secret in the resource's namespace.
