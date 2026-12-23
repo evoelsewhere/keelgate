@@ -410,6 +410,8 @@ export interface SetupResult {
   size_bytes: number;
   /** The end of what a script that did not end well wrote; never that of an agent that acts for people. */
   output?: string;
+  /** There is output, and the caller may not read the runs it is of. */
+  output_hidden?: boolean;
 }
 
 /** Payload of a `sandbox_setup` run event: what the run's sandbox got of the setup script. */

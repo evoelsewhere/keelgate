@@ -90,7 +90,9 @@ function Row({ result, agent }: { result: SetupResult; agent: AgentType | undefi
           <Text size="caption" color="subtle">
             {agent?.identity_mode === 'delegated'
               ? 'Output is hidden: this agent acts for a person, and only that person’s run shows it.'
-              : 'No output to show.'}
+              : result.output_hidden
+                ? 'Output is hidden: you may not see the runs of this agent.'
+                : 'No output to show.'}
           </Text>
         ))}
     </Stack>

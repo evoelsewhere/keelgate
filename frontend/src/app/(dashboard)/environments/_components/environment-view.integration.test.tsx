@@ -9,11 +9,11 @@ import { MOCK_ENVIRONMENTS, MOCK_SETUP_AGENTS, MOCK_SETUP_RESULTS } from './envi
 
 const review = MOCK_ENVIRONMENTS.find((e) => e.name === 'Code review')!;
 
-function show({ canWrite = true, onApplySize = vi.fn() } = {}) {
+function show({ canWrite = true, onApplySize = vi.fn(), results = MOCK_SETUP_RESULTS } = {}) {
   const cleared = vi.fn();
   server.use(
     http.get('/api/agents/environments/:id/setup', () =>
-      HttpResponse.json({ data: MOCK_SETUP_RESULTS }),
+      HttpResponse.json({ data: results }),
     ),
     http.delete('/api/agents/environments/:id/setup', () => {
       cleared();
@@ -54,6 +54,13 @@ describe('EnvironmentView', () => {
     expect(dialog.queryByText(/403 Forbidden/)).toBeNull();
     await userEvent.click(dialog.getByRole('button', { name: 'Show the end of its output' }));
     expect(dialog.getByText(/403 Forbidden/)).toBeInTheDocument();
+  });
+
+  it('says that output is hidden from a person who may not see the runs', async () => {
+    const { dialog } = show({
+      results: [{ ...MOCK_SETUP_RESULTS[1]!, output: undefined, output_hidden: true }],
+    });
+    expect(await dialog.findByText(/you may not see the runs of this agent/)).toBeInTheDocument();
   });
 
   it('clears the results after a confirmation that says what follows', async () => {
