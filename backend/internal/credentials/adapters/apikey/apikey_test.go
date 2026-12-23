@@ -299,3 +299,20 @@ func TestMint_GitBasicUser(t *testing.T) {
 		}
 	}
 }
+
+// Go's proxy reads every Connection header, so a second one upgrades the
+// forwarded call. Any Upgrade header counts.
+func TestClassify_UpgradeDeniedHoweverItIsSpelled(t *testing.T) {
+	c := mustOpen(t, "")
+	for name, header := range map[string]http.Header{
+		"second Connection header": {"Connection": {"keep-alive", "Upgrade"}, "Upgrade": {"websocket"}},
+		"no Connection header":     {"Upgrade": {"websocket"}},
+		"empty first Upgrade":      {"Connection": {"Upgrade"}, "Upgrade": {"", "websocket"}},
+	} {
+		req, _ := http.NewRequest(http.MethodGet, "https://npm.pkg.github.com/x", nil)
+		req.Header = header
+		if _, err := c.Classify(req); !errors.Is(err, credentials.ErrUnsupportedAction) {
+			t.Errorf("%s: err = %v, want ErrUnsupportedAction", name, err)
+		}
+	}
+}

@@ -145,16 +145,10 @@ func gitAction(req *http.Request) (action string, ok bool) {
 }
 
 // isUpgradeRequest reports whether req asks the server to switch protocols.
+// Any Upgrade header counts: whether the forward leg upgrades depends on every
+// Connection header, and reading them apart from it invites a difference.
 func isUpgradeRequest(req *http.Request) bool {
-	if req.Header.Get("Upgrade") == "" {
-		return false
-	}
-	for part := range strings.SplitSeq(req.Header.Get("Connection"), ",") {
-		if strings.EqualFold(strings.TrimSpace(part), "upgrade") {
-			return true
-		}
-	}
-	return false
+	return len(req.Header.Values("Upgrade")) > 0
 }
 
 // Mint reads the static secret from its file and returns one header per

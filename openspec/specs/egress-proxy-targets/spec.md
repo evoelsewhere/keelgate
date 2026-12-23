@@ -6,6 +6,14 @@ Defines which network addresses a sandbox can reach through the egress proxy, wh
 
 ## Requirements
 
+### Requirement: A brokered connection upgrades no protocol
+
+A Kubernetes or `apikey` connection SHALL refuse any request that carries an `Upgrade` header, whatever its `Connection` headers say.
+
+#### Scenario: Two Connection headers
+- **WHEN** an agent sends a pod `exec` request with `Connection: keep-alive`, a second `Connection: Upgrade` and `Upgrade: websocket`
+- **THEN** the proxy refuses it and the cluster receives nothing
+
 ### Requirement: A request is decided on the path that is forwarded
 
 The proxy SHALL answer 400, before it classifies the request or injects a credential, to a request inside a tunnel or on a platform listener whose path is not the one its upstream would receive: an opaque request-target, a path that does not start with `/` (`*`, an authority or an empty path), a `CONNECT` inside a tunnel, or a path with a `.` or `..` segment, encoded or not. A platform listener that serves only some paths SHALL match them against the encoded path. A Kubernetes connection SHALL refuse a path with an empty segment. A request inside a tunnel goes to the `CONNECT` target, whatever host its request line or `Host` header names.
