@@ -6,10 +6,11 @@ In keelgate, a Grader scores every run of one agent against a fixed set of quest
 
 Open the agent, go to **Grades** and choose **New Grader**. Whoever may change the agent may change its Graders, also when the agent is declared in a file, unless the tenant's `apiAuthoring` is `Disabled`.
 
-1. Give the Grader a name and a description.
+1. Say in one line what the Grader checks, and give it a name. A minimum pass rate is optional.
 2. Choose the model. The list has the decision models you may use: a Grader asks its model once for every run, so you need `inference:<family>:<name>:use` for it, and `inference:list` to see the list.
 3. Write the questions. A new Grader starts with one yes or no question, which is all most Graders need. See [Write the questions](#write-the-questions).
-4. Under **Advanced**, set the thresholds if the defaults do not fit.
+4. Under **Advanced**, limit the Grader to the runs a yes or no question applies to, and set the thresholds if the defaults do not fit. A question can have thresholds of its own.
+5. Choose **Create Grader**. A refused save keeps what you typed and marks each field that is wrong.
 
 **Edit** changes the Grader. A change of the model, the thresholds, the applies-when question or a question makes a new version, and recent runs are graded again. If somebody else saved the Grader after you opened it, the form says so and saves nothing. Deleting a Grader removes its grades. Deleting an agent removes the Graders written for it in the console.
 

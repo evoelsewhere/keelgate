@@ -29,7 +29,7 @@ export function useRunGrades(
     if (ended === false) sawLive.current = true;
   }, [ended]);
   const graders = useAgentGraders(agentTypeId);
-  const names = useMemo(() => graders.data?.map((g) => g.name) ?? null, [graders.data]);
+  const names = useMemo(() => graders.data?.graders.map((g) => g.name) ?? null, [graders.data]);
   // The Graders a run that ended on the page waits on, read by the polling below. Null until the list is read.
   const graderNames = useRef<string[] | null>(null);
   useEffect(() => {

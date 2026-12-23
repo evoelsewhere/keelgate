@@ -6,7 +6,9 @@
  */
 
 import { useState } from 'react';
+import NextLink from 'next/link';
 import {
+  Anchor,
   Badge,
   Button,
   FormField,
@@ -26,6 +28,7 @@ import {
 import type { EnvironmentSizes, SandboxImage } from '@keelgate/shared/api';
 import { OptionRow } from '@keelgate/components';
 import { ExternalLink } from '@keelgate/components/links';
+import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import { BASE_IMAGE_NAME, imageProblem } from '@keelgate/lib/environments';
 import { ImageWarning } from './image-warning';
 import {
@@ -104,6 +107,14 @@ export function ImageChoice({
       </Text>
     );
   }
+  // A new tab, so that what the wizard holds is not lost.
+  const manage = (
+    <Anchor asChild size="sm">
+      <NextLink href={APP_ROUTES.sandboxImages} target="_blank">
+        Add an image under Sandbox images
+      </NextLink>
+    </Anchor>
+  );
   const onlyBase = images.length === 1 && images[0]?.name === BASE_IMAGE_NAME;
   const chosen = images.find((i) => i.name === value);
   const wanted = query.trim().toLowerCase();
@@ -132,7 +143,8 @@ export function ImageChoice({
           Only the base image is available. Platform teams can register more.{' '}
           <ExternalLink url="https://github.com/evoelsewhere/keelgate/blob/main/docs/guides/create-an-environment.md#register-a-sandbox-image">
             Read the sandbox image guide
-          </ExternalLink>
+          </ExternalLink>{' '}
+          {manage}
         </Text>
       ) : (
         <>
@@ -189,6 +201,9 @@ export function ImageChoice({
               )}
             </Stack>
           )}
+          <Text size="caption" color="muted">
+            {manage}
+          </Text>
         </>
       )}
     </Stack>

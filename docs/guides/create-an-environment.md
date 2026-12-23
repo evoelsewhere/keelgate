@@ -34,7 +34,7 @@ Push the image to a registry. keelgate does not build images.
 
 Open **Environments**, choose **Sandbox images** and then **Add image**. You need `platform:sandbox-images:write`, which only `platform-admin` holds among the built-in roles, and a tenant whose `apiAuthoring` is not `Disabled`.
 
-1. Enter the reference, such as `ghcr.io/example-org/sandbox-go:1.4.0`, and for a private registry a user name and a password or token.
+1. Enter the reference, such as `ghcr.io/example-org/sandbox-go:1.4.0`, and for a private registry turn on **The registry needs a sign-in** and enter a user name and a password or token. Choose **Check**.
 2. keelgate reads the image from its registry. An image that fails a check is not saved:
 
    | Check | Answer |
@@ -43,11 +43,11 @@ Open **Environments**, choose **Sandbox images** and then **Add image**. You nee
    | The image carries the `io.keelgate.sandbox.base` label, which the base image sets | not usable |
    | The registry can be read with the credentials | the registry's error |
 
-3. Name the image and describe it.
+3. Name the image, describe it and choose **Add image**.
 
 The image is pinned to its digest, and every sandbox runs that digest. **Check again** reads the tag once more and pins what it now points at. If the registry cannot be read then, the pinned digest stays in use.
 
-The credentials are stored encrypted, are never shown again and are sent only to the registry they were entered for. A change of the reference to another registry asks for them again. Because they are stored, keelgate downloads the image again when the host has lost it.
+The credentials are stored encrypted, are never shown again and are sent only to the registry they were entered for. **Edit** replaces or removes them. A change of the reference to another registry asks for them again. Because they are stored, keelgate downloads the image again when the host has lost it.
 
 The registry has to be on a public `https` address. `KEELGATE_ENDPOINTS_ALLOW_PRIVATE=true` in `.env` also allows `http` and private addresses. Loopback, link-local and the addresses of keelgate's own networks stay refused.
 
@@ -107,11 +107,11 @@ spec:
 
 ### Download an image ahead of its first use
 
-The engine downloads a public image when the first sandbox needs it. Set **Warm** in the console, or `spec.warm: true` in the file, to have it downloaded when it is saved or applied, so that the first start is as quick as the next.
+The engine downloads a public image when the first sandbox needs it. Turn on **Keep it on the host** in the console, or set `spec.warm: true` in the file, to have it downloaded when it is saved or applied, so that the first start is as quick as the next.
 
 keelgate also downloads the warm images the host is missing each time the `agents` service starts, one after the other. A private image of a file comes back only with the next `keelgate apply`, because its credentials are not stored.
 
-The console marks an image as **Warm** when the host holds it, however it got there.
+**Sandbox images** shows an image as **On the host** when the host holds it, however it got there, and the environment form marks it **Warm**.
 
 ## Create the environment
 

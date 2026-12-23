@@ -1,6 +1,9 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
+import { refusal } from '@keelgate/server/agents-write';
+import { createGrader } from '@keelgate/server/graders-client';
+import type { GraderBody } from '@keelgate/shared/api';
 import { fetchAgentGraders } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 
@@ -22,3 +25,14 @@ export const GET = withAuth(
     }
   },
 );
+
+export const POST = withAuth<Params>(async (req, session, context) => {
+  const { typeId } = await (context?.params ?? Promise.resolve({ typeId: '' }));
+  const body = await readJsonObject<GraderBody>(req);
+  try {
+    const created = await createGrader(session.accessToken, typeId, body);
+    return NextResponse.json(created, { status: 201 });
+  } catch (err) {
+    return refusal(err);
+  }
+});

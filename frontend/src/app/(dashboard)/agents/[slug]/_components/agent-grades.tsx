@@ -5,8 +5,11 @@
  * Grader's `GraderPage` once picked, each read from the API.
  */
 
-import { Button, EmptyState, Stack, Text } from '@keelgate/hades';
+import { useState } from 'react';
+import { Button, ConfirmDialog, EmptyState, Stack, Text } from '@keelgate/hades';
 import { useAgentGrader, useAgentGraders } from '../_hooks/use-agent-graders';
+import { graderFailure, removeGrader } from '../_services/grader-write-api';
+import { GraderEditor } from './grader-editor';
 import { GradersList } from './grader-list';
 import { BackButton, GraderPage } from './grader-page';
 
@@ -33,20 +36,78 @@ function ReadError({
   );
 }
 
-/** The Grader page, read from the API. */
+/** The Grader page, read from the API, with its change and delete where the caller may. */
 function GraderRead({
   agentTypeId,
   name,
   slug,
+  canEdit,
   onBack,
 }: {
   agentTypeId: string;
   name: string;
   slug: string;
+  canEdit: boolean;
   onBack: () => void;
 }) {
   const { data, error, loading, reload } = useAgentGrader(agentTypeId, name);
-  if (data) return <GraderPage grader={data} slug={slug} onBack={onBack} />;
+  const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function remove() {
+    setDeleting(true);
+    setDeleteError(null);
+    const res = await removeGrader(agentTypeId, name);
+    setDeleting(false);
+    if (!res.ok) return setDeleteError(graderFailure(res));
+    onBack();
+  }
+
+  if (data)
+    return (
+      <>
+        <GraderPage
+          grader={data}
+          slug={slug}
+          onBack={onBack}
+          {...(canEdit &&
+            data.origin === 'console' && {
+              onEdit: () => setEditing(true),
+              onDelete: () => setConfirming(true),
+            })}
+        />
+        {editing && (
+          <GraderEditor
+            agentTypeId={agentTypeId}
+            grader={data}
+            onClose={() => {
+              setEditing(false);
+              // A closed stale form leaves a stale page behind it.
+              reload();
+            }}
+            onSaved={() => {
+              setEditing(false);
+              reload();
+            }}
+          />
+        )}
+        <ConfirmDialog
+          open={confirming}
+          title={`Delete ${name}?`}
+          description="Its grades are deleted with it. This cannot be undone."
+          confirmLabel="Delete Grader"
+          confirming={deleting}
+          error={deleteError}
+          onConfirm={() => void remove()}
+          onClose={() => {
+            setConfirming(false);
+            setDeleteError(null);
+          }}
+        />
+      </>
+    );
   return (
     <Stack gap="comfortable">
       <BackButton onBack={onBack} />
@@ -78,8 +139,10 @@ export function AgentGradesTab({
   grader: string | undefined;
   onGrader: (name: string | undefined) => void;
 }) {
-  // The list is read only while it shows.
-  const { data, error, loading, reload } = useAgentGraders(grader ? undefined : agentTypeId);
+  // The list also says whether the caller may change the open Grader.
+  const { data, error, loading, reload } = useAgentGraders(agentTypeId);
+  const [creating, setCreating] = useState(false);
+  const canEdit = data?.can_edit === true;
   if (grader)
     return (
       <GraderRead
@@ -87,7 +150,11 @@ export function AgentGradesTab({
         agentTypeId={agentTypeId}
         name={grader}
         slug={slug}
-        onBack={() => onGrader(undefined)}
+        canEdit={canEdit}
+        onBack={() => {
+          onGrader(undefined);
+          reload();
+        }}
       />
     );
   if (loading)
@@ -97,5 +164,24 @@ export function AgentGradesTab({
       </Text>
     );
   if (error) return <ReadError title="Graders did not load" message={error} onRetry={reload} />;
-  return <GradersList graders={data ?? []} onOpen={onGrader} />;
+  return (
+    <>
+      <GradersList
+        graders={data?.graders ?? []}
+        onOpen={onGrader}
+        {...(canEdit && { onNew: () => setCreating(true) })}
+      />
+      {creating && (
+        <GraderEditor
+          agentTypeId={agentTypeId}
+          onClose={() => setCreating(false)}
+          onSaved={(name) => {
+            setCreating(false);
+            reload();
+            onGrader(name);
+          }}
+        />
+      )}
+    </>
+  );
 }

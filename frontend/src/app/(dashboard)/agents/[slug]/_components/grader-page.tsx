@@ -344,10 +344,15 @@ export function GraderPage({
   grader,
   slug,
   onBack,
+  onEdit,
+  onDelete,
 }: {
   grader: GraderDetail;
   slug: string;
   onBack: () => void;
+  /** Absent for a Grader of a file and for a caller who may not change it. */
+  onEdit?: () => void;
+  onDelete?: () => void;
 }) {
   const only = grader.questions.length === 1 ? grader.questions[0] : undefined;
   return (
@@ -381,6 +386,21 @@ export function GraderPage({
             )}
             <TooLarge n={grader.too_large} />
           </Text>
+        )}
+        {grader.origin === 'file' && (
+          <Text size="caption" color="subtle">
+            Declared in a file. Change the file to change it.
+          </Text>
+        )}
+        {onEdit && (
+          <Stack direction="horizontal" gap="snug">
+            <Button variant="outline" size="sm" onClick={onEdit}>
+              Edit
+            </Button>
+            <Button variant="ghost" size="sm" onClick={onDelete}>
+              Delete
+            </Button>
+          </Stack>
         )}
       </Stack>
 

@@ -132,10 +132,13 @@ function detailRoutes(
   graders: GraderFleet,
 ): MockRoutes {
   return {
-    'GET /api/agents/types/:id/graders': { graders: graders.list },
-    'GET /api/agents/types/:id/graders/:name': ({ url }: MockRequest) =>
-      graders.detail[decodeURIComponent(url.pathname.split('/').pop() ?? '')] ??
-      new Response(JSON.stringify({ message: 'Grader not found' }), { status: 404 }),
+    'GET /api/agents/types/:id/graders': { graders: graders.list, can_edit: true },
+    'GET /api/agents/types/:id/graders/:name': ({ url }: MockRequest) => {
+      const found = graders.detail[decodeURIComponent(url.pathname.split('/').pop() ?? '')];
+      return found
+        ? { ...found, origin: 'console', revision: 1 }
+        : new Response(JSON.stringify({ message: 'Grader not found' }), { status: 404 });
+    },
     'GET /api/agents/types/overview/:slug': ({ url }: MockRequest) =>
       overview(agent.slug, url.searchParams.get('period') as Period),
     'GET /api/agents/types/:id/effective-access': { data: effectiveAccess(agent) },
