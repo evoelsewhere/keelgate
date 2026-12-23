@@ -47,24 +47,35 @@ func (r *Registry[T]) Entries() ([]T, error) {
 		return r.entries, r.err
 	}
 	r.modTime, r.size = info.ModTime(), info.Size()
-	r.err = nil
-	var entries []T
-	data, err := os.ReadFile(r.path)
-	if err != nil {
-		r.err = fmt.Errorf("read integration registry %q: %w", r.path, err)
-	}
-	if r.err == nil && len(data) > 0 {
-		if err := json.Unmarshal(data, &entries); err != nil {
-			r.err = fmt.Errorf("parse integration registry %q: %w", r.path, err)
-		}
-	}
+	entries, err := r.parse()
+	r.err = err
 	if r.err != nil {
-		if r.onFailure != nil && (!info.ModTime().Equal(r.reportedTime) || info.Size() != r.reportedSize) {
-			r.reportedTime, r.reportedSize = info.ModTime(), info.Size()
-			r.onFailure(r.err)
-		}
+		r.report(info)
 		return r.entries, r.err
 	}
 	r.entries, r.reportedTime, r.reportedSize = entries, time.Time{}, 0
 	return entries, nil
+}
+
+// parse reads the entries of the file. An empty file has none.
+func (r *Registry[T]) parse() ([]T, error) {
+	data, err := os.ReadFile(r.path)
+	if err != nil {
+		return nil, fmt.Errorf("read integration registry %q: %w", r.path, err)
+	}
+	var entries []T
+	if len(data) > 0 {
+		if err := json.Unmarshal(data, &entries); err != nil {
+			return nil, fmt.Errorf("parse integration registry %q: %w", r.path, err)
+		}
+	}
+	return entries, nil
+}
+
+// report tells onFailure of the latest error, once for each change of the file.
+func (r *Registry[T]) report(info os.FileInfo) {
+	if r.onFailure != nil && (!info.ModTime().Equal(r.reportedTime) || info.Size() != r.reportedSize) {
+		r.reportedTime, r.reportedSize = info.ModTime(), info.Size()
+		r.onFailure(r.err)
+	}
 }
