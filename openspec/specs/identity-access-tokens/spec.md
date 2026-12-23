@@ -96,10 +96,14 @@ Every service SHALL accept a personal access token as it was issued, with its `k
 
 ### Requirement: A personal access token does not manage its owner's account
 
-The identity service SHALL refuse a personal access token with 403 on the routes for tokens, preferences, account links and MCP sign-in, whatever its scopes. It SHALL accept the token on the routes of the tenant directory. A user's profile, that of the owner included, MUST need `identity:users:read` in the token.
+The identity service SHALL refuse a personal access token with 403 on the routes for tokens, preferences, account links, MCP sign-in and the listing and revoking of delegations, whatever its scopes. It SHALL accept the token on the routes of the tenant directory. A user's profile, that of the owner included, MUST need `identity:users:read` in the token.
 
 #### Scenario: Token creates a token
 - **WHEN** a personal access token is used to create, change, list or revoke a token
+- **THEN** the answer is 403
+
+#### Scenario: Token and its owner's delegations
+- **WHEN** a personal access token is used to list or revoke delegations
 - **THEN** the answer is 403
 
 #### Scenario: Token reads the directory
