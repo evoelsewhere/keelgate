@@ -6,7 +6,7 @@ import type {
   PlatformSetting,
   PlatformSettingsView,
   SettingKey,
-  ThemeCheckResult,
+  StoredFile,
   ThemeFault,
 } from '../_types';
 
@@ -82,5 +82,10 @@ export const saveSetting = (key: SettingKey, value: unknown, version: number) =>
 export const resetSetting = (key: SettingKey) =>
   request<PlatformSetting>(ApiRoute.platformSettings.setting(key), { method: 'DELETE' });
 
-export const checkThemeText = (theme: string) =>
-  request<ThemeCheckResult>(ApiRoute.platformSettings.themeCheck(), json('POST', { theme }));
+/** Sends the bytes themselves: the server looks at them, and not at a name or type. */
+export const uploadThemeFile = async (file: Blob) =>
+  request<StoredFile>(ApiRoute.platformSettings.themeAssets(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: await file.arrayBuffer(),
+  });

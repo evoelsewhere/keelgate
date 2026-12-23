@@ -115,6 +115,7 @@ const (
 	SandboxServiceDeleted  Type = "platform.sandbox_service.deleted.v1"
 	PlatformSettingUpdated Type = "platform.setting.updated.v1"
 	PlatformSettingReset   Type = "platform.setting.reset.v1"
+	ThemeAssetUploaded     Type = "platform.theme_asset.uploaded.v1"
 
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
@@ -230,6 +231,7 @@ var catalog = map[Type]entry{
 	SandboxServiceDeleted:  {kind[SandboxServicePayload](), "A service of the team was deleted in the console."},
 	PlatformSettingUpdated: {kind[PlatformSettingPayload](), "A setting of the install was changed in the console."},
 	PlatformSettingReset:   {kind[PlatformSettingPayload](), "A setting of the install went back to its default."},
+	ThemeAssetUploaded:     {kind[ThemeAssetPayload](), "A logo, favicon or font was uploaded for the theme in the console."},
 
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }

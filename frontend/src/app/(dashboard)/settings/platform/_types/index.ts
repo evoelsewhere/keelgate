@@ -56,15 +56,25 @@ export interface PlatformSettingsView {
   release: string | null;
 }
 
-export type ThemeCheckResult =
-  | {
-      ok: true;
-      css: string;
-      product_name: string | null;
-      logo: { dark: string; light: string };
-      /** Contrast below its minimum, and a brand only partly set. Neither stops the theme. */
-      warnings: ThemeFault[];
-      /** Entries this release does not know. */
-      ignored: string[];
-    }
-  | { ok: false; errors: ThemeFault[] };
+/** A value for each mode; a mode the theme leaves out is absent. */
+export interface ModeValues {
+  dark?: string;
+  light?: string;
+}
+
+/** What a theme sets, by its parts. Everything absent is the default. */
+export interface ThemeValues {
+  productName?: string;
+  tokens: Record<string, ModeValues>;
+  logo: ModeValues;
+  favicon: ModeValues;
+  fontSans?: string;
+  fontMono?: string;
+}
+
+/** A file that was stored for the theme, with the address a theme names it by. */
+export interface StoredFile {
+  url: string;
+  name: string;
+  size: number;
+}

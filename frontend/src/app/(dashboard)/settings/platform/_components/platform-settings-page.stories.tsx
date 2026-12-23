@@ -3,7 +3,16 @@ import { userEvent, within } from 'storybook/test';
 import { ALL_NAV_SCOPES, dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import type { MockHandler } from '@keelgate/storybook/mock-api';
 import { PlatformSettingsPage } from './platform-settings-page';
-import { CHANGED_SETTINGS, fromFile, view } from './platform-settings-mock-data';
+import {
+  CHANGED_SETTINGS,
+  PALE_THEME,
+  THEME_DOCUMENT,
+  WRONG_THEME,
+  fromFile,
+  view,
+  withTheme,
+} from './platform-settings-mock-data';
+import { readTheme } from './theme-document';
 import { PHONE } from '@keelgate/components/story-viewports';
 import {
   MOCK_SIZE_REPORT,
@@ -15,16 +24,21 @@ const SERVER = {
   'GET /api/environment-software': { data: MOCK_SOFTWARE },
 };
 
+const IN_USE = readTheme(THEME_DOCUMENT);
+
+const REFUSED = {
+  code: 'invalid_field',
+  message: 'invalid value: the SVG has a <script> element, which a logo may not have',
+};
+
 const withSettings = (answer: MockHandler) =>
   dashboardPage({
     ...SERVER,
     'GET /api/platform-settings': answer,
-    'POST /api/platform-settings/theme-check': {
-      data: {
-        ok: false,
-        errors: [{ path: 'keelgateVersion', message: 'required: the release of the theme' }],
-      },
-    },
+    'PUT /api/platform-settings/:key': { data: {} },
+    'DELETE /api/platform-settings/:key': { data: {} },
+    'POST /api/platform-settings/theme-assets': () =>
+      new Response(JSON.stringify(REFUSED), { status: 400 }),
   });
 
 /** The settings of the install, one card each. */
@@ -48,26 +62,50 @@ export const Changed: Story = {
 
 /** A name set in a file of the bundle, and a mounted theme file. */
 export const FromFiles: Story = {
+  args: { themeInUse: IN_USE },
   decorators: [withSettings({ data: view(fromFile('product_name'), { theme_file: true }) })],
 };
 
-export const BrokenTheme: Story = {
+/** A palette was chosen and not saved: the preview has it, the console does not. */
+export const PaletteChosen: Story = {
+  decorators: [withSettings({ data: view() })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Violet' }));
+  },
+};
+
+/** A brand colour that does not read on light, with the way to fix it. */
+export const HardToRead: Story = {
+  decorators: [withSettings({ data: view(withTheme(PALE_THEME)) })],
+};
+
+/** Every colour of both modes, for a person who wants to set one alone. */
+export const EachColour: Story = {
+  decorators: [withSettings({ data: view(CHANGED_SETTINGS) })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Adjust each colour' }));
+  },
+};
+
+/** A saved theme that a release stopped accepting: each fault stands where it belongs. */
+export const ThemeWithFaults: Story = {
   decorators: [
     withSettings({
-      data: view(CHANGED_SETTINGS, {
-        theme_errors: [
-          { path: 'tokens.--hades-raw-accent-400.dark', message: '"teal" is not a valid value' },
-        ],
+      data: view(withTheme(WRONG_THEME), {
+        theme_errors: [{ path: 'fonts', message: 'unknown top-level key' }],
       }),
     }),
   ],
 };
 
-export const ThemeWithErrors: Story = {
+export const LogoRefused: Story = {
   decorators: [withSettings({ data: view(CHANGED_SETTINGS) })],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('button', { name: 'Check and preview' }));
+    const file = new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' });
+    await userEvent.upload(await canvas.findByLabelText('Logo, SVG file'), file);
   },
 };
 
@@ -83,6 +121,7 @@ export const ShorterRetention: Story = {
 };
 
 export const NotThePlatformOrganization: Story = {
+  args: { themeInUse: IN_USE },
   decorators: [
     withSettings(
       () =>

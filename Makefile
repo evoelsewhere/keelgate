@@ -408,7 +408,7 @@ STACK_SERVICES := identity policy-service inference-gateway egress-gateway tool-
 
 # Images the agents control plane starts itself. They are not Compose services.
 RUNTIME_IMAGES := keelgate-session-manager keelgate-sandbox-base keelgate-sandbox-go keelgate-sandbox-python \
-	keelgate-sandbox-node keelgate-sandbox-dev
+	keelgate-sandbox-node
 
 # The bake group of the tool images of the software catalogue, which `make images` builds after the stack's own.
 # `make up` leaves it out. Set SOFTWARE_GROUP= to leave it out of `make images` too.

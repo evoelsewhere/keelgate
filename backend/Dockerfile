@@ -20,13 +20,13 @@ COPY . .
 ARG TARGETOS TARGETARCH
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /keelgate ./cmd/${SERVICE}
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /keelgate ./cmd/${SERVICE}
 
 # Stage only the YAML config files this binary actually loads at runtime,
 # preserving relative paths under /app. Filtering to *.yaml keeps Go source
 # (config.go, etc.) out of the runtime image. Directories that do not exist
 # for a given SERVICE are tolerated silently, so config-less services
-# (keelgate-shell, keelgate-runtime-mcp) still build.
+# still build.
 #
 #   1. cmd/${SERVICE}/config          — service-owned settings.
 #   2. internal/platform/observability/config — imported by all runtime binaries.

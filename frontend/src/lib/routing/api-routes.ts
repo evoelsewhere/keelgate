@@ -749,9 +749,9 @@ export const ApiRoute = {
     /** PUT saves one setting and DELETE goes back to its default. */
     setting: (key: string): `${typeof API_BASE}/platform-settings/${string}` =>
       `${API_BASE}/platform-settings/${encodeURIComponent(key)}`,
-    /** POST checks a theme document without saving it. */
-    themeCheck: (): `${typeof API_BASE}/platform-settings/theme-check` =>
-      `${API_BASE}/platform-settings/theme-check`,
+    /** POST stores a logo, favicon or font for the theme. */
+    themeAssets: (): `${typeof API_BASE}/platform-settings/theme-assets` =>
+      `${API_BASE}/platform-settings/theme-assets`,
   },
 
   /** The signed-in person's linked accounts, and the route an outside sign-in returns to. */

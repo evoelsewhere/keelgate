@@ -9,6 +9,30 @@ tokens:
     light: "#0b7a66"
 `;
 
+/** A theme with a yellow that reads on dark and not on light. */
+export const PALE_THEME = `keelgateVersion: "1.0.0"
+tokens:
+  --hades-raw-accent-400:
+    dark: "#ffd400"
+    light: "#ffd400"
+`;
+
+/** A theme with a value that is no colour, a slot that names no SVG and a key nobody knows. */
+export const WRONG_THEME = `keelgateVersion: "1.0.0"
+# our colours
+tokens:
+  --hades-raw-accent-400:
+    dark: teal
+slots:
+  logo:
+    dark: https://assets.example.com/logo.png
+fonts: none
+`;
+
+/** `CHANGED_SETTINGS` with another theme saved. */
+export const withTheme = (value: string): PlatformSetting[] =>
+  CHANGED_SETTINGS.map((s) => (s.key === 'theme' ? { ...s, value } : s));
+
 const SIZE = { cpu: '2', memory: '4Gi', disk: '10Gi' };
 const SIZES = { default: SIZE, max: SIZE };
 
