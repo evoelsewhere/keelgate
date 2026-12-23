@@ -108,9 +108,9 @@ type LinkService struct {
 	// consoleProviders serve the integrations connected in the console, which
 	// the operator may allow on private addresses. Nil uses providers.
 	consoleProviders LinkProviders
-	states       linkStates
-	links        linkStore
-	callbackURL  string
+	states           linkStates
+	links            linkStore
+	callbackURL      string
 	// isPlatformToken reports whether identity signed the token.
 	isPlatformToken func(raw string) bool
 	logger          logging.Logger

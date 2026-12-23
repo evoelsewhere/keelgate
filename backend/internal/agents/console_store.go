@@ -481,7 +481,9 @@ func (s *ConsoleStore) UpdateIntegration(ctx context.Context, tenantID, name str
 	decide func(consoleResource) (consoleResource, []string, error),
 ) (consoleResource, error) {
 	out, err := s.UpdateResource(ctx, tenantID, v1.KindIntegration, name, version,
-		func(_ context.Context, before consoleResource) (consoleResource, []string, error) { return decide(before) })
+		func(_ context.Context, before consoleResource) (consoleResource, []string, error) {
+			return decide(before)
+		})
 	return out, integrationError(err)
 }
 

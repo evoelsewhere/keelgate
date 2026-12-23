@@ -1,9 +1,9 @@
 package agents
 
 import (
-	"reflect"
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
