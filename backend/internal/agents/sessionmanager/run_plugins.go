@@ -458,7 +458,7 @@ func excluded(file string, hookFiles map[string]bool) bool {
 		return true
 	case "hooks.json":
 		return !nested || first == "hooks"
-	case "plugin.json", "marketplace.json", "gemini-extension.json":
+	case "plugin.json", "marketplace.json", "gemini-extension.json", "opencode.json", "opencode.jsonc":
 		return !nested
 	default:
 		return !nested && strings.HasPrefix(base, "settings") && strings.HasSuffix(base, ".json")
@@ -610,13 +610,18 @@ func (r *runPlugins) writePlugin(skills, config *os.Root, rp *runPlugin, store *
 type pluginLayout struct {
 	rp        *runPlugin
 	hookFiles map[string]bool
+	// sources are the files a part was made from, which are not delivered.
+	sources map[string]bool
 	// parts are the delivered commands, agents and rules by their file.
 	parts map[string]skillsclient.Component
 }
 
 func newPluginLayout(rp *runPlugin) pluginLayout {
-	l := pluginLayout{rp: rp, hookFiles: map[string]bool{}, parts: map[string]skillsclient.Component{}}
+	l := pluginLayout{rp: rp, hookFiles: map[string]bool{}, sources: map[string]bool{}, parts: map[string]skillsclient.Component{}}
 	for _, c := range rp.Components {
+		if c.SourceFile != "" {
+			l.sources[path.Clean(c.SourceFile)] = true
+		}
 		if c.Kind == skillsclient.KindHook && c.File != "" {
 			l.hookFiles[path.Clean(c.File)] = true
 		}
@@ -642,7 +647,7 @@ func (l pluginLayout) place(file string) (target string, text, ok bool) {
 	if inSkill && l.rp.skills[i].at != l.rp.skills[i].dir {
 		target = l.rp.skills[i].at + strings.TrimPrefix(file, l.rp.skills[i].dir)
 	}
-	if excluded(target, l.hookFiles) || excluded(file, l.hookFiles) && !isPart && !inSkill {
+	if l.startsByItself(file, target, isPart, inSkill) {
 		return "", false, false
 	}
 	// A harness would find a command, an agent or a skill that the run does not get.
@@ -654,6 +659,22 @@ func (l pluginLayout) place(file string) (target string, text, ok bool) {
 		return "", false, false
 	}
 	return target, isMarkdown(file) && (isPart || inSkill), true
+}
+
+// startsByItself reports a file that must not be copied to target: a harness
+// would start or apply it, or it is what an agent was made from.
+func (l pluginLayout) startsByItself(file, target string, isPart, inSkill bool) bool {
+	if excluded(target, l.hookFiles) {
+		return true
+	}
+	return !inSkill && (l.authorAgent(file) || !isPart && excluded(file, l.hookFiles))
+}
+
+// authorAgent reports a file an agent was made from, and any TOML below a
+// folder of agents, read or not. It holds settings of its author, such as a
+// sandbox mode and servers.
+func (l pluginLayout) authorAgent(file string) bool {
+	return l.sources[file] || strings.ToLower(path.Ext(file)) == ".toml" && slices.Contains(strings.Split(path.Dir(file), "/"), "agents")
 }
 
 // copyPlugin writes the plugin's files, the text of its skills and parts made

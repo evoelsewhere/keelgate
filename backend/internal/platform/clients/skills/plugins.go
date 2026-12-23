@@ -44,6 +44,9 @@ type Component struct {
 	Description string `json:"description,omitempty"`
 	// File is the path in the plugin the part was read from.
 	File string `json:"file,omitempty"`
+	// SourceFile is the author's file when File was generated from it, such as
+	// the TOML of a Codex agent. It is shown to people and never delivered.
+	SourceFile string `json:"sourceFile,omitempty"`
 	// Problem says why the part cannot be used at all.
 	Problem string `json:"problem,omitempty"`
 	// Options are the keys of the plugin's options that the part uses.

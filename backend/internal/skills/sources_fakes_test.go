@@ -42,6 +42,11 @@ func newFakeRepos() *fakeRepos {
 	return &fakeRepos{refs: map[string]map[string]string{}, commits: map[string]map[string]string{}, private: map[string]string{}}
 }
 
+// linkTo is the content of a file that is a symbolic link to target.
+func linkTo(target string) string { return linkMark + target }
+
+const linkMark = "\x00link:"
+
 // push commits files to the branch of a repository and returns the commit.
 func (f *fakeRepos) push(repo, branch string, files map[string]string) string {
 	f.mu.Lock()
@@ -99,6 +104,12 @@ func (f *fakeRepos) GetArchive(_ context.Context, token, owner, repo, sha string
 	zw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(zw)
 	for _, p := range slices.Sorted(maps.Keys(files)) {
+		if target, link := strings.CutPrefix(files[p], linkMark); link {
+			if err := tw.WriteHeader(&tar.Header{Name: repo + "-" + sha + "/" + p, Typeflag: tar.TypeSymlink, Linkname: target}); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := tw.WriteHeader(&tar.Header{Name: repo + "-" + sha + "/" + p, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(files[p]))}); err != nil {
 			return err
 		}

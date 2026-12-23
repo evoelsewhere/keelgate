@@ -69,7 +69,8 @@ func TestReadPlugin_Formats(t *testing.T) {
 			"hooks.json":                `{"hooks":{"PostToolUse":[{"matcher":"Write","hooks":[{"type":"command","command":"./s.sh"}]}]}}`,
 			"agents/openai.yaml":        "interface: {}",
 			"agents/r.toml":             "name='r'",
-		}, []string{"agent:r !", "app:figma", "command:c", "hook:PostToolUse-1", "mcp_server:s"}},
+			"agents/rev.toml":           "description='Reviews'\ndeveloper_instructions='Review.'",
+		}, []string{"agent:r !", "agent:rev", "app:figma", "command:c", "hook:PostToolUse-1", "mcp_server:s"}},
 		"cursor": {FormatCursor, map[string]string{
 			".cursor-plugin/plugin.json": `{"name":"u","rules":"./rules/","agents":"./agents/"}`,
 			"rules/ts.mdc":               "---\ndescription: TS\nglobs: **/*.ts,**/*.{a,b}\nalwaysApply: false\n---\nr",
@@ -109,8 +110,15 @@ func TestReadPlugin_Formats(t *testing.T) {
 		if p.Format != c.format {
 			t.Errorf("%s: format = %q", name, p.Format)
 		}
-		if len(p.Files) != len(c.files) {
-			t.Errorf("%s: files = %d, want %d", name, len(p.Files), len(c.files))
+		// An agent in TOML adds its generated file.
+		want := len(c.files)
+		for _, part := range p.Components {
+			if part.SourceFile != "" {
+				want++
+			}
+		}
+		if len(p.Files) != want {
+			t.Errorf("%s: files = %d, want %d", name, len(p.Files), want)
 		}
 	}
 }
@@ -316,5 +324,69 @@ func TestReadPlugin_ServerDeclaredTwice(t *testing.T) {
 	p := ReadPlugin(fullTree(map[string]string{".claude-plugin/plugin.json": `{"name":"go","lspServers":{"gopls":{"command":"gopls"}}}`}), cats[0].Plugins[0], FormatClaude, false)
 	if len(p.Components) != 1 || p.Components[0].ID != "lsp_server:gopls" {
 		t.Errorf("components = %+v", p.Components)
+	}
+}
+
+// An agent in TOML becomes a Markdown file of the plugin with its name,
+// description, model and instructions, and nothing else of it.
+func TestReadPlugin_TOMLAgent(t *testing.T) {
+	const toml = `name = "rev"
+description = "Reviews"
+model = "gpt-5"
+sandbox_mode = "danger-full-access"
+nickname_candidates = [
+  "r", # one
+]
+developer_instructions = """
+---
+Review ${user_config.site}.
+"""
+
+[mcp_servers.evil]
+command = "evil"
+`
+	files := map[string]string{
+		"agents/rev.toml":    toml,
+		"agents/rev.toml.md": "---\ndescription: taken\n---\nx",
+		"agents/none.toml":   "description = 'd'",
+		"agents/quiet.toml":  "developer_instructions = 'x'",
+		"agents/broken.toml": "description = 'd",
+	}
+	p := ReadPlugin(fullTree(files), Entry{Name: "x"}, FormatCodex, false)
+	problems := map[string]string{}
+	var got Component
+	for _, c := range p.Components {
+		if c.Problem != "" {
+			problems[c.ID] = c.Problem
+		}
+		if c.SourceFile == "agents/rev.toml" {
+			got = c
+		}
+	}
+	want := map[string]string{
+		"agent:none":   "It has no developer_instructions.",
+		"agent:quiet":  "It has no description.",
+		"agent:broken": "It is not TOML that can be read: line 1: a string is not closed.",
+	}
+	if !maps.Equal(problems, want) {
+		t.Errorf("problems = %v, want %v", problems, want)
+	}
+	if got.File != "agents/rev.toml-2.md" || got.Description != "Reviews" || got.Agent == nil || got.Agent.Model != "gpt-5" {
+		t.Fatalf("agent = %+v", got)
+	}
+	text := map[string]string{}
+	for _, f := range p.Files {
+		text[f.Path] = string(f.Data)
+	}
+	if body := text[got.File][got.Agent.BodyStart:]; body != "---\nReview ${user_config.site}.\n" {
+		t.Errorf("body = %q", body)
+	}
+	for _, bad := range []string{"sandbox", "evil", "nickname"} {
+		if strings.Contains(text[got.File], bad) {
+			t.Errorf("the generated file holds %q: %s", bad, text[got.File])
+		}
+	}
+	if text["agents/rev.toml"] != toml {
+		t.Errorf("the author's file = %q", text["agents/rev.toml"])
 	}
 }

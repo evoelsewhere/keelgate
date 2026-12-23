@@ -41,7 +41,8 @@ type componentReader struct {
 	t     Tree
 	paths []string
 	out   []Component
-	// written are the files whose text the manifest holds.
+	// written are the generated files: commands whose text the manifest holds
+	// and agents made from TOML.
 	written   map[string][]byte
 	index     map[string]int
 	seenFiles map[string]bool
@@ -361,10 +362,6 @@ func (r *componentReader) namedCommands() {
 
 // write makes the file of a command whose text the manifest holds.
 func (r *componentReader) write(name string, def map[string]any) string {
-	p := "commands/" + safeName(name) + ".md"
-	for n := 2; treeHas(r.t)(p); n++ {
-		p = fmt.Sprintf("commands/%s-%d.md", safeName(name), n)
-	}
 	head := map[string]string{}
 	for field, key := range map[string]string{"description": "description", "argumentHint": "argument-hint", "model": "model"} {
 		if s := text(def[field]); s != "" {
@@ -374,15 +371,8 @@ func (r *componentReader) write(name string, def map[string]any) string {
 	if tools := textList(def["allowedTools"]); len(tools) > 0 {
 		head["allowed-tools"] = strings.Join(tools, ", ")
 	}
-	body := text(def["content"])
-	if len(head) > 0 {
-		if block, err := yaml.Marshal(head); err == nil {
-			body = "---\n" + string(block) + "---\n" + body
-		}
-	}
-	r.written[p] = []byte(body)
-	r.t = withWritten(r.t, map[string][]byte{p: r.written[p]})
-	return p
+	body, _ := markdown(head, text(def["content"]))
+	return r.generate("commands/"+safeName(name), ".md", body)
 }
 
 func (r *componentReader) agents() {
@@ -395,29 +385,92 @@ func (r *componentReader) agent(f partFile) {
 	const kind = skillsclient.KindAgent
 	stem := stemOf(f.rel, ".agent.md", ".md", ".toml")
 	data, why := r.content(f.path)
-	if strings.HasSuffix(f.path, ".toml") {
-		why = "Agents in TOML are not read."
-	}
 	if why != "" {
 		r.problem(kind, strings.ReplaceAll(stem, "/", "-"), f.path, why)
 		return
 	}
+	if strings.HasSuffix(f.path, ".toml") {
+		r.tomlAgent(f.path, stem, data)
+		return
+	}
 	fm := parseFrontmatter(data)
-	folders := strings.Split(stem, "/")
-	own := folders[len(folders)-1]
-	// A declared name that is not an identifier is a title, not a name.
-	name, declared := strings.ReplaceAll(stem, "/", "-"), fm.str("name")
-	if declared != "" && safeName(declared) == declared {
-		name, own = declared, declared
-	}
-	c := Component{
-		Kind: kind, Name: name, NativeName: r.native(append(folders[:len(folders)-1], own)...), File: f.path, Description: fm.str("description"),
-		Agent: &AgentPart{Tools: clipped(fm.list("tools", true), maxListed), Model: clip(fm.str("model"), maxPluginName), Format: string(r.format), BodyStart: fm.bodyStart},
-	}
+	c := r.agentComponent(stem, fm.str("name"))
+	c.File, c.Description = f.path, fm.str("description")
+	c.Agent = &AgentPart{Tools: clipped(fm.list("tools", true), maxListed), Model: clip(fm.str("model"), maxPluginName), Format: string(r.format), BodyStart: fm.bodyStart}
 	if c.Description == "" {
 		c.Problem = "It has no description."
 	}
 	r.add(c)
+}
+
+// agentComponent is an agent with its names. A declared name that is not an
+// identifier is a title, not a name.
+func (r *componentReader) agentComponent(stem, declared string) Component {
+	folders := strings.Split(stem, "/")
+	own := folders[len(folders)-1]
+	name := strings.ReplaceAll(stem, "/", "-")
+	if declared != "" && safeName(declared) == declared {
+		name, own = declared, declared
+	}
+	return Component{Kind: skillsclient.KindAgent, Name: name, NativeName: r.native(append(folders[:len(folders)-1], own)...)}
+}
+
+// tomlAgent reads an agent of Codex and makes a Markdown agent file of it, so
+// that it is delivered as any other agent. Only its name, description, model
+// and instructions are taken: its sandbox, its servers and every other setting
+// are dropped.
+func (r *componentReader) tomlAgent(p, stem string, data []byte) {
+	values, err := tomlStrings(data)
+	if err != nil {
+		r.problem(skillsclient.KindAgent, strings.ReplaceAll(stem, "/", "-"), p, "It is "+err.Error()+".")
+		return
+	}
+	c := r.agentComponent(stem, values["name"])
+	description := clip(strings.TrimSpace(values["description"]), maxPluginDescription)
+	body := values["developer_instructions"]
+	switch {
+	case description == "":
+		r.problem(skillsclient.KindAgent, c.Name, p, "It has no description.")
+		return
+	case strings.TrimSpace(body) == "":
+		r.problem(skillsclient.KindAgent, c.Name, p, "It has no developer_instructions.")
+		return
+	}
+	model := clip(values["model"], maxPluginName)
+	head := map[string]string{"name": c.Name, "description": description}
+	if model != "" {
+		head["model"] = model
+	}
+	text, start := markdown(head, body)
+	// The name of the file says what it was made from.
+	c.File, c.SourceFile, c.Description = r.generate(p, ".md", text), p, description
+	c.Agent = &AgentPart{Model: model, Format: string(r.format), BodyStart: start}
+	r.add(c)
+}
+
+// markdown is body below head as frontmatter, and where the body starts.
+func markdown(head map[string]string, body string) (text string, bodyStart int) {
+	if len(head) == 0 {
+		return body, 0
+	}
+	block, err := yaml.Marshal(head) // strings only
+	if err != nil {
+		return body, 0
+	}
+	top := "---\n" + string(block) + "---\n"
+	return top + body, len(top)
+}
+
+// generate adds a file of the plugin at stem+ext, with a number when a file
+// holds that path, and returns its path.
+func (r *componentReader) generate(stem, ext, text string) string {
+	p := stem + ext
+	for n := 2; treeHas(r.t)(p); n++ {
+		p = fmt.Sprintf("%s-%d%s", stem, n, ext)
+	}
+	r.written[p] = []byte(text)
+	r.t = withWritten(r.t, map[string][]byte{p: r.written[p]})
+	return p
 }
 
 func (r *componentReader) rules() {

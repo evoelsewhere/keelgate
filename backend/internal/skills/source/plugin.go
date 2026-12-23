@@ -162,7 +162,7 @@ func treeHas(t Tree) func(string) bool {
 	}
 }
 
-// withWritten adds the files that the manifest holds the text of.
+// withWritten adds the generated files.
 func withWritten(t Tree, written map[string][]byte) Tree {
 	if len(written) == 0 {
 		return t
@@ -179,8 +179,10 @@ func withWritten(t Tree, written map[string][]byte) Tree {
 func listedScope(skillFolders []string, components []Component) []string {
 	scope := slices.Clone(skillFolders)
 	for _, c := range components {
-		if c.File != "" {
-			scope = append(scope, c.File)
+		for _, file := range []string{c.File, c.SourceFile} {
+			if file != "" {
+				scope = append(scope, file)
+			}
 		}
 	}
 	return scope

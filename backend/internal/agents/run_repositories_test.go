@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 )
 
 type fakeRepositoryResolver struct {
@@ -117,6 +118,34 @@ func TestResolveRunSkills_Repositories(t *testing.T) {
 	if err := json.Unmarshal(got.record, &record); err != nil || len(got.plugins) != 0 || len(record.Plugins) != 1 ||
 		record.Plugins[0].Error != "repository_unavailable" || record.Plugins[0].Repository != "acme/web" {
 		t.Errorf("record = %s, %v", got.record, err)
+	}
+}
+
+// A repository's skill never takes the name of a catalog skill, on any harness.
+func TestResolveRunSkills_RepositoryDoesNotShadow(t *testing.T) {
+	for _, harness := range harnesses.IDs() {
+		f, _, _, resolver := repositoryFixture(t)
+		manifests := manifest(skillsclient.SkillFile{Path: "SKILL.md", SHA: shaBody})
+		f.run.SetSkillResolver(&fakeSkillResolver{res: skillsclient.RunSkills{Skills: []skillsclient.RunSkill{
+			{Marketplace: "m", Path: "pdf", Name: "pdf", Commit: "c", Files: manifests}}}})
+		repo := reviewPlugin()
+		repo.Source, repo.Name, repo.Bundles, repo.Repository, repo.Commit = "repository", "web", nil, "acme/web", "abc"
+		resolver.res = skillsclient.RunSkills{Plugins: []skillsclient.RunPlugin{repo}, Skills: []skillsclient.RunSkill{
+			{Marketplace: "repository", Path: ".claude/skills/pdf", Name: "pdf", Commit: "abc", Plugin: "web", PluginSource: "repository", Files: manifests}}}
+		at := AgentType{TenantID: "t1", Slug: "reviewer", Framework: AgentFramework(harness), Bundles: []string{"platform"}}
+		got := f.run.resolveRunSkills(context.Background(), at, "run-1", skillsclient.RepositoryRef{Owner: "acme", Repo: "web"})
+		var record skillsclient.RunSkills
+		if err := json.Unmarshal(got.record, &record); err != nil {
+			t.Fatal(err)
+		}
+		// An empty Load means the skill loads under its name.
+		if len(record.Skills) != 2 || record.Skills[0].Error != "" || record.Skills[0].Name != "pdf" || record.Skills[0].Load != "" {
+			t.Errorf("%s: record = %+v, want the catalog's pdf under its own name", harness, record.Skills)
+			continue
+		}
+		if theirs := record.Skills[1]; theirs.Load == "" || theirs.Load == "pdf" {
+			t.Errorf("%s: the repository's skill = %+v", harness, theirs)
+		}
 	}
 }
 

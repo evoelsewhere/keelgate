@@ -351,7 +351,6 @@ func readRepository(tree source.Tree, name string) (repositorySnapshot, error) {
 	}
 	places := map[place]source.Tree{}
 	origin := map[place]map[string]string{}
-	var size int
 	for _, p := range slices.Sorted(maps.Keys(tree)) {
 		if kind, note, ok := listedFile(p); ok {
 			out.Parts = append(out.Parts, skillsclient.RunPart{ID: kind + ":" + p, Kind: kind, Name: p, File: p, Status: skillsclient.PartUnused, Note: note})
@@ -370,13 +369,9 @@ func readRepository(tree source.Tree, name string) (repositorySnapshot, error) {
 		if f.Omitted != "" {
 			continue
 		}
-		size += len(f.Data)
-		if len(out.Files) >= maxRepositoryFiles || size > maxRepositoryBytes {
-			return out, errRepositoryTooLarge
+		if err := out.addFile(p, f.Data, f.Executable); err != nil {
+			return out, err
 		}
-		sha := gitblob.SHA(f.Data)
-		out.Contents[sha] = f.Data
-		out.Files = append(out.Files, skillsclient.SkillFile{Path: p, Size: int64(len(f.Data)), SHA: sha, Executable: f.Executable})
 		places[at][rel], origin[at][rel] = f, p
 	}
 	order := slices.SortedFunc(maps.Keys(places), func(a, b place) int {
@@ -384,14 +379,16 @@ func readRepository(tree source.Tree, name string) (repositorySnapshot, error) {
 	})
 	taken := map[string]bool{}
 	for _, at := range order {
-		readPlace(&out, at, places[at], origin[at], name, taken)
+		if err := readPlace(&out, at, places[at], origin[at], name, taken); err != nil {
+			return out, err
+		}
 	}
 	return out, nil
 }
 
 // readPlace adds the skills and components of one place to out. taken holds
 // the names used, so the first of a name counts.
-func readPlace(out *repositorySnapshot, at place, tree source.Tree, origin map[string]string, plugin string, taken map[string]bool) {
+func readPlace(out *repositorySnapshot, at place, tree source.Tree, origin map[string]string, plugin string, taken map[string]bool) error {
 	// A package below the root has its folder in the name of what it holds.
 	prefix := ""
 	if at.pkg != "" {
@@ -415,15 +412,34 @@ func readPlace(out *repositorySnapshot, at place, tree source.Tree, origin map[s
 		taken["skill:"+prefix+fm.Name] = true
 		out.Skills = append(out.Skills, RunSkill{Path: path.Dir(full), Name: prefix + fm.Name, Files: files})
 	}
+	return out.addParts(read, tree, origin, prefix, taken)
+}
+
+// addParts adds the commands, agents and rules that read found in a place.
+func (s *repositorySnapshot) addParts(read source.Plugin, tree source.Tree, origin map[string]string, prefix string, taken map[string]bool) error {
+	// The files the reader generated, such as an agent made from TOML.
+	generated := map[string][]byte{}
+	for _, f := range read.Files {
+		if _, ok := tree[f.Path]; !ok {
+			generated[f.Path] = f.Data
+		}
+	}
 	for _, c := range read.Components {
 		switch c.Kind {
 		case skillsclient.KindCommand, skillsclient.KindAgent, skillsclient.KindRule:
 		default:
 			continue
 		}
-		file, ok := origin[c.File]
+		// shown is the author's file, which people are told of.
+		shown, ok := origin[cmp.Or(c.SourceFile, c.File)]
 		if !ok {
 			continue
+		}
+		file, data := shown, []byte(nil)
+		if c.SourceFile != "" {
+			data = generated[c.File]
+			file = path.Join(path.Dir(shown), path.Base(c.File))
+			c.SourceFile = shown
 		}
 		c.Name, c.File, c.NativeName = prefix+c.Name, file, ""
 		c.ID = c.Kind + ":" + c.Name
@@ -431,14 +447,35 @@ func readPlace(out *repositorySnapshot, at place, tree source.Tree, origin map[s
 			continue
 		}
 		taken[c.ID] = true
-		part := skillsclient.RunPart{ID: c.ID, Kind: c.Kind, Name: c.Name, File: c.File, Status: skillsclient.PartDelivered}
+		if data != nil {
+			if err := s.addFile(c.File, data, false); err != nil {
+				return err
+			}
+		}
+		part := skillsclient.RunPart{ID: c.ID, Kind: c.Kind, Name: c.Name, File: shown, Status: skillsclient.PartDelivered}
 		if c.Problem != "" {
 			part.Status, part.Note = skillsclient.PartUnused, c.Problem
 		} else {
-			out.Components = append(out.Components, c)
+			s.Components = append(s.Components, c)
 		}
-		out.Parts = append(out.Parts, part)
+		s.Parts = append(s.Parts, part)
 	}
+	return nil
+}
+
+// addFile adds a file to what the snapshot serves, within the limits.
+func (s *repositorySnapshot) addFile(p string, data []byte, executable bool) error {
+	size := len(data)
+	for _, f := range s.Files {
+		size += int(f.Size)
+	}
+	if len(s.Files) >= maxRepositoryFiles || size > maxRepositoryBytes {
+		return errRepositoryTooLarge
+	}
+	sha := gitblob.SHA(data)
+	s.Contents[sha] = data
+	s.Files = append(s.Files, skillsclient.SkillFile{Path: p, Size: int64(len(data)), SHA: sha, Executable: executable})
+	return nil
 }
 
 // isSkillName reports a name that is one path element.
