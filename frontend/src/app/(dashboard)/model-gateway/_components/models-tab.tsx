@@ -10,6 +10,7 @@ import {
   ScrollRow,
   SmartTable,
   useFitsTable,
+  ModelMark,
 } from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
@@ -56,6 +57,7 @@ function ModelName({ row }: { row: ModelRow }) {
   const down = row.status !== 'available';
   return (
     <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+      <ModelMark family={row.family || row.owned_by} />
       <Stack gap="none" minWidth="none">
         <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
           <Text
@@ -308,6 +310,7 @@ export function ModelsTab() {
           toolbar={<ScrollRow>{quickFilters}</ScrollRow>}
           renderItem={(row) => (
             <RecordCard
+              leading={<ModelMark family={row.family || row.owned_by} />}
               title={row.name}
               mono={row.name === row.id}
               subtitle={row.name === row.id ? undefined : row.id}

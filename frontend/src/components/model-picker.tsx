@@ -5,6 +5,7 @@
 import { useMemo, useState } from 'react';
 import { Input, RadioGroup, RadioGroupItem, Stack, Text, SectionLabel } from '@keelgate/hades';
 import type { ModelObject } from '@keelgate/shared/api';
+import { Branded } from './brand-mark';
 import { OptionRow } from './option-row';
 
 function formatPrice(pricing?: {
@@ -73,7 +74,9 @@ export function ModelPicker({
         <Stack gap="cozy">
           {modelFamilies.map(([family, familyModels]) => (
             <Stack key={family} gap="snug">
-              <SectionLabel>{vendorName(family)}</SectionLabel>
+              <Branded name={family}>
+                <SectionLabel>{vendorName(family)}</SectionLabel>
+              </Branded>
               <ModelRows models={familyModels} selectedId={value} onSelect={onChange} />
             </Stack>
           ))}

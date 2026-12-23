@@ -12,6 +12,8 @@ export interface OptionRowProps {
   /** The radio or checkbox. It carries the option's name and its keyboard. */
   control: ReactNode;
   title: string;
+  /** A mark between the control and the name, such as the logo of a product. */
+  leading?: ReactNode;
   /** What tells the option apart, under its name. */
   detail?: ReactNode;
   /** A short figure at the end, such as a count or a price. */
@@ -37,6 +39,7 @@ export const rowPress = (onPress: () => void) => (event: MouseEvent<HTMLElement>
 export function OptionRow({
   control,
   title,
+  leading,
   detail,
   meta,
   trailing,
@@ -76,6 +79,7 @@ export function OptionRow({
         }}
       >
         {control}
+        {leading}
         {/* A figure that would squeeze the name goes under it. */}
         <Stack
           direction="horizontal"

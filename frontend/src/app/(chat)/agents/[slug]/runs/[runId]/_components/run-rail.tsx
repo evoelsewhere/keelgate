@@ -32,6 +32,7 @@ import {
   sourceIcon,
   sourceKey,
   sourceOrigin,
+  brandIcon,
 } from '@keelgate/components';
 import { plural as countOf } from '@keelgate/utils';
 import {
@@ -359,7 +360,7 @@ function RunsOn({ run }: { run: RunView }) {
       <Label>Runs on</Label>
       {(run.harness || model) && (
         <Stack direction="horizontal" align="start" gap="snug">
-          <LeadIcon name="square-terminal" />
+          <LeadIcon name={brandIcon(run.harness) ?? 'square-terminal'} color="default" />
           <Stack grow minWidth="none" gap="none">
             <Text size="supporting">{harnessLabel(run.harness)}</Text>
             <Text size="caption" color="subtle" truncate>

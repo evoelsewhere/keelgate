@@ -65,7 +65,8 @@ export interface WizardFooterProps {
 export interface WizardReviewCardProps {
   icon: IconName;
   title: string;
-  rows: { label: string; value: string; mono?: boolean }[];
+  /** `icon` stands before the value, such as the mark of the product it names. */
+  rows: { label: string; value: string; mono?: boolean; icon?: IconName | undefined }[];
   /** Renders an Edit button in the card header when provided. */
   onEdit?: () => void;
   /** Block-level content below the rows (e.g. a multi-line prompt block). */
@@ -419,7 +420,16 @@ const WizardReviewCard = React.forwardRef<HTMLDivElement, WizardReviewCardProps>
                   </Text>
                 </Stack>
                 {/* A long value wraps beside its label, broken where it has no spaces. */}
-                <Stack grow minWidth="none" style={{ overflowWrap: 'anywhere' }}>
+                <Stack
+                  direction="horizontal"
+                  align="center"
+                  justify="end"
+                  gap="snug"
+                  grow
+                  minWidth="none"
+                  style={{ overflowWrap: 'anywhere' }}
+                >
+                  {row.icon && <Icon name={row.icon} size="2xs" />}
                   <Text size="caption" mono={row.mono ?? false} align="end">
                     {row.value}
                   </Text>

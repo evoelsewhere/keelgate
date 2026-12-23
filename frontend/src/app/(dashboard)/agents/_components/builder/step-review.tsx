@@ -4,6 +4,7 @@
 
 import { useMemo, useState } from 'react';
 import { Alert, Button, SectionHeading, Separator, Stack, Text, Wizard } from '@keelgate/hades';
+import { brandIcon } from '@keelgate/components';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
 import { BUILDER_STEPS } from '../../_hooks/use-agent-builder';
@@ -83,7 +84,11 @@ export function StepReview() {
               label: 'Model',
               value: model ? `${model.display_name || model.id} on ${model.owned_by}` : 'Not set',
             },
-            { label: 'Framework', value: FRAMEWORK_LABELS[fields.framework] },
+            {
+              label: 'Framework',
+              value: FRAMEWORK_LABELS[fields.framework],
+              icon: brandIcon(fields.framework),
+            },
           ]}
         >
           <Instructions text={fields.systemPrompt} />

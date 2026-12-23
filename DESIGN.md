@@ -387,6 +387,10 @@ components read the semantic tokens, never the raw values.
 
 The light accent is `#0072F5` darkened to `#006CE8`, the nearest blue that clears 4.5:1 as text on `#FAFAFA`; the marks in diagrams and the logo keep `#0072F5`. Fonts are Geist Sans and Geist Mono, loaded in `frontend/src/app/layout.tsx`.
 
+### Brand marks
+
+The one place other colours appear. Claude Code, Codex, OpenCode, Cursor, model providers and model vendors show their own mark beside their written name (`BrandMark`), in the brand's flat colour or, where it has none, in the text colour. A mark never replaces the name and is never decoration.
+
 ## Page patterns
 
 How every portal page is built, so that the same job looks the same everywhere. The shared parts are in Hades and `frontend/src/components`; the golden path for tables is [table-layout.md](frontend/docs/golden-paths/table-layout.md).

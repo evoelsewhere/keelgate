@@ -269,6 +269,21 @@ const dot = RUN_STATE_DISPLAY[run.state];
 
 ---
 
+## BrandMark
+
+**Import:** `import { Branded, BrandMark, brandIcon, ModelMark } from '@keelgate/components'`
+
+The mark of a coding harness, a model provider or a model vendor. `name` takes the harness id, the provider (`bedrock:aus`) or the model family as the API spells it. The mark has no label, so it always stands beside the written name; `Branded` sets the two in a row. A name with no known mark shows none, or `fallback` where the names of a list must stay in line. `ModelMark` is the mark of a model in a list: Anthropic's models carry Claude's.
+
+```tsx
+<Branded name={agent.frameworkKey}>
+  <Text size="supporting">{agent.framework}</Text>
+</Branded>
+<OptionRow leading={<BrandMark name="codex" size="md" />} title="Codex" control={radio} selected={false} />
+```
+
+Add a mark to the Hades icon registry (`mark(...)`, with its source and licence), then its name to `MARKS` in `src/components/brand-mark.tsx`.
+
 ## ProviderLogo
 
 **Import:** `import { ACCOUNT_KIND, PROVIDER_LABEL, ProviderLogo } from '@keelgate/components'`

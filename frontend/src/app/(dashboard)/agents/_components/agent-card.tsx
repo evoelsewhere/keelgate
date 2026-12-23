@@ -5,7 +5,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardFooter, Stack, Text } from '@keelgate/hades';
-import { AgentAvatar, ManagedInGitBadge, StatusBadge } from '@keelgate/components';
+import { AgentAvatar, ManagedInGitBadge, StatusBadge, Branded } from '@keelgate/components';
 import { fmtUsd } from '@keelgate/utils';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS, type AgentListRow } from '../_types';
@@ -86,9 +86,11 @@ export function AgentCard({ agent, liveRuns, spend, onRun }: AgentCardProps) {
 
       <CardFooter compact justify="between" onClick={(e) => e.stopPropagation()}>
         <Stack grow minWidth="none">
-          <Text size="caption" color="muted" tabular truncate title={facts.join(', ')}>
-            {facts.join(', ')}
-          </Text>
+          <Branded name={agent.frameworkKey}>
+            <Text size="caption" color="muted" tabular truncate title={facts.join(', ')}>
+              {facts.join(', ')}
+            </Text>
+          </Branded>
         </Stack>
         <StartRunButton agent={agent} onRun={onRun} />
       </CardFooter>

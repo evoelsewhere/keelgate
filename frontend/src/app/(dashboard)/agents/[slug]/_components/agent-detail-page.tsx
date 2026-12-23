@@ -28,6 +28,7 @@ import {
   PermissionHint,
   StatusBadge,
   useIsWide,
+  brandIcon,
 } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
@@ -181,7 +182,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
         facts={[
           { label: 'Slug', value: agent.slug, mono: true, copy: agent.slug },
           { label: 'Model', value: agent.modelId, mono: true },
-          { label: 'Runtime', value: agent.framework },
+          { label: 'Runtime', value: agent.framework, icon: brandIcon(agent.frameworkKey) },
           {
             label: 'Identity',
             value: agent.identityMode === 'delegated' ? 'Delegated' : 'Autonomous',
