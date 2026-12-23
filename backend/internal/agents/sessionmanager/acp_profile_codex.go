@@ -56,6 +56,9 @@ type CodexRunnerConfig struct {
 	// Model is written into config.toml. May be empty.
 	Model string
 
+	// ReasoningEffort is written into config.toml. Empty leaves the model's default.
+	ReasoningEffort string
+
 	// InferenceGatewayURL is written into config.toml as the custom provider's
 	// base_url, so Codex sends every Responses API call through the gateway.
 	InferenceGatewayURL string
@@ -563,9 +566,15 @@ func writeCodexHome(cfg CodexRunnerConfig, workDir string) (string, error) {
 	// env_key names an environment variable that holds the bearer token; the
 	// enforcement proxy replaces that placeholder with the agent's platform token,
 	// so the actual secret value never appears on the command line or in the file.
+	// The vocabulary is Codex's own, so no level needs another name.
+	var effortTOML string
+	if cfg.ReasoningEffort != "" {
+		effortTOML = fmt.Sprintf("model_reasoning_effort = %q\n", cfg.ReasoningEffort)
+	}
+
 	configContent := fmt.Sprintf(`model_provider = %q
 model = %q
-# Codex refuses to run a command unless it can sandbox it with bubblewrap, which
+%s# Codex refuses to run a command unless it can sandbox it with bubblewrap, which
 # this image does not carry: without this it panics with "bubblewrap is
 # unavailable" and no command runs at all. The platform's boundary is the sandbox
 # container and the Landlock wrapper around this process, so a second sandbox nested
@@ -616,7 +625,7 @@ hooks = false
 # An open goal makes Codex start turns no prompt asked for. The run would read
 # as idle while it spends.
 goals = false
-%s`, codexProvider, cfg.Model, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
+%s`, codexProvider, cfg.Model, effortTOML, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
 		return "", fmt.Errorf("write codex config.toml: %w", err)
