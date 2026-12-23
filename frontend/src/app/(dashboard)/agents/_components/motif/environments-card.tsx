@@ -4,7 +4,7 @@
  * default. Used by the builder wizard and the detail Configuration tab. */
 
 import { Alert, Button, Checkbox, Stack, Text } from '@keelgate/hades';
-import { OptionRow } from '@keelgate/components';
+import { OptionRow, SoftwareChips } from '@keelgate/components';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import type { Environment } from '@keelgate/shared/api';
 import { sizeLabel } from '@keelgate/lib/environments';
@@ -66,7 +66,14 @@ export function EnvironmentsCard({
               <OptionRow
                 key={env.id}
                 title={env.name}
-                detail={[env.sandbox_image, sizeLabel(env.size)].filter(Boolean).join(', ')}
+                detail={
+                  <Stack gap="tight">
+                    <Text as="span" size="caption" color="muted">
+                      {[env.sandbox_image, sizeLabel(env.size)].filter(Boolean).join(', ')}
+                    </Text>
+                    <SoftwareChips software={env.software ?? []} limit={4} />
+                  </Stack>
+                }
                 meta={isDefault && value.length > 1 ? 'Default' : undefined}
                 selected={isAttached}
                 onSelect={toggle}
