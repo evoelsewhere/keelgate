@@ -10,7 +10,7 @@
   homepage: https://www.postgresql.org
   default: "18"
   versions:
-    - {version: "18"}
+    - {version: "18", download_mb: 46}
   commands: [psql, pg_dump, pg_restore, pg_isready]
   usage: "psql, pg_dump, pg_restore and pg_isready are on the PATH. The server is not part of this tool: choose the PostgreSQL service for one."
 
@@ -22,7 +22,7 @@
   homepage: https://dev.mysql.com
   default: "9.7"
   versions:
-    - {version: "9.7"}
+    - {version: "9.7", download_mb: 81}
   commands: [mysql, mysqldump, mysqladmin]
   usage: "Connect over TCP with --protocol=TCP -h 127.0.0.1: without it mysql looks for a socket file and fails."
 
@@ -34,7 +34,7 @@
   homepage: https://redis.io
   default: "8"
   versions:
-    - {version: "8"}
+    - {version: "8", download_mb: 31}
   commands: [redis-cli]
   usage: "redis-cli is on the PATH and connects to localhost:6379 by default."
 
@@ -46,7 +46,7 @@
   homepage: https://www.mongodb.com/docs/mongodb-shell/
   default: "2"
   versions:
-    - {version: "2"}
+    - {version: "2", download_mb: 97}
   commands: [mongosh]
   usage: "Run a script with mongosh \"$MONGODB_URL\" --quiet --eval. The old mongo command does not exist."
 
@@ -58,7 +58,7 @@
   homepage: https://github.com/microsoft/go-sqlcmd
   default: "1"
   versions:
-    - {version: "1"}
+    - {version: "1", download_mb: 11}
   commands: [sqlcmd]
   usage: "sqlcmd -S 127.0.0.1 -C trusts the server's own certificate. Without -C the connection fails. The password is read from SQLCMDPASSWORD."
 
@@ -70,7 +70,7 @@
   homepage: https://github.com/nats-io/natscli
   default: "0.5"
   versions:
-    - {version: "0.5"}
+    - {version: "0.5", download_mb: 13}
   commands: [nats]
   usage: "nats --server nats://127.0.0.1:4222 stream ls lists the streams. Create a stream before a JetStream publish."
 
@@ -222,8 +222,8 @@
   homepage: https://go.dev
   default: "1.26"
   versions:
-    - {version: "1.26"}
-    - {version: "1.25"}
+    - {version: "1.26", download_mb: 67}
+    - {version: "1.25", download_mb: 60}
   commands: [go, gofmt]
   variables: {GOTOOLCHAIN: "local"}
   usage: "This go comes before the image's own. It does not download other toolchains: lower the go line of go.mod or ask for another version."
@@ -236,8 +236,8 @@
   homepage: https://www.python.org
   default: "3.12"
   versions:
-    - {version: "3.12"}
-    - {version: "3.14"}
+    - {version: "3.12", download_mb: 68}
+    - {version: "3.14", download_mb: 74}
   commands: [python, python3, pip, pip3]
   usage: "This python comes before the image's own. Make a venv first: python -m venv .venv. uv needs --python \"$(command -v python)\" to choose it."
 
