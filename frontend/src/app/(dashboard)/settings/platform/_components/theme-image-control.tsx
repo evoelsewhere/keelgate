@@ -153,8 +153,8 @@ export function ThemeImageControl({
   onEdit,
 }: ThemeImageControlProps) {
   const set = values[slot];
-  const [apart, setApart] = useState<boolean | null>(null);
-  const each = apart ?? set.dark !== set.light;
+  const [apart, setApart] = useState(false);
+  const each = apart || set.dark !== set.light;
 
   const change = (modes: readonly Mode[], url: string | null) =>
     onEdit(modes.map((mode) => ({ path: ['slots', slot, mode], value: url })));

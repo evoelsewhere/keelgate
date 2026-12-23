@@ -249,6 +249,85 @@ describe('the theme editor', () => {
     expect(savedTheme().logo).toEqual({ dark: url, light: url });
   });
 
+  it('keeps what was changed while a file was on its way', async () => {
+    const url = 'https://console.test/theme-assets/a.svg';
+    let arrive = () => {};
+    const arrived = new Promise<void>((resolve) => (arrive = resolve));
+    server.use(
+      http.post('/api/platform-settings/theme-assets', async () => {
+        await arrived;
+        return HttpResponse.json({ data: { url, name: 'a.svg', size: 6 } }, { status: 201 });
+      }),
+    );
+    serve(view(DEFAULT_SETTINGS));
+    show();
+    const scope = await theme();
+    await userEvent.upload(scope.getByLabelText('Logo, SVG file'), svg());
+    await userEvent.click(scope.getByRole('button', { name: 'Violet' }));
+    arrive();
+    await waitFor(() => expect(bar()).toHaveTextContent('Changed: accent, greys, logo'));
+  });
+
+  it('shows the saved theme while the settings are read again', async () => {
+    serve(view(DEFAULT_SETTINGS));
+    show();
+    const scope = await theme();
+    server.use(http.get('/api/platform-settings', () => new Promise<never>(() => {})));
+    const ember = scope.getByRole('button', { name: 'Ember' });
+    await userEvent.click(ember);
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Save theme' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(ember).toHaveAttribute('aria-pressed', 'true');
+    expect(bar()).toBeNull();
+  });
+
+  it('goes back to the default when an emptied theme is saved', async () => {
+    serve();
+    show();
+    const scope = await theme();
+    fireEvent.change(await documentField(scope), { target: { value: '' } });
+    await userEvent.click(within(bar()).getByRole('button', { name: 'Save theme' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes).toEqual([{ method: 'DELETE', key: 'theme', body: null }]);
+    expect(await scope.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  });
+
+  it('lets the controls wait while the document cannot be read', async () => {
+    serve();
+    show();
+    const scope = await theme();
+    const field = await documentField(scope);
+    fireEvent.change(field, { target: { value: 'tokens: [' } });
+    expect(await scope.findByText(/controls wait/)).toBeInTheDocument();
+    expect(
+      scope.getByRole('group', { name: 'Palettes', hidden: true }).closest('[inert]'),
+    ).not.toBeNull();
+    expect(field.closest('[inert]')).toBeNull();
+  });
+
+  it('shows one picture for each mode when the document names two', async () => {
+    serve();
+    show();
+    const scope = await theme();
+    const logo = within(scope.getByRole('group', { name: 'Logo' }));
+    await userEvent.click(logo.getByRole('button', { name: 'One each' }));
+    await userEvent.click(logo.getByRole('button', { name: 'One for both' }));
+    fireEvent.change(await documentField(scope), {
+      target: {
+        value:
+          'keelgateVersion: "1.0.0"\nslots:\n  logo:\n    dark: https://a.test/a.svg\n    light: https://a.test/b.svg\n',
+      },
+    });
+    expect(logo.getByRole('button', { name: 'One each' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('names the faults of a saved theme to a person who cannot change it', async () => {
+    serve(view(CHANGED_SETTINGS, { theme_errors: [{ path: 'fonts', message: 'unknown key' }] }));
+    show(['platform:settings:read']);
+    const scope = await theme();
+    expect(scope.getByText('unknown key')).toBeInTheDocument();
+  });
+
   it('says why a file was refused, before and after it is sent', async () => {
     const sent = vi.fn();
     answerUpload(() => {
@@ -341,6 +420,21 @@ describe('the theme editor', () => {
       { method: 'DELETE', key: 'theme', body: null },
       { method: 'PUT', key: 'theme', body: { value: THEME_DOCUMENT, version: 2 } },
     ]);
+  });
+
+  it('says why the default was not restored', async () => {
+    serve();
+    server.use(
+      http.delete('/api/platform-settings/:key', () =>
+        HttpResponse.json({ code: 'internal', message: 'the database is away' }, { status: 500 }),
+      ),
+    );
+    show();
+    const scope = await theme();
+    await userEvent.click(scope.getByRole('button', { name: 'Restore default theme' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Restore default' }));
+    expect(await within(dialog).findByText('The database is away')).toBeInTheDocument();
   });
 
   it('asks for the name in one place', async () => {

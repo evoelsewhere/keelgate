@@ -2,7 +2,17 @@
  * A theme's document as the controls read and write it, so that the controls and the text are one
  * thing. Comments and entries the controls do not know are kept.
  */
-import { LineCounter, isMap, isScalar, parseDocument, type Document } from 'yaml';
+import {
+  LineCounter,
+  isAlias,
+  isCollection,
+  isMap,
+  isScalar,
+  parseDocument,
+  visit,
+  type Document,
+  type Node,
+} from 'yaml';
 import type { ModeValues, ThemeFault, ThemeValues } from '../_types';
 
 /** One change of the document: the value at a path, or null to remove it. */
@@ -76,6 +86,35 @@ function remove(doc: Document, path: readonly string[]): void {
   }
 }
 
+/** Sets the entry. A part that is there and empty, such as `tokens:` alone, becomes a map first. */
+function set(doc: Document, path: readonly string[], value: string): void {
+  for (let depth = 1; depth < path.length; depth++) {
+    const parent = path.slice(0, depth);
+    const node = doc.getIn(parent, true);
+    if (isScalar(node) && node.value === null) doc.setIn(parent, doc.createNode({}));
+  }
+  doc.setIn(path, value);
+}
+
+/** Writes out what entries share by a YAML anchor, so that a change of one leaves the other. */
+function unshare(doc: Document): void {
+  let shared = false;
+  visit(doc, {
+    Alias(_, node) {
+      shared = true;
+      return node.resolve(doc)?.clone() as Node | undefined;
+    },
+  });
+  if (!shared) return;
+  visit(doc, {
+    Node(_, node) {
+      if (!isAlias(node) && (isScalar(node) || isCollection(node))) delete node.anchor;
+    },
+  });
+}
+
+const VERSION = 'keelgateVersion';
+
 /**
  * The document with the edits made. A new one records `release`, which every theme has to name, and
  * one with nothing but that left is no theme at all.
@@ -85,16 +124,23 @@ export function editTheme(
   edits: readonly ThemeEdit[],
   release: string | null,
 ): string {
-  const isNew = source.trim() === '';
-  const doc = parseDocument(isNew ? `keelgateVersion: "${release ?? '1.0.0'}"\n` : source);
+  let doc: Document = parseDocument(source);
+  if (doc.errors.length === 0 && doc.contents === null) {
+    const comments = source.trim() === '' ? '' : `${source.trimEnd()}\n`;
+    doc = parseDocument(`${comments}${VERSION}: "${release ?? '1.0.0'}"\n`);
+  }
   if (doc.errors.length > 0) return source;
   try {
+    // It throws for a document whose anchors multiply.
+    doc.toJS();
+    unshare(doc);
     for (const { path, value } of edits) {
       if (value === null) remove(doc, path);
-      else doc.setIn(path, value);
+      else set(doc, path, value);
     }
-    if (isNew && isMap(doc.contents) && doc.contents.items.length === 1) return '';
-    return doc.toString({ lineWidth: 0 });
+    const next = doc.toString({ lineWidth: 0 });
+    const alone = isMap(doc.contents) && doc.contents.items.length === 1 && doc.has(VERSION);
+    return alone && !next.includes('#') ? '' : next;
   } catch {
     // An entry of another shape, such as a list where a map belongs, is left for the person to fix.
     return source;

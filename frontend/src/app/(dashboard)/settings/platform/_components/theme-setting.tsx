@@ -147,6 +147,7 @@ export function ThemeCard(props: ThemeCardProps) {
           </Text>
         </Alert>
       )}
+      {!canChange && !themeFile && <Faults faults={savedFaults} />}
       {canChange ? (
         <ThemeEditor {...props} restoring={restoring} onRestoring={setRestoring} />
       ) : (
@@ -177,8 +178,21 @@ function ThemeEditor({
   const [removed, setRemoved] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  const saved = setting.value ?? '';
+  /** What was just saved, until the settings are read again. */
+  const [sent, setSent] = useState<string | null>(null);
+  const [seen, setSeen] = useState(setting);
+  if (seen !== setting) {
+    setSeen(setting);
+    setSent(null);
+  }
+
+  const saved = sent ?? setting.value ?? '';
   const text = draft ?? saved;
+  /** For a change that ends later, such as an upload: others were made meanwhile. */
+  const latest = useRef(text);
+  useEffect(() => {
+    latest.current = text;
+  }, [text]);
   const read = useMemo(() => readTheme(text), [text]);
   /** The last text that could be read, so that a half-typed line does not empty the page. */
   const [known, setKnown] = useState<ThemeValues>(read ?? EMPTY_THEME);
@@ -223,15 +237,17 @@ function ThemeEditor({
   }, [dirty]);
 
   function write(next: string) {
+    latest.current = next;
     setDraft(next === saved ? null : next);
     setRecovery(false);
     change.clear();
   }
 
-  const edit = (edits: ThemeEdit[]) => write(editTheme(text, edits, release));
+  const edit = (edits: ThemeEdit[]) => write(editTheme(latest.current, edits, release));
 
   // The layout draws the theme, so it has to be rendered again.
-  function redraw() {
+  function redraw(now: string) {
+    setSent(now);
     setDraft(null);
     setTrying(false);
     router.refresh();
@@ -241,21 +257,23 @@ function ThemeEditor({
     if (!(await change.save(next, setting.version))) return;
     setRecovery(true);
     setRemoved(null);
-    redraw();
+    redraw(next);
   }
 
   async function save() {
+    // An empty document is no theme, so what is saved is the default.
+    if (text.trim() === '') return restore();
     // The check of the last keystroke may still be on its way.
     if ((await checkTheme(text, release)).faults.length === 0) await store(text);
   }
 
   async function restore() {
-    const done = await change.restore();
+    // A failure is said in the dialog, or in the bar for an emptied theme.
+    if (!(await change.restore())) return;
     onRestoring(false);
-    if (!done) return;
     setRecovery(false);
-    setRemoved(saved);
-    redraw();
+    setRemoved(saved || null);
+    redraw('');
   }
 
   const nameField = (
@@ -288,6 +306,11 @@ function ThemeEditor({
               Undo
             </Button>
           </Stack>
+          {change.error && !dirty && (
+            <Text size="supporting" color="status-error" {...{ role: 'alert' }}>
+              {change.error}
+            </Text>
+          )}
         </Callout>
       )}
       {recovery && (
@@ -299,29 +322,35 @@ function ThemeEditor({
       )}
       <Stack style={HALVES}>
         <Stack gap="none" minWidth="none">
-          <ThemeColourControls tokens={values.tokens} onEdit={edit} />
-          {nameHere && <SettingGroup title="Name">{nameField}</SettingGroup>}
-          <ThemeImageControl
-            slot="logo"
-            title="Logo"
-            hint="An SVG up to 200 KB. Drop it on the picture."
-            size={28}
-            values={values}
-            fallback={defaultTheme.logo}
-            faults={faults}
-            onEdit={edit}
-          />
-          <ThemeImageControl
-            slot="favicon"
-            title="Favicon"
-            hint="The small picture in the browser tab, square."
-            size={32}
-            values={values}
-            fallback={DEFAULT_FAVICON}
-            faults={faults}
-            onEdit={edit}
-          />
-          <ThemeFontControls values={values} fonts={fonts} faults={faults} onEdit={edit} />
+          <Stack
+            gap="none"
+            minWidth="none"
+            {...(read === null && { inert: true, style: { opacity: 0.5 } })}
+          >
+            <ThemeColourControls tokens={values.tokens} onEdit={edit} />
+            {nameHere && <SettingGroup title="Name">{nameField}</SettingGroup>}
+            <ThemeImageControl
+              slot="logo"
+              title="Logo"
+              hint="An SVG up to 200 KB. Drop it on the picture."
+              size={28}
+              values={values}
+              fallback={defaultTheme.logo}
+              faults={faults}
+              onEdit={edit}
+            />
+            <ThemeImageControl
+              slot="favicon"
+              title="Favicon"
+              hint="The small picture in the browser tab, square."
+              size={32}
+              values={values}
+              fallback={DEFAULT_FAVICON}
+              faults={faults}
+              onEdit={edit}
+            />
+            <ThemeFontControls values={values} fonts={fonts} faults={faults} onEdit={edit} />
+          </Stack>
           <Stack
             minWidth="none"
             paddingTop="comfortable"
@@ -376,6 +405,11 @@ function ThemeEditor({
                 placeholder={`keelgateVersion: "${release ?? '1.0.0'}"`}
                 onChange={write}
               />
+              {read === null && (
+                <Text size="caption" color="muted">
+                  The controls wait until the document can be read.
+                </Text>
+              )}
               {check.ignored.length > 0 && (
                 <Text size="caption" color="muted">
                   {`This release does not know and leaves out: ${check.ignored.join(', ')}`}
@@ -396,7 +430,7 @@ function ThemeEditor({
             <Icon name={trying ? 'close' : 'eye'} size="2xs" />
             {trying ? 'Stop trying it' : 'Try it on the whole console'}
           </Button>
-          {trying && (
+          {css !== null && (
             <Text size="caption" color="muted" {...{ role: 'status' }}>
               The whole console has these colours and fonts, for you only. Escape ends it.
             </Text>
@@ -406,7 +440,7 @@ function ThemeEditor({
       <SaveBar
         visible={dirty}
         saving={change.busy}
-        saveDisabled={faults.length > 0}
+        saveDisabled={faults.length > 0 || sent !== null}
         error={change.faults.length > 0 ? null : change.error}
         dirtyLabel={
           faults.length > 0
@@ -425,7 +459,7 @@ function ThemeEditor({
         <ConfirmDialog
           open
           title="Restore the default theme?"
-          description="The console and the sign-in page go back to the look the product comes with. You can take this back until you leave this page."
+          description={`The console and the sign-in page go back to the look the product comes with. You can take this back until you leave this page.${dirty ? ' Changes you have not saved are lost.' : ''}`}
           confirmLabel="Restore default"
           confirming={change.busy}
           error={change.error}

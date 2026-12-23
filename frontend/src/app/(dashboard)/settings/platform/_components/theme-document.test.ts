@@ -54,6 +54,34 @@ describe('a theme document', () => {
     expect(editTheme('', [{ path: ['slots', 'logo'], value: null }], '1.4.0')).toBe('');
   });
 
+  it('is nothing again when the last entry goes, unless a comment is left', () => {
+    const set = editTheme('', [{ path: ['productName'], value: 'Acme' }], '1.4.0');
+    expect(editTheme(set, [{ path: ['productName'], value: null }], '1.4.0')).toBe('');
+    const noted = editTheme(`# ours\n${set}`, [{ path: ['productName'], value: null }], '1.4.0');
+    expect(noted).toBe('# ours\nkeelgateVersion: "1.4.0"\n');
+  });
+
+  it('fills a part that is there and empty, and a text of comments alone', () => {
+    const edit = [{ path: ['tokens', ACCENT, 'dark'], value: hex('112233') }];
+    const empty = editTheme('keelgateVersion: "1.0.0"\ntokens:\nslots:\n', edit, '1.0.0');
+    expect(readTheme(empty)?.tokens[ACCENT]).toEqual({ dark: hex('112233') });
+    const noted = editTheme('# ours\n', edit, '1.4.0');
+    expect(noted).toMatch(/^# ours\n+keelgateVersion: "1.4.0"\n/);
+    expect(readTheme(noted)?.tokens[ACCENT]).toEqual({ dark: hex('112233') });
+  });
+
+  it('changes one of two entries that share a value', () => {
+    const text = `tokens:\n  ${ACCENT}: { dark: &a "${hex('111111')}", light: *a }\n`;
+    const path = ['tokens', ACCENT, 'dark'];
+    const changed = editTheme(text, [{ path, value: hex('222222') }], null);
+    expect(readTheme(changed)?.tokens[ACCENT]).toEqual({
+      dark: hex('222222'),
+      light: hex('111111'),
+    });
+    const removed = editTheme(text, [{ path, value: null }], null);
+    expect(readTheme(removed)?.tokens[ACCENT]).toEqual({ light: hex('111111') });
+  });
+
   it('leaves a text it cannot read as it is', () => {
     expect(readTheme('a: [')).toBeNull();
     expect(editTheme('a: [', [{ path: ['productName'], value: 'x' }], null)).toBe('a: [');
