@@ -116,11 +116,11 @@ func TargetAt(addr string) Target {
 // StartRecord identifies the configuration the session actually started with.
 // Skills contains the compact history without file manifests or file contents.
 type StartRecord struct {
-	Digest string          `json:"digest"`
-	Model  string          `json:"model,omitempty"`
+	Digest string `json:"digest"`
+	Model  string `json:"model,omitempty"`
 	// ReasoningEffort is empty for the model's default.
-	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-	Skills json.RawMessage `json:"skills,omitempty"`
+	ReasoningEffort string          `json:"reasoning_effort,omitempty"`
+	Skills          json.RawMessage `json:"skills,omitempty"`
 }
 
 // SessionConflict carries the earlier session's record after a lost response.
@@ -136,15 +136,15 @@ func (*SessionConflict) Unwrap() error { return ErrSessionConflict }
 // (the dependency direction would be backwards) and a shared type in internal/platform/ would
 // pull session-manager domain concepts into the platform layer.
 type CreateSessionRequest struct {
-	RunID        string `json:"run_id"`
-	AgentTypeID  string `json:"agent_type_id"`
-	AgentSlug    string `json:"agent_slug,omitempty"`
-	TenantID     string `json:"tenant_id"`
-	Framework    string `json:"framework,omitempty"`
-	Model        string `json:"model,omitempty"`
+	RunID       string `json:"run_id"`
+	AgentTypeID string `json:"agent_type_id"`
+	AgentSlug   string `json:"agent_slug,omitempty"`
+	TenantID    string `json:"tenant_id"`
+	Framework   string `json:"framework,omitempty"`
+	Model       string `json:"model,omitempty"`
 	// ReasoningEffort is how much the model thinks. Empty is its default.
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-	SystemPrompt string `json:"system_prompt,omitempty"`
+	SystemPrompt    string `json:"system_prompt,omitempty"`
 	// MCPServers are the distinct MCP servers the agent has tool grants on; the
 	// runner provisions one governed endpoint (/v1/mcp/<server>) per entry.
 	MCPServers []string `json:"mcp_servers,omitempty"`

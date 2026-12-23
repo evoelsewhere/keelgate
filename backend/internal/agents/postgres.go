@@ -15,10 +15,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"

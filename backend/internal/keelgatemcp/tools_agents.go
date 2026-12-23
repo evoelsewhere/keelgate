@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/keelgatejson"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )

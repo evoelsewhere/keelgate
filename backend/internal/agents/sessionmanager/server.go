@@ -15,11 +15,11 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/landlockmode"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -254,15 +254,15 @@ func (c *Controller) handleBound(w http.ResponseWriter, r *http.Request) {
 // separate because the client package cannot import the server package (the
 // dependency direction would be backwards).
 type CreateSessionRequest struct {
-	RunID        string `json:"run_id"`
-	AgentTypeID  string `json:"agent_type_id"`
-	AgentSlug    string `json:"agent_slug"`
-	TenantID     string `json:"tenant_id"`
-	Framework    string `json:"framework"`
-	Model        string `json:"model"`
+	RunID       string `json:"run_id"`
+	AgentTypeID string `json:"agent_type_id"`
+	AgentSlug   string `json:"agent_slug"`
+	TenantID    string `json:"tenant_id"`
+	Framework   string `json:"framework"`
+	Model       string `json:"model"`
 	// ReasoningEffort is the agent's effort. Empty leaves the model's default.
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-	SystemPrompt string `json:"system_prompt"`
+	SystemPrompt    string `json:"system_prompt"`
 	// MCPServers are the distinct MCP servers the agent has tool grants on; one
 	// governed endpoint (/v1/mcp/<server>) is provisioned per entry.
 	MCPServers []string `json:"mcp_servers"`

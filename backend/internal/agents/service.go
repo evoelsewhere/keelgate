@@ -5,8 +5,8 @@ import (
 
 	"go.opentelemetry.io/otel"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
 
 // agentsTracer is the package-level OpenTelemetry tracer used by both services.

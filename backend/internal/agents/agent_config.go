@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
 
 // agentConfig is the effective agent config a run starts with, in canonical form for agentConfigDigest.
@@ -24,8 +24,8 @@ type agentConfig struct {
 	Model        string                       `json:"model"`
 	// Omitted when unset, so the digest of an agent without an effort stays what it was.
 	ReasoningEffort effort.Level `json:"reasoning_effort,omitempty"`
-	Skills       []string                     `json:"skills"`
-	SystemPrompt string                       `json:"system_prompt"`
+	Skills          []string     `json:"skills"`
+	SystemPrompt    string       `json:"system_prompt"`
 }
 
 // agentConfigBrief holds what the runtime-environment brief is rendered from, except the run's workspace dir.
