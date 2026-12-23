@@ -26,6 +26,14 @@ For every minute in which a schedule was due during the last hour, the platform 
 - **WHEN** a trigger is due and its fire cannot be stored
 - **THEN** the minute has no delivery, and the next pass records it as `missed` or fires it when the trigger catches up
 
+### Requirement: A scheduled fire is dated on the schedule's clock
+
+The date and time fields of a scheduled fire SHALL be those of the due minute in the schedule's time zone, the time with its offset.
+
+#### Scenario: A time zone ahead of UTC
+- **WHEN** a schedule due at 06:00 in Asia/Ho_Chi_Minh fires on 28 July
+- **THEN** `var.date` is 28 July and `var.datetime` is 06:00 with the offset `+07:00`
+
 ### Requirement: A schedule has no missed minutes from before its last change
 
 The platform SHALL NOT record or fire a minute that lies before the trigger was created or last changed.

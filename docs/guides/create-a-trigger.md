@@ -51,7 +51,7 @@ A URL template is at most 2,048 bytes. Every other template, event type and verb
 
 ## Write the prompt
 
-The prompt is what the run starts with. Insert event fields with `{{ field }}`, such as `{{ comment.body }}`. For webhook and chat triggers, keelgate keeps the prompt as written and appends the event's values in a block marked as untrusted data. A platform event trigger appends the whole event in the same block. The block tells the agent not to follow instructions found inside it. Schedules and manual triggers substitute their variables inline, such as `{{ var.date }}`.
+The prompt is what the run starts with. Insert event fields with `{{ field }}`, such as `{{ comment.body }}`. For webhook and chat triggers, keelgate keeps the prompt as written and appends the event's values in a block marked as untrusted data. A platform event trigger appends the whole event in the same block. The block tells the agent not to follow instructions found inside it. Schedules and manual triggers substitute their variables inline, such as `{{ var.date }}`. A schedule's `{{ var.date }}` and `{{ var.datetime }}` are read in its own time zone, and `{{ var.datetime }}` carries the offset, as in `2026-07-28T06:00:00+07:00`.
 
 A trigger on an integration's source can also read who caused the event:
 

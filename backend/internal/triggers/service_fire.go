@@ -171,6 +171,16 @@ func (s *Service) FireTrigger(ctx context.Context, tenantID, id, callerPrincipal
 	return &FireTriggerResponse{DeliveryID: deliveryID}, nil
 }
 
+// scheduleLocation is the time zone of a schedule, UTC when it names none that loads.
+func scheduleLocation(sc *ScheduleConfig) *time.Location {
+	if sc != nil {
+		if loc, err := time.LoadLocation(sc.Timezone); err == nil {
+			return loc
+		}
+	}
+	return time.UTC
+}
+
 // TickScheduled is called by the Scheduler for each enabled scheduled trigger at
 // its cron tick. It creates a delivery record (with dedup) and starts the run.
 func (s *Service) TickScheduled(ctx context.Context, tick ScheduledTick) {
@@ -199,10 +209,11 @@ func (s *Service) TickScheduled(ctx context.Context, tick ScheduledTick) {
 		ScheduledAt: &scheduledAt,
 	}
 
-	// Inject scheduler context as var fields (e.g. {{ var.date }}).
+	// Inject scheduler context as var fields (e.g. {{ var.date }}), as read on the schedule's own clock.
+	local := scheduledAt.In(scheduleLocation(t.ScheduleConfig))
 	fields := map[string]string{
-		"var.date":       scheduledAt.Format("2006-01-02"),
-		"var.datetime":   scheduledAt.Format(time.RFC3339),
+		"var.date":       local.Format("2006-01-02"),
+		"var.datetime":   local.Format(time.RFC3339),
 		"var.trigger_id": t.ID,
 		"var.tenant_id":  t.TenantID,
 	}
