@@ -34,6 +34,14 @@ The identity service SHALL report a revocation as successful only when the token
 - **WHEN** a caller without `platform:grants:write` calls the route
 - **THEN** the answer is 403
 
+### Requirement: Revoking the token itself revokes it
+
+`POST /identity/revoke` with a personal access token as an `access_token` SHALL do what the owner's revocation does, with the token's holder as the actor of the event.
+
+#### Scenario: A leaked token is revoked by its value
+- **WHEN** a personal access token is sent to the revocation endpoint
+- **THEN** the token and its delegations are blocked, its grant is gone and the owner's list shows it as revoked
+
 ### Requirement: A scope edit never leaves extra access
 
 The identity service SHALL delete a token's earlier grant before it creates the new one. After any number of edits at once, the token MUST hold one grant.

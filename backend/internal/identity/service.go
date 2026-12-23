@@ -787,6 +787,7 @@ func (s *Service) ExchangeInstance(ctx context.Context, r *http.Request) (*Sessi
 //   - "access_token": the JTI is added to the Redis blocklist, and the session's
 //     family ends: every session renewed or switched from the same sign-in,
 //     with its refresh tokens and access token.
+//     A personal access token is revoked as its owner's DELETE would.
 //   - "refresh_token": only the specific refresh token record is revoked. One
 //     that a renewal had already replaced ends the family too.
 func (s *Service) RevokeToken(ctx context.Context, req RevokeRequest) error {
@@ -821,11 +822,11 @@ func (s *Service) RevokeToken(ctx context.Context, req RevokeRequest) error {
 	}
 }
 
-func (s *Service) revokeAccessToken(ctx context.Context, token string) error {
+func (s *Service) revokeAccessToken(ctx context.Context, raw string) error {
 	ctx, span := s.tracer.Start(ctx, "identity.revokeAccessToken")
 	defer span.End()
 
-	claims, err := s.parseToken(token)
+	claims, err := s.parseToken(raw)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanInvalidToken)
 		return ErrInvalidToken
@@ -849,6 +850,19 @@ func (s *Service) revokeAccessToken(ctx context.Context, token string) error {
 			}
 			span.SetAttributes(observability.TokenTTLSecondsKey.Int64(int64(ttl.Seconds())))
 		}
+	}
+
+	// A personal access token has no session. Revoking it is revoking the PAT:
+	// its delegations and grant go, and the owner's list shows it. The claims
+	// make the token's holder the actor of the event.
+	if claims.Keelgate.PrincipalType == PrincipalTypePAT && claims.Keelgate.PatID != "" {
+		err := s.RevokePAT(token.WithClaims(ctx, claims), claims.Keelgate.TenantID, claims.Subject, claims.Keelgate.PatID)
+		if err != nil && !errors.Is(err, ErrPATNotFound) {
+			observability.RecordFailure(span, err, ErrPATRevokeFailed)
+			return err
+		}
+		span.SetStatus(codes.Ok, "personal access token revoked")
+		return nil
 	}
 
 	// Revoke the backing session and all associated refresh tokens.
