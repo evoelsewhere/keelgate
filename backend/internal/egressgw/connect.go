@@ -243,7 +243,7 @@ func (h *ConnectHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.serveTunneledRequest(ctx, tlsConn, claims, host, port)
+	h.serveTunneledRequest(ctx, tlsConn, clientConn, claims, host, port)
 }
 
 // serveTunneledRequest reads the single inner HTTP request off the terminated
@@ -256,7 +256,7 @@ func (h *ConnectHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // it cannot sit on this listener. Without a span here the whole brokered path
 // is untraced: the broker's decision, the credential mint and the forward leg
 // all become orphan roots, and every log line on the path carries no trace id.
-func (h *ConnectHandler) serveTunneledRequest(ctx context.Context, tlsConn *tls.Conn, claims *token.PlatformClaims, host, port string) {
+func (h *ConnectHandler) serveTunneledRequest(ctx context.Context, tlsConn *tls.Conn, clientConn net.Conn, claims *token.PlatformClaims, host, port string) {
 	// parseConnectAuthority has already checked port is numeric.
 	portNum, _ := strconv.Atoi(port)
 	ctx, span := tracer.Start(ctx, http.MethodConnect,
@@ -297,6 +297,10 @@ func (h *ConnectHandler) serveTunneledRequest(ctx context.Context, tlsConn *tls.
 	innerReq.URL.Scheme = "https"
 	innerReq.URL.Host = authority
 	innerReq = innerReq.WithContext(token.WithClaims(ctx, claims))
+	// The raw conn under TLS: only the client's departure is of interest, and a
+	// TLS read that timed out stays failed.
+	innerReq, stopWatching := cancelWhenClientLeaves(innerReq, clientConn)
+	defer stopWatching()
 
 	// Serve the inner request over the tunneled TLS conn. The bufio.Writer is
 	// constructed fresh because http.ReadRequest may have read past the

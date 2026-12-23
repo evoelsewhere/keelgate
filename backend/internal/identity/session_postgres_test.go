@@ -166,7 +166,8 @@ func TestPostgres_SwitchSession_RefusesReplacedNotLive(t *testing.T) {
 			return refresh.RevokeRefreshToken(ctx, rt.ID, time.Now())
 		}, ErrRefreshTokenNotFound},
 		{"session revoked", func(ctx context.Context, sessions SessionRepository, _ RefreshTokenRepository, replaced *Session, _ *RefreshToken) error {
-			return sessions.RevokeSession(ctx, replaced.ID, time.Now())
+			_, err := sessions.RevokeFamily(ctx, replaced.ID, time.Now())
+			return err
 		}, ErrSessionNotFound},
 	}
 	for _, tc := range tests {
@@ -266,5 +267,63 @@ func TestPostgres_RenewSession_OneOfTwoAtOnceWins(t *testing.T) {
 	}
 	if won != 1 || stored != 2 {
 		t.Errorf("renewals that won = %d, sessions stored = %d; want 1 and 2", won, stored)
+	}
+}
+
+func TestPostgres_RevokeFamily_EndsWhatARenewalAndASwitchMade(t *testing.T) {
+	pool, sessions, refresh, principal := testSwitchRepos(t)
+	ctx := context.Background()
+	first, firstRT := seedSwitchSession(t, sessions, refresh, principal, "eng")
+	other, _ := seedSwitchSession(t, sessions, refresh, principal, "eng")
+	renewed, renewedRT := testSessionRows(principal, "eng")
+	if err := sessions.RenewSession(ctx, renewed, renewedRT, firstRT, time.Now()); err != nil {
+		t.Fatalf("RenewSession: %v", err)
+	}
+	switched, switchedRT := testSessionRows(principal, "sre")
+	if err := sessions.SwitchSession(ctx, switched, switchedRT, renewedRT, time.Now()); err != nil {
+		t.Fatalf("SwitchSession: %v", err)
+	}
+	got, err := sessions.GetSessionByID(ctx, switched.ID)
+	if err != nil || got.FamilyID != first.ID {
+		t.Fatalf("family of the switched session = %+v, %v, want %s", got, err, first.ID)
+	}
+
+	// The sign-out holds the first session's token.
+	ended, err := sessions.RevokeFamily(ctx, first.ID, time.Now())
+	if err != nil {
+		t.Fatalf("RevokeFamily: %v", err)
+	}
+	if len(ended) != 3 {
+		t.Errorf("ended = %v, want the three sessions of the family", ended)
+	}
+	if live, tokens := liveRows(t, pool, principal); live != 1 || tokens != 1 {
+		t.Errorf("%d live sessions and %d live refresh tokens, want the other sign-in's", live, tokens)
+	}
+	if s, err := sessions.GetSessionByID(ctx, other.ID); err != nil || s.RevokedAt != nil {
+		t.Errorf("the other sign-in = %+v, %v", s, err)
+	}
+	// Repeated, it names them again so that the blocklist can be written.
+	if again, err := sessions.RevokeFamily(ctx, switched.ID, time.Now()); err != nil || len(again) != 3 {
+		t.Errorf("repeated RevokeFamily = %v, %v", again, err)
+	}
+}
+
+func TestPostgres_RevokeFamily_RacesRenewal(t *testing.T) {
+	pool, sessions, refresh, principal := testSwitchRepos(t)
+	ctx := context.Background()
+	for range 20 {
+		first, firstRT := seedSwitchSession(t, sessions, refresh, principal, "eng")
+		next, nextRT := testSessionRows(principal, "eng")
+		var group sync.WaitGroup
+		var renewErr, revokeErr error
+		group.Go(func() { renewErr = sessions.RenewSession(ctx, next, nextRT, firstRT, time.Now()) })
+		group.Go(func() { _, revokeErr = sessions.RevokeFamily(ctx, first.ID, time.Now()) })
+		group.Wait()
+		if revokeErr != nil || (renewErr != nil && !errors.Is(renewErr, ErrRefreshTokenNotFound)) {
+			t.Fatalf("revoke %v, renew %v", revokeErr, renewErr)
+		}
+		if live, tokens := liveRows(t, pool, principal); live != 0 || tokens != 0 {
+			t.Fatalf("%d live sessions and %d live refresh tokens after the sign-out", live, tokens)
+		}
 	}
 }

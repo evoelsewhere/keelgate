@@ -356,6 +356,9 @@ func identityRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/identity/tokens", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/tokens", Method: "PATCH", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/tokens", Method: "DELETE", RequiredScope: ""},
+		// Another person's token, revoked by an administrator. The policy
+		// service declares the scope.
+		{PathPrefix: "/api/v1/identity/admin/tokens/", Method: "DELETE", RequiredScope: identity.GrantsWriteScope},
 		{PathPrefix: "/api/v1/identity/users", Method: "GET", RequiredScope: identity.UsersReadScope},
 		{PathPrefix: "/api/v1/identity/users/", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/preferences", Method: "GET", RequiredScope: ""},

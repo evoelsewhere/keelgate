@@ -184,6 +184,11 @@ func (c *connector) Classify(req *http.Request) (credentials.Classification, err
 	if isUpgradeRequest(req) {
 		return credentials.Classification{}, credentials.ErrUnsupportedAction
 	}
+	// The API server keeps an empty segment, so "namespaces//secrets" names
+	// Secrets there and a namespace once the segment is dropped.
+	if strings.Contains(req.URL.Path, "//") {
+		return credentials.Classification{}, credentials.ErrUnsupportedAction
+	}
 
 	// Classify the resolved path. The API server resolves dot segments, so
 	// classifying the raw path would let "/api/v1/.../pods/../../../secrets"
@@ -278,18 +283,11 @@ func pathSegments(path string) []string {
 // isUpgradeRequest reports whether req is asking the server to switch
 // protocols (the shape kubectl exec/attach/port-forward use to establish a
 // bidirectional SPDY or WebSocket stream), which this adapter does not
-// support brokering.
+// support brokering. Any Upgrade header counts: whether the forward leg
+// upgrades depends on every Connection header, and reading them apart from it
+// invites a difference.
 func isUpgradeRequest(req *http.Request) bool {
-	conn := req.Header.Get("Connection")
-	if conn == "" || req.Header.Get("Upgrade") == "" {
-		return false
-	}
-	for part := range strings.SplitSeq(conn, ",") {
-		if strings.EqualFold(strings.TrimSpace(part), "upgrade") {
-			return true
-		}
-	}
-	return false
+	return len(req.Header.Values("Upgrade")) > 0
 }
 
 // Mint reads the static bearer token from its file and returns it without the

@@ -14,6 +14,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 // errDiscard rolls back a test transaction so no row reaches a running relay.
@@ -174,5 +175,53 @@ func TestPostgres_PATRefusedOrUnchangedWriteRecordsNothing(t *testing.T) {
 	}
 	if n != 0 {
 		t.Errorf("a refused or unchanged write recorded %d events", n)
+	}
+}
+
+func TestPostgres_PATOfTheTenantIsRevokedByAnAdministrator(t *testing.T) {
+	raw, _, _, _ := testSwitchRepos(t)
+	pool := storage.NewPool(raw)
+	pats := NewPostgresPATRepository(pool)
+	tenant := "test-" + uuid.NewString()
+	ctx := context.Background()
+	t.Cleanup(func() {
+		_, _ = raw.Exec(ctx, `DELETE FROM user_pat_tokens WHERE tenant_id = $1`, tenant)
+		_, _ = raw.Exec(ctx, `DELETE FROM event_outbox WHERE tenant_id = $1`, tenant)
+		_, _ = raw.Exec(ctx, `DELETE FROM events WHERE tenant_id = $1`, tenant)
+	})
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	pat := &PAT{
+		ID: uuid.NewString(), TenantID: tenant, UserID: "owner", Name: "ci", JTI: uuid.NewString(),
+		Scopes: []string{"agents:read"}, ExpiresAt: now.Add(time.Hour), CreatedAt: now,
+	}
+	if err := pats.CreatePAT(ctx, pat, "hash-"+uuid.NewString()); err != nil {
+		t.Fatalf("CreatePAT: %v", err)
+	}
+
+	if _, err := pats.GetInTenant(ctx, "other-"+tenant, pat.ID); !errors.Is(err, ErrPATNotFound) {
+		t.Fatalf("GetInTenant of another tenant = %v, want ErrPATNotFound", err)
+	}
+	got, err := pats.GetInTenant(ctx, tenant, pat.ID)
+	if err != nil || got.UserID != "owner" || got.JTI != pat.JTI {
+		t.Fatalf("GetInTenant = %+v, %v", got, err)
+	}
+	admin := token.WithClaims(ctx, humanClaims(tenant, "admin"))
+	if err := pats.Revoke(admin, tenant, got.UserID, pat.ID, now); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	if _, err := pats.GetInTenant(ctx, tenant, pat.ID); !errors.Is(err, ErrPATNotFound) {
+		t.Fatalf("GetInTenant after the revocation = %v, want ErrPATNotFound", err)
+	}
+
+	var body []byte
+	if err := raw.QueryRow(ctx, `SELECT envelope FROM event_outbox WHERE tenant_id = $1 ORDER BY position DESC LIMIT 1`, tenant).Scan(&body); err != nil {
+		t.Fatal(err)
+	}
+	var e identityEvent
+	if err := json.Unmarshal(body, &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.Type != events.PATRevoked || e.Principal != "admin" {
+		t.Errorf("event = %s, want the revocation by the administrator", body)
 	}
 }

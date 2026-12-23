@@ -100,6 +100,7 @@ type patFixture struct {
 	pats        *mockPATRepository
 	delegations *mockDelegationRepository
 	id, jti     string
+	raw         string
 }
 
 const delegationJTI = "delegation-jti"
@@ -121,7 +122,7 @@ func newPATFixture(t *testing.T) *patFixture {
 	if err != nil {
 		t.Fatalf("CreatePAT: %v", err)
 	}
-	f.id, f.jti = created.ID, f.pats.pats[created.ID].JTI
+	f.id, f.jti, f.raw = created.ID, f.pats.pats[created.ID].JTI, created.Token
 	f.delegations.byJTI[delegationJTI] = &DelegationIssuance{JTI: delegationJTI, RunID: "run-1", DelegatorPATID: &f.id}
 	return f
 }
@@ -283,5 +284,33 @@ func TestPATHandlers_AnswerUnavailableWhenAccessCannotBeChanged(t *testing.T) {
 		if w.Code != http.StatusServiceUnavailable {
 			t.Errorf("%s: status = %d, want 503: %s", name, w.Code, w.Body)
 		}
+	}
+}
+
+func TestRevokeTenantPAT_ClosesAnotherPersonsToken(t *testing.T) {
+	f := newPATFixture(t)
+
+	err := f.svc.RevokeTenantPAT(context.Background(), "other-tenant", "admin-1", f.id)
+	if !errors.Is(err, ErrPATNotFound) {
+		t.Fatalf("revocation from another tenant = %v, want ErrPATNotFound", err)
+	}
+	if err := f.svc.RevokeTenantPAT(context.Background(), "t1", "admin-1", f.id); err != nil {
+		t.Fatalf("RevokeTenantPAT: %v", err)
+	}
+	f.assertDead(t)
+}
+
+// RFC 7009 revocation of a personal access token is a revocation of it: its
+// delegations end and the owner's list shows it revoked.
+func TestRevokeToken_OfAPersonalAccessTokenClosesIt(t *testing.T) {
+	f := newPATFixture(t)
+	req := RevokeRequest{Token: f.raw, TokenType: "access_token"}
+
+	if err := f.svc.RevokeToken(context.Background(), req); err != nil {
+		t.Fatalf("RevokeToken: %v", err)
+	}
+	f.assertDead(t)
+	if err := f.svc.RevokeToken(context.Background(), req); err != nil {
+		t.Errorf("repeated RevokeToken: %v", err)
 	}
 }

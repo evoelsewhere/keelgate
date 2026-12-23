@@ -136,6 +136,8 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.HandleWithMiddleware("GET /tokens/attribution", auth, c.handleGetPATAttribution)
 	mux.HandleWithMiddleware("PATCH /tokens/{id}/scopes", auth, c.handleUpdatePATScopes)
 	mux.HandleWithMiddleware("DELETE /tokens/{id}", auth, c.handleRevokePAT)
+	// Another person's token. The route's scope, not ownership, admits it.
+	mux.HandleWithMiddleware("DELETE /admin/tokens/{id}", auth, c.handleRevokeTenantPAT)
 
 	// The tenant directory: any principal, a PAT included, within its scopes.
 	directory := c.directoryChain()
@@ -149,17 +151,23 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.HandleWithMiddleware("DELETE /preferences", auth, c.handleDeletePreferences)
 
 	// Delegation issuer (docs/adr/2026-07-23-delegated-agent-identity.md,
-	// Decision 3). Deliberately NOT behind rejectPATMiddleware: a PAT counts
-	// as the person for delegation, so PAT callers may mint, list, and revoke
-	// their own issuances. The service layer refuses AGENT/SERVICE/SYSTEM
-	// minting and enforces revoke authorization.
+	// Decision 3). Minting is not behind rejectPATMiddleware: a PAT counts as
+	// the person for delegation. Listing and revoking the person's delegations
+	// manage their account, so a PAT is refused there
+	// (openspec/specs/identity-access-tokens). The service layer refuses
+	// AGENT/SERVICE/SYSTEM minting and enforces revoke authorization.
 	delegationAuth := mw.MiddlewareChain(
 		c.svc.AuthMiddleware(c.logger),
 		mw.ScopeEnforcementMiddleware(c.eval, c.routes, c.basePath, c.logger),
 	)
+	delegationAccount := mw.MiddlewareChain(
+		c.svc.AuthMiddleware(c.logger),
+		rejectPATMiddleware(c.logger),
+		mw.ScopeEnforcementMiddleware(c.eval, c.routes, c.basePath, c.logger),
+	)
 	mux.HandleWithMiddleware("POST /delegation", delegationAuth, c.handleCreateDelegation)
-	mux.HandleWithMiddleware("GET /delegation", delegationAuth, c.handleListDelegations)
-	mux.HandleWithMiddleware("DELETE /delegation/{jti}", delegationAuth, c.handleRevokeDelegation)
+	mux.HandleWithMiddleware("GET /delegation", delegationAccount, c.handleListDelegations)
+	mux.HandleWithMiddleware("DELETE /delegation/{jti}", delegationAccount, c.handleRevokeDelegation)
 
 	// Run-token retrieval is the enforcement proxy's call: its SYSTEM token
 	// authenticates it and the instance headers name the agent the run belongs

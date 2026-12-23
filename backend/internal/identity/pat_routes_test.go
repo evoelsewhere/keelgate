@@ -53,6 +53,7 @@ func TestPersonalAccessToken_CannotManageTheAccount(t *testing.T) {
 	call := patRoutes(t, true)
 	for _, route := range []string{
 		"POST /tokens", "GET /tokens", "GET /tokens/attribution", "PATCH /tokens/pat-1/scopes", "DELETE /tokens/pat-1",
+		"GET /delegation", "DELETE /delegation/jti-1",
 		"GET /preferences", "PUT /preferences", "DELETE /preferences",
 		"POST /oauth/code", "GET /oauth/clients/c1",
 		"GET /integration-links", "POST /integration-links/callback", "POST /integration-links/slack-engineering/start", "DELETE /integration-links/slack-engineering",

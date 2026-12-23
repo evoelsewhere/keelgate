@@ -20,6 +20,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
@@ -88,7 +89,8 @@ type Repository interface {
 	// CountByTenant returns the number of stored roles for a tenant, without the roles named in exclude.
 	CountByTenant(ctx context.Context, tenantID string, exclude []string) (int, error)
 
-	// PurgeScopeFromAll removes a scope string from every API role's scopes
+	// PurgeScopeFromAll removes a scope string, and its resource-qualified
+	// forms, from every API role's scopes
 	// array across all tenants. Called when a vocabulary scope is deleted. A
 	// declared role keeps its spec, and its next apply reports the missing scope.
 	PurgeScopeFromAll(ctx context.Context, scope string) error
@@ -348,10 +350,11 @@ func (r *postgresRepository) PurgeScopeFromAll(ctx context.Context, scope string
 			SET scopes = (
 				SELECT COALESCE(jsonb_agg(elem), '[]'::jsonb)
 				FROM jsonb_array_elements_text(scopes) AS elem
-				WHERE elem != $1
+				WHERE elem != $1 AND ($2::text IS NULL OR elem !~ $2)
 			)
-			WHERE scopes @> jsonb_build_array($1::text) AND source = 'api'
-			RETURNING `+entryColumns, scope)
+			WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(scopes) AS held WHERE held = $1 OR held ~ $2)
+			  AND source = 'api'
+			RETURNING `+entryColumns, scope, policy.QualifiedScopePattern(scope))
 		return err
 	})
 	if err != nil {

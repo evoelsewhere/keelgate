@@ -34,6 +34,11 @@ const (
 // the revocation check of an open stream. Tests shorten it.
 var heartbeat = 30 * time.Second
 
+// streamLifetime caps a stream of the public API, so that it does not keep the
+// scope it opened with for longer. The client reconnects with Last-Event-ID and
+// the scope is checked again. Tests shorten it.
+var streamLifetime = 60 * time.Minute
+
 // errInvalidSeq reports a seq, Last-Event-ID or cursor that does not parse.
 var errInvalidSeq = errors.New("invalid seq")
 
@@ -277,7 +282,9 @@ func (c *Controller) handleStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	r, cancel := untilTokenExpiry(r)
+	ctx, stop := context.WithTimeout(r.Context(), streamLifetime)
+	defer stop()
+	r, cancel := untilTokenExpiry(r.WithContext(ctx))
 	defer cancel()
 	stream(w, r, c.store, c.hub, c.revoked, c.logger, filter, after)
 }

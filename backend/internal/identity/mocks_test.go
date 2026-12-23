@@ -98,6 +98,7 @@ func (m *mockSessionRepository) RenewSession(ctx context.Context, next *Session,
 			return err
 		}
 	}
+	next.FamilyID = m.family(used.SessionID)
 	return m.CreateSession(ctx, next)
 }
 
@@ -142,18 +143,36 @@ func (m *mockSessionRepository) GetSessionByJTI(_ context.Context, jti string) (
 	return s, nil
 }
 
-func (m *mockSessionRepository) RevokeSession(_ context.Context, id string, revokedAt time.Time) error {
+func (m *mockSessionRepository) RevokeFamily(ctx context.Context, sessionID string, at time.Time) ([]EndedSession, error) {
 	if m.revokeErr != nil {
-		return m.revokeErr
+		return nil, m.revokeErr
 	}
+	family := m.family(sessionID)
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s, ok := m.sessions[id]
-	if !ok {
-		return ErrSessionNotFound
+	var ended []EndedSession
+	for id, s := range m.sessions {
+		if id != family && s.FamilyID != family {
+			continue
+		}
+		s.RevokedAt = &at
+		if m.refresh != nil {
+			m.refresh.endSession(id, at)
+		}
+		if s.ExpiresAt.After(at) {
+			ended = append(ended, EndedSession{JTI: s.JTI, ExpiresAt: s.ExpiresAt})
+		}
 	}
-	s.RevokedAt = &revokedAt
-	return nil
+	return ended, nil
+}
+
+func (m *mockSessionRepository) family(sessionID string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s, ok := m.sessions[sessionID]; ok && s.FamilyID != "" {
+		return s.FamilyID
+	}
+	return sessionID
 }
 
 // SwitchSession records the call and returns switchErr; the Postgres tests own
@@ -175,7 +194,6 @@ type mockRefreshTokenRepository struct {
 	createErr    error
 	getByHashErr error
 	revokeErr    error
-	revokeAllErr error
 }
 
 func newMockRefreshTokenRepo() *mockRefreshTokenRepository {
@@ -224,18 +242,14 @@ func (m *mockRefreshTokenRepository) RevokeRefreshToken(_ context.Context, id st
 	return nil
 }
 
-func (m *mockRefreshTokenRepository) RevokeAllForSession(_ context.Context, sessionID string, revokedAt time.Time) error {
-	if m.revokeAllErr != nil {
-		return m.revokeAllErr
-	}
+func (m *mockRefreshTokenRepository) endSession(sessionID string, at time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, rt := range m.byHash {
 		if rt.SessionID == sessionID {
-			rt.RevokedAt = &revokedAt
+			rt.RevokedAt = &at
 		}
 	}
-	return nil
 }
 
 // ── mockJTIBlocklistRepository ────────────────────────────────────────────────
@@ -370,6 +384,20 @@ func (m *mockPATRepository) GetByID(_ context.Context, tenantID, userID, id stri
 	defer m.mu.Unlock()
 	p, ok := m.pats[id]
 	if !ok || p.TenantID != tenantID || p.UserID != userID || p.RevokedAt != nil {
+		return nil, ErrPATNotFound
+	}
+	cp := *p
+	return &cp, nil
+}
+
+func (m *mockPATRepository) GetInTenant(_ context.Context, tenantID, id string) (*PAT, error) {
+	if m.getErr != nil {
+		return nil, m.getErr
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.pats[id]
+	if !ok || p.TenantID != tenantID || p.RevokedAt != nil {
 		return nil, ErrPATNotFound
 	}
 	cp := *p

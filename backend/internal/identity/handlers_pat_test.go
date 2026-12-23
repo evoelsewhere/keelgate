@@ -403,6 +403,22 @@ func TestHandleRevokePAT_Success_Returns204(t *testing.T) {
 	}
 }
 
+func TestHandleRevokeTenantPAT(t *testing.T) {
+	c, _, _, _, blocklist, pats := newTestController(t)
+	now := time.Now().UTC()
+	pats.pats["pat-1"] = &PAT{ID: "pat-1", TenantID: "t1", UserID: "leaver", Name: "ci", JTI: "jti-1", ExpiresAt: now.Add(time.Hour), CreatedAt: now}
+
+	if w := deleteWithClaims(t, c.handleRevokeTenantPAT, humanClaims("t2", "admin"), "pat-1"); w.Code != http.StatusNotFound {
+		t.Fatalf("another tenant: status %d, want 404", w.Code)
+	}
+	if w := deleteWithClaims(t, c.handleRevokeTenantPAT, humanClaims("t1", "admin"), "pat-1"); w.Code != http.StatusNoContent {
+		t.Fatalf("status %d, want 204 (body: %s)", w.Code, w.Body)
+	}
+	if !blocklist.blocked["jti-1"] || pats.pats["pat-1"].RevokedAt == nil {
+		t.Error("the token was not revoked")
+	}
+}
+
 // rejectPATMiddleware is wired in Boot(); simulate it here to verify it blocks
 // PAT principals from mutating PATs.
 func TestRejectPATMiddleware_BlocksPATPrincipal(t *testing.T) {

@@ -270,3 +270,26 @@ func TestPostgres_Upsert_ReturnsTheKeptBudget(t *testing.T) {
 		t.Errorf("entry budget = %+v, want the stored 50", edit.Budget)
 	}
 }
+
+func TestPostgres_PurgeScopeFromAll_QualifiedRoleScopes(t *testing.T) {
+	repo, tenant := testRolesRepo(t)
+	ctx := context.Background()
+	name := "gh-" + uuid.NewString()
+	kept := "connection:" + name + "x:contents:payments:write"
+	if err := repo.Upsert(ctx, &RoleEntry{
+		TenantID: tenant, Role: "dev", Scopes: []string{"connection:" + name + ":contents:payments:write", kept},
+	}); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+
+	if err := repo.PurgeScopeFromAll(ctx, "connection:"+name+":contents:write"); err != nil {
+		t.Fatalf("PurgeScopeFromAll: %v", err)
+	}
+	got, err := repo.GetByRole(ctx, tenant, "dev")
+	if err != nil {
+		t.Fatalf("GetByRole: %v", err)
+	}
+	if !slices.Equal(got.Scopes, []string{kept}) {
+		t.Errorf("scopes = %v, want %v", got.Scopes, []string{kept})
+	}
+}

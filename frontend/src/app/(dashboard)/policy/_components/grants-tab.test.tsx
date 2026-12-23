@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { VIEWPORT, setViewportWidth } from '@keelgate/test-utils/viewport';
-import { deleteGrantAction, updateGrantBudgetAction } from '../_actions/grants';
+import { deleteGrantAction, revokeKeyAction, updateGrantBudgetAction } from '../_actions/grants';
 import { GrantsTab } from './grants-tab';
 import type { Grant } from '../_types';
 
@@ -13,6 +13,7 @@ vi.mock('../_actions/grants', () => ({
   createGrantAction: vi.fn(),
   deleteGrantAction: vi.fn(async () => ({ ok: true, data: undefined })),
   updateGrantBudgetAction: vi.fn(async () => ({ ok: true, data: {} })),
+  revokeKeyAction: vi.fn(async () => ({ ok: true, data: undefined })),
   searchUsersAction: vi.fn(async () => ({ ok: true, data: [] })),
 }));
 
@@ -176,5 +177,20 @@ describe('the other layouts', () => {
     render(ALL, { scopesError: 'The scope vocabulary did not load.' });
     expect(screen.getByRole('button', { name: /create grant/i })).toBeDisabled();
     expect(screen.getByRole('status')).toHaveTextContent('Grants cannot be created');
+  });
+});
+
+describe('an API key’s grant', () => {
+  beforeEach(() => setViewportWidth(VIEWPORT.desktop));
+
+  it('lets an administrator revoke the key itself', async () => {
+    render();
+    fireEvent.click(row('pat_1'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke key' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('Revoke API key?');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+
+    await waitFor(() => expect(revokeKeyAction).toHaveBeenCalledWith('pat_1'));
+    expect(deleteGrantAction).not.toHaveBeenCalled();
   });
 });

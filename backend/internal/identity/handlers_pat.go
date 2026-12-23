@@ -246,6 +246,37 @@ func (c *Controller) handleRevokePAT(w http.ResponseWriter, r *http.Request) {
 	api.JSON(ctx, w, c.logger, http.StatusNoContent, nil)
 }
 
+// handleRevokeTenantPAT handles DELETE /identity/admin/tokens/{id}.
+// An administrator revokes the PAT of any person of the caller's tenant.
+func (c *Controller) handleRevokeTenantPAT(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	claims, ok := token.ClaimsFromContext(ctx)
+	if !ok {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.UnauthorizedError(api.ErrCodeUnauthorized, "unauthorized", nil), nil)
+		return
+	}
+	if c.refuseDelegated(ctx, w) {
+		return
+	}
+
+	err := c.svc.RevokeTenantPAT(ctx, claims.Keelgate.TenantID, claims.Subject, r.PathValue("id"))
+	switch {
+	case errors.Is(err, ErrPATNotFound):
+		api.ErrorResponse(ctx, w, c.logger,
+			api.NotFoundError(api.ErrCodeResourceNotFound, "PAT not found", nil), nil)
+	case errors.Is(err, ErrPATRevokeFailed):
+		api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(api.ErrCodeServiceUnavailable,
+			"the token could not be revoked; try again", nil), err)
+	case err != nil:
+		api.ErrorResponse(ctx, w, c.logger,
+			api.InternalError(api.ErrCodeInternalError, "failed to revoke PAT", nil), err)
+	default:
+		api.JSON(ctx, w, c.logger, http.StatusNoContent, nil)
+	}
+}
+
 // handleGetPATAttribution handles GET /identity/tokens/attribution?ids=<comma-separated PAT UUIDs>.
 // Resolves a batch of PAT IDs to the user profiles that own them.
 // Intended for admin dashboards that display PAT grants with human-readable attribution.

@@ -304,22 +304,37 @@ func (s *Service) closePAT(ctx context.Context, pat *PAT, now time.Time) error {
 
 // RevokePAT revokes a PAT by ID, scoped to the owning user.
 // Returns ErrPATNotFound if the PAT does not exist or belongs to a different user.
-// It ends the token's access before it marks the row: any failure is
-// ErrPATRevokeFailed and leaves a PAT that can be revoked again.
 func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string) error {
+	return s.revokePAT(ctx, tenantID, userID, patID, func(ctx context.Context) (*PAT, error) {
+		return s.pats.GetByID(ctx, tenantID, userID, patID)
+	})
+}
+
+// RevokeTenantPAT revokes the PAT of any person of the tenant, for an
+// administrator. actorID is the administrator; the event's actor comes from the
+// claims in ctx. Returns ErrPATNotFound if the tenant has no such unrevoked PAT.
+func (s *Service) RevokeTenantPAT(ctx context.Context, tenantID, actorID, patID string) error {
+	return s.revokePAT(ctx, tenantID, actorID, patID, func(ctx context.Context) (*PAT, error) {
+		return s.pats.GetInTenant(ctx, tenantID, patID)
+	})
+}
+
+// revokePAT ends the token's access before it marks the row: any failure is
+// ErrPATRevokeFailed and leaves a PAT that can be revoked again.
+func (s *Service) revokePAT(ctx context.Context, tenantID, actorID, patID string, read func(context.Context) (*PAT, error)) error {
 	// A client that leaves must not stop the revocation halfway.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), patWriteTimeout)
 	defer cancel()
 
 	ctx, span := s.tracer.Start(ctx, "identity.RevokePAT",
 		trace.WithAttributes(
-			observability.PrincipalIDKey.String(userID),
+			observability.PrincipalIDKey.String(actorID),
 			observability.PATIDKey.String(patID),
 		),
 	)
 	defer span.End()
 
-	pat, err := s.pats.GetByID(ctx, tenantID, userID, patID)
+	pat, err := read(ctx)
 	if errors.Is(err, ErrPATNotFound) {
 		observability.RecordFailure(span, err, ErrPATNotFound)
 		return fmt.Errorf("get PAT for revocation: %w", err)
@@ -329,7 +344,7 @@ func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string)
 		err = s.closePAT(ctx, pat, now)
 	}
 	if err == nil {
-		err = s.pats.Revoke(ctx, tenantID, userID, patID, now)
+		err = s.pats.Revoke(ctx, tenantID, pat.UserID, patID, now)
 	}
 	if err != nil {
 		observability.RecordFailure(span, err, ErrPATRevokeFailed)
@@ -340,7 +355,8 @@ func (s *Service) RevokePAT(ctx context.Context, tenantID, userID, patID string)
 	s.logger.Info(ctx, "PAT revoked",
 		logging.Field{Key: "pat.id", Value: patID},
 		logging.Field{Key: "tenant_id", Value: tenantID},
-		logging.Field{Key: "user_id", Value: userID},
+		logging.Field{Key: "user_id", Value: pat.UserID},
+		logging.Field{Key: "revoked_by", Value: actorID},
 	)
 	return nil
 }

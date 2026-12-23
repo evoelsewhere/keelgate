@@ -94,3 +94,30 @@ func TestPostgres_PurgeScopeFromAll_Grants(t *testing.T) {
 		t.Errorf("grant-b (unaffected row) now contains purged scope")
 	}
 }
+
+func TestPostgres_PurgeScopeFromAll_QualifiedGrantScopes(t *testing.T) {
+	repo, tenant := testGrantsRepo(t)
+	ctx := context.Background()
+	name := "gh-" + uuid.NewString()
+	removed := "connection:" + name + ":contents:write"
+	kept := []string{"connection:" + name + "x:contents:payments:write", "connection:" + name + ":contents:payments:read"}
+	grant := &Grant{
+		TenantID: tenant, PrincipalType: PrincipalTypeAgent, PrincipalID: "agent:" + uuid.NewString(),
+		Scopes: append([]string{"connection:" + name + ":contents:payments:write"}, kept...),
+	}
+	if err := repo.Create(ctx, grant); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	// The grant holds only the qualified form of the removed scope.
+	if err := repo.PurgeScopeFromAll(ctx, removed); err != nil {
+		t.Fatalf("PurgeScopeFromAll: %v", err)
+	}
+	got, err := repo.GetByID(ctx, grant.ID)
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if !slices.Equal(got.Scopes, kept) {
+		t.Errorf("scopes = %v, want %v", got.Scopes, kept)
+	}
+}

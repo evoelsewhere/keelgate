@@ -35,10 +35,11 @@ type SessionRepository interface {
 	// Used during refresh and revocation to tie a token back to a session.
 	GetSessionByJTI(ctx context.Context, jti string) (*Session, error)
 
-	// RevokeSession marks a session as revoked at the given timestamp.
-	// Refresh token revocation is a separate operation — callers must invoke
-	// RefreshTokenRepository.RevokeAllForSession before or after.
-	RevokeSession(ctx context.Context, id string, revokedAt time.Time) error
+	// RevokeFamily revokes, in one transaction, every session renewed or
+	// switched from the same sign-in as the session with this id, and their
+	// refresh tokens. It returns those whose access token has not expired at
+	// that time, revoked before or not, for the blocklist.
+	RevokeFamily(ctx context.Context, sessionID string, at time.Time) ([]EndedSession, error)
 
 	// RenewSession commits a refresh in one transaction: it consumes the used
 	// refresh token and inserts the next session and refresh token. A token
@@ -52,6 +53,12 @@ type SessionRepository interface {
 	// token already consumed is ErrRefreshTokenNotFound, a session already
 	// revoked is ErrSessionNotFound, and either writes nothing.
 	SwitchSession(ctx context.Context, next *Session, nextRefresh *RefreshToken, replaced *RefreshToken, at time.Time) error
+}
+
+// EndedSession is a revoked session whose access token may still be in use.
+type EndedSession struct {
+	JTI       string
+	ExpiresAt time.Time
 }
 
 // ─── PostgreSQL implementation ────────────────────────────────────────────────
@@ -91,6 +98,11 @@ func (r *postgresSessionRepository) StartSession(ctx context.Context, s *Session
 
 func (r *postgresSessionRepository) RenewSession(ctx context.Context, next *Session, nextRefresh, used *RefreshToken, at time.Time) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		family, err := lockFamily(ctx, tx, used.SessionID)
+		if err != nil {
+			return err
+		}
+		next.FamilyID = family
 		if err := revokeRefreshToken(ctx, tx, used.ID, at); err != nil {
 			return err
 		}
@@ -103,6 +115,11 @@ func (r *postgresSessionRepository) RenewSession(ctx context.Context, next *Sess
 
 func (r *postgresSessionRepository) SwitchSession(ctx context.Context, next *Session, nextRefresh *RefreshToken, replaced *RefreshToken, at time.Time) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		family, err := lockFamily(ctx, tx, replaced.SessionID)
+		if err != nil {
+			return err
+		}
+		next.FamilyID = family
 		if err := revokeRefreshToken(ctx, tx, replaced.ID, at); err != nil {
 			return err
 		}
@@ -138,7 +155,8 @@ func (r *postgresSessionRepository) SwitchSession(ctx context.Context, next *Ses
 func (r *postgresSessionRepository) GetSessionByID(ctx context.Context, id string) (*Session, error) {
 	return r.scanSession(ctx, `
 		SELECT id, jti, principal_id, principal_type, tenant_id, display_name,
-		       identity_source, claims, created_at, expires_at, revoked_at
+		       identity_source, claims, created_at, expires_at, revoked_at,
+		       COALESCE(family_id, '')
 		FROM   identity_sessions
 		WHERE  id = $1
 	`, id)
@@ -147,14 +165,73 @@ func (r *postgresSessionRepository) GetSessionByID(ctx context.Context, id strin
 func (r *postgresSessionRepository) GetSessionByJTI(ctx context.Context, jti string) (*Session, error) {
 	return r.scanSession(ctx, `
 		SELECT id, jti, principal_id, principal_type, tenant_id, display_name,
-		       identity_source, claims, created_at, expires_at, revoked_at
+		       identity_source, claims, created_at, expires_at, revoked_at,
+		       COALESCE(family_id, '')
 		FROM   identity_sessions
 		WHERE  jti = $1
 	`, jti)
 }
 
-func (r *postgresSessionRepository) RevokeSession(ctx context.Context, id string, revokedAt time.Time) error {
-	return revokeSession(ctx, r.pool, id, revokedAt)
+func (r *postgresSessionRepository) RevokeFamily(ctx context.Context, sessionID string, at time.Time) ([]EndedSession, error) {
+	var ended []EndedSession
+	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		family, err := lockFamily(ctx, tx, sessionID)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `
+			UPDATE identity_refresh_tokens
+			SET    revoked_at = $1
+			WHERE  revoked_at IS NULL
+			  AND  session_id IN (SELECT id FROM identity_sessions WHERE id = $2 OR family_id = $2)
+		`, at, family); err != nil {
+			return fmt.Errorf("revoke refresh tokens of the family: %w", err)
+		}
+		if _, err = tx.Exec(ctx, `
+			UPDATE identity_sessions
+			SET    revoked_at = $1
+			WHERE  revoked_at IS NULL
+			  AND  (id = $2 OR family_id = $2)
+		`, at, family); err != nil {
+			return fmt.Errorf("revoke the family: %w", err)
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT jti, expires_at
+			FROM   identity_sessions
+			WHERE  (id = $2 OR family_id = $2)
+			  AND  expires_at > $1
+		`, at, family)
+		if err != nil {
+			return fmt.Errorf("list the family: %w", err)
+		}
+		ended, err = pgx.CollectRows(rows, pgx.RowToStructByPos[EndedSession])
+		if err != nil {
+			return fmt.Errorf("scan the family: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return ended, nil
+}
+
+// lockFamily returns the family of a session and holds its lock until the
+// transaction ends, so that a renewal cannot add a session while a sign-out
+// revokes the family.
+func lockFamily(ctx context.Context, tx pgx.Tx, sessionID string) (string, error) {
+	var family string
+	err := tx.QueryRow(ctx, `SELECT COALESCE(family_id, id) FROM identity_sessions WHERE id = $1`, sessionID).Scan(&family)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrSessionNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("read session family: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('identity_session_family:' || $1, 0))`, family); err != nil {
+		return "", fmt.Errorf("lock session family: %w", err)
+	}
+	return family, nil
 }
 
 // scanSession executes query with a single string argument and hydrates a Session.
@@ -177,6 +254,7 @@ func (r *postgresSessionRepository) scanSession(ctx context.Context, query, arg 
 		&s.CreatedAt,
 		&s.ExpiresAt,
 		&s.RevokedAt,
+		&s.FamilyID,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -211,9 +289,9 @@ func insertSession(ctx context.Context, db execer, s *Session) error {
 	_, err = db.Exec(ctx, `
 		INSERT INTO identity_sessions
 			(id, jti, principal_id, principal_type, tenant_id, display_name,
-			 identity_source, claims, created_at, expires_at)
+			 identity_source, claims, created_at, expires_at, family_id)
 		VALUES
-			($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, ''))
 	`,
 		s.ID,
 		s.JTI,
@@ -225,6 +303,7 @@ func insertSession(ctx context.Context, db execer, s *Session) error {
 		claimsJSON,
 		s.CreatedAt,
 		s.ExpiresAt,
+		s.FamilyID,
 	)
 	if err != nil {
 		return fmt.Errorf("create session: %w", err)

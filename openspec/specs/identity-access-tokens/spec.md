@@ -22,6 +22,26 @@ The identity service SHALL report a revocation as successful only when the token
 - **WHEN** the person revokes the token again after such a failure
 - **THEN** the token and all its delegations are blocked, its grant is gone, and the answer is 204
 
+### Requirement: An administrator can revoke any token of the tenant
+
+`DELETE /identity/admin/tokens/{id}` SHALL revoke a token of the caller's tenant, whoever owns it, for a caller with `platform:grants:write`, by the same steps and with the same answers as the owner's revocation. The revocation event MUST name the administrator as its actor. A token of another tenant, or a revoked one, is 404. A personal access token and a delegated run are refused. In the console, the detail of an API key's grant offers the action.
+
+#### Scenario: A person leaves
+- **WHEN** an administrator revokes the token of a person who left
+- **THEN** the token and its delegations are blocked, its grant is gone and the answer is 204
+
+#### Scenario: Without the scope
+- **WHEN** a caller without `platform:grants:write` calls the route
+- **THEN** the answer is 403
+
+### Requirement: Revoking the token itself revokes it
+
+`POST /identity/revoke` with a personal access token as an `access_token` SHALL do what the owner's revocation does, with the token's holder as the actor of the event.
+
+#### Scenario: A leaked token is revoked by its value
+- **WHEN** a personal access token is sent to the revocation endpoint
+- **THEN** the token and its delegations are blocked, its grant is gone and the owner's list shows it as revoked
+
 ### Requirement: A scope edit never leaves extra access
 
 The identity service SHALL delete a token's earlier grant before it creates the new one. After any number of edits at once, the token MUST hold one grant.
@@ -76,10 +96,14 @@ Every service SHALL accept a personal access token as it was issued, with its `k
 
 ### Requirement: A personal access token does not manage its owner's account
 
-The identity service SHALL refuse a personal access token with 403 on the routes for tokens, preferences, account links and MCP sign-in, whatever its scopes. It SHALL accept the token on the routes of the tenant directory. A user's profile, that of the owner included, MUST need `identity:users:read` in the token.
+The identity service SHALL refuse a personal access token with 403 on the routes for tokens, preferences, account links, MCP sign-in and the listing and revoking of delegations, whatever its scopes. It SHALL accept the token on the routes of the tenant directory. A user's profile, that of the owner included, MUST need `identity:users:read` in the token.
 
 #### Scenario: Token creates a token
 - **WHEN** a personal access token is used to create, change, list or revoke a token
+- **THEN** the answer is 403
+
+#### Scenario: Token and its owner's delegations
+- **WHEN** a personal access token is used to list or revoke delegations
 - **THEN** the answer is 403
 
 #### Scenario: Token reads the directory
