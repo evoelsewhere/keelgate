@@ -19,6 +19,13 @@ vi.mock('@keelgate/server/session', () => ({
 
 import * as environments from './agents/environments/route';
 import * as environment from './agents/environments/[id]/route';
+import * as connections from './connections/route';
+import * as connection from './connections/[name]/route';
+import * as mcpServers from './mcp-servers/route';
+import * as mcpServer from './mcp-servers/[name]/route';
+import * as mcpTest from './mcp-servers/test/route';
+import * as oauthClients from './oauth-clients/route';
+import * as oauthClient from './oauth-clients/[name]/route';
 import * as messages from './agents/runs/[runId]/messages/route';
 import * as agentTypes from './agents/types/route';
 import * as agentType from './agents/types/[typeId]/route';
@@ -50,6 +57,13 @@ const route = (name: string, handler: unknown) => ({ name, handler: handler as H
 /** Routes whose body is required. */
 const required = [
   route('POST agents/environments', environments.POST),
+  route('POST connections', connections.POST),
+  route('PATCH connections/[name]', connection.PATCH),
+  route('POST mcp-servers', mcpServers.POST),
+  route('PATCH mcp-servers/[name]', mcpServer.PATCH),
+  route('POST mcp-servers/test', mcpTest.POST),
+  route('POST oauth-clients', oauthClients.POST),
+  route('PATCH oauth-clients/[name]', oauthClient.PATCH),
   route('PUT agents/environments/[id]', environment.PUT),
   route('POST agents/runs/[runId]/messages', messages.POST),
   route('POST agents/types', agentTypes.POST),

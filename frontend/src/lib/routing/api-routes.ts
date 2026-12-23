@@ -31,6 +31,9 @@ const API_BASE = '/api' as const;
 
 // ── Route registry ────────────────────────────────────────────────────────────
 
+/** The kinds of item the console adds, as their routes spell them. */
+export type ConsoleItemKind = 'connections' | 'mcp-servers' | 'oauth-clients';
+
 export const ApiRoute = {
   /**
    * `/api/health`
@@ -635,6 +638,19 @@ export const ApiRoute = {
       id: string,
     ): `${typeof API_BASE}/integrations/github/setups/${string}/finish` =>
       `${API_BASE}/integrations/github/setups/${encodeURIComponent(id)}/finish`,
+  },
+
+  /** Console connections, MCP servers and OAuth clients. Lists are read on the server. */
+  consoleItems: {
+    create: (kind: ConsoleItemKind): `${typeof API_BASE}/${ConsoleItemKind}` =>
+      `${API_BASE}/${kind}`,
+    item: (
+      kind: ConsoleItemKind,
+      name: string,
+    ): `${typeof API_BASE}/${ConsoleItemKind}/${string}` =>
+      `${API_BASE}/${kind}/${encodeURIComponent(name)}`,
+    /** POST tests an MCP server. */
+    testMcpServer: (): `${typeof API_BASE}/mcp-servers/test` => `${API_BASE}/mcp-servers/test`,
   },
 
   /** The signed-in person's linked accounts, and the route an outside sign-in returns to. */
