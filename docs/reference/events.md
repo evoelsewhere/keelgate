@@ -90,6 +90,7 @@ Category `agents.environment`.
 | `agents.environment.created.v1` | An environment was created. |
 | `agents.environment.updated.v1` | An environment was changed. |
 | `agents.environment.deleted.v1` | An environment was deleted. |
+| `agents.environment.setup_cleared.v1` | What an environment's setup script kept was cleared. |
 
 ### Graders
 

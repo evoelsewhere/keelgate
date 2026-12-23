@@ -150,6 +150,7 @@ func (s *RunService) sandboxSpec(ctx context.Context, tenantID string, env Envir
 		Size:          env.Size,
 		Variables:     env.Variables,
 		SetupScript:   env.SetupScript,
+		Access:        environmentAccessKey{Hosts: env.EgressHosts, Connectors: env.Connectors},
 	}
 	catalog, err := s.cfg.tenantCatalog(ctx, tenantID)
 	if err != nil {
@@ -169,6 +170,12 @@ func (s *RunService) sandboxSpec(ctx context.Context, tenantID string, env Envir
 		spec.ServiceAuths = s.cfg.TeamServices.PullAuths(ctx, tenantID, spec.Software)
 	}
 	return spec, nil
+}
+
+// environmentAccessKey is what an environment adds to what its sandbox may reach.
+type environmentAccessKey struct {
+	Hosts      []string
+	Connectors []Connector
 }
 
 // recordSandboxEnvironment stores the run's environment and emits the event

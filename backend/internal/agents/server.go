@@ -150,6 +150,8 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /api/v1/environments/{id}", c.handleGetEnvironment)
 	mux.Handle("PUT /api/v1/environments/{id}", c.handleUpdateEnvironment)
 	mux.Handle("DELETE /api/v1/environments/{id}", c.handleDeleteEnvironment)
+	mux.Handle("GET /api/v1/environments/{id}/setup", c.handleEnvironmentSetup)
+	mux.Handle("DELETE /api/v1/environments/{id}/setup", c.handleClearEnvironmentSetup)
 	mux.Handle("GET /api/v1/sandbox-images", c.handleListSandboxImages)
 	c.bootImageWrites(mux)
 	c.bootTeamServices(mux)

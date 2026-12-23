@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"slices"
 	"strings"
 	"time"
 
@@ -104,6 +103,16 @@ type SandboxRequest struct {
 	PasswordEnv string
 	// Software is recorded on the sandbox and returned with it, so that a reused sandbox is described as it was built.
 	Software string
+	// Setup is the setup the sandbox belongs to. Nil has none.
+	Setup *SetupRequest
+}
+
+// helperImage runs the throwaway containers of the request.
+func (r SandboxRequest) helperImage() string {
+	if r.DirsImage != "" {
+		return r.DirsImage
+	}
+	return r.Image
 }
 
 // SandboxResult is a ready sandbox.
@@ -119,6 +128,10 @@ type SandboxResult struct {
 	Software string
 	// Problems names the services that do not run or were started again.
 	Problems []ServiceProblem
+	// SetupKey is the setup the sandbox's container was created for, and SetupRestored that its home folder started
+	// as a copy of the kept one.
+	SetupKey      string
+	SetupRestored bool
 }
 
 // ProvisionSandbox creates the run's sandbox on the tenant network and waits until sandbox-exec serves. A live
@@ -220,10 +233,7 @@ func softwareImages(req SandboxRequest) map[string][]string {
 }
 
 func (d *Driver) sandboxNet(req SandboxRequest, sandbox ContainerInfo, addr netip.Addr) sandboxNet {
-	image := req.DirsImage
-	if image == "" {
-		image = req.Image
-	}
+	image := req.helperImage()
 	return sandboxNet{
 		tenantID: req.TenantID, runID: req.RunID, sandbox: sandbox, addr: addr, probeImage: image, user: req.User,
 		password: envValue(sandbox.Env, req.PasswordEnv), nanoCPUs: req.NanoCPUs,
@@ -244,6 +254,16 @@ func (d *Driver) createSandbox(ctx context.Context, req SandboxRequest, hostInfo
 		return Record{}, err
 	}
 	spec.Mounts = append(spec.Mounts, tools...)
+	if req.Setup != nil && req.Setup.Restore {
+		restored, restoreErr := d.restoreSetup(ctx, req)
+		if restoreErr != nil {
+			d.dropVolumes(ctx, []string{SandboxVolume(req.RunID)})
+			return Record{}, restoreErr
+		}
+		if restored {
+			spec.Labels[LabelSetupRestored] = "true"
+		}
+	}
 	return d.launch(ctx, launchPlan{
 		kind: KindSandbox, tenantID: req.TenantID, agentTypeID: req.AgentTypeID, runID: req.RunID, spec: spec,
 		beside:  serviceMemory(req.Services),
@@ -268,10 +288,7 @@ func (d *Driver) reuseSandbox(ctx context.Context, req SandboxRequest, existing 
 	if err != nil {
 		return SandboxResult{}, err
 	}
-	// The services the sandbox was created with, whose memory it holds. One added to the environment since then waits
-	// for a new sandbox.
-	names := strings.Split(existing.Labels[LabelServices], ",")
-	services := slices.DeleteFunc(slices.Clone(req.Services), func(s ServiceSpec) bool { return !slices.Contains(names, s.Name) })
+	services := recordedServices(existing.Labels[LabelServices], req.Services)
 	if len(services) > 0 {
 		if err = d.pullImages(ctx, softwareImages(SandboxRequest{Services: services})); err != nil {
 			return SandboxResult{}, err
@@ -303,6 +320,7 @@ func (d *Driver) sandboxResult(info ContainerInfo, req SandboxRequest, created b
 	return SandboxResult{
 		Endpoint: fmt.Sprintf("%s:%d", addr, req.Port), ExecToken: token, Created: created, ID: info.ID,
 		Password: envValue(info.Env, req.PasswordEnv), Software: info.Labels[LabelSoftware],
+		SetupKey: info.Labels[LabelSetup], SetupRestored: info.Labels[LabelSetupRestored] == "true",
 	}, nil
 }
 
@@ -343,10 +361,13 @@ func (d *Driver) sandboxSpec(req SandboxRequest, hostName string) ContainerSpec 
 		LabelEnvironmentID: req.EnvironmentID, LabelHost: req.HostInstance,
 	}
 	if len(req.Services) > 0 {
-		labels[LabelServices] = serviceNames(req.Services)
+		labels[LabelServices] = serviceRecord(req.Services)
 	}
 	if req.Software != "" {
 		labels[LabelSoftware] = req.Software
+	}
+	if req.Setup != nil {
+		labels[LabelSetup] = req.Setup.Key
 	}
 	return ContainerSpec{
 		Name: SandboxContainerName(req.RunID), Image: req.Image, Command: req.Command, Env: req.Env, User: req.User,
@@ -366,10 +387,7 @@ const dirsRoot = "/workspaces"
 // prepareDirs creates the directories a subpath mount needs. The engine refuses a subpath that does not exist, and
 // the session-manager creates only the run's workspace, so a throwaway container creates the rest.
 func (d *Driver) prepareDirs(ctx context.Context, req SandboxRequest, hostName string) error {
-	image := req.DirsImage
-	if image == "" {
-		image = req.Image
-	}
+	image := req.helperImage()
 	if err := d.engine.EnsureImage(ctx, image); err != nil {
 		return fmt.Errorf("image %s: %w", image, err)
 	}
@@ -427,6 +445,7 @@ func (d *Driver) removeSandbox(ctx context.Context, tenantID, runID string, info
 		return removed, nil
 	}
 	// A container without a row: remove it directly.
+	d.recordUsage(ctx, info)
 	defer d.lockRun(runID)()
 	if err = d.removeServices(ctx, tenantID, runID); err != nil {
 		return false, err

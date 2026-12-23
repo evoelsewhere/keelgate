@@ -201,6 +201,9 @@ type ContainerSpec struct {
 	Healthcheck *Healthcheck
 	// StopTimeout is how long the engine waits after SIGTERM before it kills the container.
 	StopTimeout time.Duration
+	// HostCgroups gives the container the host's cgroup namespace, so it sees, read-only, the figures of every
+	// container. Only the throwaway container that measures a sandbox sets it.
+	HostCgroups bool
 	// Remove asks the engine to remove the container when it exits. RunOnce sets it.
 	Remove bool
 }
@@ -229,6 +232,8 @@ type ContainerInfo struct {
 	Mounts []Mount
 	// Error is the engine's last start error, when it reports one.
 	Error string
+	// User is the "uid:gid" the container runs as.
+	User string
 }
 
 // RunResult is the outcome of a RunOnce container.

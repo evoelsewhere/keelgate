@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/mount"
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
@@ -43,6 +46,11 @@ type Sandbox struct {
 	Software string `json:"software,omitempty"`
 	// Created reports that this call started the container. It is false for a reused live container.
 	Created bool `json:"-"`
+	// ID is the sandbox's container. SetupKey is the setup it was made for, and SetupRestored that its home folder
+	// started as a copy of the kept one.
+	ID            string `json:"-"`
+	SetupKey      string `json:"-"`
+	SetupRestored bool   `json:"-"`
 }
 
 // SandboxSpec is what the run's environment decides about its sandbox container.
@@ -66,6 +74,17 @@ type SandboxSpec struct {
 	Variables []software.Variable
 	// SetupScript prepares the home folder before the agent's first command. Empty runs none.
 	SetupScript string
+	// Setup is the setup the sandbox belongs to, nil without a script.
+	Setup *SandboxSetup
+	// Access is what the environment adds to what the sandbox may reach, which keys a setup's result.
+	Access environmentAccessKey
+}
+
+// SandboxSetup is the setup of one sandbox.
+type SandboxSetup struct {
+	Key string
+	// Restore starts the home folder as a copy of the kept one.
+	Restore bool
 }
 
 // RuntimeConfig holds what the provisioner needs that the agent type and the run model do not decide.
@@ -119,10 +138,14 @@ type runtimeDriver interface {
 	PrefetchImage(ctx context.Context, ref string, auths []string)
 	PrefetchImageThen(ctx context.Context, ref string, auths []string, then func(context.Context, error))
 	ImageOnHost(ctx context.Context, ref string) (bool, error)
+	SaveSetup(ctx context.Context, tenantID, runID, key string, maxBytes int64) (int64, error)
+	RemoveSetup(ctx context.Context, key string) error
+	SetupKeys(ctx context.Context) ([]string, error)
 	MemoryInUse(ctx context.Context) (used, budget int64, err error)
 	MemoryShortage(ctx context.Context) (int64, error)
 	Counts(ctx context.Context) (map[dockerruntime.Kind]int, error)
 	Figures() dockerruntime.Figures
+	SetUsageSink(sink func(context.Context, dockerruntime.SandboxUsage))
 }
 
 // RuntimeProvisioner runs the workloads of keelgate-agents on the Docker runtime: the tenant networks and pools, the
@@ -361,6 +384,12 @@ func (p *RuntimeProvisioner) ProvisionSandbox(ctx context.Context, run Run, agen
 			Source: driverSource(e.Source), Subpath: e.Subpath, Target: e.Target, ReadOnly: e.ReadOnly, TmpfsSize: e.Size,
 		})
 	}
+	if strings.TrimSpace(spec.SetupScript) != "" {
+		keepHomeAtOnePath(&req)
+	}
+	if spec.Setup != nil {
+		req.Setup = &dockerruntime.SetupRequest{Key: spec.Setup.Key, Restore: spec.Setup.Restore}
+	}
 	if err = p.addSoftware(&req, spec); err != nil {
 		return Sandbox{}, err
 	}
@@ -370,7 +399,40 @@ func (p *RuntimeProvisioner) ProvisionSandbox(ctx context.Context, run Run, agen
 		// reuses the replacement.
 		return Sandbox{}, mapSandboxError(err, workspace)
 	}
-	return Sandbox{Endpoint: res.Endpoint, ExecToken: res.ExecToken, Created: res.Created, Software: softwareGuide(spec, res)}, nil
+	return Sandbox{
+		Endpoint: res.Endpoint, ExecToken: res.ExecToken, Created: res.Created, Software: softwareGuide(spec, res),
+		ID: res.ID, SetupKey: res.SetupKey, SetupRestored: res.SetupRestored,
+	}, nil
+}
+
+// keepHomeAtOnePath makes the sandbox's home folder the same path in every run. A setup's result is copied from one
+// run into another, and much of what a script installs, such as a Python environment, holds the path it was made at.
+// The folder stays mounted at the run's own path too.
+func keepHomeAtOnePath(req *dockerruntime.SandboxRequest) {
+	home := ""
+	for _, m := range req.Mounts {
+		if m.Source == dockerruntime.SourceLocal && m.Target != "/tmp" {
+			home = m.Subpath
+		}
+	}
+	req.Mounts = slices.DeleteFunc(req.Mounts, func(m dockerruntime.SandboxMount) bool { return m.Target == mount.ImageHome })
+	req.Mounts = append(req.Mounts, dockerruntime.SandboxMount{Source: dockerruntime.SourceLocal, Subpath: home, Target: mount.ImageHome})
+	req.Env = append(req.Env, runfs.HomeVariable+"="+mount.ImageHome)
+}
+
+// SaveSetup keeps the home folder of the run's sandbox. See dockerruntime.Driver.SaveSetup.
+func (p *RuntimeProvisioner) SaveSetup(ctx context.Context, runID, tenantID, key string, maxBytes int64) (int64, error) {
+	return p.driver.SaveSetup(ctx, tenantID, runID, key, maxBytes)
+}
+
+// RemoveSetup removes a kept home folder.
+func (p *RuntimeProvisioner) RemoveSetup(ctx context.Context, key string) error {
+	return p.driver.RemoveSetup(ctx, key)
+}
+
+// SetupKeys lists the keys that have a kept home folder.
+func (p *RuntimeProvisioner) SetupKeys(ctx context.Context) ([]string, error) {
+	return p.driver.SetupKeys(ctx)
 }
 
 // PrefetchImage pulls a sandbox image to the host in the background. See dockerruntime.Driver.PrefetchImage.
@@ -409,7 +471,7 @@ func (p *RuntimeProvisioner) LookupSandbox(ctx context.Context, runID, tenantID 
 	if err != nil || !found {
 		return Sandbox{}, false, mapSandboxError(err, runWorkspaceDir(runID))
 	}
-	return Sandbox{Endpoint: res.Endpoint, ExecToken: res.ExecToken}, true, nil
+	return Sandbox{Endpoint: res.Endpoint, ExecToken: res.ExecToken, ID: res.ID, SetupKey: res.SetupKey}, true, nil
 }
 
 // SandboxEnvironment returns the environment ID the run's live sandbox was built for.

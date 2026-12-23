@@ -157,6 +157,17 @@ The repository is read as the archive of one commit, held in memory, within 100 
 *   The registry credentials are sealed for the tenant, the service and the registry host. A sandbox start gives them to the container engine with the pull, only for the image they are stored with. They are never logged, returned, put in a container label or told to the agent.
 *   The declarative file has no new kind: a service of the team's own is made in the console or through the API only. An `Environment` file may name one as `custom/<name>`.
 
+### 2026-12-23: setup scripts and use (D8, D9)
+
+Made while building D8 and D9.
+
+*   **The home folder of a sandbox with a script is `/home/keelgate`.** The sandbox's own path holds the run's id, and much of what a script installs, such as a Python environment, holds the path it was made at. The same folder stays mounted at the run's path too.
+*   **The key also holds the access of the agent and the environment, and for a delegated agent the person who started the run.** Otherwise what one person's access fetched would land in another person's sandbox, and access taken away would live on in a copy.
+*   **One run at a time runs the script of a key.** The others wait and start from its result, and go without it when it failed.
+*   **A failed script's sandbox is replaced,** so that nothing it left behind, processes included, is there.
+*   **Reading `memory.peak`.** The engine's API reports no peak on cgroup v2 and the socket proxy refuses exec. A throwaway container with the host's cgroup namespace, no network, no capability and a read-only root reads the files of every running sandbox and service. Starting a container takes a second or more, so no removal waits for one: it runs every 30 seconds, and a removal records what was read last. The kernel's figures are cumulative, so only the last half minute of a sandbox can be missed, and a sandbox that lived less has no figures.
+*   **A larger size is suggested only after a run ran out of memory,** since the peak counts the file cache, which fills to the limit without harm.
+
 ---
 
 ## Consequences

@@ -88,6 +88,8 @@ type Environment struct {
 	SoftwareMemory   int64              `json:"software_memory_bytes"`
 	AgentGuide       string             `json:"agent_guide,omitempty"`
 	OutdatedSoftware []OutdatedSoftware `json:"outdated_software,omitempty"`
+	// Usage is what the runs of the last 30 days used, once there were enough of them.
+	Usage *EnvironmentUsage `json:"usage,omitempty"`
 	// Source is declarative.SourceAPI or SourceDeclared. A declared row is read-only through the API.
 	Source string `json:"source"`
 	// ResourceUID is the UID of the Environment resource a declared row projects.
@@ -283,6 +285,10 @@ type EnvironmentService struct {
 	host imageHost
 	// softwareHost tells which software is downloaded. Nil cannot tell.
 	softwareHost softwareHost
+	// usage reads what runs used, and setupRecords and setupVolumes what setup scripts kept. Nil has none.
+	usage        usageReader
+	setupRecords environmentSetupStore
+	setupVolumes setupRemover
 	// resolver checks connector actions against their adapters; nil skips it.
 	resolver *ScopeResolver
 }
@@ -342,6 +348,7 @@ func (s *EnvironmentService) GetEnvironment(ctx context.Context, id string) (*En
 		return nil, err
 	}
 	s.describe(env, s.listCatalog(ctx, env.TenantID))
+	s.addUsage(ctx, env.TenantID, env)
 	return env, nil
 }
 
@@ -352,9 +359,12 @@ func (s *EnvironmentService) ListEnvironments(ctx context.Context) ([]Environmen
 		return nil, err
 	}
 	catalog := s.listCatalog(ctx, tenantFromContext(ctx))
+	all := make([]*Environment, len(envs))
 	for i := range envs {
 		s.describe(&envs[i], catalog)
+		all[i] = &envs[i]
 	}
+	s.addUsage(ctx, tenantFromContext(ctx), all...)
 	return envs, nil
 }
 
@@ -446,6 +456,11 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string) e
 	err = s.repo.DeleteEnvironment(ctx, tenantID, id)
 	switch {
 	case err == nil:
+		// What its script kept has no use any more. The sweep removes what stays behind here.
+		if clearErr := s.clearSetups(ctx, *existing); clearErr != nil {
+			s.logger.Warn(ctx, "removing the setup results of a deleted environment failed",
+				logging.Field{Key: "error", Value: clearErr.Error()})
+		}
 		return nil
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrEnvironmentInUse):
 		return err
