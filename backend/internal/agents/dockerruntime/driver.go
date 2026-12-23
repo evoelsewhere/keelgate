@@ -29,6 +29,7 @@ var (
 	errSpanLaunch  = errors.New("launch instance")
 	errSpanRemove  = errors.New("remove instance")
 	errSpanSandbox = errors.New("provision sandbox")
+	errSpanService = errors.New("run service")
 )
 
 // Driver errors.
@@ -93,6 +94,14 @@ type Driver struct {
 	tableMu   sync.Mutex
 	lastTable []byte
 
+	// runLocks serializes the changes to a run's services with the removal of its sandbox.
+	runLocks map[string]*runLock
+	// fills holds the tool volumes being filled, toolFilled those filled, and toolUnused when the sweep first saw
+	// each tool volume that no container mounts.
+	fills      map[string]*fill
+	toolFilled map[string]bool
+	toolUnused map[string]time.Time
+
 	// bg tracks the background pool fills and removals, so a test and a shutdown can wait for them.
 	bg sync.WaitGroup
 }
@@ -106,6 +115,7 @@ func New(engine Engine, reg Registry, cfg Config, logger logging.Logger) (*Drive
 		engine: engine, reg: reg, cfg: cfg, logger: logger, probe: dialProbe,
 		nets: map[string]Network{}, locks: map[string]*sync.Mutex{}, busy: map[string]bool{},
 		waits: map[string]int32{}, waiting: map[string]waiter{}, filling: map[string]bool{}, readyAt: map[string]time.Time{},
+		runLocks: map[string]*runLock{}, fills: map[string]*fill{}, toolFilled: map[string]bool{},
 		pulls: map[string]*pull{}, pullSlot: make(chan struct{}, 1), removals: map[string]removal{}, now: time.Now,
 	}, nil
 }
@@ -154,7 +164,12 @@ type launchPlan struct {
 	// volumeSize limits each volume in bytes, where the engine can. Zero is no limit.
 	volumeSize int64
 	port       int
+	// beside is the memory of the containers that come with this one, which its label holds and the budget counts.
+	beside int64
 }
+
+// memory is what the container takes of the host budget.
+func (p launchPlan) memory() int64 { return p.spec.Memory + p.beside }
 
 // launch creates the container on the tenant network at a static address, records it, and starts it. The record is
 // written before the container starts, so the proxy never sees a source address it cannot attribute.
@@ -197,7 +212,7 @@ func (d *Driver) launch(ctx context.Context, p launchPlan) (Record, error) {
 	p.spec.Labels[LabelManaged] = "true"
 	p.spec.Labels[LabelTenant] = p.tenantID
 	p.spec.Labels[LabelKind] = string(p.kind)
-	p.spec.Labels[LabelMemory] = strconv.FormatInt(p.spec.Memory, 10)
+	p.spec.Labels[LabelMemory] = strconv.FormatInt(p.memory(), 10)
 	if p.runID != "" {
 		p.spec.Labels[LabelRun] = p.runID
 	}
@@ -254,11 +269,11 @@ func (d *Driver) createWithAddr(ctx context.Context, p launchPlan, net Network) 
 			return "", netip.Addr{}, fmt.Errorf("%w: a run or a sandbox waits for it", ErrHostBudget)
 		}
 	}
-	if err := d.checkBudget(ctx, p.spec.Memory); err != nil {
+	if err := d.checkBudget(ctx, p.memory()); err != nil {
 		if !errors.Is(err, ErrHostBudget) || !d.reclaimPool(ctx, p) {
 			// A pool instance's waiter is the run whose bind found none, which Bind records.
 			if errors.Is(err, ErrHostBudget) && p.kind == KindSandbox {
-				d.noteWaiter(sandboxWaiter(p.runID), waiter{kind: KindSandbox, tenantID: p.tenantID, bytes: p.spec.Memory})
+				d.noteWaiter(sandboxWaiter(p.runID), waiter{kind: KindSandbox, tenantID: p.tenantID, bytes: p.memory()})
 			}
 			return "", netip.Addr{}, err
 		}

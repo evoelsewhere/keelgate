@@ -282,8 +282,16 @@ func (d *Driver) reconcileRecord(ctx context.Context, r Record, info ContainerIn
 
 // removeUnknown removes the containers the registry does not know.
 func (d *Driver) removeUnknown(ctx context.Context, infos []ContainerInfo, known map[string]bool) error {
+	// A service holds no row. It stays with a sandbox that stays.
+	orphan := map[string]bool{}
+	for _, c := range orphanServices(infos, func(sandbox ContainerInfo) bool { return known[sandbox.ID] }) {
+		orphan[c.ID] = true
+	}
 	var errs []error
 	for _, c := range infos {
+		if c.Labels[LabelKind] == string(KindService) && !orphan[c.ID] {
+			continue
+		}
 		// A preflight container that still runs may belong to another replica that is starting.
 		if known[c.ID] || (c.Labels[LabelKind] == "preflight" && !stopped(c)) {
 			continue

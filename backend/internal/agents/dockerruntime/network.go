@@ -130,6 +130,11 @@ func (d *Driver) RemoveTenant(ctx context.Context, tenantID string) error {
 		_ = d.removeNow(ctx, r, 0)
 	}
 
+	// A service whose sandbox is gone holds no row, so the check above does not see it.
+	if err = d.sweepServices(ctx, tenantID); err != nil {
+		return err
+	}
+
 	d.netMu.Lock()
 	defer d.netMu.Unlock()
 	all, err := d.engine.ListNetworks(ctx, map[string]string{LabelManaged: "true", LabelTenant: tenantID})

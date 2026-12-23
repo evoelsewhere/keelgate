@@ -82,7 +82,7 @@ func (d *Driver) shortenDrain(ctx context.Context, id string, grace time.Duratio
 // works on, attaches the control containers a tenant network misses, such as a recreated proxy, and removes leftover
 // volumes. The scaler calls it on each pass.
 func (d *Driver) Repair(ctx context.Context) error {
-	return errors.Join(d.retryRemovals(ctx), d.attachMissing(ctx), d.sweepVolumes(ctx))
+	return errors.Join(d.retryRemovals(ctx), d.attachMissing(ctx), d.sweepServices(ctx, ""), d.sweepVolumes(ctx))
 }
 
 // retryRemovals starts the removal of every draining instance that no removal works on.
@@ -193,7 +193,8 @@ func (d *Driver) sweepVolumes(ctx context.Context) error {
 	for _, v := range d.unusedTooLong(vols, mountedVolumes(infos)) {
 		d.dropVolume(ctx, v)
 	}
-	return nil
+	// Tool volumes carry no managed label, so the containers above, which do, are all that can mount one.
+	return d.sweepToolVolumes(ctx, lister, infos)
 }
 
 func (d *Driver) volumeSweepDue() bool {

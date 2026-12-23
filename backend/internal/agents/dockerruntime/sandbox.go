@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,8 +94,16 @@ type SandboxRequest struct {
 	TokenEnv string
 	// TenantCAVolume names the volume SourceTenantCA reads. Empty drops such mounts.
 	TenantCAVolume string
-	// DirsImage creates EnsureDirs in a throwaway container. Empty uses Image.
+	// DirsImage creates EnsureDirs in a throwaway container, and waits for the services. Empty uses Image. Services
+	// need bash in it.
 	DirsImage string
+	// Services run beside the sandbox, and Tools are mounted into it.
+	Services []ServiceSpec
+	Tools    []ToolSpec
+	// PasswordEnv names the variable of Env that holds the sandbox's password, which its services take.
+	PasswordEnv string
+	// Software is recorded on the sandbox and returned with it, so that a reused sandbox is described as it was built.
+	Software string
 }
 
 // SandboxResult is a ready sandbox.
@@ -104,6 +114,11 @@ type SandboxResult struct {
 	// Created reports that this call started the container. A reused live container leaves it false.
 	Created bool
 	ID      string
+	// Password and Software are those of the sandbox's container, which may be older than the request.
+	Password string
+	Software string
+	// Problems names the services that do not run or were started again.
+	Problems []ServiceProblem
 }
 
 // ProvisionSandbox creates the run's sandbox on the tenant network and waits until sandbox-exec serves. A live
@@ -148,6 +163,9 @@ func (d *Driver) provisionSandbox(ctx context.Context, req SandboxRequest) (Sand
 		}
 	}
 
+	if err = d.pullImages(ctx, softwareImages(req)); err != nil {
+		return SandboxResult{}, err
+	}
 	res, err := d.launchSandbox(ctx, req, hostInfo)
 	if err != nil {
 		return SandboxResult{}, err
@@ -176,7 +194,40 @@ func (d *Driver) launchSandbox(ctx context.Context, req SandboxRequest, hostInfo
 	if err != nil {
 		return SandboxResult{}, fmt.Errorf("inspect sandbox %s: %w", rec.ID, err)
 	}
-	return d.sandboxResult(live, req, true)
+	res, err := d.sandboxResult(live, req, true)
+	if err != nil {
+		return SandboxResult{}, err
+	}
+	if len(req.Services) > 0 {
+		res.Problems = d.runServices(ctx, d.sandboxNet(req, live, rec.Addr), req.Services, true)
+		if err = ctx.Err(); err != nil {
+			return SandboxResult{}, fmt.Errorf("start the services (run %s): %w", req.RunID, err)
+		}
+	}
+	return res, nil
+}
+
+// softwareImages are the images of the request's services and tools, with the credentials to pull each.
+func softwareImages(req SandboxRequest) map[string][]string {
+	images := map[string][]string{}
+	for _, s := range req.Services {
+		images[s.Image] = s.Auths
+	}
+	for _, t := range req.Tools {
+		images[t.Image] = nil
+	}
+	return images
+}
+
+func (d *Driver) sandboxNet(req SandboxRequest, sandbox ContainerInfo, addr netip.Addr) sandboxNet {
+	image := req.DirsImage
+	if image == "" {
+		image = req.Image
+	}
+	return sandboxNet{
+		tenantID: req.TenantID, runID: req.RunID, sandbox: sandbox, addr: addr, probeImage: image, user: req.User,
+		password: envValue(sandbox.Env, req.PasswordEnv), nanoCPUs: req.NanoCPUs,
+	}
 }
 
 // createSandbox creates the directories the sandbox mounts and then its container, on the run's volume.
@@ -187,8 +238,15 @@ func (d *Driver) createSandbox(ctx context.Context, req SandboxRequest, hostInfo
 	if err := d.prepareDirs(ctx, req, hostInfo.Name); err != nil {
 		return Record{}, err
 	}
+	spec := d.sandboxSpec(req, hostInfo.Name)
+	tools, err := d.toolMounts(ctx, req.Tools)
+	if err != nil {
+		return Record{}, err
+	}
+	spec.Mounts = append(spec.Mounts, tools...)
 	return d.launch(ctx, launchPlan{
-		kind: KindSandbox, tenantID: req.TenantID, agentTypeID: req.AgentTypeID, runID: req.RunID, spec: d.sandboxSpec(req, hostInfo.Name),
+		kind: KindSandbox, tenantID: req.TenantID, agentTypeID: req.AgentTypeID, runID: req.RunID, spec: spec,
+		beside:  serviceMemory(req.Services),
 		volumes: []string{SandboxVolume(req.RunID)}, volumeSize: req.Disk, volumeLabel: map[string]string{LabelManaged: "true", LabelTenant: req.TenantID, LabelRun: req.RunID},
 		port: req.Port,
 	})
@@ -206,7 +264,24 @@ func (d *Driver) reuseSandbox(ctx context.Context, req SandboxRequest, existing 
 	if err := d.waitReady(ctx, rec, req.Port, d.cfg.sandboxReadyWait()); err != nil {
 		return SandboxResult{}, fmt.Errorf("wait for sandbox ready (run %s): %w", req.RunID, err)
 	}
-	return d.sandboxResult(existing, req, false)
+	res, err := d.sandboxResult(existing, req, false)
+	if err != nil {
+		return SandboxResult{}, err
+	}
+	// The services the sandbox was created with, whose memory it holds. One added to the environment since then waits
+	// for a new sandbox.
+	names := strings.Split(existing.Labels[LabelServices], ",")
+	services := slices.DeleteFunc(slices.Clone(req.Services), func(s ServiceSpec) bool { return !slices.Contains(names, s.Name) })
+	if len(services) > 0 {
+		if err = d.pullImages(ctx, softwareImages(SandboxRequest{Services: services})); err != nil {
+			return SandboxResult{}, err
+		}
+		res.Problems = d.runServices(ctx, d.sandboxNet(req, existing, rec.Addr), services, false)
+		if err = ctx.Err(); err != nil {
+			return SandboxResult{}, fmt.Errorf("start the services (run %s): %w", req.RunID, err)
+		}
+	}
+	return res, nil
 }
 
 // sandboxLive reports a sandbox container that runs.
@@ -225,7 +300,10 @@ func (d *Driver) sandboxResult(info ContainerInfo, req SandboxRequest, created b
 	if token == "" {
 		return SandboxResult{}, fmt.Errorf("%w: sandbox %s carries no %s", ErrSandboxUnusable, info.ID, req.TokenEnv)
 	}
-	return SandboxResult{Endpoint: fmt.Sprintf("%s:%d", addr, req.Port), ExecToken: token, Created: created, ID: info.ID}, nil
+	return SandboxResult{
+		Endpoint: fmt.Sprintf("%s:%d", addr, req.Port), ExecToken: token, Created: created, ID: info.ID,
+		Password: envValue(info.Env, req.PasswordEnv), Software: info.Labels[LabelSoftware],
+	}, nil
 }
 
 // envValue returns the value of name in a KEY=value list.
@@ -260,13 +338,19 @@ func (d *Driver) sandboxSpec(req SandboxRequest, hostName string) ContainerSpec 
 		}
 		mounts = append(mounts, out)
 	}
+	labels := map[string]string{
+		LabelAgent: req.AgentTypeSlug, LabelEnvironment: req.Environment,
+		LabelEnvironmentID: req.EnvironmentID, LabelHost: req.HostInstance,
+	}
+	if len(req.Services) > 0 {
+		labels[LabelServices] = serviceNames(req.Services)
+	}
+	if req.Software != "" {
+		labels[LabelSoftware] = req.Software
+	}
 	return ContainerSpec{
 		Name: SandboxContainerName(req.RunID), Image: req.Image, Command: req.Command, Env: req.Env, User: req.User,
-		Labels: map[string]string{
-			LabelAgent: req.AgentTypeSlug, LabelEnvironment: req.Environment,
-			LabelEnvironmentID: req.EnvironmentID, LabelHost: req.HostInstance,
-		},
-		Mounts: mounts, Memory: req.Memory, MemoryReservation: req.Memory, NanoCPUs: req.NanoCPUs, PidsLimit: req.PidsLimit,
+		Labels: labels, Mounts: mounts, Memory: req.Memory, MemoryReservation: req.Memory, NanoCPUs: req.NanoCPUs, PidsLimit: req.PidsLimit,
 		ReadOnlyRootfs: true, CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"}, Init: true,
 		StopTimeout: 10 * time.Second,
 	}
@@ -343,6 +427,10 @@ func (d *Driver) removeSandbox(ctx context.Context, tenantID, runID string, info
 		return removed, nil
 	}
 	// A container without a row: remove it directly.
+	defer d.lockRun(runID)()
+	if err = d.removeServices(ctx, tenantID, runID); err != nil {
+		return false, err
+	}
 	if err = d.engine.RemoveContainer(ctx, info.ID); err != nil && !errors.Is(err, ErrNotFound) {
 		return false, fmt.Errorf("remove sandbox %s: %w", info.ID, err)
 	}
@@ -409,5 +497,11 @@ func (d *Driver) DeleteSandbox(ctx context.Context, tenantID, runID string) (boo
 	if found {
 		d.logger.Info(ctx, "deleting sandbox container", logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "instance", Value: info.ID})
 	}
-	return d.removeSandbox(ctx, tenantID, runID, info)
+	removed, err := d.removeSandbox(ctx, tenantID, runID, info)
+	if err != nil || removed {
+		return removed, err
+	}
+	// A sandbox removed by hand leaves its services.
+	defer d.lockRun(runID)()
+	return false, d.removeServices(ctx, tenantID, runID)
 }

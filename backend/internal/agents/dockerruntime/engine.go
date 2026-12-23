@@ -125,7 +125,8 @@ type Endpoint struct {
 	Aliases []string
 }
 
-// Mount is a volume or a tmpfs mounted into a container.
+// Mount is a volume or a tmpfs mounted into a container. A mount with neither a volume nor Tmpfs is an anonymous
+// volume, which goes with its container.
 type Mount struct {
 	// Volume names a named volume. Empty with Tmpfs set makes a tmpfs.
 	Volume string
@@ -170,6 +171,9 @@ type ContainerSpec struct {
 	User       string
 	WorkingDir string
 
+	// NetworkOf is the id of a container whose network namespace the container joins. Network, Endpoint and DNS are
+	// then left empty.
+	NetworkOf string
 	// Network is the one network the container joins, at Endpoint.
 	Network  string
 	Endpoint Endpoint
