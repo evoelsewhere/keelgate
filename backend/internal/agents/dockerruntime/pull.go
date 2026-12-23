@@ -20,6 +20,8 @@ type pull struct {
 	// wanted is closed when a sandbox waits for the image. The pull then does not wait for the ones ahead of it.
 	wanted chan struct{}
 	want   sync.Once
+	// then are called with how the pull ended. The driver's mutex guards them.
+	then []func(context.Context, error)
 }
 
 // PrefetchImage pulls ref in the background, so a sandbox starts from an image the host already holds. auths are the
@@ -27,12 +29,24 @@ type pull struct {
 // that starts later sends none. A ref whose pull waits or runs is not pulled twice. Pulls run one at a time, so a host
 // that starts with many images missing keeps its network and disk for the agents.
 func (d *Driver) PrefetchImage(ctx context.Context, ref string, auths []string) {
+	d.PrefetchImageThen(ctx, ref, auths, nil)
+}
+
+// PrefetchImageThen is PrefetchImage with a call of then when the pull ends, also for a pull that already waits or
+// runs. then may be nil.
+func (d *Driver) PrefetchImageThen(ctx context.Context, ref string, auths []string, then func(context.Context, error)) {
 	d.mu.Lock()
-	if d.pulls[ref] != nil {
+	if running := d.pulls[ref]; running != nil {
+		if then != nil {
+			running.then = append(running.then, then)
+		}
 		d.mu.Unlock()
 		return
 	}
 	p := &pull{done: make(chan struct{}), wanted: make(chan struct{})}
+	if then != nil {
+		p.then = []func(context.Context, error){then}
+	}
 	d.pulls[ref] = p
 	d.mu.Unlock()
 
@@ -49,8 +63,12 @@ func (d *Driver) PrefetchImage(ctx context.Context, ref string, auths []string) 
 		err := d.engine.EnsureImage(pullCtx, ref, auths...)
 		d.mu.Lock()
 		delete(d.pulls, ref)
+		ended := p.then
 		d.mu.Unlock()
 		close(p.done)
+		for _, f := range ended {
+			f(ctx, err)
+		}
 		if err != nil {
 			d.logger.Error(ctx, "sandbox image pull failed",
 				logging.Field{Key: "image", Value: ref}, logging.Field{Key: "error", Value: err.Error()})
