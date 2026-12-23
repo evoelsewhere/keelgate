@@ -37,9 +37,10 @@ type Controller struct {
 	routes       []routescopes.RouteScope
 	basePath     string
 	logger       logging.Logger
-	// images and graders add their write routes when set.
-	images  *ConsoleImages
-	graders *ConsoleGraders
+	// images, graders and services add their routes when set.
+	images   *ConsoleImages
+	graders  *ConsoleGraders
+	services *TeamServices
 }
 
 // NewController creates a keelgate-agents HTTP controller.
@@ -150,6 +151,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("DELETE /api/v1/environments/{id}", c.handleDeleteEnvironment)
 	mux.Handle("GET /api/v1/sandbox-images", c.handleListSandboxImages)
 	c.bootImageWrites(mux)
+	c.bootTeamServices(mux)
 	c.bootGraderWrites(mux)
 	mux.Handle("GET /api/v1/environment-sizes", c.handleEnvironmentSizes)
 	mux.Handle("GET /api/v1/environment-software", c.handleEnvironmentSoftware)

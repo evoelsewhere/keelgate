@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	platformconns "github.com/evoelsewhere/keelgate/backend/internal/platform/connections"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	si "github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
@@ -151,9 +152,37 @@ func (s *EnvironmentService) softwarePolicy() SoftwarePolicy {
 	return s.cfg.SoftwarePolicy()
 }
 
+// teamCatalog adds the services of a tenant to the catalogue and brings their images to the host.
+type teamCatalog interface {
+	Catalog(ctx context.Context, tenantID string, base software.Catalog) (software.Catalog, error)
+	Prepare(ctx context.Context, tenantID string, resolved software.Resolved)
+}
+
+// tenantCatalog is the catalogue of the tenant: that of the release and the services of its own. When those cannot be
+// read it is the release's alone, with the error.
+func (s *EnvironmentService) tenantCatalog(ctx context.Context, tenantID string) (software.Catalog, error) {
+	if s.cfg.TeamServices == nil {
+		return s.catalog(), nil
+	}
+	return s.cfg.TeamServices.Catalog(ctx, tenantID, s.catalog())
+}
+
+// listCatalog is tenantCatalog for a read, which goes on without the team's services when they cannot be read.
+func (s *EnvironmentService) listCatalog(ctx context.Context, tenantID string) software.Catalog {
+	catalog, err := s.tenantCatalog(ctx, tenantID)
+	if err != nil {
+		s.logger.Warn(ctx, "cannot read the services of the team", logging.Field{Key: "error", Value: err.Error()})
+	}
+	return catalog
+}
+
 // checkExtras checks the software, variables and script of env, and that it fits with its software.
-func (s *EnvironmentService) checkExtras(env *Environment) error {
-	resolved, err := checkSoftware(env, s.catalog(), s.softwarePolicy())
+func (s *EnvironmentService) checkExtras(ctx context.Context, env *Environment) error {
+	catalog, err := s.tenantCatalog(ctx, env.TenantID)
+	if err != nil {
+		return err
+	}
+	resolved, err := checkSoftware(env, catalog, s.softwarePolicy())
 	if err != nil {
 		return err
 	}
@@ -173,8 +202,8 @@ func (s *EnvironmentService) checkExtras(env *Environment) error {
 }
 
 // describe fills the fields of an environment that are read from the catalogue and the server, not stored.
-func (s *EnvironmentService) describe(env *Environment) {
-	resolved, err := s.catalog().Resolve(env.Software)
+func (s *EnvironmentService) describe(env *Environment, catalog software.Catalog) {
+	resolved, err := catalog.Resolve(env.Software)
 	if err != nil {
 		env.Fit = &Fit{Reason: fmt.Sprintf("Its software cannot run: %v.", err)}
 		return
@@ -281,7 +310,7 @@ func templateImage(key string) string {
 
 // SoftwareCatalog lists the catalogue with what the administrator decided and what the server holds.
 func (s *EnvironmentService) SoftwareCatalog(ctx context.Context) SoftwareCatalogView {
-	catalog, policy := s.catalog(), s.softwarePolicy()
+	catalog, policy := s.listCatalog(ctx, tenantFromContext(ctx)), s.softwarePolicy()
 	out := SoftwareCatalogView{Groups: software.Groups, Software: []SoftwareView{}, Templates: []TemplateView{}}
 	for _, e := range catalog.Entries() {
 		view := SoftwareView{
@@ -322,4 +351,12 @@ func (c RunServiceConfig) catalog() software.Catalog {
 		return *c.Catalog
 	}
 	return software.Default()
+}
+
+// tenantCatalog is the catalogue of the run service with the services of the tenant.
+func (c RunServiceConfig) tenantCatalog(ctx context.Context, tenantID string) (software.Catalog, error) {
+	if c.TeamServices == nil {
+		return c.catalog(), nil
+	}
+	return c.TeamServices.Catalog(ctx, tenantID, c.catalog())
 }

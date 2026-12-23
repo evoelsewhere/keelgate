@@ -78,6 +78,8 @@ type RunServiceConfig struct {
 	Server func() ServerFigures
 	// Catalog is the software an environment names. Nil is the catalogue of this release.
 	Catalog *software.Catalog
+	// TeamServices adds the services of a tenant to the catalogue. Nil has none.
+	TeamServices teamCatalog
 	// SandboxMount tells the agent, in its brief, to work in the sandbox's local folder.
 	SandboxMount bool
 	// Brand supplies the product name for the capabilities brief and default environment.

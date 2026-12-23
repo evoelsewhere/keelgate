@@ -151,7 +151,11 @@ func (s *RunService) sandboxSpec(ctx context.Context, tenantID string, env Envir
 		Variables:     env.Variables,
 		SetupScript:   env.SetupScript,
 	}
-	if spec.Software, err = s.cfg.catalog().Resolve(env.Software); err != nil {
+	catalog, err := s.cfg.tenantCatalog(ctx, tenantID)
+	if err != nil {
+		return SandboxSpec{}, err
+	}
+	if spec.Software, err = catalog.Resolve(env.Software); err != nil {
 		return SandboxSpec{}, fmt.Errorf("%w: %q: %w", ErrEnvironmentUnfit, env.Slug, err)
 	}
 	// Said here, so that a server that shrank is not reported as having no room.
@@ -159,6 +163,9 @@ func (s *RunService) sandboxSpec(ctx context.Context, tenantID string, env Envir
 		if fit := serverFit(env.Size, spec.Software.Memory(), s.cfg.Server()); !fit.OK {
 			return SandboxSpec{}, fmt.Errorf("%w: %q: %s", ErrEnvironmentUnfit, env.Slug, fit.Reason)
 		}
+	}
+	if s.cfg.TeamServices != nil {
+		s.cfg.TeamServices.Prepare(ctx, tenantID, spec.Software)
 	}
 	return spec, nil
 }
@@ -204,6 +211,10 @@ func (s *RunService) ListRunEnvironments(ctx context.Context, runID string) ([]R
 	if err != nil {
 		return nil, err
 	}
+	catalog, err := s.cfg.tenantCatalog(ctx, at.TenantID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]RunEnvironment, 0, len(envs))
 	for i, e := range envs {
 		out = append(out, RunEnvironment{
@@ -214,7 +225,7 @@ func (s *RunService) ListRunEnvironments(ctx context.Context, runID string) ([]R
 			Size:        e.Size,
 			Default:     i == 0,
 			Current:     live && e.ID == current,
-			Software:    softwareSummary(s.cfg.catalog(), e.Software),
+			Software:    softwareSummary(catalog, e.Software),
 		})
 	}
 	return out, nil

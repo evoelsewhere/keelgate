@@ -224,6 +224,8 @@ type EnvironmentServiceConfig struct {
 	Catalog *software.Catalog
 	// SoftwarePolicy returns what the administrator decided about the catalogue. Nil turns nothing off.
 	SoftwarePolicy func() SoftwarePolicy
+	// TeamServices adds the services of a tenant to the catalogue. Nil has none.
+	TeamServices teamCatalog
 }
 
 // TenantNamespaceFn returns the tenant ID, the key of the tenant's sandbox images. ListSandboxImages calls it.
@@ -329,7 +331,7 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, req Environm
 		observability.RecordFailure(span, err, errSpanCreateEnvironment)
 		return nil, fmt.Errorf("create environment: %w", err)
 	}
-	s.describe(&env)
+	s.describe(&env, s.listCatalog(ctx, env.TenantID))
 	return &env, nil
 }
 
@@ -339,7 +341,7 @@ func (s *EnvironmentService) GetEnvironment(ctx context.Context, id string) (*En
 	if err != nil {
 		return nil, err
 	}
-	s.describe(env)
+	s.describe(env, s.listCatalog(ctx, env.TenantID))
 	return env, nil
 }
 
@@ -349,8 +351,9 @@ func (s *EnvironmentService) ListEnvironments(ctx context.Context) ([]Environmen
 	if err != nil {
 		return nil, err
 	}
+	catalog := s.listCatalog(ctx, tenantFromContext(ctx))
 	for i := range envs {
-		s.describe(&envs[i])
+		s.describe(&envs[i], catalog)
 	}
 	return envs, nil
 }
@@ -422,7 +425,7 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, req Environm
 		return nil, fmt.Errorf("update environment: %w", err)
 	}
 	s.reReconcileAgents(ctx, affected)
-	s.describe(&env)
+	s.describe(&env, s.listCatalog(ctx, env.TenantID))
 	return &env, nil
 }
 
@@ -483,7 +486,7 @@ func (s *EnvironmentService) validate(ctx context.Context, env *Environment) err
 	if err := env.Validate(s.Sizes().Max); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 	}
-	if err := s.checkExtras(env); err != nil {
+	if err := s.checkExtras(ctx, env); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 	}
 	if s.resolver != nil {

@@ -30,9 +30,13 @@ const (
 	KindService Kind = "service"
 )
 
+// CustomGroup is the group of the services of a team's own.
+const CustomGroup = "custom"
+
 // Groups are the groups of the catalogue, in the order the form shows them.
 var Groups = []string{
 	"databases", "search", "queues", "stand-ins", "browsers", "languages", "quality", "infrastructure", "documents",
+	CustomGroup,
 }
 
 // Version is one version of an entry.
@@ -148,8 +152,13 @@ type Item struct {
 	Implicit bool
 }
 
-// Title is the label with the version that runs.
-func (i Item) Title() string { return i.Label + " " + i.Chosen.Version }
+// Title is the label with the version that runs. A service of the team has one version, which says nothing.
+func (i Item) Title() string {
+	if strings.HasPrefix(i.Name, CustomPrefix) {
+		return i.Label
+	}
+	return i.Label + " " + i.Chosen.Version
+}
 
 // Resolved is the software of an environment, ready to run. The zero value holds none.
 type Resolved struct {
