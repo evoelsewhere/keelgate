@@ -15,6 +15,42 @@ const input: SetupInput = {
 
 const TOOLS = ['claude-code', 'codex', 'opencode'] as const;
 
+describe('the effort of the chosen model', () => {
+  const efforts = ['low', 'medium', 'high', 'max'] as const;
+  const plan = (over: Partial<SetupInput> = {}) =>
+    setupPlan({ ...input, efforts: [...efforts], ...over });
+
+  it('lets Claude Code offer it without fixing a level', () => {
+    for (const system of ['posix', 'windows'] as const) {
+      const command = buildCommand({ ...input, system, efforts: [...efforts] });
+      expect(command).toContain('CLAUDE_CODE_ALWAYS_ENABLE_EFFORT');
+      expect(command).not.toContain('CLAUDE_CODE_EFFORT_LEVEL');
+      expect(buildCommand({ ...input, system })).not.toContain('EFFORT');
+    }
+  });
+
+  it('starts Codex at medium only for a model that takes it', () => {
+    expect(codexConfig(plan()).top).toContain('model_reasoning_effort = "medium"');
+    for (const levels of [[], ['high' as const]]) {
+      expect(codexConfig(plan({ efforts: levels })).top.join()).not.toContain('effort');
+    }
+  });
+
+  it('gives OpenCode one variant for each level', () => {
+    const models = (over?: Partial<SetupInput>) =>
+      JSON.parse(openCodeConfig(plan(over)).join('\n')).provider['acme-control'].models;
+    expect(models()[input.model]).toEqual({
+      variants: {
+        low: { reasoningEffort: 'low' },
+        medium: { reasoningEffort: 'medium' },
+        high: { reasoningEffort: 'high' },
+        max: { reasoningEffort: 'max' },
+      },
+    });
+    expect(models({ efforts: [] })[input.model]).toEqual({});
+  });
+});
+
 describe('buildCommand', () => {
   it.each(TOOLS)('marks what it writes for %s with the product slug', (tool) => {
     for (const system of ['posix', 'windows'] as const) {

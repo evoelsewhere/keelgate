@@ -3,6 +3,7 @@
  * same plan, so a setting cannot differ between them.
  */
 import { deriveSlug } from '@keelgate/lib/slug';
+import type { ReasoningEffort } from '@keelgate/shared/api';
 
 export type CliTool = 'claude-code' | 'codex' | 'opencode';
 export type CliSystem = 'posix' | 'windows';
@@ -22,6 +23,8 @@ export interface SetupInput {
   /** The id of a virtual model, `family/name`. */
   model: string;
   productName: string;
+  /** The effort levels the model takes, lowest first; absent or empty when it takes none. */
+  efforts?: ReasoningEffort[];
 }
 
 /** The names a command writes. All come from the slug, so none needs quoting in a file. */
@@ -33,6 +36,7 @@ export interface SetupPlan {
   baseUrl: string;
   key: string;
   model: string;
+  efforts: ReasoningEffort[];
 }
 
 /** A product name with no ASCII letters or digits (東京, &) has an empty slug, which is not a valid config key. */
@@ -60,6 +64,7 @@ export function setupPlan(input: SetupInput): SetupPlan {
     baseUrl: oneLine(input.baseUrl).replace(/\/+$/, ''),
     key: oneLine(input.key),
     model: oneLine(input.model),
+    efforts: input.efforts ?? [],
   };
 }
 
@@ -73,9 +78,13 @@ export function markers(slug: string, part: string): Markers {
   return { begin: `# >>> ${slug} ${part} setup >>>`, end: `# <<< ${slug} ${part} setup <<<` };
 }
 
+/** A person's own effort, which the Codex command leaves in place of this line. */
+export const CODEX_EFFORT_KEY = 'model_reasoning_effort';
+export const CODEX_EFFORT_LINE = `${CODEX_EFFORT_KEY} = "medium"`;
+
 /** Claude Code takes its settings from the environment. */
-export function claudeVariables({ baseUrl, key, model }: SetupPlan): [string, string][] {
-  return [
+export function claudeVariables({ baseUrl, key, model, efforts }: SetupPlan): [string, string][] {
+  const variables: [string, string][] = [
     ['ANTHROPIC_BASE_URL', baseUrl],
     ['ANTHROPIC_AUTH_TOKEN', key],
     // Every tier gets the chosen model: it is the one the key is allowed to use.
@@ -84,15 +93,24 @@ export function claudeVariables({ baseUrl, key, model }: SetupPlan): [string, st
     ['ANTHROPIC_DEFAULT_OPUS_MODEL', model],
     ['CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY', '1'],
   ];
+  // So that effort is offered whatever the gateway calls the model. Not CLAUDE_CODE_EFFORT_LEVEL,
+  // which would lock /effort.
+  if (efforts.length > 0) variables.push(['CLAUDE_CODE_ALWAYS_ENABLE_EFFORT', '1']);
+  return variables;
 }
 
 /** A JSON string is also a TOML basic string. */
 const tomlString = (value: string) => JSON.stringify(value);
 
 /** The two parts of `config.toml`: keys that must stand before any table, and the provider's table. */
-export function codexConfig({ slug, productName, baseUrl, model }: SetupPlan) {
+export function codexConfig({ slug, productName, baseUrl, model, efforts }: SetupPlan) {
   return {
-    top: [`model_provider = ${tomlString(slug)}`, `model = ${tomlString(model)}`],
+    top: [
+      `model_provider = ${tomlString(slug)}`,
+      `model = ${tomlString(model)}`,
+      // A starting effort, in the middle: the person changes it in Codex or here.
+      ...(efforts.includes('medium') ? [CODEX_EFFORT_LINE] : []),
+    ],
     table: [
       `[model_providers.${slug}]`,
       `name = ${tomlString(productName)}`,
@@ -104,7 +122,21 @@ export function codexConfig({ slug, productName, baseUrl, model }: SetupPlan) {
   };
 }
 
-export function openCodeConfig({ slug, productName, baseUrl, model }: SetupPlan): string[] {
+/** One variant for each level, which OpenCode offers beside the model. */
+function openCodeModel(efforts: ReasoningEffort[]) {
+  if (efforts.length === 0) return {};
+  return {
+    variants: Object.fromEntries(efforts.map((level) => [level, { reasoningEffort: level }])),
+  };
+}
+
+export function openCodeConfig({
+  slug,
+  productName,
+  baseUrl,
+  model,
+  efforts,
+}: SetupPlan): string[] {
   const NAME = '__NAME__';
   const json = JSON.stringify(
     {
@@ -115,7 +147,7 @@ export function openCodeConfig({ slug, productName, baseUrl, model }: SetupPlan)
           npm: '@ai-sdk/openai-compatible',
           name: NAME,
           options: { baseURL: `${baseUrl}/v1`, apiKey: `{env:${KEY_VARIABLES.opencode}}` },
-          models: { [model]: {} },
+          models: { [model]: openCodeModel(efforts) },
         },
       },
     },

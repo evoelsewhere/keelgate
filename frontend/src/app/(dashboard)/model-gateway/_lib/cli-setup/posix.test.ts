@@ -230,6 +230,58 @@ wire_api = "responses"
       expect(read('.codex/config.toml')).toBe(config);
     });
 
+    const levels = ['low', 'medium', 'high'] as const;
+    const withEffort = { ...codex, efforts: [...levels] };
+    const topOf = (config: string) => config.slice(0, config.indexOf('# <<< acme codex setup <<<'));
+
+    it('starts at medium, and writes it once on a second run', () => {
+      const command = buildCommand(withEffort);
+      expect(run(command)).toMatchObject({ status: 0 });
+      const config = read('.codex/config.toml');
+      expect(topOf(config)).toContain('model_reasoning_effort = "medium"\n');
+      expect(run(command).status).toBe(0);
+      expect(read('.codex/config.toml')).toBe(config);
+    });
+
+    it.each(['model_reasoning_effort = "high"\n', '"model_reasoning_effort" = "high"\n\n[a]\n'])(
+      'leaves a person’s own effort in place of its line: %j',
+      (setting) => {
+        write('.codex/config.toml', setting);
+        const command = buildCommand(withEffort);
+        expect(run(command)).toMatchObject({ status: 0 });
+        const config = read('.codex/config.toml');
+        expect(count(config, 'model_reasoning_effort')).toBe(1);
+        expect(config).toContain(setting.split('\n')[0]!);
+        expect(run(command).status).toBe(0);
+        expect(read('.codex/config.toml')).toBe(config);
+      },
+    );
+
+    it('drops its own line once the person has added one outside its block', () => {
+      run(buildCommand(withEffort));
+      const config = read('.codex/config.toml').replace('model_reasoning_effort = "medium"\n', '');
+      write(
+        '.codex/config.toml',
+        config.replace('# <<< acme codex setup <<<\n', '$&model_reasoning_effort = "low"\n'),
+      );
+      expect(run(buildCommand(withEffort))).toMatchObject({ status: 0 });
+      expect(count(read('.codex/config.toml'), 'model_reasoning_effort')).toBe(1);
+    });
+
+    it('does not mistake a key inside a table for the person’s effort', () => {
+      write('.codex/config.toml', '[profiles.fast]\nmodel_reasoning_effort = "low"\n');
+      expect(run(buildCommand(withEffort))).toMatchObject({ status: 0 });
+      expect(topOf(read('.codex/config.toml'))).toContain('model_reasoning_effort = "medium"');
+    });
+
+    it('does not tell a person who has an effort to add another', () => {
+      write('.codex/config.toml', 'model = "x"\nmodel_reasoning_effort = "high"\n');
+      const result = run(buildCommand(withEffort));
+      expect(result.status).not.toBe(0);
+      expect(result.output).toContain('already sets model');
+      expect(result.output).not.toContain('model_reasoning_effort = "medium"');
+    });
+
     it('keeps a byte order mark and Windows line endings', () => {
       write('.codex/config.toml', '\uFEFF[a]\r\nb = 1\r\n');
       const command = buildCommand(codex);

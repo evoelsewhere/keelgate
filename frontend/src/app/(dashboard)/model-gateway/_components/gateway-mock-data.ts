@@ -145,8 +145,15 @@ export const SETUP_MODELS: SetupModel[] = [
     name: 'Claude Sonnet 4.6',
     family: 'anthropic',
     dialects: ['anthropic', 'openai', 'responses'],
+    efforts: ['low', 'medium', 'high', 'max'],
   },
-  { id: 'openai/gpt-5', name: 'GPT-5', family: 'openai', dialects: ['openai', 'responses'] },
+  {
+    id: 'openai/gpt-5',
+    name: 'GPT-5',
+    family: 'openai',
+    dialects: ['openai', 'responses'],
+    efforts: ['low', 'medium', 'high'],
+  },
 ];
 
 // ── Request logs ─────────────────────────────────────────────────────────────

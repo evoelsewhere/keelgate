@@ -15,7 +15,7 @@ import {
   TabsTrigger,
   Text,
 } from '@keelgate/hades';
-import { ScrollRow } from '@keelgate/components';
+import { brandIcon, ScrollRow } from '@keelgate/components';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import { deriveSlug } from '@keelgate/lib/slug';
 
@@ -74,7 +74,8 @@ export ANTHROPIC_AUTH_TOKEN="$KEELGATE_API_KEY"`}
         code={`export ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-4-6
 export ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-4-5
 export ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-4-7
-export CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`}
+export CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1
+export CLAUDE_CODE_ALWAYS_ENABLE_EFFORT=1`}
       />
     </Stack>
   );
@@ -92,7 +93,8 @@ function CodexGuide({ baseUrl }: { baseUrl: string }) {
         about={<>Choose {productName} and your default model.</>}
         file="~/.codex/config.toml"
         code={`model_provider = "${providerKey}"
-model = "anthropic/claude-sonnet-4-6"`}
+model = "anthropic/claude-sonnet-4-6"
+model_reasoning_effort = "medium"`}
       />
       <Snippet
         about={<>Then say what {productName} is, in the same file.</>}
@@ -113,6 +115,10 @@ wire_api = "responses"`}
   );
 }
 
+/** The lines of a model's `variants`, one for each effort it takes. */
+const variants = (levels: string[]) =>
+  levels.map((level) => `            "${level}": { "reasoningEffort": "${level}" }`).join(',\n');
+
 function OpenCodeGuide({ baseUrl }: { baseUrl: string }) {
   const { productName } = useBrand();
   const providerKey = deriveSlug(productName) || FALLBACK_PROVIDER_KEY;
@@ -132,10 +138,16 @@ function OpenCodeGuide({ baseUrl }: { baseUrl: string }) {
       },
       "models": {
         "anthropic/claude-sonnet-4-6": {
-          "name": "Claude Sonnet 4.6"
+          "name": "Claude Sonnet 4.6",
+          "variants": {
+${variants(['low', 'medium', 'high', 'max'])}
+          }
         },
         "anthropic/claude-opus-4-7": {
-          "name": "Claude Opus 4.7"
+          "name": "Claude Opus 4.7",
+          "variants": {
+${variants(['low', 'medium', 'high', 'xhigh', 'max'])}
+          }
         },
         "anthropic/claude-haiku-4-5": {
           "name": "Claude Haiku 4.5"
@@ -168,7 +180,8 @@ function VSCodeGuide({ baseUrl }: { baseUrl: string }) {
         file="~/.zshrc"
         code={`export KEELGATE_API_KEY="keelgate_xxxxxxxx-xxxxxxxx-xxxxxxxx"
 export ANTHROPIC_BASE_URL="${baseUrl}"
-export ANTHROPIC_AUTH_TOKEN="$KEELGATE_API_KEY"`}
+export ANTHROPIC_AUTH_TOKEN="$KEELGATE_API_KEY"
+export CLAUDE_CODE_ALWAYS_ENABLE_EFFORT=1`}
       />
       <Snippet
         about={<>Or set the Claude Code extension in your workspace settings.</>}
@@ -179,7 +192,8 @@ export ANTHROPIC_AUTH_TOKEN="$KEELGATE_API_KEY"`}
     { "name": "ANTHROPIC_DEFAULT_SONNET_MODEL", "value": "anthropic/claude-sonnet-4-6" },
     { "name": "ANTHROPIC_DEFAULT_HAIKU_MODEL", "value": "anthropic/claude-haiku-4-5" },
     { "name": "ANTHROPIC_DEFAULT_OPUS_MODEL", "value": "anthropic/claude-opus-4-7" },
-    { "name": "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY", "value": "1" }
+    { "name": "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY", "value": "1" },
+    { "name": "CLAUDE_CODE_ALWAYS_ENABLE_EFFORT", "value": "1" }
   ]
 }`}
         note={
@@ -251,11 +265,14 @@ export function SetupManual({
       <Tabs value={tool} onValueChange={onToolChange}>
         <ScrollRow>
           <TabsList>
-            {TOOLS.map((t) => (
-              <TabsTrigger key={t.value} value={t.value}>
-                {t.label}
-              </TabsTrigger>
-            ))}
+            {TOOLS.map((t) => {
+              const icon = brandIcon(t.value);
+              return (
+                <TabsTrigger key={t.value} value={t.value} {...(icon && { icon })}>
+                  {t.label}
+                </TabsTrigger>
+              );
+            })}
           </TabsList>
         </ScrollRow>
         {TOOLS.map(({ value, Guide }) => (

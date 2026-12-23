@@ -31,7 +31,7 @@ import {
 import { useBrand } from '@keelgate/theme/brand-provider';
 import { useApiHost } from '@keelgate/lib/api-host';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import { PageHeader } from '@keelgate/components';
+import { brandIcon, PageHeader, ScrollRow } from '@keelgate/components';
 import type { ScopeOption } from '@keelgate/components';
 import type { CreatePATRequest } from '@keelgate/shared/api';
 import { useFirstRequest, type FirstRequest } from '../_hooks/use-first-request';
@@ -74,9 +74,33 @@ function Step({
   );
 }
 
-const CLI_TOOLS = Object.entries(TOOL_LABELS).map(([value, label]) => ({ value, label }));
+const CLI_TOOLS = Object.entries(TOOL_LABELS).map(([value, label]) => {
+  const icon = brandIcon(value);
+  return { value, label, ...(icon && { icon: <Icon name={icon} size="2xs" /> }) };
+});
 const isCliTool = (value: string | undefined): value is CliTool =>
   CLI_TOOLS.some((t) => t.value === value);
+
+/** How each tool changes the effort afterwards. */
+const EFFORT_HINTS: Record<CliTool, React.ReactNode> = {
+  'claude-code': (
+    <>
+      To change how much the model thinks, type <Code>/effort</Code> in Claude Code.
+    </>
+  ),
+  codex: (
+    <>
+      To change how much the model thinks, edit <Code>model_reasoning_effort</Code> in{' '}
+      <Code>config.toml</Code>.
+    </>
+  ),
+  opencode: (
+    <>
+      To change how much the model thinks, switch the model variant with <Code>Ctrl+T</Code> in
+      OpenCode.
+    </>
+  ),
+};
 
 const SYSTEM_LABELS: Record<CliSystem, string> = { posix: 'macOS or Linux', windows: 'Windows' };
 const SYSTEMS = Object.entries(SYSTEM_LABELS).map(([value, label]) => ({ value, label }));
@@ -199,6 +223,7 @@ export function SetupTab({ initialTool, scopes, scopeOptions, models, create }: 
           baseUrl,
           key: result.pat.token,
           model: model.id,
+          efforts: model.efforts,
           productName,
         }),
         tokenId: result.pat.id,
@@ -234,12 +259,14 @@ export function SetupTab({ initialTool, scopes, scopeOptions, models, create }: 
       <Stack gap="none" minWidth="none">
         <Step number={1} title="Choose your tool">
           <Stack gap="comfortable" align="start" minWidth="none">
-            <SegmentedControl
-              aria-label="Tool"
-              options={CLI_TOOLS}
-              value={tool}
-              onChange={chooseTool}
-            />
+            <ScrollRow>
+              <SegmentedControl
+                aria-label="Tool"
+                options={CLI_TOOLS}
+                value={tool}
+                onChange={chooseTool}
+              />
+            </ScrollRow>
             <SegmentedControl
               aria-label="System"
               options={SYSTEMS}
@@ -261,6 +288,11 @@ export function SetupTab({ initialTool, scopes, scopeOptions, models, create }: 
                     ))}
                   </NativeSelect>
                 </FormField>
+                {model!.efforts.length > 0 && (
+                  <Text size="supporting" color="muted">
+                    {EFFORT_HINTS[tool]}
+                  </Text>
+                )}
                 <FormField id="setup-expiry" label="Key expires in">
                   <NativeSelect value={days} onChange={(e) => setDays(Number(e.target.value))}>
                     {EXPIRY_DAYS.map((n) => (

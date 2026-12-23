@@ -4,6 +4,8 @@
  * which would end the block in a console without PSReadLine.
  */
 import {
+  CODEX_EFFORT_KEY,
+  CODEX_EFFORT_LINE,
   KEY_VARIABLES,
   claudeVariables,
   codexConfig,
@@ -106,6 +108,7 @@ const TOML_CONFLICTS = `function Find-Conflict($text, $provider) {
         }
         if ($line -match '^[ \\t]*[^# \\t=][^=]*=') {
           $key = $line.Substring(0, $line.IndexOf('=')) -replace '[ \\t"]', '' -replace $single, ''
+          if ($table -eq '' -and $key -ceq 'model_reasoning_effort') { $key }
           if ($table -eq '' -and (@('model', 'model_provider', 'model_providers') -ccontains $key -or $key -cmatch $ours)) { $key }
           if ($table -ceq 'model_providers' -and "$table.$key" -cmatch $ours) { "$table.$key" }
         }
@@ -178,8 +181,14 @@ function codex(plan: SetupPlan) {
   $second = ${split('$rest', tableBlock)}
   if (-not ($first.Sound -and $second.Sound)) { Write-Refusal "the setup markers in $path are incomplete or repeated. Repair them first."; return }
   $found = @(Find-Conflict ($second.Before + $second.After) ${powershellQuote(`model_providers.${plan.slug}`)})
+  $lines = ${blockText(topBlock, top)}
+  if ($found -ccontains '${CODEX_EFFORT_KEY}') {
+    $found = @($found | Where-Object { $_ -cne '${CODEX_EFFORT_KEY}' })
+    $lines = @($lines | Where-Object { $_ -cne ${powershellQuote(CODEX_EFFORT_LINE)} })
+    $manual = @($manual | Where-Object { $_ -cne ${powershellQuote(CODEX_EFFORT_LINE)} })
+  }
   if ($found) { Write-Refusal "$path already sets $($found -join ', ')."; return }
-  $top = (${blockText(topBlock, top)} -join $newline) + $newline
+  $top = ($lines -join $newline) + $newline
   $table = (${blockText(tableBlock, table)} -join $newline) + $newline
   $before = $second.Before
   if (-not $second.Found -and $before -and -not $before.EndsWith("\`n")) { $before += $newline }

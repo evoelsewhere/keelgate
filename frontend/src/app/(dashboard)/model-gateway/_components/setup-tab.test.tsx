@@ -91,3 +91,22 @@ describe('SetupTab', () => {
     expect(choice('Claude Code')).toHaveAttribute('aria-pressed', 'true');
   });
 });
+
+describe('SetupTab effort', () => {
+  it.each([
+    ['claude-code', /\/effort/],
+    ['codex', /model_reasoning_effort/],
+    ['opencode', /Ctrl\+T/],
+  ])('says how to change the effort in %s', (tool, words) => {
+    renderWithProviders(
+      <SetupTab initialTool={tool} scopes={SETUP_SCOPES} models={SETUP_MODELS} create={vi.fn()} />,
+    );
+    expect(screen.getByText(words)).toBeInTheDocument();
+  });
+
+  it('says nothing about effort for a model without levels', () => {
+    const models = SETUP_MODELS.map((m) => ({ ...m, efforts: [] }));
+    renderWithProviders(<SetupTab scopes={SETUP_SCOPES} models={models} create={vi.fn()} />);
+    expect(screen.queryByText(/how much the model thinks/)).toBeNull();
+  });
+});

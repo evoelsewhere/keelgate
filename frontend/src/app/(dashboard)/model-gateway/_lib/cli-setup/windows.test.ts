@@ -166,6 +166,34 @@ describe.skipIf(!hasPowerShell)('the PowerShell command', { timeout: 120_000 }, 
       expect(userEnv()).toEqual({});
     });
 
+    const withEffort = () => command({ tool: 'codex', efforts: ['low', 'medium', 'high'] });
+    const count = (text: string, part: string) => text.split(part).length - 1;
+
+    it('starts at medium, and writes it once on a second run', () => {
+      expect(run(withEffort())).toMatchObject({ status: 0 });
+      const config = read('.codex/config.toml');
+      expect(count(config, 'model_reasoning_effort = "medium"')).toBe(1);
+      expect(run(withEffort()).status).toBe(0);
+      expect(read('.codex/config.toml')).toBe(config);
+    });
+
+    it('leaves a person’s own effort in place of its line', () => {
+      write('.codex/config.toml', 'model_reasoning_effort = "high"\r\n');
+      expect(run(withEffort())).toMatchObject({ status: 0 });
+      const config = read('.codex/config.toml');
+      expect(count(config, 'model_reasoning_effort')).toBe(1);
+      expect(config).toContain('model_reasoning_effort = "high"');
+      expect(run(withEffort()).status).toBe(0);
+      expect(read('.codex/config.toml')).toBe(config);
+    });
+
+    it('does not tell a person who has an effort to add another', () => {
+      write('.codex/config.toml', 'model = "x"\r\nmodel_reasoning_effort = "high"\r\n');
+      const result = run(withEffort());
+      expect(result.output).toContain('Nothing was changed');
+      expect(result.output).not.toContain('model_reasoning_effort = "medium"');
+    });
+
     it('leaves a config that is not UTF-8 alone', () => {
       const bytes = Buffer.from([0x23, 0x20, 0xe9, 0x0a]);
       fs.mkdirSync(at('.codex'));

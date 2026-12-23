@@ -4,6 +4,8 @@
  * interactive shell may read as history, and nothing in it reads stdin, which is the script.
  */
 import {
+  CODEX_EFFORT_KEY,
+  CODEX_EFFORT_LINE,
   KEY_VARIABLES,
   claudeVariables,
   codexConfig,
@@ -132,6 +134,7 @@ const TOML_CONFLICTS = `awk -v BINMODE=3 '
       }
       if (index(l, "=") > 1 && l ~ /^[ \\t]*[^# \\t]/) {
         k = bare(substr(l, 1, index(l, "=") - 1))
+        if (table == "" && k == "model_reasoning_effort") print k
         if (table == "" && (k == "model" || k == "model_provider" || k == "model_providers" || ours(k))) print k
         if (table == "model_providers" && ours(table "." k)) print table "." k
       }
@@ -158,15 +161,20 @@ function codex(plan: SetupPlan) {
   const tableBlock = markers(plan.slug, 'codex provider');
   const keyBlock = markers(plan.slug, 'codex');
   const keyLine = exportLine(KEY_VARIABLES.codex, plan.key);
+  const manual = (lines: string[]) => [
+    'At the start of ~/.codex/config.toml, before any [table]:',
+    ...lines,
+    'At the end of the same file:',
+    ...table,
+    'In your shell profile:',
+    keyLine,
+  ];
+  // A person's own effort stays, so ours is left out: a key written twice is not valid TOML.
+  const theirs = top.filter((line) => line !== CODEX_EFFORT_LINE);
+  const printTop = (lines: string[]) =>
+    `${printLines([topBlock.begin, ...lines, topBlock.end])} > "$tmp/top"`;
   return {
-    manual: [
-      'At the start of ~/.codex/config.toml, before any [table]:',
-      ...top,
-      'At the end of the same file:',
-      ...table,
-      'In your shell profile:',
-      keyLine,
-    ],
+    manual: manual(top),
     body: `cfg="\${CODEX_HOME:-$HOME/.codex}/config.toml"
 ${checkProfile(keyBlock)}
 sound "$cfg" ${pair(topBlock)}
@@ -174,9 +182,20 @@ sound "$cfg" ${pair(tableBlock)}
 outside "$cfg" ${pair(topBlock)} > "$tmp/no-top"
 outside "$tmp/no-top" ${pair(tableBlock)} > "$tmp/theirs"
 NAME=${shellQuote(plan.slug)} ${TOML_CONFLICTS} "$tmp/theirs" > "$tmp/found"
-found=$(tr '\\n' ' ' < "$tmp/found")
+own=''
+if grep -qx ${CODEX_EFFORT_KEY} "$tmp/found"; then
+  own=1
+  manual() {
+    ${printLines(manual(theirs))}
+  }
+fi
+found=$(grep -vx ${CODEX_EFFORT_KEY} "$tmp/found" | tr '\\n' ' ')
 [ -z "$found" ] || refuse "$cfg already sets $found"
-${printLines([topBlock.begin, ...top, topBlock.end])} > "$tmp/top"
+if [ -n "$own" ]; then
+  ${printTop(theirs)}
+else
+  ${printTop(top)}
+fi
 ${printLines([tableBlock.begin, ...table, tableBlock.end])} > "$tmp/table"
 merge "$tmp/no-top" ${pair(tableBlock)} "$tmp/table" > "$tmp/rest"
 {

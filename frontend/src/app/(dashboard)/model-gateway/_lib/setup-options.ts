@@ -1,6 +1,6 @@
 /** What the Setup page offers for a tool, and what a key for it needs. */
 import { hasScopeCovering } from '@keelgate/lib/permissions';
-import type { APIDialect, ModelObject } from '@keelgate/shared/api';
+import type { APIDialect, ModelObject, ReasoningEffort } from '@keelgate/shared/api';
 import type { CliTool } from './cli-setup';
 
 export interface SetupModel {
@@ -9,6 +9,8 @@ export interface SetupModel {
   name: string;
   family: string;
   dialects: APIDialect[];
+  /** The effort levels the model takes; empty when it takes none. */
+  efforts: ReasoningEffort[];
 }
 
 /** The API each tool speaks to the gateway. */
@@ -28,6 +30,7 @@ export function toSetupModels(models: ModelObject[]): SetupModel[] {
       name: model.display_name || model.id,
       family: model.family,
       dialects: model.dialects ?? [],
+      efforts: model.reasoning_efforts ?? [],
     }));
 }
 

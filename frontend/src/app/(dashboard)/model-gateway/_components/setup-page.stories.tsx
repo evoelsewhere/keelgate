@@ -42,6 +42,11 @@ export const CommandShown: Story = {
   },
 };
 
+/** A model that takes no effort: the page says nothing about it. */
+export const ModelWithoutEffort: Story = {
+  args: { models: SETUP_MODELS.map((m) => ({ ...m, efforts: [] })) },
+};
+
 export const MissingScope: Story = { args: { scopes: ['inference:invoke'] } };
 
 export const NoModelForTool: Story = { args: { models: [] } };
