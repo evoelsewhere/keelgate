@@ -1,35 +1,415 @@
 # The tools of the catalogue (docs/adr/2026-12-23-environment-software-and-sizes.md, D4 and D5). Each version has an
-# image <prefix>software-<name>-<version>:<tag> with its payload in /software.
+# image <prefix>software-<name>-<version>:<tag> with its payload in /software, built from software/<name>/<version>.
+# download_mb is the compressed size of the amd64 image. A version without it has not been built and measured yet.
 
 - name: postgresql-client
+  # Licence: PostgreSQL Licence
   label: PostgreSQL client
   group: databases
   description: psql, pg_dump and pg_restore.
   homepage: https://www.postgresql.org
   default: "18"
   versions:
-    - {version: "18", download_mb: 25}
-  commands: [psql, pg_dump, pg_restore]
-  usage: "psql, pg_dump and pg_restore are on the PATH."
+    - {version: "18"}
+  commands: [psql, pg_dump, pg_restore, pg_isready]
+  usage: "psql, pg_dump, pg_restore and pg_isready are on the PATH. The server is not part of this tool: choose the PostgreSQL service for one."
+
+- name: mysql-client
+  # Licence: GPL-2.0 with the Universal FOSS Exception
+  label: MySQL client
+  group: databases
+  description: mysql, mysqldump and mysqladmin.
+  homepage: https://dev.mysql.com
+  default: "9.7"
+  versions:
+    - {version: "9.7"}
+  commands: [mysql, mysqldump, mysqladmin]
+  usage: "Connect over TCP with --protocol=TCP -h 127.0.0.1: without it mysql looks for a socket file and fails."
 
 - name: redis-client
+  # Licence: AGPL-3.0 (Redis 8 is also offered under RSALv2 and SSPL)
   label: Redis client
   group: databases
   description: redis-cli.
   homepage: https://redis.io
   default: "8"
   versions:
-    - {version: "8", download_mb: 10}
+    - {version: "8"}
   commands: [redis-cli]
-  usage: "redis-cli is on the PATH."
+  usage: "redis-cli is on the PATH and connects to localhost:6379 by default."
 
-- name: mysql-client
-  label: MySQL client
+- name: mongosh
+  # Licence: Apache-2.0
+  label: MongoDB shell
   group: databases
-  description: mysql and mysqldump.
-  homepage: https://www.mysql.com
-  default: "9"
+  description: mongosh, the shell of MongoDB.
+  homepage: https://www.mongodb.com/docs/mongodb-shell/
+  default: "2"
   versions:
-    - {version: "9", download_mb: 30}
-  commands: [mysql, mysqldump]
-  usage: "mysql and mysqldump are on the PATH."
+    - {version: "2"}
+  commands: [mongosh]
+  usage: "Run a script with mongosh \"$MONGODB_URL\" --quiet --eval. The old mongo command does not exist."
+
+- name: sqlcmd
+  # Licence: MIT
+  label: sqlcmd
+  group: databases
+  description: Command line of SQL Server.
+  homepage: https://github.com/microsoft/go-sqlcmd
+  default: "1"
+  versions:
+    - {version: "1"}
+  commands: [sqlcmd]
+  usage: "sqlcmd -S 127.0.0.1 -C trusts the server's own certificate. Without -C the connection fails. The password is read from SQLCMDPASSWORD."
+
+- name: nats-cli
+  # Licence: Apache-2.0
+  label: NATS client
+  group: queues
+  description: The nats command for streams and subjects.
+  homepage: https://github.com/nats-io/natscli
+  default: "0.5"
+  versions:
+    - {version: "0.5"}
+  commands: [nats]
+  usage: "nats --server nats://127.0.0.1:4222 stream ls lists the streams. Create a stream before a JetStream publish."
+
+- name: playwright
+  # Licence: Apache-2.0; its ffmpeg is LGPL-2.1
+  label: Playwright folder
+  group: browsers
+  description: Points Playwright at the chosen browsers. It comes with each browser.
+  homepage: https://playwright.dev
+  default: "1"
+  versions:
+    - {version: "1"}
+  variables: {PLAYWRIGHT_BROWSERS_PATH: "/opt/keelgate/software/playwright/browsers", PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: "1", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"}
+  usage: "Playwright finds the browsers through PLAYWRIGHT_BROWSERS_PATH. Never run playwright install: downloads are blocked."
+
+- name: chromium
+  # Licence: BSD-3-Clause, with the licences of its parts (Debian's build)
+  label: Chromium
+  group: browsers
+  description: Chromium and its headless shell, for Playwright.
+  homepage: https://www.chromium.org
+  default: "156"
+  versions:
+    - {version: "156"}
+  uses: [playwright]
+  commands: [chromium]
+  usage: "Chromium 156 stands in for Playwright 1.63 to 1.66: use one of those in the project. Never run playwright install. Outside localhost set proxy to HTTPS_PROXY and ignoreHTTPSErrors."
+
+- name: firefox
+  # Licence: MPL-2.0
+  label: Firefox
+  group: browsers
+  description: Playwright's Firefox.
+  homepage: https://playwright.dev
+  default: "1.66"
+  versions:
+    - {version: "1.66"}
+    - {version: "1.65"}
+  uses: [playwright]
+  commands: [firefox]
+  usage: "The version is Playwright's: the project needs that exact minor version of playwright. Never run playwright install. In other versions firefox.launch() says the executable is missing."
+
+- name: webkit
+  # Licence: BSD-2-Clause and LGPL-2.1
+  label: WebKit
+  group: browsers
+  description: Playwright's WebKit.
+  homepage: https://playwright.dev
+  default: "1.66"
+  versions:
+    - {version: "1.66"}
+    - {version: "1.65"}
+  uses: [playwright]
+  usage: "The version is Playwright's: the project needs that exact minor version of playwright. Use webkit.launch(); there is no command. Never run playwright install."
+
+- name: node
+  # Licence: MIT; pnpm MIT, Yarn BSD-2-Clause
+  label: Node.js
+  group: languages
+  description: Node.js with npm, pnpm, Yarn and Corepack.
+  homepage: https://nodejs.org
+  default: "24"
+  versions:
+    - {version: "24", download_mb: 68}
+    - {version: "22", download_mb: 71}
+  commands: [node, npm, npx, corepack, pnpm, yarn]
+  usage: "yarn is 1.x: for a project whose packageManager is Yarn 2 or later, run corepack yarn. A global npm install goes to ~/.npm-global."
+
+- name: java
+  # Licence: GPL-2.0 with the Classpath Exception; Maven and Gradle Apache-2.0
+  label: Java
+  group: languages
+  description: OpenJDK with Maven and Gradle.
+  homepage: https://openjdk.org
+  default: "21"
+  versions:
+    - {version: "21", download_mb: 420}
+    - {version: "25", download_mb: 355}
+  commands: [java, javac, jar, jshell, mvn, gradle]
+  variables: {JAVA_HOME: "/opt/keelgate/software/java/env/lib/jvm"}
+  usage: "java, mvn and gradle already use the proxy and its certificate: set no proxy of your own. Use ./mvnw or ./gradlew when the project has them."
+
+- name: rust
+  # Licence: MIT or Apache-2.0
+  label: Rust
+  group: languages
+  description: rustc and cargo.
+  homepage: https://www.rust-lang.org
+  default: "1.100"
+  versions:
+    - {version: "1.100"}
+  commands: [rustc, cargo, rustdoc]
+  usage: "There is no rustup, clippy or rustfmt: do not try to add a toolchain. A rust-toolchain file that names another version is ignored."
+
+- name: dotnet
+  # Licence: MIT
+  label: .NET
+  group: languages
+  description: The .NET SDK.
+  homepage: https://dotnet.microsoft.com
+  default: "10"
+  versions:
+    - {version: "10"}
+  commands: [dotnet]
+  variables: {DOTNET_ROOT: "/opt/keelgate/software/dotnet/env/lib/dotnet", DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1"}
+  usage: "Only the .NET 10 SDK is here: a project for an older framework builds but needs DOTNET_ROLL_FORWARD=Major to run. A global.json that pins another SDK fails."
+
+- name: php
+  # Licence: PHP License 3.01; Composer MIT
+  label: PHP
+  group: languages
+  description: PHP with Composer.
+  homepage: https://www.php.net
+  default: "8.5"
+  versions:
+    - {version: "8.5"}
+  commands: [php, composer]
+  usage: "php and composer are on the PATH. pecl and new extensions are not available. php -m lists what is built in."
+
+- name: ruby
+  # Licence: Ruby License or BSD-2-Clause
+  label: Ruby
+  group: languages
+  description: Ruby with Bundler.
+  homepage: https://www.ruby-lang.org
+  default: "3.4"
+  versions:
+    - {version: "3.4"}
+  commands: [ruby, gem, bundle, bundler, rake, irb]
+  usage: "Gems install to ~/.gem. For a project run bundle config set --local path vendor/bundle, then bundle install."
+
+- name: cpp
+  # Licence: Apache-2.0 with LLVM exception; CMake BSD-3-Clause; Ninja Apache-2.0
+  label: C and C++ tools
+  group: languages
+  description: Clang, CMake and Ninja.
+  homepage: https://clang.llvm.org
+  default: "23"
+  versions:
+    - {version: "23", download_mb: 467}
+  commands: [clang, clang++, cmake, ctest, ninja]
+  usage: "cmake -G Ninja builds fastest. clang uses the headers and the C++ library of the image's GCC. gcc and make are also there."
+
+- name: go
+  # Licence: BSD-3-Clause
+  label: Go
+  group: languages
+  description: Another Go version than the image has.
+  homepage: https://go.dev
+  default: "1.26"
+  versions:
+    - {version: "1.26"}
+    - {version: "1.25"}
+  commands: [go, gofmt]
+  variables: {GOTOOLCHAIN: "local"}
+  usage: "This go comes before the image's own. It does not download other toolchains: lower the go line of go.mod or ask for another version."
+
+- name: python
+  # Licence: PSF License
+  label: Python
+  group: languages
+  description: Another Python version than the image has.
+  homepage: https://www.python.org
+  default: "3.12"
+  versions:
+    - {version: "3.12"}
+    - {version: "3.14"}
+  commands: [python, python3, pip, pip3]
+  usage: "This python comes before the image's own. Make a venv first: python -m venv .venv. uv needs --python \"$(command -v python)\" to choose it."
+
+- name: semgrep
+  # Licence: LGPL-2.1; the registry's rules have their own licence and are not included
+  label: Semgrep
+  group: quality
+  description: Static analysis with rules.
+  homepage: https://semgrep.dev
+  default: "1"
+  versions:
+    - {version: "1"}
+  commands: [semgrep]
+  variables: {SEMGREP_SEND_METRICS: "off", SEMGREP_ENABLE_VERSION_CHECK: "0"}
+  usage: "Registry rules need semgrep.dev, which is often blocked: write rules in a file and run semgrep scan --config rules.yaml --metrics=off."
+
+- name: trivy
+  # Licence: Apache-2.0
+  label: Trivy
+  group: quality
+  description: Scans for vulnerabilities, secrets and wrong configuration.
+  homepage: https://trivy.dev
+  default: "0.77"
+  versions:
+    - {version: "0.77"}
+  commands: [trivy]
+  usage: "A vulnerability scan downloads a database first. Without it use trivy fs --scanners secret,misconfig --skip-check-update."
+
+- name: gitleaks
+  # Licence: MIT
+  label: Gitleaks
+  group: quality
+  description: Finds secrets in a repository.
+  homepage: https://github.com/gitleaks/gitleaks
+  default: "8"
+  versions:
+    - {version: "8"}
+  commands: [gitleaks]
+  usage: "gitleaks dir . scans files and gitleaks git . the history. It exits with 1 when it finds a secret."
+
+- name: shellcheck
+  # Licence: GPL-3.0
+  label: ShellCheck
+  group: quality
+  description: Lints shell scripts.
+  homepage: https://www.shellcheck.net
+  default: "0.11"
+  versions:
+    - {version: "0.11"}
+  commands: [shellcheck]
+  usage: "shellcheck script.sh reports mistakes of a shell script. -x follows sourced files."
+
+- name: k6
+  # Licence: AGPL-3.0
+  label: k6
+  group: quality
+  description: Load tests written in JavaScript.
+  homepage: https://k6.io
+  default: "2"
+  versions:
+    - {version: "2"}
+  commands: [k6]
+  variables: {K6_NO_USAGE_REPORT: "true"}
+  usage: "k6 run script.js. It is not Node: npm packages do not load. Test only localhost, and keep the load small: it shares the sandbox's CPU."
+
+- name: opentofu
+  # Licence: MPL-2.0
+  label: OpenTofu
+  group: infrastructure
+  description: The open source fork of Terraform.
+  homepage: https://opentofu.org
+  default: "1.13"
+  versions:
+    - {version: "1.13"}
+  commands: [tofu]
+  usage: "The command is tofu, not terraform. tofu validate needs tofu init -backend=false first, which downloads providers from registry.opentofu.org."
+
+- name: awscli
+  # Licence: Apache-2.0
+  label: AWS CLI
+  group: infrastructure
+  description: The aws command.
+  homepage: https://aws.amazon.com/cli/
+  default: "2"
+  versions:
+    - {version: "2"}
+  commands: [aws]
+  variables: {AWS_PAGER: ""}
+  usage: "There is no credential in the sandbox of its own: aws works only through a connection the platform offers. Set AWS_PAGER to an empty value."
+
+- name: azure-cli
+  # Licence: MIT
+  label: Azure CLI
+  group: infrastructure
+  description: The az command.
+  homepage: https://learn.microsoft.com/cli/azure/
+  default: "2"
+  versions:
+    - {version: "2"}
+  commands: [az]
+  variables: {AZURE_CORE_COLLECT_TELEMETRY: "false"}
+  usage: "az login needs a person and does not work here: use a connection the platform offers. az extension add downloads into the home folder."
+
+- name: google-cloud-sdk
+  # Licence: Apache-2.0
+  label: Google Cloud CLI
+  group: infrastructure
+  description: gcloud, gsutil and bq.
+  homepage: https://cloud.google.com/sdk
+  default: "596"
+  versions:
+    - {version: "596"}
+  commands: [gcloud, gsutil, bq]
+  variables: {CLOUDSDK_CORE_DISABLE_USAGE_REPORTING: "true", CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK: "true"}
+  usage: "gcloud auth login needs a person and does not work here. gcloud components install is off: only what ships is there."
+
+- name: pandoc
+  # Licence: GPL-2.0-or-later
+  label: Pandoc
+  group: documents
+  description: Converts between document formats.
+  homepage: https://pandoc.org
+  default: "3"
+  versions:
+    - {version: "3"}
+  commands: [pandoc]
+  usage: "pandoc in.md -o out.docx or out.html. There is no LaTeX: for a PDF, write docx or html and convert it with LibreOffice."
+
+- name: libreoffice
+  # Licence: MPL-2.0
+  label: LibreOffice
+  group: documents
+  description: Opens and converts office documents.
+  homepage: https://www.libreoffice.org
+  default: "26.2"
+  versions:
+    - {version: "26.2"}
+  commands: [soffice, libreoffice]
+  usage: "soffice --headless --convert-to pdf --outdir out file.docx. Run one conversion at a time."
+
+- name: ffmpeg
+  # Licence: GPL-2.0-or-later (conda-forge build with x264)
+  label: FFmpeg
+  group: documents
+  description: Converts audio and video.
+  homepage: https://ffmpeg.org
+  default: "8"
+  versions:
+    - {version: "8"}
+  commands: [ffmpeg, ffprobe]
+  usage: "ffmpeg and ffprobe are on the PATH. Add -nostdin and -y, or ffmpeg waits for an answer before it overwrites."
+
+- name: imagemagick
+  # Licence: ImageMagick License
+  label: ImageMagick
+  group: documents
+  description: Converts and draws images.
+  homepage: https://imagemagick.org
+  default: "7"
+  versions:
+    - {version: "7"}
+  commands: [magick, convert, identify, mogrify, composite, montage]
+  usage: "Use magick in.png out.jpg. For text name a font file with -font, as no font has a default name."
+
+- name: graphviz
+  # Licence: EPL-1.0
+  label: Graphviz
+  group: documents
+  description: Draws graphs from text.
+  homepage: https://graphviz.org
+  default: "14"
+  versions:
+    - {version: "14"}
+  commands: [dot, neato, twopi, circo, fdp, sfdp]
+  usage: "dot -Tsvg graph.dot -o graph.svg, or -Tpng."

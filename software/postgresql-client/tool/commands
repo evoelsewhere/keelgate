@@ -1,0 +1,1 @@
+psql pg_dump pg_restore pg_isready

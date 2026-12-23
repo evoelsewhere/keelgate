@@ -1,0 +1,1 @@
+https://cdn.playwright.dev/dbazure/download/playwright/builds/firefox/1589/firefox-debian-13.zip https://cdn.playwright.dev/dbazure/download/playwright/builds/firefox/1589/firefox-debian-13-arm64.zip firefox-1589

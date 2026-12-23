@@ -1,0 +1,8 @@
+@EXPLICIT
+https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda#sha256:a2527b1d81792a0ccd2c05850960df119c2b6d8f5fdec97f2db7d25dc23b1068
+https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_10.conda#sha256:38a4745c743e4bb6b3bf2aaa8f9945674326389199f51c15d1ee870ea9efc1a3
+https://conda.anaconda.org/conda-forge/linux-aarch64/libgomp-16.2.0-h8acb6b2_10.conda#sha256:c10c513e44fd295b05f2f5528aa2b9beb564ecf377823f8cbde475e30447f590
+https://conda.anaconda.org/conda-forge/linux-aarch64/libstdcxx-16.2.0-hef695bb_10.conda#sha256:de463baacd0049a0f18818cddd40d3cedf5c2f979289284c5d67a87e7b3abbde
+https://conda.anaconda.org/conda-forge/linux-aarch64/openssl-3.6.5-he6ad1d5_0.conda#sha256:238136f1df197ecd89bafd728a34d0642176f3170423d13d8276746d675a9485
+https://conda.anaconda.org/conda-forge/linux-aarch64/redis-server-8.12.2-h9578f4c_0.conda#sha256:63a223c2a6dda8c7ab5a7d943d55574b76f5de656d39f57dfde490a28341f9ef
+https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-hbd8a1cb_0.conda#sha256:8c104262bf331b14478e36c6cedd63b558d4b7ff96f218742a91878353edeed1

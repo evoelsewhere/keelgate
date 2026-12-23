@@ -89,6 +89,10 @@ type Config struct {
 		// BundledSandboxImages are the other images the platform provides in every tenant, by their key: go, python and
 		// node. A key without a reference is not offered.
 		BundledSandboxImages map[string]string `yaml:"bundledSandboxImages"`
+		// SoftwareImagePrefix and SoftwareImageTag name the images of the software tools:
+		// `<prefix>software-<name>-<version>:<tag>`.
+		SoftwareImagePrefix string `yaml:"softwareImagePrefix"`
+		SoftwareImageTag    string `yaml:"softwareImageTag"`
 		// Environments bounds environment sizes. Default also sizes the
 		// built-in default environment. CPU is a quantity such as "2" or "500m", memory and disk
 		// are quantities such as "4Gi".

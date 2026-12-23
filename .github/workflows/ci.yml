@@ -27,6 +27,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       docs: ${{ steps.filter.outputs.docs }}
       images: ${{ steps.filter.outputs.imageworkflow == 'true' || steps.imagecode.outputs.code == 'true' }}
+      software: ${{ steps.filter.outputs.software }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -77,6 +78,11 @@ jobs:
               - 'Makefile'
               - '.github/workflows/ci.yml'
               - '.github/workflows/docs-ci.yml'
+            software:
+              - 'software/**'
+              - 'backend/Dockerfile.software'
+              - 'docker-bake.hcl'
+              - '.github/workflows/images.yml'
             imageworkflow:
               - 'docker-bake.hcl'
               - 'versions.hcl'
@@ -134,6 +140,7 @@ jobs:
       # Publish sha-tagged images on a merge to main so the dev environment can
       # track it; PRs build only.
       push: ${{ github.event_name == 'push' }}
+      software: ${{ needs.changes.outputs.software == 'true' }}
     secrets: inherit
 
   # A reusable workflow call reports per inner job only, never the calling job.

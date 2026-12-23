@@ -1,0 +1,1 @@
+https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2413/webkit-debian-13.zip https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/2413/webkit-debian-13-arm64.zip webkit-2413

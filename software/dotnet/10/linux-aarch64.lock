@@ -1,0 +1,12 @@
+@EXPLICIT
+https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda#sha256:a2527b1d81792a0ccd2c05850960df119c2b6d8f5fdec97f2db7d25dc23b1068
+https://conda.anaconda.org/conda-forge/linux-aarch64/dotnet-10.0.404-h8af1aa0_1.conda#sha256:96a2b4a61822353af94560d9fa1dfe2bf91d682bd27d1a58b23104b329350ade
+https://conda.anaconda.org/conda-forge/linux-aarch64/dotnet-aspnetcore-10.0.15-h8af1aa0_1.conda#sha256:b95923d78b1b0ab0f7cd873e9301ef43e740d6cdf3f450f6e3d78947fba35e92
+https://conda.anaconda.org/conda-forge/linux-aarch64/dotnet-runtime-10.0.15-h4dd03ba_1.conda#sha256:2dcb4d3a875a8a689a2919fa5d7cfb3f22819dba521cc2d77827ce5a50e80994
+https://conda.anaconda.org/conda-forge/linux-aarch64/dotnet-sdk-10.0.404-h4dd03ba_1.conda#sha256:6b99dc024c1dc3f6c3475ca4c819654ee29103e8f32a6b39d12a3ad33fc9dd42
+https://conda.anaconda.org/conda-forge/linux-aarch64/icu-79.1-py313h6ffeb17_0.conda#sha256:3a9980bb831de258c56d6861fb7bc5aeaadb7cbc143a684b56b1d178dc9a24e9
+https://conda.anaconda.org/conda-forge/linux-aarch64/libgcc-16.2.0-h205dda4_10.conda#sha256:38a4745c743e4bb6b3bf2aaa8f9945674326389199f51c15d1ee870ea9efc1a3
+https://conda.anaconda.org/conda-forge/linux-aarch64/libgomp-16.2.0-h8acb6b2_10.conda#sha256:c10c513e44fd295b05f2f5528aa2b9beb564ecf377823f8cbde475e30447f590
+https://conda.anaconda.org/conda-forge/linux-aarch64/libstdcxx-16.2.0-hef695bb_10.conda#sha256:de463baacd0049a0f18818cddd40d3cedf5c2f979289284c5d67a87e7b3abbde
+https://conda.anaconda.org/conda-forge/linux-aarch64/openssl-3.6.5-he6ad1d5_0.conda#sha256:238136f1df197ecd89bafd728a34d0642176f3170423d13d8276746d675a9485
+https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-hbd8a1cb_0.conda#sha256:8c104262bf331b14478e36c6cedd63b558d4b7ff96f218742a91878353edeed1

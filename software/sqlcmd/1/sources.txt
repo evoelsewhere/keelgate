@@ -1,0 +1,1 @@
+https://github.com/microsoft/go-sqlcmd/releases/download/v1.11.0/sqlcmd-linux-amd64.tar.bz2 https://github.com/microsoft/go-sqlcmd/releases/download/v1.11.0/sqlcmd-linux-arm64.tar.bz2 .

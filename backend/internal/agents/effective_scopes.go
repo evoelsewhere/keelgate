@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	platformconns "github.com/evoelsewhere/keelgate/backend/internal/platform/connections"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
 // environmentLookup loads a tenant's environments by ID, in the order given.
@@ -234,6 +235,12 @@ type EnvironmentAccess struct {
 	ID    string   `json:"id"`
 	Name  string   `json:"name"`
 	Hosts []string `json:"hosts"`
+	// Software names what the environment's sandboxes start with, empty without any. The rest is what the brief of a
+	// run needs to list it.
+	Software string `json:"software,omitempty"`
+	Services bool   `json:"-"`
+	Slug     string `json:"-"`
+	Default  bool   `json:"-"`
 }
 
 // EffectiveAccess is everything an agent type can reach, per layer and as a union, for the "Effective access" panel.
@@ -273,7 +280,13 @@ func (r *ScopeResolver) EffectiveAccess(ctx context.Context, at AgentType) (*Eff
 	var envHosts []string
 	for _, env := range envs {
 		hosts := trimNonEmpty(env.EgressHosts)
-		ea.Environments = append(ea.Environments, EnvironmentAccess{ID: env.ID, Name: env.Name, Hosts: hosts})
+		entry := EnvironmentAccess{ID: env.ID, Name: env.Name, Hosts: hosts, Slug: env.Slug}
+		entry.Default = slices.ContainsFunc(at.Environments, func(a AgentEnvironment) bool { return a.EnvironmentID == env.ID && a.IsDefault })
+		// Software that left the catalogue is not listed. Provisioning says why.
+		if resolved, resolveErr := software.Resolve(env.Software); resolveErr == nil {
+			entry.Software, entry.Services = resolved.Summary(), len(resolved.Services) > 0
+		}
+		ea.Environments = append(ea.Environments, entry)
 		envHosts = append(envHosts, hosts...)
 		connectors = append(connectors, env.Connectors...)
 	}

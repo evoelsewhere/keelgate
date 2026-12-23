@@ -1,0 +1,8 @@
+chromium
+chromium-headless-shell
+fonts-liberation
+fonts-noto-color-emoji
+fonts-ipafont-gothic
+fonts-wqy-zenhei
+fonts-tlwg-loma-otf
+fonts-freefont-ttf

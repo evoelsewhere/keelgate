@@ -36,6 +36,8 @@ agents:
     go: ${KEELGATE_IMAGE_PREFIX}sandbox-go:${KEELGATE_TAG}
     python: ${KEELGATE_IMAGE_PREFIX}sandbox-python:${KEELGATE_TAG}
     node: ${KEELGATE_IMAGE_PREFIX}sandbox-node:${KEELGATE_TAG}
+  softwareImagePrefix: ${KEELGATE_IMAGE_PREFIX}
+  softwareImageTag: ${KEELGATE_TAG}
   # Written by `keelgate apply` into the registry volume.
   connectionRegistryPath: /etc/keelgate/registry/connections/connections.json
   integrationRegistryPath: /etc/keelgate/registry/integrations/integrations.json

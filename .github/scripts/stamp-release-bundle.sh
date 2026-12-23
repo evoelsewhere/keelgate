@@ -27,7 +27,7 @@ fi
 lock="${work}/keelgate-compose-${VERSION}/images.lock.env"
 { echo "KEELGATE_VERSION=${VERSION}"; echo "KEELGATE_TAG=${TAG}"; } > "${lock}"
 
-published=$(IMAGE_TAG="${TAG}" docker buildx bake --print -f docker-bake.hcl \
+published=$(IMAGE_TAG="${TAG}" docker buildx bake --print -f docker-bake.hcl default software \
   | jq -r '.target[].tags[]' | sort -u)
 for ref in ${published}; do
   digest=$(digest_of "${ref}")
