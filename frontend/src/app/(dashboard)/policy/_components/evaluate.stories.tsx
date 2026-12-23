@@ -1,25 +1,25 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
+import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 import type { CheckSimulateRequest } from '../_types';
 import { EvaluateTab } from './evaluate-tab';
-import { AVAILABLE_ROLES, AVAILABLE_SCOPES, EXPLAIN, EXPLAIN_NO_SCOPES } from './policy-mock-data';
+import EvaluateLoading from '../evaluate/loading';
+import { AVAILABLE_SCOPES, EXPLAIN, EXPLAIN_NO_SCOPES, ROLES } from './policy-mock-data';
 import { policyParameters, withPolicy } from './policy-story-setup';
-import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 
-/** The simulate endpoint allows any scope the principal's effective set holds and denies the rest. */
+/** The check allows what the role chosen, or the reader's own scopes, hold. */
 const simulate = ({ body }: { body: unknown }) => {
   const req = body as CheckSimulateRequest;
   const scope = [req.resource.type, ...(req.resource.path ?? []), req.action].join(':');
   const allow = EXPLAIN.effective_scopes.includes(scope);
   return {
-    data: {
-      allow,
-      reason: allow
-        ? `scope ${scope} is in the effective set via role ml-engineer`
-        : `scope ${scope} is not granted by any role or direct grant`,
-    },
+    data: { allow, reason: allow ? 'role:ml-engineer' : 'deny:no_matching_grant' },
   };
 };
+
+const MANY = Array.from({ length: 140 }, (_, i) => `mcp:server-${i}:tool:invoke`);
+
+const PRINCIPAL = 'agent:engineering-platform-eu-west-production/ci-failure-investigator';
 
 const routes = {
   'POST /api/policy/evaluate/simulate': simulate,
@@ -34,7 +34,7 @@ const meta: Meta<typeof EvaluateTab> = {
   args: {
     initialExplain: EXPLAIN,
     availableScopes: AVAILABLE_SCOPES,
-    availableRoles: AVAILABLE_ROLES,
+    roles: ROLES,
     initialError: null,
   },
 };
@@ -42,40 +42,47 @@ const meta: Meta<typeof EvaluateTab> = {
 export default meta;
 type Story = StoryObj<typeof EvaluateTab>;
 
-/** The signed-in principal pre-loaded in the scope lookup. */
+/** The reader's own scopes, loaded with the page. */
 export const Default: Story = {};
 
-/** A principal with no roles or grants. */
-export const NoEffectiveScopes: Story = {
-  args: { initialExplain: EXPLAIN_NO_SCOPES },
+export const NoScopes: Story = { args: { initialExplain: EXPLAIN_NO_SCOPES } };
+
+/** A principal with more scopes than one page holds. */
+export const ManyScopes: Story = {
+  args: {
+    initialExplain: {
+      ...EXPLAIN,
+      principal_type: 'AGENT',
+      principal_id: PRINCIPAL,
+      from_roles: [],
+      from_grants: [{ grant_id: 'grt_many', scopes: MANY }],
+      effective_scopes: MANY,
+    },
+  },
 };
 
-/** No principal loaded yet, because the session lookup failed. */
+export const Loading: Story = { render: () => <EvaluateLoading /> };
+
 export const LoadError: Story = {
-  args: { initialExplain: null, initialError: 'policy service unavailable (503)' },
+  args: { initialExplain: null, initialError: 'The policy service did not answer.' },
 };
 
-/** Runs a policy check for a scope the principal holds. */
+/** Checks a scope for a person with a long id. */
 const runCheck =
   (scope: string): Story['play'] =>
   async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const id = canvasElement.querySelector<HTMLInputElement>('#sim-principal-id');
-    if (!id) throw new Error('principal id input not found');
-    await userEvent.type(id, 'a3f1c9e2-5b7d-4c1a-9e60-2d8b4f7a1c35');
-    await userEvent.selectOptions(await canvas.findByLabelText('Role'), 'ml-engineer');
-    await userEvent.selectOptions(await canvas.findByLabelText('Scope to check'), scope);
-    await userEvent.click(await canvas.findByRole('button', { name: 'Run check' }));
-    // Bring the decision into view so the story shot shows it.
-    (await canvas.findByText(/ALLOW|DENY/)).scrollIntoView({ block: 'center' });
+    const [id] = await canvas.findAllByLabelText('Principal ID');
+    await userEvent.type(id!, 'usr_42b7e9c1d8a34f0fbc1a2e9d7c5b6a41');
+    await userEvent.selectOptions(canvas.getByLabelText('Scope'), scope);
+    await userEvent.click(canvas.getByRole('button', { name: 'Check' }));
+    await canvas.findByText(/^(Allowed|Denied)$/);
   };
 
-export const CheckAllowed: Story = { play: runCheck('agents:run:start') };
+export const Allowed: Story = { play: runCheck('agents:run:start') };
 
-export const CheckDenied: Story = { play: runCheck('platform:grants:write') };
+export const Denied: Story = { play: runCheck('platform:grants:write') };
 
-/** At a phone's width (360 px): cards, stacked sections, full-width controls. */
-export const Phone: Story = { ...PHONE };
+export const Phone: Story = { ...PHONE, play: runCheck('platform:grants:write') };
 
-/** At a tablet's width (768 px): the narrowest width with the sidebar rail and tables. */
 export const Tablet: Story = { ...TABLET };
