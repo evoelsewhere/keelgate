@@ -160,6 +160,8 @@ func (s *Service) inactive(tenantID string) bool {
 // decisionModel asks the inference gateway's decision model which agent or run
 // a routed delivery goes to (trigger routing ADR, Decision 3).
 type decisionModel interface {
+	// Chat asks a language model, the router of the chat kind.
+	Chat(ctx context.Context, bearer string, req inferenceclient.ChatRequest) (string, error)
 	SystemOne(ctx context.Context, bearer string, req inferenceclient.SystemOneRequest) (inferenceclient.SystemOneResponse, error)
 }
 
@@ -612,22 +614,32 @@ func validateTargetKind(targetKind string, routing *RoutingConfig) error {
 	return nil
 }
 
+// validateScheduleRouting checks the target of a scheduled or manual trigger. It
+// may be routed, and has no subject to join a run by (routers ADR, section 3).
+func validateScheduleRouting(req CreateTriggerRequest) error {
+	if err := validateTargetKind(req.TargetKind, req.Routing); err != nil {
+		return err
+	}
+	if req.TargetKind != TargetKindRouted {
+		return nil
+	}
+	r, err := normalizeRouting(req.Routing)
+	if err != nil {
+		return err
+	}
+	if r.JoinKey != "" || (req.Routing.JoinRuns != nil && *req.Routing.JoinRuns) {
+		return fmt.Errorf("%w: routing.join_runs and routing.join_key apply to webhook and event triggers only", ErrValidation)
+	}
+	return nil
+}
+
 // Scheduled and manual triggers have no delivery to read a sender or field
 // from. Only a webhook delivery has a sender.
 var (
 	errSenderRestrictionWebhookOnly = fmt.Errorf("%w: sender_restriction applies to webhook triggers only", ErrValidation)
 	errMatchContainsWebhookOnly     = fmt.Errorf("%w: match_contains applies to webhook and event triggers only", ErrValidation)
 	errCoalesceWebhookOnly          = fmt.Errorf("%w: coalesce applies to webhook and event triggers only", ErrValidation)
-	errRoutingWebhookOnly           = fmt.Errorf("%w: routing applies to webhook and event triggers only", ErrValidation)
 )
-
-// refuseRouting rejects routing on a scheduled or manual trigger (ADR Decision 1).
-func refuseRouting(targetKind string, routing *RoutingConfig) error {
-	if routing != nil || (targetKind != "" && targetKind != TargetKindAgent) {
-		return errRoutingWebhookOnly
-	}
-	return nil
-}
 
 // refuseWebhookOnly rejects the webhook-only fields on another kind of trigger.
 func refuseWebhookOnly(restriction *SenderRestriction, contains map[string][]string, coalesce *CoalesceConfig) error {
@@ -644,7 +656,7 @@ func refuseWebhookOnly(restriction *SenderRestriction, contains map[string][]str
 }
 
 func validateScheduledTriggerCreate(req CreateTriggerRequest) error {
-	if err := refuseRouting(req.TargetKind, req.Routing); err != nil {
+	if err := validateScheduleRouting(req); err != nil {
 		return err
 	}
 	if req.IgnoreOwnRuns != nil {
@@ -663,7 +675,7 @@ func validateScheduledTriggerCreate(req CreateTriggerRequest) error {
 }
 
 func validateManualTriggerCreate(req CreateTriggerRequest) error {
-	if err := refuseRouting(req.TargetKind, req.Routing); err != nil {
+	if err := validateScheduleRouting(req); err != nil {
 		return err
 	}
 	if req.IgnoreOwnRuns != nil {

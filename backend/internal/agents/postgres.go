@@ -409,7 +409,7 @@ func (r *PostgresRepository) SoftDeleteAgentType(ctx context.Context, id string)
 // ── Runs ──────────────────────────────────────────────────────────────────────
 
 // CreateRun inserts a pending run. A run with a trigger and a delivery id is skipped when
-// runs_trigger_delivery_key already holds that (tenant, trigger, delivery); the caller
+// runs_trigger_delivery_key already holds that (tenant, trigger, delivery, agent type); the caller
 // then reads the first run with GetRunByDelivery. Other runs take a plain insert.
 // A run with sources is linked in a savepoint (docs/adr/2026-12-07-run-linking.md).
 // A failed link is returned as linkErr, and the run is still created.
@@ -564,10 +564,10 @@ func (r *PostgresRepository) publishLinked(ctx context.Context, run Run, link ru
 	return events.Publish(ctx, r.pool, linkedEvent(run, link))
 }
 
-// GetRunByDelivery returns the run a trigger delivery started, or ErrNotFound.
-func (r *PostgresRepository) GetRunByDelivery(ctx context.Context, tenantID, triggerID, deliveryID string) (*Run, error) {
-	row := r.pool.QueryRow(ctx, selectRun+` WHERE r.tenant_id=$1 AND r.trigger_id=$2 AND r.delivery_id=$3`,
-		tenantID, triggerID, deliveryID)
+// GetRunByDelivery returns the run of the agent type a trigger delivery started, or ErrNotFound.
+func (r *PostgresRepository) GetRunByDelivery(ctx context.Context, tenantID, triggerID, deliveryID, agentTypeID string) (*Run, error) {
+	row := r.pool.QueryRow(ctx, selectRun+` WHERE r.tenant_id=$1 AND r.trigger_id=$2 AND r.delivery_id=$3 AND r.agent_type_id=$4`,
+		tenantID, triggerID, deliveryID, agentTypeID)
 	return scanRun(row)
 }
 

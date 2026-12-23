@@ -273,7 +273,7 @@ func TestWorker_KeepsAFireWhoseTriggerCannotBeRead(t *testing.T) {
 	ids := enqueue(t, svc, deps, trig, 1)
 
 	deps.repo.getTriggerErr = errors.New("connection refused")
-	NewWorker(svc, deps.repo, silentLogger()).drain(ctx)
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), ctx)
 	pending := deps.repo.pendingFor(trig.ID)
 	if len(pending) != 1 {
 		t.Fatalf("pending rows = %d, want the fire kept", len(pending))
@@ -284,7 +284,7 @@ func TestWorker_KeepsAFireWhoseTriggerCannotBeRead(t *testing.T) {
 
 	deps.repo.getTriggerErr = nil
 	deps.repo.backdateClaim(pending[0].ID, StaleClaimWindow+time.Minute)
-	NewWorker(svc, deps.repo, silentLogger()).drain(ctx)
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), ctx)
 	if runs := deps.repo.deliveryRunsFor(ids[0]); len(runs) != 1 || runs[0].Status != RunStatusDispatched {
 		t.Errorf("outcomes after the retry = %+v, want dispatched", runs)
 	}
@@ -299,7 +299,7 @@ func TestWorker_DropsAFireWhoseTriggerDoesNotExist(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	NewWorker(svc, deps.repo, silentLogger()).drain(ctx)
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), ctx)
 
 	if n := len(deps.repo.pendingFor(trig.ID)); n != 0 {
 		t.Errorf("pending rows = %d, want the fire gone", n)
@@ -360,7 +360,7 @@ func TestWorker_ReclaimsStrandedClaim(t *testing.T) {
 	deps.repo.backdateClaim(claimed[0].ID, StaleClaimWindow+time.Minute)
 
 	worker := NewWorker(svc, deps.repo, silentLogger())
-	worker.drain(ctx)
+	drainOnce(worker, ctx)
 
 	// Reclaimed, dispatched, and released — the fire finally ran.
 	if pending := deps.repo.pendingFor(trig.ID); len(pending) != 0 {
@@ -443,7 +443,7 @@ func TestWorker_CollectsFiresWhoseTriggerCanNoLongerRunThem(t *testing.T) {
 		t.Fatalf("UpdateTrigger: %v", err)
 	}
 
-	NewWorker(svc, deps.repo, silentLogger()).drain(ctx)
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), ctx)
 
 	if got := len(deps.repo.pendingFor(trig.ID)); got != 0 {
 		t.Errorf("orphaned fires still queued = %d, want 0", got)
@@ -468,7 +468,7 @@ func TestWorker_ShutdownDoesNotStartNewDispatches(t *testing.T) {
 	cancel() // shutdown already signalled before this drain runs
 
 	worker := NewWorker(svc, deps.repo, silentLogger())
-	worker.drain(ctx)
+	drainOnce(worker, ctx)
 
 	if n := deps.agents.callCount(); n != 0 {
 		t.Errorf("a shutting-down worker started %d runs, want 0: it must not take new work", n)
@@ -486,7 +486,7 @@ func TestWorker_ReStampsTheRemainingBatchBeforeEachDispatch(t *testing.T) {
 	enqueue(t, svc, deps, trig, 3)
 
 	worker := NewWorker(svc, deps.repo, silentLogger())
-	worker.drain(context.Background())
+	drainOnce(worker, context.Background())
 
 	batches := deps.repo.touchedBatches()
 	if len(batches) != 3 {

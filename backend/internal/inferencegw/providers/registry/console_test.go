@@ -442,3 +442,80 @@ func TestProbeSavedUsesTheStoredKeyAndAddress(t *testing.T) {
 		t.Errorf("message = %v", unreadable.body["message"])
 	}
 }
+
+// A compatible test that names no API reports what the endpoint serves.
+func TestConsoleConnectionTestDetects(t *testing.T) {
+	var posted []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/models" && r.URL.Query().Get("output_modalities") == "decisions":
+			_, _ = w.Write([]byte(`{"data":[{"id":"jev","architecture":{"output_modalities":["decisions"]}},
+				{"id":"chatty","architecture":{"output_modalities":["text"]}}]}`))
+		case r.URL.Path == "/v1/models":
+			_, _ = w.Write([]byte(`{"data":[{"id":"chatty"}]}`))
+		case r.Method == http.MethodPost:
+			body, _ := io.ReadAll(r.Body)
+			posted = append(posted, r.URL.Path+" "+string(body))
+			switch r.URL.Path {
+			case "/v1/chat/completions":
+				w.WriteHeader(http.StatusBadRequest)
+			case "/v1/embeddings":
+				w.WriteHeader(http.StatusUnprocessableEntity)
+			case "/v1/responses":
+				w.WriteHeader(http.StatusOK)
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}
+	}))
+	defer server.Close()
+	guard := &httpclient.EndpointGuard{AllowPrivate: true, Check: func(netip.Addr) error { return nil }}
+	a := newConsoleAPI(t, newMemConsole(), guard, true)
+
+	got := a.want(a.call("POST", "/providers/test", `{"preset":"compatible","base_url":"`+server.URL+`/v1"}`), 200, "").data
+	encoded, _ := json.Marshal(got)
+	// /systemone answers 404 here, but the model list marks a decision model.
+	want := `{"apis":["chatCompletions","embeddings","systemone"],"decision_models":["jev"],"model_count":1,"result":"ok"}`
+	if string(encoded) != want {
+		t.Errorf("detected = %s, want %s", encoded, want)
+	}
+	for _, p := range posted {
+		if !strings.HasSuffix(p, " {}") {
+			t.Errorf("a probe sent more than an empty object: %q", p)
+		}
+	}
+	posted = nil
+	a.want(a.call("POST", "/providers/test", `{"preset":"compatible","apis":["responses"],"base_url":"`+server.URL+`/v1"}`), 200, "")
+	if len(posted) != 0 {
+		t.Errorf("a test that names its APIs probed %v", posted)
+	}
+}
+
+func TestConsoleDecisionModels(t *testing.T) {
+	a := newConsoleAPI(t, newMemConsole(), &httpclient.EndpointGuard{AllowPrivate: true, Check: func(netip.Addr) error { return nil }}, true)
+	create := a.want(a.call("POST", "/providers",
+		`{"name":"local","preset":"compatible","base_url":"http://models.test/v1","apis":["chatCompletions","systemone"],"decision_models":[" clef ","clef",""]}`), 201, "")
+	models := func(data map[string]any) string {
+		b, _ := json.Marshal(data["decision_models"])
+		return string(b)
+	}
+	if got := models(create.data); got != `["clef"]` {
+		t.Errorf("created = %s", got)
+	}
+	version := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	kept := a.want(a.call("PUT", "/providers/local",
+		`{"version":`+version(create.data["version"])+`,"display_name":"Local","enabled":true}`), 200, "")
+	if got := models(kept.data); got != `["clef"]` {
+		t.Errorf("an update that names none = %s", got)
+	}
+	cleared := a.want(a.call("PUT", "/providers/local",
+		`{"version":`+version(kept.data["version"])+`,"display_name":"Local","enabled":true,"decision_models":[]}`), 200, "")
+	if got := models(cleared.data); got != `null` {
+		t.Errorf("cleared = %s", got)
+	}
+	// Without systemone there is nothing to name decision models for.
+	a.want(a.call("POST", "/providers",
+		`{"name":"chat","preset":"compatible","base_url":"http://models.test/v1","apis":["chatCompletions"],"decision_models":["clef"]}`), 400, "invalid_request")
+	a.want(a.call("POST", "/providers",
+		`{"name":"oa","preset":"openai","api_key":"k","decision_models":["clef"]}`), 400, "invalid_request")
+}

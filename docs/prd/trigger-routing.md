@@ -2,7 +2,7 @@
 
 **Status:** Approved  
 **Created:** 2026-10-19  
-**Last Updated:** 2026-10-20  
+**Last Updated:** 2026-12-23  
 **Owner:** Platform Engineering  
 **Stakeholders:** Platform Team, trigger authors across engineering teams
 
@@ -208,6 +208,52 @@ The ADR decides the following:
 
 ---
 
+## Amendment 1: Routers, every trigger kind and several agents (2026-12-23)
+
+This amendment replaces the webhook-only scope, the decision-model-only router and PD2's assumption that decision providers come from files.
+
+### Problem
+
+- A provider of decision models can only be registered in an `InferenceProvider` file, so a team that works in the console cannot use routing.
+- Only webhook and platform event triggers can route, and only through a decision model. A tenant with a chat model and no decision provider cannot route at all.
+- One event often concerns two agents, such as a review and a security check, and a trigger starts only one.
+
+### Goals
+
+- A platform admin adds a decision provider in the console and offers a decision model in one step.
+- A trigger's target is one of **One agent**, **A decision model chooses** or **A language model chooses**, on every trigger kind.
+- A routed trigger may start more than one agent for one event.
+- A trigger author can try a router before it starts anything.
+
+### User stories
+
+**US-006: Add a decision provider in the console.** A platform admin who adds an OpenAI-compatible provider chooses what the endpoint serves: chat, responses, embeddings or decisions.
+
+- [ ] The connection test finds what it can without cost and preselects it.
+- [ ] A person can name decision models where the endpoint does not mark them.
+- [ ] TypeSafe and OpenRouter entries fill in the address.
+- [ ] The catalogue shows and filters the decision capability and says what such a model is for.
+- [ ] A screen that needs a decision model and has none links to the place that adds one.
+
+**US-007: Route with a language model.** A trigger author with no decision model picks a chat model as the router.
+
+- [ ] The console says how the two routers differ: a decision model is faster and gives a real probability; a language model needs no extra provider, costs more and only estimates how sure it is.
+- [ ] Strict accepts an answer of high confidence, Balanced high or medium, Loose any.
+
+**US-008: Start more than one agent.** Off by default, at most 3 agents. Such a trigger only starts new runs and does not join open ones, and its limit of parallel runs is at least 3.
+
+**US-009: Try the router.** In the wizard and on a trigger, the author picks a recent delivery or types a text and sees what the router would choose. Nothing starts. It costs one model call, needs `triggers:write` and the same rights as saving the trigger.
+
+**US-010: See what the router did.** The delivery page shows the router, its answer for every candidate, the probability or confidence, its reason, the threshold and what happened.
+
+### Out of scope
+
+- Joining open runs on scheduled and manual triggers.
+- Tools or memory for a router.
+- A decision preset of its own in the gateway.
+
+---
+
 ## Related Documents
 
 - [Decision Models and the System One API PRD](systemone-decision-models.md)
@@ -215,3 +261,4 @@ The ADR decides the following:
 - [Trigger Payload Templating PRD](trigger-payload-templating.md)
 - [Trigger Fire Coalescing ADR](../adr/2026-10-13-trigger-fire-coalescing.md)
 - [Trigger Routing ADR](../adr/2026-10-19-trigger-routing.md)
+- [Trigger Routers and Decision Providers ADR](../adr/2026-12-23-trigger-routers-and-decision-providers.md)

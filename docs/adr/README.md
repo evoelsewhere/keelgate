@@ -156,7 +156,8 @@ keelgate records every significant technical decision as an ADR. This index is t
 - [Trigger Payload Templating](2026-09-28-trigger-payload-templating.md) — `Accepted` · 2026-09-28
 - [Agent Run Guardrails](2026-09-29-agent-run-guardrails.md) — `Accepted (Amended 2026-12-23)` · 2026-09-29
 - [Trigger Fire Coalescing](2026-10-13-trigger-fire-coalescing.md) — `Accepted` · 2026-10-13
-- [Trigger Routing](2026-10-19-trigger-routing.md) — `Accepted` · 2026-10-19
+- [Trigger Routing](2026-10-19-trigger-routing.md) — `Accepted (Amended 2026-12-23)` · 2026-10-19
+- [Trigger Routers and Decision Providers](2026-12-23-trigger-routers-and-decision-providers.md) — `Accepted` · 2026-12-23
 - [Chat Command Triggers](2026-10-20-chat-command-triggers.md) — `Accepted (Slack source creation and app manifest superseded in part 2026-12-01, chat acknowledgement and Slack credentials connection non-goals superseded in part 2026-12-05)` · 2026-10-20
 - [Generic Webhook Source](2026-10-27-generic-webhook-source.md) — `Accepted (config editing after create superseded in part 2026-11-23: attribution is editable)` · 2026-10-27
 - [Run Page Record: Message Senders, Trigger Event Summaries and Budget Stops](2026-11-11-run-page-record.md) — `Accepted (generic webhook summary superseded in part 2026-11-23, Amended 2026-12-01)` · 2026-11-11
@@ -361,7 +362,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-10-12 | [White-labelling Theme](2026-10-12-white-labelling-theme.md) | Accepted | — |
 | 2026-10-13 | [Trigger Fire Coalescing](2026-10-13-trigger-fire-coalescing.md) | Accepted | — |
 | 2026-10-15 | [Same-Host Connection Selection in the Egress Gateway](2026-10-15-same-host-connection-selection.md) | Accepted (qualified-grants lookup rule superseded 2026-11-15, Amended 2026-12-01) | — |
-| 2026-10-19 | [Trigger Routing](2026-10-19-trigger-routing.md) | Accepted | — |
+| 2026-10-19 | [Trigger Routing](2026-10-19-trigger-routing.md) | Accepted (Amended 2026-12-23) | — |
 | 2026-10-19 | [Explain GitHub's Workflow-File Push Refusal at the Egress Gateway](2026-10-19-workflow-push-refusal-message.md) | Accepted (repo:write opt-in superseded 2026-11-15) | — |
 | 2026-10-20 | [Chat Command Triggers](2026-10-20-chat-command-triggers.md) | Accepted (Slack source creation and app manifest superseded in part 2026-12-01, chat acknowledgement and Slack credentials connection non-goals superseded in part 2026-12-05) | — |
 | 2026-10-20 | [Non-Text Model Discovery on Compatible Providers](2026-10-20-compatible-non-text-model-discovery.md) | Accepted | — |
@@ -418,4 +419,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-23 | [Reasoning Effort](2026-12-23-reasoning-effort.md) | Accepted | — |
 | 2026-12-23 | [Chat Composer: Mentions and Model Choice](2026-12-23-chat-composer.md) | Accepted | — |
 | 2026-12-23 | [Remove Kubernetes Connections](2026-12-23-remove-kubernetes-connections.md) | Accepted | — |
+| 2026-12-23 | [Trigger Routers and Decision Providers](2026-12-23-trigger-routers-and-decision-providers.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

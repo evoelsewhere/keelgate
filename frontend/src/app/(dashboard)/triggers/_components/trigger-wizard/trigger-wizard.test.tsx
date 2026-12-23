@@ -869,7 +869,8 @@ describe('let keelgate choose', () => {
     ['chat', true],
     ['webhook', true],
     ['event', true],
-    ['scheduled', false],
+    ['scheduled', true],
+    ['manual', true],
   ] as const)('loads routing options for a %s trigger: %s', (kind, routed) => {
     render(
       <TriggerWizard
@@ -917,11 +918,12 @@ describe('let keelgate choose', () => {
           },
         ],
       },
+      chatModels: { status: 'ready', items: [{ id: 'openai/mini', name: 'Mini' }] },
       models: { status: 'ready', items: models },
     },
   });
   const base = { ...initialState(TRIGGER_KINDS.webhook, CONTEXT.sources), name: 'route' };
-  const props = (context: WizardContext, mode: 'one' | 'choose') => ({
+  const props = (context: WizardContext, mode: 'one' | 'decision') => ({
     state: { ...base, routing: { ...base.routing, mode } },
     patch: vi.fn(),
     context,
@@ -933,13 +935,15 @@ describe('let keelgate choose', () => {
     render(
       <StepTarget {...props(routingContext([{ id: 'liquid/d1', name: 'Liquid d1' }]), 'one')} />,
     );
-    expect(screen.getByText('Route to one agent')).toBeTruthy();
+    expect(screen.getByRole('radio', { name: /One agent/ })).toBeTruthy();
     expect(screen.getByText('Agent to run')).toBeTruthy();
   });
 
   it('lists the candidates with the reason a disabled one cannot be picked', () => {
     render(
-      <StepTarget {...props(routingContext([{ id: 'liquid/d1', name: 'Liquid d1' }]), 'choose')} />,
+      <StepTarget
+        {...props(routingContext([{ id: 'liquid/d1', name: 'Liquid d1' }]), 'decision')}
+      />,
     );
     expect(screen.getByText('Candidate agents')).toBeTruthy();
     expect(screen.getByText('Cannot be picked: you do not hold agent:billing:run.')).toBeTruthy();
@@ -955,7 +959,7 @@ describe('let keelgate choose', () => {
     ['checkbox', () => screen.getByRole('checkbox', { name: 'Coder' })],
     ['card', () => screen.getByText('Coder')],
   ])('selects a candidate once when its %s is clicked', (_, target) => {
-    const p = props(routingContext([{ id: 'liquid/d1', name: 'Liquid d1' }]), 'choose');
+    const p = props(routingContext([{ id: 'liquid/d1', name: 'Liquid d1' }]), 'decision');
     render(<StepTarget {...p} />);
     fireEvent.click(target());
     expect(p.patch).toHaveBeenCalledTimes(1);
@@ -965,15 +969,15 @@ describe('let keelgate choose', () => {
   });
 
   it('hides the routing settings when no decision model is enabled', () => {
-    render(<StepTarget {...props(routingContext([]), 'choose')} />);
-    expect(screen.getByText('No decision model is enabled for this workspace.')).toBeTruthy();
+    render(<StepTarget {...props(routingContext([]), 'decision')} />);
+    expect(screen.getByText('No decision model is offered to you yet.')).toBeTruthy();
     expect(screen.queryByText('Candidate agents')).toBeNull();
     expect(screen.queryByText('Confidence')).toBeNull();
   });
 
   it('offers one agent only when routing is not offered', () => {
-    render(<StepTarget {...props(CONTEXT, 'choose')} />);
-    expect(screen.queryByText('Let Keelgate choose')).toBeNull();
+    render(<StepTarget {...props(CONTEXT, 'decision')} />);
+    expect(screen.queryByText('A decision model chooses')).toBeNull();
     expect(screen.getByText('Agent to run')).toBeTruthy();
   });
 
@@ -984,8 +988,8 @@ describe('let keelgate choose', () => {
     const chat = initialState(TRIGGER_KINDS.chat, []);
     render(
       <StepTarget
-        {...props(routingContext([{ id: 'liquid/d1', name: 'Liquid d1' }]), 'choose')}
-        state={{ ...chat, eventType, routing: { ...chat.routing, mode: 'choose' } }}
+        {...props(routingContext([{ id: 'liquid/d1', name: 'Liquid d1' }]), 'decision')}
+        state={{ ...chat, eventType, routing: { ...chat.routing, mode: 'decision' } }}
         definition={TRIGGER_KINDS.chat}
       />,
     );
@@ -1008,12 +1012,12 @@ describe('let keelgate choose', () => {
     const context = routingContext([{ id: 'liquid/d1', name: 'Liquid d1' }]);
     render(
       <StepReview
-        {...props(context, 'choose')}
+        {...props(context, 'decision')}
         state={{
           ...base,
           routing: {
             ...base.routing,
-            mode: 'choose',
+            mode: 'decision',
             candidateIds: ['at-1', 'at-2'],
             modelId: 'liquid/d1',
             fallbackId: 'at-1',

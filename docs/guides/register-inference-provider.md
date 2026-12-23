@@ -17,6 +17,8 @@ Under **Model Gateway**, **Catalog**, **Providers**, people who hold `platform:c
 - A provider with virtual models cannot be deleted. Remove their routes first.
 - Anthropic and OpenAI providers take their vendor's list prices. A model without a price does not count against budgets.
 
+A **Compatible** provider also asks what the endpoint serves: chat, responses, embeddings or decisions. **Test connection** finds what it can without cost: it lists the models, reads `architecture.output_modalities` and posts an empty body to each route. Where the endpoint does not mark its decision models, name them in the form. **TypeSafe** and **OpenRouter** fill in the address. See [Register a decision model](#register-a-decision-model).
+
 After you save a provider, choose the models to offer. A provider offers nothing until a virtual model routes to it.
 
 ## Store the credentials
@@ -216,7 +218,11 @@ spec:
 
 ## Register a decision model
 
-The gateway serves decision models at `POST /v1/systemone` in the System One API format. Add `systemone` to `apis` on any `compatible` provider whose endpoint serves that API. The gateway calls `<baseURL>/systemone`. Bedrock, Vertex AI and Azure do not serve `systemone`.
+The gateway serves decision models at `POST /v1/systemone` in the System One API format.
+
+In the console, add a **Compatible**, **TypeSafe** or **OpenRouter** provider under **Model Gateway**, **Catalog**, **Providers**, keep **Decisions** ticked, and choose **Offer a decision model** after you save. The rest of this section does the same with files.
+
+In a file, add `systemone` to `apis` on any `compatible` provider whose endpoint serves that API. The gateway calls `<baseURL>/systemone`. Bedrock, Vertex AI and Azure do not serve `systemone`.
 
 **Endpoint with decision models only**
 

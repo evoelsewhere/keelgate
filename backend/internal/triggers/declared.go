@@ -318,6 +318,7 @@ func sameDeclared(stored, t *Trigger) bool {
 	if want.Routing != nil {
 		r := *want.Routing
 		r.Candidates = slices.Sorted(slices.Values(r.Candidates))
+		r.Router = r.routerKind()
 		want.Routing = &r
 	}
 	return reflect.DeepEqual(&want, stored)
@@ -440,6 +441,8 @@ func triggerRequest(name string, spec v1alpha1.TriggerSpec) CreateTriggerRequest
 		req.Routing = &RoutingConfig{
 			Candidates: slices.Clone(rt.Candidates),
 			Model:      rt.Model.Family + "/" + rt.Model.Name,
+			Router:     rt.Router,
+			Multiple:   rt.Multiple,
 			Confidence: rt.Confidence,
 			JoinRuns:   rt.JoinRuns,
 			JoinKey:    rt.JoinKey,

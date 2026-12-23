@@ -149,3 +149,26 @@ func TestStartRun_RetryAfterFailedStartStartsNewRun(t *testing.T) {
 		t.Errorf("queued = %v, want only the retry run", repo.queued)
 	}
 }
+
+// A router may start several agents for one delivery, each once.
+func TestStartRun_OneDeliveryStartsEachAgentOnce(t *testing.T) {
+	f, repo, _, _ := newTestService(t)
+	reviewer := seedAutonomousAgentType(t, repo, "at-1", "t1", "reviewer")
+	coder := seedAutonomousAgentType(t, repo, "at-2", "t1", "coder")
+	ctx := withPrincipalCtx(context.Background(), "t1", token.PrincipalTypeService, "trigger:trig-1")
+
+	ids := map[string]bool{}
+	for _, at := range []string{reviewer.ID, coder.ID, reviewer.ID, coder.ID} {
+		run, err := f.run.StartRun(ctx, dedupReq(at))
+		if err != nil {
+			t.Fatalf("StartRun(%s): %v", at, err)
+		}
+		if run.AgentTypeID != at {
+			t.Errorf("run of %s returned for %s", run.AgentTypeID, at)
+		}
+		ids[run.ID] = true
+	}
+	if len(ids) != 2 || len(repo.runs) != 2 {
+		t.Errorf("runs = %d (%v), want one for each agent", len(repo.runs), ids)
+	}
+}

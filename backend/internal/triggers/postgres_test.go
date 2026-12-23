@@ -2934,7 +2934,7 @@ func TestPostgres_AdmitQueuesValuesHoldingNUL(t *testing.T) {
 	if !ok || joinKey != "ab" {
 		t.Fatalf("join key = %q, %v, want ab", joinKey, ok)
 	}
-	if err := r.InsertRoutingDecision(ctx, &RoutingDecision{DeliveryID: id, TriggerID: routed.ID, TenantID: tenant,
+	if _, err := r.InsertRoutingDecision(ctx, &RoutingDecision{DeliveryID: id, TriggerID: routed.ID, TenantID: tenant,
 		QuestionVersion: routingQuestionsVersion, Outcome: RouteOutcomeNoRun, JoinKey: &joinKey}); err != nil {
 		t.Errorf("InsertRoutingDecision: %v", err)
 	}
