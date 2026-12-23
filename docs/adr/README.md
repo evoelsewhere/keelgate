@@ -193,6 +193,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05, read-only console superseded in part 2026-12-23)` · 2026-12-01
 - [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) — `Accepted` · 2026-12-23
 - [Console: First Setup and Organizations](2026-12-23-console-first-setup-and-organizations.md) — `Accepted` · 2026-12-23
+- [Console Connections, MCP Servers and OAuth Clients](2026-12-23-console-connections-tools-and-clients.md) — `Accepted` · 2026-12-23
 - [Plane Integration](2026-12-02-plane-integration.md) — `Accepted` · 2026-12-02
 - [GitLab Integration](2026-12-03-gitlab-integration.md) — `Accepted` · 2026-12-03
 - [Atlassian Integration](2026-12-03-atlassian-integration.md) — `Accepted` · 2026-12-03
@@ -400,6 +401,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-15 | [Docker Runtime](2026-12-15-docker-runtime.md) | Accepted (Amended 2026-12-22) | — |
 | 2026-12-23 | [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) | Accepted (Amended 2026-12-23) | — |
 | 2026-12-23 | [Console: First Setup and Organizations](2026-12-23-console-first-setup-and-organizations.md) | Accepted | — |
+| 2026-12-23 | [Console Connections, MCP Servers and OAuth Clients](2026-12-23-console-connections-tools-and-clients.md) | Accepted | — |
 | 2026-12-23 | [Skill Import and Upload](2026-12-23-skill-import-and-upload.md) | Proposed | — |
 | 2026-12-23 | [Refresh the Policy Bundle Before Refusing](2026-12-23-refresh-policy-before-refusing.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |
