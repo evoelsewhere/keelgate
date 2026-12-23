@@ -16,11 +16,13 @@ import (
 const (
 	toolGatewayCaller      = "tool-gateway"
 	keelgateTriggersCaller = "keelgate-triggers"
+	keelgateAgentsCaller   = "keelgate-agents"
 )
 
 // mintCallers are the only SYSTEM components the mint endpoint answers: the
-// tool-gateway for MCP servers and keelgate-triggers for feedback writes.
-var mintCallers = []string{toolGatewayCaller, keelgateTriggersCaller}
+// tool-gateway for MCP servers, keelgate-triggers for feedback writes and keelgate-agents to read a repository a
+// person may read, for suggestions.
+var mintCallers = []string{toolGatewayCaller, keelgateTriggersCaller, keelgateAgentsCaller}
 
 // mintGrant is what one caller may mint. narrowTo, when set, lists the GitHub App
 // permissions the caller must ask from, keeping it off the whole ceiling.
@@ -35,6 +37,10 @@ var mintGrants = map[string]mintGrant{
 	keelgateTriggersCaller: {
 		adapters: map[credentials.AdapterType]bool{credentials.AdapterGitHubApp: true, credentials.AdapterSlackBot: true},
 		narrowTo: github.FeedbackPermissions,
+	},
+	keelgateAgentsCaller: {
+		adapters: map[credentials.AdapterType]bool{credentials.AdapterGitHubApp: true},
+		narrowTo: map[string]string{"contents": "read", "metadata": "read"},
 	},
 }
 

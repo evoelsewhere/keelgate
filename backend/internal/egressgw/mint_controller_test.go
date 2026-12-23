@@ -100,6 +100,9 @@ func TestMintEndpoint(t *testing.T) {
 		{"the tool gateway", "github-example-org", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), nil, http.StatusOK, true},
 		{"keelgate-triggers", "github-example-org", `{"tenant_id":"example","permissions":{"statuses":"write"}}`, systemClaims("keelgate-triggers"), nil, http.StatusOK, true},
 		{"an agent named like the tool gateway", "github-example-org", `{"tenant_id":"example"}`, agent, nil, http.StatusForbidden, false},
+		{"keelgate-agents reads contents", "github-example-org", `{"tenant_id":"example","permissions":{"contents":"read"}}`, systemClaims("keelgate-agents"), nil, http.StatusOK, true},
+		{"keelgate-agents may not write", "github-example-org", `{"tenant_id":"example","permissions":{"contents":"write"}}`, systemClaims("keelgate-agents"), nil, http.StatusForbidden, false},
+		{"keelgate-agents may not take the ceiling", "github-example-org", `{"tenant_id":"example"}`, systemClaims("keelgate-agents"), nil, http.StatusForbidden, false},
 		{"no tenant", "github-example-org", `{}`, systemClaims("tool-gateway"), nil, http.StatusBadRequest, false},
 		{"a standalone connection", "standalone", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), nil, http.StatusForbidden, false},
 		{"the upstream refuses the permissions", "github-example-org", `{"tenant_id":"example"}`, systemClaims("tool-gateway"), credentials.ErrCredentialScopeRejected, http.StatusConflict, true},
@@ -138,7 +141,7 @@ func TestMintEndpoint(t *testing.T) {
 }
 
 // The controller's own middleware admits the platform tokens of the tool
-// gateway and keelgate-triggers, and refuses every other caller before the handler runs.
+// gateway, keelgate-triggers and keelgate-agents, and refuses every other caller before the handler runs.
 func TestMintController_MiddlewareAdmitsOnlyMintCallers(t *testing.T) {
 	signer := tokentest.NewSigner(t)
 	system := func(component string) string {
@@ -150,8 +153,10 @@ func TestMintController_MiddlewareAdmitsOnlyMintCallers(t *testing.T) {
 	}{
 		"the tool gateway":         {system("tool-gateway"), http.StatusOK},
 		"keelgate-triggers":        {system("keelgate-triggers"), http.StatusOK},
-		"another system component": {system("keelgate-agents"), http.StatusForbidden},
-		"an agent":                 {signer.Agent(t, "agent-1", "example"), http.StatusForbidden},
+		"another system component": {system("keelgate-events"), http.StatusForbidden},
+		// keelgate-agents must name what it asks for, so a mint of the whole ceiling is refused below.
+		"keelgate-agents without permissions": {system("keelgate-agents"), http.StatusForbidden},
+		"an agent":                            {signer.Agent(t, "agent-1", "example"), http.StatusForbidden},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mints := 0
