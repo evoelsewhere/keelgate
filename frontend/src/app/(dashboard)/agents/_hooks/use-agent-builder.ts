@@ -386,7 +386,10 @@ export function useAgentBuilder(params: {
     draftIdRef.current = draftId;
   });
   const dirtyRef = useRef(false);
-  const savingRef = useRef(false);
+  // The write in flight, and whether the draft takes no more of them: submit sets it, since a write
+  // that lands after the draft is deleted fails.
+  const savingRef = useRef<Promise<void> | null>(null);
+  const closedRef = useRef(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deadlineTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadedRef = useRef(false);
@@ -466,16 +469,14 @@ export function useAgentBuilder(params: {
   }, [initialDraftId, draftId]);
 
   // ── Debounced draft persistence ────────────────────────────────────────────
-  const flush = useCallback(async () => {
-    if (savingRef.current) return;
-    savingRef.current = true;
+  const write = useCallback(async () => {
     if (deadlineTimer.current) {
       clearTimeout(deadlineTimer.current);
       deadlineTimer.current = null;
     }
     // Loop: changes that land while a write is in flight re-dirty the draft,
     // so keep writing until a pass completes with nothing new.
-    while (dirtyRef.current) {
+    while (dirtyRef.current && !closedRef.current) {
       dirtyRef.current = false;
       setSaveStatus('saving');
       const payload = toPayload(fieldsRef.current, stepRef.current);
@@ -492,35 +493,41 @@ export function useAgentBuilder(params: {
       }
       if (result.error) {
         dirtyRef.current = true;
-        savingRef.current = false;
         setSaveStatus('error');
         return;
       }
     }
-    savingRef.current = false;
-    setSaveStatus('saved');
+    setSaveStatus(dirtyRef.current ? 'unsaved' : 'saved');
+  }, []);
+
+  const flush = useCallback(() => {
+    if (savingRef.current || closedRef.current || !dirtyRef.current) return;
+    savingRef.current = write().finally(() => {
+      savingRef.current = null;
+    });
+  }, [write]);
+
+  const disarm = useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    if (deadlineTimer.current) clearTimeout(deadlineTimer.current);
+    deadlineTimer.current = null;
   }, []);
 
   const scheduleSave = useCallback(() => {
     dirtyRef.current = true;
     setSaveStatus('unsaved');
+    if (closedRef.current) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => void flush(), SAVE_DEBOUNCE_MS);
+    saveTimer.current = setTimeout(flush, SAVE_DEBOUNCE_MS);
     if (!deadlineTimer.current) {
       deadlineTimer.current = setTimeout(() => {
         deadlineTimer.current = null;
-        void flush();
+        flush();
       }, SAVE_DEADLINE_MS);
     }
   }, [flush]);
 
-  useEffect(
-    () => () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-      if (deadlineTimer.current) clearTimeout(deadlineTimer.current);
-    },
-    [],
-  );
+  useEffect(() => disarm, [disarm]);
 
   // A hard reload or tab close can land inside the debounce window and lose
   // the last change. pagehide fires in time for a keepalive request, which
@@ -528,7 +535,7 @@ export function useAgentBuilder(params: {
   // nothing would receive).
   useEffect(() => {
     const flushOnHide = () => {
-      if (!dirtyRef.current || !draftIdRef.current) return;
+      if (closedRef.current || !dirtyRef.current || !draftIdRef.current) return;
       void fetch(ApiRoute.agentTypes.draft(draftIdRef.current), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -631,6 +638,10 @@ export function useAgentBuilder(params: {
     if (submitting || createBlockers.length > 0) return;
     setSubmitting(true);
     setSubmitError(null);
+    closedRef.current = true;
+    disarm();
+    // A create in flight still names the draft to delete.
+    await savingRef.current;
     const payload = toPayload(fieldsRef.current, stepRef.current);
     delete payload._builder;
     // A draft can name a bundle deleted since; the section cannot show it, so it is dropped here.
@@ -643,6 +654,8 @@ export function useAgentBuilder(params: {
     if (error || !agentType) {
       setSubmitting(false);
       setSubmitError(error ?? 'The agent could not be created.');
+      closedRef.current = false;
+      if (dirtyRef.current) scheduleSave();
       return;
     }
     if (draftIdRef.current) {
@@ -652,11 +665,18 @@ export function useAgentBuilder(params: {
     }
     setCreated(agentType);
     setSubmitting(false);
-  }, [submitting, createBlockers, catalogues.status.bundles, catalogues.bundles]);
+  }, [
+    submitting,
+    createBlockers,
+    catalogues.status.bundles,
+    catalogues.bundles,
+    disarm,
+    scheduleSave,
+  ]);
 
   const saveNow = useCallback(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    void flush();
+    flush();
   }, [flush]);
 
   return {
