@@ -18,6 +18,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
@@ -124,7 +125,7 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 			cmd.Dir = req.WorkingDir
 		}
 	}
-	cmd.Env = append(commandEnv(os.Environ()), filterEnv(req.Env)...)
+	cmd.Env = append(softwarePath(commandEnv(os.Environ()), os.Getenv(software.PathVariable)), filterEnv(req.Env)...)
 
 	// gRPC forbids concurrent Send on one stream, so both pipes share a lock
 	out := &lockedSender{send: stream.Send}
@@ -215,6 +216,20 @@ func commandEnv(env []string) []string {
 		key, _, _ := strings.Cut(e, "=")
 		return slices.Contains(serverOnlyEnv, key)
 	})
+}
+
+// softwarePath puts the folders of the sandbox's tools before PATH (docs/adr/2026-12-23-environment-software-and-sizes.md,
+// D4). Only the container's own variable counts, never one a caller sends.
+func softwarePath(env []string, folders string) []string {
+	if folders == "" {
+		return env
+	}
+	i := slices.IndexFunc(env, func(e string) bool { return strings.HasPrefix(e, "PATH=") })
+	if i < 0 {
+		return append(env, "PATH="+folders)
+	}
+	env[i] = "PATH=" + folders + ":" + strings.TrimPrefix(env[i], "PATH=")
+	return env
 }
 
 // filterEnv drops entries from req.Env that would let a caller hijack the

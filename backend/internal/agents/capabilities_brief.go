@@ -1,8 +1,12 @@
 package agents
 
 import (
+	"cmp"
 	"path/filepath"
+	"slices"
 	"strings"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 )
@@ -70,6 +74,7 @@ func renderCapabilitiesBrief(access *EffectiveAccess, workspaceDir string, sandb
 		b.WriteString("Only provision when you actually need those capabilities — do not create a sandbox proactively.\n")
 	}
 	b.WriteString("A sandbox runs in one of your environments. mcp__runtime__list_environments lists them; pass one to provision_sandbox, or switch with mcp__runtime__replace_environment.\n")
+	writeSoftwareBrief(&b, access)
 	// The session-manager container's memory is shared by every run on it, so one run's heavy
 	// work can OOM-kill the others; the sandbox has its own container and limit.
 	b.WriteString("Your container's memory is shared with other runs, so heavy work there fails or disrupts them: do it in the sandbox.\n")
@@ -95,4 +100,52 @@ func renderCapabilitiesBrief(access *EffectiveAccess, workspaceDir string, sandb
 	}
 
 	return b.String()
+}
+
+// writeSoftwareBrief tells the agent that Docker does not exist here and, when an environment has software, what each
+// environment starts with and how to get a stopped service back. The sandbox's own answer gives the addresses.
+func writeSoftwareBrief(b *strings.Builder, access *EffectiveAccess) {
+	b.WriteString(software.DockerSentence)
+	lines := softwareLines(access)
+	if len(lines) == 0 {
+		b.WriteString("\n")
+		return
+	}
+	services := slices.ContainsFunc(access.Environments, func(e EnvironmentAccess) bool { return e.Services })
+	if services {
+		b.WriteString(" " + software.ComposeSentence)
+	}
+	b.WriteString("\nYour environments start with this software, so do not install it:\n")
+	for _, line := range lines {
+		b.WriteString("- " + line + "\n")
+	}
+	if services {
+		b.WriteString(software.RestartSentence + "\n")
+	}
+}
+
+// softwareLines is one line for each environment, the default one first. It is empty when none has software.
+func softwareLines(access *EffectiveAccess) []string {
+	if !slices.ContainsFunc(access.Environments, func(e EnvironmentAccess) bool { return e.Software != "" }) {
+		return nil
+	}
+	envs := slices.Clone(access.Environments)
+	slices.SortStableFunc(envs, func(a, b EnvironmentAccess) int {
+		switch {
+		case a.Default != b.Default && a.Default:
+			return -1
+		case a.Default != b.Default:
+			return 1
+		}
+		return strings.Compare(a.Slug, b.Slug)
+	})
+	lines := make([]string, len(envs))
+	for i, e := range envs {
+		line := "`" + e.Slug + "`"
+		if e.Default {
+			line += " (default)"
+		}
+		lines[i] = line + ": " + cmp.Or(e.Software, "no extra software")
+	}
+	return lines
 }

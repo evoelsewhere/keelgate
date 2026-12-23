@@ -3,6 +3,7 @@
 A sandbox is an isolated container that an agent provisions for its run when a task needs compute or tooling beyond its runtime, such as building and testing code. Each sandbox is created from an environment definition. An environment definition is a composition of:
 - A sandbox image
 - Configured system resources
+- Optional software, such as a database or a language toolchain
 - Optional connectivity and egress
 
 > [!NOTE]
@@ -41,6 +42,17 @@ Platform teams can [register their own](../guides/create-an-environment.md#regis
 
 The container engine downloads an image the first time a sandbox uses it. The next sandboxes start without the download.
 
+## Software
+
+A sandbox has no root, so an agent cannot install or start a database in it, and Docker does not exist there. An environment names the software instead, from keelgate's catalogue:
+
+| Kind | Examples | How a sandbox gets it |
+| --- | --- | --- |
+| Tool | `psql`, language toolchains | A folder mounted read-only under `/opt/keelgate/software`, with its commands on the `PATH` |
+| Service | PostgreSQL, Redis, Kafka, a test sign-in provider | A container beside the sandbox that answers on `localhost` |
+
+The agent is told what there is in its instructions, in `list_environments`, in the answer of `provision_sandbox` and in `$WORKSPACE/.keelgate/software.md`. A service starts empty in each sandbox. When one stops, `provision_sandbox` starts it again and says why it stopped.
+
 ## Egress
 
 A sandbox does not hold any credentials. All of its egress is forced through the `egress-gateway`, which evaluates the request against the agent's identity and policy, then injects a just-in-time credential for the destination. See [connectivity](../architecture/connectivity.md) for the outbound path.
@@ -49,3 +61,4 @@ A sandbox does not hold any credentials. All of its egress is forced through the
 
 - [Sandbox environments](../adr/2026-10-03-sandbox-environments.md)
 - [Bundled sandbox images](../adr/2026-10-07-bundled-sandbox-images.md)
+- [Environment software and sizes](../adr/2026-12-23-environment-software-and-sizes.md)

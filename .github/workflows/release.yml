@@ -111,6 +111,7 @@ jobs:
       image_tag: ${{ github.ref_name }}
       platforms: linux/amd64,linux/arm64
       push: true
+      software: true
     secrets: inherit
 
   publish:

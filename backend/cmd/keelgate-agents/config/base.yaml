@@ -88,6 +88,9 @@ agents:
     go: ghcr.io/evoelsewhere/keelgate-sandbox-go:latest
     python: ghcr.io/evoelsewhere/keelgate-sandbox-python:latest
     node: ghcr.io/evoelsewhere/keelgate-sandbox-node:latest
+  # The images of the software tools are <prefix>software-<name>-<version>:<tag>.
+  softwareImagePrefix: ghcr.io/evoelsewhere/keelgate-
+  softwareImageTag: latest
   # Default and maximum environment sizes. CPU is a quantity, memory and disk are quantities such as 4Gi. A dimension
   # of maxSize left out is automatic: what the engine can run.
   environments:

@@ -1,0 +1,2 @@
+# The tool images build from these in a Linux container, so a checkout on Windows keeps their line endings.
+software/** text eol=lf
