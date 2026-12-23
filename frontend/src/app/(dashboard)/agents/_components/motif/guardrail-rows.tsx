@@ -14,6 +14,8 @@ import {
   Toggle,
 } from '@keelgate/hades';
 import {
+  DEFAULT_IDLE_TIMEOUT_SECS,
+  idleTimeoutError,
   LOOP_GUARDRAIL_DEFAULTS,
   loopGuardrailErrors,
   type LoopGuardrailValues,
@@ -26,6 +28,8 @@ export interface GuardrailValues extends LoopGuardrailValues {
   runBudgetOn: boolean;
   runBudgetUsd: string;
   capacity: string;
+  idleTimeoutOn: boolean;
+  idleTimeoutSecs: string;
 }
 
 /** One limit: its switch, what it is, and its values; on a phone the values go under the text. */
@@ -164,6 +168,37 @@ export function GuardrailsFields({
               </Stack>
               <Text as="span" size="caption" color="subtle">
                 runs
+              </Text>
+            </Stack>
+          </GuardrailRow>
+          <Separator />
+
+          <GuardrailRow
+            on={values.idleTimeoutOn}
+            onToggle={(on) => {
+              onChange('idleTimeoutOn', on);
+              if (!on) onChange('idleTimeoutSecs', String(DEFAULT_IDLE_TIMEOUT_SECS));
+            }}
+            title="Idle timeout"
+            desc="How long an idle run stays open. A run a trigger starts takes the trigger's timeout."
+            error={values.idleTimeoutOn ? idleTimeoutError(values.idleTimeoutSecs) : undefined}
+          >
+            <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
+              <Stack maxWidth="form-field-sm">
+                <Input
+                  mono
+                  compact
+                  inputMode="numeric"
+                  hasError={
+                    values.idleTimeoutOn && Boolean(idleTimeoutError(values.idleTimeoutSecs))
+                  }
+                  value={values.idleTimeoutSecs}
+                  onChange={(e) => onChange('idleTimeoutSecs', e.target.value)}
+                  aria-label="Idle timeout in seconds"
+                />
+              </Stack>
+              <Text as="span" size="caption" color="subtle">
+                seconds
               </Text>
             </Stack>
           </GuardrailRow>

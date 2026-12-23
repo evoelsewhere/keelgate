@@ -39,7 +39,9 @@ import {
 } from '../_services/agent-detail-api';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
 import {
+  DEFAULT_IDLE_TIMEOUT_SECS,
   DEFAULT_MAX_CONCURRENT_RUNS,
+  idleTimeoutError,
   loopGuardrailErrors,
   loopGuardrailsPayload,
   loopGuardrailValues,
@@ -92,6 +94,8 @@ interface ConfigurationBaseline {
   environments: AgentEnvironment[];
   bundles: string[];
   maxConcurrentRuns: string;
+  /** Null is the platform default. */
+  idleTimeoutSecs: string | null;
   loopGuardrails: LoopGuardrailValues;
   budgetLimitUSD: string;
   budgetCadence: string;
@@ -114,6 +118,7 @@ function baselineFrom(agent: AgentTypeRow | null): ConfigurationBaseline {
     environments: agent?.environments ?? [],
     bundles: agent?.bundles ?? [],
     maxConcurrentRuns: String(agent?.maxConcurrentRuns ?? DEFAULT_MAX_CONCURRENT_RUNS),
+    idleTimeoutSecs: agent?.idleTimeoutSecs ? String(agent.idleTimeoutSecs) : null,
     loopGuardrails: loopGuardrailValues(agent?.guardrails),
     budgetLimitUSD: agent?.budget?.limit_usd ? String(agent.budget.limit_usd) : '',
     budgetCadence: agent?.budget?.reset_cadence ?? 'monthly',
@@ -144,6 +149,12 @@ export function useAgentConfiguration() {
   const [environments, setEnvironments] = useState<AgentEnvironment[]>(initial.environments);
   const [bundles, setBundles] = useState<string[]>(initial.bundles);
   const [maxConcurrentRuns, setMaxConcurrentRuns] = useState(initial.maxConcurrentRuns);
+  // The switch is its own state, so that an emptied input stays on and is refused.
+  const [idleTimeoutOn, setIdleTimeoutOn] = useState(initial.idleTimeoutSecs !== null);
+  const [idleTimeoutInput, setIdleTimeoutInput] = useState(
+    initial.idleTimeoutSecs ?? String(DEFAULT_IDLE_TIMEOUT_SECS),
+  );
+  const idleTimeoutSecs = idleTimeoutOn ? idleTimeoutInput : null;
   const [loopGuardrails, setLoopGuardrails] = useState<LoopGuardrailValues>(initial.loopGuardrails);
   const setLoopGuardrail = useCallback(
     <K extends keyof LoopGuardrailValues>(key: K, value: LoopGuardrailValues[K]) =>
@@ -241,6 +252,7 @@ export function useAgentConfiguration() {
       'the environments',
     sortedJson(bundles) !== sortedJson(savedBaseline.bundles) && 'the skills',
     maxConcurrentRuns !== savedBaseline.maxConcurrentRuns && 'the capacity',
+    idleTimeoutSecs !== savedBaseline.idleTimeoutSecs && 'the idle timeout',
     JSON.stringify(loopGuardrails) !== JSON.stringify(savedBaseline.loopGuardrails) &&
       'the loop limits',
     (budgetLimitUSD !== savedBaseline.budgetLimitUSD ||
@@ -274,6 +286,13 @@ export function useAgentConfiguration() {
       setSaveErrorSection('guardrails');
       return false;
     }
+    const idleError = idleTimeoutOn ? idleTimeoutError(idleTimeoutInput) : undefined;
+    if (idleError) {
+      setSaveSuccess(false);
+      setSaveError(idleError);
+      setSaveErrorSection('guardrails');
+      return false;
+    }
     const loopErrors = loopGuardrailErrors(loopGuardrails);
     if (Object.keys(loopErrors).length > 0) {
       setSaveSuccess(false);
@@ -302,6 +321,10 @@ export function useAgentConfiguration() {
       framework,
       system_prompt: trimmedSystemPrompt,
       max_concurrent_runs: maxRuns,
+      // Sent only when changed: zero returns to the platform default.
+      ...(idleTimeoutSecs !== savedBaseline.idleTimeoutSecs
+        ? { idle_timeout_secs: Number(idleTimeoutSecs) }
+        : {}),
       guardrails: loopGuardrailsPayload(loopGuardrails),
       model_id: modelId,
       reasoning_effort: reasoningEffort,
@@ -361,6 +384,7 @@ export function useAgentConfiguration() {
       environments,
       bundles,
       maxConcurrentRuns,
+      idleTimeoutSecs,
       loopGuardrails,
       budgetLimitUSD,
       budgetCadence,
@@ -386,6 +410,9 @@ export function useAgentConfiguration() {
     environments,
     bundles,
     maxConcurrentRuns,
+    idleTimeoutOn,
+    idleTimeoutInput,
+    idleTimeoutSecs,
     loopGuardrails,
     budgetLimitUSD,
     budgetCadence,
@@ -409,6 +436,8 @@ export function useAgentConfiguration() {
     setEnvironments(savedBaseline.environments);
     setBundles(savedBaseline.bundles);
     setMaxConcurrentRuns(savedBaseline.maxConcurrentRuns);
+    setIdleTimeoutOn(savedBaseline.idleTimeoutSecs !== null);
+    setIdleTimeoutInput(savedBaseline.idleTimeoutSecs ?? String(DEFAULT_IDLE_TIMEOUT_SECS));
     setLoopGuardrails(savedBaseline.loopGuardrails);
     setBudgetLimitUSD(savedBaseline.budgetLimitUSD);
     setBudgetCadence(savedBaseline.budgetCadence);
@@ -467,6 +496,10 @@ export function useAgentConfiguration() {
     setBundles,
     maxConcurrentRuns,
     setMaxConcurrentRuns,
+    idleTimeoutOn,
+    setIdleTimeoutOn,
+    idleTimeoutInput,
+    setIdleTimeoutInput,
     loopGuardrails,
     setLoopGuardrail,
     budgetLimitUSD,

@@ -11,6 +11,8 @@ const VALUES: GuardrailValues = {
   runBudgetOn: false,
   runBudgetUsd: '5.00',
   capacity: '10',
+  idleTimeoutOn: false,
+  idleTimeoutSecs: '1200',
   ...loopGuardrailValues(undefined),
 };
 
@@ -75,5 +77,23 @@ describe('GuardrailsFields rows', () => {
   it('says once what a limit that is off does', () => {
     render(<GuardrailsFields values={VALUES} onChange={vi.fn()} />);
     expect(screen.getAllByText(/platform default/)).toHaveLength(1);
+  });
+});
+
+describe('GuardrailsFields idle timeout', () => {
+  it('is off until switched on, and flags a value the API refuses', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<GuardrailsFields values={VALUES} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Idle timeout' }));
+    expect(onChange).toHaveBeenCalledWith('idleTimeoutOn', true);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    rerender(
+      <GuardrailsFields
+        values={{ ...VALUES, idleTimeoutOn: true, idleTimeoutSecs: '86401' }}
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('from 1 to 86400 seconds');
   });
 });

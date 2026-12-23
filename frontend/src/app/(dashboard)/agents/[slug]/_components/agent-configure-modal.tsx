@@ -205,6 +205,8 @@ function ConfigureBody({
     runBudgetOn: cfg.budgetPerRunUSD !== '',
     runBudgetUsd: cfg.budgetPerRunUSD || '5.00',
     capacity: cfg.maxConcurrentRuns,
+    idleTimeoutOn: cfg.idleTimeoutOn,
+    idleTimeoutSecs: cfg.idleTimeoutInput,
     ...cfg.loopGuardrails,
   };
 
@@ -230,6 +232,12 @@ function ConfigureBody({
         break;
       case 'capacity':
         cfg.setMaxConcurrentRuns(String(value));
+        break;
+      case 'idleTimeoutOn':
+        cfg.setIdleTimeoutOn(Boolean(value));
+        break;
+      case 'idleTimeoutSecs':
+        cfg.setIdleTimeoutInput(String(value));
         break;
       case 'repeatedCallOn':
       case 'waitRearmOn':

@@ -154,6 +154,10 @@ export function ReadOnlyConfig({
         { label: 'Run budget', value: runBudgetWords(cfg.budgetPerRunUSD) },
         { label: 'Capacity', value: `${cfg.maxConcurrentRuns} runs at once` },
         {
+          label: 'Idle timeout',
+          value: cfg.idleTimeoutOn ? `${cfg.idleTimeoutInput} seconds` : 'Platform default',
+        },
+        {
           label: 'Repeated calls',
           value: loopWords(
             limits.repeatedCallOn,
