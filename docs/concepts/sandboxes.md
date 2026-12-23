@@ -62,6 +62,8 @@ An environment can name a script that prepares the home folder, for example a ch
 - The script has 10 minutes, and its home folder can be at most the environment's disk size, and at most 10 GiB.
 - One run at a time runs the script of a copy. Others wait and start from the result. When the script failed, they start without it.
 - A script that fails does not stop the run. The agent gets a new sandbox without its result, and the end of its output. The run records a `sandbox_setup` event.
+- `provision_sandbox` waits for the script. When that takes longer than one call may, the agent is told that the sandbox is still being prepared and calls again.
+- What a script kept is removed with its environment or its agent.
 
 Services start empty in each sandbox, so what a script writes into a database is not kept.
 

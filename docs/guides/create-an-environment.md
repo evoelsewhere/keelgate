@@ -161,7 +161,7 @@ The container engine enforces it only when its data directory is on XFS or ext4 
 
 The setup script runs once, before the first command of the agent, with the software and access of the environment. It has 10 minutes. The home folder is kept for the agent, so the next run starts from it. A script that fails does not stop the run.
 
-**View** on an environment shows **Setup results**: for each agent, whether the script worked, how long it took, the size that is kept and until when it is used. The end of the output of a failed script is shown on demand. The output of an agent that acts for a person is not shown here. **Clear results** deletes what is kept, so the script runs again on the next run. The run page says on its timeline what each sandbox got.
+**View** on an environment shows **Setup results**: for each agent, whether the script worked, how long it took, the size that is kept and until when it is used. The end of the output of a failed script is shown on demand. The output of an agent that acts for a person is not shown here, nor that of an agent whose runs you may not see. **Clear results** deletes what is kept, so the script runs again on the next run. The run page says on its timeline what each sandbox got.
 
 Variables are plain settings, such as a log level. Anyone who can read the environment sees them, so do not put secrets there. Add a key or a password as a [connection](register-connection.md). A variable that the platform or the software sets is refused.
 
@@ -193,7 +193,7 @@ A branch and a folder are optional. keelgate reads the root folder and that fold
 
 Environments name the service as `custom/<name>`. It runs beside each sandbox like a catalogue service:
 
-- It must listen on `127.0.0.1` only. When it also answers on the sandbox's own network address, keelgate refuses it, because other containers could reach it. The sandbox still starts, and the agent is told why the service is missing. Most servers have a setting for this, such as `--bind-address=127.0.0.1`.
+- It must listen on `127.0.0.1` only. When it also listens on another address, on any port, keelgate refuses it, because other containers could reach it. The sandbox still starts, and the agent is told why the service is missing. Most servers have a setting for this, such as `--bind-address=127.0.0.1`.
 - It is ready when its port answers on `localhost` within its start time.
 - It never runs as root. Its file system is read-only except for the writable folders and temporary folders you name.
 - A variable is not a secret. `{{password}}` in a value is replaced by a password made up for each sandbox.

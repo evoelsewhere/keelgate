@@ -168,6 +168,16 @@ Made while building D8 and D9.
 *   **Reading `memory.peak`.** The engine's API reports no peak on cgroup v2 and the socket proxy refuses exec. A throwaway container with the host's cgroup namespace, no network, no capability and a read-only root reads the files of every running sandbox and service. Starting a container takes a second or more, so no removal waits for one: it runs every 30 seconds, and a removal records what was read last. The kernel's figures are cumulative, so only the last half minute of a sandbox can be missed, and a sandbox that lived less has no figures.
 *   **A larger size is suggested only after a run ran out of memory,** since the peak counts the file cache, which fills to the limit without harm.
 
+### 2026-12-24: after a review (D2, D8, D11)
+
+*   **Every socket of a service is checked, not only its ports (D2).** While the driver waits for a service, and at each later provision, a throwaway container in the sandbox's network namespace reads the kernel's socket tables. A socket of the service's user outside the loopback, on any port, over TCP, UDP or IPv6, refuses the service at once and names the port. A service that opens such a socket is reachable until it is removed, which takes under a second. When a service has the same user as the sandbox's commands, only its declared ports are checked once the agent works, since the agent may listen as it likes.
+*   **The log of a service is bounded to 10 MiB, and each of its volumes to the environment's disk size** where the engine can limit one.
+*   **A long preparation loses no sandbox (D8).** Downloads, services and a setup script can take longer than the session-manager's budget for a provision. It sends how long it waits, `keelgate-agents` answers before that with `sandbox_preparing`, and no attempt is counted. The agent is told to call again, and the next call waits for the same sandbox.
+*   **The key also holds the scopes an agent was granted beside its connectors.** What a deleted agent's script kept is removed with the agent.
+*   **The output of a failed script is shown only to those who may read the runs of the agent.** It is part of the run.
+*   **The copy of a home folder is watched while it grows,** and is made only when the host has memory for the sandbox.
+*   **An agent whose environments have no software is told nothing new,** the sentence about Docker included (D11).
+
 ---
 
 ## Consequences
