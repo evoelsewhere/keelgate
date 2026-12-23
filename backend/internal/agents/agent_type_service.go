@@ -86,6 +86,8 @@ type AgentTypeService struct {
 	bundles bundleSlugSource
 	// bundleAgents serves the bundle filter of the agent list; nil lists no agents.
 	bundleAgents agentsByBundle
+	// removeSetups removes what the setup scripts of a deleted agent kept; nil = skip.
+	removeSetups func(ctx context.Context, tenantID, agentTypeID string) error
 	// started is when this process began to create agents. An agent in provisioning from before has no creation running.
 	started time.Time
 }
@@ -94,6 +96,11 @@ type AgentTypeService struct {
 // of runs cancelled by agent-type deletion
 // (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 3).
 func (s *AgentTypeService) SetDelegationBroker(b *DelegationBroker) { s.delegation = b }
+
+// SetSetupRemover installs what removes the kept setup results of a deleted agent.
+func (s *AgentTypeService) SetSetupRemover(remove func(ctx context.Context, tenantID, agentTypeID string) error) {
+	s.removeSetups = remove
+}
 
 // NewAgentTypeService creates an AgentTypeService with the given dependencies.
 func NewAgentTypeService(
@@ -1097,6 +1104,12 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 	if err = s.repo.SoftDeleteAgentType(ctx, id); err != nil {
 		observability.RecordFailure(span, err, errSpanSoftDeleteAgentType)
 		return fmt.Errorf("soft delete agent type: %w", err)
+	}
+	if s.removeSetups != nil {
+		if err = s.removeSetups(ctx, at.TenantID, id); err != nil {
+			s.logger.Warn(ctx, "removing the setup results of a deleted agent failed",
+				logging.Field{Key: "agent_type_id", Value: id}, logging.Field{Key: "error", Value: err.Error()})
+		}
 	}
 	if s.hook != nil {
 		s.hook()

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -93,6 +95,9 @@ type setupStore interface {
 	FinishSetup(ctx context.Context, r SetupResult) (bool, error)
 	TouchSetup(ctx context.Context, tenantID, key string, at time.Time) error
 	DeleteSetup(ctx context.Context, tenantID, key string) error
+	// DeleteAgentSetups forgets the outcomes of an agent and returns their keys.
+	DeleteAgentSetups(ctx context.Context, tenantID, agentTypeID string) ([]string, error)
+	// UnusedSetups are the outcomes not used since before, and those whose agent or environment is gone.
 	UnusedSetups(ctx context.Context, before time.Time) ([]SetupResult, error)
 	AllSetupKeys(ctx context.Context) ([]string, error)
 	RunSetup(ctx context.Context, runID string) (runSetup, error)
@@ -182,7 +187,7 @@ func (s *slots) acquire(ctx context.Context, key string) (release func(), waited
 
 // setupKey names the results that may stand in for each other: the same agent, with the same access, running the same
 // script in the same software. A delegated agent's script reaches what its starter reaches, so its key holds the
-// starter too.
+// starter too. The model of the agent is no part of its access.
 func setupKey(run Run, at AgentType, spec SandboxSpec) string {
 	type version struct{ Name, Version string }
 	var chosen []version
@@ -193,10 +198,12 @@ func setupKey(run Run, at AgentType, spec SandboxSpec) string {
 	if at.IsDelegated() {
 		delegator = run.CreatedBy
 	}
+	grants := slices.Sorted(maps.Keys(stringSet(at.GrantScopes)))
+	grants = slices.DeleteFunc(grants, func(s string) bool { return strings.HasPrefix(s, "inference:") })
 	// Marshaling these types cannot fail.
 	data, _ := json.Marshal([]any{
 		run.TenantID, at.ID, spec.EnvironmentID, spec.SetupScript, spec.Image, chosen, spec.Variables,
-		spec.Access, at.Connectors, at.Connectivity, at.MCPTools, delegator,
+		spec.Access, at.Connectors, at.Connectivity, at.MCPTools, delegator, grants,
 	})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:16])
@@ -550,7 +557,25 @@ func (s *RunService) setupDone(ctx context.Context, runID string, sandbox Sandbo
 	return record.ContainerID == sandbox.ID && !record.Running, nil
 }
 
-// sweepSetups removes the results nobody used for 14 days, the volumes without a result, and old records.
+// RemoveAgentSetups removes what the setup scripts of a deleted agent kept. A script that still runs finds its record
+// gone and keeps nothing. The sweep removes what stays behind here.
+func (s *RunService) RemoveAgentSetups(ctx context.Context, tenantID, agentTypeID string) error {
+	if s.setups == nil {
+		return nil
+	}
+	keys, err := s.setups.store.DeleteAgentSetups(ctx, tenantID, agentTypeID)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, key := range keys {
+		errs = append(errs, s.setups.runtime.RemoveSetup(ctx, key))
+	}
+	return errors.Join(errs...)
+}
+
+// sweepSetups removes the results nobody used for 14 days or nobody can use any more, the volumes without a result, and
+// old records.
 func (s *RunService) sweepSetups(ctx context.Context) {
 	p := s.setups
 	if p == nil {

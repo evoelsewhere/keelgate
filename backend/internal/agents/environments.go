@@ -289,6 +289,7 @@ type EnvironmentService struct {
 	usage        usageReader
 	setupRecords environmentSetupStore
 	setupVolumes setupRemover
+	setupRuns    setupOutputReader
 	// resolver checks connector actions against their adapters; nil skips it.
 	resolver *ScopeResolver
 }

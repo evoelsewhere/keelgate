@@ -130,6 +130,19 @@ func (m *memorySetups) DeleteSetup(_ context.Context, _, key string) error {
 	return nil
 }
 
+func (m *memorySetups) DeleteAgentSetups(_ context.Context, _, agentTypeID string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var keys []string
+	for k, r := range m.results {
+		if r.AgentTypeID == agentTypeID {
+			keys = append(keys, k)
+			delete(m.results, k)
+		}
+	}
+	return keys, nil
+}
+
 func (m *memorySetups) UnusedSetups(_ context.Context, before time.Time) ([]SetupResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -405,6 +418,7 @@ func TestSetupKeySeparatesWhatMayNotShare(t *testing.T) {
 		"script": func(_ *AgentType, s *SandboxSpec) { s.SetupScript = "make all" },
 		"image":  func(_ *AgentType, s *SandboxSpec) { s.Image = "img@sha256:2" },
 		"access": func(_ *AgentType, s *SandboxSpec) { s.Access.Hosts = []string{"example.com"} },
+		"grant":  func(a *AgentType, _ *SandboxSpec) { a.GrantScopes = []string{"connection:github:contents:read"} },
 	} {
 		a, s := at, spec
 		change(&a, &s)
@@ -482,6 +496,13 @@ func TestSuggestSize(t *testing.T) {
 	}
 }
 
+// readableAgents are the agents whose runs the caller may read.
+type readableAgents map[string]bool
+
+func (r readableAgents) ReadableRunAgents(context.Context, string) (map[string]bool, error) {
+	return r, nil
+}
+
 type oneEnvironmentSetups struct {
 	results []SetupResult
 	cleared bool
@@ -505,7 +526,7 @@ func TestSetupResultsAreShownAndCleared(t *testing.T) {
 		{Key: "k3", AgentTypeID: "at-3", Status: SetupFailed, Output: "private", Delegated: true, RanAt: ran},
 	}}
 	box := &setupSandboxes{volumes: map[string]bool{"k1": true}}
-	svc.SetSetups(store, box)
+	svc.SetSetups(store, box, readableAgents{"at-1": true, "at-2": true, "at-3": true})
 	ctx := withTenantCtx(context.Background(), "t-1")
 	views, err := svc.SetupResults(ctx, "env-1")
 	if err != nil || len(views) != 3 {
@@ -516,6 +537,11 @@ func TestSetupResultsAreShownAndCleared(t *testing.T) {
 	}
 	if _, err = svc.SetupResults(withTenantCtx(context.Background(), "other"), "env-1"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("another tenant: %v", err)
+	}
+	// Who may see environments may not see every agent's runs, and what a script wrote is part of its run.
+	svc.SetSetups(store, box, readableAgents{"at-1": true})
+	if views, err = svc.SetupResults(ctx, "env-1"); err != nil || views[1].Output != "" || !views[1].OutputHidden {
+		t.Errorf("output of an agent the caller may not read: %+v, %v", views, err)
 	}
 	if err = svc.ClearSetupResults(ctx, "env-1"); err != nil || !store.cleared || len(box.volumes) != 0 {
 		t.Errorf("clear: %v, volumes = %v", err, box.volumes)

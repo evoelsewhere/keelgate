@@ -80,6 +80,77 @@ func TestPostgres_EnvironmentSetups(t *testing.T) {
 	}
 }
 
+// What a script kept has no use without its agent and its environment, however recently it was used.
+func TestPostgres_SetupsOfWhatIsGone(t *testing.T) {
+	r, tenant := testEnvironmentRepo(t)
+	ctx := context.Background()
+	env := testEnvironment(t, r, tenant, "setup-gone")
+	at := testAgentType(tenant)
+	if err := r.CreateAgentType(ctx, at); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	start := func(agent, environment string) string {
+		key := uuid.NewString()
+		if err := r.StartSetup(ctx, SetupResult{
+			TenantID: tenant, Key: key, EnvironmentID: environment, AgentTypeID: agent, RunID: "run", Status: SetupReady, RanAt: now, UsedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.DeleteSetup(ctx, tenant, key) })
+		return key
+	}
+	unused := func() []string {
+		all, err := r.UnusedSetups(ctx, now.Add(-setupKeepUnused))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var keys []string
+		for _, s := range all {
+			if s.TenantID == tenant {
+				keys = append(keys, s.Key)
+			}
+		}
+		slices.Sort(keys)
+		return keys
+	}
+	kept, noAgent, noEnvironment := start(at.ID, env.ID), start(uuid.NewString(), env.ID), start(at.ID, uuid.NewString())
+	want := []string{noAgent, noEnvironment}
+	slices.Sort(want)
+	if got := unused(); !slices.Equal(got, want) {
+		t.Errorf("unused = %v, want %v", got, want)
+	}
+	if err := r.SoftDeleteAgentType(ctx, at.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(unused(), kept) {
+		t.Error("the setup of a deleted agent counts as used")
+	}
+	keys, err := r.DeleteAgentSetups(ctx, tenant, at.ID)
+	want = []string{kept, noEnvironment}
+	slices.Sort(keys)
+	slices.Sort(want)
+	if err != nil || !slices.Equal(keys, want) {
+		t.Errorf("deleted = %v, %v, want %v", keys, err, want)
+	}
+
+	// Nothing kept, nothing cleared: a deleted environment that never had a script says nothing of one.
+	events := func() (n int) {
+		if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM event_outbox WHERE tenant_id = $1 AND type LIKE '%setup_cleared%'`, tenant).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, want := range []int{1, 1} {
+		if _, err = r.ClearEnvironmentSetups(ctx, env); err != nil {
+			t.Fatal(err)
+		}
+		if got := events(); got != want {
+			t.Errorf("events = %d, want %d", got, want)
+		}
+	}
+}
+
 func TestPostgres_SandboxUsage(t *testing.T) {
 	r, tenant := testEnvironmentRepo(t)
 	ctx := context.Background()

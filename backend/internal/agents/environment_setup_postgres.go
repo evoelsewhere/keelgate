@@ -87,9 +87,21 @@ func (r *PostgresRepository) DeleteSetup(ctx context.Context, tenantID, key stri
 	return nil
 }
 
-// UnusedSetups are the outcomes of every tenant not used since before.
+// DeleteAgentSetups forgets every outcome of an agent and returns their keys.
+func (r *PostgresRepository) DeleteAgentSetups(ctx context.Context, tenantID, agentTypeID string) ([]string, error) {
+	rows, err := r.pool.Query(ctx, `DELETE FROM environment_setups WHERE tenant_id = $1 AND agent_type_id = $2 RETURNING key`, tenantID, agentTypeID)
+	if err != nil {
+		return nil, fmt.Errorf("delete the setups of an agent: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// UnusedSetups are the outcomes of every tenant not used since before, and those whose agent or environment is gone.
 func (r *PostgresRepository) UnusedSetups(ctx context.Context, before time.Time) ([]SetupResult, error) {
-	return r.querySetups(ctx, `SELECT `+scriptColumns+` FROM environment_setups WHERE used_at < $1`, before)
+	return r.querySetups(ctx, `SELECT `+scriptColumns+` FROM environment_setups s
+		WHERE used_at < $1
+		   OR NOT EXISTS (SELECT 1 FROM agent_types a WHERE a.id::text = s.agent_type_id AND a.deleted_at IS NULL)
+		   OR NOT EXISTS (SELECT 1 FROM environments e WHERE e.id::text = s.environment_id AND e.tenant_id = s.tenant_id)`, before)
 }
 
 // AllSetupKeys are the keys of every tenant that have an outcome.
@@ -106,7 +118,7 @@ func (r *PostgresRepository) EnvironmentSetups(ctx context.Context, tenantID, en
 	return r.querySetups(ctx, `SELECT `+scriptColumns+` FROM environment_setups WHERE tenant_id = $1 AND environment_id = $2 ORDER BY ran_at DESC`, tenantID, environmentID)
 }
 
-// ClearEnvironmentSetups forgets every outcome of env, records the event and returns their keys.
+// ClearEnvironmentSetups forgets every outcome of env and returns their keys. It records the event when there were any.
 func (r *PostgresRepository) ClearEnvironmentSetups(ctx context.Context, env Environment) ([]string, error) {
 	var keys []string
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
@@ -116,6 +128,9 @@ func (r *PostgresRepository) ClearEnvironmentSetups(ctx context.Context, env Env
 		}
 		if keys, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 			return fmt.Errorf("clear setups: %w", err)
+		}
+		if len(keys) == 0 {
+			return nil
 		}
 		return events.Publish(ctx, r.pool, environmentEvent(events.EnvironmentSetupCleared, env, nil))
 	})

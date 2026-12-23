@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
@@ -23,9 +24,32 @@ type setupRemover interface {
 	RemoveSetup(ctx context.Context, key string) error
 }
 
-// SetSetups installs what the setup results are read from and cleared with.
-func (s *EnvironmentService) SetSetups(store environmentSetupStore, volumes setupRemover) {
-	s.setupRecords, s.setupVolumes = store, volumes
+// setupOutputReader says which agents' runs the caller may read. What a script wrote is part of its run.
+type setupOutputReader interface {
+	ReadableRunAgents(ctx context.Context, tenantID string) (map[string]bool, error)
+}
+
+// SetSetups installs what the setup results are read from and cleared with, and who may read what a script wrote. Without
+// runs nobody may.
+func (s *EnvironmentService) SetSetups(store environmentSetupStore, volumes setupRemover, runs setupOutputReader) {
+	s.setupRecords, s.setupVolumes, s.setupRuns = store, volumes, runs
+}
+
+// ReadableRunAgents are the agents of the tenant whose runs the caller may read, by ID.
+func (s *RunService) ReadableRunAgents(ctx context.Context, tenantID string) (map[string]bool, error) {
+	ats, err := s.atRepo.ListAgentTypesWithDeleted(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("list agent types: %w", err)
+	}
+	ids, err := s.authz.readableRunAgentTypes(ctx, ats)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
 }
 
 // SetupView is one result of an environment's setup script: one for each agent, and for each person of an agent that
@@ -41,8 +65,10 @@ type SetupView struct {
 	DurationSeconds int        `json:"duration_seconds"`
 	ExitCode        int        `json:"exit_code"`
 	SizeBytes       int64      `json:"size_bytes"`
-	// Output is the end of what a script that did not end well wrote. It is left out for an agent that acts for people.
-	Output string `json:"output,omitempty"`
+	// Output is the end of what a script that did not end well wrote. It is left out for an agent that acts for people,
+	// and for one whose runs the caller may not read, which OutputHidden reports.
+	Output       string `json:"output,omitempty"`
+	OutputHidden bool   `json:"output_hidden,omitempty"`
 }
 
 // SetupResults lists what the setup script of an environment of the caller's tenant did.
@@ -59,6 +85,12 @@ func (s *EnvironmentService) SetupResults(ctx context.Context, id string) ([]Set
 	if err != nil {
 		return nil, fmt.Errorf("list setup results: %w", err)
 	}
+	readable := map[string]bool{}
+	if s.setupRuns != nil && slices.ContainsFunc(results, func(r SetupResult) bool { return r.Output != "" }) {
+		if readable, err = s.setupRuns.ReadableRunAgents(ctx, env.TenantID); err != nil {
+			return nil, err
+		}
+	}
 	for _, r := range results {
 		view := SetupView{
 			AgentTypeID: r.AgentTypeID, RunID: r.RunID, Status: r.Status, RanAt: r.RanAt, UsedAt: r.UsedAt,
@@ -68,9 +100,10 @@ func (s *EnvironmentService) SetupResults(ctx context.Context, id string) ([]Set
 			expires := r.RanAt.Add(setupUseFor)
 			view.ExpiresAt = &expires
 		}
-		if !r.Delegated {
+		if !r.Delegated && readable[r.AgentTypeID] {
 			view.Output = r.Output
 		}
+		view.OutputHidden = r.Output != "" && view.Output == ""
 		out = append(out, view)
 	}
 	return out, nil
