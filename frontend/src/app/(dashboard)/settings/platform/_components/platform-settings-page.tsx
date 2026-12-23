@@ -1,0 +1,130 @@
+'use client';
+
+/** @tier 3 — settings-scoped. The settings that hold for the whole install. */
+
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, EmptyState, Skeleton, Stack } from '@keelgate/hades';
+import { PageHeader } from '@keelgate/components/page-header';
+import { loadErrorMessage } from '@keelgate/lib/load-error';
+import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
+import type { PlatformSetting, PlatformSettingsView, SettingKey } from '../_types';
+import { fetchPlatformSettings, type Failure } from '../_services/settings-api';
+import { ProductNameCard } from './product-name-setting';
+import { RetentionCard } from './retention-setting';
+import { SizesCard } from './sizes-setting';
+import { ThemeCard } from './theme-setting';
+
+function find<K extends SettingKey>(view: PlatformSettingsView, key: K) {
+  return view.settings.find((s): s is Extract<PlatformSetting, { key: K }> => s.key === key);
+}
+
+function Loading() {
+  return (
+    <Stack gap="comfortable" role="status" aria-label="Loading settings" aria-busy="true">
+      {Array.from({ length: 3 }, (_, i) => (
+        <Skeleton key={i} shape="block" width="full" size="lg" />
+      ))}
+    </Stack>
+  );
+}
+
+export function PlatformSettingsPage({
+  defaultThemeShown = false,
+}: {
+  defaultThemeShown?: boolean;
+}) {
+  const [view, setView] = useState<PlatformSettingsView | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const mayWrite = useHasScope('platform:settings:write');
+  const locked = useTenantLocked();
+  const editable = mayWrite && !locked;
+
+  const [attempt, setAttempt] = useState(0);
+
+  // A read after a change keeps the cards and what they say while it runs.
+  useEffect(() => {
+    let current = true;
+    void fetchPlatformSettings().then((res) => {
+      if (!current) return;
+      if (res.ok) setView(res.data);
+      setFailure(res.ok ? null : res);
+    });
+    return () => {
+      current = false;
+    };
+  }, [attempt]);
+
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+
+  let body;
+  if (failure?.code === 'not_platform_tenant') {
+    body = (
+      <EmptyState
+        icon="settings"
+        title="Another organization manages the platform"
+        description="These settings hold for every organization, so only the one that manages the platform can see and change them. With several organizations, set spec.managesPlatform: true in the KeelgateTenant file of one and apply it."
+      />
+    );
+  } else if (!view) {
+    body = failure ? (
+      <Stack gap="cozy" align="start">
+        <Alert variant="error">
+          {loadErrorMessage(failure.status, 'platform settings', failure.message)}
+        </Alert>
+        <Button variant="secondary" size="sm" onClick={reload}>
+          Try again
+        </Button>
+      </Stack>
+    ) : (
+      <Loading />
+    );
+  } else {
+    const name = find(view, 'product_name');
+    const theme = find(view, 'theme');
+    const retention = find(view, 'event_retention_days');
+    const sizes = find(view, 'environment_sizes');
+    body = (
+      <Stack gap="comfortable">
+        {failure && (
+          <Alert variant="error">
+            {loadErrorMessage(failure.status, 'platform settings', failure.message)}
+          </Alert>
+        )}
+        {mayWrite && locked && (
+          <Alert variant="info">This organization takes its changes from files.</Alert>
+        )}
+        {name && (
+          <ProductNameCard
+            setting={name}
+            editable={editable}
+            themeFile={view.theme_file}
+            onChanged={reload}
+          />
+        )}
+        {theme && (
+          <ThemeCard
+            setting={theme}
+            editable={editable}
+            themeFile={view.theme_file}
+            savedFaults={view.theme_errors}
+            release={view.release}
+            defaultThemeShown={defaultThemeShown}
+            onChanged={reload}
+          />
+        )}
+        {retention && <RetentionCard setting={retention} editable={editable} onChanged={reload} />}
+        {sizes && <SizesCard setting={sizes} editable={editable} onChanged={reload} />}
+      </Stack>
+    );
+  }
+
+  return (
+    <Stack gap="relaxed">
+      <PageHeader
+        title="Platform settings"
+        description="What holds for the whole install. A change needs no restart."
+      />
+      {body}
+    </Stack>
+  );
+}

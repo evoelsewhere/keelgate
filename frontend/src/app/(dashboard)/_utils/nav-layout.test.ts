@@ -158,7 +158,7 @@ describe('NAV_GROUPS', () => {
   });
 
   it('keeps the top level short enough to fit a laptop screen', () => {
-    expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(12);
+    expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(13);
   });
 
   it('lists every Model Gateway page, parent and child, for the section index', () => {

@@ -1,0 +1,98 @@
+/** Integration tests for the platform settings BFF. MSW stands in for identity. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { http, HttpResponse } from 'msw';
+import { NextRequest } from 'next/server';
+import { server } from '@keelgate/test-utils';
+
+vi.mock('@keelgate/server/config', () => ({
+  config: { keelgateApiUrl: 'http://test-identity' },
+}));
+vi.mock('@keelgate/server/session', () => ({
+  getSession: vi.fn().mockResolvedValue({ accessToken: 'token' }),
+  isSessionValid: vi.fn().mockReturnValue(true),
+}));
+
+import { GET } from './route';
+import { DELETE, PUT } from './[key]/route';
+
+const SETTINGS = 'http://test-identity/identity/platform-settings';
+const request = (method: string, body?: unknown) =>
+  new NextRequest('http://localhost/api/platform-settings', {
+    method,
+    ...(body !== undefined && { body: JSON.stringify(body) }),
+  });
+const key = (name: string) => ({ params: Promise.resolve({ key: name }) });
+
+let writes: unknown[];
+
+beforeEach(() => {
+  writes = [];
+  vi.stubEnv('KEELGATE_THEME_DIR', '/nowhere/theme');
+  vi.spyOn(console, 'info').mockImplementation(() => {});
+  server.use(
+    http.put(`${SETTINGS}/:key`, async ({ request: req }) => {
+      writes.push(await req.json());
+      return HttpResponse.json({ key: 'theme', version: 2 });
+    }),
+    http.delete(`${SETTINGS}/:key`, () => HttpResponse.json({ key: 'theme', version: 3 })),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe('platform settings BFF', () => {
+  it('does not send a theme with errors to identity', async () => {
+    const res = await PUT(request('PUT', { value: 'nope: 1', version: 0 }), key('theme'));
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { code: string; errors: { path: string }[] };
+    expect(body.code).toBe('invalid_theme');
+    expect(body.errors.map((e) => e.path)).toContain('nope');
+    expect(writes).toEqual([]);
+  });
+
+  it('saves a theme that passes, as it was written', async () => {
+    const value = 'keelgateVersion: "1.0.0" # ours\n';
+    const res = await PUT(request('PUT', { value, version: 1 }), key('theme'));
+    expect(res.status).toBe(200);
+    expect(writes).toEqual([{ value, version: 1 }]);
+  });
+
+  it('knows only the four settings', async () => {
+    const res = await DELETE(request('DELETE'), key('../tokens'));
+    expect(res.status).toBe(404);
+  });
+
+  it('passes on that another organization manages the platform', async () => {
+    server.use(
+      http.get(SETTINGS, () =>
+        HttpResponse.json({ code: 'not_platform_tenant', message: 'no' }, { status: 403 }),
+      ),
+    );
+    const res = await GET(request('GET'));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'not_platform_tenant' });
+  });
+
+  it('says why a saved theme is not in use and names who saved it', async () => {
+    server.use(
+      http.get(SETTINGS, () =>
+        HttpResponse.json({
+          settings: [{ key: 'theme', value: 'nope: 1', updated_by: 'usr_1', version: 1 }],
+        }),
+      ),
+      http.get('http://test-identity/identity/users/names', () =>
+        HttpResponse.json({ users: [{ id: 'usr_1', display_name: 'Dana' }] }),
+      ),
+    );
+    const res = await GET(request('GET'));
+    const { data } = (await res.json()) as {
+      data: { theme_file: boolean; theme_errors: unknown[]; settings: object[] };
+    };
+    expect(data.theme_file).toBe(false);
+    expect(data.theme_errors.length).toBeGreaterThan(0);
+    expect(data.settings[0]).toMatchObject({ updated_by_name: 'Dana' });
+  });
+});

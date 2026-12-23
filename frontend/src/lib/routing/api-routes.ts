@@ -637,6 +637,16 @@ export const ApiRoute = {
       `${API_BASE}/integrations/github/setups/${encodeURIComponent(id)}/finish`,
   },
 
+  platformSettings: {
+    list: (): `${typeof API_BASE}/platform-settings` => `${API_BASE}/platform-settings`,
+    /** PUT saves one setting and DELETE goes back to its default. */
+    setting: (key: string): `${typeof API_BASE}/platform-settings/${string}` =>
+      `${API_BASE}/platform-settings/${encodeURIComponent(key)}`,
+    /** POST checks a theme document without saving it. */
+    themeCheck: (): `${typeof API_BASE}/platform-settings/theme-check` =>
+      `${API_BASE}/platform-settings/theme-check`,
+  },
+
   /** The signed-in person's linked accounts, and the route an outside sign-in returns to. */
   integrationLinks: {
     list: (): `${typeof API_BASE}/integration-links` => `${API_BASE}/integration-links`,

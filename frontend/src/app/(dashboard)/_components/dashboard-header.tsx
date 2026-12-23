@@ -29,6 +29,7 @@ const SECTIONS: Record<string, SectionHeader> = {
   connections: { title: 'Connections' },
   profile: { title: 'Profile' },
   policy: { title: 'Policy' },
+  settings: { title: 'Platform' },
   'model-gateway': { title: 'Model Gateway' },
   // A server's detail page sits under the Integrations page's MCP servers tab.
   'mcp-gateway': { title: 'MCP servers', href: APP_ROUTES.integrations.tab('mcp-servers') },
