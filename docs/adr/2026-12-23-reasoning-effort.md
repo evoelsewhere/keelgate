@@ -46,7 +46,7 @@ The levels come from the model catalog that prices are read from, which says for
 ### 3. An agent has an effort
 
 *   `reasoning_effort` on the agent, optional. Empty means the model's default. A declared `Agent` has `spec.model.reasoningEffort`.
-*   The API refuses a value outside the vocabulary. A value that the chosen model does not take is refused when the model's levels are known, and accepted when they are not, as for the model itself.
+*   The API refuses a value outside the vocabulary. It does not ask the gateway whether the chosen model takes the level, as it does not for the model itself: the console offers only the levels of the model, and the gateway lowers one that is too high when it translates.
 *   It becomes part of the run's recorded configuration, so an old run shows what it ran with.
 *   Each harness gets it in its own way: `CLAUDE_CODE_EFFORT_LEVEL` for Claude Code, `model_reasoning_effort` for Codex, and the model's `reasoningEffort` option for OpenCode.
 *   The console shows a choice under the model, with the levels of that model and "Model default". It is not shown for a model without levels. Changing the model to one that does not take the chosen level resets it to the default, and says so.

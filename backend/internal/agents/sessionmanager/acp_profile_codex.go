@@ -561,17 +561,17 @@ func writeCodexHome(cfg CodexRunnerConfig, workDir string) (string, error) {
 		return "", fmt.Errorf("create codex home dir: %w", err)
 	}
 
-	// Build minimal config.toml: one custom provider pointing at the gateway.
-	// wire_api = "responses" is required: Codex only speaks the Responses API.
-	// env_key names an environment variable that holds the bearer token; the
-	// enforcement proxy replaces that placeholder with the agent's platform token,
-	// so the actual secret value never appears on the command line or in the file.
 	// The vocabulary is Codex's own, so no level needs another name.
 	var effortTOML string
 	if cfg.ReasoningEffort != "" {
 		effortTOML = fmt.Sprintf("model_reasoning_effort = %q\n", cfg.ReasoningEffort)
 	}
 
+	// Build minimal config.toml: one custom provider pointing at the gateway.
+	// wire_api = "responses" is required: Codex only speaks the Responses API.
+	// env_key names an environment variable that holds the bearer token; the
+	// enforcement proxy replaces that placeholder with the agent's platform token,
+	// so the actual secret value never appears on the command line or in the file.
 	configContent := fmt.Sprintf(`model_provider = %q
 model = %q
 %s# Codex refuses to run a command unless it can sandbox it with bubblewrap, which
