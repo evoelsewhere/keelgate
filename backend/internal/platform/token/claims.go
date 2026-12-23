@@ -23,6 +23,10 @@ const (
 	PrincipalTypePAT     PrincipalType = "PAT"
 )
 
+// PATPrefix stands before the JWT of every personal access token the identity
+// service issues, so that people and secret scanners recognize one.
+const PATPrefix = "keelgate_"
+
 // GraderPrincipalID is the id of a tenant's grading SERVICE principal (docs/adr/2026-11-19-graders.md).
 func GraderPrincipalID(tenantID string) string {
 	return "grader:" + tenantID

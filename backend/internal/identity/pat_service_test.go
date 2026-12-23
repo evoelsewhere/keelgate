@@ -3,12 +3,14 @@ package identity
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 // testClaims returns a minimal *PlatformClaims for use in PAT tests.
@@ -41,7 +43,7 @@ func TestCreatePAT_Success(t *testing.T) {
 	if resp.Name != "ci-token" {
 		t.Errorf("name: got %q, want %q", resp.Name, "ci-token")
 	}
-	if len(resp.Token) < len(PatTokenPrefix) || resp.Token[:len(PatTokenPrefix)] != PatTokenPrefix {
+	if !strings.HasPrefix(resp.Token, token.PATPrefix) {
 		t.Errorf("token should be prefixed with keelgate_, got %q", resp.Token[:min(10, len(resp.Token))])
 	}
 	if resp.ExpiresAt == "" {

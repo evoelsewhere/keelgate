@@ -73,6 +73,18 @@ An agent's token, requested from one of its sandboxes:
 
 An agent never sees its token. The enforcement proxy holds the token and adds it to requests as they leave the container's network. A sandbox makes its requests as the same agent. keelgate attributes each of its requests to the run named in its token.
 
+## Using a personal access token
+
+Send the token as it was issued, with its `keelgate_` prefix, as the bearer of any keelgate API. The model gateway also takes it in `x-api-key`.
+
+```bash
+curl -H "Authorization: Bearer $KEELGATE_API_KEY" https://api.<host>/api/v1/agent-types
+```
+
+The scopes you chose for the token decide what it can do. Your roles do not count, so a token can do less than you. Choose only the scopes the tool needs.
+
+A token cannot create, change or revoke tokens, change your preferences or link your accounts. Reading a user's profile, your own included, needs `identity:users:read`. A run of a [delegated agent](identity.md#delegated-agents) that a token starts acts with your access, not with the token's scopes.
+
 ## Revoking a token
 
 Signing out revokes the access token and the refresh token of that session. Revoking a personal access token revokes it. Every service refuses a revoked token with 401 from the first request after the revocation succeeded, and the other sessions of the person stay signed in.

@@ -56,8 +56,10 @@ func (c *LinkController) Boot(mux *api.Mux) {
 	mux.HandleWithMiddleware("POST /integration-links/callback", auth, c.handleCompleteLink)
 	mux.HandleWithMiddleware("POST /integration-links/{integration}/start", auth, c.handleStartLink)
 	mux.HandleWithMiddleware("DELETE /integration-links/{integration}", auth, c.handleUnlink)
-	mux.HandleWithMiddleware("GET /integrations/{integration}/members", auth, c.handleListMembers)
-	mux.HandleWithMiddleware("GET /integration-link-counts", auth, c.handleLinkCounts)
+
+	directory := c.base.directoryChain()
+	mux.HandleWithMiddleware("GET /integrations/{integration}/members", directory, c.handleListMembers)
+	mux.HandleWithMiddleware("GET /integration-link-counts", directory, c.handleLinkCounts)
 
 	// The ingress refuses the /internal/ prefix. Each route admits one platform component.
 	internal := func(component string) mw.MiddlewareHandler {

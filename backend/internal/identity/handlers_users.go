@@ -64,7 +64,7 @@ func (c *Controller) handleGetUser(w http.ResponseWriter, r *http.Request) {
 // ServiceName is the name identity registers its routes and scopes under.
 const ServiceName = "identity"
 
-// UsersReadScope gates the tenant user directory. A caller reads their own
+// UsersReadScope gates the tenant user directory. A person reads their own
 // profile without it.
 const UsersReadScope = "identity:users:read"
 
@@ -73,9 +73,12 @@ const UsersReadScope = "identity:users:read"
 var ErrUserReadForbidden = errors.New("reading another user's profile requires " + UsersReadScope)
 
 // authorizeUserRead allows a caller's own profile, and any other profile only
-// with UsersReadScope. The list route is gated by the route table instead.
+// with UsersReadScope. A PAT needs the scope for its owner's profile too: the
+// token itself does not show their email. The list route is gated by the route
+// table instead.
 func (c *Controller) authorizeUserRead(ctx context.Context, claims *token.PlatformClaims, userID string) error {
-	if userID == claims.Subject || claims.Keelgate.PrincipalType == token.PrincipalTypeSystem {
+	own := userID == claims.Subject && claims.Keelgate.PrincipalType != token.PrincipalTypePAT
+	if own || claims.Keelgate.PrincipalType == token.PrincipalTypeSystem {
 		return nil
 	}
 	if c.eval == nil {
