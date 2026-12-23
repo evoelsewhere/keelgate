@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type { GraderDetail, GraderSummary } from '@keelgate/shared/api';
+import type { AgentGradersResponse, GraderDetail } from '@keelgate/shared/api';
 import { fetchAgentGrader, fetchAgentGraders } from '../_services/agent-detail-api';
 
 /** A read's result: `data` is null while loading and on error. */
@@ -43,11 +43,10 @@ function useRead<T>(
     : { data: null, error: null, loading: true, reload };
 }
 
-/** The agent's Graders, failing first. */
-export function useAgentGraders(agentTypeId: string | undefined): Read<GraderSummary[]> {
+/** The agent's Graders, failing first, and whether the caller may change them. */
+export function useAgentGraders(agentTypeId: string | undefined): Read<AgentGradersResponse> {
   const load = useCallback(() => fetchAgentGraders(agentTypeId ?? ''), [agentTypeId]);
-  const read = useRead(agentTypeId ?? null, load);
-  return { ...read, data: read.data ? read.data.graders : null };
+  return useRead(agentTypeId ?? null, load);
 }
 
 /** One Grader with its spec and its questions' failed and uncertain runs. */

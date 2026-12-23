@@ -7,6 +7,7 @@
 
 import { useState } from 'react';
 import {
+  Button,
   DataTable,
   EmptyState,
   Heading,
@@ -164,18 +165,28 @@ const STACKED_COLUMNS: DataTableColumn<GraderSummary>[] = [
 export function GradersList({
   graders,
   onOpen,
+  onNew,
 }: {
   graders: GraderSummary[];
   onOpen: (name: string) => void;
+  /** Absent when the caller may not change the agent's Graders. */
+  onNew?: () => void;
 }) {
   const [filter, setFilter] = useState<Filter>('all');
   const wide = useIsWide();
+  const newButton = onNew && (
+    <Button variant="outline" size="sm" onClick={onNew}>
+      <Icon name="plus" size="xs" />
+      New Grader
+    </Button>
+  );
   if (!graders.length)
     return (
       <EmptyState
         icon="file-check"
         title="No graders"
-        description="This agent has no grader resources."
+        description="A Grader asks a model fixed questions about each run of this agent."
+        action={newButton}
       />
     );
 
@@ -186,15 +197,18 @@ export function GradersList({
   const failing = count('failing');
   return (
     <Stack gap="cozy" minWidth="none">
-      <Stack gap="tight">
-        <Heading variant="label" asChild>
-          <Stack role="heading" aria-level={2}>
-            {failing} of {graders.length} graders failing
-          </Stack>
-        </Heading>
-        <Text size="supporting" color="muted" tabular>
-          Last {WINDOW} graded runs of each
-        </Text>
+      <Stack direction="horizontal" align="start" justify="between" gap="snug" wrap>
+        <Stack gap="tight">
+          <Heading variant="label" asChild>
+            <Stack role="heading" aria-level={2}>
+              {failing} of {graders.length} graders failing
+            </Stack>
+          </Heading>
+          <Text size="supporting" color="muted" tabular>
+            Last {WINDOW} graded runs of each
+          </Text>
+        </Stack>
+        {newButton}
       </Stack>
       <DataTable
         // A new filter starts again from page one, and keeps the search and the focus.
