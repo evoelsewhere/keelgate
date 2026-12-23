@@ -11,6 +11,8 @@ import type {
   IntegrationLinkCounts,
   IntegrationMembersResponse,
   IntegrationSetupsResponse,
+  ProviderSetup,
+  ProviderSetupFinish,
   IntegrationsResponse,
 } from '@keelgate/shared/api';
 import { MEMBERS_PAGE_SIZE } from '../_types';
@@ -78,8 +80,8 @@ export async function loadIntegrationMembers(
   return data;
 }
 
-/** A write that makes keelgate-agents call GitHub waits longer than a read. */
-const GITHUB_CALL_TIMEOUT_MS = 30_000;
+/** A write that makes keelgate-agents call the provider waits longer than a read. */
+const PROVIDER_CALL_TIMEOUT_MS = 30_000;
 
 function answer<T>(value: T | undefined): T {
   if (value === undefined) throw new ApiError(502, 'UPSTREAM_ERROR', 'empty integration response');
@@ -112,6 +114,42 @@ export async function startGithubSetup(
   );
 }
 
+/** The providers with a form. A segment that is none of them never reaches keelgate-agents. */
+const FORM_PROVIDERS = ['slack', 'gitlab', 'plane', 'atlassian'];
+
+function formProvider(provider: string): string {
+  if (!FORM_PROVIDERS.includes(provider)) throw new ApiError(404, 'not_found', 'unknown provider');
+  return provider;
+}
+
+export async function startProviderSetup(
+  accessToken: string,
+  provider: string,
+  body: unknown,
+): Promise<ProviderSetup> {
+  return answer(
+    await agentsClient(accessToken).post<ProviderSetup>(
+      `/api/v1/integrations/${formProvider(provider)}/setups`,
+      body,
+    ),
+  );
+}
+
+export async function finishProviderSetup(
+  accessToken: string,
+  provider: string,
+  id: string,
+  body: unknown,
+): Promise<ProviderSetupFinish> {
+  return answer(
+    await agentsClient(accessToken).post<ProviderSetupFinish>(
+      `/api/v1/integrations/${formProvider(provider)}/setups/${segment(id)}/finish`,
+      body,
+      PROVIDER_CALL_TIMEOUT_MS,
+    ),
+  );
+}
+
 export async function exchangeGithubSetup(
   accessToken: string,
   body: unknown,
@@ -120,7 +158,7 @@ export async function exchangeGithubSetup(
     await agentsClient(accessToken).post<GithubSetupExchange>(
       '/api/v1/integrations/github/setups/exchange',
       body,
-      GITHUB_CALL_TIMEOUT_MS,
+      PROVIDER_CALL_TIMEOUT_MS,
     ),
   );
 }
@@ -133,7 +171,7 @@ export async function finishGithubSetup(
     await agentsClient(accessToken).post<GithubSetupFinish>(
       `/api/v1/integrations/github/setups/${segment(id)}/finish`,
       {},
-      GITHUB_CALL_TIMEOUT_MS,
+      PROVIDER_CALL_TIMEOUT_MS,
     ),
   );
 }
@@ -161,7 +199,7 @@ export async function replaceIntegrationCredentials(
     await agentsClient(accessToken).put<Integration>(
       `/api/v1/integrations/${segment(name)}/credentials`,
       body,
-      GITHUB_CALL_TIMEOUT_MS,
+      PROVIDER_CALL_TIMEOUT_MS,
     ),
   );
 }

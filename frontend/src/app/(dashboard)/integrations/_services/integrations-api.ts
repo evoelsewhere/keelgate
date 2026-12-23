@@ -5,12 +5,17 @@ import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import type {
   GithubSetupExchange,
   GithubSetupFinish,
+  FormProvider,
   GithubSetupStart,
   Integration,
   IntegrationCredentialsUpdate,
   IntegrationMembersResponse,
   IntegrationSetupsResponse,
   IntegrationUpdate,
+  ProviderSetup,
+  ProviderSetupFinish,
+  ProviderSetupForm,
+  WebhookSource,
 } from '@keelgate/shared/api';
 import type { IntegrationsList, LoadError, MembersQuery } from '../_types';
 
@@ -55,11 +60,20 @@ export function fetchIntegrationMembers(
   return getData(ApiRoute.integrations.members(name, query), signal);
 }
 
+/** Which value of a form the provider check refused, and why. */
+export interface Refusal {
+  field: string;
+  reason: string;
+  scopes?: string[];
+}
+
 export interface RequestFailure {
   ok: false;
   status: number;
   code: string;
   message: string;
+  /** Set when one value of a form was refused. */
+  refusal?: Refusal;
 }
 
 export type RequestResult<T> = { ok: true; data: T } | RequestFailure;
@@ -70,7 +84,7 @@ const MESSAGES: Record<string, string> = {
 };
 
 /** The bodies' credential fields, which are removed from any error text before it is shown. */
-const SECRET_FIELDS = ['private_key', 'webhook_secret'];
+const SECRET_FIELDS = ['private_key', 'webhook_secret', 'token', 'client_secret'];
 
 /** The server writes its messages as Go errors, in lower case. A field name stays as it is. */
 function sentence(message: string): string {
@@ -97,6 +111,7 @@ async function send<T>(method: string, url: string, body?: object): Promise<Requ
     data?: T;
     code?: string;
     message?: string;
+    details?: Partial<Refusal>;
   } | null;
   if (res.ok && payload?.data !== undefined) return { ok: true, data: payload.data };
 
@@ -108,7 +123,12 @@ async function send<T>(method: string, url: string, body?: object): Promise<Requ
       message = message.split(value).join('[redacted]');
     }
   }
-  return { ok: false, status: res.status, code, message };
+  const { field, reason, scopes } = payload?.details ?? {};
+  const refusal =
+    code === 'integration_check_failed' && field && reason
+      ? { field, reason, ...(scopes && { scopes }) }
+      : undefined;
+  return { ok: false, status: res.status, code, message, ...(refusal && { refusal }) };
 }
 
 export function fetchIntegrationSetups(
@@ -119,6 +139,17 @@ export function fetchIntegrationSetups(
 
 export const startGithubSetup = (body: { name: string; organization: string }) =>
   send<GithubSetupStart>('POST', ApiRoute.integrations.startGithubSetup(), body);
+
+export const startProviderSetup = (provider: FormProvider, body: { name: string }) =>
+  send<ProviderSetup>('POST', ApiRoute.integrations.startSetup(provider), body);
+
+export const finishProviderSetup = (provider: FormProvider, id: string, body: ProviderSetupForm) =>
+  send<ProviderSetupFinish>('POST', ApiRoute.integrations.finishSetup(provider, id), body);
+
+/** The tenant's webhook sources. Reading them needs `triggers:read`. */
+export function fetchWebhookSources(signal?: AbortSignal): Promise<FetchResult<WebhookSource[]>> {
+  return getData(ApiRoute.triggerSources.list(), signal);
+}
 
 export const exchangeGithubSetup = (body: { state: string; code: string }) =>
   send<GithubSetupExchange>('POST', ApiRoute.integrations.exchangeGithubSetup(), body);

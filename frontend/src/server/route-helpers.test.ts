@@ -112,4 +112,19 @@ describe('withAuth', () => {
     const res = await withAuth(inner)(makeRequest());
     expect(await res.json()).toEqual({ code: 'invalid', message: 'bad' });
   });
+
+  it('forwards which value of an integration form was refused, and nothing else', async () => {
+    const refusal = { field: 'token', reason: 'missing_scope', scopes: ['chat:write'] };
+    const inner = vi
+      .fn()
+      .mockRejectedValue(
+        new ApiError(400, 'integration_check_failed', 'refused', { ...refusal, trace: 'internal' }),
+      );
+    const res = await withAuth(inner)(makeRequest());
+    expect(await res.json()).toEqual({
+      code: 'integration_check_failed',
+      message: 'refused',
+      details: refusal,
+    });
+  });
 });

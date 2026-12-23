@@ -4,7 +4,9 @@
 
 import { useEffect, useState } from 'react';
 import { Anchor, ConfirmDialog, Stack, Text } from '@keelgate/hades';
+import { PROVIDER_LABEL } from '@keelgate/components';
 import type { Integration } from '@keelgate/shared/api';
+import { isFormProvider, PROVIDER_GUIDES } from '../_providers';
 import { fetchIntegrationUsage, type IntegrationUsage } from '../_services/integration-usage-api';
 import { disconnectIntegration } from '../_services/integrations-api';
 
@@ -57,6 +59,11 @@ export function DisconnectDialog({
     return () => controller.abort();
   }, [integration]);
 
+  const provider = PROVIDER_LABEL[integration.provider];
+  const guide = isFormProvider(integration.provider)
+    ? PROVIDER_GUIDES[integration.provider]
+    : undefined;
+
   async function disconnect() {
     setBusy(true);
     setError(null);
@@ -70,7 +77,7 @@ export function DisconnectDialog({
     <ConfirmDialog
       open
       title={`Disconnect ${integration.display_name}`}
-      description="Its saved credentials are removed. GitHub events stop starting agents, and agents lose this connection and its tools."
+      description={`Its saved credentials are removed. ${provider} events stop starting agents, and agents lose this connection and its tools.`}
       confirmLabel="Disconnect"
       confirming={busy}
       error={error}
@@ -88,13 +95,23 @@ export function DisconnectDialog({
             <Used noun="agent" names={usage.agents} count={integration.agents} />
           </>
         )}
-        <Text size="supporting" color="muted">
-          The app stays on GitHub.{' '}
-          <Anchor href={settingsUrl} target="_blank" rel="noopener noreferrer">
-            Delete the app on GitHub
-          </Anchor>{' '}
-          when you no longer need it.
-        </Text>
+        {guide ? (
+          <Text size="supporting" color="muted">
+            {guide.leftBehind} Remove it in{' '}
+            <Anchor href={settingsUrl} target="_blank" rel="noopener noreferrer">
+              {provider}
+            </Anchor>{' '}
+            when you no longer need it.
+          </Text>
+        ) : (
+          <Text size="supporting" color="muted">
+            The app stays on GitHub.{' '}
+            <Anchor href={settingsUrl} target="_blank" rel="noopener noreferrer">
+              Delete the app on GitHub
+            </Anchor>{' '}
+            when you no longer need it.
+          </Text>
+        )}
       </Stack>
     </ConfirmDialog>
   );

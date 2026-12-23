@@ -1228,6 +1228,10 @@ export interface WebhookSource {
    * here so an admin with a wrong signing secret can still see it.
    */
   rejection_count?: number;
+  /** Inbound requests that authenticated and were taken. */
+  accepted_count?: number;
+  /** Absent for requests taken before the time was recorded. */
+  last_accepted_at?: string;
   last_rejection_at?: string;
   last_rejection_reason?: string;
   /** "declared" when the item is declared in the configuration repository and read-only here. */
@@ -2089,8 +2093,22 @@ export interface IntegrationConsole {
   feedback: boolean;
   /** The App's settings page on GitHub. */
   settings_url: string;
-  /** Where the App's repositories are chosen on GitHub. */
+  /** Where the App's repositories are chosen on GitHub. "" for the other providers. */
   installation_url: string;
+  /** The Slack team id, GitLab group, Plane workspace or Atlassian site. Not for GitHub. */
+  account?: string;
+  /** The origin of a self-hosted GitLab or Plane. */
+  address?: string;
+  /** The sign-in client of account linking, when one was given. */
+  client_id?: string;
+  /** What the last check of the token found missing. */
+  warnings?: IntegrationWarning[];
+}
+/** Something a feature lacks and the integration works without. */
+export interface IntegrationWarning {
+  code: string;
+  field: string;
+  scopes?: string[];
 }
 /** GET /api/v1/integrations */
 export interface IntegrationsResponse {
@@ -2112,10 +2130,24 @@ export interface GithubSetupStart {
   permissions: IntegrationPermission[];
   expires_at: string;
 }
+/** The providers that are connected with a form. GitHub creates its App instead. */
+export type FormProvider = Exclude<IntegrationProvider, 'github'>;
+
+/** What a person copies to the provider while filling in its form. */
+export interface ProviderSetupValues {
+  webhook_url: string;
+  /** Where a person's sign-in ends, for account linking. */
+  callback_url: string;
+  /** Slack only: the app manifest as JSON text. */
+  manifest?: string;
+  /** Slack only: the page that creates the app from the manifest. */
+  create_url?: string;
+}
+
 /** A setup that is not finished. `app_created`: the App exists on GitHub and waits to be installed. */
-export interface IntegrationSetup {
+export interface IntegrationSetup extends Partial<ProviderSetupValues> {
   id: string;
-  provider: 'github';
+  provider: IntegrationProvider;
   name: string;
   /** "" for the person's own account. */
   organization: string;
@@ -2126,6 +2158,28 @@ export interface IntegrationSetup {
 }
 export interface IntegrationSetupsResponse {
   setups: IntegrationSetup[];
+}
+/** A started setup of a form. It has the shape of a listed one, with its values. */
+export type ProviderSetup = IntegrationSetup & ProviderSetupValues;
+
+/** POST /api/v1/integrations/{provider}/setups/{id}/finish. `token` and the secrets are write-only. */
+export interface ProviderSetupForm {
+  display_name?: string;
+  address?: string;
+  group?: string;
+  workspace?: string;
+  site?: string;
+  token: string;
+  webhook_secret: string;
+  client_id?: string;
+  client_secret?: string;
+  tools?: boolean;
+  feedback?: boolean;
+}
+export interface ProviderSetupFinish {
+  status: 'connected';
+  integration: Integration;
+  warnings: IntegrationWarning[];
 }
 export interface GithubSetupExchange {
   id: string;
@@ -2145,6 +2199,10 @@ export interface IntegrationCredentialsUpdate {
   version: number;
   private_key?: string;
   webhook_secret?: string;
+  /** The providers of a form take these, and no private key. */
+  token?: string;
+  client_id?: string;
+  client_secret?: string;
 }
 
 /** GET /api/v1/identity/integration-link-counts: tenant members, and linked people per integration. */

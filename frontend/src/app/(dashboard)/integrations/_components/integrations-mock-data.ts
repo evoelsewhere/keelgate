@@ -7,6 +7,8 @@ import type {
   IntegrationMembersResponse,
   IntegrationProvider,
   IntegrationSetup,
+  ProviderSetup,
+  WebhookSource,
 } from '@keelgate/shared/api';
 import { MEMBERS_PAGE_SIZE } from '../_types';
 import type { IntegrationsList } from '../_types';
@@ -219,6 +221,29 @@ export function membersPage(
   };
 }
 
+/** The webhook source of an integration, which by default has just received an event. */
+export function sourceOf(
+  { integration }: MockIntegration,
+  overrides: Partial<WebhookSource> = {},
+): WebhookSource {
+  return {
+    id: integration.webhook_path.split('/').pop() ?? '',
+    tenant_id: 'example',
+    name: integration.name,
+    provider: integration.provider,
+    enabled: true,
+    created_at: new Date(Date.now() - DAY).toISOString(),
+    updated_at: new Date(Date.now() - DAY).toISOString(),
+    accepted_count: 12,
+    last_accepted_at: new Date(Date.now() - HOUR).toISOString(),
+    rejection_count: 0,
+    ...overrides,
+  };
+}
+
+/** A source that has seen nothing yet. */
+export const NO_EVENTS: Partial<WebhookSource> = { accepted_count: 0, last_accepted_at: undefined };
+
 /** The BFF routes of one integration's page. */
 export function detailRoutes(mock: MockIntegration): MockRoutes {
   return {
@@ -226,6 +251,7 @@ export function detailRoutes(mock: MockIntegration): MockRoutes {
     'GET /api/integrations/:name/members': ({ url }: MockRequest) => ({
       data: membersPage(mock, url.searchParams),
     }),
+    'GET /api/trigger-sources': { data: [sourceOf(mock)] },
   };
 }
 
@@ -259,6 +285,78 @@ export function fromConsole(
 }
 
 export const CONSOLE_GITHUB = fromConsole(GITHUB);
+
+const SETTINGS: Partial<Record<IntegrationProvider, { url: string; account: string }>> = {
+  slack: { url: 'https://api.slack.com/apps', account: 'T04EXAMPLE' },
+  gitlab: {
+    url: 'https://gitlab.example.org/example-org/platform',
+    account: 'example-org/platform',
+  },
+  plane: { url: 'https://app.plane.so/example/settings', account: 'example' },
+  atlassian: { url: 'https://admin.atlassian.com', account: 'example-org.atlassian.net' },
+};
+
+/** A console integration of a provider with a form. */
+export function fromForm(
+  provider: 'slack' | 'gitlab' | 'plane' | 'atlassian',
+  settings: Partial<NonNullable<Integration['console']>> = {},
+  overrides: Partial<Integration> = {},
+): MockIntegration {
+  const mock = fromConsole(
+    buildIntegration({ name: `${provider}-example`, provider, linked: 4 }),
+    overrides,
+  );
+  const { url, account } = SETTINGS[provider] ?? { url: '', account: '' };
+  return {
+    ...mock,
+    integration: {
+      ...mock.integration,
+      console: {
+        ...mock.integration.console!,
+        settings_url: url,
+        installation_url: '',
+        account,
+        ...(provider === 'gitlab' && { address: 'https://gitlab.example.org' }),
+        client_id: 'example-client-id',
+        ...settings,
+      },
+    },
+  };
+}
+
+export const CONSOLE_SLACK = fromForm('slack');
+
+/** A token without the scopes of two features, and no sign-in client. */
+export const WARNED_GITLAB = fromForm(
+  'gitlab',
+  {
+    account_linking: false,
+    client_id: undefined,
+    warnings: [{ code: 'missing_scope', field: 'token', scopes: ['write_repository', 'mcp'] }],
+  },
+  { account_linking: { enabled: false, email_matching: false } },
+);
+
+/** A started setup of a form, with the values to copy. */
+export function formSetup(provider: ProviderSetup['provider']): ProviderSetup {
+  const webhook = 'https://api.example.org/api/v1/webhooks/0b6c1a52-7f0e-4c0b-9a55-0c0a4f1f2a11';
+  return {
+    id: '0b6c1a52-7f0e-4c0b-9a55-0c0a4f1f2a11',
+    provider,
+    name: `${provider}-example`,
+    organization: '',
+    stage: 'created',
+    install_url: '',
+    expires_at: new Date(Date.now() + 7 * DAY).toISOString(),
+    created_at: new Date().toISOString(),
+    webhook_url: webhook,
+    callback_url: 'https://console.example.org/api/integration-links/callback',
+    ...(provider === 'slack' && {
+      manifest: '{}',
+      create_url: 'https://api.slack.com/apps?manifest_json=%7B%7D&new_app=1',
+    }),
+  };
+}
 
 /** Saved, and not yet part of the running configuration. */
 export const CONNECTING_GITHUB = fromConsole(

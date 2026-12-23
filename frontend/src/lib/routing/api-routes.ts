@@ -673,6 +673,15 @@ export const ApiRoute = {
     /** DELETE cancels an unfinished setup. */
     setup: (id: string): `${typeof API_BASE}/integrations/setups/${string}` =>
       `${API_BASE}/integrations/setups/${encodeURIComponent(id)}`,
+    /** POST starts the setup of a provider with a form. Kept off `/integrations`, where names are. */
+    startSetup: (provider: string): `${typeof API_BASE}/integration-setups/${string}` =>
+      `${API_BASE}/integration-setups/${encodeURIComponent(provider)}`,
+    /** POST takes the form and creates the integration. */
+    finishSetup: (
+      provider: string,
+      id: string,
+    ): `${typeof API_BASE}/integration-setups/${string}/${string}/finish` =>
+      `${API_BASE}/integration-setups/${encodeURIComponent(provider)}/${encodeURIComponent(id)}/finish`,
     startGithubSetup: (): `${typeof API_BASE}/integrations/github/setups` =>
       `${API_BASE}/integrations/github/setups`,
     exchangeGithubSetup: (): `${typeof API_BASE}/integrations/github/setups/exchange` =>

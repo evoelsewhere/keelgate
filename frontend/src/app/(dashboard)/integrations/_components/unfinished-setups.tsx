@@ -1,17 +1,19 @@
 'use client';
 
-/** @tier 3 — integrations-scoped. GitHub setups that were started and not finished. */
+/** @tier 3 — integrations-scoped. Setups that were started and not finished. */
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Anchor, Button, ConfirmDialog, Stack, Text } from '@keelgate/hades';
-import { ProviderLogo, RecordCard, RecordCardList } from '@keelgate/components';
+import { PROVIDER_LABEL, ProviderLogo, RecordCard, RecordCardList } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { IntegrationSetup } from '@keelgate/shared/api';
 import { fmtDate } from '@keelgate/utils';
+import { isFormProvider } from '../_providers';
 import { cancelIntegrationSetup } from '../_services/integrations-api';
 import { appsAddress } from '../_utils/github';
 import { ConnectGithubDialog } from './connect-github-dialog';
+import { ConnectProviderDialog } from './connect-provider-dialog';
 
 const ownerWords = ({ organization }: IntegrationSetup) =>
   organization ? `Organization ${organization}` : 'Your own account';
@@ -21,6 +23,13 @@ const STAGE_WORDS: Record<IntegrationSetup['stage'], string> = {
   app_created:
     'The app exists. It is not installed yet, or an owner of the organization still has to approve it.',
 };
+
+/** What the row says about where the setup stands. */
+function standingOf(setup: IntegrationSetup): string {
+  return isFormProvider(setup.provider)
+    ? `${PROVIDER_LABEL[setup.provider]}. Waiting for its values.`
+    : `${ownerWords(setup)}. ${STAGE_WORDS[setup.stage]}`;
+}
 
 interface UnfinishedSetupsProps {
   setups: IntegrationSetup[];
@@ -34,6 +43,13 @@ export function UnfinishedSetups({ setups, onChanged }: UnfinishedSetupsProps) {
   const [cancelling, setCancelling] = useState<IntegrationSetup | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [continuing, setContinuing] = useState<IntegrationSetup | null>(null);
+
+  function resume(setup: IntegrationSetup) {
+    if (isFormProvider(setup.provider)) return setContinuing(setup);
+    if (setup.stage === 'created') return setRestarting(setup);
+    router.push(APP_ROUTES.integrations.githubInstalled(setup.id));
+  }
 
   function close() {
     setCancelling(null);
@@ -66,7 +82,7 @@ export function UnfinishedSetups({ setups, onChanged }: UnfinishedSetupsProps) {
             leading={<ProviderLogo provider={setup.provider} />}
             subtitle={
               <Text size="caption" color="muted" style={{ overflowWrap: 'anywhere' }}>
-                {ownerWords(setup)}. {STAGE_WORDS[setup.stage]} Expires {fmtDate(setup.expires_at)}.
+                {standingOf(setup)} Expires {fmtDate(setup.expires_at)}.
               </Text>
             }
             footer={
@@ -75,11 +91,7 @@ export function UnfinishedSetups({ setups, onChanged }: UnfinishedSetupsProps) {
                   variant="outline"
                   size="sm"
                   aria-label={`Continue ${setup.name}`}
-                  onClick={() =>
-                    setup.stage === 'created'
-                      ? setRestarting(setup)
-                      : router.push(APP_ROUTES.integrations.githubInstalled(setup.id))
-                  }
+                  onClick={() => resume(setup)}
                 >
                   Continue
                 </Button>
@@ -107,6 +119,16 @@ export function UnfinishedSetups({ setups, onChanged }: UnfinishedSetupsProps) {
           }}
         />
       )}
+      {continuing && isFormProvider(continuing.provider) && (
+        <ConnectProviderDialog
+          provider={continuing.provider}
+          setup={continuing}
+          onClose={() => {
+            setContinuing(null);
+            onChanged();
+          }}
+        />
+      )}
       <ConfirmDialog
         open={cancelling !== null}
         title="Cancel setup"
@@ -117,7 +139,12 @@ export function UnfinishedSetups({ setups, onChanged }: UnfinishedSetupsProps) {
         onConfirm={() => cancelling && void cancel(cancelling)}
         onClose={close}
       >
-        {cancelling && (
+        {cancelling && isFormProvider(cancelling.provider) && (
+          <Text size="supporting" color="muted">
+            Anything you made in {PROVIDER_LABEL[cancelling.provider]} for it stays there.
+          </Text>
+        )}
+        {cancelling && !isFormProvider(cancelling.provider) && (
           <Text size="supporting" color="muted">
             An app that was already created stays on GitHub. Delete it in{' '}
             <Anchor

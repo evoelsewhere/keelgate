@@ -75,8 +75,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-const connect = async () =>
-  userEvent.click(await screen.findByRole('button', { name: 'Connect GitHub' }));
+const connect = async () => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Connect' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Connect GitHub' }));
+};
 const organization = () => screen.getByLabelText('Organization on GitHub');
 const submit = () => userEvent.click(screen.getByRole('button', { name: 'Continue to GitHub' }));
 
@@ -161,8 +163,8 @@ describe('Connect GitHub', () => {
     serve({ rows: [], setups: SETUPS });
     renderWithProviders(<IntegrationsPage />, { scopes: READ_ONLY });
 
-    expect(await screen.findByText(/An admin can connect GitHub here/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Connect GitHub' })).not.toBeInTheDocument();
+    expect(await screen.findByText(/An admin can connect integrations here/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Connect' })).not.toBeInTheDocument();
     expect(setupReads).toBe(0);
   });
 
@@ -173,7 +175,7 @@ describe('Connect GitHub', () => {
     expect(
       await screen.findByText('Integrations in this organization are managed in files.'),
     ).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Connect GitHub' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Connect' })).not.toBeInTheDocument();
   });
 
   it('calls an integration that is not running yet connecting, not faulty', async () => {
