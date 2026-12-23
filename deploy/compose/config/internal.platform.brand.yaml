@@ -3,4 +3,6 @@
 # Service URLs are Compose service names on the keelgate-control network.
 # The render-config service substitutes ${KEELGATE_HOST}, ${KEELGATE_IMAGE_PREFIX}, ${KEELGATE_TAG} and
 # ${KEELGATE_HOST_MEMORY_BUDGET} into a volume that every service mounts at /etc/keelgate/config.
-productName: Keelgate
+# The product name is set in the console under Settings > Platform. A productName here wins over the console, which
+# then shows it read-only.
+# productName: Acme

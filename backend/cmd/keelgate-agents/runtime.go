@@ -13,13 +13,13 @@ import (
 	agentsConfig "github.com/evoelsewhere/keelgate/backend/cmd/keelgate-agents/config"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/quantity"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/landlockmode"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/ports"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
 )
 
 // initRuntime connects to the container engine, verifies it can run the driver's design, reconciles the registry with the
@@ -91,7 +91,8 @@ func runtimeConfigs(cfg *agentsConfig.Config, b brand.Brand) (dockerruntime.Conf
 		SessionManager: dockerruntime.Workload{
 			Image: cfg.Agents.SessionManagerImage, Memory: sm.Memory.Int64(), Reservation: sm.Reservation.Int64(),
 			WarmReservation: sm.WarmReservation.Int64(), NanoCPUs: nanoCPUs, PidsLimit: sm.PidsLimit, User: sm.User,
-			Env: sessionManagerEnv(cfg, b), Port: agents.SessionManagerPort, WorkspaceRoot: rt.WorkspaceRoot,
+			Env: sessionManagerEnv(cfg), LaunchEnv: func() []string { return []string{brand.EnvProductName + "=" + b.ProductName()} },
+			Port: agents.SessionManagerPort, WorkspaceRoot: rt.WorkspaceRoot,
 			TmpSize: 256 << 20, HomeSize: 64 << 20, HomeDir: "/home/keelgate",
 		},
 		SandboxGRPCPort: ports.SandboxExecGRPC, SandboxReadyWait: sandboxReadyWait(cfg),
@@ -124,13 +125,12 @@ func sandboxReadyWait(cfg *agentsConfig.Config) time.Duration {
 // sessionManagerEnv is the environment of every session-manager container. It holds no secret and no database
 // credential: the session-manager reaches Postgres through keelgate-agents. The service URLs name aliases on the tenant
 // network, which the enforcement proxy answers.
-func sessionManagerEnv(cfg *agentsConfig.Config, b brand.Brand) []string {
+func sessionManagerEnv(cfg *agentsConfig.Config) []string {
 	rt := cfg.Runtime
 	return append(observability.TenantOTLPEnv(),
 		"ANTHROPIC_BASE_URL="+rt.InferenceGatewayURL,
 		"OTEL_METRICS_EXPORTER="+os.Getenv("OTEL_METRICS_EXPORTER"),
 		"KEELGATE_SAMPLING_RATE="+observability.SamplingRateString(),
-		brand.EnvProductName+"="+b.ProductName(),
 		// keelgate-agents URL for live event push (docs/adr/2026-05-11-agent-event-streaming-protocol.md).
 		"KEELGATE_AGENTS_URL="+rt.AgentsURL,
 		// Codex, OpenCode and MCP URLs.

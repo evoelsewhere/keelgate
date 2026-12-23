@@ -11,3 +11,5 @@ spec:
     emailDomains: [example.test]
   budget: {limitUSD: 100}
   events: {retentionDays: 30}
+  # With several tenants, one sets this so that its admins can change the settings of the install.
+  # managesPlatform: true

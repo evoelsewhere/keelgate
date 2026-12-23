@@ -31,7 +31,7 @@ func main() {
 
 	// keelgate-agents sets KEELGATE_PRODUCT_NAME on session-manager containers, which mount no rendered config file.
 	// Load the brand first so a bad name exits before observability starts.
-	b, err := brand.Load()
+	b, err := brand.Load(nil)
 	if err != nil {
 		log.Fatalf("Failed to load brand: %v", err)
 	}

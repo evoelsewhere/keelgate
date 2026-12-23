@@ -169,7 +169,8 @@ type IntegrationAuthoringConfig struct {
 	ConsoleURL, APIURL string
 	// GitHubWebURL and GitHubAPIURL are GitHub's addresses. A request cannot change them.
 	GitHubWebURL, GitHubAPIURL string
-	ProductName                string
+	// Product names the GitHub App after the product name of the moment.
+	Product productNamer
 	// The registry files whose names a console integration must not take.
 	IntegrationsPath, ConnectionsPath, MCPServersPath string
 }
@@ -347,7 +348,7 @@ func (s *IntegrationAuthoring) appName(organization string) string {
 			owner = u.Hostname()
 		}
 	}
-	name := []rune(strings.Join(strings.Fields(strings.ToLower(s.cfg.ProductName)), "-") + "-" + owner)
+	name := []rune(strings.Join(strings.Fields(strings.ToLower(s.cfg.Product.ProductName())), "-") + "-" + owner)
 	if len(name) > maxAppName {
 		name = name[:maxAppName]
 	}

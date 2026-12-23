@@ -181,3 +181,18 @@ func TestRegistryActive(t *testing.T) {
 		t.Error("only the active tenants of the file are active")
 	}
 }
+
+func TestRegistry_ManagesPlatform(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.yaml")
+	data, err := MarshalRegistry([]RegistryEntry{{ID: "a", State: "active"}, {ID: "b", State: "active", ManagesPlatform: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRegistry(path)
+	if r.ManagesPlatform("a") || !r.ManagesPlatform("b") {
+		t.Errorf("ManagesPlatform(a, b) = %v, %v, want false, true", r.ManagesPlatform("a"), r.ManagesPlatform("b"))
+	}
+}

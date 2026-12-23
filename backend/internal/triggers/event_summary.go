@@ -306,6 +306,8 @@ var platformEventVerbs = map[string]string{
 	"budget.exceeded":          "exceeded budget",
 	"budget.threshold_crossed": "crossed a threshold of budget",
 	"resource.failed":          "failed to apply resource",
+	"setting.updated":          "changed the platform setting",
+	"setting.reset":            "restored the default of the platform setting",
 	"delegation.issued":        "delegated to",
 	"integration_link.created": "linked an account in",
 	"integration_link.removed": "unlinked an account from",
@@ -365,6 +367,8 @@ func platformEventSummary(head eventHead, doc any) *agentsclient.RunEventSummary
 		if p := linkProviders[resolvePath(doc, "data.entity.provider")]; p != "" {
 			e.Verb = strings.Replace(verb, "an account", "a "+p+" account", 1)
 		}
+	case "setting":
+		e.Object.Label = words(resolvePath(doc, "data.entity.key"))
 	default:
 		if n := resolvePath(doc, "data.entity.name"); n != "" {
 			e.Object.Label = n

@@ -108,6 +108,7 @@ func syncConsole(ctx context.Context, o *options, token declared.TokenSource, lo
 		Retries:    o.retries, RetryDelay: o.retryDelay, Logger: logger,
 	})
 	fmt.Fprintln(stdout, "projecting the resources created in the console")
+	go watchPlatformSettings(ctx, o, token, logger)
 	return rec.WatchConsole(ctx, apply.SyncOptions{Poll: o.poll, Resync: o.resync, Fetch: agents.ConsoleResources})
 }
 

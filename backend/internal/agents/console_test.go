@@ -25,6 +25,7 @@ import (
 	"go.opentelemetry.io/otel"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
@@ -187,7 +188,7 @@ func newConsoleHarness(t *testing.T, store consoleIntegrationStore, tenant strin
 	h.authoring = NewIntegrationAuthoring(store, ghclient.NewClient(h.github.url, logger), box, h.tenants, h.service,
 		IntegrationAuthoringConfig{
 			ConsoleURL: "https://keelgate.example.com", APIURL: "https://api.keelgate.example.com",
-			GitHubWebURL: DefaultGitHubWebURL, GitHubAPIURL: ghclient.DefaultBaseURL, ProductName: "Acme Platform",
+			GitHubWebURL: DefaultGitHubWebURL, GitHubAPIURL: ghclient.DefaultBaseURL, Product: brand.MustNew("Acme Platform"),
 			IntegrationsPath: h.path("integrations.json"), ConnectionsPath: h.path("connections.json"), MCPServersPath: h.path("servers.json"),
 		}, logger)
 	h.controller = (&IntegrationController{integrations: h.service, logger: logger}).WithAuthoring(h.authoring)

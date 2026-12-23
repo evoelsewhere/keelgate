@@ -77,6 +77,9 @@ type Workload struct {
 	User string
 	// Env is the container's environment.
 	Env []string
+	// LaunchEnv returns more environment, read when a container is launched. It is not part of the pool template, so a
+	// change of it replaces no container. Nil adds none.
+	LaunchEnv func() []string
 	// Port is the port the session-manager serves on.
 	Port int
 	// WorkspaceRoot is where the container mounts its workspace volume.

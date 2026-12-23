@@ -20,7 +20,9 @@ type sandboxImageRecords interface {
 // "namespace" the services hold.
 type SandboxImageCatalog struct {
 	records       sandboxImageRecords
-	builtin       []si.SandboxImage
+	product       productNamer
+	baseImage     string
+	bundled       map[string]string
 	networkPrefix string
 	console       *ConsoleImages
 }
@@ -48,23 +50,36 @@ func (c *SandboxImageCatalog) Rows(ctx context.Context, namespace string) (map[s
 	return out, nil
 }
 
+// productNamer is the one brand method the catalog calls.
+type productNamer interface {
+	ProductName() string
+}
+
 // NewSandboxImageCatalog builds a catalog. baseImage is the reference of the base image, and bundled holds the references
 // of the other images the platform provides by their key in si.Bundled. A bundled image without a reference is not
 // offered.
-func NewSandboxImageCatalog(records sandboxImageRecords, networkPrefix, product, baseImage string, bundled map[string]string) *SandboxImageCatalog {
-	c := &SandboxImageCatalog{records: records, networkPrefix: networkPrefix}
+func NewSandboxImageCatalog(records sandboxImageRecords, networkPrefix string, product productNamer, baseImage string,
+	bundled map[string]string,
+) *SandboxImageCatalog {
+	return &SandboxImageCatalog{records: records, networkPrefix: networkPrefix, product: product, baseImage: baseImage, bundled: bundled}
+}
+
+// builtin lists the images the platform provides, described with the product name of the moment.
+func (c *SandboxImageCatalog) builtin() []si.SandboxImage {
+	product := c.product.ProductName()
+	var out []si.SandboxImage
 	add := func(name, ref, description string) {
-		c.builtin = append(c.builtin, si.SandboxImage{
+		out = append(out, si.SandboxImage{
 			ObjectMeta: dv1.ObjectMeta{Name: name}, Spec: si.Spec{Image: ref, Description: description}, Builtin: true,
 		})
 	}
-	add(si.BaseName, baseImage, si.BaseDescription(product))
+	add(si.BaseName, c.baseImage, si.BaseDescription(product))
 	for _, b := range si.Bundled {
-		if ref := bundled[b.Key]; ref != "" {
+		if ref := c.bundled[b.Key]; ref != "" {
 			add(b.Name, ref, b.Description(product))
 		}
 	}
-	return c
+	return out
 }
 
 func (c *SandboxImageCatalog) tenantOf(namespace string) string {
@@ -73,9 +88,8 @@ func (c *SandboxImageCatalog) tenantOf(namespace string) string {
 
 // SandboxImage returns the tenant's image named name, or ErrNotFound.
 func (c *SandboxImageCatalog) SandboxImage(ctx context.Context, namespace, name string) (*si.SandboxImage, error) {
-	for i := range c.builtin {
-		if c.builtin[i].Name == name {
-			img := c.builtin[i]
+	for _, img := range c.builtin() {
+		if img.Name == name {
 			return &img, nil
 		}
 	}
@@ -95,8 +109,7 @@ func (c *SandboxImageCatalog) SandboxImages(ctx context.Context, namespace strin
 	if err != nil {
 		return nil, err
 	}
-	out := make([]si.SandboxImage, 0, len(c.builtin)+len(recs))
-	out = append(out, c.builtin...)
+	out := c.builtin()
 	for _, r := range recs {
 		out = append(out, *r.SandboxImage())
 	}

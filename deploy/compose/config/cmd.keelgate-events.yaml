@@ -10,8 +10,10 @@ identity:
 policy:
   policyServiceURL: http://policy-service:8083
   bundleEndpoint: http://policy-service:8083/api/v1/policy/bundles
-retention:
-  defaultDays: 30
+# The days events are kept are set in the console under Settings > Platform, 30 by default. A value here wins over the
+# console, which then shows it read-only.
+# retention:
+#   defaultDays: 30
 schema:
   baseURL: https://${KEELGATE_API_HOST}/v1/events/types/
 registry:

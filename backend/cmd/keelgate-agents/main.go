@@ -112,7 +112,7 @@ func realMain() error {
 	selfToken := idClient.SelfTokenSource()
 
 	// The product name goes into the brief and default environment, and to session instances as an env var.
-	b, err := brand.Load()
+	b, err := brand.Load(logger)
 	if err != nil {
 		return fmt.Errorf("load brand: %w", err)
 	}
@@ -237,13 +237,18 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	if validateErr := sizes.Validate(); validateErr != nil {
 		return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("agents.environments: %w", validateErr)
 	}
+	currentSizes, err := followEnvironmentSizes(sizes, logger)
+	if err != nil {
+		return nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("agents.environments: %w", err)
+	}
 	allowance := cfg.Agents.Scheduling.StartingRunAllowance
 	allowances := agents.NewStartingRunAllowances(allowance.ClaudeCode.Int64(), allowance.Codex.Int64(), allowance.OpenCode.Int64())
 	imageStore := agents.NewSandboxImageStore(pool)
 	// The services look images up by tenant ID, so the catalog has no prefix to strip.
-	images := agents.NewSandboxImageCatalog(imageStore, "", b.ProductName(), cfg.Agents.SandboxImage, cfg.Agents.BundledSandboxImages)
+	images := agents.NewSandboxImageCatalog(imageStore, "", b, cfg.Agents.SandboxImage, cfg.Agents.BundledSandboxImages)
 	runSvc, err := agents.NewRunService(repo, repo, sm, rt, pubsub, authz, repo, images, rt, rt, repo, repo, agents.RunServiceConfig{
 		DefaultEnvironmentSize: sizes.Default,
+		CurrentEnvironmentSize: func() agents.EnvironmentSize { return currentSizes().Default },
 		SandboxGuardrails:      sandboxGuardrails(cfg),
 		IdleTimeouts: agents.IdleTimeouts{
 			Manual:  cfg.Agents.IdleTimeout.ManualSecs,
@@ -278,6 +283,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 
 	envSvc := agents.NewEnvironmentService(repo, repo, images, rt, atSvc, tenants, agents.EnvironmentServiceConfig{
 		EnvironmentSizes: sizes,
+		CurrentSizes:     currentSizes,
 	}, logger)
 	envSvc.SetImageHost(rt)
 	// The registry of a console image is an address an admin entered, so it is read through the guard, as is the token
@@ -313,7 +319,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	authoring := agents.NewIntegrationAuthoring(consoleStore, ghclient.NewClient(cfg.GitHub.APIURL, logger), box, tenants, integrationSvc,
 		agents.IntegrationAuthoringConfig{
 			ConsoleURL: cfg.Console.URL, APIURL: cfg.Console.APIURL,
-			GitHubWebURL: cfg.GitHub.WebURL, GitHubAPIURL: cfg.GitHub.APIURL, ProductName: b.ProductName(),
+			GitHubWebURL: cfg.GitHub.WebURL, GitHubAPIURL: cfg.GitHub.APIURL, Product: b,
 			IntegrationsPath: cfg.Agents.IntegrationRegistryPath, ConnectionsPath: cfg.Agents.ConnectionRegistryPath,
 			MCPServersPath: cfg.MCPServersPath(),
 		}, logger)

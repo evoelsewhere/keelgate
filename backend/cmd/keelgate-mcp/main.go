@@ -61,13 +61,13 @@ func realMain() error {
 	}()
 
 	// The product name is the server's reported name and appears in tool descriptions.
-	b, err := brand.Load()
+	b, err := brand.Load(logger)
 	if err != nil {
 		return fmt.Errorf("load brand: %w", err)
 	}
 
 	jc := keelgatejson.NewClient(logger)
-	srv := keelgatemcp.NewServer(keelgatemcp.Backends{
+	srv := keelgatemcp.Follow(keelgatemcp.Backends{
 		Agents:      omc.Current.Backends.Agents,
 		Policy:      omc.Current.Backends.Policy,
 		Inference:   omc.Current.Backends.Inference,
@@ -77,7 +77,7 @@ func realMain() error {
 		Events:      omc.Current.Backends.Events,
 	}, jc, b)
 
-	controller := mcpkit.NewController("/mcp", srv)
+	controller := mcpkit.NewFollowingController("/mcp", srv)
 	apiServer := platformapi.NewAPI(ctx, logger)
 
 	// Per-route, not in the global chain below: it must run after RoutePattern

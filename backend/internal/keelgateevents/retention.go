@@ -25,6 +25,8 @@ type Retention struct {
 	store       sweepStore
 	tenants     retentionSource
 	defaultDays int
+	// currentDays returns the default of the moment, or 0 for defaultDays.
+	currentDays func() int
 	logger      logging.Logger
 	now         func() time.Time
 }
@@ -32,6 +34,12 @@ type Retention struct {
 // NewRetention returns the sweep. defaultDays applies to tenants that declare none.
 func NewRetention(store sweepStore, tenants retentionSource, defaultDays int, logger logging.Logger) *Retention {
 	return &Retention{store: store, tenants: tenants, defaultDays: defaultDays, logger: logger, now: time.Now}
+}
+
+// WithCurrentDays reads the default at each sweep, since the console may change it. 0 keeps the configured one.
+func (r *Retention) WithCurrentDays(days func() int) *Retention {
+	r.currentDays = days
+	return r
 }
 
 // Run sweeps now and every hour until ctx ends.
@@ -50,6 +58,12 @@ func (r *Retention) Sweep(ctx context.Context) error {
 	if err := r.tenants.Err(); err != nil && !r.tenants.Loaded() {
 		return fmt.Errorf("tenant registry unreadable, sweep skipped: %w", err)
 	}
+	defaultDays := r.defaultDays
+	if r.currentDays != nil {
+		if days := r.currentDays(); days > 0 {
+			defaultDays = days
+		}
+	}
 	overrides := r.tenants.EventRetentionDays()
 	except := make([]string, 0, len(overrides))
 	for tenant := range overrides {
@@ -63,7 +77,7 @@ func (r *Retention) Sweep(ctx context.Context) error {
 				return err
 			}
 		}
-		if done, err := r.sweep(ctx, SweepScope{Except: except, Dead: dead}, r.defaultDays); err != nil || !done {
+		if done, err := r.sweep(ctx, SweepScope{Except: except, Dead: dead}, defaultDays); err != nil || !done {
 			return err
 		}
 	}

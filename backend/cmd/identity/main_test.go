@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
@@ -17,6 +18,7 @@ func TestIdentityRoutes_UserDirectory(t *testing.T) {
 		{"/api/v1/identity/users/user-1", ""},
 		{"/api/v1/identity/users/names", ""},
 		{"/api/v1/identity/preferences", ""},
+		{"/api/v1/identity/platform-settings", "platform:settings:read"},
 	}
 	for _, tc := range cases {
 		got, ok := mw.ResolveRequiredScope(identityRoutes(), "GET", tc.path)
@@ -30,7 +32,11 @@ func TestIdentityRoutes_UserDirectory(t *testing.T) {
 // directory.
 func TestIdentityScopes_DeclaresUsersRead(t *testing.T) {
 	scopes := identityScopes()
-	if len(scopes) != 1 || scopes[0].Scope != "identity:users:read" {
-		t.Errorf("declared scopes = %+v, want identity:users:read", scopes)
+	names := make([]string, len(scopes))
+	for i, s := range scopes {
+		names[i] = s.Scope
+	}
+	if want := []string{"identity:users:read", "platform:settings:read", "platform:settings:write"}; !slices.Equal(names, want) {
+		t.Errorf("declared scopes = %v, want %v", names, want)
 	}
 }

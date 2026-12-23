@@ -141,8 +141,8 @@ func TestComposeConfigSync(t *testing.T) {
 	if !sync.ReadOnly || len(sync.Ports) != 0 || sync.User != "65532:65532" || sync.Restart != "unless-stopped" {
 		t.Errorf("config-sync = %+v", sync)
 	}
-	if !slices.Equal(sync.Volumes, []string{"registry:/var/lib/keelgate/registry"}) {
-		t.Errorf("volumes = %q, want the registry, writable", sync.Volumes)
+	if !slices.Equal(sync.Volumes, []string{"registry:/var/lib/keelgate/registry", "platform-settings:/var/lib/keelgate/platform"}) {
+		t.Errorf("volumes = %q, want the registry and the platform settings, writable", sync.Volumes)
 	}
 	// Both writers register the same platform MCP servers, into the same directory, as the same principal.
 	for _, name := range []string{"KEELGATE_CONFIG_OUT", "KEELGATE_CONFIG_PLATFORM_MCP", "KEELGATE_COMPONENT_NAME"} {
@@ -253,5 +253,28 @@ func TestComposeConfigDecodes(t *testing.T) {
 				t.Errorf("load: %v", err)
 			}
 		})
+	}
+}
+
+// keelgate-mcp answers agents, so it reads the platform settings from a volume of its own and never the registry, which
+// holds secrets. render-config gives that volume to the user config-sync writes it as.
+func TestComposeMCPReadsNoRegistry(t *testing.T) {
+	services := composeServices(t)
+	mcp, sync, render := services["mcp"], services["config-sync"], services["render-config"]
+
+	for _, v := range mcp.Volumes {
+		if strings.HasPrefix(v, "registry:") {
+			t.Errorf("mcp mounts %q", v)
+		}
+	}
+	if !slices.Contains(mcp.Volumes, "platform-settings:/etc/keelgate/registry:ro") {
+		t.Errorf("mcp volumes = %v, want the platform settings where the file is read", mcp.Volumes)
+	}
+	out := sync.Environment["KEELGATE_CONFIG_PLATFORM_OUT"]
+	if out == "" || !slices.Contains(sync.Volumes, "platform-settings:"+out) {
+		t.Errorf("config-sync writes %q and mounts %v", out, sync.Volumes)
+	}
+	if !slices.Contains(render.Volumes, "platform-settings:/platform") || !strings.Contains(strings.Join(render.Command, "\n"), "chown 65532:65532 /platform") {
+		t.Errorf("render-config does not give the volume to the writer: %v", render.Volumes)
 	}
 }

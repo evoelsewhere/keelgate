@@ -46,7 +46,7 @@ A metrics port `9464` listens only when `OTEL_METRICS_EXPORTER` names `prometheu
 |---------|------|
 | `identity` | Sessions, refresh tokens, PATs, user profiles, JTI blocklist, tenant registry, principal extraction, integration account links and sender resolution |
 | `inferencegw` | Inference router, providers, catalog, usage, analytics, virtual models; OpenAI/Anthropic/embeddings/responses handlers |
-| `agents` | Agent control plane: types, runs, sessions, pubsub, runtime, authz; sub-packages `dockerruntime/` (the Docker driver), `grading/`, `quantity/`, `sandbox/`, `sessionmanager/` |
+| `agents` | Agent control plane: types, runs, sessions, pubsub, runtime, authz; sub-packages `dockerruntime/` (the Docker driver), `grading/`, `sandbox/`, `sessionmanager/` |
 | `policyservice` | Authz data plane; sub-packages `api/`, `bundle/`, `grants/`, `principalroles/`, `roles/`, `routes/`, `tenantbudget/`, `vocabulary/` |
 | `policygw` | In-app authorization API HTTP transport, served by policy-service on port 8084 (delegates evaluation to policy-service) |
 | `identityproxy` | Token and delegation caches of the enforcement proxy, one per agent instance |
@@ -103,7 +103,9 @@ keelgate/
 │   │   │   ├── logging/              # Logger interface + implementation (injected, never global)
 │   │   │   ├── middleware/           # Request logging, tracing, scope enforcement
 │   │   │   ├── observability/        # OTel TracerProvider + MeterProvider setup
+│   │   │   ├── platformsettings/     # Settings of the install: keys, bounds, the file config-sync writes
 │   │   │   ├── policy/               # OPA evaluation helpers / policy client glue
+│   │   │   ├── quantity/             # Sizes such as 4Gi and 500m
 │   │   │   ├── secretbox/            # Encrypts stored credentials with the key of the install
 │   │   │   ├── storage/              # Postgres (storage.DB) + Redis (storage.RedisClient)
 │   │   │   └── token/                # JWT signing / verification primitives
@@ -152,7 +154,7 @@ Infrastructure shared by all features. Platform packages **never import feature 
 | Package | Purpose |
 |---------|---------|
 | `api` | HTTP `Mux`, `Controller` interface, `DecodeJSON`/`JSON`/`ErrorResponse` helpers, typed `APIError` |
-| `brand` | The product name (`productName`, default `keelgate`) every speaking service reads for the text people or agents see; rendered by the bundle, `KEELGATE_PRODUCT_NAME` on session-manager containers |
+| `brand` | The product name (`productName`, default `Keelgate`) every speaking service reads for the text people or agents see; rendered by the bundle, `KEELGATE_PRODUCT_NAME` on session-manager containers |
 | `clients` | Typed service-to-service HTTP clients; `httpclient.Base` owns OTel spans + W3C trace propagation + structured logging |
 | `config` | Generic YAML loaders: `Load[T]` / `MustLoad[T]` and the service variants `LoadService[T]` / `MustLoadService[T]`, keyed by `APP_ENV`, with the file the bundle renders merged last |
 | `declarative` | Declared resources: the `v1alpha1` types and their validation, the manifest loader, reference resolution and pruning behind `keelgate apply` and `keelgate sync-console`, and the `Applier` contract the owning services implement |
@@ -160,6 +162,8 @@ Infrastructure shared by all features. Platform packages **never import feature 
 | `logging` | `Logger` interface + implementation; injected via constructors, never global |
 | `middleware` | Request logging, OTel trace injection, platform scope enforcement |
 | `observability` | OTel `TracerProvider` + `MeterProvider` + OTLP exporter setup |
+| `platformsettings` | The settings of the install saved in the console: keys, defaults, bounds, the `platform.json` reader and the values an operator set in a file |
+| `quantity` | Parses CPU, memory and disk quantities |
 | `policy` | OPA evaluation helpers / authorization API client glue used by owned services |
 | `secretbox` | Seals stored credentials with `KEELGATE_SECRETS_ENCRYPTION_KEY`, and the `Secret` type that never prints its value |
 | `storage` | PostgreSQL (`*pgxpool.Pool` via `storage.DB`) + Redis (`storage.RedisClient`): config, pool builders, transactions |

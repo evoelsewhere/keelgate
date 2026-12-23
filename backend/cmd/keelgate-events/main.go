@@ -27,6 +27,7 @@ import (
 	platformmetrics "github.com/evoelsewhere/keelgate/backend/internal/platform/metrics"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/platformsettings"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
@@ -172,7 +173,17 @@ func startLoops(ctx context.Context, db *storage.DB, store *keelgateevents.Postg
 		return nil, fmt.Errorf("start event hub: %w", err)
 	}
 	tenants := declarative.NewRegistry(ec.Current.Registry.TenantsPath)
-	go keelgateevents.NewRetention(store, tenants, ec.Current.Retention.DefaultDays, logger).Run(ctx)
+	retention := keelgateevents.NewRetention(store, tenants, ec.Current.Retention.DefaultDays, logger)
+	// A number of days in a rendered config file wins over the one saved in the console.
+	operator, err := platformsettings.OperatorValues()
+	if err != nil {
+		return nil, err
+	}
+	if operator.EventRetentionDays == 0 {
+		saved := platformsettings.NewFollower(platformsettings.Path, logger)
+		retention.WithCurrentDays(func() int { return saved.Values().EventRetentionDays })
+	}
+	go retention.Run(ctx)
 	return hub, nil
 }
 

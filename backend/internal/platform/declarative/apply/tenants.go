@@ -162,7 +162,7 @@ func registryEntry(t *manifest.Resource, spec v1.KeelgateTenantSpec) declarative
 		OIDC: declarative.RegistryOIDC{
 			IssuerURL: spec.OIDC.IssuerURL, ClientID: spec.OIDC.ClientID, Scopes: scopes, EmailDomains: spec.OIDC.EmailDomains,
 		},
-		APIAuthoring: spec.APIAuthoring,
+		APIAuthoring: spec.APIAuthoring, ManagesPlatform: spec.ManagesPlatform,
 	}
 	if cb := spec.OIDC.ClaimBinding; cb != nil {
 		e.OIDC.ClaimBinding = &claimbinding.Binding{Claim: cb.Claim, Values: cb.Values}

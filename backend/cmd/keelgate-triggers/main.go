@@ -130,7 +130,7 @@ func initController(
 		return nil, nil, fmt.Errorf("init triggers cipher: %w", err)
 	}
 	// The product name goes into the reasons recorded on routed deliveries.
-	b, err := brand.Load()
+	b, err := brand.Load(logger)
 	if err != nil {
 		return nil, nil, fmt.Errorf("load brand: %w", err)
 	}
@@ -252,7 +252,7 @@ func initController(
 	// Integration feedback, rendered by the consumer's lock holder with minted
 	// tokens (docs/adr/2026-12-05-integration-feedback.md).
 	feedback := triggers.NewFeedback(repo, triggers.NewIntegrationRegistry(tc.Current.Registry.IntegrationRegistryPath),
-		egressgateway.NewClient(tc.Current.EgressGateway.InternalURL, selfToken, logger), tc.Current.Feedback.ConsoleURL, b.ProductName(), logger)
+		egressgateway.NewClient(tc.Current.EgressGateway.InternalURL, selfToken, logger), tc.Current.Feedback.ConsoleURL, b, logger)
 	svc.SetFeedback(feedback)
 	consumer := triggers.NewEventConsumer(svc, repo, events, storage.NewSessionLocker(db.Pool()), logger)
 	consumer.WhileHeld(feedback.Sweep)

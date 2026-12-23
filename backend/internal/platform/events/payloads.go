@@ -308,6 +308,23 @@ type IntegrationLinkPayload struct {
 	Reason              string `json:"reason,omitempty" doc:"Why the link was removed." enum:"link_removal"`
 }
 
+// PlatformSettingPayload is a change of one setting of the install. Before and After hold the field of the setting
+// that changed, the default included, and neither holds the theme itself.
+type PlatformSettingPayload struct {
+	Key    string                `json:"key" doc:"The setting: product_name, theme, event_retention_days or environment_sizes."`
+	Before *PlatformSettingValue `json:"before,omitempty" doc:"The value before the change. Absent for the default theme."`
+	After  *PlatformSettingValue `json:"after,omitempty" doc:"The value after the change. Absent for the default theme."`
+}
+
+// PlatformSettingValue is the value of one setting.
+type PlatformSettingValue struct {
+	ProductName        string           `json:"product_name,omitempty" doc:"The product name."`
+	ThemeHash          string           `json:"theme_hash,omitempty" doc:"The SHA-256 of the theme."`
+	EventRetentionDays int              `json:"event_retention_days,omitempty" doc:"The days events are kept."`
+	DefaultSize        *EnvironmentSize `json:"default_size,omitempty" doc:"The default environment size."`
+	MaxSize            *EnvironmentSize `json:"max_size,omitempty" doc:"The largest environment size."`
+}
+
 // PATPayload is a personal access token after the change.
 type PATPayload struct {
 	ID        string     `json:"id" doc:"The token id."`

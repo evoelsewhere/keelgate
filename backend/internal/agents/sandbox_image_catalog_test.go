@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages"
 	si "github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages/v1alpha1"
 )
@@ -27,7 +28,7 @@ func (f fakeImageRecords) List(_ context.Context, tenantID string) ([]sandboxima
 func TestSandboxImageCatalog(t *testing.T) {
 	ctx := context.Background()
 	records := fakeImageRecords{"acme": {{TenantID: "acme", Name: "acme-go", Spec: si.Spec{Image: "ghcr.io/acme/go:1"}}}}
-	c := NewSandboxImageCatalog(records, "keelgate-t-", "Acme", "local/sandbox-base:dev", map[string]string{"go": "local/sandbox-go:dev"})
+	c := NewSandboxImageCatalog(records, "keelgate-t-", brand.MustNew("Acme"), "local/sandbox-base:dev", map[string]string{"go": "local/sandbox-go:dev"})
 
 	// The base image needs no declaration and no digest: it runs by the reference the install configured.
 	base, err := c.SandboxImage(ctx, "keelgate-t-acme", si.BaseName)
