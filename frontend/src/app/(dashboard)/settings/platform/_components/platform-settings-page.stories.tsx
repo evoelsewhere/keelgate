@@ -5,9 +5,19 @@ import type { MockHandler } from '@keelgate/storybook/mock-api';
 import { PlatformSettingsPage } from './platform-settings-page';
 import { CHANGED_SETTINGS, fromFile, view } from './platform-settings-mock-data';
 import { PHONE } from '@keelgate/components/story-viewports';
+import {
+  MOCK_SIZE_REPORT,
+  MOCK_SOFTWARE,
+} from '../../../environments/_components/software-mock-data';
+
+const SERVER = {
+  'GET /api/environment-sizes': { data: MOCK_SIZE_REPORT },
+  'GET /api/environment-software': { data: MOCK_SOFTWARE },
+};
 
 const withSettings = (answer: MockHandler) =>
   dashboardPage({
+    ...SERVER,
     'GET /api/platform-settings': answer,
     'POST /api/platform-settings/theme-check': {
       data: {
@@ -87,6 +97,7 @@ export const ReadOnly: Story = {
   decorators: [
     dashboardPage({
       ...sessionRoutes(ALL_NAV_SCOPES.filter((s) => s !== 'platform:write')),
+      ...SERVER,
       'GET /api/platform-settings': { data: view(CHANGED_SETTINGS) },
     }),
   ],

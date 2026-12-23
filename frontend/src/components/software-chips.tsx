@@ -29,11 +29,7 @@ export function SoftwareChips({ software, catalog, limit }: SoftwareChipsProps) 
         </Badge>
       ))}
       {rest.length > 0 && (
-        <Badge
-          variant="dim"
-          size="sm"
-          title={rest.map((s) => softwareName(s, catalog)).join(', ')}
-        >
+        <Badge variant="dim" size="sm" title={rest.map((s) => softwareName(s, catalog)).join(', ')}>
           +{rest.length}
         </Badge>
       )}
