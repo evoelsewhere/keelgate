@@ -65,7 +65,7 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Graders](graders.md) | In Review | [graders](../adr/2026-11-19-graders.md) |
 | [Runs Tab](runs-tab.md) | Approved | [runs-list-live-stream](../adr/2026-11-25-runs-list-live-stream.md) |
 | [Chat Page](chat-page.md) | Approved | [chat-page](../adr/2026-11-26-chat-page.md) |
-| [Chat Composer](chat-composer.md) | Draft | |
+| [Chat Composer](chat-composer.md) | Draft | [chat-composer](../adr/2026-12-23-chat-composer.md) |
 | [Integrations](integrations.md) | Approved | [integrations-contract-and-projection](../adr/2026-12-01-integrations-contract-and-projection.md), [integration-account-links-and-run-attribution](../adr/2026-12-01-integration-account-links-and-run-attribution.md) |
 | [Integration Providers](integration-providers.md) | Approved | [plane-integration](../adr/2026-12-02-plane-integration.md), [gitlab-integration](../adr/2026-12-03-gitlab-integration.md), [atlassian-integration](../adr/2026-12-03-atlassian-integration.md) |
 | [Integration Feedback](integration-feedback.md) | Approved | [integration-feedback](../adr/2026-12-05-integration-feedback.md) |

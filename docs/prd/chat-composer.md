@@ -164,6 +164,7 @@ None at this time.
 
 ## Related Documents
 
+*   [Chat Composer ADR](../adr/2026-12-23-chat-composer.md)
 *   [Chat Page PRD](chat-page.md): this document replaces its non-goals on choosing a model and a repository, and its PD3.
 *   [Reasoning Effort ADR](../adr/2026-12-23-reasoning-effort.md)
 *   [Agent Skills PRD](agent-skills.md)
