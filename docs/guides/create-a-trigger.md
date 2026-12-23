@@ -28,7 +28,11 @@ Then narrow which events start a run:
 
 A platform event trigger listens for one [event type](../reference/events.md) in your tenant, such as `agents.run.failed.v1`, and needs `events:read`. Its filters read dotted paths in the event, such as `data.entity.state` or `keelgateagent`. **Ignore its own runs** is on by default and skips events about runs the trigger started or messaged. No trigger fires on an event five or more steps down a chain of trigger-caused events. Its delivery records the trigger as filtered. See [events](../concepts/events.md#triggers-and-loops).
 
-A schedule takes a cadence, from every few minutes to monthly, or a cron expression. keelgate shows the next times it will fire, and can catch up on runs missed while the platform was unavailable. A manual trigger takes the input fields its form asks for.
+A schedule takes a cadence, from every few minutes to monthly, or a cron expression. keelgate shows the next times it will fire, and can catch up on runs missed while the platform was unavailable.
+
+A schedule follows the clock of its time zone across daylight saving. A schedule at set times of day, such as 01:30 daily, fires once on the autumn change, the first time the clock shows the time. A time the spring change skips, such as 02:30, fires at the first moment after the gap, and several skipped times fire once. An hourly or minute schedule, whose hour is `*` or `*/n`, keeps firing in each hour that passes, a repeated one included.
+
+ A manual trigger takes the input fields its form asks for.
 
 ### Connect any other system
 

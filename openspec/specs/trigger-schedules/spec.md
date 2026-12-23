@@ -34,6 +34,22 @@ The date and time fields of a scheduled fire SHALL be those of the due minute in
 - **WHEN** a schedule due at 06:00 in Asia/Ho_Chi_Minh fires on 28 July
 - **THEN** `var.date` is 28 July and `var.datetime` is 06:00 with the offset `+07:00`
 
+### Requirement: Daylight saving neither doubles nor drops a fire at a set time
+
+A schedule that names hours of the day SHALL fire once for a time that the autumn change repeats, and at the first moment after the gap for the times that the spring change skips. A schedule whose hour field is `*` or `*/n`, or lists every hour, SHALL fire in each hour that passes.
+
+#### Scenario: The autumn change
+- **WHEN** a schedule is due at 01:30 in America/New_York and the clock shows 01:30 twice
+- **THEN** it fires the first time only
+
+#### Scenario: The spring change
+- **WHEN** a schedule is due at 02:30 in America/New_York and the clock skips from 02:00 to 03:00
+- **THEN** it fires at 03:00
+
+#### Scenario: An hourly schedule
+- **WHEN** a schedule is due at minute 30 of every hour
+- **THEN** it fires in each hour that passes on both days
+
 ### Requirement: A schedule has no missed minutes from before its last change
 
 The platform SHALL NOT record or fire a minute that lies before the trigger was created or last changed.

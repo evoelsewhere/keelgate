@@ -260,6 +260,9 @@ func ParseSchedule(sc *ScheduleConfig) (cron.Schedule, *time.Location, error) {
 		return nil, nil, fmt.Errorf("%w: cron expression %q is not valid 5-field cron: %w",
 			ErrValidation, sc.CronExpression, err)
 	}
+	if atWallClockTimes(sc.CronExpression, sched) {
+		sched = wallClockSchedule{fields: sched, loc: loc}
+	}
 	return sched, loc, nil
 }
 
