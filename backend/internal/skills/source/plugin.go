@@ -2,13 +2,15 @@ package source
 
 import (
 	"cmp"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"path"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
+
+	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
 )
 
 // SkillFolder is one skill found in a tree. Folder is relative to the tree
@@ -19,23 +21,31 @@ type SkillFolder struct {
 	Files    []SkillFile
 	Omitted  []OmittedFile
 	Warnings []string
+	// RootRefs are the files that refer to the plugin's root folder. Imported
+	// without its plugin, the skill does not find what they name.
+	RootRefs []string
+	// NativeName is "plugin:skill" where the author's tool shows it so.
+	NativeName string
+	// Options are the keys of the plugin's options that its Markdown uses.
+	Options []string
 }
 
-// SkillFile is one file of a skill.
+// SkillFile is one file of a skill or plugin.
 type SkillFile struct {
 	Path       string
 	Executable bool
+	Binary     bool
 	Data       []byte
 }
 
-// OmittedFile is a file of a skill that is not imported.
+// OmittedFile is a file that is not imported.
 type OmittedFile struct {
 	Path   string `json:"path"`
 	Reason string `json:"reason"`
 }
 
-// Part is a component of a plugin that is not imported, with the files or
-// folders that hold it.
+// Part is a component that no harness uses, with the files or folders that
+// hold it.
 type Part struct {
 	Kind  string   `json:"kind"`
 	Names []string `json:"names,omitempty"`
@@ -45,81 +55,160 @@ type Part struct {
 type Plugin struct {
 	Name        string
 	Description string
-	Skills      []SkillFolder
-	LeftOut     []Part
-}
-
-// Manifest is the part of a plugin.json that is read.
-type Manifest struct {
-	Format      Format
-	Name        string
-	Description string
-	Skills      []string
-	HasSkills   bool
-	Parts       []string
-}
-
-// ReadManifest returns the manifest of the plugin whose root is t. want picks
-// among several.
-func ReadManifest(t Tree, want Format) (Manifest, bool) {
-	var found []Manifest
-	for _, m := range manifestPaths {
-		f, ok := t[m.path]
-		if !ok || f.Data == nil {
-			continue
-		}
-		var doc map[string]any
-		if json.Unmarshal(f.Data, &doc) != nil {
-			continue
-		}
-		man := Manifest{Format: m.format, Name: clip(text(doc["name"]), maxPluginName), Description: clip(text(doc["description"]), maxPluginDescription), Parts: declaredParts(doc)}
-		if v, ok := doc["skills"]; ok {
-			man.HasSkills, man.Skills = true, textList(v)
-		}
-		if m.format == want {
-			return man, true
-		}
-		found = append(found, man)
-	}
-	if len(found) == 0 {
-		return Manifest{}, false
-	}
-	return found[0], true
+	Info
+	Format Format
+	// ManifestPath and ManifestText are empty for a plugin without a manifest.
+	ManifestPath string
+	ManifestText string
+	// Readme is the path of the plugin's read-me among Files.
+	Readme     string
+	Skills     []SkillFolder
+	Components []Component
+	// Files are all files of the plugin, those of its skills included.
+	Files   []SkillFile
+	Omitted []OmittedFile
+	LeftOut []Part
+	// Warnings say what is wrong with the plugin as a whole.
+	Warnings []string
 }
 
 // skillsDir is the folder a plugin keeps its skills in unless it says otherwise.
 const skillsDir = "skills"
 
-// partLocations are the files and folders that hold components not imported.
-var partLocations = []struct {
-	kind  string
-	names []string
-}{
-	{"hooks", []string{"hooks", "hooks.json"}},
-	{"commands", []string{"commands"}},
-	{"agents", []string{"agents"}},
-	{"mcpServers", []string{".mcp.json", "mcp.json"}},
-	{"lspServers", []string{".lsp.json", "lsp.json"}},
-	{"rules", []string{"rules"}},
-	{"outputStyles", []string{"output-styles"}},
-	{"apps", []string{".app.json"}},
-}
+// partRoots are the files and folders of a plugin that is one skill which are
+// not files of that skill.
+var partRoots = []string{"hooks", "hooks.json", "commands", "agents", ".mcp.json", "mcp.json", ".lsp.json", "lsp.json", "rules", "output-styles", ".app.json"}
 
-// ReadPlugin finds the skills of the plugin whose root is t by the rules of
-// its format. atRoot says the root of the plugin is the root of the
-// marketplace: an entry that then lists skills has only those.
+// ReadPlugin reads the plugin whose root is t by the rules of its format.
+// atRoot says the root of the plugin is the root of the marketplace: an entry
+// that then lists skills has only those.
 func ReadPlugin(t Tree, entry Entry, format Format, atRoot bool) Plugin {
 	man, hasManifest := ReadManifest(t, format)
-	if hasManifest && format == FormatGeneric {
-		format = man.Format
+	format = pluginFormat(format, man, hasManifest)
+	p := describe(entry, man)
+	p.Format = format
+	if hasManifest && conflicting(entry, man) {
+		p.Warnings = append(p.Warnings, "The marketplace entry and plugin.json both declare components, which the author's tool refuses.")
 	}
-	p := Plugin{Name: cmp.Or(entry.Name, man.Name), Description: cmp.Or(entry.Description, man.Description)}
 
 	all := skillDirs(t)
 	dirs := pluginDirs(t, all, searchRoots(entry, man, format, atRoot), entry.HasSkills || man.HasSkills)
-	p.Skills = collect(t, dirs, all)
-	p.LeftOut = leftOut(t, slices.Concat(entry.Parts, man.Parts))
+	p.Skills = collect(t, dirs, all, treeHas(t))
+	refs := newOptionRefs(format, p.Options)
+	for i := range p.Skills {
+		p.Skills[i].Options = refs.of(p.Skills[i].Files)
+		if name := path.Base(cmp.Or(p.Skills[i].Folder, p.Name)); format == FormatClaude || format == FormatCodex {
+			p.Skills[i].NativeName = p.Name + ":" + name
+		}
+	}
+
+	onlyListed := atRoot && entry.HasSkills
+	components, written := readComponents(t, &readerConfig{format: format, name: p.Name, man: man, entry: entry, refs: refs, onlyDeclared: onlyListed})
+	p.Components = components
+	var scope []string
+	if onlyListed {
+		scope = listedScope(dirs, p.Components)
+	}
+	p.Files, p.Omitted, p.Readme = pluginFiles(withWritten(t, written), scope)
+	p.LeftOut = leftOut(p.Components, slices.Concat(entry.Parts, man.Parts))
 	return p
+}
+
+// conflicting reports whether an entry that defines its plugin itself and the
+// manifest declare components that differ. The same declaration twice, as the
+// official language server plugins have it, changes nothing.
+func conflicting(entry Entry, man Manifest) bool {
+	both := (man.HasSkills || len(man.Declared) > 0) && (entry.HasSkills || len(entry.Declared) > 0)
+	same := reflect.DeepEqual(man.Declared, entry.Declared) && slices.Equal(man.Skills, entry.Skills)
+	return entry.Strict != nil && !*entry.Strict && both && !same
+}
+
+// pluginFormat is the tool the plugin was written for: that of its own
+// manifest, else that of the catalog.
+func pluginFormat(want Format, man Manifest, hasManifest bool) Format {
+	switch {
+	case hasManifest && man.Format != FormatGeneric:
+		return man.Format
+	case want == "":
+		return FormatGeneric
+	}
+	return want
+}
+
+// describe takes what the plugin says about itself from the manifest and the entry.
+func describe(entry Entry, man Manifest) Plugin {
+	info := man.Info
+	if entry.Info != nil {
+		info = info.or(*entry.Info)
+	}
+	return Plugin{
+		Name: cmp.Or(entry.Name, man.Name), Description: cmp.Or(entry.Description, man.Description),
+		Info: info, ManifestPath: man.Path, ManifestText: man.Text,
+	}
+}
+
+// treeHas reports whether a path names a file or folder of t.
+func treeHas(t Tree) func(string) bool {
+	return func(p string) bool {
+		if _, ok := t[p]; ok || p == "" {
+			return true
+		}
+		for f := range t {
+			if strings.HasPrefix(f, p+"/") {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// withWritten adds the files that the manifest holds the text of.
+func withWritten(t Tree, written map[string][]byte) Tree {
+	if len(written) == 0 {
+		return t
+	}
+	out := maps.Clone(t)
+	for p, data := range written {
+		out[p] = File{Size: int64(len(data)), Data: data}
+	}
+	return out
+}
+
+// listedScope is what belongs to a plugin that shares its root with the whole
+// marketplace: its skills and the files of its parts.
+func listedScope(skillFolders []string, components []Component) []string {
+	scope := slices.Clone(skillFolders)
+	for _, c := range components {
+		if c.File != "" {
+			scope = append(scope, c.File)
+		}
+	}
+	return scope
+}
+
+// pluginFiles returns the files of t, only those below scope and the plugin's
+// own documents when scope is set.
+func pluginFiles(t Tree, scope []string) (files []SkillFile, omitted []OmittedFile, readme string) {
+	for _, p := range slices.Sorted(maps.Keys(t)) {
+		isDoc := !strings.Contains(p, "/") && (strings.EqualFold(p, "README.md") || strings.HasPrefix(p, "LICENSE"))
+		if packaging(p) || (scope != nil && !isDoc && !isManifest(p) && !below(p, scope)) {
+			continue
+		}
+		if strings.EqualFold(p, "README.md") {
+			readme = p
+		}
+		f := t[p]
+		if f.Omitted != "" {
+			omitted = append(omitted, OmittedFile{Path: p, Reason: f.Omitted})
+			continue
+		}
+		files = append(files, SkillFile{Path: p, Executable: f.Executable, Binary: f.Binary, Data: f.Data})
+	}
+	return files, omitted, readme
+}
+
+func below(p string, roots []string) bool {
+	return slices.ContainsFunc(roots, func(root string) bool { return root == "" || p == root || strings.HasPrefix(p, root+"/") })
 }
 
 // searchRoots are the folders a plugin's skills are searched in: the ones its entry and manifest list, and
@@ -177,7 +266,7 @@ func skillDirs(t Tree) []string {
 
 // collect builds the skills of dirs. Each file belongs to the deepest folder
 // of all that holds it, so a nested skill's files never reach its parent.
-func collect(t Tree, dirs, all []string) []SkillFolder {
+func collect(t Tree, dirs, all []string, inPlugin func(string) bool) []SkillFolder {
 	wanted := map[string]*SkillFolder{}
 	for _, d := range dirs {
 		wanted[d] = &SkillFolder{Folder: d}
@@ -206,7 +295,7 @@ func collect(t Tree, dirs, all []string) []SkillFolder {
 			s.Omitted = append(s.Omitted, OmittedFile{Path: rel, Reason: f.Omitted})
 			continue
 		}
-		sf := SkillFile{Path: rel, Executable: f.Executable, Data: f.Data}
+		sf := SkillFile{Path: rel, Executable: f.Executable, Binary: f.Binary, Data: f.Data}
 		if rel == SkillFileName {
 			s.Files = append([]SkillFile{sf}, s.Files...)
 		} else {
@@ -216,7 +305,7 @@ func collect(t Tree, dirs, all []string) []SkillFolder {
 	out := make([]SkillFolder, 0, len(wanted))
 	for _, d := range slices.Sorted(maps.Keys(wanted)) {
 		s := wanted[d]
-		s.Warnings = warnings(s.Files)
+		s.Warnings, s.RootRefs = warnings(s.Files, inPlugin)
 		out = append(out, *s)
 	}
 	return out
@@ -233,38 +322,49 @@ func deepest(p string, isSkill map[string]bool) (string, bool) {
 
 func isPart(p string) bool {
 	first, _, _ := strings.Cut(p, "/")
-	return slices.ContainsFunc(partLocations, func(l struct {
-		kind  string
-		names []string
-	}) bool {
-		return slices.Contains(l.names, first)
-	})
+	return slices.Contains(partRoots, first)
 }
 
 // maxPartNames bounds the names listed for one component.
 const maxPartNames = 20
 
-func leftOut(t Tree, declared []string) []Part {
+// unusedKinds are the kinds no harness uses, with the keys that LeftOut names
+// them by.
+var unusedKinds = []struct{ kind, key string }{
+	{skillsclient.KindLSPServer, "lspServers"},
+	{skillsclient.KindOutputStyle, "outputStyles"},
+	{skillsclient.KindApp, "apps"},
+	{skillsclient.KindExtension, "extensions"},
+	{skillsclient.KindTheme, "themes"},
+	{skillsclient.KindMonitor, "monitors"},
+	{skillsclient.KindWorkflow, "workflows"},
+	{skillsclient.KindBin, "bin"},
+	{skillsclient.KindChannel, "channels"},
+	{skillsclient.KindEval, "evals"},
+	{skillsclient.KindMod, "mods"},
+	{skillsclient.KindOther, "other"},
+}
+
+func leftOut(components []Component, declared []string) []Part {
 	var out []Part
-	paths := slices.Sorted(maps.Keys(t))
-	for _, l := range partLocations {
+	for _, u := range unusedKinds {
 		var names []string
-		for _, p := range paths {
-			first, rest, nested := strings.Cut(p, "/")
-			if !slices.Contains(l.names, first) {
+		found := false
+		for _, c := range components {
+			if c.Kind != u.kind {
 				continue
 			}
-			name := first
-			if nested && rest != "" {
-				second, _, _ := strings.Cut(rest, "/")
-				name = first + "/" + second
+			found = true
+			name := c.File
+			if parts := strings.Split(name, "/"); len(parts) > 2 {
+				name = parts[0] + "/" + parts[1]
 			}
-			if !slices.Contains(names, name) && len(names) < maxPartNames {
+			if name != "" && !isManifest(name) && !slices.Contains(names, name) && len(names) < maxPartNames {
 				names = append(names, name)
 			}
 		}
-		if len(names) > 0 || slices.Contains(declared, l.kind) {
-			out = append(out, Part{Kind: l.kind, Names: names})
+		if found || slices.Contains(declared, u.key) {
+			out = append(out, Part{Kind: u.key, Names: names})
 		}
 	}
 	return out
@@ -304,28 +404,39 @@ func FindSkills(t Tree) []SkillFolder {
 		}
 		dirs = append(dirs, d)
 	}
-	return collect(t, dirs, all)
+	return collect(t, dirs, all, nil)
 }
 
 var (
-	rootVariable = regexp.MustCompile(`(CLAUDE|CURSOR|CODEX|COPILOT)_PLUGIN_ROOT|\$\{?PLUGIN_ROOT\b`)
+	rootVariable = regexp.MustCompile(`(?:(?:CLAUDE|CURSOR|CODEX|COPILOT)_PLUGIN_ROOT|\$\{?PLUGIN_ROOT\b)(?::-[^}\n]*)?\}?["']?(/[A-Za-z0-9_.\-/]*)?`)
 	relativeUp   = regexp.MustCompile("(?:^|[\\s(\"'`=\\[<])((?:\\./)?(?:\\.\\./)+[A-Za-z0-9_.\\-/]*)")
 )
 
 // maxWarnings bounds the warnings of one skill.
 const maxWarnings = 10
 
-// warnings names the references of a skill's files to anything outside its folder.
-func warnings(files []SkillFile) []string {
-	var out []string
+// warnings names the references of a skill's files to anything outside its
+// folder. inPlugin says what the plugin holds, nil outside a plugin: a
+// reference to a file of the plugin's root that it holds is then no warning.
+// rootRefs are the files that refer to the root at all.
+func warnings(files []SkillFile, inPlugin func(string) bool) (out, rootRefs []string) {
 	add := func(w string) {
 		if len(out) < maxWarnings && !slices.Contains(out, w) {
 			out = append(out, w)
 		}
 	}
 	for _, f := range files {
-		if rootVariable.Match(f.Data) {
-			add(fmt.Sprintf("%s refers to the plugin's root folder", f.Path))
+		if f.Binary {
+			continue
+		}
+		roots := rootVariable.FindAllSubmatch(f.Data, -1)
+		if len(roots) > 0 {
+			rootRefs = append(rootRefs, f.Path)
+		}
+		for _, m := range roots {
+			if inPlugin == nil || !inPlugin(strings.Trim(string(m[1]), "/.")) {
+				add(fmt.Sprintf("%s refers to the plugin's root folder", f.Path))
+			}
 		}
 		for _, m := range relativeUp.FindAllSubmatch(f.Data, maxWarnings) {
 			ref := string(m[1])
@@ -334,5 +445,5 @@ func warnings(files []SkillFile) []string {
 			}
 		}
 	}
-	return out
+	return out, rootRefs
 }

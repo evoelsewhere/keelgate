@@ -94,7 +94,7 @@ func ReadZip(data []byte, rules Rules, limits UploadLimits) (Tree, error) {
 		if limits.Ratio > 0 && unpacked > ratioFloor && unpacked/limits.Ratio > max(packed, 1) {
 			return nil, fmt.Errorf("%w: it unpacks to more than %d times its size", ErrTooLarge, limits.Ratio)
 		}
-		out[name] = entry(name, content, mode&0o111 != 0, rules)
+		out[name] = entry(name, content, zipExecutable(e, content), rules)
 	}
 	return out, nil
 }
@@ -140,6 +140,22 @@ func readEntry(e *zip.File, limit int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r, limit))
 }
 
+// The systems of a ZIP entry that record unix modes.
+const (
+	zipUnix  = 3
+	zipMacOS = 19
+)
+
+// zipExecutable reads the executable bit of an entry. An entry made without
+// unix modes, as on Windows, is told by its first line.
+func zipExecutable(e *zip.File, content []byte) bool {
+	system := e.CreatorVersion >> 8
+	if (system == zipUnix || system == zipMacOS) && (e.ExternalAttrs>>16)&0o777 != 0 {
+		return e.Mode()&0o111 != 0
+	}
+	return hasShebang(content)
+}
+
 // entry applies rules to a file read from an upload.
 func entry(name string, content []byte, executable bool, rules Rules) File {
 	limit, why := rules.limit(name)
@@ -149,7 +165,7 @@ func entry(name string, content []byte, executable bool, rules Rules) File {
 	case limit > 0 && int64(len(content)) > limit:
 		return File{Size: int64(len(content)), Omitted: OmittedTooLarge}
 	}
-	return file(content, executable)
+	return rules.file(content, executable)
 }
 
 // UploadedFile is one file of an uploaded folder.
@@ -179,7 +195,8 @@ func ReadFiles(files []UploadedFile, rules Rules, limits UploadLimits) (Tree, er
 			return nil, fmt.Errorf("%w: the upload is over %d bytes", ErrTooLarge, limits.Received)
 		}
 		if !packaging(name) {
-			out[name] = entry(name, f.Data, false, rules)
+			// A folder upload has no modes, so a script is told by its first line.
+			out[name] = entry(name, f.Data, hasShebang(f.Data), rules)
 		}
 	}
 	return out, nil

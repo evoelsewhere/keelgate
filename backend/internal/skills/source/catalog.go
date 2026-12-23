@@ -80,8 +80,15 @@ type Entry struct {
 	Skills      []string     `json:"skills,omitempty"`
 	HasSkills   bool         `json:"hasSkills,omitempty"`
 	// Parts names the components other than skills that the entry declares.
-	Parts  []string `json:"parts,omitempty"`
-	Reason string   `json:"reason,omitempty"`
+	Parts []string `json:"parts,omitempty"`
+	// Without a plugin.json the entry is the manifest, so it may hold any of
+	// its fields.
+	Info *Info `json:"info,omitempty"`
+	// Declared holds the component keys of the entry, credentials removed.
+	Declared map[string]any `json:"declared,omitempty"`
+	// Strict is false for an entry that defines its plugin itself.
+	Strict *bool  `json:"strict,omitempty"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // Catalog is a parsed marketplace file.
@@ -173,6 +180,13 @@ func parseEntry(raw json.RawMessage, pluginRoot, host string) Entry {
 		Name:        clip(strings.TrimSpace(text(doc["name"])), maxPluginName),
 		Description: clip(text(doc["description"]), maxPluginDescription),
 		Parts:       declaredParts(doc),
+		Declared:    declaredComponents(doc),
+	}
+	if info := readInfo(doc); !info.empty() {
+		e.Info = &info
+	}
+	if strict, ok := doc["strict"].(bool); ok {
+		e.Strict = &strict
 	}
 	if v, ok := doc["skills"]; ok {
 		e.HasSkills, e.Skills = true, textList(v)

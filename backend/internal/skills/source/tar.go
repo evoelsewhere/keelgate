@@ -101,11 +101,11 @@ func readTarFile(r io.Reader, h *tar.Header, name string, rules Rules, kept *int
 		return File{Size: h.Size, Omitted: OmittedTooLarge}, nil
 	}
 	if *kept += h.Size; maxKept > 0 && *kept > maxKept {
-		return File{}, fmt.Errorf("%w: over %d bytes of text files", ErrTooLarge, maxKept)
+		return File{}, fmt.Errorf("%w: over %d bytes of files", ErrTooLarge, maxKept)
 	}
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return File{}, fmt.Errorf("read archive: %w", err)
 	}
-	return file(data, h.Mode&0o111 != 0), nil
+	return rules.file(data, h.Mode&0o111 != 0), nil
 }
