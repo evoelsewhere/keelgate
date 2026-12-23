@@ -34,6 +34,14 @@ The list SHALL add new events while live, and SHALL NOT move rows while the pers
 - **WHEN** the live connection is lost
 - **THEN** the page says that it is reconnecting and keeps the list
 
+### Requirement: An open stream does not keep an old scope
+
+`GET /v1/events/stream` SHALL end after 60 minutes at the latest. A client reconnects with `Last-Event-ID`, its access is checked again, and no event is lost.
+
+#### Scenario: The scope is removed
+- **WHEN** `events:read` is removed from a caller with an open stream
+- **THEN** the stream ends within 60 minutes and the reconnect answers 403
+
 ### Requirement: What changed
 
 The event dialog SHALL show changed fields with their new values in readable form, and the raw event on request.

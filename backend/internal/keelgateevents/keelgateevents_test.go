@@ -561,6 +561,33 @@ func TestStream_EndsWhenTheTokenExpires(t *testing.T) {
 	}
 }
 
+// A removed scope is read at the next request, so a stream does not live past
+// its lifetime, however long its token does.
+func TestStream_EndsAtItsLifetime(t *testing.T) {
+	defer func(old time.Duration) { streamLifetime = old }(streamLifetime)
+	streamLifetime = 200 * time.Millisecond
+	store := &fakeStore{}
+	ts := server(t, store, NewHub(store, testLogger))
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/events/stream", nil)
+	req.Header.Set("X-Tenant", "t1")
+	req.Header.Set("X-Expires", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	done := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Error("the stream outlived its lifetime")
+	}
+}
+
 func TestStream_EndsWhenTheTokenIsRevoked(t *testing.T) {
 	defer func(old time.Duration) { heartbeat = old }(heartbeat)
 	heartbeat = 20 * time.Millisecond
