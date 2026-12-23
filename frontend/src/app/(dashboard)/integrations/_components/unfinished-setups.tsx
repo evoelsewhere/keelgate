@@ -98,7 +98,14 @@ export function UnfinishedSetups({ setups, onChanged }: UnfinishedSetupsProps) {
       </RecordCardList>
 
       {restarting && (
-        <ConnectGithubDialog replaces={restarting} onClose={() => setRestarting(null)} />
+        <ConnectGithubDialog
+          replaces={restarting}
+          onClose={() => {
+            setRestarting(null);
+            // The old setup may be gone and a new one saved.
+            onChanged();
+          }}
+        />
       )}
       <ConfirmDialog
         open={cancelling !== null}
