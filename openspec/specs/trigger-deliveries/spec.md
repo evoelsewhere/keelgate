@@ -34,6 +34,14 @@ The platform SHALL store a webhook delivery, the outcome of each trigger that he
 - **WHEN** a signed delivery arrives that no trigger listens for
 - **THEN** the delivery is stored with no fire, and the sender gets 202
 
+### Requirement: A manual fire is recorded and admitted as one unit
+
+The platform SHALL store a manual fire's delivery together with the fire it queues or the outcome that refuses it. When they cannot be stored, it MUST answer with an error and keep neither.
+
+#### Scenario: The fire cannot be queued
+- **WHEN** a manual trigger is fired and its fire cannot be stored
+- **THEN** the caller gets an error and the trigger has no new delivery
+
 ### Requirement: A payload may hold any JSON text
 
 The platform SHALL queue a fire whatever characters the payload's strings hold. It MUST remove NUL characters from the values it stores.

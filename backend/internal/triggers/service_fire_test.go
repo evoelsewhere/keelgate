@@ -937,3 +937,21 @@ func TestTickScheduled_FieldsAreInTheSchedulesZone(t *testing.T) {
 		t.Errorf("initial message = %q, want it to hold %q", call.initialMessage, want)
 	}
 }
+
+// A manual fire and its admission are stored together: one that cannot be queued leaves no delivery that reads as
+// accepted.
+func TestFireTrigger_AFireThatCannotBeQueuedLeavesNoDelivery(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := mustManualTrigger(t, deps.triggers)
+	deps.repo.admissionErr = errors.New("connection refused")
+
+	_, err := svc.FireTrigger(context.Background(), testTenant, trig.ID, "user:1",
+		FireTriggerRequest{Variables: map[string]string{"env": "prod"}})
+
+	if err == nil {
+		t.Fatal("FireTrigger: want the admission failure")
+	}
+	if all := deps.repo.allDeliveries(); len(all) != 0 {
+		t.Errorf("stored %d deliveries, want none", len(all))
+	}
+}

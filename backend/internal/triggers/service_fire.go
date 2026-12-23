@@ -119,26 +119,11 @@ func (s *Service) FireTrigger(ctx context.Context, tenantID, id, callerPrincipal
 		delivery.Status = StatusFailed
 		delivery.Reason = new(inputProblemSummary(problems))
 	}
-	inserted, err := s.repo.InsertDelivery(ctx, delivery)
-	if err != nil {
-		return nil, fmt.Errorf("record manual delivery: %w", err)
-	}
-	if !inserted {
-		// Should not happen for manual (no dedup key), but handle defensively.
-		return nil, fmt.Errorf("failed to record delivery")
-	}
-	if problems != nil {
-		// Recorded, never admitted: a fire the platform refused must not reach
-		// the queue, or it would start the run the refusal was about. The caller
-		// gets the per-field detail, which is what they can act on.
-		s.logger.Info(ctx, "manual fire rejected: invalid input",
-			logging.Field{Key: "trigger_id", Value: t.ID},
-			logging.Field{Key: "delivery_id", Value: deliveryID},
-			logging.Field{Key: "fired_by", Value: callerPrincipalID},
-		)
-		return nil, &InputValidationError{Problems: problems}
-	}
-
+	// The delivery and its fire commit together: a fire that cannot be queued, or a
+	// stop between the two, leaves no delivery that reads as accepted and never runs.
+	// A refused input is recorded and never admitted: a fire the platform refused
+	// must not reach the queue, or it would start the run the refusal was about.
+	//
 	// Manual fires go through the queue like every other kind, so an accepted
 	// fire survives a restart. The caller gets the delivery id immediately and
 	// can follow it; the run id is not known until the worker starts it.
@@ -146,12 +131,39 @@ func (s *Service) FireTrigger(ctx context.Context, tenantID, id, callerPrincipal
 	// Manual triggers default to refusing rather than waiting: a person is
 	// standing there, and an immediate "not now" is more use than silent
 	// queueing behind work they cannot see.
-	admitted, admitErr := s.admitOrDerive(ctx, *t, deliveryID, fields)
-	if admitErr != nil {
-		// Admission failed for an infrastructure reason. This is a 5xx, not the
-		// caller's fault, and must not read as "busy, retry" — retrying a fire
-		// that failed because the database was down just fails again.
-		return nil, fmt.Errorf("admit manual fire: %w", admitErr)
+	var admitted bool
+	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchTimeout)
+	defer cancel()
+	err = s.repo.InTransaction(storeCtx, func(ctx context.Context) error {
+		inserted, txErr := s.repo.InsertDelivery(ctx, delivery)
+		if txErr != nil {
+			return fmt.Errorf("record manual delivery: %w", txErr)
+		}
+		if !inserted {
+			// Should not happen for manual (no dedup key), but handle defensively.
+			return errors.New("failed to record delivery")
+		}
+		if problems != nil {
+			return nil
+		}
+		// A failure here is infrastructure, so it is a 5xx, not the caller's fault, and
+		// must not read as "busy, retry".
+		if admitted, txErr = s.admitOrDerive(ctx, *t, deliveryID, fields); txErr != nil {
+			return fmt.Errorf("admit manual fire: %w", txErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if problems != nil {
+		// The caller gets the per-field detail, which is what they can act on.
+		s.logger.Info(ctx, "manual fire rejected: invalid input",
+			logging.Field{Key: "trigger_id", Value: t.ID},
+			logging.Field{Key: "delivery_id", Value: deliveryID},
+			logging.Field{Key: "fired_by", Value: callerPrincipalID},
+		)
+		return nil, &InputValidationError{Problems: problems}
 	}
 	if !admitted {
 		// A genuine refusal. The error says which, because the fixes differ:
