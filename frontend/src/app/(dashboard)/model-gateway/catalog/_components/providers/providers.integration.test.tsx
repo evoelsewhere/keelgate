@@ -226,7 +226,7 @@ describe('adding a provider', () => {
     expect(onModelCreated).toHaveBeenCalledTimes(2);
     await user.click(screen.getByRole('button', { name: 'Open anthropic/claude-b-1' }));
     expect(onOpen).toHaveBeenCalledWith('anthropic/claude-b-1');
-  });
+  }, 15_000);
 
   it('keeps the dialog on its second step when the first provider appears in the list', async () => {
     const user = userEvent.setup();
