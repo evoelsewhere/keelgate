@@ -91,6 +91,9 @@ const (
 	IntegrationUpdated Type = "agents.integration.updated.v1"
 	IntegrationDeleted Type = "agents.integration.deleted.v1"
 
+	PlatformSettingUpdated Type = "platform.setting.updated.v1"
+	PlatformSettingReset   Type = "platform.setting.reset.v1"
+
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
 
@@ -181,6 +184,9 @@ var catalog = map[Type]entry{
 	IntegrationCreated: {kind[IntegrationPayload](), "An integration was connected in the console."},
 	IntegrationUpdated: {kind[IntegrationPayload](), "An integration or one of its credentials was changed in the console."},
 	IntegrationDeleted: {kind[IntegrationPayload](), "An integration was disconnected in the console."},
+
+	PlatformSettingUpdated: {kind[PlatformSettingPayload](), "A setting of the install was changed in the console."},
+	PlatformSettingReset:   {kind[PlatformSettingPayload](), "A setting of the install went back to its default."},
 
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }

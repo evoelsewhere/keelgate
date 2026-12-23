@@ -23,6 +23,8 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
 	slackclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/slack"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	atlassianint "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/atlassian"
 	githubint "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/github"
@@ -33,6 +35,7 @@ import (
 	platformmetrics "github.com/evoelsewhere/keelgate/backend/internal/platform/metrics"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/platformsettings"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
@@ -265,7 +268,16 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 		svc.IsPlatformToken,
 		logger,
 	)
-	return []api.Controller{controller, identity.NewLinkController(controller, links, logger)}, nil
+	settings := identity.NewPlatformSettings(
+		identity.NewPostgresPlatformSettingRepository(pool),
+		declarative.NewRegistry(identityCfg.Registry.TenantsPath),
+		platformsettings.OperatorValues,
+		func(ctx context.Context, e events.Event) error { return events.Publish(ctx, pool, e) },
+	)
+	return []api.Controller{
+		controller, identity.NewLinkController(controller, links, logger),
+		identity.NewPlatformSettingsController(controller, settings),
+	}, nil
 }
 
 // linkProviders pairs each integration's sign-in with a reader that completes
@@ -302,6 +314,8 @@ func linkProviders(logger logging.Logger) identity.LinkProviders {
 func identityScopes() []routescopes.ScopeDeclaration {
 	return []routescopes.ScopeDeclaration{
 		{Scope: identity.UsersReadScope, ResourceType: "identity", PathSegments: []string{"users"}, Action: "read", Description: "List the users in the tenant and read any user's profile"},
+		{Scope: identity.PlatformSettingsReadScope, ResourceType: "platform", PathSegments: []string{"settings"}, Action: "read", Description: "Read the settings of the install"},
+		{Scope: identity.PlatformSettingsWriteScope, ResourceType: "platform", PathSegments: []string{"settings"}, Action: "write", Description: "Change the settings of the install, which hold for every tenant"},
 	}
 }
 
@@ -343,6 +357,11 @@ func identityRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/identity/integration-links", Method: "DELETE", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/integrations/", Method: "GET", RequiredScope: identity.UsersReadScope},
 		{PathPrefix: "/api/v1/identity/integration-link-counts", Method: "GET", RequiredScope: identity.UsersReadScope},
+		// Settings of the install (docs/adr/2026-12-23-console-platform-settings.md). The handlers also require the
+		// tenant that manages the platform.
+		{PathPrefix: "/api/v1/identity/platform-settings", Method: "GET", RequiredScope: identity.PlatformSettingsReadScope},
+		{PathPrefix: "/api/v1/identity/platform-settings/", Method: "PUT", RequiredScope: identity.PlatformSettingsWriteScope},
+		{PathPrefix: "/api/v1/identity/platform-settings/", Method: "DELETE", RequiredScope: identity.PlatformSettingsWriteScope},
 	}
 }
 
