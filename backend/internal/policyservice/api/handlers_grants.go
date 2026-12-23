@@ -45,6 +45,16 @@ func (c *Controller) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A delegation_required grant denies its principal every direct call, so it
+	// is only the mark of an agent's own grant.
+	if req.DelegationRequired && (claims.Keelgate.PrincipalType != token.PrincipalTypeSystem ||
+		grants.PrincipalType(req.PrincipalType) != grants.PrincipalTypeAgent) {
+		platformapi.ErrorResponse(ctx, w, c.logger,
+			platformapi.ForbiddenError(platformapi.ErrCodeForbidden,
+				"delegation_required can only be set by a SYSTEM caller on an AGENT grant", nil), nil)
+		return
+	}
+
 	tenantID, ok := c.resolveTenantID(w, r, claims, req.TenantID)
 	if !ok {
 		return

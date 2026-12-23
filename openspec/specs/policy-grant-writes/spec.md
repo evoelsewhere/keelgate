@@ -6,6 +6,14 @@ Defines what a caller needs to create a grant for a person, beyond the scope of 
 
 ## Requirements
 
+### Requirement: Only the platform requires a delegation, and only of an agent
+
+`POST /policy/grants` SHALL answer 403 to `delegation_required: true` unless the caller is a SYSTEM principal and the grant is for an AGENT. No update of a grant changes the marker.
+
+#### Scenario: An administrator is marked
+- **WHEN** a person with `platform:grants:write` creates a grant for an administrator with `delegation_required: true`
+- **THEN** the answer is 403 and no grant is written
+
 ### Requirement: A budget on a new grant needs the budget scope
 
 The policy service SHALL refuse to create a grant that carries a budget with 403 when the caller does not hold `platform:budgets:write`, and it MUST NOT create the grant then. It MUST NOT ask for that scope when the grant carries no budget, or when the caller is a SYSTEM principal.

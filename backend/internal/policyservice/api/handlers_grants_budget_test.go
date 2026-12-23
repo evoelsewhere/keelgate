@@ -85,3 +85,43 @@ func TestCreateGrant_BudgetNeedsBudgetsWrite(t *testing.T) {
 		})
 	}
 }
+
+// A delegation_required grant denies its principal every direct call, so a
+// person holding one, an administrator included, loses all access.
+func TestCreateGrant_DelegationRequiredIsTheSystemsForAnAgent(t *testing.T) {
+	cases := []struct {
+		name       string
+		caller     token.PrincipalType
+		principal  string
+		wantStatus int
+	}{
+		{"a person marks a person", token.PrincipalTypeHuman, "HUMAN", http.StatusForbidden},
+		{"the system marks a person", token.PrincipalTypeSystem, "HUMAN", http.StatusForbidden},
+		{"the system marks a key", token.PrincipalTypeSystem, "PAT", http.StatusForbidden},
+		{"the system marks an agent", token.PrincipalTypeSystem, "AGENT", http.StatusCreated},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &writeRecordingGrants{}
+			logger := logging.NewLoggerWithOutput(io.Discard)
+			svc := &Service{grantRepo: repo, vocabRepo: anyScopeVocab{}, roleRepo: fixedRoles{}, logger: logger, rebuild: &countingKicker{}}
+			c := &Controller{svc: svc, eval: &recordingEval{allow: true}, logger: logger}
+
+			body := `{"principal_type":"` + tc.principal + `","principal_id":"p1","scopes":["inference:invoke"],"tenant_id":"t1","delegation_required":true}`
+			req := httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(body))
+			claims := &token.PlatformClaims{
+				RegisteredClaims: jwt.RegisteredClaims{Subject: "caller-1"},
+				Keelgate:         token.KeelgateClaims{PrincipalType: tc.caller, TenantID: "t1"},
+			}
+			w := httptest.NewRecorder()
+			c.handleCreateGrant(w, req.WithContext(token.WithClaims(req.Context(), claims)))
+
+			if w.Code != tc.wantStatus {
+				t.Errorf("status = %d, want %d (body %s)", w.Code, tc.wantStatus, w.Body)
+			}
+			if created := tc.wantStatus == http.StatusCreated; (repo.created == 1) != created {
+				t.Errorf("grants created = %d", repo.created)
+			}
+		})
+	}
+}
