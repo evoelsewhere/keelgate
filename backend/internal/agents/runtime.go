@@ -3,9 +3,9 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
-	"fmt"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"

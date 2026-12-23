@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	"bytes"
 	"context"
 	"os"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	"google.golang.org/grpc"
 )
 
