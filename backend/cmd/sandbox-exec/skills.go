@@ -104,10 +104,7 @@ func (a *skillAnnouncer) announce(output int) string {
 			a.announced[part.key()] = true
 			continue
 		}
-		title := fmt.Sprintf("\n%s found in %s:\n", kindTitles[part.kind], part.repo)
-		if part.kind == kindUnused {
-			title = "\n"
-		}
+		title := part.title()
 		if title != header {
 			entry = title + entry
 		}

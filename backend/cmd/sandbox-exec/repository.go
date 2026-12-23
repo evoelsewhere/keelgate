@@ -6,6 +6,7 @@ package main
 // exist. Nothing is read through a link that leaves the repository.
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -239,6 +240,14 @@ func repositoryParts(repo string) []repositoryPart {
 		s.parts = append(s.parts, repositoryPart{repo: s.repo, kind: kindUnused, path: repo})
 	}
 	return s.parts
+}
+
+// title is the line above the parts of one kind in one repository.
+func (p repositoryPart) title() string {
+	if p.kind == kindUnused {
+		return "\n"
+	}
+	return fmt.Sprintf("\n%s found in %s:\n", kindTitles[p.kind], p.repo)
 }
 
 // key is what a part is announced once by.

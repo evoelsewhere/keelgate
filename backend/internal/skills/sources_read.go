@@ -101,17 +101,12 @@ func (s *SourceService) readUnit(ctx context.Context, tenantID string, data draf
 	if local {
 		folder, base = u.Entry.Source.Path, data.Folder
 	}
-	if local && held == nil {
-		var err error
-		if held, _, err = s.heldTree(ctx, tenantID, token, data); err != nil {
-			return u, err
-		}
+	if !local {
+		held = nil
 	}
-	if !local || held == nil {
-		var err error
-		if held, err = s.pluginTree(ctx, token, u.Owner, u.Repo, u.Commit, base, folder); err != nil {
-			return u, err
-		}
+	held, err := s.unitTree(ctx, tenantID, token, data, u, held, base, folder)
+	if err != nil {
+		return u, err
 	}
 	plugin := source.ReadPlugin(source.Compose(held, folder), u.Entry, data.Format, local && folder == "")
 	skillBase := u.Name
@@ -130,6 +125,21 @@ func (s *SourceService) readUnit(ctx context.Context, tenantID string, data draf
 	}
 	s.addPluginParts(&u, plugin, blobs)
 	return u, s.compare(ctx, tenantID, data, &u)
+}
+
+// unitTree returns held when there is one, else the repository of u with the
+// content of the plugin in folder of base.
+func (s *SourceService) unitTree(ctx context.Context, tenantID, token string, data draftData, u draftUnit, held source.Tree, base, folder string) (source.Tree, error) {
+	if held != nil {
+		return held, nil
+	}
+	if data.sameRepository(u) {
+		tree, ok, err := s.heldTree(ctx, tenantID, token, data)
+		if err != nil || ok {
+			return tree, err
+		}
+	}
+	return s.pluginTree(ctx, token, u.Owner, u.Repo, u.Commit, base, folder)
 }
 
 // commitOf is the commit the reference of a unit names now.

@@ -69,12 +69,7 @@ func (s *RunService) runRepositories(ctx context.Context, at AgentType, run Run,
 		}
 	}
 	for _, src := range run.Sources {
-		// An observed, inferred or inherited source is not what the run was started for.
-		if src.Origin != "" && src.Origin != RunSourceDirect {
-			continue
-		}
-		if src.Kind == RunSourceRepository || src.Kind == RunSourcePullRequest || src.Kind == RunSourceIssue ||
-			strings.Contains(src.URL, "/commit/") {
+		if namesRepository(src) {
 			add(src.URL)
 		}
 	}
@@ -88,6 +83,16 @@ func (s *RunService) runRepositories(ctx context.Context, at AgentType, run Run,
 	}
 	s.setIntegrations(ctx, at.TenantID, access, out)
 	return out
+}
+
+// namesRepository reports a source that says which repository the run is for.
+// An observed, inferred or inherited source is not what it was started for.
+func namesRepository(src RunSource) bool {
+	if src.Origin != "" && src.Origin != RunSourceDirect {
+		return false
+	}
+	return src.Kind == RunSourceRepository || src.Kind == RunSourcePullRequest || src.Kind == RunSourceIssue ||
+		strings.Contains(src.URL, "/commit/")
 }
 
 // parse reads the owner and name of an https address on GitHub's host.

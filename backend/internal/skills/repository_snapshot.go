@@ -469,21 +469,9 @@ func (s *BundleService) snapshotFiles(ctx context.Context, reader BlobReader, re
 		rest.Plugins = append(rest.Plugins, p)
 	}
 	for commit, shas := range wanted {
-		var snapshot repositorySnapshot
-		var data []byte
-		var ok bool
-		var err error
-		if s.snapshots != nil && reader.Agent != "" && reader.RunID != "" {
-			ok, err = s.snapshots.SnapshotGranted(ctx, reader, commit)
-		}
-		if ok && err == nil {
-			data, ok, err = s.snapshots.GetSnapshot(ctx, reader.TenantID, commit)
-		}
+		snapshot, err := s.grantedSnapshot(ctx, reader, commit)
 		if err != nil {
 			return rest, err
-		}
-		if !ok || json.Unmarshal(data, &snapshot) != nil {
-			return rest, fmt.Errorf("%w: no repository was read at %s", ErrFileNotFound, commit)
 		}
 		for _, sha := range shas {
 			content, listed := snapshot.Contents[sha]
@@ -494,6 +482,30 @@ func (s *BundleService) snapshotFiles(ctx context.Context, reader BlobReader, re
 		}
 	}
 	return rest, nil
+}
+
+// grantedSnapshot returns the snapshot of commit when it was read for reader.
+func (s *BundleService) grantedSnapshot(ctx context.Context, reader BlobReader, commit string) (repositorySnapshot, error) {
+	var out repositorySnapshot
+	missing := fmt.Errorf("%w: no repository was read at %s", ErrFileNotFound, commit)
+	if s.snapshots == nil || reader.Agent == "" || reader.RunID == "" {
+		return out, missing
+	}
+	granted, err := s.snapshots.SnapshotGranted(ctx, reader, commit)
+	if err != nil {
+		return out, err
+	}
+	if !granted {
+		return out, missing
+	}
+	data, ok, err := s.snapshots.GetSnapshot(ctx, reader.TenantID, commit)
+	if err != nil {
+		return out, err
+	}
+	if !ok || json.Unmarshal(data, &out) != nil {
+		return out, missing
+	}
+	return out, nil
 }
 
 // repositoryResolver reads the repositories of runs. *Repositories implements it.
