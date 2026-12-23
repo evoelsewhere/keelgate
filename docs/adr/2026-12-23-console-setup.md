@@ -1,6 +1,6 @@
 # Console Setup: Providers, GitHub and the API Address
 
-**Status:** Accepted  
+**Status:** Accepted (Amended 2026-12-23: one store for every kind the console creates, for [Console Administration](../prd/console-administration.md))  
 **Date:** 2026-12-23  
 **Deciders:** khuonghung  
 **Technical Story:** [Console Setup PRD](../prd/console-setup.md). An admin adds model providers and connects GitHub in the browser, and a person connects a coding CLI with one command.  
@@ -26,7 +26,7 @@ How the two kinds run today:
 
 ### Non-Goals
 
-*   Providers per tenant, console creation of other integration kinds, GitHub Enterprise Server through the console, moving an item between console and files, and rotation of the encryption key.
+*   Providers per tenant, console creation of other kinds and other integrations (see [Console Administration](../prd/console-administration.md)), GitHub Enterprise Server through the console, moving an item between console and files, and rotation of the encryption key.
 
 ---
 
@@ -55,8 +55,15 @@ How the two kinds run today:
 
 *   **Option A (rejected):** `keelgate-agents` stores it and writes the registry files. The service that reaches the container engine would also gain write access to the tenant registry and to every credential.
 *   **Option B (rejected):** Each reader also reads the database or a new API. Five services would gain a second source and a second way to resolve conflicts.
-*   **Option C (chosen):** `keelgate-agents` stores it. A small service, `config-sync`, runs the existing reconciler of the config binary on the stored integrations and writes the same files. Readers do not change, except that two of them can open an encrypted credential file.
+*   **Option C (chosen):** `keelgate-agents` stores it, as a resource of the kind it would have in a file. A small service, `config-sync`, runs the existing reconciler of the config binary on the stored resources and writes the same files. Readers do not change, except that two of them can open an encrypted credential file.
 *   **Option D (rejected):** `keelgate apply --watch` runs all the time over files and console items together. A file edit would take effect before anyone applies it, which changes how files work today.
+
+### Decision 3a: How console items are stored (amendment)
+
+[Console Administration](../prd/console-administration.md) brings every other kind of `keelgate apply` to the console: connections, MCP servers, OAuth clients, skill marketplaces, sandbox images, Graders, tenants and the other integrations.
+
+*   **Option A (rejected):** One table for each kind. Every kind repeats the version, the sealing, the origin and the route that `config-sync` reads.
+*   **Option B (chosen):** One table, `console_resources`, whose rows hold a kind, a name and the v1alpha1 spec of that kind. The API of each kind stays typed and has its own scope and checks. `config-sync` handles a new kind once the reconciler accepts it from the console.
 
 ### Decision 4: Encryption key
 
@@ -85,7 +92,7 @@ How the two kinds run today:
  browser ── Catalog ────────► inference-gateway ──► inference_providers (source, sealed key)
                                      └── registry rebuilds its connectors, no restart
 
- browser ── Integrations ───► keelgate-agents ────► console_integrations (sealed credentials)
+ browser ── Integrations ───► keelgate-agents ────► console_resources (sealed credentials)
               ▲   │                                         ▲
    returns    │   ▼ creates App, chooses repositories       │ polls, SYSTEM principal "config"
             github.com                                 config-sync ──► keelgate-triggers (source)
@@ -184,11 +191,12 @@ The gateway translates OpenAI requests to Messages and not the other way.
 `keelgate-agents` owns two tables:
 
 ```sql
-CREATE TABLE console_integrations (
-  id UUID PRIMARY KEY,                -- also the id of its webhook source
+CREATE TABLE console_resources (
+  id UUID PRIMARY KEY,                -- for an Integration also the id of its webhook source
   tenant_id TEXT NOT NULL,
+  kind TEXT NOT NULL,                 -- a v1alpha1 kind; this decision writes Integration only
   name TEXT NOT NULL,
-  spec JSONB NOT NULL,                -- the v1alpha1 Integration spec, with its secret references
+  spec JSONB NOT NULL,                -- the v1alpha1 spec of the kind, with its secret references
   sealed_credentials JSONB NOT NULL,  -- field name -> sealed value
   version BIGINT NOT NULL DEFAULT 1,
   credential_updated_at TIMESTAMPTZ NOT NULL,
@@ -196,11 +204,11 @@ CREATE TABLE console_integrations (
   updated_by TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (tenant_id, name)
+  UNIQUE (tenant_id, kind, name)
 );
 
 CREATE TABLE integration_setups (
-  id UUID PRIMARY KEY,                -- becomes console_integrations.id
+  id UUID PRIMARY KEY,                -- becomes console_resources.id    
   tenant_id TEXT NOT NULL,
   principal_id TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -270,8 +278,8 @@ The manifest:
 
 `config-sync` is a service of the Compose bundle that runs the config binary as `keelgate sync-console`, with the `config` component credential, the registry volume and the encryption key. It has no route to the engine and no published port.
 
-1.  It asks `GET /internal/integrations/console` of `keelgate-agents` every 2 seconds, with the last version as a condition. The route admits only the `config` principal. It returns sealed credentials.
-2.  On a change, and every 5 minutes, it builds a manifest set from the active tenants of `tenants.yaml` and the returned integrations, and runs the same reconciler as `keelgate apply`, limited to integrations.
+1.  It asks `GET /internal/console-resources` of `keelgate-agents` every 2 seconds, with the last version as a condition. The route admits only the `config` principal. It returns sealed credentials.
+2.  On a change, and every 5 minutes, it builds a manifest set from the active tenants of `tenants.yaml` and the returned resources, and runs the same reconciler as `keelgate apply`, limited to the kinds the console creates. Today that is `Integration`.
 3.  It sends the trigger source with its opened webhook secret to `keelgate-triggers`. It writes the connection key and the client secret to the registry sealed for their file.
 
 **Two writers of one volume.** `keelgate apply` and `config-sync` write the same files.
@@ -359,7 +367,7 @@ An install that is upgraded must set `KEELGATE_SECRETS_ENCRYPTION_KEY` once, bef
 ### Neutral
 
 *   The resource schemas of `InferenceProvider` and `Integration` do not change.
-*   Slack, Plane, GitLab and Atlassian can use the same storage and `config-sync` later. Each needs its own form.
+*   The other kinds of [Console Administration](../prd/console-administration.md) use the same storage and `config-sync` later. Each needs its own API, form and checks, and an ADR where it brings a new decision, such as the first setup of an install.
 
 ---
 

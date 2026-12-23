@@ -72,4 +72,5 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Skill and Bundle Usage](skill-usage.md) | Approved | [skill-usage](../adr/2026-12-14-skill-usage.md) |
 | [Docker Runtime](docker-runtime.md) | Approved | [docker-runtime](../adr/2026-12-15-docker-runtime.md) |
 | [Console Setup](console-setup.md) | Approved | [console-setup](../adr/2026-12-23-console-setup.md) |
+| [Console Administration](console-administration.md) | Approved | [console-setup](../adr/2026-12-23-console-setup.md) for the shared storage; one ADR for each later part |
 
