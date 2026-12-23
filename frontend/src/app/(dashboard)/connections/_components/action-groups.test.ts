@@ -10,9 +10,9 @@ describe('groupActions', () => {
   });
 
   it('splits at the last colon, and keeps an action with none whole', () => {
-    expect(groupActions(['pods:logs:read', 'invoke'])).toEqual([
+    expect(groupActions(['orders:lines:read', 'invoke'])).toEqual([
       { resource: 'invoke', verbs: 'allowed' },
-      { resource: 'pods:logs', verbs: 'read' },
+      { resource: 'orders:lines', verbs: 'read' },
     ]);
   });
 });

@@ -9,7 +9,7 @@ import { segment } from '@keelgate/server/path-segment';
 
 type Params = { runId: string };
 
-// Fills the chart's trace URL template with the run's trace ID; null when either is missing.
+// Fills the deployment's trace URL template with the run's trace ID; null when either is missing.
 function traceUrl(traceId: string | null | undefined): string | null {
   const template = process.env.KEELGATE_TRACE_URL_TEMPLATE;
   return template && traceId ? template.replaceAll('{trace_id}', traceId) : null;

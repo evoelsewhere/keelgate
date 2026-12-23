@@ -791,5 +791,5 @@ export function buildEvents(now: number = Date.now()): KeelgateEvent[] {
   return SPECS.map((s, n) => envelope(s, n, now - s.ago * 60_000, ids));
 }
 
-/** The chart's trace URL template, as the server passes it to the page. */
+/** The deployment's trace URL template, as the server passes it to the page. */
 export const TRACE_URL_TEMPLATE = 'https://grafana.example.com/explore?traceId={trace_id}';

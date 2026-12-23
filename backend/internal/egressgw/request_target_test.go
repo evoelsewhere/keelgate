@@ -88,15 +88,15 @@ func TestConnect_RefusesTargetsClassifiedUnlikeForwarded(t *testing.T) {
 	gatewayAddr := strings.TrimPrefix(gateway.URL, "http://")
 
 	refused := []string{
-		"GET https:https://api.test/api/v1/namespaces/default/secrets HTTP/1.1",
+		"GET https:https://api.test/api/v1/projects/default/secrets HTTP/1.1",
 		"GET http:api/v1/namespaces/default/secrets HTTP/1.1",
 		"GET https://api.test HTTP/1.1",
 		"OPTIONS * HTTP/1.1",
 		"CONNECT api.test:443 HTTP/1.1",
-		"CONNECT /api/v1/namespaces/default/secrets HTTP/1.1",
-		"GET /api/v1/namespaces/default/pods/../secrets HTTP/1.1",
-		"GET /api/v1/namespaces/default/pods/%2e%2e/secrets HTTP/1.1",
-		"GET /api/v1/namespaces/default/secrets%2F..%2Fpods HTTP/1.1",
+		"CONNECT /api/v1/projects/default/secrets HTTP/1.1",
+		"GET /api/v1/projects/default/items/../secrets HTTP/1.1",
+		"GET /api/v1/projects/default/items/%2e%2e/secrets HTTP/1.1",
+		"GET /api/v1/projects/default/secrets%2F..%2Fitems HTTP/1.1",
 		"GET /api/v1/./secrets HTTP/1.1",
 	}
 	for _, line := range refused {
@@ -109,10 +109,10 @@ func TestConnect_RefusesTargetsClassifiedUnlikeForwarded(t *testing.T) {
 	}
 
 	// A host in the request line is replaced by the CONNECT target.
-	if got := tunnelRequest(t, gatewayAddr, authority, "GET https://elsewhere.test/api/v1/pods/ HTTP/1.1"); got != http.StatusOK {
+	if got := tunnelRequest(t, gatewayAddr, authority, "GET https://elsewhere.test/api/v1/items/ HTTP/1.1"); got != http.StatusOK {
 		t.Errorf("absolute form: status = %d, want 200", got)
 	}
-	if len(seen) != 1 || seen[0] != "/api/v1/pods/" {
-		t.Errorf("upstream received %q, want /api/v1/pods/", seen)
+	if len(seen) != 1 || seen[0] != "/api/v1/items/" {
+		t.Errorf("upstream received %q, want /api/v1/items/", seen)
 	}
 }

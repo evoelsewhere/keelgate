@@ -18,7 +18,7 @@
 # Output:
 #   secrets/tls.crt       — certificate
 #   secrets/tls.key       — private key (mode 600)
-#   secrets/mkcert-ca.pem — root CA the identity pods trust to verify Dex
+#   secrets/mkcert-ca.pem — root CA the services trust to verify Dex
 #
 # Idempotent — safe to run multiple times.
 # =============================================================================

@@ -18,8 +18,8 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/marketplace"
 )
 
-// Directories and files the projections write under OutDir. Each one is what a
-// ConfigMap or Secret held for the service that reads it.
+// Directories and files the projections write under OutDir. Each one holds
+// what one service reads.
 const (
 	ConnectionsDir        = "connections"
 	ConnectionsFile       = "connections.json"

@@ -122,7 +122,7 @@ export interface EventDetailProps {
   event: KeelgateEvent;
   /** The principals the feed has seen, for trigger and delegator names. */
   principals: SeenPrincipal[];
-  /** The chart's trace URL template; empty when tracing has no UI. */
+  /** The deployment's trace URL template; empty when tracing has no UI. */
   traceUrlTemplate: string;
   /** The loaded event that caused this one. */
   cause?: KeelgateEvent;
