@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * @tier 3 — skills-scoped. Add skills: a well-known marketplace, a repository address or files. Each
- * starts a preview, which opens as a page.
+ * @tier 3 — catalogs-scoped. Add to catalogs: a well-known marketplace, a repository address or
+ * files. Each starts a preview, which opens as a page.
  */
 
 import { useEffect, useId, useState } from 'react';
@@ -117,8 +117,8 @@ export function AddSkillsDialog({ onClose, uploadOnly = false, initialAddress = 
   return (
     <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
       <ModalHeader
-        title={uploadOnly ? 'Upload skills' : 'Add skills'}
-        description="You see what would be added before anything is saved."
+        title={uploadOnly ? 'Upload to catalogs' : 'Add to catalogs'}
+        description="Plugins come whole, with their commands, hooks and servers. You see it all before anything is saved."
       />
       <ModalBody>
         <Stack gap="comfortable">
@@ -136,7 +136,7 @@ export function AddSkillsDialog({ onClose, uploadOnly = false, initialAddress = 
                 }}
               >
                 <FormField
-                  label="Repository on GitHub"
+                  label="Repository or marketplace on GitHub"
                   hint="owner/repo, owner/repo@ref, or a link to a branch, tag or folder."
                 >
                   <Input
@@ -215,7 +215,7 @@ export function AddSkillsDialog({ onClose, uploadOnly = false, initialAddress = 
           )}
 
           <Stack gap="snug">
-            {!uploadOnly && <SectionLabel>Or upload</SectionLabel>}
+            {!uploadOnly && <SectionLabel>Or upload a skill or a plugin</SectionLabel>}
             <DropArea disabled={!!reading} onFiles={(files) => void upload(files)} />
           </Stack>
         </Stack>

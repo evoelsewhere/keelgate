@@ -1,4 +1,4 @@
-/** @tier 3 — skills-scoped. The Add skills dialog. */
+/** @tier 3 — skills-scoped. The Add to catalogs dialog. */
 
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
@@ -8,7 +8,7 @@ import { GITHUB_INTEGRATION } from './source-story-fixtures';
 import { PHONE } from '@keelgate/components/story-viewports';
 
 const meta: Meta<typeof AddSkillsDialog> = {
-  title: 'Pages/Catalogs/Add skills',
+  title: 'Pages/Catalogs/Add to catalogs',
   component: AddSkillsDialog,
   parameters: {
     layout: 'fullscreen',

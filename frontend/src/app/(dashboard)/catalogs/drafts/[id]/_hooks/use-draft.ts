@@ -62,7 +62,7 @@ export function useDraft(id: string) {
     if (!draft) return;
     // A read plugin with changed files is asked for again, for their contents.
     const changed = draft.plugins
-      .filter((p) => p.read && p.skills.some((s) => s.changes.length > 0))
+      .filter((p) => p.read && (!!p.changes?.length || p.skills.some((s) => s.changes.length > 0)))
       .map((p) => p.name);
     for (const name of new Set([...wanted, ...changed])) {
       if (inFlight.current.size >= AT_ONCE) break;

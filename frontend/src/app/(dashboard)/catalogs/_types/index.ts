@@ -1,4 +1,5 @@
 import type {
+  AgentFramework,
   AgentTypeState,
   BundleSkill,
   BundleSkillRef,
@@ -25,6 +26,8 @@ export interface BundleAgent {
   name: string;
   slug: string;
   state: AgentTypeState;
+  /** The agent's harness, which decides what of a plugin it uses. */
+  framework?: AgentFramework;
   lastRunAt?: string | null;
 }
 

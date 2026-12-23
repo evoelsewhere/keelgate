@@ -1,8 +1,8 @@
 'use client';
 
 /**
- * @tier 3 — skills/sources-scoped. One source: its version, its skills and bundles, updates, and
- * what can be changed about it. A source declared in files is read-only.
+ * @tier 3 — catalogs/sources-scoped. One source: its version, its plugins, skills and bundles,
+ * updates, and what can be changed about it. A source declared in files is read-only.
  */
 
 import { useCallback, useEffect, useState } from 'react';
@@ -27,15 +27,18 @@ import {
 import { PageHeader, TimeAgo, type PageFact } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
-import type { SkillSourceDetail, StoredSkill } from '@keelgate/shared/api';
+import type { SkillSourceDetail, SkillSourcePlugin, StoredSkill } from '@keelgate/shared/api';
 import { useHasScope, useTenantLocked } from '../../../../_components/permissions-provider';
 import { AddSkillsDialog } from '../../../_components/add-skills-dialog';
 import { LoadErrorAlert } from '../../../_components/load-error-alert';
 import { clampLines } from '../../../_components/skill-chips';
 import { plural } from '../../../_components/skill-format';
+import { holdsLine, pluginStates } from '../../../_components/plugin-words';
+import { StateLine } from '../../../_components/state-line';
 import {
   checkSource,
   deleteSource,
+  deleteUploadedPlugin,
   deleteUploadedSkill,
   fetchSource,
 } from '../../../_services/sources-api';
@@ -169,8 +172,8 @@ function Source({ source, onChange, reload }: SourceProps) {
   const [checkFailure, setCheckFailure] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
-  /** 'source', or the uploaded skill to remove. */
-  const [removing, setRemoving] = useState<'source' | StoredSkill | null>(null);
+  /** 'source', or the uploaded skill or plugin to remove. */
+  const [removing, setRemoving] = useState<Removing | null>(null);
 
   async function check() {
     setChecking(true);
@@ -192,8 +195,7 @@ function Source({ source, onChange, reload }: SourceProps) {
     await reload();
   }
 
-  const holders = (path?: string) =>
-    source.bundles.filter((b) => (path ? b.skills.includes(path) : b.skills.length > 0));
+  const plugins = source.plugins.filter((p) => p.plugin);
   const checkError = checkFailure ?? source.checkError;
 
   return (
@@ -202,14 +204,14 @@ function Source({ source, onChange, reload }: SourceProps) {
         title={source.name}
         {...((source.updateAvailable || source.declared) && {
           status: (
-            <Badge variant="secondary" size="sm">
+            <StateLine status={source.declared ? 'muted' : 'pending'}>
               {source.declared ? 'Managed in files' : 'Update available'}
-            </Badge>
+            </StateLine>
           ),
         })}
         description={
           upload
-            ? 'Skills that were uploaded as files.'
+            ? 'Skills and plugins that were uploaded as files.'
             : source.follow
               ? 'New commits of its branch are accepted without a person.'
               : source.declared
@@ -295,18 +297,33 @@ function Source({ source, onChange, reload }: SourceProps) {
       ) : (
         <Stack direction={{ base: 'vertical', xl: 'horizontal' }} gap="relaxed">
           <Stack grow minWidth="none" gap="relaxed">
-            <Card column divide>
-              <CardHeader compact title={`Skills (${source.skills.length})`} />
-              {source.skills.map((skill) => (
-                <SkillRow
-                  key={skill.path}
-                  slug={source.slug}
-                  skill={skill}
-                  download={upload}
-                  {...(upload && canWrite && { onRemove: () => setRemoving(skill) })}
-                />
-              ))}
-            </Card>
+            {plugins.length > 0 && (
+              <Card column divide>
+                <CardHeader compact title={`Plugins (${plugins.length})`} />
+                {plugins.map((plugin) => (
+                  <PluginRow
+                    key={plugin.name}
+                    slug={source.slug}
+                    plugin={plugin}
+                    {...(upload && canWrite && { onRemove: () => setRemoving({ plugin }) })}
+                  />
+                ))}
+              </Card>
+            )}
+            {source.skills.length > 0 && (
+              <Card column divide>
+                <CardHeader compact title={`Skills (${source.skills.length})`} />
+                {source.skills.map((skill) => (
+                  <SkillRow
+                    key={skill.path}
+                    slug={source.slug}
+                    skill={skill}
+                    download={upload}
+                    {...(upload && canWrite && { onRemove: () => setRemoving({ skill }) })}
+                  />
+                ))}
+              </Card>
+            )}
             <LeftOut source={source} />
           </Stack>
           <Stack
@@ -331,22 +348,130 @@ function Source({ source, onChange, reload }: SourceProps) {
       {adding && <AddSkillsDialog uploadOnly onClose={() => setAdding(false)} />}
       {removing && (
         <RemoveDialog
-          name={removing === 'source' ? source.name : removing.title || removing.name}
-          holders={holders(removing === 'source' ? undefined : removing.path)}
-          remove={() =>
-            removing === 'source' ? deleteSource(source.slug) : deleteUploadedSkill(removing.path)
-          }
+          {...removal(source, removing)}
           onClose={() => setRemoving(null)}
           onRemoved={() => {
             setRemoving(null);
-            // The last uploaded skill takes the uploads source with it.
-            if (removing === 'source' || source.skills.length === 1) {
+            if (removing === 'source' || emptied(source, removing)) {
               router.push(APP_ROUTES.catalogs.sources);
             } else void reload();
           }}
         />
       )}
     </>
+  );
+}
+
+type Removing = 'source' | { skill: StoredSkill } | { plugin: SkillSourcePlugin };
+
+/** What the dialog names, which bundles stand in the way, and the request. */
+function removal(source: SkillSourceDetail, removing: Removing) {
+  if (removing === 'source') {
+    return {
+      name: source.name,
+      holders: source.bundles.filter((b) => b.skills.length > 0 || !!b.plugins?.length),
+      remove: () => deleteSource(source.slug),
+    };
+  }
+  // A skill of an uploaded plugin takes the plugin with it, as a plugin is one item.
+  const plugin =
+    'plugin' in removing
+      ? removing.plugin.name
+      : removing.skill.plugins.find((name) =>
+          source.plugins.some((p) => p.plugin && p.name === name),
+        );
+  const paths =
+    'skill' in removing && !plugin
+      ? [removing.skill.path]
+      : source.skills.filter((s) => s.plugins.includes(plugin!)).map((s) => s.path);
+  const holders = source.bundles.filter(
+    (b) => b.skills.some((s) => paths.includes(s)) || !!(plugin && b.plugins?.includes(plugin)),
+  );
+  if ('plugin' in removing) {
+    const skills = paths.length ? `Its ${plural(paths.length, 'skill')} go with it.` : undefined;
+    return {
+      name: removing.plugin.title || removing.plugin.name,
+      holders,
+      ...(skills && { note: paths.length === 1 ? 'Its skill goes with it.' : skills }),
+      remove: () => deleteUploadedPlugin(removing.plugin.name),
+    };
+  }
+  return {
+    name: removing.skill.title || removing.skill.name,
+    holders,
+    ...(plugin && { note: `It is part of the plugin ${plugin}, which is removed whole.` }),
+    remove: () => deleteUploadedSkill(removing.skill.path),
+  };
+}
+
+/** The last uploaded item takes the uploads source with it. */
+function emptied(source: SkillSourceDetail, removing: Exclude<Removing, 'source'>): boolean {
+  const gone =
+    'plugin' in removing ? removing.plugin.name : (removing.skill.plugins[0] ?? undefined);
+  const skills = source.skills.filter((s) =>
+    'skill' in removing && s.path === removing.skill.path
+      ? false
+      : !(gone && s.plugins.includes(gone)),
+  );
+  return skills.length === 0 && !source.plugins.some((p) => p.plugin && p.name !== gone);
+}
+
+function PluginRow({
+  slug,
+  plugin,
+  onRemove,
+}: {
+  slug: string;
+  plugin: SkillSourcePlugin;
+  onRemove?: () => void;
+}) {
+  const title = plugin.title || plugin.name;
+  const moved = !!plugin.latestCommit && plugin.latestCommit !== plugin.commit;
+  return (
+    <Stack
+      direction={{ base: 'vertical', md: 'horizontal' }}
+      justify="between"
+      gap="cozy"
+      paddingInline="comfortable"
+      paddingBlock="cozy"
+      data-slot="source-plugin"
+    >
+      <Stack gap="tight" grow minWidth="none">
+        <Stack direction="horizontal" align="baseline" gap="snug" wrap>
+          <Text as="span" size="supporting" weight="emphasis">
+            {/* A plugin of which single skills were taken has no page of its own. */}
+            {plugin.whole ? (
+              <Anchor asChild>
+                <Link href={APP_ROUTES.catalogs.plugin(slug, plugin.name)}>{title}</Link>
+              </Anchor>
+            ) : (
+              title
+            )}
+          </Text>
+          {plugin.version && (
+            <Text as="span" size="caption" color="subtle" tabular>
+              version {plugin.version}
+            </Text>
+          )}
+        </Stack>
+        <Text size="caption" color="muted">
+          {plugin.whole ? holdsLine(plugin.counts) : 'Only single skills of it are imported.'}
+        </Text>
+        {pluginStates({ programs: plugin.programs, updateAvailable: moved }).map((state) => (
+          <StateLine key={state.words} status={state.status}>
+            {state.words}
+          </StateLine>
+        ))}
+      </Stack>
+      {onRemove && (
+        <Stack direction="horizontal" align="center" shrink={false}>
+          <Button variant="ghost" size="sm" aria-label={`Remove ${title}`} onClick={onRemove}>
+            <Icon name="trash" size="xs" label="" />
+            Remove
+          </Button>
+        </Stack>
+      )}
+    </Stack>
   );
 }
 
@@ -450,7 +575,7 @@ function Bundles({ source }: { source: SkillSourceDetail }) {
       {source.bundles.length === 0 ? (
         <CardContent padded>
           <Text size="supporting" color="muted">
-            No bundle holds a skill of this source, so no agent gets one.
+            No bundle holds anything of this source, so no agent gets it.
           </Text>
         </CardContent>
       ) : (
@@ -463,7 +588,9 @@ function Bundles({ source }: { source: SkillSourceDetail }) {
             </Text>
             <Text size="caption" color="muted">
               {[
-                plural(bundle.skills.length, 'skill'),
+                ...(bundle.plugins?.length
+                  ? [`holds ${bundle.plugins.join(', ')}`]
+                  : [plural(bundle.skills.length, 'skill')]),
                 ...(bundle.plugin ? [`from the plugin ${bundle.plugin}`] : []),
                 ...(bundle.edited ? ['edited here'] : []),
               ].join(', ')}

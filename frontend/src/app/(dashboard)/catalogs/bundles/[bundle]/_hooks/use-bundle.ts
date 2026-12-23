@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import type { BundleSkill, SkillBundle } from '@keelgate/shared/api';
+import type { BundlePlugin, BundleSkill, SkillBundle } from '@keelgate/shared/api';
 import { deleteBundle, updateBundle, type FetchResult } from '../../../_services/skills-api';
-import { bundleRefs } from '../../../_types';
+import { bundleRefs, pluginRefs } from '../../../_types';
 
 interface BundleState {
   bundle: SkillBundle;
@@ -11,6 +11,8 @@ interface BundleState {
   replace(bundle: SkillBundle): void;
   /** Saves the bundle without `skill`. Resolves true once saved. */
   removeSkill(skill: BundleSkill): Promise<boolean>;
+  /** As `removeSkill`, for a plugin. */
+  removePlugin(plugin: BundlePlugin): Promise<boolean>;
   /** Deletes the bundle. Resolves true once deleted. */
   remove(): Promise<boolean>;
   pending: boolean;
@@ -45,6 +47,17 @@ export function useBundle(initial: SkillBundle): BundleState {
     [bundle, run],
   );
 
+  const removePlugin = useCallback(
+    async (plugin: BundlePlugin) => {
+      const result = await run(() =>
+        updateBundle(bundle.slug, { remove_plugins: pluginRefs([plugin]) }),
+      );
+      if (result.data) setBundle(result.data);
+      return !result.error;
+    },
+    [bundle.slug, run],
+  );
+
   const remove = useCallback(async () => {
     const result = await run(() => deleteBundle(bundle.slug));
     return !result.error;
@@ -52,5 +65,14 @@ export function useBundle(initial: SkillBundle): BundleState {
 
   const clearError = useCallback(() => setError(null), []);
 
-  return { bundle, replace: setBundle, removeSkill, remove, pending, error, clearError };
+  return {
+    bundle,
+    replace: setBundle,
+    removeSkill,
+    removePlugin,
+    remove,
+    pending,
+    error,
+    clearError,
+  };
 }

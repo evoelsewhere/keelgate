@@ -8,6 +8,7 @@ import {
   sourceSummary,
   uploadsDetail,
 } from '../../../_components/source-story-fixtures';
+import { CLAUDE_PLUGIN } from '../../../_components/plugin-story-fixtures';
 import { SourcePage } from './source-page';
 
 const meta: Meta<typeof SourcePage> = {
@@ -27,6 +28,35 @@ export default meta;
 type Story = StoryObj<typeof SourcePage>;
 
 export const UpdateAvailable: Story = {};
+
+const PLUGINS = [
+  {
+    name: 'code-review',
+    title: 'Code Review',
+    description: '',
+    plugin: true,
+    whole: true,
+    version: '1.2.0',
+    counts: CLAUDE_PLUGIN.counts,
+    programs: CLAUDE_PLUGIN.programs,
+    commit: 'a',
+    latestCommit: 'b',
+    leftOut: [],
+  },
+  { name: 'docs', description: '', plugin: true, whole: false, leftOut: [] },
+];
+
+export const WithPlugins: Story = {
+  args: { initialSource: sourceDetail({ plugins: PLUGINS, updateAvailable: true }) },
+};
+
+export const UploadedPlugins: Story = {
+  args: { initialSource: { ...uploadsDetail(), plugins: PLUGINS.slice(0, 1) } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Remove Code Review' }));
+  },
+};
 
 export const UpToDate: Story = {
   args: { initialSource: sourceDetail({ checkError: 'GitHub did not answer.' }) },

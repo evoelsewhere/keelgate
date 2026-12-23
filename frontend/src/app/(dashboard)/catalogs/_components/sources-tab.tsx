@@ -2,16 +2,16 @@
 
 /** @tier 3 — skills-scoped. The Skills page's Sources tab: where the skills come from. */
 
-import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Anchor, Badge, Card, EmptyState, Skeleton, Stack, Text } from '@keelgate/hades';
+import { Anchor, Card, EmptyState, Stack, Text } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { SkillSourceSummary } from '@keelgate/shared/api';
-import { fetchSources } from '../_services/sources-api';
-import type { SkillsLoadError } from '../_types';
+import type { Loaded } from '../_hooks/use-loaded';
 import { KIND_LABEL } from '../_types/sources';
 import { LoadErrorAlert } from './load-error-alert';
+import { ListSkeleton } from './plugins-tab';
 import { plural } from './skill-format';
+import { StateLine } from './state-line';
 
 function factLine(source: SkillSourceSummary): string {
   return [
@@ -22,38 +22,22 @@ function factLine(source: SkillSourceSummary): string {
   ].join(', ');
 }
 
-export function SourcesTab({ addSkills }: { addSkills?: React.ReactNode }) {
-  const [sources, setSources] = useState<SkillSourceSummary[] | null>(null);
-  const [error, setError] = useState<SkillsLoadError | null>(null);
-
-  const load = useCallback(
-    () =>
-      fetchSources().then((res) => {
-        setError(res.error);
-        if (!res.error) setSources(res.data);
-      }),
-    [],
-  );
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  if (error) return <LoadErrorAlert error={error} onRetry={() => void load()} />;
-  if (!sources) {
-    return (
-      <Stack gap="snug" role="status" aria-label="Loading sources">
-        <Skeleton shape="block" size="xl" />
-        <Skeleton shape="block" size="xl" />
-      </Stack>
-    );
-  }
+export function SourcesTab({
+  sources: { data: sources, error, reload },
+  add,
+}: {
+  sources: Loaded<SkillSourceSummary[]>;
+  add?: React.ReactNode;
+}) {
+  if (error) return <LoadErrorAlert error={error} onRetry={reload} />;
+  if (!sources) return <ListSkeleton label="Loading sources" />;
   if (sources.length === 0) {
     return (
       <EmptyState
         icon="box"
         title="No sources yet"
-        description="Skills that are imported or uploaded show where they came from here."
-        action={addSkills}
+        description="What is imported or uploaded shows where it came from here."
+        action={add}
       />
     );
   }
@@ -87,9 +71,13 @@ export function SourcesTab({ addSkills }: { addSkills?: React.ReactNode }) {
           </Stack>
           {(source.updateAvailable || source.declared) && (
             <Stack shrink={false}>
-              <Badge variant="secondary" size="sm">
-                {source.declared ? 'Managed in files' : 'Update available'}
-              </Badge>
+              {source.declared ? (
+                <Text size="caption" color="subtle">
+                  Managed in files
+                </Text>
+              ) : (
+                <StateLine status="pending">Update available</StateLine>
+              )}
             </Stack>
           )}
         </Stack>

@@ -12,7 +12,10 @@ import { SkillDetail } from '../skills/[marketplace]/[...path]/_components/skill
 import { BUNDLE_FIXTURES, bundleFixture } from './bundle-story-fixtures';
 import { MARKETPLACE_FIXTURES, pdfSkill } from './skills-story-fixtures';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 
 const url = '/api/agents/runs/skill-usage';
 const pdf = pdfSkill();

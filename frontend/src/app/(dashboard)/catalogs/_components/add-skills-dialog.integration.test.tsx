@@ -1,4 +1,4 @@
-/** The Add skills dialog and the Skills page's way into it, against a mocked BFF. */
+/** The Add to catalogs dialog and the Catalogs page's way into it, against a mocked BFF. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -133,13 +133,13 @@ describe('the Skills page', () => {
       { scopes, apiAuthoring },
     );
   };
-  const addButton = () => screen.queryByRole('button', { name: 'Add skills' });
+  const addButton = () => screen.queryByRole('button', { name: 'Add to catalogs' });
 
   it.each([
     ['skills:write', [...ALL_TEST_SCOPES, SKILLS_WRITE_SCOPE], true, true],
     ['no skills:write', ALL_TEST_SCOPES, true, false],
     ['a tenant changed in files only', [...ALL_TEST_SCOPES, SKILLS_WRITE_SCOPE], false, false],
-  ])('offers Add skills with %s: %#', (_, scopes, apiAuthoring, offered) => {
+  ])('offers Add to catalogs with %s: %#', (_, scopes, apiAuthoring, offered) => {
     page(scopes, apiAuthoring);
 
     if (offered) expect(addButton()).toBeVisible();

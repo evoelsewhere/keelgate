@@ -1,7 +1,7 @@
 'use client';
 
-/** @tier 3 — skills/bundles/[bundle]-scoped. One bundle as a two-column detail, its skills on the left and its
- * agents on the right. Edit opens the bundle wizard. */
+/** @tier 3 — catalogs/bundles/[bundle]-scoped. One bundle as a two-column detail, its plugins and skills on the
+ * left and its agents on the right. Edit opens the bundle wizard. */
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -35,10 +35,19 @@ import {
 } from '@keelgate/components';
 import { plural } from '@keelgate/utils';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { BundleSkill, Marketplace, SkillBundle } from '@keelgate/shared/api';
+import type { BundlePlugin, BundleSkill, Marketplace, SkillBundle } from '@keelgate/shared/api';
 import { useHasScope } from '../../../../_components/permissions-provider';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS } from '../../../../agents/_types';
+import {
+  harnessNotes,
+  lossOn,
+  pluginKey,
+  pluginsOf,
+  pluginTitle,
+} from '../../../_components/bundle-items';
+import { BundlePluginRow } from '../../../_components/bundle-plugin-row';
 import { BundleSkillRow } from '../../../_components/bundle-skill-row';
+import { HARNESS_LABEL } from '../../../_components/plugin-words';
 import { BundleWizard } from '../../../_components/bundle-wizard';
 import { useShowMore } from '../../../_hooks/use-show-more';
 import {
@@ -61,8 +70,8 @@ interface Props {
   runHref?: RunHref;
 }
 
-/** Why the last skill cannot be removed. */
-export const LAST_SKILL = 'A bundle holds at least one skill. Delete the bundle instead.';
+/** Why the last item cannot be removed. */
+export const LAST_ITEM = 'A bundle holds at least one skill or plugin. Delete the bundle instead.';
 
 /** Agents named in a confirm before the rest are counted. */
 const NAMED_AGENTS = 3;
@@ -80,14 +89,26 @@ export function stopGetting(agents: BundleAgent[]): string {
   return `${agentList(agents)} ${agents.length === 1 ? 'stops' : 'stop'} getting`;
 }
 
+/** "its skills and plugins", for what the bundle holds. */
+function held(bundle: SkillBundle): string {
+  const plugins = pluginsOf(bundle).length > 0;
+  if (!plugins) return 'its skills';
+  return bundle.skills.length > 0 ? 'its skills and plugins' : 'its plugins';
+}
+
 /** "3 agents lose its skills in new runs: A, B and C." */
-export function losesSkills(agents: BundleAgent[]): string {
+export function losesItems(agents: BundleAgent[], bundle: SkillBundle): string {
   const verb = agents.length === 1 ? 'loses' : 'lose';
-  return `${plural(agents.length, 'agent', 'agents')} ${verb} its skills in new runs: ${agentList(agents)}.`;
+  return `${plural(agents.length, 'agent', 'agents')} ${verb} ${held(bundle)} in new runs: ${agentList(agents)}.`;
 }
 
 /** One agent on the bundle: its mark and name, when it last ran and its state. */
-function AgentRow({ agent }: { agent: BundleAgent }) {
+function AgentRow({ agent, bundle }: { agent: BundleAgent; bundle: SkillBundle }) {
+  const { framework } = agent;
+  const losses = framework
+    ? harnessNotes([bundle], framework).filter((n) => n.leftOut.length > 0)
+    : [];
+  const only = pluginsOf(bundle).length === 1;
   return (
     // Inline padding matches the card header's, so the names line up under its title.
     <Stack
@@ -105,6 +126,14 @@ function AgentRow({ agent }: { agent: BundleAgent }) {
             <Link href={APP_ROUTES.agents.detail(agent.slug)}>{agent.name}</Link>
           </Anchor>
         </Text>
+        {agent.framework && (
+          <Text as="span" size="caption" color="muted">
+            {losses.length === 0 && HARNESS_LABEL[agent.framework]}
+            {losses
+              .map((n) => lossOn(framework!, n.leftOut, only ? undefined : pluginTitle(n.plugin)))
+              .join(' ')}
+          </Text>
+        )}
         {agent.lastRunAt !== undefined && (
           <Text as="span" size="caption" color="muted">
             {agent.lastRunAt ? (
@@ -127,7 +156,7 @@ function AgentRow({ agent }: { agent: BundleAgent }) {
   );
 }
 
-function AgentsCard({ agents }: { agents: BundleAgent[] | null }) {
+function AgentsCard({ agents, bundle }: { agents: BundleAgent[] | null; bundle: SkillBundle }) {
   const { shown, more } = useShowMore(agents ?? []);
   const note = (text: string) => (
     <CardContent padded>
@@ -142,8 +171,10 @@ function AgentsCard({ agents }: { agents: BundleAgent[] | null }) {
       {agents === null
         ? note('The agents could not be loaded.')
         : agents.length === 0
-          ? note('No agent uses this bundle yet. Assign it on an agent’s page, under Skills.')
-          : shown.map((a) => <AgentRow key={a.slug} agent={a} />)}
+          ? note(
+              'No agent uses this bundle yet. Assign it on an agent’s page, under Skills and plugins.',
+            )
+          : shown.map((a) => <AgentRow key={a.slug} agent={a} bundle={bundle} />)}
       {more && (
         <Stack paddingInline="relaxed" paddingBlock="snug">
           {more}
@@ -155,16 +186,22 @@ function AgentsCard({ agents }: { agents: BundleAgent[] | null }) {
 
 export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: Props) {
   const router = useRouter();
-  const { bundle, replace, removeSkill, remove, pending, error, clearError } =
+  const { bundle, replace, removeSkill, removePlugin, remove, pending, error, clearError } =
     useBundle(initialBundle);
   const loadUsage = useMemo(() => bundleUsage(bundle.slug), [bundle.slug]);
   const editable = useHasScope(BUNDLES_WRITE_SCOPE) && !isDeclared(bundle);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [removing, setRemoving] = useState<BundleSkill | null>(null);
+  const [removing, setRemoving] = useState<{ title: string; run: () => Promise<boolean> } | null>(
+    null,
+  );
   // A removal changes no run while no agent has the bundle, so it needs no confirm.
-  const askRemove = (s: BundleSkill) =>
-    agents?.length === 0 ? void removeSkill(s) : setRemoving(s);
+  const ask = (title: string, run: () => Promise<boolean>) =>
+    agents?.length === 0 ? void run() : setRemoving({ title, run });
+  const askRemove = (s: BundleSkill) => ask(bundleSkillTitle(s), () => removeSkill(s));
+  const askRemovePlugin = (p: BundlePlugin) => ask(pluginTitle(p), () => removePlugin(p));
+  const plugins = pluginsOf(bundle);
+  const last = plugins.length + bundle.skills.length === 1;
   const close = () => {
     setRemoving(null);
     setDeleting(false);
@@ -175,25 +212,44 @@ export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: P
     // The agents card sits beside the skills from xl and under them below, where 372px for it
     // would leave the skills a sliver.
     <Stack direction={{ base: 'vertical', xl: 'horizontal' }} gap="relaxed">
-      <Stack grow minWidth="none">
-        <Card column divide>
-          <CardHeader compact title={`Skills (${bundle.skills.length})`} />
-          {bundle.skills.map((s, i) => (
-            <BundleSkillRow
-              key={skillKey(s)}
-              skill={s}
-              order={i + 1}
-              {...(editable && !pending && { onRemove: askRemove })}
-              {...(bundle.skills.length === 1 && { removeBlocked: LAST_SKILL })}
+      <Stack grow minWidth="none" gap="relaxed">
+        {plugins.length > 0 && (
+          <Card column divide>
+            <CardHeader
+              compact
+              title={`Plugins (${plugins.length})`}
+              description="Each comes whole and follows its accepted updates."
             />
-          ))}
-        </Card>
+            {plugins.map((p) => (
+              <BundlePluginRow
+                key={pluginKey(p)}
+                plugin={p}
+                {...(editable && !pending && { onRemove: askRemovePlugin })}
+                {...(last && { removeBlocked: LAST_ITEM })}
+              />
+            ))}
+          </Card>
+        )}
+        {bundle.skills.length > 0 && (
+          <Card column divide>
+            <CardHeader compact title={`Skills (${bundle.skills.length})`} />
+            {bundle.skills.map((s, i) => (
+              <BundleSkillRow
+                key={skillKey(s)}
+                skill={s}
+                order={i + 1}
+                {...(editable && !pending && { onRemove: askRemove })}
+                {...(last && { removeBlocked: LAST_ITEM })}
+              />
+            ))}
+          </Card>
+        )}
       </Stack>
       <Stack
         minWidth={{ base: 'none', xl: 'detail-panel' }}
         maxWidth={{ base: 'full', xl: 'detail-panel' }}
       >
-        <AgentsCard agents={agents} />
+        <AgentsCard agents={agents} bundle={bundle} />
       </Stack>
     </Stack>
   );
@@ -264,11 +320,11 @@ export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: P
         open={!!removing}
         onClose={close}
         onConfirm={() => {
-          if (removing) void removeSkill(removing).then((ok) => ok && setRemoving(null));
+          if (removing) void removing.run().then((ok) => ok && setRemoving(null));
         }}
         confirming={pending}
         error={error}
-        title={`Remove ${removing ? bundleSkillTitle(removing) : ''}?`}
+        title={`Remove ${removing?.title ?? ''}?`}
         description={
           agents
             ? `${stopGetting(agents)} it in new runs.`
@@ -285,9 +341,9 @@ export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: P
         title={`Delete ${bundle.name}?`}
         description={
           agents === null
-            ? 'Its agents stop getting its skills in new runs.'
+            ? `Its agents stop getting ${held(bundle)} in new runs.`
             : agents.length
-              ? losesSkills(agents)
+              ? losesItems(agents, bundle)
               : 'No agent uses it.'
         }
         confirmLabel="Delete"

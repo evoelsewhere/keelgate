@@ -46,7 +46,7 @@ export function DropArea({
       <CardContent padded>
         <Stack gap="cozy" align="center" textAlign="center">
           <Text size="supporting" color="muted">
-            Drop a folder, a .zip or a .skill file here
+            Drop a skill or plugin folder, a .zip or a .skill file here
           </Text>
           <Stack direction="horizontal" gap="snug" wrap justify="center">
             <Button

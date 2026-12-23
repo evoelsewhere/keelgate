@@ -23,6 +23,7 @@ import {
   skillPath,
   type Scenario,
 } from './bundle-usage-story-fixtures';
+import { BUNDLE_PLUGIN, PLUGIN_SUMMARIES } from '../../../_components/plugin-story-fixtures';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 
 type Story = StoryObj<typeof BundleDetail>;
@@ -64,6 +65,7 @@ const meta: Meta<typeof BundleDetail> = {
     (Story, context) =>
       bundlesPage({
         'GET /api/agents/runs/skill-usage': usageResponse(context.parameters.usageMode),
+        'GET /api/skills/plugins': { data: PLUGIN_SUMMARIES },
         'GET /api/skills': ({ url }: MockRequest) => ({
           data: skillsPage(toBrowse(Object.fromEntries(url.searchParams))),
         }),
@@ -85,6 +87,39 @@ const click =
   };
 
 export const Default: Story = {};
+
+/** Plugins beside skills, and what each agent's harness leaves out. */
+export const WithPlugins: Story = {
+  args: {
+    initialBundle: {
+      ...bundleFixture('code-review-kit'),
+      plugins: [
+        BUNDLE_PLUGIN,
+        {
+          ...BUNDLE_PLUGIN,
+          name: 'gone',
+          title: 'Retired tools',
+          programs: { total: 0, accepted: 0 },
+          uses: {},
+          missing: true,
+        },
+      ],
+    },
+    agents: BUNDLE_AGENTS.slice(0, 2).map((agent, i) => ({
+      ...agent,
+      framework: i ? 'codex' : 'claude-code',
+    })),
+  },
+};
+
+export const EditWithPlugins: Story = {
+  ...WithPlugins,
+  play: async (ctx) => {
+    await click('Edit')!(ctx);
+    const body = within(ctx.canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole('button', { name: /Skills and plugins/ }));
+  },
+};
 
 /** A row's Remove shows on hover or focus. Focus stands in for the pointer here. */
 export const RemoveOnHover: Story = {

@@ -3,10 +3,11 @@
 /** @tier 3 — skills-scoped. The changed lines of one file of a skill, as plain text. */
 
 import { useMemo, useState } from 'react';
-import { Badge, Button, Card, Stack, Text } from '@keelgate/hades';
+import { Button, Card, Stack, Text } from '@keelgate/hades';
 import type { SkillFileChange } from '@keelgate/shared/api';
 import { diffLines, type DiffLine } from '../_utils/line-diff';
 import { plural } from './skill-format';
+import { StateLine } from './state-line';
 
 /** Lines drawn before the person asks for the rest. */
 const SHOWN_LINES = 200;
@@ -54,8 +55,32 @@ function Line({ line }: { line: DiffLine }) {
 }
 
 const BADGE = { added: 'Added', changed: 'Changed', removed: 'Removed' } as const;
+const DOT = { added: 'healthy', changed: 'pending', removed: 'muted' } as const;
 
-export function FileDiff({ change }: { change: SkillFileChange }) {
+/** What a change that shows no lines is, in words. */
+function wordsFor(change: SkillFileChange, executable: boolean | undefined): string | null {
+  const mode =
+    executable === undefined
+      ? 'Whether the file can be run has changed.'
+      : executable
+        ? 'It is now executable.'
+        : 'It is no longer executable.';
+  if (change.binary) {
+    const what = { added: 'added', changed: 'changed', removed: 'removed' }[change.status];
+    return `Binary file ${what}.${change.modeChanged ? ` ${mode}` : ''}`;
+  }
+  if (change.modeChanged && change.before === change.after) return `The text is the same. ${mode}`;
+  return null;
+}
+
+export function FileDiff({
+  change,
+  executable,
+}: {
+  change: SkillFileChange;
+  /** Whether the new file can be run, for a change of that. */
+  executable?: boolean;
+}) {
   const [all, setAll] = useState(false);
   const { before, after, status } = change;
   // A side the status has and the answer lacks was not read.
@@ -65,6 +90,7 @@ export function FileDiff({ change }: { change: SkillFileChange }) {
     () => (known ? diffLines(before ?? '', after ?? '') : []),
     [known, before, after],
   );
+  const words = wordsFor(change, executable);
   const shown = all ? lines : lines.slice(0, SHOWN_LINES);
   return (
     <Card column divide data-slot="file-diff">
@@ -80,13 +106,17 @@ export function FileDiff({ change }: { change: SkillFileChange }) {
           {change.path}
         </Text>
         <Stack shrink={false}>
-          <Badge variant="secondary" size="sm">
-            {BADGE[status]}
-          </Badge>
+          <StateLine status={DOT[status]}>{BADGE[status]}</StateLine>
         </Stack>
       </Stack>
       <Stack gap="none" paddingBlock="tight">
-        {!known ? (
+        {words !== null ? (
+          <Stack paddingInline="cozy" paddingBlock="tight">
+            <Text size="caption" color="muted">
+              {words}
+            </Text>
+          </Stack>
+        ) : !known ? (
           <Stack paddingInline="cozy" paddingBlock="tight">
             <Text size="caption" color="muted">
               The contents are not loaded.
@@ -95,13 +125,13 @@ export function FileDiff({ change }: { change: SkillFileChange }) {
         ) : before === after ? (
           <Stack paddingInline="cozy" paddingBlock="tight">
             <Text size="caption" color="muted">
-              The text is the same. Whether the file can be run has changed.
+              The text is the same.
             </Text>
           </Stack>
         ) : (
           shown.map((line, i) => <Line key={i} line={line} />)
         )}
-        {lines.length > shown.length && (
+        {words === null && lines.length > shown.length && (
           <Stack direction="horizontal" paddingInline="cozy" paddingBlock="tight">
             <Button variant="ghost" size="xs" onClick={() => setAll(true)}>
               Show all {lines.length} lines

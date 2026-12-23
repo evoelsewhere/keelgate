@@ -28,22 +28,32 @@ import {
   chosenSkills,
   duplicateNames,
   MAX_BUNDLE_SKILLS,
+  type Accepted,
   type Selection,
 } from '../../../_utils/selection';
 
 export const OUTSIDE_WARNING =
-  'A skill tells an agent what to do, and may hold scripts the agent can run. Read it before you import it.';
+  'Skills and plugins tell an agent what to do, and may hold programs it can run. Read them before you import.';
 
 interface Props {
   draft: SkillDraft;
   selection: Selection;
+  /** The programs ticked "Accept now". */
+  accepted: Accepted;
   onClose: () => void;
   onAccepted: (result: AcceptSkillDraftResponse) => void;
   /** The preview is gone. */
   onExpired: () => void;
 }
 
-export function ImportDialog({ draft, selection, onClose, onAccepted, onExpired }: Props) {
+export function ImportDialog({
+  draft,
+  selection,
+  accepted,
+  onClose,
+  onAccepted,
+  onExpired,
+}: Props) {
   const formId = useId();
   const upload = draft.kind === 'upload';
   const created = !draft.source.exists && !upload;
@@ -58,7 +68,20 @@ export function ImportDialog({ draft, selection, onClose, onAccepted, onExpired 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const plugins = chosenPlugins(draft, selection);
+  const plugins = chosenPlugins(draft, selection, accepted);
+  // Plugins that bring more than skills are counted as plugins; their programs are told apart.
+  const whole = draft.plugins.filter(
+    (p) => p.plugin && p.components?.length && selection[p.name]?.whole,
+  );
+  const inWhole = new Set(whole.flatMap((p) => p.skills.map((s) => s.path)));
+  const loose = skills.filter((s) => !inWhole.has(s.path)).length;
+  const what = [
+    ...(whole.length ? [plural(whole.length, 'plugin')] : []),
+    ...(loose || !whole.length ? [plural(loose, 'skill')] : []),
+  ].join(', ');
+  const programs = whole.flatMap((p) => (p.components ?? []).filter((c) => c.acceptance));
+  const acceptedCount = plugins.reduce((sum, p) => sum + (p.programs?.length ?? 0), 0);
+  const off = programs.length - acceptedCount;
   const pluginBundles = plugins
     .filter((p) => {
       const choice = selection[p.name];
@@ -100,7 +123,7 @@ export function ImportDialog({ draft, selection, onClose, onAccepted, onExpired 
   return (
     <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
       <ModalHeader
-        title={`${verb} ${plural(skills.length, 'skill')}`}
+        title={`${verb} ${what}`}
         {...(draft.source.exists &&
           !upload && { description: `Adds to the source ${draft.source.name}.` })}
       />
@@ -160,6 +183,20 @@ export function ImportDialog({ draft, selection, onClose, onAccepted, onExpired 
             />
           )}
 
+          {programs.length > 0 && (
+            <Text size="supporting" color="muted">
+              {[
+                ...(acceptedCount
+                  ? [`${plural(acceptedCount, 'program')} can run once you import.`]
+                  : []),
+                ...(off
+                  ? [
+                      `${plural(off, 'program')} ${off === 1 ? 'stays' : 'stay'} off until accepted.`,
+                    ]
+                  : []),
+              ].join(' ')}
+            </Text>
+          )}
           {pluginBundles.length > 0 && (
             <Text size="supporting" color="muted">
               Makes a bundle of each of: {pluginBundles.join(', ')}.

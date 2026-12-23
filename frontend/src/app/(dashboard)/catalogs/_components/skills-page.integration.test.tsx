@@ -2,9 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ALL_TEST_SCOPES, renderWithProviders } from '@keelgate/test-utils';
+import { http, HttpResponse } from 'msw';
+import { ALL_TEST_SCOPES, renderWithProviders, server } from '@keelgate/test-utils';
 import { SkillsShell } from './skills-shell';
 import { BUNDLE_FIXTURES } from './bundle-story-fixtures';
+import { PLUGIN_SUMMARIES } from './plugin-story-fixtures';
+import { SOURCE_LIST } from './source-story-fixtures';
 import { MARKETPLACE_FIXTURES, storyOverview } from './skills-story-fixtures';
 import {
   BUNDLES_WRITE_SCOPE,
@@ -46,6 +49,50 @@ function renderBundles(scopes: string[], bundles = BUNDLE_FIXTURES) {
   );
 }
 
+beforeEach(() => {
+  server.use(
+    http.get('/api/skills/plugins', () => HttpResponse.json({ data: PLUGIN_SUMMARIES })),
+    http.get('/api/skills/sources', () => HttpResponse.json({ data: SOURCE_LIST })),
+  );
+});
+
+describe('Plugins tab', () => {
+  const plugins = () => {
+    window.history.replaceState(null, '', '/catalogs?tab=plugins');
+    return renderWithProviders(
+      <SkillsShell
+        initialOverview={storyOverview()}
+        initialError={null}
+        initialBundles={BUNDLE_FIXTURES}
+        initialBundlesError={null}
+      />,
+    );
+  };
+
+  it('says what each plugin holds and what of it waits, and counts them on the tab', async () => {
+    plugins();
+
+    expect(await screen.findByText('2 programs to accept')).toBeVisible();
+    expect(screen.getByText('1 server changed')).toBeVisible();
+    expect(screen.getByRole('tab', { name: /^Plugins ?5$/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('searches and filters by what a plugin holds, and clears both', async () => {
+    plugins();
+    await screen.findByRole('button', { name: 'Open Code Review' });
+
+    await userEvent.selectOptions(screen.getByLabelText('Filter by what a plugin holds'), 'rule');
+    expect(screen.queryByRole('button', { name: 'Open Figma' })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Search plugins'), 'nothing here');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    expect(screen.getByRole('button', { name: 'Open Figma' })).toBeVisible();
+  });
+});
+
 describe('Bundles tab', () => {
   it('lists each bundle with its skills and agent count, and opens one', async () => {
     renderBundles(ALL_TEST_SCOPES);
@@ -77,15 +124,15 @@ describe('Bundles tab', () => {
 
   it('reads the tab from the address and writes it back', async () => {
     const { unmount } = renderBundles(ALL_TEST_SCOPES);
-    expect(screen.getByRole('tab', { name: 'Bundles' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /^Bundles/ })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: 'Open Code review kit' })).toBeVisible();
-    await userEvent.click(screen.getByRole('tab', { name: 'Skills' }));
+    await userEvent.click(screen.getByRole('tab', { name: /^Skills/ }));
     expect(window.location.search).toBe('');
     unmount();
 
     renderPage(storyOverview());
-    expect(screen.getByRole('tab', { name: 'Skills' })).toHaveAttribute('aria-selected', 'true');
-    await userEvent.click(screen.getByRole('tab', { name: 'Bundles' }));
+    expect(screen.getByRole('tab', { name: /^Skills/ })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(screen.getByRole('tab', { name: /^Bundles/ }));
     expect(window.location.search).toBe('?tab=bundles');
   });
 });

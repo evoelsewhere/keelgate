@@ -13,12 +13,22 @@ import {
   updateDraft,
   uploadDraft,
 } from '../../../_components/source-story-fixtures';
+import {
+  CLAUDE_PLUGIN,
+  DRAFT_PLUGIN,
+  pluginDraft,
+  pluginFile,
+  pluginUpdateDraft,
+  UPDATED_PLUGIN,
+} from '../../../_components/plugin-story-fixtures';
 import { DraftPage } from './draft-page';
 
 const DRAFTS = {
   'draft-1': marketplaceDraft,
   'draft-update': updateDraft,
   'draft-upload': uploadDraft,
+  'draft-plugin': pluginDraft,
+  'draft-plugin-update': pluginUpdateDraft,
 };
 
 const FILE_TEXT = `#!/usr/bin/env python3
@@ -50,10 +60,16 @@ const meta: Meta<typeof DraftPage> = {
             });
       },
       'GET /api/skills/drafts/:id/plugins/:name/file': ({ url }: MockRequest) => ({
-        data: { path: url.searchParams.get('file'), content: FILE_TEXT },
+        data: url.pathname.includes('draft-plugin')
+          ? pluginFile(url.searchParams.get('file')!)
+          : { path: url.searchParams.get('file'), content: FILE_TEXT },
       }),
+      'GET /api/skills/plugins/:source/:name': { data: CLAUDE_PLUGIN },
       'GET /api/skills/drafts/:id/plugins/:name': ({ url }: MockRequest) => {
         const name = url.pathname.split('/').pop()!;
+        if (url.pathname.includes('draft-plugin-update')) return { data: UPDATED_PLUGIN };
+        if (name === 'code-review' && url.pathname.includes('draft-plugin'))
+          return { data: DRAFT_PLUGIN };
         if (url.pathname.includes('draft-update')) return { data: UPDATE_PLUGIN };
         if (url.pathname.includes('draft-upload')) return { data: uploadDraft().plugins[0] };
         if (name === 'docs') return { data: DOCS_READ };
@@ -106,5 +122,40 @@ export const ReadFile: Story = {
 export const Update: Story = { args: { id: 'draft-update', origin: { source: 'acme-tools' } } };
 
 export const Upload: Story = { args: { id: 'draft-upload', origin: { upload: true } } };
+
+const openPlugin: Story['play'] = async ({ canvasElement }) => {
+  const canvas = within(canvasElement);
+  await userEvent.click(await canvas.findByRole('button', { name: 'Show Code Review' }));
+  await userEvent.click(canvas.getByRole('checkbox', { name: 'Import Code Review' }));
+};
+
+/** A plugin with every kind of part, laid out as its page will be. */
+export const WholePlugin: Story = {
+  args: { id: 'draft-plugin' },
+  play: openPlugin,
+};
+
+/** The scripts of a hook are shown, then it can be accepted with the import. */
+export const AcceptNow: Story = {
+  args: { id: 'draft-plugin' },
+  play: async (ctx) => {
+    await openPlugin!(ctx);
+    const canvas = within(ctx.canvasElement);
+    const hook = within(await canvas.findByRole('group', { name: 'PreToolUse-1' }));
+    await userEvent.click(hook.getByRole('button', { name: /^Show / }));
+    await userEvent.click(await hook.findByRole('checkbox', { name: 'Accept PreToolUse-1 now' }));
+    hook.getByRole('checkbox', { name: 'Accept PreToolUse-1 now' }).scrollIntoView();
+  },
+};
+
+export const WholePluginReadOnly: Story = {
+  ...WholePlugin,
+  parameters: { readOnly: true },
+};
+
+/** An update of an imported plugin: what stops running, what moves and what changed. */
+export const PluginUpdate: Story = {
+  args: { id: 'draft-plugin-update', origin: { source: 'official' } },
+};
 
 export const Expired: Story = { args: { id: 'gone' } };

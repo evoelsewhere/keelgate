@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — skills-scoped. The Catalogs page: the Skills tab's chips, search and results, and the other tabs. */
+/** @tier 3 — catalogs-scoped. The Catalogs page: the Skills tab's chips, search and results, and the other tabs. */
 
 import { useState } from 'react';
 import Link from 'next/link';
@@ -23,6 +23,9 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { useBundlesContext } from '../_context/bundles-context';
 import { useSkillsContext } from '../_context/skills-context';
+import { useLoaded } from '../_hooks/use-loaded';
+import { fetchPlugins } from '../_services/plugins-api';
+import { fetchSources } from '../_services/sources-api';
 import {
   BUNDLES_WRITE_SCOPE,
   MIN_SEARCH_LENGTH,
@@ -46,7 +49,9 @@ import { PluginsTab } from './plugins-tab';
 
 export function SkillsPage() {
   const { marketplaces, browse } = useSkillsContext();
-  const { bundles } = useBundlesContext();
+  const { bundles, error: bundlesError } = useBundlesContext();
+  const plugins = useLoaded(fetchPlugins);
+  const sources = useLoaded(fetchSources);
   const canWrite = useHasScope(BUNDLES_WRITE_SCOPE);
   const router = useRouter();
   const isDesktop = useIsWide();
@@ -78,7 +83,7 @@ export function SkillsPage() {
   const addSkills = (variant: 'default' | 'outline') => (
     <Button variant={variant} size={isDesktop ? 'sm' : 'lg'} onClick={() => setAdding(true)}>
       <Icon name="plus" size="xs" />
-      Add skills
+      Add to catalogs
     </Button>
   );
   // One blue button: a new bundle on the Bundles tab, else adding skills.
@@ -101,7 +106,7 @@ export function SkillsPage() {
     <Stack gap="comfortable">
       <PageHeader
         title="Catalogs"
-        description="Skills and plugins your agents can load for a task."
+        description="Skills and plugins your agents can use."
         {...(bundlesFirst
           ? {
               ...(offersBundle && { primaryAction: newBundle }),
@@ -114,10 +119,22 @@ export function SkillsPage() {
       />
       <Tabs value={tab} onValueChange={(v) => selectTab(toTab(v))}>
         <TabsList>
-          <TabsTrigger value="catalog">Skills</TabsTrigger>
-          <TabsTrigger value="plugins">Plugins</TabsTrigger>
-          <TabsTrigger value="bundles">Bundles</TabsTrigger>
-          <TabsTrigger value="sources">Sources</TabsTrigger>
+          <TabsTrigger value="catalog">
+            Skills
+            <Count of={allSkills} />
+          </TabsTrigger>
+          <TabsTrigger value="plugins">
+            Plugins
+            <Count of={plugins.data?.length ?? null} />
+          </TabsTrigger>
+          <TabsTrigger value="bundles">
+            Bundles
+            <Count of={bundlesError ? null : bundles.length} />
+          </TabsTrigger>
+          <TabsTrigger value="sources">
+            Sources
+            <Count of={sources.data?.length ?? null} />
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="catalog">
           <Stack gap="comfortable">
@@ -140,13 +157,13 @@ export function SkillsPage() {
           </Stack>
         </TabsContent>
         <TabsContent value="plugins">
-          <PluginsTab />
+          <PluginsTab plugins={plugins} add={canAdd ? addSkills('outline') : undefined} />
         </TabsContent>
         <TabsContent value="bundles">
           <BundleTable newBundle={canWrite ? newBundle : undefined} />
         </TabsContent>
         <TabsContent value="sources">
-          <SourcesTab />
+          <SourcesTab sources={sources} add={canAdd ? addSkills('outline') : undefined} />
         </TabsContent>
       </Tabs>
       {(adding || (!!addAddress && canAdd)) && (
@@ -167,6 +184,16 @@ export function SkillsPage() {
         />
       )}
     </Stack>
+  );
+}
+
+/** A tab's count, left out until it is known. */
+function Count({ of }: { of: number | null }) {
+  if (of === null) return null;
+  return (
+    <Text as="span" size="caption" color="subtle" tabular>
+      {of}
+    </Text>
   );
 }
 
@@ -282,8 +309,8 @@ function NoMarketplaces({ canAdd }: { canAdd: boolean }) {
       title="No marketplaces yet"
       description={
         canAdd
-          ? 'Add skills from a marketplace, a repository or a file.'
-          : 'An admin adds skills from a marketplace, a repository or a file.'
+          ? 'Add them from a marketplace, a repository or an upload. Plugins come whole.'
+          : 'An admin adds them from a marketplace, a repository or an upload.'
       }
     />
   );

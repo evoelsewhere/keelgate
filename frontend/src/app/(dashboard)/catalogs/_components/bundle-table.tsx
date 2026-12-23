@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 3 — skills-scoped. The Bundles tab: one row per bundle with its skills, agents and last change. */
+/** @tier 3 — catalogs-scoped. The Bundles tab: one row per bundle with what it holds, its agents and last change. */
 
 import { useRouter } from 'next/navigation';
 import { DataTable, EmptyState, Stack, Text } from '@keelgate/hades';
@@ -15,23 +15,24 @@ import {
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { plural } from '@keelgate/utils';
 import { useBundlesContext } from '../_context/bundles-context';
-import { bundleSkillTitle, isDeclared, type BundleRow } from '../_types';
+import { isDeclared, type BundleRow } from '../_types';
+import { itemCount, itemNames } from './bundle-items';
 import { LoadErrorAlert } from './load-error-alert';
 
-/** Skills named before "and more" says there are others. */
-const NAMED_SKILLS = 2;
+/** Items named before the rest are only in the tooltip. */
+const NAMED_ITEMS = 2;
 
-/** "4 skills" over the first two names. */
-function Skills({ bundle }: { bundle: BundleRow }) {
-  const { skills } = bundle;
-  const names = skills.slice(0, NAMED_SKILLS).map(bundleSkillTitle).join(', ');
+/** "1 plugin, 4 skills" over the first two names. */
+function Holds({ bundle }: { bundle: BundleRow }) {
+  const all = itemNames(bundle);
+  const names = all.slice(0, NAMED_ITEMS).join(', ');
   return (
     <Stack gap="tight" minWidth="none">
       <Text size="supporting" tabular>
-        {skills.length === 0 ? 'No skills' : plural(skills.length, 'skill', 'skills')}
+        {itemCount(bundle)}
       </Text>
       {names && (
-        <Text size="caption" color="muted" truncate title={skills.map(bundleSkillTitle).join(', ')}>
+        <Text size="caption" color="muted" truncate title={all.join(', ')}>
           {names}
         </Text>
       )}
@@ -97,12 +98,12 @@ const columns: DataTableColumn<BundleRow>[] = [
     ),
   },
   {
-    id: 'skills',
-    header: 'Skills',
+    id: 'holds',
+    header: 'Holds',
     gridWidth: 'minmax(0, 1fr)',
     minWidth: '12rem',
     locked: true,
-    cell: (b) => <Skills bundle={b} />,
+    cell: (b) => <Holds bundle={b} />,
   },
   {
     id: 'agents',
@@ -129,9 +130,7 @@ const columns: DataTableColumn<BundleRow>[] = [
 
 const matches = (b: BundleRow, query: string) => {
   const q = query.toLowerCase();
-  return [b.name, b.description, ...b.skills.map(bundleSkillTitle)].some((v) =>
-    v.toLowerCase().includes(q),
-  );
+  return [b.name, b.description, ...itemNames(b)].some((v) => v.toLowerCase().includes(q));
 };
 
 /** `newBundle` is the New bundle button, left out for a caller who cannot create bundles. */
@@ -149,7 +148,7 @@ export function BundleTable({ newBundle }: { newBundle?: React.ReactNode }) {
       <EmptyState
         icon="library"
         title="No bundles yet"
-        description="Group skills into a bundle, then give the bundle to an agent."
+        description="Group plugins and skills into a bundle, then give the bundle to an agent."
         action={newBundle}
       />
     );
@@ -182,7 +181,7 @@ export function BundleTable({ newBundle }: { newBundle?: React.ReactNode }) {
                 )}
                 {/* Two pairs of lines that look alike, so they stand a little apart. */}
                 <Stack gap="cozy" minWidth="none">
-                  <Skills bundle={b} />
+                  <Holds bundle={b} />
                   <Agents bundle={b} />
                 </Stack>
               </Stack>

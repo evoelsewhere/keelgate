@@ -126,7 +126,11 @@ export function SkillPreview({
         {open && (
           <Stack gap="snug" align="stretch">
             {skill.changes.map((change) => (
-              <FileDiff key={change.path} change={change} />
+              <FileDiff
+                key={change.path}
+                change={change}
+                executable={!!skill.files.find((f) => f.path === change.path)?.executable}
+              />
             ))}
             {/* The changed lines are not the whole skill, so every file stays in reach. */}
             {changed && skill.files.length > 0 && (

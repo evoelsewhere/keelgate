@@ -1,10 +1,11 @@
 'use client';
 
 /**
- * @tier 3 — skills-scoped. The bundle's skills as options: those it holds first, then the catalog of
- * every Marketplace, searched and read a page at a time.
+ * @tier 3 — catalogs-scoped. A bundle's items as options: those it holds first, then the plugins of
+ * every source and the skills of every Marketplace, searched by one box.
  */
 
+import { useState } from 'react';
 import {
   Button,
   Callout,
@@ -17,9 +18,13 @@ import {
   Text,
 } from '@keelgate/hades';
 import { OptionRow } from '@keelgate/components';
-import type { BundleSkill, Marketplace, SkillSummary } from '@keelgate/shared/api';
+import type { BundlePlugin, BundleSkill, Marketplace, SkillSummary } from '@keelgate/shared/api';
+import { useLoaded } from '../_hooks/use-loaded';
 import { useSkillPicker } from '../_hooks/use-skill-picker';
+import { fetchPlugins } from '../_services/plugins-api';
 import { bundleSkillTitle, skillKey, marketplaceLabel } from '../_types';
+import { pluginKey, pluginTitle, toBundlePlugin } from './bundle-items';
+import { holdsLine } from './plugin-words';
 import { clampLines } from './skill-chips';
 import { MarketplaceFailures } from './load-error-alert';
 
@@ -63,10 +68,35 @@ interface Props {
   chosen: BundleSkill[];
   onAdd: (skill: SkillSummary) => void;
   onRemove: (skill: BundleSkill) => void;
+  chosenPlugins: BundlePlugin[];
+  onAddPlugin: (plugin: BundlePlugin) => void;
+  onRemovePlugin: (plugin: BundlePlugin) => void;
 }
 
-export function SkillPicker({ marketplaces, chosen, onAdd, onRemove }: Props) {
+/** Plugins offered before "Show more". */
+const PLUGINS_SHOWN = 5;
+
+export function SkillPicker({
+  marketplaces,
+  chosen,
+  onAdd,
+  onRemove,
+  chosenPlugins,
+  onAddPlugin,
+  onRemovePlugin,
+}: Props) {
   const picker = useSkillPicker();
+  const plugins = useLoaded(fetchPlugins);
+  const [allPlugins, setAllPlugins] = useState(false);
+  const query = picker.query.trim().toLowerCase();
+  const takenPlugins = new Set(chosenPlugins.map(pluginKey));
+  const offeredPlugins = (plugins.data ?? []).filter(
+    (p) =>
+      !takenPlugins.has(pluginKey(p)) &&
+      (!query || `${p.title} ${p.name} ${p.description}`.toLowerCase().includes(query)),
+  );
+  const shownPlugins = allPlugins ? offeredPlugins : offeredPlugins.slice(0, PLUGINS_SHOWN);
+  const inBundle = chosen.length + chosenPlugins.length;
   const repository = (slug: string) => {
     const found = marketplaces.find((m) => m.slug === slug);
     return found ? marketplaceLabel(found) : slug;
@@ -77,9 +107,27 @@ export function SkillPicker({ marketplaces, chosen, onAdd, onRemove }: Props) {
 
   return (
     <Stack gap="relaxed">
-      {chosen.length > 0 && (
+      <Input
+        type="search"
+        value={picker.query}
+        onChange={(e) => picker.setQuery(e.target.value)}
+        placeholder="Search skills and plugins"
+        aria-label="Search skills and plugins"
+        startAdornment={<Icon name="search" size="2xs" label="" />}
+      />
+      {inBundle > 0 && (
         <Stack gap="snug" role="group" aria-label="In this bundle">
-          <SectionLabel>In this bundle ({chosen.length})</SectionLabel>
+          <SectionLabel>In this bundle ({inBundle})</SectionLabel>
+          {chosenPlugins.map((p) => (
+            <SkillOption
+              key={pluginKey(p)}
+              title={pluginTitle(p)}
+              description={`The whole plugin: ${holdsLine(p.counts)}`}
+              repository={p.source}
+              checked
+              onToggle={() => onRemovePlugin(p)}
+            />
+          ))}
           {chosen.map((s) => (
             <SkillOption
               key={skillKey(s)}
@@ -93,16 +141,46 @@ export function SkillPicker({ marketplaces, chosen, onAdd, onRemove }: Props) {
         </Stack>
       )}
 
+      {(plugins.error || (plugins.data?.length ?? 0) > 0) && (
+        <Stack gap="snug" role="group" aria-label="Plugins to add">
+          <SectionLabel>Add plugins, each one whole</SectionLabel>
+          {plugins.error ? (
+            <Callout variant="error">
+              <Stack direction="horizontal" align="center" justify="between" gap="cozy">
+                <Text size="caption">The plugins could not be loaded.</Text>
+                <Button variant="outline" size="xs" onClick={plugins.reload}>
+                  Try again
+                </Button>
+              </Stack>
+            </Callout>
+          ) : offeredPlugins.length === 0 ? (
+            <Text size="supporting" color="muted">
+              {query ? 'No plugins match.' : 'Every plugin is in the bundle.'}
+            </Text>
+          ) : (
+            shownPlugins.map((p) => (
+              <SkillOption
+                key={pluginKey(p)}
+                title={pluginTitle(p)}
+                description={p.description}
+                repository={holdsLine(p.counts)}
+                checked={false}
+                onToggle={() => onAddPlugin(toBundlePlugin(p))}
+              />
+            ))
+          )}
+          {offeredPlugins.length > shownPlugins.length && (
+            <Stack align="start">
+              <Button variant="ghost" size="sm" onClick={() => setAllPlugins(true)}>
+                Show all {offeredPlugins.length} plugins
+              </Button>
+            </Stack>
+          )}
+        </Stack>
+      )}
+
       <Stack gap="snug" role="group" aria-label="Skills to add">
         <SectionLabel>Add skills</SectionLabel>
-        <Input
-          type="search"
-          value={picker.query}
-          onChange={(e) => picker.setQuery(e.target.value)}
-          placeholder="Search skills"
-          aria-label="Search skills"
-          startAdornment={<Icon name="search" size="2xs" label="" />}
-        />
         {picker.error ? (
           <Callout variant="error">
             <Stack direction="horizontal" align="center" justify="between" gap="cozy">

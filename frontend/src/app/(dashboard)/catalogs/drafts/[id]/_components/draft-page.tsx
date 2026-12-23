@@ -27,15 +27,18 @@ import type { AcceptSkillDraftResponse, SkillDraft } from '@keelgate/shared/api'
 import { useHasScope } from '../../../../_components/permissions-provider';
 import { AddSkillsDialog } from '../../../_components/add-skills-dialog';
 import { plural } from '../../../_components/skill-format';
+import { StateLine } from '../../../_components/state-line';
 import { checkSource, createDraft } from '../../../_services/sources-api';
 import { SKILLS_WRITE_SCOPE } from '../../../_types';
 import { draftQuery, githubUrl, shortCommit } from '../../../_types/sources';
 import { keepNotice } from '../../../_utils/accept-notice';
 import {
+  chosenPlugins,
   chosenSkills,
   selectionProblem,
   withChoice,
   WHOLE,
+  type Accepted,
   type Selection,
 } from '../../../_utils/selection';
 import { useDraft } from '../_hooks/use-draft';
@@ -54,7 +57,7 @@ export interface DraftOrigin {
 }
 
 const UPDATE_WARNING =
-  'A skill tells an agent what to do, and may hold scripts the agent can run. Read the changes before you accept them.';
+  'Skills and plugins tell an agent what to do, and may hold programs it can run. Read the changes before you accept them.';
 
 /** Plugins drawn at first and per "Show more"; a marketplace holds hundreds. */
 const PAGE = 25;
@@ -197,6 +200,8 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
   const [open, setOpen] = useState<ReadonlySet<string>>(
     () => new Set(only && first ? [first.name] : []),
   );
+  /** Programs ticked "Accept now", by plugin. */
+  const [accepted, setAccepted] = useState<Accepted>({});
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const [importing, setImporting] = useState(false);
@@ -207,7 +212,7 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
     want([...new Set([...Object.keys(selection), ...open])]);
   }, [selection, open, want]);
 
-  const accepted = (result: AcceptSkillDraftResponse) => {
+  const onAccepted = (result: AcceptSkillDraftResponse) => {
     keepNotice(result.source.slug, { ...result, update: draft.update });
     router.push(APP_ROUTES.catalogs.source(result.source.slug));
   };
@@ -270,13 +275,10 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
     />
   );
   const outside = source.origin === 'external' && draft.kind !== 'upload' && (
-    <Alert variant="warning">
-      <Text size="supporting">
-        This source is outside your organization. {draft.update ? UPDATE_WARNING : OUTSIDE_WARNING}
-      </Text>
-    </Alert>
+    <StateLine status="degraded">
+      This source is outside your organization. {draft.update ? UPDATE_WARNING : OUTSIDE_WARNING}
+    </StateLine>
   );
-
   if (draft.update) {
     return (
       <>
@@ -287,7 +289,7 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
           errors={errors}
           retry={retry}
           canWrite={canWrite}
-          onAccepted={accepted}
+          onAccepted={onAccepted}
           onExpired={onExpired}
         />
       </>
@@ -304,6 +306,11 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
     : draft.plugins;
   const shown = matching.slice(0, limit);
   const chosen = draft.plugins.filter((p) => selection[p.name]);
+  const programCount = chosenPlugins(draft, selection, accepted).reduce(
+    (sum, p) => sum + (p.programs?.length ?? 0),
+    0,
+  );
+  const whole = chosen.filter((p) => p.plugin && p.components?.length && selection[p.name]?.whole);
   const skills = chosenSkills(draft, selection).length;
   const unread = chosen.filter((p) => !p.read);
   const failed = unread.filter((p) => errors[p.name]);
@@ -373,7 +380,7 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
           }
         />
       ) : (
-        <Card column divide>
+        <Stack gap="snug" align="stretch">
           {shown.map((plugin) => (
             <PluginRow
               key={plugin.name}
@@ -396,9 +403,18 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
               onRetry={() => retry(plugin.name)}
               showStatus={source.exists || draft.kind === 'upload'}
               only={only}
+              programs={{
+                accepted: accepted[plugin.name] ?? [],
+                onAccept: (id, on) =>
+                  setAccepted((prev) => {
+                    const rest = (prev[plugin.name] ?? []).filter((x) => x !== id);
+                    return { ...prev, [plugin.name]: on ? [...rest, id] : rest };
+                  }),
+                ...(!canWrite && { refused: 'Accepting needs the skills:write permission.' }),
+              }}
             />
           ))}
-        </Card>
+        </Stack>
       )}
       {matching.length > shown.length && (
         <Stack direction="horizontal">
@@ -423,7 +439,11 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
               <Text size="supporting">
                 {chosen.length === 0
                   ? 'Nothing chosen'
-                  : `${only ? '' : `${plural(chosen.length, 'plugin')}, `}${plural(skills, 'skill')} chosen`}
+                  : [
+                      ...(only && !whole.length ? [] : [plural(chosen.length, 'plugin')]),
+                      `${plural(skills, 'skill')} chosen`,
+                      ...(programCount ? [`accepting ${plural(programCount, 'program')}`] : []),
+                    ].join(', ')}
               </Text>
               {chosen.length > 0 && (progress || problem) && (
                 <Text size="caption" color="muted">
@@ -467,8 +487,9 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
         <ImportDialog
           draft={draft}
           selection={selection}
+          accepted={accepted}
           onClose={() => setImporting(false)}
-          onAccepted={accepted}
+          onAccepted={onAccepted}
           onExpired={onExpired}
         />
       )}

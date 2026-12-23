@@ -34,6 +34,9 @@ export const deleteSource = (slug: string): Promise<FetchResult<null>> =>
 export const deleteUploadedSkill = (name: string): Promise<FetchResult<null>> =>
   getData(ApiRoute.skillSources.uploadedSkill(name), undefined, { method: 'DELETE' });
 
+export const deleteUploadedPlugin = (name: string): Promise<FetchResult<null>> =>
+  getData(ApiRoute.skillSources.uploadedPlugin(name), undefined, { method: 'DELETE' });
+
 export const checkSource = (slug: string): Promise<FetchResult<CheckSkillSourceResponse>> =>
   getData(ApiRoute.skillSources.check(slug), undefined, { method: 'POST' });
 

@@ -15,6 +15,10 @@ export type Selection = Readonly<Record<string, Choice>>;
 export const importable = (plugin: SkillDraftPlugin) =>
   plugin.skills.filter((s) => !s.problem && s.status !== 'removed');
 
+/** Whether a harness uses a part of the plugin beside its skills, which makes it worth taking alone. */
+export const hasUsableParts = (plugin: SkillDraftPlugin) =>
+  !!plugin.components?.some((c) => !c.problem && c.uses.some((u) => u.state !== 'no'));
+
 export const WHOLE: Choice = { whole: true, bundle: true };
 
 /** The plugin's choice changed by one skill's checkbox. */
@@ -71,23 +75,44 @@ export function selectionProblem(draft: SkillDraft, selection: Selection): strin
   if (chosen.length === 0) return 'Choose a plugin or a skill.';
   const unread = chosen.filter((p) => !p.read);
   if (unread.length > 0) return 'Chosen plugins are still being read.';
-  const empty = chosen.find((p) => importable(p).length === 0);
-  if (empty) return `${empty.name} has no skill that can be imported. Clear its box.`;
+  const empty = chosen.find((p) => importable(p).length === 0 && !hasUsableParts(p));
+  if (empty) return `${empty.name} has nothing that can be imported. Clear its box.`;
   if (externalCount(draft, selection) > MAX_EXTERNAL_PLUGINS) {
     return `One import takes up to ${MAX_EXTERNAL_PLUGINS} plugins from other repositories.`;
   }
   return null;
 }
 
+/** The ids of the programs a person ticked "Accept now" for, by plugin. */
+export type Accepted = Readonly<Record<string, readonly string[]>>;
+
+/** The ticked programs of a plugin with the digests that were shown. */
+export function acceptedPrograms(plugin: SkillDraftPlugin, ids: readonly string[] = []) {
+  return (plugin.components ?? []).flatMap((c) =>
+    ids.includes(c.id) && c.acceptance ? [{ id: c.id, digest: c.acceptance.digest }] : [],
+  );
+}
+
 /** The plugins of the accept request. */
 export function chosenPlugins(
   draft: SkillDraft,
   selection: Selection,
+  accepted: Accepted = {},
 ): NonNullable<AcceptSkillDraftRequest['plugins']> {
-  return draft.plugins.flatMap<{ name: string; skills?: string[]; bundle?: boolean }>((plugin) => {
-    const choice = selection[plugin.name];
-    if (!choice) return [];
-    if (!choice.whole) return [{ name: plugin.name, skills: choice.skills }];
-    return [{ name: plugin.name, ...(plugin.plugin && !choice.bundle && { bundle: false }) }];
-  });
+  return draft.plugins.flatMap<NonNullable<AcceptSkillDraftRequest['plugins']>[number]>(
+    (plugin) => {
+      const choice = selection[plugin.name];
+      if (!choice) return [];
+      // Single skills bring none of the plugin's programs.
+      if (!choice.whole) return [{ name: plugin.name, skills: choice.skills }];
+      const programs = acceptedPrograms(plugin, accepted[plugin.name]);
+      return [
+        {
+          name: plugin.name,
+          ...(plugin.plugin && !choice.bundle && { bundle: false }),
+          ...(programs.length && { programs }),
+        },
+      ];
+    },
+  );
 }

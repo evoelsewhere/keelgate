@@ -98,6 +98,7 @@ export async function loadBundleAgents(
         name: a.name,
         slug: a.slug,
         state: a.state,
+        framework: a.framework,
         lastRunAt:
           page?.status === 'fulfilled' ? (page.value?.runs[0]?.created_at ?? null) : undefined,
       };

@@ -8,7 +8,10 @@ import { BundleDetail } from '../bundles/[bundle]/_components/bundle-detail';
 import { bundleFixture } from './bundle-story-fixtures';
 import { pdfSkill } from './skills-story-fixtures';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 
 const hrefs = () => screen.queryAllByRole('link').map((a) => a.getAttribute('href') ?? '');
 
