@@ -474,8 +474,8 @@ spec:
   adapter: github_app
   secretRef: keelgate-conn-acme-github   # a k8s Secret in this namespace — a name, never a value
   config:
-    app_id: "4015347"          # string
-    installation_id: 139299720 # number
+    app_id: "123456"           # string
+    installation_id: 7890123   # number
 ```
 
 The App private key lives only in the referenced Secret, materialised by the deployer's secret pipeline. The key is never in the CR, never in Git, never in keelgate's application layer.

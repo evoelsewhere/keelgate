@@ -23,8 +23,8 @@ metadata:
 spec:
   provider: github
   github:
-    appId: "4015347"          # string: your GitHub App's App ID
-    installationId: 139299720 # number: the installation on your org/repos
+    appId: "123456"           # string: your GitHub App's App ID
+    installationId: 7890123   # number: the installation on your org/repos
     owner: evoelsewhere        # Restrict repository access to this owner.
     privateKeyRef: {name: github-app-key, key: key.pem}
     webhookSecretRef: {name: github-webhook, key: webhook-secret}

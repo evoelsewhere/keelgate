@@ -122,8 +122,8 @@ spec:
     repo: skills
     ref: main
     app:
-      appID: "4015347"
-      installationID: 139299720
+      appID: "123456"
+      installationID: 7890123
       privateKeySecretRef:
         name: skills-github-app
         key: private-key.pem
