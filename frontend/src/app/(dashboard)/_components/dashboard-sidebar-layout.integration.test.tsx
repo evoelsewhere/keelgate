@@ -393,6 +393,14 @@ describe('loading and empty', () => {
     expect(screen.getByText('No pages to open')).toBeInTheDocument();
   });
 
+  it('says so to someone without any role, though some entries need no scope', () => {
+    const user = { sub: 'u-1', name: 'Sam', email: 'sam@example.com' };
+    vi.mocked(useSession).mockReturnValue({ scopes: [], user, loaded: true });
+    renderSidebar();
+    expect(screen.getByText('No pages to open')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('has a quiet form in the rail', () => {
     renderWithProviders(<NavEmpty rail />);
     expect(screen.getByRole('status', { name: 'No pages available' })).toBeInTheDocument();

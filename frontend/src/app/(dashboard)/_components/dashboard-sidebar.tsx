@@ -45,7 +45,7 @@ export function DashboardSidebar({
 }) {
   const pathname = usePathname();
   const tab = useSearchParams()?.get('tab') ?? null;
-  const { scopes, loaded } = useSession();
+  const { scopes, user, loaded } = useSession();
   const { preferences, updatePreferences } = usePreferences();
   const { mode: fixedMode } = useSidebarState();
   const badges = useNavBadges();
@@ -94,7 +94,9 @@ export function DashboardSidebar({
         }))}
       />
     );
-  } else if (groups.length === 0) {
+  } else if (groups.length === 0 || (user !== null && scopes.length === 0)) {
+    // Some entries need no scope, but someone without any role finds nothing behind them. With no
+    // user the session could not be read, which says nothing about their access.
     body = <NavEmpty rail={rail} />;
   } else if (rail) {
     body = (
