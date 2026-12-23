@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { userEvent, within } from 'storybook/test';
+import { ApplicationsTab } from './applications-tab';
 import { OverviewTab } from './overview-tab';
 import PolicyOverviewLoading from '../overview/loading';
 import {
+  APPLICATIONS,
   PAT_ATTRIBUTION,
   RECENT_GRANTS,
   ROUTE_REGISTRATIONS,
@@ -72,3 +75,34 @@ export const Phone: Story = { ...PHONE, args: { ...Default.args } };
 
 /** At a tablet's width: rows, below the 1100 px a table needs. */
 export const Tablet: Story = { ...TABLET, args: { ...Default.args } };
+
+const withApplications = (applications = APPLICATIONS) => ({
+  args: {
+    ...Default.args,
+    applications: <ApplicationsTab applications={applications} apiAuthoring error={null} />,
+  },
+  parameters: policyParameters('/policy/overview', { tab: 'applications' }),
+});
+
+/** The Applications tab: one added here and one of a file. */
+export const Applications: Story = withApplications();
+
+export const ApplicationsEmpty: Story = withApplications([]);
+
+export const ApplicationDetail: Story = {
+  ...withApplications(),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByLabelText('View details for Operations dashboard'),
+    );
+  },
+};
+
+export const ApplicationAdd: Story = {
+  ...withApplications(),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'Add application' }),
+    );
+  },
+};

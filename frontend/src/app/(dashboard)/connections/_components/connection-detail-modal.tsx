@@ -10,11 +10,20 @@ import {
   Icon,
   Modal,
   ModalBody,
+  ModalFooter,
   ModalHeader,
   Stack,
   Text,
+  type Fact,
 } from '@keelgate/hades';
-import { adapterProvider, AgentAvatar, IntegrationMark } from '@keelgate/components';
+import {
+  adapterProvider,
+  AgentAvatar,
+  IntegrationMark,
+  LocalTime,
+  useIsDesktop,
+} from '@keelgate/components';
+import { isEditableItem, type ConnectionItem } from '@keelgate/shared/console-items';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { adapterLabel } from '../_types';
 import type { ConnectionRow } from '../_types';
@@ -74,21 +83,53 @@ interface ConnectionDetailModalProps {
   displayName?: string;
   /** Why the agents that use it are not known. */
   usedByError?: string | null;
+  /** The person may write connections and the tenant takes changes here. */
+  canChange?: boolean;
+  onChange?: (change: ConnectionChangeKind) => void;
   onClose: () => void;
+}
+
+export type ConnectionChangeKind = 'edit' | 'credential' | 'delete';
+
+function facts(item: ConnectionItem): Fact[] {
+  return [
+    { label: 'Host', value: item.base_host, mono: true },
+    {
+      label: 'Managed',
+      value: item.integration
+        ? 'By its integration'
+        : item.managed_by === 'file'
+          ? 'Managed in files'
+          : item.state === 'connecting'
+            ? 'In the console, still connecting'
+            : 'In the console',
+    },
+    ...(item.credential_updated_at
+      ? [{ label: 'Credential', value: <LocalTime at={item.credential_updated_at} /> }]
+      : []),
+  ];
 }
 
 export function ConnectionDetailModal({
   connection,
   displayName,
   usedByError = null,
+  canChange = false,
+  onChange,
   onClose,
 }: ConnectionDetailModalProps) {
+  const isDesktop = useIsDesktop();
+  const size = isDesktop ? 'sm' : 'lg';
   if (!connection) return null;
+  const item = connection.item;
+  const editable = canChange && isEditableItem(item);
   return (
     <Modal open onClose={onClose} size="xl">
       <ModalHeader title={connection.name} description={adapterLabel(connection.adapter)} />
       <ModalBody constrained>
         <Stack gap="spacious">
+          {item && <FactList stacked={!isDesktop} facts={facts(item)} />}
+
           {connection.integration && (
             <Stack direction="horizontal" align="center">
               <IntegrationMark
@@ -131,6 +172,21 @@ export function ConnectionDetailModal({
           </Group>
         </Stack>
       </ModalBody>
+      {editable && (
+        <ModalFooter>
+          <Stack direction="horizontal" gap="tight" justify="end" wrap grow>
+            <Button variant="ghost" size={size} onClick={() => onChange?.('delete')}>
+              Delete
+            </Button>
+            <Button variant="ghost" size={size} onClick={() => onChange?.('credential')}>
+              Replace credential
+            </Button>
+            <Button variant="outline" size={size} onClick={() => onChange?.('edit')}>
+              Edit
+            </Button>
+          </Stack>
+        </ModalFooter>
+      )}
     </Modal>
   );
 }

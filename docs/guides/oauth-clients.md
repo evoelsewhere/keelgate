@@ -42,6 +42,16 @@ Refused OAuthClient example/example-app: redirect URI "http://app.example.com/ca
 
 Two clients with one `clientId` do not load, even in different tenants.
 
+## Add a client in the console
+
+A `platform-admin` can add a client on the **Applications** tab of the **Policy** page (`/policy/overview?tab=applications`).
+
+1. Choose **Add application**.
+2. Enter the client id, the name people see when they allow it, and the redirect addresses, one per line.
+3. Save.
+
+Open an application to **Edit** or **Delete** it. The client id does not change. An application of a file says **Managed in files** and cannot be changed here.
+
 ## Add a client through the API
 
 A `platform-admin` can add a client without a file, with `POST /api/v1/oauth-clients`:

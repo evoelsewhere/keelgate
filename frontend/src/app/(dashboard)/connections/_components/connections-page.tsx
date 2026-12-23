@@ -1,24 +1,30 @@
 'use client';
 
-/** @tier 3 — connections-scoped, used by integrations-tabs. The read-only connections list on the Integrations page's Connections tab. */
+/** @tier 3 — connections-scoped, used by integrations-tabs. The connections list on the Integrations page's Connections tab. */
 
 import { useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Alert, Button, DataTable, EmptyState, Stack, Text } from '@keelgate/hades';
+import { Alert, Button, DataTable, EmptyState, Icon, Stack, Text } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
 import {
   adapterProvider,
+  DeleteItemDialog,
   IntegrationMark,
+  ItemStateWords,
   RecordCard,
   RecordList,
   scopeColumnFilter,
   useFitsTable,
+  useRefreshWhileConnecting,
 } from '@keelgate/components';
 import type { IntegrationSummary } from '@keelgate/components';
 import { CONNECTION_PARAM, INTEGRATIONS_TAB_PARAM } from '@keelgate/lib/routing';
 import { adapterLabel } from '../_types';
 import type { ConnectionRow } from '../_types';
-import { ConnectionDetailModal } from './connection-detail-modal';
+import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
+import { ConnectionDetailModal, type ConnectionChangeKind } from './connection-detail-modal';
+import { ConnectionFormDialog } from './connection-form-dialog';
+import { ReplaceConnectionCredentialDialog } from './replace-connection-credential-dialog';
 import { UsedByList } from './used-by-list';
 import { actionCount } from './action-groups';
 
@@ -29,6 +35,8 @@ interface ConnectionsPageProps {
   usedByError?: string | null;
   /** The integrations by name, for the display name on an owned connection's mark. */
   integrations?: ReadonlyMap<string, IntegrationSummary>;
+  /** False when the tenant takes its changes from files. */
+  apiAuthoring?: boolean;
 }
 
 const NO_INTEGRATIONS: ReadonlyMap<string, IntegrationSummary> = new Map();
@@ -79,6 +87,7 @@ function ConnectionCard({
           <Text size="caption" color="muted">
             {usageLine(row, usedByError)}
           </Text>
+          {!row.integration && <ItemStateWords item={row.item} />}
           {row.integration && (
             <Stack direction="horizontal" onClick={(e) => e.stopPropagation()} minWidth="none">
               <IntegrationMark
@@ -103,27 +112,38 @@ export function ConnectionsPage({
   error,
   usedByError = null,
   integrations = NO_INTEGRATIONS,
+  apiAuthoring = true,
 }: ConnectionsPageProps) {
+  const holdsWrite = useHasScope('platform:connections:write');
+  const locked = useTenantLocked();
+  const canChange = holdsWrite && apiAuthoring && !locked && !error;
+  const [adding, setAdding] = useState(false);
+  const [change, setChange] = useState<ConnectionChangeKind | null>(null);
+  useRefreshWhileConnecting(rows.some((row) => row.item?.state === 'connecting'));
   const fitsTable = useFitsTable();
   const router = useRouter();
   // A link to the Connections tab with `?connection=<name>` opens that connection's detail.
   const params = useSearchParams();
   const linked =
     params.get(INTEGRATIONS_TAB_PARAM) === 'connections' ? params.get(CONNECTION_PARAM) : null;
-  const [selectedConnection, setSelectedConnection] = useState<ConnectionRow | null>(
-    () => rows.find((row) => row.name === linked) ?? null,
+  // By name, so that the detail follows the rows as they are read again.
+  const [selectedName, setSelectedName] = useState<string | null>(
+    () => rows.find((row) => row.name === linked)?.name ?? null,
   );
+  const selectedConnection = rows.find((row) => row.name === selectedName) ?? null;
+  const setSelectedConnection = (row: ConnectionRow) => setSelectedName(row.name);
   // A link that arrives while the page waits on another tab opens its detail too.
   // A row picked by hand stays open when no link arrives.
   const [seenLinked, setSeenLinked] = useState(linked);
   if (linked !== seenLinked) {
     setSeenLinked(linked);
     const row = rows.find((r) => r.name === linked);
-    if (row) setSelectedConnection(row);
+    if (row) setSelectedName(row.name);
   }
   // Closing drops the param, so a later visit to the page does not open the detail again.
   const closeDetail = () => {
-    setSelectedConnection(null);
+    setSelectedName(null);
+    setChange(null);
     const url = new URL(window.location.href);
     if (!url.searchParams.has(CONNECTION_PARAM)) return;
     url.searchParams.delete(CONNECTION_PARAM);
@@ -145,12 +165,14 @@ export function ConnectionsPage({
             <Text size="supporting" weight="emphasis" truncate title={row.name}>
               {row.name}
             </Text>
-            {row.integration && (
+            {row.integration ? (
               <IntegrationMark
                 integration={row.integration}
                 provider={adapterProvider(row.adapter)}
                 displayName={integrations.get(row.integration)?.displayName}
               />
+            ) : (
+              <ItemStateWords item={row.item} />
             )}
           </Stack>
         ),
@@ -217,6 +239,18 @@ export function ConnectionsPage({
     [rows, integrations, usedByError],
   );
 
+  const addButton = canChange && (
+    <Button variant="outline" onClick={() => setAdding(true)}>
+      <Icon name="plus" size="2xs" />
+      Add connection
+    </Button>
+  );
+  const changed = selectedConnection?.item;
+  const saved = () => {
+    setChange(null);
+    router.refresh();
+  };
+
   return (
     <Stack gap="comfortable">
       {!error && usedByError && (
@@ -242,7 +276,12 @@ export function ConnectionsPage({
         <EmptyState
           icon="network"
           title="No connections yet"
-          description="An admin declares connections in the configuration, or adds an integration."
+          description={
+            canChange
+              ? 'Add one here, declare it in the configuration, or add an integration.'
+              : 'An admin declares connections in the configuration, or adds an integration.'
+          }
+          {...(addButton && { action: addButton })}
         />
       ) : fitsTable ? (
         <DataTable
@@ -255,6 +294,7 @@ export function ConnectionsPage({
           defaultSortId="name"
           defaultSortDir="asc"
           columnToggle={false}
+          toolbarActions={addButton || undefined}
           filteredEmptyMessage="No connections match"
           onRowClick={setSelectedConnection}
           rowLabel={(row) => `View details for ${row.name}`}
@@ -268,6 +308,7 @@ export function ConnectionsPage({
           searchFn={connectionMatchesSearch}
           sortBy={(row) => row.name}
           filteredEmptyMessage="No connections match"
+          {...(addButton && { toolbar: <Stack direction="horizontal">{addButton}</Stack> })}
           renderItem={(row) => (
             <ConnectionCard
               row={row}
@@ -280,7 +321,9 @@ export function ConnectionsPage({
       )}
 
       <ConnectionDetailModal
-        connection={selectedConnection}
+        connection={change ? null : selectedConnection}
+        canChange={canChange}
+        onChange={setChange}
         displayName={
           selectedConnection?.integration
             ? integrations.get(selectedConnection.integration)?.displayName
@@ -289,6 +332,43 @@ export function ConnectionsPage({
         usedByError={usedByError}
         onClose={closeDetail}
       />
+
+      {adding && (
+        <ConnectionFormDialog
+          onClose={() => setAdding(false)}
+          onSaved={() => {
+            setAdding(false);
+            router.refresh();
+          }}
+        />
+      )}
+      {changed && change === 'edit' && (
+        <ConnectionFormDialog
+          connection={changed}
+          onClose={() => setChange(null)}
+          onSaved={saved}
+        />
+      )}
+      {changed && change === 'credential' && (
+        <ReplaceConnectionCredentialDialog
+          connection={changed}
+          onClose={() => setChange(null)}
+          onSaved={saved}
+        />
+      )}
+      {changed && change === 'delete' && (
+        <DeleteItemDialog
+          kind="connections"
+          name={changed.name}
+          title={`Delete ${changed.name}`}
+          description="Its stored credential is removed. This cannot be undone."
+          onClose={() => setChange(null)}
+          onDeleted={() => {
+            closeDetail();
+            router.refresh();
+          }}
+        />
+      )}
     </Stack>
   );
 }

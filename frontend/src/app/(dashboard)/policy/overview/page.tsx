@@ -7,6 +7,8 @@ import {
 } from '../_services/policy-server';
 import { loadGrantAttribution } from '../_services/grant-attribution';
 import { OverviewTab, type RecentGrants } from '../_components/overview-tab';
+import { ApplicationsTab } from '../_components/applications-tab';
+import { loadApplications } from '../_services/applications';
 import type { Grant } from '../_types';
 
 const RECENT = 5;
@@ -24,7 +26,8 @@ export default async function PolicyOverviewPage() {
     return <OverviewTab stats={null} recent={null} vocabulary={null} routes={null} />;
   }
 
-  const [statsResult, grantsResult, vocabResult, routesResult] = await Promise.all([
+  const [applications, statsResult, grantsResult, vocabResult, routesResult] = await Promise.all([
+    loadApplications(session.accessToken),
     fetchStats(session.accessToken, session.tenantId),
     fetchAllGrants(session.accessToken, session.tenantId),
     fetchVocabulary(session.accessToken, session.tenantId),
@@ -33,6 +36,7 @@ export default async function PolicyOverviewPage() {
 
   return (
     <OverviewTab
+      applications={<ApplicationsTab {...applications} />}
       stats={statsResult.ok ? statsResult.data : null}
       recent={grantsResult.ok ? await loadRecent(session.accessToken, grantsResult.data) : null}
       vocabulary={vocabResult.ok ? (vocabResult.data.scopes ?? []) : null}

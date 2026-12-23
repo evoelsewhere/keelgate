@@ -1,3 +1,4 @@
+import type { OAuthClientItem } from '@keelgate/shared/console-items';
 import type {
   Grant,
   RoleEntry,
@@ -21,6 +22,8 @@ export const POLICY_WRITE_SCOPES = [
   'platform:roles:write',
   'platform:routes:read',
   'platform:vocabulary:read',
+  'platform:oauth-clients:read',
+  'platform:oauth-clients:write',
   'triggers:read',
 ];
 
@@ -393,3 +396,23 @@ export const EXPLAIN_NO_SCOPES: ScopesExplainResponse = {
 };
 
 export const AVAILABLE_ROLES: string[] = ROLES.map((r) => r.role);
+
+export const APPLICATIONS: OAuthClientItem[] = [
+  {
+    name: 'ops-dashboard',
+    client_id: 'ops-dashboard',
+    client_name: 'Operations dashboard',
+    redirect_uris: ['https://ops.example.com/oauth/callback', 'http://127.0.0.1:8765/callback'],
+    managed_by: 'console',
+    state: 'connected',
+    version: 1,
+  },
+  {
+    name: 'desktop-app',
+    client_id: 'desktop-app',
+    client_name: 'Desktop app',
+    redirect_uris: ['http://localhost:4000/callback'],
+    managed_by: 'file',
+    state: 'connected',
+  },
+];

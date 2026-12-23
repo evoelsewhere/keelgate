@@ -1,11 +1,11 @@
 // ── Display-layer types for the Connections feature ───────────────────────────
 //
-// Connections are read-only declared Connection resources, surfaced by
-// the egress gateway's GET /api/v1/connections. The UI never mutates them — it
-// presents the connection catalog and computes, from the agent-type list, which
+// Connections come from files, from integrations and from the console, all
+// listed by keelgate-agents. The page computes, from the agent-type list, which
 // agents attach each connection.
 
 import type { ConnectionCatalogEntry, AgentType } from '@keelgate/shared/api';
+import type { ConnectionItem } from '@keelgate/shared/console-items';
 
 /** An agent that attaches a connection. */
 export interface ConnectionUsage {
@@ -22,6 +22,8 @@ export interface ConnectionRow {
   usedBy: ConnectionUsage[];
   /** The Integration that owns the connection. */
   integration?: string;
+  /** Who owns it and how it is set up. Absent where only the catalog was read. */
+  item?: ConnectionItem;
 }
 
 // ── Builder ───────────────────────────────────────────────────────────────────
@@ -34,7 +36,7 @@ export interface ConnectionRow {
  * connectors' `connection` matches the connection name.
  */
 export function buildConnectionRows(
-  catalog: ConnectionCatalogEntry[],
+  catalog: (ConnectionCatalogEntry | ConnectionItem)[],
   agentTypes: AgentType[],
 ): ConnectionRow[] {
   return catalog.map((conn) => {
@@ -51,6 +53,7 @@ export function buildConnectionRows(
       actions: conn.actions,
       usedBy,
       ...(conn.integration && { integration: conn.integration }),
+      ...('managed_by' in conn && { item: conn }),
     };
   });
 }

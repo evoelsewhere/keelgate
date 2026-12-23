@@ -16,6 +16,12 @@ export default async function McpServerDetail({ params }: { params: Promise<{ se
   const error = result && !result.ok ? result.message : null;
 
   return (
-    <McpServerDetailShell serverSlug={server} server={serverMeta} tools={tools} error={error} />
+    <McpServerDetailShell
+      serverSlug={server}
+      server={serverMeta}
+      tools={tools}
+      error={error}
+      apiAuthoring={result?.ok ? result.apiAuthoring : false}
+    />
   );
 }
