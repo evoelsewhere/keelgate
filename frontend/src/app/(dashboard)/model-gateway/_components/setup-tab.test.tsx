@@ -3,62 +3,91 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { SetupTab, type SetupTabProps } from './setup-tab';
+import { SETUP_MODELS, SETUP_SCOPES } from './gateway-mock-data';
 
 function view(over: Partial<SetupTabProps> = {}) {
-  renderWithProviders(<SetupTab scopes={['inference:invoke']} create={vi.fn()} {...over} />);
+  renderWithProviders(
+    <SetupTab scopes={SETUP_SCOPES} models={SETUP_MODELS} create={vi.fn()} {...over} />,
+  );
 }
 
-const tab = (name: string) => screen.getByRole('tab', { name });
+const choice = (name: string) => screen.getByRole('button', { name });
+const createButton = () =>
+  screen.queryByRole('button', { name: 'Create key and show the command' });
+const models = () =>
+  Array.from(screen.getByRole<HTMLSelectElement>('combobox', { name: /Model/ }).options).map(
+    (o) => o.text,
+  );
+const openManual = () => userEvent.click(screen.getByRole('button', { name: 'Set it up by hand' }));
 
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('SetupTab', () => {
-  it('leads through a key, a tool and a check in the logs', () => {
+  it('leads through a tool, a command and the first request', () => {
     view();
     expect(screen.getByRole('heading', { level: 1, name: 'Set up a tool' })).toBeInTheDocument();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'Create an API key',
-      'Configure your tool',
+      'Choose your tool',
+      'Run the command',
       'Check that it works',
     ]);
+    expect(screen.getByText(/shown once. If you leave this page/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open logs' })).toHaveAttribute(
       'href',
       '/model-gateway/logs',
     );
   });
 
-  it('opens the create wizard from the first step', async () => {
+  it('offers only the models that speak the tool’s API, and keeps the tool in the address', async () => {
     view();
+    expect(models()).toEqual(['Claude Sonnet 4.6']);
+    await userEvent.click(choice('Codex CLI'));
+    expect(window.location.search).toBe('?tool=codex');
+    expect(models()).toEqual(['Claude Sonnet 4.6', 'GPT-5']);
+  });
+
+  it('says which API a model would need when none speaks it', () => {
+    view({ models: [] });
+    expect(screen.getByText(/serves the Messages API/)).toBeInTheDocument();
+    expect(createButton()).not.toBeInTheDocument();
+  });
+
+  it('says which scope is missing and makes no key', () => {
+    const create = vi.fn();
+    view({ scopes: ['inference:invoke', 'inference:list'], create });
+    expect(screen.getByText('inference:anthropic:use')).toBeInTheDocument();
+    expect(screen.getByText(/An admin of your tenant can give it/)).toBeInTheDocument();
+    expect(createButton()).toBeDisabled();
+  });
+
+  it.each([
+    [{ scopes: [] }, /no permissions to give a key/],
+    [{ scopes: null }, /permissions did not load/],
+    [{ models: null }, /models did not load/],
+  ])('says why no key can be made: %j', (over, reason) => {
+    view(over);
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(createButton()).not.toBeInTheDocument();
+  });
+
+  it('keeps the files to edit under "Set it up by hand", with VS Code', async () => {
+    view();
+    expect(screen.queryByRole('tab', { name: 'VS Code' })).not.toBeInTheDocument();
+    await openManual();
+    await userEvent.click(screen.getByRole('tab', { name: 'VS Code' }));
+    expect(window.location.search).toBe('?tool=vscode');
     await userEvent.click(screen.getByRole('button', { name: 'Create key' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
-  it('keeps the chosen tool in the address', async () => {
-    view();
-    expect(tab('Claude Code')).toHaveAttribute('aria-selected', 'true');
-    await userEvent.click(tab('Codex CLI'));
-    expect(window.location.search).toBe('?tool=codex');
-    expect(screen.getByText(/base_url = /)).toBeInTheDocument();
-  });
-
-  it('opens on the tool of the address, and on the first for a name it does not know', () => {
+  it('opens the files for the VS Code address, and Claude Code for a name it does not know', () => {
     view({ initialTool: 'vscode' });
-    expect(tab('VS Code')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'VS Code' })).toHaveAttribute('aria-selected', 'true');
+    expect(choice('Claude Code')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('falls back to Claude Code for an unknown tool', () => {
     view({ initialTool: 'vim' });
-    expect(tab('Claude Code')).toHaveAttribute('aria-selected', 'true');
-  });
-
-  it.each([
-    [[], /no permissions to give a key/],
-    [null, /did not load/],
-  ])('says why there is no Create key when the permissions are %j', (scopes, reason) => {
-    view({ scopes });
-    expect(screen.getByText(reason)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Create key' })).not.toBeInTheDocument();
-    // The other steps stay readable.
-    expect(screen.getByText(/export ANTHROPIC_BASE_URL/)).toBeInTheDocument();
+    expect(choice('Claude Code')).toHaveAttribute('aria-pressed', 'true');
   });
 });

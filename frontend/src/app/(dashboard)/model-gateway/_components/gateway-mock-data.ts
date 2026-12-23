@@ -8,6 +8,7 @@
 import type { CreatePATResponse, PAT } from '@keelgate/shared/api';
 import type { Grant, RoleEntry } from '../../policy/_types/api';
 import type { TokenUsageStat } from '../_services/usage-server';
+import type { SetupModel } from '../_lib/setup-options';
 import type {
   AnalyticsBucket,
   AnalyticsDays,
@@ -133,6 +134,20 @@ export const CREATED_PAT: CreatePATResponse = {
   expires_at: fromNow(90 * DAY),
   created_at: new Date().toISOString(),
 };
+
+// ── Setup ────────────────────────────────────────────────────────────────────
+
+export const SETUP_SCOPES = ['inference:invoke', 'inference:list', 'inference:use'];
+
+export const SETUP_MODELS: SetupModel[] = [
+  {
+    id: 'anthropic/claude-sonnet-4-6',
+    name: 'Claude Sonnet 4.6',
+    family: 'anthropic',
+    dialects: ['anthropic', 'openai', 'responses'],
+  },
+  { id: 'openai/gpt-5', name: 'GPT-5', family: 'openai', dialects: ['openai', 'responses'] },
+];
 
 // ── Request logs ─────────────────────────────────────────────────────────────
 
