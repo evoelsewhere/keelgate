@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/manifest"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
 
 // A run that does not find a Secret must not take working items out of service: a secrets directory that was not mounted
@@ -33,16 +34,24 @@ func readLast[T any](rn *run, rel string) T {
 	return out
 }
 
-// lastSecret returns the credential the last apply wrote, or nil.
+// lastSecret returns the credential the last run of this origin wrote, or nil.
+// A console run opens its seal, and a file run never returns a sealed file.
 func (rn *run) lastSecret(dir, name string) []byte {
 	if rn.r.opts.OutDir == "" {
 		return nil
 	}
 	data, err := os.ReadFile(filepath.Join(rn.r.opts.OutDir, dir, name))
+	if err != nil || !rn.ownsSecret(data) {
+		return nil
+	}
+	if !rn.console() {
+		return data
+	}
+	plain, err := rn.r.opts.Box.Open(secretbox.RegistryFilePlace(dir, name), string(data))
 	if err != nil {
 		return nil
 	}
-	return data
+	return plain
 }
 
 // holdsEntry reports whether last has an entry equal to e.

@@ -553,6 +553,7 @@ type IntegrationRef struct {
 
 type sweepLinksRequest struct {
 	TenantID     string           `json:"tenant_id"`
+	Origin       string           `json:"origin,omitempty"`
 	Integrations []IntegrationRef `json:"integrations"`
 }
 
@@ -577,15 +578,16 @@ func (c *Client) ResolveObjectKey(ctx context.Context, bearer, tenantID, integra
 	return out.Key, err
 }
 
-// SweepIntegrationLinks tells identity which integrations the tenant has.
-// Identity removes the links of every other one. bearer is the config command's
-// own platform token, and identity admits no other caller.
-func (c *Client) SweepIntegrationLinks(ctx context.Context, bearer, tenantID string, keep []IntegrationRef) error {
+// SweepIntegrationLinks tells identity which integrations of one origin the
+// tenant has: declarative.OriginConsole, or "" for the declared ones. Identity
+// removes the links of every other one of that origin. bearer is the config
+// command's own platform token, and identity admits no other caller.
+func (c *Client) SweepIntegrationLinks(ctx context.Context, bearer, tenantID, origin string, keep []IntegrationRef) error {
 	if keep == nil {
 		keep = []IntegrationRef{}
 	}
 	return c.postInternal(ctx, bearer, "/api/v1/identity/internal/integration-links/sweep",
-		sweepLinksRequest{TenantID: tenantID, Integrations: keep}, nil)
+		sweepLinksRequest{TenantID: tenantID, Origin: origin, Integrations: keep}, nil)
 }
 
 // postInternal posts body to one of identity's internal routes with the

@@ -14,6 +14,32 @@ GitHub, Slack, Plane, GitLab and Atlassian are available only as integrations. A
 
 The following guide assumes keelgate is installed and your tenant exists. See [Tenants](tenants.md) to create one.
 
+## Connect GitHub in the console
+
+You can connect GitHub without a file. keelgate creates the GitHub App for you, so no value is copied by hand. The other providers, and GitHub Enterprise Server, are [declared in a file](#declare-a-github-integration).
+
+You need `platform:integrations:write`, which only `platform-admin` holds among the built-in roles, and a tenant whose `apiAuthoring` is not `Disabled`. GitHub must be able to reach `https://api.<host>`, or it refuses the App.
+
+1. Open **Integrations** and select **Connect GitHub**.
+2. Enter a name and choose an organization or your own account. Read the permissions the App asks for.
+3. Confirm the App on GitHub.
+4. Choose the repositories and install the App.
+
+GitHub returns you to keelgate, which shows the integration as connecting until it is ready, a few seconds later. When an organization owner has to approve the installation, the page says so. Select **Check again** after the approval. An unfinished setup is listed on the Integrations page for seven days, where you can continue or cancel it.
+
+On the integration's page you can change its display name, tools, feedback and account linking, and replace the private key or the webhook secret with one made on GitHub. **Disconnect** removes the integration and its credentials from keelgate. The App stays registered on GitHub until you delete it there.
+
+### Console and file integrations
+
+Both work the same way once they run. Each is changed only where it was created:
+
+- `keelgate apply` never changes or prunes an integration added in the console, and the console shows a declared one read-only.
+- A name is used once in a tenant. `keelgate apply` refuses an `Integration`, `Connection` or `MCPServer` with the name of a console integration, and the console refuses a name that a file holds. The same applies to a second GitHub integration for one `owner`.
+- Tenants stay declared in files. When a tenant is suspended or leaves the files, its console integrations are withdrawn. They return with the tenant.
+- A declared `Agent` or `Trigger` cannot refer to a console integration. Create the agents and triggers that use one in the console.
+
+The `config-sync` service of the bundle writes console integrations to the registry. If one stays in the connecting state, read its log with `docker compose logs config-sync`.
+
 ## Name an integration
 
 The integration's trigger source, connection and MCP server take its name. Agent grants and tool scopes use that name, such as `connection:<name>:contents:read` and `mcp:<name>:<tool>:use`. Name a GitHub integration after its organization, such as `github-example-org`, a Slack integration after its workspace, such as `slack-engineering`, a Plane integration after its workspace, such as `plane-example`, a GitLab integration after its group, such as `gitlab-example-org`, and an Atlassian integration after its site, such as `atlassian-example-org`.

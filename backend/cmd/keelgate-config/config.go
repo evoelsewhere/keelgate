@@ -6,6 +6,9 @@
 // services read for the kinds that have no endpoint.
 //
 // See docs/adr/2026-12-15-docker-runtime.md (Decision 4).
+//
+// `keelgate sync-console` is config-sync: it projects the resources created in
+// the console (docs/adr/2026-12-23-console-setup.md, section 7).
 package main
 
 import (
@@ -21,6 +24,8 @@ import (
 const (
 	cmdApply    = "apply"
 	cmdValidate = "validate"
+	// cmdSyncConsole runs until it is stopped and takes no directory: it reads keelgate-agents.
+	cmdSyncConsole = "sync-console"
 )
 
 // options are the command line and environment of one run.
@@ -77,12 +82,17 @@ var errUsage = errors.New("usage")
 
 const usage = `usage: keelgate-config apply [flags] <dir>
        keelgate-config validate <dir>
+       keelgate-config sync-console [flags]
 
 apply reads the manifests under <dir>, applies them through the services, deletes
 the items the directory no longer declares and renders the files services read.
 With --watch it applies again when a file changes, and on a timer.
 
 validate loads the directory and reports every problem, and contacts no service.
+
+sync-console reads the resources created in the console from keelgate-agents and
+projects them beside those of the files, until it is stopped. It seals their
+credentials with KEELGATE_SECRETS_ENCRYPTION_KEY.
 
 A flag with a variable in brackets also reads that environment variable.
 `
@@ -94,7 +104,7 @@ func parse(args []string, getenv func(string) string, stderr io.Writer) (*option
 		return nil, errUsage
 	}
 	o := &options{command: args[0]}
-	if o.command != cmdApply && o.command != cmdValidate {
+	if o.command != cmdApply && o.command != cmdValidate && o.command != cmdSyncConsole {
 		fmt.Fprint(stderr, usage)
 		return nil, fmt.Errorf("%w: unknown command %q", errUsage, o.command)
 	}
@@ -135,7 +145,13 @@ func parse(args []string, getenv func(string) string, stderr io.Writer) (*option
 	if err := fs.Parse(args[1:]); err != nil {
 		return nil, fmt.Errorf("%w: %w", errUsage, err)
 	}
-	if fs.NArg() != 1 {
+	switch {
+	case o.command == cmdSyncConsole && fs.NArg() != 0:
+		fmt.Fprint(stderr, usage)
+		return nil, fmt.Errorf("%w: sync-console takes no directory", errUsage)
+	case o.command == cmdSyncConsole && o.out == "":
+		return nil, fmt.Errorf("%w: sync-console needs --out", errUsage)
+	case o.command != cmdSyncConsole && fs.NArg() != 1:
 		fmt.Fprint(stderr, usage)
 		return nil, fmt.Errorf("%w: give one directory", errUsage)
 	}

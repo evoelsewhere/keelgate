@@ -1,6 +1,7 @@
 package triggers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ type sourceStore interface {
 	CreateSource(ctx context.Context, s *WebhookSource) error
 	GetSource(ctx context.Context, tenantID, id string) (*WebhookSource, error)
 	ListSources(ctx context.Context, tenantID string) ([]WebhookSource, error)
+	GetSourceByID(ctx context.Context, id string) (*WebhookSource, error)
 	GetSourceByName(ctx context.Context, tenantID, name string) (*WebhookSource, error)
 	ListDeclaredSources(ctx context.Context, tenantID string) ([]declarative.Declared, error)
 	UpdateSource(ctx context.Context, s *WebhookSource) error
@@ -145,7 +147,7 @@ func (s *SourceService) validateSourceCreate(name, provider string, config map[s
 // insertSource gives a new source its id, its SERVICE principal and the
 // principal's grant, then stores it. The grant is removed if the store fails.
 func (s *SourceService) insertSource(ctx context.Context, src *WebhookSource) error {
-	src.ID = uuid.NewString()
+	src.ID = cmp.Or(src.ID, uuid.NewString())
 	src.PrincipalID = "trigger-source:" + src.ID
 	grantID, err := s.policy.CreateGrant(ctx, src.TenantID, string(token.PrincipalTypeService), src.PrincipalID, sourceRunScopes, nil, false)
 	if err != nil {

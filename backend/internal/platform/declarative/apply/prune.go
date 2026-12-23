@@ -38,8 +38,13 @@ func (h held) holds(tenantID string, d declarative.Declared) bool {
 // is never named. Deletes run from the kinds that reference to the kinds
 // referenced, and a delete a service refuses for now (an environment an agent
 // still uses) is retried once the others are done. A tenant's network goes
-// after its last item.
+// after its last item. A console run deletes console sources and nothing else.
 func (rn *run) prune(ctx context.Context, removed []string) []string {
+	if rn.console() {
+		items, _ := rn.undeclaredItems(ctx, rn.consolePruneTenants())
+		rn.report.PruneDeferred = len(rn.deleteWithRetries(ctx, items))
+		return nil
+	}
 	tenants := map[string]bool{declarative.PlatformTenant: true}
 	for _, t := range rn.set.Tenants() {
 		tenants[t.Name] = true
@@ -97,6 +102,14 @@ func (rn *run) holders() map[string]held {
 		}
 		out[d].add(res.Tenant, res.UID(), res.Name)
 	}
+	// A console resource that cannot be projected now still holds its source.
+	for _, p := range rn.in.problems {
+		d := rn.kindOf(v1.KindTriggerSource)
+		if out[d] == nil {
+			out[d] = held{}
+		}
+		out[d].add(p.Resource.TenantID, declarative.ConsoleUID(p.Resource.ID), p.Resource.Name)
+	}
 	return out
 }
 
@@ -107,7 +120,7 @@ func (rn *run) undeclaredItems(ctx context.Context, tenants map[string]bool) (ou
 	unlisted = map[string]bool{}
 	for _, t := range slices.Backward(tiers) {
 		client := t.client(rn.r.opts.Clients)
-		if client == nil {
+		if client == nil || rn.console() && t.kind != v1.KindTriggerSource {
 			continue
 		}
 		// A platform-wide kind is listed once. Its service ignores the tenant, so a list under a tenant would name every
@@ -124,7 +137,8 @@ func (rn *run) undeclaredItems(ctx context.Context, tenants map[string]bool) (ou
 				continue
 			}
 			for _, d := range items {
-				if !holders[t.name].holds(tenantID, d) {
+				// Each writer deletes what it created.
+				if declarative.IsConsoleUID(d.UID) == rn.console() && !holders[t.name].holds(tenantID, d) {
 					out = append(out, pruneTarget{t.declaredKind, tenantID, d.Name})
 				}
 			}
@@ -221,6 +235,19 @@ func (rn *run) sweepLinks(ctx context.Context) {
 	if rn.r.opts.SweepLinks == nil {
 		return
 	}
+	keep := rn.keepDeclaredLinks()
+	if rn.console() {
+		keep = rn.keepConsoleLinks()
+	}
+	for _, tenantID := range sortedKeys(keep) {
+		if err := rn.r.opts.SweepLinks(ctx, tenantID, keep[tenantID]); err != nil {
+			rn.report.Errors = append(rn.report.Errors, fmt.Errorf("remove the account links of tenant %q: %w", tenantID, err))
+		}
+	}
+}
+
+// keepDeclaredLinks lists the integrations each active tenant declares.
+func (rn *run) keepDeclaredLinks() map[string][]IntegrationRef {
 	keep := map[string][]IntegrationRef{}
 	for _, t := range rn.set.Tenants() {
 		if t.TenantSpec().IsActive() {
@@ -232,9 +259,5 @@ func (rn *run) sweepLinks(ctx context.Context) {
 			keep[ig.res.Tenant] = append(keep[ig.res.Tenant], IntegrationRef{Name: ig.res.Name, UID: ig.res.UID()})
 		}
 	}
-	for _, tenantID := range sortedKeys(keep) {
-		if err := rn.r.opts.SweepLinks(ctx, tenantID, keep[tenantID]); err != nil {
-			rn.report.Errors = append(rn.report.Errors, fmt.Errorf("remove the account links of tenant %q: %w", tenantID, err))
-		}
-	}
+	return keep
 }

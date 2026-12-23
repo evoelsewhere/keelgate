@@ -52,15 +52,20 @@ var dotRun = regexp.MustCompile(`\.{2,}`)
 // project renders every file the services read for the kinds they hold no
 // Applier for: connections, MCP servers, OAuth clients, skill marketplaces,
 // integrations and the secrets they name. A resource that cannot be served is
-// reported Refused, as the operator marked it Invalid.
+// reported Refused, as the operator marked it Invalid. A console run writes the
+// kinds an Integration projects and no other.
 func (rn *run) project() {
 	if rn.r.opts.OutDir == "" {
 		return
 	}
-	for _, f := range []func() error{
+	files := []func() error{
 		rn.projectConnections, rn.projectMCPServers, rn.projectOAuthClients,
 		rn.projectMarketplaces, rn.projectIntegrations, rn.projectProviderSecrets,
-	} {
+	}
+	if rn.console() {
+		files = []func() error{rn.projectConnections, rn.projectMCPServers, rn.projectIntegrations}
+	}
+	for _, f := range files {
 		if err := f(); err != nil {
 			rn.report.Errors = append(rn.report.Errors, err)
 		}
@@ -116,6 +121,7 @@ type connectionEntry struct {
 	Provider     string            `json:"provider,omitempty"`
 	Namespace    string            `json:"namespace,omitempty"`
 	EndpointPins map[string]string `json:"endpoint_pins,omitempty"`
+	Origin       string            `json:"origin,omitempty"`
 }
 
 // connectionSecretRef is the flat file name a connection's secret material is
@@ -153,6 +159,16 @@ func (rn *run) projectConnections() error {
 	var kept []*manifest.Resource
 	for _, res := range conns {
 		conn := res.Typed.(*v1.Connection)
+		if res.Owner == "" && rn.files.holdsName(res.Tenant, res.Name) {
+			rn.refuse(res, "The name %q is taken by an item %s.", res.Name, rn.otherSide())
+			continue
+		}
+		if res.Owner == "" {
+			if other := rn.files.conflictingConnection(res.Tenant, &conn.Spec); other != "" {
+				rn.refuse(res, "conflicts with connection %q, %s: the egress gateway cannot tell them apart", other, rn.otherSide())
+				continue
+			}
+		}
 		if problem := connectionProblem(res, conn); problem != "" {
 			rn.refuse(res, "%s", problem)
 			continue
@@ -162,12 +178,13 @@ func (rn *run) projectConnections() error {
 			continue
 		}
 		kept = append(kept, res)
-		data, labeled, ok := rn.set.SecretData(res.Namespace, conn.Spec.SecretRef)
+		data, labeled, ok := rn.set.SecretDataOf(res, conn.Spec.SecretRef)
 		material, found := selectSecretKey(data, conn.Spec.SecretKey)
 		ref := connectionSecretRef(res.Tenant, res.Name)
 		entry := connectionEntry{
 			TenantID: res.Tenant, Name: res.Name, Adapter: conn.Spec.Adapter, BaseHost: conn.Spec.BaseHost,
 			SecretRef: ref, Config: rawConfig(conn.Spec.Config), CACert: conn.Spec.CACert, Namespace: res.Namespace,
+			Origin: rn.r.opts.Origin,
 		}
 		if res.Owner != "" {
 			entry.Integration = res.Owner
@@ -190,7 +207,8 @@ func (rn *run) projectConnections() error {
 		secrets[ref] = material
 		entries = append(entries, entry)
 	}
-	if err := rn.write(pathJoin(ConnectionsDir, ConnectionsFile), func() ([]byte, error) { return json.Marshal(entries) }, 0o644); err != nil {
+	key := func(e connectionEntry) (string, string) { return e.TenantID, e.Name }
+	if err := writeEntries(rn, pathJoin(ConnectionsDir, ConnectionsFile), entries, key, false); err != nil {
 		return err
 	}
 	return rn.writeSet(ConnectionSecretsDir, secrets)
@@ -252,6 +270,7 @@ type mcpEntry struct {
 	IntegrationNamespace        string               `json:"integration_namespace,omitempty"`
 	EndpointPins                map[string]string    `json:"endpoint_pins,omitempty"`
 	Integration                 string               `json:"integration,omitempty"`
+	Origin                      string               `json:"origin,omitempty"`
 }
 
 type mcpAuthHeaderEntry struct {
@@ -293,13 +312,22 @@ func (rn *run) projectMCPServers() error {
 		return cmp.Or(cmp.Compare(a.Tenant, b.Tenant), cmp.Compare(a.Name, b.Name))
 	})
 	entries := []mcpEntry{}
-	if e, ok := rn.keelgateMCPEntry(); ok {
+	if e, ok := rn.keelgateMCPEntry(); ok && !rn.console() {
 		entries = append(entries, e)
 	}
 	last := readLast[[]mcpEntry](rn, pathJoin(MCPServersDir, MCPServersFile))
 	secrets := map[string][]byte{}
 	for _, res := range servers {
 		srv := res.Typed.(*v1.MCPServer)
+		// A global server's name must be free in every tenant.
+		taken := res.Tenant
+		if res.Namespace == v1.SystemNamespace {
+			taken = ""
+		}
+		if res.Owner == "" && rn.files.holdsName(taken, res.Name) {
+			rn.refuse(res, "The name %q is taken by an item %s.", res.Name, rn.otherSide())
+			continue
+		}
 		if msg := rn.checkMCPServer(res, srv); msg != "" {
 			rn.refuse(res, "%s", msg)
 			continue
@@ -314,6 +342,7 @@ func (rn *run) projectMCPServers() error {
 			ReintrospectIntervalSeconds: srv.Spec.ReintrospectIntervalSeconds,
 			CallerIdentity:              cmp.Or(srv.Spec.CallerIdentity, v1.CallerIdentityNone),
 			Headers:                     srv.Spec.Headers,
+			Origin:                      rn.r.opts.Origin,
 		}
 		if res.Owner != "" {
 			e.IntegrationNamespace, e.Integration = res.Namespace, res.Owner
@@ -346,8 +375,13 @@ func (rn *run) projectMCPServers() error {
 		maps.Copy(secrets, creds)
 		entries = append(entries, e)
 	}
-	if err := rn.write(pathJoin(MCPServersDir, MCPServersFile), func() ([]byte, error) { return json.MarshalIndent(entries, "", "  ") }, 0o644); err != nil {
+	key := func(e mcpEntry) (string, string) { return e.TenantID, e.Name }
+	if err := writeEntries(rn, pathJoin(MCPServersDir, MCPServersFile), entries, key, true); err != nil {
 		return err
+	}
+	// A console server has no header credential of its own, and the directory holds no sealed file.
+	if rn.console() {
+		return nil
 	}
 	return rn.writeSet(MCPServerSecretsDir, secrets)
 }
@@ -560,6 +594,7 @@ type integrationEntry struct {
 	AccountLinking *integrationAccountLnk `json:"account_linking"`
 	Feedback       bool                   `json:"feedback"`
 	APIURL         string                 `json:"api_url"`
+	Origin         string                 `json:"origin,omitempty"`
 }
 
 type integrationFault struct {
@@ -580,6 +615,7 @@ type integrationAccountLnk struct {
 const (
 	faultInvalidManifest = "invalid_manifest"
 	faultNeedsSetup      = "needs_setup"
+	faultFailing         = "failing"
 )
 
 func (rn *run) projectIntegrations() error {
@@ -598,6 +634,11 @@ func (rn *run) projectIntegrations() error {
 		e := integrationEntry{
 			TenantID: res.Tenant, Namespace: res.Namespace, Name: res.Name, UID: res.UID(),
 			Provider: ig.spec.Spec.Provider, DisplayName: ig.spec.Spec.DisplayName, Repository: res.Repository(),
+			Origin: rn.r.opts.Origin,
+		}
+		if ig.hidden {
+			rn.refuse(res, "%s", ig.problem)
+			continue
 		}
 		if ig.last != nil {
 			// The entry and the credentials stay as they are. A credential that is declared is still brought up to date.
@@ -615,7 +656,10 @@ func (rn *run) projectIntegrations() error {
 		}
 		if ig.problem != "" {
 			e.Fault = &integrationFault{Kind: faultInvalidManifest, Reason: "Manifest is invalid", Message: ig.problem}
-			if strings.Contains(ig.problem, "Secret") {
+			switch {
+			case res.Unreadable && ig.problem == unreadableMessage:
+				e.Fault.Kind, e.Fault.Reason = faultFailing, "Credential cannot be read"
+			case strings.Contains(ig.problem, "Secret"):
 				e.Fault.Kind, e.Fault.Reason = faultNeedsSetup, "Secret is missing"
 			}
 			entries = append(entries, e)
@@ -635,7 +679,8 @@ func (rn *run) projectIntegrations() error {
 		entries = append(entries, e)
 		rn.accept(res, "projects "+strings.Join(ig.childNames(), ", "))
 	}
-	if err := rn.write(pathJoin(IntegrationsDir, IntegrationsFile), func() ([]byte, error) { return json.Marshal(entries) }, 0o644); err != nil {
+	key := func(e integrationEntry) (string, string) { return e.TenantID, e.Name }
+	if err := writeEntries(rn, pathJoin(IntegrationsDir, IntegrationsFile), entries, key, false); err != nil {
 		return err
 	}
 	return rn.writeSet(IntegrationSecretsDir, secrets)

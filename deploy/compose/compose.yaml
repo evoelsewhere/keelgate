@@ -155,6 +155,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KEELGATE_TOKEN_SIGNING_KEY_FILE: /run/secrets/signing_key
+      # Opens the sign-in client secrets of integrations added in the console.
+      KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
     secrets: [signing_key, component_credentials]
     volumes:
       - config:/etc/keelgate/config:ro
@@ -230,6 +232,8 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KEELGATE_COMPONENT_NAME: egress-gateway
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+      # Opens the connection credentials of integrations added in the console.
+      KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
     secrets: [{source: credential_egress_gateway, target: component_credential}]
     volumes:
       - config:/etc/keelgate/config:ro
@@ -342,6 +346,8 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KEELGATE_COMPONENT_NAME: keelgate-agents
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+      # Seals the credentials of integrations added in the console.
+      KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
     secrets: [{source: credential_keelgate_agents, target: component_credential}]
     volumes:
       - config:/etc/keelgate/config:ro
@@ -386,6 +392,31 @@ services:
     volumes:
       # Docker Engine and Docker Desktop: /var/run/docker.sock. Rootless Podman: $XDG_RUNTIME_DIR/podman/podman.sock.
       - ${KEELGATE_ENGINE_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
+
+  # config-sync: `keelgate sync-console` projects the integrations added in the console into the registry, beside those
+  # `keelgate apply` writes. It reads them from keelgate-agents and needs no route out and no published port.
+  config-sync:
+    image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}config:${KEELGATE_TAG:-latest}
+    <<: *hardened
+    read_only: true
+    entrypoint: ["./keelgate"]
+    command: ["sync-console"]
+    environment:
+      <<: *service-env
+      KEELGATE_CONFIG_OUT: /var/lib/keelgate/registry
+      # The same address as in the config service below.
+      KEELGATE_CONFIG_PLATFORM_MCP: slack=http://slack-mcp:8100/mcp
+      KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
+      KEELGATE_COMPONENT_NAME: config
+      KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/config_credential
+    secrets: [config_credential]
+    volumes:
+      - registry:/var/lib/keelgate/registry
+    depends_on:
+      <<: *after-config
+      identity: {condition: service_healthy}
+      agents: {condition: service_healthy}
+      triggers: {condition: service_healthy}
 
   triggers:
     image: ${KEELGATE_IMAGE_PREFIX:-ghcr.io/evoelsewhere/keelgate-}triggers:${KEELGATE_TAG:-latest}

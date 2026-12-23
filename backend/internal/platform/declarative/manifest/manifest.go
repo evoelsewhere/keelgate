@@ -71,6 +71,14 @@ type Resource struct {
 	Owner string
 	// Secret holds the data of a Secret resource.
 	Secret map[string][]byte
+
+	// ID is the id of a resource created in the console, or "" for one of a file.
+	ID string
+	// Secrets holds the credentials of a console resource. A resource that has
+	// them reads no other Secret, and no other resource reads them.
+	Secrets SecretStore
+	// Unreadable is set on a console resource whose credential does not open.
+	Unreadable bool
 }
 
 // Key identifies a resource in its set.
@@ -85,8 +93,12 @@ func (r *Resource) Repository() string { return r.Annotations[declarative.Annota
 // UID is the stable id the resource carries to the services. A file has no
 // object id, so it derives one from the kind, the tenant and the name: a
 // resource keeps its id for as long as the three stay, and a recreated one
-// under the same name is the same item.
+// under the same name is the same item. A console resource has an id of its
+// own, and its UID says where it was created.
 func (r *Resource) UID() string {
+	if r.ID != "" {
+		return declarative.ConsoleUID(r.ID)
+	}
 	sum := sha256.Sum256([]byte(r.Kind + "/" + r.Tenant + "/" + r.Name))
 	b := sum[:16]
 	b[6] = b[6]&0x0f | 0x50 // version 5 layout
@@ -191,6 +203,15 @@ func (s *Set) SecretData(namespace, name string) (data map[string][]byte, labele
 		}
 	}
 	return nil, false, false
+}
+
+// SecretDataOf is SecretData for a reference of the resource r.
+func (s *Set) SecretDataOf(r *Resource, name string) (data map[string][]byte, labeled, ok bool) {
+	if r.Secrets != nil {
+		d, found := r.Secrets.Secret(r.Namespace, name)
+		return d, found, found
+	}
+	return s.SecretData(r.Namespace, name)
 }
 
 // FileError is a problem in one file.

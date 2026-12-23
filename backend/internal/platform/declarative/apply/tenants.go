@@ -254,7 +254,8 @@ func (rn *run) write(rel string, render func() ([]byte, error), mode fs.FileMode
 }
 
 // writeSet writes every file of a directory of secrets, one file per key, and
-// removes the files the directory held before that no entry names now.
+// removes the files of this run's origin that no entry names now. A console run
+// writes them sealed.
 func (rn *run) writeSet(subdir string, files map[string][]byte) error {
 	dir := rn.r.opts.OutDir
 	if dir == "" {
@@ -262,6 +263,12 @@ func (rn *run) writeSet(subdir string, files map[string][]byte) error {
 	}
 	root := filepath.Join(dir, subdir)
 	for name, data := range files {
+		if rn.console() {
+			var err error
+			if data, err = rn.sealSecret(subdir, name, data); err != nil {
+				return err
+			}
+		}
 		changed, err := declarative.WriteFileAtomic(filepath.Join(root, name), data, 0o600)
 		if err != nil {
 			return err
@@ -270,12 +277,13 @@ func (rn *run) writeSet(subdir string, files map[string][]byte) error {
 			rn.report.Written = append(rn.report.Written, filepath.ToSlash(filepath.Join(subdir, name)))
 		}
 	}
-	return removeStale(root, files)
+	return removeStale(root, files, rn.ownsSecret)
 }
 
-// removeStale deletes the files under root that keep does not name. A secret
-// removed from the directory leaves the disk with it.
-func removeStale(root string, keep map[string][]byte) error {
+// removeStale deletes the files under root that keep does not name and whose
+// content owns reports as this run's. A secret removed from the directory leaves
+// the disk with it.
+func removeStale(root string, keep map[string][]byte, owns func([]byte) bool) error {
 	dir, err := os.OpenRoot(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -288,10 +296,15 @@ func removeStale(root string, keep map[string][]byte) error {
 		if walkErr != nil || d.IsDir() {
 			return walkErr
 		}
-		if _, ok := keep[path]; !ok {
-			return dir.Remove(path)
+		if _, ok := keep[path]; ok {
+			return nil
 		}
-		return nil
+		// A file that cannot be read counts as not sealed.
+		data, _ := dir.ReadFile(path)
+		if !owns(data) {
+			return nil
+		}
+		return dir.Remove(path)
 	})
 }
 

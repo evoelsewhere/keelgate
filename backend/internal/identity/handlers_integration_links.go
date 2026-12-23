@@ -365,7 +365,9 @@ func (c *LinkController) handleObjectKey(w http.ResponseWriter, r *http.Request)
 }
 
 type sweepLinksRequest struct {
-	TenantID     string           `json:"tenant_id"`
+	TenantID string `json:"tenant_id"`
+	// Origin is declarative.OriginConsole for the console integrations and "" for the declared ones.
+	Origin       string           `json:"origin"`
 	Integrations []IntegrationRef `json:"integrations"`
 }
 
@@ -381,7 +383,13 @@ func (c *LinkController) handleSweepLinks(w http.ResponseWriter, r *http.Request
 			api.ValidationError(api.ErrCodeMissingField, "tenant_id and integrations are required", nil), nil)
 		return
 	}
-	removed, err := c.links.Sweep(ctx, req.TenantID, req.Integrations)
+	// Another value would sweep the declared integrations with a list that is not theirs.
+	if req.Origin != "" && req.Origin != declarative.OriginConsole {
+		api.ErrorResponse(ctx, w, c.logger,
+			api.ValidationError(api.ErrCodeMissingField, "origin must be empty or console", nil), nil)
+		return
+	}
+	removed, err := c.links.Sweep(ctx, req.TenantID, req.Origin, req.Integrations)
 	if err != nil {
 		c.fail(w, r, err)
 		return

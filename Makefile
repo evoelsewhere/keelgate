@@ -471,7 +471,7 @@ redeploy: ## Rebuild one service and recreate its container. SERVICE=<name> is r
 	@REGISTRY=$(IMAGE_REGISTRY) IMAGE_NAMESPACE=$(IMAGE_NAMESPACE) IMAGE_TAG=$(IMAGE_TAG) \
 		docker buildx bake -f $(DOCKER_BAKE_FILE) -f versions.hcl --set '*.platform=$(DOCKER_BUILD_PLATFORMS)' --load keelgate-$(SERVICE)
 	@if echo " $(STACK_SERVICES) " | grep -q " $(SERVICE) "; then \
-		$(COMPOSE) up -d --no-deps --force-recreate $(SERVICE); \
+		$(COMPOSE) up -d --no-deps --force-recreate $(patsubst config,config-sync,$(SERVICE)); \
 	else \
 		echo "$(COLOR_BLUE)ℹ $(SERVICE) is started by keelgate-agents; the next container uses the new image$(COLOR_RESET)"; \
 	fi

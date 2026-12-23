@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
@@ -68,21 +69,38 @@ func (c *Client) List(ctx context.Context, kind, tenantID string) ([]declarative
 	return out.Items, err
 }
 
+// ConsoleResources returns the resources created in the console, which
+// keelgate-agents holds. version is the one of the last answer, or "": the
+// answer is Unchanged, without resources, while it is current.
+func (c *Client) ConsoleResources(ctx context.Context, version string) (declarative.ConsoleResources, error) {
+	var out declarative.ConsoleResources
+	var query url.Values
+	if version != "" {
+		query = url.Values{"version": {version}}
+	}
+	err := c.send(ctx, httpclient.Request{Method: http.MethodGet, Path: "/internal/console-resources", Query: query}, http.StatusOK, &out)
+	return out, err
+}
+
 // call sends one request to the path template filled with params and decodes
 // a want-status response into dest.
 func (c *Client) call(ctx context.Context, method, path string, params []string, body io.Reader, want int, dest any) error {
+	return c.send(ctx, httpclient.Request{Method: method, Path: path, Params: params, Body: body}, want, dest)
+}
+
+// send sends r to the service with the platform token.
+func (c *Client) send(ctx context.Context, r httpclient.Request, want int, dest any) error {
 	tok, err := c.token(ctx)
 	if err != nil {
 		return fmt.Errorf("get platform token: %w", err)
 	}
 	header := http.Header{"Authorization": {"Bearer " + tok}}
-	if body != nil {
+	if r.Body != nil {
 		header.Set("Content-Type", "application/json")
 	}
+	r.BaseURL, r.Header = c.baseURL, header
 
-	_, span, resp, err := c.Do(ctx, httpclient.Request{
-		Method: method, BaseURL: c.baseURL, Path: path, Params: params, Header: header, Body: body,
-	})
+	_, span, resp, err := c.Do(ctx, r)
 	defer span.End()
 	if err != nil {
 		return err

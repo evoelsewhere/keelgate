@@ -1,0 +1,182 @@
+package apply
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+
+	platformconns "github.com/evoelsewhere/keelgate/backend/internal/platform/connections"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
+)
+
+// `keelgate apply` and config-sync write the same registry files. Each owns the
+// entries of its origin, replaces them, and copies the other's as they are
+// (docs/adr/2026-12-23-console-setup.md, section 7).
+
+// sharedFiles are the registry files both writers hold entries in.
+var sharedFiles = []string{
+	pathJoin(ConnectionsDir, ConnectionsFile),
+	pathJoin(MCPServersDir, MCPServersFile),
+	pathJoin(IntegrationsDir, IntegrationsFile),
+}
+
+// foreignEntry is an entry of the other origin.
+type foreignEntry struct {
+	raw json.RawMessage
+
+	Origin   string          `json:"origin"`
+	TenantID string          `json:"tenant_id"`
+	Name     string          `json:"name"`
+	Adapter  string          `json:"adapter"`
+	BaseHost string          `json:"base_host"`
+	Config   json.RawMessage `json:"config"`
+}
+
+// snapshot is what the shared files held when the run took the lock.
+type snapshot struct {
+	foreign map[string][]foreignEntry
+	// own marks the files that hold an entry of this run's origin.
+	own map[string]bool
+	// ownTenants are the tenants of those entries.
+	ownTenants map[string]bool
+}
+
+// readSnapshot reads the shared files. A file that is there and cannot be read
+// or parsed is an error: writing over it would drop the other writer's entries.
+func readSnapshot(dir, origin string) (*snapshot, error) {
+	s := &snapshot{foreign: map[string][]foreignEntry{}, own: map[string]bool{}, ownTenants: map[string]bool{}}
+	if dir == "" {
+		return s, nil
+	}
+	for _, rel := range sharedFiles {
+		data, err := os.ReadFile(filepath.Join(dir, rel))
+		if errors.Is(err, fs.ErrNotExist) || err == nil && len(data) == 0 {
+			continue
+		}
+		var raws []json.RawMessage
+		if err == nil {
+			err = json.Unmarshal(data, &raws)
+		}
+		for i := 0; err == nil && i < len(raws); i++ {
+			e := foreignEntry{raw: raws[i]}
+			if err = json.Unmarshal(raws[i], &e); err != nil {
+				break
+			}
+			if e.Origin == origin {
+				s.own[rel], s.ownTenants[e.TenantID] = true, true
+				continue
+			}
+			s.foreign[rel] = append(s.foreign[rel], e)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w. It holds entries of both `keelgate apply` and the console, so it is not overwritten. Repair or delete it", rel, err)
+		}
+	}
+	return s, nil
+}
+
+// holdsName reports whether the other writer has an entry of the name in the
+// tenant, in any of the shared files. An empty tenant matches every tenant, and
+// an entry without one is global.
+func (s *snapshot) holdsName(tenantID, name string) bool {
+	for _, entries := range s.foreign {
+		if slices.ContainsFunc(entries, func(e foreignEntry) bool {
+			return e.Name == name && (tenantID == "" || e.TenantID == "" || e.TenantID == tenantID)
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
+// conflictingConnection returns the name of a connection of the other writer
+// that the egress gateway could not tell from c, or "".
+func (s *snapshot) conflictingConnection(tenantID string, c *v1.ConnectionSpec) string {
+	mine := platformconns.Identity{Adapter: c.Adapter, BaseHost: c.BaseHost, Owner: platformconns.ConfigOwner(c.Config)}
+	for _, e := range s.foreign[pathJoin(ConnectionsDir, ConnectionsFile)] {
+		other := platformconns.Identity{Adapter: e.Adapter, BaseHost: e.BaseHost, Owner: platformconns.ConfigOwner(e.Config)}
+		if e.TenantID == tenantID && platformconns.Conflict(mine, other) {
+			return e.Name
+		}
+	}
+	return ""
+}
+
+// console reports whether the run writes the items created in the console.
+func (rn *run) console() bool { return rn.r.opts.Origin == declarative.OriginConsole }
+
+// otherSide names where the other writer's items come from.
+func (rn *run) otherSide() string {
+	if rn.console() {
+		return "declared in a file"
+	}
+	return "added in the console"
+}
+
+// writeEntries writes a shared file: own, and the entries of the other origin.
+// Without any of those the file is own as it is. A console run that has no
+// entry and had none leaves the file alone.
+func writeEntries[T any](rn *run, rel string, own []T, key func(T) (tenantID, name string), indent bool) error {
+	if rn.console() && len(own) == 0 && !rn.files.own[rel] {
+		return nil
+	}
+	var content any = own
+	if foreign := rn.files.foreign[rel]; len(foreign) > 0 {
+		type keyed struct {
+			tenantID, name string
+			raw            json.RawMessage
+		}
+		all := make([]keyed, 0, len(own)+len(foreign))
+		for _, e := range own {
+			tenantID, name := key(e)
+			all = append(all, keyed{tenantID, name, mustJSON(e)})
+		}
+		for _, e := range foreign {
+			all = append(all, keyed{e.TenantID, e.Name, e.raw})
+		}
+		// Both writers order a mixed file the same way, so neither rewrites what the other wrote.
+		slices.SortStableFunc(all, func(a, b keyed) int {
+			return cmp.Or(cmp.Compare(a.tenantID, b.tenantID), cmp.Compare(a.name, b.name))
+		})
+		raws := make([]json.RawMessage, len(all))
+		for i, e := range all {
+			raws[i] = e.raw
+		}
+		content = raws
+	}
+	return rn.write(rel, func() ([]byte, error) {
+		if indent {
+			return json.MarshalIndent(content, "", "  ")
+		}
+		return json.Marshal(content)
+	}, 0o644)
+}
+
+// ownsSecret reports whether a file of a secrets directory is this run's: the
+// console's files are sealed and the declared ones are not.
+func (rn *run) ownsSecret(data []byte) bool { return secretbox.Sealed(data) == rn.console() }
+
+// sealSecret returns what a console run writes to a secrets file: the value
+// sealed for the file. The content that is there stays when it already holds the
+// value, because each seal differs and would read as a change.
+func (rn *run) sealSecret(subdir, name string, value []byte) ([]byte, error) {
+	place := secretbox.RegistryFilePlace(subdir, name)
+	old, err := os.ReadFile(filepath.Join(rn.r.opts.OutDir, subdir, name))
+	if err == nil && secretbox.Sealed(old) {
+		if plain, openErr := rn.r.opts.Box.Open(place, string(old)); openErr == nil && string(plain) == string(value) {
+			return old, nil
+		}
+	}
+	sealed, err := rn.r.opts.Box.Seal(place, value)
+	if err != nil {
+		return nil, fmt.Errorf("seal %s/%s: %w", subdir, name, err)
+	}
+	return []byte(sealed), nil
+}

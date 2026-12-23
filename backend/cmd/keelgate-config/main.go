@@ -12,9 +12,11 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/declared"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/apply"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/manifest"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
 
 // Errors of a run.
@@ -63,6 +65,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	if err != nil {
 		return err
 	}
+	if o.command == cmdSyncConsole {
+		return syncConsole(ctx, o, token, logger, stdout)
+	}
 	rec := apply.New(apply.Options{
 		Clients: apply.Clients{
 			Agents:    declared.NewClient(o.agentsURL, token, logger),
@@ -72,7 +77,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			Skills:    declared.NewClient(o.skillsURL, token, logger),
 		},
 		OutDir: o.out, Prune: o.prune, PlatformMCP: o.platformMCP, KeelgateMCP: o.keelgateMCP,
-		SweepLinks: sweepLinks(o, token, logger),
+		SweepLinks: sweepLinks(o, token, logger, ""),
 		Retries:    o.retries, RetryDelay: o.retryDelay, Logger: logger, Out: stdout,
 	})
 	if o.watch {
@@ -86,6 +91,24 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return ErrNotApplied
 	}
 	return nil
+}
+
+// syncConsole projects the resources created in the console until ctx ends.
+func syncConsole(ctx context.Context, o *options, token declared.TokenSource, logger logging.Logger, stdout io.Writer) error {
+	box, err := secretbox.Load()
+	if err != nil {
+		return err
+	}
+	agents := declared.NewClient(o.agentsURL, token, logger)
+	rec := apply.New(apply.Options{
+		Clients: apply.Clients{Triggers: declared.NewClient(o.triggersURL, token, logger)},
+		OutDir:  o.out, Prune: true, PlatformMCP: o.platformMCP,
+		Origin: declarative.OriginConsole, Box: box,
+		SweepLinks: sweepLinks(o, token, logger, declarative.OriginConsole),
+		Retries:    o.retries, RetryDelay: o.retryDelay, Logger: logger,
+	})
+	fmt.Fprintln(stdout, "projecting the resources created in the console")
+	return rec.WatchConsole(ctx, apply.SyncOptions{Poll: o.poll, Resync: o.resync, Fetch: agents.ConsoleResources})
 }
 
 // tokenSource returns the credential for the services: a fixed token, a file
@@ -113,9 +136,9 @@ func tokenSource(o *options, logger logging.Logger) (declared.TokenSource, error
 	return nil, ErrNoToken
 }
 
-// sweepLinks returns the account link sweep identity serves, or nil without an
-// identity address.
-func sweepLinks(o *options, token declared.TokenSource, logger logging.Logger) func(context.Context, string, []apply.IntegrationRef) error {
+// sweepLinks returns the account link sweep identity serves for one origin, or
+// nil without an identity address.
+func sweepLinks(o *options, token declared.TokenSource, logger logging.Logger, origin string) func(context.Context, string, []apply.IntegrationRef) error {
 	if o.identityURL == "" {
 		return nil
 	}
@@ -129,6 +152,6 @@ func sweepLinks(o *options, token declared.TokenSource, logger logging.Logger) f
 		for _, k := range keep {
 			refs = append(refs, identityclient.IntegrationRef{Name: k.Name, UID: k.UID})
 		}
-		return identity.SweepIntegrationLinks(ctx, bearer, tenantID, refs)
+		return identity.SweepIntegrationLinks(ctx, bearer, tenantID, origin, refs)
 	}
 }

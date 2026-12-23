@@ -34,6 +34,7 @@ import (
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
@@ -243,8 +244,15 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	})
 
 	controller := identity.NewController(svc, policyEval, identityRoutes(), ic.Current.Server.BasePath, logger)
+	// The key opens the client secrets of the integrations added in the console.
+	var box *secretbox.Box
+	if os.Getenv(secretbox.EnvKey) != "" {
+		if box, err = secretbox.Load(); err != nil {
+			return nil, err
+		}
+	}
 	links := identity.NewLinkService(
-		identity.NewIntegrationRegistry(identityCfg.Registry.IntegrationsPath, identityCfg.Registry.IntegrationSecretsPath, logger),
+		identity.NewIntegrationRegistry(identityCfg.Registry.IntegrationsPath, identityCfg.Registry.IntegrationSecretsPath, logger).WithBox(box),
 		linkProviders(logger),
 		identity.NewRedisLinkStateStore(redis.Client()),
 		identity.NewPostgresIntegrationLinkRepository(pool),

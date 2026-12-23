@@ -7,7 +7,8 @@
 // "/" returns an error without touching the filesystem.
 //
 // Every Resolve call reads the file fresh, so a rotated secret is used by the
-// next request.
+// next request. A file that config-sync wrote is sealed, and is opened for its
+// own place (docs/adr/2026-12-23-console-setup.md, section 7).
 package k8sfile
 
 import (
@@ -18,7 +19,12 @@ import (
 	"path/filepath"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
+
+// sealedDir names the directory in the place of a sealed file. It is the
+// writer's name for the directory and not the path the root is mounted at.
+const sealedDir = "connection-secrets"
 
 // ErrInvalidRef is returned when a SecretRef is empty, absolute or leaves the
 // root. The egress gateway treats this as a configuration error of the
@@ -29,11 +35,23 @@ var ErrInvalidRef = errors.New("invalid secret reference")
 type Resolver struct {
 	root   string
 	logger logging.Logger
+	// box opens the sealed files. Nil is an install without the key.
+	box *secretbox.Box
 }
+
+// Option configures a Resolver.
+type Option func(*Resolver)
+
+// WithBox opens the sealed files with box, which may be nil.
+func WithBox(box *secretbox.Box) Option { return func(r *Resolver) { r.box = box } }
 
 // New constructs a Resolver. Returns an error if root is empty, unreadable or
 // not a directory, so startup fails loudly when it is misconfigured.
-func New(ctx context.Context, root string, logger logging.Logger) (*Resolver, error) {
+func New(ctx context.Context, root string, logger logging.Logger, opts ...Option) (*Resolver, error) {
+	r := &Resolver{root: root, logger: logger}
+	for _, o := range opts {
+		o(r)
+	}
 	if root == "" {
 		return nil, fmt.Errorf("k8sfile: root is required")
 	}
@@ -44,14 +62,14 @@ func New(ctx context.Context, root string, logger logging.Logger) (*Resolver, er
 		if os.IsNotExist(err) {
 			logger.Warn(ctx, "connection secret root does not exist; every Resolve will fail until it does",
 				logging.Field{Key: "root", Value: root})
-			return &Resolver{root: root, logger: logger}, nil
+			return r, nil
 		}
 		return nil, fmt.Errorf("stat root %q: %w", root, err)
 	}
 	if !info.IsDir() {
 		return nil, fmt.Errorf("k8sfile: root %q is not a directory", root)
 	}
-	return &Resolver{root: root, logger: logger}, nil
+	return r, nil
 }
 
 // Resolve reads the secret material identified by ref, a relative path under
@@ -87,5 +105,21 @@ func (r *Resolver) Resolve(_ context.Context, ref string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read secret %q: %w", ref, err)
 	}
-	return data, nil
+	return r.open(ref, data)
+}
+
+// open returns the content of the file of ref, opened when it is sealed. No
+// error carries the content.
+func (r *Resolver) open(ref string, data []byte) ([]byte, error) {
+	if !secretbox.Sealed(data) {
+		return data, nil
+	}
+	if r.box == nil {
+		return nil, fmt.Errorf("read secret %q: the file is sealed and %s is not set", ref, secretbox.EnvKey)
+	}
+	plain, err := r.box.Open(secretbox.RegistryFilePlace(sealedDir, filepath.ToSlash(filepath.Clean(ref))), string(data))
+	if err != nil {
+		return nil, fmt.Errorf("read secret %q: %w", ref, err)
+	}
+	return plain, nil
 }

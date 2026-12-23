@@ -310,3 +310,54 @@ func TestTriggerApply_EmptyMatchListRefused(t *testing.T) {
 		t.Errorf("a refused trigger was created: %v", deps.repo.triggers)
 	}
 }
+
+const consoleSourceID = "0b6f2c1e-6a6f-4c38-9d0b-2f7a3c9e51d4"
+
+func consoleSourceItem(t *testing.T, id, secret string) declarative.Item {
+	t.Helper()
+	item := sourceItem(t, declarative.ConsoleUID(id), ProviderGitHub, secret)
+	item.ID = id
+	return item
+}
+
+func TestSourceApply_TakesTheGivenID(t *testing.T) {
+	_, deps := newTestService(t)
+
+	res := mustApply(t, deps.sources, consoleSourceItem(t, consoleSourceID, "s3cret"), declarative.OutcomeProjected)
+
+	if res.ID != consoleSourceID {
+		t.Fatalf("id = %q, want %q", res.ID, consoleSourceID)
+	}
+	again := mustApply(t, deps.sources, consoleSourceItem(t, consoleSourceID, "s3cret"), declarative.OutcomeProjected)
+	if again.ID != consoleSourceID {
+		t.Errorf("the second apply gave id %q", again.ID)
+	}
+}
+
+func TestSourceApply_AFileAndTheConsoleNeverReplaceEachOther(t *testing.T) {
+	_, deps := newTestService(t)
+	declared := projectedSource(t, deps, "uid-1")
+	mustApply(t, deps.sources, consoleSourceItem(t, consoleSourceID, "s3cret"), declarative.OutcomeNameConflict)
+	if _, err := deps.repo.GetSource(context.Background(), testTenant, declared.ID); err != nil {
+		t.Fatalf("the declared source is gone: %v", err)
+	}
+
+	_, deps = newTestService(t)
+	mustApply(t, deps.sources, consoleSourceItem(t, consoleSourceID, "s3cret"), declarative.OutcomeProjected)
+	mustApply(t, deps.sources, sourceItem(t, "uid-1", ProviderGitHub, "s3cret"), declarative.OutcomeNameConflict)
+	if _, err := deps.repo.GetSource(context.Background(), testTenant, consoleSourceID); err != nil {
+		t.Fatalf("the console source is gone: %v", err)
+	}
+}
+
+func TestSourceApply_AnIDAnotherSourceHolds(t *testing.T) {
+	_, deps := newTestService(t)
+	mustApply(t, deps.sources, consoleSourceItem(t, consoleSourceID, "s3cret"), declarative.OutcomeProjected)
+
+	other := consoleSourceItem(t, consoleSourceID, "s3cret")
+	other.Name = "another"
+	mustApply(t, deps.sources, other, declarative.OutcomeNameConflict)
+
+	bad := consoleSourceItem(t, "not-a-uuid", "s3cret")
+	mustApply(t, deps.sources, bad, declarative.OutcomeInvalid)
+}

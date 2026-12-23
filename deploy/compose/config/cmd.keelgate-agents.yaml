@@ -41,3 +41,7 @@ agents:
   tenantsPath: /etc/keelgate/registry/tenants.yaml
   scheduling:
     hostMemoryBudget: ${KEELGATE_HOST_MEMORY_BUDGET}
+# The public addresses that go into the GitHub App of an integration connected in the console.
+console:
+  url: https://${KEELGATE_HOST}
+  apiURL: https://api.${KEELGATE_HOST}

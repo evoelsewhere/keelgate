@@ -19,16 +19,20 @@ type Registry[T any] struct {
 	size    int64
 	entries []T
 	err     error
+	// reportedTime and reportedSize name the change onFailure last heard of.
+	reportedTime time.Time
+	reportedSize int64
 }
 
 // NewRegistry returns the registry at path. An empty path has no entries.
-// onFailure, when set, hears each read of a changed file that fails.
+// onFailure, when set, hears once of each change of the file that cannot be read.
 func NewRegistry[T any](path string, onFailure func(error)) *Registry[T] {
 	return &Registry[T]{path: path, onFailure: onFailure}
 }
 
 // Entries returns the last contents that parsed, and the error of the latest
-// read while the file is missing or does not parse.
+// read while the file is missing or does not parse. A file that failed is read
+// again on the next call: a read can fail once and leave no trace on the file.
 func (r *Registry[T]) Entries() ([]T, error) {
 	if r == nil || r.path == "" {
 		return nil, nil
@@ -39,7 +43,7 @@ func (r *Registry[T]) Entries() ([]T, error) {
 	if err != nil {
 		return r.entries, fmt.Errorf("read integration registry %q: %w", r.path, err)
 	}
-	if !r.modTime.IsZero() && info.ModTime().Equal(r.modTime) && info.Size() == r.size {
+	if r.err == nil && !r.modTime.IsZero() && info.ModTime().Equal(r.modTime) && info.Size() == r.size {
 		return r.entries, r.err
 	}
 	r.modTime, r.size = info.ModTime(), info.Size()
@@ -55,11 +59,12 @@ func (r *Registry[T]) Entries() ([]T, error) {
 		}
 	}
 	if r.err != nil {
-		if r.onFailure != nil {
+		if r.onFailure != nil && (!info.ModTime().Equal(r.reportedTime) || info.Size() != r.reportedSize) {
+			r.reportedTime, r.reportedSize = info.ModTime(), info.Size()
 			r.onFailure(r.err)
 		}
 		return r.entries, r.err
 	}
-	r.entries = entries
+	r.entries, r.reportedTime, r.reportedSize = entries, time.Time{}, 0
 	return entries, nil
 }
