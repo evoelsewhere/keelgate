@@ -9,8 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	)
+)
 
 // memConsoleStore is ConsoleStore in memory. The Postgres tests run the same flows on the real one.
 type memConsoleStore struct {
