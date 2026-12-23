@@ -102,6 +102,9 @@ type dollarAToken struct{}
 
 func (dollarAToken) Start(context.Context)         {}
 func (dollarAToken) Refresh(context.Context) error { return nil }
+func (dollarAToken) ReasoningEfforts(ProviderName, string) []Effort {
+	return nil
+}
 func (dollarAToken) Price(ProviderName, string) (ModelPricing, bool) {
 	return ModelPricing{InputCostPerMillion: 1e6, OutputCostPerMillion: 1e6}, true
 }

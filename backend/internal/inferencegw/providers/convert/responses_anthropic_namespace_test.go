@@ -1,6 +1,7 @@
 package convert_test
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -40,7 +41,7 @@ func codexParams(t *testing.T) responses.ResponseNewParams {
 // namespaced call in the history keeps that name.
 func TestResponsesParamsToAnthropicParams_NamespaceTools(t *testing.T) {
 	t.Parallel()
-	got, err := convert.ResponsesParamsToAnthropicParams(codexParams(t))
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), codexParams(t))
 	if err != nil {
 		t.Fatalf("ResponsesParamsToAnthropicParams: %v", err)
 	}
@@ -141,7 +142,7 @@ func TestNamespaceTools_LongNameShortened(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &params); err != nil {
 		t.Fatalf("unmarshal request: %v", err)
 	}
-	got, err := convert.ResponsesParamsToAnthropicParams(params)
+	got, err := convert.ResponsesParamsToAnthropicParams(context.Background(), params)
 	if err != nil {
 		t.Fatalf("ResponsesParamsToAnthropicParams: %v", err)
 	}

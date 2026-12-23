@@ -223,6 +223,9 @@ type modelObject struct {
 	Dialects         []APIDialect        `json:"dialects,omitempty"`
 	Capabilities     []ModelCapability   `json:"capabilities,omitempty"`
 	Pricing          *modelObjectPricing `json:"pricing,omitempty"`
+	// ReasoningEfforts are the efforts the model takes, lowest first. A model
+	// without the field takes none.
+	ReasoningEfforts []Effort `json:"reasoning_efforts,omitempty"`
 }
 
 // modelsResponse is the unified /v1/models response shape supporting both OpenAI and Anthropic clients.
@@ -411,6 +414,21 @@ func pricingFromModelPricing(p ModelPricing) *modelObjectPricing {
 	}
 }
 
+// vmEfforts are the efforts every routable route of vm takes, lowest first.
+func vmEfforts(vm VirtualModel, reasoningOf func(ProviderName, string) Reasoning, disabledRoutes map[string]bool, connectors map[ProviderName]ProviderConnector) []Effort {
+	var lists [][]Effort
+	for _, r := range vm.Routes {
+		if !r.Enabled || disabledRoutes[string(r.Provider)+"/"+r.ModelID] {
+			continue
+		}
+		if _, ok := connectors[r.Provider]; !ok {
+			continue
+		}
+		lists = append(lists, reasoningOf(r.Provider, r.ModelID).Efforts)
+	}
+	return commonEfforts(lists)
+}
+
 // vmEffectivePricing returns the effective pricing for a virtual model.
 // First pass: finds the enabled route with the lowest combined token cost.
 // A route is available when it passes all three gates:
@@ -537,6 +555,7 @@ func (c *Controller) handleListModels(w http.ResponseWriter, r *http.Request) {
 			Dialects:         dialects,
 			Capabilities:     caps,
 			Pricing:          vmEffectivePricing(vm, c.svc.pricing.Price, disabledRoutes, c.svc.router.connectorMap()),
+			ReasoningEfforts: vmEfforts(vm, c.svc.reasoningOf, disabledRoutes, c.svc.router.connectorMap()),
 		})
 	}
 

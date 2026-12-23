@@ -297,3 +297,39 @@ func providerRows(t *testing.T, repo *PostgresPricingCatalogRepository, provider
 type noopRefresher struct{}
 
 func (noopRefresher) Refresh(context.Context) error { return nil }
+
+// A row without efforts stays distinct from a model that takes none.
+func TestPostgres_PricingReasoningEfforts(t *testing.T) {
+	repo, provider := testPricingRepo(t)
+	ctx := context.Background()
+	in := 1.0
+	if err := repo.ReplaceSynced(ctx, provider, []ModelPriceEntry{
+		{Provider: provider, ModelID: "thinks", ReasoningEfforts: []Effort{"low", "high"}},
+		{Provider: provider, ModelID: "plain", ReasoningEfforts: []Effort{}},
+		{Provider: provider, ModelID: "undescribed"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetOverride(ctx, provider, "overridden", &in, &in, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := repo.LoadAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][]Effort{}
+	for _, e := range entries {
+		if e.Provider == provider {
+			got[e.ModelID] = e.ReasoningEfforts
+		}
+	}
+	if !slices.Equal(got["thinks"], []Effort{"low", "high"}) {
+		t.Errorf("thinks = %#v", got["thinks"])
+	}
+	if got["plain"] == nil || len(got["plain"]) != 0 {
+		t.Errorf("plain = %#v, want empty and not nil", got["plain"])
+	}
+	if got["undescribed"] != nil || got["overridden"] != nil {
+		t.Errorf("undescribed = %#v, overridden = %#v, want nil", got["undescribed"], got["overridden"])
+	}
+}

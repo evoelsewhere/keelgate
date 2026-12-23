@@ -1,6 +1,7 @@
 package convert
 
 import (
+	"context"
 	"strings"
 
 	openai "github.com/openai/openai-go/v3"
@@ -8,6 +9,8 @@ import (
 	"github.com/openai/openai-go/v3/responses"
 	"github.com/openai/openai-go/v3/shared"
 	"github.com/openai/openai-go/v3/shared/constant"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
 )
 
 // ResponsesParamsToChatCompletionParams translates a Responses API request to an
@@ -27,7 +30,7 @@ import (
 //     dropped — Chat Completions does not host them in the same shape.
 //   - Input items of types other than easy_input_message / message /
 //     function_call / function_call_output are skipped.
-func ResponsesParamsToChatCompletionParams(params responses.ResponseNewParams) (openai.ChatCompletionNewParams, error) {
+func ResponsesParamsToChatCompletionParams(ctx context.Context, params responses.ResponseNewParams) (openai.ChatCompletionNewParams, error) {
 	if params.PreviousResponseID.Valid() {
 		return openai.ChatCompletionNewParams{}, &TranslationError{
 			Message: "previous_response_id is not supported via the Chat Completions bridge; " +
@@ -44,7 +47,7 @@ func ResponsesParamsToChatCompletionParams(params responses.ResponseNewParams) (
 	// MaxOutputTokens, Temperature, TopP, and ParallelToolCalls are all
 	// param.Opt[T] from the same openai-go/packages/param package, so they
 	// assign directly — no value extraction needed.
-	return openai.ChatCompletionNewParams{
+	out := openai.ChatCompletionNewParams{
 		Model:             params.Model,
 		Messages:          msgs,
 		MaxTokens:         params.MaxOutputTokens,
@@ -54,7 +57,12 @@ func ResponsesParamsToChatCompletionParams(params responses.ResponseNewParams) (
 		ToolChoice:        chatCompletionToolChoice(params.ToolChoice),
 		ParallelToolCalls: params.ParallelToolCalls,
 		ResponseFormat:    chatCompletionResponseFormat(params.Text.Format),
-	}, nil
+	}
+	reasoning := inferencegw.ReasoningFromContext(ctx, params.Model)
+	if e, ok := reasoning.Fit(string(params.Reasoning.Effort)); ok {
+		out.ReasoningEffort = shared.ReasoningEffort(e)
+	}
+	return out, nil
 }
 
 // chatCompletionToolChoice translates a Responses API tool_choice to the Chat

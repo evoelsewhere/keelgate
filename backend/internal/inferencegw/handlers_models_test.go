@@ -166,3 +166,45 @@ func TestParseCapabilityFilter_UnknownIsSentinel(t *testing.T) {
 		t.Errorf("err = %v, want ErrUnknownCapability", err)
 	}
 }
+
+// A virtual model offers the efforts that every enabled route takes.
+func TestHandleListModels_ReasoningEfforts(t *testing.T) {
+	t.Parallel()
+	route := func(modelID string, enabled bool) VirtualModelRoute {
+		return VirtualModelRoute{ID: modelID, Provider: ProviderBedrock, ModelID: modelID, Priority: 1, Enabled: enabled}
+	}
+	vms := []VirtualModel{
+		{Family: "acme", Name: "two", Enabled: true, Routes: []VirtualModelRoute{
+			route("anthropic.claude-opus-4-7", true), route("us.anthropic.claude-opus-4-6-v1", true), route("anthropic.claude-haiku-4-5", false)}},
+		{Family: "acme", Name: "one-takes-none", Enabled: true, Routes: []VirtualModelRoute{
+			route("anthropic.claude-opus-4-7", true), route("anthropic.claude-haiku-4-5", true)}},
+		{Family: "acme", Name: "cataloged", Enabled: true, Routes: []VirtualModelRoute{route("acme.thinker", true)}},
+	}
+	router := NewRoutingEngine(map[ProviderName]ProviderConnector{ProviderBedrock: &stubConnector{name: ProviderBedrock}}, nil, nil)
+	router.LoadVirtualCatalog(newTestSnap(vms, nil))
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	allowed := map[string]bool{"acme:two": true, "acme:one-takes-none": true, "acme:cataloged": true}
+	pricing := NewStaticPricingCache([]ModelPricing{{Provider: ProviderBedrock, ModelID: "acme.thinker", ReasoningEfforts: []Effort{"low", "high"}}})
+	svc := NewService(&stubEvaluator{allowedCandidateIDs: allowed}, router, pricing, nil, nil, logger)
+
+	var resp struct {
+		Data []map[string]any `json:"data"`
+	}
+	w := listModels(t, &Controller{svc: svc, logger: logger}, "")
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	got := map[string]string{}
+	for _, m := range resp.Data {
+		efforts, _ := json.Marshal(m["reasoning_efforts"])
+		got[m["id"].(string)] = string(efforts)
+	}
+	want := map[string]string{
+		"acme/two": `["low","medium","high","max"]`, "acme/one-takes-none": "null", "acme/cataloged": `["low","high"]`,
+	}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("%s reasoning_efforts = %s, want %s", id, got[id], w)
+		}
+	}
+}

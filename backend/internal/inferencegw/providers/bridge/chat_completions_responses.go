@@ -43,7 +43,7 @@ func (b *ChatCompletionsResponsesBridge) Execute(ctx context.Context, params res
 		logging.Field{Key: "model", Value: params.Model},
 	)
 
-	ccParams, err := convert.ResponsesParamsToChatCompletionParams(params)
+	ccParams, err := convert.ResponsesParamsToChatCompletionParams(ctx, params)
 	if err != nil {
 		return nil, convert.WrapTranslationError(b.provider, err)
 	}
@@ -68,7 +68,7 @@ func (b *ChatCompletionsResponsesBridge) ExecuteStream(ctx context.Context, para
 		logging.Field{Key: "model", Value: params.Model},
 	)
 
-	ccParams, err := convert.ResponsesParamsToChatCompletionParams(params)
+	ccParams, err := convert.ResponsesParamsToChatCompletionParams(ctx, params)
 	if err != nil {
 		return nil, convert.WrapTranslationError(b.provider, err)
 	}

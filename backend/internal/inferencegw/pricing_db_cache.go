@@ -12,7 +12,8 @@ import (
 // pricingSnapshot is the immutable in-memory projection of model_pricing.
 // It is rebuilt on every refresh and swapped atomically.
 type pricingSnapshot struct {
-	index *pricingIndex[ModelPricing]
+	index   *pricingIndex[ModelPricing]
+	efforts *pricingIndex[ModelPricing]
 }
 
 // DatabasePricingCache implements PricingCache backed by the model_pricing
@@ -41,7 +42,7 @@ func NewDatabasePricingCache(catalog PricingCatalogRepository, interval time.Dur
 		logger:   logger,
 	}
 	// Seed with an empty snapshot so Price() never panics before Start().
-	c.snap.Store(&pricingSnapshot{index: newModelPricingIndex(nil)})
+	c.snap.Store(&pricingSnapshot{index: newModelPricingIndex(nil), efforts: newEffortIndex(nil)})
 	return c
 }
 
@@ -93,6 +94,11 @@ func (c *DatabasePricingCache) Price(provider ProviderName, modelID string) (Mod
 	return p, ok
 }
 
+// ReasoningEfforts implements PricingCache.
+func (c *DatabasePricingCache) ReasoningEfforts(provider ProviderName, modelID string) []Effort {
+	return effortsOf(c.snap.Load().efforts, provider, modelID)
+}
+
 // warnFallbackPrice logs, once per provider and model ID, that a route has no
 // pricing row of its own and is priced by a fallback row.
 func (c *DatabasePricingCache) warnFallbackPrice(provider ProviderName, modelID string, match priceMatch) {
@@ -133,12 +139,15 @@ func (c *DatabasePricingCache) Refresh(ctx context.Context) error {
 			AudioInputCostPer1M:      e.SyncedAudioInputCostPer1M,
 			AudioOutputCostPer1M:     e.SyncedAudioOutputCostPer1M,
 			HasOverride:              e.HasOverride(),
+			ReasoningEfforts:         e.ReasoningEfforts,
 		}
 		priced = append(priced, mp)
 	}
 
 	index := newModelPricingIndex(priced)
 	index.vendorOf = c.vendorOf
-	c.snap.Store(&pricingSnapshot{index: index})
+	efforts := newEffortIndex(priced)
+	efforts.vendorOf = c.vendorOf
+	c.snap.Store(&pricingSnapshot{index: index, efforts: efforts})
 	return nil
 }

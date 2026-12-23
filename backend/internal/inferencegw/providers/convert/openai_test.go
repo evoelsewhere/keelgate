@@ -1,6 +1,7 @@
 package convert_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -474,7 +475,7 @@ func TestOpenAIParamsToAnthropicParams_FallsBackToModelMaxWhenUnset(t *testing.T
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := convert.OpenAIParamsToAnthropicParams(context.Background(), params)
 	if got.MaxTokens != 64_000 {
 		t.Errorf("MaxTokens = %d, want 64000 (claude-haiku-4-5 model max)", got.MaxTokens)
 	}
@@ -493,7 +494,7 @@ func TestOpenAIParamsToAnthropicParams_LegacyModelUsesItsOwnMax(t *testing.T) {
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := convert.OpenAIParamsToAnthropicParams(context.Background(), params)
 	if got.MaxTokens != 4_096 {
 		t.Errorf("MaxTokens = %d, want 4096 (claude-3-haiku model max)", got.MaxTokens)
 	}
@@ -512,7 +513,7 @@ func TestOpenAIParamsToAnthropicParams_ExplicitMaxTokens(t *testing.T) {
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := convert.OpenAIParamsToAnthropicParams(context.Background(), params)
 	if got.MaxTokens != 2048 {
 		t.Errorf("MaxTokens = %d, want 2048", got.MaxTokens)
 	}
@@ -535,7 +536,7 @@ func TestOpenAIParamsToAnthropicParams_SystemMessage(t *testing.T) {
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := convert.OpenAIParamsToAnthropicParams(context.Background(), params)
 
 	if len(got.System) != 1 {
 		t.Fatalf("System len = %d, want 1", len(got.System))
@@ -562,7 +563,7 @@ func TestOpenAIParamsToAnthropicParams_Temperature(t *testing.T) {
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := convert.OpenAIParamsToAnthropicParams(context.Background(), params)
 	if !got.Temperature.Valid() || got.Temperature.Value != 0.7 {
 		t.Errorf("Temperature = %v, want 0.7", got.Temperature)
 	}
@@ -580,7 +581,7 @@ func TestOpenAIParamsToAnthropicParams_NoTemperatureWhenUnset(t *testing.T) {
 			}},
 		},
 	}
-	got := convert.OpenAIParamsToAnthropicParams(params)
+	got := convert.OpenAIParamsToAnthropicParams(context.Background(), params)
 	if got.Temperature.Valid() {
 		t.Errorf("Temperature should not be set when not specified in request")
 	}
@@ -802,7 +803,7 @@ func TestOpenAIParamsToAnthropicParams_KeepsInstructionsAndLimits(t *testing.T) 
 		if err := json.Unmarshal([]byte(raw), &p); err != nil {
 			t.Fatal(err)
 		}
-		b, err := json.Marshal(convert.OpenAIParamsToAnthropicParams(p))
+		b, err := json.Marshal(convert.OpenAIParamsToAnthropicParams(context.Background(), p))
 		if err != nil {
 			t.Fatal(err)
 		}
