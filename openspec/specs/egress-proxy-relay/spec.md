@@ -34,9 +34,9 @@ The proxy SHALL use the certificate authority of the current connection registry
 - **WHEN** a request started before the authority of a connection changed, and finishes after it
 - **THEN** the next request trusts the new authority
 
-### Requirement: Kubernetes tokens are cleaned
+### Requirement: API key tokens are cleaned
 
-The proxy SHALL remove white space around a Kubernetes token before it uses it, and SHALL refuse an empty token.
+The proxy SHALL remove white space around an API key token before it uses it, and SHALL refuse an empty token.
 
 #### Scenario: Trailing line break
 - **WHEN** the stored token ends in a line break

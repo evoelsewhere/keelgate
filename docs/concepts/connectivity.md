@@ -21,7 +21,7 @@ Each virtual model publishes its own scope for agents and humans to be granted. 
 
 ## MCP servers and connections
 
-For agents to be effective, they need the ability to connect to the outside world. Agents reach other systems in two ways. An MCP server offers an agent a published set of tools, such as searching issues or creating a ticket. Many tasks do not fit a predefined toolset: cloning a repository, running kubectl or using any CLI all need direct access to the system's own API. A connection gives an agent's sandbox that access. The agent makes the request without a credential, and keelgate injects the credential on the way out.
+For agents to be effective, they need the ability to connect to the outside world. Agents reach other systems in two ways. An MCP server offers an agent a published set of tools, such as searching issues or creating a ticket. Many tasks do not fit a predefined toolset: cloning a repository, calling an internal API or using any CLI all need direct access to the system's own API. A connection gives an agent's sandbox that access. The agent makes the request without a credential, and keelgate injects the credential on the way out.
 
 The two take different paths through keelgate. MCP calls go from the agent container through the tool gateway and need no sandbox. Connections are used from a sandbox through the egress gateway. Platform teams register an MCP server for a system with a defined set of actions to offer, and can register a connection when agents need the system's own CLI or API.
 
@@ -33,9 +33,9 @@ The tool gateway routes every MCP call and serves an `OAuth 2.1` protected endpo
 
 ## Connections
 
-Platform teams [register a connection](../guides/register-connection.md) for each external system, such as a Kubernetes cluster. GitHub's connection comes from its [integration](../guides/integrations.md). A connection holds the credential keelgate uses for that system, such as a GitHub App key or a ServiceAccount token. Every outbound request from a [sandbox](sandboxes.md) is intercepted and routed through the egress gateway. When the request is for a connected system, the egress gateway checks the agent's grant, mints a just-in-time credential and injects it into the request. The agent receives the response and never sees the credential.
+Platform teams [register a connection](../guides/register-connection.md) for each external system, such as a package registry or an internal API. GitHub's connection comes from its [integration](../guides/integrations.md). A connection holds the credential keelgate uses for that system, such as a GitHub App key or an API key. Every outbound request from a [sandbox](sandboxes.md) is intercepted and routed through the egress gateway. When the request is for a connected system, the egress gateway checks the agent's grant, mints a just-in-time credential and injects it into the request. The agent receives the response and never sees the credential.
 
-Each connection publishes a scope for every action it supports, such as reading repository contents or writing pull requests on GitHub. A grant can be narrowed to specific resources, such as a set of repositories or a single Kubernetes namespace. This allows platform teams to declare one GitHub integration and give each agent only the actions and repositories it needs.
+Each connection publishes a scope for every action it supports, such as reading repository contents or writing pull requests on GitHub. A grant can be narrowed to specific resources, such as a set of repositories. This allows platform teams to declare one GitHub integration and give each agent only the actions and repositories it needs.
 
 Each environment also lists hosts its sandboxes may reach without a connection, such as a package registry. keelgate denies every other host. Connections and hosts can be attached to an agent directly or through its environments. An agent with several environments can use the connections and hosts of all of them.
 
