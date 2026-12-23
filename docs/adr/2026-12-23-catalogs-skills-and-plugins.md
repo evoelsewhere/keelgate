@@ -212,7 +212,7 @@ A plugin agent runs on the run's model. The `model` of its file names a model of
 
 `skill_bundles` gains `plugins`, a list of source and plugin.
 
-A file is stored whatever its type. A flag says when it is not text. `bytesPerFile` becomes 4 MiB and `runSkillBytes` 32 MiB. A plugin holds up to 2,000 files and 16 MiB. The blob API answers text as before and other contents in base64 under a second key.
+A file is stored whatever its type. A flag says when it is not text. `bytesPerFile` becomes 4 MiB and `runSkillBytes` 32 MiB. A plugin holds up to 2,000 files and 16 MiB, and up to 200 parts. The blob API answers text as before and other contents in base64 under a second key.
 
 The first read of a repository keeps text only, to find the catalog. The contents of the chosen plugins and skill folders are then read in full.
 
@@ -232,7 +232,7 @@ The scopes stay: `skills:read`, `skills:write`, `skills:bundles:write` and `skil
 
 ### 5. Accepting programs
 
-A program is a hook or a local MCP server. Its digest is a SHA-256 over its definition and over path, blob and mode of every file of the plugin, because a command can run any of them.
+A program is a hook or a local MCP server. Its digest is a SHA-256 over its definition, over the option values of the plugin, which are all in its environment, and over path, blob and mode of every file of the plugin, because a command can run any of them. The console shows the command, the folder it starts in, its environment and the option values, with characters that show nothing written out.
 
 An acceptance holds the digest. It is valid while the digest is the same, so any change to the plugin ends it. The person who accepts sends the digests they saw, and a different one is refused. An import and an update can accept programs in the same step, from the preview that shows them. A source that follows its branch never accepts a program by itself.
 
@@ -255,7 +255,9 @@ session-manager writes below the run's config folder, which the agent can only r
 *   **Codex** finds the folders below its additional directory. A command becomes a skill of the plugin that the model does not start by itself. Codex fills in no arguments, so `$ARGUMENTS` and `$1` become words that point to the text after the name. An agent becomes a role in `config.toml` with a file of its own.
 *   **OpenCode** reads its config folder, and the plugins' skills through `skills.paths`. Its skills have no namespace: a name that is taken gets the plugin's name in front.
 
-Rules become instructions. The frontmatter of a command, a skill or an agent keeps what says how to use it and loses `hooks`, `mcpServers`, `permissionMode` and `model`.
+Rules become instructions. The frontmatter of a command, a skill or an agent keeps what says how to use it and loses `hooks`, `mcpServers`, `permissionMode`, `model` and `effort`. It is always written anew, so that no other block at the start of the text is read as one.
+
+A command gets a file of its own name, because Claude Code names a command by its file and reads only `.md`. A plugin manifest in the folder of a skill, or in one above it, is left out: Codex names a skill after the nearest one. A plugin agent of Claude Code keeps the tools it is limited to or kept from, as far as Claude Code has them.
 
 No text of a plugin goes into OpenCode's config variable, which replaces `{env:NAME}` in its text. An opening brace is escaped there all the same. Codex gets skill descriptions in its list. It reads skills with a tool that its adapter does not report, so session-manager counts these reads from the session file of the thread after each turn.
 
@@ -263,7 +265,7 @@ No text of a plugin goes into OpenCode's config variable, which replaces `{env:N
 
 The managed settings of the image change from "no hooks" to "managed hooks only", and list one hook for each supported event: `keelgate-shell plugin-hook`. Hooks from the workspace, from skills and from agents stay off, as before.
 
-The binary reads `plugins.json`, picks the hooks whose event and matcher fit, and runs each command in the sandbox with the event on standard input, `CLAUDE_PLUGIN_ROOT` set, and the hook's timeout. A hook is not a security barrier: one that fails, takes too long or loses the sandbox has no say, and the agent goes on. The binary passes on exit code 2, a block, a denial, changed input and added context, and nothing else. Without a sandbox it does nothing: the agent cannot run commands then either. `SessionStart` hooks therefore run after the sandbox has started, before the next event is answered. A `Stop` hook that blocks ten times in a row is no longer asked.
+The binary reads `plugins.json`, picks the hooks whose event and matcher fit, and runs each command in the sandbox with the event on standard input, `CLAUDE_PLUGIN_ROOT` set, and the hook's timeout. A hook is not a security barrier: one that fails, takes too long or loses the sandbox has no say, and the agent goes on. The binary passes on exit code 2, a block, a denial, changed input and added context, and nothing else. Without a sandbox it does nothing: the agent cannot run commands then either. `SessionStart` hooks therefore run after the sandbox has started, before the next event is answered. A `Stop` hook that blocks ten times in a row is no longer asked. An async hook is started and not waited for. A hook whose matcher Go cannot read, such as one with a lookahead, is shown as not supported.
 
 `sandbox-exec` gains `Attach`, an exec with standard input, for hooks and servers. It has the token check of `Execute`.
 
@@ -317,7 +319,7 @@ An option has a key, a type, a title, and can be required, secret, and limited t
 *   **A secret option** is never saved with the plugin. Its place is the credential of an MCP server: the form for the server shows a secret field with the option's title. A local server, a hook or a text that needs one stays off, because an agent can read what reaches its sandbox.
 *   **A part that needs an option without a value and without a default** stays off, and says which one.
 
-The values a program uses are part of its digest, so changing one asks for acceptance again.
+Every program gets every value in its environment, where a script can read it. So the values are part of each program's digest, and changing one asks for acceptance again.
 
 ---
 

@@ -58,6 +58,11 @@ A hook or a local server of a plugin SHALL run only after a person with `skills:
 - **WHEN** an update changes any file of the plugin
 - **THEN** its programs do not run until someone accepts them again
 
+#### Scenario: An option changed
+
+- **WHEN** someone changes any option of a plugin with an accepted hook
+- **THEN** the hook does not run until someone accepts it again, because its script can read every option
+
 #### Scenario: Accepted from an old page
 
 - **WHEN** a person accepts a program whose plugin changed since the page was opened

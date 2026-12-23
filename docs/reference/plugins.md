@@ -62,7 +62,7 @@ A header or an environment variable that holds a credential has `credential: tru
 {"accept": [{"id": "hook:PreToolUse-1", "digest": "9f86…"}], "revoke": ["mcp_server:local"]}
 ```
 
-`digest` is the one the plugin was read with. It covers the definition, the option values it uses, and every file of the plugin. Another digest answers `409`: read the plugin again. An acceptance ends when the digest changes, and then `acceptance.outdated` is `true`. It does not come back when the change is undone.
+`digest` is the one the plugin was read with. It covers the definition, the plugin's option values, which every program has in its environment, and every file of the plugin. Another digest answers `409`: read the plugin again. An acceptance ends when the digest changes, and then `acceptance.outdated` is `true`. It does not come back when the change is undone.
 
 ## Set options
 

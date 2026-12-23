@@ -29,15 +29,15 @@ A secret option has no field there. Its place is the form of the MCP server that
 
 A hook and a local MCP server are programs. Nothing of them runs until someone accepts them.
 
-1.  Open the plugin and go to **Programs**. Each one shows its command, and the file it runs opens beside it.
-2.  Read the command and the file.
+1.  Open the plugin and go to **Programs**. Each one shows its command, the folder it starts in and its environment, and the file it runs opens beside it.
+2.  Read them. A character that shows nothing is written out, such as `<U+202E>`.
 3.  Select **Accept**. **Take back** turns it off for the next run.
 
 An accepted program runs in the sandbox of the run. It reaches what the agent reaches: its requests pass the same proxy and the same policy, and it gets no credential. When a local server asks for a variable, as in `TOKEN: ${MY_TOKEN}`, it gets the value that the sandbox has under that name, and nothing when there is none. A hook runs only while the run has a sandbox.
 
 A hook is not a security barrier. When it fails, takes too long or loses the sandbox, the agent goes on. Use [policy](policy-and-roles.md) to forbid something.
 
-The acceptance is for the plugin as it is now. When an update changes any file of the plugin or an option that the program uses, the program stops and asks for acceptance again.
+The acceptance is for the plugin as it is now. When an update changes any file of the plugin, or someone changes one of its options, the program stops and asks for acceptance again.
 
 ## Connect a remote MCP server
 
@@ -61,7 +61,7 @@ In a message, type `@` to tag a command or an agent of a plugin.
 
 Many repositories hold skills, commands, agents and rules for one tool or several. An agent uses them too, when **Use what the repository brings** is on:
 
-- A run that knows its GitHub repository before the start, from a trigger or a tag in the first message, has them in its first turn, under the name of the repository. They come from the default branch, and only when the agent can read the repository.
+- A run that knows its GitHub repository before the start, from a trigger or a tag in the first message, has them in its first turn, under the name of the repository. They come from the default branch, and only when the agent can read the repository. An agent that acts for the person who starts it gets this from public repositories only.
 - A repository that is cloned later is announced to the agent after the command that cloned it.
 
 Hooks, MCP servers and settings of a repository never run or apply. The run's page names them. To use one, select **Import from this repository** and accept it in Catalogs.

@@ -35,6 +35,11 @@ A run that starts with a known GitHub repository SHALL have the skills, commands
 - **WHEN** the repository is private and the agent has no connection to it
 - **THEN** the run starts without its content and says so
 
+#### Scenario: A delegated run
+
+- **WHEN** a person starts a run of an agent that acts for them and tags a private repository
+- **THEN** the repository is not read before the start, and the gateway decides whether the run may clone it
+
 #### Scenario: GitHub does not answer
 
 - **WHEN** the repository cannot be read in time
