@@ -1,7 +1,5 @@
 // Command keelgate-config applies declarative resource files: `keelgate apply
-// <dir>`. `keelgate sync-console` is config-sync: it projects the resources
-// created in the console (docs/adr/2026-12-23-console-setup.md, section 7).
-// It reads a directory of manifests (apiVersion, kind, metadata, spec),
+// <dir>`. It reads a directory of manifests (apiVersion, kind, metadata, spec),
 // validates them, resolves the references between them and calls the owning
 // services' declared-item endpoints as the SYSTEM principal config. It deletes
 // the items the directory no longer declares, and renders the files the
