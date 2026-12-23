@@ -61,7 +61,7 @@ func TestTransportCache_CACertBuildsScopedTransport(t *testing.T) {
 
 	// The clone carries the connection's CA. For() hands back a traced wrapper
 	// around it, so inspect what buildTransport produced.
-	tr, err := c.buildTransport(conn.CACert)
+	tr, err := buildTransport(base, conn.CACert)
 	if err != nil {
 		t.Fatalf("buildTransport: %v", err)
 	}

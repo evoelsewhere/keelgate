@@ -62,7 +62,10 @@ type Connection struct {
 	// empty for a standalone connection.
 	Integration string `json:"integration,omitempty"`
 	// Provider is that Integration's provider, such as github or gitlab, or "".
-	Provider  string    `json:"provider,omitempty"`
+	Provider string `json:"provider,omitempty"`
+	// Origin is declarative.OriginConsole for a connection made in the console,
+	// whose host a person typed into a form.
+	Origin    string    `json:"origin,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }

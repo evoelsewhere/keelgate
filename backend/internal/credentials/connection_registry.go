@@ -45,6 +45,8 @@ type registryEntry struct {
 	Integration string `json:"integration,omitempty"`
 	// Provider is that Integration's provider, or "".
 	Provider string `json:"provider,omitempty"`
+	// Origin is "console" for a connection made in the console.
+	Origin string `json:"origin,omitempty"`
 }
 
 // ConnectionRegistry is the gateway's connection registry: file-backed and
@@ -290,6 +292,7 @@ func loadConnections(ctx context.Context, path string, logger logging.Logger) ([
 			CACert:      e.CACert,
 			Integration: e.Integration,
 			Provider:    e.Provider,
+			Origin:      e.Origin,
 		})
 	}
 	return conns, nil

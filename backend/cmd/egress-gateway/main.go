@@ -171,6 +171,7 @@ func realMain() error {
 	agents := agentsclient.NewClient(egc.Current.Agents.InternalURL, logger).WithTokenSource(selfToken)
 	objectReporter := egressgw.NewObjectReporter(agents, selfToken, logger)
 	proxyHandler := egressgw.NewProxyHandler(broker, forward, b, objectReporter, logger)
+	proxyHandler.Transports().AllowPrivateConsoleTargets(os.Getenv(allowPrivateEndpointsEnv) == "true")
 	connectHandler := egressgw.NewConnectHandler(caBundle, proxyHandler, connRegistry, logger)
 	connectHandler.WithTraceLinker(egressgw.NewTraceLinker(agents, selfToken, logger))
 
@@ -387,6 +388,10 @@ func newAdapterRegistry(secretResolver credentials.SecretResolver, logger loggin
 	registry.Register(slackbot.New(secretResolver))
 	return registry
 }
+
+// allowPrivateEndpointsEnv lets a connection made in the console reach a
+// private address.
+const allowPrivateEndpointsEnv = "KEELGATE_ENDPOINTS_ALLOW_PRIVATE"
 
 // secretsBox opens the connection secrets config-sync sealed. It is nil without
 // a key, and then only the sealed files fail.
