@@ -33,21 +33,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
-
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials"
 	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
 	platformconns "github.com/evoelsewhere/keelgate/backend/internal/platform/connections"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
-
-// appJWTTTL is the lifetime of the App JWT used to mint installation tokens.
-// GitHub caps this at 10 minutes.
-const appJWTTTL = 10 * time.Minute
-
-// appJWTSkew backdates the App JWT's issued-at to tolerate clock skew between
-// keelgate and GitHub.
-const appJWTSkew = 60 * time.Second
 
 // cacheSafetyMargin is how long before true expiry a cached installation token
 // is treated as stale, so a caller never receives an about-to-expire credential.
@@ -1006,7 +996,7 @@ func (c *connector) lookupToken(ctx context.Context, categories, repos []string)
 	if err != nil {
 		return "", fmt.Errorf("resolve github app secret: %w", err)
 	}
-	appJWT, err := signAppJWT(cfg.AppID, pem, a.now())
+	appJWT, err := ghclient.SignAppJWT(cfg.AppID, pem, a.now())
 	if err != nil {
 		return "", fmt.Errorf("sign github app jwt: %w", err)
 	}
@@ -1062,7 +1052,7 @@ func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (cr
 		if err != nil {
 			return credentials.Credential{}, fmt.Errorf("resolve github app secret: %w", err)
 		}
-		appJWT, err := signAppJWT(cfg.AppID, pem, a.now())
+		appJWT, err := ghclient.SignAppJWT(cfg.AppID, pem, a.now())
 		if err != nil {
 			return credentials.Credential{}, fmt.Errorf("sign github app jwt: %w", err)
 		}
@@ -1092,7 +1082,7 @@ func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (cr
 	if err != nil {
 		return credentials.Credential{}, fmt.Errorf("resolve github app secret: %w", err)
 	}
-	appJWT, err := signAppJWT(cfg.AppID, pem, a.now())
+	appJWT, err := ghclient.SignAppJWT(cfg.AppID, pem, a.now())
 	if err != nil {
 		return credentials.Credential{}, fmt.Errorf("sign github app jwt: %w", err)
 	}
@@ -1173,7 +1163,7 @@ func (c *connector) MintStandalone(ctx context.Context, requested map[string]str
 	if err != nil {
 		return credentials.Credential{}, fmt.Errorf("resolve github app secret: %w", err)
 	}
-	appJWT, err := signAppJWT(cfg.AppID, pem, a.now())
+	appJWT, err := ghclient.SignAppJWT(cfg.AppID, pem, a.now())
 	if err != nil {
 		return credentials.Credential{}, fmt.Errorf("sign github app jwt: %w", err)
 	}
@@ -1243,25 +1233,6 @@ func (c *connector) cacheKey(repos []string, perms map[string]string) string {
 	}
 	slices.Sort(ps)
 	return fmt.Sprintf("%s|%q|%d|%q|%q|%s", c.conn.ID, c.cfg.AppID, c.cfg.InstallationID, c.cfg.APIBaseURL, rs, strings.Join(ps, ","))
-}
-
-// signAppJWT signs a GitHub App authentication JWT (RS256) with the App's
-// private key, used to mint installation tokens.
-func signAppJWT(appID string, privateKeyPEM []byte, now time.Time) (string, error) {
-	key, err := jwt.ParseRSAPrivateKeyFromPEM(privateKeyPEM)
-	if err != nil {
-		return "", fmt.Errorf("parse rsa private key: %w", err)
-	}
-	claims := jwt.RegisteredClaims{
-		Issuer:    appID,
-		IssuedAt:  jwt.NewNumericDate(now.Add(-appJWTSkew)),
-		ExpiresAt: jwt.NewNumericDate(now.Add(appJWTTTL)),
-	}
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(key)
-	if err != nil {
-		return "", fmt.Errorf("sign github app jwt: %w", err)
-	}
-	return signed, nil
 }
 
 // basicAuth returns an HTTP Basic credential value for user:pass. git smart-HTTP
