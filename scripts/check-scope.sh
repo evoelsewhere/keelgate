@@ -48,6 +48,8 @@ while IFS= read -r path; do
     # Backend tests load the declarative examples under deploy/.
     deploy/*) backend=$path; uncached=$path ;;
     frontend/*) frontend=$path ;;
+    # A backend test holds tools.yaml to the tool images' folders and bake targets.
+    software/* | docker-bake.hcl) backend=$path; uncached=$path ;;
     # The check machinery: the Makefile, the tool pins and the scripts make check runs.
     Makefile | versions.hcl | .githooks/* | .gitignore | scripts/check-* | scripts/docs/*) every=$path ;;
     # docs-check reads every shell script for the make targets it names.

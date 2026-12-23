@@ -18,6 +18,11 @@ on:
         required: false
         default: false
         type: boolean
+      software:
+        description: Also build the tool images of the software catalogue.
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -42,8 +47,10 @@ jobs:
       - id: list
         env:
           PLATFORMS: ${{ inputs.platforms }}
+          SOFTWARE_GROUP: ${{ inputs.software && 'software' || '' }}
         run: |
-          TARGETS=$(docker buildx bake --print -f docker-bake.hcl -f versions.hcl 2>/dev/null \
+          # shellcheck disable=SC2086 # empty leaves the group out
+          TARGETS=$(docker buildx bake --print -f docker-bake.hcl -f versions.hcl default ${SOFTWARE_GROUP} 2>/dev/null \
             | jq -c '[.target | keys[] | select(startswith("_") | not)]')
           echo "targets=${TARGETS}" >> "${GITHUB_OUTPUT}"
           echo "platforms=$(jq -cn --arg p "${PLATFORMS}" '$p | split(",")')" >> "${GITHUB_OUTPUT}"
