@@ -61,10 +61,11 @@ export function FirstEvent({ integration }: { integration: Integration }) {
               : 'Whether events arrive could not be read.'}
           </Text>
         ) : (
-          <>
+          // One item, so the row never wraps between the dot and its sentence.
+          <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
             <StatusDot status={DOTS[state]} size="sm" aria-hidden />
             <Words source={source} />
-          </>
+          </Stack>
         )}
         {!received && !(load.status === 'error' && load.code === 403) && (
           <Button variant="ghost" size="sm" onClick={check}>

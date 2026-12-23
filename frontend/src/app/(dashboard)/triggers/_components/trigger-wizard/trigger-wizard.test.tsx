@@ -973,7 +973,7 @@ describe('let keelgate choose', () => {
 
   it('offers one agent only when routing is not offered', () => {
     render(<StepTarget {...props(CONTEXT, 'choose')} />);
-    expect(screen.queryByText('Let keelgate choose')).toBeNull();
+    expect(screen.queryByText('Let Keelgate choose')).toBeNull();
     expect(screen.getByText('Agent to run')).toBeTruthy();
   });
 

@@ -18,6 +18,7 @@
  */
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { Button, EmptyState, Icon, Input, Stack, Text } from '@keelgate/hades';
+import { nounFor } from '@keelgate/utils/format';
 import { RecordCardList } from './record-card';
 
 export interface RecordListProps<T> {
@@ -100,7 +101,7 @@ export function RecordList<T>({
           {counted && (
             <Text size="caption" color="subtle" tabular>
               {rows.length === data.length ? rows.length : `${rows.length} of ${data.length}`}{' '}
-              {noun}
+              {nounFor(data.length, noun)}
             </Text>
           )}
         </Stack>

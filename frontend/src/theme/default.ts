@@ -11,7 +11,7 @@ export interface IdentityTheme {
 }
 
 export const defaultTheme: IdentityTheme = {
-  productName: 'keelgate',
+  productName: 'Keelgate',
   logo: {
     dark: '/brand/keelgate-logo-dark.svg',
     light: '/brand/keelgate-logo-light.svg',

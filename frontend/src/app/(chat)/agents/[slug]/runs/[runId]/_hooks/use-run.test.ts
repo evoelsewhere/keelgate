@@ -563,7 +563,7 @@ describe('useRun — activity, delivery and stops', () => {
     });
   });
 
-  it('marks a turn the loop guard stopped as stopped by keelgate', async () => {
+  it('marks a turn the loop guard stopped as stopped by Keelgate', async () => {
     const { result, emit } = await start();
     emit('text_delta', { delta: 'Trying again' });
     emit('message_complete', { text: 'Trying again', interrupted: true });
@@ -606,7 +606,7 @@ describe('useRun — activity, delivery and stops', () => {
       {
         kind: 'notice',
         message:
-          'keelgate asked the agent to change approach: Monitor re-armed 6 times with no new output.',
+          'Keelgate asked the agent to change approach: Monitor re-armed 6 times with no new output.',
       },
       expect.objectContaining({ kind: 'notice', tone: 'error' }),
     ]);

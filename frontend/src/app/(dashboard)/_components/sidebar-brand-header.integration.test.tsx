@@ -10,7 +10,7 @@ import { SidebarStateProvider } from './sidebar-state';
 describe('SidebarBrandHeader', () => {
   it('renders the keelgate logo', () => {
     renderWithProviders(<SidebarBrandHeader />);
-    expect(screen.getByRole('img', { name: 'keelgate' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Keelgate' })).toBeInTheDocument();
   });
 
   it('leaves the version badge to the page header', () => {
@@ -44,6 +44,6 @@ describe('SidebarBrandHeader in the icon rail', () => {
         </SidebarStateProvider>
       </PreferencesProvider>,
     );
-    expect(screen.getByRole('img', { name: 'keelgate' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Keelgate' })).toBeInTheDocument();
   });
 });

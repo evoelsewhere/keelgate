@@ -1,10 +1,10 @@
 /** Integration tests for useIntegrationPeople: each view is one BFF request, served here by MSW. */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
 import { server } from '@keelgate/test-utils';
 import { MEMBERS_PAGE_SIZE, PEOPLE_PAGE_SIZES } from '../_types';
-import { useIntegrationPeople } from './use-integration-people';
+import { UNKNOWN_RETRIES, UNKNOWN_RETRY_MS, useIntegrationPeople } from './use-integration-people';
 
 const TOTAL = MEMBERS_PAGE_SIZE + 10;
 
@@ -121,6 +121,56 @@ describe('useIntegrationPeople', () => {
 
     expect(pages).toContain(2);
     expect(result.current.members).toHaveLength(MEMBERS_PAGE_SIZE);
+  });
+
+  /** Answers 404 to the first `misses` reads, then one empty page. */
+  function serveUnknown(misses: number) {
+    const asked = { count: 0 };
+    server.use(
+      http.get('/api/integrations/:name/members', () => {
+        asked.count += 1;
+        if (asked.count <= misses) return new HttpResponse(null, { status: 404 });
+        return HttpResponse.json({
+          data: { members: [], total: 0, linked: 0, page: 1, limit: MEMBERS_PAGE_SIZE },
+        });
+      }),
+    );
+    return asked;
+  }
+
+  const passRetries = async () => {
+    for (let i = 0; i <= UNKNOWN_RETRIES; i += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(UNKNOWN_RETRY_MS));
+    }
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('asks again while identity does not know a new integration', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const asked = serveUnknown(2);
+    const { result } = renderHook(() => useIntegrationPeople('slack-new'));
+    await passRetries();
+    await vi.waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.error).toBeNull();
+    expect(asked.count).toBe(3);
+  });
+
+  it('ends in the error for an integration that is not there', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const asked = serveUnknown(Infinity);
+    const { result } = renderHook(() => useIntegrationPeople('gone'));
+    for (let i = 0; i <= UNKNOWN_RETRIES; i += 1) {
+      await vi.waitFor(() => expect(asked.count).toBe(i + 1));
+      await act(() => vi.advanceTimersByTimeAsync(UNKNOWN_RETRY_MS));
+    }
+    await vi.waitFor(() => expect(result.current.error?.status).toBe(404));
+
+    await passRetries();
+    expect(asked.count).toBe(UNKNOWN_RETRIES + 1);
   });
 
   it('offers only page sizes that divide one read', () => {

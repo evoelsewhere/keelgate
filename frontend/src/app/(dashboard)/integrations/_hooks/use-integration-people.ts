@@ -7,6 +7,12 @@ import { MEMBERS_PAGE_SIZE } from '../_types';
 import type { LoadError, MembersQuery } from '../_types';
 
 const SEARCH_DEBOUNCE_MS = 250;
+/**
+ * Identity learns of a new integration a moment after it is saved, and answers 404 until then. A
+ * first page that gets one is asked again, this often and this many times, before it is an error.
+ */
+export const UNKNOWN_RETRY_MS = 1500;
+export const UNKNOWN_RETRIES = 6;
 
 type LinkFilter = MembersQuery['state'];
 
@@ -60,25 +66,35 @@ export function useIntegrationPeople(name: string): IntegrationPeopleState {
   useEffect(() => {
     view.current += 1;
     const controller = new AbortController();
-    void fetchIntegrationMembers(
-      name,
-      { search: query, state: filter, page: 1 },
-      controller.signal,
-    ).then((result) => {
-      if (controller.signal.aborted) return;
-      setLoadingMore(false);
-      setLoaded({
-        key,
-        members: result.data?.members ?? [],
-        total: result.data?.total ?? 0,
-        page: 1,
-        error: result.error,
+    let timer: number | undefined;
+    const read = (retries: number) =>
+      void fetchIntegrationMembers(
+        name,
+        { search: query, state: filter, page: 1 },
+        controller.signal,
+      ).then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.error?.status === 404 && retries > 0) {
+          timer = window.setTimeout(() => read(retries - 1), UNKNOWN_RETRY_MS);
+          return;
+        }
+        setLoadingMore(false);
+        setLoaded({
+          key,
+          members: result.data?.members ?? [],
+          total: result.data?.total ?? 0,
+          page: 1,
+          error: result.error,
+        });
+        if (result.data && query === '' && filter === '') {
+          setCounts({ linked: result.data.linked, everyone: result.data.total });
+        }
       });
-      if (result.data && query === '' && filter === '') {
-        setCounts({ linked: result.data.linked, everyone: result.data.total });
-      }
-    });
-    return () => controller.abort();
+    read(UNKNOWN_RETRIES);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
   }, [name, query, filter, key]);
 
   const ready = loaded !== null && loaded.key === key ? loaded : null;

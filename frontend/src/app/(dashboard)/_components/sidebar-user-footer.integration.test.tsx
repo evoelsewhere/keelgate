@@ -147,11 +147,11 @@ describe('SidebarUserFooter', () => {
       await user.click(screen.getByRole('button', { name: /Dev User/ }));
       await user.click(screen.getByRole('button', { name: /^Log out$/ }));
 
-      expect(screen.getByText('Log out of keelgate?')).toBeInTheDocument();
+      expect(screen.getByText('Log out of Keelgate?')).toBeInTheDocument();
       const dialog = screen.getByRole('dialog');
       await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
-      expect(screen.queryByText('Log out of keelgate?')).not.toBeInTheDocument();
+      expect(screen.queryByText('Log out of Keelgate?')).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: /View profile/ })).toBeInTheDocument();
     });
   });

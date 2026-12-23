@@ -170,8 +170,7 @@ function CredentialMenu({
   if (!isFormProvider(integration.provider)) return null;
   const { token, secret } = PROVIDER_GUIDES[integration.provider];
   return (
-    // Not modal: an item opens a dialog, and two modal layers can leave the page unclickable.
-    <DropdownMenu modal={false}>
+    <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm">
           Replace credential

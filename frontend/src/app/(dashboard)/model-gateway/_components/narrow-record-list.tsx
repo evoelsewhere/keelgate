@@ -10,6 +10,7 @@
 import { useMemo, useState } from 'react';
 import { Button, EmptyState, Input, Stack, Text } from '@keelgate/hades';
 import { RecordCardList } from '@keelgate/components';
+import { nounFor } from '@keelgate/utils/format';
 
 const PAGE_SIZE = 20;
 
@@ -70,7 +71,7 @@ export function NarrowRecordList<T>({
       {quickFilters ? <Stack overflow="auto">{quickFilters}</Stack> : null}
       <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
         <Text size="caption" color="subtle">
-          {matches.length} {matches.length === 1 ? noun.replace(/s$/, '') : noun}
+          {matches.length} {nounFor(matches.length, noun)}
         </Text>
         {toolbarActions}
       </Stack>

@@ -68,7 +68,7 @@ describe('MobileSidebarDrawer', () => {
     // Nav groups from the reused DashboardSidebar
     expect(screen.getByText('Control Plane')).toBeInTheDocument();
     // Reused SidebarBrandHeader (the version lives in the page header, not here)
-    expect(screen.getByRole('img', { name: 'keelgate' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Keelgate' })).toBeInTheDocument();
     // Reused SidebarUserFooter
     expect(screen.getByText('Dev User')).toBeInTheDocument();
     // Accessible dialog title

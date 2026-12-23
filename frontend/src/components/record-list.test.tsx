@@ -36,6 +36,11 @@ describe('RecordList', () => {
     expect(screen.getByText('3 agents')).toBeInTheDocument();
   });
 
+  it('counts one row in the singular', () => {
+    list({ data: ROWS.slice(0, 1) });
+    expect(screen.getByText('1 agent')).toBeInTheDocument();
+  });
+
   it('leaves the count out where another control has it', () => {
     list({ showCount: false });
     expect(screen.getByText('Triage bot')).toBeInTheDocument();
