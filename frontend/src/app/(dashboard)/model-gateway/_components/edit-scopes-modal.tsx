@@ -68,7 +68,12 @@ export function EditScopesModal({
       try {
         const result = await update(pat.id, selectedScopes);
         if (!result.ok) {
-          setError(result.message);
+          // A 503 can leave the key with its grant replaced by nothing.
+          setError(
+            result.status === 503
+              ? 'The permissions were not saved. The key may have no permissions until you try again.'
+              : result.message,
+          );
           return;
         }
         onUpdated();

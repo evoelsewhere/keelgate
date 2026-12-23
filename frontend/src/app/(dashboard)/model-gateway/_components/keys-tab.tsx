@@ -60,7 +60,12 @@ export function KeysTab({
         setRevokeCandidate(null);
         router.refresh();
       } else {
-        setRevokeError(result.message);
+        // A 503 can come before or after the service has ended the key's access.
+        setRevokeError(
+          result.status === 503
+            ? 'The key was not fully revoked and may still work. Try again.'
+            : result.message,
+        );
       }
     },
     [router],
