@@ -44,4 +44,4 @@ agents:
 # The public addresses that go into the GitHub App of an integration connected in the console.
 console:
   url: https://${KEELGATE_HOST}
-  apiURL: https://api.${KEELGATE_HOST}
+  apiURL: https://${KEELGATE_API_HOST}

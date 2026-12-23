@@ -47,6 +47,8 @@ REDIS_PASSWORD ?= keelgate
 # The local development domain: the dashboard at <domain>, the API at api.<domain>, Dex at dex.<domain>:5556.
 # Distinct domains let one browser reach several local stacks. override applies the default to an empty command-line value too.
 override KEELGATE_LOCAL_DOMAIN := $(or $(KEELGATE_LOCAL_DOMAIN),local.keelgate.evoelsewhere.asia)
+# The API's host: KEELGATE_API_HOST, as compose.yaml reads it, or api.<domain>.
+LOCAL_API_HOST := $(or $(KEELGATE_API_HOST),api.$(KEELGATE_LOCAL_DOMAIN))
 
 # Database connection string
 DB_URL=postgres://$(DB_USER):$(DB_PASSWORD)@$(DB_HOST):$(DB_PORT)/$(DB_NAME)?sslmode=disable
@@ -430,7 +432,7 @@ up: env ## Bring up the stack on this machine: build missing images, start Compo
 	@echo ""
 	@echo "$(COLOR_GREEN)✓ keelgate is up$(COLOR_RESET)"
 	@echo "  Dashboard:   https://$(KEELGATE_LOCAL_DOMAIN)"
-	@echo "  Backend API: https://api.$(KEELGATE_LOCAL_DOMAIN)"
+	@echo "  Backend API: https://$(LOCAL_API_HOST)"
 	@echo ""
 	@echo "$(COLOR_BLUE)Next: 'make auth' for a token, 'make redeploy SERVICE=<name>' to iterate$(COLOR_RESET)"
 
@@ -484,13 +486,13 @@ redeploy-list: ## List every service `make redeploy` knows
 .PHONY: auth
 auth: ## Authenticate with the Device Authorization Grant (token in /tmp/keelgate_credentials.json)
 	@chmod +x scripts/auth-device.sh
-	@./scripts/auth-device.sh --api-base "https://api.$(KEELGATE_LOCAL_DOMAIN)/api/v1" \
+	@./scripts/auth-device.sh --api-base "https://$(LOCAL_API_HOST)/api/v1" \
 		--tenant-id "$${KEELGATE_TENANT_ID:-$(or $(tenant),example)}"
 
 .PHONY: auth-refresh
 auth-refresh: ## Refresh the access token in /tmp/keelgate_credentials.json
 	@chmod +x scripts/auth-refresh.sh
-	@./scripts/auth-refresh.sh --api-base "https://api.$(KEELGATE_LOCAL_DOMAIN)/api/v1" \
+	@./scripts/auth-refresh.sh --api-base "https://$(LOCAL_API_HOST)/api/v1" \
 		--tenant-id "$${KEELGATE_TENANT_ID:-$(or $(tenant),example)}"
 
 .PHONY: grafana

@@ -42,6 +42,13 @@ CERT_FILE="${SECRETS_DIR}/tls.crt"
 KEY_FILE="${SECRETS_DIR}/tls.key"
 # The Makefile sets KEELGATE_LOCAL_DOMAIN. The fallback serves a direct run.
 DOMAIN="${KEELGATE_LOCAL_DOMAIN:-local.keelgate.evoelsewhere.asia}"
+# A KEELGATE_API_HOST that is neither the domain nor directly under it needs its own name on the certificate.
+API_NAME="${KEELGATE_API_HOST:-}"
+API_NAME="${API_NAME%:*}"
+EXTRA_NAME=""
+if [[ -n "${API_NAME}" && "${API_NAME}" != "${DOMAIN}" && "${API_NAME#*.}" != "${DOMAIN}" ]]; then
+  EXTRA_NAME="${API_NAME}"
+fi
 
 OS="$(uname -s)"
 
@@ -60,7 +67,8 @@ esac
 # that expires within 30 days is replaced rather than reused.
 if [[ -f "${CERT_FILE}" && -f "${KEY_FILE}" && -f "${SECRETS_DIR}/mkcert-ca.pem" && "${FORCE:-}" != "1" ]] \
   && openssl x509 -in "${CERT_FILE}" -noout -text 2>/dev/null | grep -qF "DNS:*.${DOMAIN}" \
-  && openssl x509 -in "${CERT_FILE}" -noout -checkend 2592000 >/dev/null 2>&1; then
+  && openssl x509 -in "${CERT_FILE}" -noout -checkend 2592000 >/dev/null 2>&1 \
+  && { [[ -z "${EXTRA_NAME}" ]] || openssl x509 -in "${CERT_FILE}" -noout -text | grep -qF "DNS:${EXTRA_NAME}"; }; then
   ok "TLS certificate for *.${DOMAIN} already exists (secrets/tls.crt). Skipping."
   ok "To regenerate, run: FORCE=1 make setup-tls (then restart a running Dex: docker compose restart dex)"
   exit 0
@@ -93,7 +101,7 @@ if [[ "${OS}" == "Darwin" ]] || command -v mkcert &>/dev/null; then
   fi
 
   info "Generating TLS certificate for ${DOMAIN} + *.${DOMAIN}..."
-  mkcert -cert-file "${CERT_FILE}" -key-file "${KEY_FILE}" "${DOMAIN}" "*.${DOMAIN}"
+  mkcert -cert-file "${CERT_FILE}" -key-file "${KEY_FILE}" "${DOMAIN}" "*.${DOMAIN}" ${EXTRA_NAME:+"${EXTRA_NAME}"}
   chmod 600 "${KEY_FILE}"
   ok "Certificate written:"
   echo "    cert: ${CERT_FILE}"
@@ -141,13 +149,13 @@ openssl req -x509 -newkey rsa:2048 -nodes \
   -subj "/CN=keelgate local CA" \
   -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" \
-  -addext "nameConstraints=critical,permitted;DNS:${DOMAIN},permitted;DNS:.${DOMAIN}" \
+  -addext "nameConstraints=critical,permitted;DNS:${DOMAIN},permitted;DNS:.${DOMAIN}${EXTRA_NAME:+,permitted;DNS:${EXTRA_NAME}}" \
   2>/dev/null
 openssl req -newkey rsa:2048 -nodes -keyout "${work}/tls.key" -out "${work}/leaf.csr" \
   -subj "/CN=${DOMAIN}" 2>/dev/null
 chmod 600 "${work}/tls.key"
 cat > "${work}/leaf.ext" <<EXT
-subjectAltName=DNS:${DOMAIN},DNS:*.${DOMAIN}
+subjectAltName=DNS:${DOMAIN},DNS:*.${DOMAIN}${EXTRA_NAME:+,DNS:${EXTRA_NAME}}
 basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
