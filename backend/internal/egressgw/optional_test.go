@@ -49,7 +49,7 @@ func (c coveringScopes) Scopes(context.Context, policy.ScopesInput) ([]string, e
 // meeting a read on a GitHub connection, all through policy with delegation.
 func TestEvaluatePolicy_HeldActions(t *testing.T) {
 	github := githubConn(t, "github", "example-org")
-	cluster := &credentials.Connection{Name: "github", Adapter: credentials.AdapterKubernetesBearer}
+	cluster := &credentials.Connection{Name: "github", Adapter: credentials.AdapterAPIKey}
 	gh, err := githubapp.New(nil, nil, logging.NewLoggerWithOutput(io.Discard)).Open(*github)
 	if err != nil {
 		t.Fatal(err)

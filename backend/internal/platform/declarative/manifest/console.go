@@ -104,7 +104,7 @@ func consoleResource(tenant declarative.RegistryEntry, res declarative.ConsoleRe
 	}
 	r.Tenant, r.ID = tenant.ID, res.ID
 	// The other adapters mint from what only an Integration sets up.
-	if c, ok := r.Typed.(*v1.Connection); ok && c.Spec.Adapter != platformconns.AdapterAPIKey && c.Spec.Adapter != platformconns.AdapterKubernetesBearer {
+	if c, ok := r.Typed.(*v1.Connection); ok && c.Spec.Adapter != platformconns.AdapterAPIKey {
 		return nil, fmt.Errorf("a %s connection cannot be created in the console", c.Spec.Adapter)
 	}
 

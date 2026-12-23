@@ -1,4 +1,4 @@
-package k8sfile_test
+package secretfile_test
 
 import (
 	"bytes"
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/credentials/resolvers/k8sfile"
+	"github.com/evoelsewhere/keelgate/backend/internal/credentials/resolvers/secretfile"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/apply"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
@@ -37,7 +37,7 @@ func TestResolve_Sealed(t *testing.T) {
 	write("declared.key", "as-it-is\n")
 
 	logger := logging.NewLoggerWithOutput(io.Discard)
-	withKey, err := k8sfile.New(t.Context(), root, logger, k8sfile.WithBox(box))
+	withKey, err := secretfile.New(t.Context(), root, logger, secretfile.WithBox(box))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestResolve_Sealed(t *testing.T) {
 		t.Errorf("a sealed value copied to another file opened: %q", got)
 	}
 
-	without, err := k8sfile.New(t.Context(), root, logger, k8sfile.WithBox(nil))
+	without, err := secretfile.New(t.Context(), root, logger, secretfile.WithBox(nil))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -45,7 +45,7 @@ A fixed column with a `minWidth` becomes `minmax(minWidth, gridWidth)`: it takes
 | Collection           | Scopes, used by, tags  | Flexible (`fr`), clamped to two rows (Rule 8).                                              |
 | Actions              | Edit, delete           | Fixed and small.                                                                            |
 
-"Plus 50%" is a judgement call about headroom. Use the real longest value you know of. Connections sizes Name for `constellation-kubernetes` plus 50%.
+"Plus 50%" is a judgement call about headroom. Use the real longest value you know of. Connections sizes Name for `constellation-production` plus 50%.
 
 ## Rule 3: Measure, do not guess
 
@@ -151,8 +151,8 @@ Do this at two widths, with numbers, not by eye alone.
 
 | Column            | Class         | Sizing                                                                            |
 | ----------------- | ------------- | --------------------------------------------------------------------------------- |
-| Name              | Identifier    | `19rem` (`constellation-kubernetes` plus 50%), minimum `8rem`                     |
-| Adapter           | Enum or badge | `8.5rem` (the `Kubernetes` badge plus headroom), minimum `6rem`, truncating badge |
+| Name              | Identifier    | `19rem` (`constellation-production` plus 50%), minimum `8rem`                     |
+| Adapter           | Enum or badge | `8.5rem` (the `GitHub App` badge plus headroom), minimum `6rem`, truncating badge |
 | Grantable actions | Collection    | `minmax(0, 2fr)`, minimum `16rem`, two rows, searchable filter                    |
 | Used by           | Collection    | `minmax(0, 2fr)`, minimum `14rem`, two rows, searchable filter                    |
 

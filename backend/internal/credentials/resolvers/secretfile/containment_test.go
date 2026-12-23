@@ -1,4 +1,4 @@
-package k8sfile_test
+package secretfile_test
 
 import (
 	"errors"
@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/credentials/resolvers/k8sfile"
+	"github.com/evoelsewhere/keelgate/backend/internal/credentials/resolvers/secretfile"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -25,7 +25,7 @@ func TestResolve_SymlinkOutOfRootRefused(t *testing.T) {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
-	r, err := k8sfile.New(t.Context(), root, logging.NewLoggerWithOutput(io.Discard))
+	r, err := secretfile.New(t.Context(), root, logging.NewLoggerWithOutput(io.Discard))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -36,12 +36,12 @@ func TestResolve_SymlinkOutOfRootRefused(t *testing.T) {
 
 // TestResolve_NonLocalRefsRefused locks the lexical rejections.
 func TestResolve_NonLocalRefsRefused(t *testing.T) {
-	r, err := k8sfile.New(t.Context(), t.TempDir(), logging.NewLoggerWithOutput(io.Discard))
+	r, err := secretfile.New(t.Context(), t.TempDir(), logging.NewLoggerWithOutput(io.Discard))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	for _, ref := range []string{"/etc/passwd", "../outside", "a/../../outside", ""} {
-		if _, err := r.Resolve(t.Context(), ref); !errors.Is(err, k8sfile.ErrInvalidRef) {
+		if _, err := r.Resolve(t.Context(), ref); !errors.Is(err, secretfile.ErrInvalidRef) {
 			t.Errorf("Resolve(%q) error = %v, want ErrInvalidRef", ref, err)
 		}
 	}

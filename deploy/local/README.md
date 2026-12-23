@@ -8,7 +8,6 @@ Resources for the local example tenant. `make up` applies two of these folders w
 |---|---|---|
 | `tenants/` | The `KeelgateTenant` files | Yes |
 | `declarative/` | [Examples of the common resource kinds](declarative/README.md) | Yes |
-| `connections/` | A `Connection` to a Kubernetes cluster you own | No, it needs a real token |
 | `integrations/` | A GitHub `Integration` | No, it needs a real GitHub App |
 | `marketplace/` | A `SkillMarketplace` | No, it needs a real GitHub App |
 

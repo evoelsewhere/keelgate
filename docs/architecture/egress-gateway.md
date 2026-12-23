@@ -20,11 +20,11 @@ An outbound call to an external system is authorized twice. The proxy first chec
 
 ## Credential brokering
 
-Once authorized, the proxy mints a scoped, short-lived credential or a static secret for the destination and injects it on the outbound leg: a GitHub App installation token, a Kubernetes bearer token or an API key. It strips the platform token first. The agent never sees the injected credential, and the upstream system stays the authority on what it permits. A host with no matching connection falls through to passthrough and gets no credential. Reachability was already gated at `egress:<host>:connect`.
+Once authorized, the proxy mints a scoped, short-lived credential or a static secret for the destination and injects it on the outbound leg: a GitHub App installation token or an API key. It strips the platform token first. The agent never sees the injected credential, and the upstream system stays the authority on what it permits. A host with no matching connection falls through to passthrough and gets no credential. Reachability was already gated at `egress:<host>:connect`.
 
 ## Connections
 
-An external system is a tenant `Connection`: an adapter, a host and a secret. `keelgate apply` registers it and the proxy reads the registry. Adapters are the credential mechanisms: `github_app`, `kubernetes`, `apikey` and `slack_bot`. A `github_app` connection exists only as the child of a GitHub `Integration`, and a `slack_bot` connection only as the child of a Slack `Integration`. A connection with no `Integration` owner stays out of the registry. The `apikey` adapter injects a static secret for exactly the connection's declared host, in one to eight configurable headers.
+An external system is a tenant `Connection`: an adapter, a host and a secret. `keelgate apply` registers it and the proxy reads the registry. Adapters are the credential mechanisms: `github_app`, `apikey` and `slack_bot`. A `github_app` connection exists only as the child of a GitHub `Integration`, and a `slack_bot` connection only as the child of a Slack `Integration`. A connection with no `Integration` owner stays out of the registry. The `apikey` adapter injects a static secret for exactly the connection's declared host, in one to eight configurable headers.
 
 ## Minted tokens for keelgate components
 

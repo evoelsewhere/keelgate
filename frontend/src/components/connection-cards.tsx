@@ -29,7 +29,7 @@ import { useIntegrationSummaries } from './integration-mark';
 import { OptionRow, rowPress } from './option-row';
 
 /** Pluralizes a qualifier dimension name — deliberately dumb ("y" → "ies", else
- * append "s"), which covers the dimensions in play: repository, namespace. */
+ * append "s"), which covers the dimension in play: repository. */
 const plural = (name: string) => (name.endsWith('y') ? `${name.slice(0, -1)}ies` : `${name}s`);
 
 const countLabel = (n: number, name: string) => `${n} ${n === 1 ? name : plural(name)}`;

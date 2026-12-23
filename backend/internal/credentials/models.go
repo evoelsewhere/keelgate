@@ -24,10 +24,9 @@ import (
 type AdapterType string
 
 const (
-	AdapterGitHubApp        AdapterType = "github_app"
-	AdapterKubernetesBearer AdapterType = "kubernetes"
-	AdapterAPIKey           AdapterType = "apikey"
-	AdapterSlackBot         AdapterType = "slack_bot"
+	AdapterGitHubApp AdapterType = "github_app"
+	AdapterAPIKey    AdapterType = "apikey"
+	AdapterSlackBot  AdapterType = "slack_bot"
 
 	// AdapterPassthrough injects no credential. It is not registrable: the
 	// broker holds the passthrough adapter directly and uses it for hosts with

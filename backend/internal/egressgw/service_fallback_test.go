@@ -169,8 +169,8 @@ func TestProxy_AnonymousReadRefusedReturnsDenial(t *testing.T) {
 func TestAnonymousReadOrDeny_OnlyGitHub(t *testing.T) {
 	eval := &postureEvaluator{ownEgress: true}
 	b := NewBroker(eval, nil, nil, nil, logging.NewLoggerWithOutput(io.Discard))
-	conn := &credentials.Connection{Name: "cluster", Adapter: credentials.AdapterKubernetesBearer}
-	req, _ := http.NewRequest(http.MethodGet, "https://k8s.example.com/api", nil)
+	conn := &credentials.Connection{Name: "internal", Adapter: credentials.AdapterAPIKey}
+	req, _ := http.NewRequest(http.MethodGet, "https://api.example.com/api", nil)
 	denial := deny(DenialUnclassified, FromHTTP(req), conn, credentials.Classification{}, nil)
 	_, span := tracer.Start(context.Background(), "test")
 	defer span.End()

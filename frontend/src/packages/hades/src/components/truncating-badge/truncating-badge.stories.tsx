@@ -25,7 +25,7 @@ export const Overview: Story = {
     <Stack maxWidth="prose" gap="relaxed">
       <Example title="Room to spare">
         <Stack direction="horizontal" minWidth="none">
-          <TruncatingBadge label="Kubernetes" variant="secondary" textColor="muted" />
+          <TruncatingBadge label="GitHub App" variant="secondary" textColor="muted" />
         </Stack>
       </Example>
       <Example title="Squeezed into a narrow row">
@@ -43,29 +43,29 @@ export const Options: Story = {
       <OptionTable title="variant">
         <Option name="secondary" use="A filled badge on a quiet background.">
           <Stack direction="horizontal" minWidth="none">
-            <TruncatingBadge label="Kubernetes" variant="secondary" textColor="muted" />
+            <TruncatingBadge label="GitHub App" variant="secondary" textColor="muted" />
           </Stack>
         </Option>
         <Option name="outline" use="A badge with a border and no fill.">
           <Stack direction="horizontal" minWidth="none">
-            <TruncatingBadge label="Kubernetes" variant="outline" textColor="foreground" />
+            <TruncatingBadge label="GitHub App" variant="outline" textColor="foreground" />
           </Stack>
         </Option>
         <Option name="elevated" use="A badge raised one step above its surface.">
           <Stack direction="horizontal" minWidth="none">
-            <TruncatingBadge label="Kubernetes" variant="elevated" textColor="foreground" />
+            <TruncatingBadge label="GitHub App" variant="elevated" textColor="foreground" />
           </Stack>
         </Option>
       </OptionTable>
       <OptionTable title="textColor">
         <Option name="muted" use="Secondary text.">
           <Stack direction="horizontal" minWidth="none">
-            <TruncatingBadge label="Kubernetes" variant="secondary" textColor="muted" />
+            <TruncatingBadge label="GitHub App" variant="secondary" textColor="muted" />
           </Stack>
         </Option>
         <Option name="foreground" use="Main text.">
           <Stack direction="horizontal" minWidth="none">
-            <TruncatingBadge label="Kubernetes" variant="secondary" textColor="foreground" />
+            <TruncatingBadge label="GitHub App" variant="secondary" textColor="foreground" />
           </Stack>
         </Option>
       </OptionTable>

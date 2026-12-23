@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/kubeconfig"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	dv1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
@@ -1027,7 +1026,6 @@ type mockRuntime struct {
 	lookupFound           bool
 	lookupErr             error
 	provisionSandboxCalls int
-	provisionKubeClusters []kubeconfig.Cluster
 	provisionSpec         SandboxSpec
 	provisionReused       bool
 	// sandboxEnv and sandboxLive describe the run's sandbox container for SandboxEnvironment.
@@ -1159,7 +1157,6 @@ func (m *mockRuntime) LiveInstance(_ context.Context, _ AgentType, _ time.Durati
 }
 
 func (m *mockRuntime) ProvisionSandbox(_ context.Context, run Run, _ string, spec SandboxSpec) (Sandbox, error) {
-	m.provisionKubeClusters = spec.KubeClusters
 	m.provisionSpec = spec
 	m.provisionSandboxCalls++
 	if m.provisionSandboxErr != nil {

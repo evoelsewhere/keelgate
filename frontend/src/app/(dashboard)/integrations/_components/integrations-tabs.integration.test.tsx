@@ -109,32 +109,32 @@ describe('IntegrationsTabs', () => {
     nav.search = 'tab=connections';
     await renderPage();
     const panel = within(screen.getByRole('tabpanel'));
-    expect(await panel.findByText('prod-cluster')).toBeVisible();
+    expect(await panel.findByText('billing-api')).toBeVisible();
     if (desktop) expect(panel.getByRole('table')).toBeVisible();
     else expect(panel.queryByRole('table')).toBeNull();
-    expect(panel.getByLabelText('View details for prod-cluster')).toBeVisible();
+    expect(panel.getByLabelText('View details for billing-api')).toBeVisible();
     matchMedia.mockRestore();
   });
 
   it('opens a connection named in ?connection= on the Connections tab', async () => {
-    nav.search = 'tab=connections&connection=prod-cluster';
+    nav.search = 'tab=connections&connection=billing-api';
     await renderPage();
-    expect(await screen.findByRole('dialog', { name: 'prod-cluster' })).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: 'billing-api' })).toBeVisible();
   });
 
   it('opens no connection named in ?connection= on another tab', async () => {
-    nav.search = 'tab=mcp-servers&connection=prod-cluster';
+    nav.search = 'tab=mcp-servers&connection=billing-api';
     await renderPage();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('opens the linked connection when the Connections tab is chosen later', async () => {
-    window.history.pushState(null, '', '/integrations?tab=mcp-servers&connection=prod-cluster');
-    nav.search = 'tab=mcp-servers&connection=prod-cluster';
+    window.history.pushState(null, '', '/integrations?tab=mcp-servers&connection=billing-api');
+    nav.search = 'tab=mcp-servers&connection=billing-api';
     await renderPage();
 
     await userEvent.click(tab('Connections'));
-    expect(await screen.findByRole('dialog', { name: 'prod-cluster' })).toBeVisible();
+    expect(await screen.findByRole('dialog', { name: 'billing-api' })).toBeVisible();
   });
 
   it('marks the connection an Integration owns with a link to it', async () => {

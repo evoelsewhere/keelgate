@@ -173,7 +173,7 @@ type Connector struct {
 	Connection string   `json:"connection"` // registered connection name, e.g. "github"
 	Actions    []string `json:"actions"`    // adapter actions, e.g. ["contents:read","issues:write"]
 	// Resources optionally narrows the attachment to specific upstream
-	// resources (repositories, namespaces — the adapter's qualifier
+	// resources (repositories, the adapter's qualifier
 	// dimension). Empty means all resources: the compiled scopes stay
 	// unqualified, which the covers hierarchy makes the parent of every
 	// qualified form. See docs/adr/2026-07-22-connection-scope-qualifiers.md.

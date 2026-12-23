@@ -1,6 +1,6 @@
 /**
  * Integration tests for GET /api/agents/runs/[runId]: the trace link built from
- * the chart's trace URL template and the run's trace_id.
+ * the deployment's trace URL template and the run's trace_id.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { http, HttpResponse } from 'msw';

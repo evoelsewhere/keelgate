@@ -26,7 +26,6 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/kubeconfig"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 )
 
@@ -1503,14 +1502,10 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 		return Sandbox{}, failSpan(span, errLoadRun, fmt.Errorf("%w: run %s", ErrNotFound, run.State))
 	}
 
-	// No kubeconfig beats no sandbox, so an unresolved registry still provisions.
-	kubeClusters, _ := s.sandboxKubeClusters(ctx, *at)
-
 	spec, switching, err := s.chooseSandbox(ctx, span, *run, *at, environment, replace)
 	if err != nil {
 		return Sandbox{}, err
 	}
-	spec.KubeClusters = kubeClusters
 	spec.PlaceholderEnvs = s.sandboxPlaceholderEnvs(ctx, *at)
 
 	if switching {
@@ -1876,30 +1871,4 @@ func (s *RunService) sandboxPlaceholderEnvs(ctx context.Context, at AgentType) [
 		return nil
 	}
 	return envs
-}
-
-// sandboxKubeClusters resolves the Kubernetes connections whose kubeconfig the
-// sandbox materializes, and reports whether that answer is complete.
-//
-// ready is false when the connection registry has not loaded, which
-// KubeClusters reports as unresolved > 0 and is a different answer from "this
-// agent has no Kubernetes connection". The sandbox container is reused for the whole
-// run rather than rebuilt, so an incomplete answer persists.
-func (s *RunService) sandboxKubeClusters(ctx context.Context, at AgentType) (clusters []kubeconfig.Cluster, ready bool) {
-	clusters, unresolved, err := s.resolver.KubeClusters(ctx, at.TenantID, at.Connectors)
-	if err != nil {
-		s.logger.Warn(ctx, "resolve kubeconfig clusters for sandbox",
-			logging.Field{Key: "agent_type", Value: at.Slug},
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-		return nil, false
-	}
-	if unresolved > 0 {
-		s.logger.Warn(ctx, "connection registry has not resolved every connector for this sandbox",
-			logging.Field{Key: "agent_type", Value: at.Slug},
-			logging.Field{Key: "unresolved_connectors", Value: unresolved},
-		)
-		return clusters, false
-	}
-	return clusters, true
 }

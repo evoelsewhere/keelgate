@@ -352,7 +352,7 @@ type Connection struct {
 // deliberately not restated here.
 type ConnectionSpec struct {
 	// Adapter selects the credential mechanism (e.g. "github_app",
-	// "kubernetes"). The gateway's adapter registry validates it at resolve
+	// "apikey"). The gateway's adapter registry validates it at resolve
 	// time, so an unknown adapter is not refused here.
 	Adapter string `json:"adapter"`
 

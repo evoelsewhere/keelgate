@@ -62,11 +62,11 @@ export const MOCK_CATALOG: ConnectionCatalogEntry[] = [
     qualifier: null,
   },
   {
-    name: 'prod-cluster',
-    adapter: 'kubernetes',
-    actions: ['pods:read', 'logs:read', 'deployments:read'],
+    name: 'billing-api',
+    adapter: 'apikey',
+    actions: ['read', 'write'],
     baseline: [],
-    qualifier: { name: 'namespace', description: 'Kubernetes namespaces' },
+    qualifier: null,
   },
 ];
 
@@ -110,13 +110,12 @@ export const MOCK_ENVIRONMENTS: EnvironmentRow[] = [
     name: 'Incident response',
     sandboxImage: 'acme-ops',
     size: { cpu: '1', memory: '2Gi', disk: '5Gi' },
-    description: 'Read-only cluster access plus paging and chat.',
+    description: 'Read-only billing data plus paging and chat.',
     egressHosts: ['api.pagerduty.com', 'status.keelgate.example'],
     connectors: [
       {
-        connection: 'prod-cluster',
-        actions: ['pods:read', 'logs:read'],
-        resources: ['keelgate-system'],
+        connection: 'billing-api',
+        actions: ['read'],
       },
       { connection: 'slack-engineering', actions: ['chat:post', 'chat:read'] },
     ],
@@ -176,7 +175,7 @@ export const MOCK_IMAGES: SandboxImage[] = [
   },
   {
     name: 'acme-ops',
-    description: 'kubectl and helm for incident work.',
+    description: 'Terraform and the AWS CLI for incident work.',
     image: 'registry.acme.example/sandbox/ops:3',
     valid: false,
     problem: 'image runs as uid 0, want uid 100',
@@ -224,7 +223,6 @@ const ADAPTER_HOSTS: Record<string, string[]> = {
   ],
   slack_bot: ['slack.com', 'api.slack.com'],
   apikey: ['api.linear.app'],
-  kubernetes: ['kubernetes.default.svc'],
 };
 
 /** Answers the live preview the environment wizard calls, resolving the draft the way the backend does. */

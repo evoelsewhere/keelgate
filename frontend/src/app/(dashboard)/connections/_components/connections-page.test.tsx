@@ -61,11 +61,11 @@ describe('ConnectionsPage', () => {
 
   it('opens with who uses it, then the actions by resource', () => {
     page();
-    const dialog = dialogOf('prod-cluster');
+    const dialog = dialogOf('billing-api');
     const text = dialog.textContent!;
     expect(text.indexOf('Used by')).toBeLessThan(text.indexOf('4 actions'));
     expect(dialog).toHaveTextContent('Incident Responder');
-    expect(dialog).toHaveTextContent('deploymentsread, write');
+    expect(dialog).toHaveTextContent('invoiceread, write');
     expect(screen.queryByRole('searchbox', { name: 'Search actions' })).toBeNull();
   });
 
@@ -90,7 +90,7 @@ describe('ConnectionsPage', () => {
       'No actions',
     );
     expect(screen.queryByText(/not used/)).toBeNull();
-    expect(dialogOf('prod-cluster')).toHaveTextContent('Not available');
+    expect(dialogOf('billing-api')).toHaveTextContent('Not available');
   });
 
   it('says the list did not load, and offers to try again', () => {

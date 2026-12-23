@@ -55,7 +55,7 @@ var rules = []rule{
 	{"SkillBundle", `{metadata: {name: b}, spec: {name: B, skills: [{marketplace: m, path: a}]}}`, `{metadata: {name: b}, spec: {name: B, skills: [{marketplace: m, path: a}, {marketplace: m, path: a}]}}`, "listed twice"},
 	{"PolicyRole", `{metadata: {name: r}, spec: {scopes: ["a:b"], budget: {limitUSD: 1}}}`, `{metadata: {name: r}, spec: {scopes: ["a:b"], budget: {limitUSD: 0}}}`, "spec.budget.limitUSD"},
 	{"TriggerSource", `{metadata: {name: s}, spec: {provider: generic, signingSecretRef: {name: sec, key: k}}}`, `{metadata: {name: s}, spec: {provider: generic, signingSecretRef: {name: sec}}}`, "signingSecretRef.key"},
-	{"Connection", `{metadata: {name: c}, spec: {adapter: kubernetes, baseHost: k8s.example.test, secretRef: s}}`, `{metadata: {name: c}, spec: {adapter: kubernetes, baseHost: "10.0.0.1:6443", secretRef: s}}`, "not a bare IP address"},
+	{"Connection", `{metadata: {name: c}, spec: {adapter: apikey, baseHost: api.example.test, secretRef: s}}`, `{metadata: {name: c}, spec: {adapter: apikey, baseHost: "10.0.0.1:6443", secretRef: s}}`, "not a bare IP address"},
 	{"Connection", `{metadata: {name: c}, spec: {adapter: apikey, baseHost: api.example.test, secretRef: s}}`, `{metadata: {name: c}, spec: {adapter: apikey, secretRef: s}}`, "require a non-empty baseHost"},
 	{"OAuthClient", `{metadata: {name: o}, spec: {clientId: c, redirectUris: ["https://a.test/cb"]}}`, `{metadata: {name: o}, spec: {clientId: c, redirectUris: []}}`, "at least one redirect URI"},
 	{"InferenceProvider", `{metadata: {name: p}, spec: {type: azure, azure: {endpoint: "https://a.test", apiVersion: v, apiKeySecretRef: {name: sec, key: k}}}}`, `{metadata: {name: p}, spec: {type: azure}}`, "set the azure block if and only if type is azure"},

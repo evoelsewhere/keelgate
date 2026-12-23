@@ -245,40 +245,6 @@ The stack runs `keelgate-mcp` behind the tool gateway. With keelgate running, po
 
 The client runs the MCP OAuth flow and opens the consent screen in your browser. Approve the tools and it connects.
 
-## Registering a Kubernetes connection
-
-Agents can work against a Kubernetes cluster you own through a `Connection` with the `kubernetes` adapter. `deploy/local/connections/kubernetes.yaml` is a template. Copy it to `deploy/local/declarative/my-cluster.yaml`, which `make up` applies, and work through these steps. Do not commit the copy: it holds a token.
-
-1. **Name it.** `metadata.name` identifies the target cluster (not the adapter); a tenant can register more than one `adapter: kubernetes` connection.
-2. **Provision a bearer token** against the target cluster, with least-privilege RBAC:
-   ```bash
-   kubectl create serviceaccount keelgate-agent -n default --context <target-cluster-context>
-   kubectl create clusterrolebinding keelgate-agent-view \
-     --clusterrole=view --serviceaccount=default:keelgate-agent --context <target-cluster-context>
-   kubectl create token keelgate-agent --duration=8760h --context <target-cluster-context>
-   ```
-   Put the token in the copy as a `Secret` document. Its name and key are the connection's `secretRef` and `secretKey`:
-   ```yaml
-   apiVersion: v1
-   kind: Secret
-   metadata:
-     name: my-cluster-token
-     namespace: keelgate-tenant-example
-   stringData:
-     token: <the token>
-   ---
-   ```
-3. **Get the target cluster's CA cert** and put it inline in `spec.caCert` (it's not a secret):
-   ```bash
-   kubectl config view --raw \
-     -o jsonpath='{.clusters[?(@.name=="<target-cluster-context>")].cluster.certificate-authority-data}' \
-     | base64 -d
-   ```
-4. **Set `spec.baseHost`** to the DNS name and port of the API server, such as `kubernetes.example.com:6443`. The name must be on the server's certificate. An IP address is rejected.
-5. **Apply it** with `make up`.
-
-[Register a connection](../guides/register-connection.md) covers the resource and the access agents need.
-
 ## Troubleshooting
 
 See [troubleshooting](troubleshooting.md).

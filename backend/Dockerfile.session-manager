@@ -10,10 +10,6 @@ FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06
 
 WORKDIR /app
 
-ENV GOPRIVATE=github.com/keelgate/*
-ENV GONOSUMDB=github.com/keelgate/*
-ENV GONOPROXY=github.com/keelgate/*
-
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod \
     go mod download && go mod verify

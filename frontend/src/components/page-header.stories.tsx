@@ -81,14 +81,14 @@ export const DetailPage: Story = {
 
 export const LongText: Story = {
   args: {
-    title: 'constellation-kubernetes-cluster-eu-west-production-incident-responder',
+    title: 'constellation-payments-gateway-eu-west-production-incident-responder',
     facts: [
       {
         label: 'Agent ID',
         value:
-          'agent:engineering-platform-eu-west-production/constellation-kubernetes-incident-responder',
+          'agent:engineering-platform-eu-west-production/constellation-payments-incident-responder',
         mono: true,
-        copy: 'agent:engineering-platform-eu-west-production/constellation-kubernetes-incident-responder',
+        copy: 'agent:engineering-platform-eu-west-production/constellation-payments-incident-responder',
       },
     ],
     about: 'A record with a very long name, to show that nothing scrolls sideways.',

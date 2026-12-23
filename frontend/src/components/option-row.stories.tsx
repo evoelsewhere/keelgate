@@ -57,8 +57,8 @@ const SERVERS = [
   { name: 'Slack', detail: 'mcp:slack:use', count: undefined },
   { name: 'Jira', detail: 'mcp:jira:use', count: undefined, unavailable: 'Not reachable' },
   {
-    name: 'The production Kubernetes cluster of the platform team in the Sydney region',
-    detail: 'mcp:kubernetes-production-platform-ap-southeast-2-with-a-very-long-slug:use',
+    name: 'The production Postgres database of the platform team in the Sydney region',
+    detail: 'mcp:postgres-production-platform-ap-southeast-2-with-a-very-long-slug:use',
     count: 'All 40 tools',
   },
 ];

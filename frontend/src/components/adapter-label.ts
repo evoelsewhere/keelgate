@@ -2,7 +2,6 @@
 
 const ADAPTER_LABELS: Record<string, string> = {
   github_app: 'GitHub App',
-  kubernetes: 'Kubernetes',
   apikey: 'API key',
   slack_bot: 'Slack',
 };

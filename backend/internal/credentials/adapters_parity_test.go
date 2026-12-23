@@ -15,9 +15,8 @@ import (
 // grantable actions, surfacing much later as a sandbox deny.
 func TestAdapterIDParity(t *testing.T) {
 	registrable := map[credentials.AdapterType]string{
-		credentials.AdapterGitHubApp:        connections.AdapterGitHubApp,
-		credentials.AdapterKubernetesBearer: connections.AdapterKubernetesBearer,
-		credentials.AdapterAPIKey:           connections.AdapterAPIKey,
+		credentials.AdapterGitHubApp: connections.AdapterGitHubApp,
+		credentials.AdapterAPIKey:    connections.AdapterAPIKey,
 	}
 	for typed, plain := range registrable {
 		if string(typed) != plain {

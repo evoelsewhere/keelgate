@@ -1,5 +1,5 @@
 name: derive-version
-description: Derive the image tag and chart version from the event, or an override.
+description: Derive the image tag and release version from the event, or an override.
 
 inputs:
   image_tag:
@@ -11,7 +11,7 @@ outputs:
     description: The image tag.
     value: ${{ steps.derive.outputs.tag }}
   version:
-    description: The chart version (tag without a leading v).
+    description: The release version (tag without a leading v).
     value: ${{ steps.derive.outputs.version }}
   created:
     description: RFC 3339 build timestamp.

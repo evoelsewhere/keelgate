@@ -14,7 +14,7 @@ import (
 	"testing"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials"
-	"github.com/evoelsewhere/keelgate/backend/internal/credentials/adapters/k8sbearer"
+	"github.com/evoelsewhere/keelgate/backend/internal/credentials/adapters/apikey"
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials/adapters/passthrough"
 	"github.com/evoelsewhere/keelgate/backend/internal/egressgw/tlsca/testtlsca"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -37,7 +37,7 @@ func tunnelRequest(t *testing.T, gatewayAddr, authority, requestLine string) int
 		t.Fatalf("read CONNECT response: %v", err)
 	}
 	_ = connResp.Body.Close()
-	tlsConn := tls.Client(raw, &tls.Config{InsecureSkipVerify: true, ServerName: "k8s.test"})
+	tlsConn := tls.Client(raw, &tls.Config{InsecureSkipVerify: true, ServerName: "api.test"})
 	if _, err := fmt.Fprintf(tlsConn, "%s\r\nHost: %s\r\n\r\n", requestLine, authority); err != nil {
 		t.Fatalf("write inner request: %v", err)
 	}
@@ -73,11 +73,11 @@ func TestConnect_RefusesTargetsClassifiedUnlikeForwarded(t *testing.T) {
 	}
 	repo := &memConnRepo{items: map[string]*credentials.Connection{}}
 	_ = repo.Create(context.Background(), &credentials.Connection{
-		TenantID: "acme", Name: "prod", Adapter: credentials.AdapterKubernetesBearer,
+		TenantID: "acme", Name: "prod", Adapter: credentials.AdapterAPIKey,
 		BaseHost: authority, SecretRef: "acme.prod.token",
 	})
 	registry := NewAdapterRegistry()
-	registry.Register(k8sbearer.New(stubSecrets{pem: []byte("sa-token")}, logger))
+	registry.Register(apikey.New(stubSecrets{pem: []byte("api-token")}, logger))
 	broker := NewBroker(&stubEvaluator{allow: true}, repo, registry, passthrough.New(), logger)
 	forward := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
 	claims := claimsFor("acme", "agent:acme/coder", "run-1")
@@ -88,15 +88,15 @@ func TestConnect_RefusesTargetsClassifiedUnlikeForwarded(t *testing.T) {
 	gatewayAddr := strings.TrimPrefix(gateway.URL, "http://")
 
 	refused := []string{
-		"GET https:https://k8s.test/api/v1/namespaces/default/secrets HTTP/1.1",
+		"GET https:https://api.test/api/v1/projects/default/secrets HTTP/1.1",
 		"GET http:api/v1/namespaces/default/secrets HTTP/1.1",
-		"GET https://k8s.test HTTP/1.1",
+		"GET https://api.test HTTP/1.1",
 		"OPTIONS * HTTP/1.1",
-		"CONNECT k8s.test:443 HTTP/1.1",
-		"CONNECT /api/v1/namespaces/default/secrets HTTP/1.1",
-		"GET /api/v1/namespaces/default/pods/../secrets HTTP/1.1",
-		"GET /api/v1/namespaces/default/pods/%2e%2e/secrets HTTP/1.1",
-		"GET /api/v1/namespaces/default/secrets%2F..%2Fpods HTTP/1.1",
+		"CONNECT api.test:443 HTTP/1.1",
+		"CONNECT /api/v1/projects/default/secrets HTTP/1.1",
+		"GET /api/v1/projects/default/items/../secrets HTTP/1.1",
+		"GET /api/v1/projects/default/items/%2e%2e/secrets HTTP/1.1",
+		"GET /api/v1/projects/default/secrets%2F..%2Fitems HTTP/1.1",
 		"GET /api/v1/./secrets HTTP/1.1",
 	}
 	for _, line := range refused {
@@ -104,19 +104,15 @@ func TestConnect_RefusesTargetsClassifiedUnlikeForwarded(t *testing.T) {
 			t.Errorf("%q: status = %d, want 400", line, got)
 		}
 	}
-	// An empty segment moves the resource to another position for the API server.
-	if got := tunnelRequest(t, gatewayAddr, authority, "GET /api/v1/namespaces//secrets HTTP/1.1"); got != http.StatusForbidden {
-		t.Errorf("empty segment: status = %d, want 403", got)
-	}
 	if len(seen) != 0 {
 		t.Fatalf("upstream received %q", seen)
 	}
 
 	// A host in the request line is replaced by the CONNECT target.
-	if got := tunnelRequest(t, gatewayAddr, authority, "GET https://elsewhere.test/api/v1/pods/ HTTP/1.1"); got != http.StatusOK {
+	if got := tunnelRequest(t, gatewayAddr, authority, "GET https://elsewhere.test/api/v1/items/ HTTP/1.1"); got != http.StatusOK {
 		t.Errorf("absolute form: status = %d, want 200", got)
 	}
-	if len(seen) != 1 || seen[0] != "/api/v1/pods/" {
-		t.Errorf("upstream received %q, want /api/v1/pods/", seen)
+	if len(seen) != 1 || seen[0] != "/api/v1/items/" {
+		t.Errorf("upstream received %q, want /api/v1/items/", seen)
 	}
 }

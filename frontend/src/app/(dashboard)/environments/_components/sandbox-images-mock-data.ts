@@ -129,7 +129,7 @@ const SPECS: Spec[] = [
   ],
   [
     'acme-ops',
-    'kubectl and helm for incident work.',
+    'Terraform and the AWS CLI for incident work.',
     'registry.acme.example/sandbox/ops:3',
     false,
     'image runs as uid 0, want uid 100',
@@ -189,7 +189,7 @@ const STACKS: [suffix: string, description: string, ref: string][] = [
   ['rust', 'Rust stable with sccache', 'rust:1.90'],
   ['java', 'Temurin 21 and Gradle with a warm cache', 'java:21'],
   ['data', 'dbt and DuckDB with the team models', 'data:2026.09'],
-  ['ops', 'kubectl, helm and the team runbooks', 'ops:3'],
+  ['ops', 'Ansible, the AWS CLI and the team runbooks', 'ops:3'],
   ['ml', 'PyTorch 2.8 (CPU) with the team feature store client', 'ml:2.8-cpu'],
   ['e2e', 'Node 22 with Chromium for end-to-end tests', 'e2e:22'],
   ['docs', 'Hugo and Vale with the team style guide', 'docs:2026.09'],

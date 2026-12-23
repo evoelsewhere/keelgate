@@ -82,7 +82,7 @@ func (c *ConnectionsReadController) Boot(mux *api.Mux) {
 
 // QualifierEnumerator is the optional connector capability behind
 // GET /connections/{name}/resources: listing the upstream's current qualifier
-// values (repository names, namespaces) for the connector attachment picker,
+// values (repository names) for the connector attachment picker,
 // through the connection's own credential. A connector without a qualifier
 // dimension simply does not implement it. See
 // docs/adr/2026-07-22-connection-scope-qualifiers.md (Decision D).

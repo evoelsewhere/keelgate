@@ -3,10 +3,7 @@
 import { headerRow, type HeaderRow } from '@keelgate/components';
 import type { ConnectionConfig, ConnectionItem } from '@keelgate/shared/console-items';
 
-export type ConnectionKind = 'apikey' | 'kubernetes';
-
 export interface ConnectionForm {
-  kind: ConnectionKind;
   name: string;
   host: string;
   credential: string;
@@ -17,7 +14,6 @@ export interface ConnectionForm {
 }
 
 export const newConnectionForm = (): ConnectionForm => ({
-  kind: 'apikey',
   name: '',
   host: '',
   credential: '',
@@ -28,7 +24,6 @@ export const newConnectionForm = (): ConnectionForm => ({
 });
 
 export const formOfConnection = (item: ConnectionItem): ConnectionForm => ({
-  kind: item.adapter === 'kubernetes' ? 'kubernetes' : 'apikey',
   name: item.name,
   host: item.base_host,
   credential: '',
@@ -73,10 +68,10 @@ function configOf(form: ConnectionForm): ConnectionConfig {
 export function createBody(form: ConnectionForm): Record<string, unknown> {
   return {
     name: form.name,
-    adapter: form.kind,
+    adapter: 'apikey',
     base_host: normalHost(form.host),
     ca_cert: form.caCert.trim(),
-    ...(form.kind === 'apikey' && { config: configOf(form) }),
+    config: configOf(form),
     credential: form.credential.trim(),
   };
 }
@@ -86,7 +81,7 @@ export function changeBody(form: ConnectionForm, version: number): Record<string
     version,
     base_host: normalHost(form.host),
     ca_cert: form.caCert.trim(),
-    ...(form.kind === 'apikey' && { config: configOf(form) }),
+    config: configOf(form),
     ...(form.credential.trim() && { credential: form.credential.trim() }),
   };
 }

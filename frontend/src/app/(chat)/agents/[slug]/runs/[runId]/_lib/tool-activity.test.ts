@@ -40,7 +40,7 @@ describe('policyDenial', () => {
   it('names the host a command reached for', () => {
     const tool = call(
       'Bash',
-      { command: 'curl -s https://api.github.com/repos/grafana/helm-charts/releases' },
+      { command: 'curl -s https://api.github.com/repos/grafana/loki/releases' },
       { result: '{"code":"forbidden","message":"egress denied"}' },
     );
     expect(policyDenial(tool)).toEqual({ blocked: 'api.github.com' });

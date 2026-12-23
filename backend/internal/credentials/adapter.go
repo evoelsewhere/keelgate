@@ -45,7 +45,7 @@ type HeaderValue struct {
 //
 // The adapter owns the translation from an inbound request to the policy action
 // that authorizes it, because only it knows the upstream's API shape: git
-// smart-HTTP routes, REST verb mapping, the Kubernetes resource grammar. The
+// smart-HTTP routes, REST verb mapping, GraphQL fields. The
 // gateway asks what scope a call requires and evaluates that against the
 // caller's grants, staying adapter-agnostic throughout.
 type Adapter interface {

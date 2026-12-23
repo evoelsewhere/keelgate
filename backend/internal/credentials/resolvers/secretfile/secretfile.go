@@ -1,4 +1,4 @@
-// Package k8sfile implements credentials.SecretResolver by reading the secret
+// Package secretfile implements credentials.SecretResolver by reading the secret
 // files `keelgate apply` writes under a configured root directory. The
 // connection's SecretRef is interpreted as a relative path under that root:
 // "acme.github.key" reads {root}/acme.github.key.
@@ -9,7 +9,7 @@
 // Every Resolve call reads the file fresh, so a rotated secret is used by the
 // next request. A file that config-sync wrote is sealed, and is opened for its
 // own place (docs/adr/2026-12-23-console-setup.md, section 7).
-package k8sfile
+package secretfile
 
 import (
 	"context"
@@ -53,7 +53,7 @@ func New(ctx context.Context, root string, logger logging.Logger, opts ...Option
 		o(r)
 	}
 	if root == "" {
-		return nil, fmt.Errorf("k8sfile: root is required")
+		return nil, fmt.Errorf("secretfile: root is required")
 	}
 	info, err := os.Stat(root)
 	if err != nil {
@@ -67,7 +67,7 @@ func New(ctx context.Context, root string, logger logging.Logger, opts ...Option
 		return nil, fmt.Errorf("stat root %q: %w", root, err)
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("k8sfile: root %q is not a directory", root)
+		return nil, fmt.Errorf("secretfile: root %q is not a directory", root)
 	}
 	return r, nil
 }

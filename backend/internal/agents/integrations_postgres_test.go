@@ -57,7 +57,7 @@ func TestPostgres_IntegrationUsage(t *testing.T) {
 	agent(tenant, []Connector{{Connection: name, Actions: []string{"contents:read"}}}, nil)
 	agent(tenant, nil, []string{"mcp:" + name + ":create_issue:use"})
 	// Counted once: it holds both the connection and a tool.
-	agent(tenant, []Connector{{Connection: "kube", Actions: []string{"read"}}, {Connection: name, Actions: []string{"issues:write"}}}, []string{"mcp:" + name + ":get_file:use"})
+	agent(tenant, []Connector{{Connection: "internal", Actions: []string{"read"}}, {Connection: name, Actions: []string{"issues:write"}}}, []string{"mcp:" + name + ":get_file:use"})
 	// Not counted: another connection, another server whose name starts the same, another tenant's agent and a deleted agent.
 	agent(tenant, []Connector{{Connection: name + "-2", Actions: []string{"contents:read"}}}, []string{"mcp:" + name + "-2:create_issue:use"})
 	agent(tenant+"-other", []Connector{{Connection: name, Actions: []string{"contents:read"}}}, []string{"mcp:" + name + ":create_issue:use"})

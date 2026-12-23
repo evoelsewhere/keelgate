@@ -27,7 +27,6 @@ func TestValidPlaceholderEnvName(t *testing.T) {
 		{"DYLD_INSERT_LIBRARIES", false},
 		{"KEELGATE_TOKEN", false},
 		{"keelgate_x", false},
-		{"KUBECONFIG", false},
 		{"NODE_OPTIONS", false},
 	}
 	for _, tc := range cases {

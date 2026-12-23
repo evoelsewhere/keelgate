@@ -19,9 +19,8 @@ import (
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 )
 
-// Files the projections write under Options.OutDir. A directory holds what a
-// ConfigMap or Secret of the same name held: the services mount OutDir, or one
-// of these directories, and read the file.
+// Files the projections write under Options.OutDir. The services mount
+// OutDir, or one of these directories, and read the file.
 const (
 	// RegistryFile is the tenant registry every service reads.
 	RegistryFile = "tenants.yaml"

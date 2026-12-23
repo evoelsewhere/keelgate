@@ -129,7 +129,7 @@ func TestValidateConnectors_Resources(t *testing.T) {
 		{name: "mixed case is lowercased at compile time", resources: []string{"Constellation-IAC"}},
 		{name: "several resources", resources: []string{"keelgate", "webapp"}},
 		{name: "no resources", resources: nil},
-		{name: "kubernetes namespace, a different adapter's resource shape", resources: []string{"staging"}},
+		{name: "a short name, the resource shape of any adapter", resources: []string{"staging"}},
 		{name: "owner/repo", resources: []string{"evoelsewhere/constellation-iac"}, wantErr: true},
 		{name: "scope separator", resources: []string{"contents:read"}, wantErr: true},
 		{name: "wildcard", resources: []string{"*"}, wantErr: true},

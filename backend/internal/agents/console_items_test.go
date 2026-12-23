@@ -228,7 +228,7 @@ func TestConsoleConnectionLife(t *testing.T) {
 	h.want(h.call("PATCH", "connections/acme", `{"version":1,"ca_cert":""}`), 409, "conflict")
 	// A new host does not.
 	h.want(h.call("PATCH", "connections/acme", `{"version":2,"base_host":"api.other.test"}`), 422, "credential_required")
-	h.want(h.call("PATCH", "connections/acme", `{"version":2,"adapter":"kubernetes"}`), 400, "validation_failed")
+	h.want(h.call("PATCH", "connections/acme", `{"version":2,"adapter":"github_app"}`), 400, "validation_failed")
 	got = h.want(h.call("PATCH", "connections/acme", `{"version":2,"base_host":"api.other.test","credential":"`+markerConnNew+`"}`), 200, "")
 	if got.body["version"] != float64(3) {
 		t.Errorf("patched = %s", got.raw)
@@ -289,9 +289,8 @@ func TestConsoleConnectionRefusals(t *testing.T) {
 		{`{"name":"new","adapter":"github_app","base_host":"a.test","credential":"k"}`, 400, "validation_failed"},
 		{`{"name":"new","adapter":"apikey","base_host":"a.test","credential":"k","ca_cert":"not a certificate"}`, 400, "validation_failed"},
 		{`{"name":"new","adapter":"apikey","base_host":"a.test","credential":"k","config":{"headers":[]}}`, 400, "validation_failed"},
-		{`{"name":"kube","adapter":"kubernetes","base_host":"kube.test:6443","credential":"k","config":{"git_basic_user":"x"}}`, 400, "validation_failed"},
-		{`{"name":"kube","adapter":"kubernetes","base_host":"kube.test:6443","credential":"k"}`, 201, ""},
-		{connectionBody("again", "kube.test", "k"), 409, "conflict"},
+		{connectionBody("ported", "ported.test:6443", "k"), 201, ""},
+		{connectionBody("again", "ported.test", "k"), 409, "conflict"},
 	} {
 		if got := h.call("POST", "connections", c.body); got.status != c.status || c.code != "" && got.str("code") != c.code {
 			t.Errorf("%s answered %d %s, want %d %s", c.body, got.status, got.raw, c.status, c.code)
@@ -300,7 +299,7 @@ func TestConsoleConnectionRefusals(t *testing.T) {
 	h.want(h.call("PATCH", "connections/filed", `{"version":1}`), 409, "managed_by_resource")
 	h.want(h.call("DELETE", "connections/filed", ""), 409, "managed_by_resource")
 	h.want(h.call("DELETE", "connections/ig", ""), 409, "conflict")
-	h.want(h.callAs("other", "DELETE", "connections/kube", ""), 404, "resource_not_found")
+	h.want(h.callAs("other", "DELETE", "connections/ported", ""), 404, "resource_not_found")
 	if item := h.item("connections", "connections", "filed"); item["managed_by"] != "file" || item["version"] != nil {
 		t.Errorf("filed = %v", item)
 	}
@@ -310,7 +309,7 @@ func TestConsoleConnectionRefusals(t *testing.T) {
 
 	h.tenants.off[itemTenant] = true
 	h.want(h.call("POST", "connections", connectionBody("locked", "locked.test", "k")), 403, "api_authoring_disabled")
-	h.want(h.call("DELETE", "connections/kube", ""), 403, "api_authoring_disabled")
+	h.want(h.call("DELETE", "connections/ported", ""), 403, "api_authoring_disabled")
 	if got := h.want(h.call("GET", "connections", ""), 200, ""); got.body["api_authoring"] != false {
 		t.Errorf("list = %s", got.raw)
 	}

@@ -391,7 +391,7 @@ export function traceIdOf(traceparent: string | undefined): string | null {
   return id !== undefined && /^[0-9a-f]{32}$/.test(id) ? id : null;
 }
 
-/** Fills the chart's trace URL template, or null when tracing has no UI configured. */
+/** Fills the deployment's trace URL template, or null when tracing has no UI configured. */
 export function traceHref(template: string, traceId: string): string | null {
   return template === '' ? null : template.replaceAll('{trace_id}', () => traceId);
 }

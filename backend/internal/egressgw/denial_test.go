@@ -362,42 +362,27 @@ func TestAuthorize_CredentialRefusedLogsPrincipal(t *testing.T) {
 	}
 }
 
-// A denial on a Kubernetes connection is a Status 403, the body kubectl renders
-// instead of "unknown". Other adapters keep the platform body.
-func TestHandleBrokerError_KubernetesStatus(t *testing.T) {
+// A denial is a 403 in the platform body, which names the request, the action and the grant that would allow it.
+func TestHandleBrokerError_DenialBody(t *testing.T) {
 	p := &ProxyHandler{brand: testBrand, logger: logging.NewLoggerWithOutput(io.Discard)}
-	req := EgressRequest{Host: "kube.example.com", Method: http.MethodGet, URL: &url.URL{Path: "/api/v1/namespaces/default/pods"}}
-	cls := credentials.Classification{Action: "pods:read"}
-	run := func(adapter credentials.AdapterType) *httptest.ResponseRecorder {
-		err := deny(DenialNotGranted, req, &credentials.Connection{Name: "cluster", Adapter: adapter}, cls, nil)
+	req := EgressRequest{Host: "api.example.com", Method: http.MethodGet, URL: &url.URL{Path: "/v1/items"}}
+	cls := credentials.Classification{Action: "read"}
+	for _, adapter := range []credentials.AdapterType{credentials.AdapterAPIKey, credentials.AdapterGitHubApp} {
+		err := deny(DenialNotGranted, req, &credentials.Connection{Name: "items", Adapter: adapter}, cls, nil)
 		rec := httptest.NewRecorder()
 		p.handleBrokerError(rec, httptest.NewRequest(http.MethodGet, "/", nil), err)
-		return rec
-	}
 
-	rec := run(credentials.AdapterKubernetesBearer)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", rec.Code)
-	}
-	var st struct {
-		Kind, APIVersion, Status, Message, Reason string
-		Code                                      int
-	}
-	if err := json.NewDecoder(rec.Body).Decode(&st); err != nil {
-		t.Fatalf("decode: %v", err)
-	}
-	if st.Kind != "Status" || st.APIVersion != "v1" || st.Status != "Failure" || st.Reason != "Forbidden" || st.Code != 403 {
-		t.Errorf("not a Forbidden Status: %+v", st)
-	}
-	for _, want := range []string{"GET kube.example.com/api/v1/namespaces/default/pods", "pods:read", "grant connection:cluster:pods:read"} {
-		if !strings.Contains(st.Message, want) {
-			t.Errorf("message %q does not contain %q", st.Message, want)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s: status = %d, want 403", adapter, rec.Code)
 		}
-	}
-
-	rec = run(credentials.AdapterGitHubApp)
-	var body denialBody
-	if err := json.NewDecoder(rec.Body).Decode(&body); err != nil || body.Code != "forbidden" || body.Details["reason"] != string(DenialNotGranted) {
-		t.Errorf("github denial changed: %v %+v", err, body)
+		var body denialBody
+		if err := json.NewDecoder(rec.Body).Decode(&body); err != nil || body.Code != "forbidden" || body.Details["reason"] != string(DenialNotGranted) {
+			t.Fatalf("%s: denial body: %v %+v", adapter, err, body)
+		}
+		for _, want := range []string{"GET api.example.com/v1/items", "grant connection:items:read"} {
+			if !strings.Contains(body.Message, want) {
+				t.Errorf("%s: message %q does not contain %q", adapter, body.Message, want)
+			}
+		}
 	}
 }
