@@ -18,6 +18,18 @@ The platform SHALL leave an idle run open for the idle timeout its agent or trig
 - **WHEN** a run has been idle for more than 24 hours and 30 minutes
 - **THEN** the platform sets it to `completed` and removes its sandbox
 
+### Requirement: A run with work alive is not silent
+
+The platform SHALL fail an active run that records no events for the silence timeout, 15 minutes by default, unless its work is known to be alive: a tool reports progress, or its instance reports subagents or background tasks in flight. When it ends a silent run it MUST close the run's session.
+
+#### Scenario: A long background command
+- **WHEN** an agent ends its turn and a background command runs for 20 minutes
+- **THEN** the run stays `active`
+
+#### Scenario: Nothing vouches for the run
+- **WHEN** an active run records no event and reports no work for 15 minutes
+- **THEN** the run is `failed` with `run_stalled` and its session is closed
+
 ### Requirement: A queued run waits without a time limit
 
 The platform SHALL NOT fail a queued run because it waited for its agent's concurrency total or for memory. It MUST fail a run that was recorded and never queued once the stale window has passed.

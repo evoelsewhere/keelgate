@@ -208,6 +208,8 @@ type Registry struct {
 	guardrails  Guardrails
 	// workGrace is workIdleGrace, a field so tests can shorten it.
 	workGrace time.Duration
+	// workHeartbeat is workHeartbeatEvery, a field so tests can shorten it.
+	workHeartbeat time.Duration
 	// startLimit bounds a session start. closeReportWait is how long a close waits for the report of the run's end,
 	// and finalReportWait how long CloseAll waits for the reports before the instance stops. Tests shorten them.
 	startLimit, closeReportWait, finalReportWait time.Duration
@@ -235,7 +237,8 @@ func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier
 		summarizer:  newSummarizer(logger),
 		idleTimeout: idleTimeout,
 		guardrails:  DefaultGuardrails(),
-		workGrace:   workIdleGrace,
+		workGrace:     workIdleGrace,
+		workHeartbeat: workHeartbeatEvery,
 		startLimit:  sessionStartLimit,
 		sessions:    make(map[string]*session),
 
@@ -1534,18 +1537,30 @@ type workReporter interface {
 // subagent or background task ends. It normally does at once, to read the result.
 const workIdleGrace = 10 * time.Second
 
-// watchWork arms the idle timer for a session held active by work in flight once
-// that work has ended and the agent has not started a turn within the grace. A
-// runner that does not report work has nothing to watch.
+// workHeartbeatEvery is how often a run with work in flight is reported alive. keelgate-agents fails a run that has
+// been silent for its silence timeout, 15 minutes.
+const workHeartbeatEvery = time.Minute
+
+// watchWork reports a run with work in flight as alive, and arms the idle timer for
+// a session held active by that work once it has ended and the agent has not
+// started a turn within the grace. A runner that does not report work has nothing
+// to watch.
 func (reg *Registry) watchWork(ctx context.Context, s *session) {
 	r, ok := s.runner.(workReporter)
 	if !ok {
 		return
 	}
+	heartbeat := time.NewTicker(reg.workHeartbeat)
+	defer heartbeat.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-heartbeat.C:
+			if r.InFlightWork() > 0 {
+				reg.pushEvent(ctx, s.runID, Event{Type: EventTypeWorkHeartbeat})
+			}
+			continue
 		case <-r.WorkChanged():
 		}
 		if !s.held.Load() || r.InFlightWork() > 0 {

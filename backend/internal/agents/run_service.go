@@ -841,6 +841,16 @@ func deleteRunSandbox(ctx context.Context, rt sandboxRemover, recorder sandboxDe
 // carry the assigned sequence number. A failed write is returned so the pushing
 // session-manager learns the event was not recorded.
 func (s *RunService) PublishEvent(ctx context.Context, runID string, ev PushedEvent) error {
+	// Neither event is stored, so a run that records nothing else would look silent to the reaper.
+	if ev.Type == eventWorkHeartbeat {
+		return s.repo.TouchActiveRun(ctx, runID)
+	}
+	if ev.Type == eventToolProgress {
+		if err := s.repo.TouchActiveRun(ctx, runID); err != nil {
+			s.logger.Warn(ctx, "mark run alive failed",
+				logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
+		}
+	}
 	var writeErr error
 	ev.At = eventTime()
 	unlock := func() {}
@@ -1620,15 +1630,44 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			}
 		case <-ticker.C:
 			s.sweepSandboxes(ctx)
-			reaped, err := s.repo.ReapStaleRuns(withFailureCode(ctx, events.RunErrorStalled), staleDuration, silence, idleLimit)
-			if err != nil {
-				s.logger.Error(ctx, "stale run reaper failed", logging.Field{Key: "error", Value: err.Error()})
-				continue
-			}
-			// Every reaped run was silent for at least the silence window.
-			s.settleReaped(ctx, "reaped stale runs", reaped, events.RunErrorStalled, fmt.Sprintf(
-				"The run recorded no events for at least %d minutes and was ended by the platform.", int(min(silence, staleDuration).Minutes())))
+			s.reapStale(ctx, staleDuration, silence, idleLimit)
 		}
+	}
+}
+
+// reapStale ends the runs that nothing vouches for any more.
+func (s *RunService) reapStale(ctx context.Context, staleDuration, silence, idleLimit time.Duration) {
+	reaped, err := s.repo.ReapStaleRuns(withFailureCode(ctx, events.RunErrorStalled), staleDuration, silence, idleLimit)
+	if err != nil {
+		s.logger.Error(ctx, "stale run reaper failed", logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	// Every reaped run was silent for at least the silence window.
+	s.settleReaped(ctx, "reaped stale runs", reaped, events.RunErrorStalled, fmt.Sprintf(
+		"The run recorded no events for at least %d minutes and was ended by the platform.", int(min(silence, staleDuration).Minutes())))
+	for _, run := range reaped {
+		s.closeReapedSession(ctx, run)
+	}
+}
+
+// reapCloseTimeout bounds closing the session of a reaped run, so an instance that does not answer holds up no
+// other run for long.
+const reapCloseTimeout = 10 * time.Second
+
+// closeReapedSession ends the session of a run the reaper ended, which may still be working on it.
+func (s *RunService) closeReapedSession(ctx context.Context, run Run) {
+	if run.InstanceID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, reapCloseTimeout)
+	defer cancel()
+	target, err := s.instanceTarget(ctx, run.InstanceID)
+	if err == nil {
+		err = s.sm.CloseSession(ctx, target, run.ID)
+	}
+	if err != nil && !errors.Is(err, sessionmanager.ErrSessionNotFound) && !errors.Is(err, dockerruntime.ErrNoRecord) {
+		s.logger.Warn(ctx, "close the session of a reaped run failed",
+			logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
 	}
 }
 

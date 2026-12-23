@@ -1330,6 +1330,17 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 	return locked, err
 }
 
+// TouchActiveRun marks an active run as alive for ReapStaleRuns. It writes at most once a minute, so a stream of
+// heartbeats costs one row update a minute.
+func (r *PostgresRepository) TouchActiveRun(ctx context.Context, id string) error {
+	now := time.Now().UTC()
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET updated_at = $2 WHERE id = $1 AND state = $3 AND updated_at < $4`,
+		id, now, string(RunStateActive), now.Add(-time.Minute)); err != nil {
+		return fmt.Errorf("touch run: %w", err)
+	}
+	return nil
+}
+
 // ReapStaleRuns ends the runs that nothing else will end. A run is only reaped when
 // neither runs.updated_at NOR its most recent run_events row is newer than its
 // cutoff — events act as a liveness heartbeat, so a long-but-active turn (which

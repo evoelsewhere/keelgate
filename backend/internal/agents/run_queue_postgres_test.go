@@ -777,3 +777,46 @@ func TestPostgres_ReleaseFailedStartCountsTheFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestPostgres_TouchActiveRunKeepsASilentRunFromTheReaper(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	past := time.Now().UTC().Add(-time.Hour)
+	ids := make([]string, 2)
+	for i := range ids {
+		ids[i] = queueRun(t, r, tenant, at.ID, past, &past)
+	}
+	claimOwn(t, r, tenant, past)
+	for _, id := range ids {
+		if err := r.AssignInstance(ctx, id, past, "pool-a"); err != nil {
+			t.Fatalf("AssignInstance: %v", err)
+		}
+		if err := r.SetRunState(ctx, id, RunStateStarting, RunStateActive); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.pool.Exec(ctx, `UPDATE runs SET updated_at = $2 WHERE id = $1`, id, past); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.pool.Exec(ctx, `UPDATE run_events SET created_at = $2 WHERE run_id = $1`, id, past); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.TouchActiveRun(ctx, ids[0]); err != nil {
+		t.Fatalf("TouchActiveRun: %v", err)
+	}
+
+	if _, err := r.ReapStaleRuns(ctx, 30*time.Minute, 15*time.Minute, 24*time.Hour); err != nil {
+		t.Fatalf("ReapStaleRuns: %v", err)
+	}
+
+	for i, want := range []RunState{RunStateActive, RunStateFailed} {
+		run, err := r.GetRun(ctx, ids[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.State != want {
+			t.Errorf("run %d state = %s, want %s", i, run.State, want)
+		}
+	}
+}

@@ -812,6 +812,15 @@ func (m *mockRepository) WithAgentLock(ctx context.Context, _ string, fn func(ct
 	return fn(ctx)
 }
 
+func (m *mockRepository) TouchActiveRun(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, ok := m.runs[id]; ok && r.State == RunStateActive {
+		r.UpdatedAt = time.Now()
+	}
+	return nil
+}
+
 func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration, activeSilence, idleLimit time.Duration) (reaped []Run, err error) {
 	if activeSilence <= 0 || activeSilence > staleDuration {
 		activeSilence = staleDuration
