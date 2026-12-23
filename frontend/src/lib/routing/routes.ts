@@ -107,6 +107,7 @@ export const APP_ROUTES = {
       `/integrations/github/installed/${encodeURIComponent(id)}` as const,
   },
   environments: '/environments',
+  sandboxImages: '/environments/images',
   triggers: '/triggers',
   /** The Triggers page listing only the triggers on one source, by its name. */
   triggersOnSource: (name: string) =>

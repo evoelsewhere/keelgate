@@ -401,6 +401,9 @@ export const ApiRoute = {
       name: string,
     ): `${typeof API_BASE}/agents/types/${string}/graders/${string}` =>
       `${API_BASE}/agents/types/${id}/graders/${encodeURIComponent(name)}`,
+    /** GET: the models a Grader of the agent can ask. */
+    graderModels: (id: string): `${typeof API_BASE}/agents/types/${string}/grader-models` =>
+      `${API_BASE}/agents/types/${id}/grader-models`,
     /**
      * `/api/agents/types/drafts`
      *
@@ -426,6 +429,16 @@ export const ApiRoute = {
       `${API_BASE}/agents/environments/${id}`,
     delete: (id: string): `${typeof API_BASE}/agents/environments/${string}` =>
       `${API_BASE}/agents/environments/${id}`,
+  },
+
+  sandboxImages: {
+    list: (): `${typeof API_BASE}/agents/sandbox-images` => `${API_BASE}/agents/sandbox-images`,
+    check: (): `${typeof API_BASE}/agents/sandbox-images/check` =>
+      `${API_BASE}/agents/sandbox-images/check`,
+    detail: (name: string): `${typeof API_BASE}/agents/sandbox-images/${string}` =>
+      `${API_BASE}/agents/sandbox-images/${encodeURIComponent(name)}`,
+    recheck: (name: string): `${typeof API_BASE}/agents/sandbox-images/${string}/check` =>
+      `${API_BASE}/agents/sandbox-images/${encodeURIComponent(name)}/check`,
   },
 
   /**
@@ -764,6 +777,11 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['agentTypes']['overview']>
   | ReturnType<(typeof ApiRoute)['agentTypes']['graders']>
   | ReturnType<(typeof ApiRoute)['agentTypes']['grader']>
+  | ReturnType<(typeof ApiRoute)['agentTypes']['graderModels']>
+  | ReturnType<(typeof ApiRoute)['sandboxImages']['list']>
+  | ReturnType<(typeof ApiRoute)['sandboxImages']['check']>
+  | ReturnType<(typeof ApiRoute)['sandboxImages']['detail']>
+  | ReturnType<(typeof ApiRoute)['sandboxImages']['recheck']>
   | ReturnType<(typeof ApiRoute)['environments']['list']>
   | ReturnType<(typeof ApiRoute)['environments']['create']>
   | ReturnType<(typeof ApiRoute)['environments']['detail']>

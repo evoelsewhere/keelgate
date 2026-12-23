@@ -386,6 +386,57 @@ export interface SandboxImage {
   problem?: string;
   /** The host holds the image, so a sandbox starts from it without a download. */
   warm: boolean;
+  /** Who manages the image. Only a console image can be changed. */
+  origin?: 'builtin' | 'file' | 'console';
+  /** The version a change of a console image is made on. */
+  version?: number;
+  /** The image asks to be kept on the host. */
+  warm_requested?: boolean;
+  has_credentials?: boolean;
+  /** The registry the saved credentials are for. */
+  registry_host?: string;
+  download_error?: string;
+  download_failed_at?: string;
+  /** Slugs of the environments that use the image. */
+  environments?: string[];
+}
+
+/** GET /api/agents/sandbox-images */
+export interface SandboxImagesResponse {
+  sandbox_images: SandboxImage[];
+  /** False when the organization takes its changes from files. */
+  api_authoring: boolean;
+}
+
+/** The body of a create, a change and a check. An absent field of a change keeps its value. */
+export interface SandboxImageRequest {
+  name?: string;
+  image?: string;
+  description?: string;
+  warm?: boolean;
+  /** Both absent keep the saved registry credentials; both "" remove them. */
+  username?: string;
+  password?: string;
+  version?: number;
+}
+
+/** What a check of a reference that is not saved found. */
+export interface SandboxImageCheck {
+  image: string;
+  digest: string;
+  base_version: string;
+}
+
+/** The answer to a write of an image. */
+export interface SandboxImageWritten {
+  name: string;
+  image: string;
+  digest?: string;
+  valid: boolean;
+  problem?: string;
+  version: number;
+  /** Why a new check could not read the registry. The pinned digest then stays in use. */
+  read_problem?: string;
 }
 
 /** An environment attached to an agent type. Exactly one attached environment is the default. */
@@ -844,11 +895,60 @@ export interface GraderSummary {
   passed: number;
   graded: number;
   too_large: number;
+  /** "console" for a Grader that can be changed here, "file" for a declared one. */
+  origin?: 'console' | 'file';
+  /** What a change of the Grader names. */
+  revision?: number;
 }
 
 /** GET /api/agents/types/{typeId}/graders */
 export interface AgentGradersResponse {
   graders: GraderSummary[];
+  /** The caller may change the agent's Graders. */
+  can_edit?: boolean;
+}
+
+/** A question as a write of a Grader sends it. Mirrors Go: agents.GraderQuestionBody. */
+export interface GraderQuestionBody {
+  name: string;
+  type: GraderQuestionType;
+  question: string;
+  expect?: boolean;
+  options?: GraderAnswerOption[];
+  levels?: GraderAnswerOption[];
+  accept?: string[];
+  skip_on?: string[];
+  threshold?: GraderThreshold | null;
+}
+
+/** The body of a create and a replace of a Grader. Mirrors Go: agents.GraderBody. */
+export interface GraderBody {
+  /** Read by a create only. */
+  name?: string;
+  description: string;
+  /** family/name */
+  model: string;
+  min_pass_rate: number | null;
+  /** Null for the default band. */
+  threshold: GraderThreshold | null;
+  applies_when?: string;
+  questions: GraderQuestionBody[];
+  /** The revision a replace is made on. */
+  revision?: number;
+}
+
+/** A model a Grader of the caller can ask. */
+export interface GraderModel {
+  model: string;
+  display_name: string;
+}
+
+/** One rule a Grader body breaks; `question` is its position in the request. */
+export interface GraderProblem {
+  question: number | null;
+  name?: string;
+  field: string;
+  message: string;
 }
 
 /** A pass/fail band. */
