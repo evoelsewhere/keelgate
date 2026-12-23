@@ -1,2 +1,0 @@
-#!/bin/sh
-exec /opt/keelgate/software/semgrep/env/bin/python -m semgrep "$@"
