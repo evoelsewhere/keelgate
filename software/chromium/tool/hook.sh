@@ -15,6 +15,6 @@ launcher() {
 for revision in $(cat /src/version/revisions); do
   launcher "$T/browsers/chromium-$revision/chrome-$arch/chrome" "$T/chromium/chromium"
   launcher "$T/browsers/chromium_headless_shell-$revision/chrome-headless-shell-$arch/chrome-headless-shell" \
-    "$T/chromium/headless_shell"
+    "$T/chromium/chromium-headless-shell"
 done
-launcher "$T/exports/chromium" "$T/chromium/headless_shell"
+launcher "$T/exports/chromium" "$T/chromium/chromium-headless-shell"
