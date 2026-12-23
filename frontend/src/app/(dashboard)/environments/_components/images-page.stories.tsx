@@ -17,7 +17,7 @@ const meta: Meta<typeof ImagesPage> = {
   decorators: [
     dashboardPage({
       ...sessionRoutes(SCOPES),
-      'POST /api/agents/sandbox-images/check': {
+      'POST /api/agents/sandbox-image-check': {
         image: 'registry.acme.example/sandbox/go:1.26',
         digest: `sha256:${'e'.repeat(64)}`,
         base_version: '1.0.0',

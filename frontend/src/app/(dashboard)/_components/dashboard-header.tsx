@@ -76,7 +76,14 @@ export function DashboardHeader() {
   const returning = section === 'integrations' && segments[1] === 'github' && segments.length > 2;
   // A preview's id says nothing to a person.
   const preview = section === 'skills' && segments[1] === 'drafts' && segments.length > 2;
-  const detailLabel = returning ? 'Connect GitHub' : preview ? 'Preview' : (navLabel ?? slug);
+  const images = pathname === APP_ROUTES.sandboxImages;
+  const pageName = returning
+    ? 'Connect GitHub'
+    : preview
+      ? 'Preview'
+      : images
+        ? 'Sandbox images'
+        : navLabel;
 
   const tenantName = tenants.find((t) => t.active)?.displayName ?? tenantId;
   const failed = badges['runs-attention'];
@@ -117,14 +124,8 @@ export function DashboardHeader() {
                 <Icon name="chevron-right" size="xs" color="subtle" />
               </Stack>
             </Show>
-            <Text
-              as="span"
-              size="supporting"
-              weight="emphasis"
-              mono={!navLabel && !returning && !preview}
-              truncate
-            >
-              {detailLabel}
+            <Text as="span" size="supporting" weight="emphasis" mono={!pageName} truncate>
+              {pageName ?? slug}
             </Text>
           </Stack>
         ) : (

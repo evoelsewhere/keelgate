@@ -1,4 +1,4 @@
-/** POST /api/agents/sandbox-images/check reads a reference and its login, and saves nothing. */
+/** POST /api/agents/sandbox-image-check reads a reference and its login, and saves nothing. */
 import 'server-only';
 
 import { NextResponse } from 'next/server';

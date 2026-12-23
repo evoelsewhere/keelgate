@@ -439,8 +439,8 @@ export const ApiRoute = {
 
   sandboxImages: {
     list: (): `${typeof API_BASE}/agents/sandbox-images` => `${API_BASE}/agents/sandbox-images`,
-    check: (): `${typeof API_BASE}/agents/sandbox-images/check` =>
-      `${API_BASE}/agents/sandbox-images/check`,
+    check: (): `${typeof API_BASE}/agents/sandbox-image-check` =>
+      `${API_BASE}/agents/sandbox-image-check`,
     detail: (name: string): `${typeof API_BASE}/agents/sandbox-images/${string}` =>
       `${API_BASE}/agents/sandbox-images/${encodeURIComponent(name)}`,
     recheck: (name: string): `${typeof API_BASE}/agents/sandbox-images/${string}/check` =>

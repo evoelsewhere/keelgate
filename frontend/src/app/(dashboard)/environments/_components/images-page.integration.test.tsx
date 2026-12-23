@@ -44,7 +44,7 @@ describe('ImagesPage', () => {
   it('shows the verdict before it asks for a name, and keeps no password after', async () => {
     let added: unknown;
     server.use(
-      http.post('/api/agents/sandbox-images/check', () =>
+      http.post('/api/agents/sandbox-image-check', () =>
         HttpResponse.json({
           image: 'registry.acme.example/team/go-tools:1',
           digest: `sha256:${'f'.repeat(64)}`,
