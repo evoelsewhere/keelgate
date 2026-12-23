@@ -14,6 +14,7 @@ import (
 	sc "github.com/evoelsewhere/keelgate/backend/cmd/skills-service/config"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
@@ -23,6 +24,7 @@ import (
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 	"github.com/evoelsewhere/keelgate/backend/internal/skills"
@@ -60,6 +62,18 @@ func main() {
 	}
 
 	gh := ghclient.NewClient(sc.Current.GitHub.APIBaseURL, logger)
+	// The key of the install opens the private key of an integration made in
+	// the console. Without it, only declared integrations read private repositories.
+	var secrets *secretbox.Box
+	if os.Getenv(secretbox.EnvKey) != "" {
+		if secrets, err = secretbox.Load(); err != nil {
+			logger.Error(ctx, "failed to load the secrets key", logging.Field{Key: "error", Value: err.Error()})
+			_ = redis.Close()
+			db.Close()
+			shutdownObservability()
+			os.Exit(1)
+		}
+	}
 	registry, err := skills.NewRegistry(ctx, sc.Current.Marketplace.SourcesPath, sc.Current.Marketplace.KeysDir, gh, logger)
 	if err != nil {
 		logger.Error(ctx, "failed to initialize marketplace registry", logging.Field{Key: "error", Value: err.Error()})
@@ -75,7 +89,7 @@ func main() {
 
 	go registry.Watch(backgroundCtx)
 
-	server, register := initServer(backgroundCtx, logger, storage.NewPool(db.Pool()), redis, registry, gh, metrics)
+	server, register := initServer(backgroundCtx, logger, storage.NewPool(db.Pool()), redis, registry, gh, secrets, metrics)
 
 	exitCode := run(ctx, logger, server, register, metrics)
 	stopBackground()
@@ -147,17 +161,22 @@ func initStorage(ctx context.Context, logger logging.Logger) (*storage.DB, *stor
 	return db, redis, nil
 }
 
-func initControllers(ctx context.Context, logger logging.Logger, pool *storage.Pool, redis *storage.RedisClient, registry *skills.Registry, gh *ghclient.Client) []api.Controller {
+func initControllers(ctx context.Context, logger logging.Logger, pool *storage.Pool, redis *storage.RedisClient, registry *skills.Registry, gh *ghclient.Client, secrets *secretbox.Box) []api.Controller {
 	limits := sc.Current.Marketplace.Limits
-	crawler := skills.NewCrawler(gh, skills.Limits{
+	crawlLimits := skills.Limits{
 		SkillsPerMarketplace:       limits.SkillsPerMarketplace,
 		FilesPerSkill:              limits.FilesPerSkill,
 		BytesPerFile:               limits.BytesPerFile,
 		SkillMdBytesPerMarketplace: limits.SkillMdBytesPerMarketplace,
 		ArchiveBytes:               limits.ArchiveBytes,
 		FallbackReads:              limits.FallbackReads,
-	}, logger)
+	}
+	crawler := skills.NewCrawler(gh, crawlLimits, logger)
 	cache := skills.NewCache(redis, sc.Current.FailureTTL())
+
+	// Imported and uploaded sources are served like declared Marketplaces.
+	sourceStore := skills.NewSourcePostgres(pool)
+	catalogue := skills.NewCatalogue(registry, sourceStore)
 
 	pol := policy.NewEvaluatorWithToken(
 		sc.Current.Policy.BundleEndpoint,
@@ -169,7 +188,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	bundles := skills.NewBundlePostgres(pool)
-	svc := skills.NewService(registry, cache, crawler, sc.Current.CheckInterval(), limits.BytesPerTenant, logger)
+	svc := skills.NewService(catalogue, cache, skills.NewStoredCrawler(crawler, sourceStore), sc.Current.CheckInterval(), limits.BytesPerTenant, logger)
 	// The check loop keeps every Marketplace current and reads them all again
 	// when Redis loses a tenant's keys, first start included.
 	go svc.Run(ctx)
@@ -180,14 +199,25 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	// `keelgate apply` declares SkillBundle resources (docs/adr/2026-10-24-declarative-resources.md).
 	declared := declarative.NewController(verifier, logger, map[string]declarative.Applier{
-		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, registry),
+		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, catalogue),
 	}).WithEvents(pool)
 
-	bundleSvc := skills.NewBundleService(bundles, registry, svc, skills.RunLimits{
+	bundleSvc := skills.NewBundleService(bundles, catalogue, svc, skills.RunLimits{
 		SkillBytes:  sc.Current.Skills.RunSkillBytes,
 		Resolutions: sc.Current.Skills.RunResolutions,
 	}, logger)
+	public := ghclient.NewPublicClient(ghclient.PublicConfig{
+		WebBaseURL:     sc.Current.GitHub.WebBaseURL,
+		ArchiveBaseURL: sc.Current.GitHub.ArchiveBaseURL,
+		APIBaseURL:     sc.Current.GitHub.APIBaseURL,
+	}, &httpclient.EndpointGuard{AllowPrivate: sc.Current.GitHub.AllowPrivateAddresses}, logger)
+	tokens := skills.NewIntegrationTokens(sc.Current.Registry.ConnectionsPath, sc.Current.Registry.ConnectionSecretsDir, secrets, gh, logger)
+	sources := skills.NewSourceService(sourceStore, public, tokens, registry, declarative.NewRegistry(sc.Current.Registry.TenantsPath),
+		crawlLimits, limits.BytesPerTenant, logger)
+	go sources.Run(ctx)
+
 	return []api.Controller{
+		skills.NewSourceController(logger, sources, svc, verifier, pol, jtiBlocklist),
 		skills.NewController(logger, svc, verifier, pol, jtiBlocklist),
 		skills.NewBundleController(logger, bundleSvc, verifier, pol, jtiBlocklist),
 		skills.NewInternalController(bundles, bundleSvc, verifier, logger),
@@ -233,12 +263,13 @@ func initServer(
 	redis *storage.RedisClient,
 	registry *skills.Registry,
 	gh *ghclient.Client,
+	secrets *secretbox.Box,
 	metrics *platformmetrics.Bootstrap,
 ) (*http.Server, func(context.Context) error) {
 	apiServer := api.NewAPI(ctx, logger)
 	// Per route, after RoutePattern has set the route on the request context.
 	apiServer.SetMetricsMiddleware(metrics.Middleware())
-	controllers := initControllers(ctx, logger, pool, redis, registry, gh)
+	controllers := initControllers(ctx, logger, pool, redis, registry, gh, secrets)
 
 	var register func(context.Context) error
 

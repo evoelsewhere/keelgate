@@ -90,7 +90,23 @@ type Config struct {
 	GitHub struct {
 		// APIBaseURL is the GitHub API root.
 		APIBaseURL string `yaml:"apiBaseURL"`
+		// WebBaseURL and ArchiveBaseURL are where repositories are imported
+		// from. GitHub Enterprise Server has its own.
+		WebBaseURL     string `yaml:"webBaseURL"`
+		ArchiveBaseURL string `yaml:"archiveBaseURL"`
+		// AllowPrivateAddresses lets imports reach a GitHub Enterprise Server
+		// on a private network.
+		AllowPrivateAddresses bool `yaml:"allowPrivateAddresses"`
 	} `yaml:"github"`
+
+	// Registry names the files `keelgate apply` writes that imports read.
+	Registry struct {
+		TenantsPath string `yaml:"tenantsPath"`
+		// ConnectionsPath and ConnectionSecretsDir hold the GitHub
+		// integrations that read private repositories.
+		ConnectionsPath      string `yaml:"connectionsPath"`
+		ConnectionSecretsDir string `yaml:"connectionSecretsDir"`
+	} `yaml:"registry"`
 }
 
 // ShutdownTimeout returns the server shutdown timeout.
