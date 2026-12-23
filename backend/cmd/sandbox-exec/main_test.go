@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	"bytes"
 	"context"
 	"os"
@@ -94,6 +95,26 @@ func TestSetRunHome_PutsHomeOnLocalDisk(t *testing.T) {
 	// Nothing is created in the workspace: a sandbox's HOME is not carried between sandboxes.
 	if _, err := os.Stat(filepath.Join(workspace, ".runhome")); !os.IsNotExist(err) {
 		t.Errorf("workspace .runhome exists or errored: %v", err)
+	}
+}
+
+// A sandbox with a setup script has its home folder at one path in every run.
+func TestSetRunHome_TakesTheHomeVariable(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	t.Setenv("WORKSPACE", filepath.Join(t.TempDir(), "run-1"))
+	for _, key := range []string{"HOME", "TMPDIR", "NPM_CONFIG_PREFIX", "NPM_CONFIG_CACHE", "PYTHONUSERBASE", "PIP_BREAK_SYSTEM_PACKAGES", "PIP_CACHE_DIR", "GOPATH", "GOMODCACHE", "GOCACHE", "CARGO_HOME", "PATH"} {
+		t.Setenv(key, os.Getenv(key))
+	}
+	t.Setenv(runfs.HomeVariable, home)
+
+	if err := setRunHome(); err != nil {
+		t.Fatalf("setRunHome: %v", err)
+	}
+	if got := os.Getenv("HOME"); got != home {
+		t.Errorf("HOME = %q, want %q", got, home)
+	}
+	if got := os.Getenv("GOPATH"); got != filepath.Join(home, "go") {
+		t.Errorf("GOPATH = %q", got)
 	}
 }
 

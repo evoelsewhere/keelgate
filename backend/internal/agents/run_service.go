@@ -104,14 +104,16 @@ type RunService struct {
 	grower     instanceGrower // grows a warm instance before its run; nil = no grow
 	queue      runQueue
 	placement  placementStore
-	metrics    *Metrics // run outcome and duration; nil = not recorded
-	budgets    runBudgetReader
-	names      personNames // reads a joined message sender's display name; nil = the agent reads the outside account
-	selfToken  ServiceTokenSource
-	grades     gradeReader
-	chains     linkChainReader
-	skills     runSkillResolver // resolves the agent's bundles at run start; nil = no skills
-	mentions   *MentionService  // resolves what a message tags; nil = mentions are refused
+	// setups runs the setup scripts of environments. Nil runs none.
+	setups    *setups
+	metrics   *Metrics // run outcome and duration; nil = not recorded
+	budgets   runBudgetReader
+	names     personNames // reads a joined message sender's display name; nil = the agent reads the outside account
+	selfToken ServiceTokenSource
+	grades    gradeReader
+	chains    linkChainReader
+	skills    runSkillResolver // resolves the agent's bundles at run start; nil = no skills
+	mentions  *MentionService  // resolves what a message tags; nil = mentions are refused
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.
@@ -1479,6 +1481,9 @@ func (s *RunService) GetSandbox(ctx context.Context, runID string) (Sandbox, err
 	}
 
 	sandbox, ok, err := s.runtime.LookupSandbox(ctx, runID, run.TenantID)
+	if err == nil && ok {
+		ok, err = s.setupDone(ctx, runID, sandbox)
+	}
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanLookupSandbox)
 		return Sandbox{}, err
@@ -1509,6 +1514,37 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 	if replace && environment == "" {
 		return Sandbox{}, failSpan(span, errResolveEnvironment, ErrEnvironmentRequired)
 	}
+	if s.setups == nil {
+		return s.provisionForRun(ctx, span, runID, environment, replace)
+	}
+	release, _, err := s.setups.runs.acquire(ctx, runID)
+	if err != nil {
+		return Sandbox{}, failSpan(span, errProvisionSandbox, fmt.Errorf("wait for the run's other provision: %w", err))
+	}
+	// A setup script outlives a request that gives up: the next request waits for it here and gets its sandbox.
+	type answer struct {
+		sandbox Sandbox
+		err     error
+	}
+	done := make(chan answer, 1)
+	flow := context.WithoutCancel(ctx)
+	go func() {
+		defer release()
+		ctx, cancel := context.WithTimeout(flow, setupFlowTimeout)
+		defer cancel()
+		sandbox, err := s.provisionForRun(ctx, span, runID, environment, replace)
+		done <- answer{sandbox, err}
+	}()
+	select {
+	case a := <-done:
+		return a.sandbox, a.err
+	case <-ctx.Done():
+		return Sandbox{}, failSpan(span, errProvisionSandbox, ctx.Err())
+	}
+}
+
+// provisionForRun provisions the sandbox of a run that may have one.
+func (s *RunService) provisionForRun(ctx context.Context, span trace.Span, runID, environment string, replace bool) (Sandbox, error) {
 	run, at, err := s.runAndAgent(ctx, runID)
 	if err != nil {
 		return Sandbox{}, failSpan(span, errLoadRun, err)
@@ -1533,7 +1569,7 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 			return Sandbox{}, failSpan(span, errProvisionSandbox, fmt.Errorf("record environment: %w", err))
 		}
 	}
-	sandbox, err := s.runtime.ProvisionSandbox(ctx, *run, at.Slug, spec)
+	sandbox, err := s.provisionPrepared(ctx, *run, *at, spec)
 	if err != nil {
 		return Sandbox{}, failSpan(span, errProvisionSandbox, fmt.Errorf("provision sandbox container: %w", err))
 	}
@@ -1677,6 +1713,7 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			}
 		case <-ticker.C:
 			s.sweepSandboxes(ctx)
+			s.sweepSetups(ctx)
 			s.reapStale(ctx, staleDuration, silence, idleLimit)
 		}
 	}

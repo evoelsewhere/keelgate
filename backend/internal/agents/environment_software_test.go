@@ -191,7 +191,7 @@ func TestSoftwareCatalog(t *testing.T) {
 	if !redis.Enabled || redis.Versions[0].OnHost == nil || !*redis.Versions[0].OnHost {
 		t.Errorf("redis = %+v", redis)
 	}
-	if len(view.Templates) == 0 || view.Templates[0].SandboxImage != "keelgate-go" {
+	if len(view.Templates) == 0 || view.Templates[0].Name != "web-app" || view.Templates[0].SandboxImage != "keelgate-node" {
 		t.Errorf("templates = %+v", view.Templates)
 	}
 }

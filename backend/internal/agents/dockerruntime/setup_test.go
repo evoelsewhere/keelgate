@@ -167,6 +167,7 @@ func checkUsage(t *testing.T, d *Driver, u *usages) SandboxUsage {
 func TestRemovalRecordsWhatTheSandboxAndItsServicesUsed(t *testing.T) {
 	d, eng, _, u, host := measuredDriver(t)
 	res := provision(t, d, softwareRequest(host.ID, database()))
+	sample(t, d)
 	if _, err := d.DeleteSandbox(context.Background(), "acme", "run-1"); err != nil {
 		t.Fatal(err)
 	}
@@ -181,14 +182,22 @@ func TestRemovalRecordsWhatTheSandboxAndItsServicesUsed(t *testing.T) {
 	if len(got.Services) != 1 || got.Services[0].Service != "postgresql" || got.Services[0].LimitBytes != 256<<20 || !got.Services[0].OOM {
 		t.Errorf("services = %+v", got.Services)
 	}
-	spec := measureSpec(t, eng)
-	if spec != 1 {
-		t.Errorf("measured %d times, want one container for all", spec)
+	if n := readings(t, eng); n != 1 {
+		t.Errorf("read %d times, want one container for all and none for the removal", n)
 	}
 }
 
-// measureSpec counts the throwaway containers that read cgroups.
-func measureSpec(t *testing.T, eng *fakeEngine) int {
+// sample lets Repair read what the containers use.
+func sample(t *testing.T, d *Driver) {
+	t.Helper()
+	if err := d.SampleUsage(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+}
+
+// readings counts the throwaway containers that read cgroups.
+func readings(t *testing.T, eng *fakeEngine) int {
 	t.Helper()
 	eng.mu.Lock()
 	defer eng.mu.Unlock()
@@ -237,6 +246,7 @@ func TestEveryWayOfRemovingASandboxRecordsIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			d, _, reg, u, host := measuredDriver(t)
 			res := provision(t, d, sandboxRequest(host.ID))
+			sample(t, d)
 			remove(t, d, reg, res.ID)
 			if got := checkUsage(t, d, u); got.ContainerID != res.ID || got.Sandbox.PeakBytes != 100<<20 {
 				t.Errorf("usage = %+v", got)
@@ -254,6 +264,41 @@ func TestDeadSandboxIsRecordedAsOutOfMemory(t *testing.T) {
 	}
 	got := checkUsage(t, d, u)
 	if !got.Sandbox.OOM || got.Sandbox.PeakBytes != 512<<20 {
+		t.Errorf("sandbox = %+v", got.Sandbox)
+	}
+}
+
+func TestRemovalDoesNotWaitForAReading(t *testing.T) {
+	d, eng, _, u, host := measuredDriver(t)
+	res := provision(t, d, sandboxRequest(host.ID))
+	if _, err := d.DeleteSandbox(context.Background(), "acme", "run-1"); err != nil {
+		t.Fatal(err)
+	}
+	got := checkUsage(t, d, u)
+	if got.ContainerID != res.ID || got.Sandbox.PeakBytes != 0 || readings(t, eng) != 0 {
+		t.Errorf("usage = %+v, read %d times", got, readings(t, eng))
+	}
+}
+
+func TestReadingsKeepTheHighestAndComeNoMoreOftenThanEveryHalfMinute(t *testing.T) {
+	d, eng, _, u, host := measuredDriver(t)
+	at := time.Now()
+	d.now = func() time.Time { return at }
+	provision(t, d, sandboxRequest(host.ID))
+	sample(t, d)
+	sample(t, d)
+	if n := readings(t, eng); n != 1 {
+		t.Fatalf("read %d times within half a minute", n)
+	}
+	eng.runOnce = func(spec ContainerSpec) (RunResult, error) {
+		return RunResult{Output: spec.Command[0] + " 1 1 0\n"}, nil
+	}
+	at = at.Add(usageSampleEvery)
+	sample(t, d)
+	if _, err := d.DeleteSandbox(context.Background(), "acme", "run-1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := checkUsage(t, d, u); got.Sandbox.PeakBytes != 100<<20 || got.Sandbox.CPUTime != 2*time.Second {
 		t.Errorf("sandbox = %+v", got.Sandbox)
 	}
 }

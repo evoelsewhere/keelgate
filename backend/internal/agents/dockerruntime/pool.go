@@ -659,7 +659,7 @@ func (d *Driver) removeWith(ctx context.Context, rec Record, grace time.Duration
 
 	if rec.Kind == KindSandbox {
 		if sandbox, err := d.engine.InspectContainer(ctx, rec.ID); err == nil {
-			d.measureSandbox(ctx, sandbox)
+			d.recordUsage(ctx, sandbox)
 		}
 		// Held until the sandbox is gone, so no service is added to it meanwhile.
 		defer d.lockRun(rec.RunID)()
@@ -719,7 +719,7 @@ func (d *Driver) removeOrphan(ctx context.Context, id string) {
 		return
 	}
 	if info.Labels[LabelKind] == string(KindSandbox) {
-		d.measureSandbox(ctx, info)
+		d.recordUsage(ctx, info)
 	}
 	if rmErr := d.engine.RemoveContainer(ctx, id); rmErr == nil {
 		d.dropVolumes(ctx, []string{workspaceVolume(info.Name)})

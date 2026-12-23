@@ -203,6 +203,9 @@ func (d *Driver) runService(ctx context.Context, net sandboxNet, s ServiceSpec, 
 		}
 		return nil
 	default:
+		if info.OOMKilled {
+			d.noteOOM(info.ID)
+		}
 		restarted = stoppedReason(info, s.Memory)
 		err = d.startService(ctx, net, name)
 	}

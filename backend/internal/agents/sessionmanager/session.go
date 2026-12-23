@@ -11,13 +11,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/canary"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
@@ -54,16 +54,14 @@ const (
 	egressCanaryTimedOut egressCanaryResult = "timed_out"
 )
 
-// canaryHostPattern admits a hostname with an optional port, which is all the
-// canary command interpolates into a shell string.
-var canaryHostPattern = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
+// canaryHostPattern admits the hosts the canary command takes.
+var canaryHostPattern = canary.HostPattern
 
-// egressCanaryCommand is the shell command run inside the sandbox to check
-// outbound egress to host. Any answer but a gateway error (502 to 504) or no
-// answer at all passes: the path works, whatever the upstream says. host must
-// already match canaryHostPattern, since it is interpolated into a shell string.
+// egressCanaryCommand is the shell command run inside the sandbox to check outbound egress to host, which must
+// already match canaryHostPattern.
 func egressCanaryCommand(host string) string {
-	return `code=$(curl -s --max-time 8 -o /dev/null -w '%{http_code}' https://` + host + `/); case "$code" in 000|502|503|504) exit 1;; esac`
+	command, _ := canary.Command(host)
+	return command
 }
 
 // stopNote prefixes the first message after an interrupt. Without it the

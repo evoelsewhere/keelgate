@@ -289,6 +289,8 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	}
 	// Set with the warm tier off too, so instances left warm when it was turned off still grow before a run.
 	runSvc.SetInstanceGrower(rt)
+	runSvc.SetSetups(repo, rt, agents.ExecRunner{})
+	rt.RecordUsage(repo, logger)
 	runSvc.SetGradeReader(repo)
 	runSvc.SetLinkChainReader(repo)
 
@@ -298,6 +300,8 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		Server:           rt.Server,
 		SoftwarePolicy:   followSoftwarePolicy(platformsettings.NewFollower(platformsettings.Path, logger)),
 	}, logger)
+	envSvc.SetUsageReader(repo)
+	envSvc.SetSetups(repo, rt)
 	envSvc.SetImageHost(rt)
 	envSvc.SetSoftwareHost(rt)
 	// The registry of a console image is an address an admin entered, so it is read through the guard, as is the token

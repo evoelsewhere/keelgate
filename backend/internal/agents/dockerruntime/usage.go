@@ -2,6 +2,8 @@ package dockerruntime
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -10,16 +12,21 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
-// What a sandbox and its services used is read from their cgroups just before they are removed
+// What a sandbox and its services used is read from their cgroups while they run
 // (docs/adr/2026-12-23-environment-software-and-sizes.md, D9). The engine's API reports no peak on cgroup v2 and
 // keelgate has no exec in it, so a throwaway container that sees the host's cgroup tree, read-only, with no network and
-// no capability, reads the files.
+// no capability, reads the files. Starting a container takes a second or more, so no removal waits for it: Repair
+// reads every usageSampleEvery, and a removal records what was read last. The kernel's peak, CPU time and
+// out-of-memory count are cumulative, so a reading holds everything up to its moment.
 
 // kindMeasure labels that container.
 const kindMeasure Kind = "measure"
 
-// measureTimeout bounds what a removal waits for the figures.
-const measureTimeout = 5 * time.Second
+const (
+	usageSampleEvery = 30 * time.Second
+	// usageReadTimeout bounds one reading.
+	usageReadTimeout = 30 * time.Second
+)
 
 // measureScript prints "id peak cpu-microseconds oom-kills" for each container id given to it that has a cgroup.
 const measureScript = `for id in "$@"; do
@@ -59,20 +66,79 @@ type SandboxUsage struct {
 // nothing is measured.
 func (d *Driver) SetUsageSink(sink func(context.Context, SandboxUsage)) { d.usageSink = sink }
 
-// measureSandbox reads the figures of the sandbox and its services while they still exist and hands them to the sink.
-// A failure loses the figures and never holds up the removal for longer than measureTimeout.
-func (d *Driver) measureSandbox(ctx context.Context, sandbox ContainerInfo) {
+// SampleUsage reads the figures of the running sandboxes and services, in the background, when a reading is due.
+// Repair calls it.
+func (d *Driver) SampleUsage(ctx context.Context) error {
+	if d.usageSink == nil || d.cfg.Preflight.Image == "" {
+		return nil
+	}
+	d.mu.Lock()
+	due := !d.sampling && d.now().Sub(d.sampled) >= usageSampleEvery
+	if due {
+		d.sampling, d.sampled = true, d.now()
+	}
+	d.mu.Unlock()
+	if !due {
+		return nil
+	}
+	infos, err := d.engine.ListContainers(ctx, map[string]string{LabelManaged: "true"})
+	if err != nil {
+		d.mu.Lock()
+		d.sampling = false
+		d.mu.Unlock()
+		return fmt.Errorf("list containers to measure: %w", err)
+	}
+	var running []string
+	held := map[string]bool{}
+	for _, c := range infos {
+		if kind := Kind(c.Labels[LabelKind]); kind != KindSandbox && kind != KindService {
+			continue
+		}
+		held[c.ID] = true
+		if c.Running {
+			running = append(running, c.ID)
+		}
+	}
+	ctx = context.WithoutCancel(ctx)
+	d.bg.Go(func() {
+		ctx, cancel := context.WithTimeout(ctx, usageReadTimeout)
+		defer cancel()
+		read := d.readCgroups(ctx, running)
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		for id, u := range read {
+			last := d.usage[id]
+			d.usage[id] = ContainerUsage{
+				PeakBytes: max(last.PeakBytes, u.PeakBytes), CPUTime: max(last.CPUTime, u.CPUTime), OOM: last.OOM || u.OOM,
+			}
+		}
+		maps.DeleteFunc(d.usage, func(id string, _ ContainerUsage) bool { return !held[id] })
+		d.sampling = false
+	})
+	return nil
+}
+
+// noteOOM keeps that a container ran out of memory, which a restart of it would forget.
+func (d *Driver) noteOOM(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	u := d.usage[id]
+	u.OOM = true
+	d.usage[id] = u
+}
+
+// recordUsage hands the figures of a sandbox and its services, which are about to be removed, to the sink. It asks the
+// engine only about the containers, so a removal does not wait.
+func (d *Driver) recordUsage(ctx context.Context, sandbox ContainerInfo) {
 	env, runID, tenantID := sandbox.Labels[LabelEnvironmentID], sandbox.Labels[LabelRun], sandbox.Labels[LabelTenant]
-	if d.usageSink == nil || env == "" || runID == "" || d.cfg.Preflight.Image == "" {
+	if d.usageSink == nil || env == "" || runID == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, measureTimeout)
-	defer cancel()
 	listed, err := d.engine.ListContainers(ctx, map[string]string{
 		LabelManaged: "true", LabelTenant: tenantID, LabelKind: string(KindService), LabelSandboxRun: runID,
 	})
 	if err != nil {
-		d.logger.Warn(ctx, "list the services to measure failed", logging.Field{Key: "run_id", Value: runID}, fieldError(err))
+		d.logger.Warn(ctx, "list the services to record failed", logging.Field{Key: "run_id", Value: runID}, fieldError(err))
 	}
 	containers := []ContainerInfo{sandbox}
 	for _, c := range listed {
@@ -81,25 +147,18 @@ func (d *Driver) measureSandbox(ctx context.Context, sandbox ContainerInfo) {
 			containers = append(containers, info)
 		}
 	}
-	var running []string
-	for _, c := range containers {
-		if c.Running {
-			running = append(running, c.ID)
-		}
-	}
-	read := d.readCgroups(ctx, runID, running)
 	usage := SandboxUsage{TenantID: tenantID, RunID: runID, EnvironmentID: env, ContainerID: sandbox.ID}
 	if !sandbox.StartedAt.IsZero() {
 		usage.Ran = max(0, d.now().Sub(sandbox.StartedAt))
 	}
 	for i, c := range containers {
-		u := read[c.ID]
+		d.mu.Lock()
+		u := d.usage[c.ID]
+		d.mu.Unlock()
 		u.LimitBytes, u.Service = c.Memory, c.Labels[LabelService]
 		if c.OOMKilled {
 			u.OOM = true
-			if u.PeakBytes == 0 {
-				u.PeakBytes = c.Memory
-			}
+			u.PeakBytes = max(u.PeakBytes, c.Memory)
 		}
 		if i == 0 {
 			usage.Sandbox = u
@@ -107,12 +166,12 @@ func (d *Driver) measureSandbox(ctx context.Context, sandbox ContainerInfo) {
 			usage.Services = append(usage.Services, u)
 		}
 	}
-	sink, sinkCtx := d.usageSink, storage.Detach(ctx)
-	d.bg.Go(func() { sink(context.WithoutCancel(sinkCtx), usage) })
+	sink, sinkCtx := d.usageSink, context.WithoutCancel(storage.Detach(ctx))
+	d.bg.Go(func() { sink(sinkCtx, usage) })
 }
 
 // readCgroups reads the cgroup files of the running containers ids, by id.
-func (d *Driver) readCgroups(ctx context.Context, runID string, ids []string) map[string]ContainerUsage {
+func (d *Driver) readCgroups(ctx context.Context, ids []string) map[string]ContainerUsage {
 	out := map[string]ContainerUsage{}
 	if len(ids) == 0 {
 		return out
@@ -125,10 +184,10 @@ func (d *Driver) readCgroups(ctx context.Context, runID string, ids []string) ma
 		Name: "kg-measure-" + key, Image: d.cfg.Preflight.Image, User: "65534:65534",
 		Entrypoint: []string{"/bin/bash", "-c", measureScript, "measure"}, Command: ids, HostCgroups: true,
 		Memory: 64 << 20, ReadOnlyRootfs: true, CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"},
-		Labels: map[string]string{LabelManaged: "true", LabelKind: string(kindMeasure), LabelSandboxRun: runID}, Remove: true,
+		Labels: map[string]string{LabelManaged: "true", LabelKind: string(kindMeasure)}, Remove: true,
 	})
 	if err != nil {
-		d.logger.Warn(ctx, "read what a sandbox used failed", logging.Field{Key: "run_id", Value: runID}, fieldError(err))
+		d.logger.Warn(ctx, "read what the sandboxes used failed", fieldError(err))
 		return out
 	}
 	for line := range strings.Lines(res.Output) {

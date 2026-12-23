@@ -41,6 +41,8 @@ const (
 	EnvironmentCreated Type = "agents.environment.created.v1"
 	EnvironmentUpdated Type = "agents.environment.updated.v1"
 	EnvironmentDeleted Type = "agents.environment.deleted.v1"
+	// EnvironmentSetupCleared records that a person cleared what the environment's setup script kept.
+	EnvironmentSetupCleared Type = "agents.environment.setup_cleared.v1"
 	GraderCreated      Type = "agents.grader.created.v1"
 	GraderUpdated      Type = "agents.grader.updated.v1"
 	GraderDeleted      Type = "agents.grader.deleted.v1"
@@ -152,6 +154,7 @@ var catalog = map[Type]entry{
 	EnvironmentCreated: {kind[EnvironmentPayload](), "An environment was created."},
 	EnvironmentUpdated: {kind[EnvironmentPayload](), "An environment was changed."},
 	EnvironmentDeleted: {kind[EnvironmentPayload](), "An environment was deleted."},
+	EnvironmentSetupCleared: {kind[EnvironmentPayload](), "What an environment's setup script kept was cleared."},
 	GraderCreated:      {kind[GraderPayload](), "A Grader was created."},
 	GraderUpdated:      {kind[GraderPayload](), "A Grader was changed."},
 	GraderDeleted:      {kind[GraderPayload](), "A Grader was deleted."},

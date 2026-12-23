@@ -445,7 +445,7 @@ func (d *Driver) removeSandbox(ctx context.Context, tenantID, runID string, info
 		return removed, nil
 	}
 	// A container without a row: remove it directly.
-	d.measureSandbox(ctx, info)
+	d.recordUsage(ctx, info)
 	defer d.lockRun(runID)()
 	if err = d.removeServices(ctx, tenantID, runID); err != nil {
 		return false, err

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/mount"
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -66,6 +68,14 @@ func (f *fakeDriver) SizePool(_ context.Context, tenant string, waits int32) err
 	return nil
 }
 func (f *fakeDriver) Repair(context.Context) error { return nil }
+func (f *fakeDriver) SaveSetup(context.Context, string, string, string, int64) (int64, error) {
+	return 0, nil
+}
+func (f *fakeDriver) RemoveSetup(context.Context, string) error { return nil }
+func (f *fakeDriver) SetupKeys(context.Context) ([]string, error) {
+	return nil, nil
+}
+func (f *fakeDriver) SetUsageSink(func(context.Context, dockerruntime.SandboxUsage)) {}
 func (f *fakeDriver) Addr(context.Context, string) (dockerruntime.Record, error) {
 	return f.addr, f.addrErr
 }
@@ -244,6 +254,43 @@ func TestProvisionSandboxBuildsTheDriverRequest(t *testing.T) {
 	}
 	if req.TokenEnv != sandboxExecTokenEnv || req.TenantCAVolume != "keelgate-tenant-ca" {
 		t.Errorf("token env %q CA volume %q", req.TokenEnv, req.TenantCAVolume)
+	}
+}
+
+// A setup's result moves between runs, so the home folder of such a sandbox is at one path in every run.
+func TestSandboxWithASetupScriptHasItsHomeAtOnePath(t *testing.T) {
+	f := &fakeDriver{sandbox: dockerruntime.SandboxResult{Endpoint: "172.30.0.20:50051", ExecToken: "tok", ID: "c9", SetupKey: "k", SetupRestored: true}}
+	spec := rtSpec()
+	spec.SetupScript, spec.Setup = "make", &SandboxSetup{Key: "k", Restore: true}
+	got, err := testProvisioner(t, f).ProvisionSandbox(context.Background(), rtRun(), "coder", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != "c9" || got.SetupKey != "k" || !got.SetupRestored {
+		t.Errorf("sandbox = %+v", got)
+	}
+	req := f.sandboxReq
+	if req.Setup == nil || *req.Setup != (dockerruntime.SetupRequest{Key: "k", Restore: true}) {
+		t.Errorf("setup = %+v", req.Setup)
+	}
+	var atHome []dockerruntime.SandboxMount
+	for _, m := range req.Mounts {
+		if m.Target == mount.ImageHome {
+			atHome = append(atHome, m)
+		}
+	}
+	if len(atHome) != 1 || atHome[0].Source != dockerruntime.SourceLocal || atHome[0].Subpath != "home" {
+		t.Errorf("mounts at %s = %+v", mount.ImageHome, atHome)
+	}
+	if home, _ := envValue(req.Env, runfs.HomeVariable); home != mount.ImageHome {
+		t.Errorf("env = %v", req.Env)
+	}
+
+	if _, err = testProvisioner(t, f).ProvisionSandbox(context.Background(), rtRun(), "coder", rtSpec()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := envValue(f.sandboxReq.Env, runfs.HomeVariable); ok || f.sandboxReq.Setup != nil {
+		t.Error("a sandbox without a script changed")
 	}
 }
 
