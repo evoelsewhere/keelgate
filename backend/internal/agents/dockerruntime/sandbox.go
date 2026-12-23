@@ -212,7 +212,7 @@ func (d *Driver) launchSandbox(ctx context.Context, req SandboxRequest, hostInfo
 		return SandboxResult{}, err
 	}
 	if len(req.Services) > 0 {
-		res.Problems = d.runServices(ctx, d.sandboxNet(req, live, rec.Addr), req.Services, true)
+		res.Problems = d.runServices(ctx, d.sandboxNet(req, live, rec.Addr, true), req.Services)
 		if err = ctx.Err(); err != nil {
 			return SandboxResult{}, fmt.Errorf("start the services (run %s): %w", req.RunID, err)
 		}
@@ -232,11 +232,11 @@ func softwareImages(req SandboxRequest) map[string][]string {
 	return images
 }
 
-func (d *Driver) sandboxNet(req SandboxRequest, sandbox ContainerInfo, addr netip.Addr) sandboxNet {
+func (d *Driver) sandboxNet(req SandboxRequest, sandbox ContainerInfo, addr netip.Addr, fresh bool) sandboxNet {
 	image := req.helperImage()
 	return sandboxNet{
 		tenantID: req.TenantID, runID: req.RunID, sandbox: sandbox, addr: addr, probeImage: image, user: req.User,
-		password: envValue(sandbox.Env, req.PasswordEnv), nanoCPUs: req.NanoCPUs,
+		password: envValue(sandbox.Env, req.PasswordEnv), nanoCPUs: req.NanoCPUs, port: req.Port, fresh: fresh, disk: req.Disk,
 	}
 }
 
@@ -293,7 +293,7 @@ func (d *Driver) reuseSandbox(ctx context.Context, req SandboxRequest, existing 
 		if err = d.pullImages(ctx, softwareImages(SandboxRequest{Services: services})); err != nil {
 			return SandboxResult{}, err
 		}
-		res.Problems = d.runServices(ctx, d.sandboxNet(req, existing, rec.Addr), services, false)
+		res.Problems = d.runServices(ctx, d.sandboxNet(req, existing, rec.Addr, false), services)
 		if err = ctx.Err(); err != nil {
 			return SandboxResult{}, fmt.Errorf("start the services (run %s): %w", req.RunID, err)
 		}

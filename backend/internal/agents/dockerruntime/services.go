@@ -83,6 +83,16 @@ type ServiceProblem struct {
 // errServiceRefused reports a service that answers on the sandbox's own address.
 var errServiceRefused = errors.New("it also answers on the network address of the sandbox, where other containers could reach it, so it was refused")
 
+// exposedError is a service with a socket that other containers could reach, whatever its declared ports are.
+type exposedError struct {
+	protocol string
+	port     int
+}
+
+func (e *exposedError) Error() string {
+	return fmt.Sprintf("it listens on %s port %d outside 127.0.0.1, where other containers could reach it, so it was refused", e.protocol, e.port)
+}
+
 // ServiceContainerName names the container of a run's service.
 func ServiceContainerName(runID, service string) string {
 	return servicePrefix + runID + "-" + strings.ReplaceAll(service, "/", "-")
@@ -135,6 +145,25 @@ type sandboxNet struct {
 	probeImage      string
 	user            string
 	nanoCPUs        int64
+	// port is where sandbox-exec listens, and fresh reports a sandbox that has run no command yet.
+	port  int
+	fresh bool
+	// disk is the environment's disk size, which also limits each volume of a service where the engine can.
+	disk int64
+}
+
+// noOwner is an owner whose sockets are not looked for.
+const noOwner = "-"
+
+// owner is the user whose sockets in the sandbox's network namespace are the service's. When the commands of the agent
+// run as the same user, their servers cannot be told from the service's, and only its declared ports are checked.
+func (net sandboxNet) owner(s ServiceSpec) string {
+	uid, _, _ := strings.Cut(s.User, ":")
+	agent, _, _ := strings.Cut(net.user, ":")
+	if uid == "" || uid == agent && !net.fresh {
+		return noOwner
+	}
+	return uid
 }
 
 // pullImages brings the images to the host before a sandbox is created, so that no sandbox stands waiting for a
@@ -163,11 +192,11 @@ func (d *Driver) pullImages(ctx context.Context, images map[string][]string) err
 // runServices brings up the services of a sandbox: it creates those that do not exist, starts those that stopped and
 // checks those that run. Each service that does not run is named in the result and removed, so the next provision
 // tries it again. A service never fails the sandbox.
-func (d *Driver) runServices(ctx context.Context, net sandboxNet, services []ServiceSpec, fresh bool) []ServiceProblem {
+func (d *Driver) runServices(ctx context.Context, net sandboxNet, services []ServiceSpec) []ServiceProblem {
 	problems := make([]*ServiceProblem, len(services))
 	var wg sync.WaitGroup
 	for i, s := range services {
-		wg.Go(func() { problems[i] = d.runService(ctx, net, s, fresh) })
+		wg.Go(func() { problems[i] = d.runService(ctx, net, s) })
 	}
 	wg.Wait()
 	var out []ServiceProblem
@@ -180,7 +209,7 @@ func (d *Driver) runServices(ctx context.Context, net sandboxNet, services []Ser
 }
 
 // runService returns nil for a service that started as asked or runs already.
-func (d *Driver) runService(ctx context.Context, net sandboxNet, s ServiceSpec, fresh bool) *ServiceProblem {
+func (d *Driver) runService(ctx context.Context, net sandboxNet, s ServiceSpec) *ServiceProblem {
 	ctx, span := tracer.Start(observability.WithRun(observability.WithTenant(ctx, net.tenantID), net.runID), "dockerruntime.Driver.service")
 	defer span.End()
 	name := ServiceContainerName(net.runID, s.Name)
@@ -191,17 +220,15 @@ func (d *Driver) runService(ctx context.Context, net sandboxNet, s ServiceSpec, 
 	restarted := ""
 	switch {
 	case errors.Is(err, ErrNotFound):
-		if !fresh {
+		if !net.fresh {
 			restarted = "it was not running"
 		}
 		err = d.createService(ctx, net, s)
 	case err != nil:
 	case info.Running && !stopped(info):
-		if d.answersOutside(ctx, net.addr, s.Ports) {
-			err = errServiceRefused
-			break
+		if err = d.checkExposure(ctx, net, s); err == nil {
+			return nil
 		}
-		return nil
 	default:
 		if info.OOMKilled {
 			d.noteOOM(info.ID)
@@ -226,7 +253,7 @@ func (d *Driver) runService(ctx context.Context, net sandboxNet, s ServiceSpec, 
 		d.logger.Warn(ctx, "remove service failed", append(fields, logging.Field{Key: "error", Value: rmErr.Error()})...)
 	}
 	reason := serviceReason(err)
-	if restarted != "" && !fresh {
+	if restarted != "" && !net.fresh {
 		reason = restarted + ", and then " + reason
 	}
 	return &ServiceProblem{Name: s.Name, Reason: reason}
@@ -299,18 +326,93 @@ func (d *Driver) sandboxStillRuns(ctx context.Context, net sandboxNet) error {
 	return nil
 }
 
-// probeScript exits 0 when every port given to it accepts a connection on the loopback, and 3 when the slice ends.
-const probeScript = `end=$((SECONDS+%d))
+// probeScript watches a service from inside the sandbox's network namespace. $1 is how many seconds, $2 the folder of the
+// kernel's socket tables, $3 the user that owns the service's sockets, $4 a port to pass over and the rest the ports to
+// wait for. It exits 4 and names the socket when the service listens outside the loopback, 0 when every port accepts a
+// connection on it, and 3 when the time is over. A UDP socket on an ephemeral port is a client's, such as a resolver's.
+const probeScript = `end=$((SECONDS+$1)) tables=$2 owner=$3 pass=$4; shift 4
+low=32768; read -r low _ 2>/dev/null </proc/sys/net/ipv4/ip_local_port_range
+exposed() {
+  for table in tcp tcp6 udp udp6; do
+    [ -r "$tables/$table" ] || continue
+    while read -r _ at _ state _ _ _ uid _; do
+      [ "$uid" = "$owner" ] || continue
+      case $table$state in tcp0A|tcp60A|udp07|udp607) ;; *) continue ;; esac
+      case ${at%:*} in ??????7F|00000000000000000000000001000000|0000000000000000FFFF0000??????7F) continue ;; esac
+      port=$((16#${at##*:}))
+      [ $port = "$pass" ] && continue
+      case $table in udp*) [ $port -ge $low ] && continue ;; esac
+      echo "${table%6} $port"
+      return 0
+    done <"$tables/$table"
+  done
+  return 1
+}
 while :; do
   ok=1
   for p in "$@"; do (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null || ok=0; done
+  exposed && exit 4
   [ $ok = 1 ] && exit 0
   [ $SECONDS -ge $end ] && exit 3
   sleep 0.3
 done`
 
-// waitService waits until every port of the service answers on the sandbox's localhost, from a throwaway container
-// in the same network namespace. Then it proves that none answers on the sandbox's own address.
+// The exit codes of probeScript.
+const (
+	probeAnswers = 0
+	probeSilent  = 3
+	probeExposed = 4
+)
+
+// socketTables is where the kernel lists the sockets of a process's network namespace.
+const socketTables = "/proc/net"
+
+// probeService runs probeScript for a slice of time, from a throwaway container in the sandbox's network namespace. It
+// returns the script's exit code, and an exposedError for a socket that others could reach.
+func (d *Driver) probeService(ctx context.Context, net sandboxNet, s ServiceSpec, slice time.Duration) (int, error) {
+	key, err := newKey()
+	if err != nil {
+		return 0, err
+	}
+	args := []string{strconv.Itoa(int(slice / time.Second)), socketTables, net.owner(s), strconv.Itoa(net.port)}
+	for _, p := range s.Ports {
+		args = append(args, strconv.Itoa(p))
+	}
+	res, err := d.engine.RunOnce(ctx, ContainerSpec{
+		Name: "kg-probe-" + net.runID + "-" + key, Image: net.probeImage, User: net.user,
+		Entrypoint: []string{"/bin/bash", "-c", probeScript, "probe"}, Command: args,
+		NetworkOf: net.sandbox.ID, Memory: 64 << 20, ReadOnlyRootfs: true, CapDrop: []string{"ALL"},
+		SecurityOpt: []string{"no-new-privileges"}, Remove: true,
+		Labels: map[string]string{LabelManaged: "true", LabelTenant: net.tenantID, LabelKind: string(kindProbe), LabelSandboxRun: net.runID},
+	})
+	if err != nil {
+		return 0, fmt.Errorf("probe: %w", err)
+	}
+	if res.ExitCode == probeExposed {
+		protocol, port, _ := strings.Cut(strings.TrimSpace(res.Output), " ")
+		n, _ := strconv.Atoi(port)
+		return res.ExitCode, &exposedError{protocol: protocol, port: n}
+	}
+	return res.ExitCode, nil
+}
+
+// checkExposure refuses a running service that others can reach by now. A look that the engine refuses proves nothing
+// and is logged.
+func (d *Driver) checkExposure(ctx context.Context, net sandboxNet, s ServiceSpec) error {
+	if _, err := d.probeService(ctx, net, s, 0); err != nil {
+		if _, exposed := errors.AsType[*exposedError](err); exposed {
+			return err
+		}
+		d.logger.Warn(ctx, "look at a running service failed", logging.Field{Key: "service", Value: s.Name}, fieldError(err))
+	}
+	if d.answersOutside(ctx, net.addr, s.Ports) {
+		return errServiceRefused
+	}
+	return nil
+}
+
+// waitService waits until every port of the service answers on the sandbox's localhost. All the while, and once more when
+// they answer, it proves that no other container can reach the service, on any port.
 func (d *Driver) waitService(ctx context.Context, net sandboxNet, s ServiceSpec, name string) error {
 	wait := s.StartWait
 	if wait <= 0 {
@@ -318,10 +420,6 @@ func (d *Driver) waitService(ctx context.Context, net sandboxNet, s ServiceSpec,
 	}
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	ports := make([]string, len(s.Ports))
-	for i, p := range s.Ports {
-		ports[i] = strconv.Itoa(p)
-	}
 	for {
 		info, err := d.engine.InspectContainer(ctx, name)
 		if err != nil {
@@ -330,29 +428,19 @@ func (d *Driver) waitService(ctx context.Context, net sandboxNet, s ServiceSpec,
 		if stopped(info) {
 			return &StoppedError{Info: info}
 		}
-		key, err := newKey()
+		code, err := d.probeService(ctx, net, s, probeSlice)
 		if err != nil {
-			return err
+			return d.waitErr(ctx, s, err)
 		}
-		res, err := d.engine.RunOnce(ctx, ContainerSpec{
-			Name: "kg-probe-" + net.runID + "-" + key, Image: net.probeImage, User: net.user,
-			Entrypoint: []string{"/bin/bash", "-c", fmt.Sprintf(probeScript, int(probeSlice/time.Second)), "probe"}, Command: ports,
-			NetworkOf: net.sandbox.ID, Memory: 64 << 20, ReadOnlyRootfs: true, CapDrop: []string{"ALL"},
-			SecurityOpt: []string{"no-new-privileges"}, Remove: true,
-			Labels: map[string]string{LabelManaged: "true", LabelTenant: net.tenantID, LabelKind: string(kindProbe), LabelSandboxRun: net.runID},
-		})
-		if err != nil {
-			return d.waitErr(ctx, s, fmt.Errorf("probe: %w", err))
-		}
-		switch res.ExitCode {
-		case 0:
+		switch code {
+		case probeAnswers:
 			if d.answersOutside(ctx, net.addr, s.Ports) {
 				return errServiceRefused
 			}
 			return nil
-		case 3:
+		case probeSilent:
 		default:
-			return fmt.Errorf("probe: exit %d: %s", res.ExitCode, strings.TrimSpace(res.Output))
+			return fmt.Errorf("probe: exit %d", code)
 		}
 		if ctx.Err() != nil {
 			return d.waitErr(ctx, s, ctx.Err())
@@ -396,8 +484,11 @@ func serviceReason(err error) string {
 		exited *StoppedError
 		slow   *slowError
 		image  *imageError
+		open   *exposedError
 	)
 	switch {
+	case errors.As(err, &open):
+		return open.Error()
 	case errors.Is(err, errServiceRefused):
 		return errServiceRefused.Error()
 	case errors.As(err, &exited):
