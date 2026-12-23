@@ -28,6 +28,9 @@ const (
 	EventTypeThinkingDelta EventType = "thinking_delta"
 	EventTypeMessageStop   EventType = "message_stop"
 	EventTypeToolProgress  EventType = "tool_progress"
+	// EventTypeWorkHeartbeat tells keelgate-agents that a run's subagents or background tasks go on, so its reaper
+	// does not take the run for silent. No subscriber reads it.
+	EventTypeWorkHeartbeat EventType = "work_heartbeat"
 )
 
 // Event is a keelgate standard event emitted by the transform layer. No sequence

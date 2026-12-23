@@ -759,16 +759,27 @@ func (s *Service) recordSourceRejection(ctx context.Context, sourceID, reason st
 // down, without running it.
 //
 // The record is the point: previously a missed fire left nothing at all, so
-// "did my nightly job run?" was unanswerable after an outage. The same unique
-// (trigger_id, scheduled_at) key that stops replicas double-firing also stops
-// this from racing a real fire for the same minute.
+// "did my nightly job run?" was unanswerable after an outage.
 func (s *Service) RecordMissedTick(ctx context.Context, t Trigger, scheduledAt time.Time) {
 	if s.inactive(t.TenantID) {
+		s.skipSuspendedTick(ctx, t, scheduledAt)
 		return
 	}
+	s.recordUnfiredTick(ctx, t, scheduledAt, StatusMissed,
+		"platform was not running when this fire was due; catch-up is off for this trigger")
+}
+
+// skipSuspendedTick records a minute that was due while the organization was suspended. The record keeps the minute
+// from firing late, or from being taken for one the platform missed, once the organization is active again.
+func (s *Service) skipSuspendedTick(ctx context.Context, t Trigger, scheduledAt time.Time) {
+	s.recordUnfiredTick(ctx, t, scheduledAt, StatusSkipped, "the organization was suspended when this fire was due")
+}
+
+// recordUnfiredTick stores a due minute that starts no run. The same unique (trigger_id, scheduled_at) key that
+// stops replicas double-firing keeps this from racing a real fire for the same minute.
+func (s *Service) recordUnfiredTick(ctx context.Context, t Trigger, scheduledAt time.Time, status, reason string) {
 	minute := scheduledAtMinute(scheduledAt)
 	triggerID := t.ID
-	reason := "platform was not running when this fire was due; catch-up is off for this trigger"
 
 	inserted, err := s.repo.InsertScheduledDelivery(ctx, &Delivery{
 		ID:          uuid.NewString(),
@@ -776,12 +787,12 @@ func (s *Service) RecordMissedTick(ctx context.Context, t Trigger, scheduledAt t
 		TriggerID:   &triggerID,
 		TriggerName: t.Name,
 		Kind:        KindScheduled,
-		Status:      StatusMissed,
+		Status:      status,
 		ScheduledAt: &minute,
 		Reason:      &reason,
 	})
 	if err != nil {
-		s.logger.Error(ctx, "failed to record missed scheduled fire",
+		s.logger.Error(ctx, "failed to record a scheduled fire that did not run",
 			logging.Field{Key: "trigger_id", Value: t.ID},
 			logging.Field{Key: "scheduled_at", Value: minute},
 			logging.Field{Key: "error", Value: err.Error()},
@@ -789,9 +800,10 @@ func (s *Service) RecordMissedTick(ctx context.Context, t Trigger, scheduledAt t
 		return
 	}
 	if inserted {
-		s.logger.Info(ctx, "recorded missed scheduled fire",
+		s.logger.Info(ctx, "recorded a scheduled fire that did not run",
 			logging.Field{Key: "trigger_id", Value: t.ID},
 			logging.Field{Key: "scheduled_at", Value: minute},
+			logging.Field{Key: "status", Value: status},
 		)
 	}
 }

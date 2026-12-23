@@ -30,6 +30,10 @@ A platform event trigger listens for one [event type](../reference/events.md) in
 
 A schedule takes a cadence, from every few minutes to monthly, or a cron expression. keelgate shows the next times it will fire, and can catch up on runs missed while the platform was unavailable. A manual trigger takes the input fields its form asks for.
 
+A schedule follows the clock of its time zone across daylight saving. A schedule at set times of day, such as 01:30 daily, fires once on the autumn change, the first time the clock shows the time. A time the spring change skips, such as 02:30, fires at the first moment after the gap, and several skipped times fire once. An hourly or minute schedule, whose hour is `*` or `*/n`, keeps firing in each hour that passes, a repeated one included.
+
+While an organization is suspended, each due minute of its schedules is recorded as `skipped` and starts nothing, also after the organization is active again.
+
 ### Connect any other system
 
 Use **Generic webhook** for a system with no built-in provider. Set:
@@ -51,7 +55,7 @@ A URL template is at most 2,048 bytes. Every other template, event type and verb
 
 ## Write the prompt
 
-The prompt is what the run starts with. Insert event fields with `{{ field }}`, such as `{{ comment.body }}`. For webhook and chat triggers, keelgate keeps the prompt as written and appends the event's values in a block marked as untrusted data. A platform event trigger appends the whole event in the same block. The block tells the agent not to follow instructions found inside it. Schedules and manual triggers substitute their variables inline, such as `{{ var.date }}`.
+The prompt is what the run starts with. Insert event fields with `{{ field }}`, such as `{{ comment.body }}`. For webhook and chat triggers, keelgate keeps the prompt as written and appends the event's values in a block marked as untrusted data. A platform event trigger appends the whole event in the same block. The block tells the agent not to follow instructions found inside it. Schedules and manual triggers substitute their variables inline, such as `{{ var.date }}`. A schedule's `{{ var.date }}` and `{{ var.datetime }}` are read in its own time zone, and `{{ var.datetime }}` carries the offset, as in `2026-07-28T06:00:00+07:00`.
 
 A trigger on an integration's source can also read who caused the event:
 

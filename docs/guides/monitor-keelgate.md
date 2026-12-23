@@ -155,6 +155,8 @@ The state of what a platform team declares is in the output of [`keelgate apply`
 
 A run waits as `pending` until its agent has a container with room. After 180 seconds without one it fails. The setting is `agents.scheduling.startBudgetSecs` in `config/cmd.keelgate-agents.yaml` of the bundle.
 
+A start that fails for a reason a retry could cure, such as a container that does not answer, is tried again after a wait that doubles from 1 second to 60 seconds. After 10 failures the run fails with `start_failed`, and its message says which step failed. Waiting for memory or for the agent's concurrency total does not count. A session may take 5 minutes to start.
+
 Check these in order:
 
 1.  Memory. Compare `keelgate_agents_runtime_memory_reserved_bytes` with the budget. Raise `KEELGATE_HOST_MEMORY_BUDGET` in `.env` when the host has memory to spare, or stop other runs.
@@ -164,6 +166,6 @@ See [Deploying keelgate](deployment.md) for the settings of the host.
 
 ## Watch runs
 
-A run that stops early records why. `budget_exhausted` is its own state. Errors such as `sandbox_lost`, `loop_detected`, `subprocess_exit` or `run_stalled` appear in the run's events on its page, or through `GET /api/v1/runs/{id}/events`. A `sandbox_lost` message names the cause when the sandbox did not start. keelgate closes an active run that records no events for 15 minutes as `run_stalled`, and a pending run after 30 minutes. When an agent's container stops unexpectedly, its active runs fail with `subprocess_exit` and its idle runs complete, usually within 20 seconds. When an agent is deleted, its open runs fail with `agent_deleted` and its idle runs complete.
+A run that stops early records why. `budget_exhausted` is its own state. Errors such as `sandbox_lost`, `loop_detected`, `subprocess_exit` or `run_stalled` appear in the run's events on its page, or through `GET /api/v1/runs/{id}/events`. A `sandbox_lost` message names the cause when the sandbox did not start. keelgate closes an active run that records no events for 15 minutes as `run_stalled` and ends its session, and a pending run after 30 minutes. A run whose tool still reports progress, or whose subagents or background tasks still run, is not silent: it stays `active` until that work ends or you stop the run. When an agent's container stops unexpectedly, its active runs fail with `subprocess_exit` and its idle runs complete, usually within 20 seconds. When an agent is deleted, its open runs fail with `agent_deleted` and its idle runs complete.
 
 In the console, **Model Gateway** shows requests, spend, latency and error rates, with a log of every model call. **Triggers** shows each delivery and its outcome over the last 24 hours, the last 7 days or all history. **Policy** → **Evaluate** explains why a principal can or cannot reach something.

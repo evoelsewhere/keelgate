@@ -875,8 +875,8 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 		        ORDER  BY q.not_before, q.created_at
 		        LIMIT  $1
 		        FOR UPDATE OF q SKIP LOCKED)
-		    RETURNING id, initial_message, initial_tagged)
-		SELECT `+runColumns+`, c.initial_message, c.initial_tagged
+		    RETURNING id, initial_message, initial_tagged, start_failures, start_instance)
+		SELECT `+runColumns+`, c.initial_message, c.initial_tagged, c.start_failures, c.start_instance
 		FROM runs r JOIN agent_types at ON at.id = r.agent_type_id JOIN claimed c ON c.id = r.id
 		ORDER BY r.created_at`,
 		limit, claimToken(now))
@@ -886,12 +886,14 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 	defer rows.Close()
 	var out []Run
 	for rows.Next() {
-		var msg, tagged string
-		run, err := scanRun(rows, &msg, &tagged)
+		var msg, tagged, startInstance string
+		var failures int
+		run, err := scanRun(rows, &msg, &tagged, &failures, &startInstance)
 		if err != nil {
 			return nil, err
 		}
 		run.InitialMessage, run.InitialTagged = msg, tagged
+		run.StartFailures, run.StartInstance = failures, startInstance
 		out = append(out, *run)
 	}
 	return out, rows.Err()
@@ -921,6 +923,25 @@ func (r *PostgresRepository) ReleaseRunClaim(ctx context.Context, id string, cla
 	)
 	if err != nil {
 		return fmt.Errorf("release run claim: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrConflict
+	}
+	return nil
+}
+
+// ReleaseFailedStart is ReleaseRunClaim for an attempt that failed: it also counts the failure, and stores the
+// instance that may still hold a session of the run, empty when none may.
+func (r *PostgresRepository) ReleaseFailedStart(ctx context.Context, id string, claimedAt, notBefore time.Time, startInstance string) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE runs SET state = 'pending', instance_id = NULL, started_at = NULL,
+		       claimed_at = NULL, not_before = $3, updated_at = $4, start_failures = start_failures + 1,
+		       start_instance = $5
+		WHERE  id = $1 AND claimed_at = $2 AND state IN ('pending', 'starting')`,
+		id, claimToken(claimedAt), notBefore, time.Now().UTC(), startInstance,
+	)
+	if err != nil {
+		return fmt.Errorf("release failed start: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrConflict
@@ -1307,6 +1328,17 @@ func (r *PostgresRepository) WaitWithAgentLock(ctx context.Context, agentTypeID 
 		return false, nil
 	}
 	return locked, err
+}
+
+// TouchActiveRun marks an active run as alive for ReapStaleRuns. It writes at most once a minute, so a stream of
+// heartbeats costs one row update a minute.
+func (r *PostgresRepository) TouchActiveRun(ctx context.Context, id string) error {
+	now := time.Now().UTC()
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET updated_at = $2 WHERE id = $1 AND state = $3 AND updated_at < $4`,
+		id, now, string(RunStateActive), now.Add(-time.Minute)); err != nil {
+		return fmt.Errorf("touch run: %w", err)
+	}
+	return nil
 }
 
 // ReapStaleRuns ends the runs that nothing else will end. A run is only reaped when

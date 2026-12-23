@@ -910,3 +910,48 @@ func TestRedeliver_Manual_AQueueThatCannotBeWrittenIsAnError(t *testing.T) {
 		t.Errorf("deliveries = %d, want the %d from before", got, before)
 	}
 }
+
+// A schedule's date and time fields are those of its own time zone: 06:00 in Ho Chi Minh City is the day before
+// in UTC.
+func TestTickScheduled_FieldsAreInTheSchedulesZone(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := &Trigger{
+		ID: "sched-zone", Name: "morning", TenantID: testTenant, Kind: KindScheduled,
+		PrincipalID: "trigger:sched-zone", AgentTypeID: "at-1", Enabled: true,
+		Overflow: OverflowReplace, MaxParallel: 1, MaxQueueDepth: 8,
+		PromptTemplate: "report {{ var.date }} at {{ var.datetime }}",
+		ScheduleConfig: &ScheduleConfig{CronExpression: "0 6 * * *", Timezone: "Asia/Ho_Chi_Minh"},
+	}
+	if err := deps.repo.CreateTrigger(context.Background(), trig); err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+
+	svc.TickScheduled(context.Background(), ScheduledTick{Trigger: *trig, ScheduledAt: time.Date(2026, 7, 27, 23, 0, 0, 0, time.UTC)})
+	drainPending(t, svc, deps.repo)
+
+	call, ok := deps.agents.lastCall()
+	if !ok {
+		t.Fatal("no run was started")
+	}
+	if want := "report 2026-07-28 at 2026-07-28T06:00:00+07:00"; !strings.Contains(call.initialMessage, want) {
+		t.Errorf("initial message = %q, want it to hold %q", call.initialMessage, want)
+	}
+}
+
+// A manual fire and its admission are stored together: one that cannot be queued leaves no delivery that reads as
+// accepted.
+func TestFireTrigger_AFireThatCannotBeQueuedLeavesNoDelivery(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := mustManualTrigger(t, deps.triggers)
+	deps.repo.admissionErr = errors.New("connection refused")
+
+	_, err := svc.FireTrigger(context.Background(), testTenant, trig.ID, "user:1",
+		FireTriggerRequest{Variables: map[string]string{"env": "prod"}})
+
+	if err == nil {
+		t.Fatal("FireTrigger: want the admission failure")
+	}
+	if all := deps.repo.allDeliveries(); len(all) != 0 {
+		t.Errorf("stored %d deliveries, want none", len(all))
+	}
+}

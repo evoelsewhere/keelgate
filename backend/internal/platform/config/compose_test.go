@@ -91,16 +91,18 @@ func TestComposePlatformMCPAddressesAgree(t *testing.T) {
 
 // composeService is the part of a service of compose.yaml the bundle tests read.
 type composeService struct {
-	Image       string            `json:"image"`
-	User        string            `json:"user"`
-	Restart     string            `json:"restart"`
-	ReadOnly    bool              `json:"read_only"`
-	Command     []string          `json:"command"`
-	Networks    any               `json:"networks"`
-	Ports       []string          `json:"ports"`
-	Volumes     []string          `json:"volumes"`
-	Environment map[string]string `json:"-"`
-	RawEnv      map[string]any    `json:"environment"`
+	Image    string   `json:"image"`
+	User     string   `json:"user"`
+	Restart  string   `json:"restart"`
+	ReadOnly bool     `json:"read_only"`
+	Command  []string `json:"command"`
+	Networks any      `json:"networks"`
+	Ports    []string `json:"ports"`
+	Volumes  []string `json:"volumes"`
+	// StopGracePeriod is how long Docker waits for the container before it kills it.
+	StopGracePeriod string            `json:"stop_grace_period"`
+	Environment     map[string]string `json:"-"`
+	RawEnv          map[string]any    `json:"environment"`
 }
 
 func composeServices(t *testing.T) map[string]composeService {

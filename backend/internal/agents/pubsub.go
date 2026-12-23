@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// Events that show a run's work is alive. eventWorkHeartbeat comes from a session-manager while subagents or
+// background tasks of the run go on, and reaches no subscriber.
+const (
+	eventToolProgress  = "tool_progress"
+	eventWorkHeartbeat = "work_heartbeat"
+)
+
 // PushedEvent is the payload received at POST /internal/runs/{id}/events
 // from a session-manager instance.
 type PushedEvent struct {

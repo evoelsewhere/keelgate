@@ -246,9 +246,7 @@ func TestStartClaimed(t *testing.T) {
 			wantState: RunStateTerminated, wantSessions: 1, wantClosed: 1},
 		{name: "an attempt that times out during session create releases",
 			setup: func(e *startClaimedEnv) {
-				ctx, cancel := context.WithCancel(context.Background())
-				e.ctx = ctx
-				e.f.run.sm = &scriptedSM{mockSMClient: e.sm, errs: []error{context.Canceled}, onCreate: cancel}
+				e.f.run.sm = &scriptedSM{mockSMClient: e.sm, errs: []error{context.DeadlineExceeded}}
 			},
 			wantState: RunStatePending, wantReleased: 1, wantClosed: 1},
 		{name: "a failed activation closes the session and releases",

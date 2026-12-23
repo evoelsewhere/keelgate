@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
@@ -23,8 +25,14 @@ const (
 	// defaultProvisionBudget is how long a run may wait for its agent to finish provisioning.
 	defaultProvisionBudget   = 10 * time.Minute
 	defaultStartPollInterval = time.Second
-	// startAttemptTimeout bounds one attempt to start a claimed run.
+	// startAttemptTimeout bounds one attempt to start a claimed run, except the creation of its session, which has
+	// sessionmanager.CreateSessionTimeout.
 	startAttemptTimeout = 30 * time.Second
+	// startFailureBudget is how many attempts may fail retryably before the run fails. Waiting for capacity is not
+	// a failure. With the backoff, ten attempts span about four minutes besides the attempts themselves.
+	startFailureBudget = 10
+	// startBackoffCap is the longest wait between two attempts. The first wait is the poll interval.
+	startBackoffCap = time.Minute
 	// initialMessageAttempts is how many times the run's first message is sent before the run fails.
 	initialMessageAttempts = 3
 	// initialMessageWindow bounds the delivery of a run's first message once its session exists. It runs past
@@ -40,6 +48,13 @@ const (
 	boundCheckTimeout  = 10 * time.Second
 )
 
+// createStopGrace is how long a session creation in flight goes on once the scheduler stops. With the first
+// message's window it stays under the shutdown limit of keelgate-agents. Tests shorten it.
+var createStopGrace = startAttemptTimeout
+
+// errSchedulerStopping cuts short a session creation that outlasts createStopGrace.
+var errSchedulerStopping = errors.New("the run scheduler is stopping")
+
 // Span statuses of a start attempt that returned its run to the queue or failed it.
 var (
 	errStartReleased = errors.New("run start released")
@@ -51,6 +66,7 @@ type runQueue interface {
 	QueueRun(ctx context.Context, runID string, notBefore time.Time) error
 	ClaimPendingRuns(ctx context.Context, limit int, now time.Time) ([]Run, error)
 	ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error
+	ReleaseFailedStart(ctx context.Context, id string, claimedAt, notBefore time.Time, startInstance string) error
 	ReclaimStaleRunClaims(ctx context.Context, cutoff time.Time) ([]string, error)
 }
 
@@ -59,6 +75,7 @@ type runQueue interface {
 func (s *RunService) StartScheduler(ctx context.Context) {
 	done := make(chan struct{})
 	s.schedulerDone = done
+	s.stopping = ctx.Done()
 	slots := make(chan struct{}, max(s.cfg.WorkerConcurrency, 1))
 	go func() {
 		defer close(done)
@@ -150,7 +167,8 @@ func (s *RunService) pollInterval() time.Duration {
 }
 
 // startClaimed makes one attempt to start a run claimed at claimedAt. It never waits for an instance.
-// A transient failure returns the run to the queue, and a run past its start or provisioning budget fails.
+// A wait for capacity returns the run to the queue, and so does a transient failure, which is counted. A run past
+// its start, provisioning or failure budget fails.
 func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.Time) {
 	// Every attempt continues the trace of the request that started the run.
 	ctx = observability.ContextWithTraceParent(ctx, run.TraceParent)
@@ -168,7 +186,8 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	agent := runAgent(*placed.at, run)
 	at, inst := &agent, placed.inst
 	if err := s.growPlaced(ctx, placed); err != nil {
-		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("grow agent instance %s: %w", inst, err))
+		s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, fmt.Errorf("grow agent instance %s: %w", inst, err),
+			"The agent instance could not be resized for the run.")
 		return
 	}
 
@@ -178,18 +197,21 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	skills := s.resolveRunSkills(ctx, *at, run.ID)
 	digest := agentConfigDigest(*at, access, runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails), s.cfg.SandboxMount, s.cfg.Brand.ProductName(), skills.keys)
 	if err := s.repo.InitRunAgentConfig(ctx, run.ID, digest, at.model(), at.ReasoningEffort); err != nil {
-		s.releaseStart(ctx, span, run.ID, claimedAt, err)
+		s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, err, "The run's configuration could not be recorded.")
 		return
 	}
 	target, err := s.boundPlaced(ctx, placed)
 	if err != nil {
-		s.releaseStart(ctx, span, run.ID, claimedAt, err)
+		s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, err, "The agent instance did not answer.")
 		return
 	}
 	req := s.sessionRequest(run, *at, access)
 	req.Skills = skills.deliver
 	req.Record = &sessionmanager.StartRecord{Digest: digest, Model: req.Model, ReasoningEffort: req.ReasoningEffort, Skills: skills.record}
-	err = s.sm.CreateSession(ctx, target, req)
+	createCtx, cancel := s.creationContext(ctx)
+	err = s.sm.CreateSession(createCtx, target, req)
+	expired, stopped := createCtx.Err() != nil, errors.Is(context.Cause(createCtx), errSchedulerStopping)
+	cancel()
 	switch {
 	case err == nil:
 		s.recordAgentConfig(ctx, run.ID, *req.Record)
@@ -199,9 +221,20 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 		if landed, ok := errors.AsType[*sessionmanager.SessionConflict](err); ok {
 			s.recordAgentConfig(ctx, run.ID, landed.Record)
 		}
-	case isRetryableSessionError(err) || ctx.Err() != nil:
-		s.closeSession(ctx, target, run.ID)
-		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("create session on instance %s: %w", inst, err))
+	case isRetryableSessionError(err) || expired:
+		closed := s.closeSession(ctx, target, run.ID)
+		cause := fmt.Errorf("create session on instance %s: %w", inst, err)
+		// A session that may be live keeps the next attempt on its instance.
+		if run.StartInstance = ""; !closed && !sessionNeverMade(err) {
+			run.StartInstance = inst
+		}
+		if stopped && run.StartInstance == "" {
+			// A shutdown is not the run's failure.
+			s.releaseStart(ctx, span, run.ID, claimedAt, cause)
+			return
+		}
+		s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, cause,
+			"The agent instance did not start a session. Its skill files or its sandbox may be out of reach.")
 		return
 	default:
 		s.closeSession(ctx, target, run.ID)
@@ -215,7 +248,8 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 		case errors.Is(err, ErrConflict), errors.Is(err, ErrNotFound):
 			// Terminated while the session was created.
 		case closed:
-			s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("set run active: %w", err))
+			s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, fmt.Errorf("set run active: %w", err),
+				"The run could not be set active.")
 		default:
 			// A retry on another instance would leave two live sessions for one run.
 			s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent instance did not confirm the run.")
@@ -307,7 +341,7 @@ func (s *RunService) placeRun(ctx context.Context, span trace.Span, run Run, cla
 		return placement{}, false
 	}
 	if err != nil {
-		s.releaseStart(ctx, span, run.ID, claimedAt, fmt.Errorf("get agent type: %w", err))
+		s.chargeStart(ctx, span, run, claimedAt, RunStatePending, fmt.Errorf("get agent type: %w", err), "The run's agent could not be read.")
 		return placement{}, false
 	}
 	// The agent can change while the run waits. Re-check what the start depends on.
@@ -343,7 +377,11 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 		return
 	case !errors.Is(err, errNoReadyInstance):
 		// Full instances and the agent's total keep the run queued with no time limit.
-		s.releaseStart(ctx, span, run.ID, claimedAt, err)
+		if errors.Is(err, errNoFreeInstance) || errors.Is(err, errAgentAtTotal) {
+			s.releaseStart(ctx, span, run.ID, claimedAt, err)
+			return
+		}
+		s.chargeStart(ctx, span, run, claimedAt, RunStatePending, err, unplacedReason)
 		return
 	}
 	// Only a run with no Ready instance is charged the start budget. Provisioning time is not part of it.
@@ -354,7 +392,7 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 	if time.Since(budgetStart) > s.startBudget() {
 		waits, waitErr := s.waitsPastBudget(ctx, at)
 		if waitErr != nil {
-			s.releaseStart(ctx, span, run.ID, claimedAt, waitErr)
+			s.chargeStart(ctx, span, run, claimedAt, RunStatePending, waitErr, unplacedReason)
 			return
 		}
 		if !waits {
@@ -563,6 +601,9 @@ func (s *RunService) assignInstance(ctx context.Context, run Run, claimedAt time
 	if err != nil {
 		return "", fmt.Errorf("list agent instances: %w", err)
 	}
+	if insts, err = s.startCandidates(ctx, run, insts); err != nil {
+		return "", err
+	}
 	// During a roll the current instances take runs first, so the old instances drain.
 	config := agentConfigHash(*at)
 	ready := slices.Concat(readyOf(insts.current(config)), readyOf(insts.old(config)))
@@ -702,7 +743,107 @@ func hasRoom(m sessionmanager.Memory, starting int, allowance int64, watermark f
 	return float64(m.WorkingSetBytes+int64(starting+1)*allowance) < watermark*float64(m.LimitBytes)
 }
 
-// releaseStart returns a claimed run to the queue after a transient failure.
+// sessionNeverMade reports whether a failed CreateSession cannot have left a session: the instance answered with a
+// refusal, or no connection to it was made.
+func sessionNeverMade(err error) bool {
+	if _, answered := errors.AsType[*sessionmanager.StatusError](err); answered {
+		return true
+	}
+	if _, unresolved := errors.AsType[*net.DNSError](err); unresolved {
+		return true
+	}
+	op, ok := errors.AsType[*net.OpError](err)
+	return ok && op.Op == "dial"
+}
+
+// errStartInstanceDraining means the instance that may hold the run's session is still there and takes no run.
+var errStartInstanceDraining = errors.New("the instance that may hold the run's session is draining")
+
+// startCandidates narrows the agent's instances to the one that may hold a session of the run, while it is there.
+func (s *RunService) startCandidates(ctx context.Context, run Run, insts agentInstances) (agentInstances, error) {
+	if run.StartInstance == "" || slices.Contains(insts.Finished, run.StartInstance) {
+		return insts, nil
+	}
+	for _, inst := range insts.Live {
+		if inst.ID == run.StartInstance {
+			insts.Live = []agentInstance{inst}
+			return insts, nil
+		}
+	}
+	// An instance that is not listed but still has an address is draining.
+	_, err := s.runtime.InstanceAddr(ctx, run.StartInstance)
+	switch {
+	case err == nil:
+		return agentInstances{}, errStartInstanceDraining
+	case errors.Is(err, dockerruntime.ErrNoRecord):
+		return insts, nil
+	}
+	return agentInstances{}, err
+}
+
+// unplacedReason is why a run that no instance could be chosen for failed.
+const unplacedReason = "No agent instance could be chosen for the run."
+
+// creationContext bounds the creation of a session. It does not end with the attempt, whose limit is shorter than a
+// session start, and it ends createStopGrace after the scheduler stops.
+func (s *RunService) creationContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	stoppable, stop := context.WithCancelCause(context.WithoutCancel(ctx))
+	bounded, cancel := context.WithTimeout(stoppable, sessionmanager.CreateSessionTimeout)
+	go func(stopping <-chan struct{}) {
+		select {
+		case <-stopping:
+		case <-bounded.Done():
+			return
+		}
+		select {
+		case <-time.After(createStopGrace):
+			stop(errSchedulerStopping)
+		case <-bounded.Done():
+		}
+	}(s.stopping)
+	return bounded, func() {
+		cancel()
+		stop(nil)
+	}
+}
+
+// startBackoff is the wait after a run's nth failed attempt.
+func (s *RunService) startBackoff(failures int) time.Duration {
+	wait := s.pollInterval()
+	for range failures - 1 {
+		if wait >= startBackoffCap {
+			break
+		}
+		wait *= 2
+	}
+	return min(wait, startBackoffCap)
+}
+
+// chargeStart counts a retryable failure of a claimed run's start. The run goes back to the queue after a backoff,
+// and fails from the state from with reason once the failures reach startFailureBudget.
+func (s *RunService) chargeStart(ctx context.Context, span trace.Span, run Run, claimedAt time.Time, from RunState, cause error, reason string) {
+	ctx = context.WithoutCancel(ctx)
+	failures := run.StartFailures + 1
+	if failures >= startFailureBudget {
+		s.logger.Error(ctx, "run start failed too often",
+			logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: cause.Error()})
+		s.failStart(ctx, span, cause, run.ID, from, fmt.Sprintf(
+			"%s It failed %d times. Ask an administrator to check the logs of the agent services, then start the run again.",
+			reason, failures))
+		return
+	}
+	observability.RecordFailure(span, cause, errStartReleased)
+	if err := s.queue.ReleaseFailedStart(ctx, run.ID, claimedAt, time.Now().Add(s.startBackoff(failures)), run.StartInstance); err != nil {
+		s.logger.Warn(ctx, "release run claim failed",
+			logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	s.logger.Warn(ctx, "run start failed and will retry",
+		logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "failures", Value: failures},
+		logging.Field{Key: "error", Value: cause.Error()})
+}
+
+// releaseStart returns a claimed run to the queue to wait. It counts no failure.
 func (s *RunService) releaseStart(ctx context.Context, span trace.Span, runID string, claimedAt time.Time, cause error) {
 	observability.RecordFailure(span, cause, errStartReleased)
 	ctx = context.WithoutCancel(ctx)

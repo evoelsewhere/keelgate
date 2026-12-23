@@ -15,13 +15,13 @@ import type { FieldCatalogEntry, WizardField } from './types';
 const SCHEDULED: FieldCatalogEntry[] = [
   {
     token: 'var.date',
-    description: 'Fire date, e.g. 2026-07-28',
+    description: "Fire date in the schedule's time zone, e.g. 2026-07-28",
     example: '2026-07-28',
     group: 'Schedule',
   },
   {
     token: 'var.datetime',
-    description: 'Fire time, RFC 3339',
+    description: "Fire time in the schedule's time zone, RFC 3339 with its offset",
     example: '2026-07-28T02:00:00+10:00',
     group: 'Schedule',
   },

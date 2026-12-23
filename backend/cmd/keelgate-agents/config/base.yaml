@@ -4,7 +4,7 @@ app:
 server:
   port: 8080
   basePath: ""
-  # Covers a run start in flight: 30 s attempt plus the 60 s first-message window. The Compose service's
+  # Covers a run start in flight: 30 s for its session, which is then cut short, plus the 60 s first-message window. The Compose service's
   # stop_grace_period (120 s) must stay above it.
   shutdownTimeoutSecs: 100
 

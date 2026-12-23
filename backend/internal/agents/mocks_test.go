@@ -72,6 +72,8 @@ type mockRepository struct {
 	setRunAgentConfigErr   error
 	terminateRunErr        error
 	sandboxDeleted         []string
+	// notBefore is when each failed start may be tried again.
+	notBefore []time.Time
 	// queued lists the runs QueueRun made claimable, and released counts ReleaseRunClaim calls.
 	queued   []string
 	released int
@@ -536,6 +538,18 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 	return nil
 }
 
+func (m *mockRepository) ReleaseFailedStart(ctx context.Context, id string, claimedAt, notBefore time.Time, startInstance string) error {
+	if err := m.ReleaseRunClaim(ctx, id, claimedAt, notBefore); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.runs[id].StartFailures++
+	m.runs[id].StartInstance = startInstance
+	m.notBefore = append(m.notBefore, notBefore)
+	return nil
+}
+
 // ClaimPendingRuns returns the queued runs that are still pending. It keeps no
 // claim, so a run returned once comes back until it leaves pending.
 func (m *mockRepository) ClaimPendingRuns(_ context.Context, limit int, _ time.Time) ([]Run, error) {
@@ -796,6 +810,15 @@ func (m *mockRepository) WithAgentLock(ctx context.Context, _ string, fn func(ct
 	m.agentLockHeld.Store(true)
 	defer m.agentLockHeld.Store(false)
 	return fn(ctx)
+}
+
+func (m *mockRepository) TouchActiveRun(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, ok := m.runs[id]; ok && r.State == RunStateActive {
+		r.UpdatedAt = time.Now()
+	}
+	return nil
 }
 
 func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration, activeSilence, idleLimit time.Duration) (reaped []Run, err error) {

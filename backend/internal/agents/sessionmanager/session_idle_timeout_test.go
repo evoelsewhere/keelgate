@@ -188,6 +188,29 @@ func TestDrain_WorkInFlightKeepsRunActive(t *testing.T) {
 	}
 }
 
+// Work in flight emits nothing, so the session reports the run alive while it goes on.
+func TestDrain_WorkInFlightSendsHeartbeats(t *testing.T) {
+	reg, n := newRegistryFor(t, time.Second)
+	reg.workHeartbeat = 10 * time.Millisecond
+	r := newWorkRunner()
+	r.work.Store(1)
+	if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	t.Cleanup(func() { _ = reg.Close(context.Background(), "run-1") })
+
+	waitFor(t, "two heartbeats", func() bool {
+		_, evs := n.snapshot()
+		beats := 0
+		for _, ev := range evs {
+			if ev.Type == EventTypeWorkHeartbeat {
+				beats++
+			}
+		}
+		return beats >= 2
+	})
+}
+
 // A long foreground command emits no events and no message_stop, so the session
 // never goes idle however long it runs.
 func TestDrain_QuietForegroundCommandNeverIdles(t *testing.T) {
