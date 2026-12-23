@@ -1,4 +1,4 @@
-/** @tier 3 — model-gateway-scoped. Promote to src/components/ if a second feature needs this. */
+/** @tier 3 â€” model-gateway-scoped. Promote to src/components/ if a second feature needs this. */
 import { FormField, Text, Textarea } from '@keelgate/hades';
 import { canMarkDecisionModels } from '../../_utils/providers';
 
