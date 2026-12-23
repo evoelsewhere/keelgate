@@ -128,6 +128,12 @@ export const APP_ROUTES = {
     /** The Skills page open on its Bundles tab. */
     bundles: '/skills?tab=bundles',
     bundle: (slug: string) => `/skills/bundles/${encodeURIComponent(slug)}` as const,
+    /** The Skills page open on its Sources tab. */
+    sources: '/skills?tab=sources',
+    source: (slug: string) => `/skills/sources/${encodeURIComponent(slug)}` as const,
+    /** A preview before an import or an update. `query` says how to start it again. */
+    draft: (id: string, query = '') =>
+      `/skills/drafts/${encodeURIComponent(id)}${query ? `?${query}` : ''}` as const,
   },
 
   // ── Policy ───────────────────────────────────────────────────────────────

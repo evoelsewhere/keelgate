@@ -595,6 +595,33 @@ export const ApiRoute = {
       `${API_BASE}/events/stream?${params.toString()}`,
   },
 
+  /** Imported and uploaded skills: their sources, previews and uploads. */
+  skillSources: {
+    list: (): `${typeof API_BASE}/skills/sources` => `${API_BASE}/skills/sources`,
+    /** PUT changes and DELETE removes it. */
+    detail: (slug: string): `${typeof API_BASE}/skills/sources/${string}` =>
+      `${API_BASE}/skills/sources/${encodeURIComponent(slug)}`,
+    check: (slug: string): `${typeof API_BASE}/skills/sources/${string}/check` =>
+      `${API_BASE}/skills/sources/${encodeURIComponent(slug)}/check`,
+    /** A skill as a ZIP file. */
+    archive: (slug: string, path: string): `${typeof API_BASE}/skills/sources/${string}` =>
+      `${API_BASE}/skills/sources/${encodeURIComponent(slug)}/archive/${path.split('/').map(encodeURIComponent).join('/')}`,
+    /** DELETE removes one uploaded skill. */
+    uploadedSkill: (name: string): `${typeof API_BASE}/skills/uploads/skills/${string}` =>
+      `${API_BASE}/skills/uploads/skills/${encodeURIComponent(name)}`,
+  },
+  skillDrafts: {
+    create: (): `${typeof API_BASE}/skills/drafts` => `${API_BASE}/skills/drafts`,
+    /** The proxy leaves this address out, see src/proxy.ts. */
+    upload: (): `${typeof API_BASE}/skills/uploads` => `${API_BASE}/skills/uploads`,
+    detail: (id: string): `${typeof API_BASE}/skills/drafts/${string}` =>
+      `${API_BASE}/skills/drafts/${encodeURIComponent(id)}`,
+    plugin: (id: string, name: string): `${typeof API_BASE}/skills/drafts/${string}` =>
+      `${API_BASE}/skills/drafts/${encodeURIComponent(id)}/plugins/${encodeURIComponent(name)}`,
+    accept: (id: string): `${typeof API_BASE}/skills/drafts/${string}/accept` =>
+      `${API_BASE}/skills/drafts/${encodeURIComponent(id)}/accept`,
+  },
+
   /**
    * The integrations, one integration, its tenant members with their link state, and the steps
    * that create one in the console.

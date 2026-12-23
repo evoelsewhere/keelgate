@@ -259,7 +259,8 @@ export const config = {
      *   - _next/image   (image optimisation)
      *   - favicon.ico
      *   - Any file in the public/ directory (has a dot extension)
+     *   - api/skills/uploads, whose body the proxy would hold in memory and cut at 10 MB
      */
-    '/((?!_next/static|_next/image|favicon\\.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js)$).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico|api/skills/uploads$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js)$).*)',
   ],
 };
