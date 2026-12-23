@@ -30,6 +30,8 @@ type RegisteredIntegration struct {
 	UID            string          `json:"uid"`
 	Provider       string          `json:"provider"`
 	DisplayName    string          `json:"display_name"`
+	// Origin is declarative.OriginConsole for an integration connected in the console.
+	Origin         string          `json:"origin"`
 	AccountLinking *AccountLinking `json:"account_linking"`
 }
 

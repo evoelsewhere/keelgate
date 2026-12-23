@@ -360,3 +360,14 @@ func TestServerTest_Scope(t *testing.T) {
 		}
 	}
 }
+
+// The server of an integration connected in the console may be on a private
+// address when the operator allows it; a declared integration's never is.
+func TestIntegrationServerDialRule(t *testing.T) {
+	fromConsole := Server{Origin: declarative.OriginConsole, IntegrationNamespace: "acme"}
+	declared := Server{IntegrationNamespace: "acme"}
+	if !fromConsole.guarded() || fromConsole.declaredEndpoint() || declared.guarded() || !declared.declaredEndpoint() {
+		t.Errorf("console guarded=%t declared=%t, declared guarded=%t declared=%t",
+			fromConsole.guarded(), fromConsole.declaredEndpoint(), declared.guarded(), declared.declaredEndpoint())
+	}
+}

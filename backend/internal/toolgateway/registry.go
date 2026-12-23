@@ -21,6 +21,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -231,7 +232,9 @@ func (r *Registry) reload(ctx context.Context) {
 func (r *Registry) load(ctx context.Context) ([]Server, bool, error) {
 	servers, found, err := loadServers(ctx, r.path, r.logger)
 	for i := range servers {
-		servers[i].PlatformEndpoint = !servers[i].guarded() && slices.Contains(r.platformEndpoints, servers[i].Endpoint)
+		// A person typed the address of a standalone console server, so it is never one of keelgate's own.
+		typed := servers[i].Origin == declarative.OriginConsole && servers[i].IntegrationNamespace == ""
+		servers[i].PlatformEndpoint = !typed && slices.Contains(r.platformEndpoints, servers[i].Endpoint)
 	}
 	return servers, found, err
 }

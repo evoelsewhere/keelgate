@@ -172,6 +172,8 @@ services:
       KEELGATE_TOKEN_SIGNING_KEY_FILE: /run/secrets/signing_key
       # Opens the sign-in client secrets of integrations added in the console.
       KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
+      # Lets a self-hosted GitLab or Plane connected in the console be on a private address.
+      KEELGATE_ENDPOINTS_ALLOW_PRIVATE: ${KEELGATE_ENDPOINTS_ALLOW_PRIVATE:-false}
     secrets: [signing_key, component_credentials]
     volumes:
       - config:/etc/keelgate/config:ro
