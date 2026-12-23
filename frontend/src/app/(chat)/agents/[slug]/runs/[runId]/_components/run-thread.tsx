@@ -9,6 +9,7 @@ import { agentNameFromPrincipalId } from '@keelgate/utils';
 import { useRunLayout } from '../_lib/run-layout';
 import type { Entry, Row } from '../_lib/run-view';
 import { CallBlock, QuietLine } from './call-block';
+import { MessageText } from './message-text';
 import { SystemMark, TriggerEventView, triggerEventOf } from './trigger-event';
 
 /** An agent that messaged the run: its avatar when its principal id names it, else a plain bot. */
@@ -48,7 +49,7 @@ function MessageBlock({ entry }: { entry: Extract<Entry, { type: 'message' }> })
         </Text>
       </Stack>
       <Text size="body" preserveWhitespace style={{ lineHeight: 1.6 }}>
-        {entry.text}
+        <MessageText text={entry.text} mentions={entry.mentions} />
       </Text>
       {entry.error && (
         <Text size="caption" color="status-error" role="alert">

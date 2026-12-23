@@ -7,6 +7,7 @@ import { isDeclared } from '@keelgate/lib/declarative';
 import { FRAMEWORK_LABELS } from '@keelgate/shared/agent-frameworks';
 import type {
   ReasoningEffort,
+  RunModelChoice,
   RunSource,
   AgentEnvironment,
   AgentType,
@@ -76,6 +77,8 @@ export interface AgentTypeRow {
   modelId: string;
   /** Absent is the model's default. */
   reasoningEffort?: ReasoningEffort;
+  /** Whether people may choose the model and effort of one run. */
+  runModelChoice: RunModelChoice;
   /** Budget on the agent's policy grant (present on detail reads when configured). */
   budget: AgentBudget | null;
   /** Attached environments. One is the default. Empty means the keelgate base image. */
@@ -162,6 +165,7 @@ export function toAgentTypeRow(a: AgentType): AgentTypeRow {
     updatedAt: a.updated_at,
     modelId: a.model_id ?? '',
     ...(a.reasoning_effort ? { reasoningEffort: a.reasoning_effort } : {}),
+    runModelChoice: a.run_model_choice ?? 'allowed',
     budget: a.budget ?? null,
     environments: a.environments ?? [],
     bundles: a.bundles ?? [],

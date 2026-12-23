@@ -373,6 +373,11 @@ function RunsOn({ run }: { run: RunView }) {
                 {EFFORT_LABELS[run.effort]} effort
               </Text>
             )}
+            {run.modelChosen && (
+              <Text size="caption" color="subtle">
+                Chosen for this run
+              </Text>
+            )}
           </Stack>
         </Stack>
       )}

@@ -224,6 +224,43 @@ describe('useRun — server event envelope', () => {
     expect(result.current.isPending).toBe(false);
   });
 
+  it('hands back a message whose tag was refused, with the tag marked', async () => {
+    let sent: unknown;
+    server.use(
+      http.post('/api/agents/runs/:runId/messages', async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json(
+          {
+            code: 'invalid_field',
+            message: 'refused',
+            details: { kind: 'tool', id: 'mcp:jira', label: 'jira', reason: 'No access' },
+          },
+          { status: 400 },
+        );
+      }),
+    );
+    const { result } = renderHook(() => useRun('run-1', 'slug'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const draft = {
+      text: 'Use @jira',
+      mentions: [{ id: 'tool:mcp:jira', label: 'jira', start: 4 }],
+    };
+    act(() => {
+      FakeEventSource.instances[0].open();
+      result.current.addHumanMessage(draft.text, draft);
+    });
+    await waitFor(() => expect(result.current.returned).not.toBeNull());
+    expect(sent).toEqual({
+      content: 'Use @jira',
+      mentions: [{ kind: 'tool', id: 'mcp:jira', label: 'jira' }],
+    });
+    expect(result.current.returned?.draft.mentions[0]?.invalid).toBe('No access');
+    expect(result.current.returned?.error).toBe('“jira” cannot be tagged: No access.');
+    expect(result.current.turns).toEqual([]);
+  });
+
   it('stamps a sent message with the time of its echo, and reads a bare payload', async () => {
     server.use(
       http.post('/api/agents/runs/:runId/messages', () => new HttpResponse(null, { status: 202 })),

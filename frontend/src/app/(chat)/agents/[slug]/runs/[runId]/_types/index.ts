@@ -1,4 +1,5 @@
 import type {
+  Mention,
   AgentType,
   RunBudgetStop,
   RunEventSummary,
@@ -29,6 +30,8 @@ export interface HumanTurn {
   type: 'human';
   id: string;
   content: string;
+  /** What the message tags. */
+  mentions?: Mention[] | undefined;
   timestamp: string;
   delivery?: Delivery;
   /** Why a send failed; set with delivery 'failed'. */

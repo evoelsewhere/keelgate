@@ -265,6 +265,7 @@ function messageEntry(
         }
       : { kind: 'person', name: '', unrecorded: true },
     text: t.content,
+    ...(t.mentions?.length ? { mentions: t.mentions } : {}),
     ...(t.delivery === 'failed' ? { error: t.error ?? 'The message was not sent.' } : {}),
   };
 }
@@ -438,7 +439,8 @@ export function toRunView(s: UseRunReturn): RunView {
     agent: { name: agentName, slug: s.slug },
     // An agent with no framework recorded runs on Claude Code, the session manager's default.
     harness: agentType ? agentType.framework || 'claude-code' : '',
-    model: agentType?.model_id ?? '',
+    model: run?.model_id || agentType?.model_id || '',
+    ...(run?.model_chosen ? { modelChosen: true } : {}),
     ...(run?.reasoning_effort ? { effort: run.reasoning_effort } : {}),
     ...(state ? { state } : {}),
     startedAt,

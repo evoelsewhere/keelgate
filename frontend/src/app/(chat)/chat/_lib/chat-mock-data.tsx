@@ -13,6 +13,81 @@ import type { MockRun } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_l
 /** The viewer, who sends the first message of each run they start here. */
 const VIEWER = { id: 'user-sam', type: 'USER', name: 'Sam Lee' };
 
+const OWN_MODEL = 'anthropic/claude-sonnet-4-6';
+
+const model = (id: string, name: string, input: number, output: number) => ({
+  id,
+  object: 'model',
+  display_name: name,
+  family: id.split('/')[0],
+  owned_by: id.startsWith('anthropic') ? 'Anthropic' : 'Z.ai',
+  provider: id.split('/')[0],
+  status: 'available',
+  capabilities: ['chat'],
+  dialects: ['anthropic'],
+  reasoning_efforts: ['low', 'medium', 'high'],
+  pricing: { effective_input_cost_per_1m: input, effective_output_cost_per_1m: output },
+});
+
+/** The models the gateway lists. */
+const MODELS = [
+  model(OWN_MODEL, 'Claude Sonnet 4.6', 3, 15),
+  model('anthropic/claude-opus-4-6', 'Claude Opus 4.6', 5, 25),
+  model('anthropic/claude-haiku-4-5', 'Claude Haiku 4.5', 1, 5),
+];
+
+/** What a message to Coder can tag. */
+const MENTIONABLES = {
+  groups: [
+    {
+      kind: 'skill',
+      items: [{ kind: 'skill', id: 'engineering/code-review', label: 'code-review' }],
+    },
+    {
+      kind: 'repository',
+      items: [
+        {
+          kind: 'repository',
+          id: 'github:example-org/webhook-relay',
+          label: 'webhook-relay',
+          detail: 'example-org/webhook-relay',
+        },
+        {
+          kind: 'repository',
+          id: 'github:example-org/billing',
+          label: 'billing',
+          detail: 'example-org/billing',
+          unavailable: 'This agent has no access to this repository',
+        },
+      ],
+    },
+    {
+      kind: 'run',
+      items: [
+        {
+          kind: 'run',
+          id: 'history-4',
+          label: 'Fix the flaky retention sweep test',
+          detail: 'Coder, completed',
+        },
+      ],
+    },
+    { kind: 'object', items: [], notice: 'This list cannot be read right now' },
+  ],
+};
+
+/** The tags of the first message of `taggedRun`. */
+const TAGS = [
+  { kind: 'skill', id: 'engineering/code-review', label: 'code-review' },
+  {
+    kind: 'repository',
+    id: 'github:example-org/webhook-relay',
+    label: 'webhook-relay',
+    url: 'https://github.com/example-org/webhook-relay',
+  },
+  { kind: 'run', id: 'history-4', label: 'Fix the flaky retention sweep test' },
+];
+
 type Spec = [name: string, description: string, mode: 'delegated' | 'autonomous'];
 
 /** The agents a small tenant has. */
@@ -77,7 +152,8 @@ function agentType([name, description, mode]: Spec, canRun: boolean): AgentType 
     system_prompt: '',
     framework: 'claude-code',
     identity_mode: mode,
-    grant_scopes: [],
+    model_id: OWN_MODEL,
+    grant_scopes: ['inference:invoke', `inference:${OWN_MODEL.replace('/', ':')}:use`],
     connectivity: { mode: 'none' },
     connectors: [],
     max_concurrent_runs: 4,
@@ -173,13 +249,19 @@ const at =
  * The run the viewer just started from the chat page. `pending`: placed but not yet working, with
  * only the viewer's message. `active`: the first turn, still streaming.
  */
-export function startedRun(state: 'pending' | 'active'): MockRun {
+export function startedRun(state: 'pending' | 'active', tagged = false): MockRun {
   const coder = bySlug('coder');
   const start = ago(state === 'pending' ? 0.05 : 0.8);
   const t = at(start);
   const first: MockStreamEvent[] = [
     t(0, 'run_state', { state }),
-    t(0, 'human_message', { content: TASK, sender: VIEWER }),
+    t(0, 'human_message', {
+      content: tagged
+        ? 'Dùng @code-review cho @webhook-relay, xem lại @Fix the flaky retention sweep test trước khi sửa.'
+        : TASK,
+      ...(tagged && { mentions: TAGS }),
+      sender: VIEWER,
+    }),
   ];
   const working: MockStreamEvent[] = [
     t(2, 'tool_use', { id: 'sbx', name: 'mcp__runtime__provision_sandbox', input: {} }),
@@ -215,6 +297,11 @@ export function startedRun(state: 'pending' | 'active'): MockRun {
     body: {
       data: runOf(coder, NEW_RUN_ID, active ? 0.8 : 0.05, {
         state,
+        ...(tagged && {
+          model_id: 'anthropic/claude-opus-4-6',
+          reasoning_effort: 'high' as const,
+          model_chosen: true,
+        }),
         // The summary arrives once the run has started; until then the page has the message.
         summary: active ? 'Add retries to the webhook relay’s outbound calls' : null,
         sources: [REPO_SOURCE],
@@ -261,10 +348,13 @@ export function chatStory({
     mockApi({
       'GET /api/auth/session': {
         user: { sub: VIEWER.id, email: 'sam@example.com', name: viewerName },
-        permissions: { scopes },
+        // A person who may use every model.
+        permissions: { scopes: [...scopes, 'inference:invoke', 'inference:use'] },
         expiresAt: Math.floor(Date.now() / 1000) + 3600,
       },
       'GET /api/agents/types': { data: agents },
+      'GET /api/models': { data: MODELS },
+      'GET /api/agents/types/:id/mentionables': MENTIONABLES,
       'GET /api/agents/runs': { data: history, next_cursor: null },
       'POST /api/agents/types/:id/runs': { data: run.body.data },
       'GET /api/agents/runs/:id': () => run.body,

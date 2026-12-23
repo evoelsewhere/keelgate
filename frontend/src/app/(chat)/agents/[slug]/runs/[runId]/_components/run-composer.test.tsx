@@ -7,6 +7,7 @@ const context = vi.hoisted(() => ({
   canSteer: true,
   isStarting: false,
   closedDraft: null as string | null,
+  returned: null as unknown,
   addHumanMessage: vi.fn(),
 }));
 
@@ -52,14 +53,14 @@ describe('Composer states', () => {
     render(<Composer run={{ ...run, state: 'idle' }} />);
     expect(screen.getByRole('status')).toHaveTextContent('Coder is waiting for your reply');
     const field = screen.getByRole('textbox', { name: 'Message Coder' });
-    expect(field).toHaveAttribute('placeholder', 'Reply to Coder');
+    expect(field).toHaveAttribute('aria-placeholder', 'Reply to Coder');
     expect(field).toHaveFocus();
   });
 
   it('says what a message does while the agent works', () => {
     render(<Composer run={{ ...run, state: 'active' }} />);
     expect(screen.getByRole('textbox')).toHaveAttribute(
-      'placeholder',
+      'aria-placeholder',
       'Message Coder. It reads this at its next step.',
     );
   });
@@ -68,13 +69,13 @@ describe('Composer states', () => {
     context.isStarting = true;
     render(<Composer run={{ ...run, state: 'starting' }} />);
     expect(screen.getByRole('status')).toHaveTextContent('Starting the sandbox');
-    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Message Coder');
+    expect(screen.getByRole('textbox')).toHaveAttribute('aria-placeholder', 'Message Coder');
   });
 
   it('is off for a person who may not reply, and says why', () => {
     context.canSteer = false;
     render(<Composer run={{ ...run, state: 'idle' }} />);
-    expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(screen.getByRole('textbox')).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('textbox')).not.toHaveFocus();
     expect(screen.getByRole('status')).toHaveTextContent(
       'You do not have permission to message this run.',
@@ -84,13 +85,33 @@ describe('Composer states', () => {
   it('keeps a message the ended run refused, and offers a new run', () => {
     context.closedDraft = 'One more thing';
     render(<Composer run={{ ...run, state: 'completed' }} />);
-    expect(screen.getByRole('textbox')).toHaveValue('One more thing');
+    expect(screen.getByRole('textbox')).toHaveTextContent('One more thing');
     expect(screen.getByRole('status')).toHaveTextContent('This run has ended.');
     expect(screen.getByRole('link', { name: 'New run' })).toHaveAttribute(
       'href',
       '/chat?agent=coder',
     );
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+});
+
+describe('A message the API refused', () => {
+  it('comes back with its tag marked, before what was typed since', () => {
+    context.returned = null;
+    const { rerender } = render(<Composer run={{ ...run, state: 'idle' }} />);
+    context.returned = {
+      draft: {
+        text: 'Use @jira',
+        mentions: [{ id: 'tool:jira', label: 'jira', start: 4, invalid: 'No access' }],
+      },
+      error: '“jira” cannot be tagged: No access.',
+    };
+    rerender(<Composer run={{ ...run, state: 'idle' }} />);
+    const field = screen.getByRole('textbox', { name: 'Message Coder' });
+    expect(field).toHaveTextContent('Use @jira');
+    expect(field.querySelector('[data-invalid]')).not.toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('cannot be tagged');
+    context.returned = null;
   });
 });
 

@@ -167,3 +167,101 @@ export const EmptyTablet: Story = {
   ...TABLET,
   parameters: { ...Empty.parameters, ...TABLET.parameters },
 };
+
+const describeTask = async (canvasElement: HTMLElement) => {
+  const canvas = within(canvasElement);
+  await canvas.findByRole('button', { name: 'Agent: Coder' });
+  return canvas.findByRole('textbox', { name: 'Describe the task' });
+};
+
+/** "@" opens what this agent can be told about, at the cursor, or in a sheet on a phone. */
+export const Tagging: Story = {
+  decorators: chatStory(),
+  play: async ({ canvasElement }) => {
+    await userEvent.type(await describeTask(canvasElement), 'Review @');
+  },
+};
+
+/** Picked items stay in the text as tags. */
+export const Tagged: Story = {
+  decorators: chatStory(),
+  play: async ({ canvasElement }) => {
+    const field = await describeTask(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.type(field, 'Review @');
+    await page.findByRole('option', { name: /code-review/ });
+    await userEvent.keyboard('{Enter}');
+    await userEvent.type(field, 'của @');
+    await page.findByRole('option', { name: /webhook-relay/ });
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+  },
+};
+
+/** The platform refused a tag: it is marked, the reason shows and the text stays. */
+export const RefusedTag: Story = {
+  decorators: chatStory({
+    routes: {
+      'POST /api/agents/types/:id/runs': () =>
+        new Response(
+          JSON.stringify({
+            code: 'invalid_field',
+            message: 'refused',
+            details: {
+              kind: 'skill',
+              id: 'engineering/code-review',
+              label: 'code-review',
+              reason: 'This skill was not delivered to the agent',
+            },
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        ),
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    const field = await describeTask(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.type(field, 'Review @');
+    await page.findByRole('option', { name: /code-review/ });
+    await userEvent.keyboard('{Enter}');
+    await userEvent.type(field, 'this{Enter}');
+  },
+};
+
+const openModels: Story['play'] = async ({ canvasElement }) => {
+  await describeTask(canvasElement);
+  const button = await within(canvasElement).findByRole('button', { name: /^Model:/ });
+  await userEvent.click(button);
+};
+
+/** The models of the next run, the agent's own first, with the effort of the chosen one. */
+export const ModelPickerOpen: Story = { decorators: chatStory(), play: openModels };
+
+/** Another model and effort for one run, and the way back. */
+export const ModelChosen: Story = {
+  decorators: chatStory(),
+  play: async (context) => {
+    await openModels(context);
+    const page = within(context.canvasElement.ownerDocument.body);
+    await userEvent.click(await page.findByRole('radio', { name: 'Claude Opus 4.6' }));
+    await userEvent.click(await page.findByRole('radio', { name: 'High' }));
+    await userEvent.keyboard('{Escape}');
+  },
+};
+
+/** An agent whose owner keeps every run on its model: the name, with no button. */
+export const ModelFixed: Story = {
+  decorators: chatStory({
+    agents: agentsOf().map((a) => ({ ...a, run_model_choice: 'fixed' as const })),
+  }),
+};
+
+/** A sent message with its tags, on a model chosen for the run. */
+export const SentTags: Story = {
+  render: () => started(startedRun('active', true)),
+  decorators: chatStory({
+    run: startedRun('active', true),
+    routes: {
+      'GET /api/agents/types/:id': { data: agentsOf()[0] },
+    },
+  }),
+};

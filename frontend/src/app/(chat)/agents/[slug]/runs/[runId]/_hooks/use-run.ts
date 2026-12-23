@@ -25,6 +25,8 @@ import type {
   SandboxEnvironmentPayload,
   TriggerMessagePayload,
 } from '@keelgate/shared/api';
+import type { MentionFieldValue } from '@keelgate/hades';
+import { markTag, mentionsOf, refusalOf, refusalText } from '../../../../../_lib/tags';
 
 // ── In-progress turn accumulator ─────────────────────────────────────────────
 
@@ -139,7 +141,10 @@ export interface UseRunReturn extends RunChatState {
   connectionStatus: ConnectionStatus;
   /** What the agent is doing while nothing visible streams; null when not busy. */
   liveActivity: LiveActivity | null;
-  addHumanMessage: (content: string) => void;
+  /** `draft` holds the tags of the text, so a refused message can come back with them. */
+  addHumanMessage: (content: string, draft?: MentionFieldValue) => void;
+  /** A message the API refused, to put back in the composer. */
+  returned: ReturnedMessage | null;
   /** A message the run refused because it had ended (409 `run_closed`); it was not sent. */
   closedDraft: string | null;
   /** The HTTP status behind `loadError`; null when the server could not be reached. */
@@ -150,6 +155,15 @@ export interface UseRunReturn extends RunChatState {
   /** Manually re-open the SSE stream after a terminal failure. */
   reconnect: () => void;
 }
+
+export interface ReturnedMessage {
+  draft: MentionFieldValue;
+  /** Why, or null when the composer says it by other means. */
+  error: string | null;
+}
+
+/** The answers that refuse a tag of a message, not the run or the connection. */
+const TAG_REFUSED = new Set([400, 403, 404, 503]);
 
 const SANDBOX_STARTING = new Set(['provisioning', 'container_ready']);
 
@@ -181,6 +195,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
   const [inProgressTurn, setInProgressTurn] = useState<AgentTurn | null>(null);
   const [isPending, setIsPending] = useState(false);
   const [closedDraft, setClosedDraft] = useState<string | null>(null);
+  const [returned, setReturned] = useState<ReturnedMessage | null>(null);
   // Live run spend; refreshes as turns complete.
   const [spentUsd, setSpentUsd] = useState(0);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
@@ -837,7 +852,12 @@ export function useRun(runId: string, slug: string): UseRunReturn {
           if (at === -1) return prev;
           const next = [...prev];
           const sent = next[at] as Extract<Turn, { type: 'human' }>;
-          next[at] = { ...sent, timestamp: time, sender: payload.sender ?? sent.sender };
+          next[at] = {
+            ...sent,
+            mentions: payload.mentions ?? sent.mentions,
+            timestamp: time,
+            sender: payload.sender ?? sent.sender,
+          };
           return next;
         });
         messageRecorded();
@@ -847,6 +867,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         type: 'human',
         id: `h-${++turnSeq.current}`,
         content: payload.content,
+        mentions: payload.mentions,
         timestamp: eventTime,
         sender: payload.sender,
         event: payload.event,
@@ -941,7 +962,8 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     setReconnectKey((k) => k + 1);
   }
 
-  function addHumanMessage(content: string): void {
+  function addHumanMessage(content: string, draft?: MentionFieldValue): void {
+    const mentions = draft && draft.mentions.length > 0 ? mentionsOf(draft) : undefined;
     pendingHumanMessages.current.push(content);
     humanSeq.current += 1;
     const id = `h-sent-${humanSeq.current}`;
@@ -953,6 +975,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       type: 'human',
       id,
       content,
+      mentions,
       timestamp: '',
       delivery: agentWorking ? 'queued' : undefined,
       sender: user ? { id: user.sub, type: 'USER', name: user.name || user.email } : undefined,
@@ -972,16 +995,33 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     void fetch(`/api/agents/runs/${runId}/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({ content, ...(mentions && { mentions }) }),
     })
       .then(async (res) => {
         if (res.ok) return;
-        const body = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
+        const body = (await res.json().catch(() => ({}))) as {
+          code?: string;
+          message?: string;
+          details?: Record<string, unknown>;
+        };
         if (res.status === 409 && body.code === 'run_closed') {
           // Not a failed message: it goes back to the composer, which offers a new run.
           fail('');
           setCommittedTurns((prev) => prev.filter((t) => t.id !== id));
           setClosedDraft(content);
+          if (draft && mentions) setReturned({ draft, error: null });
+          return;
+        }
+        if (draft && mentions && TAG_REFUSED.has(res.status)) {
+          fail('');
+          setCommittedTurns((prev) => prev.filter((t) => t.id !== id));
+          const refusal = refusalOf(body.details);
+          setReturned({
+            draft: refusal ? markTag(draft, refusal.key, refusal.reason) : draft,
+            error: refusal
+              ? refusalText(refusal)
+              : (body.message ?? `The message was not sent (${res.status}).`),
+          });
           return;
         }
         fail(body.message ?? `The message was not sent (${res.status}).`);
@@ -1040,6 +1080,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       : null,
     spentUsd,
     addHumanMessage,
+    returned,
     closedDraft,
     interruptRun,
     reconnect,

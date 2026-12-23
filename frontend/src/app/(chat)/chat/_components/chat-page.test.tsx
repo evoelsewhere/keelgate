@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setViewportWidth, VIEWPORT } from '@keelgate/test-utils/viewport';
-import type { RunWithAttribution } from '@keelgate/shared/api';
+import type { ModelObject, RunWithAttribution } from '@keelgate/shared/api';
 import type { AgentTypeRow } from '@keelgate/app/(dashboard)/agents/_types';
 import { handedOver } from '../_lib/hand-over';
 import { ChatPage } from './chat-page';
@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   scopes: [] as string[],
   locked: false,
   start: vi.fn(),
+  models: [] as ModelObject[],
 }));
 
 vi.mock('@keelgate/app/(dashboard)/agents/_services/agents-api', () => ({
@@ -29,6 +30,7 @@ vi.mock('@keelgate/app/(dashboard)/agents/_services/agents-api', () => ({
       : { data: api.agents, error: null };
   },
   fetchStartRun: (...args: unknown[]) => api.start(...args),
+  fetchModels: async () => ({ data: api.models, error: null }),
 }));
 vi.mock('../_hooks/use-own-runs', () => ({
   useOwnRuns: () => ({ runs: api.runs, error: api.runsError, loaded: true }),
@@ -67,6 +69,7 @@ beforeEach(() => {
   api.agents = [CODER, REVIEWER, LOCKED];
   api.runs = [];
   api.start.mockReset();
+  api.models = [];
   api.agentsThrow = false;
   api.agentsError = null;
   api.runsError = null;
@@ -99,14 +102,17 @@ describe('ChatPage', () => {
   it('selects the agent of the newest run', async () => {
     api.runs = [{ id: 'r1', agent_type_id: 'at-reviewer' } as RunWithAttribution];
     render(<ChatPage />);
-    expect(await composerFor('Reviewer')).toHaveAttribute('placeholder', 'Describe the task');
+    expect(await composerFor('Reviewer')).toHaveAttribute(
+      'aria-placeholder',
+      'Describe the task. Type @ to tag.',
+    );
   });
 
   it('disables the composer for an agent in the address the viewer cannot run', async () => {
     render(<ChatPage agentSlug="locked" />);
     const field = await composerFor('Locked');
-    expect(field).toBeDisabled();
-    expect(field).toHaveAttribute('placeholder', 'You cannot start Locked');
+    expect(field).toHaveAttribute('aria-disabled', 'true');
+    expect(field).toHaveAttribute('aria-placeholder', 'You cannot start Locked');
     expect(
       screen.getByText('Ask an admin for access, or choose another agent.'),
     ).toBeInTheDocument();
@@ -138,7 +144,7 @@ describe('ChatPage', () => {
     await user.type(field, 'Fix the flaky test{Enter}');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Budget exhausted.');
-    expect(field).toHaveValue('Fix the flaky test');
+    expect(field).toHaveTextContent('Fix the flaky test');
     expect(replace).not.toHaveBeenCalled();
   });
 
@@ -157,7 +163,8 @@ describe('ChatPage', () => {
     render(<ChatPage />);
     const field = await composerFor('Coder');
     await user.type(field, 'One{Shift>}{Enter}{/Shift}Two');
-    expect(field).toHaveValue('One\nTwo');
+    // The field keeps a zero-width anchor after a newline, for the caret.
+    expect(field.textContent?.replace('\u200B', '')).toBe('One\nTwo');
     expect(api.start).not.toHaveBeenCalled();
   });
 
@@ -257,7 +264,7 @@ describe('ChatPage', () => {
     release();
     await composerFor('Coder');
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
-    expect(await composer()).toHaveValue('Fix it');
+    expect(await composer()).toHaveTextContent('Fix it');
   });
 
   it('says that the agents did not load, and reads them again with the typed task kept', async () => {
@@ -273,7 +280,7 @@ describe('ChatPage', () => {
     api.agentsError = null;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await composerFor('Coder');
-    expect(await composer()).toHaveValue('Fix it');
+    expect(await composer()).toHaveTextContent('Fix it');
   });
 
   it('shows an error when the agents cannot be read', async () => {
@@ -310,5 +317,94 @@ describe('ChatPage', () => {
     api.agents = [{ ...CODER, state: 'provisioning' }, REVIEWER];
     render(<ChatPage />);
     expect(await composerFor('Reviewer')).toBeInTheDocument();
+  });
+});
+
+describe('the model and the tags of a new run', () => {
+  const OWN = 'anthropic/sonnet';
+  const coder = {
+    ...CODER,
+    modelId: OWN,
+    frameworkKey: 'claude-code',
+    runModelChoice: 'allowed',
+    grantScopes: ['inference:invoke', 'inference:anthropic:sonnet:use'],
+  } as AgentTypeRow;
+  const model = (id: string, name: string) =>
+    ({
+      id,
+      display_name: name,
+      family: 'anthropic',
+      owned_by: 'Anthropic',
+      status: 'available',
+      dialects: ['anthropic'],
+      capabilities: ['chat'],
+    }) as unknown as ModelObject;
+
+  beforeEach(() => {
+    api.agents = [coder];
+    api.models = [model(OWN, 'Sonnet'), model('anthropic/opus', 'Opus')];
+    api.scopes = ['inference:invoke', 'inference:use'];
+    api.start.mockResolvedValue({ run: null, error: 'refused' });
+    setViewportWidth(VIEWPORT.desktop);
+  });
+
+  it('sends the chosen model, and goes back to the agent’s own in one action', async () => {
+    const user = userEvent.setup();
+    render(<ChatPage />);
+    const field = await composerFor('Coder');
+    await user.click(await screen.findByRole('button', { name: 'Model: Sonnet' }));
+    await user.click(await screen.findByRole('radio', { name: 'Opus' }));
+    await user.keyboard('{Escape}');
+    await user.type(field, 'Fix it{Enter}');
+    expect(api.start).toHaveBeenCalledWith('at-coder', {
+      task: 'Fix it',
+      model_id: 'anthropic/opus',
+    });
+    await user.click(screen.getByRole('button', { name: 'Use the agent’s default model' }));
+    expect(screen.getByRole('button', { name: 'Model: Sonnet' })).toBeInTheDocument();
+  });
+
+  it('has no model button for an agent that runs on its own model only', async () => {
+    api.agents = [{ ...coder, runModelChoice: 'fixed' }];
+    render(<ChatPage />);
+    await composerFor('Coder');
+    expect(await screen.findByText('Sonnet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Model:/ })).not.toBeInTheDocument();
+  });
+
+  it('marks the tag a refusal names, keeps the text and asks to remove it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          groups: [{ kind: 'skill', items: [{ kind: 'skill', id: 'p/review', label: 'review' }] }],
+        }),
+      ),
+    );
+    api.start.mockResolvedValue({
+      run: null,
+      error: 'refused',
+      details: { kind: 'skill', id: 'p/review', label: 'review', reason: 'Not delivered' },
+    });
+    const user = userEvent.setup();
+    render(<ChatPage />);
+    const field = await composerFor('Coder');
+    await user.type(field, 'Use @');
+    await screen.findByRole('option', { name: 'review' });
+    await user.keyboard('{Enter}');
+    await user.type(field, 'now{Enter}');
+    expect(api.start).toHaveBeenCalledWith('at-coder', {
+      task: 'Use @review now',
+      mentions: [{ kind: 'skill', id: 'p/review', label: 'review' }],
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '“review” cannot be tagged: Not delivered.',
+    );
+    expect(field).toHaveTextContent('Use @review now');
+    expect(field.querySelector('[data-invalid]')).not.toBeNull();
+    await user.type(field, '{Enter}');
+    expect(api.start).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('Remove the marked tag');
+    vi.unstubAllGlobals();
   });
 });
