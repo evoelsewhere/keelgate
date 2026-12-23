@@ -113,6 +113,12 @@ container that would go past it (a sandbox reports `sandbox_unschedulable`; a pe
 `agents.scheduling.startBudgetSecs`). A warm instance keeps its hard limit and drops its memory reservation to
 `agents.sessionManager.warmReservation`; a cold agent's instances are stopped and removed with their volumes.
 
+When the budget refuses a sandbox, or the instance of a run whose agent has none, and the idle pool cannot cover it, the
+scaler lets agents with no run go cold before `agents.scheduling.coldAfterSecs`: the longest idle first, only as many as
+needed, and none within 1 minute of their last run. While a request waits, the pool creates no spare instance. With
+`coldAfterSecs: 0` or `minReplicas` above 1 no agent goes cold early
+([ADR](../../../docs/adr/2026-12-15-docker-runtime.md), Amendment 5).
+
 ## The instance registry
 
 Every container is a row in `runtime_instances`, written before the container starts. The enforcement proxy reads it:
