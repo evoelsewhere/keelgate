@@ -21,10 +21,10 @@ COPY . .
 ARG TARGETOS TARGETARCH
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /keelgate ./cmd/session-manager/main.go && \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /keelgate-shell ./cmd/keelgate-shell/main.go && \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /keelgate-runtime-mcp ./cmd/keelgate-runtime-mcp/main.go && \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /keelgate-session-runner ./cmd/keelgate-session-runner/
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /keelgate ./cmd/session-manager/main.go && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /keelgate-shell ./cmd/keelgate-shell/main.go && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /keelgate-runtime-mcp ./cmd/keelgate-runtime-mcp/main.go && \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /keelgate-session-runner ./cmd/keelgate-session-runner/
 
 # Stage only the YAML config files the session-manager binary loads at
 # runtime, keeping Go source (config.go) out of the runtime image.

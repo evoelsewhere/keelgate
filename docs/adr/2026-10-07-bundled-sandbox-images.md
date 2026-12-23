@@ -183,3 +183,7 @@ None at this time.
 ---
 
 **Last Updated:** 2026-10-08
+
+## Amendment 2026-12-23
+
+`keelgate-dev` is no longer built by default or published with a release. No stack registers it since keelgate runs on Docker Compose, and it made every build heavier. The Dockerfile and its bake target stay: `docker buildx bake -f docker-bake.hcl -f versions.hcl --load keelgate-sandbox-dev` builds it for an environment that works on keelgate itself.
