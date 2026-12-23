@@ -295,6 +295,28 @@ func TestServicesGoWithTheirSandbox(t *testing.T) {
 			t.Error("the service was left")
 		}
 	})
+	t.Run("repair sweeps a helper the engine did not remove", func(t *testing.T) {
+		d, eng, _, _, _ := start(t)
+		if _, err := eng.CreateContainer(ctx, ContainerSpec{Name: "kg-probe-run-1-x", Labels: map[string]string{
+			LabelManaged: "true", LabelTenant: "acme", LabelKind: string(kindProbe),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		for _, held := range []bool{true, false} {
+			d.now = func() time.Time { return now }
+			if err := d.Repair(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if got := containerNamed(eng, "kg-probe-run-1-x") != nil; got != held {
+				t.Errorf("held = %v, want %v", got, held)
+			}
+			now = now.Add(2 * time.Hour)
+		}
+		if services(eng) != 1 {
+			t.Error("the service went with it")
+		}
+	})
 	t.Run("reconcile keeps a live sandbox's and removes the others", func(t *testing.T) {
 		d, eng, reg, _, res := start(t)
 		if _, err := eng.CreateContainer(ctx, ContainerSpec{Name: "kg-svc-gone-redis", Labels: map[string]string{

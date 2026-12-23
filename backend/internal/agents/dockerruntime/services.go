@@ -554,7 +554,22 @@ func orphanServices(infos []ContainerInfo, keep func(ContainerInfo) bool) []Cont
 	return out
 }
 
-// sweepServices removes the services whose sandbox container is gone, however it went.
+// helperGrace is how long a throwaway container can work: longer than the longest timeout of one.
+const helperGrace = time.Hour
+
+// strayHelpers are the throwaway containers among infos that the engine refused to remove after their work. One would
+// keep the volume it mounts.
+func strayHelpers(infos []ContainerInfo, now time.Time) []ContainerInfo {
+	return slices.DeleteFunc(slices.Clone(infos), func(c ContainerInfo) bool {
+		switch Kind(c.Labels[LabelKind]) {
+		case KindPool, KindAgent, KindSandbox, KindService:
+			return true
+		}
+		return now.Sub(c.CreatedAt) < helperGrace
+	})
+}
+
+// sweepServices removes the services whose sandbox container is gone, however it went, and stray helpers.
 func (d *Driver) sweepServices(ctx context.Context, tenantID string) error {
 	labels := map[string]string{LabelManaged: "true"}
 	if tenantID != "" {
@@ -569,6 +584,12 @@ func (d *Driver) sweepServices(ctx context.Context, tenantID string) error {
 	for _, c := range orphanServices(infos, func(ContainerInfo) bool { return true }) {
 		d.logger.Warn(ctx, "removing a service whose sandbox is gone", fieldInstance(c.ID))
 		errs = append(errs, d.removeService(ctx, c.ID))
+	}
+	for _, c := range strayHelpers(infos, d.now()) {
+		d.logger.Warn(ctx, "removing a throwaway container that was left", fieldInstance(c.ID))
+		if err := d.engine.RemoveContainer(ctx, c.ID); err != nil && !errors.Is(err, ErrNotFound) {
+			errs = append(errs, fmt.Errorf("remove %s: %w", c.Name, err))
+		}
 	}
 	return errors.Join(errs...)
 }
