@@ -112,6 +112,9 @@ These events record the sandbox images added in the console. The payload never h
 | `platform.sandbox_image.created.v1` | A sandbox image was added in the console. |
 | `platform.sandbox_image.updated.v1` | A sandbox image or its registry credentials were changed in the console. |
 | `platform.sandbox_image.deleted.v1` | A sandbox image was deleted in the console. |
+| `platform.sandbox_service.created.v1` | A service of the team was added in the console. |
+| `platform.sandbox_service.updated.v1` | A service of the team or its registry credentials were changed in the console. |
+| `platform.sandbox_service.deleted.v1` | A service of the team was deleted in the console. |
 
 ### Trigger deliveries
 
