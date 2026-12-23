@@ -80,7 +80,42 @@ The three fields are empty for a delivery with no sender, and filters cannot rea
 
 ## Choose the agent
 
-Route every event to one agent, or let keelgate choose. When keelgate chooses, a decision model reads each event and picks from the candidate agents you list. It routes on each agent's description. Set how confident it must be, and what happens when it is unsure: send the event to a fallback agent, or start no run. keelgate can also send an event to an open run of a candidate agent. A follow-up then joins the conversation it belongs to.
+A trigger of any kind has one of three targets:
+
+| Target                      | What happens to each event                                                  |
+| --------------------------- | --------------------------------------------------------------------------- |
+| One agent                   | It starts a run of that agent                                               |
+| A decision model chooses    | A [decision model](register-inference-provider.md#register-a-decision-model) picks among the candidate agents and gives a real probability. It is fast |
+| A language model chooses    | A chat model of your catalog picks among them. It needs no extra provider, costs more and only estimates how sure it is: high, medium or low, with one short reason |
+
+The router reads the event and each candidate's description, connector actions and MCP tools. It has no tools and no memory, and the event stays marked as data, so a hostile message can at worst choose another agent you listed. Its call runs as the trigger, so policy, budgets and usage apply to it.
+
+| Confidence | Decision model    | Language model      |
+| ---------- | ----------------- | ------------------- |
+| Strict     | 85% or more       | High                |
+| Balanced   | 70% or more       | High or medium      |
+| Loose      | 50% or more       | Any                 |
+
+When the router is unsure, or the call fails, the event goes to the fallback agent, or starts no run. A language model that answers with anything but the asked answer is asked once more.
+
+Webhook and platform event triggers can also send an event to an open run of a candidate agent, so a follow-up joins the conversation it belongs to. A **join key** joins by subject without a model call. Schedules and manual triggers have no subject to join.
+
+**May start more than one agent** is off by default. When on, one event starts a run of each agent that fits, at most 3. Such a trigger joins no open run, and its limit of parallel runs is 3 or more. An event starts each agent at most once, also after a crash or a redelivery of the same fire.
+
+**Try it** shows what the router would choose for a recent delivery or a text you type. It starts nothing, and it costs one model call under your own account. It needs `triggers:write`, the right to run every candidate and the right to use the model. Through the API it is `POST /api/v1/triggers/routing/preview`:
+
+```json
+{
+  "kind": "webhook",
+  "prompt_template": "A comment: {{ comment.body }}",
+  "routing": {"candidates": ["<agent type id>", "<agent type id>"], "model": "openai/gpt-5-mini"},
+  "text": "please review this change"
+}
+```
+
+The delivery page shows the router, its answer for each candidate, the threshold and what happened.
+
+Through the API a routed trigger sends `"target_kind": "routed"` and a `routing` object with `candidates` and `model`, and optionally `confidence` (`strict`, `balanced`, `loose`), `fallback_agent_type_id`, `multiple`, `join_runs` and `join_key`. keelgate reads the router kind from the model and returns it as `router` (`decision` or `chat`). A `Trigger` resource has the same fields under `spec.routing`; it states `router: chat` for a language model, because a file has no caller to read the model with.
 
 ## Set delivery limits
 
