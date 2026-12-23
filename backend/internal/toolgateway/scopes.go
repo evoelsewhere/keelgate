@@ -36,6 +36,9 @@ const ServiceName = "tool-gateway"
 // request-path PEP. Mirrors inference:invoke.
 const mcpInvokeScope = "mcp:invoke"
 
+// writeServersScope guards the test of a server. keelgate-agents declares it.
+const writeServersScope = "platform:mcp-servers:write"
+
 // scopeAction is the verb every MCP tool scope ends in.
 const scopeAction = "use"
 
@@ -58,6 +61,7 @@ type Collision struct {
 func CoarseRoutes() []routescopes.RouteScope {
 	return []routescopes.RouteScope{
 		{PathPrefix: "/v1/mcp", Method: "POST", RequiredScope: mcpInvokeScope},
+		{PathPrefix: testServerPath, Method: "POST", RequiredScope: writeServersScope},
 	}
 }
 

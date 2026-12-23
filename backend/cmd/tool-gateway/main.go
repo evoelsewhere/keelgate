@@ -31,6 +31,7 @@ import (
 	tgc "github.com/evoelsewhere/keelgate/backend/cmd/tool-gateway/config"
 	platformapi "github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	egressclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/egressgateway"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
@@ -39,6 +40,7 @@ import (
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 	platformtoken "github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 	"github.com/evoelsewhere/keelgate/backend/internal/toolgateway"
@@ -102,7 +104,12 @@ func realMain() error {
 	// and both modes ask the egress gateway for an integration's token with it.
 	selfToken := identityclient.NewClient(tgc.Current.Identity.InternalURL, logger).SelfTokenSource()
 	minter := egressclient.NewClient(tgc.Current.EgressGateway.InternalURL, selfToken, logger)
-	creds := toolgateway.NewUpstreamCredentials(tgc.Current.Registry.SecretsDir, minter)
+	box, err := secretsBox()
+	if err != nil {
+		return err
+	}
+	creds := toolgateway.NewUpstreamCredentials(tgc.Current.Registry.SecretsDir, minter, toolgateway.WithSecretsBox(box))
+	console := toolgateway.NewConsoleEndpoints(&httpclient.EndpointGuard{AllowPrivate: os.Getenv(allowPrivateEndpointsEnv) == "true"})
 	// The publisher serves no route: the edge and the portal reach the proxy alone.
 	var controllers []platformapi.Controller
 
@@ -118,7 +125,7 @@ func realMain() error {
 		}
 		defer func() { _ = redis.Close() }()
 		blocklist := storage.NewJTIBlocklist(redis)
-		proxy := toolgateway.NewProxy(creds, tgc.Current.App.Version, logger)
+		proxy := toolgateway.NewProxy(creds, tgc.Current.App.Version, logger).WithConsoleEndpoints(console)
 		// MCP OAuth (RFC 9728): the MCP route challenges unauthenticated clients
 		// toward the protected-resource metadata, which the metadata controller
 		// serves and which points at the identity authorization server. All URLs
@@ -128,11 +135,15 @@ func realMain() error {
 			toolgateway.NewCatalogController(catalogRepo, registry, verifier, blocklist, logger),
 			toolgateway.NewMCPController(verifier, eval, catalogRepo, registry, proxy, blocklist, basePath, logger),
 			toolgateway.NewOAuthMetadataController(basePath, logger),
+			toolgateway.NewServerTestController(toolgateway.ServerTestConfig{
+				Registry: registry, Credentials: creds, Console: console, Version: tgc.Current.App.Version,
+				Verifier: verifier, Revoked: blocklist, Evaluator: eval, BasePath: basePath,
+			}, logger),
 		)
 		go registry.Watch(ctx) // keep the registry fresh for server resolution
 	} else {
 		// ── Publisher: introspection + scope publishing + catalog write ──────
-		introspector := toolgateway.NewIntrospector(creds, tgc.Current.App.Version, logger)
+		introspector := toolgateway.NewIntrospector(creds, tgc.Current.App.Version, logger).WithConsoleEndpoints(console)
 		scopeClient := routescopes.NewClient(tgc.Current.Policy.PolicyServiceInternalURL, selfToken, logger)
 		publisher := toolgateway.NewPublisher(registry, introspector, scopeClient, logger)
 
@@ -224,6 +235,19 @@ func realMain() error {
 
 	logger.Info(ctx, "Tool gateway shutdown complete")
 	return nil
+}
+
+// allowPrivateEndpointsEnv lets an address typed into the console use http and
+// private addresses.
+const allowPrivateEndpointsEnv = "KEELGATE_ENDPOINTS_ALLOW_PRIVATE"
+
+// secretsBox opens the credentials config-sync sealed. It is nil without a key,
+// and then only the sealed files fail.
+func secretsBox() (*secretbox.Box, error) {
+	if os.Getenv(secretbox.EnvKey) == "" {
+		return nil, nil
+	}
+	return secretbox.Load()
 }
 
 // runIntrospectionLoop runs the introspection cycle once (forced) at startup
