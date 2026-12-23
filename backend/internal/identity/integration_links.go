@@ -11,6 +11,7 @@ import (
 	"time"
 
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
@@ -104,9 +105,12 @@ type LinkProviders func(provider string) (LinkProvider, bool)
 type LinkService struct {
 	integrations integrationSource
 	providers    LinkProviders
-	states       linkStates
-	links        linkStore
-	callbackURL  string
+	// consoleProviders serve the integrations connected in the console, which
+	// the operator may allow on private addresses. Nil uses providers.
+	consoleProviders LinkProviders
+	states           linkStates
+	links            linkStore
+	callbackURL      string
 	// isPlatformToken reports whether identity signed the token.
 	isPlatformToken func(raw string) bool
 	logger          logging.Logger
@@ -122,6 +126,21 @@ func NewLinkService(source integrationSource, providers LinkProviders, states li
 		callbackURL: callbackURL, isPlatformToken: isPlatformToken, logger: logger,
 		objectKeys: newObjectKeyCache(),
 	}
+}
+
+// WithConsoleProviders sets the account linking of the console's integrations,
+// whose readers may call a private address when the operator allows it.
+func (s *LinkService) WithConsoleProviders(providers LinkProviders) *LinkService {
+	s.consoleProviders = providers
+	return s
+}
+
+// provider returns the account linking that serves in.
+func (s *LinkService) provider(in RegisteredIntegration) (LinkProvider, bool) {
+	if in.Origin == declarative.OriginConsole && s.consoleProviders != nil {
+		return s.consoleProviders(in.Provider)
+	}
+	return s.providers(in.Provider)
 }
 
 // UserLink is a person's link state in one integration.
@@ -183,7 +202,7 @@ func (s *LinkService) linkable(tenantID, name string) (RegisteredIntegration, Li
 	if in.AccountLinking == nil {
 		return RegisteredIntegration{}, LinkProvider{}, ErrLinkingNotSupported
 	}
-	provider, ok := s.providers(in.Provider)
+	provider, ok := s.provider(in)
 	if !ok {
 		return RegisteredIntegration{}, LinkProvider{}, ErrLinkingNotSupported
 	}
@@ -428,7 +447,7 @@ func (s *LinkService) Resolve(ctx context.Context, tenantID, integration, extern
 // unmatched is a sender no person is matched to, named by the outside system
 // when its reader can look names up. A failed lookup leaves the name out.
 func (s *LinkService) unmatched(ctx context.Context, in RegisteredIntegration, externalUserID string) ResolvedSender {
-	provider, _ := s.providers(in.Provider)
+	provider, _ := s.provider(in)
 	reader, ok := provider.Reader.(integrations.NameReader)
 	if !ok {
 		return unresolved
@@ -453,7 +472,7 @@ func (s *LinkService) unmatched(ctx context.Context, in RegisteredIntegration, e
 // the outside system reports no emails. Otherwise the result is final: the
 // lookup also named an unmatched sender.
 func (s *LinkService) matchByEmail(ctx context.Context, in RegisteredIntegration, externalUserID string) (sender ResolvedSender, asked bool, err error) {
-	provider, _ := s.providers(in.Provider)
+	provider, _ := s.provider(in)
 	matcher, ok := provider.Reader.(integrations.EmailMatcher)
 	if !ok {
 		return unresolved, false, nil

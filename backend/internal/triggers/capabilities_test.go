@@ -244,14 +244,15 @@ func TestIngest_Handshake(t *testing.T) {
 		wantOutcome   IngestOutcome
 		wantReply     map[string]string
 		wantRows      int
+		wantAccepted  int64
 		wantRejection int
 	}{
-		{name: "verified handshake is answered and recorded nowhere", body: handshake, signature: "s3cret",
-			wantOutcome: IngestHandshake, wantReply: map[string]string{"challenge": "abc"}},
+		{name: "verified handshake is answered, counted and not stored", body: handshake, signature: "s3cret",
+			wantOutcome: IngestHandshake, wantReply: map[string]string{"challenge": "abc"}, wantAccepted: 1},
 		{name: "unsigned handshake is refused", body: handshake, signature: "wrong",
 			wantErr: ErrSignatureInvalid, wantRejection: 1},
 		{name: "a delivery passes through", body: []byte(`{"type":"event","text":"hi"}`), signature: "s3cret",
-			wantOutcome: IngestAccepted, wantRows: 1},
+			wantOutcome: IngestAccepted, wantRows: 1, wantAccepted: 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -277,9 +278,9 @@ func TestIngest_Handshake(t *testing.T) {
 			if tc.wantRows == 0 && len(deps.repo.replayKeys) != 0 {
 				t.Error("a request that is not a delivery must take no replay key")
 			}
-			if stored.AcceptedCount != int64(tc.wantRows) || stored.RejectionCount != int64(tc.wantRejection) {
+			if stored.AcceptedCount != tc.wantAccepted || stored.RejectionCount != int64(tc.wantRejection) {
 				t.Errorf("counters accepted=%d rejected=%d, want %d and %d",
-					stored.AcceptedCount, stored.RejectionCount, tc.wantRows, tc.wantRejection)
+					stored.AcceptedCount, stored.RejectionCount, tc.wantAccepted, tc.wantRejection)
 			}
 		})
 	}

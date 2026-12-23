@@ -53,16 +53,17 @@ type Server struct {
 	PlatformEndpoint bool `json:"-"`
 }
 
-// declaredEndpoint reports whether the endpoint is one an Integration declared
-// and is held to the addresses that Integration may call.
+// declaredEndpoint reports whether the endpoint is one a declared Integration
+// projects and is held to public addresses.
 func (s Server) declaredEndpoint() bool {
-	return s.IntegrationNamespace != "" && !s.PlatformEndpoint
+	return s.IntegrationNamespace != "" && !s.PlatformEndpoint && s.Origin != declarative.OriginConsole
 }
 
 // guarded reports whether the endpoint is dialed with the check of console
-// addresses. An Integration's server is held to the stricter declared rule.
+// addresses, which the operator's setting opens to private ones: a self-hosted
+// system connected in the console is on such an address.
 func (s Server) guarded() bool {
-	return s.Origin == declarative.OriginConsole && s.IntegrationNamespace == ""
+	return s.Origin == declarative.OriginConsole && !s.PlatformEndpoint
 }
 
 // AuthHeader is one credential header: Name set to Prefix followed by the

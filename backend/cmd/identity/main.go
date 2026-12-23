@@ -18,6 +18,7 @@ import (
 	atlassianclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/atlassian"
 	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
 	gitlabclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/gitlab"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	planeclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/plane"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
@@ -261,13 +262,17 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	}
 	links := identity.NewLinkService(
 		identity.NewIntegrationRegistry(identityCfg.Registry.IntegrationsPath, identityCfg.Registry.IntegrationSecretsPath, logger).WithBox(box),
-		linkProviders(logger),
+		linkProviders(logger, nil),
 		identity.NewRedisLinkStateStore(redis.Client()),
 		identity.NewPostgresIntegrationLinkRepository(pool),
 		identityCfg.IntegrationLinks.CallbackURL,
 		svc.IsPlatformToken,
 		logger,
 	)
+	// A self-hosted GitLab or Plane connected in the console may be on a private address.
+	if os.Getenv(allowPrivateEndpointsEnv) == "true" {
+		links.WithConsoleProviders(linkProviders(logger, &httpclient.EndpointGuard{AllowPrivate: true}))
+	}
 	settings := identity.NewPlatformSettings(
 		identity.NewPostgresPlatformSettingRepository(pool),
 		declarative.NewRegistry(identityCfg.Registry.TenantsPath),
@@ -280,9 +285,25 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	}, nil
 }
 
+// allowPrivateEndpointsEnv is the operator's setting for private addresses.
+const allowPrivateEndpointsEnv = "KEELGATE_ENDPOINTS_ALLOW_PRIVATE"
+
 // linkProviders pairs each integration's sign-in with a reader that completes
-// it.
-func linkProviders(logger logging.Logger) identity.LinkProviders {
+// it. guard, when set, checks the calls to a self-hosted system in place of the
+// rule of declared endpoints.
+func linkProviders(logger logging.Logger, guard *httpclient.EndpointGuard) identity.LinkProviders {
+	planeClient := func() *planeclient.Client {
+		if guard != nil {
+			return planeclient.NewGuardedClient(logger, guard)
+		}
+		return planeclient.NewClient(logger)
+	}
+	gitlabClient := func() *gitlabclient.Client {
+		if guard != nil {
+			return gitlabclient.NewGuardedClient(logger, guard)
+		}
+		return gitlabclient.NewClient(logger)
+	}
 	readers := map[string]func() integrations.AccountReader{
 		githubint.Provider: func() integrations.AccountReader {
 			return githubint.NewAccountReader(ghclient.NewSignInClient(logger))
@@ -291,10 +312,10 @@ func linkProviders(logger logging.Logger) identity.LinkProviders {
 			return slackint.NewAccountReader(slackclient.NewClient(logger))
 		},
 		planeint.Provider: func() integrations.AccountReader {
-			return planeint.NewAccountReader(planeclient.NewClient(logger))
+			return planeint.NewAccountReader(planeClient())
 		},
 		gitlabint.Provider: func() integrations.AccountReader {
-			return gitlabint.NewAccountReader(gitlabclient.NewClient(logger))
+			return gitlabint.NewAccountReader(gitlabClient())
 		},
 		atlassianint.Provider: func() integrations.AccountReader {
 			return atlassianint.NewAccountReader(atlassianclient.NewClient(logger))

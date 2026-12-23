@@ -1319,6 +1319,9 @@ func TestPostgres_RecordAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSource: %v", err)
 	}
+	if got.LastAcceptedAt == nil {
+		t.Error("last_accepted_at is not set")
+	}
 	if got.AcceptedCount != 3 {
 		t.Errorf("accepted_count = %d, want 3", got.AcceptedCount)
 	}

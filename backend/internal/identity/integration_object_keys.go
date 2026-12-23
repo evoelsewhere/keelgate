@@ -62,7 +62,7 @@ func (s *LinkService) ObjectKey(ctx context.Context, tenantID, integration, obje
 	if !ok || in.AccountLinking == nil || object == "" {
 		return "", nil
 	}
-	provider, ok := s.providers(in.Provider)
+	provider, ok := s.provider(in)
 	if !ok {
 		return "", nil
 	}

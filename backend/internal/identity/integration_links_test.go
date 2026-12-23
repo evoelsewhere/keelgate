@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
@@ -662,5 +664,27 @@ func TestLinkService_MembersAndCounts(t *testing.T) {
 	members, linked, err := h.svc.Counts(ctx, "t1")
 	if err != nil || members != 2 || len(linked) != 2 || linked["github-example-org"] != 1 || linked["slack-engineering"] != 1 {
 		t.Errorf("Counts = %d, %v, %v", members, linked, err)
+	}
+}
+
+// An integration connected in the console is served by the console's providers,
+// whose readers may call a private address.
+func TestLinkService_ConsoleProviders(t *testing.T) {
+	h := newLinkHarness()
+	var asked []string
+	h.svc.WithConsoleProviders(func(provider string) (LinkProvider, bool) {
+		asked = append(asked, provider)
+		return LinkProvider{Reader: h.github}, true
+	})
+	h.source.entries[0].Origin = declarative.OriginConsole
+
+	if _, err := h.svc.Start(context.Background(), "t1", "usr-dana", "github-example-org", ""); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if _, err := h.svc.Start(context.Background(), "t1", "usr-dana", "slack-engineering", ""); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if !slices.Equal(asked, []string{"github"}) {
+		t.Errorf("the console's providers were asked for %v, want github only", asked)
 	}
 }

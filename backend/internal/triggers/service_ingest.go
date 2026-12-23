@@ -84,11 +84,13 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 		return IngestResult{}, ErrSignatureInvalid
 	}
 
-	// A handshake is not a delivery: it writes no row, takes no replay key and
-	// moves no counter. It is answered only after Verify, so an unsigned caller
-	// cannot tell a real source id from an unknown one.
+	// A handshake is not a delivery: it writes no row and takes no replay key.
+	// It is answered only after Verify, so an unsigned caller cannot tell a real
+	// source id from an unknown one. It counts as accepted: it is the first sign
+	// that the sender reaches the source with the right secret.
 	if hs, ok := adapter.(handshaker); ok {
 		if reply, isHandshake := hs.Handshake(body); isHandshake {
+			s.recordAccepted(ctx, src.ID)
 			return IngestResult{Outcome: IngestHandshake, Reply: reply}, nil
 		}
 	}

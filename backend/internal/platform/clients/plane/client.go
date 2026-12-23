@@ -43,6 +43,11 @@ func NewClient(logger logging.Logger) *Client {
 	return &Client{Base: httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout)}
 }
 
+// NewGuardedClient constructs a client for the checks of the console's forms.
+func NewGuardedClient(logger logging.Logger, guard *httpclient.EndpointGuard) *Client {
+	return &Client{Base: httpclient.NewGuarded(tracerName, logger, clientTimeout, guard)}
+}
+
 // NewClientWith constructs a Plane client on base. Tests use it to reach a
 // local server.
 func NewClientWith(base *httpclient.Base) *Client {
@@ -90,6 +95,18 @@ func (c *Client) WorkspaceMembers(ctx context.Context, apiURL, apiToken, slug st
 		Params: []string{slug}, Header: header,
 	}, &members)
 	return members, err
+}
+
+// CheckWorkspace reads the workspace's members, to see that a workspace API
+// token works for it. status is 0 when Plane gave no answer.
+func (c *Client) CheckWorkspace(ctx context.Context, apiURL, apiToken, slug string) (int, error) {
+	header := http.Header{}
+	header.Set("X-API-Key", apiToken)
+	var members []User
+	return c.call(ctx, httpclient.Request{
+		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/api/v1/workspaces/{slug}/members/",
+		Params: []string{slug}, Header: header,
+	}, &members)
 }
 
 // ProjectIdentifier reads a project's identifier, such as FAC, from

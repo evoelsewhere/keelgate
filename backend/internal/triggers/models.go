@@ -318,6 +318,9 @@ type WebhookSource struct {
 	// five is a signing secret that is simply wrong. Always serialized, never
 	// omitted at zero — "none accepted yet" is the answer that matters most.
 	AcceptedCount int64 `json:"accepted_count"`
+	// LastAcceptedAt is when the last of them arrived. A source that accepted
+	// requests before it was recorded has a count and no time.
+	LastAcceptedAt *time.Time `json:"last_accepted_at,omitempty"`
 
 	// SecretRotatedAt dates the signing secret currently on this source.
 	// Replaying a stored payload does not re-verify it, so a payload that

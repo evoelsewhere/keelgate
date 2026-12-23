@@ -24,12 +24,14 @@ var ErrIntegrationSecretMissing = errors.New("integration secret is not set")
 
 // RegisteredIntegration is the part of an integrations.json entry identity reads.
 type RegisteredIntegration struct {
-	TenantID       string          `json:"tenant_id"`
-	Namespace      string          `json:"namespace"`
-	Name           string          `json:"name"`
-	UID            string          `json:"uid"`
-	Provider       string          `json:"provider"`
-	DisplayName    string          `json:"display_name"`
+	TenantID    string `json:"tenant_id"`
+	Namespace   string `json:"namespace"`
+	Name        string `json:"name"`
+	UID         string `json:"uid"`
+	Provider    string `json:"provider"`
+	DisplayName string `json:"display_name"`
+	// Origin is declarative.OriginConsole for an integration connected in the console.
+	Origin         string          `json:"origin"`
 	AccountLinking *AccountLinking `json:"account_linking"`
 }
 

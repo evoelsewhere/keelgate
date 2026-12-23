@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/check"
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -68,6 +69,11 @@ type IntegrationConsole struct {
 	Feedback            bool      `json:"feedback"`
 	SettingsURL         string    `json:"settings_url"`
 	InstallationURL     string    `json:"installation_url"`
+	// The rest is of the providers of a form, not of GitHub.
+	Account  string                      `json:"account,omitempty"`
+	Address  string                      `json:"address,omitempty"`
+	ClientID string                      `json:"client_id,omitempty"`
+	Warnings []integrations.CheckWarning `json:"warnings,omitempty"`
 }
 
 // IntegrationAccountLinking says whether people can link an account.
@@ -278,7 +284,7 @@ func (s *IntegrationService) integration(ctx context.Context, tenantID string, m
 	if m.connecting {
 		e.Provider, e.TriggerSource, e.Connection = spec.Provider, m.row.Name, m.row.Name
 		e.WebhookPath = "/api/v1/webhooks/" + m.row.ID
-		if toolsEnabled(spec) && spec.Endpoints.API == "" {
+		if toolsEnabled(spec) && projectsTools(spec) {
 			e.MCPServer = m.row.Name
 		}
 	}
@@ -297,12 +303,30 @@ func (s *IntegrationService) integration(ctx context.Context, tenantID string, m
 		Version: m.row.Version, CreatedBy: m.row.CreatedBy, CreatedAt: m.row.CreatedAt, UpdatedAt: m.row.UpdatedAt,
 		CredentialUpdatedAt: m.row.CredentialUpdatedAt, AccountLinking: spec.AccountLinking != nil,
 		Tools: toolsEnabled(spec), Feedback: feedbackEnabled(spec),
-		SettingsURL: appSettingsURL(s.gitHubWebURL, m.row.Details),
+	}
+	if form, ok := providerForms[spec.Provider]; ok {
+		out.Console.SettingsURL = form.settingsURL(m.row.Details)
+		out.Console.Account, out.Console.Address = m.row.Details.Account, m.row.Details.Address
+		out.Console.ClientID, out.Console.Warnings = m.row.Details.ClientID, m.row.Details.Warnings
+	} else {
+		out.Console.SettingsURL = appSettingsURL(s.gitHubWebURL, m.row.Details)
 	}
 	if spec.GitHub != nil {
 		out.Console.InstallationURL = installationSettingsURL(s.gitHubWebURL, m.row.Details, spec.GitHub.InstallationID)
 	}
 	return out, nil
+}
+
+// projectsTools reports whether the integration has an MCP server. One that
+// keelgate runs counts, as config-sync knows its address.
+func projectsTools(spec v1.IntegrationSpec) bool {
+	def, ok := integrations.ByProvider(spec.Provider)
+	if !ok || def.Tools == nil {
+		return false
+	}
+	contract := check.ContractSpec("", "", spec)
+	contract.PlatformMCP = "platform"
+	return def.Tools.DefaultEndpoint(contract) != ""
 }
 
 // fromEntry adds the counts and the failing check to a registry entry.
