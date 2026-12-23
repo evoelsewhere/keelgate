@@ -1,0 +1,8 @@
+# What fills the software step of an environment with one click: a label, a sandbox image, software and a preset size.
+
+- name: go-service
+  label: Go service
+  description: Go with PostgreSQL and Redis.
+  image: go
+  software: [{name: postgresql}, {name: redis}]
+  size: medium

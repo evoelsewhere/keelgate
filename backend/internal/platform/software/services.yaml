@@ -1,0 +1,48 @@
+# The services of the catalogue (docs/adr/2026-12-23-environment-software-and-sizes.md, D5). Each image is the
+# publisher's own, pinned by the digest of its multi-arch index. Each binds 127.0.0.1 only. memory and
+# start_seconds come from running the service under the hardening of D2.
+
+- name: postgresql
+  label: PostgreSQL
+  group: databases
+  description: SQL database, with pgvector.
+  homepage: https://www.postgresql.org
+  default: "18"
+  versions:
+    - {version: "18", tag: "pgvector/pgvector:pg18-trixie", digest: "sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d"}
+    - {version: "17", tag: "pgvector/pgvector:pg17-trixie", digest: "sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061"}
+  uses: [postgresql-client]
+  port: 5432
+  user: "999:999"
+  command: ["postgres", "-c", "listen_addresses=127.0.0.1"]
+  env: {POSTGRES_USER: dev, POSTGRES_DB: dev, POSTGRES_PASSWORD: "{{password}}"}
+  volumes: [/var/lib/postgresql]
+  tmpfs: [/var/run/postgresql, /tmp]
+  memory: 512Mi
+  start_seconds: 60
+  variables:
+    DATABASE_URL: "postgresql://dev:{{password}}@localhost:5432/dev"
+    PGHOST: localhost
+    PGUSER: dev
+    PGDATABASE: dev
+    PGPASSWORD: "{{password}}"
+  usage: "Connect with $DATABASE_URL, or run psql, which is signed in. The database is empty: run the project's migrations first. CREATE EXTENSION vector enables pgvector."
+
+- name: redis
+  label: Redis
+  group: databases
+  description: In-memory key-value store.
+  homepage: https://redis.io
+  default: "8"
+  versions:
+    - {version: "8", tag: "redis:8-alpine", digest: "sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2"}
+  uses: [redis-client]
+  port: 6379
+  user: "999:1000"
+  command: ["redis-server", "--bind", "127.0.0.1", "--save", "", "--appendonly", "no"]
+  volumes: [/data]
+  tmpfs: [/tmp]
+  memory: 128Mi
+  start_seconds: 30
+  variables: {REDIS_URL: "redis://localhost:6379"}
+  usage: "Connect with $REDIS_URL or run redis-cli. There is no password."

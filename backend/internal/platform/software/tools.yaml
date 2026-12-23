@@ -1,0 +1,24 @@
+# The tools of the catalogue (docs/adr/2026-12-23-environment-software-and-sizes.md, D4 and D5). Each version has an
+# image <prefix>software-<name>-<version>:<tag> with its payload in /software.
+
+- name: postgresql-client
+  label: PostgreSQL client
+  group: databases
+  description: psql, pg_dump and pg_restore.
+  homepage: https://www.postgresql.org
+  default: "18"
+  versions:
+    - {version: "18", download_mb: 25}
+  commands: [psql, pg_dump, pg_restore]
+  usage: "psql, pg_dump and pg_restore are on the PATH."
+
+- name: redis-client
+  label: Redis client
+  group: databases
+  description: redis-cli.
+  homepage: https://redis.io
+  default: "8"
+  versions:
+    - {version: "8", download_mb: 10}
+  commands: [redis-cli]
+  usage: "redis-cli is on the PATH."
