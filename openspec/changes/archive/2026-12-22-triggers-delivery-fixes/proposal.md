@@ -2,7 +2,7 @@
 
 ## Why
 
-Triggers promise that an acknowledged fire always starts and that a missed schedule leaves a record (`docs/adr/2026-06-20-extended-trigger-types.md`, Decisions 2 and 5). Seven defects break these promises. Each was proven on commit `be08c11` with a test that fails today; those marked Postgres ran against a real database.
+Triggers promise that an acknowledged fire always starts and that a missed schedule leaves a record (`docs/adr/2026-06-20-extended-trigger-types.md`, Decisions 2 and 5). Seven defects break these promises. Each was proven on commit `06cd45d` with a test that fails today; those marked Postgres ran against a real database.
 
 | # | Defect | Evidence |
 | - | ------ | -------- |

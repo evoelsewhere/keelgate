@@ -8,7 +8,7 @@
 
 ### The budget of a role
 
-The policy API keeps the stored budget when `PUT /roles` names none (commit `af007dc`), so the tool does not read the role first. Its description says that leaving `budget` out keeps it.
+The policy API keeps the stored budget when `PUT /roles` names none (commit `7573172`), so the tool does not read the role first. Its description says that leaving `budget` out keeps it.
 
 A new argument `remove_budget` takes the budget away: the tool sends `PATCH /roles/{role}/budget` with `{"budget": null}`, then the `PUT`. A call with both `budget` and `remove_budget` is refused.
 

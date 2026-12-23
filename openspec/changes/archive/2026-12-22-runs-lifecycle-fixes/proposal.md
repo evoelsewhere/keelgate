@@ -2,7 +2,7 @@
 
 ## Why
 
-Six defects end healthy runs, leave runs stuck, or let a sandbox act as the platform. Each was proven on commit `be08c11` with a test that fails today. The tests ran against `internal/agents`; those marked Postgres ran against a real database.
+Six defects end healthy runs, leave runs stuck, or let a sandbox act as the platform. Each was proven on commit `06cd45d` with a test that fails today. The tests ran against `internal/agents`; those marked Postgres ran against a real database.
 
 | # | Defect | Evidence |
 | - | ------ | -------- |
