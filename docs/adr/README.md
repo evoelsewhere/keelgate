@@ -104,6 +104,7 @@ keelgate records every significant technical decision as an ADR. This index is t
 - [GitHub Connector Coverage of the GitHub API](2026-11-15-github-connector-route-coverage.md) — `Accepted` · 2026-11-15
 - [Agent Sandbox Toolchain and Connectivity Environments](2026-06-14-agent-sandbox-toolchain-and-connectivity-environments.md) — `Superseded by [sandbox-environments](2026-10-03-sandbox-environments.md)` · 2026-06-14
 - [Sandbox Environments](2026-10-03-sandbox-environments.md) — `Accepted (Amended 2026-10-08)` · 2026-10-03
+- [Environment Software and Sizes](2026-12-23-environment-software-and-sizes.md) — `Accepted` · 2026-12-23
 - [Bundled Sandbox Images](2026-10-07-bundled-sandbox-images.md) — `Accepted` · 2026-10-07
 - [Sandbox Workspace Mount](2026-10-08-sandbox-workspace-mount.md) — `Superseded` · 2026-10-08
 - [Agent CLI Framework & Transform Layer](2026-05-11-agent-cli-framework-and-transform-layer.md) — `Accepted (Subprocess Model superseded 2026-11-07)` · 2026-05-11
@@ -418,4 +419,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-23 | [Reasoning Effort](2026-12-23-reasoning-effort.md) | Accepted | — |
 | 2026-12-23 | [Chat Composer: Mentions and Model Choice](2026-12-23-chat-composer.md) | Accepted | — |
 | 2026-12-23 | [Remove Kubernetes Connections](2026-12-23-remove-kubernetes-connections.md) | Accepted | — |
+| 2026-12-23 | [Environment Software and Sizes](2026-12-23-environment-software-and-sizes.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

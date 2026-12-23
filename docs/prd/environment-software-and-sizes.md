@@ -1,6 +1,6 @@
 # Environment Software and Sizes - Product Requirements Document
 
-**Status:** In Review  
+**Status:** Approved  
 **Created:** 2026-12-23  
 **Last Updated:** 2026-12-23  
 **Owner:** khuonghung  
@@ -77,7 +77,10 @@ A sandbox runs one of four built-in images (base, Go, Python, Node) or an image 
 
 **Acceptance Criteria:**
 
+- [ ] The agent's instructions name the software of its environments from the start, and say that Docker does not exist and what to use in its place.
 - [ ] `list_environments` names the software of each environment, so that the agent chooses the right one.
+- [ ] When the sandbox is ready the agent is told each address, variable and command, with a short hint on how to use it, and where to read that again.
+- [ ] The person who sets up the environment sees what the agent is told.
 - [ ] A service answers on `localhost` at its usual port before the first command runs. Its address is also in the usual variable, such as `DATABASE_URL` or `REDIS_URL`.
 - [ ] The command-line client of a service comes with it, such as `psql` with PostgreSQL.
 - [ ] Playwright finds the browser without a download.
@@ -121,6 +124,43 @@ A sandbox runs one of four built-in images (base, Go, Python, Node) or an image 
 
 - [ ] The form asks for the image, the port, the variables, the memory and how to tell that it is ready.
 - [ ] The image is checked and pinned to its digest, as a sandbox image is.
+
+### US-006: Setup script and variables
+
+**As a** person who sets up environments,  
+**I want to** run a script once and set plain variables,  
+**So that** every run starts with the checkout and its dependencies in place.
+
+**Acceptance Criteria:**
+
+- [ ] The script runs before the agent's first command, with the environment's software and access.
+- [ ] Its home folder is kept, and the next run of the same agent starts from it.
+- [ ] A person sees when it last ran, its output when it failed, and can clear what is kept.
+- [ ] A script that fails does not stop the run.
+- [ ] Variables are for settings that are not secret, and the form says so.
+
+### US-007: Suggestions from a repository
+
+**As a** person who sets up environments,  
+**I want to** point at a repository,  
+**So that** the software and the size are filled in for me.
+
+**Acceptance Criteria:**
+
+- [ ] A person picks a repository of a connected GitHub integration, or drops files such as `compose.yaml` and `package.json`.
+- [ ] Each suggestion says which file it comes from, and can be left out.
+- [ ] Something in `compose.yaml` that the catalogue does not have is named.
+
+### US-008: Sizes from use
+
+**As a** person who sets up environments,  
+**I want to** see how much memory runs used,  
+**So that** I do not hold memory nobody needs.
+
+**Acceptance Criteria:**
+
+- [ ] After 5 runs an environment shows the highest memory of its runs in 30 days, and suggests a smaller or larger size when one fits better.
+- [ ] A run that ran out of memory is counted and named.
 
 ---
 
@@ -167,17 +207,11 @@ By hand, on Docker 29 under WSL2, with the limits a sandbox has (no root, no cap
 
 1.  **Part 1:** sizes from the server, services and tools, the part 1 catalogue, templates, and the same fields in the `Environment` file.
 2.  **Part 2:** the part 2 catalogue, and services of the team's own (US-005).
+3.  **Part 3:** a setup script, plain variables, suggestions from a repository and sizes from use (US-006 to US-008).
 
 ### Out of Scope
 
 *   Building images in keelgate.
-
-### Future Considerations
-
-*   **Setup script:** a script of the environment that runs before the agent, such as `pnpm install` or loading a database schema, with its result kept so that the next run starts at once.
-*   **Read it from the repository:** keelgate reads `compose.yaml`, `package.json` or `.devcontainer` and suggests the software and the size.
-*   **Plain variables** on an environment, for settings that are not secret.
-*   **Sizes from use:** keelgate shows how much memory past runs used and suggests a smaller or larger size.
 
 ---
 
@@ -205,7 +239,7 @@ By hand, on Docker 29 under WSL2, with the limits a sandbox has (no root, no cap
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Services make a small server full sooner | Runs wait | The form shows how many fit, services have small limits by default, and idle agents give their memory back |
-| Pinned versions go stale | Known defects in a database image | Updates come as pull requests from Dependabot and ship with a release |
+| Pinned versions go stale | Known defects in a database image | `make software-update` refreshes every pin, and the change is reviewed and ships with a release |
 | Playwright of a project and the browser differ in version | Playwright asks for a download that is blocked | The entry has more than one version, and the message names the one to choose |
 | A project expects another port or password | Tests fail | The usual ports and variables, and part 2's own services |
 

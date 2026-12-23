@@ -75,5 +75,5 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Console Setup](console-setup.md) | Approved | [console-setup](../adr/2026-12-23-console-setup.md) |
 | [Console Administration](console-administration.md) | Approved | [console-setup](../adr/2026-12-23-console-setup.md) for the shared storage, [console-connections](../adr/2026-12-23-console-connections-tools-and-clients.md) for part 5, [console-slack-gitlab-plane-atlassian](../adr/2026-12-23-console-slack-gitlab-plane-atlassian.md) for part 6, [skill-import](../adr/2026-12-23-skill-import-and-upload.md) and [sandbox-images-and-graders](../adr/2026-12-23-console-sandbox-images-and-graders.md) for part 7, [console-platform-settings](../adr/2026-12-23-console-platform-settings.md) for part 8 |
 | [Skill Import and Upload](skill-import-and-upload.md) | Approved | [skill-import-and-upload](../adr/2026-12-23-skill-import-and-upload.md) |
-| [Environment Software and Sizes](environment-software-and-sizes.md) | In Review | Not written yet |
+| [Environment Software and Sizes](environment-software-and-sizes.md) | Approved | [environment-software-and-sizes](../adr/2026-12-23-environment-software-and-sizes.md) |
 
