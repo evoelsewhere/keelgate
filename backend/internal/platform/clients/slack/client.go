@@ -87,6 +87,11 @@ func NewWebClient(logger logging.Logger) *Client {
 	return &Client{Base: httpclient.New(tracerName, logger, clientTimeout)}
 }
 
+// NewGuardedClient constructs a client for the checks of the console's forms.
+func NewGuardedClient(logger logging.Logger, guard *httpclient.EndpointGuard) *Client {
+	return &Client{Base: httpclient.NewGuarded(tracerName, logger, clientTimeout, guard)}
+}
+
 // NewClientWith constructs a Slack client on base. Tests use it to reach a
 // local server.
 func NewClientWith(base *httpclient.Base) *Client {
@@ -97,6 +102,50 @@ func NewClientWith(base *httpclient.Base) *Client {
 type result struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error"`
+}
+
+// TokenIdentity is what auth.test says about a token.
+type TokenIdentity struct {
+	TeamID string `json:"team_id"`
+	Team   string `json:"team"`
+	// BotID is empty for a token that is not a bot's.
+	BotID string `json:"bot_id"`
+	// Scopes are the token's, from the answer's header.
+	Scopes []string `json:"-"`
+}
+
+// AuthTest reads who a token belongs to (auth.test) and its scopes. status is
+// 0 when Slack gave no answer.
+func (c *Client) AuthTest(ctx context.Context, apiURL, token string) (id TokenIdentity, status int, err error) {
+	_, span, resp, err := c.Do(ctx, httpclient.Request{
+		Method: http.MethodPost, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/auth.test", Header: httpclient.BearerHeader(token),
+	})
+	defer span.End()
+	if err != nil {
+		return id, 0, fmt.Errorf("%w: slack /auth.test call: %w", ErrUnavailable, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return id, resp.StatusCode, fmt.Errorf("%w: status %d", c.RecordError(span, ErrUnexpectedStatus), resp.StatusCode)
+	}
+	resp.Body = http.MaxBytesReader(nil, resp.Body, maxBody)
+	var out struct {
+		result
+		TokenIdentity
+	}
+	if err := c.DecodeJSON(span, resp, &out); err != nil {
+		return id, resp.StatusCode, err
+	}
+	if !out.OK {
+		c.RecordError(span, ErrRefused)
+		return id, resp.StatusCode, &RefusedError{Code: httpclient.ProviderErrorCode(out.Error)}
+	}
+	for scope := range strings.SplitSeq(resp.Header.Get("X-Oauth-Scopes"), ",") {
+		if scope = strings.TrimSpace(scope); scope != "" {
+			out.Scopes = append(out.Scopes, scope)
+		}
+	}
+	return out.TokenIdentity, resp.StatusCode, nil
 }
 
 // User is one workspace member as users.info and users.list report it.

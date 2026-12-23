@@ -43,6 +43,11 @@ func NewClient(logger logging.Logger) *Client {
 	return &Client{Base: httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout)}
 }
 
+// NewGuardedClient constructs a client for the checks of the console's forms.
+func NewGuardedClient(logger logging.Logger, guard *httpclient.EndpointGuard) *Client {
+	return &Client{Base: httpclient.NewGuarded(tracerName, logger, clientTimeout, guard)}
+}
+
 // NewClientWith constructs an Atlassian client on base. Tests use it to reach
 // a local server.
 func NewClientWith(base *httpclient.Base) *Client {
@@ -64,6 +69,37 @@ type User struct {
 	ApplicationRoles struct {
 		Size int `json:"size"`
 	} `json:"applicationRoles"`
+}
+
+// TenantInfo reads GET /_edge/tenant_info of a site, which names its cloudId.
+// It sends no credential.
+func (c *Client) TenantInfo(ctx context.Context, siteURL string) (cloudID string, status int, err error) {
+	var info struct {
+		CloudID string `json:"cloudId"`
+	}
+	status, err = c.CallJSON(ctx, httpclient.Request{
+		Method: http.MethodGet, BaseURL: strings.TrimRight(siteURL, "/"), Path: "/_edge/tenant_info",
+	}, &info, providerErrors)
+	return info.CloudID, status, err
+}
+
+// ReadProjects reads one Jira project of the site, to see that a key works for
+// it with read:jira-work.
+func (c *Client) ReadProjects(ctx context.Context, apiURL, key, cloudID string) (int, error) {
+	var page struct{}
+	return c.CallJSON(ctx, httpclient.Request{
+		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/ex/jira/{cloudId}/rest/api/3/project/search",
+		Params: []string{cloudID}, Query: url.Values{"maxResults": {"1"}}, Header: httpclient.BearerHeader(key),
+	}, &page, providerErrors)
+}
+
+// ReadMyself reads the key's own Jira user, which takes read:jira-user.
+func (c *Client) ReadMyself(ctx context.Context, apiURL, key, cloudID string) (int, error) {
+	var user struct{}
+	return c.CallJSON(ctx, httpclient.Request{
+		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/ex/jira/{cloudId}/rest/api/3/myself",
+		Params: []string{cloudID}, Header: httpclient.BearerHeader(key),
+	}, &user, providerErrors)
 }
 
 // ExchangeCode redeems a sign-in code at tokenURL with the authorization_code

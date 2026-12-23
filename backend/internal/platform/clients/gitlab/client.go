@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,11 @@ type Client struct {
 // declares. Every connection's address is checked.
 func NewClient(logger logging.Logger) *Client {
 	return &Client{Base: httpclient.NewForDeclaredEndpoint(tracerName, logger, clientTimeout)}
+}
+
+// NewGuardedClient constructs a client for the checks of the console's forms.
+func NewGuardedClient(logger logging.Logger, guard *httpclient.EndpointGuard) *Client {
+	return &Client{Base: httpclient.NewGuarded(tracerName, logger, clientTimeout, guard)}
 }
 
 // NewClientWith constructs a GitLab client on base. Tests use it to reach a
@@ -85,6 +91,41 @@ func (c *Client) GroupMember(ctx context.Context, apiURL, token, group string, u
 		Params: []string{group, strconv.FormatInt(userID, 10)}, Header: httpclient.BearerHeader(token),
 	}, &member)
 	return member, err
+}
+
+// Token is a personal access token's own record.
+type Token struct {
+	Active  bool     `json:"active"`
+	Revoked bool     `json:"revoked"`
+	Scopes  []string `json:"scopes"`
+	// ExpiresAt is the day the token stops working, such as 2027-01-31, or "".
+	ExpiresAt string `json:"expires_at"`
+}
+
+// Group is one GitLab group.
+type Group struct {
+	FullPath string `json:"full_path"`
+	FullName string `json:"full_name"`
+}
+
+// TokenSelf reads GET /api/v4/personal_access_tokens/self.
+func (c *Client) TokenSelf(ctx context.Context, apiURL, token string) (Token, int, error) {
+	var out Token
+	status, err := c.call(ctx, httpclient.Request{
+		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/api/v4/personal_access_tokens/self",
+		Header: httpclient.BearerHeader(token),
+	}, &out)
+	return out, status, err
+}
+
+// ReadGroup reads GET /api/v4/groups/{group} without its projects.
+func (c *Client) ReadGroup(ctx context.Context, apiURL, token, group string) (Group, int, error) {
+	var out Group
+	status, err := c.call(ctx, httpclient.Request{
+		Method: http.MethodGet, BaseURL: strings.TrimRight(apiURL, "/"), Path: "/api/v4/groups/{group}",
+		Params: []string{group}, Query: url.Values{"with_projects": {"false"}}, Header: httpclient.BearerHeader(token),
+	}, &out)
+	return out, status, err
 }
 
 // call sends one request and decodes a 200 answer into dest.
