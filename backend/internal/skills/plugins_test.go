@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -175,6 +176,60 @@ func acceptPrograms(t *testing.T, f *sourceFixture, ids ...string) {
 	}
 	if _, err := f.sources.SetPrograms(t.Context(), "t1", alice, "tools", "review", req); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A bundle says which remote servers its plugin needs and, per harness, how
+// many programs still wait for someone to accept them.
+func TestPlugins_BundleServersAndToAccept(t *testing.T) {
+	remote := func(name, url string) skillsclient.Component {
+		return skillsclient.Component{ID: "mcp_server:" + name, Kind: skillsclient.KindMCPServer, Name: name,
+			Server: &skillsclient.ServerPart{Transport: skillsclient.TransportHTTP, URL: url}}
+	}
+	f := newSourceFixture(t)
+	storePlugin(t, f, pluginScript, func(p *SourcePlugin) {
+		p.Components = append(p.Components,
+			remote("linear", "https://linear.example.com/mcp"), remote("slack", "https://slack.example.com/mcp"),
+			remote("plain", "http://plain.example.com/mcp"), remote("loopback", "http://127.0.0.1:3000/mcp"))
+	})
+	pluginBundle(t, f)
+	var digest string
+	for _, c := range pluginDetail(t, f).Components {
+		if c.Name == "linear" {
+			digest = c.Connection.Digest
+		}
+	}
+	if _, err := f.sources.ConnectServer(t.Context(), "t1", alice, "tools", "review", "linear", ConnectRequest{Server: "linear-mcp", Digest: digest}); err != nil {
+		t.Fatal(err)
+	}
+	view := func() BundlePlugin {
+		v, err := f.runs.GetBundle(t.Context(), "t1", "review")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Plugins[0]
+	}
+
+	got := view()
+	// A harness cannot use a server at a loopback address, so it is not listed.
+	want := []BundlePluginServer{
+		{Name: "linear", State: connected, Server: "linear-mcp"},
+		{Name: "slack", State: notConnected},
+		{Name: "plain", State: impossible},
+	}
+	if !slices.Equal(got.Servers, want) {
+		t.Errorf("servers = %+v", got.Servers)
+	}
+	// A hook waits only where it runs, a local server in every harness.
+	toAccept := map[string]int{harnesses.ClaudeCode: 2, harnesses.Codex: 1, harnesses.OpenCode: 1}
+	if !maps.Equal(got.ToAccept, toAccept) {
+		t.Errorf("toAccept = %v", got.ToAccept)
+	}
+
+	acceptPrograms(t, f, "mcp_server:local")
+	toAccept = map[string]int{harnesses.ClaudeCode: 1, harnesses.Codex: 0, harnesses.OpenCode: 0}
+	if got := view(); !maps.Equal(got.ToAccept, toAccept) || got.Programs != (ProgramCounts{Total: 2, Accepted: 1}) {
+		t.Errorf("after accepting = %v %+v", got.ToAccept, got.Programs)
 	}
 }
 

@@ -95,7 +95,7 @@ A file answers with its text, or with an image in base64:
 
 ## Bundles
 
-A bundle of `GET /bundles` lists `plugins` beside `skills`, each with its skills, programs and, in `uses`, what each harness leaves out. `POST /bundles` takes `"plugins": [{"source": "official", "name": "code-review"}]`. `PATCH /bundles/{slug}` takes `plugins` for the whole list, or `add_plugins` and `remove_plugins`.
+A bundle of `GET /bundles` lists `plugins` beside `skills`, each with its skills, programs and, in `uses`, what each harness leaves out. `toAccept` counts, per harness, the programs it runs once someone accepts them and that nobody has, so a hook does not count for Codex or OpenCode. `servers` lists the remote servers that a harness can use, each as `{"name", "state", "server"}`: the `state` of its connection as on the plugin, and the MCP server it was connected as. `POST /bundles` takes `"plugins": [{"source": "official", "name": "code-review"}]`. `PATCH /bundles/{slug}` takes `plugins` for the whole list, or `add_plugins` and `remove_plugins`.
 
 ## Errors
 

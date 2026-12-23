@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/skills/source"
 )
@@ -140,6 +141,46 @@ func pluginCounts(state *SourceState, p SourcePlugin) map[string]int {
 	return out
 }
 
+// BundlePluginServer is a remote server of a plugin that a harness can use.
+// Server is the MCP server it was connected as.
+type BundlePluginServer struct {
+	Name   string `json:"name"`
+	State  string `json:"state"`
+	Server string `json:"server,omitempty"`
+}
+
+func bundleServers(state *SourceState, p SourcePlugin) []BundlePluginServer {
+	out := []BundlePluginServer{}
+	for _, c := range p.Components {
+		if !remoteServer(c) || !someHarnessUses(c) {
+			continue
+		}
+		connection := connectionOf(state, p, c)
+		out = append(out, BundlePluginServer{Name: c.Name, State: connection.State, Server: connection.Server})
+	}
+	return out
+}
+
+// programsToAccept counts, per harness, the programs it runs once someone
+// accepts them and that nobody has.
+func programsToAccept(state *SourceState, p SourcePlugin) map[string]int {
+	out := map[string]int{}
+	for _, h := range harnesses.IDs() {
+		out[h] = 0
+	}
+	for _, c := range p.Components {
+		if !isProgram(c) || acceptance(state, p, c).Accepted {
+			continue
+		}
+		for _, h := range harnesses.IDs() {
+			if use, _ := usable(c, h); use == useAccept {
+				out[h]++
+			}
+		}
+	}
+	return out
+}
+
 // BundlePlugin is one plugin of a bundle as the API returns it. Missing means
 // its source or the plugin is gone.
 type BundlePlugin struct {
@@ -151,6 +192,10 @@ type BundlePlugin struct {
 	Counts   map[string]int `json:"counts"`
 	Programs ProgramCounts  `json:"programs"`
 	Skills   []BundleSkill  `json:"skills"`
+	// Servers are its remote servers, and ToAccept the programs each harness
+	// still waits for.
+	Servers  []BundlePluginServer `json:"servers"`
+	ToAccept map[string]int       `json:"toAccept"`
 	// Uses names, per harness, what it leaves out.
 	Uses    map[string][]string `json:"uses"`
 	Missing bool                `json:"missing"`
@@ -161,7 +206,10 @@ type BundlePlugin struct {
 func pluginViews(ctx context.Context, set *pluginSet, b Bundle, described map[SkillRef]BundleSkill) ([]BundlePlugin, error) {
 	out := []BundlePlugin{}
 	for _, ref := range b.Plugins {
-		v := BundlePlugin{Source: ref.Source, Name: ref.Name, Counts: map[string]int{}, Skills: []BundleSkill{}, Uses: leftOutLines(nil)}
+		v := BundlePlugin{
+			Source: ref.Source, Name: ref.Name, Counts: map[string]int{}, Skills: []BundleSkill{}, Uses: leftOutLines(nil),
+			Servers: []BundlePluginServer{}, ToAccept: programsToAccept(nil, SourcePlugin{}),
+		}
 		state, p, ok, err := set.find(ctx, ref)
 		if err != nil {
 			return nil, err
@@ -173,6 +221,7 @@ func pluginViews(ctx context.Context, set *pluginSet, b Bundle, described map[Sk
 		}
 		v.Title, v.Version, v.Commit = p.Title, p.Version, p.Commit
 		v.Counts, v.Programs, v.Uses = pluginCounts(state, p), programCounts(state, p), leftOutLines(p.Components)
+		v.Servers, v.ToAccept = bundleServers(state, p), programsToAccept(state, p)
 		for _, k := range pluginSkills(state, p.Name) {
 			if skill, ok := described[SkillRef{Marketplace: ref.Source, Path: k.Path}]; ok {
 				v.Skills = append(v.Skills, skill)
