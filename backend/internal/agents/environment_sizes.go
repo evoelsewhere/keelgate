@@ -86,6 +86,11 @@ func ResolveSizes(set EnvironmentSizes, server ServerFigures) EnvironmentSizes {
 			Disk:   lower("disk", out.Default.Disk, out.Max.Disk),
 		}
 	}
+	if out.Default.positive() != nil {
+		// The agent's own container takes all of the memory. A sandbox of size zero would have no limit at all, so the
+		// smallest preset stands, which a run refuses with the reason.
+		out.Default = sizePresets[0].size
+	}
 	return out
 }
 

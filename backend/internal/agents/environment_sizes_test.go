@@ -32,6 +32,8 @@ func TestResolveSizes(t *testing.T) {
 			EnvironmentSizes{Default: size("1", "2Gi", "5Gi"), Max: size("1", "3Gi", "40Gi")}},
 		{"a server too small for any preset cuts the default", EnvironmentSizes{Default: medium}, server(1, 3*testGiB, 3*testGiB/2),
 			EnvironmentSizes{Default: size("1", "512Mi", "10Gi"), Max: size("1", "512Mi", "40Gi")}},
+		{"a server without room beside the agent has no size zero", EnvironmentSizes{Default: medium}, server(2, 2*testGiB, testGiB),
+			EnvironmentSizes{Default: size("1", "2Gi", "5Gi"), Max: size("2", "0Mi", "40Gi")}},
 		{"figures not read keep what is set", EnvironmentSizes{Default: medium, Max: size("32", "128Gi", "100Gi")}, ServerFigures{},
 			EnvironmentSizes{Default: medium, Max: size("32", "128Gi", "100Gi")}},
 		{"figures not read and nothing set", EnvironmentSizes{Default: medium}, ServerFigures{},
@@ -70,6 +72,19 @@ func TestSizeReport(t *testing.T) {
 		if p.Name != want.name || p.Fits != want.fits || p.AtOnce != want.atOnce || p.Reason != want.reason {
 			t.Errorf("preset %d = %+v, want %+v", i, p, want)
 		}
+	}
+}
+
+func TestServerWithoutRoomForASandboxRefusesItWithTheReason(t *testing.T) {
+	srv := server(2, 2*testGiB, testGiB)
+	for _, p := range sizeReport(EnvironmentSizes{Default: size("2", "4Gi", "10Gi")}, srv).Presets {
+		if p.Fits || p.AtOnce != 0 {
+			t.Errorf("preset = %+v", p)
+		}
+	}
+	fit := serverFit(ResolveSizes(EnvironmentSizes{Default: size("2", "4Gi", "10Gi")}, srv).Default, 0, srv)
+	if fit.OK || fit.Reason != "Needs 2 GB of memory, and the largest size on this server is 0 GB." {
+		t.Errorf("fit = %+v", fit)
 	}
 }
 
