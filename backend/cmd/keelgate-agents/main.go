@@ -611,6 +611,7 @@ func agentRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/sandbox-images", Method: "GET", RequiredScope: "agents:environments:read"},
 		{PathPrefix: "/api/v1/sandbox-services", Method: "GET", RequiredScope: "agents:environments:read"},
 		{PathPrefix: "/api/v1/environment-suggestions", Method: "POST", RequiredScope: "agents:environments:write"},
+		{PathPrefix: "/api/v1/environment-suggestions/", Method: "GET", RequiredScope: "agents:environments:write"},
 		{PathPrefix: "/api/v1/sandbox-services", Method: "POST", RequiredScope: "platform:sandbox-images:write"},
 		{PathPrefix: "/api/v1/sandbox-services", Method: "PATCH", RequiredScope: "platform:sandbox-images:write"},
 		{PathPrefix: "/api/v1/sandbox-services", Method: "DELETE", RequiredScope: "platform:sandbox-images:write"},

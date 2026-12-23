@@ -132,7 +132,7 @@ services:
 				"features": {"ghcr.io/devcontainers/features/node:1": {"version": "22"},},
 				"hostRequirements": {"cpus": 6, "memory": "12gb"},
 			}`},
-			image: "img-node", size: "xlarge", software: "node@22",
+			image: "img-node", size: "x-large", software: "node@22",
 		},
 		"nothing": {files: map[string]string{"README.md": "x"}, image: "img-base", size: "medium", said: "None of the files"},
 	} {

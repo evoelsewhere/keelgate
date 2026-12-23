@@ -185,3 +185,30 @@ func TestSuggestRequests(t *testing.T) {
 		t.Errorf("%+v %v", got, err)
 	}
 }
+
+// The picker lists only what the caller may read, and nothing of a connection the caller may not use.
+func TestSuggestionRepositories(t *testing.T) {
+	t.Parallel()
+	gateway := &fakeGateway{names: []string{"shop", "web"}}
+	eval := &onlyRepository{name: "web"}
+	s := testSuggestions(t, &fakeGitHub{}, gateway, eval)
+	got, err := s.Repositories(personContext(), "t-1", "github-acme")
+	if err != nil || !slices.Equal(got, []string{"web"}) {
+		t.Errorf("%v %v", got, err)
+	}
+	for _, connection := range []string{"github-other", ""} {
+		if _, err := s.Repositories(personContext(), "t-1", connection); !errors.Is(err, errRepositoryForbidden) {
+			t.Errorf("%q: %v", connection, err)
+		}
+	}
+	gateway.listErr = egressgateway.ErrResourcesRefused
+	if _, err = s.Repositories(personContext(), "t-1", "github-acme"); !errors.Is(err, errRepositoryForbidden) {
+		t.Error(err)
+	}
+}
+
+type onlyRepository struct{ name string }
+
+func (p *onlyRepository) Check(_ context.Context, in policy.CheckInput) (policy.Result, error) {
+	return policy.Result{Allow: in.PathSegments[len(in.PathSegments)-1] == p.name}, nil
+}

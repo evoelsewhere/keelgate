@@ -155,6 +155,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	c.bootTeamServices(mux)
 	if c.suggestions != nil {
 		mux.Handle("POST /api/v1/environment-suggestions", c.handleSuggestEnvironment)
+		mux.Handle("GET /api/v1/environment-suggestions/repositories", c.handleSuggestionRepositories)
 	}
 	c.bootGraderWrites(mux)
 	mux.Handle("GET /api/v1/environment-sizes", c.handleEnvironmentSizes)

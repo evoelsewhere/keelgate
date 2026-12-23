@@ -15,6 +15,17 @@ const maxSuggestionBody = 3 << 20
 // SetSuggestions adds the route of the suggestions.
 func (c *Controller) SetSuggestions(s *SuggestionService) { c.suggestions = s }
 
+// GET lists what the caller may read through one connection, for the picker.
+func (c *Controller) handleSuggestionRepositories(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	names, err := c.suggestions.Repositories(withCallerBearerFrom(ctx, r), tenantFromContext(ctx), r.URL.Query().Get("connection"))
+	if err != nil {
+		c.suggestionRefused(ctx, w, err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"repositories": names})
+}
+
 // No request body is logged: it holds the files of a project.
 func (c *Controller) handleSuggestEnvironment(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()

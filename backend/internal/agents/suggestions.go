@@ -218,6 +218,68 @@ func repositoryError(err error) error {
 	return err
 }
 
+// readable returns the claims of the caller and the repositories of the tenant's connection whose metadata the caller
+// may read, as the egress gateway lists them. why says why there are none to be had.
+func (s *SuggestionService) readable(ctx context.Context, tenantID, connection, owner string) (names []string, why string, err error) {
+	bearer := callerBearerFromContext(ctx)
+	if s.src.Lister == nil || s.src.Minter == nil || s.src.Connections == nil || claimsFromContext(ctx) == nil || bearer == "" {
+		return nil, "no egress gateway or no caller", nil
+	}
+	conns, err := (&repositorySource{connections: s.src.Connections}).gitConnections(ctx, tenantID)
+	if err != nil {
+		return nil, "", err
+	}
+	if !slices.ContainsFunc(conns, func(c gitConnection) bool {
+		return c.name == connection && c.provider == github.Provider && c.host == publicHost &&
+			(owner == "" || c.owner == strings.ToLower(owner))
+	}) {
+		return nil, "no GitHub connection of this owner", nil
+	}
+	names, err = s.src.Lister.ListConnectionResources(ctx, bearer, connection)
+	if errors.Is(err, egressgateway.ErrResourcesRefused) {
+		return nil, "the caller holds no read scope of the connection", nil
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("list the repositories of the connection: %w", err)
+	}
+	return names, "", nil
+}
+
+// mayReadContents checks the caller's scope for the contents of one repository of the connection.
+func (s *SuggestionService) mayReadContents(ctx context.Context, connection, repo string) (bool, error) {
+	category, verb, _ := strings.Cut(platformconns.ActionGitHubContentsRead, ":")
+	decision, err := s.src.Policy.Check(ctx, policy.CheckInput{
+		Claims: claimsFromContext(ctx), Delegation: policy.DelegationFromContext(ctx), ResourceType: "connection",
+		PathSegments: []string{connection, category, repo}, Action: verb,
+	})
+	if err != nil {
+		return false, fmt.Errorf("authz check repository contents: %w", err)
+	}
+	return decision.Allow, nil
+}
+
+// Repositories are the names of the repositories the caller may read through the tenant's connection.
+func (s *SuggestionService) Repositories(ctx context.Context, tenantID, connection string) ([]string, error) {
+	names, why, err := s.readable(ctx, tenantID, connection, "")
+	if err != nil {
+		return nil, err
+	}
+	if why != "" {
+		return nil, errRepositoryForbidden
+	}
+	out := []string{}
+	for _, name := range names {
+		ok, err := s.mayReadContents(ctx, connection, name)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
 // connectionToken returns a token that reads owner/repo through the tenant's connection, after it has checked that the
 // caller may read that repository through it. Every refusal is the same, so it tells nothing of what exists.
 func (s *SuggestionService) connectionToken(ctx context.Context, tenantID, connection, owner, repo string) (string, error) {
@@ -226,40 +288,22 @@ func (s *SuggestionService) connectionToken(ctx context.Context, tenantID, conne
 			logging.Field{Key: "connection", Value: connection}, logging.Field{Key: "reason", Value: why})
 		return "", errRepositoryForbidden
 	}
-	claims := claimsFromContext(ctx)
-	bearer := callerBearerFromContext(ctx)
-	if s.src.Lister == nil || s.src.Minter == nil || s.src.Connections == nil || claims == nil || bearer == "" {
-		return refused("no egress gateway or no caller")
-	}
-	conns, err := (&repositorySource{connections: s.src.Connections}).gitConnections(ctx, tenantID)
+	names, why, err := s.readable(ctx, tenantID, connection, owner)
 	if err != nil {
 		return "", err
 	}
-	if !slices.ContainsFunc(conns, func(c gitConnection) bool {
-		return c.name == connection && c.provider == github.Provider && c.host == publicHost && c.owner == strings.ToLower(owner)
-	}) {
-		return refused("no GitHub connection of this owner")
-	}
-	names, err := s.src.Lister.ListConnectionResources(ctx, bearer, connection)
-	if errors.Is(err, egressgateway.ErrResourcesRefused) {
-		return refused("the caller holds no read scope of the connection")
-	}
-	if err != nil {
-		return "", fmt.Errorf("list the repositories of the connection: %w", err)
+	if why != "" {
+		return refused(why)
 	}
 	i := slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, repo) })
 	if i < 0 {
 		return refused("the installation has no such repository")
 	}
-	category, verb, _ := strings.Cut(platformconns.ActionGitHubContentsRead, ":")
-	decision, err := s.src.Policy.Check(ctx, policy.CheckInput{
-		Claims: claims, Delegation: policy.DelegationFromContext(ctx), ResourceType: "connection",
-		PathSegments: []string{connection, category, names[i]}, Action: verb,
-	})
+	ok, err := s.mayReadContents(ctx, connection, names[i])
 	if err != nil {
-		return "", fmt.Errorf("authz check repository contents: %w", err)
+		return "", err
 	}
-	if !decision.Allow {
+	if !ok {
 		return refused("the caller may not read contents")
 	}
 	minted, err := s.src.Minter.MintNarrowedToken(ctx, tenantID, connection, map[string]string{"contents": "read"})

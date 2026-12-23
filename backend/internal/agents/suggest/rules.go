@@ -160,7 +160,7 @@ var presets = []struct {
 	name   string
 	cpus   int
 	memory int64
-}{{"small", 1, 2 << 30}, {"medium", 2, 4 << 30}, {"large", 4, 8 << 30}, {"xlarge", 8, 16 << 30}}
+}{{"small", 1, 2 << 30}, {"medium", 2, 4 << 30}, {"large", 4, 8 << 30}, {"x-large", 8, 16 << 30}}
 
 func (a *analysis) size() {
 	at, why := 1, Choice{Reason: "Enough for most projects."}
