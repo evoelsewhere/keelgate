@@ -25,7 +25,6 @@ var (
 	errSpanMissingRefreshToken                 = errors.New("missing refresh_token")
 	errSpanPrincipalExtractionFailed           = errors.New("principal extraction failed")
 	errSpanRefreshTokenGenerationFailed        = errors.New("refresh token generation failed")
-	errSpanRefreshTokenRevocationFailed        = errors.New("refresh token revocation failed")
 	errSpanRefreshTokenExpired                 = errors.New("refresh_token expired")
 	errSpanRefreshTokenNotFound                = errors.New("refresh_token not found")
 	errSpanRefreshTokenParamRevocationFailed   = errors.New("refresh_token revocation failed")
