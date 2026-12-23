@@ -242,6 +242,15 @@ func (s *IntegrationAuthoring) FinishProviderSetup(ctx context.Context, tenantID
 		return none, err
 	}
 
+	return s.createFromForm(ctx, principalID, form, setup, values, account)
+}
+
+// createFromForm stores the checked values as the integration of the setup.
+func (s *IntegrationAuthoring) createFromForm(ctx context.Context, principalID string, form providerForm, setup integrationSetup,
+	values connectValues, account integrations.ConsoleAccount,
+) (Connected, error) {
+	var none Connected
+	tenantID, provider, id := setup.TenantID, setup.Provider, setup.ID
 	created, err := s.store.CreateFromSetup(ctx, tenantID, id,
 		func(_ context.Context, st integrationSetup, others []consoleResource) (consoleResource, error) {
 			if st.Provider != provider || st.PrincipalID != principalID {

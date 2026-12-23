@@ -39,62 +39,74 @@ func NewConnector(client *gitlabclient.Client) *Connector {
 // record, its scopes and expiry, and the group.
 func (c *Connector) CheckConsole(ctx context.Context, in integrations.ConsoleInput) (integrations.ConsoleAccount, error) {
 	var none integrations.ConsoleAccount
-	refuse := func(field, reason string, scopes ...string) (integrations.ConsoleAccount, error) {
-		return none, &integrations.CheckError{Field: field, Reason: reason, Scopes: scopes}
+	token, err := c.checkToken(ctx, in)
+	if err != nil {
+		return none, err
 	}
-	api := apiOrigin(in.Address)
-	// A call that reaches nothing is about the address when one was typed.
-	transport := integrations.FieldToken
-	if in.Address != "" {
-		transport = integrations.FieldAddress
-	}
-
-	token, status, err := c.client.TokenSelf(ctx, api, in.Token)
+	group, status, err := c.client.ReadGroup(ctx, apiOrigin(in.Address), in.Token, in.Account)
 	switch {
 	case status == http.StatusUnauthorized:
-		return refuse(integrations.FieldToken, integrations.ReasonInvalidCredential)
-	case status == http.StatusForbidden:
-		return refuse(integrations.FieldToken, integrations.ReasonMissingScope, scopeReadAPI)
-	case status == http.StatusNotFound:
-		return refuse(transport, integrations.ReasonNotFound)
-	case err != nil:
-		return refuse(transport, httpclient.CheckFailure(status, err))
-	}
-	if day, parseErr := time.Parse(time.DateOnly, token.ExpiresAt); parseErr == nil && !c.now().UTC().Before(day) {
-		return refuse(integrations.FieldToken, integrations.ReasonExpired)
-	}
-	if token.Revoked || !token.Active {
-		return refuse(integrations.FieldToken, integrations.ReasonInvalidCredential)
-	}
-	granular := slices.Contains(token.Scopes, scopeGranular)
-	if !granular && !slices.Contains(token.Scopes, scopeAPI) && !slices.Contains(token.Scopes, scopeReadAPI) {
-		return refuse(integrations.FieldToken, integrations.ReasonMissingScope, scopeAPI)
-	}
-
-	group, status, err := c.client.ReadGroup(ctx, api, in.Token, in.Account)
-	switch {
-	case status == http.StatusUnauthorized:
-		return refuse(integrations.FieldToken, integrations.ReasonInvalidCredential)
+		return none, refusal(integrations.FieldToken, integrations.ReasonInvalidCredential)
 	// GitLab hides a group from a token with no access behind either status.
 	case status == http.StatusNotFound, status == http.StatusForbidden:
-		return refuse(integrations.FieldGroup, integrations.ReasonNotFound)
+		return none, refusal(integrations.FieldGroup, integrations.ReasonNotFound)
 	case err != nil:
-		return refuse(transport, httpclient.CheckFailure(status, err))
+		return none, refusal(transportField(in), httpclient.CheckFailure(status, err))
 	// The path goes into the resource, so only the one that was asked for is taken.
 	case !strings.EqualFold(group.FullPath, in.Account) || !groupPattern.MatchString(group.FullPath):
-		return refuse(integrations.FieldGroup, integrations.ReasonNotFound)
+		return none, refusal(integrations.FieldGroup, integrations.ReasonNotFound)
 	}
+	return integrations.ConsoleAccount{ID: group.FullPath, Name: group.FullPath, Warnings: scopeWarnings(token.Scopes, in.Tools)}, nil
+}
 
-	var warnings []integrations.CheckWarning
-	if !granular {
-		wanted := []string{scopeAPI, scopeWriteRepo}
-		if !slices.Contains(token.Scopes, scopeWriteRepo) {
-			wanted = append(wanted, scopeReadRepo)
-		}
-		if in.Tools {
-			wanted = append(wanted, scopeMCP)
-		}
-		warnings = integrations.MissingScopes(integrations.FieldToken, token.Scopes, wanted)
+// checkToken reads the token's own record and refuses one that cannot work.
+func (c *Connector) checkToken(ctx context.Context, in integrations.ConsoleInput) (gitlabclient.Token, error) {
+	token, status, err := c.client.TokenSelf(ctx, apiOrigin(in.Address), in.Token)
+	switch {
+	case status == http.StatusUnauthorized:
+		return token, refusal(integrations.FieldToken, integrations.ReasonInvalidCredential)
+	case status == http.StatusForbidden:
+		return token, refusal(integrations.FieldToken, integrations.ReasonMissingScope, scopeReadAPI)
+	case status == http.StatusNotFound:
+		return token, refusal(transportField(in), integrations.ReasonNotFound)
+	case err != nil:
+		return token, refusal(transportField(in), httpclient.CheckFailure(status, err))
 	}
-	return integrations.ConsoleAccount{ID: group.FullPath, Name: group.FullPath, Warnings: warnings}, nil
+	if day, parseErr := time.Parse(time.DateOnly, token.ExpiresAt); parseErr == nil && !c.now().UTC().Before(day) {
+		return token, refusal(integrations.FieldToken, integrations.ReasonExpired)
+	}
+	if token.Revoked || !token.Active {
+		return token, refusal(integrations.FieldToken, integrations.ReasonInvalidCredential)
+	}
+	if !slices.ContainsFunc(token.Scopes, func(s string) bool { return s == scopeGranular || s == scopeAPI || s == scopeReadAPI }) {
+		return token, refusal(integrations.FieldToken, integrations.ReasonMissingScope, scopeAPI)
+	}
+	return token, nil
+}
+
+// scopeWarnings names what a legacy token lacks. A fine-grained one has no scopes to compare.
+func scopeWarnings(have []string, tools bool) []integrations.CheckWarning {
+	if slices.Contains(have, scopeGranular) {
+		return nil
+	}
+	wanted := []string{scopeAPI, scopeWriteRepo}
+	if !slices.Contains(have, scopeWriteRepo) {
+		wanted = append(wanted, scopeReadRepo)
+	}
+	if tools {
+		wanted = append(wanted, scopeMCP)
+	}
+	return integrations.MissingScopes(integrations.FieldToken, have, wanted)
+}
+
+// transportField is what a call that reaches nothing is about: the address when one was typed.
+func transportField(in integrations.ConsoleInput) string {
+	if in.Address != "" {
+		return integrations.FieldAddress
+	}
+	return integrations.FieldToken
+}
+
+func refusal(field, reason string, scopes ...string) error {
+	return &integrations.CheckError{Field: field, Reason: reason, Scopes: scopes}
 }
