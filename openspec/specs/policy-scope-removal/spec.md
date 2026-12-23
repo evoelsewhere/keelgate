@@ -8,11 +8,15 @@ Defines what happens to the grants and roles that hold a scope when the service 
 
 ### Requirement: A scope is removed with its references
 
-The policy service SHALL remove a scope that its service no longer declares from the scope list, from all grants and from all roles of the API in one step. When any part fails, it MUST change nothing and answer the registration with an error.
+The policy service SHALL remove a scope that its service no longer declares from the scope list, from all grants and from all roles of the API in one step. With a connection scope it MUST also remove the resource-qualified forms of it, `connection:<name>:<category>:<qualifier>:<verb>`. When any part fails, it MUST change nothing and answer the registration with an error.
 
 #### Scenario: One write fails
 - **WHEN** the scope is removed from the grants and the write to the roles fails
 - **THEN** the scope is still in the scope list, in the grants and in the roles, and the registration fails
+
+#### Scenario: A removed connection
+- **WHEN** the connection `gh` is removed while a grant holds `connection:gh:contents:payments:write`
+- **THEN** the grant loses that scope with the connection's own, and keeps those of a connection `gh-ent`
 
 #### Scenario: The next registration
 - **WHEN** the service registers again after such a failure

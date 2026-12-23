@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
@@ -95,7 +96,8 @@ type Repository interface {
 	// for a single tenant. Used by the stats endpoint.
 	CountByTenant(ctx context.Context, tenantID string) (total int, byType map[PrincipalType]int, err error)
 
-	// PurgeScopeFromAll removes a scope string from every grant's scopes array
+	// PurgeScopeFromAll removes a scope string, and its resource-qualified
+	// forms, from every grant's scopes array
 	// across all tenants. Called when a vocabulary scope is deleted.
 	PurgeScopeFromAll(ctx context.Context, scope string) error
 }
@@ -239,10 +241,10 @@ func (r *postgresRepository) PurgeScopeFromAll(ctx context.Context, scope string
 			SET scopes = (
 				SELECT COALESCE(jsonb_agg(elem), '[]'::jsonb)
 				FROM jsonb_array_elements_text(scopes) AS elem
-				WHERE elem != $1
+				WHERE elem != $1 AND ($2::text IS NULL OR elem !~ $2)
 			)
-			WHERE scopes @> jsonb_build_array($1::text)
-			RETURNING `+grantColumns, scope)
+			WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(scopes) AS held WHERE held = $1 OR held ~ $2)
+			RETURNING `+grantColumns, scope, policy.QualifiedScopePattern(scope))
 		if err != nil {
 			return fmt.Errorf("purge scope from grants: %w", err)
 		}
