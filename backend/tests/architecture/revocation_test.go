@@ -18,13 +18,14 @@ const middlewarePath = internalPath + "platform/middleware"
 // plainAuth lists the chains that authenticate without the list of revoked tokens, by file and number of calls. Each
 // one is reached by platform components or agent containers alone, whose tokens are never put on the list.
 var plainAuth = map[string]int{
-	"cmd/egress-gateway/main.go":                    1, // the CONNECT listener
-	"internal/agents/runtime_instances_handlers.go": 1, // the runtime routes, for system callers
-	"internal/agents/server.go":                     1, // the /internal/ routes
-	"internal/agents/sessionmanager/server.go":      1, // the routes of a runtime, for its system caller
-	"internal/egressgw/mint_controller.go":          1, // for system callers
-	"internal/platform/declarative/server.go":       1, // the routes of `keelgate apply`
-	"internal/skills/bundles_handlers.go":           1, // the /internal/ routes
+	"cmd/egress-gateway/main.go":                      1, // the CONNECT listener
+	"internal/agents/console_resources_controller.go": 1, // the internal read, for config-sync
+	"internal/agents/runtime_instances_handlers.go":   1, // the runtime routes, for system callers
+	"internal/agents/server.go":                       1, // the /internal/ routes
+	"internal/agents/sessionmanager/server.go":        1, // the routes of a runtime, for its system caller
+	"internal/egressgw/mint_controller.go":            1, // for system callers
+	"internal/platform/declarative/server.go":         1, // the routes of `keelgate apply`
+	"internal/skills/bundles_handlers.go":             1, // the /internal/ routes
 }
 
 func TestPublicRoutesCheckRevokedTokens(t *testing.T) {

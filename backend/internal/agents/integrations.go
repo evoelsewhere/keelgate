@@ -2,11 +2,16 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
@@ -16,10 +21,18 @@ import (
 // gateway reports a server as stale after the same interval.
 const integrationStaleAfter = 15 * time.Minute
 
+// The values of Integration.Source and Integration.State.
+const (
+	integrationDeclared   = "declared"
+	integrationConsole    = "console"
+	integrationConnecting = "connecting"
+	integrationConnected  = "connected"
+)
+
 // ErrIntegrationNotFound is returned for a name the tenant has not declared.
 var ErrIntegrationNotFound = errors.New("integration not found")
 
-// Integration is one declared integration as the console reads it.
+// Integration is one integration as the console reads it.
 type Integration struct {
 	Name           string                    `json:"name"`
 	Provider       string                    `json:"provider"`
@@ -35,6 +48,26 @@ type Integration struct {
 	Agents   int `json:"agents"`
 	// Fault is the one problem an admin must act on. It is omitted on a working integration.
 	Fault *IntegrationFault `json:"fault,omitempty"`
+	// Source is declared, for an integration of a file, or console.
+	Source string `json:"source"`
+	// State is connecting until config-sync has put a console integration into service, else connected.
+	State string `json:"state"`
+	// Console is set for a console integration only.
+	Console *IntegrationConsole `json:"console,omitempty"`
+}
+
+// IntegrationConsole is what the console knows of an integration it created.
+type IntegrationConsole struct {
+	Version             int64     `json:"version"`
+	CreatedBy           string    `json:"created_by"`
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
+	CredentialUpdatedAt time.Time `json:"credential_updated_at"`
+	AccountLinking      bool      `json:"account_linking"`
+	Tools               bool      `json:"tools"`
+	Feedback            bool      `json:"feedback"`
+	SettingsURL         string    `json:"settings_url"`
+	InstallationURL     string    `json:"installation_url"`
 }
 
 // IntegrationAccountLinking says whether people can link an account.
@@ -54,6 +87,8 @@ type IntegrationFault struct {
 // service reads. `keelgate apply` renders the file.
 type integrationRegistryEntry struct {
 	TenantID       string            `json:"tenant_id"`
+	UID            string            `json:"uid"`
+	Origin         string            `json:"origin"`
 	Name           string            `json:"name"`
 	Provider       string            `json:"provider"`
 	DisplayName    string            `json:"display_name"`
@@ -81,12 +116,23 @@ type integrationUsageReader interface {
 	IntegrationUsage(ctx context.Context, tenantID, triggerSource, connection, mcpServer string, staleAfter time.Duration) (integrationUsage, error)
 }
 
-// IntegrationService serves the tenant's integrations from the mounted registry file.
+// consoleIntegrationReader reads the rows of the console integrations.
+type consoleIntegrationReader interface {
+	ListIntegrations(ctx context.Context, tenantID string) ([]consoleResource, error)
+}
+
+// IntegrationService serves the tenant's integrations: those of the mounted
+// registry file, and the console's rows that are not in it yet.
 type IntegrationService struct {
 	file   *integrations.Registry[integrationRegistryEntry]
 	usage  integrationUsageReader
 	logger logging.Logger
 	now    func() time.Time
+
+	// console and tenants are nil on a service with no console authoring.
+	console      consoleIntegrationReader
+	tenants      authoringSwitch
+	gitHubWebURL string
 }
 
 // NewIntegrationService reads the registry at path. An empty path or a missing file yields no integrations.
@@ -94,18 +140,42 @@ func NewIntegrationService(path string, usage integrationUsageReader, logger log
 	return &IntegrationService{file: integrations.NewRegistry[integrationRegistryEntry](path, nil), usage: usage, logger: logger, now: time.Now}
 }
 
-// List returns the tenant's integrations in the registry's order, by name.
-func (s *IntegrationService) List(ctx context.Context, tenantID string) ([]Integration, error) {
+// WithConsole adds the console's integrations. gitHubWebURL is GitHub's web address.
+func (s *IntegrationService) WithConsole(console consoleIntegrationReader, tenants authoringSwitch, gitHubWebURL string) *IntegrationService {
+	s.console, s.tenants, s.gitHubWebURL = console, tenants, gitHubWebURL
+	return s
+}
+
+// APIAuthoring reports whether the tenant's integrations can be written through the API.
+func (s *IntegrationService) APIAuthoring(tenantID string) bool {
+	return s.tenants != nil && s.tenants.APIAuthoringEnabled(tenantID)
+}
+
+// fromConsole reports whether the entry is one config-sync wrote.
+func (e *integrationRegistryEntry) fromConsole() bool {
+	return e.Origin == integrationConsole || declarative.IsConsoleUID(e.UID)
+}
+
+// declared reports whether a file declares the tenant's integration of name.
+func (s *IntegrationService) declared(ctx context.Context, tenantID, name string) (bool, error) {
 	entries, err := s.load(ctx)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(entries, func(e integrationRegistryEntry) bool {
+		return e.TenantID == tenantID && e.Name == name && !e.fromConsole()
+	}), nil
+}
+
+// List returns the tenant's integrations by name.
+func (s *IntegrationService) List(ctx context.Context, tenantID string) ([]Integration, error) {
+	entries, rows, err := s.sources(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
 	out := []Integration{}
-	for _, e := range entries {
-		if e.TenantID != tenantID {
-			continue
-		}
-		item, err := s.integration(ctx, e)
+	for _, m := range merge(entries, rows) {
+		item, err := s.integration(ctx, tenantID, m)
 		if err != nil {
 			return nil, err
 		}
@@ -116,21 +186,129 @@ func (s *IntegrationService) List(ctx context.Context, tenantID string) ([]Integ
 
 // Get returns one of the tenant's integrations, or ErrIntegrationNotFound.
 func (s *IntegrationService) Get(ctx context.Context, tenantID, name string) (Integration, error) {
-	entries, err := s.load(ctx)
+	entries, rows, err := s.sources(ctx, tenantID)
 	if err != nil {
 		return Integration{}, err
 	}
-	for _, e := range entries {
-		if e.TenantID == tenantID && e.Name == name {
-			return s.integration(ctx, e)
+	for _, m := range merge(entries, rows) {
+		if m.entry.Name == name {
+			return s.integration(ctx, tenantID, m)
 		}
 	}
 	return Integration{}, ErrIntegrationNotFound
 }
 
-// integration adds the counts and the failing check to a registry entry.
-func (s *IntegrationService) integration(ctx context.Context, e integrationRegistryEntry) (Integration, error) {
-	usage, err := s.usage.IntegrationUsage(ctx, e.TenantID, e.TriggerSource, e.Connection, e.MCPServer, integrationStaleAfter)
+// sources reads the tenant's registry entries and console rows.
+func (s *IntegrationService) sources(ctx context.Context, tenantID string) ([]integrationRegistryEntry, []consoleResource, error) {
+	all, err := s.load(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var entries []integrationRegistryEntry
+	for _, e := range all {
+		if e.TenantID == tenantID {
+			entries = append(entries, e)
+		}
+	}
+	if s.console == nil {
+		return entries, nil, nil
+	}
+	rows, err := s.console.ListIntegrations(ctx, tenantID)
+	return entries, rows, err
+}
+
+// mergedIntegration is one integration before its counts: its registry entry,
+// or one made from its row while it has none, and its row when it has one.
+type mergedIntegration struct {
+	entry integrationRegistryEntry
+	row   *consoleResource
+	// connecting is set for a row that is not in the registry yet.
+	connecting bool
+}
+
+// merge joins the registry entries and the console rows of one tenant, by
+// name. A console entry with no row is being withdrawn and is left out. A
+// declared entry wins over a console item of its name: it is the one in service.
+func merge(entries []integrationRegistryEntry, rows []consoleResource) []mergedIntegration {
+	byUID := map[string]*consoleResource{}
+	for i := range rows {
+		byUID[declarative.ConsoleUID(rows[i].ID)] = &rows[i]
+	}
+	declared := map[string]bool{}
+	for _, e := range entries {
+		if !e.fromConsole() {
+			declared[e.Name] = true
+		}
+	}
+	var out []mergedIntegration
+	for _, e := range entries {
+		if !e.fromConsole() {
+			out = append(out, mergedIntegration{entry: e})
+			continue
+		}
+		row, ok := byUID[e.UID]
+		if !ok {
+			continue
+		}
+		delete(byUID, e.UID)
+		if !declared[e.Name] {
+			out = append(out, mergedIntegration{entry: e, row: row})
+		}
+	}
+	for i := range rows {
+		if _, left := byUID[declarative.ConsoleUID(rows[i].ID)]; left && !declared[rows[i].Name] {
+			out = append(out, mergedIntegration{row: &rows[i], connecting: true,
+				entry: integrationRegistryEntry{TenantID: rows[i].TenantID, Name: rows[i].Name}})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b mergedIntegration) int { return strings.Compare(a.entry.Name, b.entry.Name) })
+	return out
+}
+
+// integration is the merged item as the console reads it.
+func (s *IntegrationService) integration(ctx context.Context, tenantID string, m mergedIntegration) (Integration, error) {
+	if m.row == nil {
+		return s.fromEntry(ctx, tenantID, m.entry, false)
+	}
+	var spec v1.IntegrationSpec
+	if err := json.Unmarshal(m.row.Spec, &spec); err != nil {
+		return Integration{}, fmt.Errorf("decode the spec of integration %q: %w", m.row.Name, err)
+	}
+	e := m.entry
+	if m.connecting {
+		e.Provider, e.TriggerSource, e.Connection = spec.Provider, m.row.Name, m.row.Name
+		e.WebhookPath = "/api/v1/webhooks/" + m.row.ID
+		if toolsEnabled(spec) && spec.Endpoints.API == "" {
+			e.MCPServer = m.row.Name
+		}
+	}
+	// The row is what was last saved; the registry follows it.
+	e.DisplayName = spec.DisplayName
+	out, err := s.fromEntry(ctx, tenantID, e, m.connecting)
+	if err != nil {
+		return Integration{}, err
+	}
+	if m.connecting {
+		out.State = integrationConnecting
+		out.AccountLinking = IntegrationAccountLinking{Enabled: spec.AccountLinking != nil}
+	}
+	out.Source = integrationConsole
+	out.Console = &IntegrationConsole{
+		Version: m.row.Version, CreatedBy: m.row.CreatedBy, CreatedAt: m.row.CreatedAt, UpdatedAt: m.row.UpdatedAt,
+		CredentialUpdatedAt: m.row.CredentialUpdatedAt, AccountLinking: spec.AccountLinking != nil,
+		Tools: toolsEnabled(spec), Feedback: feedbackEnabled(spec),
+		SettingsURL: appSettingsURL(s.gitHubWebURL, m.row.Details),
+	}
+	if spec.GitHub != nil {
+		out.Console.InstallationURL = installationSettingsURL(s.gitHubWebURL, m.row.Details, spec.GitHub.InstallationID)
+	}
+	return out, nil
+}
+
+// fromEntry adds the counts and the failing check to a registry entry.
+// An integration that is connecting is not at fault.
+func (s *IntegrationService) fromEntry(ctx context.Context, tenantID string, e integrationRegistryEntry, connecting bool) (Integration, error) {
+	usage, err := s.usage.IntegrationUsage(ctx, tenantID, e.TriggerSource, e.Connection, e.MCPServer, integrationStaleAfter)
 	if err != nil {
 		return Integration{}, err
 	}
@@ -138,12 +316,13 @@ func (s *IntegrationService) integration(ctx context.Context, e integrationRegis
 		Name: e.Name, Provider: e.Provider, DisplayName: e.DisplayName, Repository: e.Repository,
 		TriggerSource: e.TriggerSource, Connection: e.Connection, MCPServer: e.MCPServer, WebhookPath: e.WebhookPath,
 		Triggers: usage.Triggers, Agents: usage.Agents, Fault: e.Fault,
+		Source: integrationDeclared, State: integrationConnected,
 	}
 	if e.AccountLinking != nil {
 		out.AccountLinking = IntegrationAccountLinking{Enabled: true, EmailMatching: e.AccountLinking.EmailMatching}
 	}
 	settled := e.ReadySince != nil && s.now().Sub(*e.ReadySince) > integrationStaleAfter
-	if out.Fault == nil && e.MCPServer != "" && settled && !usage.ToolsFresh {
+	if out.Fault == nil && !connecting && e.MCPServer != "" && settled && !usage.ToolsFresh {
 		out.Fault = &IntegrationFault{
 			Kind:    "failing",
 			Reason:  "Tools are not responding",

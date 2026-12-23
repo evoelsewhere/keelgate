@@ -12,11 +12,13 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// IntegrationController serves the read-only integration list and detail for
-// the caller's tenant. Integrations are declared resources and have no write route.
+// IntegrationController serves the integrations of the caller's tenant: the
+// list and detail, and with WithAuthoring the routes that connect GitHub in
+// the console. A declared integration has no write route.
 type IntegrationController struct {
 	revoked      mw.RevocationChecker
 	integrations *IntegrationService
+	authoring    *IntegrationAuthoring
 	verifier     *token.Verifier
 	eval         policy.Evaluator
 	routes       []routescopes.RouteScope
@@ -51,10 +53,13 @@ func (c *IntegrationController) Middleware() mw.MiddlewareHandler {
 	)
 }
 
-// Boot registers the two read routes.
+// Boot registers the read routes, and the write routes when authoring is wired.
 func (c *IntegrationController) Boot(mux *api.Mux) {
 	mux.Handle("GET /api/v1/integrations", c.handleList)
 	mux.Handle("GET /api/v1/integrations/{name}", c.handleGet)
+	if c.authoring != nil {
+		c.bootWrites(mux)
+	}
 }
 
 func (c *IntegrationController) handleList(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +74,9 @@ func (c *IntegrationController) handleList(w http.ResponseWriter, r *http.Reques
 		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "failed to list integrations", nil), err)
 		return
 	}
-	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"integrations": list})
+	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{
+		"integrations": list, "api_authoring": c.integrations.APIAuthoring(claims.Keelgate.TenantID),
+	})
 }
 
 func (c *IntegrationController) handleGet(w http.ResponseWriter, r *http.Request) {

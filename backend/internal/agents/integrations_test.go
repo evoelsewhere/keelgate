@@ -68,11 +68,11 @@ func TestIntegrationList(t *testing.T) {
 	want := `{"integrations":[` +
 		`{"name":"github-example-org","provider":"github","display_name":"example-org","repository":"github.com/example-org/platform-config",` +
 		`"trigger_source":"github-example-org","connection":"github-example-org","mcp_server":"github-example-org","webhook_path":"/api/v1/webhooks/s1",` +
-		`"account_linking":{"enabled":true,"email_matching":false},"triggers":5,"agents":3},` +
+		`"account_linking":{"enabled":true,"email_matching":false},"triggers":5,"agents":3,"source":"declared","state":"connected"},` +
 		`{"name":"slack-engineering","provider":"slack","display_name":"Engineering","repository":"",` +
 		`"trigger_source":"slack-engineering","connection":"","mcp_server":"","webhook_path":"",` +
 		`"account_linking":{"enabled":false,"email_matching":false},"triggers":0,"agents":0,` +
-		`"fault":{"kind":"needs_setup","reason":"Signing secret is missing","message":"Secret slack-engineering has no key signing-secret."}}]}`
+		`"fault":{"kind":"needs_setup","reason":"Signing secret is missing","message":"Secret slack-engineering has no key signing-secret."},"source":"declared","state":"connected"}]}`
 	if string(got) != want {
 		t.Errorf("list JSON =\n%s\nwant\n%s", got, want)
 	}
