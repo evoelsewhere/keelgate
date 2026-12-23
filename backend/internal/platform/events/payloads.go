@@ -325,6 +325,13 @@ type PlatformSettingValue struct {
 	MaxSize            *EnvironmentSize `json:"max_size,omitempty" doc:"The largest environment size."`
 }
 
+// ThemeAssetPayload is a file a person uploaded for the theme. It never holds the file.
+type ThemeAssetPayload struct {
+	Name        string `json:"name" doc:"The file's name: the SHA-256 of its bytes and its extension."`
+	ContentType string `json:"content_type" doc:"The file's media type."`
+	Size        int    `json:"size" doc:"The file's size in bytes."`
+}
+
 // PATPayload is a personal access token after the change.
 type PATPayload struct {
 	ID        string     `json:"id" doc:"The token id."`

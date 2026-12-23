@@ -6,10 +6,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"unicode/utf8"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/platformsettings"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
@@ -25,6 +27,7 @@ const (
 const (
 	errCodeNotPlatformTenant = "not_platform_tenant"
 	errCodeManagedByFile     = "managed_by_file"
+	errCodeTooManyFiles      = "too_many_files"
 )
 
 // maxSettingBodyBytes holds the largest theme with every byte escaped.
@@ -46,14 +49,18 @@ func NewPlatformSettingsController(c *Controller, settings *PlatformSettings) *P
 //	GET    /identity/platform-settings            Every setting (platform:settings:read).
 //	PUT    /identity/platform-settings/{key}      Save a value (platform:settings:write).
 //	DELETE /identity/platform-settings/{key}      Go back to the default (platform:settings:write).
+//	POST   /identity/platform-settings/theme-assets  Store a file for the theme (platform:settings:write).
 //	GET    /identity/appearance                   Product name and theme, for the sign-in page (no sign-in).
+//	GET    /identity/theme-assets/{name}          A stored file of the theme, for the sign-in page (no sign-in).
 //	GET    /identity/internal/platform-settings   The saved values (config-sync only).
 func (c *PlatformSettingsController) Boot(mux *api.Mux) {
 	mux.Handle("GET /appearance", c.handleAppearance)
+	mux.Handle("GET /theme-assets/{name}", c.handleThemeAsset)
 	directory := c.directoryChain()
 	mux.HandleWithMiddleware("GET /platform-settings", directory, c.handleList)
 	mux.HandleWithMiddleware("PUT /platform-settings/{key}", directory, c.handlePut)
 	mux.HandleWithMiddleware("DELETE /platform-settings/{key}", directory, c.handleReset)
+	mux.HandleWithMiddleware("POST /platform-settings/theme-assets", directory, c.handleUploadThemeAsset)
 	// The ingress refuses the /api/v1/identity/internal/ prefix.
 	config := mw.MiddlewareChain(c.svc.AuthMiddleware(c.logger), mw.RequireSystemCaller(c.logger, declarative.ConfigComponent))
 	mux.HandleWithMiddleware("GET /internal/platform-settings", config, c.handleSaved)
@@ -148,6 +155,47 @@ func (c *PlatformSettingsController) handleAppearance(w http.ResponseWriter, r *
 	api.JSON(r.Context(), w, c.logger, http.StatusOK, appearance)
 }
 
+func (c *PlatformSettingsController) handleUploadThemeAsset(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	claims, ok := c.claims(w, r)
+	if !ok {
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxThemeFontBytes))
+	if err != nil {
+		api.ErrorResponse(ctx, w, c.logger, api.PayloadTooLargeError(api.ErrCodePayloadTooLarge, "the file is larger than 2 MB", nil), err)
+		return
+	}
+	view, err := c.settings.UploadThemeAsset(ctx, claims.Keelgate.TenantID, claims.Subject, data)
+	if err != nil {
+		c.settingError(w, r, err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusCreated, view)
+}
+
+// themeAssetPolicy is for a person who opens the address of an SVG: nothing runs, loads or is sent from it.
+const themeAssetPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+
+func (c *PlatformSettingsController) handleThemeAsset(w http.ResponseWriter, r *http.Request) {
+	asset, err := c.settings.ThemeAsset(r.Context(), r.PathValue("name"))
+	if err != nil {
+		c.settingError(w, r, err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", asset.ContentType)
+	h.Set("Content-Length", strconv.Itoa(len(asset.Content)))
+	h.Set("Content-Security-Policy", themeAssetPolicy)
+	h.Set("X-Content-Type-Options", "nosniff")
+	// The name is the hash of the bytes. A font is always a cross-origin request, and nothing here is private.
+	h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	h.Set("Access-Control-Allow-Origin", "*")
+	if _, err := io.Copy(w, bytes.NewReader(asset.Content)); err != nil {
+		c.logger.Debug(r.Context(), "theme asset stopped", logging.Field{Key: "error", Value: err.Error()})
+	}
+}
+
 func (c *PlatformSettingsController) handleSaved(w http.ResponseWriter, r *http.Request) {
 	values, err := c.settings.Saved(r.Context())
 	if err != nil {
@@ -170,6 +218,10 @@ func (c *PlatformSettingsController) settingError(w http.ResponseWriter, r *http
 		apiErr = api.ConflictError(errCodeManagedByFile, ErrSettingFromFile.Error(), nil)
 	case errors.Is(err, ErrSettingVersion):
 		apiErr = api.ConflictError(api.ErrCodeConflict, ErrSettingVersion.Error(), nil)
+	case errors.Is(err, ErrThemeAssetsFull):
+		apiErr = api.ConflictError(errCodeTooManyFiles, ErrThemeAssetsFull.Error(), nil)
+	case errors.Is(err, ErrThemeAssetUnknown):
+		apiErr = api.NotFoundError(api.ErrCodeResourceNotFound, ErrThemeAssetUnknown.Error(), nil)
 	case errors.Is(err, ErrSettingUnknown):
 		apiErr = api.NotFoundError(api.ErrCodeResourceNotFound, ErrSettingUnknown.Error(), nil)
 	case errors.Is(err, platformsettings.ErrInvalid):
