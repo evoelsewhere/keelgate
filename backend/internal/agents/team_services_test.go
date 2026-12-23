@@ -3,15 +3,21 @@ package agents
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages"
+	si "github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
@@ -81,13 +87,11 @@ func testTeamServices(t *testing.T, store *memServices, registry sandboximages.R
 	return NewTeamServices(store, registry, nil, box, authoringOn{}, logging.NewLoggerWithOutput(io.Discard))
 }
 
-func ptr[T any](v T) *T { return &v }
-
 func serviceRequest() TeamServiceRequest {
 	return TeamServiceRequest{
-		Name: "billing-stub", Image: ptr("registry.example.com/team/billing:2.1"),
-		Description: ptr("A stand-in for billing."), Usage: ptr("Call $BILLING_URL."),
-		Port: ptr(8099), User: ptr("1000:1000"), Memory: ptr("256Mi"), StartSeconds: ptr(30),
+		Name: "billing-stub", Image: new("registry.example.com/team/billing:2.1"),
+		Description: new("A stand-in for billing."), Usage: new("Call $BILLING_URL."),
+		Port: new(8099), User: new("1000:1000"), Memory: new("256Mi"), StartSeconds: new(30),
 		Env:       &map[string]string{"TOKEN": "{{password}}"},
 		Variables: &map[string]string{"BILLING_URL": "http://localhost:8099", "BILLING_TOKEN": "{{password}}"},
 		Volumes:   &[]string{"/data"}, Tmpfs: &[]string{"/tmp"},
@@ -137,7 +141,7 @@ func TestTeamServicesClash(t *testing.T) {
 	t.Parallel()
 	s := testTeamServices(t, newMemServices(), &consoleRegistryFake{cfg: sandboximages.ImageConfig{Digest: digestA}})
 	req := serviceRequest()
-	req.Port = ptr(5432)
+	req.Port = new(5432)
 	req.Variables = &map[string]string{"REDIS_URL": "x"}
 	if _, err := s.Create(context.Background(), "t1", "u1", req); err != nil {
 		t.Fatal(err)
@@ -160,21 +164,21 @@ func TestTeamServicesRefuse(t *testing.T) {
 		field  string
 	}{
 		"name":              {func(r *TeamServiceRequest) { r.Name = "Billing Stub" }, "name"},
-		"no description":    {func(r *TeamServiceRequest) { r.Description = ptr(" ") }, "description"},
+		"no description":    {func(r *TeamServiceRequest) { r.Description = new(" ") }, "description"},
 		"no usage":          {func(r *TeamServiceRequest) { r.Usage = nil }, "usage"},
-		"long usage":        {func(r *TeamServiceRequest) { r.Usage = ptr(strings.Repeat("é", 301)) }, "usage"},
-		"no tag":            {func(r *TeamServiceRequest) { r.Image = ptr("team/billing") }, "image"},
-		"latest":            {func(r *TeamServiceRequest) { r.Image = ptr("team/billing:latest") }, "image"},
+		"long usage":        {func(r *TeamServiceRequest) { r.Usage = new(strings.Repeat("é", 301)) }, "usage"},
+		"no tag":            {func(r *TeamServiceRequest) { r.Image = new("team/billing") }, "image"},
+		"latest":            {func(r *TeamServiceRequest) { r.Image = new("team/billing:latest") }, "image"},
 		"no port":           {func(r *TeamServiceRequest) { r.Port = nil }, "port"},
-		"high port":         {func(r *TeamServiceRequest) { r.Port = ptr(70000) }, "port"},
+		"high port":         {func(r *TeamServiceRequest) { r.Port = new(70000) }, "port"},
 		"port twice":        {func(r *TeamServiceRequest) { r.AlsoPorts = &[]int{8099} }, "also_ports"},
 		"no user":           {func(r *TeamServiceRequest) { r.User = nil }, "user"},
-		"root":              {func(r *TeamServiceRequest) { r.User = ptr("0:0") }, "user"},
-		"root group":        {func(r *TeamServiceRequest) { r.User = ptr("1000:0") }, "user"},
-		"user by name":      {func(r *TeamServiceRequest) { r.User = ptr("postgres") }, "user"},
-		"little memory":     {func(r *TeamServiceRequest) { r.Memory = ptr("1Mi") }, "memory"},
-		"no memory":         {func(r *TeamServiceRequest) { r.Memory = ptr("much") }, "memory"},
-		"slow start":        {func(r *TeamServiceRequest) { r.StartSeconds = ptr(3600) }, "start_seconds"},
+		"root":              {func(r *TeamServiceRequest) { r.User = new("0:0") }, "user"},
+		"root group":        {func(r *TeamServiceRequest) { r.User = new("1000:0") }, "user"},
+		"user by name":      {func(r *TeamServiceRequest) { r.User = new("postgres") }, "user"},
+		"little memory":     {func(r *TeamServiceRequest) { r.Memory = new("1Mi") }, "memory"},
+		"no memory":         {func(r *TeamServiceRequest) { r.Memory = new("much") }, "memory"},
+		"slow start":        {func(r *TeamServiceRequest) { r.StartSeconds = new(3600) }, "start_seconds"},
 		"root volume":       {func(r *TeamServiceRequest) { r.Volumes = &[]string{"/"} }, "volumes"},
 		"proc volume":       {func(r *TeamServiceRequest) { r.Volumes = &[]string{"/proc/sys"} }, "volumes"},
 		"relative tmpfs":    {func(r *TeamServiceRequest) { r.Tmpfs = &[]string{"tmp"} }, "tmpfs"},
@@ -186,8 +190,8 @@ func TestTeamServicesRefuse(t *testing.T) {
 		"platform variable": {func(r *TeamServiceRequest) { r.Variables = &map[string]string{"HTTPS_PROXY": "x"} }, "variables"},
 		"loader variable":   {func(r *TeamServiceRequest) { r.Variables = &map[string]string{"LD_PRELOAD": "x"} }, "variables"},
 		"nul in command":    {func(r *TeamServiceRequest) { r.Command = &[]string{"a\x00"} }, "command"},
-		"reference":         {func(r *TeamServiceRequest) { r.Image = ptr("not an image") }, "image"},
-		"half a credential": {func(r *TeamServiceRequest) { r.Username = ptr(secretbox.Secret("u")) }, "password"},
+		"reference":         {func(r *TeamServiceRequest) { r.Image = new("not an image") }, "image"},
+		"half a credential": {func(r *TeamServiceRequest) { r.Username = new(secretbox.Secret("u")) }, "password"},
 	} {
 		s := testTeamServices(t, newMemServices(), &consoleRegistryFake{cfg: sandboximages.ImageConfig{Digest: digestA}})
 		req := serviceRequest()
@@ -207,7 +211,7 @@ func TestTeamServicesCredentialsAndDelete(t *testing.T) {
 	s := testTeamServices(t, store, registry)
 	ctx := context.Background()
 	req := serviceRequest()
-	req.Username, req.Password = ptr(secretbox.Secret("robot")), ptr(secretbox.Secret(registryPassword))
+	req.Username, req.Password = new(secretbox.Secret("robot")), new(secretbox.Secret(registryPassword))
 	rec, err := s.Create(ctx, "t1", "u1", req)
 	if err != nil {
 		t.Fatal(err)
@@ -216,12 +220,12 @@ func TestTeamServicesCredentialsAndDelete(t *testing.T) {
 		t.Fatal("credentials are not sealed")
 	}
 	// A stored credential is only sent to the registry it was entered for.
-	_, err = s.Update(ctx, "t1", "u2", "billing-stub", TeamServiceRequest{Image: ptr("other.example.com/x:1"), Version: 1})
+	_, err = s.Update(ctx, "t1", "u2", "billing-stub", TeamServiceRequest{Image: new("other.example.com/x:1"), Version: 1})
 	var apiErr *api.APIError
 	if !errors.As(err, &apiErr) || apiErr.Code != errCodeCredentialRequired {
 		t.Fatal(err)
 	}
-	updated, err := s.Update(ctx, "t1", "u2", "billing-stub", TeamServiceRequest{Memory: ptr("512Mi"), Version: 1})
+	updated, err := s.Update(ctx, "t1", "u2", "billing-stub", TeamServiceRequest{Memory: new("512Mi"), Version: 1})
 	if err != nil || updated.Spec.Memory != "512Mi" || updated.Spec.Port != 8099 || updated.Version != 2 {
 		t.Fatalf("update %+v %v", updated, err)
 	}
@@ -235,5 +239,91 @@ func TestTeamServicesCredentialsAndDelete(t *testing.T) {
 	var inUse *serviceInUseError
 	if err = s.Delete(ctx, "t1", "billing-stub"); !errors.As(err, &inUse) {
 		t.Error(err)
+	}
+}
+
+// A service of the team reaches the driver complete: what it runs as, its folders and limits, and the credentials of
+// its registry, which go nowhere but to the engine.
+func TestTeamServiceReachesDriver(t *testing.T) {
+	t.Parallel()
+	s := testTeamServices(t, newMemServices(), &consoleRegistryFake{cfg: sandboximages.ImageConfig{Digest: digestA}})
+	ctx := context.Background()
+	req := serviceRequest()
+	req.Command, req.AlsoPorts = &[]string{"serve"}, &[]int{8100}
+	req.Username, req.Password = new(secretbox.Secret("robot")), new(secretbox.Secret(registryPassword))
+	if _, err := s.Create(ctx, "t1", "u1", req); err != nil {
+		t.Fatal(err)
+	}
+	images := &mockRuntime{sandboxImages: map[string]*si.SandboxImage{si.BaseName: validSandboxImage(si.BaseName, "r.test/base:1", "sha256:base")}}
+	svc := &RunService{images: images, cfg: RunServiceConfig{TeamServices: s}}
+	env := Environment{
+		Slug: "web", SandboxImage: si.BaseName, Size: size("2", "4Gi", "10Gi"),
+		Software: []software.Selection{{Name: "custom/billing-stub"}},
+	}
+	spec, err := svc.sandboxSpec(ctx, "t1", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request dockerruntime.SandboxRequest
+	if err = softwareProvisioner().addSoftware(&request, spec); err != nil {
+		t.Fatal(err)
+	}
+	if len(request.Services) != 1 {
+		t.Fatalf("services %+v", request.Services)
+	}
+	got := request.Services[0]
+	if got.Name != "custom/billing-stub" || got.Image != "registry.example.com/team/billing@"+digestA || got.User != "1000:1000" ||
+		!slices.Equal(got.Command, []string{"serve"}) || !slices.Equal(got.Volumes, []string{"/data"}) ||
+		!slices.Equal(got.Tmpfs, []string{"/tmp"}) || !slices.Equal(got.Ports, []int{8099, 8100}) || got.Memory != 256<<20 ||
+		got.StartWait != 30*time.Second || !slices.Equal(got.Env("pw"), []string{"TOKEN=pw"}) {
+		t.Errorf("service %+v", got)
+	}
+	if len(got.Auths) == 0 {
+		t.Fatal("no credentials for the pull")
+	}
+	raw, err := base64.URLEncoding.DecodeString(got.Auths[0])
+	if err != nil || !strings.Contains(string(raw), registryPassword) || !strings.Contains(string(raw), "registry.example.com") {
+		t.Errorf("auth %s %v", raw, err)
+	}
+	encoded, err := json.Marshal(spec.ServiceAuths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := fmt.Sprintf("%+v %#v %s %s %v %s", spec, spec.ServiceAuths, encoded, request.Software, request.Env,
+		softwareGuide(spec, dockerruntime.SandboxResult{Software: request.Software, Password: "pw"}))
+	for _, secret := range []string{registryPassword, got.Auths[0]} {
+		if strings.Contains(said, secret) {
+			t.Error("a credential can be read outside the engine")
+		}
+	}
+
+	// A reused sandbox built with other software is still described with the team's service.
+	spec.Software = software.Resolved{}
+	if guide := softwareGuide(spec, dockerruntime.SandboxResult{Software: request.Software}); !strings.Contains(guide, "Call $BILLING_URL.") {
+		t.Errorf("guide %q", guide)
+	}
+}
+
+// A credential goes only with the image it is stored with.
+func TestTeamServiceAuthsNeedTheStoredImage(t *testing.T) {
+	t.Parallel()
+	s := testTeamServices(t, newMemServices(), &consoleRegistryFake{cfg: sandboximages.ImageConfig{Digest: digestA}})
+	ctx := context.Background()
+	req := serviceRequest()
+	req.Username, req.Password = new(secretbox.Secret("robot")), new(secretbox.Secret(registryPassword))
+	if _, err := s.Create(ctx, "t1", "u1", req); err != nil {
+		t.Fatal(err)
+	}
+	item := software.Item{Entry: software.Entry{Name: "custom/billing-stub"}, Chosen: software.Version{Tag: "evil.example.com/x:1", Digest: digestA}}
+	if auths := s.PullAuths(ctx, "t1", software.Resolved{Services: []software.Item{item}}); len(auths) != 0 {
+		t.Error("a credential was given for another image")
+	}
+}
+
+func TestAccessSoftwareNamesTeamServices(t *testing.T) {
+	t.Parallel()
+	summary, services := accessSoftware([]software.Selection{{Name: "custom/billing-stub"}, {Name: "redis"}})
+	if !services || !strings.HasPrefix(summary, "Redis ") || !strings.HasSuffix(summary, ", billing-stub") {
+		t.Errorf("%q %v", summary, services)
 	}
 }

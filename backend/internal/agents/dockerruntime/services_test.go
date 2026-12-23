@@ -3,6 +3,7 @@ package dockerruntime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
@@ -456,5 +457,24 @@ func TestToolVolumeSweep(t *testing.T) {
 	}
 	if sweepAfter(2 * 24 * time.Hour) {
 		t.Error("an unused tool volume was left")
+	}
+}
+
+// The credentials of a service's registry go to the pull and into no container or label.
+func TestServiceCredentialsGoOnlyToThePull(t *testing.T) {
+	d, eng, _ := softwareDriver(t, nil)
+	service := database()
+	service.Auths = []string{"sealed-auth"}
+	res := provision(t, d, softwareRequest(boundHost(t, d).ID, service))
+	d.Wait()
+	eng.mu.Lock()
+	defer eng.mu.Unlock()
+	if !slices.Equal(eng.imageAuths, service.Auths) {
+		t.Errorf("auths = %v (result %+v)", eng.imageAuths, res)
+	}
+	for _, c := range eng.containers {
+		if said := fmt.Sprintf("%v %v %v %v", c.spec.Env, c.spec.Labels, c.spec.Command, c.spec.Entrypoint); strings.Contains(said, "sealed-auth") {
+			t.Errorf("container %s holds the credential: %s", c.spec.Name, said)
+		}
 	}
 }

@@ -152,10 +152,10 @@ func (s *EnvironmentService) softwarePolicy() SoftwarePolicy {
 	return s.cfg.SoftwarePolicy()
 }
 
-// teamCatalog adds the services of a tenant to the catalogue and brings their images to the host.
+// teamCatalog adds the services of a tenant to the catalogue and gives the credentials of their images.
 type teamCatalog interface {
 	Catalog(ctx context.Context, tenantID string, base software.Catalog) (software.Catalog, error)
-	Prepare(ctx context.Context, tenantID string, resolved software.Resolved)
+	PullAuths(ctx context.Context, tenantID string, resolved software.Resolved) PullAuths
 }
 
 // tenantCatalog is the catalogue of the tenant: that of the release and the services of its own. When those cannot be

@@ -58,7 +58,9 @@ func (p *RuntimeProvisioner) addSoftware(req *dockerruntime.SandboxRequest, spec
 		setEnv(req, v.Name, v.Value)
 	}
 	for _, s := range resolved.Services {
-		req.Services = append(req.Services, serviceSpec(s))
+		service := serviceSpec(s)
+		service.Auths = spec.ServiceAuths[s.Name]
+		req.Services = append(req.Services, service)
 	}
 	for _, t := range resolved.Tools {
 		if p.cfg.SoftwareImagePrefix == "" || p.cfg.SoftwareImageTag == "" {
@@ -127,7 +129,11 @@ func softwareGuide(spec SandboxSpec, res dockerruntime.SandboxResult) string {
 	if record, err := softwareRecord(resolved); err != nil || record != res.Software {
 		var selection []software.Selection
 		if json.Unmarshal([]byte(res.Software), &selection) == nil {
-			if built, resolveErr := software.Resolve(selection); resolveErr == nil {
+			catalog := software.Default()
+			if spec.Catalog != nil {
+				catalog = *spec.Catalog
+			}
+			if built, resolveErr := catalog.Resolve(selection); resolveErr == nil {
 				resolved = built
 			}
 		}

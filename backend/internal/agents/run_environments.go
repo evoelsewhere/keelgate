@@ -155,6 +155,7 @@ func (s *RunService) sandboxSpec(ctx context.Context, tenantID string, env Envir
 	if err != nil {
 		return SandboxSpec{}, err
 	}
+	spec.Catalog = &catalog
 	if spec.Software, err = catalog.Resolve(env.Software); err != nil {
 		return SandboxSpec{}, fmt.Errorf("%w: %q: %w", ErrEnvironmentUnfit, env.Slug, err)
 	}
@@ -165,7 +166,7 @@ func (s *RunService) sandboxSpec(ctx context.Context, tenantID string, env Envir
 		}
 	}
 	if s.cfg.TeamServices != nil {
-		s.cfg.TeamServices.Prepare(ctx, tenantID, spec.Software)
+		spec.ServiceAuths = s.cfg.TeamServices.PullAuths(ctx, tenantID, spec.Software)
 	}
 	return spec, nil
 }

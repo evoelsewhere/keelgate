@@ -611,33 +611,61 @@ func (s *TeamServices) download(ctx context.Context, rec TeamServiceRecord, l re
 	})
 }
 
-// Prepare downloads, before a sandbox starts, the images of the team's services among the resolved ones that the host
-// lacks, with the credentials the runtime does not have. The start then waits for the download.
-func (s *TeamServices) Prepare(ctx context.Context, tenantID string, resolved software.Resolved) {
-	if s.puller == nil {
-		return
-	}
+// PullAuths are the registry credentials of the team's services among the resolved ones, as the engine takes them. A
+// credential is given only for the image it is stored with, so it reaches no other registry. A service whose
+// credential cannot be read gets none: its download fails and the start names it.
+func (s *TeamServices) PullAuths(ctx context.Context, tenantID string, resolved software.Resolved) PullAuths {
+	out := PullAuths{}
 	for _, item := range resolved.Services {
 		serviceName, custom := strings.CutPrefix(item.Name, software.CustomPrefix)
 		if !custom {
 			continue
 		}
-		rec, err := s.store.GetTeamService(ctx, tenantID, serviceName)
-		if err != nil || rec == nil {
-			s.logger.Warn(ctx, "cannot read a service of the team before a start", logging.Field{Key: "service", Value: serviceName})
-			continue
-		}
-		if held, err := s.puller.ImageOnHost(ctx, rec.pinned()); err == nil && held {
-			continue
-		}
-		l, err := s.open(*rec)
+		auths, err := s.engineAuths(ctx, tenantID, serviceName, serviceImage(item.Chosen))
 		if err != nil {
-			s.logger.Error(ctx, "cannot read the credentials of a service", logging.Field{Key: "service", Value: serviceName})
+			s.logger.Error(ctx, "cannot read the credentials of a service",
+				logging.Field{Key: "service", Value: serviceName}, logging.Field{Key: "error", Value: err.Error()})
 			continue
 		}
-		s.download(ctx, *rec, l)
+		if len(auths) > 0 {
+			out[item.Name] = auths
+		}
 	}
+	return out
 }
+
+func (s *TeamServices) engineAuths(ctx context.Context, tenantID, serviceName, ref string) ([]string, error) {
+	rec, err := s.store.GetTeamService(ctx, tenantID, serviceName)
+	if err != nil {
+		return nil, err
+	}
+	if rec == nil || rec.pinned() != ref {
+		return nil, errors.New("the service changed since the environment was read")
+	}
+	l, err := s.open(*rec)
+	if err != nil {
+		return nil, err
+	}
+	auth, err := l.pullAuth(rec.RegistryHost)
+	if err != nil || auth == nil {
+		return nil, err
+	}
+	return sandboximages.EngineAuths(auth, ref)
+}
+
+// PullAuths are registry credentials by service name. They print and encode as nothing readable.
+type PullAuths map[string][]string
+
+const redactedAuths = "[redacted]"
+
+// String hides the credentials from a log that formats them.
+func (PullAuths) String() string { return redactedAuths }
+
+// GoString hides them from %#v.
+func (PullAuths) GoString() string { return redactedAuths }
+
+// MarshalJSON hides them from a log or an answer that encodes them.
+func (PullAuths) MarshalJSON() ([]byte, error) { return []byte(`"` + redactedAuths + `"`), nil }
 
 // newSandboxServicePayload is what an event says about a service. It has no credential and no variable.
 func newSandboxServicePayload(r TeamServiceRecord) events.SandboxServicePayload {

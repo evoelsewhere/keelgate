@@ -58,6 +58,10 @@ type SandboxSpec struct {
 	PlaceholderEnvs []string
 	// Software is the environment's tools and services, resolved against the catalogue.
 	Software software.Resolved
+	// Catalog is what Software was resolved against, nil for that of the release.
+	Catalog *software.Catalog
+	// ServiceAuths pull the images of the team's services. They go to the engine and nowhere else.
+	ServiceAuths PullAuths
 	// Variables are the environment's own variables. None is a secret.
 	Variables []software.Variable
 	// SetupScript prepares the home folder before the agent's first command. Empty runs none.
