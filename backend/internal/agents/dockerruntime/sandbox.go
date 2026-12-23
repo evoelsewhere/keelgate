@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"slices"
 	"strings"
 	"time"
 
@@ -268,10 +267,7 @@ func (d *Driver) reuseSandbox(ctx context.Context, req SandboxRequest, existing 
 	if err != nil {
 		return SandboxResult{}, err
 	}
-	// The services the sandbox was created with, whose memory it holds. One added to the environment since then waits
-	// for a new sandbox.
-	names := strings.Split(existing.Labels[LabelServices], ",")
-	services := slices.DeleteFunc(slices.Clone(req.Services), func(s ServiceSpec) bool { return !slices.Contains(names, s.Name) })
+	services := recordedServices(existing.Labels[LabelServices], req.Services)
 	if len(services) > 0 {
 		if err = d.pullImages(ctx, softwareImages(SandboxRequest{Services: services})); err != nil {
 			return SandboxResult{}, err
@@ -343,7 +339,7 @@ func (d *Driver) sandboxSpec(req SandboxRequest, hostName string) ContainerSpec 
 		LabelEnvironmentID: req.EnvironmentID, LabelHost: req.HostInstance,
 	}
 	if len(req.Services) > 0 {
-		labels[LabelServices] = serviceNames(req.Services)
+		labels[LabelServices] = serviceRecord(req.Services)
 	}
 	if req.Software != "" {
 		labels[LabelSoftware] = req.Software

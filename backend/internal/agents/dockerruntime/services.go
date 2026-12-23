@@ -31,7 +31,8 @@ const (
 	LabelSandboxRun = "keelgate.sandbox-run"
 	// LabelService names the service a container runs.
 	LabelService = "keelgate.service"
-	// LabelServices lists on a sandbox the services it was created with, separated by commas.
+	// LabelServices lists on a sandbox the services it was created with, each with the memory limit its sandbox was
+	// counted with, as "name=bytes" separated by commas.
 	LabelServices = "keelgate.services"
 	// LabelSoftware records on a sandbox the software it was created with, as the caller wrote it.
 	LabelSoftware = "keelgate.software"
@@ -96,12 +97,33 @@ func serviceMemory(services []ServiceSpec) int64 {
 	return total
 }
 
-func serviceNames(services []ServiceSpec) string {
-	names := make([]string, len(services))
+// serviceRecord is what a sandbox records of its services in LabelServices.
+func serviceRecord(services []ServiceSpec) string {
+	entries := make([]string, len(services))
 	for i, s := range services {
-		names[i] = s.Name
+		entries[i] = s.Name + "=" + strconv.FormatInt(s.Memory, 10)
 	}
-	return strings.Join(names, ",")
+	return strings.Join(entries, ",")
+}
+
+// recordedServices are those of services the sandbox was created with, each with the memory it was counted with: one
+// added to the environment since then waits for a new sandbox, and so does a raised limit.
+func recordedServices(record string, services []ServiceSpec) []ServiceSpec {
+	counted := map[string]int64{}
+	for entry := range strings.SplitSeq(record, ",") {
+		name, memory, _ := strings.Cut(entry, "=")
+		if n, err := strconv.ParseInt(memory, 10, 64); err == nil {
+			counted[name] = n
+		}
+	}
+	var out []ServiceSpec
+	for _, s := range services {
+		if memory, ok := counted[s.Name]; ok {
+			s.Memory = memory
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // sandboxNet is the sandbox a service joins.
