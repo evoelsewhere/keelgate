@@ -265,6 +265,7 @@ var platformEventVerbs = map[string]string{
 	"sandbox_image.created":    "added sandbox image",
 	"sandbox_image.updated":    "updated sandbox image",
 	"sandbox_image.deleted":    "deleted sandbox image",
+	"theme_asset.uploaded":     "uploaded theme file",
 	"trigger.created":          "created trigger",
 	"trigger.updated":          "updated trigger",
 	"trigger.deleted":          "deleted trigger",
