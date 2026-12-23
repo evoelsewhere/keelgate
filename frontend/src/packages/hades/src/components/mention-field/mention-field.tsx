@@ -746,7 +746,7 @@ export const MentionField = React.forwardRef<MentionFieldHandle, MentionFieldPro
           }}
         />
 
-        <span role="status" className="sr-only">
+        <span aria-live="polite" aria-atomic="true" className="sr-only">
           {status}
         </span>
         <span ref={spriteRef} hidden aria-hidden="true">
