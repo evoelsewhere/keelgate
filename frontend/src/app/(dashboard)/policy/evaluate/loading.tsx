@@ -1,37 +1,22 @@
-import { Card, CardContent, CardHeader, CardTitle, Skeleton, Stack } from '@keelgate/hades';
+import { Card, Skeleton, Stack } from '@keelgate/hades';
+import { PageHeader } from '@keelgate/components';
 
 export default function EvaluateLoading() {
   return (
-    <Stack gap="comfortable">
-      <Skeleton shape="line" width="quarter" size="lg" />
-      <Card column>
-        <CardHeader compact>
-          <CardTitle>
-            <Skeleton shape="line" width="half" size="xs" />
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Stack gap="snug">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton key={i} shape="line" width="full" size="sm" />
+    <Stack gap="comfortable" role="status" aria-label="Loading evaluate" aria-busy="true">
+      <PageHeader
+        title="Evaluate"
+        description="Check what someone may do, with the same rules that are enforced."
+      />
+      {[2, 5].map((rows) => (
+        <Card key={rows}>
+          <Stack gap="cozy" padding="comfortable">
+            {Array.from({ length: rows }, (_, i) => (
+              <Skeleton key={i} shape="block" width="full" size="md" />
             ))}
           </Stack>
-        </CardContent>
-      </Card>
-      <Card column>
-        <CardHeader compact>
-          <CardTitle>
-            <Skeleton shape="line" width="half" size="xs" />
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Stack gap="snug">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} shape="line" width="three-quarters" size="sm" />
-            ))}
-          </Stack>
-        </CardContent>
-      </Card>
+        </Card>
+      ))}
     </Stack>
   );
 }

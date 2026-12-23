@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TooltipProvider } from '@keelgate/hades';
+import { StaticPermissionsProvider } from '../../_components/permissions-provider';
 
 const createGrantAction = vi.fn();
 
@@ -17,12 +18,14 @@ import { CreateGrantWizard } from './create-grant-wizard';
 
 const SCOPES = ['agents:read', 'agents:write'];
 
-function renderWizard() {
+function renderWizard(held = ['platform:budgets:write']) {
   const onClose = vi.fn();
   const onCreated = vi.fn();
   const ui = (
     <TooltipProvider>
-      <CreateGrantWizard availableScopes={SCOPES} onClose={onClose} onCreated={onCreated} />
+      <StaticPermissionsProvider scopes={held}>
+        <CreateGrantWizard availableScopes={SCOPES} onClose={onClose} onCreated={onCreated} />
+      </StaticPermissionsProvider>
     </TooltipProvider>
   );
   const view = render(ui);
@@ -57,7 +60,7 @@ describe('CreateGrantWizard', () => {
     renderWizard();
     expect(screen.queryByRole('radio', { name: /agent|trigger|service|pat/i })).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.getByText('Choose a user before you continue.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a person before you continue.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
     await pickUser();
     expect(screen.getByRole('button', { name: /continue/i })).toBeEnabled();
@@ -156,6 +159,20 @@ describe('CreateGrantWizard', () => {
     if (window) fireEvent.change(spendInput(), { target: { value: window } });
     if (perRunValue) fireEvent.change(perRunInput(), { target: { value: perRunValue } });
     expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
+  });
+
+  it('sets no budget without the budget permission, and says why', async () => {
+    createGrantAction.mockResolvedValue({ ok: true, data: {} });
+    renderWizard(['platform:grants:write']);
+    await toBudget();
+    expect(spendSwitch()).toBeDisabled();
+    expect(perRunSwitch()).toBeDisabled();
+    expect(screen.getByText(/platform:budgets:write/)).toBeInTheDocument();
+    next();
+    fireEvent.click(createButton());
+    await waitFor(() =>
+      expect(createGrantAction).toHaveBeenCalledWith(expect.objectContaining({ budget: null })),
+    );
   });
 
   it('continues with no budget when both rows are off', async () => {
@@ -258,7 +275,7 @@ describe('CreateGrantWizard', () => {
     fireEvent.click(createButton());
     fireEvent.click(await screen.findByRole('button', { name: /create another/i }));
 
-    expect(screen.getByText('Choose a user before you continue.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a person before you continue.')).toBeInTheDocument();
     await pickUser();
     next();
     expect(screen.getByText('Choose at least one scope before you continue.')).toBeInTheDocument();
@@ -284,7 +301,7 @@ describe('CreateGrantWizard', () => {
     await toBudget();
     first.unmount();
     renderWizard();
-    expect(screen.getByText('Choose a user before you continue.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a person before you continue.')).toBeInTheDocument();
   });
 
   describe('hint banner', () => {
@@ -293,7 +310,7 @@ describe('CreateGrantWizard', () => {
 
     it('shows the user hint until a user is chosen', async () => {
       renderWizard();
-      expect(banner()).toHaveTextContent('Choose a user before you continue.');
+      expect(banner()).toHaveTextContent('Choose a person before you continue.');
       await pickUser();
       expect(banner()).toBeNull();
     });

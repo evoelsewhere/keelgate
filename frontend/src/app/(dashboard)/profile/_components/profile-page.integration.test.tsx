@@ -19,6 +19,9 @@ import {
   TOKENS_OK,
 } from './profile-mock-data';
 
+const refresh = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+
 function serveLinks(links: IntegrationLink[]) {
   server.use(http.get('/api/integration-links', () => HttpResponse.json({ data: links })));
 }
@@ -30,7 +33,10 @@ function renderProfile(props: Partial<ProfilePageProps> = {}, scopes?: string[])
   );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  refresh.mockReset();
+});
 
 describe('ProfilePage', () => {
   it('shows the person, a linked account and an account to link', async () => {
@@ -40,18 +46,18 @@ describe('ProfilePage', () => {
     expect(screen.getByRole('heading', { name: 'Dev Operator' })).toBeVisible();
     expect(screen.getByText('usr_42b7e9c1')).toBeVisible();
     expect(await screen.findByText('dev-operator')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Unlink' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Link Slack account' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Unlink GitHub/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Link Slack account in Engineering' })).toBeVisible();
   });
 
   it('offers the link to a person matched by email', async () => {
     serveLinks(LINKS_MATCHED_BY_EMAIL);
     renderProfile();
 
-    expect(await screen.findByText(/Linked by email as/)).toHaveTextContent(
-      'Linked by email as Dev Operator',
+    expect(await screen.findByText(/Matched by email as/)).toHaveTextContent(
+      'Matched by email as Dev Operator',
     );
-    expect(screen.getByRole('button', { name: 'Link Slack account' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Link Slack account in Engineering' })).toBeVisible();
   });
 
   it('sends the browser to the sign-in page the start route returns', async () => {
@@ -65,14 +71,16 @@ describe('ProfilePage', () => {
     );
     renderProfile();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Link Slack account' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Link Slack account in Engineering' }),
+    );
 
     await waitFor(() =>
       expect(assign).toHaveBeenCalledWith('https://slack.test/authorize?state=s'),
     );
     expect(screen.getByRole('button', { name: 'Waiting for Slack…' })).toBeDisabled();
     // Nothing else starts while the browser is leaving.
-    expect(screen.getByRole('button', { name: 'Unlink' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Unlink GitHub/ })).toBeDisabled();
   });
 
   it('does not follow a sign-in address that is not http or https', async () => {
@@ -86,7 +94,9 @@ describe('ProfilePage', () => {
     );
     renderProfile();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Link Slack account' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Link Slack account in Engineering' }),
+    );
 
     expect(await screen.findByText('Could not start the sign-in. Try again.')).toBeVisible();
     expect(assign).not.toHaveBeenCalled();
@@ -101,10 +111,12 @@ describe('ProfilePage', () => {
     );
     renderProfile();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Link Slack account' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Link Slack account in Engineering' }),
+    );
 
     expect(await screen.findByText('Linking is not available for this integration.')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Link Slack account' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Link Slack account in Engineering' })).toBeEnabled();
   });
 
   it('unlinks only after the confirmation and reads the list again', async () => {
@@ -120,14 +132,16 @@ describe('ProfilePage', () => {
     );
     renderProfile();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Unlink GitHub/ }));
     expect(removed).toBe('');
 
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', { name: 'Unlink dev-operator on GitHub?' });
     expect(within(dialog).getByText(/no longer matched to you through this link\.$/)).toBeVisible();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unlink' }));
 
-    expect(await screen.findByRole('button', { name: 'Link GitHub account' })).toBeVisible();
+    expect(
+      await screen.findByRole('button', { name: 'Link GitHub account in example-org' }),
+    ).toBeVisible();
     expect(removed).toBe('github-example-org');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
@@ -145,7 +159,9 @@ describe('ProfilePage', () => {
     serveLinks(LINKS);
     renderProfile({ notice: { linked: 'slack-engineering' } });
 
-    expect(await screen.findByRole('button', { name: 'Link Slack account' })).toBeVisible();
+    expect(
+      await screen.findByRole('button', { name: 'Link Slack account in Engineering' }),
+    ).toBeVisible();
     expect(screen.queryByText(/account linked/)).not.toBeInTheDocument();
   });
 
@@ -156,13 +172,13 @@ describe('ProfilePage', () => {
     );
     renderProfile();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Unlink GitHub/ }));
     let dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Unlink' }));
     await within(dialog).findByText('Could not unlink the account. Try again.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Unlink GitHub/ }));
     dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByText(/Could not unlink/)).not.toBeInTheDocument();
   });
@@ -178,36 +194,84 @@ describe('ProfilePage', () => {
     expect(await screen.findByText(line)).toBeVisible();
   });
 
-  it('shows a failed load of the linked accounts in their table', async () => {
+  it('says the linked accounts did not load, and reads them again', async () => {
     server.use(http.get('/api/integration-links', () => new HttpResponse(null, { status: 503 })));
     renderProfile();
 
     expect(await screen.findByText('Could not load linked accounts. Try again.')).toBeVisible();
+    serveLinks(LINKS);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('dev-operator')).toBeVisible();
   });
 
-  it('lists the session scopes when the roles and grants cannot be read', async () => {
+  it('leaves linked accounts out where no integration offers linking', async () => {
+    serveLinks([]);
+    renderProfile();
+
+    await waitFor(() => expect(screen.queryByText('Linked accounts')).not.toBeInTheDocument());
+  });
+
+  it('lists permissions by resource with where each comes from', () => {
+    serveLinks([]);
+    renderProfile();
+
+    expect(screen.getByText('platform:agents')).toBeVisible();
+    expect(screen.getAllByText('Role platform-admin, Role agent-operator').length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.getAllByTitle('grt_7c20e5a4')[0]).toHaveTextContent('Direct grant');
+    expect(screen.queryByText('grt_7c20e5a4')).not.toBeInTheDocument();
+  });
+
+  it('keeps the session’s own permissions when roles and grants cannot be read', async () => {
     serveLinks([]);
     renderProfile({ explain: EXPLAIN_FAILED }, ['agents:read', 'triggers:read']);
 
     expect(screen.getByText('Could not load roles and grants. Try again.')).toBeVisible();
-    expect(screen.getByText('2 scopes')).toBeVisible();
-    expect(screen.queryByText('Granted by')).not.toBeInTheDocument();
+    expect(screen.getByText('agents')).toBeVisible();
+    expect(screen.getAllByText('Source not known')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refresh).toHaveBeenCalled();
   });
 
-  it('shows a failed load of the API keys in their table', async () => {
+  it('lists the keys that are not revoked, an expired one with its date', () => {
+    serveLinks([]);
+    renderProfile();
+
+    expect(screen.getByText('ci-release-bot')).toBeVisible();
+    expect(screen.getByText('Expired')).toBeVisible();
+    expect(screen.getByText(/^Ended/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Manage API keys' })).toHaveAttribute(
+      'href',
+      '/model-gateway/keys',
+    );
+  });
+
+  it('says the keys did not load in their section only', () => {
     serveLinks([]);
     renderProfile({ tokens: TOKENS_FAILED });
 
     expect(screen.getByText('Could not load API keys. Try again.')).toBeVisible();
+    expect(screen.getByText('platform:agents')).toBeVisible();
   });
 
-  it('leaves the column headers off an empty table', async () => {
+  it('says so where the person has no permissions and no keys', () => {
     serveLinks([]);
     renderProfile({ explain: { ok: true, data: EXPLAIN_EMPTY }, tokens: TOKENS_EMPTY });
 
-    expect(screen.getByText('No API keys.')).toBeVisible();
-    expect(screen.queryByText('Expires')).not.toBeInTheDocument();
-    expect(screen.queryByText('Granted by')).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText('Linked accounts')).not.toBeInTheDocument());
+    expect(screen.getByText(/You have no permissions yet/)).toBeVisible();
+    expect(screen.getByText('You have no API keys.')).toBeVisible();
+  });
+
+  it('says what signing out of this session does, and signs out', async () => {
+    // The sign-out reads the address as its base, then writes where to go.
+    vi.stubGlobal('location', { ...window.location, href: 'http://localhost:3000/profile' });
+    serveLinks([]);
+    server.use(http.post('/api/auth/logout', () => new HttpResponse(null, { status: 204 })));
+    renderProfile();
+
+    expect(screen.getByText(/Your other browsers, your API keys/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out of this browser' }));
+    await waitFor(() => expect(window.location.href).toBe('/login'));
   });
 });

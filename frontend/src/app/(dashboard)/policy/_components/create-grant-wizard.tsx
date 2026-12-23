@@ -29,6 +29,8 @@ import type { BudgetLimitValues, ScopeOption } from '@keelgate/components';
 import { fmtUsd, plural } from '@keelgate/utils';
 import type { PATAttributionEntry } from '../../model-gateway/_services/tokens-server';
 import { createGrantAction } from '../_actions/grants';
+import { useHasScope } from '../../_components/permissions-provider';
+import { BUDGET_NEEDS } from '../_utils/grant-words';
 import { UserPicker } from './user-picker';
 
 interface CreateGrantWizardProps {
@@ -42,7 +44,7 @@ interface CreateGrantWizardProps {
 }
 
 const STEPS = [
-  { id: 'user', title: 'User', sub: 'Choose who the grant is for' },
+  { id: 'person', title: 'Person', sub: 'Choose who the grant is for' },
   { id: 'scopes', title: 'Scopes', sub: 'Choose what they can do' },
   { id: 'budget', title: 'Budget', sub: 'Optionally cap their spend' },
   { id: 'review', title: 'Review', sub: 'Check and create the grant' },
@@ -59,6 +61,8 @@ export function CreateGrantWizard({
   onClose,
   onCreated,
 }: CreateGrantWizardProps) {
+  // A grant with a budget is refused without it; one without a budget is not.
+  const canBudget = useHasScope('platform:budgets:write');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [created, setCreated] = useState(false);
@@ -69,8 +73,11 @@ export function CreateGrantWizard({
   const [limits, setLimits] = useState<BudgetLimitValues>(EMPTY_BUDGET_LIMIT_VALUES);
 
   // Both rows off means no budget. A row that is on needs an amount above 0.
-  const budgetAsked = budgetLimitsAnyOn(limits, 'grant');
-  const budget = useMemo(() => budgetFromLimitValues(limits, 'grant'), [limits]);
+  const budgetAsked = canBudget && budgetLimitsAnyOn(limits, 'grant');
+  const budget = useMemo(
+    () => (canBudget ? budgetFromLimitValues(limits, 'grant') : null),
+    [canBudget, limits],
+  );
   const budgetProblem = budgetAsked ? budgetLimitProblem(limits, 'grant') : null;
 
   const budgetRows = [
@@ -91,7 +98,7 @@ export function CreateGrantWizard({
   const userName = user ? user.display_name || user.email : userId;
 
   const hints: (string | undefined)[] = [
-    userId ? undefined : 'Choose a user before you continue.',
+    userId ? undefined : 'Choose a person before you continue.',
     scopes.length === 0 ? 'Choose at least one scope before you continue.' : undefined,
     budgetProblem ?? undefined,
     undefined,
@@ -143,8 +150,8 @@ export function CreateGrantWizard({
       case USER:
         return (
           <SectionHeading
-            title="User"
-            description="Choose the person this grant is for. Agent, trigger and token grants are managed by the agent, trigger or token they belong to."
+            title="Person"
+            description="Choose who gets this grant. Agents, triggers and API keys get theirs where they are set up."
           >
             <UserPicker
               value={userId}
@@ -157,7 +164,7 @@ export function CreateGrantWizard({
         );
       case SCOPES:
         return (
-          <SectionHeading title="Scopes" description="Choose what this user is allowed to do.">
+          <SectionHeading title="Scopes" description="Choose what this person may do.">
             <ScopePicker
               options={scopeOptions}
               scopes={availableScopes}
@@ -172,9 +179,15 @@ export function CreateGrantWizard({
             title="Budget"
             description="Optional. Turn on a limit to cap what this grant can spend. With none on, the grant has no budget."
           >
+            {!canBudget && (
+              <Text size="supporting" color="muted">
+                {BUDGET_NEEDS} You can create the grant without one.
+              </Text>
+            )}
             <BudgetLimitFields
               mode="grant"
               values={limits}
+              disabled={!canBudget}
               onChange={(patch) => setLimits((v) => ({ ...v, ...patch }))}
             />
           </SectionHeading>
@@ -189,14 +202,14 @@ export function CreateGrantWizard({
             <Wizard.ReviewStep>
               <Wizard.ReviewCard
                 icon="user"
-                title="User"
+                title="Person"
                 onEdit={() => steps.goTo(USER)}
                 rows={[
                   { label: 'Name', value: userName || 'Not set' },
                   ...(user?.display_name && user.email
                     ? [{ label: 'Email', value: user.email }]
                     : []),
-                  { label: 'User ID', value: userId || 'Not set', mono: userId.length > 0 },
+                  { label: 'Principal ID', value: userId || 'Not set', mono: userId.length > 0 },
                 ]}
               />
               <Wizard.ReviewCard
@@ -255,7 +268,12 @@ export function CreateGrantWizard({
           title="Grant created"
           description={
             <>
-              <Text as="span" size="supporting" weight="strong">
+              <Text
+                as="span"
+                size="supporting"
+                weight="strong"
+                style={{ overflowWrap: 'anywhere' }}
+              >
                 {userName}
               </Text>{' '}
               now has {plural(scopes.length, 'scope', 'scopes')}.

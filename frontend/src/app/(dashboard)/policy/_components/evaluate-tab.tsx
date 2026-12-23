@@ -1,421 +1,178 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+/**
+ * @tier 3 — policy-scoped. Asks the enforced rules two questions: may someone do something, and
+ * what may someone do. Neither changes anything.
+ */
+
+import { useState } from 'react';
 import {
   Alert,
-  Badge,
   Button,
   Card,
   CardContent,
   CardHeader,
-  CardTitle,
+  DataTable,
+  EmptyState,
+  FormField,
+  Icon,
   Input,
   NativeSelect,
-  Separator,
+  Skeleton,
   Stack,
-  StatusDot,
   Text,
-  Icon,
+  type DataTableColumn,
 } from '@keelgate/hades';
-import type {
-  CheckResponse,
-  CheckSimulateRequest,
-  PrincipalType,
-  ScopesExplainResponse,
-} from '../_types';
-import { fetchPolicyScopesExplain, simulatePolicyCheck } from '../_services/policy-client';
 import {
   PageHeader,
   PrincipalBadge,
+  RecordCard,
+  RecordCardList,
   principalLabel,
-  ScopeChip,
-  ScopeChipList,
+  useFitsTable,
+  useIsWide,
 } from '@keelgate/components';
-import { PolicyNote } from './policy-note';
+import type { CheckResponse, PrincipalType, ScopesExplainResponse } from '../_types';
+import { fetchPolicyScopesExplain, simulatePolicyCheck } from '../_services/policy-client';
+import {
+  decisionWords,
+  scopeSources,
+  type RoleScopes,
+  type ScopeSource,
+} from '../_utils/decision-words';
 
-/** Scopes a result lists before "+N more": a principal can hold hundreds. */
-const SCOPES_SHOWN = 24;
+export const EVALUATE_DESCRIPTION =
+  'Check what someone may do, with the same rules that are enforced.';
+
+const ABOUT =
+  'A check asks the rules that are enforced and changes nothing. The roles a person signs in with are known only for you; for anyone else, choose a role to check with. API keys cannot be checked here.';
+
+/** The check and the lookup take these; an API key is not one of them. */
+const TYPES: PrincipalType[] = ['HUMAN', 'AGENT', 'SERVICE'];
+
+/** The rows of scopes a narrow screen shows before the rest are asked for. */
+const SHOWN = 20;
 
 interface EvaluateTabProps {
+  /** The reader's own scopes, loaded with the page. */
   initialExplain: ScopesExplainResponse | null;
   availableScopes: string[];
-  availableRoles: string[];
+  /** The tenant's roles, empty when they could not be read. */
+  roles: RoleScopes[];
   initialError: string | null;
 }
 
-function parseScope(scope: string): { resourceType: string; path: string[]; action: string } {
-  const parts = scope.split(':');
-  if (parts.length < 2) return { resourceType: scope, path: [], action: '' };
-  return {
-    resourceType: parts[0],
-    path: parts.slice(1, -1),
-    action: parts[parts.length - 1],
-  };
+/** A labelled select for who is asked about. */
+function TypeField({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: PrincipalType;
+  onChange: (type: PrincipalType) => void;
+}) {
+  return (
+    <Stack style={{ minWidth: '8rem' }}>
+      <FormField id={id} label="Who">
+        <NativeSelect value={value} onChange={(e) => onChange(e.target.value as PrincipalType)}>
+          {TYPES.map((type) => (
+            <option key={type} value={type}>
+              {principalLabel(type)}
+            </option>
+          ))}
+        </NativeSelect>
+      </FormField>
+    </Stack>
+  );
 }
 
-export function EvaluateTab({
-  initialExplain,
-  availableScopes,
-  availableRoles,
-  initialError,
-}: EvaluateTabProps) {
-  // ── Lookup state ────────────────────────────────────────────────────────────
-  const [lookupType, setLookupType] = useState<PrincipalType>(
-    (initialExplain?.principal_type as PrincipalType) ?? 'AGENT',
-  );
-  const [lookupId, setLookupId] = useState(initialExplain?.principal_id ?? '');
-  const [explain, setExplain] = useState(initialExplain);
-  const [lookupError, setLookupError] = useState(initialError);
-  const [lookupLoading, setLookupLoading] = useState(false);
+// ── Can someone do something? ────────────────────────────────────────────────
 
-  // ── Simulate state ──────────────────────────────────────────────────────────
-  const [simPrincipalType, setSimPrincipalTypeRaw] = useState<PrincipalType>('AGENT');
-  const [simPrincipalId, setSimPrincipalIdRaw] = useState('');
-  const [simRole, setSimRoleRaw] = useState('');
-  const [simScope, setSimScopeRaw] = useState('');
-  const [simResult, setSimResult] = useState<CheckResponse | null>(null);
-  const [simLoading, setSimLoading] = useState(false);
-  const [simError, setSimError] = useState<string | null>(null);
+interface Answer extends CheckResponse {
+  asked: { scope: string; type: PrincipalType; role: string; id: string };
+}
 
-  // Clear stale result whenever any simulation input changes.
-  const clearSimResult = useCallback(() => {
-    setSimResult(null);
-    setSimError(null);
-  }, []);
-  const setSimPrincipalType = useCallback(
-    (v: PrincipalType) => {
-      setSimPrincipalTypeRaw(v);
-      clearSimResult();
-    },
-    [clearSimResult],
-  );
-  const setSimPrincipalId = useCallback(
-    (v: string) => {
-      setSimPrincipalIdRaw(v);
-      clearSimResult();
-    },
-    [clearSimResult],
-  );
-  const setSimRole = useCallback(
-    (v: string) => {
-      setSimRoleRaw(v);
-      clearSimResult();
-    },
-    [clearSimResult],
-  );
-  const setSimScope = useCallback(
-    (v: string) => {
-      setSimScopeRaw(v);
-      clearSimResult();
-    },
-    [clearSimResult],
-  );
+function Check({ scopes, roles }: { scopes: string[]; roles: RoleScopes[] }) {
+  const wide = useIsWide();
+  const [type, setType] = useState<PrincipalType>('HUMAN');
+  const [id, setId] = useState('');
+  const [scope, setScope] = useState('');
+  const [role, setRole] = useState('');
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
 
-  const scopeGroups = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const s of availableScopes) {
-      const rt = s.split(':')[0];
-      if (!map.has(rt)) map.set(rt, []);
-      map.get(rt)!.push(s);
-    }
-    return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
-  }, [availableScopes]);
-
-  const handleLookup = useCallback(async () => {
-    const trimmedId = lookupId.trim();
-    if (!trimmedId) return;
-    setLookupLoading(true);
-    setLookupError(null);
-    const result = await fetchPolicyScopesExplain(lookupType, trimmedId);
-    if (result.data) {
-      setExplain(result.data);
-    } else {
-      setExplain(null);
-      setLookupError(result.error);
-    }
-    setLookupLoading(false);
-  }, [lookupType, lookupId]);
-
-  const handleSimulate = useCallback(async () => {
-    const trimmedId = simPrincipalId.trim();
-    if (!trimmedId || !simScope) return;
-    setSimLoading(true);
-    setSimError(null);
-    setSimResult(null);
-    const parsed = parseScope(simScope);
-    const body: CheckSimulateRequest = {
-      principal_type: simPrincipalType,
-      principal_id: trimmedId,
-      roles: simRole ? [simRole] : undefined,
-      resource: {
-        type: parsed.resourceType,
-        path: parsed.path.length > 0 ? parsed.path : undefined,
-      },
-      action: parsed.action,
+  // An answer is about the question as it stood, so any change takes it away.
+  const change =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setAnswer(null);
+      setError(null);
     };
-    const result = await simulatePolicyCheck(body);
-    if (result.data) {
-      setSimResult(result.data);
-    } else {
-      setSimError(result.error);
-    }
-    setSimLoading(false);
-  }, [simPrincipalType, simPrincipalId, simRole, simScope]);
+
+  const ready = id.trim() !== '' && scope !== '' && !checking;
+
+  async function check() {
+    if (!ready) return;
+    const asked = { scope, type, role: type === 'HUMAN' ? role : '', id: id.trim() };
+    const parts = scope.split(':');
+    setChecking(true);
+    setAnswer(null);
+    setError(null);
+    const result = await simulatePolicyCheck({
+      principal_type: asked.type,
+      principal_id: asked.id,
+      roles: asked.role ? [asked.role] : undefined,
+      resource: {
+        type: parts[0]!,
+        path: parts.length > 2 ? parts.slice(1, -1) : undefined,
+      },
+      action: parts.length > 1 ? parts.at(-1)! : '',
+    });
+    setChecking(false);
+    if (result.data) setAnswer({ ...result.data, asked });
+    else setError(result.error);
+  }
+
+  const groups = new Map<string, string[]>();
+  for (const s of [...scopes].sort()) {
+    const group = s.split(':')[0]!;
+    groups.set(group, [...(groups.get(group) ?? []), s]);
+  }
 
   return (
-    <Stack gap="comfortable">
-      <PageHeader
-        title="Evaluate"
-        description="Inspect effective scopes and test policy decisions."
-      />
-
-      <PolicyNote>
-        <Stack gap="tight">
-          <Text size="caption" color="muted">
-            Uses the same OPA evaluation path as live enforcement.
-          </Text>
-          <Text size="caption" color="muted">
-            <Text as="span" size="caption" color="foreground" weight="emphasis">
-              Scope lookup
-            </Text>{' '}
-            shows the full permission set for a principal (your own session is pre-loaded).
-          </Text>
-          <Text size="caption" color="muted">
-            <Text as="span" size="caption" color="foreground" weight="emphasis">
-              Policy check
-            </Text>{' '}
-            dry-runs a specific operation against a principal with a chosen role.
-          </Text>
-        </Stack>
-      </PolicyNote>
-
-      {/* ── Scope Lookup ───────────────────────────────────────────────────────── */}
-      <Card column>
-        <CardHeader compact icon={<Icon name="search" />}>
-          <CardTitle>Scope lookup</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Stack gap="comfortable">
-            <Text size="caption" color="muted">
-              Shows the effective scope set for a principal: the union of scopes from OIDC role
-              mappings and direct grants. Your own session is loaded by default. For other
-              principals, only grant-based scopes are shown (OIDC roles require their session).
-            </Text>
-            <Stack direction="horizontal" align="end" gap="snug" wrap>
-              <Stack gap="tight" minWidth="form-field-sm">
-                <Text size="caption" weight="emphasis">
-                  Type
-                </Text>
-                <NativeSelect
-                  value={lookupType}
-                  onChange={(e) => setLookupType(e.target.value as PrincipalType)}
-                  aria-label="Principal type"
-                >
-                  <option value="AGENT">{principalLabel('AGENT')}</option>
-                  <option value="HUMAN">{principalLabel('HUMAN')}</option>
-                  <option value="SERVICE">{principalLabel('SERVICE')}</option>
-                </NativeSelect>
-              </Stack>
-              <Stack gap="tight" grow minWidth="form-field">
-                <Text size="caption" weight="emphasis">
-                  Principal ID
-                </Text>
+    <Card column>
+      <CardHeader compact divider title="Can someone do something?" />
+      <CardContent padded>
+        <Stack gap="comfortable">
+          <Stack
+            direction={{ base: 'vertical', md: 'horizontal' }}
+            {...(wide && { align: 'end' as const })}
+            gap="snug"
+            wrap
+          >
+            <TypeField id="check-type" value={type} onChange={change(setType)} />
+            <Stack grow minWidth="none" style={{ flexBasis: wide ? '14rem' : 'auto' }}>
+              <FormField id="check-id" label="Principal ID">
                 <Input
-                  id="scope-lookup-id"
-                  type="text"
-                  placeholder="e.g. agent-uuid or user@example.com"
-                  value={lookupId}
-                  onChange={(e) => setLookupId(e.target.value)}
-                  compact
+                  value={id}
+                  placeholder="As a grant shows it"
+                  onChange={(e) => change(setId)(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void check();
+                  }}
                 />
-              </Stack>
-              <Button
-                size="sm"
-                responsiveSize="lg"
-                onClick={handleLookup}
-                disabled={lookupLoading || !lookupId}
-              >
-                {lookupLoading ? 'Looking up...' : 'Look up'}
-              </Button>
+              </FormField>
             </Stack>
-
-            {lookupError && (
-              <Alert variant="error">
-                <Icon name="triangle-alert" color="status-error" />
-                <Text size="caption" color="status-error">
-                  {lookupError}
-                </Text>
-              </Alert>
-            )}
-
-            {explain && (
-              <Stack gap="comfortable">
-                <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-                  <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
-                    <PrincipalBadge type={explain.principal_type as PrincipalType} />
-                    <Text size="caption" mono color="muted" truncate title={explain.principal_id}>
-                      {explain.principal_id}
-                    </Text>
-                  </Stack>
-                  <Badge variant="secondary" size="sm">
-                    {explain.tenant_id}
-                  </Badge>
-                </Stack>
-
-                {explain.from_roles.length > 0 && (
-                  <Stack gap="snug">
-                    <Text size="caption" weight="emphasis" color="subtle">
-                      From roles
-                    </Text>
-                    {explain.from_roles.map((r) => (
-                      <Card key={r.role} subtle>
-                        <CardContent padded compact>
-                          <Stack gap="snug">
-                            <Stack direction="horizontal" align="center" gap="snug">
-                              <Text size="caption" mono weight="emphasis">
-                                {r.role}
-                              </Text>
-                              <Text size="caption" color="subtle">
-                                → {r.scopes.length} {r.scopes.length === 1 ? 'scope' : 'scopes'}
-                              </Text>
-                            </Stack>
-                            <ScopeChipList scopes={r.scopes} max={SCOPES_SHOWN} />
-                          </Stack>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </Stack>
-                )}
-
-                {explain.from_grants.length > 0 && (
-                  <Stack gap="snug">
-                    <Text size="caption" weight="emphasis" color="subtle">
-                      From grants
-                    </Text>
-                    {explain.from_grants.map((g) => (
-                      <Card key={g.grant_id}>
-                        <CardContent padded>
-                          <Stack gap="snug">
-                            <Text size="caption" mono color="subtle" truncate title={g.grant_id}>
-                              {g.grant_id}
-                            </Text>
-                            <ScopeChipList scopes={g.scopes} max={SCOPES_SHOWN} />
-                          </Stack>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </Stack>
-                )}
-
-                {(explain.from_roles.length > 0 || explain.from_grants.length > 0) && <Separator />}
-
-                <Stack gap="snug">
-                  <Text size="caption" weight="emphasis" color="subtle">
-                    Effective scope set ({explain.effective_scopes.length})
-                  </Text>
-                  {explain.effective_scopes.length === 0 ? (
-                    <Card>
-                      <CardContent padded>
-                        <Stack gap="snug" align="center" paddingBlock="spacious">
-                          <Icon name="shield-off" size="md" color="subtle" />
-                          <Text size="caption" color="muted">
-                            No effective scopes: this principal has no permissions.
-                          </Text>
-                        </Stack>
-                      </CardContent>
-                    </Card>
-                  ) : (
-                    <ScopeChipList scopes={explain.effective_scopes} max={SCOPES_SHOWN} />
-                  )}
-                </Stack>
-              </Stack>
-            )}
-          </Stack>
-        </CardContent>
-      </Card>
-
-      {/* ── Policy Check ───────────────────────────────────────────────────────── */}
-      <Card column>
-        <CardHeader compact>
-          <CardTitle>Policy check</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Stack gap="comfortable">
-            <Text size="caption" color="muted">
-              Dry-run a policy decision. Select a principal, assign them a role, and check whether a
-              specific scope would be allowed. The check evaluates against the role&apos;s scope
-              mappings plus any direct grants for the principal.
-            </Text>
-
-            {/* Principal row */}
-            <Stack direction="horizontal" align="start" gap="snug" wrap>
-              <Stack gap="tight" minWidth="form-field-sm">
-                <Text size="caption" weight="emphasis">
-                  Principal type
-                </Text>
-                <NativeSelect
-                  value={simPrincipalType}
-                  onChange={(e) => setSimPrincipalType(e.target.value as PrincipalType)}
-                  aria-label="Principal type"
-                >
-                  <option value="AGENT">{principalLabel('AGENT')}</option>
-                  <option value="HUMAN">{principalLabel('HUMAN')}</option>
-                  <option value="SERVICE">{principalLabel('SERVICE')}</option>
-                </NativeSelect>
-              </Stack>
-              <Stack gap="tight" grow minWidth="form-field-sm">
-                <Text size="caption" weight="emphasis">
-                  Principal ID
-                </Text>
-                <Input
-                  id="sim-principal-id"
-                  type="text"
-                  placeholder="e.g. agent-uuid or user@example.com"
-                  value={simPrincipalId}
-                  onChange={(e) => setSimPrincipalId(e.target.value)}
-                  compact
-                />
-              </Stack>
-            </Stack>
-
-            {/* Role + scope row */}
-            <Stack direction="horizontal" align="end" gap="snug" wrap>
-              <Stack gap="tight" grow minWidth="form-field-sm">
-                <Stack direction="horizontal" align="center" gap="tight">
-                  <Text size="caption" weight="emphasis">
-                    Role
-                  </Text>
-                  <Text size="caption" color="subtle">
-                    (optional)
-                  </Text>
-                </Stack>
-                <NativeSelect
-                  value={simRole}
-                  onChange={(e) => setSimRole(e.target.value)}
-                  aria-label="Role"
-                >
-                  <option value="">No role (grants only)</option>
-                  {availableRoles.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </Stack>
-              <Stack gap="tight" grow minWidth="form-field">
-                <Text size="caption" weight="emphasis">
-                  Scope to check
-                </Text>
-                <NativeSelect
-                  value={simScope}
-                  onChange={(e) => setSimScope(e.target.value)}
-                  aria-label="Scope to check"
-                  mono
-                >
-                  <option value="">Select a scope...</option>
-                  {scopeGroups.map(([group, scopes]) => (
+            <Stack grow minWidth="none" style={{ flexBasis: wide ? '14rem' : 'auto' }}>
+              <FormField id="check-scope" label="Scope">
+                <NativeSelect mono value={scope} onChange={(e) => change(setScope)(e.target.value)}>
+                  <option value="">Choose a scope</option>
+                  {[...groups].map(([group, inGroup]) => (
                     <optgroup key={group} label={group}>
-                      {scopes.map((s) => (
+                      {inGroup.map((s) => (
                         <option key={s} value={s}>
                           {s}
                         </option>
@@ -423,54 +180,293 @@ export function EvaluateTab({
                     </optgroup>
                   ))}
                 </NativeSelect>
-              </Stack>
-              <Button
-                size="sm"
-                responsiveSize="lg"
-                onClick={handleSimulate}
-                disabled={simLoading || !simPrincipalId || !simScope}
-              >
-                {simLoading ? 'Checking...' : 'Run check'}
-              </Button>
+              </FormField>
             </Stack>
-
-            {simError && (
-              <Alert variant="error">
-                <Icon name="triangle-alert" color="status-error" />
-                <Text size="caption" color="status-error">
-                  {simError}
-                </Text>
-              </Alert>
+            {type === 'HUMAN' && roles.length > 0 && (
+              <Stack style={{ minWidth: '12rem' }}>
+                <FormField id="check-role" label="With role">
+                  <NativeSelect value={role} onChange={(e) => change(setRole)(e.target.value)}>
+                    <option value="">No role chosen</option>
+                    {roles.map((r) => (
+                      <option key={r.role} value={r.role}>
+                        {r.role}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </FormField>
+              </Stack>
             )}
+            <Button disabled={!ready} onClick={() => void check()}>
+              {checking ? 'Checking…' : 'Check'}
+            </Button>
+          </Stack>
 
-            {simResult && (
-              <Card subtle>
-                <CardContent padded>
-                  <Stack gap="snug">
-                    <Stack direction="horizontal" align="center" gap="snug">
-                      <StatusDot status={simResult.allow ? 'healthy' : 'error'} size="md" />
-                      <Text size="supporting" weight="strong">
-                        {simResult.allow ? 'ALLOW' : 'DENY'}
-                      </Text>
-                    </Stack>
-                    <Stack direction="horizontal" align="center" gap="snug" wrap>
-                      <Text size="caption" color="subtle">
-                        {principalLabel(simPrincipalType)} {simPrincipalId}
-                        {simRole ? ` as ${simRole}` : ''}
-                        {' → '}
-                      </Text>
-                      <ScopeChip scope={simScope} />
-                    </Stack>
-                    <Text size="caption" color="muted">
-                      {simResult.reason}
-                    </Text>
-                  </Stack>
-                </CardContent>
-              </Card>
+          {scopes.length === 0 && (
+            <Text size="supporting" color="muted">
+              The scope vocabulary did not load, so there is nothing to check.
+            </Text>
+          )}
+          {error && <Alert variant="error">{error}</Alert>}
+
+          {/* Always in the page, so that what arrives in it is announced. */}
+          <Stack role="status" aria-live="polite" gap="tight" minWidth="none">
+            {answer && (
+              <>
+                <Stack direction="horizontal" align="center" gap="snug">
+                  <Icon
+                    name={answer.allow ? 'circle-check' : 'circle-x'}
+                    size="sm"
+                    color={answer.allow ? 'status-healthy' : 'status-error'}
+                    label=""
+                  />
+                  <Text size="body" weight="emphasis">
+                    {answer.allow ? 'Allowed' : 'Denied'}
+                  </Text>
+                </Stack>
+                <Text size="supporting" color="muted" style={{ overflowWrap: 'anywhere' }}>
+                  {decisionWords(answer, answer.asked, roles)}
+                </Text>
+              </>
             )}
           </Stack>
-        </CardContent>
-      </Card>
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ── What can someone do? ─────────────────────────────────────────────────────
+
+const COLUMNS: DataTableColumn<ScopeSource>[] = [
+  {
+    id: 'scope',
+    header: 'Scope',
+    gridWidth: 'minmax(0, 1.4fr)',
+    minWidth: '14rem',
+    sortable: true,
+    sortAccessor: (row) => row.scope,
+    cell: (row) => (
+      <Text size="supporting" mono truncate title={row.scope}>
+        {row.scope}
+      </Text>
+    ),
+  },
+  {
+    id: 'from',
+    header: 'From',
+    gridWidth: 'minmax(0, 1fr)',
+    minWidth: '10rem',
+    cell: (row) => (
+      <Text size="supporting" color="muted" truncate title={row.from}>
+        {row.from}
+      </Text>
+    ),
+  },
+];
+
+const matches = (row: ScopeSource, q: string) =>
+  row.scope.toLowerCase().includes(q) || row.from.toLowerCase().includes(q);
+
+function ScopeRows({ rows }: { rows: ScopeSource[] }) {
+  const [search, setSearch] = useState('');
+  const [all, setAll] = useState(false);
+  const q = search.trim().toLowerCase();
+  const found = q ? rows.filter((row) => matches(row, q)) : rows;
+  const shown = all ? found : found.slice(0, SHOWN);
+  return (
+    <Stack gap="snug">
+      {rows.length > SHOWN && (
+        <Stack>
+          <Input
+            type="search"
+            aria-label="Search scopes"
+            placeholder="Search scopes…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            startAdornment={<Icon name="search" size="2xs" label="" />}
+          />
+        </Stack>
+      )}
+      {found.length === 0 ? (
+        <Text size="supporting" color="muted">
+          No scope matches your search.
+        </Text>
+      ) : (
+        <RecordCardList>
+          {shown.map((row) => (
+            <RecordCard
+              key={row.scope}
+              title={row.scope}
+              mono
+              subtitle={
+                <Text size="caption" color="muted">
+                  {row.from}
+                </Text>
+              }
+            />
+          ))}
+        </RecordCardList>
+      )}
+      {found.length > shown.length && (
+        <Stack align="start">
+          <Button variant="outline" size="sm" onClick={() => setAll(true)}>
+            Show all {found.length}
+          </Button>
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
+function Result({ explain }: { explain: ScopesExplainResponse }) {
+  const fits = useFitsTable();
+  const rows = scopeSources(explain.effective_scopes, explain.from_roles, explain.from_grants);
+  const type = explain.principal_type as PrincipalType;
+  // The lookup of anyone but yourself reads grants only.
+  const grantsOnly = type === 'HUMAN' && explain.from_roles.length === 0;
+  return (
+    <Stack gap="snug" minWidth="none">
+      <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
+        <PrincipalBadge type={type} />
+        <Text size="supporting" mono style={{ overflowWrap: 'anywhere' }}>
+          {explain.principal_id}
+        </Text>
+      </Stack>
+      <Text size="supporting" color="muted">
+        {rows.length === 1 ? '1 scope' : `${rows.length} scopes`}
+        {grantsOnly && ', from grants. Sign-in roles are known only for you.'}
+      </Text>
+      {rows.length === 0 ? (
+        <EmptyState
+          bare
+          icon="shield-off"
+          title="No scopes"
+          description="This principal may do nothing here."
+        />
+      ) : fits ? (
+        <DataTable
+          // A new principal starts on the first page, with no search.
+          key={`${type}:${explain.principal_id}`}
+          data={rows}
+          columns={COLUMNS}
+          getRowKey={(row) => row.scope}
+          noun="scopes"
+          columnToggle={false}
+          searchPlaceholder="Search scopes…"
+          searchFn={matches}
+          filteredEmptyMessage="No scope matches your search."
+          pagination={{ pageSizeOptions: [25, 100], defaultPageSize: 25 }}
+        />
+      ) : (
+        <ScopeRows key={`${type}:${explain.principal_id}`} rows={rows} />
+      )}
+    </Stack>
+  );
+}
+
+function Lookup({
+  initialExplain,
+  initialError,
+}: Pick<EvaluateTabProps, 'initialExplain' | 'initialError'>) {
+  const wide = useIsWide();
+  const [type, setType] = useState<PrincipalType>(
+    (initialExplain?.principal_type as PrincipalType) ?? 'HUMAN',
+  );
+  const [id, setId] = useState(initialExplain?.principal_id ?? '');
+  const [explain, setExplain] = useState(initialExplain);
+  const [error, setError] = useState(initialError);
+  const [loading, setLoading] = useState(false);
+
+  async function load(principalType?: PrincipalType, principalId?: string) {
+    setLoading(true);
+    setError(null);
+    const result = await fetchPolicyScopesExplain(principalType, principalId);
+    setLoading(false);
+    setExplain(result.data);
+    if (result.data) {
+      setType(result.data.principal_type as PrincipalType);
+      setId(result.data.principal_id);
+    } else {
+      setError(result.error);
+    }
+  }
+
+  const ready = id.trim() !== '' && !loading;
+  const lookUp = () => {
+    if (ready) void load(type, id.trim());
+  };
+
+  return (
+    <Card column>
+      <CardHeader compact divider title="What can someone do?" />
+      <CardContent padded>
+        <Stack gap="comfortable" minWidth="none">
+          <Stack
+            direction={{ base: 'vertical', md: 'horizontal' }}
+            {...(wide && { align: 'end' as const })}
+            gap="snug"
+            wrap
+          >
+            <TypeField id="lookup-type" value={type} onChange={setType} />
+            <Stack grow minWidth="none" style={{ flexBasis: wide ? '14rem' : 'auto' }}>
+              <FormField id="lookup-id" label="Principal ID">
+                <Input
+                  value={id}
+                  placeholder="As a grant shows it"
+                  onChange={(e) => setId(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') lookUp();
+                  }}
+                />
+              </FormField>
+            </Stack>
+            <Button variant="outline" disabled={!ready} onClick={lookUp}>
+              {loading ? 'Looking up…' : 'Look up'}
+            </Button>
+          </Stack>
+
+          {error && (
+            <Alert variant="error">
+              <Stack gap="snug" align="start">
+                <Text size="supporting">{error}</Text>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  // With nothing typed, this reads the reader's own scopes again.
+                  onClick={() => void (id.trim() ? load(type, id.trim()) : load())}
+                >
+                  Try again
+                </Button>
+              </Stack>
+            </Alert>
+          )}
+
+          {loading ? (
+            <Stack role="status" aria-label="Loading scopes">
+              <Skeleton shape="block" size="xl" />
+            </Stack>
+          ) : (
+            explain && <Result explain={explain} />
+          )}
+        </Stack>
+      </CardContent>
+    </Card>
+  );
+}
+
+// ── Page ─────────────────────────────────────────────────────────────────────
+
+export function EvaluateTab({
+  initialExplain,
+  availableScopes,
+  roles,
+  initialError,
+}: EvaluateTabProps) {
+  return (
+    <Stack gap="comfortable">
+      <PageHeader title="Evaluate" description={EVALUATE_DESCRIPTION} about={ABOUT} />
+      <Check scopes={availableScopes} roles={roles} />
+      <Lookup initialExplain={initialExplain} initialError={initialError} />
     </Stack>
   );
 }

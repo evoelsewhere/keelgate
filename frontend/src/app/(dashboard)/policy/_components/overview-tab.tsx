@@ -6,12 +6,10 @@
  */
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   Alert,
   Anchor,
   Button,
-  Card,
   DataTable,
   EmptyState,
   MetricStrip,
@@ -46,6 +44,7 @@ import type {
   TenantBundleStatus,
 } from '../_types';
 import { grantName, resolveGrantIdentity, type GrantSource } from '../_utils/grant-identity';
+import { DidNotLoad } from './did-not-load';
 
 // ── Is the policy live ───────────────────────────────────────────────────────
 
@@ -300,28 +299,6 @@ const COLUMNS: DataTableColumn<Row>[] = [
     ),
   },
 ];
-
-/** A card that says what did not load, and reads the page again. */
-function DidNotLoad({ title, description }: { title: string; description: string }) {
-  const router = useRouter();
-  return (
-    <Card>
-      <Stack role="alert">
-        <EmptyState
-          bare
-          icon="triangle-alert"
-          title={title}
-          description={description}
-          action={
-            <Button variant="outline" onClick={() => router.refresh()}>
-              Try again
-            </Button>
-          }
-        />
-      </Stack>
-    </Card>
-  );
-}
 
 function ViewGrants({ children }: { children: string }) {
   return (

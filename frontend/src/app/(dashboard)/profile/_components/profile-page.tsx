@@ -1,97 +1,23 @@
 'use client';
 
 /**
- * @tier 3 — profile-scoped. The signed-in person as the page header, then
- * linked accounts, permissions and API keys as three tables.
+ * @tier 3 — profile-scoped. The signed-in person, the accounts linked to them, what they may do,
+ * their API keys and this session.
  */
 
 import { useEffect, useState } from 'react';
-import {
-  Alert,
-  Avatar,
-  Button,
-  Callout,
-  ConfirmDialog,
-  CopyButton,
-  DataTable,
-  Heading,
-  Icon,
-  Skeleton,
-  Stack,
-  Text,
-} from '@keelgate/hades';
-import type { DataTableColumn } from '@keelgate/hades';
-import {
-  ACCOUNT_KIND,
-  LocalTime,
-  PROVIDER_LABEL,
-  ProviderLogo,
-  ScopeChipList,
-  scopeColumnFilter,
-} from '@keelgate/components';
-import { loadErrorMessage } from '@keelgate/lib/load-error';
+import { Alert, Avatar, Button, Callout, ConfirmDialog, Stack, Text } from '@keelgate/hades';
+import { PageHeader, PROVIDER_LABEL } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import { useLogout } from '@keelgate/lib/use-logout';
 import type { ListPATsResult } from '@keelgate/server/services/identity-server';
 import type { IntegrationLink } from '@keelgate/shared/api';
-import { fmtExpiry, isExpired } from '@keelgate/utils';
-import { usePermissions } from '../../_components/permissions-provider';
 import { useLinkedAccounts } from '../_hooks/use-linked-accounts';
-import type { LinkedAccountsState } from '../_hooks/use-linked-accounts';
-import type { LinkNotice, PAT, ScopesExplainResponse } from '../_types';
-
-/** Who is signed in: the name as the page title, then the email, the id to copy, and the tenant. */
-function ProfileHeader({
-  name,
-  email,
-  principalId,
-  tenantId,
-}: {
-  name: string;
-  email: string;
-  principalId: string;
-  tenantId: string;
-}) {
-  return (
-    <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
-      <Avatar name={name} size="md" />
-      <Stack gap="tight" minWidth="none">
-        <Heading variant="title">{name}</Heading>
-        {/* Each fact has its own mark and the gap between them does the separating. */}
-        <Stack direction="horizontal" align="center" gap="comfortable" wrap>
-          <Text as="span" size="supporting" color="subtle">
-            {email}
-          </Text>
-          <Stack direction="horizontal" align="center" gap="tight">
-            <Icon name="user" size="xs" color="subtle" label="User ID" />
-            <Text as="span" mono size="supporting" color="subtle">
-              {principalId}
-            </Text>
-            <CopyButton value={principalId} label="Copy user ID" />
-          </Stack>
-          <Stack direction="horizontal" align="center" gap="tight">
-            <Icon name="building" size="xs" color="subtle" label="Tenant" />
-            <Text as="span" mono size="supporting" color="subtle">
-              {tenantId}
-            </Text>
-          </Stack>
-        </Stack>
-      </Stack>
-    </Stack>
-  );
-}
-
-const Title = ({ children }: { children: React.ReactNode }) => (
-  <Text size="supporting" weight="emphasis">
-    {children}
-  </Text>
-);
-
-/** A table's body when its data could not be loaded. */
-const TableError = ({ children }: { children: React.ReactNode }) => (
-  <Text size="supporting" color="status-error" align="center">
-    {children}
-  </Text>
-);
+import type { LinkNotice } from '../_types';
+import { KeysSection } from './keys-section';
+import { LinkedAccounts } from './linked-accounts';
+import { PermissionsSection, type Explain } from './permissions-section';
+import { Section } from './section';
 
 /** One line for each reason a link did not happen, by the code the backend or the callback gives. */
 const LINK_ERRORS: Record<string, string> = {
@@ -110,7 +36,7 @@ const LINK_ERRORS: Record<string, string> = {
 
 /** What an unlink changes. A Slack integration can also match a sender by the email Slack confirmed. */
 function unlinkDescription(link: IntegrationLink): string {
-  const unlinked = `Later events from ${link.external_display_name} in ${link.display_name} are no longer matched to you through this link.`;
+  const unlinked = `At once, events from ${link.external_display_name} in ${link.display_name} are no longer matched to you through this link.`;
   return link.provider === 'slack'
     ? `${unlinked} If the integration matches by email, they can still be matched to you by email.`
     : unlinked;
@@ -158,262 +84,20 @@ function LinkNoticeBanner({
   );
 }
 
-function LinkedAccounts({
-  accounts,
-  onUnlink,
-}: {
-  accounts: LinkedAccountsState;
-  onUnlink: (link: IntegrationLink) => void;
-}) {
-  const columns: DataTableColumn<IntegrationLink>[] = [
-    {
-      id: 'account',
-      header: 'Account',
-      locked: true,
-      gridWidth: 'minmax(0, 1fr)',
-      minWidth: '14rem',
-      cell: (row) => (
-        <Stack direction="horizontal" align="center" gap="cozy" grow minWidth="none">
-          <ProviderLogo provider={row.provider} />
-          <Stack gap="tight" grow minWidth="none">
-            <Text size="body" weight="emphasis" truncate title={row.display_name}>
-              {row.display_name}
-            </Text>
-            <Text size="caption" color="muted" truncate>
-              {ACCOUNT_KIND[row.provider]}
-            </Text>
-          </Stack>
-        </Stack>
-      ),
-    },
-    {
-      id: 'link',
-      header: 'Link',
-      locked: true,
-      align: 'right',
-      // Twice the account's share: "Linked by email as" and the button sit on one line.
-      gridWidth: 'minmax(0, 2fr)',
-      minWidth: '14rem',
-      cell: (row) => {
-        const waiting = accounts.starting === row.integration;
-        return (
-          <Stack direction="horizontal" align="center" justify="end" gap="cozy" grow>
-            {row.state !== 'none' && (
-              <Text size="supporting" color="muted">
-                {row.state === 'linked' ? 'Linked as ' : 'Linked by email as '}
-                <Text as="span" size="supporting" color="foreground">
-                  {row.external_display_name}
-                </Text>
-              </Text>
-            )}
-            {row.state === 'linked' ? (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={accounts.starting !== null}
-                onClick={() => onUnlink(row)}
-              >
-                Unlink
-              </Button>
-            ) : (
-              <Button
-                variant={row.state === 'none' ? 'default' : 'outline'}
-                size="sm"
-                disabled={accounts.starting !== null}
-                onClick={() => void accounts.link(row.integration)}
-              >
-                {!waiting && <Icon name="external-link" size="xs" />}
-                {waiting
-                  ? `Waiting for ${PROVIDER_LABEL[row.provider]}…`
-                  : `Link ${PROVIDER_LABEL[row.provider]} account`}
-              </Button>
-            )}
-          </Stack>
-        );
-      },
-    },
-  ];
-  // The section shows only when some integration offers linking.
-  if (accounts.links?.length === 0 && !accounts.loadError) return null;
+/** The session the page is read in. Other sessions cannot be listed: the platform keeps no list. */
+function ThisSession() {
+  const { logout, isLoggingOut } = useLogout();
   return (
-    <DataTable
-      data={accounts.links ?? []}
-      columns={columns}
-      getRowKey={(row) => row.integration}
-      noun="accounts"
-      hideHeader
-      columnToggle={false}
-      toolbarTitle={<Title>Linked accounts</Title>}
-      error={
-        accounts.loadError && (
-          <TableError>{loadErrorMessage(accounts.loadError.status, 'linked accounts')}</TableError>
-        )
-      }
-      bodyState={
-        accounts.links === null && !accounts.loadError ? (
-          <Skeleton shape="line" width="full" size="lg" />
-        ) : undefined
-      }
-    />
-  );
-}
-
-/** One source of permissions: a role the person holds, or a grant made to them. */
-interface PermissionSource {
-  key: string;
-  kind: 'Role' | 'Grant';
-  name: string;
-  scopes: string[];
-}
-
-function permissionColumns(sources: PermissionSource[]): DataTableColumn<PermissionSource>[] {
-  return [
-    {
-      id: 'source',
-      header: 'Granted by',
-      locked: true,
-      gridWidth: '16rem',
-      minWidth: '10rem',
-      cell: (row) => (
-        <Stack gap="tight" minWidth="none">
-          <Text size="supporting" mono weight="emphasis" truncate title={row.name}>
-            {row.name}
-          </Text>
-          <Text size="caption" color="muted">
-            {row.kind}
-          </Text>
-        </Stack>
-      ),
-    },
-    {
-      id: 'scopes',
-      header: 'Scopes',
-      locked: true,
-      wrap: true,
-      gridWidth: 'minmax(0, 1fr)',
-      minWidth: '16rem',
-      filter: scopeColumnFilter(sources, (row) => row.scopes),
-      cell: (row) => <ScopeChipList scopes={row.scopes} maxRows={2} />,
-    },
-  ];
-}
-
-function Permissions({ explain }: { explain: ProfilePageProps['explain'] }) {
-  // The session's own scopes stand in when the breakdown by role and grant cannot be read.
-  const { scopes: cachedScopes } = usePermissions();
-  const sources: PermissionSource[] = explain.ok
-    ? [
-        ...explain.data.from_roles.map((r) => ({
-          key: `role:${r.role}`,
-          kind: 'Role' as const,
-          name: r.role,
-          scopes: r.scopes,
-        })),
-        ...explain.data.from_grants.map((g) => ({
-          key: `grant:${g.grant_id}`,
-          kind: 'Grant' as const,
-          name: g.grant_id,
-          scopes: g.scopes,
-        })),
-      ]
-    : [];
-  const count = explain.ok ? explain.data.effective_scopes.length : cachedScopes.length;
-  return (
-    <DataTable
-      data={sources}
-      columns={permissionColumns(sources)}
-      getRowKey={(row) => row.key}
-      noun="permission sources"
-      columnToggle={false}
-      hideHeader={sources.length === 0}
-      toolbarTitle={
-        <Stack direction="horizontal" align="baseline" gap="snug">
-          <Title>Permissions</Title>
-          <Text as="span" size="caption" color="subtle" tabular>
-            {count} {count === 1 ? 'scope' : 'scopes'}
-          </Text>
-        </Stack>
-      }
-      emptyMessage="No permissions."
-      error={
-        !explain.ok && (
-          <Stack gap="comfortable">
-            <TableError>{loadErrorMessage(explain.status, 'roles and grants')}</TableError>
-            {cachedScopes.length > 0 && <ScopeChipList scopes={cachedScopes} maxRows={2} />}
-          </Stack>
-        )
-      }
-    />
-  );
-}
-
-const KEY_COLUMNS: DataTableColumn<PAT>[] = [
-  {
-    id: 'name',
-    header: 'Name',
-    locked: true,
-    gridWidth: '16rem',
-    minWidth: '10rem',
-    sortable: true,
-    sortAccessor: (pat) => pat.name,
-    cell: (pat) => (
-      <Text size="supporting" mono weight="emphasis" truncate title={pat.name}>
-        {pat.name}
-      </Text>
-    ),
-  },
-  {
-    id: 'scopes',
-    header: 'Scopes',
-    locked: true,
-    wrap: true,
-    gridWidth: 'minmax(0, 1fr)',
-    minWidth: '14rem',
-    cell: (pat) =>
-      pat.scopes.length === 0 ? (
-        <Text size="supporting" color="subtle">
-          No scopes
-        </Text>
-      ) : (
-        <ScopeChipList scopes={pat.scopes} maxRows={2} />
-      ),
-  },
-  {
-    id: 'expires',
-    header: 'Expires',
-    locked: true,
-    align: 'right',
-    gridWidth: '10rem',
-    minWidth: '8rem',
-    sortable: true,
-    sortAccessor: (pat) => pat.expires_at ?? '',
-    cell: (pat) =>
-      isExpired(pat.expires_at) ? (
-        <Text size="supporting" color="status-error">
-          Expired <LocalTime at={pat.expires_at} format={fmtExpiry} />
-        </Text>
-      ) : (
-        <Text size="supporting" color="muted">
-          <LocalTime at={pat.expires_at} format={fmtExpiry} />
-        </Text>
-      ),
-  },
-];
-
-function ApiKeys({ tokens }: { tokens: ListPATsResult }) {
-  const keys = tokens.ok ? tokens.tokens : [];
-  return (
-    <DataTable
-      data={keys}
-      columns={KEY_COLUMNS}
-      getRowKey={(pat) => pat.id}
-      noun="API keys"
-      columnToggle={false}
-      hideHeader={keys.length === 0}
-      toolbarTitle={<Title>API keys</Title>}
-      emptyMessage="No API keys."
-      error={!tokens.ok && <TableError>{loadErrorMessage(tokens.status, 'API keys')}</TableError>}
-    />
+    <Section
+      title="This session"
+      description="Signing out ends this session on this browser at once. Your other browsers, your API keys and your linked accounts keep working."
+    >
+      <Stack direction="horizontal">
+        <Button variant="outline" responsiveSize="lg" disabled={isLoggingOut} onClick={logout}>
+          {isLoggingOut ? 'Signing out…' : 'Sign out of this browser'}
+        </Button>
+      </Stack>
+    </Section>
   );
 }
 
@@ -423,8 +107,7 @@ export interface ProfilePageProps {
   email: string;
   principalId: string;
   tenantId: string;
-  explain:
-    { ok: true; data: ScopesExplainResponse } | { ok: false; status: number; message: string };
+  explain: Explain;
   tokens: ListPATsResult;
   /** The result of a link sign-in that just returned to this page. */
   notice?: LinkNotice | null;
@@ -465,17 +148,30 @@ export function ProfilePage({
   };
 
   return (
-    <Stack gap="comfortable">
-      <ProfileHeader name={name} email={email} principalId={principalId} tenantId={tenantId} />
+    <Stack gap="comfortable" style={{ maxWidth: '60rem' }}>
+      <PageHeader
+        title={name}
+        leading={<Avatar name={name} size="md" />}
+        facts={[
+          { label: 'Email', value: email },
+          { label: 'User ID', value: principalId, icon: 'user', mono: true, copy: principalId },
+          { label: 'Tenant', value: tenantId, icon: 'building', mono: true },
+        ]}
+      />
       <LinkNoticeBanner notice={notice} links={accounts.links} startError={accounts.startError} />
       <LinkedAccounts accounts={accounts} onUnlink={openUnlink} />
-      <Permissions explain={explain} />
-      <ApiKeys tokens={tokens} />
+      <PermissionsSection explain={explain} />
+      <KeysSection tokens={tokens} />
+      <ThisSession />
 
       <ConfirmDialog
         open={unlinking !== null}
         onClose={closeUnlink}
-        title={unlinking ? `Unlink ${PROVIDER_LABEL[unlinking.provider]} account` : ''}
+        title={
+          unlinking
+            ? `Unlink ${unlinking.external_display_name} on ${PROVIDER_LABEL[unlinking.provider]}?`
+            : ''
+        }
         description={unlinking ? unlinkDescription(unlinking) : ''}
         confirmLabel="Unlink"
         onConfirm={() => void confirmUnlink()}

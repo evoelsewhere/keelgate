@@ -1,148 +1,141 @@
 /**
- * @tier 3 — policy-scoped. Everything about one grant, reached by clicking its
- * row. The table clamps scopes to two rows and truncates the principal ID, so
- * this is where the whole grant is readable and the ID can be copied.
+ * @tier 3 — policy-scoped. One grant in full: who it is for, its budget and every scope, with where
+ * it is changed when it is not changed here.
  * @promote-to-tier-2 if: another feature needs to show a grant.
  */
 'use client';
 
 import {
-  CopyButton,
+  Alert,
+  Button,
+  FactList,
   Modal,
   ModalBody,
+  ModalFooter,
   ModalHeader,
-  SectionLabel,
-  Separator,
   Stack,
   Text,
 } from '@keelgate/hades';
-import { LocalTime, ScopeChip } from '@keelgate/components';
-import { fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
-import type { BudgetAssignment, Grant } from '../_types';
+import { LocalTime, principalLabel, useIsWide } from '@keelgate/components';
+import type { Grant } from '../_types';
 import type { GrantIdentity, GrantSource } from '../_utils/grant-identity';
+import { grantName } from '../_utils/grant-identity';
 import { isGrantEditable } from '../_utils/grant-owner';
+import { CHANGED_AT, grantBudgetLines } from '../_utils/grant-words';
 import { GrantOwnerLink } from './grant-owner-link';
-import { PrincipalBadge } from '@keelgate/components';
+import { ScopeGroups } from './scope-groups';
 
-const OWNER_NOUN: Record<Grant['principal_type'], string> = {
-  AGENT: 'an agent',
-  SERVICE: 'a trigger',
-  PAT: 'a token',
-  HUMAN: 'a person',
-};
-
-function budgetLines(budget: BudgetAssignment | null | undefined): string[] {
-  if (!budget) return [];
-  const lines: string[] = [];
-  if (budget.limit_usd) {
-    lines.push(`${fmtUsd(budget.limit_usd)}${fmtWindowSuffix(budget.reset_cadence)}`);
-  }
-  if (budget.per_run_limit_usd) lines.push(`${fmtUsd(budget.per_run_limit_usd)} per run`);
-  return lines;
-}
-
-function Section({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <Stack padding="snug" gap="snug" minWidth="none">
-      <Stack paddingInline="snug">
-        <SectionLabel>{label}</SectionLabel>
-      </Stack>
-      <Stack paddingInline="snug" gap="tight" minWidth="none">
-        {children}
-      </Stack>
-    </Stack>
-  );
-}
-
-interface GrantDetailModalProps {
-  grant: Grant | null;
-  identity: GrantIdentity | null;
+export function GrantDetailModal({
+  grant,
+  identity,
+  source,
+  canRevoke = false,
+  canBudget = false,
+  onEditBudget,
+  onRevoke,
+  onClose,
+}: {
+  grant: Grant;
+  identity: GrantIdentity;
   /** The trigger source behind the grant's principal, when it is one. */
   source?: GrantSource;
+  canRevoke?: boolean;
+  canBudget?: boolean;
+  onEditBudget?: () => void;
+  onRevoke?: () => void;
   onClose: () => void;
-}
+}) {
+  const wide = useIsWide();
+  const person = isGrantEditable(grant);
+  const budget = grantBudgetLines(grant.budget);
+  const missing = [
+    ...(canRevoke ? [] : ['Revoking needs platform:grants:write.']),
+    ...(canBudget ? [] : ['Changing the budget needs platform:budgets:write.']),
+  ];
 
-export function GrantDetailModal({ grant, identity, source, onClose }: GrantDetailModalProps) {
-  const budget = grant ? budgetLines(grant.budget) : [];
   return (
-    <Modal open={!!grant} onClose={onClose} size="lg">
-      {grant && identity && (
-        <>
-          <ModalHeader
-            title={identity.primary}
-            titleAccessory={<PrincipalBadge type={grant.principal_type} />}
-            description={
-              identity.email ?? (identity.ownerName ? `Owned by ${identity.ownerName}` : undefined)
-            }
-          />
-          <Separator />
-
-          <ModalBody flush gapless constrained>
-            <Section label="Principal ID">
-              <Stack direction="horizontal" align="start" gap="snug" minWidth="none">
-                <Stack grow minWidth="none">
-                  <Text size="caption" color="subtle" mono style={{ overflowWrap: 'anywhere' }}>
-                    {grant.principal_id}
-                  </Text>
-                </Stack>
-                <CopyButton value={grant.principal_id} label="Copy principal ID" />
+    <Modal open onClose={onClose} size="lg">
+      <ModalHeader
+        title={grantName(grant, identity).name}
+        description={principalLabel(grant.principal_type)}
+      />
+      <ModalBody constrained>
+        <Stack gap="comfortable" minWidth="none">
+          {grant.principal_type !== 'HUMAN' && (
+            <Alert variant="info" role="note">
+              <Stack gap="tight" align="start">
+                <Text size="supporting">{CHANGED_AT[grant.principal_type]}</Text>
+                <GrantOwnerLink grant={grant} source={source} />
               </Stack>
-            </Section>
-
-            {!isGrantEditable(grant) && (
-              <>
-                <Separator />
-                <Section label="Managed by">
-                  <Text size="supporting" color="muted">
-                    This grant belongs to {OWNER_NOUN[grant.principal_type]} and is read-only here.
-                  </Text>
-                  <GrantOwnerLink grant={grant} source={source} />
-                </Section>
-              </>
-            )}
-
-            <Separator />
-
-            <Section label="Budget">
-              {budget.length > 0 ? (
-                budget.map((line) => (
-                  <Text key={line} size="supporting">
-                    {line}
-                  </Text>
-                ))
-              ) : (
-                <Text size="supporting" color="subtle">
-                  No budget.
-                </Text>
-              )}
-            </Section>
-
-            <Separator />
-
-            <Section label="Created">
-              <Text size="supporting">
-                <LocalTime at={grant.created_at} />
-              </Text>
-            </Section>
-
-            <Separator />
-
-            <Section label={`Scopes (${grant.scopes.length})`}>
-              {grant.scopes.length > 0 ? (
-                <Stack direction="horizontal" gap="tight" wrap>
-                  {grant.scopes.map((scope) => (
-                    <ScopeChip key={scope} scope={scope} />
-                  ))}
-                </Stack>
-              ) : (
-                <Text size="supporting" color="subtle">
-                  No scopes.
-                </Text>
-              )}
-            </Section>
-          </ModalBody>
-        </>
-      )}
+            </Alert>
+          )}
+          {person && missing.length > 0 && (
+            <Alert variant="info" role="note">
+              <Text size="supporting">{missing.join(' ')}</Text>
+            </Alert>
+          )}
+          <FactList
+            stacked={!wide}
+            facts={[
+              ...(identity.email ? [{ label: 'Email', value: identity.email }] : []),
+              ...(identity.ownerName
+                ? [
+                    {
+                      label: 'Owner',
+                      value: identity.ownerEmail
+                        ? `${identity.ownerName}, ${identity.ownerEmail}`
+                        : identity.ownerName,
+                    },
+                  ]
+                : []),
+              {
+                label: 'Principal ID',
+                value: grant.principal_id,
+                mono: true,
+                copy: grant.principal_id,
+              },
+              {
+                label: 'Budget',
+                value:
+                  budget.length === 0 ? (
+                    'None'
+                  ) : (
+                    <Stack gap="none">
+                      {budget.map((line) => (
+                        <Text key={line} size="supporting">
+                          {line}
+                        </Text>
+                      ))}
+                    </Stack>
+                  ),
+              },
+              { label: 'Created', value: <LocalTime at={grant.created_at} /> },
+            ]}
+          />
+          <ScopeGroups scopes={grant.scopes} />
+        </Stack>
+      </ModalBody>
+      <ModalFooter>
+        <Button variant="outline" size="sm" responsiveSize="lg" onClick={onClose}>
+          Close
+        </Button>
+        {person && (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              responsiveSize="lg"
+              disabled={!canRevoke}
+              onClick={onRevoke}
+            >
+              Revoke
+            </Button>
+            <Button size="sm" responsiveSize="lg" disabled={!canBudget} onClick={onEditBudget}>
+              Edit budget
+            </Button>
+          </>
+        )}
+      </ModalFooter>
     </Modal>
   );
 }

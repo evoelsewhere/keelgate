@@ -29,8 +29,7 @@ import {
 import { updateRoleBudgetAction, upsertRoleAction } from '../_actions/roles';
 import { useHasScope } from '../../_components/permissions-provider';
 import type { BudgetAssignment, RoleEntry } from '../_types';
-
-export const BUDGET_NEEDS = 'Changing a budget needs platform:budgets:write.';
+import { BUDGET_NEEDS } from '../_utils/grant-words';
 
 /** Whether two budgets would be stored the same. */
 const sameBudget = (a: BudgetAssignment, b: BudgetAssignment | null | undefined) =>

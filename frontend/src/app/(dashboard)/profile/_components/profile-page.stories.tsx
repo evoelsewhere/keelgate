@@ -3,6 +3,7 @@ import { userEvent, within } from 'storybook/test';
 import { MOCK_USER, dashboardPage } from '@keelgate/storybook/dashboard-frame';
 import type { MockRoutes } from '@keelgate/storybook/mock-api';
 import type { IntegrationLink } from '@keelgate/shared/api';
+import ProfileLoading from '../loading';
 import { ProfilePage } from './profile-page';
 import {
   EXPLAIN,
@@ -57,7 +58,9 @@ export const Linking: Story = {
   ...withLinks(LINKS, { 'POST /api/integrations/:name/link/start': () => new Promise(() => {}) }),
   play: async ({ canvasElement }) => {
     await userEvent.click(
-      await within(canvasElement).findByRole('button', { name: 'Link Slack account' }),
+      await within(canvasElement).findByRole('button', {
+        name: 'Link Slack account in Engineering',
+      }),
     );
   },
 };
@@ -90,7 +93,9 @@ export const LinkFailed: Story = {
 export const UnlinkConfirm: Story = {
   ...withLinks(LINKS),
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Unlink' }));
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: /^Unlink GitHub/ }),
+    );
   },
 };
 
@@ -107,14 +112,44 @@ export const IdentityUnavailable: Story = {
   args: { name: MOCK_USER.name, email: MOCK_USER.email },
 };
 
-/** The roles and grants could not be read: the session's own scopes are listed. */
+/** The roles and grants could not be read: the session's own permissions are listed. */
 export const PermissionsUnavailable: Story = {
   ...withLinks(LINKS),
   args: { explain: EXPLAIN_FAILED },
 };
 
-/** The API keys could not be read: the table shows the failure. */
+/** The API keys could not be read: only their section says so. */
 export const ApiKeysUnavailable: Story = {
   ...withLinks(LINKS),
   args: { tokens: TOKENS_FAILED },
 };
+
+/** A name, an e-mail address, a workspace, keys and resources longer than a phone is wide. */
+export const LongNames: Story = {
+  ...withLinks(
+    LINKS_MATCHED_BY_EMAIL.map((link) => ({
+      ...link,
+      display_name: 'example-organisation-open-source-and-community-repositories',
+      ...(link.external_display_name && {
+        external_display_name: 'bartholomew-maximilian-van-der-westhuizen-oyelaran',
+      }),
+    })),
+  ),
+  args: {
+    name: 'Bartholomew Maximilian van der Westhuizen-Oyelaran',
+    email: 'bartholomew.maximilian.van.der.westhuizen@engineering-platform.example.com',
+    principalId: 'usr_42b7e9c1d8a34f0fbc1a2e9d7c5b6a41',
+    tokens: {
+      ok: true,
+      tokens: TOKENS_OK.ok
+        ? TOKENS_OK.tokens.map((key, i) =>
+            i === 0
+              ? { ...key, name: 'platform-engineering-code-review-bot-production-eu-west-1' }
+              : key,
+          )
+        : [],
+    },
+  },
+};
+
+export const Loading: Story = { ...withLinks([]), render: () => <ProfileLoading /> };

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 
 	platformapi "github.com/evoelsewhere/keelgate/backend/internal/platform/api"
@@ -54,9 +55,8 @@ func (c *Controller) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	budget, apiErr := grantBudgetFromRequest(req.Budget)
-	if apiErr != nil {
-		platformapi.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+	budget, ok := c.newGrantBudget(ctx, w, claims, req.Budget)
+	if !ok {
 		return
 	}
 
@@ -73,6 +73,21 @@ func (c *Controller) handleCreateGrant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	platformapi.JSON(ctx, w, c.logger, http.StatusCreated, grantWriteResponse{Grant: g, Warnings: c.svc.LintScopes(ctx, req.Scopes)})
+}
+
+// newGrantBudget returns the budget a new grant carries, nil for none. It writes
+// the error response when the budget is invalid or the caller may not set one:
+// the route itself asks for platform:grants:write only.
+func (c *Controller) newGrantBudget(ctx context.Context, w http.ResponseWriter, claims *token.PlatformClaims, req *budgetAssignmentRequest) (*grants.BudgetAssignment, bool) {
+	budget, apiErr := grantBudgetFromRequest(req)
+	if apiErr != nil {
+		platformapi.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		return nil, false
+	}
+	if budget == nil {
+		return nil, true
+	}
+	return budget, c.requireBudgetsWrite(ctx, w, claims, "a grant with a budget requires platform:budgets:write")
 }
 
 // grantBudgetFromRequest validates and maps a budget request body onto a grant

@@ -1,5 +1,6 @@
 import { getSession, isSessionValid } from '@keelgate/server/session';
-import { fetchScopesExplain, fetchVocabulary, fetchRoles } from '../_services/policy-server';
+import { loadErrorMessage } from '@keelgate/lib/load-error';
+import { fetchRoles, fetchScopesExplain, fetchVocabulary } from '../_services/policy-server';
 import { EvaluateTab } from '../_components/evaluate-tab';
 
 export default async function EvaluatePage() {
@@ -9,7 +10,7 @@ export default async function EvaluatePage() {
       <EvaluateTab
         initialExplain={null}
         availableScopes={[]}
-        availableRoles={[]}
+        roles={[]}
         initialError="Not authenticated"
       />
     );
@@ -21,17 +22,15 @@ export default async function EvaluatePage() {
     fetchRoles(session.accessToken, session.tenantId),
   ]);
 
-  const explain = explainResult.ok ? explainResult.data : null;
   const scopes = vocabResult.ok ? (vocabResult.data.scopes ?? []).map((s) => s.scope) : [];
-  const roles = rolesResult.ok ? (rolesResult.data.roles ?? []).map((r) => r.role) : [];
-  const error = !explainResult.ok ? explainResult.message : null;
+  const roles = rolesResult.ok ? (rolesResult.data.roles ?? []) : [];
 
   return (
     <EvaluateTab
-      initialExplain={explain}
+      initialExplain={explainResult.ok ? explainResult.data : null}
       availableScopes={scopes}
-      availableRoles={roles}
-      initialError={error}
+      roles={roles.map(({ role, scopes: held }) => ({ role, scopes: held ?? [] }))}
+      initialError={explainResult.ok ? null : loadErrorMessage(explainResult.status, 'your scopes')}
     />
   );
 }

@@ -1,62 +1,16 @@
-import {
-  Card,
-  CardContent,
-  Skeleton,
-  Stack,
-  TableRoot,
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from '@keelgate/hades';
+import { Card, Skeleton, Stack } from '@keelgate/hades';
+import { PageHeader } from '@keelgate/components';
 
 export default function RoutesLoading() {
   return (
-    <Stack gap="comfortable">
-      <Skeleton shape="line" width="quarter" size="lg" />
-      <Card column>
-        <CardContent flush>
-          <TableRoot>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>
-                    <Skeleton shape="line" width="half" size="xs" />
-                  </TableHead>
-                  <TableHead>
-                    <Skeleton shape="line" width="half" size="xs" />
-                  </TableHead>
-                  <TableHead>
-                    <Skeleton shape="line" width="half" size="xs" />
-                  </TableHead>
-                  <TableHead>
-                    <Skeleton shape="line" width="half" size="xs" />
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell>
-                      <Skeleton shape="line" width="half" size="sm" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton shape="line" width="three-quarters" size="sm" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton shape="line" width="quarter" size="sm" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton shape="line" width="three-quarters" size="sm" />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableRoot>
-        </CardContent>
+    <Stack gap="comfortable" role="status" aria-label="Loading routes" aria-busy="true">
+      <PageHeader title="Routes" description="The scope each call to the platform needs." />
+      <Card>
+        <Stack gap="cozy" padding="comfortable">
+          {Array.from({ length: 6 }, (_, i) => (
+            <Skeleton key={i} shape="block" width="full" size="md" />
+          ))}
+        </Stack>
       </Card>
     </Stack>
   );
