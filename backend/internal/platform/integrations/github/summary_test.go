@@ -141,7 +141,7 @@ func TestGitHubEventSummary(t *testing.T) {
 			doc: ghDoc(t, `"action":"completed"`, `"workflow_run":{"name":"test","run_number":42,"conclusion":"failure","head_branch":"fix/mean-empty","pull_requests":[{"number":6}]}`, ghRepo, ghSender),
 			want: &agentsclient.RunEventSummary{
 				Actor: agentsclient.RunEventActor{Name: "GitHub Actions", Kind: "bot"}, Verb: "failed test on", Object: pr6,
-				Preview: &agentsclient.RunEventPreview{Title: "test · run 42", Facts: []string{"example-org/stats-lib", "fix/mean-empty"},
+				Preview: &agentsclient.RunEventPreview{Title: "test, run 42", Facts: []string{"example-org/stats-lib", "fix/mean-empty"},
 					Status: &agentsclient.RunEventStatus{Label: "Failed", Tone: "bad"}},
 			},
 		},
@@ -151,7 +151,7 @@ func TestGitHubEventSummary(t *testing.T) {
 			want: &agentsclient.RunEventSummary{
 				Actor: agentsclient.RunEventActor{Name: "GitHub Actions", Kind: "bot"}, Verb: "passed build on",
 				Object: agentsclient.RunEventObject{Label: "main", URL: "https://github.com/example-org/stats-lib/tree/main"},
-				Preview: &agentsclient.RunEventPreview{Title: "build · run 7", Facts: []string{"example-org/stats-lib", "main"},
+				Preview: &agentsclient.RunEventPreview{Title: "build, run 7", Facts: []string{"example-org/stats-lib", "main"},
 					Status: &agentsclient.RunEventStatus{Label: "Passed", Tone: "ok"}},
 			},
 		},

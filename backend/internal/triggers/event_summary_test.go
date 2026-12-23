@@ -117,7 +117,7 @@ func TestPlatformEventSummary(t *testing.T) {
 	got := platformEventSummary(head, decodeBody([]byte(envelope)))
 	want := &agentsclient.RunEventSummary{
 		Actor: agentsclient.RunEventActor{Name: "verify-agent", Kind: "bot"}, Verb: "failed run", Object: agentsclient.RunEventObject{Label: "9a8b7c6d"},
-		Preview: &agentsclient.RunEventPreview{Title: "verify-agent · run 9a8b7c6d", Status: &agentsclient.RunEventStatus{Label: "Failed", Tone: "bad"}},
+		Preview: &agentsclient.RunEventPreview{Title: "verify-agent, run 9a8b7c6d", Status: &agentsclient.RunEventStatus{Label: "Failed", Tone: "bad"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("summary = %+v, want %+v", got, want)
