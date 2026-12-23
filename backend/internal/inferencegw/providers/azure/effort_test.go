@@ -9,17 +9,20 @@ import (
 	"testing"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
-	anthropicopt "github.com/anthropics/anthropic-sdk-go/option"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// A native messages request keeps its effort and thinking on the way to Azure.
-func TestAnthropicMessages_KeepsEffort(t *testing.T) {
-	t.Parallel()
+// A native messages request reaches Azure with the key of the provider, and keeps its effort and
+// thinking. A key in the environment of the gateway is not used.
+func TestAnthropicMessages_SendsKeyAndEffort(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "from-the-environment")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "from-the-environment")
 	var body []byte
+	var header http.Header
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ = io.ReadAll(r.Body)
+		header = r.Header.Clone()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"id":"m","type":"message","role":"assistant","model":"c","content":[],"usage":{}}`))
 	}))
@@ -29,11 +32,6 @@ func TestAnthropicMessages_KeepsEffort(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	// The SDK refuses a client that carries only the api-key header.
-	client := *c.anthropicClient
-	client.Messages = anthropic.NewMessageService(append(client.Options, anthropicopt.WithAPIKey("k"))...)
-	c.anthropicClient = &client
-
 	var params anthropic.MessageNewParams
 	if err := params.UnmarshalJSON([]byte(`{"model":"claude-opus-4-7","max_tokens":100,
 		"output_config":{"effort":"max"},"thinking":{"type":"adaptive","display":"summarized"},
@@ -42,6 +40,11 @@ func TestAnthropicMessages_KeepsEffort(t *testing.T) {
 	}
 	if _, err := c.AnthropicMessages(context.Background(), params); err != nil {
 		t.Fatalf("AnthropicMessages: %v", err)
+	}
+	for name, want := range map[string]string{"X-Api-Key": "k", "Api-Key": "k", "Authorization": ""} {
+		if got := header.Get(name); got != want {
+			t.Errorf("header %s = %q, want %q", name, got, want)
+		}
 	}
 	for _, want := range []string{`"effort":"max"`, `"type":"adaptive"`, `"display":"summarized"`} {
 		if !strings.Contains(string(body), want) {
