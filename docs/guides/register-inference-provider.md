@@ -337,6 +337,10 @@ To keep virtual models in files, declare a `VirtualModel` as described in [Decla
 curl -H "Authorization: Bearer $TOKEN" "$API/v1/models?capability=embedding"
 ```
 
+## Reasoning effort
+
+`GET /v1/models` lists in `reasoning_efforts` the levels of `low`, `medium`, `high`, `xhigh` and `max` that a model takes, lowest first. A model without the field takes none. A virtual model takes the levels that every enabled route takes. Claude models are decided by their family and version. Other models are decided by the catalog that prices are read from, and a gpt-5 or o-series model it does not list takes `low`, `medium` and `high`. A provider model whose ID names no model, such as a Bedrock application inference profile or an Azure deployment with a name of its own, is read as a model the catalog does not know.
+
 ## Connect a coding tool
 
 People connect their own Claude Code, Codex or OpenCode under **Model Gateway**, **Setup**. They choose the tool, the system (macOS or Linux, Windows) and a model. keelgate creates an API key and shows one command that holds it. The command is shown once, and the page then shows when the first request with the key has arrived.
