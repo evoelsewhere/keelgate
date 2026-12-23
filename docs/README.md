@@ -22,6 +22,7 @@ Tasks for platform teams running keelgate.
 - [Register an inference provider](guides/register-inference-provider.md): connect the platform to upstream inference providers and offer models to agents.
 - [Register an MCP server](guides/register-mcp-server.md): give agents and humans governed access to a set of tools.
 - [Register a skill marketplace](guides/register-skill-marketplace.md): publish a GitHub repository of agent skills to a tenant's Skills page.
+- [Add skills](guides/add-skills.md): import skills from a plugin marketplace or a repository, or upload them.
 - [Register a connection](guides/register-connection.md): give agents access to an external system without holding its credentials.
 - [Connect GitHub, Slack, Plane, GitLab and Atlassian](guides/integrations.md): declare an integration that provides a system's events, credentials, tools and account links.
 - [OAuth clients](guides/oauth-clients.md): configure clients that authenticate users against keelgate.
@@ -63,6 +64,7 @@ The [architecture overview](../ARCHITECTURE.md) explains the platform as a whole
 ## Reference
 
 - [Event types](reference/events.md): the event catalog and the attributes every event carries.
+- [Skill sources API](reference/skill-sources.md): the routes that import, upload, update and remove skills.
 - [Secrets](reference/secrets.md): secret sources, projection and rotation responsibilities.
 - [Telemetry configuration](reference/telemetry.md): the observability settings for logs, traces and exporters.
 

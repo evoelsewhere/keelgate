@@ -15,7 +15,8 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
-const bundleColumns = `id, tenant_id, slug, name, description, skills, source, COALESCE(resource_uid, ''), resource_generation, COALESCE(repository, ''), created_at, updated_at`
+const bundleColumns = `id, tenant_id, slug, name, description, skills, source, COALESCE(resource_uid, ''), resource_generation, COALESCE(repository, ''), created_at, updated_at,
+	COALESCE(source_id::text, ''), COALESCE((SELECT s.slug FROM skill_sources s WHERE s.id = skill_bundles.source_id), ''), plugin, edited`
 
 // BundlePostgres stores skill bundles in skill_bundles. Every write records
 // its event in the same transaction.
@@ -131,10 +132,12 @@ func (r *BundlePostgres) UpdateBundle(ctx context.Context, tenantID, slug string
 		if err != nil {
 			return fmt.Errorf("encode bundle skills: %w", err)
 		}
+		// A change by a person keeps later updates of the plugin off the bundle.
+		edited := before.Edited || (before.Plugin != "" && len(events.Changed(bundleEntity(*before), bundleEntity(b))) > 0)
 		updated, err := scanBundle(r.pool.QueryRow(ctx, `
-			UPDATE skill_bundles SET name = $2, description = $3, skills = $4, updated_at = now()
+			UPDATE skill_bundles SET name = $2, description = $3, skills = $4, edited = $5, updated_at = now()
 			WHERE id = $1 RETURNING `+bundleColumns,
-			before.ID, b.Name, b.Description, skills))
+			before.ID, b.Name, b.Description, skills, edited))
 		if err != nil {
 			return err
 		}
@@ -273,7 +276,8 @@ func scanBundle(row pgx.Row) (Bundle, error) {
 	var b Bundle
 	var skills []byte
 	err := row.Scan(&b.ID, &b.TenantID, &b.Slug, &b.Name, &b.Description, &skills, &b.Source,
-		&b.ResourceUID, &b.ResourceGeneration, &b.Repository, &b.CreatedAt, &b.UpdatedAt)
+		&b.ResourceUID, &b.ResourceGeneration, &b.Repository, &b.CreatedAt, &b.UpdatedAt,
+		&b.SourceID, &b.SourceSlug, &b.Plugin, &b.Edited)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return b, err

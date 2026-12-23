@@ -88,7 +88,7 @@ curl -X POST https://api.example.com/v1/bundles \
 
 The slug is a lowercase DNS label. Each skill names a marketplace of the tenant and the skill's folder. A write that names another marketplace returns `400`. A skill the marketplace does not serve is kept and left out of every read of the bundle. Each skill in a read carries its title, description, repository, ref and the commit it is served at. When a marketplace cannot be read, its skills carry no catalog fields and the response lists the marketplace under `failures`.
 
-`keelgate-builder` and the roles above it hold `skills:bundles:write`. A bundle declared as a resource returns `409` with the code `managed_by_resource` on a change or delete. Each write records a `skills.bundle.created.v1`, `skills.bundle.updated.v1` or `skills.bundle.deleted.v1` event.
+`keelgate-builder` and the roles above it hold `skills:bundles:write`. The wider `skills:write` of [add skills](add-skills.md) covers it. A bundle declared as a resource returns `409` with the code `managed_by_resource` on a change or delete. Each write records a `skills.bundle.created.v1`, `skills.bundle.updated.v1` or `skills.bundle.deleted.v1` event.
 
 A bundle holds up to 50 skills.
 

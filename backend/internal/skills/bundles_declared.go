@@ -49,7 +49,10 @@ func (a *BundleApplier) Apply(ctx context.Context, item declarative.Item) (decla
 	}
 	// `keelgate apply` checked the SkillMarketplace resources, but the registry
 	// here can lag behind the file it wrote. A pending bundle is sent again.
-	if err := checkMarketplaces(a.registry, b.TenantID, b.Skills); err != nil {
+	if err := checkMarketplaces(ctx, a.registry, b.TenantID, b.Skills); err != nil {
+		if !errors.Is(err, ErrUnknownMarketplace) {
+			return declarative.Result{}, err
+		}
 		return declarative.Result{Outcome: declarative.OutcomePending, Message: err.Error()}, nil
 	}
 	row, err := a.store.GetBundle(ctx, b.TenantID, b.Slug)

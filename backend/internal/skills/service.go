@@ -36,8 +36,8 @@ const (
 
 // marketplaceFinder is the registry surface the service uses.
 type marketplaceFinder interface {
-	Marketplaces(tenantID string) []*Marketplace
-	Find(tenantID, slug string) (*Marketplace, bool)
+	Marketplaces(ctx context.Context, tenantID string) ([]*Marketplace, error)
+	Find(ctx context.Context, tenantID, slug string) (*Marketplace, bool, error)
 	All() []*Marketplace
 }
 
@@ -103,10 +103,19 @@ func NewService(registry marketplaceFinder, cache skillStore, crawler skillCrawl
 // ListMarketplaces returns the tenant's Marketplaces, oldest first, with the
 // commit, sync time and skill count of a cached crawl. It never crawls.
 func (s *Service) ListMarketplaces(ctx context.Context, tenantID string) ([]MarketplaceSummary, error) {
-	ms := s.registry.Marketplaces(tenantID)
+	ms, err := s.registry.Marketplaces(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]MarketplaceSummary, 0, len(ms))
 	for _, m := range ms {
 		summary := MarketplaceSummary{Slug: m.Slug, Origin: m.Origin, Name: m.Repo, Repository: m.Repository(), Ref: m.Ref}
+		// The row of a stored source says what it serves, cached or not.
+		if st := m.stored; st != nil {
+			summary.Name, summary.Commit, summary.SyncedAt, summary.SkillCount = st.name, &st.version, &st.updatedAt, &st.skills
+			out = append(out, summary)
+			continue
+		}
 		head, ok, err := s.cache.GetHead(ctx, m)
 		if err != nil {
 			return nil, err
@@ -117,7 +126,7 @@ func (s *Service) ListMarketplaces(ctx context.Context, tenantID string) ([]Mark
 		}
 		// A Marketplace that fails closed, for a missing key or a cached
 		// non-transient failure, reports no sync state.
-		closed := m.tokens == nil || (failed && !f.Transient)
+		closed := !m.readable() || (failed && !f.Transient)
 		if ok && head.Source == m.source() && !closed {
 			summary.Commit, summary.SyncedAt, summary.SkillCount = &head.SHA, &head.SyncedAt, &head.SkillCount
 		}
@@ -147,7 +156,7 @@ type failedMarketplace struct {
 // and reported in the second result.
 func (s *Service) ListSkills(ctx context.Context, tenantID string, q SkillQuery) (SkillPage, []failedMarketplace, error) {
 	keys := parseKeys(q.Keys)
-	ms, err := s.selectMarketplaces(tenantID, q, keys)
+	ms, err := s.selectMarketplaces(ctx, tenantID, q, keys)
 	if err != nil {
 		return SkillPage{}, nil, err
 	}
@@ -205,14 +214,17 @@ func parseKeys(raw []string) map[string]map[string]bool {
 
 // selectMarketplaces returns the Marketplaces a query reads. Keys narrow it to
 // the Marketplaces they name, so a favorites view crawls nothing else.
-func (s *Service) selectMarketplaces(tenantID string, q SkillQuery, keys map[string]map[string]bool) ([]*Marketplace, error) {
-	ms := s.registry.Marketplaces(tenantID)
+func (s *Service) selectMarketplaces(ctx context.Context, tenantID string, q SkillQuery, keys map[string]map[string]bool) ([]*Marketplace, error) {
+	ms, err := s.registry.Marketplaces(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
 	if q.Marketplace != "" {
-		m, ok := s.registry.Find(tenantID, q.Marketplace)
-		if !ok {
+		i := slices.IndexFunc(ms, func(m *Marketplace) bool { return m.Slug == q.Marketplace })
+		if i < 0 {
 			return nil, ErrMarketplaceNotFound
 		}
-		ms = []*Marketplace{m}
+		ms = []*Marketplace{ms[i]}
 	}
 	if q.Keys != nil {
 		ms = slices.DeleteFunc(slices.Clone(ms), func(m *Marketplace) bool { return keys[m.Slug] == nil })
@@ -347,7 +359,10 @@ func (s *Service) readManifests(ctx context.Context, m *Marketplace, sv served, 
 // skill returns the tenant's Marketplace, its served commit, and the summary
 // and manifest of the skill at path.
 func (s *Service) skill(ctx context.Context, tenantID, slug, path string) (*Marketplace, served, SkillSummary, skillManifest, error) {
-	m, ok := s.registry.Find(tenantID, slug)
+	m, ok, err := s.registry.Find(ctx, tenantID, slug)
+	if err != nil {
+		return nil, served{}, SkillSummary{}, skillManifest{}, err
+	}
 	if !ok {
 		return nil, served{}, SkillSummary{}, skillManifest{}, ErrMarketplaceNotFound
 	}
@@ -435,7 +450,7 @@ type served struct {
 // again once the check loop has fallen behind, or a new crawl.
 func (s *Service) head(ctx context.Context, m *Marketplace) (served, error) {
 	// A Marketplace without a usable key fails closed, cached content included.
-	if m.tokens == nil {
+	if !m.readable() {
 		return served{}, ErrCredentialUnavailable
 	}
 	head, cached, err := s.cache.GetHead(ctx, m)
@@ -543,7 +558,7 @@ func (s *Service) checkDue(ctx context.Context) {
 
 // checkNow checks the commit m serves, or crawls m when no replica serves one.
 func (s *Service) checkNow(ctx context.Context, m *Marketplace) {
-	if m.tokens == nil {
+	if !m.readable() {
 		return
 	}
 	head, cached, err := s.cache.GetHead(ctx, m)
@@ -739,12 +754,17 @@ func (s *marketplaceCheck) keep(ctx context.Context, m *Marketplace, head market
 
 // ingest reads the tenant's other heads and publishes the new head under one lease.
 func (s *marketplaceCheck) ingest(ctx context.Context, m *Marketplace, sha, refETag string, prev *marketplaceHead) (served, error) {
-	budget, err := s.budget(ctx, m)
-	if err != nil {
-		return served{}, err
+	// A stored source was held to the budget when it was accepted.
+	var budget int64
+	if m.stored == nil {
+		var err error
+		if budget, err = s.budget(ctx, m); err != nil {
+			return served{}, err
+		}
 	}
 	var list skillList
-	if s.tenantBytes > 0 && budget == 0 {
+	var err error
+	if m.stored == nil && s.tenantBytes > 0 && budget == 0 {
 		err = errTenantBudget
 	} else {
 		list, err = s.crawler.Crawl(ctx, m, sha, s.cache, budget)
@@ -766,7 +786,11 @@ func (s *Service) budget(ctx context.Context, m *Marketplace) (int64, error) {
 		return 0, nil
 	}
 	left := s.tenantBytes
-	for _, other := range s.registry.Marketplaces(m.TenantID) {
+	others, err := s.registry.Marketplaces(ctx, m.TenantID)
+	if err != nil {
+		return 0, err
+	}
+	for _, other := range others {
 		if other.Slug == m.Slug {
 			continue
 		}
@@ -858,7 +882,11 @@ var errServedUnknown = errors.New("the files of a served commit are not cached")
 // keepServed adds to keep the blobs of the commits the tenant's other
 // Marketplaces serve.
 func (s *Service) keepServed(ctx context.Context, m *Marketplace, keep map[string]bool) error {
-	for _, other := range s.registry.Marketplaces(m.TenantID) {
+	others, err := s.registry.Marketplaces(ctx, m.TenantID)
+	if err != nil {
+		return err
+	}
+	for _, other := range others {
 		if other.Slug == m.Slug {
 			continue
 		}

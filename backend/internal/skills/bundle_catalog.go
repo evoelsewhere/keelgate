@@ -9,7 +9,10 @@ import (
 // Marketplace cannot be read carries no skill, and the Marketplace is returned
 // as failed.
 func (s *Service) describe(ctx context.Context, tenantID string, refs []SkillRef) (map[SkillRef]BundleSkill, []failedMarketplace, error) {
-	ms, byMarketplace := s.bundleMarketplaces(tenantID, refs)
+	ms, byMarketplace, err := s.bundleMarketplaces(ctx, tenantID, refs)
+	if err != nil {
+		return nil, nil, err
+	}
 	indexes, errs := s.readIndexes(ctx, ms)
 	out := make(map[SkillRef]BundleSkill, len(refs))
 	var failed []failedMarketplace
@@ -41,16 +44,20 @@ func (s *Service) describe(ctx context.Context, tenantID string, refs []SkillRef
 // bundleMarketplaces returns the tenant's Marketplaces that refs name, in
 // first-use order, with the refs of each. A Marketplace the tenant no longer
 // has is left out.
-func (s *Service) bundleMarketplaces(tenantID string, refs []SkillRef) ([]*Marketplace, map[string][]SkillRef) {
+func (s *Service) bundleMarketplaces(ctx context.Context, tenantID string, refs []SkillRef) ([]*Marketplace, map[string][]SkillRef, error) {
 	var ms []*Marketplace
 	byMarketplace := map[string][]SkillRef{}
 	for _, ref := range refs {
 		if _, seen := byMarketplace[ref.Marketplace]; !seen {
-			if m, ok := s.registry.Find(tenantID, ref.Marketplace); ok {
+			m, ok, err := s.registry.Find(ctx, tenantID, ref.Marketplace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if ok {
 				ms = append(ms, m)
 			}
 		}
 		byMarketplace[ref.Marketplace] = append(byMarketplace[ref.Marketplace], ref)
 	}
-	return ms, byMarketplace
+	return ms, byMarketplace, nil
 }

@@ -45,3 +45,11 @@ skills:
 
 github:
   apiBaseURL: https://api.github.com
+  webBaseURL: https://github.com
+  archiveBaseURL: https://codeload.github.com
+  allowPrivateAddresses: false
+
+registry:
+  tenantsPath: /etc/keelgate/tenants.yaml
+  connectionsPath: /var/run/keelgate/connections/connections.json
+  connectionSecretsDir: /var/run/keelgate/connection-secrets

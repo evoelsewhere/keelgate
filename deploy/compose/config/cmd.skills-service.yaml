@@ -13,3 +13,7 @@ policy:
 marketplace:
   sourcesPath: /etc/keelgate/registry/skill-marketplaces/marketplaces.json
   keysDir: /etc/keelgate/registry/skill-marketplace-secrets
+registry:
+  tenantsPath: /etc/keelgate/registry/tenants.yaml
+  connectionsPath: /etc/keelgate/registry/connections/connections.json
+  connectionSecretsDir: /etc/keelgate/registry/connection-secrets

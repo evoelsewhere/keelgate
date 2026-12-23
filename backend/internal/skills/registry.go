@@ -44,10 +44,15 @@ type Marketplace struct {
 	// and its cached token survive an unrelated change.
 	key    []byte
 	tokens *tokenProvider
+	// stored is set for a source of the database, which needs no credential.
+	stored *storedSource
 }
 
-// Repository is owner/repo.
+// Repository is owner/repo, "" for uploaded skills.
 func (m *Marketplace) Repository() string {
+	if m.Owner == "" {
+		return ""
+	}
 	return m.Owner + "/" + m.Repo
 }
 
@@ -55,6 +60,10 @@ func (m *Marketplace) Repository() string {
 // which list shape, so a cache entry from another repository, ref, credential
 // or an older shape is ignored.
 func (m *Marketplace) source() string {
+	// The version is part of the name, so a change is read at once.
+	if m.stored != nil {
+		return fmt.Sprintf("%s stored %s %s", listShape, m.stored.id, m.stored.version)
+	}
 	return fmt.Sprintf("%s %s/%s@%s app %s/%d", listShape, m.Owner, m.Repo, m.Ref, m.AppID, m.InstallationID)
 }
 
