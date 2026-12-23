@@ -143,4 +143,23 @@ const ComboboxEmpty = React.forwardRef<
 ));
 ComboboxEmpty.displayName = 'ComboboxEmpty';
 
-export { Combobox, ComboboxInput, ComboboxList, ComboboxItem, ComboboxEmpty };
+export type ComboboxGroupProps = Omit<
+  React.ComponentPropsWithoutRef<typeof Command.Group>,
+  'className'
+>;
+
+/** Items under a `heading`, which names the group for a screen reader. */
+const ComboboxGroup = React.forwardRef<
+  React.ComponentRef<typeof Command.Group>,
+  ComboboxGroupProps
+>((props, ref) => (
+  <Command.Group
+    ref={ref}
+    data-slot="combobox-group"
+    className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-subtle"
+    {...props}
+  />
+));
+ComboboxGroup.displayName = 'ComboboxGroup';
+
+export { Combobox, ComboboxInput, ComboboxList, ComboboxGroup, ComboboxItem, ComboboxEmpty };
