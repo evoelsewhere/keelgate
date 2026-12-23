@@ -485,6 +485,8 @@ services:
       <<: *service-env
     volumes:
       - config:/etc/keelgate/config:ro
+      # The product name saved in the console.
+      - registry:/etc/keelgate/registry:ro
     depends_on:
       <<: *after-config
 

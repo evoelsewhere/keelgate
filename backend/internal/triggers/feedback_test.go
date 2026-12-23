@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/egressgateway"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
@@ -125,7 +126,7 @@ func newFeedbackFixture(store *fakeFeedbackStore) *feedbackFixture {
 	}
 	fx := &feedbackFixture{store: store, provider: &fakeFeedback{}, minter: &fakeConnectionMinter{}}
 	fx.host = &Feedback{
-		repo: store, minter: fx.minter, consoleURL: "https://console.example", product: "Example Agents", logger: silentLogger(),
+		repo: store, minter: fx.minter, consoleURL: "https://console.example", product: brand.MustNew("Example Agents"), logger: silentLogger(),
 		registry: fakeRegistry{registeredIntegration{TenantID: testTenant, Name: testIntegration, Provider: "example", Connection: testIntegration, Feedback: true}},
 		byProvider: func(p string) (integrations.Definition, bool) {
 			return integrations.Definition{Provider: p, Feedback: fx.provider}, p == "example"

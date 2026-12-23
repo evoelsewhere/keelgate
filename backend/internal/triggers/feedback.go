@@ -124,14 +124,19 @@ type Feedback struct {
 	registry   integrationLookup
 	minter     connectionMinter
 	consoleURL string
-	product    string
+	product    productNamer
 	logger     logging.Logger
 	byProvider func(provider string) (integrations.Definition, bool)
 }
 
+// productNamer is the one brand method the written text needs.
+type productNamer interface {
+	ProductName() string
+}
+
 // NewFeedback returns the feedback host. consoleURL is the base of run page
 // links and product the product name the written text starts with.
-func NewFeedback(repo feedbackStore, registry IntegrationRegistry, minter connectionMinter, consoleURL, product string, logger logging.Logger) *Feedback {
+func NewFeedback(repo feedbackStore, registry IntegrationRegistry, minter connectionMinter, consoleURL string, product productNamer, logger logging.Logger) *Feedback {
 	return &Feedback{repo: repo, registry: registry, minter: minter, consoleURL: consoleURL, product: product, logger: logger, byProvider: integrations.ByProvider}
 }
 
@@ -263,7 +268,7 @@ func (f *Feedback) render(ctx context.Context, o feedbackOrigin) feedbackWrite {
 		rec.Reason = "mint_failed"
 	} else {
 		rec.State, err = fb.Render(ctx, integrations.Writer{Token: tok.Token, APIURL: entry.APIURL,
-			Product: f.product, Logger: f.logger}, origin, runs)
+			Product: f.product.ProductName(), Logger: f.logger}, origin, runs)
 	}
 	switch {
 	case errors.Is(err, context.Canceled):

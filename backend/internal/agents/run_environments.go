@@ -68,7 +68,11 @@ type RunEnvironment struct {
 // An agent with none attached has the built-in default.
 func (s *RunService) agentEnvironments(ctx context.Context, at AgentType) ([]Environment, error) {
 	if len(at.Environments) == 0 {
-		return []Environment{DefaultEnvironment(s.cfg.DefaultEnvironmentSize, s.cfg.Brand.ProductName())}, nil
+		size := s.cfg.DefaultEnvironmentSize
+		if s.cfg.CurrentEnvironmentSize != nil {
+			size = s.cfg.CurrentEnvironmentSize()
+		}
+		return []Environment{DefaultEnvironment(size, s.cfg.Brand.ProductName())}, nil
 	}
 	envs, err := s.envs.ListEnvironmentsByIDs(ctx, at.TenantID, environmentIDs(at.Environments))
 	if err != nil {

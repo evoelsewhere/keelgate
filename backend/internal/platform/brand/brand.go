@@ -10,6 +10,8 @@ import (
 	"unicode"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/platformsettings"
 )
 
 // Module is the config module path; the Compose bundle renders the per-install file for it.
@@ -18,6 +20,9 @@ const Module = "internal/platform/brand"
 // EnvProductName sets the product name on session-manager containers, which have no rendered config file.
 // It is the one non-secret passed as an env var.
 const EnvProductName = "KEELGATE_PRODUCT_NAME"
+
+// DefaultProductName is the name when nothing sets one, as in the module's base.yaml.
+const DefaultProductName = "keelgate"
 
 // Sentinel errors for an unusable product name.
 var (
@@ -35,10 +40,17 @@ type Config struct {
 // Brand is the resolved brand a component reads. The zero value has no product name.
 type Brand struct {
 	productName string
+	// settings follows the name saved in the console; nil when the name is fixed.
+	settings *platformsettings.Follower
 }
 
-// ProductName is the configured product name.
-func (b Brand) ProductName() string { return b.productName }
+// ProductName is the product name. Ask at each use: it changes when a name is saved in the console.
+func (b Brand) ProductName() string {
+	if name := b.settings.Values().ProductName; name != "" {
+		return name
+	}
+	return b.productName
+}
 
 // New returns a Brand for productName. It rejects an empty name or one with control characters.
 func New(productName string) (Brand, error) {
@@ -62,22 +74,31 @@ func MustNew(productName string) Brand {
 	return b
 }
 
-// Load reads the brand config, applies EnvProductName when set, and validates the result.
-func Load() (Brand, error) {
-	return load(os.Getenv)
+// Load reads the brand config, applies EnvProductName when set, and validates the result. Unless the environment or
+// the rendered config file sets the name, the Brand follows the one saved in the console.
+func Load(logger logging.Logger) (Brand, error) {
+	return load(os.Getenv, config.Overlay, platformsettings.NewFollower(platformsettings.Path, logger))
 }
 
-func load(getenv func(string) string) (Brand, error) {
+func load(getenv func(string) string, overlay func(string) (map[string]any, error), settings *platformsettings.Follower) (Brand, error) {
 	cfg, err := config.LoadService[Config](Module, config.Environment())
 	if err != nil {
 		return Brand{}, fmt.Errorf("brand: load config: %w", err)
 	}
+	set, err := overlay(Module)
+	if err != nil {
+		return Brand{}, fmt.Errorf("brand: %w", err)
+	}
+	if _, ok := set["productName"]; ok {
+		settings = nil
+	}
 	if v := getenv(EnvProductName); v != "" {
-		cfg.ProductName = v
+		cfg.ProductName, settings = v, nil
 	}
 	b, err := New(cfg.ProductName)
 	if err != nil {
 		return Brand{}, fmt.Errorf("brand: productName: %w", err)
 	}
+	b.settings = settings
 	return b, nil
 }

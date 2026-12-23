@@ -353,6 +353,20 @@ func TestRetention_Sweep(t *testing.T) {
 		t.Errorf("sweeps = %+v days %v, want events then dead-letter rows, t1 at 7 days and the rest at 30", store.scopes, store.days)
 	}
 
+	// The default of the console is read at each sweep, and 0 keeps the configured one.
+	saved := 0
+	store = &fakeSweeps{locked: true}
+	r = NewRetention(store, retentionDays{"t1": 7}, 30, testLogger).WithCurrentDays(func() int { return saved })
+	for _, days := range []int{0, 90} {
+		saved = days
+		if err := r.Sweep(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(store.days, []int{7, 30, 7, 30, 7, 90, 7, 90}) {
+		t.Errorf("days = %v, want 30 and then the saved 90", store.days)
+	}
+
 	unread := &fakeSweeps{locked: true}
 	if err := NewRetention(unread, retentionDays(nil), 30, testLogger).Sweep(context.Background()); err == nil || len(unread.scopes) != 0 {
 		t.Errorf("sweep with an unreadable registry ran %d batches (%v), want none and an error", len(unread.scopes), err)

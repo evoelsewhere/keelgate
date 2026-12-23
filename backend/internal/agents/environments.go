@@ -194,6 +194,8 @@ type EnvironmentRequest struct {
 // EnvironmentServiceConfig holds runtime parameters for EnvironmentService.
 type EnvironmentServiceConfig struct {
 	EnvironmentSizes EnvironmentSizes
+	// CurrentSizes returns the sizes of the moment, which the console may change. Nil keeps EnvironmentSizes.
+	CurrentSizes func() EnvironmentSizes
 }
 
 // TenantNamespaceFn returns the tenant ID, the key of the tenant's sandbox images. ListSandboxImages calls it.
@@ -312,6 +314,9 @@ func (s *EnvironmentService) ListEnvironments(ctx context.Context) ([]Environmen
 
 // Sizes are the install's default and maximum environment sizes.
 func (s *EnvironmentService) Sizes() EnvironmentSizes {
+	if s.cfg.CurrentSizes != nil {
+		return s.cfg.CurrentSizes()
+	}
 	return s.cfg.EnvironmentSizes
 }
 
@@ -407,7 +412,7 @@ func (s *EnvironmentService) fromRequest(tenantID, id string, req EnvironmentReq
 		Name:         strings.TrimSpace(req.Name),
 		Description:  req.Description,
 		SandboxImage: image,
-		Size:         req.Size.withDefaults(s.cfg.EnvironmentSizes.Default),
+		Size:         req.Size.withDefaults(s.Sizes().Default),
 		EgressHosts:  trimNonEmpty(req.EgressHosts),
 		Connectors:   connectors,
 	}
@@ -415,7 +420,7 @@ func (s *EnvironmentService) fromRequest(tenantID, id string, req EnvironmentReq
 
 // validate checks the fields and that the named SandboxImage is valid.
 func (s *EnvironmentService) validate(ctx context.Context, env Environment) error {
-	if err := env.Validate(s.cfg.EnvironmentSizes.Max); err != nil {
+	if err := env.Validate(s.Sizes().Max); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 	}
 	if s.resolver != nil {

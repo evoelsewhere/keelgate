@@ -29,7 +29,7 @@ func loadTestConfig(t *testing.T) *agentsConfig.Config {
 func TestRuntimeConfigsFromTheBaseConfig(t *testing.T) {
 	cfg := loadTestConfig(t)
 	cfg.Agents.Scheduling.HostMemoryBudget = 6 << 30
-	b, err := brand.Load()
+	b, err := brand.Load(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +53,9 @@ func TestRuntimeConfigsFromTheBaseConfig(t *testing.T) {
 	if driver.SessionManager.Memory != 1<<30 || driver.SessionManager.NanoCPUs != 1_000_000_000 || driver.SessionManager.User != "100:100" {
 		t.Errorf("session-manager = %+v", driver.SessionManager)
 	}
+	if got := driver.SessionManager.LaunchEnv(); !slices.Equal(got, []string{brand.EnvProductName + "=" + b.ProductName()}) {
+		t.Errorf("launch env = %v, want the product name", got)
+	}
 	if driver.DrainGrace != time.Hour {
 		t.Errorf("drain grace = %v, want the configured hour", driver.DrainGrace)
 	}
@@ -69,11 +72,7 @@ func TestRuntimeConfigsFromTheBaseConfig(t *testing.T) {
 
 func TestSessionManagerEnvHoldsNoSecret(t *testing.T) {
 	cfg := loadTestConfig(t)
-	b, err := brand.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := sessionManagerEnv(cfg, b)
+	env := sessionManagerEnv(cfg)
 	have := map[string]string{}
 	for _, e := range env {
 		k, v, _ := strings.Cut(e, "=")
@@ -115,7 +114,7 @@ func TestLandlockProbeReportsTheKernelABI(t *testing.T) {
 
 func TestTenantNetworksPathReachesTheDriver(t *testing.T) {
 	cfg := loadTestConfig(t)
-	b, err := brand.Load()
+	b, err := brand.Load(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +131,7 @@ func TestTenantNetworksPathReachesTheDriver(t *testing.T) {
 func TestRuntimeConfigsWithACollector(t *testing.T) {
 	saved := *observability.DefaultConfig
 	t.Cleanup(func() { *observability.DefaultConfig = saved })
-	b, err := brand.Load()
+	b, err := brand.Load(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

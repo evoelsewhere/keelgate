@@ -71,6 +71,8 @@ type RunServiceConfig struct {
 	StartingRunWindow time.Duration
 	// DefaultEnvironmentSize sizes the built-in default environment.
 	DefaultEnvironmentSize EnvironmentSize
+	// CurrentEnvironmentSize returns the default size of the moment. Nil keeps DefaultEnvironmentSize.
+	CurrentEnvironmentSize func() EnvironmentSize
 	// SandboxMount tells the agent, in its brief, to work in the sandbox's local folder.
 	SandboxMount bool
 	// Brand supplies the product name for the capabilities brief and default environment.

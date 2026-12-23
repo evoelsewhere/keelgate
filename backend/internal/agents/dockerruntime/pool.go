@@ -92,6 +92,9 @@ func (d *Driver) launchPoolInstance(ctx context.Context, tenantID string) (Recor
 		return Record{}, err
 	}
 	spec := d.sessionManagerSpec(key)
+	if env := d.cfg.SessionManager.LaunchEnv; env != nil {
+		spec.Env = append(spec.Env, env()...)
+	}
 	d.mu.Lock()
 	spec.Labels = map[string]string{LabelTemplate: d.template}
 	d.mu.Unlock()

@@ -19,7 +19,7 @@ import (
 // agent's request to it.
 type Controller struct {
 	route     string
-	server    *sdk.Server
+	server    func() *sdk.Server
 	stateless bool
 }
 
@@ -27,6 +27,11 @@ type Controller struct {
 // suits the per-request passthrough model: each request carries its own caller
 // token and is independent.
 func NewController(route string, server *sdk.Server) *Controller {
+	return NewFollowingController(route, func() *sdk.Server { return server })
+}
+
+// NewFollowingController mounts the server that server returns at each request.
+func NewFollowingController(route string, server func() *sdk.Server) *Controller {
 	return &Controller{route: route, server: server, stateless: true}
 }
 
@@ -44,7 +49,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 // usable standalone (e.g. on a plain mux in tests or a minimal binary).
 func (c *Controller) Handler() http.Handler {
 	h := sdk.NewStreamableHTTPHandler(
-		func(*http.Request) *sdk.Server { return c.server },
+		func(*http.Request) *sdk.Server { return c.server() },
 		&sdk.StreamableHTTPOptions{Stateless: c.stateless},
 	)
 	return callerTokenMiddleware(h)

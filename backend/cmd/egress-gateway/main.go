@@ -162,7 +162,7 @@ func realMain() error {
 		return fmt.Errorf("build upstream transport: %w", err)
 	}
 	// The product name reaches the denial messages agents read.
-	b, err := brand.Load()
+	b, err := brand.Load(logger)
 	if err != nil {
 		return fmt.Errorf("load brand: %w", err)
 	}
