@@ -188,11 +188,9 @@ func (m *memSources) SaveSource(_ context.Context, state SourceState, blobs map[
 	for sha, data := range blobs {
 		m.blobs[state.TenantID+"/"+sha] = data
 	}
-	for _, k := range state.Skills {
-		for _, f := range k.Files {
-			if _, ok := m.blobs[state.TenantID+"/"+f.SHA]; !ok {
-				panic("a skill refers to a file that is not stored: " + k.Path + "/" + f.Path)
-			}
+	for _, f := range storedFiles(state) {
+		if _, ok := m.blobs[state.TenantID+"/"+f.SHA]; !ok {
+			panic("a file is referred to and not stored: " + f.Path)
 		}
 	}
 	var held int64
@@ -209,17 +207,37 @@ func (m *memSources) SaveSource(_ context.Context, state SourceState, blobs map[
 	return nil
 }
 
-// collect drops the blobs no skill refers to.
+// storedFiles are the files of the skills and plugins of s.
+func storedFiles(s SourceState) []manifestFile {
+	var out []manifestFile
+	for _, k := range s.Skills {
+		out = append(out, k.Files...)
+	}
+	for _, p := range s.Plugins {
+		out = append(out, p.Files...)
+	}
+	return out
+}
+
+// collect drops the blobs no skill or plugin refers to.
 func (m *memSources) collect() {
 	used := map[string]bool{}
 	for _, s := range m.sources {
-		for _, k := range s.Skills {
-			for _, f := range k.Files {
-				used[s.TenantID+"/"+f.SHA] = true
-			}
+		for _, f := range storedFiles(s) {
+			used[s.TenantID+"/"+f.SHA] = true
 		}
 	}
 	maps.DeleteFunc(m.blobs, func(key string, _ []byte) bool { return !used[key] })
+}
+
+func (m *memSources) SaveSettings(_ context.Context, state SourceState) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := state.TenantID + "/" + state.Slug
+	s := m.sources[key]
+	s.Programs, s.Options, s.Servers = clone(state.Programs), clone(state.Options), clone(state.Servers)
+	m.sources[key] = s
+	return nil
 }
 
 func (m *memSources) DeleteSource(_ context.Context, tenantID, id string) error {
@@ -339,7 +357,8 @@ func (m *memSources) PublishOnce(ctx context.Context, key string, e events.Event
 func (m *memSources) SourceBundles(ctx context.Context, tenantID, slug, sourceID string) ([]Bundle, error) {
 	all, err := m.bundles.ListBundles(ctx, tenantID)
 	out := slices.DeleteFunc(all, func(b Bundle) bool {
-		holds := slices.ContainsFunc(b.Skills, func(r SkillRef) bool { return r.Marketplace == slug })
+		holds := slices.ContainsFunc(b.Skills, func(r SkillRef) bool { return r.Marketplace == slug }) ||
+			slices.ContainsFunc(b.Plugins, func(r PluginRef) bool { return r.Source == slug })
 		return !holds && (sourceID == "" || b.SourceID != sourceID)
 	})
 	for i := range out {
@@ -434,5 +453,6 @@ func (f *sourceFixture) restart() {
 	catalog := NewCatalog(f.declared, f.store)
 	crawler := NewStoredCrawler(failingCrawler{err: ghclient.ErrUnavailable}, f.store)
 	f.skills = NewService(catalog, f.cache, crawler, time.Hour, 1<<20, discard())
-	f.runs = NewBundleService(f.bundles, catalog, f.skills, RunLimits{SkillBytes: 1 << 20}, discard())
+	f.skills.WithPlugins(f.store)
+	f.runs = NewBundleService(f.bundles, catalog, f.skills, RunLimits{SkillBytes: 1 << 20}, discard()).WithPlugins(f.store)
 }

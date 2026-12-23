@@ -178,6 +178,13 @@ type EnvironmentSize struct {
 	Disk   string `json:"disk" doc:"The disk size."`
 }
 
+// AgentDefaultsPayload is a tenant's agent defaults as saved.
+type AgentDefaultsPayload struct {
+	RepositoryContent bool   `json:"repository_content" doc:"Whether runs use what their repositories bring, for agents that set nothing."`
+	UpdatedBy         string `json:"updated_by" doc:"The principal that saved the settings."`
+	UpdatedByName     string `json:"updated_by_name,omitempty" doc:"Its name."`
+}
+
 // GraderPayload is a Grader after the change, or before it for a delete.
 type GraderPayload struct {
 	ID          string `json:"id" doc:"The Grader id."`
@@ -391,19 +398,51 @@ type TenantBudgetPayload struct {
 
 // SkillBundlePayload is a skill bundle after the change, or before it for a delete.
 type SkillBundlePayload struct {
-	ID          string             `json:"id" doc:"The bundle id."`
-	Slug        string             `json:"slug" doc:"The bundle slug."`
-	Name        string             `json:"name" doc:"The bundle name."`
-	Description string             `json:"description" doc:"What the bundle is for."`
-	Skills      []SkillBundleSkill `json:"skills" doc:"The skills in the bundle, in order."`
-	Source      string             `json:"source" doc:"Whether the bundle was made through the API or declared." enum:"resource_source"`
-	Repository  string             `json:"repository,omitempty" doc:"The repository that declares the bundle."`
+	ID          string              `json:"id" doc:"The bundle id."`
+	Slug        string              `json:"slug" doc:"The bundle slug."`
+	Name        string              `json:"name" doc:"The bundle name."`
+	Description string              `json:"description" doc:"What the bundle is for."`
+	Skills      []SkillBundleSkill  `json:"skills" doc:"The skills in the bundle, in order."`
+	Plugins     []SkillBundlePlugin `json:"plugins" doc:"The plugins in the bundle, in order."`
+	Source      string              `json:"source" doc:"Whether the bundle was made through the API or declared." enum:"resource_source"`
+	Repository  string              `json:"repository,omitempty" doc:"The repository that declares the bundle."`
 }
 
 // SkillBundleSkill is one skill of a bundle, by Marketplace and folder.
 type SkillBundleSkill struct {
 	Marketplace string `json:"marketplace" doc:"The Marketplace slug."`
 	Path        string `json:"path" doc:"The skill folder in the Marketplace repository."`
+}
+
+// SkillBundlePlugin is one plugin of a bundle, by source and name.
+type SkillBundlePlugin struct {
+	Source string `json:"source" doc:"The slug of the source."`
+	Name   string `json:"name" doc:"The plugin's name."`
+}
+
+// SkillPluginPayload is a plugin after what the tenant set on it changed.
+type SkillPluginPayload struct {
+	Source   string               `json:"source" doc:"The slug of the source."`
+	Name     string               `json:"name" doc:"The plugin's name."`
+	Version  string               `json:"version,omitempty" doc:"The version the manifest names."`
+	Commit   string               `json:"commit,omitempty" doc:"The accepted commit."`
+	Programs []SkillPluginProgram `json:"programs,omitempty" doc:"The hooks and local servers whose acceptance changed."`
+	Options  []string             `json:"options,omitempty" doc:"The keys of the options that were set or removed, without their values."`
+	Servers  []SkillPluginServer  `json:"servers,omitempty" doc:"The remote servers that were connected or disconnected."`
+}
+
+// SkillPluginServer is a remote server of a plugin and the MCP server it is connected as.
+type SkillPluginServer struct {
+	Name      string `json:"name" doc:"The server's name in the plugin."`
+	Server    string `json:"server" doc:"The name of the MCP server."`
+	Connected bool   `json:"connected" doc:"Whether it is connected now."`
+}
+
+// SkillPluginProgram is a hook or local server that was accepted or taken back.
+type SkillPluginProgram struct {
+	ID       string `json:"id" doc:"The part, as kind and name."`
+	Digest   string `json:"digest" doc:"A hash over the part and every file of the plugin."`
+	Accepted bool   `json:"accepted" doc:"Whether the program may run."`
 }
 
 // SkillSourcePayload is a skill source after the change, or before it for a
@@ -422,6 +461,7 @@ type SkillSourcePayload struct {
 	ContentVersion string   `json:"content_version" doc:"A hash over the stored skills."`
 	Follow         bool     `json:"follow" doc:"Whether new commits are accepted without a person."`
 	Skills         []string `json:"skills" doc:"The names of the skills of the source."`
+	Plugins        []string `json:"plugins" doc:"The names of the plugins of the source."`
 }
 
 // InferenceProviderPayload is a model provider made in the console after the

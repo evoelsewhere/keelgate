@@ -71,6 +71,9 @@ type Config struct {
 			FilesPerSkill              int   `yaml:"filesPerSkill"`
 			BytesPerFile               int64 `yaml:"bytesPerFile"`
 			SkillMdBytesPerMarketplace int64 `yaml:"skillMdBytesPerMarketplace"`
+			// FilesPerPlugin and BytesPerPlugin cap the files of one imported plugin.
+			FilesPerPlugin int   `yaml:"filesPerPlugin"`
+			BytesPerPlugin int64 `yaml:"bytesPerPlugin"`
 			// ArchiveBytes bounds the skill files one crawl reads from a tarball.
 			ArchiveBytes int64 `yaml:"archiveBytes"`
 			// FallbackReads bounds the files read one by one after an abandoned tarball.
@@ -81,7 +84,7 @@ type Config struct {
 	} `yaml:"marketplace"`
 
 	Skills struct {
-		// RunSkillBytes caps the uncompressed file bytes of the skills one run starts with. Zero is no cap.
+		// RunSkillBytes caps the uncompressed file bytes of the skills and plugins one run starts with. Zero is no cap.
 		RunSkillBytes int64 `yaml:"runSkillBytes"`
 		// RunResolutions caps concurrent run resolutions; more wait their turn. Zero is no cap.
 		RunResolutions int64 `yaml:"runResolutions"`

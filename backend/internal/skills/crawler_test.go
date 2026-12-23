@@ -63,11 +63,11 @@ func TestCrawl(t *testing.T) {
 		t.Errorf("skills = %v, want %v", crawlNames(list), want)
 	}
 	pdf := list.Skills[slices.IndexFunc(list.Skills, func(s skillRecord) bool { return s.Path == "skills/pdf" })]
-	want := []SkillFileInfo{{Path: skillFileName, Size: int64(len(g.files["skills/pdf/SKILL.md"]))}, {Path: "reference.md", Size: 3}, {Path: "scripts/run.py", Size: 7}}
+	want := []SkillFileInfo{{Path: skillFileName, Size: int64(len(g.files["skills/pdf/SKILL.md"]))}, {Path: "logo.png", Size: 4}, {Path: "reference.md", Size: 3}, {Path: "scripts/run.py", Size: 7}}
 	if !slices.Equal(infos(pdf.Files), want) {
-		t.Errorf("pdf files = %v, want SKILL.md then text files relative to the folder, nested skill's files excluded", pdf.Files)
+		t.Errorf("pdf files = %v, want SKILL.md then every file relative to the folder, nested skill's files excluded", pdf.Files)
 	}
-	if pdf.Files[1].SHA != blobSHA("ref") || pdf.Files[2].SHA != blobSHA("print()") {
+	if pdf.Files[2].SHA != blobSHA("ref") || pdf.Files[3].SHA != blobSHA("print()") {
 		t.Errorf("pdf files = %v, want each file's blob SHA from the tree", pdf.Files)
 	}
 	if !strings.Contains(pdf.Content, "Use pypdf.") {
@@ -76,7 +76,7 @@ func TestCrawl(t *testing.T) {
 	if got, ok := store.blobs[tenantKey("example", "blob", blobSHA("print()"))]; !ok || got != "print()" {
 		t.Errorf("stored run.py = %q, %v, want it under the tenant's blob key", got, ok)
 	}
-	if slices.Contains(g.fetchedPaths(), "README.md") || slices.Contains(g.fetchedPaths(), "skills/pdf/logo.png") {
+	if slices.Contains(g.fetchedPaths(), "README.md") {
 		t.Errorf("fetched %v, want only skill files", g.fetchedPaths())
 	}
 }
@@ -573,12 +573,11 @@ func TestCrawl_SkippedNestedSkillKeepsItsFiles(t *testing.T) {
 	}
 }
 
-// Content that is not UTF-8 text is left out: a SKILL.md skips its skill, a
-// supporting file is dropped from the manifest. Neither is stored.
-func TestCrawl_LeavesOutContentThatIsNotText(t *testing.T) {
+// Files that are not text are kept and marked. A SKILL.md has to be text.
+func TestCrawl_KeepsBinaryFiles(t *testing.T) {
 	g := repo(map[string]string{
 		"a/SKILL.md":   skillMD("a", "A.", ""),
-		"a/data.json":  "\x00\x01",
+		"a/font.ttf":   "\x00\x01\xff",
 		"a/notes.md":   "notes",
 		"b/SKILL.md":   "---\nname: b\n\x00",
 		"b/readme.txt": "b",
@@ -591,11 +590,17 @@ func TestCrawl_LeavesOutContentThatIsNotText(t *testing.T) {
 	if want := []string{"a=a"}; !slices.Equal(crawlNames(list), want) {
 		t.Errorf("skills = %v, want %v", crawlNames(list), want)
 	}
-	if want := []string{skillFileName, "notes.md"}; !slices.Equal(paths(list.Skills[0].Files), want) {
-		t.Errorf("files = %v, want %v", list.Skills[0].Files, want)
+	files := list.Skills[0].Files
+	if want := []string{skillFileName, "font.ttf", "notes.md"}; !slices.Equal(paths(files), want) || !files[1].Binary || files[2].Binary {
+		t.Errorf("files = %+v, want %v with the font binary", files, want)
 	}
-	if _, ok := store.blobs[tenantKey("example", "blob", blobSHA("\x00\x01"))]; ok {
-		t.Error("binary content was stored")
+	if got := store.blobs[tenantKey("example", "blob", blobSHA("\x00\x01\xff"))]; got != "\x00\x01\xff" {
+		t.Errorf("stored font = %q", got)
+	}
+	// A second crawl finds the file held and still says it is binary.
+	list, err = NewCrawler(g, testLimits, discard()).Crawl(context.Background(), testMarketplace(t, "example", "m"), testSHA, store, 0)
+	if err != nil || !list.Skills[0].Files[1].Binary {
+		t.Errorf("held = %+v %v", list.Skills, err)
 	}
 }
 

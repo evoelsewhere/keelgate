@@ -240,14 +240,17 @@ func TestGetSkill(t *testing.T) {
 		t.Fatal(err)
 	}
 	if skill.Content != skillMD("pdf", "Read and write PDF files.", "Use pypdf for forms.") || skill.Repository != "example-org/skills" || skill.Commit != testSHA ||
-		!slices.Equal(skill.Files, []SkillFileInfo{{Path: "forms.md", Size: 5}}) {
-		t.Errorf("skill = %+v, want the binary file left out", skill)
+		!slices.Equal(skill.Files, []SkillFileInfo{{Path: "blank.json", Size: 2, Type: "binary"}, {Path: "forms.md", Size: 5, Type: "text"}}) {
+		t.Errorf("skill = %+v, want the binary file kept", skill)
 	}
 
+	if got, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "blank.json"); err != nil || got != (SkillFileContent{Path: "blank.json", Type: "binary", Size: 2}) {
+		t.Errorf("binary file = %+v, %v", got, err)
+	}
 	indexReads := store.indexReads
 	for range 2 {
 		file, err := svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "forms.md")
-		if err != nil || file != (SkillFileContent{Path: "forms.md", Content: "forms"}) {
+		if err != nil || file != (SkillFileContent{Path: "forms.md", Content: "forms", Type: "text", Size: 5}) {
 			t.Errorf("GetSkillFile = %+v, %v", file, err)
 		}
 	}
@@ -266,7 +269,6 @@ func TestGetSkill(t *testing.T) {
 		{"skills/missing", "", ErrSkillNotFound},
 		{"skills/pdf", "SKILL.md", ErrFileNotFound},
 		{"skills/pdf", "other.md", ErrFileNotFound},
-		{"skills/pdf", "blank.json", ErrFileNotFound},
 	} {
 		var err error
 		if tc.file == "" {

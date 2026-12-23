@@ -138,15 +138,16 @@ func moveRef(state *SourceState, ref, latest string) {
 	state.Ref, state.LatestCommit = ref, latest
 }
 
-// inUse refuses a removal of skills that match while a bundle holds one.
-func (s *SourceService) inUse(ctx context.Context, state SourceState, match func(path string) bool) error {
+// inUse refuses a removal of skills and plugins that match while a bundle holds one.
+func (s *SourceService) inUse(ctx context.Context, state SourceState, match, plugin func(string) bool) error {
 	bundles, err := s.store.SourceBundles(ctx, state.TenantID, state.Slug, state.ID)
 	if err != nil {
 		return err
 	}
 	var holders []string
 	for _, b := range bundles {
-		if slices.ContainsFunc(b.Skills, func(r SkillRef) bool { return r.Marketplace == state.Slug && match(r.Path) }) {
+		if slices.ContainsFunc(b.Skills, func(r SkillRef) bool { return r.Marketplace == state.Slug && match(r.Path) }) ||
+			slices.ContainsFunc(b.Plugins, func(r PluginRef) bool { return r.Source == state.Slug && plugin(r.Name) }) {
 			holders = append(holders, b.Slug)
 		}
 	}
@@ -169,7 +170,7 @@ func (s *SourceService) Delete(ctx context.Context, tenantID, slug string) error
 		if err != nil {
 			return err
 		}
-		if err := s.inUse(ctx, state, func(string) bool { return true }); err != nil {
+		if err := s.inUse(ctx, state, func(string) bool { return true }, func(string) bool { return true }); err != nil {
 			return err
 		}
 		if err := s.store.DeleteSource(ctx, tenantID, state.ID); err != nil {
@@ -179,8 +180,37 @@ func (s *SourceService) Delete(ctx context.Context, tenantID, slug string) error
 	})
 }
 
-// DeleteUpload removes one uploaded skill, and the uploads source with the last.
+// DeleteUploadPlugin removes one uploaded plugin and its skills.
+func (s *SourceService) DeleteUploadPlugin(ctx context.Context, tenantID string, actor Actor, name string) error {
+	return s.removeUpload(ctx, tenantID, actor, func(state SourceState) (func(SourceSkill) bool, string, error) {
+		if p, ok := state.plugin(name); !ok || !p.IsPlugin {
+			return nil, "", ErrPluginNotFound
+		}
+		return func(k SourceSkill) bool { return slices.Contains(k.Plugins, name) }, name, nil
+	})
+}
+
+// DeleteUpload removes one uploaded skill, and the uploads source with the
+// last. A skill that belongs to an uploaded plugin takes the whole plugin with
+// it, as a plugin is one item.
 func (s *SourceService) DeleteUpload(ctx context.Context, tenantID string, actor Actor, name string) error {
+	return s.removeUpload(ctx, tenantID, actor, func(state SourceState) (func(SourceSkill) bool, string, error) {
+		k, ok := state.skill(name)
+		if !ok {
+			return nil, "", ErrSkillNotFound
+		}
+		for _, n := range k.Plugins {
+			if p, found := state.plugin(n); found && p.IsPlugin {
+				return func(k SourceSkill) bool { return slices.Contains(k.Plugins, p.Name) }, p.Name, nil
+			}
+		}
+		return func(k SourceSkill) bool { return k.Path == name }, "", nil
+	})
+}
+
+// removeUpload removes the skills that pick chooses, and the plugin it names,
+// from the uploads source, and the source with its last item.
+func (s *SourceService) removeUpload(ctx context.Context, tenantID string, actor Actor, pick func(SourceState) (func(SourceSkill) bool, string, error)) error {
 	if err := s.writable(tenantID); err != nil {
 		return err
 	}
@@ -192,15 +222,25 @@ func (s *SourceService) DeleteUpload(ctx context.Context, tenantID string, actor
 		if err != nil {
 			return err
 		}
-		if _, ok := state.skill(name); !ok {
-			return ErrSkillNotFound
+		gone, plugin, err := pick(state)
+		if err != nil {
+			return err
 		}
-		if err := s.inUse(ctx, state, func(p string) bool { return p == name }); err != nil {
+		paths := map[string]bool{}
+		for _, k := range state.Skills {
+			if gone(k) {
+				paths[k.Path] = true
+			}
+		}
+		isPlugin := func(n string) bool { return n == plugin }
+		if err := s.inUse(ctx, state, func(p string) bool { return paths[p] }, isPlugin); err != nil {
 			return err
 		}
 		before := sourceEntity(state)
-		state.Skills = slices.DeleteFunc(state.Skills, func(k SourceSkill) bool { return k.Path == name })
-		if len(state.Skills) == 0 {
+		state.Skills = slices.DeleteFunc(state.Skills, func(k SourceSkill) bool { return paths[k.Path] })
+		state.Plugins = slices.DeleteFunc(state.Plugins, func(p SourcePlugin) bool { return isPlugin(p.Name) })
+		settleSettings(&state)
+		if len(state.Skills) == 0 && !slices.ContainsFunc(state.Plugins, func(p SourcePlugin) bool { return p.IsPlugin }) {
 			if err := s.store.DeleteSource(ctx, tenantID, state.ID); err != nil {
 				return err
 			}
@@ -208,7 +248,7 @@ func (s *SourceService) DeleteUpload(ctx context.Context, tenantID string, actor
 		}
 		state.Version++
 		state.UpdatedBy, state.UpdatedByName, state.UpdatedAt = actor.ID, actor.Name, time.Now().UTC()
-		state.ContentVersion = contentVersion(state.Skills)
+		state.ContentVersion = contentVersion(state.Skills, state.Plugins)
 		if err := s.store.SaveSource(ctx, state, nil, 0); err != nil {
 			return err
 		}
@@ -333,7 +373,8 @@ func (s *SourceService) latest(ctx context.Context, state *SourceState) error {
 	for i, p := range state.Plugins {
 		own := strings.EqualFold(p.Owner, state.Owner) && strings.EqualFold(p.Repo, state.Repo)
 		switch {
-		case p.Pinned:
+		// A plugin the catalog dropped stays as it was accepted.
+		case p.Pinned, droppedPlugin(*state, p.Name):
 		case own && p.Ref == state.Ref:
 			state.Plugins[i].LatestCommit = latest
 		default:
@@ -350,6 +391,12 @@ func (s *SourceService) latest(ctx context.Context, state *SourceState) error {
 		}
 	}
 	return failed
+}
+
+// droppedPlugin reports a plugin kept only because a bundle holds it.
+func droppedPlugin(state SourceState, name string) bool {
+	skills := pluginSkills(&state, name)
+	return len(skills) > 0 && !slices.ContainsFunc(skills, func(k SourceSkill) bool { return !k.Removed })
 }
 
 // checkMessage is what a source's page says about a failed check. It carries no
@@ -372,7 +419,7 @@ func (s *SourceService) updateDraft(ctx context.Context, actor Actor, state Sour
 	if err != nil {
 		return DraftView{}, err
 	}
-	tree, err := s.tree(ctx, token, state.Owner, state.Repo, data.Commit, state.Folder)
+	tree, err := s.tree(ctx, token, state.Owner, state.Repo, data.Commit, state.Folder, s.textRules())
 	if err != nil {
 		return DraftView{}, err
 	}
@@ -383,9 +430,9 @@ func (s *SourceService) updateDraft(ctx context.Context, actor Actor, state Sour
 			// The unit keeps its name, whatever the folder or manifest says now.
 			keep = state.Plugins[0].Name
 		}
-		unit, err := s.repositoryUnit(ctx, state.TenantID, data, tree, blobs, keep)
-		if err != nil {
-			return DraftView{}, err
+		unit, unitErr := s.repositoryUnit(ctx, state.TenantID, token, data, tree, blobs, keep)
+		if unitErr != nil {
+			return DraftView{}, unitErr
 		}
 		data.Units = []draftUnit{unit}
 		return s.insertDraft(ctx, state.TenantID, actor, data, blobs)
@@ -396,8 +443,22 @@ func (s *SourceService) updateDraft(ctx context.Context, actor Actor, state Sour
 		return DraftView{}, fmt.Errorf("%w: the repository no longer has the catalog %s", ErrInvalidSource, state.Catalog)
 	}
 	data.Format = catalogs[i].Format
+	// One read of the repository holds the content of all its plugins.
+	var folders []string
 	for _, p := range state.Plugins {
-		unit, changed, err := s.updatedUnit(ctx, state.TenantID, data, p, catalogs[i].Plugins, tree, blobs)
+		j := slices.IndexFunc(catalogs[i].Plugins, func(e source.Entry) bool { return e.Name == p.Name })
+		if j >= 0 && catalogs[i].Plugins[j].Source.Kind == source.SourceLocal {
+			folders = append(folders, pluginFolders(tree, catalogs[i].Plugins[j].Source.Path)...)
+		}
+	}
+	var held source.Tree
+	if len(folders) > 0 {
+		if held, err = s.tree(ctx, token, state.Owner, state.Repo, data.Commit, state.Folder, s.folderRules(folders)); err != nil {
+			return DraftView{}, err
+		}
+	}
+	for _, p := range state.Plugins {
+		unit, changed, err := s.updatedUnit(ctx, state.TenantID, data, p, catalogs[i].Plugins, held, blobs)
 		if err != nil {
 			return DraftView{}, err
 		}
@@ -414,7 +475,7 @@ func (s *SourceService) updatedUnit(ctx context.Context, tenantID string, data d
 	j := slices.IndexFunc(entries, func(e source.Entry) bool { return e.Name == p.Name })
 	if j < 0 {
 		// The catalog dropped the plugin, so its skills are removed.
-		unit = draftUnit{Name: p.Name, Description: p.Description, Plugin: p.IsPlugin, Owner: p.Owner, Repo: p.Repo, Folder: p.Folder, Ref: p.Ref, Commit: data.Commit, Read: true}
+		unit = draftUnit{Name: p.Name, Description: p.Description, Plugin: p.IsPlugin, Owner: p.Owner, Repo: p.Repo, Folder: p.Folder, Ref: p.Ref, Commit: data.Commit, Read: true, Dropped: true}
 		if err = s.compare(ctx, tenantID, data, &unit); err != nil {
 			return draftUnit{}, false, err
 		}

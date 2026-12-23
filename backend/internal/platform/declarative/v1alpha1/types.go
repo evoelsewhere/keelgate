@@ -143,7 +143,10 @@ type AgentSpec struct {
 	Environments []AgentEnvironment `json:"environments,omitempty"`
 	// Bundles are the SkillBundle names whose skills every run of the agent
 	// starts with. A name with no bundle is kept and skipped.
-	Bundles      []string     `json:"bundles,omitempty"`
+	Bundles []string `json:"bundles,omitempty"`
+	// RepositoryContent is whether runs use what their repositories bring.
+	// Unset takes the tenant's default, which is on.
+	RepositoryContent *bool `json:"repositoryContent,omitempty"`
 	Connectivity Connectivity `json:"connectivity,omitzero"`
 	Connectors   []Connector  `json:"connectors,omitempty"`
 	// MCPTools are the tools the agent may call, per MCPServer.
@@ -439,7 +442,7 @@ type GraderAnswer struct {
 
 // ─── SkillBundle ──────────────────────────────────────────────────────────────
 
-// SkillBundle groups skills from the tenant's Marketplaces. metadata.name is
+// SkillBundle groups skills from the tenant's Marketplaces and imported plugins. metadata.name is
 // the bundle slug. See docs/adr/2026-11-26-skill-bundles.md.
 type SkillBundle struct {
 	TypeMeta   `json:",inline"`
@@ -455,8 +458,18 @@ type SkillBundleSpec struct {
 	// Description says what the bundle is for.
 	Description string `json:"description,omitempty"`
 	// Skills are keyed by Marketplace and path. A repeated skill is refused.
-	// Their order is the bundle's order.
-	Skills []SkillBundleSkill `json:"skills"`
+	// Their order is the bundle's order. They may be empty when there are plugins.
+	Skills []SkillBundleSkill `json:"skills,omitempty"`
+	// Plugins are whole plugins of an imported source. A repeated one is refused.
+	Plugins []SkillBundlePlugin `json:"plugins,omitempty"`
+}
+
+// SkillBundlePlugin names one plugin of an imported source.
+type SkillBundlePlugin struct {
+	// Source is the slug of the source in the console.
+	Source string `json:"source"`
+	// Name is the plugin's name in that source.
+	Name string `json:"name"`
 }
 
 // SkillBundleSkill names one skill by its SkillMarketplace and folder.

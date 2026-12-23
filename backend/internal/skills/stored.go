@@ -168,7 +168,7 @@ func (c *StoredCrawler) Crawl(ctx context.Context, m *Marketplace, sha string, b
 		list.Skills = append(list.Skills, skillRecord{
 			Path: s.Path, Name: s.Name, Title: s.Title, Description: s.Description, Version: s.Version,
 			Tags: s.Tags, Tools: s.Tools, ManualOnly: s.ManualOnly,
-			Content: string(content), BodyStart: s.BodyStart, Files: s.Files,
+			Content: string(content), BodyStart: s.BodyStart, Files: s.Files, Omitted: s.Omitted,
 		})
 	}
 	list.SkillCount, list.Bytes = len(list.Skills), commitBytes(files)

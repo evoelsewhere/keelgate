@@ -19,6 +19,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
+	"github.com/evoelsewhere/keelgate/backend/internal/skills/source"
 )
 
 const (
@@ -82,6 +83,13 @@ type Service struct {
 	nextChecks map[string]time.Time
 	// background runs a check behind a request. Tests run it in place.
 	background func(func())
+	plugins    pluginReader
+}
+
+// WithPlugins names on a skill the plugins of reader that hold it.
+func (s *Service) WithPlugins(reader pluginReader) *Service {
+	s.plugins = reader
+	return s
 }
 
 // staleGrace is how long past freshFor a commit is served while its check
@@ -97,6 +105,7 @@ func NewService(registry marketplaceFinder, cache skillStore, crawler skillCrawl
 	return &Service{
 		registry: registry, cache: cache, crawler: crawler, freshFor: freshFor, tenantBytes: tenantBytes, logger: logger,
 		catalogs: newCatalogCache(catalogCacheBytes), nextChecks: map[string]time.Time{}, background: func(f func()) { go f() },
+		plugins: noPlugins{},
 	}
 }
 
@@ -301,19 +310,82 @@ func (s *Service) GetSkill(ctx context.Context, tenantID, slug, path string) (Sk
 	if err != nil {
 		return SkillDetail{}, err
 	}
-	files := make([]SkillFileInfo, 0, len(man.Files)-1)
-	for _, f := range man.Files[1:] {
-		files = append(files, f.SkillFileInfo)
+	plugins, err := s.pluginsOf(ctx, m, path)
+	if err != nil {
+		return SkillDetail{}, err
 	}
+	references, err := s.references(ctx, m, man.Files)
+	if err != nil {
+		return SkillDetail{}, err
+	}
+	frontmatter, _ := source.Frontmatter([]byte(contents[0]))
 	return SkillDetail{
+		Frontmatter:  append([]source.Field{}, frontmatter...),
+		References:   references,
 		SkillSummary: summary,
 		Origin:       m.Origin,
 		Repository:   m.Repository(),
 		Ref:          m.Ref,
 		Commit:       sv.head.SHA,
 		Content:      contents[0],
-		Files:        files,
+		Files:        fileInfos(man.Files[1:]),
+		Omitted:      append([]source.OmittedFile{}, man.Omitted...),
+		Plugins:      plugins,
 	}, nil
+}
+
+// maxReferenceBytes bounds the Markdown that is read to find a skill's references.
+const maxReferenceBytes = 2 << 20
+
+// references are the files that the Markdown of a skill names. Markdown past
+// maxReferenceBytes is not looked into.
+func (s *Service) references(ctx context.Context, m *Marketplace, files []manifestFile) ([]source.Reference, error) {
+	var total int64
+	var read []manifestFile
+	for _, f := range files {
+		if !f.Binary && strings.HasSuffix(strings.ToLower(f.Path), ".md") && total+f.Size <= maxReferenceBytes {
+			total += f.Size
+			read = append(read, f)
+		}
+	}
+	contents, errs, err := s.readFiles(ctx, m, read)
+	if err != nil {
+		return nil, err
+	}
+	in := make([]source.SkillFile, 0, len(files))
+	for _, f := range files {
+		file := source.SkillFile{Path: f.Path, Executable: f.Executable, Binary: f.Binary}
+		if i := slices.IndexFunc(read, func(r manifestFile) bool { return r.Path == f.Path }); i >= 0 {
+			// A file that cannot be read now has no references.
+			if errs[i] == nil {
+				file.Data = []byte(contents[i])
+			}
+		}
+		in = append(in, file)
+	}
+	return append([]source.Reference{}, source.References(in)...), nil
+}
+
+// pluginsOf are the plugins that hold the skill at path of a stored source.
+func (s *Service) pluginsOf(ctx context.Context, m *Marketplace, path string) ([]PluginRef, error) {
+	out := []PluginRef{}
+	if m.stored == nil {
+		return out, nil
+	}
+	state, err := s.plugins.GetSource(ctx, m.TenantID, m.Slug)
+	if errors.Is(err, ErrSourceNotFound) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	k, _ := state.skill(path)
+	for _, name := range k.Plugins {
+		if p, ok := state.plugin(name); ok && p.IsPlugin {
+			out = append(out, PluginRef{Source: m.Slug, Name: name})
+		}
+	}
+	return out, nil
 }
 
 // GetSkillFile returns one listed supporting file of the skill at path.
@@ -326,14 +398,16 @@ func (s *Service) GetSkillFile(ctx context.Context, tenantID, slug, path, file s
 	if i < 0 {
 		return SkillFileContent{}, ErrFileNotFound
 	}
-	contents, errs, err := s.readFiles(ctx, m, man.Files[i+1:i+2])
-	if err == nil {
-		err = errs[0]
-	}
-	if err != nil {
-		return SkillFileContent{}, err
-	}
-	return SkillFileContent{Path: file, Content: contents[0]}, nil
+	return fileContent(man.Files[i+1], func() (string, error) {
+		contents, errs, err := s.readFiles(ctx, m, man.Files[i+1:i+2])
+		if err == nil {
+			err = errs[0]
+		}
+		if err != nil {
+			return "", err
+		}
+		return contents[0], nil
+	})
 }
 
 // readManifests returns the manifests of paths at sv's commit. Manifests
@@ -839,7 +913,7 @@ func (s *marketplaceCheck) store(ctx context.Context, m *Marketplace, list skill
 	for i, r := range list.Skills {
 		summaries[i] = summarize(m.Slug, r)
 		bodies[i] = searchBody(r)
-		manifests[i] = skillManifest{Files: r.Files}
+		manifests[i] = skillManifest{Files: r.Files, Omitted: r.Omitted}
 	}
 	sv := served{head: list.marketplaceHead, cat: newCatalog(summaries, bodies)}
 	if err := s.cache.Publish(ctx, m, s.owner, sv.head, summaries, bodies, manifests); err != nil {

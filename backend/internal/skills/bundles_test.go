@@ -425,7 +425,7 @@ func TestBundleAPI_Contract(t *testing.T) {
 	if code := f.do(http.MethodPost, "/v1/bundles", human, CreateBundleRequest{Slug: "x", Name: "X", Skills: []SkillRef{{Marketplace: "other", Path: "a"}}}, &apiErr); code != http.StatusBadRequest {
 		t.Errorf("POST with an unknown marketplace = %d %+v", code, apiErr)
 	}
-	if code := f.do(http.MethodPost, "/v1/bundles", human, CreateBundleRequest{Slug: "x", Name: "X"}, &apiErr); code != http.StatusBadRequest || apiErr.Message != "invalid bundle: a bundle holds at least one skill" {
+	if code := f.do(http.MethodPost, "/v1/bundles", human, CreateBundleRequest{Slug: "x", Name: "X"}, &apiErr); code != http.StatusBadRequest || apiErr.Message != "invalid bundle: a bundle holds 1 to 70 skills and plugins" {
 		t.Errorf("POST with no skills = %d %+v", code, apiErr)
 	}
 	if code := f.do(http.MethodPatch, "/v1/bundles/review", human, map[string]any{"skills": []SkillRef{}}, &apiErr); code != http.StatusBadRequest {

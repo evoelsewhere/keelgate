@@ -2,6 +2,8 @@ package skills
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -69,6 +71,24 @@ type DraftPluginView struct {
 	Skills   []DraftSkillView `json:"skills"`
 	LeftOut  []source.Part    `json:"leftOut"`
 	Warnings []string         `json:"warnings"`
+	// What the plugin holds besides its skills, set once it is read.
+	Version      string               `json:"version"`
+	Title        string               `json:"title"`
+	Author       PluginAuthor         `json:"author"`
+	License      string               `json:"license"`
+	Homepage     string               `json:"homepage"`
+	Format       string               `json:"format"`
+	ManifestPath string               `json:"manifestPath"`
+	Manifest     string               `json:"manifest"`
+	Readme       string               `json:"readme"`
+	Components   []ComponentView      `json:"components"`
+	Files        []SkillFileInfo      `json:"files"`
+	Omitted      []source.OmittedFile `json:"omitted"`
+	Options      []OptionView         `json:"options"`
+	Dependencies []DependencyView     `json:"dependencies"`
+	Network      json.RawMessage      `json:"network"`
+	Status       string               `json:"status,omitempty"`
+	Changes      []FileChangeView     `json:"changes"`
 }
 
 // DraftSkillView is one skill of a preview.
@@ -88,17 +108,22 @@ type DraftSkillView struct {
 	// Problem says why the skill cannot be imported.
 	Problem string `json:"problem,omitempty"`
 	// Status is new, changed, unchanged or removed.
-	Status  string           `json:"status,omitempty"`
-	Changes []FileChangeView `json:"changes"`
+	Status      string             `json:"status,omitempty"`
+	Changes     []FileChangeView   `json:"changes"`
+	Folder      string             `json:"folder"`
+	Frontmatter []source.Field     `json:"frontmatter"`
+	References  []source.Reference `json:"references"`
 }
 
 // FileChangeView is one file that differs. Before and After are its contents,
 // given on the plugin route only.
 type FileChangeView struct {
-	Path   string  `json:"path"`
-	Status string  `json:"status"`
-	Before *string `json:"before,omitempty"`
-	After  *string `json:"after,omitempty"`
+	Path        string  `json:"path"`
+	Status      string  `json:"status"`
+	Before      *string `json:"before,omitempty"`
+	After       *string `json:"after,omitempty"`
+	Binary      bool    `json:"binary,omitempty"`
+	ModeChanged bool    `json:"modeChanged,omitempty"`
 }
 
 func draftView(d draft) DraftView {
@@ -128,64 +153,118 @@ func unitView(u draftUnit) DraftPluginView {
 	if u.Owner != "" {
 		v.Repository = u.Owner + "/" + u.Repo
 	}
+	v.Version, v.Title, v.Author = u.Version, u.Title, PluginAuthor{Name: u.AuthorName, URL: u.AuthorURL}
+	v.License, v.Homepage, v.Format = u.License, u.Homepage, u.Format
+	v.ManifestPath, v.Manifest, v.Readme = u.ManifestPath, u.Manifest, u.Readme
+	v.Files, v.Omitted = fileInfos(u.Files), append([]source.OmittedFile{}, u.Omitted...)
+	v.Network, v.Status, v.Changes = rawList(u.Network), u.Status, changeViews(u.Changes)
+	v.Components, v.Options, v.Dependencies = []ComponentView{}, []OptionView{}, []DependencyView{}
+	for _, d := range u.Dependencies {
+		v.Dependencies = append(v.Dependencies, DependencyView{PluginDependency: d})
+	}
 	for _, k := range u.Skills {
 		sv := DraftSkillView{
 			Path: k.Path, Name: k.Name, Title: k.Title, Description: k.Description, Version: k.Version,
 			Tags: nonNil(k.Tags), Tools: nonNil(k.Tools), ManualOnly: k.ManualOnly, Files: []SkillFileInfo{},
 			Scripts: nonNil(k.Scripts), Omitted: append([]source.OmittedFile{}, k.Omitted...), Warnings: nonNil(k.Warnings),
-			Problem: k.Problem, Status: k.Status, Changes: []FileChangeView{},
+			Problem: k.Problem, Status: k.Status, Changes: changeViews(k.Changes), Folder: k.Folder,
+			Frontmatter: append([]source.Field{}, k.Frontmatter...), References: append([]source.Reference{}, k.References...),
 		}
-		for _, f := range k.Files {
-			sv.Files = append(sv.Files, f.SkillFileInfo)
-		}
-		for _, c := range k.Changes {
-			sv.Changes = append(sv.Changes, FileChangeView{Path: c.Path, Status: c.Status})
-		}
+		sv.Files = fileInfos(k.Files)
 		v.Skills = append(v.Skills, sv)
 	}
 	return v
 }
 
-// pluginView adds to the view of u the contents of each changed file.
+func changeViews(changes []fileChange) []FileChangeView {
+	out := []FileChangeView{}
+	for _, c := range changes {
+		out = append(out, FileChangeView{Path: c.Path, Status: c.Status, Binary: c.Binary, ModeChanged: c.ModeChanged})
+	}
+	return out
+}
+
+// pluginView adds to the view of u what depends on what the tenant holds: the
+// acceptances and option values, and the contents of each changed text file.
 func (s *SourceService) pluginView(ctx context.Context, d draft, u draftUnit) (DraftPluginView, error) {
 	v := unitView(u)
-	var before, after []string
+	state, err := s.targetState(ctx, d.TenantID, d.Data)
+	if err != nil {
+		return DraftPluginView{}, err
+	}
+	plugin := SourcePlugin{Name: u.Name, IsPlugin: u.Plugin, Components: u.Components, Files: u.Files, Options: u.Options}
+	v.Components, v.Options = componentViews(&state, plugin), optionViews(&state, plugin)
+	if v.Dependencies, err = s.dependencies(ctx, d.TenantID, u.Dependencies); err != nil {
+		return DraftPluginView{}, err
+	}
+
+	return v, s.fillContents(ctx, d, u, &v)
+}
+
+// fillContents adds to v the contents of each changed text file of u.
+func (s *SourceService) fillContents(ctx context.Context, d draft, u draftUnit, v *DraftPluginView) error {
+	all := slices.Clone(u.Changes)
 	for _, k := range u.Skills {
-		for _, c := range k.Changes {
-			// A skill that is new has nothing to compare with.
-			if c.Before != "" {
-				before = append(before, c.Before)
-			}
-			if c.After != "" {
-				after = append(after, c.After)
-			}
+		all = append(all, k.Changes...)
+	}
+	var before, after []string
+	for _, c := range all {
+		// A file that is not text is not shown, and one that is new has nothing
+		// to compare with.
+		if c.Binary {
+			continue
+		}
+		if c.Before != "" {
+			before = append(before, c.Before)
+		}
+		if c.After != "" {
+			after = append(after, c.After)
 		}
 	}
 	if len(before)+len(after) == 0 {
-		return v, nil
+		return nil
 	}
 	old, err := s.store.Blobs(ctx, d.TenantID, before)
 	if err != nil {
-		return DraftPluginView{}, err
+		return err
 	}
 	fresh, err := s.store.DraftBlobs(ctx, d.ID, after)
 	if err != nil {
-		return DraftPluginView{}, err
+		return err
 	}
+	fillChanges(v.Changes, u.Changes, old, fresh)
+	for i, k := range u.Skills {
+		fillChanges(v.Skills[i].Changes, k.Changes, old, fresh)
+	}
+	return nil
+}
+
+func fillChanges(views []FileChangeView, changes []fileChange, old, fresh map[string][]byte) {
 	content := func(blobs map[string][]byte, sha string) *string {
 		data, ok := blobs[sha]
-		if sha == "" || !ok {
+		if sha == "" || !ok || isBinary(data) {
 			return nil
 		}
 		s := string(data)
 		return &s
 	}
-	for i, k := range u.Skills {
-		for j, c := range k.Changes {
-			v.Skills[i].Changes[j].Before, v.Skills[i].Changes[j].After = content(old, c.Before), content(fresh, c.After)
+	for j, c := range changes {
+		if !c.Binary {
+			views[j].Before, views[j].After = content(old, c.Before), content(fresh, c.After)
 		}
 	}
-	return v, nil
+}
+
+// targetState is the source a preview adds to, empty for a new one.
+func (s *SourceService) targetState(ctx context.Context, tenantID string, data draftData) (SourceState, error) {
+	if data.SourceVersion == 0 {
+		return SourceState{}, nil
+	}
+	state, err := s.store.GetSource(ctx, tenantID, data.Slug)
+	if errors.Is(err, ErrSourceNotFound) {
+		return SourceState{}, nil
+	}
+	return state, err
 }
 
 // PersonView is who did something.
@@ -239,16 +318,20 @@ type SourceDetail struct {
 
 // SourcePluginView is an imported plugin.
 type SourcePluginView struct {
-	Name         string        `json:"name"`
-	Description  string        `json:"description"`
-	Plugin       bool          `json:"plugin"`
-	Whole        bool          `json:"whole"`
-	Repository   string        `json:"repository,omitempty"`
-	Folder       string        `json:"folder,omitempty"`
-	Ref          string        `json:"ref,omitempty"`
-	Commit       string        `json:"commit,omitempty"`
-	LatestCommit string        `json:"latestCommit,omitempty"`
-	LeftOut      []source.Part `json:"leftOut"`
+	Name         string         `json:"name"`
+	Description  string         `json:"description"`
+	Plugin       bool           `json:"plugin"`
+	Whole        bool           `json:"whole"`
+	Repository   string         `json:"repository,omitempty"`
+	Folder       string         `json:"folder,omitempty"`
+	Ref          string         `json:"ref,omitempty"`
+	Commit       string         `json:"commit,omitempty"`
+	LatestCommit string         `json:"latestCommit,omitempty"`
+	LeftOut      []source.Part  `json:"leftOut"`
+	Title        string         `json:"title"`
+	Version      string         `json:"version"`
+	Counts       map[string]int `json:"counts"`
+	Programs     ProgramCounts  `json:"programs"`
 }
 
 // SourceSkillView is a stored skill.
@@ -274,6 +357,8 @@ type SourceBundleView struct {
 	Plugin string   `json:"plugin,omitempty"`
 	Edited bool     `json:"edited"`
 	Skills []string `json:"skills"`
+	// Plugins are the plugins of the source that the bundle holds.
+	Plugins []string `json:"plugins"`
 }
 
 func summaryOf(s Source) SourceSummary {
@@ -337,6 +422,7 @@ func (s *SourceService) Get(ctx context.Context, tenantID, slug string) (SourceD
 		pv := SourcePluginView{
 			Name: p.Name, Description: p.Description, Plugin: p.IsPlugin, Whole: p.Whole, Folder: p.Folder, Ref: p.Ref,
 			Commit: p.Commit, LatestCommit: p.LatestCommit, LeftOut: append([]source.Part{}, p.LeftOut...),
+			Title: p.Title, Version: p.Version, Counts: pluginCounts(&state, p), Programs: programCounts(&state, p),
 		}
 		if p.Owner != "" {
 			pv.Repository = p.Owner + "/" + p.Repo
@@ -349,9 +435,7 @@ func (s *SourceService) Get(ctx context.Context, tenantID, slug string) (SourceD
 			Plugins: nonNil(k.Plugins), Removed: k.Removed, Repository: k.Repository, Commit: k.Commit,
 			UpdatedBy: PersonView{ID: k.UpdatedBy, Name: k.UpdatedByName}, UpdatedAt: k.UpdatedAt, Files: []SkillFileInfo{},
 		}
-		for _, f := range k.Files {
-			kv.Files = append(kv.Files, f.SkillFileInfo)
-		}
+		kv.Files = fileInfos(k.Files)
 		v.Skills = append(v.Skills, kv)
 	}
 	bundles, err := s.store.SourceBundles(ctx, tenantID, slug, state.ID)
@@ -365,7 +449,12 @@ func (s *SourceService) Get(ctx context.Context, tenantID, slug string) (SourceD
 func bundleViews(bundles []Bundle, slug string) []SourceBundleView {
 	out := []SourceBundleView{}
 	for _, b := range bundles {
-		v := SourceBundleView{Slug: b.Slug, Name: b.Name, Edited: b.Edited, Skills: []string{}}
+		v := SourceBundleView{Slug: b.Slug, Name: b.Name, Edited: b.Edited, Skills: []string{}, Plugins: []string{}}
+		for _, ref := range b.Plugins {
+			if ref.Source == slug {
+				v.Plugins = append(v.Plugins, ref.Name)
+			}
+		}
 		if b.SourceSlug == slug {
 			v.Plugin = b.Plugin
 		}

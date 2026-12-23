@@ -31,6 +31,7 @@ const (
 	sourcesPrefix      = apiPrefix + "/skill-sources"
 	draftsPrefix       = apiPrefix + "/skill-drafts"
 	uploadsPrefix      = apiPrefix + "/skill-uploads"
+	pluginsPrefix      = apiPrefix + "/plugins"
 )
 
 // Error codes in skills-service responses.
@@ -96,6 +97,9 @@ func Routes() []routescopes.RouteScope {
 		{PathPrefix: bundlesPrefix, Method: http.MethodPost, RequiredScope: bundlesWriteScope},
 		{PathPrefix: bundlesPrefix, Method: http.MethodPatch, RequiredScope: bundlesWriteScope},
 		{PathPrefix: bundlesPrefix, Method: http.MethodDelete, RequiredScope: bundlesWriteScope},
+		{PathPrefix: pluginsPrefix, Method: http.MethodGet, RequiredScope: skillsReadScope},
+		{PathPrefix: pluginsPrefix, Method: http.MethodPut, RequiredScope: skillsWriteScope},
+		{PathPrefix: pluginsPrefix, Method: http.MethodDelete, RequiredScope: skillsWriteScope},
 		{PathPrefix: sourcesPrefix, Method: http.MethodGet, RequiredScope: skillsReadScope},
 		{PathPrefix: sourcesPrefix, Method: http.MethodPost, RequiredScope: skillsWriteScope},
 		{PathPrefix: sourcesPrefix, Method: http.MethodPut, RequiredScope: skillsWriteScope},
@@ -116,20 +120,20 @@ func Scopes() []routescopes.ScopeDeclaration {
 			Scope:        skillsReadScope,
 			ResourceType: "skills",
 			Action:       "read",
-			Description:  "Browse skill Marketplaces, read skills and read skill bundles",
+			Description:  "Browse skill Marketplaces, read skills, plugins and bundles",
 		},
 		{
 			Scope:        bundlesWriteScope,
 			ResourceType: "skills",
 			PathSegments: []string{"bundles"},
 			Action:       "write",
-			Description:  "Create, change and delete skill bundles",
+			Description:  "Create, change and delete bundles of skills and plugins",
 		},
 		{
 			Scope:        skillsWriteScope,
 			ResourceType: "skills",
 			Action:       "write",
-			Description:  "Import, upload, update and remove skills, and create, change and delete skill bundles",
+			Description:  "Import, upload, update and remove skills and plugins, accept their programs, and create, change and delete bundles",
 		},
 		{
 			Scope:        bundleUseScope,
@@ -300,14 +304,19 @@ func apiError(err error) *api.APIError {
 // sourceAPIError answers an error about a skill source or its preview, nil for any other.
 func sourceAPIError(err error) *api.APIError {
 	var inUse *SourceInUseError
+	var options *OptionsError
 	switch {
+	case errors.As(err, &options):
+		return api.ValidationError(codeInvalidRequest, "Some options cannot be saved.", map[string]any{"fields": options.Fields})
 	case errors.As(err, &inUse):
-		return api.ConflictError(codeInUse, "Bundles hold these skills: "+strings.Join(inUse.Bundles, ", ")+". Remove the skills from them first.",
+		return api.ConflictError(codeInUse, "Bundles hold skills or plugins of this source: "+strings.Join(inUse.Bundles, ", ")+". Remove them from the bundles first.",
 			map[string]any{"bundles": inUse.Bundles})
 	case errors.Is(err, source.ErrAddress), errors.Is(err, source.ErrUnsafeArchive), errors.Is(err, ErrInvalidSource), errors.Is(err, ErrIntegration):
 		return api.ValidationError(codeInvalidRequest, err.Error(), nil)
 	case errors.Is(err, source.ErrTooLarge):
 		return statusError(http.StatusRequestEntityTooLarge, codeTooLarge, err.Error())
+	case errors.Is(err, ErrPluginNotFound):
+		return api.NotFoundError(codeNotFound, "Plugin not found.", nil)
 	case errors.Is(err, ErrSourceNotFound):
 		return api.NotFoundError(codeNotFound, "Skill source not found.", nil)
 	case errors.Is(err, ErrDraftNotFound):
@@ -323,7 +332,7 @@ func sourceAPIError(err error) *api.APIError {
 // catalogAPIError answers an error about a bundle, a Marketplace or what it holds, nil for any other.
 func catalogAPIError(err error) *api.APIError {
 	switch {
-	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace), errors.Is(err, ErrBlobsTooLarge), errors.Is(err, ErrInvalidBlobsRequest):
+	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace), errors.Is(err, ErrUnknownPlugin), errors.Is(err, ErrBlobsTooLarge), errors.Is(err, ErrInvalidBlobsRequest):
 		return api.ValidationError(codeInvalidRequest, err.Error(), nil)
 	case errors.Is(err, ErrBundleNotFound):
 		return api.NotFoundError(codeNotFound, "Bundle not found.", nil)

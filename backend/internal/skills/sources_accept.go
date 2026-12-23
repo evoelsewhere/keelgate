@@ -38,6 +38,8 @@ type PluginChoice struct {
 	Skills []string `json:"skills,omitempty"`
 	// Bundle false makes no bundle of a plugin taken whole.
 	Bundle *bool `json:"bundle,omitempty"`
+	// Programs are the hooks and local servers accepted with the import.
+	Programs []ProgramChoice `json:"programs,omitempty"`
 }
 
 // BundleChoice names a bundle to make.
@@ -64,9 +66,10 @@ type AcceptResponse struct {
 // chosenUnit is a unit of a draft with the choice made of it.
 type chosenUnit struct {
 	draftUnit
-	whole  bool
-	bundle bool
-	skills []draftSkill
+	whole    bool
+	bundle   bool
+	skills   []draftSkill
+	programs []ProgramChoice
 }
 
 // choiceError refuses the choice an accept request makes.
@@ -83,6 +86,14 @@ func pluginChoices(data draftData, req AcceptRequest) ([]PluginChoice, error) {
 		choices = nil
 		for _, u := range data.Units {
 			choices = append(choices, PluginChoice{Name: u.Name})
+		}
+		// An update is taken whole. The request may only accept programs.
+		for _, c := range req.Plugins {
+			i := slices.IndexFunc(choices, func(o PluginChoice) bool { return o.Name == c.Name })
+			if i < 0 {
+				return nil, choiceError("the preview has no plugin %q", c.Name)
+			}
+			choices[i].Programs = c.Programs
 		}
 	case len(choices) == 0 && len(data.Units) == 1:
 		choices = []PluginChoice{{Name: data.Units[0].Name}}
@@ -124,7 +135,8 @@ func chosenSkills(u draftUnit, c PluginChoice, update bool) ([]draftSkill, error
 			return nil, choiceError("plugin %q has no importable skill at %q", u.Name, p)
 		}
 	}
-	if len(out) == 0 && !update {
+	// A plugin taken whole may have no skill when a harness uses one of its parts.
+	if len(out) == 0 && !update && (c.Skills != nil || !usableParts(u.Components)) {
 		return nil, choiceError("plugin %q has no skill that can be imported", u.Name)
 	}
 	return out, nil
@@ -151,6 +163,10 @@ func choose(data draftData, req AcceptRequest) ([]chosenUnit, error) {
 		if cu.skills, err = chosenSkills(u, c, data.Update); err != nil {
 			return nil, err
 		}
+		if cu.whole && u.OverLimit != "" && !data.Update {
+			return nil, choiceError("plugin %q cannot be imported whole, choose skills of it: %s", u.Name, u.OverLimit)
+		}
+		cu.programs = c.Programs
 		out = append(out, cu)
 	}
 	if external > maxExternalPlugins && !data.Update {
@@ -159,13 +175,28 @@ func choose(data draftData, req AcceptRequest) ([]chosenUnit, error) {
 	return out, nil
 }
 
+// markRemoved marks the skills of a plugin removed and leaves them in it.
+func markRemoved(state *SourceState, plugin string) {
+	for i := range state.Skills {
+		if slices.Contains(state.Skills[i].Plugins, plugin) {
+			state.Skills[i].Removed = true
+		}
+	}
+}
+
 // merge adds the chosen units to state. An update, and a plugin taken whole
 // from a repository, also remove the skills the plugin no longer has; those
 // are marked and kept until no bundle holds them. It returns the content of
 // the chosen files by SHA.
-func merge(state *SourceState, data draftData, chosen []chosenUnit, actor Actor, now time.Time) error {
+// A plugin of held that the catalog dropped stays as it is, its skills marked
+// removed.
+func merge(state *SourceState, data draftData, chosen []chosenUnit, held map[string]bool, actor Actor, now time.Time) error {
 	for _, u := range chosen {
-		prevWhole := putPlugin(state, u, data.Update)
+		if u.Dropped && held[u.Name] {
+			markRemoved(state, u.Name)
+			continue
+		}
+		prevWhole := putPlugin(state, u, data.Update, actor, now)
 		kept := u.skills
 		if data.Update && !prevWhole {
 			kept = slices.DeleteFunc(slices.Clone(kept), func(k draftSkill) bool {
@@ -173,7 +204,7 @@ func merge(state *SourceState, data draftData, chosen []chosenUnit, actor Actor,
 				return !ok || !slices.Contains(old.Plugins, u.Name)
 			})
 		}
-		if data.Kind != kindUpload && (data.Update || u.whole) {
+		if (data.Kind != kindUpload && (data.Update || u.whole)) || (data.Kind == kindUpload && u.Plugin) {
 			dropPluginSkills(state, u.Name, kept)
 		}
 		repository := ""
@@ -185,6 +216,7 @@ func merge(state *SourceState, data draftData, chosen []chosenUnit, actor Actor,
 				Path: k.Path, Plugins: []string{u.Name}, Name: k.Name, Title: k.Title, Description: k.Description, Version: k.Version,
 				Tags: k.Tags, Tools: k.Tools, ManualOnly: k.ManualOnly, BodyStart: k.BodyStart,
 				Repository: repository, Commit: u.Commit, UpdatedBy: actor.ID, UpdatedByName: actor.Name, UpdatedAt: now, Files: k.Files,
+				Folder: k.Folder, Omitted: k.Omitted,
 			}
 			if err := putSkill(state, next, data.Kind == kindUpload); err != nil {
 				return err
@@ -197,7 +229,7 @@ func merge(state *SourceState, data draftData, chosen []chosenUnit, actor Actor,
 
 // putPlugin adds the plugin of a chosen unit to state or replaces it, and reports whether it was taken whole
 // before.
-func putPlugin(state *SourceState, u chosenUnit, update bool) (wasWhole bool) {
+func putPlugin(state *SourceState, u chosenUnit, update bool, actor Actor, now time.Time) (wasWhole bool) {
 	prev, existed := state.plugin(u.Name)
 	// A later update keeps the choice: a plugin taken whole stays whole.
 	whole := u.whole
@@ -210,6 +242,20 @@ func putPlugin(state *SourceState, u chosenUnit, update bool) (wasWhole bool) {
 		Name: u.Name, Description: u.Description, IsPlugin: u.Plugin, Whole: whole,
 		Owner: u.Owner, Repo: u.Repo, Folder: u.Folder, Ref: u.Ref, Pinned: u.Pinned,
 		Commit: u.Commit, LatestCommit: u.Commit, LeftOut: u.LeftOut,
+		UpdatedBy: actor.ID, UpdatedByName: actor.Name, UpdatedAt: now,
+	}
+	// Only a plugin taken whole has its files and parts.
+	if whole && u.Plugin && u.OverLimit == "" {
+		p.Complete = true
+		p.Title, p.Version, p.Format, p.AuthorName, p.AuthorURL = u.Title, u.Version, u.Format, u.AuthorName, u.AuthorURL
+		p.License, p.Homepage, p.Keywords = u.License, u.Homepage, u.Keywords
+		p.ManifestPath, p.Manifest, p.Readme = u.ManifestPath, u.Manifest, u.Readme
+		p.Components, p.Files, p.Omitted = u.Components, u.Files, u.Omitted
+		p.Options, p.Dependencies, p.Network, p.Warnings = u.Options, u.Dependencies, u.Network, u.Warnings
+	}
+	// What did not change keeps who accepted it and when.
+	if existed && len(fileChanges(prev.Files, p.Files)) == 0 {
+		p.UpdatedBy, p.UpdatedByName, p.UpdatedAt = prev.UpdatedBy, prev.UpdatedByName, prev.UpdatedAt
 	}
 	if existed {
 		state.Plugins[slices.IndexFunc(state.Plugins, func(o SourcePlugin) bool { return o.Name == u.Name })] = p
@@ -356,12 +402,11 @@ func (s *SourceService) accept(ctx context.Context, tenantID string, actor Actor
 	if err = applyAcceptSettings(&state, data, req); err != nil {
 		return "", err
 	}
-	if err = merge(&state, data, chosen, actor, now); err != nil {
-		return "", err
-	}
-
 	bundles, err := s.store.SourceBundles(ctx, tenantID, state.Slug, state.ID)
 	if err != nil {
+		return "", err
+	}
+	if err = merge(&state, data, chosen, heldPlugins(state, bundles), actor, now); err != nil {
 		return "", err
 	}
 	next := followingBundles(state, bundles)
@@ -369,16 +414,14 @@ func (s *SourceService) accept(ctx context.Context, tenantID string, actor Actor
 	if err = s.checkSourceSize(state.Skills); err != nil {
 		return "", err
 	}
-	if data.Commit != "" {
-		advanceCommits(&state, data, chosen)
-	}
-	// A plugin the catalog dropped is no longer checked once it has no skill left.
-	if data.Update && state.Catalog != "" {
-		dropEmptyPlugins(&state)
+	settle(&state, data, chosen)
+	accepted, err := applyAccepted(&state, chosen, actor, now)
+	if err != nil {
+		return "", err
 	}
 	state.UpdatedBy, state.UpdatedByName, state.UpdatedAt = actor.ID, actor.Name, now
 	state.Version++
-	state.ContentVersion = contentVersion(state.Skills)
+	state.ContentVersion = contentVersion(state.Skills, state.Plugins)
 
 	blobs, err := s.chosenBlobs(ctx, d.ID, chosen)
 	if err != nil {
@@ -394,7 +437,60 @@ func (s *SourceService) accept(ctx context.Context, tenantID string, actor Actor
 		return "", err
 	}
 
+	if err = s.publishAllPrograms(ctx, tenantID, state.Slug, accepted); err != nil {
+		return "", err
+	}
 	return state.Slug, s.publishAccepted(ctx, tenantID, before, sourceEntity(state), created)
+}
+
+type acceptedPrograms struct {
+	plugin   SourcePlugin
+	programs []events.SkillPluginProgram
+}
+
+// applyAccepted accepts the programs the request names, held to the plugin as
+// it is stored.
+func applyAccepted(state *SourceState, chosen []chosenUnit, actor Actor, now time.Time) ([]acceptedPrograms, error) {
+	var out []acceptedPrograms
+	for _, u := range chosen {
+		if len(u.programs) == 0 {
+			continue
+		}
+		p, ok := state.plugin(u.Name)
+		if !ok {
+			return nil, choiceError("plugin %q has no program to accept", u.Name)
+		}
+		changed, err := setPrograms(state, p, u.programs, nil, actor, now)
+		if err != nil {
+			return nil, err
+		}
+		if len(changed) > 0 {
+			out = append(out, acceptedPrograms{p, changed})
+		}
+	}
+	return out, nil
+}
+
+// settle moves the source to the previewed commit and drops what no longer
+// has a place in it.
+func settle(state *SourceState, data draftData, chosen []chosenUnit) {
+	if data.Commit != "" {
+		advanceCommits(state, data, chosen)
+	}
+	// A plugin the catalog dropped is no longer checked once it has no skill left.
+	if data.Update && state.Catalog != "" {
+		dropEmptyPlugins(state)
+	}
+	settleSettings(state)
+}
+
+func (s *SourceService) publishAllPrograms(ctx context.Context, tenantID, slug string, accepted []acceptedPrograms) error {
+	for _, a := range accepted {
+		if err := s.publishPrograms(ctx, tenantID, slug, a.plugin, a.programs); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // publishAccepted records that an accept created the source, or what it changed.
@@ -443,11 +539,12 @@ func checkFollow(state SourceState) error {
 func followingBundles(state SourceState, bundles []Bundle) map[string][]SkillRef {
 	next := map[string][]SkillRef{}
 	for _, b := range bundles {
-		if b.SourceID != state.ID || b.Plugin == "" || b.Edited {
+		// A bundle that holds the plugin itself follows it without a list.
+		if b.SourceID != state.ID || b.Plugin == "" || b.Edited || slices.Contains(b.Plugins, PluginRef{Source: state.Slug, Name: b.Plugin}) {
 			continue
 		}
 		if p, ok := state.plugin(b.Plugin); ok && p.Whole {
-			// A bundle holds at least one skill, so an emptied plugin leaves it.
+			// A bundle holds at least one item, so an emptied plugin leaves its skills.
 			if m := members(state, b.Plugin); len(m) > 0 {
 				next[b.ID] = m
 			}
@@ -460,6 +557,7 @@ func followingBundles(state SourceState, bundles []Bundle) map[string][]SkillRef
 // change.
 func dropUnheldSkills(state *SourceState, bundles []Bundle, next map[string][]SkillRef) {
 	held := map[string]bool{}
+	plugins := heldPlugins(*state, bundles)
 	for _, b := range bundles {
 		refs, ok := next[b.ID]
 		if !ok {
@@ -471,7 +569,22 @@ func dropUnheldSkills(state *SourceState, bundles []Bundle, next map[string][]Sk
 			}
 		}
 	}
-	state.Skills = slices.DeleteFunc(state.Skills, func(k SourceSkill) bool { return k.Removed && !held[k.Path] })
+	state.Skills = slices.DeleteFunc(state.Skills, func(k SourceSkill) bool {
+		return k.Removed && !held[k.Path] && !slices.ContainsFunc(k.Plugins, func(n string) bool { return plugins[n] })
+	})
+}
+
+// heldPlugins are the plugins of the source that a bundle holds.
+func heldPlugins(state SourceState, bundles []Bundle) map[string]bool {
+	out := map[string]bool{}
+	for _, b := range bundles {
+		for _, ref := range b.Plugins {
+			if ref.Source == state.Slug {
+				out[ref.Name] = true
+			}
+		}
+	}
+	return out
 }
 
 // checkSourceSize holds the skills of a source to the limits of a Marketplace.
@@ -520,7 +633,8 @@ func advanceCommits(state *SourceState, data draftData, chosen []chosenUnit) {
 // dropEmptyPlugins drops the plugins that no skill belongs to.
 func dropEmptyPlugins(state *SourceState) {
 	state.Plugins = slices.DeleteFunc(state.Plugins, func(p SourcePlugin) bool {
-		return !slices.ContainsFunc(state.Skills, func(k SourceSkill) bool { return slices.Contains(k.Plugins, p.Name) })
+		return len(p.Components) == 0 && len(p.Files) == 0 &&
+			!slices.ContainsFunc(state.Skills, func(k SourceSkill) bool { return slices.Contains(k.Plugins, p.Name) })
 	})
 }
 
@@ -546,6 +660,9 @@ func (s *SourceService) chosenBlobs(ctx context.Context, draftID string, chosen 
 				want[f.SHA] = true
 			}
 		}
+		for _, f := range u.Files {
+			want[f.SHA] = true
+		}
 	}
 	shas := make([]string, 0, len(want))
 	for sha := range want {
@@ -564,14 +681,14 @@ func (s *SourceService) chosenBlobs(ctx context.Context, draftID string, chosen 
 // createBundles makes a bundle of each plugin taken whole that has none yet,
 // and the one the request names.
 func (s *SourceService) createBundles(ctx context.Context, state SourceState, chosen []chosenUnit, existing []Bundle, asked *BundleChoice, out *AcceptResponse) error {
-	create := func(b Bundle, plugin string) error {
+	create := func(b Bundle, plugin string, skills int) error {
 		if err := validateBundle(b); err != nil {
 			return err
 		}
 		if err := s.store.CreateSourceBundle(ctx, b); err != nil {
 			return err
 		}
-		out.Bundles = append(out.Bundles, AcceptedBundle{Slug: b.Slug, Plugin: plugin, Skills: len(b.Skills)})
+		out.Bundles = append(out.Bundles, AcceptedBundle{Slug: b.Slug, Plugin: plugin, Skills: skills})
 		return nil
 	}
 	for _, u := range chosen {
@@ -582,29 +699,39 @@ func (s *SourceService) createBundles(ctx context.Context, state SourceState, ch
 		if err != nil {
 			return err
 		}
-		refs := members(state, u.Name)
-		if len(u.skills) > maxBundleSkills {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("the bundle of %s holds its first %d skills", u.Name, maxBundleSkills))
-		}
 		if err := create(Bundle{
 			TenantID: state.TenantID, Slug: slug, Name: clipRunes(u.Name, maxBundleName), Description: clipRunes(u.Description, maxBundleDescription),
-			Skills: refs, Source: declarative.SourceAPI, SourceID: state.ID, Plugin: u.Name,
-		}, u.Name); err != nil {
+			Skills: []SkillRef{}, Plugins: []PluginRef{{Source: state.Slug, Name: u.Name}}, Source: declarative.SourceAPI, SourceID: state.ID, Plugin: u.Name,
+		}, u.Name, len(members(state, u.Name))); err != nil {
 			return err
 		}
 	}
 	if asked == nil {
 		return nil
 	}
+	b, skills := askedBundle(state, chosen, *asked)
+	return create(b, "", skills)
+}
+
+// askedBundle is the one bundle of everything chosen: a plugin taken whole as
+// itself, else its chosen skills. It returns how many skills it brings.
+func askedBundle(state SourceState, chosen []chosenUnit, asked BundleChoice) (Bundle, int) {
 	b := Bundle{TenantID: state.TenantID, Slug: asked.Slug, Name: asked.Name, Skills: []SkillRef{}, Source: declarative.SourceAPI}
+	skills := 0
 	for _, u := range chosen {
+		if p, ok := state.plugin(u.Name); ok && p.Complete && u.whole {
+			b.Plugins = append(b.Plugins, PluginRef{Source: state.Slug, Name: u.Name})
+			skills += len(members(state, u.Name))
+			continue
+		}
 		for _, k := range u.skills {
 			if ref := (SkillRef{Marketplace: state.Slug, Path: k.Path}); !slices.Contains(b.Skills, ref) {
 				b.Skills = append(b.Skills, ref)
+				skills++
 			}
 		}
 	}
-	return create(b, "")
+	return b, skills
 }
 
 // bundleSlug is the plugin's name, with the source's slug in front when that
@@ -627,7 +754,12 @@ func (s *SourceService) bundleSlug(ctx context.Context, tenantID, source, plugin
 func sourceEntity(s SourceState) events.SkillSourcePayload {
 	p := events.SkillSourcePayload{
 		ID: s.ID, Slug: s.Slug, Name: s.Name, Kind: s.Kind, Origin: s.Origin, Repository: s.Repository(), Ref: s.Ref,
-		Commit: s.Commit, LatestCommit: s.LatestCommit, ContentVersion: s.ContentVersion, Follow: s.Follow, Skills: []string{},
+		Commit: s.Commit, LatestCommit: s.LatestCommit, ContentVersion: s.ContentVersion, Follow: s.Follow, Skills: []string{}, Plugins: []string{},
+	}
+	for _, plugin := range s.Plugins {
+		if plugin.IsPlugin {
+			p.Plugins = append(p.Plugins, plugin.Name)
+		}
 	}
 	for _, k := range s.Skills {
 		if !k.Removed {

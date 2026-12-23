@@ -29,3 +29,13 @@ spec:
   name: PDF
   skills:
     - {marketplace: team-skills, path: skills/pdf}
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: SkillBundle
+metadata:
+  name: review
+spec:
+  name: Code review
+  # A plugin of a source imported in the console. The bundle waits until it is there.
+  plugins:
+    - {source: claude-plugins-official, name: code-review}

@@ -46,13 +46,17 @@ type skillArchiver interface {
 type SourceController struct {
 	service    sourceManager
 	archiver   skillArchiver
+	plugins    pluginManager
 	logger     logging.Logger
 	middleware mw.MiddlewareHandler
 }
 
 // NewSourceController protects every route like the Marketplace API.
-func NewSourceController(logger logging.Logger, service sourceManager, archiver skillArchiver, verifier *token.Verifier, eval policy.Evaluator, revoked mw.RevocationChecker) *SourceController {
-	return &SourceController{service: service, archiver: archiver, logger: logger, middleware: publicMiddleware(logger, verifier, eval, revoked)}
+func NewSourceController(logger logging.Logger, service interface {
+	sourceManager
+	pluginManager
+}, archiver skillArchiver, verifier *token.Verifier, eval policy.Evaluator, revoked mw.RevocationChecker) *SourceController {
+	return &SourceController{service: service, plugins: service, archiver: archiver, logger: logger, middleware: publicMiddleware(logger, verifier, eval, revoked)}
 }
 
 // GroupedBy puts the routes under the public API prefix.
@@ -63,6 +67,7 @@ func (c *SourceController) Middleware() mw.MiddlewareHandler { return c.middlewa
 
 // Boot registers the routes.
 func (c *SourceController) Boot(mux *api.Mux) {
+	c.bootPlugins(mux)
 	mux.Handle("GET /skill-sources", c.handleList)
 	mux.Handle("GET /skill-sources/{slug}", c.handleGet)
 	mux.Handle("GET /skill-sources/{slug}/archive/{path...}", c.handleArchive)

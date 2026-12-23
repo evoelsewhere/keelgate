@@ -1,15 +1,19 @@
 package skills
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
@@ -30,13 +34,16 @@ const (
 type RunSkillsRequest struct {
 	TenantID string   `json:"tenant_id"`
 	Bundles  []string `json:"bundles"`
+	// Harness is the agent's, which decides the parts of a plugin it gets.
+	Harness string `json:"harness"`
 }
 
 // RunSkillsResponse lists each bundle of the request that exists, with its
-// skills, and each distinct skill once with its manifest.
+// skills, each distinct skill once with its manifest, and each plugin.
 type RunSkillsResponse struct {
-	Bundles []RunBundle `json:"bundles"`
-	Skills  []RunSkill  `json:"skills"`
+	Bundles []RunBundle              `json:"bundles"`
+	Skills  []RunSkill               `json:"skills"`
+	Plugins []skillsclient.RunPlugin `json:"plugins"`
 }
 
 // RunBundle is one bundle a run starts with and the skills of it that resolved.
@@ -53,19 +60,22 @@ type RunSkill struct {
 	Bundles     []string       `json:"bundles"`
 	Files       []manifestFile `json:"files,omitempty"`
 	Error       string         `json:"error,omitempty"`
+	// Plugin and PluginSource name the plugin the skill came with.
+	Plugin       string `json:"plugin,omitempty"`
+	PluginSource string `json:"pluginSource,omitempty"`
 }
 
 // ServeRun resolves the bundles of a run and passes the result to write within
 // one of runResolutions slots, so the response is held in memory by at most
 // that many requests at once.
-func (s *BundleService) ServeRun(ctx context.Context, tenantID string, slugs []string, write func(RunSkillsResponse)) error {
+func (s *BundleService) ServeRun(ctx context.Context, tenantID, harness string, slugs []string, write func(RunSkillsResponse)) error {
 	if s.runSlots != nil {
 		if err := s.runSlots.Acquire(ctx, 1); err != nil {
 			return err
 		}
 		defer s.runSlots.Release(1)
 	}
-	out, err := s.ResolveRun(ctx, tenantID, slugs)
+	out, err := s.ResolveRun(ctx, tenantID, harness, slugs)
 	if err != nil {
 		return err
 	}
@@ -73,10 +83,12 @@ func (s *BundleService) ServeRun(ctx context.Context, tenantID string, slugs []s
 	return nil
 }
 
-// ResolveRun resolves the bundles of a run to their skills. A missing bundle,
-// a removed Marketplace and a skill the Marketplace no longer serves are left out.
-// Skills count against runSkillBytes in bundle then skill order.
-func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs []string) (RunSkillsResponse, error) {
+// ResolveRun resolves the bundles of a run to their skills and plugins. A
+// missing bundle, a removed Marketplace and a skill the Marketplace no longer
+// serves are left out. Skills count against runSkillBytes in bundle then item
+// order, then the other files of the plugins. harness decides the parts of a
+// plugin the run gets, and is claude-code when empty.
+func (s *BundleService) ResolveRun(ctx context.Context, tenantID, harness string, slugs []string) (RunSkillsResponse, error) {
 	all, err := s.store.BundlesBySlug(ctx, tenantID, slugs)
 	if err != nil {
 		return RunSkillsResponse{}, err
@@ -87,35 +99,98 @@ func (s *BundleService) ResolveRun(ctx context.Context, tenantID string, slugs [
 			bundles = append(bundles, all[i])
 		}
 	}
-	var refs []SkillRef
-	holders := map[SkillRef][]string{}
-	for _, b := range bundles {
-		for _, ref := range b.Skills {
-			if holders[ref] == nil {
-				refs = append(refs, ref)
-			}
-			holders[ref] = append(holders[ref], b.Slug)
-		}
-	}
-	resolved, err := s.catalog.resolveRun(ctx, tenantID, refs, s.runs.SkillBytes)
+	items, err := s.runItems(ctx, tenantID, cmp.Or(harness, harnesses.Default), bundles)
 	if err != nil {
 		return RunSkillsResponse{}, err
 	}
-	out := RunSkillsResponse{Bundles: []RunBundle{}, Skills: []RunSkill{}}
-	for _, ref := range refs {
+	resolved, err := s.catalog.resolveRun(ctx, tenantID, items.refs, s.runs.SkillBytes)
+	if err != nil {
+		return RunSkillsResponse{}, err
+	}
+	out := RunSkillsResponse{Bundles: []RunBundle{}, Skills: []RunSkill{}, Plugins: items.plugins}
+	for _, ref := range items.refs {
 		if skill, ok := resolved[ref]; ok {
-			skill.Bundles = holders[ref]
+			skill.Bundles = items.holders[ref]
+			if p, ok := items.pluginOf[ref]; ok {
+				skill.Plugin, skill.PluginSource = p.Name, p.Source
+			}
 			out.Skills = append(out.Skills, skill)
 		}
 	}
+	capPlugins(out.Plugins, out.Skills, s.runs.SkillBytes)
 	for _, b := range bundles {
 		rb := RunBundle{Slug: b.Slug, Name: b.Name, Skills: []SkillRef{}}
-		for _, ref := range b.Skills {
+		for _, ref := range items.ofBundle[b.Slug] {
 			if _, ok := resolved[ref]; ok {
 				rb.Skills = append(rb.Skills, ref)
 			}
 		}
 		out.Bundles = append(out.Bundles, rb)
+	}
+	return out, nil
+}
+
+// runItems is what the bundles of a run hold.
+type runItems struct {
+	// refs is each distinct skill, in bundle then item order.
+	refs     []SkillRef
+	holders  map[SkillRef][]string
+	pluginOf map[SkillRef]PluginRef
+	ofBundle map[string][]SkillRef
+	plugins  []skillsclient.RunPlugin
+}
+
+func (s *BundleService) runItems(ctx context.Context, tenantID, harness string, bundles []Bundle) (runItems, error) {
+	out := runItems{
+		holders: map[SkillRef][]string{}, pluginOf: map[SkillRef]PluginRef{}, ofBundle: map[string][]SkillRef{},
+		plugins: []skillsclient.RunPlugin{},
+	}
+	add := func(b Bundle, ref SkillRef) {
+		if slices.Contains(out.ofBundle[b.Slug], ref) {
+			return
+		}
+		out.ofBundle[b.Slug] = append(out.ofBundle[b.Slug], ref)
+		if out.holders[ref] == nil {
+			out.refs = append(out.refs, ref)
+		}
+		out.holders[ref] = append(out.holders[ref], b.Slug)
+	}
+	set := newPluginSet(s.plugins, tenantID)
+	index := map[PluginRef]int{}
+	for _, b := range bundles {
+		for _, ref := range b.Skills {
+			add(b, ref)
+		}
+		for _, ref := range b.Plugins {
+			state, p, ok, err := set.find(ctx, ref)
+			if err != nil {
+				return runItems{}, err
+			}
+			i, seen := index[ref]
+			if !seen {
+				i = len(out.plugins)
+				index[ref] = i
+				if ok {
+					out.plugins = append(out.plugins, runPlugin(state, p, harness))
+				} else {
+					s.logMissingPlugin(ctx, tenantID, ref)
+					out.plugins = append(out.plugins, skillsclient.RunPlugin{
+						Source: ref.Source, Name: ref.Name, Bundles: []string{}, Parts: []skillsclient.RunPart{}, Error: pluginUnavailable,
+					})
+				}
+			}
+			out.plugins[i].Bundles = append(out.plugins[i].Bundles, b.Slug)
+			if !ok {
+				continue
+			}
+			for _, k := range pluginSkills(state, p.Name) {
+				skill := SkillRef{Marketplace: ref.Source, Path: k.Path}
+				if _, has := out.pluginOf[skill]; !has {
+					out.pluginOf[skill] = ref
+				}
+				add(b, skill)
+			}
+		}
 	}
 	return out, nil
 }
@@ -208,9 +283,11 @@ type BlobsRequest = skillsclient.BlobsRequest
 // BlobSkill names the files wanted of one skill by blob SHA.
 type BlobSkill = skillsclient.BlobSkill
 
-// BlobsResponse maps each requested blob SHA to its content.
+// BlobsResponse maps each requested blob SHA to its content: text as it is, and
+// content that is not UTF-8 in base64, which a JSON string cannot hold.
 type BlobsResponse struct {
-	Blobs map[string]string `json:"blobs"`
+	Blobs   map[string]string `json:"blobs"`
+	Encoded map[string][]byte `json:"encoded,omitempty"`
 }
 
 var (
@@ -233,8 +310,16 @@ const (
 // checkBlobsRequest refuses a request past maxBlobSkills or the bundles one
 // agent holds, or that names one skill at one commit twice.
 func checkBlobsRequest(req BlobsRequest) error {
-	if len(req.Skills) > maxBlobSkills || len(req.Bundles) > v1alpha1.MaxAgentBundles {
-		return fmt.Errorf("%w: %d skills, %d bundles", ErrBlobsTooLarge, len(req.Skills), len(req.Bundles))
+	if len(req.Skills)+len(req.Plugins) > maxBlobSkills || len(req.Bundles) > v1alpha1.MaxAgentBundles {
+		return fmt.Errorf("%w: %d skills, %d plugins, %d bundles", ErrBlobsTooLarge, len(req.Skills), len(req.Plugins), len(req.Bundles))
+	}
+	held := map[[3]string]bool{}
+	for _, want := range req.Plugins {
+		key := [3]string{want.Source, want.Commit, want.Name}
+		if held[key] {
+			return fmt.Errorf("%w: plugin %s at %s", ErrInvalidBlobsRequest, want.Name, want.Commit)
+		}
+		held[key] = true
 	}
 	seen := map[[3]string]bool{}
 	for _, want := range req.Skills {
@@ -323,42 +408,135 @@ func (s *Service) listedFiles(ctx context.Context, m *Marketplace, want BlobSkil
 // ServeBlobs reads the files req names of the tenant and passes them to write
 // within one of runResolutions slots, so at most that many requests hold
 // their files at once. The caller has checked the run may use each bundle req
-// names; a skill none of them holds is ErrFileNotFound.
-func (s *BundleService) ServeBlobs(ctx context.Context, tenantID string, req BlobsRequest, write func(BlobsResponse)) error {
+// names; a skill or plugin none of them holds is ErrFileNotFound.
+func (s *BundleService) ServeBlobs(ctx context.Context, reader BlobReader, req BlobsRequest, write func(BlobsResponse)) error {
+	tenantID := reader.TenantID
 	if s.runSlots != nil {
 		if err := s.runSlots.Acquire(ctx, 1); err != nil {
 			return err
 		}
 		defer s.runSlots.Release(1)
 	}
-	if err := s.checkHeld(ctx, tenantID, req); err != nil {
-		return err
-	}
-	blobs, err := s.catalog.blobs(ctx, tenantID, req, s.runs.SkillBytes)
+	set := newPluginSet(s.plugins, tenantID)
+	snapshot := map[string]string{}
+	req, err := s.snapshotFiles(ctx, reader, req, snapshot)
 	if err != nil {
 		return err
 	}
-	write(BlobsResponse{Blobs: blobs})
+	if err = s.checkHeld(ctx, set, tenantID, req); err != nil {
+		return err
+	}
+	contents, err := s.catalog.blobs(ctx, tenantID, req, s.runs.SkillBytes)
+	if err != nil {
+		return err
+	}
+	maps.Copy(contents, snapshot)
+	if err := s.pluginBlobs(ctx, set, tenantID, req, contents); err != nil {
+		return err
+	}
+	out := BlobsResponse{Blobs: map[string]string{}}
+	for sha, content := range contents {
+		if utf8.ValidString(content) {
+			out.Blobs[sha] = content
+			continue
+		}
+		if out.Encoded == nil {
+			out.Encoded = map[string][]byte{}
+		}
+		out.Encoded[sha] = []byte(content)
+	}
+	write(out)
 	return nil
 }
 
-// checkHeld refuses a skill that no bundle req names holds.
-func (s *BundleService) checkHeld(ctx context.Context, tenantID string, req BlobsRequest) error {
+// pluginBlobs adds to contents the plugin files req names. A SHA is served only
+// when the accepted version of that plugin at that commit lists it.
+func (s *BundleService) pluginBlobs(ctx context.Context, set *pluginSet, tenantID string, req BlobsRequest, contents map[string]string) error {
+	var total int64
+	for _, c := range contents {
+		total += int64(len(c))
+	}
+	var shas []string
+	for _, want := range req.Plugins {
+		state, p, ok, err := set.find(ctx, PluginRef{Source: want.Source, Name: want.Name})
+		if err != nil {
+			return err
+		}
+		if !ok || state.ContentVersion != want.Commit {
+			return fmt.Errorf("%w: no plugin %s at %s", ErrFileNotFound, want.Name, want.Commit)
+		}
+		for _, sha := range want.SHAs {
+			size, ok := fileSize(p.Files, sha)
+			if !ok {
+				return fmt.Errorf("%w: %s is not a file of %s", ErrFileNotFound, sha, want.Name)
+			}
+			if _, have := contents[sha]; have || slices.Contains(shas, sha) {
+				continue
+			}
+			if total += size; over(total, s.runs.SkillBytes) {
+				return ErrBlobsTooLarge
+			}
+			shas = append(shas, sha)
+		}
+	}
+	if len(shas) == 0 {
+		return nil
+	}
+	blobs, err := s.plugins.Blobs(ctx, tenantID, shas)
+	if err != nil {
+		return err
+	}
+	for _, sha := range shas {
+		data, ok := blobs[sha]
+		if !ok {
+			return fmt.Errorf("%w: %s is no longer stored", ErrFileNotFound, sha)
+		}
+		contents[sha] = string(data)
+	}
+	return nil
+}
+
+// fileSize is the size of the file with this SHA, ok false when none has it.
+func fileSize(files []manifestFile, sha string) (int64, bool) {
+	i := slices.IndexFunc(files, func(f manifestFile) bool { return f.SHA == sha })
+	if i < 0 {
+		return 0, false
+	}
+	return files[i].Size, true
+}
+
+// checkHeld refuses a skill or plugin that no bundle req names holds.
+func (s *BundleService) checkHeld(ctx context.Context, set *pluginSet, tenantID string, req BlobsRequest) error {
 	all, err := s.store.BundlesBySlug(ctx, tenantID, req.Bundles)
 	if err != nil {
 		return err
 	}
+	bundles := slices.DeleteFunc(all, func(b Bundle) bool { return !slices.Contains(req.Bundles, b.Slug) })
 	held := map[SkillRef]bool{}
-	for _, b := range all {
-		if slices.Contains(req.Bundles, b.Slug) {
-			for _, ref := range b.Skills {
-				held[ref] = true
-			}
+	plugins := map[PluginRef]bool{}
+	for _, b := range bundles {
+		for _, ref := range b.Skills {
+			held[ref] = true
 		}
+		for _, ref := range b.Plugins {
+			plugins[ref] = true
+		}
+	}
+	refs, err := pluginRefs(ctx, set, bundles)
+	if err != nil {
+		return err
+	}
+	for _, ref := range refs {
+		held[ref] = true
 	}
 	for _, want := range req.Skills {
 		if !held[SkillRef{Marketplace: want.Marketplace, Path: want.Path}] {
 			return fmt.Errorf("%w: no bundle of the request holds %s", ErrFileNotFound, want.Path)
+		}
+	}
+	for _, want := range req.Plugins {
+		if !plugins[PluginRef{Source: want.Source, Name: want.Name}] {
+			return fmt.Errorf("%w: no bundle of the request holds plugin %s", ErrFileNotFound, want.Name)
 		}
 	}
 	return nil
@@ -366,7 +544,7 @@ func (s *BundleService) checkHeld(ctx context.Context, tenantID string, req Blob
 
 // runSkillResolver resolves a run's bundles. *BundleService implements it.
 type runSkillResolver interface {
-	ServeRun(ctx context.Context, tenantID string, slugs []string, write func(RunSkillsResponse)) error
+	ServeRun(ctx context.Context, tenantID, harness string, slugs []string, write func(RunSkillsResponse)) error
 }
 
 // handleRunSkills resolves the bundles of a run that keelgate-agents is starting.
@@ -379,7 +557,7 @@ func (c *InternalController) handleRunSkills(w http.ResponseWriter, r *http.Requ
 		api.ErrorResponse(r.Context(), w, c.logger, api.ValidationError(api.ErrCodeMissingField, "tenant_id is required.", nil), nil)
 		return
 	}
-	err := c.runs.ServeRun(r.Context(), req.TenantID, req.Bundles, func(out RunSkillsResponse) {
+	err := c.runs.ServeRun(r.Context(), req.TenantID, req.Harness, req.Bundles, func(out RunSkillsResponse) {
 		api.JSON(r.Context(), w, c.logger, http.StatusOK, out)
 	})
 	if err != nil {
@@ -389,7 +567,7 @@ func (c *InternalController) handleRunSkills(w http.ResponseWriter, r *http.Requ
 
 // blobServer reads the files of a run's skills. *BundleService implements it.
 type blobServer interface {
-	ServeBlobs(ctx context.Context, tenantID string, req BlobsRequest, write func(BlobsResponse)) error
+	ServeBlobs(ctx context.Context, reader BlobReader, req BlobsRequest, write func(BlobsResponse)) error
 }
 
 // BlobController serves POST /internal/v1/blobs to session-manager at a run's
@@ -445,7 +623,8 @@ func (c *BlobController) handleBlobs(w http.ResponseWriter, r *http.Request) {
 		err = c.authorize(r.Context(), claims, req.Bundles)
 	}
 	if err == nil {
-		err = c.blobs.ServeBlobs(r.Context(), claims.Keelgate.TenantID, req, func(out BlobsResponse) {
+		reader := BlobReader{TenantID: claims.Keelgate.TenantID, Agent: claims.Subject, RunID: mw.RunIDFromContext(r.Context())}
+		err = c.blobs.ServeBlobs(r.Context(), reader, req, func(out BlobsResponse) {
 			api.JSON(r.Context(), w, c.logger, http.StatusOK, out)
 		})
 	}

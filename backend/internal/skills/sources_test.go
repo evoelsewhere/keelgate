@@ -63,7 +63,7 @@ func importAll(t *testing.T, f *sourceFixture, tenant string) AcceptResponse {
 // skill path and file.
 func runFiles(t *testing.T, f *sourceFixture, tenant string, bundles ...string) map[string]string {
 	t.Helper()
-	res, err := f.runs.ResolveRun(t.Context(), tenant, bundles)
+	res, err := f.runs.ResolveRun(t.Context(), tenant, "", bundles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,12 @@ func runFiles(t *testing.T, f *sourceFixture, tenant string, bundles ...string) 
 		req.Skills = append(req.Skills, want)
 	}
 	var blobs map[string]string
-	if err := f.runs.ServeBlobs(t.Context(), tenant, req, func(r BlobsResponse) { blobs = r.Blobs }); err != nil {
+	if err := f.runs.ServeBlobs(t.Context(), BlobReader{TenantID: tenant}, req, func(r BlobsResponse) {
+		blobs = r.Blobs
+		for sha, data := range r.Encoded {
+			blobs[sha] = string(data)
+		}
+	}); err != nil {
 		t.Fatal(err)
 	}
 	out := map[string]string{}
@@ -119,7 +124,7 @@ func TestSources_ImportAndUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(plugin.Skills) != 1 || plugin.Skills[0].Path != "plugins/docs/skills/pdf" || !slices.Equal(plugin.Skills[0].Scripts, []string{"run.sh"}) ||
-		len(plugin.LeftOut) != 1 || plugin.LeftOut[0].Kind != "hooks" {
+		len(plugin.LeftOut) != 0 || plugin.Skills[0].Files[1].Type != "text" {
 		t.Errorf("plugin = %+v", plugin)
 	}
 
@@ -193,7 +198,7 @@ func TestSources_ImportAndUpdate(t *testing.T) {
 			removed++
 		}
 	}
-	if removed != 3 || res.Source.Commit == accepted || len(res.Source.Plugins) != 1 || res.Source.UpdateAvailable {
+	if removed != 3 || res.Source.Commit == accepted || len(res.Source.Plugins) != 3 || res.Source.UpdateAvailable {
 		t.Errorf("skills = %+v, want the dropped plugins' skills kept as removed", res.Source.Skills)
 	}
 	if got := runFiles(t, f, "t1", "pinned"); len(got) != 1 {
@@ -219,8 +224,9 @@ func TestSources_EditedBundleIsLeftAlone(t *testing.T) {
 	f := newSourceFixture(t)
 	market(f)
 	importAll(t, f, "t1")
+	// A bundle that an earlier import made keeps its list of skills.
 	b := f.bundles.rows["t1/branch"]
-	b.Edited = true
+	b.Edited, b.Skills, b.Plugins = true, []SkillRef{{Marketplace: "acme-tools", Path: "branch/skills/fmt"}}, nil
 	f.bundles.rows["t1/branch"] = b
 	f.repos.push("tools/branch", "main", map[string]string{"skills/fmt/SKILL.md": importedMD("fmt", "v2"), "skills/new/SKILL.md": importedMD("new", "x")})
 	checked, err := f.sources.Check(t.Context(), "t1", alice, "acme-tools")

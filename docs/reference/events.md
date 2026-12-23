@@ -81,6 +81,14 @@ Category `agents.agent`.
 | `agents.agent.updated.v1` | An agent was changed. |
 | `agents.agent.deleted.v1` | An agent was deleted. |
 
+### Agent defaults
+
+Category `agents.defaults`.
+
+| Type | Recorded when |
+| --- | --- |
+| `agents.defaults.updated.v1` | The settings the tenant's agents take by default were saved. |
+
 ### Environments
 
 Category `agents.environment`.
@@ -305,11 +313,11 @@ Category `skills.bundle`.
 
 ### Skill plugins
 
-Category `skills.plugin`. The payload names the plugin and the hooks and local servers whose acceptance changed, each with its digest.
+Category `skills.plugin`. The payload names the plugin and what changed: the hooks and local servers whose acceptance changed, each with its digest, the keys of options, and the remote servers connected. It never holds an option value.
 
 | Type | Recorded when |
 | --- | --- |
-| `skills.plugin.updated.v1` | A program of a plugin was accepted or taken back. |
+| `skills.plugin.updated.v1` | A program of a plugin was accepted or taken back, an option was set, or a server was connected. |
 
 ### Skill sources
 

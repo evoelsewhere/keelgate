@@ -12,7 +12,6 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
-	"github.com/evoelsewhere/keelgate/backend/internal/skills/source"
 )
 
 // A file of a preview comes from what was read into the draft, not from GitHub again.
@@ -28,7 +27,7 @@ func TestSources_DraftFile(t *testing.T) {
 	plugin, skill := d.Plugins[0].Name, d.Plugins[0].Skills[0].Path
 
 	got, err := f.sources.GetDraftFile(t.Context(), "t1", alice, d.ID, plugin, skill, "run.sh")
-	if err != nil || got != (SkillFileContent{Path: "run.sh", Content: "echo v1"}) {
+	if err != nil || got != (SkillFileContent{Path: "run.sh", Content: "echo v1", Type: "text", Size: 7}) {
 		t.Fatalf("file = %+v %v", got, err)
 	}
 	for _, unlisted := range [][3]string{
@@ -44,10 +43,6 @@ func TestSources_DraftFile(t *testing.T) {
 		}
 	}
 
-	f.sources.limits.BytesPerFile = 3
-	if _, err := f.sources.GetDraftFile(t.Context(), "t1", alice, d.ID, plugin, skill, "run.sh"); !errors.Is(err, source.ErrTooLarge) {
-		t.Errorf("over bytesPerFile = %v", err)
-	}
 }
 
 func TestSourceAPI_DraftFile(t *testing.T) {
@@ -89,10 +84,6 @@ func TestSourceAPI_DraftFile(t *testing.T) {
 		if res.Code != http.StatusNotFound {
 			t.Errorf("%s = %d %s", name, res.Code, res.Body)
 		}
-	}
-	f.sources.limits.BytesPerFile = 3
-	if rr = get("t1", d.ID, "ref/r.md"); rr.Code != http.StatusRequestEntityTooLarge {
-		t.Errorf("over bytesPerFile = %d %s", rr.Code, rr.Body)
 	}
 	stored := f.store.drafts[d.ID]
 	stored.ExpiresAt = time.Now().Add(-time.Minute)
