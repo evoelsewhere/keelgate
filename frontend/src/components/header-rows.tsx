@@ -3,7 +3,7 @@
 /** @tier 2 — keelgate-domain-aware: the headers that carry a credential to an upstream. Used by: connections, mcp-gateway. */
 
 import { useRef } from 'react';
-import { Button, Icon, Input, Stack, Text } from '@keelgate/hades';
+import { Button, Grid, Icon, Input, Stack, Text } from '@keelgate/hades';
 
 /** One header as it is typed. `key` only keeps the row's inputs apart. */
 export interface HeaderRow {
@@ -70,13 +70,9 @@ export function HeaderRows({
         const nth = `${label} ${index + 1}`;
         return (
           <Stack key={row.key} direction="horizontal" align="start" gap="tight" minWidth="none">
-            <Stack
-              direction={{ base: 'vertical', sm: 'horizontal' }}
-              gap="tight"
-              grow
-              minWidth="none"
-            >
-              <Stack grow minWidth="none">
+            {/* One column on a phone, one row from a tablet width. */}
+            <Stack grow minWidth="none">
+              <Grid cols={{ base: 1, sm: withPrefix && withValue ? 3 : 2 }} gap="tight">
                 <Input
                   mono
                   aria-label={`${nth} name`}
@@ -84,9 +80,7 @@ export function HeaderRows({
                   value={row.name}
                   onChange={(e) => set(row.key, { name: e.target.value })}
                 />
-              </Stack>
-              {withPrefix && (
-                <Stack style={{ flexBasis: '8rem' }} minWidth="none">
+                {withPrefix && (
                   <Input
                     mono
                     aria-label={`${nth} prefix`}
@@ -94,10 +88,8 @@ export function HeaderRows({
                     value={row.prefix}
                     onChange={(e) => set(row.key, { prefix: e.target.value })}
                   />
-                </Stack>
-              )}
-              {withValue && (
-                <Stack grow minWidth="none">
+                )}
+                {withValue && (
                   <Input
                     mono
                     type={secretValue ? 'password' : 'text'}
@@ -108,8 +100,8 @@ export function HeaderRows({
                     value={row.value}
                     onChange={(e) => set(row.key, { value: e.target.value })}
                   />
-                </Stack>
-              )}
+                )}
+              </Grid>
             </Stack>
             <Button
               type="button"
