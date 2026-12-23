@@ -229,7 +229,7 @@ func (r Resolved) Path() string {
 	return strings.Join(dirs, ":")
 }
 
-// ToolPath is the folders of every tool of the catalogue, mounted or not, for a PATH made before a sandbox is known.
+// ToolPath is the folders of every tool of the catalog, mounted or not, for a PATH made before a sandbox is known.
 // A folder a sandbox does not have is passed over.
 func (c Catalog) ToolPath() string {
 	var tools []Item
