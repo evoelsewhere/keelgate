@@ -2,11 +2,12 @@ package sessionmanager
 
 import (
 	"strings"
-	"unicode"
+
+	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 )
 
 // maxFromFieldLen caps each field of a message header.
-const maxFromFieldLen = 200
+const maxFromFieldLen = smclient.MaxFieldRunes
 
 // MessageFrom is who sent a message, as keelgate-agents reports it.
 // Kind is "person", "agent" or "trigger".
@@ -95,19 +96,5 @@ func (s *MessageFromSender) text() string {
 // providerLabels spells the providers the header names.
 var providerLabels = map[string]string{"github": "GitHub", "slack": "Slack"}
 
-// cleanFromField drops control, format and line or paragraph separator characters and the
-// delimiters the header uses (brackets, parentheses, angle brackets and commas), trims the
-// result and cuts it to maxFromFieldLen runes.
-func cleanFromField(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if strings.ContainsRune("[]()<>,", r) || unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
-			return -1
-		}
-		return r
-	}, s)
-	s = strings.TrimSpace(s)
-	if r := []rune(s); len(r) > maxFromFieldLen {
-		s = string(r[:maxFromFieldLen])
-	}
-	return s
-}
+// cleanFromField makes a value from outside safe to put in a line the agent reads.
+func cleanFromField(s string) string { return smclient.CleanField(s) }
