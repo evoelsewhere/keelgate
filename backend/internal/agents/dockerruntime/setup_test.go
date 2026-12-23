@@ -62,6 +62,37 @@ func TestSandboxStartsFromTheKeptHomeFolder(t *testing.T) {
 	}
 }
 
+// A sandbox that waits for memory is asked for again and again, and must not copy gigabytes each time.
+func TestSandboxWithoutRoomCopiesNothing(t *testing.T) {
+	d, eng, _ := softwareDriver(t, func(c *Config) { c.PoolSize, c.HostMemoryBudget = 0, 1<<30+100<<20 })
+	c := &copies{}
+	eng.runOnce = c.run
+	ctx := context.Background()
+	if err := d.EnsureTenant(ctx, "acme"); err != nil {
+		t.Fatal(err)
+	}
+	host, err := d.launchPoolInstance(ctx, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.Bind(ctx, "acme", "agent-1", "cfg", true); err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+	if err = eng.EnsureVolume(ctx, SetupVolume(setupKey), map[string]string{LabelSetupVolume: "true", LabelTenant: "acme"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.ProvisionSandbox(ctx, setupRequest(host.ID, true)); !errors.Is(err, ErrHostBudget) {
+		t.Fatalf("err = %v, want the budget", err)
+	}
+	if len(c.specs) != 0 || len(d.waiters()) != 1 {
+		t.Errorf("%d copies, waiters %v", len(c.specs), d.waiters())
+	}
+	if _, held := eng.volumes[SandboxVolume("run-1")]; held {
+		t.Error("the volume of a refused sandbox was left")
+	}
+}
+
 func TestSandboxStartsEmptyWithoutAKeptHomeFolder(t *testing.T) {
 	d, eng, _ := softwareDriver(t, nil)
 	c := &copies{}

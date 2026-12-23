@@ -282,14 +282,8 @@ func (d *Driver) createWithAddr(ctx context.Context, p launchPlan, net Network) 
 			return "", netip.Addr{}, fmt.Errorf("%w: a run or a sandbox waits for it", ErrHostBudget)
 		}
 	}
-	if err := d.checkBudget(ctx, p.memory()); err != nil {
-		if !errors.Is(err, ErrHostBudget) || !d.reclaimPool(ctx, p) {
-			// A pool instance's waiter is the run whose bind found none, which Bind records.
-			if errors.Is(err, ErrHostBudget) && p.kind == KindSandbox {
-				d.noteWaiter(sandboxWaiter(p.runID), waiter{kind: KindSandbox, tenantID: p.tenantID, bytes: p.memory()})
-			}
-			return "", netip.Addr{}, err
-		}
+	if err := d.takeRoom(ctx, p); err != nil {
+		return "", netip.Addr{}, err
 	}
 	taken, err := d.takenAddrs(ctx, p.tenantID, net)
 	if err != nil {
@@ -308,6 +302,20 @@ func (d *Driver) createWithAddr(ctx context.Context, p launchPlan, net Network) 
 		d.served(sandboxWaiter(p.runID))
 	}
 	return id, addr, nil
+}
+
+// takeRoom refuses the plan's container when it does not fit the host memory budget, also with the memory the pool can
+// spare. A sandbox that is refused counts as waiting. The caller holds budgetMu.
+func (d *Driver) takeRoom(ctx context.Context, p launchPlan) error {
+	err := d.checkBudget(ctx, p.memory())
+	if err == nil || errors.Is(err, ErrHostBudget) && d.reclaimPool(ctx, p) {
+		return nil
+	}
+	// A pool instance's waiter is the run whose bind found none, which Bind records.
+	if errors.Is(err, ErrHostBudget) && p.kind == KindSandbox {
+		d.noteWaiter(sandboxWaiter(p.runID), waiter{kind: KindSandbox, tenantID: p.tenantID, bytes: p.memory()})
+	}
+	return err
 }
 
 // checkBudget refuses a container that would take the sum of hard limits past the host memory budget.

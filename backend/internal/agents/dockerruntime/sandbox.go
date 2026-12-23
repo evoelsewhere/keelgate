@@ -254,22 +254,35 @@ func (d *Driver) createSandbox(ctx context.Context, req SandboxRequest, hostInfo
 		return Record{}, err
 	}
 	spec.Mounts = append(spec.Mounts, tools...)
+	plan := launchPlan{
+		kind: KindSandbox, tenantID: req.TenantID, agentTypeID: req.AgentTypeID, runID: req.RunID, spec: spec,
+		beside:  serviceMemory(req.Services),
+		volumes: []string{SandboxVolume(req.RunID)}, volumeSize: req.Disk, volumeLabel: map[string]string{LabelManaged: "true", LabelTenant: req.TenantID, LabelRun: req.RunID},
+		port: req.Port,
+	}
 	if req.Setup != nil && req.Setup.Restore {
-		restored, restoreErr := d.restoreSetup(ctx, req)
+		restored, restoreErr := d.restoreWithRoom(ctx, req, plan)
 		if restoreErr != nil {
-			d.dropVolumes(ctx, []string{SandboxVolume(req.RunID)})
+			d.dropVolumes(ctx, plan.volumes)
 			return Record{}, restoreErr
 		}
 		if restored {
 			spec.Labels[LabelSetupRestored] = "true"
 		}
 	}
-	return d.launch(ctx, launchPlan{
-		kind: KindSandbox, tenantID: req.TenantID, agentTypeID: req.AgentTypeID, runID: req.RunID, spec: spec,
-		beside:  serviceMemory(req.Services),
-		volumes: []string{SandboxVolume(req.RunID)}, volumeSize: req.Disk, volumeLabel: map[string]string{LabelManaged: "true", LabelTenant: req.TenantID, LabelRun: req.RunID},
-		port: req.Port,
-	})
+	return d.launch(ctx, plan)
+}
+
+// restoreWithRoom is restoreSetup for a sandbox the host has memory for. One that waits for memory is tried again every
+// few seconds, and would copy the folder each time.
+func (d *Driver) restoreWithRoom(ctx context.Context, req SandboxRequest, plan launchPlan) (bool, error) {
+	d.budgetMu.Lock()
+	err := d.takeRoom(ctx, plan)
+	d.budgetMu.Unlock()
+	if err != nil {
+		return false, err
+	}
+	return d.restoreSetup(ctx, req)
 }
 
 // reuseSandbox returns a live sandbox of the run after it checks its environment and waits for it to serve.
