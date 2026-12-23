@@ -18,6 +18,7 @@ import { GET as download } from './sources/[slug]/archive/[...path]/route';
 import { DELETE as remove, PUT as update } from './sources/[slug]/route';
 import { GET as plugin } from './drafts/[id]/plugins/[name]/route';
 import { GET as draftFile } from './drafts/[id]/plugins/[name]/file/route';
+import { POST as accept } from './drafts/[id]/accept/route';
 
 const post = (body: BodyInit, headers: Record<string, string>) =>
   new NextRequest('http://localhost/api/skills/uploads', {
@@ -191,4 +192,29 @@ describe('a file of a preview', () => {
     expect(await res.json()).toEqual({ data: { path: 'ref/a&b.md', content: 'text' } });
     expect(asked).toBe(`?${query}`);
   });
+});
+
+it('reads a file of a previewed plugin and passes accepted programs on', async () => {
+  const asked: string[] = [];
+  server.use(
+    http.get('http://skills.test/v1/skill-drafts/d1/plugins/p/file', ({ request }) => {
+      asked.push(new URL(request.url).search);
+      return HttpResponse.json({ path: 'a.sh', content: 'x' });
+    }),
+    http.post('http://skills.test/v1/skill-drafts/d1/accept', async ({ request }) => {
+      asked.push(await request.text());
+      return HttpResponse.json({});
+    }),
+  );
+
+  const res = await draftFile(new NextRequest('http://localhost/x?skill=&file=a.sh'), {
+    params: Promise.resolve({ id: 'd1', name: 'p' }),
+  });
+  const body = JSON.stringify({ plugins: [{ name: 'p', programs: [{ id: 'h', digest: 'd' }] }] });
+  await accept(new NextRequest('http://localhost/x', { method: 'POST', body }), {
+    params: Promise.resolve({ id: 'd1' }),
+  });
+
+  expect(res.headers.get('cache-control')).toBe('private, no-store');
+  expect(asked).toEqual(['?skill=&file=a.sh', body]);
 });

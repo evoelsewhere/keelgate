@@ -103,7 +103,7 @@ export function StepReview() {
         </Wizard.ReviewCard>
         <Wizard.ReviewCard
           icon="library"
-          title="Skills"
+          title="Skills and plugins"
           onEdit={edit('skills')}
           rows={[{ label: 'Bundles', value: bundlesSummary }]}
         />

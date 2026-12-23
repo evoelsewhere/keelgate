@@ -13,7 +13,7 @@ vi.mock('@keelgate/server/session', () => ({
   isSessionValid: vi.fn().mockReturnValue(true),
 }));
 vi.mock('@keelgate/server/skills-client', () => mocks);
-vi.mock('../../../(dashboard)/skills/_services/skills-server', () => ({ loadBundles: vi.fn() }));
+vi.mock('../../../(dashboard)/catalogs/_services/skills-server', () => ({ loadBundles: vi.fn() }));
 import { POST } from './route';
 import { DELETE, PATCH } from './[slug]/route';
 
@@ -111,4 +111,43 @@ it('forwards only ref fields and rejects mixed delta and replacement writes', as
   expect(
     (await PATCH(request('PATCH', JSON.stringify({ ...change, skills: [ref] })), params)).status,
   ).toBe(400);
+});
+
+describe('plugins in a bundle', () => {
+  const ref = { source: 'official', name: 'code-review' };
+
+  it('creates a bundle of plugins only', async () => {
+    mocks.createBundle.mockResolvedValue({ slug: 'team' });
+    const body = { slug: 'team', name: 'Team', plugins: [{ ...ref, title: 'Code review' }] };
+
+    expect((await POST(request('POST', JSON.stringify(body)))).status).toBe(201);
+    expect(mocks.createBundle).toHaveBeenCalledWith('test-token', {
+      slug: 'team',
+      name: 'Team',
+      description: '',
+      skills: [],
+      plugins: [ref],
+    });
+  });
+
+  it.each(['plugins', 'add_plugins', 'remove_plugins'])('passes %s on', async (field) => {
+    mocks.updateBundle.mockResolvedValue({ slug: 'code-review' });
+
+    const res = await PATCH(request('PATCH', JSON.stringify({ [field]: [ref] })), params);
+
+    expect(res.status).toBe(200);
+    expect(mocks.updateBundle.mock.calls[0]![2]).toMatchObject({ [field]: [ref] });
+  });
+
+  it.each([
+    { plugins: [{ source: 'official' }] },
+    { add_plugins: 'code-review' },
+    { remove_plugins: [null] },
+    { plugins: [ref], add_plugins: [ref] },
+  ])('refuses %j', async (body) => {
+    const res = await PATCH(request('PATCH', JSON.stringify(body)), params);
+
+    expect(res.status).toBe(400);
+    expect(mocks.updateBundle).not.toHaveBeenCalled();
+  });
 });

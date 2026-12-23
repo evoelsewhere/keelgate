@@ -62,7 +62,7 @@ export type SaveStatus = 'unsaved' | 'saving' | 'saved' | 'error';
 export const BUILDER_STEPS = [
   { key: 'identity', title: 'Identity', icon: 'user' },
   { key: 'behaviour', title: 'Behaviour', icon: 'bot' },
-  { key: 'skills', title: 'Skills', icon: 'library' },
+  { key: 'skills', title: 'Skills and plugins', icon: 'library' },
   {
     key: 'tools',
     title: 'Tools & access',

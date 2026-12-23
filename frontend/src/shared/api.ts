@@ -467,6 +467,9 @@ export interface AgentType {
   /** Governed MCP tools the agent may call (mcp:<server>:<tool>:use). */
   mcp_tools?: string[];
   max_concurrent_runs: number;
+  /** Whether runs take skills, commands and agents from their repository. Null takes the tenant's default. */
+  repository_content?: boolean | null;
+  repository_content_effective?: boolean;
   /** How long an idle run waits before its session closes. Absent takes the platform default. */
   idle_timeout_secs?: number;
   /** Loop-guard thresholds; an absent field takes the platform default. */
@@ -1048,6 +1051,8 @@ export interface TriggerRetention {
 
 /** Request body for POST /api/agents/types. */
 export interface CreateAgentTypeRequest {
+  /** Null takes the tenant's default. */
+  repository_content?: boolean | null;
   name: string;
   slug: string;
   description?: string;
@@ -1077,7 +1082,8 @@ export interface CreateAgentTypeRequest {
   bundles?: string[];
 }
 
-export type MentionKind = 'skill' | 'tool' | 'repository' | 'object' | 'run' | 'agent' | 'file';
+export type MentionKind =
+  'skill' | 'command' | 'subagent' | 'tool' | 'repository' | 'object' | 'run' | 'agent' | 'file';
 
 /** A thing a message tags; the text holds "@" and the label. */
 export interface Mention {
@@ -1184,6 +1190,8 @@ export interface EffectiveAccessPreviewRequest {
 
 /** Request body for PATCH /api/agents/types/:id. */
 export interface UpdateAgentTypeRequest {
+  /** Null takes the tenant's default. */
+  repository_content?: boolean | null;
   name?: string;
   description?: string;
   framework?: AgentFramework;
@@ -1859,6 +1867,31 @@ export interface SkillFileEntry {
   path: string;
   /** Bytes. */
   size: number;
+  executable?: boolean;
+  /** A file a harness would run, derived by skills-service. */
+  script?: boolean;
+  type?: SkillFileType;
+}
+
+export type SkillFileType = 'text' | 'image' | 'binary';
+
+export interface SkillFrontmatterEntry {
+  key: string;
+  /** Nested values as compact JSON or YAML text. */
+  value: string;
+}
+
+/** A file that a skill's Markdown names. */
+export interface SkillReference {
+  path: string;
+  from: string;
+  line: number;
+  status: 'ok' | 'missing' | 'outside';
+}
+
+export interface SkillOmittedFile {
+  path: string;
+  reason: string;
 }
 
 export interface Skill {
@@ -1880,14 +1913,305 @@ export interface Skill {
   manualOnly: boolean;
   /** The full SKILL.md, frontmatter included. */
   content: string;
-  /** The other text files, in path order. */
+  /** The other files, in path order. */
   files: SkillFileEntry[];
+  /** In file order. */
+  frontmatter?: SkillFrontmatterEntry[];
+  references?: SkillReference[];
+  /** The plugins that hold this skill. */
+  plugins?: PluginRef[];
+  omitted?: SkillOmittedFile[];
 }
 
 /** GET /v1/marketplaces/{slug}/skills/{path}?file={path}: one supporting file. */
 export interface SkillFile {
   path: string;
+  /** Text as is, an image in base64. Empty for a binary file or one that is too large. */
   content: string;
+  encoding?: '' | 'base64';
+  mediaType?: string;
+  type?: SkillFileType;
+  size?: number;
+  tooLarge?: boolean;
+}
+
+// ── Plugins ─────────────────────────────────────────────────────────────
+// Mirrors skills-service (docs/adr/2026-12-23-catalogs-skills-and-plugins.md): /v1/plugins.
+
+export type PluginComponentKind =
+  | 'command'
+  | 'agent'
+  | 'rule'
+  | 'hook'
+  | 'mcp_server'
+  | 'lsp_server'
+  | 'output_style'
+  | 'app'
+  | 'extension'
+  | 'theme'
+  | 'monitor'
+  | 'workflow'
+  | 'bin'
+  | 'channel'
+  | 'eval'
+  | 'mod'
+  | 'other';
+
+export type HarnessId = 'claude-code' | 'codex' | 'opencode';
+
+/** What one harness does with a skill or a part of a plugin. */
+export interface PluginUse {
+  harness: HarnessId;
+  state: 'yes' | 'accept' | 'gateway' | 'no';
+  /** A plain sentence, set for `no` and where a limit applies. */
+  note?: string;
+}
+
+export interface PluginCommandPart {
+  argumentHint?: string;
+  tools?: string[];
+  /** Byte offset after the frontmatter in `file`, as for the other `bodyStart`s. */
+  bodyStart: number;
+}
+
+export interface PluginAgentPart {
+  tools?: string[];
+  model?: string;
+  format?: string;
+  bodyStart: number;
+}
+
+export interface PluginRulePart {
+  always?: boolean;
+  globs?: string[];
+  bodyStart: number;
+}
+
+export interface PluginHookPart {
+  event: string;
+  matcher?: string;
+  type: string;
+  command?: string;
+  args?: string[];
+  timeoutSecs?: number;
+  if?: string;
+  async?: boolean;
+  format: string;
+}
+
+/** An environment value or header. A credential never has a value. */
+export interface PluginServerValue {
+  name: string;
+  value?: string;
+  credential?: boolean;
+  prefix?: string;
+}
+
+export interface PluginServerPart {
+  transport: 'stdio' | 'http' | 'sse';
+  command?: string;
+  args?: string[];
+  cwd?: string;
+  env?: PluginServerValue[];
+  url?: string;
+  headers?: PluginServerValue[];
+  placeholders?: string[];
+}
+
+/** One part of a plugin. Only the object of its kind is present. */
+export interface PluginComponent {
+  /** `<kind>:<name>`, unique in a plugin. */
+  id: string;
+  kind: PluginComponentKind;
+  name: string;
+  description?: string;
+  file: string;
+  /** Why the part cannot be used at all. */
+  problem?: string;
+  /** The name the harness gives it, where that differs from `name`. */
+  nativeName?: string;
+  /** The keys of the plugin options the part uses. */
+  options?: string[];
+  command?: PluginCommandPart;
+  agent?: PluginAgentPart;
+  rule?: PluginRulePart;
+  hook?: PluginHookPart;
+  server?: PluginServerPart;
+}
+
+/** Of a hook or a local server: the digest to accept, and who accepted it. */
+export interface PluginAcceptance {
+  digest: string;
+  accepted: boolean;
+  acceptedBy?: SkillPerson;
+  acceptedAt?: string;
+  /** An acceptance exists for an older digest. */
+  outdated?: boolean;
+}
+
+/** A header of a remote server. A secret is a credential with the option that fills it. */
+export interface PluginConnectionHeader extends PluginServerValue {
+  option?: string;
+  /** The option's title. */
+  label?: string;
+}
+
+/** A remote server's address and headers. */
+export interface PluginServerAddress {
+  url: string;
+  headers?: PluginConnectionHeader[];
+}
+
+/** Whether an MCP server of the tool gateway stands for a plugin's remote server. */
+export interface PluginConnection {
+  state: 'connected' | 'not_connected' | 'changed' | 'impossible';
+  reason?: string;
+  /** The MCP server's name. */
+  server?: string;
+  /** The current digest, which a connect sends back. */
+  digest?: string;
+  connectedBy?: SkillPerson;
+  connectedAt?: string;
+  previous?: PluginServerAddress;
+}
+
+export interface PluginDetailComponent extends PluginComponent {
+  uses: PluginUse[];
+  acceptance?: PluginAcceptance;
+  /** Why the part stays off, such as an empty option. */
+  blocked?: string;
+  /** Of a remote server. */
+  connection?: PluginConnection;
+  /** A remote server's address with the option values in place. */
+  filled?: PluginServerAddress;
+}
+
+export type PluginOptionType = 'string' | 'number' | 'boolean' | 'directory' | 'file';
+export type PluginOptionValue = string | number | boolean | string[];
+
+/** A setting a plugin declares. A sensitive one never has a value or a default. */
+export interface PluginOption {
+  key: string;
+  type: PluginOptionType;
+  title: string;
+  description?: string;
+  required: boolean;
+  sensitive: boolean;
+  default?: PluginOptionValue;
+  choices?: string[];
+  multiple?: boolean;
+  min?: number | null;
+  max?: number | null;
+}
+
+export interface PluginDetailOption extends PluginOption {
+  value?: PluginOptionValue;
+  set: boolean;
+  /** Component ids. */
+  usedBy: string[];
+  updatedBy?: SkillPerson;
+  updatedAt?: string;
+}
+
+/** PUT /v1/plugins/{source}/{name}/options. Null clears a value. */
+export interface PluginOptionsRequest {
+  values: Record<string, PluginOptionValue | null>;
+}
+
+/** PUT and DELETE /v1/plugins/{source}/{name}/servers/{server}. */
+export interface PluginConnectRequest {
+  /** The MCP server's name. */
+  server: string;
+  digest: string;
+}
+
+export interface PluginDependency {
+  name: string;
+  marketplace?: string;
+  version?: string;
+  status: 'present' | 'missing';
+}
+
+export interface PluginRef {
+  source: string;
+  name: string;
+}
+
+/** Counts of parts by kind, `skill` included. */
+export type PluginCounts = Partial<Record<PluginComponentKind | 'skill', number>>;
+
+export interface PluginProgramCounts {
+  total: number;
+  accepted: number;
+}
+
+export interface PluginSummary extends PluginRef {
+  sourceName: string;
+  title: string;
+  description: string;
+  version: string;
+  format: string;
+  repository: string;
+  folder: string;
+  commit: string;
+  updateAvailable: boolean;
+  counts: PluginCounts;
+  programs: PluginProgramCounts;
+  /** Remote servers. */
+  servers?: { total: number; connected: number; changed: number };
+  bundles: { slug: string; name: string }[];
+}
+
+export interface PluginList {
+  plugins: PluginSummary[];
+}
+
+export interface PluginSkill {
+  path: string;
+  name: string;
+  title: string;
+  description: string;
+  folder: string;
+  files: number;
+  manualOnly: boolean;
+}
+
+export interface PluginDetail extends PluginSummary {
+  githubWebUrl: string;
+  origin: MarketplaceOrigin;
+  author?: { name: string; url?: string };
+  license?: string;
+  homepage?: string;
+  keywords?: string[];
+  manifestPath?: string;
+  /** Raw JSON text. */
+  manifest?: string;
+  readme?: string;
+  skills: PluginSkill[];
+  skillUses: PluginUse[];
+  components: PluginDetailComponent[];
+  files: SkillFileEntry[];
+  omitted: SkillOmittedFile[];
+  options?: PluginDetailOption[];
+  dependencies?: PluginDependency[];
+  /** The hosts the manifest says the plugin calls. */
+  network?: string[];
+  warnings?: string[];
+  /** False for a plugin imported before its files and components were kept. */
+  complete: boolean;
+  updatedBy?: SkillPerson;
+  updatedAt?: string;
+}
+
+export interface PluginProgramAccept {
+  id: string;
+  digest: string;
+}
+
+/** PUT /v1/plugins/{source}/{name}/programs. */
+export interface PluginProgramsRequest {
+  accept?: PluginProgramAccept[];
+  revoke?: string[];
 }
 
 /** What a run started with: its bundles, and each distinct skill with its commit or why it was not delivered. */
@@ -1906,8 +2230,39 @@ export interface RunSkills {
     digest?: string;
     /** Set for a skill not delivered, such as `marketplace_unavailable` or `duplicate_name`. */
     error?: string;
+    /** Set for a skill that a plugin brought. */
+    plugin?: string;
+    pluginSource?: string;
   }[];
+  plugins?: RunPlugin[];
   /** `skills_unavailable` when the run's skills could not be loaded; it then started with none. */
+  error?: string;
+}
+
+export interface RunPluginPart {
+  id: string;
+  kind: PluginComponentKind;
+  name: string;
+  status: 'delivered' | 'not_accepted' | 'unused' | 'gateway' | 'blocked';
+  note?: string;
+  /** The file the part comes from. */
+  file?: string;
+}
+
+/** A plugin a run started with, and what became of each of its parts. */
+export interface RunPlugin extends PluginRef {
+  title?: string;
+  version?: string;
+  commit?: string;
+  bundles: string[];
+  parts: RunPluginPart[];
+  digest?: string;
+  /** Set for a plugin the run's repository brought, which no catalog holds. */
+  origin?: 'repository';
+  repository?: string;
+  /** The values of the options that are not secret. */
+  options?: Record<string, string>;
+  /** `plugin_unavailable` or `too_large`. */
   error?: string;
 }
 
@@ -1975,12 +2330,26 @@ export interface SkillBundle {
   name: string;
   description: string;
   skills: BundleSkill[];
+  plugins?: BundlePlugin[];
   source: ResourceSource;
   repository?: string;
   createdAt: string;
   updatedAt: string;
   /** Set for a bundle made from an imported plugin. */
   fromPlugin?: { source: string; plugin: string; edited: boolean };
+}
+
+/** A whole plugin in a bundle. */
+export interface BundlePlugin extends PluginRef {
+  title: string;
+  version: string;
+  commit: string;
+  counts: PluginCounts;
+  programs: PluginProgramCounts;
+  skills: BundleSkill[];
+  /** Short lines of what each harness leaves out, such as "3 hooks". */
+  uses: Partial<Record<HarnessId, string[]>>;
+  missing: boolean;
 }
 
 /**
@@ -1997,6 +2366,7 @@ export interface CreateBundleRequest {
   name: string;
   description: string;
   skills: BundleSkillRef[];
+  plugins?: PluginRef[];
 }
 
 /** PATCH /v1/bundles/{slug}. A missing field is left unchanged; `skills` replaces the list. */
@@ -2007,6 +2377,10 @@ export interface UpdateBundleRequest {
   /** Membership changes apply to the stored list, including any refs omitted from reads. */
   add_skills?: BundleSkillRef[];
   remove_skills?: BundleSkillRef[];
+  /** As `skills`, `add_skills` and `remove_skills`. */
+  plugins?: PluginRef[];
+  add_plugins?: PluginRef[];
+  remove_plugins?: PluginRef[];
 }
 
 // ---------------------------------------------------------------------------
@@ -2340,6 +2714,10 @@ export interface SkillSourcePlugin {
   commit?: string;
   latestCommit?: string;
   leftOut: SkillPluginPart[];
+  title?: string;
+  version?: string;
+  counts?: PluginCounts;
+  programs?: PluginProgramCounts;
 }
 
 export interface SkillFileSize {
@@ -2381,9 +2759,12 @@ export interface SkillSourceDetail extends SkillSourceSummary {
 export interface SkillFileChange {
   path: string;
   status: 'added' | 'changed' | 'removed';
-  /** The contents come from the plugin route only. */
+  /** The contents come from the plugin route only, and are absent for a file that is not text. */
   before?: string;
   after?: string;
+  binary?: boolean;
+  /** Only the executable bit differs. */
+  modeChanged?: boolean;
 }
 
 export interface SkillDraftSkill {
@@ -2403,6 +2784,9 @@ export interface SkillDraftSkill {
   problem?: string;
   status?: 'new' | 'changed' | 'unchanged' | 'removed';
   changes: SkillFileChange[];
+  folder?: string;
+  frontmatter?: SkillFrontmatterEntry[];
+  references?: SkillReference[];
 }
 
 export interface SkillDraftPlugin {
@@ -2417,8 +2801,27 @@ export interface SkillDraftPlugin {
   /** Whether `skills` holds the skills of `commit`. Only a read plugin can be accepted. */
   read: boolean;
   skills: SkillDraftSkill[];
+  /** The kinds no harness uses. */
   leftOut: SkillPluginPart[];
   warnings: string[];
+  version?: string;
+  title?: string;
+  author?: { name: string; url?: string };
+  license?: string;
+  homepage?: string;
+  format?: string;
+  manifestPath?: string;
+  manifest?: string;
+  readme?: string;
+  components?: PluginDetailComponent[];
+  files?: SkillFileEntry[];
+  omitted?: SkillOmittedFile[];
+  options?: PluginOption[];
+  dependencies?: PluginDependency[];
+  network?: string[];
+  status?: 'new' | 'changed' | 'unchanged';
+  /** Of the plugin's files outside its skills. */
+  changes?: SkillFileChange[];
 }
 
 export interface SkillCatalogChoice {
@@ -2463,7 +2866,14 @@ export interface AcceptSkillDraftRequest {
   name?: string;
   origin?: MarketplaceOrigin;
   follow?: boolean;
-  plugins?: { name: string; skills?: string[]; bundle?: boolean }[];
+  /** For an update, `name` and `programs` only. */
+  plugins?: {
+    name: string;
+    /** Single skills only: the plugin's files and components are then not imported. */
+    skills?: string[];
+    bundle?: boolean;
+    programs?: PluginProgramAccept[];
+  }[];
   bundle?: { slug: string; name: string };
 }
 
@@ -2485,4 +2895,9 @@ export interface CheckSkillSourceResponse {
   source: SkillSourceSummary;
   /** Null when the source is up to date. */
   draft: SkillDraft | null;
+}
+
+/** GET and PUT /api/v1/agent-defaults. */
+export interface AgentDefaults {
+  repository_content: boolean;
 }

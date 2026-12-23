@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
-import { BUNDLE_FIXTURES } from '../../skills/_components/bundle-story-fixtures';
+import { BUNDLE_FIXTURES } from '../../catalogs/_components/bundle-story-fixtures';
 import { AgentSkillsSection, distinctSkillCount, sharedWith } from './agent-skills-section';
 import { VIEWPORT, setViewportWidth } from '@keelgate/test-utils/viewport';
-import { bundleSkillTitle } from '../../skills/_types';
+import { bundleSkillTitle } from '../../catalogs/_types';
 
 const [REVIEW, DESIGN, BASICS, OFFICE] = BUNDLE_FIXTURES;
 
@@ -115,7 +115,7 @@ describe('AgentSkillsSection', () => {
     expect(screen.getByText('No bundles yet.')).toBeVisible();
     expect(screen.getByRole('link', { name: /Create a bundle/ })).toHaveAttribute(
       'href',
-      '/skills?tab=bundles',
+      '/catalogs?tab=bundles',
     );
   });
 });

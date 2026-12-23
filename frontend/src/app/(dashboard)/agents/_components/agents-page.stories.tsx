@@ -28,7 +28,7 @@ import {
 } from './agents-mock-data';
 import { SCALE_BUDGETS, mockInsightsResponse } from './agents-insights-mock-data';
 import type { Period } from '../_lib/spend';
-import { BUNDLE_FIXTURES } from '../../skills/_components/bundle-story-fixtures';
+import { BUNDLE_FIXTURES } from '../../catalogs/_components/bundle-story-fixtures';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 
 /** The routes the list page calls on mount and on refresh, and the insights for each period. */

@@ -32,7 +32,7 @@ import type { AgentTypeRow, RunRow } from '../../_types';
 import type { Period } from '../../_lib/spend';
 import { mockOverview } from './agent-overview-mock-data';
 import { graderFleet, type GraderFleet } from './agent-grades-mock-data';
-import { BUNDLE_FIXTURES } from '../../../skills/_components/bundle-story-fixtures';
+import { BUNDLE_FIXTURES } from '../../../catalogs/_components/bundle-story-fixtures';
 
 // Mock data for the agent detail stories.
 

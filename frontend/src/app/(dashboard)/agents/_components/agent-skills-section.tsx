@@ -26,7 +26,7 @@ import { ClampedList, OptionRow, useIsWide } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { BundleSkill, SkillBundle } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
-import { bundleSkillTitle, skillKey } from '../../skills/_types';
+import { bundleSkillTitle, skillKey } from '../../catalogs/_types';
 
 /** Ends text at its second line with an ellipsis. */
 const TWO_LINES = {
@@ -100,7 +100,7 @@ function BundlesLink({
 }) {
   return (
     <Button asChild variant={variant} size="xs">
-      <a href={APP_ROUTES.skills.bundles} target="_blank" rel="noopener noreferrer">
+      <a href={APP_ROUTES.catalogs.bundles} target="_blank" rel="noopener noreferrer">
         {label}
         <Icon name="external-link" size="2xs" label="" />
       </a>

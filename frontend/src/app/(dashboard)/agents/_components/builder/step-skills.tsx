@@ -6,7 +6,7 @@
 import { SectionHeading, Stack } from '@keelgate/hades';
 import { useHasScope } from '../../../_components/permissions-provider';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
-import { BUNDLES_WRITE_SCOPE } from '../../../skills/_types';
+import { BUNDLES_WRITE_SCOPE } from '../../../catalogs/_types';
 import { AgentSkillsSection } from '../agent-skills-section';
 
 export function StepSkills() {
@@ -16,7 +16,10 @@ export function StepSkills() {
 
   return (
     <Stack gap="relaxed">
-      <SectionHeading title="Skills" description="Bundles this agent's runs start with." />
+      <SectionHeading
+        title="Skills and plugins"
+        description="Bundles this agent's runs start with."
+      />
       <AgentSkillsSection
         bundles={loading ? null : catalogues.bundles}
         error={catalogues.errors.bundles}

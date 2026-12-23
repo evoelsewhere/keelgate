@@ -35,7 +35,7 @@ const SECTIONS: Record<string, SectionHeader> = {
   'mcp-gateway': { title: 'MCP servers', href: APP_ROUTES.integrations.tab('mcp-servers') },
   integrations: { title: 'Integrations', href: APP_ROUTES.integrations.list },
   chat: { title: 'Chat' },
-  skills: { title: 'Skills' },
+  catalogs: { title: 'Catalogs', href: APP_ROUTES.catalogs.root },
 };
 
 /** The navigation label of a page that has an entry, such as Policy › Grants. */
@@ -75,7 +75,7 @@ export function DashboardHeader() {
   // GitHub's return pages end in `created` or a setup id, neither of which names the page.
   const returning = section === 'integrations' && segments[1] === 'github' && segments.length > 2;
   // A preview's id says nothing to a person.
-  const preview = section === 'skills' && segments[1] === 'drafts' && segments.length > 2;
+  const preview = section === 'catalogs' && segments[1] === 'drafts' && segments.length > 2;
   const images = pathname === APP_ROUTES.sandboxImages;
   const pageName = returning
     ? 'Connect GitHub'

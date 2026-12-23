@@ -632,6 +632,50 @@ export const ApiRoute = {
     uploadedSkill: (name: string): `${typeof API_BASE}/skills/uploads/skills/${string}` =>
       `${API_BASE}/skills/uploads/skills/${encodeURIComponent(name)}`,
   },
+  /** The plugins of the tenant's sources. */
+  skillPlugins: {
+    list: (params?: {
+      search?: string;
+      source?: string;
+    }): `${typeof API_BASE}/skills/plugins${string}` => {
+      const query = new URLSearchParams(
+        Object.entries(params ?? {}).filter(([, value]) => value),
+      ).toString();
+      return `${API_BASE}/skills/plugins${query ? `?${query}` : ''}`;
+    },
+    detail: (source: string, name: string): `${typeof API_BASE}/skills/plugins/${string}` =>
+      `${API_BASE}/skills/plugins/${encodeURIComponent(source)}/${encodeURIComponent(name)}`,
+    file: (
+      source: string,
+      name: string,
+      path: string,
+    ): `${typeof API_BASE}/skills/plugins/${string}` =>
+      `${API_BASE}/skills/plugins/${encodeURIComponent(source)}/${encodeURIComponent(name)}/file?${new URLSearchParams({ path })}`,
+    /** PUT accepts hooks and local servers, or takes them back. */
+    programs: (
+      source: string,
+      name: string,
+    ): `${typeof API_BASE}/skills/plugins/${string}/programs` =>
+      `${API_BASE}/skills/plugins/${encodeURIComponent(source)}/${encodeURIComponent(name)}/programs`,
+    /** PUT changes option values. */
+    options: (
+      source: string,
+      name: string,
+    ): `${typeof API_BASE}/skills/plugins/${string}/options` =>
+      `${API_BASE}/skills/plugins/${encodeURIComponent(source)}/${encodeURIComponent(name)}/options`,
+    /** PUT connects a remote server to an MCP server and DELETE takes it back. */
+    server: (
+      source: string,
+      name: string,
+      server: string,
+    ): `${typeof API_BASE}/skills/plugins/${string}` =>
+      `${API_BASE}/skills/plugins/${encodeURIComponent(source)}/${encodeURIComponent(name)}/servers/${encodeURIComponent(server)}`,
+  },
+  /** The tenant's defaults for agents. */
+  agentDefaults: {
+    /** GET reads them and PUT changes them. */
+    PATH: (): `${typeof API_BASE}/agent-defaults` => `${API_BASE}/agent-defaults`,
+  },
   skillDrafts: {
     create: (): `${typeof API_BASE}/skills/drafts` => `${API_BASE}/skills/drafts`,
     /** The proxy leaves this address out, see src/proxy.ts. */

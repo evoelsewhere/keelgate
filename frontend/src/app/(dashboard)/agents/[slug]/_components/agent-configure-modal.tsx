@@ -48,7 +48,7 @@ import type { GuardrailValues } from '../../_components/motif/guardrail-rows';
 import { EffectiveAccessPanel, PermissionHint, permissionHintText } from '@keelgate/components';
 import { managedInGit as isManagedInGit, repositoryUrl } from '@keelgate/lib/declarative';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
-import { BUNDLES_WRITE_SCOPE } from '../../../skills/_types';
+import { BUNDLES_WRITE_SCOPE } from '../../../catalogs/_types';
 import { AgentSkillsSection } from '../../_components/agent-skills-section';
 import { ModelsFailed } from '../../_components/motif/models-failed';
 import { CONFIG_SECTIONS } from './configuration-sections';

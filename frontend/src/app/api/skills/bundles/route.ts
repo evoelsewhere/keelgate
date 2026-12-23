@@ -11,8 +11,8 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
 import { createBundle } from '@keelgate/server/skills-client';
 import { invalidBody, readBundleBody } from './bundle-body';
-import { loadBundles } from '../../../(dashboard)/skills/_services/skills-server';
-import { bundleRefs } from '../../../(dashboard)/skills/_types';
+import { loadBundles } from '../../../(dashboard)/catalogs/_services/skills-server';
+import { bundleRefs, pluginRefs } from '../../../(dashboard)/catalogs/_types';
 
 export const GET = withAuth(async (_req: NextRequest, session) => {
   const result = await loadBundles(session.accessToken);
@@ -27,13 +27,15 @@ export const GET = withAuth(async (_req: NextRequest, session) => {
 
 export const POST = withAuth(async (req: NextRequest, session) => {
   const body = await readBundleBody(req);
-  if (!body?.slug || !body.name || !body.skills || body.add_skills || body.remove_skills)
+  if (!body?.slug || !body.name || !(body.skills || body.plugins)) return invalidBody();
+  if (body.add_skills || body.remove_skills || body.add_plugins || body.remove_plugins)
     return invalidBody();
   const created = await createBundle(session.accessToken, {
     slug: body.slug,
     name: body.name,
     description: body.description ?? '',
-    skills: bundleRefs(body.skills),
+    skills: bundleRefs(body.skills ?? []),
+    plugins: body.plugins && pluginRefs(body.plugins),
   });
   return NextResponse.json({ data: created }, { status: 201 });
 });

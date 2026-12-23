@@ -12,6 +12,8 @@ export const MAX_TAGS = 20;
 
 const KINDS: Record<MentionKind, { heading: string; icon: IconName }> = {
   skill: { heading: 'Skills', icon: 'file-code' },
+  command: { heading: 'Commands', icon: 'square-terminal' },
+  subagent: { heading: 'Subagents', icon: 'bot' },
   tool: { heading: 'Tools', icon: 'wrench' },
   repository: { heading: 'Repositories', icon: 'library' },
   object: { heading: 'Issues and pull requests', icon: 'circle-dot' },

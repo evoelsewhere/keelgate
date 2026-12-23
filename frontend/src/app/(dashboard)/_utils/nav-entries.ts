@@ -17,7 +17,7 @@ type NavEntryBase = {
    */
   id: string;
   label: string;
-  /** The page, with its query when the entry is one tab of a page, such as `/skills?tab=bundles`. */
+  /** The page, with its query when the entry is one tab of a page, such as `/catalogs?tab=bundles`. */
   href: string;
   wip?: boolean;
   requiredScope?: string;
@@ -92,17 +92,24 @@ const CONTROL_PLANE_NAV: NavEntry[] = [
   },
   {
     id: 'skills',
-    label: 'Skills',
-    href: APP_ROUTES.skills.root,
+    label: 'Catalogs',
+    href: APP_ROUTES.catalogs.root,
     icon: 'box',
     requiredScope: 'skills:read',
     children: [
       {
+        id: 'skills.plugins',
+        label: 'Plugins',
+        href: APP_ROUTES.catalogs.plugins,
+        requiredScope: 'skills:read',
+        alsoActiveOn: ['/catalogs/plugins/'],
+      },
+      {
         id: 'skills.bundles',
         label: 'Bundles',
-        href: APP_ROUTES.skills.bundles,
+        href: APP_ROUTES.catalogs.bundles,
         requiredScope: 'skills:read',
-        alsoActiveOn: ['/skills/bundles/'],
+        alsoActiveOn: ['/catalogs/bundles/'],
       },
     ],
   },
@@ -146,7 +153,7 @@ const MODEL_GATEWAY_ENTRIES: NavEntry[] = [
     children: [
       {
         id: 'model-gateway.catalog',
-        label: 'Catalog',
+        label: 'Model catalog',
         href: APP_ROUTES.modelGateway.catalog,
         requiredScope: 'platform:catalog:read',
       },

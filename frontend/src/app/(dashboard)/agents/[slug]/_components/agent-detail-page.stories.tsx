@@ -227,14 +227,14 @@ const WITH_BUNDLES: AgentType = {
 export const ConfigureSkills: Story = {
   decorators: withRoutes(WITH_BUNDLES),
   args: { initialAgent: rowFor(WITH_BUNDLES) },
-  play: configureSection('Skills'),
+  play: configureSection('Skills and plugins'),
 };
 
 /** A bundle opened to show its skills, with the one it shares named. */
 export const ConfigureSkillsExpanded: Story = {
   ...ConfigureSkills,
   play: async (ctx) => {
-    await configureSection('Skills')(ctx);
+    await configureSection('Skills and plugins')(ctx);
     const body = within(ctx.canvasElement.ownerDocument.body);
     await userEvent.click(
       await body.findByRole('button', { name: 'Expand Office documents skills' }),
@@ -244,14 +244,14 @@ export const ConfigureSkillsExpanded: Story = {
 
 export const ConfigureSkillsNoneAssigned: Story = {
   decorators: withRoutes(CODE_REVIEWER),
-  play: configureSection('Skills'),
+  play: configureSection('Skills and plugins'),
 };
 
 /** Without edit access: only the assigned bundles, no checkboxes. */
 export const ConfigureSkillsReadOnly: Story = {
   decorators: withRoutes(WITH_BUNDLES),
   args: { initialAgent: { ...rowFor(WITH_BUNDLES), canEdit: false } },
-  play: configureSection('Skills'),
+  play: configureSection('Skills and plugins'),
 };
 
 export const ConfigureTools: Story = {
