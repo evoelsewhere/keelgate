@@ -28,6 +28,10 @@ type PATRepository interface {
 	// Returns ErrPATNotFound if no matching active record exists.
 	GetByID(ctx context.Context, tenantID, userID, id string) (*PAT, error)
 
+	// GetInTenant retrieves an unrevoked PAT of the tenant, whoever owns it,
+	// for an administrator. Returns ErrPATNotFound if there is none.
+	GetInTenant(ctx context.Context, tenantID, id string) (*PAT, error)
+
 	// GetOwnersByIDs returns a map of pat_id → PATOwnerInfo for the given PAT IDs
 	// within a tenant. IDs not found in the table are simply omitted.
 	GetOwnersByIDs(ctx context.Context, tenantID string, ids []string) (map[string]PATOwnerInfo, error)
@@ -142,6 +146,22 @@ func (r *postgresPATRepository) GetByID(ctx context.Context, tenantID, userID, i
 		return nil, fmt.Errorf("unmarshal scopes: %w", err)
 	}
 	return &p, nil
+}
+
+func (r *postgresPATRepository) GetInTenant(ctx context.Context, tenantID, id string) (*PAT, error) {
+	var userID string
+	err := r.pool.QueryRow(ctx, `
+		SELECT user_id
+		FROM   user_pat_tokens
+		WHERE  id = $1 AND tenant_id = $2 AND revoked_at IS NULL
+	`, id, tenantID).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrPATNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get PAT of the tenant: %w", err)
+	}
+	return r.GetByID(ctx, tenantID, userID, id)
 }
 
 func (r *postgresPATRepository) GetOwnersByIDs(ctx context.Context, tenantID string, ids []string) (map[string]PATOwnerInfo, error) {

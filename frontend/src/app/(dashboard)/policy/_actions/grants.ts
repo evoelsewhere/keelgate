@@ -2,7 +2,7 @@
 
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { createGrant, deleteGrant, updateGrantBudget } from '../_services/policy-server';
-import { searchUsers } from '../../model-gateway/_services/tokens-server';
+import { revokeTenantPATInIdentity, searchUsers } from '../../model-gateway/_services/tokens-server';
 import type { PATAttributionEntry } from '../../model-gateway/_services/tokens-server';
 import type { BudgetAssignment, CreateGrantRequest, Grant } from '../_types/api';
 
@@ -39,6 +39,19 @@ export async function deleteGrantAction(id: string): Promise<ActionResult<void>>
   }
 
   return deleteGrant(session.accessToken, id);
+}
+
+export async function revokeKeyAction(patId: string): Promise<ActionResult<void>> {
+  const session = await getSession();
+  if (!isSessionValid(session)) {
+    return { ok: false, status: 401, message: 'Unauthorized' };
+  }
+
+  const result = await revokeTenantPATInIdentity(session.accessToken, patId);
+  if (!result.ok) {
+    return { ok: false, status: result.status, message: result.message };
+  }
+  return { ok: true, data: undefined };
 }
 
 export async function searchUsersAction(

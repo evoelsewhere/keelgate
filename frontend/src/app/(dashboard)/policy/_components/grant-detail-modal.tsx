@@ -48,6 +48,8 @@ export function GrantDetailModal({
   const wide = useIsWide();
   const person = isGrantEditable(grant);
   const budget = grantBudgetLines(grant.budget);
+  // A key is its owner's, and an administrator can still revoke it from here.
+  const key = grant.principal_type === 'PAT';
   const missing = [
     ...(canRevoke ? [] : ['Revoking needs platform:grants:write.']),
     ...(canBudget ? [] : ['Changing the budget needs platform:budgets:write.']),
@@ -119,6 +121,17 @@ export function GrantDetailModal({
         <Button variant="outline" size="sm" responsiveSize="lg" onClick={onClose}>
           Close
         </Button>
+        {key && (
+          <Button
+            variant="outline"
+            size="sm"
+            responsiveSize="lg"
+            disabled={!canRevoke}
+            onClick={onRevoke}
+          >
+            Revoke key
+          </Button>
+        )}
         {person && (
           <>
             <Button

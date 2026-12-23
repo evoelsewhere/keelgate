@@ -285,3 +285,16 @@ func TestPATHandlers_AnswerUnavailableWhenAccessCannotBeChanged(t *testing.T) {
 		}
 	}
 }
+
+func TestRevokeTenantPAT_ClosesAnotherPersonsToken(t *testing.T) {
+	f := newPATFixture(t)
+
+	err := f.svc.RevokeTenantPAT(context.Background(), "other-tenant", "admin-1", f.id)
+	if !errors.Is(err, ErrPATNotFound) {
+		t.Fatalf("revocation from another tenant = %v, want ErrPATNotFound", err)
+	}
+	if err := f.svc.RevokeTenantPAT(context.Background(), "t1", "admin-1", f.id); err != nil {
+		t.Fatalf("RevokeTenantPAT: %v", err)
+	}
+	f.assertDead(t)
+}

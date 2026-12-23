@@ -91,6 +91,21 @@ export async function revokePATInIdentity(
   }
 }
 
+/** Revokes the key of any person of the tenant. Identity asks for platform:grants:write. */
+export async function revokeTenantPATInIdentity(
+  accessToken: string,
+  patId: string,
+): Promise<RevokePATResult> {
+  try {
+    await keelgateClient.delete(`/identity/admin/tokens/${segment(patId)}`, {
+      Authorization: `Bearer ${accessToken}`,
+    });
+    return { ok: true };
+  } catch (err) {
+    return fromApiError(err);
+  }
+}
+
 export async function updatePATScopesInIdentity(
   accessToken: string,
   patId: string,

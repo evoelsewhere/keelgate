@@ -28,6 +28,15 @@ func TestIdentityRoutes_UserDirectory(t *testing.T) {
 	}
 }
 
+// TestIdentityRoutes_RevokingAnothersTokenNeedsAScope keeps the route that
+// ownership does not guard behind the grants write scope.
+func TestIdentityRoutes_RevokingAnothersTokenNeedsAScope(t *testing.T) {
+	got, ok := mw.ResolveRequiredScope(identityRoutes(), "DELETE", "/api/v1/identity/admin/tokens/pat-1")
+	if !ok || got != "platform:grants:write" {
+		t.Errorf("resolves to %q (matched %v), want platform:grants:write", got, ok)
+	}
+}
+
 // TestIdentityScopes_DeclaresUsersRead locks the scope that gates the user
 // directory.
 func TestIdentityScopes_DeclaresUsersRead(t *testing.T) {

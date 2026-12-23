@@ -136,6 +136,8 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.HandleWithMiddleware("GET /tokens/attribution", auth, c.handleGetPATAttribution)
 	mux.HandleWithMiddleware("PATCH /tokens/{id}/scopes", auth, c.handleUpdatePATScopes)
 	mux.HandleWithMiddleware("DELETE /tokens/{id}", auth, c.handleRevokePAT)
+	// Another person's token. The route's scope, not ownership, admits it.
+	mux.HandleWithMiddleware("DELETE /admin/tokens/{id}", auth, c.handleRevokeTenantPAT)
 
 	// The tenant directory: any principal, a PAT included, within its scopes.
 	directory := c.directoryChain()

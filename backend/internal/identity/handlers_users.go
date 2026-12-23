@@ -68,6 +68,10 @@ const ServiceName = "identity"
 // profile without it.
 const UsersReadScope = "identity:users:read"
 
+// GrantsWriteScope is the policy service's scope to create and delete grants. It
+// also admits an administrator to revoke another person's token.
+const GrantsWriteScope = "platform:grants:write"
+
 // ErrUserReadForbidden is returned when a caller reads another user's profile
 // without UsersReadScope.
 var ErrUserReadForbidden = errors.New("reading another user's profile requires " + UsersReadScope)

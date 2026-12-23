@@ -22,6 +22,18 @@ The identity service SHALL report a revocation as successful only when the token
 - **WHEN** the person revokes the token again after such a failure
 - **THEN** the token and all its delegations are blocked, its grant is gone, and the answer is 204
 
+### Requirement: An administrator can revoke any token of the tenant
+
+`DELETE /identity/admin/tokens/{id}` SHALL revoke a token of the caller's tenant, whoever owns it, for a caller with `platform:grants:write`, by the same steps and with the same answers as the owner's revocation. The revocation event MUST name the administrator as its actor. A token of another tenant, or a revoked one, is 404. A personal access token and a delegated run are refused. In the console, the detail of an API key's grant offers the action.
+
+#### Scenario: A person leaves
+- **WHEN** an administrator revokes the token of a person who left
+- **THEN** the token and its delegations are blocked, its grant is gone and the answer is 204
+
+#### Scenario: Without the scope
+- **WHEN** a caller without `platform:grants:write` calls the route
+- **THEN** the answer is 403
+
 ### Requirement: A scope edit never leaves extra access
 
 The identity service SHALL delete a token's earlier grant before it creates the new one. After any number of edits at once, the token MUST hold one grant.

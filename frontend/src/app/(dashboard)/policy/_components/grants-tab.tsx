@@ -3,7 +3,7 @@
 /**
  * @tier 3 — policy-scoped. The grants of the tenant, a page at a time: a table, and rows below the
  * width a table needs. A person's grant can be revoked and its budget changed here; the others link
- * to what owns them.
+ * to what owns them. An API key can also be revoked from its grant's detail.
  */
 
 import { useState } from 'react';
@@ -42,7 +42,7 @@ import type {
   PATGrantAttribution,
 } from '../../model-gateway/_services/tokens-server';
 import type { Grant, PrincipalType } from '../_types';
-import { deleteGrantAction } from '../_actions/grants';
+import { deleteGrantAction, revokeKeyAction } from '../_actions/grants';
 import { useHasScope } from '../../_components/permissions-provider';
 import { grantName, resolveGrantIdentity } from '../_utils/grant-identity';
 import type { GrantIdentity, GrantSource } from '../_utils/grant-identity';
@@ -235,7 +235,11 @@ export function GrantsTab({
   async function revoke(row: Row) {
     setRemoving(true);
     setRevokeError(null);
-    const result = await deleteGrantAction(row.id);
+    // A key's grant goes with the key, which identity revokes.
+    const result =
+      row.principal_type === 'PAT'
+        ? await revokeKeyAction(row.principal_id)
+        : await deleteGrantAction(row.id);
     setRemoving(false);
     if (!result.ok) {
       setRevokeError(result.message);
@@ -507,11 +511,13 @@ export function GrantsTab({
 
       <ConfirmDialog
         open={revoking !== null}
-        title="Revoke grant?"
+        title={revoking?.principal_type === 'PAT' ? 'Revoke API key?' : 'Revoke grant?'}
         description={
-          revoking
-            ? `${revoking.name} loses these scopes, and so do agents acting for them, unless a role or another grant still gives them. Gateways apply this within about 30 seconds. API keys keep their own grants.`
-            : ''
+          !revoking
+            ? ''
+            : revoking.principal_type === 'PAT'
+              ? `${revoking.name} stops working at once, and so do agents started with it. Its owner has to create another.`
+              : `${revoking.name} loses these scopes, and so do agents acting for them, unless a role or another grant still gives them. Gateways apply this within about 30 seconds. API keys keep their own grants.`
         }
         confirmLabel="Revoke"
         confirming={removing}

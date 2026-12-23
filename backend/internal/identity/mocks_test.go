@@ -376,6 +376,20 @@ func (m *mockPATRepository) GetByID(_ context.Context, tenantID, userID, id stri
 	return &cp, nil
 }
 
+func (m *mockPATRepository) GetInTenant(_ context.Context, tenantID, id string) (*PAT, error) {
+	if m.getErr != nil {
+		return nil, m.getErr
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.pats[id]
+	if !ok || p.TenantID != tenantID || p.RevokedAt != nil {
+		return nil, ErrPATNotFound
+	}
+	cp := *p
+	return &cp, nil
+}
+
 func (m *mockPATRepository) UpdateScopes(_ context.Context, tenantID, userID, id string, scopes []string, grantID string) (*string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
