@@ -55,7 +55,8 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	addEnumTool(srv, "policy.grants.create",
 		"Grant a set of scopes to a human user (principal_type HUMAN, principal_id the user id). You can only "+
 			"assign scopes you hold yourself (call policy.scopes to see them); the policy service rejects any scope "+
-			"outside your own authority. Grants for agents, triggers and tokens are written by SYSTEM callers "+
+			"outside your own authority. A budget also needs platform:budgets:write. "+
+			"Grants for agents, triggers and tokens are written by SYSTEM callers "+
 			"(the platform services that own those identities), not through this tool.",
 		map[string][]any{"principal_type": humanPrincipalTypes},
 		func(ctx context.Context, a createGrantArgs) (*sdk.CallToolResult, error) {

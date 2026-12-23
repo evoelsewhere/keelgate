@@ -1,0 +1,87 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+)
+
+// recordingEval answers every Check with one decision and keeps the scopes asked for.
+type recordingEval struct {
+	policy.Evaluator
+	allow bool
+	asked []string
+}
+
+func (e *recordingEval) Check(_ context.Context, in policy.CheckInput) (policy.Result, error) {
+	e.asked = append(e.asked, in.ResourceType+":"+strings.Join(in.PathSegments, ":")+":"+in.Action)
+	return policy.Result{Allow: e.allow}, nil
+}
+
+// The route asks for platform:grants:write only, so the handler has to ask for
+// the budget scope when the new grant carries a budget.
+func TestCreateGrant_BudgetNeedsBudgetsWrite(t *testing.T) {
+	const budget = `,"budget":{"limit_usd":50,"reset_cadence":"monthly"}`
+	const perRun = `,"budget":{"per_run_limit_usd":5}`
+	budgetScope := []string{"platform:budgets:write"}
+
+	cases := []struct {
+		name         string
+		caller       token.PrincipalType
+		budget       string
+		budgetsWrite bool
+		wantStatus   int
+		wantAsked    []string
+	}{
+		{"budget without the scope", token.PrincipalTypeHuman, budget, false, http.StatusForbidden, budgetScope},
+		{"per-run limit without the scope", token.PrincipalTypeHuman, perRun, false, http.StatusForbidden, budgetScope},
+		{"budget with the scope", token.PrincipalTypeHuman, budget, true, http.StatusCreated, budgetScope},
+		{"no budget", token.PrincipalTypeHuman, "", false, http.StatusCreated, nil},
+		{"a SYSTEM caller is not asked", token.PrincipalTypeSystem, budget, false, http.StatusCreated, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &writeRecordingGrants{}
+			logger := logging.NewLoggerWithOutput(io.Discard)
+			svc := &Service{grantRepo: repo, vocabRepo: anyScopeVocab{}, roleRepo: fixedRoles{}, logger: logger, rebuild: &countingKicker{}}
+			eval := &recordingEval{allow: tc.budgetsWrite}
+			c := &Controller{svc: svc, eval: eval, logger: logger}
+
+			body := `{"principal_type":"HUMAN","principal_id":"p1","scopes":["inference:invoke"],"tenant_id":"t1"` + tc.budget + `}`
+			req := httptest.NewRequest(http.MethodPost, "/", bytes.NewBufferString(body))
+			claims := &token.PlatformClaims{
+				RegisteredClaims: jwt.RegisteredClaims{Subject: "caller-1"},
+				Keelgate:         token.KeelgateClaims{PrincipalType: tc.caller, TenantID: "t1"},
+			}
+			w := httptest.NewRecorder()
+			c.handleCreateGrant(w, req.WithContext(token.WithClaims(req.Context(), claims)))
+
+			if w.Code != tc.wantStatus {
+				t.Errorf("status = %d, want %d (body %s)", w.Code, tc.wantStatus, w.Body)
+			}
+			wantCreated := 0
+			if tc.wantStatus == http.StatusCreated {
+				wantCreated = 1
+			} else if !strings.Contains(w.Body.String(), "platform:budgets:write") {
+				t.Errorf("body %s does not name the missing scope", w.Body)
+			}
+			if repo.created != wantCreated {
+				t.Errorf("grants created = %d, want %d", repo.created, wantCreated)
+			}
+			if !slices.Equal(eval.asked, tc.wantAsked) {
+				t.Errorf("scopes asked = %v, want %v", eval.asked, tc.wantAsked)
+			}
+		})
+	}
+}

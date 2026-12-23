@@ -153,3 +153,25 @@ func (c *Controller) refuseNonHumanGrantWrite(ctx context.Context, w http.Respon
 			"grants for AGENT, SERVICE and PAT principals can only be written by a SYSTEM caller", nil), nil)
 	return true
 }
+
+// requireBudgetsWrite reports whether the caller may set a budget, and writes a
+// 403 with message otherwise. The route's own scope does not cover the budget a
+// role or grant write carries. SYSTEM callers write budgets for the agents.
+func (c *Controller) requireBudgetsWrite(ctx context.Context, w http.ResponseWriter, claims *token.PlatformClaims, message string) bool {
+	if claims.Keelgate.PrincipalType == token.PrincipalTypeSystem {
+		return true
+	}
+	result, err := c.eval.Check(ctx, policy.CheckInput{
+		Claims:       claims,
+		Delegation:   policy.DelegationFromContext(ctx),
+		ResourceType: "platform",
+		PathSegments: []string{"budgets"},
+		Action:       "write",
+	})
+	if err != nil || !result.Allow {
+		platformapi.ErrorResponse(ctx, w, c.logger,
+			platformapi.ForbiddenError(platformapi.ErrCodeForbidden, message, nil), err)
+		return false
+	}
+	return true
+}

@@ -268,7 +268,7 @@ All endpoints are under `https://api.<host>/api/v1/policy/` and need a valid pla
 `/policy/routes` and `/policy/bundles` are for the platform's own services. The public API host answers `404` for them. `policy-service` serves them on port 8083 of the `keelgate-control` network, which a development stack publishes at `http://127.0.0.1:8083`.
 
 *   `GET /policy/vocabulary` and `GET /policy/vocabulary/{scope}` need `platform:grants:read`.
-*   `GET /policy/grants` needs `platform:grants:read`, and `POST` and `DELETE` on it need `platform:grants:write`.
+*   `GET /policy/grants` needs `platform:grants:read`, and `POST` and `DELETE` on it need `platform:grants:write`. A `POST` with a budget also needs `platform:budgets:write`.
 *   `GET /policy/roles` needs `platform:roles:read`, and `PUT` and `DELETE` on it need `platform:roles:write`.
 *   `PATCH /policy/roles/{role}/budget` needs `platform:budgets:write`.
 *   `GET /policy/routes` is open to any authenticated principal.

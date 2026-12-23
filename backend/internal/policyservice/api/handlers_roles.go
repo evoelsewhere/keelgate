@@ -8,7 +8,6 @@ import (
 
 	platformapi "github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/roles"
 )
@@ -152,20 +151,7 @@ func (c *Controller) roleBudgetChangeAllowed(ctx context.Context, w http.Respons
 	if reflect.DeepEqual(stored, budget) {
 		return true
 	}
-	result, err := c.eval.Check(ctx, policy.CheckInput{
-		Claims:       claims,
-		Delegation:   policy.DelegationFromContext(ctx),
-		ResourceType: "platform",
-		PathSegments: []string{"budgets"},
-		Action:       "write",
-	})
-	if err != nil || !result.Allow {
-		platformapi.ErrorResponse(ctx, w, c.logger,
-			platformapi.ForbiddenError(platformapi.ErrCodeForbidden,
-				"changing a role's budget requires platform:budgets:write", nil), err)
-		return false
-	}
-	return true
+	return c.requireBudgetsWrite(ctx, w, claims, "changing a role's budget requires platform:budgets:write")
 }
 
 // handleUpdateRoleBudget handles PATCH /policy/roles/{role}/budget: it sets or
