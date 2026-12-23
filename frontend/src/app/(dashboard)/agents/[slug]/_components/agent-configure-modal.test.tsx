@@ -19,6 +19,7 @@ let saving = false;
 let saveError: string | null = null;
 let saveErrorSection: string | null = null;
 const handleSave = vi.fn(async () => true);
+const setRunModelChoice = vi.fn();
 const storedMcpTools = ['mcp:github:issues.list:use', 'mcp:github:pulls.get:use', 'mcp:slack:use'];
 
 vi.mock('../_hooks/use-agent-configuration', () => ({
@@ -35,6 +36,8 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
     reasoningEffort: savedEffort,
     savedReasoningEffort: savedEffort,
     setReasoningEffort: vi.fn(),
+    runModelChoice: 'allowed',
+    setRunModelChoice,
     mcpTools: storedMcpTools,
     mcpServers: [],
     mcpCatalog: [],
@@ -185,6 +188,12 @@ describe('AgentConfigureModal', () => {
     renderModal();
     expect(screen.getByText(ends)).toBeInTheDocument();
     expect(screen.queryByText(rolls)).toBeNull();
+  });
+
+  it('lets the owner keep every run on the agent’s model', () => {
+    renderModal({ initialSection: 'behaviour' });
+    fireEvent.click(screen.getByRole('button', { name: 'Always this model' }));
+    expect(setRunModelChoice).toHaveBeenCalledWith('fixed');
   });
 
   it('names the agent in the title', () => {

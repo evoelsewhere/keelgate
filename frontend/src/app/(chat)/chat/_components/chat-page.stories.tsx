@@ -243,7 +243,7 @@ export const ModelChosen: Story = {
     await openModels(context);
     const page = within(context.canvasElement.ownerDocument.body);
     await userEvent.click(await page.findByRole('radio', { name: 'Claude Opus 4.6' }));
-    await userEvent.click(await page.findByRole('radio', { name: 'High' }));
+    await userEvent.click(await page.findByRole('button', { name: 'High' }));
     await userEvent.keyboard('{Escape}');
   },
 };

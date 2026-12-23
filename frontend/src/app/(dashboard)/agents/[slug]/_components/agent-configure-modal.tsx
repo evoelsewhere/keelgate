@@ -37,6 +37,7 @@ import type { AgentFramework, ModelObject } from '@keelgate/shared/api';
 import { FrameworkCards } from '../../_components/motif/framework-cards';
 import { ACTS_AS } from '../../_components/motif/identity-mode-cards';
 import { ModelPicker } from '@keelgate/components';
+import { RunModelChoiceField } from '../../_components/run-model-choice-field';
 import { McpToolTree } from '../../_components/motif/mcp-tool-tree';
 import { GrantedSummary } from '../../_components/motif/granted-summary';
 import { ConnectionCards } from '@keelgate/components';
@@ -365,6 +366,7 @@ function ConfigureBody({
                     effort={{ value: cfg.reasoningEffort, onChange: cfg.setReasoningEffort }}
                   />
                 </Stack>
+                <RunModelChoiceField value={cfg.runModelChoice} onChange={cfg.setRunModelChoice} />
               </Stack>
             )}
 

@@ -6,6 +6,7 @@ import { FormField, SectionHeading, Separator, Stack, Text, Textarea } from '@ke
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
 import { FrameworkCards } from '../motif/framework-cards';
 import { ModelsFailed } from '../motif/models-failed';
+import { RunModelChoiceField } from '../run-model-choice-field';
 import { ModelPicker } from '@keelgate/components';
 
 export function StepBehaviour() {
@@ -68,6 +69,11 @@ export function StepBehaviour() {
             }}
           />
         </Stack>
+
+        <RunModelChoiceField
+          value={fields.runModelChoice}
+          onChange={(value) => setField('runModelChoice', value)}
+        />
       </SectionHeading>
     </Stack>
   );
