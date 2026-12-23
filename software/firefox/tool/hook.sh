@@ -1,5 +1,6 @@
 # Playwright's Firefox with the libraries it needs beside it.
 # shellcheck shell=bash
+# shellcheck source=/dev/null
 . /src/desktop.sh
 desktop_libs
 mkdir -p "$T/browsers"

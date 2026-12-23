@@ -10,7 +10,7 @@
   homepage: https://www.postgresql.org
   default: "18"
   versions:
-    - {version: "18"}
+    - {version: "18", download_mb: 46}
   commands: [psql, pg_dump, pg_restore, pg_isready]
   usage: "psql, pg_dump, pg_restore and pg_isready are on the PATH. The server is not part of this tool: choose the PostgreSQL service for one."
 
@@ -22,7 +22,7 @@
   homepage: https://dev.mysql.com
   default: "9.7"
   versions:
-    - {version: "9.7"}
+    - {version: "9.7", download_mb: 81}
   commands: [mysql, mysqldump, mysqladmin]
   usage: "Connect over TCP with --protocol=TCP -h 127.0.0.1: without it mysql looks for a socket file and fails."
 
@@ -34,7 +34,7 @@
   homepage: https://redis.io
   default: "8"
   versions:
-    - {version: "8"}
+    - {version: "8", download_mb: 31}
   commands: [redis-cli]
   usage: "redis-cli is on the PATH and connects to localhost:6379 by default."
 
@@ -46,7 +46,7 @@
   homepage: https://www.mongodb.com/docs/mongodb-shell/
   default: "2"
   versions:
-    - {version: "2"}
+    - {version: "2", download_mb: 97}
   commands: [mongosh]
   usage: "Run a script with mongosh \"$MONGODB_URL\" --quiet --eval. The old mongo command does not exist."
 
@@ -58,7 +58,7 @@
   homepage: https://github.com/microsoft/go-sqlcmd
   default: "1"
   versions:
-    - {version: "1"}
+    - {version: "1", download_mb: 11}
   commands: [sqlcmd]
   usage: "sqlcmd -S 127.0.0.1 -C trusts the server's own certificate. Without -C the connection fails. The password is read from SQLCMDPASSWORD."
 
@@ -70,7 +70,7 @@
   homepage: https://github.com/nats-io/natscli
   default: "0.5"
   versions:
-    - {version: "0.5"}
+    - {version: "0.5", download_mb: 13}
   commands: [nats]
   usage: "nats --server nats://127.0.0.1:4222 stream ls lists the streams. Create a stream before a JetStream publish."
 
@@ -82,7 +82,7 @@
   homepage: https://playwright.dev
   default: "1"
   versions:
-    - {version: "1"}
+    - {version: "1", download_mb: 7}
   variables: {PLAYWRIGHT_BROWSERS_PATH: "/opt/keelgate/software/playwright/browsers", PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: "1", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"}
   usage: "Playwright finds the browsers through PLAYWRIGHT_BROWSERS_PATH. Never run playwright install: downloads are blocked."
 
@@ -94,7 +94,7 @@
   homepage: https://www.chromium.org
   default: "156"
   versions:
-    - {version: "156"}
+    - {version: "156", download_mb: 404}
   uses: [playwright]
   commands: [chromium]
   usage: "Chromium 156 stands in for Playwright 1.63 to 1.66: use one of those in the project. Never run playwright install. Outside localhost set proxy to HTTPS_PROXY and ignoreHTTPSErrors."
@@ -107,8 +107,8 @@
   homepage: https://playwright.dev
   default: "1.66"
   versions:
-    - {version: "1.66"}
-    - {version: "1.65"}
+    - {version: "1.66", download_mb: 224}
+    - {version: "1.65", download_mb: 222}
   uses: [playwright]
   commands: [firefox]
   usage: "The version is Playwright's: the project needs that exact minor version of playwright. Never run playwright install. In other versions firefox.launch() says the executable is missing."
@@ -121,8 +121,8 @@
   homepage: https://playwright.dev
   default: "1.66"
   versions:
-    - {version: "1.66"}
-    - {version: "1.65"}
+    - {version: "1.66", download_mb: 395}
+    - {version: "1.65", download_mb: 385}
   uses: [playwright]
   usage: "The version is Playwright's: the project needs that exact minor version of playwright. Use webkit.launch(); there is no command. Never run playwright install."
 
@@ -134,8 +134,8 @@
   homepage: https://nodejs.org
   default: "24"
   versions:
-    - {version: "24", download_mb: 68}
-    - {version: "22", download_mb: 71}
+    - {version: "24", download_mb: 69}
+    - {version: "22", download_mb: 72}
   commands: [node, npm, npx, corepack, pnpm, yarn]
   usage: "yarn is 1.x: for a project whose packageManager is Yarn 2 or later, run corepack yarn. A global npm install goes to ~/.npm-global."
 
@@ -147,8 +147,8 @@
   homepage: https://openjdk.org
   default: "21"
   versions:
-    - {version: "21", download_mb: 420}
-    - {version: "25", download_mb: 355}
+    - {version: "21", download_mb: 421}
+    - {version: "25", download_mb: 356}
   commands: [java, javac, jar, jshell, mvn, gradle]
   variables: {JAVA_HOME: "/opt/keelgate/software/java/env/lib/jvm"}
   usage: "java, mvn and gradle already use the proxy and its certificate: set no proxy of your own. Use ./mvnw or ./gradlew when the project has them."
@@ -161,7 +161,7 @@
   homepage: https://www.rust-lang.org
   default: "1.100"
   versions:
-    - {version: "1.100"}
+    - {version: "1.100", download_mb: 604}
   commands: [rustc, cargo, rustdoc]
   usage: "There is no rustup, clippy or rustfmt: do not try to add a toolchain. A rust-toolchain file that names another version is ignored."
 
@@ -173,7 +173,7 @@
   homepage: https://dotnet.microsoft.com
   default: "10"
   versions:
-    - {version: "10"}
+    - {version: "10", download_mb: 272}
   commands: [dotnet]
   variables: {DOTNET_ROOT: "/opt/keelgate/software/dotnet/env/lib/dotnet", DOTNET_CLI_TELEMETRY_OPTOUT: "1", DOTNET_NOLOGO: "1"}
   usage: "Only the .NET 10 SDK is here: a project for an older framework builds but needs DOTNET_ROLL_FORWARD=Major to run. A global.json that pins another SDK fails."
@@ -186,9 +186,9 @@
   homepage: https://www.php.net
   default: "8.5"
   versions:
-    - {version: "8.5"}
+    - {version: "8.5", download_mb: 69}
   commands: [php, composer]
-  usage: "php and composer are on the PATH. pecl and new extensions are not available. php -m lists what is built in."
+  usage: "php and composer are on the PATH. There is no MySQL or MariaDB driver (no pdo_mysql, no mysqli): use PostgreSQL or SQLite. pecl and new extensions are not available. php -m lists what is built in."
 
 - name: ruby
   # Licence: Ruby License or BSD-2-Clause
@@ -198,7 +198,7 @@
   homepage: https://www.ruby-lang.org
   default: "3.4"
   versions:
-    - {version: "3.4"}
+    - {version: "3.4", download_mb: 35}
   commands: [ruby, gem, bundle, bundler, rake, irb]
   usage: "Gems install to ~/.gem. For a project run bundle config set --local path vendor/bundle, then bundle install."
 
@@ -210,7 +210,7 @@
   homepage: https://clang.llvm.org
   default: "23"
   versions:
-    - {version: "23", download_mb: 467}
+    - {version: "23", download_mb: 468}
   commands: [clang, clang++, cmake, ctest, ninja]
   usage: "cmake -G Ninja builds fastest. clang uses the headers and the C++ library of the image's GCC. gcc and make are also there."
 
@@ -222,8 +222,8 @@
   homepage: https://go.dev
   default: "1.26"
   versions:
-    - {version: "1.26"}
-    - {version: "1.25"}
+    - {version: "1.26", download_mb: 67}
+    - {version: "1.25", download_mb: 60}
   commands: [go, gofmt]
   variables: {GOTOOLCHAIN: "local"}
   usage: "This go comes before the image's own. It does not download other toolchains: lower the go line of go.mod or ask for another version."
@@ -236,8 +236,8 @@
   homepage: https://www.python.org
   default: "3.12"
   versions:
-    - {version: "3.12"}
-    - {version: "3.14"}
+    - {version: "3.12", download_mb: 68}
+    - {version: "3.14", download_mb: 74}
   commands: [python, python3, pip, pip3]
   usage: "This python comes before the image's own. Make a venv first: python -m venv .venv. uv needs --python \"$(command -v python)\" to choose it."
 
@@ -249,7 +249,7 @@
   homepage: https://semgrep.dev
   default: "1"
   versions:
-    - {version: "1"}
+    - {version: "1", download_mb: 158}
   commands: [semgrep]
   variables: {SEMGREP_SEND_METRICS: "off", SEMGREP_ENABLE_VERSION_CHECK: "0"}
   usage: "Registry rules need semgrep.dev, which is often blocked: write rules in a file and run semgrep scan --config rules.yaml --metrics=off."
@@ -262,7 +262,7 @@
   homepage: https://trivy.dev
   default: "0.77"
   versions:
-    - {version: "0.77"}
+    - {version: "0.77", download_mb: 58}
   commands: [trivy]
   usage: "A vulnerability scan downloads a database first. Without it use trivy fs --scanners secret,misconfig --skip-check-update."
 
@@ -274,7 +274,7 @@
   homepage: https://github.com/gitleaks/gitleaks
   default: "8"
   versions:
-    - {version: "8"}
+    - {version: "8", download_mb: 10}
   commands: [gitleaks]
   usage: "gitleaks dir . scans files and gitleaks git . the history. It exits with 1 when it finds a secret."
 
@@ -286,7 +286,7 @@
   homepage: https://www.shellcheck.net
   default: "0.11"
   versions:
-    - {version: "0.11"}
+    - {version: "0.11", download_mb: 6}
   commands: [shellcheck]
   usage: "shellcheck script.sh reports mistakes of a shell script. -x follows sourced files."
 
@@ -298,7 +298,7 @@
   homepage: https://k6.io
   default: "2"
   versions:
-    - {version: "2"}
+    - {version: "2", download_mb: 34}
   commands: [k6]
   variables: {K6_NO_USAGE_REPORT: "true"}
   usage: "k6 run script.js. It is not Node: npm packages do not load. Test only localhost, and keep the load small: it shares the sandbox's CPU."
@@ -311,7 +311,7 @@
   homepage: https://opentofu.org
   default: "1.13"
   versions:
-    - {version: "1.13"}
+    - {version: "1.13", download_mb: 39}
   commands: [tofu]
   usage: "The command is tofu, not terraform. tofu validate needs tofu init -backend=false first, which downloads providers from registry.opentofu.org."
 
@@ -323,7 +323,7 @@
   homepage: https://aws.amazon.com/cli/
   default: "2"
   versions:
-    - {version: "2"}
+    - {version: "2", download_mb: 112}
   commands: [aws]
   variables: {AWS_PAGER: ""}
   usage: "There is no credential in the sandbox of its own: aws works only through a connection the platform offers. Set AWS_PAGER to an empty value."
@@ -336,7 +336,7 @@
   homepage: https://learn.microsoft.com/cli/azure/
   default: "2"
   versions:
-    - {version: "2"}
+    - {version: "2", download_mb: 117}
   commands: [az]
   variables: {AZURE_CORE_COLLECT_TELEMETRY: "false"}
   usage: "az login needs a person and does not work here: use a connection the platform offers. az extension add downloads into the home folder."
@@ -349,7 +349,7 @@
   homepage: https://cloud.google.com/sdk
   default: "596"
   versions:
-    - {version: "596"}
+    - {version: "596", download_mb: 237}
   commands: [gcloud, gsutil, bq]
   variables: {CLOUDSDK_CORE_DISABLE_USAGE_REPORTING: "true", CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK: "true"}
   usage: "gcloud auth login needs a person and does not work here. gcloud components install is off: only what ships is there."
@@ -362,7 +362,7 @@
   homepage: https://pandoc.org
   default: "3"
   versions:
-    - {version: "3"}
+    - {version: "3", download_mb: 41}
   commands: [pandoc]
   usage: "pandoc in.md -o out.docx or out.html. There is no LaTeX: for a PDF, write docx or html and convert it with LibreOffice."
 
@@ -374,7 +374,7 @@
   homepage: https://www.libreoffice.org
   default: "26.2"
   versions:
-    - {version: "26.2"}
+    - {version: "26.2", download_mb: 305}
   commands: [soffice, libreoffice]
   usage: "soffice --headless --convert-to pdf --outdir out file.docx. Run one conversion at a time."
 
@@ -386,7 +386,7 @@
   homepage: https://ffmpeg.org
   default: "8"
   versions:
-    - {version: "8"}
+    - {version: "8", download_mb: 214}
   commands: [ffmpeg, ffprobe]
   usage: "ffmpeg and ffprobe are on the PATH. Add -nostdin and -y, or ffmpeg waits for an answer before it overwrites."
 
@@ -398,7 +398,7 @@
   homepage: https://imagemagick.org
   default: "7"
   versions:
-    - {version: "7"}
+    - {version: "7", download_mb: 190}
   commands: [magick, convert, identify, mogrify, composite, montage]
   usage: "Use magick in.png out.jpg. For text name a font file with -font, as no font has a default name."
 
@@ -410,6 +410,6 @@
   homepage: https://graphviz.org
   default: "14"
   versions:
-    - {version: "14"}
+    - {version: "14", download_mb: 93}
   commands: [dot, neato, twopi, circo, fdp, sfdp]
   usage: "dot -Tsvg graph.dot -o graph.svg, or -Tpng."

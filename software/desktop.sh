@@ -1,6 +1,8 @@
 # Shared by the tools that bring the Debian libraries of debs.txt. desktop_libs copies them beside the tool and writes
 # env.sh, which a wrapper sources so that only the tool's own programs see them. Sourced by tool/hook.sh.
 # shellcheck shell=bash
+# build.sh sets T, DL, NAME and triplet.
+# shellcheck disable=SC2154
 
 desktop_libs() {
   local root=$DL/root dir

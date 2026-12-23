@@ -410,15 +410,11 @@ STACK_SERVICES := identity policy-service inference-gateway egress-gateway tool-
 RUNTIME_IMAGES := keelgate-session-manager keelgate-sandbox-base keelgate-sandbox-go keelgate-sandbox-python \
 	keelgate-sandbox-node
 
-# The bake group of the tool images of the software catalogue, which `make images` builds after the stack's own.
-# `make up` leaves it out. Set SOFTWARE_GROUP= to leave it out of `make images` too.
-SOFTWARE_GROUP ?= software
-
 .PHONY: images
-images: ## Build every image the stack runs (services, session-manager, sandbox and tool images) into the local Docker daemon
+images: ## Build every image the stack runs (services, session-manager and sandbox images) into the local Docker daemon
 	@echo "$(COLOR_YELLOW)Building images [$(DOCKER_BUILD_PLATFORMS)]...$(COLOR_RESET)"
 	@REGISTRY=$(IMAGE_REGISTRY) IMAGE_NAMESPACE=$(IMAGE_NAMESPACE) IMAGE_TAG=$(IMAGE_TAG) \
-		docker buildx bake -f $(DOCKER_BAKE_FILE) -f versions.hcl --set '*.platform=$(DOCKER_BUILD_PLATFORMS)' --load default $(SOFTWARE_GROUP)
+		docker buildx bake -f $(DOCKER_BAKE_FILE) -f versions.hcl --set '*.platform=$(DOCKER_BUILD_PLATFORMS)' --load default
 	@echo "$(COLOR_GREEN)✓ Images built: $(IMAGE_REPOSITORY_PREFIX)*:$(IMAGE_TAG)$(COLOR_RESET)"
 
 .PHONY: software-images
@@ -443,7 +439,7 @@ up: env ## Bring up the stack on this machine: build missing images, start Compo
 	@$(MAKE) --no-print-directory setup-tls
 	@missing=""; for img in $(STACK_SERVICES) session-manager sandbox-base; do \
 		docker image inspect "$(IMAGE_REPOSITORY_PREFIX)$$img:$(IMAGE_TAG)" >/dev/null 2>&1 || missing=1; done; \
-		if [ -n "$$missing" ]; then $(MAKE) --no-print-directory images SOFTWARE_GROUP= || exit $$?; fi
+		if [ -n "$$missing" ]; then $(MAKE) --no-print-directory images || exit $$?; fi
 	@echo "$(COLOR_YELLOW)Starting the stack...$(COLOR_RESET)"
 	@$(COMPOSE) up -d --wait --remove-orphans
 	@echo "$(COLOR_YELLOW)Applying deploy/local (tenants and declared resources)...$(COLOR_RESET)"

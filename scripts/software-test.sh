@@ -63,7 +63,8 @@ home_volume() {
   local volume=$RUN_ID-home
   if ! docker volume inspect "$volume" > /dev/null 2>&1; then
     docker volume create --label "$LABEL" "$volume" > /dev/null
-    docker run --rm --label "$LABEL" --user 0 -v "$volume:/home/t" "$BASE" chown 100:100 /home/t
+    docker run --rm --label "$LABEL" --user 0 -v "$volume:/home/t" "$BASE" \
+      sh -c 'touch /home/t/.keep && chown -R 100:100 /home/t' # an empty volume would lose its owner again
   fi
   echo "$volume"
 }
@@ -93,15 +94,17 @@ mounts() {
 
 # sandbox [docker run options] reads a script from stdin and runs it with the mounts of the last mounts call.
 sandbox() {
-  docker run --rm -i --label "$LABEL" --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
-    --user 100:100 --tmpfs /tmp -v "$(home_volume):/home/t" -e HOME=/home/t -w /home/t "${ARGS[@]}" "$@" "$BASE" \
+  local network=(--network none) # a test that reaches a service names that service's network itself
+  case " $* " in *" --network "*) network=() ;; esac
+  docker run --rm -i --label "$LABEL" "${network[@]}" --cap-drop ALL --security-opt no-new-privileges --read-only \
+    --user 100:100 --tmpfs /tmp:exec,mode=1777 -v "$(home_volume):/home/t" -e HOME=/home/t -w /home/t "${ARGS[@]}" "$@" "$BASE" \
     bash -c 'export PATH="$SOFTWARE_PATH$PATH"; rm -rf "$HOME/w"; mkdir -p "$HOME/w"; cd "$HOME/w"; exec bash -euo pipefail -s'
 }
 
 # setup reads a script and runs it with the network on and a writable home, before the test itself.
 setup() {
   docker run --rm -i --label "$LABEL" --user 100:100 -v "$(home_volume):/home/t" -e HOME=/home/t -w /home/t \
-    "${ARGS[@]}" "$@" "$BASE" bash -c 'export PATH="$SOFTWARE_PATH$PATH"; exec bash -euo pipefail -s'
+    "${ARGS[@]}" "$BASE" bash -c 'export PATH="$SOFTWARE_PATH$PATH"; exec bash -euo pipefail -s'
 }
 
 # service NAME starts the service image of services.yaml with no network, which a test joins.

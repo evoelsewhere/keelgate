@@ -141,6 +141,8 @@ jobs:
       # track it; PRs build only.
       push: ${{ github.event_name == 'push' }}
       software: ${{ needs.changes.outputs.software == 'true' }}
+      # Only the tools whose folder changed: since the last push, or against the base of a pull request or queue.
+      software_base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     secrets: inherit
 
   # A reusable workflow call reports per inner job only, never the calling job.
