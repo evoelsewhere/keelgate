@@ -109,6 +109,31 @@ Tabs.displayName = TabsPrimitive.Root.displayName;
 
 // ─── TabsList ─────────────────────────────────────────────────────────────────
 
+/** How wide an end of the strip fades; the active trigger stops short of it. */
+const FADE_PX = 24;
+
+/** Fades each end of the strip that has triggers beyond it, as no scrollbar is drawn. */
+function fadeEnds(list: HTMLElement) {
+  const before = list.scrollLeft > 1;
+  const after = list.scrollLeft + list.clientWidth < list.scrollWidth - 1;
+  const start = before ? `transparent, black ${FADE_PX}px` : 'black';
+  const end = after ? `black calc(100% - ${FADE_PX}px), transparent` : 'black';
+  list.style.maskImage = before || after ? `linear-gradient(to right, ${start}, ${end})` : '';
+}
+
+/** Moves the strip alone: `scrollIntoView` would scroll the page too. */
+function showActive(list: HTMLElement) {
+  const active = list.querySelector<HTMLElement>('[role=tab][data-state=active]');
+  if (!active) return;
+  const strip = list.getBoundingClientRect();
+  const tab = active.getBoundingClientRect();
+  const past = tab.right - (strip.right - FADE_PX);
+  const short = strip.left + FADE_PX - tab.left;
+  // A trigger wider than the strip shows its start.
+  if (past > 0) list.scrollLeft = Math.max(0, list.scrollLeft + Math.min(past, -short));
+  else if (short > 0) list.scrollLeft = Math.max(0, list.scrollLeft - short);
+}
+
 /**
  * TabsList
  *
@@ -116,8 +141,9 @@ Tabs.displayName = TabsPrimitive.Root.displayName;
  * along its bottom and the active trigger's underline sits on top of it.
  *
  * On a screen too narrow for its triggers the strip scrolls sideways on its own,
- * with no scrollbar drawn, and keeps the active trigger in view. The page
- * around it never scrolls.
+ * with no scrollbar drawn: an end with more beyond it fades out. It keeps the
+ * active trigger in view, also when the strip or a trigger changes size. The
+ * page around it never scrolls.
  */
 const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
@@ -128,22 +154,31 @@ const TabsList = React.forwardRef<
   React.useImperativeHandle(ref, () => listRef.current!);
 
   // Radix marks the active trigger with `data-state`, so watching it covers a click, the keyboard
-  // and a value set from outside. Only the strip moves: `scrollIntoView` would scroll the page too.
+  // and a value set from outside. Sizes are watched for a window that narrows, a font that loads
+  // and a count that arrives.
   React.useEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    const showActive = () => {
-      const active = list.querySelector<HTMLElement>('[role=tab][data-state=active]');
-      if (!active) return;
-      const strip = list.getBoundingClientRect();
-      const tab = active.getBoundingClientRect();
-      if (tab.left < strip.left) list.scrollLeft -= strip.left - tab.left;
-      else if (tab.right > strip.right) list.scrollLeft += tab.right - strip.right;
+    const settle = () => {
+      showActive(list);
+      fadeEnds(list);
     };
-    showActive();
-    const observer = new MutationObserver(showActive);
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(settle);
+    const watchSizes = () => [list, ...list.children].forEach((el) => sizes?.observe(el));
+    const fade = () => fadeEnds(list);
+    settle();
+    watchSizes();
+    list.addEventListener('scroll', fade, { passive: true });
+    const observer = new MutationObserver(() => {
+      watchSizes();
+      settle();
+    });
     observer.observe(list, { attributeFilter: ['data-state'], subtree: true, childList: true });
-    return () => observer.disconnect();
+    return () => {
+      list.removeEventListener('scroll', fade);
+      observer.disconnect();
+      sizes?.disconnect();
+    };
   }, []);
 
   return (

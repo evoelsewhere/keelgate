@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from './tabs';
 
@@ -73,9 +73,46 @@ describe('Tabs', () => {
       rect(180 - list.scrollLeft, 300 - list.scrollLeft);
 
     rerender(<Strip value="two" />);
-    await waitFor(() => expect(list.scrollLeft).toBe(100));
+    // The end of the strip fades over 24px, which the tab stays clear of.
+    await waitFor(() => expect(list.scrollLeft).toBe(124));
     rerender(<Strip value="one" />);
     await waitFor(() => expect(list.scrollLeft).toBe(0));
+  });
+
+  describe('on a narrow screen', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('shows the active tab again when the strip narrows, and fades what is beyond it', () => {
+      const resized: (() => void)[] = [];
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            resized.push(callback);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      render(<Strip value="two" />);
+      const list = screen.getByRole('tablist');
+      expect(list.style.maskImage).toBe('');
+
+      const rect = (left: number, right: number) => ({ left, right }) as DOMRect;
+      Object.defineProperties(list, {
+        clientWidth: { value: 200 },
+        scrollWidth: { value: 400 },
+      });
+      list.getBoundingClientRect = () => rect(0, 200);
+      screen.getByRole('tab', { name: 'Two' }).getBoundingClientRect = () =>
+        rect(150 - list.scrollLeft, 270 - list.scrollLeft);
+      resized.forEach((callback) => callback());
+
+      expect(list.scrollLeft).toBe(94);
+      expect(list.style.maskImage).toContain('transparent');
+    });
   });
 
   it('does not fill by default', () => {
