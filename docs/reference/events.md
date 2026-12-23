@@ -172,6 +172,42 @@ These events record the integrations that are connected in the console. The payl
 | `agents.integration.updated.v1` | An integration or one of its credentials was changed in the console. |
 | `agents.integration.deleted.v1` | An integration was disconnected in the console. |
 
+### Connections
+
+Category `agents.connection`.
+
+These events record the connections that are added in the console. The payload has the name, the kind and the host, and never the credential. A replaced credential is an update whose changed fields include `credential_updated_at`. A connection declared in a file records none of these.
+
+| Type | Recorded when |
+| --- | --- |
+| `agents.connection.created.v1` | A connection was added in the console. |
+| `agents.connection.updated.v1` | A connection or its credential was changed in the console. |
+| `agents.connection.deleted.v1` | A connection was deleted in the console. |
+
+### MCP servers
+
+Category `agents.mcp_server`.
+
+These events record the MCP servers that are added in the console. The payload has the name, the display name and the address, and no header. A replaced credential header is an update whose changed fields include `credential_updated_at`. A server declared in a file records none of these.
+
+| Type | Recorded when |
+| --- | --- |
+| `agents.mcp_server.created.v1` | An MCP server was added in the console. |
+| `agents.mcp_server.updated.v1` | An MCP server or its credentials were changed in the console. |
+| `agents.mcp_server.deleted.v1` | An MCP server was deleted in the console. |
+
+### OAuth clients
+
+Category `agents.oauth_client`.
+
+These events record the OAuth clients that are added in the console. A client has no secret. A client declared in a file records none of these.
+
+| Type | Recorded when |
+| --- | --- |
+| `agents.oauth_client.created.v1` | An OAuth client was added in the console. |
+| `agents.oauth_client.updated.v1` | An OAuth client was changed in the console. |
+| `agents.oauth_client.deleted.v1` | An OAuth client was deleted in the console. |
+
 ### Sessions
 
 Category `identity.session`.
