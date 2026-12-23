@@ -18,7 +18,6 @@ import {
   Skeleton,
   Stack,
   Text,
-  ConfirmDialog,
   EmptyState,
 } from '@keelgate/hades';
 import { TriggerWizard } from '../../../triggers/_components/trigger-wizard';
@@ -36,6 +35,7 @@ import {
 } from '../../../triggers/_components/delivery-detail-panel';
 import type { RoutingAgentName } from '../../../triggers/_components/delivery-routing';
 import { useTriggerActions } from '../../../triggers/_components/use-trigger-actions';
+import { DeleteTriggerDialog } from '../../../triggers/_components/delete-trigger-dialog';
 import type { TriggerNotice } from '../../../triggers/_components/use-trigger-actions';
 import { createFromWizardDraft } from '../../../triggers/_services/create-from-wizard';
 import { listSources, listTriggers } from '../../../triggers/_services/triggers-api';
@@ -355,14 +355,13 @@ export function AgentTriggersTab() {
         />
       )}
 
-      <ConfirmDialog
-        open={!!deleteCandidate}
-        title="Delete trigger"
+      <DeleteTriggerDialog
+        trigger={deleteCandidate}
+        sources={sources}
         description={`Permanently delete "${deleteCandidate?.name ?? ''}"? It will stop firing runs for this agent.`}
-        confirmLabel="Delete trigger"
         confirming={deleting}
         error={deleteError}
-        onConfirm={() => void confirmDelete()}
+        onConfirm={(source) => void confirmDelete(source)}
         onClose={closeDeleteDialog}
       />
     </Stack>

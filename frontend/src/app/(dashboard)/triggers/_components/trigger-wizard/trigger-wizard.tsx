@@ -17,6 +17,7 @@ import {
   brandedCopy,
   type ConsoleKind,
   type CreatedSource,
+  type SourceRemoval,
   type TriggerDraft,
   type TriggerWizardProps,
   type WizardContext,
@@ -37,6 +38,7 @@ export function TriggerWizard({
   ingestHost,
   allowRouting = false,
   onCreate,
+  sourceRemoval,
   onClose,
 }: TriggerWizardProps) {
   const { productName } = useBrand();
@@ -52,9 +54,29 @@ export function TriggerWizard({
   const [createdSource, setCreatedSource] = useState<CreatedSource | null>(null);
 
   const routing = useRoutingOptions(allowRouting && kind !== null && routable(TRIGGER_KINDS[kind]));
+  // A retry must not reuse a source that was deleted after the failed attempt created it.
+  const removal = useMemo<SourceRemoval | undefined>(
+    () =>
+      sourceRemoval && {
+        triggersOn: sourceRemoval.triggersOn,
+        remove: async (id) => {
+          const failure = await sourceRemoval.remove(id);
+          if (failure === null) setCreatedSource((made) => (made?.id === id ? null : made));
+          return failure;
+        },
+      },
+    [sourceRemoval],
+  );
   const context = useMemo<WizardContext>(
-    () => ({ agents, agentsError, sources, ingestHost, ...(routing !== undefined && { routing }) }),
-    [agents, agentsError, sources, ingestHost, routing],
+    () => ({
+      agents,
+      agentsError,
+      sources,
+      ingestHost,
+      ...(routing !== undefined && { routing }),
+      ...(removal !== undefined && { sourceRemoval: removal }),
+    }),
+    [agents, agentsError, sources, ingestHost, routing, removal],
   );
 
   const definition = kind ? TRIGGER_KINDS[kind] : null;

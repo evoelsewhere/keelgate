@@ -243,6 +243,16 @@ export const WizardWebhook: Story = {
   },
 };
 
+/** An existing source chosen on the webhook step, with Delete source under it. */
+export const WizardDeleteSource: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    await openKind(canvasElement, /Webhook/);
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole('radio', { name: /issue-tracker/ }));
+  },
+};
+
 /** A new generic webhook source, verified by HMAC with a secret the sender issued. */
 export const WizardGenericSource: Story = {
   decorators: frame,

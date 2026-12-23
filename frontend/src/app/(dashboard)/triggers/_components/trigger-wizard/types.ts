@@ -103,8 +103,19 @@ export interface TriggerWizardSource {
   category: SourceCategory;
   /** The Integration that owns the source. */
   integration?: string;
+  /** Declared in the configuration repository, so it is deleted there. */
+  declared?: boolean;
+  repository?: string;
   /** The provider's settings for this source; only a generic source has any. */
   config?: Record<string, unknown>;
+}
+
+/** Deleting a source from the wizard. The parent offers it only to a caller with triggers:write. */
+export interface SourceRemoval {
+  /** The names of the triggers that listen on a source. */
+  triggersOn: (sourceId: string) => string[];
+  /** Deletes an unused source, resolving with the error or null. */
+  remove: (sourceId: string) => Promise<string | null>;
 }
 
 /** What the parent needs in order to create the source and the trigger. */
@@ -198,6 +209,8 @@ export interface TriggerWizardProps {
    * then the trigger; resolves with what the done screen needs.
    */
   onCreate: (draft: TriggerDraft) => Promise<TriggerCreateResult>;
+  /** Offers to delete a source. Omit where the tenant's full trigger list is not at hand. */
+  sourceRemoval?: SourceRemoval;
   onClose: () => void;
 }
 
@@ -278,6 +291,8 @@ export interface WizardContext {
   agentsError?: string | null;
   sources: TriggerWizardSource[];
   ingestHost: string;
+  /** Present when a source may be deleted from the source step. */
+  sourceRemoval?: SourceRemoval;
   /** Present when the Target step offers "Let keelgate choose". */
   routing?: RoutingOptions;
 }

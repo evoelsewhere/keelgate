@@ -69,6 +69,7 @@ import {
   VERIFICATION_METHODS,
 } from '../../../_lib/generic-source';
 import { GenericSourceSetup } from './generic-source-setup';
+import { DeleteSource } from './delete-source';
 import { NEW_SOURCE } from '../types';
 import type {
   DoneContentProps,
@@ -284,6 +285,14 @@ function StepSource({ state, patch, context, definition }: StepComponentProps) {
               {endpointFor(ingestHost, chosen.id)}
             </Text>
           )
+        )}
+        {chosen !== undefined && context.sourceRemoval !== undefined && (
+          <DeleteSource
+            key={chosen.id}
+            source={chosen}
+            removal={context.sourceRemoval}
+            onDeleted={() => patch({ sourceChoice: '', ...RESET_EVENT })}
+          />
         )}
       </Stack>
 

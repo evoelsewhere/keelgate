@@ -53,6 +53,19 @@ Set the actor and the object together. A delivery whose actor name or object lab
 
 A URL template is at most 2,048 bytes. Every other template, event type and verb is at most 300 characters.
 
+### Delete a source
+
+Deleting a trigger leaves its source in place, so its URL and secret keep working. To delete the source too:
+
+- **With its last trigger.** When you delete the only trigger on a generic webhook source, the confirmation offers **Also delete the source**. It is off unless you tick it.
+- **On its own.** Choose **New trigger**, then **Webhook**, pick the source and choose **Delete source**. This works for an Alertmanager or generic source that no trigger uses. Delete its triggers first.
+
+Deleting a source needs `triggers:write` and cannot be undone. Its URL stops accepting requests and its secret is removed. A source you create again has a new URL, so set up the sender again. Past deliveries stay in the history, but cannot be replayed.
+
+A source declared in your configuration repository is deleted there. A source that belongs to an [integration](integrations.md) is deleted with the integration.
+
+`DELETE /api/v1/trigger-sources/{id}` also deletes a source that triggers still use. Those triggers stay, stop firing and can only be turned off or deleted.
+
 ## Write the prompt
 
 The prompt is what the run starts with. Insert event fields with `{{ field }}`, such as `{{ comment.body }}`. For webhook and chat triggers, keelgate keeps the prompt as written and appends the event's values in a block marked as untrusted data. A platform event trigger appends the whole event in the same block. The block tells the agent not to follow instructions found inside it. Schedules and manual triggers substitute their variables inline, such as `{{ var.date }}`. A schedule's `{{ var.date }}` and `{{ var.datetime }}` are read in its own time zone, and `{{ var.datetime }}` carries the offset, as in `2026-07-28T06:00:00+07:00`.

@@ -1,5 +1,5 @@
 /**
- * Integration tests for POST /api/trigger-sources and PATCH /api/trigger-sources/[id].
+ * Integration tests for POST /api/trigger-sources and PATCH and DELETE /api/trigger-sources/[id].
  *
  * Both routes copy an explicit list of fields to keelgate-triggers, so the
  * write-only signing secret needs a test that each route forwards it.
@@ -19,7 +19,7 @@ vi.mock('@keelgate/server/session', () => ({
 }));
 
 import { POST } from './route';
-import { PATCH } from './[id]/route';
+import { PATCH, DELETE } from './[id]/route';
 import { getSession } from '@keelgate/server/session';
 
 const SOURCES_URL = 'http://test-triggers-svc/trigger-sources';
@@ -142,5 +142,47 @@ describe('trigger source routes', () => {
       expect(res.status).toBe(200);
     }
     expect(received).toEqual([{ attribution }, { attribution: {} }]);
+  });
+});
+
+describe('DELETE /api/trigger-sources/[id]', () => {
+  beforeEach(() => {
+    vi.mocked(getSession).mockResolvedValue(makeSession() as never);
+  });
+
+  const remove = () =>
+    DELETE(new NextRequest('http://localhost/api/trigger-sources/src-1', { method: 'DELETE' }), {
+      params: Promise.resolve({ id: 'src-1' }),
+    } as never);
+
+  it('deletes the source and answers 204', async () => {
+    let called = false;
+    server.use(
+      http.delete(`${SOURCES_URL}/src-1`, () => {
+        called = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const res = await remove();
+
+    expect(res.status).toBe(204);
+    expect(called).toBe(true);
+  });
+
+  it("passes on the service's refusal", async () => {
+    server.use(
+      http.delete(`${SOURCES_URL}/src-1`, () =>
+        HttpResponse.json(
+          { code: 'managed_by_resource', message: 'managed by a resource' },
+          { status: 409 },
+        ),
+      ),
+    );
+
+    const res = await remove();
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'managed_by_resource' });
   });
 });
