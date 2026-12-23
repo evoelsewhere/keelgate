@@ -24,6 +24,8 @@ import (
 // fakeRepos serves repositories by "owner/repo". A branch points at a commit,
 // and each commit keeps its files.
 type fakeRepos struct {
+	// archives counts the downloads.
+	archives int
 	mu      sync.Mutex
 	refs    map[string]map[string]string
 	commits map[string]map[string]string
@@ -85,6 +87,7 @@ func (f *fakeRepos) GetArchive(_ context.Context, token, owner, repo, sha string
 	f.mu.Lock()
 	err := f.access(token, owner+"/"+repo)
 	files, ok := f.commits[sha]
+	f.archives++
 	f.mu.Unlock()
 	if err != nil {
 		return err

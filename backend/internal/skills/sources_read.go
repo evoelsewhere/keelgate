@@ -101,6 +101,12 @@ func (s *SourceService) readUnit(ctx context.Context, tenantID string, data draf
 	if local {
 		folder, base = u.Entry.Source.Path, data.Folder
 	}
+	if local && held == nil {
+		var err error
+		if held, _, err = s.heldTree(ctx, tenantID, token, data); err != nil {
+			return u, err
+		}
+	}
 	if !local || held == nil {
 		var err error
 		if held, err = s.pluginTree(ctx, token, u.Owner, u.Repo, u.Commit, base, folder); err != nil {
@@ -219,8 +225,8 @@ func (s *SourceService) repositoryUnit(ctx context.Context, tenantID, token stri
 	}
 	if keep != "" {
 		u.Name = keep
-	} else if len(skills) == 0 && !usableParts(plugin.Components) {
-		return u, fmt.Errorf("%w: no SKILL.md was found", ErrInvalidSource)
+	} else if len(skills) == 0 && len(plugin.Components) == 0 {
+		return u, fmt.Errorf("%w: no skill and no plugin was found", ErrInvalidSource)
 	}
 	root := data.Repo
 	u.Skills = s.draftSkills(skills, func(folder, _ string) string {

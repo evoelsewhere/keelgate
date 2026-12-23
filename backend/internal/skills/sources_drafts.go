@@ -81,6 +81,8 @@ type draftData struct {
 	SourceVersion int64       `json:"sourceVersion,omitempty"`
 	Update        bool        `json:"update,omitempty"`
 	Units         []draftUnit `json:"units"`
+	// Folders are the folders that the plugins of the repository are built from.
+	Folders []string `json:"folders,omitempty"`
 }
 
 // draftUnit is a plugin of a preview, or the skills of a source without plugins.
@@ -224,6 +226,7 @@ type SourceService struct {
 	tenantBytes int64
 	logger      logging.Logger
 	reads       *semaphore.Weighted
+	held        heldRepository
 }
 
 // NewSourceService returns a SourceService whose sources are held to limits
@@ -232,6 +235,7 @@ func NewSourceService(store sourceStore, repos repositories, tokens repositoryTo
 	return &SourceService{
 		store: store, repos: repos, tokens: tokens, declared: declared, tenants: tenants,
 		limits: limits, tenantBytes: tenantBytes, logger: logger, reads: semaphore.NewWeighted(sourceReads),
+		held: heldRepository{lock: semaphore.NewWeighted(1)},
 	}
 }
 
@@ -324,6 +328,8 @@ func (s *SourceService) CreateDraft(ctx context.Context, tenantID string, actor 
 			return DraftView{}, err
 		}
 		data.Units = []draftUnit{unit}
+	} else {
+		data.Folders = heldFolders(data, tree)
 	}
 	return s.insertDraft(ctx, tenantID, actor, data, blobs)
 }

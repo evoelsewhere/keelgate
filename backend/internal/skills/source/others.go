@@ -42,13 +42,18 @@ func (r *componentReader) lspServers() {
 			}
 		}
 	}
+	// The marketplace entry and the manifest often declare the same server. The
+	// later one of a name counts.
+	found := map[string]Component{}
 	for i, doc := range docs {
-		servers := serverMap(doc, "lspServers")
-		for _, name := range slices.Sorted(maps.Keys(servers)) {
-			if def, ok := servers[name].(map[string]any); ok && !strings.HasPrefix(name, "$") {
-				r.add(Component{Kind: kind, Name: name, File: files[i], Description: scrubText(text(def["command"])), Options: r.usedBy(def)})
+		for name, v := range serverMap(doc, "lspServers") {
+			if def, ok := v.(map[string]any); ok && !strings.HasPrefix(name, "$") {
+				found[name] = Component{Kind: kind, Name: name, File: files[i], Description: scrubText(text(def["command"])), Options: r.usedBy(def)}
 			}
 		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(found)) {
+		r.add(found[name])
 	}
 }
 

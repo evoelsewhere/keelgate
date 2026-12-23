@@ -551,3 +551,33 @@ func TestBundleApplier_Plugins(t *testing.T) {
 		t.Fatalf("with the source = %+v %v", got, err)
 	}
 }
+
+// A plugin whose parts no harness uses is stored and shown, and gets no bundle.
+func TestPlugins_NothingUsed(t *testing.T) {
+	f := newSourceFixture(t)
+	f.repos.push("acme/market", "main", map[string]string{
+		".claude-plugin/marketplace.json":  `{"plugins":[{"name":"go","source":"./go"},{"name":"empty","source":"./empty"}]}`,
+		"go/.claude-plugin/plugin.json":    `{"name":"go","version":"1.0.0","lspServers":{"gopls":{"command":"gopls"}}}`,
+		"empty/.claude-plugin/plugin.json": `{"name":"empty"}`,
+	})
+	d, err := f.sources.CreateDraft(t.Context(), "t1", alice, CreateDraftRequest{Address: "acme/market"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"go", "empty"} {
+		if _, err := f.sources.GetDraftPlugin(t.Context(), "t1", alice, d.ID, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.sources.Accept(t.Context(), "t1", alice, d.ID, AcceptRequest{Plugins: []PluginChoice{{Name: "empty"}}}); !errors.Is(err, ErrInvalidSource) {
+		t.Errorf("an empty plugin = %v", err)
+	}
+	out, err := f.sources.Accept(t.Context(), "t1", alice, d.ID, AcceptRequest{Plugins: []PluginChoice{{Name: "go"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := f.sources.GetPlugin(t.Context(), "t1", out.Source.Slug, "go")
+	if err != nil || len(out.Bundles) != 0 || len(out.Warnings) != 1 || !p.Complete || p.Counts["lsp_server"] != 1 {
+		t.Errorf("bundles %+v, warnings %v, plugin %+v, %v", out.Bundles, out.Warnings, p, err)
+	}
+}

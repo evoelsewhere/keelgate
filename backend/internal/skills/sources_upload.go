@@ -64,8 +64,8 @@ func (s *SourceService) CreateUpload(ctx context.Context, tenantID string, actor
 	} else {
 		folders = source.FindSkills(tree)
 	}
-	if len(folders) == 0 && !usableParts(plugin.Components) {
-		return DraftView{}, fmt.Errorf("%w: no SKILL.md was found", ErrInvalidSource)
+	if len(folders) == 0 && len(plugin.Components) == 0 {
+		return DraftView{}, fmt.Errorf("%w: no skill and no plugin was found", ErrInvalidSource)
 	}
 	unit.Skills = s.draftSkills(folders, func(_, name string) string { return name }, blobs)
 	if unit.Plugin {

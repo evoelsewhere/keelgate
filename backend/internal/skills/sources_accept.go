@@ -135,9 +135,10 @@ func chosenSkills(u draftUnit, c PluginChoice, update bool) ([]draftSkill, error
 			return nil, choiceError("plugin %q has no importable skill at %q", u.Name, p)
 		}
 	}
-	// A plugin taken whole may have no skill when a harness uses one of its parts.
-	if len(out) == 0 && !update && (c.Skills != nil || !usableParts(u.Components)) {
-		return nil, choiceError("plugin %q has no skill that can be imported", u.Name)
+	// A plugin taken whole may have no skill. It is stored and shown also when
+	// no harness uses any of its parts yet.
+	if len(out) == 0 && !update && (c.Skills != nil || len(u.Components) == 0) {
+		return nil, choiceError("plugin %q holds nothing that can be imported", u.Name)
 	}
 	return out, nil
 }
@@ -693,6 +694,11 @@ func (s *SourceService) createBundles(ctx context.Context, state SourceState, ch
 	}
 	for _, u := range chosen {
 		if !u.bundle || slices.ContainsFunc(existing, func(b Bundle) bool { return b.SourceID == state.ID && b.Plugin == u.Name }) {
+			continue
+		}
+		// A bundle of a plugin that does nothing for an agent helps nobody.
+		if len(u.skills) == 0 && !usableParts(u.Components) {
+			out.Warnings = append(out.Warnings, fmt.Sprintf("no harness uses a part of %s, so it has no bundle", u.Name))
 			continue
 		}
 		slug, err := s.bundleSlug(ctx, state.TenantID, state.Slug, u.Name)
