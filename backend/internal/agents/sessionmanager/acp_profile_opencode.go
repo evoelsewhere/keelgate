@@ -59,6 +59,9 @@ type OpenCodeRunnerConfig struct {
 
 	// RunID is the run identifier for this session.
 	RunID string
+
+	// plugins are the run's, set by the runner.
+	plugins *runPlugins
 }
 
 // openCodeProfile runs `opencode acp` on the acpRunner. Its config carries the
@@ -66,6 +69,8 @@ type OpenCodeRunnerConfig struct {
 type openCodeProfile struct {
 	cfg OpenCodeRunnerConfig
 }
+
+func (p *openCodeProfile) usePlugins(plugins *runPlugins) { p.cfg.plugins = plugins }
 
 // openCodeBinary is the OpenCode CLI in the session-manager image. It speaks ACP itself.
 const openCodeBinary = "opencode"
@@ -112,6 +117,7 @@ func (p *openCodeProfile) ClientCapabilities() map[string]any { return nil }
 // is pinned in the config, so no mode or model is set on the session.
 func (p *openCodeProfile) SessionParams(workDir string) acpSessionParams {
 	servers := append([]acp.McpServer{acpRuntimeServer(p.cfg.SessionManagerURL, p.cfg.RunID)}, acpGatewayServers(p.cfg.ToolGatewayURL, p.cfg.MCPServers)...)
+	servers = append(servers, acpPluginServers(p.cfg.plugins.serverNames(), p.cfg.SessionManagerURL, p.cfg.RunID, workDir)...)
 	return acpSessionParams{CWD: workDir, MCPServers: servers}
 }
 
@@ -236,7 +242,7 @@ func openCodeConfig(c OpenCodeRunnerConfig, workDir string) ([]byte, error) {
 		"share":      "disabled",
 		"autoupdate": false,
 		// The run's bundle skills, read once when the session starts.
-		"skills": map[string]any{"paths": []string{filepath.Join(runfs.SkillsDir(workDir), skillsAgentsDir)}},
+		"skills": map[string]any{"paths": append([]string{filepath.Join(runfs.SkillsDir(workDir), skillsAgentsDir)}, c.plugins.skillPaths()...)},
 		// Upper bound for every MCP server OpenCode holds, not only the runtime one.
 		"experimental": map[string]any{"mcp_timeout": openCodeMCPTimeoutMs},
 		// Both fetch from this container, outside the sandbox's egress policy.
@@ -256,11 +262,40 @@ func openCodeConfig(c OpenCodeRunnerConfig, workDir string) ([]byte, error) {
 		}
 		instructions = append([]string{path}, instructions...)
 	}
+	// The plugins' rules follow the platform's and the agent's own.
+	rules, err := writeOpenCodeRules(c.plugins, workDir)
+	if err != nil {
+		return nil, err
+	}
+	instructions = append(instructions, rules...)
 	cfg["instructions"] = instructions
 	// "shell" is the binary OpenCode's shell tool runs commands with. Pointing it
 	// at keelgate-shell routes them to the run's sandbox.
 	if c.ShellPath != "" {
 		cfg["shell"] = c.ShellPath
 	}
-	return json.Marshal(cfg)
+	config, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("encode config: %w", err)
+	}
+	return escapeOpenCodeConfig(config), nil
+}
+
+// writeOpenCodeRules writes the plugins' rules to a file of the config folder,
+// and returns it, or nothing without rules.
+func writeOpenCodeRules(plugins *runPlugins, workDir string) ([]string, error) {
+	rules := plugins.instructions()
+	if rules == "" {
+		return nil, nil
+	}
+	root, err := openConfigDir(workDir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	const name = "plugin-rules.md"
+	if err := root.WriteFile(name, []byte(rules), 0o600); err != nil {
+		return nil, fmt.Errorf("write plugin rules: %w", err)
+	}
+	return []string{filepath.Join(runfs.ConfigDir(workDir), name)}, nil
 }

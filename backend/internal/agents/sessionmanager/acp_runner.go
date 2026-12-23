@@ -109,6 +109,10 @@ type acpRunnerConfig struct {
 	// harness starts.
 	Skills     []SessionSkill
 	SkillStore *skillStore
+	// Plugins are written beside them. GatewayServers are the names the run's
+	// gateway MCP servers hold.
+	Plugins        []SessionPlugin
+	GatewayServers []string
 
 	// Test seams; zero values are the production defaults.
 	Spawn      acpSpawner
@@ -220,8 +224,15 @@ func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 	r.ctx = ctx
 	// A resumed session keeps the run's original files. Its source blobs
 	// may have aged out of the store since this session was created.
+	plugins := planPlugins(workDir, r.cfg.Framework, r.cfg.Plugins, r.cfg.Skills, r.cfg.GatewayServers)
+	if user, ok := r.cfg.Profile.(pluginUser); ok {
+		user.usePlugins(plugins)
+	}
 	if r.cfg.ResumeSessionID == "" {
-		skipped, err := writeRunSkills(workDir, r.cfg.Skills, r.cfg.SkillStore)
+		skipped, err := writeRunSkills(workDir, plugins.loose, r.cfg.SkillStore)
+		if err == nil {
+			err = plugins.write(workDir, r.cfg.SkillStore)
+		}
 		if err != nil {
 			r.out.close() // no process, so nothing else ends the event stream
 			return fmt.Errorf("write skills: %w", err)
@@ -230,7 +241,7 @@ func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 			r.log.Warn(ctx, "bundle skill not written", r.fields(logging.Field{Key: "skill", Value: s.name}, logging.Field{Key: "reason", Value: s.reason})...)
 		}
 	}
-	r.tr.skills = indexACPSkills(workDir, r.cfg.Skills)
+	r.tr.skills = indexACPSkills(workDir, plugins)
 	env, err := r.cfg.Profile.Prepare(workDir)
 	if err != nil {
 		r.out.close() // no process, so nothing else ends the event stream

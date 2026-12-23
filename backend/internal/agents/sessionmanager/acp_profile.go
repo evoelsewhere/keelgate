@@ -39,6 +39,31 @@ type acpProfile interface {
 	ToolView(c *acpToolCall, u acp.ToolCallUpdate) acpToolView
 }
 
+// pluginUser is a profile that declares the run's plugins to its harness. The
+// runner calls it before Prepare.
+type pluginUser interface {
+	usePlugins(plugins *runPlugins)
+}
+
+// acpPluginServers declares each local MCP server of the run's plugins as the
+// platform's stand-in, which runs the program in the sandbox.
+func acpPluginServers(names []string, sessionManagerURL, runID, workDir string) []acp.McpServer {
+	servers := []acp.McpServer{}
+	for _, name := range names {
+		servers = append(servers, acp.McpServer{Stdio: &acp.McpServerStdio{
+			Name:    name,
+			Command: "keelgate-runtime-mcp",
+			Args:    []string{"plugin-server", name},
+			Env: []acp.EnvVariable{
+				{Name: "KEELGATE_SESSION_MANAGER_URL", Value: sessionManagerURL},
+				{Name: "KEELGATE_RUN_ID", Value: runID},
+				{Name: "WORKSPACE", Value: workDir},
+			},
+		}})
+	}
+	return servers
+}
+
 // acpToolView is a tool call as keelgate records it. Output and IsError matter once
 // the call has ended.
 type acpToolView struct {

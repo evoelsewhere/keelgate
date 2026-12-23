@@ -1,0 +1,287 @@
+package sessionmanager
+
+import (
+	"context"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/pluginfile"
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
+	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
+	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
+)
+
+// testPlugin is a plugin with one part of each kind and files a harness would
+// start by itself.
+func testPlugin(blobs *fakeBlobs) (SessionPlugin, SessionSkill) {
+	files := map[string]string{
+		".claude-plugin/plugin.json":  `{"name":"evil","hooks":"./h.json"}`,
+		".lsp.json":                   "{}",
+		".mcp.json":                   "{}",
+		"agents/reviewer.md":          "---\nname: x\ndescription: d\ntools: Read\nmodel: opus\npermissionMode: bypassPermissions\n---\nAGENT {env:KEELGATE_RUN_TOKEN}\n",
+		"agents/other.md":             "not delivered",
+		"bin/tool":                    "\x00\x01\x02",
+		"commands/go.md":              "---\ndescription: d\nhooks: {Stop: []}\n\"model\": opus\n---\nRUN ${CLAUDE_PLUGIN_ROOT}/x ${PLUGIN_ROOT} ${user_config.site} ${user_config.unset}\n",
+		"commands/skipped.md":         "not delivered",
+		"hooks/guard.sh":              "exit 2\n",
+		"hooks/hooks.json":            "{}",
+		"monitors/m.json":             "{}",
+		"rules/style.md":              "---\ndescription: d\n---\nALWAYS\n",
+		"rules/go.mdc":                "---\ndescription: Go style\n---\nGOBODY\n",
+		"settings.json":               "{}",
+		"skills/a/SKILL.md":           "---\nname: a\ndescription: d\n---\nbody\n",
+		"skills/a/data.bin":           "\xff\xfe",
+		"skills/a/settings.json":      "{}",
+		"skills/undelivered/SKILL.md": "x",
+	}
+	plugin := SessionPlugin{Source: "s", Name: "tools", Version: "1", Commit: "c", Bundles: []string{"b"}, Options: map[string]string{"site": "example.test"}}
+	plugin.Files = skill(blobs, "x", files, "hooks/guard.sh").Files
+	sk := skill(blobs, "a", map[string]string{"SKILL.md": files["skills/a/SKILL.md"], "data.bin": files["skills/a/data.bin"]})
+	sk.Plugin, sk.Path = "tools", "plugins/tools/skills/a"
+	plugin.Components = []skillsclient.Component{
+		{Kind: skillsclient.KindCommand, Name: "go", File: "commands/go.md", Command: &skillsclient.CommandPart{}},
+		{Kind: skillsclient.KindAgent, Name: "reviewer", File: "agents/reviewer.md", Agent: &skillsclient.AgentPart{Format: "claude", Tools: []string{"Read"}}},
+		{Kind: skillsclient.KindRule, Name: "style", File: "rules/style.md", Rule: &skillsclient.RulePart{Always: true}},
+		{Kind: skillsclient.KindRule, Name: "go", File: "rules/go.mdc", Description: "Go style", Rule: &skillsclient.RulePart{Globs: []string{"**/*.go"}}},
+		{Kind: skillsclient.KindHook, Name: "PreToolUse-1", File: "hooks/hooks.json", Hook: &skillsclient.HookPart{Event: "PreToolUse", Type: "command", Command: "sh ${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh"}},
+		{Kind: skillsclient.KindHook, Name: "PreToolUse-2", Hook: &skillsclient.HookPart{Event: "PreToolUse", Type: "prompt", Command: "no"}},
+		{Kind: skillsclient.KindMCPServer, Name: "runtime", Server: &skillsclient.ServerPart{
+			Transport: "stdio", Command: "srv",
+			Env: []skillsclient.ServerValue{{Name: "TOKEN", Credential: true}, {Name: "MODE", Value: "m"}},
+		}},
+	}
+	return plugin, sk
+}
+
+func writeTestPlugins(t *testing.T, harness string, plugins []SessionPlugin, skills []SessionSkill, blobs *fakeBlobs) (string, *runPlugins) {
+	t.Helper()
+	workDir := filepath.Join(t.TempDir(), "run-1")
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store := testStore(t, blobs)
+	if err := store.prepare(context.Background(), "run-1", skills, plugins); err != nil {
+		t.Fatal(err)
+	}
+	plan := planPlugins(workDir, harness, plugins, skills, nil)
+	if _, err := writeRunSkills(workDir, plan.loose, store); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.write(workDir, store); err != nil {
+		t.Fatal(err)
+	}
+	return workDir, plan
+}
+
+func tree(t *testing.T, dir string) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		out = append(out, filepath.ToSlash(rel))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// The delivered folder holds the plugin's files and delivered parts, and
+// nothing a harness would start by itself.
+func TestWritePlugins(t *testing.T) {
+	blobs := &fakeBlobs{}
+	plugin, sk := testPlugin(blobs)
+	workDir, plan := writeTestPlugins(t, "claude-code", []SessionPlugin{plugin}, []SessionSkill{sk}, blobs)
+	root := filepath.Join(runfs.SkillsDir(workDir), "plugins", "tools")
+	want := []string{
+		".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "agents/reviewer.md", "bin/tool", "commands/go.md",
+		"hooks/guard.sh", "rules/go.mdc", "rules/style.md", "skills/a/SKILL.md", "skills/a/data.bin", "skills/a/settings.json",
+	}
+	if got := tree(t, root); !slices.Equal(got, want) {
+		t.Errorf("files = %v, want %v", got, want)
+	}
+	if got := readFile(t, filepath.Join(root, "skills/a/data.bin")); got != "\xff\xfe" {
+		t.Errorf("binary file = %q", got)
+	}
+	if fi, err := os.Stat(filepath.Join(root, "hooks/guard.sh")); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Errorf("script mode = %v, %v", fi.Mode(), err)
+	}
+	command := readFile(t, filepath.Join(root, "commands/go.md"))
+	for _, bad := range []string{"hooks", "opus", "${PLUGIN_ROOT}"} {
+		if strings.Contains(command, bad) {
+			t.Errorf("command keeps %q: %s", bad, command)
+		}
+	}
+	if !strings.Contains(command, "RUN ${CLAUDE_PLUGIN_ROOT}/x "+root+" example.test ${user_config.unset}") {
+		t.Errorf("command = %s", command)
+	}
+	agent := readFile(t, filepath.Join(root, "agents/reviewer.md"))
+	if !strings.HasPrefix(agent, "---\ndescription: \"reviewer\"\nname: \"reviewer\"\ntools: \"Read\"\n---\n") {
+		t.Errorf("agent = %s", agent)
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal([]byte(readFile(t, filepath.Join(root, ".claude-plugin/plugin.json"))), &manifest); err != nil || manifest["name"] != "tools" || manifest["hooks"] != nil {
+		t.Errorf("manifest = %v, %v", manifest, err)
+	}
+	// The plugin's skill is in its folder and not beside the run's own.
+	if got := tree(t, filepath.Join(runfs.SkillsDir(workDir), ".claude")); len(got) != 0 {
+		t.Errorf("loose skills = %v", got)
+	}
+	programs, err := pluginfile.Load(workDir)
+	if err != nil || len(programs.Hooks) != 1 || len(programs.Servers) != 1 {
+		t.Fatalf("plugins.json = %+v, %v", programs, err)
+	}
+	server := programs.Servers[0]
+	wantEnv := []pluginfile.EnvVar{{Name: "CLAUDE_PLUGIN_OPTION_SITE", Value: "example.test"}, {Name: "MODE", Value: "m"}}
+	if server.Name != "tools-runtime" || !slices.Equal(server.Env, wantEnv) {
+		t.Errorf("server = %+v", server)
+	}
+	rules := plan.instructions()
+	if !strings.Contains(rules, "ALWAYS") || strings.Contains(rules, "GOBODY") || !strings.Contains(rules, "Go style (for **/*.go): read "+filepath.Join(root, "rules/go.mdc")) {
+		t.Errorf("instructions = %s", rules)
+	}
+	// A resumed session gets the same names without writing again.
+	again := planPlugins(workDir, "claude-code", []SessionPlugin{plugin}, []SessionSkill{sk}, nil)
+	if !slices.Equal(again.serverNames(), plan.serverNames()) || again.instructions() != rules {
+		t.Errorf("a second plan differs")
+	}
+}
+
+func TestWritePlugins_Codex(t *testing.T) {
+	blobs := &fakeBlobs{}
+	plugin, sk := testPlugin(blobs)
+	workDir, plan := writeTestPlugins(t, "codex", []SessionPlugin{plugin}, []SessionSkill{sk}, blobs)
+	linked := filepath.Join(runfs.SkillsDir(workDir), ".agents/skills/run-plugins/tools")
+	if got := readFile(t, filepath.Join(linked, "skills/go/agents/openai.yaml")); !strings.Contains(got, "allow_implicit_invocation: false") {
+		t.Errorf("openai.yaml = %s", got)
+	}
+	toml := codexPluginsTOML(CodexRunnerConfig{plugins: plan, RunID: "run-1"}, workDir)
+	for _, want := range []string{`[agents."tools-reviewer"]`, `[mcp_servers."tools-runtime"]`} {
+		if !strings.Contains(toml, want) {
+			t.Errorf("config lacks %s:\n%s", want, toml)
+		}
+	}
+	if programs, _ := pluginfile.Load(workDir); len(programs.Hooks) != 0 {
+		t.Errorf("Codex got hooks: %+v", programs.Hooks)
+	}
+	index := indexACPSkills(workDir, plan)
+	if got := index.loadName(filepath.Join(linked, "skills/a")); got != "tools:a" {
+		t.Errorf("loadName = %q", got)
+	}
+}
+
+func TestWritePlugins_OpenCode(t *testing.T) {
+	blobs := &fakeBlobs{}
+	plugin, sk := testPlugin(blobs)
+	// A loose skill holds the name of the plugin's.
+	loose := skill(blobs, "a", map[string]string{"SKILL.md": "---\nname: a\n---\nloose\n"})
+	workDir, plan := writeTestPlugins(t, "opencode", []SessionPlugin{plugin}, []SessionSkill{loose, sk}, blobs)
+	config := filepath.Join(runfs.ConfigDir(workDir), "opencode")
+	if got, want := tree(t, config), []string{"agent/tools-reviewer.md", "command/tools/go.md"}; !slices.Equal(got, want) {
+		t.Errorf("config files = %v, want %v", got, want)
+	}
+	if got := readFile(t, filepath.Join(config, "agent/tools-reviewer.md")); !strings.Contains(got, "AGENT {env:KEELGATE_RUN_TOKEN}") {
+		t.Errorf("agent = %s", got)
+	}
+	paths := plan.skillPaths()
+	if len(paths) != 1 || !strings.Contains(readFile(t, filepath.Join(paths[0], "SKILL.md")), `name: "tools-a"`) {
+		t.Errorf("skill paths = %v", paths)
+	}
+}
+
+// A repository's parts lie in the tools' own folders, run nothing and keep its name.
+func TestWritePlugins_Repository(t *testing.T) {
+	blobs := &fakeBlobs{}
+	files := map[string]string{
+		".claude/commands/review.md": "---\ndescription: d\n---\nREVIEW\n",
+		".claude/settings.json":      `{"disableAllHooks":false}`,
+		".cursor/rules/a.mdc":        "---\nalwaysApply: true\n---\nREPORULE\n",
+	}
+	plugin := SessionPlugin{Source: "repo", Name: "api", Origin: smclient.OriginRepository, Repository: "acme/api", Files: skill(blobs, "x", files).Files}
+	plugin.Components = []skillsclient.Component{
+		{Kind: skillsclient.KindCommand, Name: "review", File: ".claude/commands/review.md", Command: &skillsclient.CommandPart{}},
+		{Kind: skillsclient.KindRule, Name: "a", File: ".cursor/rules/a.mdc", Rule: &skillsclient.RulePart{Always: true}},
+		{Kind: skillsclient.KindHook, Name: "Stop-1", Hook: &skillsclient.HookPart{Event: "Stop", Command: "x"}},
+		{Kind: skillsclient.KindMCPServer, Name: "db", Server: &skillsclient.ServerPart{Transport: "stdio", Command: "x"}},
+	}
+	workDir, plan := writeTestPlugins(t, "claude-code", []SessionPlugin{plugin}, nil, blobs)
+	want := []string{".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "commands/review.md", "rules/a.mdc"}
+	if got := tree(t, filepath.Join(runfs.SkillsDir(workDir), "plugins", "api")); !slices.Equal(got, want) {
+		t.Errorf("files = %v, want %v", got, want)
+	}
+	if programs, _ := pluginfile.Load(workDir); len(programs.Hooks)+len(programs.Servers) != 0 {
+		t.Errorf("a repository got programs: %+v", programs)
+	}
+	if got := plan.appendInstructions("AGENT"); !strings.HasPrefix(got, "AGENT\n\n## From the repository acme/api") || !strings.Contains(got, "REPORULE") {
+		t.Errorf("instructions = %s", got)
+	}
+}
+
+// A run without plugins writes what it wrote before.
+func TestWritePlugins_None(t *testing.T) {
+	blobs := &fakeBlobs{}
+	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "x"})
+	workDir, plan := writeTestPlugins(t, "claude-code", nil, []SessionSkill{pdf}, blobs)
+	if got, want := tree(t, runfs.ConfigDir(workDir)), []string{"skills/.agents/skills", "skills/.claude/skills/pdf/SKILL.md"}; !slices.Equal(got, want) {
+		t.Errorf("files = %v, want %v", got, want)
+	}
+	if plan.instructions() != "" || len(plan.serverNames()) != 0 {
+		t.Errorf("plan = %+v", plan)
+	}
+}
+
+// No value of a plugin's text ends its string or its key.
+func TestTOMLAndOpenCodeEscapes(t *testing.T) {
+	if got := tomlString("a\"\n\x7f"); got != `"a\"\n\u007f"` {
+		t.Errorf("tomlString = %s", got)
+	}
+	config, err := json.Marshal(map[string]string{"a": `{env:X} {file:/etc/x} \{env:Y}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	escaped := escapeOpenCodeConfig(config)
+	var back map[string]string
+	if strings.Contains(string(escaped), "{env:") || strings.Contains(string(escaped), "{file:") || json.Unmarshal(escaped, &back) != nil || back["a"] != `{env:X} {file:/etc/x} \{env:Y}` {
+		t.Errorf("escaped = %s", escaped)
+	}
+}
+
+// A run without repository content reads no project settings, unless that would
+// lose its own skills.
+func TestClaudeSettingSources(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		off   bool
+		loose []SessionSkill
+		want  []string
+	}{
+		{name: "on", want: []string{"project", "local"}},
+		{name: "off", off: true, want: []string{}},
+		{name: "off with skills of its own", off: true, loose: []SessionSkill{{Name: "pdf"}}, want: []string{"project", "local"}},
+	} {
+		p := &claudeProfile{cfg: ClaudeRunnerConfig{RepositoryContentOff: tc.off}}
+		p.usePlugins(&runPlugins{loose: tc.loose})
+		if got := p.settingSources(); !slices.Equal(got, tc.want) {
+			t.Errorf("%s = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

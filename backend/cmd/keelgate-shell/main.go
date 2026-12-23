@@ -24,19 +24,22 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execclient"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/metadata"
 )
 
 func main() {
+	// The harness also runs this binary as its hook (pluginhook.go). As a shell
+	// it is never called with this one argument.
+	if len(os.Args) == 2 && os.Args[1] == hookArg {
+		os.Exit(runPluginHook(context.Background(), os.Stdin, os.Stdout, os.Stderr))
+	}
+
 	sb := readSandbox()
 
 	// Ask the session-manager when the descriptor is missing. The agent can delete
@@ -67,15 +70,8 @@ type sandbox struct {
 // out of reach. Missing files yield a zero sandbox; the caller decides what that
 // means.
 func readSandbox() sandbox {
-	workspace := os.Getenv("WORKSPACE")
-	if workspace == "" {
-		return sandbox{}
-	}
-	dir := filepath.Join(workspace, runfs.ExecDir)
-	return sandbox{
-		endpoint: readTrimmed(filepath.Join(dir, runfs.EndpointFile)),
-		token:    readTrimmed(filepath.Join(dir, runfs.ExecTokenFile)),
-	}
+	sb := execclient.Read(os.Getenv("WORKSPACE"))
+	return sandbox{endpoint: sb.Endpoint, token: sb.Token}
 }
 
 // runTokenHeader carries this run's credential to the session-manager. It must
@@ -86,15 +82,6 @@ const runTokenHeader = "X-Keelgate-Run-Token"
 // (its retry budget, at most 600s, plus the 90s egress canary), so its verdict
 // arrives. keelgate-runtime-mcp uses the same bound.
 const provisionTimeout = 720 * time.Second
-
-// readTrimmed returns the file's trimmed contents, or empty if it cannot be read.
-func readTrimmed(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
-}
 
 // The agent reads these as the command's output. They tell it what to do next.
 const (
@@ -190,44 +177,8 @@ func execOne(sb sandbox, command string) (exitCode int, err error) {
 // A missing KEELGATE_SESSION_MANAGER_URL or KEELGATE_RUN_ID is an error, not an
 // absent sandbox. reprovisionSandbox treats the same condition as fatal.
 func fetchSandbox() (sandbox, bool, error) {
-	smURL := os.Getenv("KEELGATE_SESSION_MANAGER_URL")
-	runID := os.Getenv("KEELGATE_RUN_ID")
-	if smURL == "" || runID == "" {
-		return sandbox{}, false, fmt.Errorf("missing KEELGATE_SESSION_MANAGER_URL/KEELGATE_RUN_ID")
-	}
-
-	url := fmt.Sprintf("%s/internal/session/%s/sandbox", smURL, runID)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return sandbox{}, false, fmt.Errorf("build sandbox request: %w", err)
-	}
-	req.Header.Set(runTokenHeader, os.Getenv("KEELGATE_RUN_TOKEN"))
-	setTraceParent(req.Header)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return sandbox{}, false, fmt.Errorf("get sandbox: %w", err)
-	}
-	defer resp.Body.Close() //nolint:errcheck
-	if resp.StatusCode == http.StatusNotFound {
-		return sandbox{}, false, nil
-	}
-	if resp.StatusCode/100 != 2 {
-		return sandbox{}, false, fmt.Errorf("get sandbox returned %d", resp.StatusCode)
-	}
-
-	var body struct {
-		Endpoint  string `json:"endpoint"`
-		ExecToken string `json:"exec_token"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return sandbox{}, false, fmt.Errorf("decode sandbox: %w", err)
-	}
-	if body.Endpoint == "" || body.ExecToken == "" {
-		return sandbox{}, false, fmt.Errorf("session-manager returned an incomplete sandbox")
-	}
-	return sandbox{endpoint: body.Endpoint, token: body.ExecToken}, true, nil
+	sb, ok, err := execclient.Fetch(context.Background())
+	return sandbox{endpoint: sb.Endpoint, token: sb.Token}, ok, err
 }
 
 // reprovisionSandbox asks the session-manager to (re)provision the run's sandbox
@@ -343,9 +294,5 @@ func setTraceParent(h http.Header) {
 
 // execContext authenticates a sandbox exec call and carries the run's trace in its metadata.
 func execContext(token string) context.Context {
-	ctx := execauth.WithToken(context.Background(), token)
-	if tp := os.Getenv("TRACEPARENT"); tp != "" {
-		ctx = metadata.AppendToOutgoingContext(ctx, "traceparent", tp)
-	}
-	return ctx
+	return execclient.Context(context.Background(), token)
 }

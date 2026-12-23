@@ -1,0 +1,121 @@
+package sessionmanager
+
+// How a plugin's text reaches the config files of the harnesses.
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"sigs.k8s.io/yaml"
+)
+
+// forbiddenKeys are the frontmatter keys that would start a program, change
+// what the agent may do, or name a model the run may not use.
+var forbiddenKeys = []string{"hooks", "mcpServers", "permissionMode", "model"}
+
+// splitFrontmatter is the YAML block at the top of text, and what follows it.
+// A text without one is all body.
+func splitFrontmatter(text string) (front, body string) {
+	text = strings.ReplaceAll(strings.TrimPrefix(text, "\ufeff"), "\r\n", "\n")
+	rest, ok := strings.CutPrefix(text, "---\n")
+	if !ok {
+		return "", text
+	}
+	lines := strings.SplitAfter(rest, "\n")
+	length := 0
+	for _, line := range lines {
+		if strings.TrimRight(line, " \t\n") == "---" {
+			return rest[:length], rest[length+len(line):]
+		}
+		length += len(line)
+	}
+	return "", text
+}
+
+// cleanFrontmatter rewrites text's frontmatter from what it parses to, without
+// forbiddenKeys and with set. Writing it anew leaves no spelling a harness reads
+// otherwise. A block that does not parse is dropped.
+func cleanFrontmatter(text string, set map[string]any) string {
+	front, body := splitFrontmatter(text)
+	values := map[string]any{}
+	if front != "" {
+		if err := yaml.Unmarshal([]byte(front), &values); err != nil || values == nil {
+			values = map[string]any{}
+			if d := frontmatterLine(front, "description"); d != "" {
+				values["description"] = d
+			}
+		}
+	}
+	for _, key := range forbiddenKeys {
+		delete(values, key)
+	}
+	for k, v := range set {
+		values[k] = v
+	}
+	if len(values) == 0 {
+		// A body that starts with a block of its own must not become the frontmatter.
+		if strings.HasPrefix(body, "---") {
+			return "\n" + body
+		}
+		return body
+	}
+	return withFrontmatter(values, body)
+}
+
+// frontmatterLine is the value of a plain `key: value` line.
+func frontmatterLine(front, key string) string {
+	for line := range strings.SplitSeq(front, "\n") {
+		if v, ok := strings.CutPrefix(line, key+":"); ok {
+			return strings.Trim(strings.TrimSpace(v), `"'`)
+		}
+	}
+	return ""
+}
+
+// withFrontmatter puts values above body. Each value is written as JSON, which
+// YAML reads as it stands, so no value can add a key.
+func withFrontmatter(values map[string]any, body string) string {
+	var b strings.Builder
+	b.WriteString("---\n")
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		data, err := json.Marshal(values[k])
+		if err != nil {
+			continue
+		}
+		name := k
+		if !envName.MatchString(strings.ReplaceAll(k, "-", "_")) {
+			quoted, _ := json.Marshal(k)
+			name = string(quoted)
+		}
+		b.WriteString(name + ": " + string(data) + "\n")
+	}
+	b.WriteString("---\n")
+	b.WriteString(body)
+	return b.String()
+}
+
+// tomlString is s as a TOML basic string. A JSON string is one, but for DEL.
+func tomlString(s string) string {
+	data, _ := json.Marshal(s) // a string cannot fail
+	return strings.ReplaceAll(string(data), "\x7f", `\u007f`)
+}
+
+// openCodeSubstitutions are what OpenCode replaces in its config, with the text
+// of an environment variable or a file.
+var openCodeSubstitutions = []string{"{env:", "{file:"}
+
+// escapeOpenCodeConfig writes the brace of each substitution in marshaled JSON
+// as an escape, which OpenCode leaves alone and reads back as the brace.
+func escapeOpenCodeConfig(config []byte) []byte {
+	s := string(config)
+	for _, sub := range openCodeSubstitutions {
+		s = strings.ReplaceAll(s, sub, `\u007b`+sub[1:])
+	}
+	return []byte(s)
+}

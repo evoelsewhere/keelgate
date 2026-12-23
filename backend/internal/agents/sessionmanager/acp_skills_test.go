@@ -62,7 +62,7 @@ func TestACPSkillLoads(t *testing.T) {
 				events = append(events, ev)
 			}, nil)
 			tr.view = tt.profile.ToolView
-			tr.skills = indexACPSkills(work, []SessionSkill{skill(&fakeBlobs{}, "review", map[string]string{"SKILL.md": "instructions"})})
+			tr.skills = indexACPSkills(work, &runPlugins{loose: []SessionSkill{skill(&fakeBlobs{}, "review", map[string]string{"SKILL.md": "instructions"})}})
 			for _, b := range tt.wire {
 				var u acp.SessionUpdate
 				if err := json.Unmarshal([]byte(b), &u); err != nil {
@@ -90,7 +90,7 @@ func TestACPSkillLoadsPerSession(t *testing.T) {
 	tr.subagent("child", acpToolView{Name: "worker"}, "started")
 	results = nil
 	tr.view = (&claudeProfile{}).ToolView
-	tr.skills = indexACPSkills(t.TempDir(), []SessionSkill{skill(&fakeBlobs{}, "review", map[string]string{"SKILL.md": "instructions"})})
+	tr.skills = indexACPSkills(t.TempDir(), &runPlugins{loose: []SessionSkill{skill(&fakeBlobs{}, "review", map[string]string{"SKILL.md": "instructions"})}})
 	start := acp.SessionUpdate{ToolCall: &acp.SessionUpdateToolCall{ToolCallId: "same", Status: acp.ToolCallStatusPending, Meta: acp.Meta{"claudeCode": json.RawMessage(`{"toolName":"Skill"}`)}, RawInput: json.RawMessage(`{"skill":"review"}`)}}
 	end := acp.SessionUpdate{ToolCallUpdate: &acp.SessionToolCallUpdate{ToolCallId: "same", Status: acp.PatchSet(acp.ToolCallStatusCompleted)}}
 	tr.setReplaying(true)
@@ -109,7 +109,7 @@ func TestACPSkillLoadsPerSession(t *testing.T) {
 func TestClaudeSkillNameCollision(t *testing.T) {
 	work := t.TempDir()
 	skills := []SessionSkill{skill(&fakeBlobs{}, "review", map[string]string{"SKILL.md": "instructions"}), skill(&fakeBlobs{}, "skipped", map[string]string{"README.md": "instructions"})}
-	index := indexACPSkills(work, skills)
+	index := indexACPSkills(work, &runPlugins{loose: skills})
 	if !index.uniqueClaudeSkill("review") || index.uniqueClaudeSkill("skipped") {
 		t.Fatal("expected only the written skill")
 	}

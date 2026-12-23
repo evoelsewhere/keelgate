@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -14,10 +13,6 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	"sigs.k8s.io/yaml"
 )
-
-// repoSkillPatterns match the skills of each repository in the sandbox folder
-// (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
-var repoSkillPatterns = []string{"*/.claude/skills/*/SKILL.md", "*/.agents/skills/*/SKILL.md"}
 
 const (
 	// maxSkillsPerCommand bounds the SKILL.md files one command reads. The rest are read after the next command.
@@ -35,7 +30,9 @@ const (
 
 // skillAnnouncer tells the agent about repository skills, each SKILL.md path once per process.
 type skillAnnouncer struct {
-	dir       string
+	dir string
+	// home is the sandbox's home, which may hold checkouts too.
+	home      string
 	mu        sync.Mutex
 	announced map[string]bool
 	// held is an announcement that waits for the start of the next command's output.
@@ -65,12 +62,13 @@ func (a *skillAnnouncer) sendHeld(send func(string) error) error {
 	return nil
 }
 
-// newSkillAnnouncer returns nil without a workspace, which announces nothing.
+// newSkillAnnouncer returns nil without a workspace, or for a run that must not
+// use what its repositories bring, which announces nothing.
 func newSkillAnnouncer(workspace string) *skillAnnouncer {
-	if workspace == "" {
+	if workspace == "" || os.Getenv(repositoryContentEnv) == "off" {
 		return nil
 	}
-	return &skillAnnouncer{dir: filepath.Join(workspace, runfs.SandboxDir), announced: map[string]bool{}}
+	return &skillAnnouncer{dir: filepath.Join(workspace, runfs.SandboxDir), home: runfs.LocalDir(workspace), announced: map[string]bool{}}
 }
 
 // announce returns the skills not announced yet, as text to append to a command's output of
@@ -79,7 +77,7 @@ func (a *skillAnnouncer) announce(output int) string {
 	if a == nil {
 		return ""
 	}
-	paths := a.skillPaths()
+	parts := a.repositoryParts()
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -89,39 +87,41 @@ func (a *skillAnnouncer) announce(output int) string {
 	if hold {
 		budget -= len(a.held)
 	}
-	// Only a skill line longer than the whole budget is written past it, so nothing waits forever.
+	// Only a line longer than the whole budget is written past it, so nothing waits forever.
 	forceFirst := !hold || a.held == ""
 	var b strings.Builder
-	repo, read, more := "", 0, 0
-	for i, path := range paths {
-		if a.announced[path] {
+	header, read, more := "", 0, []repositoryPart(nil)
+	for i, part := range parts {
+		if a.announced[part.key()] {
 			continue
 		}
 		if read == maxSkillsPerCommand {
 			break
 		}
 		read++
-		entry, ok := skillLine(path)
+		entry, ok := partLine(part)
 		if !ok {
-			a.announced[path] = true
+			a.announced[part.key()] = true
 			continue
 		}
-		rel, _ := filepath.Rel(a.dir, path)
-		r, _, _ := strings.Cut(rel, string(filepath.Separator))
-		if r != repo {
-			entry = fmt.Sprintf("\nSkills found in %s:\n", r) + entry
+		title := fmt.Sprintf("\n%s found in %s:\n", kindTitles[part.kind], part.repo)
+		if part.kind == kindUnused {
+			title = "\n"
 		}
-		// Past the budget this skill and the rest wait for a later command.
+		if title != header {
+			entry = title + entry
+		}
+		// Past the budget this part and the rest wait for a later command.
 		if b.Len()+len(entry) > budget && (b.Len() > 0 || !forceFirst) {
-			more = a.unannounced(paths[i:])
+			more = parts[i:]
 			break
 		}
-		repo = r
-		a.announced[path] = true
+		header = title
+		a.announced[part.key()] = true
 		b.WriteString(entry)
 	}
-	if more > 0 && b.Len() > 0 {
-		fmt.Fprintf(&b, "- and %d more skills, listed after the next command\n", more)
+	if n, word := a.unannounced(more); n > 0 && b.Len() > 0 {
+		fmt.Fprintf(&b, "- and %d more %s, listed after the next command\n", n, word)
 	}
 	if hold {
 		a.held += b.String()
@@ -130,17 +130,28 @@ func (a *skillAnnouncer) announce(output int) string {
 	return b.String()
 }
 
-// skillPaths lists the SKILL.md paths of the sandbox's repositories, sorted so each
-// repository's skills stay together in a stable order.
-func (a *skillAnnouncer) skillPaths() []string {
-	var paths []string
-	for _, pattern := range repoSkillPatterns {
-		// Glob fails only on a malformed pattern.
-		matches, _ := filepath.Glob(filepath.Join(a.dir, pattern))
-		paths = append(paths, matches...)
+// partLine is a part's announcement line. It reports false for one that is never announced.
+func partLine(p repositoryPart) (string, bool) {
+	// A control character in a name, such as a newline, could forge announcement lines.
+	if strings.ContainsFunc(p.path+p.repo, unicode.IsControl) {
+		return "", false
 	}
-	sort.Strings(paths)
-	return paths
+	switch p.kind {
+	case kindSkill:
+		return skillLine(p.path)
+	case kindUnused:
+		return p.repo + " also has hooks, settings or MCP server files. They are not used.\n", true
+	}
+	name := filepath.Base(p.path)
+	description := ""
+	if p.kind != kindInstruction {
+		name = strings.TrimSuffix(strings.TrimSuffix(name, filepath.Ext(name)), ".prompt")
+		_, description, _ = readSkillFrontmatter(p.path)
+	}
+	if description != "" {
+		return fmt.Sprintf("- %s: %s (file: %s)\n", name, description, p.path), true
+	}
+	return fmt.Sprintf("- %s (file: %s)\n", name, p.path), true
 }
 
 // skillLine is a skill's announcement line. It reports false for a skill that is never announced.
@@ -156,15 +167,18 @@ func skillLine(path string) (string, bool) {
 	return fmt.Sprintf("- %s: %s (file: %s)\n", name, description, path), true
 }
 
-// unannounced counts the paths not announced yet. The caller holds a.mu.
-func (a *skillAnnouncer) unannounced(paths []string) int {
-	n := 0
-	for _, p := range paths {
-		if !a.announced[p] {
+// unannounced counts the parts not announced yet, and says what they are. The caller holds a.mu.
+func (a *skillAnnouncer) unannounced(parts []repositoryPart) (int, string) {
+	n, word := 0, "skills"
+	for _, p := range parts {
+		if !a.announced[p.key()] {
 			n++
+			if p.kind != kindSkill {
+				word = "items"
+			}
 		}
 	}
-	return n
+	return n, word
 }
 
 // readSkillFrontmatter reads name and description from a SKILL.md's YAML frontmatter.
