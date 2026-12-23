@@ -218,6 +218,29 @@ const ACCENT = '--hades-raw-accent-400';
 const hex = (digits: string) => `#${digits}`;
 
 describe('the theme editor', () => {
+  // Below the two-column width the picture stands between the controls, so a sticky one would cover them.
+  it.each([
+    ['holds the picture in view beside the controls', true, 'sticky'],
+    ['lets the picture scroll away where it stands between them', false, ''],
+  ])('%s', async (_name, wide, position) => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: wide,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+    try {
+      serve();
+      show();
+      const theme = await card('Theme');
+      const heading = await theme.findByRole('heading', { name: 'Preview' });
+      expect(heading.closest<HTMLElement>('[style*="grid-row"]')?.style.position).toBe(position);
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   const theme = () => card('Theme');
   const bar = () => document.querySelector<HTMLElement>('[data-slot="save-bar"]')!;
   const savedTheme = () => readTheme((writes[0]!.body as { value: string }).value)!;

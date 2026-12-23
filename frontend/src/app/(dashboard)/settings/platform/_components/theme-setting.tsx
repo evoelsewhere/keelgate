@@ -20,6 +20,7 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
+import { useFitsTable } from '@keelgate/components';
 import { defaultTheme } from '@keelgate/theme/default';
 import type { ProductNameSetting, ThemeFault, ThemeSetting, ThemeValues } from '../_types';
 import { HALVES, SettingHead, SettingRegion } from './setting-card';
@@ -66,12 +67,17 @@ function PreviewPane({
   beside?: boolean;
   children?: ReactNode;
 }) {
+  // Only where the two halves stand side by side: in one column a sticky picture would cover what follows it.
+  const sideBySide = useFitsTable();
   return (
     <Stack
       gap="cozy"
       minWidth="none"
       paddingBottom={beside ? 'relaxed' : 'none'}
-      style={{ position: 'sticky', top: 16, ...(beside && { gridRow: 'span 2' }) }}
+      style={{
+        ...(sideBySide && { position: 'sticky', top: 16 }),
+        ...(beside && { gridRow: 'span 2' }),
+      }}
     >
       {/* As high as the heading of the controls beside it, whatever button it holds. */}
       <Stack
