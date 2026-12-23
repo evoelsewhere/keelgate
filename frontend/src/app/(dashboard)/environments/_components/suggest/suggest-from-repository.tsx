@@ -16,6 +16,4 @@ export interface SuggestFromRepositoryProps {
   onApply: (suggestion: RepositorySuggestion) => void;
 }
 
-export function SuggestFromRepository(_props: SuggestFromRepositoryProps): null {
-  return null;
-}
+export const SuggestFromRepository: (props: SuggestFromRepositoryProps) => null = () => null;

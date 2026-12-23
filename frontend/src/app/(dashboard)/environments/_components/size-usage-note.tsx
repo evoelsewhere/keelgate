@@ -3,6 +3,4 @@
  * step. It draws nothing until the figures exist.
  */
 
-export function SizeUsageNote(_props: { environmentId: string | null }): null {
-  return null;
-}
+export const SizeUsageNote: (props: { environmentId: string | null }) => null = () => null;

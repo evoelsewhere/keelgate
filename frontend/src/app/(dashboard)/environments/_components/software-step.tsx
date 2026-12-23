@@ -50,7 +50,6 @@ import { AgentGuide } from './agent-guide';
 const SEARCH_FROM = 6;
 
 const HAIRLINE = '1px solid var(--color-border-subtle)';
-const ROW_WRAP = { columnGap: 12, rowGap: 6 } as const;
 
 export interface SoftwareStepProps {
   catalog: SoftwareCatalog;
@@ -125,6 +124,14 @@ function EntryRow({
     );
   const memory = memoryOf(selection ?? { name: entry.name }, entry);
   const download = downloadMb(entry, version);
+  // What it adds, what comes with it and what it comes with, in one line.
+  const facts = [
+    memory > 0 && `+${formatBytes(memory)} memory`,
+    download > 0 && `${formatDownload(download)} download`,
+    isOnHost(entry, version) && 'on the server',
+    entry.uses.length > 0 && `comes with ${usedLabels(entry, catalog)}`,
+    bringer && !chosen && `already comes with ${bringer.label}`,
+  ].filter(Boolean);
   const press = () => onChange(toggle(value, entry));
   return (
     <Stack
@@ -148,77 +155,54 @@ function EntryRow({
       <Stack paddingTop="tight">
         <Icon name={groupIcon(entry)} size="xs" color="subtle" label="" />
       </Stack>
-      <Stack direction="horizontal" align="start" wrap grow minWidth="none" style={ROW_WRAP}>
-        <Stack gap="tight" minWidth="none" style={{ flex: '1 1 13rem' }}>
-          <Stack direction="horizontal" align="baseline" gap="snug" wrap>
-            <Text
-              as="span"
-              size="supporting"
-              weight="emphasis"
-              {...(disabled && { color: 'muted' })}
-            >
-              {entry.versions.length > 1 ? entry.label : `${entry.label} ${version}`}
-            </Text>
-            {entry.kind === 'service' && (
-              <Text as="span" size="micro" color="subtle">
-                service
-              </Text>
-            )}
-          </Stack>
-          <Text size="caption" color="muted">
-            {entry.description}
+      <Stack gap="tight" grow minWidth="none">
+        <Stack direction="horizontal" align="baseline" gap="snug" wrap>
+          <Text as="span" size="supporting" weight="emphasis" {...(disabled && { color: 'muted' })}>
+            {entry.versions.length > 1 ? entry.label : `${entry.label} ${version}`}
           </Text>
-          {entry.uses.length > 0 && (
-            <Text size="caption" color="subtle">
-              Comes with {usedLabels(entry, catalog)}
+          {entry.kind === 'service' && (
+            <Text as="span" size="micro" color="subtle">
+              service
             </Text>
-          )}
-          {bringer && !chosen && (
-            <Text size="caption" color="subtle">
-              Already comes with {bringer.label}
-            </Text>
-          )}
-          {retired[entry.name] && chosen && (
-            <Text size="caption" color="muted">
-              Version {retired[entry.name]} is no longer offered. Saving uses {version}.
-            </Text>
-          )}
-          {(why !== null || conflict !== null) && (
-            <Reason entry={entry} text={problem ?? ''} mayChangeSettings={mayChangeSettings} />
           )}
         </Stack>
-        {/* One column at the end, so that versions and figures line up down the list. */}
-        <Stack direction="horizontal" align="center" gap="snug" style={{ marginLeft: 'auto' }}>
-          <Stack gap="none" align="end">
-            {memory > 0 && (
-              <Text as="span" size="caption" color="muted" tabular>
-                +{formatBytes(memory)}
-              </Text>
-            )}
-            {(download > 0 || isOnHost(entry, version)) && (
-              <Text as="span" size="micro" color="subtle" tabular>
-                {download > 0 ? `${formatDownload(download)} download` : 'on the server'}
-              </Text>
-            )}
-          </Stack>
-          <Stack onClick={(e: React.MouseEvent) => e.stopPropagation()} style={{ width: '5.5rem' }}>
-            {entry.versions.length > 1 ? (
-              <NativeSelect
-                aria-label={`${entry.label} version`}
-                value={version}
-                disabled={disabled}
-                onChange={(e) => onChange(change(value, entry.name, { version: e.target.value }))}
-              >
-                {entry.versions.map((v) => (
-                  <option key={v.version} value={v.version}>
-                    {v.version}
-                  </option>
-                ))}
-              </NativeSelect>
-            ) : null}
-          </Stack>
-        </Stack>
+        <Text size="caption" color="muted">
+          {entry.description}
+        </Text>
+        {facts.length > 0 && (
+          <Text size="micro" color="subtle" tabular>
+            {facts.join(' · ')}
+          </Text>
+        )}
+        {retired[entry.name] && chosen && (
+          <Text size="caption" color="muted">
+            Version {retired[entry.name]} is no longer offered. Saving uses {version}.
+          </Text>
+        )}
+        {(why !== null || conflict !== null) && (
+          <Reason entry={entry} text={problem ?? ''} mayChangeSettings={mayChangeSettings} />
+        )}
       </Stack>
+      {entry.versions.length > 1 && (
+        // A press on the list of versions must not tick the row.
+        <Stack
+          onClick={(e: React.MouseEvent) => e.stopPropagation()}
+          style={{ width: '4.75rem', flexShrink: 0 }}
+        >
+          <NativeSelect
+            aria-label={`${entry.label} version`}
+            value={version}
+            disabled={disabled}
+            onChange={(e) => onChange(change(value, entry.name, { version: e.target.value }))}
+          >
+            {entry.versions.map((v) => (
+              <option key={v.version} value={v.version}>
+                {v.version}
+              </option>
+            ))}
+          </NativeSelect>
+        </Stack>
+      )}
     </Stack>
   );
 }
@@ -233,7 +217,8 @@ function Summary({
   const download = downloadTotal(value, catalog);
   return (
     <Stack
-      asChild
+      role="complementary"
+      aria-label="Chosen software"
       gap="cozy"
       style={{
         flex: '1 1 16rem',
@@ -243,72 +228,70 @@ function Summary({
         top: 0,
       }}
     >
-      <aside aria-label="Chosen software">
-        <Stack gap="tight">
-          <SectionLabel>In this environment</SectionLabel>
-          <Stack gap="none" role="status">
-            <Text size="supporting" weight="emphasis">
-              {value.length === 0 ? 'No software yet.' : `+${formatBytes(memory)} of memory`}
+      <Stack gap="tight">
+        <SectionLabel>In this environment</SectionLabel>
+        <Stack gap="none" role="status">
+          <Text size="supporting" weight="emphasis">
+            {value.length === 0 ? 'No software yet.' : `+${formatBytes(memory)} of memory`}
+          </Text>
+          {download > 0 && (
+            <Text size="caption" color="muted">
+              {formatDownload(download)} to download on first use
             </Text>
-            {download > 0 && (
-              <Text size="caption" color="muted">
-                {formatDownload(download)} to download on first use
-              </Text>
-            )}
-          </Stack>
+          )}
         </Stack>
-        {value.length > 0 && (
-          <Stack gap="none">
-            {value.map((s) => {
-              const entry = entryOf(catalog, s.name);
-              const label = entry ? `${entry.label} ${runsVersion(s, entry)}` : s.name;
-              const problem = selectionProblem(s, value, catalog);
-              return (
-                <Stack key={s.name} gap="none" style={{ borderBottom: HAIRLINE }}>
-                  <Stack direction="horizontal" align="center" gap="snug" paddingBlock="tight">
-                    <Stack grow minWidth="none">
-                      <Text as="span" size="caption" weight="emphasis" truncate title={label}>
-                        {label}
-                      </Text>
-                    </Stack>
-                    {entry && entry.kind === 'service' && (
-                      <Text as="span" size="caption" color="subtle" tabular>
-                        {formatBytes(memoryOf(s, entry))}
-                      </Text>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Remove ${entry?.label ?? s.name}`}
-                      onClick={() => onChange(value.filter((v) => v.name !== s.name))}
-                    >
-                      <Icon name="close" size="2xs" />
-                    </Button>
+      </Stack>
+      {value.length > 0 && (
+        <Stack gap="none">
+          {value.map((s) => {
+            const entry = entryOf(catalog, s.name);
+            const label = entry ? `${entry.label} ${runsVersion(s, entry)}` : s.name;
+            const problem = selectionProblem(s, value, catalog);
+            return (
+              <Stack key={s.name} gap="none" style={{ borderBottom: HAIRLINE }}>
+                <Stack direction="horizontal" align="center" gap="snug" paddingBlock="tight">
+                  <Stack grow minWidth="none">
+                    <Text as="span" size="caption" weight="emphasis" truncate title={label}>
+                      {label}
+                    </Text>
                   </Stack>
-                  {problem && (
-                    <Stack paddingBottom="tight">
-                      <Text size="caption" color="muted" role="alert">
-                        {problem}
-                      </Text>
-                    </Stack>
+                  {entry && entry.kind === 'service' && (
+                    <Text as="span" size="caption" color="subtle" tabular>
+                      {formatBytes(memoryOf(s, entry))}
+                    </Text>
                   )}
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Remove ${entry?.label ?? s.name}`}
+                    onClick={() => onChange(value.filter((v) => v.name !== s.name))}
+                  >
+                    <Icon name="close" size="2xs" />
+                  </Button>
                 </Stack>
-              );
-            })}
-          </Stack>
-        )}
-        {guide.text && (
-          <Stack gap="tight">
-            <SectionLabel>What the agent is told</SectionLabel>
-            <AgentGuide text={guide.text} />
-            <Text size="micro" color="subtle">
-              {guide.saved
-                ? 'As saved. Passwords are made up for each sandbox.'
-                : 'A preview. The values of variables show after you save.'}
-            </Text>
-          </Stack>
-        )}
-      </aside>
+                {problem && (
+                  <Stack paddingBottom="tight">
+                    <Text size="caption" color="muted" role="alert">
+                      {problem}
+                    </Text>
+                  </Stack>
+                )}
+              </Stack>
+            );
+          })}
+        </Stack>
+      )}
+      {guide.text && (
+        <Stack gap="tight">
+          <SectionLabel>What the agent is told</SectionLabel>
+          <AgentGuide text={guide.text} />
+          <Text size="micro" color="subtle">
+            {guide.saved
+              ? 'As saved. Passwords are made up for each sandbox.'
+              : 'A preview. The values of variables show after you save.'}
+          </Text>
+        </Stack>
+      )}
     </Stack>
   );
 }

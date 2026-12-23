@@ -124,8 +124,9 @@ const MEMORY_STEPS = [128, 256, 512, 1024, 2048, 4096, 8192];
 function withMemory(software: SoftwareSelection[], name: string, memory: string) {
   return software.map((s) => {
     if (s.name !== name) return s;
-    const { memory: _, ...rest } = s;
-    return memory ? { ...rest, memory } : rest;
+    const next: SoftwareSelection = { ...s, memory };
+    if (!memory) delete next.memory;
+    return next;
   });
 }
 

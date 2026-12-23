@@ -2,7 +2,6 @@
 
 import type { EnvironmentSizeReport, SoftwareCatalog, SoftwareEntry } from '@keelgate/shared/api';
 
-const MIB = 2 ** 20;
 const GIB = 2 ** 30;
 
 type Draft = Partial<SoftwareEntry> &
