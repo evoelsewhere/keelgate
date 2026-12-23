@@ -229,6 +229,18 @@ func (r Resolved) Path() string {
 	return strings.Join(dirs, ":")
 }
 
+// ToolPath is the folders of every tool of the catalogue, mounted or not, for a PATH made before a sandbox is known.
+// A folder a sandbox does not have is passed over.
+func (c Catalog) ToolPath() string {
+	var tools []Item
+	for _, e := range c.Entries() {
+		if e.Kind == KindTool {
+			tools = append(tools, Item{Entry: e})
+		}
+	}
+	return Resolved{Tools: tools}.Path()
+}
+
 // Folder is where a tool is mounted in a sandbox.
 func (i Item) Folder() string { return Root + "/" + i.Name }
 

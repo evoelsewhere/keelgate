@@ -25,6 +25,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 	"go.opentelemetry.io/otel/propagation"
 )
@@ -566,7 +567,8 @@ func (c *Controller) prepareRun(w http.ResponseWriter, r *http.Request, req Crea
 // keelgate-shell is a child of the agent and inherits this environment.
 //
 // The install environment uses the sandbox's paths under the run's local dir.
-// Claude Code and Codex replay the agent's environment in sandbox commands.
+// Claude Code and Codex replay the agent's environment in sandbox commands. Claude Code exports its PATH before each
+// command, over the one sandbox-exec made, so this one starts with the folders of the sandbox's tools.
 func (c *Controller) runEnv(runID, runToken string) []string {
 	workspace := filepath.Join(c.cfg.WorkspacesBasePath, runID)
 	env := []string{
@@ -578,7 +580,7 @@ func (c *Controller) runEnv(runID, runToken string) []string {
 	if c.cfg.Landlock != "" {
 		env = append(env, landlockmode.EnvVar+"="+string(c.cfg.Landlock))
 	}
-	return append(env, runfs.InstallEnv(runfs.LocalDir(workspace), os.Getenv("PATH"))...)
+	return append(env, runfs.InstallEnv(runfs.LocalDir(workspace), software.Default().ToolPath()+":"+os.Getenv("PATH"))...)
 }
 
 // requireRunToken binds the caller to the run in the path. Returns false and

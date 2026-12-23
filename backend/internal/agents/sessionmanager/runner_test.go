@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/landlockmode"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
 // Every framework goes through keelgate-session-runner, so Codex and OpenCode runs
@@ -51,7 +52,8 @@ func TestRunEnv(t *testing.T) {
 	want := []string{
 		"WORKSPACE=/workspaces/run-42",
 		// Replayed in the sandbox, so it reaches Go and user-level installs, after the system dirs.
-		"PATH=/usr/bin:/bin:/usr/local/go/bin:/usr/local/cargo/bin:/workspaces/.runlocal/run-42/.local/bin:/workspaces/.runlocal/run-42/go/bin:/workspaces/.runlocal/run-42/.cargo/bin",
+		// The sandbox's tools come first: the replayed PATH takes the place of the one sandbox-exec set.
+		"PATH=" + software.Default().ToolPath() + ":/usr/bin:/bin:/usr/local/go/bin:/usr/local/cargo/bin:/workspaces/.runlocal/run-42/.local/bin:/workspaces/.runlocal/run-42/go/bin:/workspaces/.runlocal/run-42/.cargo/bin",
 		// The sandbox mounts its local disk at the same path.
 		"GOCACHE=/workspaces/.runlocal/run-42/.cache/go-build",
 		"KEELGATE_SESSION_MANAGER_URL=http://localhost:8090",
