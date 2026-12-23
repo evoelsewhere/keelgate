@@ -6,21 +6,30 @@
  */
 
 import { Stack, Text } from '@keelgate/hades';
-import { ManagedInGitBadge, RecordCard } from '@keelgate/components';
+import { ManagedInGitBadge, RecordCard, SoftwareChips } from '@keelgate/components';
 import { imageProblem, sizeLabel } from '@keelgate/lib/environments';
-import type { SandboxImage } from '@keelgate/shared/api';
+import type { SandboxImage, SoftwareCatalog } from '@keelgate/shared/api';
 import type { EnvironmentRow } from '../_types';
 import { ImageWarning } from './image-warning';
 import { EnvironmentReach } from './environment-reach';
+import { EnvironmentStatus } from './environment-status';
 import { EnvironmentMenu, type EnvironmentMenuProps } from './environment-menu';
 
 export interface EnvironmentRecordCardProps extends EnvironmentMenuProps {
   /** Registered sandbox images, or null when the list did not load. */
   images: SandboxImage[] | null;
   onOpen: (environment: EnvironmentRow) => void;
+  catalog?: SoftwareCatalog | null;
+  onUpdate?: (environment: EnvironmentRow) => void;
 }
 
-export function EnvironmentRecordCard({ images, onOpen, ...menu }: EnvironmentRecordCardProps) {
+export function EnvironmentRecordCard({
+  images,
+  onOpen,
+  catalog,
+  onUpdate,
+  ...menu
+}: EnvironmentRecordCardProps) {
   const env = menu.environment;
   const problem = imageProblem(env.sandboxImage, images);
   return (
@@ -41,6 +50,12 @@ export function EnvironmentRecordCard({ images, onOpen, ...menu }: EnvironmentRe
             {[env.sandboxImage, sizeLabel(env.size)].filter(Boolean).join(', ')}
           </Text>
           {problem && <ImageWarning problem={problem} />}
+          <SoftwareChips software={env.software ?? []} catalog={catalog} limit={4} />
+          <EnvironmentStatus
+            environment={env}
+            catalog={catalog}
+            onUpdate={menu.canWrite && !menu.readOnly ? onUpdate : undefined}
+          />
         </Stack>
       }
     />
