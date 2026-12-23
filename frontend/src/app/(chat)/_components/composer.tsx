@@ -115,8 +115,10 @@ export function Composer({
       {alert}
       <Stack direction="horizontal" align="center" gap="tight" style={{ marginLeft: -6 }}>
         {add}
-        {tools}
-        <Stack grow />
+        {/* A tool too long for the line, such as a model's name on a phone, takes the next one. */}
+        <Stack direction="horizontal" align="center" gap="tight" wrap grow minWidth="none">
+          {tools}
+        </Stack>
         {end}
       </Stack>
     </Stack>
