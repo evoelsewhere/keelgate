@@ -29,6 +29,8 @@ import type { BudgetLimitValues, ScopeOption } from '@keelgate/components';
 import { fmtUsd, plural } from '@keelgate/utils';
 import type { PATAttributionEntry } from '../../model-gateway/_services/tokens-server';
 import { createGrantAction } from '../_actions/grants';
+import { useHasScope } from '../../_components/permissions-provider';
+import { BUDGET_NEEDS } from '../_utils/grant-words';
 import { UserPicker } from './user-picker';
 
 interface CreateGrantWizardProps {
@@ -59,6 +61,8 @@ export function CreateGrantWizard({
   onClose,
   onCreated,
 }: CreateGrantWizardProps) {
+  // A grant with a budget is refused without it; one without a budget is not.
+  const canBudget = useHasScope('platform:budgets:write');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [created, setCreated] = useState(false);
@@ -69,8 +73,11 @@ export function CreateGrantWizard({
   const [limits, setLimits] = useState<BudgetLimitValues>(EMPTY_BUDGET_LIMIT_VALUES);
 
   // Both rows off means no budget. A row that is on needs an amount above 0.
-  const budgetAsked = budgetLimitsAnyOn(limits, 'grant');
-  const budget = useMemo(() => budgetFromLimitValues(limits, 'grant'), [limits]);
+  const budgetAsked = canBudget && budgetLimitsAnyOn(limits, 'grant');
+  const budget = useMemo(
+    () => (canBudget ? budgetFromLimitValues(limits, 'grant') : null),
+    [canBudget, limits],
+  );
   const budgetProblem = budgetAsked ? budgetLimitProblem(limits, 'grant') : null;
 
   const budgetRows = [
@@ -172,9 +179,15 @@ export function CreateGrantWizard({
             title="Budget"
             description="Optional. Turn on a limit to cap what this grant can spend. With none on, the grant has no budget."
           >
+            {!canBudget && (
+              <Text size="supporting" color="muted">
+                {BUDGET_NEEDS} You can create the grant without one.
+              </Text>
+            )}
             <BudgetLimitFields
               mode="grant"
               values={limits}
+              disabled={!canBudget}
               onChange={(patch) => setLimits((v) => ({ ...v, ...patch }))}
             />
           </SectionHeading>

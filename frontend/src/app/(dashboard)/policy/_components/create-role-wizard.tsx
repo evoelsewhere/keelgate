@@ -29,7 +29,7 @@ import type { BudgetLimitValues, ScopeOption } from '@keelgate/components';
 import { fmtUsd, plural } from '@keelgate/utils';
 import { createRoleAction } from '../_actions/roles';
 import { useHasScope } from '../../_components/permissions-provider';
-import { BUDGET_NEEDS } from './role-edit-modal';
+import { BUDGET_NEEDS } from '../_utils/grant-words';
 
 interface CreateRoleWizardProps {
   /** Every scope the role can carry. */

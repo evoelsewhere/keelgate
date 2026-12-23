@@ -21,6 +21,9 @@ export function grantBudgetLines(budget: BudgetAssignment | null | undefined): s
   ];
 }
 
+/** Why a budget is read-only, on a role as on a grant. */
+export const BUDGET_NEEDS = 'Changing a budget needs platform:budgets:write.';
+
 /** Where a grant that is not changed here is changed. */
 export const CHANGED_AT: Record<Exclude<PrincipalType, 'HUMAN'>, string> = {
   AGENT: 'This grant belongs to an agent. Change it on the agent.',
