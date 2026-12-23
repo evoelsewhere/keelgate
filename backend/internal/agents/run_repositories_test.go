@@ -83,6 +83,13 @@ func TestRunRepositories(t *testing.T) {
 			}
 		}
 	}
+	// A delegated run must not get past its delegator, whom nobody asked about here.
+	at.IdentityMode = IdentityModeDelegated
+	for _, r := range f.run.runRepositories(context.Background(), at, run, connector("contents:read")) {
+		if r.Integration != "" {
+			t.Errorf("delegated: %s/%s got the integration %s", r.Owner, r.Repo, r.Integration)
+		}
+	}
 	off := false
 	at.RepositoryContent = &off
 	if got := f.run.runRepositories(context.Background(), at, run, nil); got != nil {

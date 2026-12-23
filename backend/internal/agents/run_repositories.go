@@ -81,7 +81,12 @@ func (s *RunService) runRepositories(ctx context.Context, at AgentType, run Run,
 	if len(out) == 0 {
 		return nil
 	}
-	s.setIntegrations(ctx, at.TenantID, access, out)
+	// A delegated run may read what its delegator may, and nothing here checks
+	// that person's access to a repository. It gets public ones only, and the
+	// rest once the agent clones them through the gateway, which does check.
+	if !at.IsDelegated() {
+		s.setIntegrations(ctx, at.TenantID, access, out)
+	}
 	return out
 }
 
@@ -208,7 +213,7 @@ func (s *RunService) addRepositoryPlugins(ctx context.Context, at AgentType, run
 	names := map[string]bool{}
 	for _, p := range resolved.Plugins {
 		if p.Error == "" {
-			names[p.Name] = true
+			names[sessionmanager.PluginFolder(p.Name)] = true
 		}
 	}
 	for _, p := range got.Plugins {
@@ -217,7 +222,7 @@ func (s *RunService) addRepositoryPlugins(ctx context.Context, at AgentType, run
 			p.Bundles = []string{}
 		}
 		// The catalog keeps a name both hold.
-		if p.Error == "" && names[p.Name] {
+		if p.Error == "" && names[sessionmanager.PluginFolder(p.Name)] {
 			renamed := strings.ReplaceAll(p.Repository, "/", "-")
 			for i, skill := range got.Skills {
 				if pluginRef(skill) == (skillsclient.PluginRef{Source: p.Source, Name: p.Name}) {
@@ -226,7 +231,7 @@ func (s *RunService) addRepositoryPlugins(ctx context.Context, at AgentType, run
 			}
 			p.Name = renamed
 		}
-		names[p.Name] = true
+		names[sessionmanager.PluginFolder(p.Name)] = true
 		resolved.Plugins = append(resolved.Plugins, p)
 	}
 	resolved.Skills = append(resolved.Skills, got.Skills...)
