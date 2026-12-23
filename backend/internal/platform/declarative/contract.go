@@ -65,6 +65,9 @@ const (
 
 // Item is one declared resource the config command asks a service to apply.
 type Item struct {
+	// ID is the id a new item takes, when the config command already knows it: the webhook address of a source
+	// created in the console is part of the GitHub App before the source exists.
+	ID         string          `json:"id,omitempty"`
 	TenantID   string          `json:"tenant_id"`
 	Namespace  string          `json:"namespace"`
 	Name       string          `json:"name"`

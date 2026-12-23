@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/google/uuid"
+
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
@@ -21,6 +23,13 @@ import (
 
 var nameConflict = declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: "an item created through the API already has this name"}
 
+// A file and the console never replace each other's source.
+var (
+	consoleNameConflict = declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: "an item added in the console already has this name"}
+	fileNameConflict    = declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: "an item declared in a file already has this name"}
+	idConflict          = declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: "another source already has this id"}
+)
+
 func invalid(err error) declarative.Result {
 	return declarative.Result{Outcome: declarative.OutcomeInvalid, Message: err.Error()}
 }
@@ -33,6 +42,20 @@ func (s *SourceService) Apply(ctx context.Context, item declarative.Item) (decla
 	if err != nil {
 		return invalid(err), nil
 	}
+	if item.ID != "" {
+		if _, err := uuid.Parse(item.ID); err != nil {
+			return invalid(fmt.Errorf("%w: id must be a UUID", ErrValidation)), nil
+		}
+		// Before any delete, so that a refusal leaves the source that holds the name.
+		switch other, err := s.repo.GetSourceByID(ctx, item.ID); {
+		case errors.Is(err, ErrSourceNotFound):
+		case err != nil:
+			return declarative.Result{}, err
+		case other.TenantID != item.TenantID || other.Name != item.Name:
+			return idConflict, nil
+		}
+		want.ID = item.ID
+	}
 	stored, err := s.repo.GetSourceByName(ctx, item.TenantID, item.Name)
 	switch {
 	case errors.Is(err, ErrSourceNotFound):
@@ -40,6 +63,10 @@ func (s *SourceService) Apply(ctx context.Context, item declarative.Item) (decla
 		return declarative.Result{}, err
 	case stored.Source != declarative.SourceDeclared:
 		return nameConflict, nil
+	case declarative.IsConsoleUID(stored.ResourceUID) && !declarative.IsConsoleUID(item.UID):
+		return consoleNameConflict, nil
+	case !declarative.IsConsoleUID(stored.ResourceUID) && declarative.IsConsoleUID(item.UID):
+		return fileNameConflict, nil
 	case stored.ResourceUID != item.UID || stored.Provider != want.Provider:
 		if err = s.deleteSource(ctx, stored); err != nil {
 			return declarative.Result{}, err
