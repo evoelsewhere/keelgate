@@ -40,7 +40,6 @@ const SAVE_LABEL: Record<string, string> = {
 const WIZARD_STEPS = BUILDER_STEPS.map((s) => ({
   id: s.key,
   title: s.title,
-  sub: s.sub,
 }));
 
 export function AgentBuilderModal({ onClose }: { onClose: () => void }) {
@@ -81,9 +80,9 @@ export function AgentBuilderModal({ onClose }: { onClose: () => void }) {
       actions={created ? undefined : saveIndicator}
       hint={created ? undefined : stepHint}
       hintVariant={step === 0 ? 'error' : 'warning'}
-      rail={
+      steps={
         created ? undefined : (
-          <Wizard.Rail
+          <Wizard.Steps
             label="Create agent"
             steps={WIZARD_STEPS}
             current={step}
@@ -95,8 +94,6 @@ export function AgentBuilderModal({ onClose }: { onClose: () => void }) {
       footer={
         created ? undefined : (
           <Wizard.Footer
-            step={step}
-            totalSteps={BUILDER_STEPS.length}
             onBack={step > 0 ? builder.back : undefined}
             onNext={builder.next}
             nextDisabled={!stepValid || (isLast && createBlockers.length > 0)}

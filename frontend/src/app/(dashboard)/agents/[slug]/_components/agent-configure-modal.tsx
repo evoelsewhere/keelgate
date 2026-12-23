@@ -30,6 +30,7 @@ import {
   Textarea,
   ConfirmDialog,
   Wizard,
+  SectionNav,
 } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import type { AgentFramework, ModelObject } from '@keelgate/shared/api';
@@ -49,7 +50,7 @@ import { useHasScope, useTenantLocked } from '../../../_components/permissions-p
 import { BUNDLES_WRITE_SCOPE } from '../../../skills/_types';
 import { AgentSkillsSection } from '../../_components/agent-skills-section';
 import { ModelsFailed } from '../../_components/motif/models-failed';
-import { CONFIG_SECTIONS, ConfigurationRail } from './configuration-rail';
+import { CONFIG_SECTIONS } from './configuration-sections';
 import { useAgentConfiguration } from '../_hooks/use-agent-configuration';
 import { isFactSection, ReadOnlyConfig } from './read-only-config';
 
@@ -257,11 +258,11 @@ function ConfigureBody({
         />
         {managedInGit && <ManagedBanner repository={agent.repository} />}
         <Stack direction={{ base: 'vertical', lg: 'horizontal' }} grow overflow="hidden" gap="none">
-          <ConfigurationRail
-            sections={sections}
+          <SectionNav
+            label="Configuration sections"
+            sections={sections.map((s) => ({ ...s, invalid: s.id === cfg.saveErrorSection }))}
             current={activeSection.id}
             onSelect={setActive}
-            invalid={cfg.saveErrorSection}
           />
           <Wizard.Step>
             <Stack gap="snug">

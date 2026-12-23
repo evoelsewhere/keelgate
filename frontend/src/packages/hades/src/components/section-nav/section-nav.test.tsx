@@ -1,54 +1,57 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { SectionNav } from './section-nav';
 import type { SectionNavSection } from './section-nav';
 
 const SECTIONS: SectionNavSection[] = [
-  { key: 'identity', title: 'Identity', sub: 'Name & description', icon: 'user' },
-  { key: 'behaviour', title: 'Behaviour', sub: 'Prompt & model', icon: 'bot' },
-  { key: 'tools', title: 'Tools & access', icon: 'wrench' },
+  { id: 'danger', title: 'Delete', icon: 'trash', tone: 'danger' },
+  { id: 'identity', title: 'Identity', icon: 'user' },
+  { id: 'behaviour', title: 'Behaviour', icon: 'bot', dirty: true },
+  { id: 'tools', title: 'Tools', icon: 'wrench', dirty: true, invalid: true },
 ];
 
+function open(onSelect = vi.fn()) {
+  render(
+    <SectionNav
+      label="Configuration sections"
+      sections={SECTIONS}
+      current="behaviour"
+      onSelect={onSelect}
+    />,
+  );
+  return {
+    onSelect,
+    list: within(screen.getByRole('navigation', { name: 'Configuration sections' })),
+    select: screen.getByRole('combobox', { name: 'Configuration sections' }),
+  };
+}
+
 describe('SectionNav', () => {
-  it('renders one button per section', () => {
-    render(<SectionNav sections={SECTIONS} active="identity" onSelect={vi.fn()} />);
-    expect(screen.getAllByRole('button')).toHaveLength(3);
+  it('lists the sections in order with the danger ones last', () => {
+    const titles = open()
+      .list.getAllByRole('button')
+      .map((b) => b.textContent);
+    expect(titles).toEqual(['Identity', 'Behaviour', 'Tools', 'Delete']);
   });
 
-  it('marks the active entry with aria-current', () => {
-    render(<SectionNav sections={SECTIONS} active="behaviour" onSelect={vi.fn()} />);
-    const active = screen.getByRole('button', { current: true });
-    expect(active).toHaveTextContent('Behaviour');
+  it('marks the section on screen', () => {
+    expect(open().list.getByRole('button', { current: true })).toHaveTextContent('Behaviour');
   });
 
-  it('shows an accent icon tile on the active entry and step dots elsewhere', () => {
-    render(<SectionNav sections={SECTIONS} active="identity" onSelect={vi.fn()} />);
-    const active = screen.getByRole('button', { current: true });
-    expect(active.querySelector('[data-slot="icon-container"]')).not.toBeNull();
-    const inactive = screen
-      .getAllByRole('button')
-      .filter((b) => b.getAttribute('aria-current') !== 'true');
-    for (const button of inactive) {
-      expect(button.querySelector('[data-slot="step-dot"]')).not.toBeNull();
-    }
+  it('says which section has unsaved changes and which was refused', () => {
+    const { list, select } = open();
+    expect(list.getAllByLabelText('Unsaved changes')).toHaveLength(1);
+    expect(list.getAllByLabelText('Has an error')).toHaveLength(1);
+    expect(within(select).getByRole('option', { name: 'Behaviour (unsaved)' })).toBeInTheDocument();
+    expect(
+      within(select).getByRole('option', { name: 'Tools (has an error)' }),
+    ).toBeInTheDocument();
   });
 
-  it('numbers inactive entries by 1-based index', () => {
-    render(<SectionNav sections={SECTIONS} active="identity" onSelect={vi.fn()} />);
-    const dots = document.querySelectorAll('[data-slot="step-dot"]');
-    expect(Array.from(dots).map((d) => d.textContent)).toEqual(['2', '3']);
-  });
-
-  it('fires onSelect with the section key on click', () => {
-    const onSelect = vi.fn();
-    render(<SectionNav sections={SECTIONS} active="identity" onSelect={onSelect} />);
-    fireEvent.click(screen.getByText('Tools & access'));
-    expect(onSelect).toHaveBeenCalledWith('tools');
-  });
-
-  it('renders the sub line only when provided', () => {
-    render(<SectionNav sections={SECTIONS} active="identity" onSelect={vi.fn()} />);
-    expect(screen.getByText('Name & description')).toBeInTheDocument();
-    expect(screen.getByText('Prompt & model')).toBeInTheDocument();
+  it('reports the section picked in the list and in the select', () => {
+    const { list, select, onSelect } = open();
+    fireEvent.click(list.getByRole('button', { name: 'Identity' }));
+    fireEvent.change(select, { target: { value: 'danger' } });
+    expect(onSelect.mock.calls).toEqual([['identity'], ['danger']]);
   });
 });

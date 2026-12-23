@@ -1,7 +1,7 @@
 # Hades Wizard Component
 
 **Date:** 2026-08-03  
-**Status:** Proposed  
+**Status:** Accepted (Amended 2026-12-23)  
 **Deciders:** Engineering  
 **Technical Story:** [terra-reusable-wizard-flow](../prd/terra-reusable-wizard-flow.md)
 
@@ -272,3 +272,16 @@ All stories carry `tags: ['autodocs']`.
 - [motif-component-promotion](2026-07-17-motif-component-promotion.md) — Established the promotion pattern this ADR follows.
 - [extended-trigger-types](2026-06-20-extended-trigger-types.md) — Introduced the trigger wizard, the second consumer that triggers this promotion.
 - [terra-frontend-design-system](2026-03-25-terra-frontend-design-system.md) — Compound component conventions and folder-per-component structure this ADR follows.
+
+---
+
+## Amendment 2026-12-23: pips instead of the rail
+
+The left rail took 320 px for a few numbered circles with a second line each, beside a content column that never grows past 672 px, and the hairline progress bar and "Step 2 of 4" in the footer said the same again.
+
+- `Wizard.Rail` is replaced by `Wizard.Steps`: one small pip per step beside the title in the header, the current one a longer pill. The heading of the step says its name, and each pip says it in a tooltip. It is the progress and the navigation in one. The prop `rail` is now `steps`.
+- The `sub` text of a step and the info card at the bottom of the rail are gone.
+- `Wizard.Footer` no longer takes `step` and `totalSteps`.
+- The modal has its own size, `wizard` (880 px wide), as there is one column.
+- Dialogs whose sections open in any order use `SectionNav`, which lost its numbers for the same reason. It replaces the two lists that the agent and trigger dialogs each had.
+- Two other shapes were tried and dropped: equal segments with numbers across the whole width, which looked as heavy as the rail, and the names of all steps on one line.

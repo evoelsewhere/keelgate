@@ -2,8 +2,6 @@ import * as React from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
 import {
   Button,
-  Card,
-  CardContent,
   FormField,
   Grid,
   Heading,
@@ -22,7 +20,7 @@ import { Wizard } from './wizard';
 
 /**
  * A wizard is a full-screen builder that walks someone through creating one thing in ordered
- * steps. It has a step rail, a footer with Back and Continue, and a review step before the final
+ * steps. It has steps, a footer with Back and Continue, and a review step before the final
  * submit. Use it when the input is too big for a dialog and the order of the steps matters.
  */
 const meta: Meta<typeof Wizard> = {
@@ -36,9 +34,9 @@ export default meta;
 type Story = StoryObj<typeof Wizard>;
 
 const STEPS = [
-  { id: 'basics', title: 'Basics', sub: 'Name and describe it' },
-  { id: 'delivery', title: 'Delivery', sub: 'How events arrive' },
-  { id: 'review', title: 'Review', sub: 'Check and create' },
+  { id: 'basics', title: 'Basics' },
+  { id: 'delivery', title: 'Delivery' },
+  { id: 'review', title: 'Review' },
 ];
 
 type Kind = { id: string; icon: IconName; title: string; description: string };
@@ -63,24 +61,6 @@ const KINDS: Kind[] = [
     description: 'Starts when a message arrives at an address.',
   },
 ];
-
-const RailNote = () => (
-  <Card subtle>
-    <CardContent padded compact>
-      <Stack gap="tight">
-        <Stack direction="horizontal" align="center" gap="snug">
-          <Icon name="info" size="xs" color="accent" label="" />
-          <Text as="span" size="caption" weight="heavy" color="muted">
-            Checked before it runs
-          </Text>
-        </Stack>
-        <Text size="micro" color="subtle">
-          Every run is checked against the agent&apos;s permissions first.
-        </Text>
-      </Stack>
-    </CardContent>
-  </Card>
-);
 
 const StepHeading = ({ title, description }: { title: string; description: string }) => (
   <Stack gap="snug">
@@ -190,20 +170,17 @@ function TriggerWizardDemo() {
         {...(inFlow
           ? {
               actions: <SaveStatus saving={saving} />,
-              rail: (
-                <Wizard.Rail
+              steps: (
+                <Wizard.Steps
                   label="New trigger"
                   steps={STEPS}
                   current={step}
                   maxVisited={maxVisited}
                   onGoTo={setStep}
-                  footer={<RailNote />}
                 />
               ),
               footer: (
                 <Wizard.Footer
-                  step={step}
-                  totalSteps={STEPS.length}
                   onNext={() => goTo(step + 1)}
                   nextDisabled={nameMissing}
                   submitLabel="Create trigger"
@@ -370,7 +347,7 @@ function TriggerWizardDemo() {
 /**
  * The whole flow with local state: pick a kind, fill in three steps, review, submit, and finish.
  * Continue stays disabled until the name is filled, the delivery step shows a warning for one
- * option, and the rail lets you jump back to any step you have reached.
+ * option, and the steps lets you jump back to any step you have reached.
  */
 export const Overview: Story = {
   render: () => <TriggerWizardDemo />,
@@ -405,8 +382,8 @@ function SuccessDemo() {
 }
 
 /**
- * `Wizard.Success` is the post-flow screen. As a direct child of `Wizard` it hides the rail and
- * footer and freezes the progress bar. Pass `children` for extra body, such as a one-time secret.
+ * `Wizard.Success` is the post-flow screen. As a direct child of `Wizard` it hides the step
+ * bar and the footer. Pass `children` for extra body, such as a one-time secret.
  */
 export const Success: Story = {
   render: () => <SuccessDemo />,
@@ -458,21 +435,14 @@ function MiniWizard({ demo, onClose }: { demo: Demo; onClose: () => void }) {
       {...(fullPage
         ? {}
         : {
-            footer: (
-              <Wizard.Footer
-                step={0}
-                totalSteps={3}
-                onNext={onClose}
-                nextDisabled={demo === 'error-hint'}
-              />
-            ),
+            footer: <Wizard.Footer onNext={onClose} nextDisabled={demo === 'error-hint'} />,
           })}
     >
       <Wizard.Step fullPage={fullPage}>
         <Stack grow align="center" justify="center" gap="relaxed">
           <Text color="muted">
             {fullPage
-              ? 'A full page step hides the rail and footer.'
+              ? 'A full page step hides the steps and footer.'
               : 'The banner sits above the step content.'}
           </Text>
           {demo === 'toggle-hint' && (
@@ -487,25 +457,16 @@ function MiniWizard({ demo, onClose }: { demo: Demo; onClose: () => void }) {
   );
 }
 
-function RailDemo({
-  initial,
-  maxVisited,
-  footer,
-}: {
-  initial: number;
-  maxVisited: number;
-  footer?: React.ReactNode;
-}) {
+function StepsDemo({ initial, maxVisited }: { initial: number; maxVisited: number }) {
   const [current, setCurrent] = React.useState(initial);
   return (
     <Frame>
-      <Wizard.Rail
+      <Wizard.Steps
         label="New trigger"
         steps={STEPS}
         current={current}
         maxVisited={maxVisited}
         onGoTo={setCurrent}
-        footer={footer}
       />
     </Frame>
   );
@@ -524,45 +485,37 @@ function PartsDemo() {
   return (
     <Stack gap="loose">
       <OptionTable
-        title="Wizard.Rail"
-        note="The step list. It shows where you are, and lets you go back to steps you have reached."
+        title="Wizard.Steps"
+        note="Pips beside the title, from 1024px up. It shows where you are, and lets you go back to steps you have reached."
       >
         <Option name="First step" use="Later steps are disabled until they are reached.">
-          <RailDemo initial={0} maxVisited={0} />
+          <StepsDemo initial={0} maxVisited={0} />
         </Option>
         <Option
           name="Middle step"
           use="Earlier steps show a check. Steps up to maxVisited can be clicked."
         >
-          <RailDemo initial={1} maxVisited={2} />
+          <StepsDemo initial={1} maxVisited={2} />
         </Option>
         <Option name="All complete" use="Set current past the last step.">
-          <RailDemo initial={STEPS.length} maxVisited={2} />
-        </Option>
-        <Option name="footer" use="An info card pinned to the bottom of the rail.">
-          <RailDemo initial={0} maxVisited={1} footer={<RailNote />} />
+          <StepsDemo initial={STEPS.length} maxVisited={2} />
         </Option>
       </OptionTable>
 
-      <OptionTable
-        title="Wizard.Footer"
-        note="Back, step count, and the main action. Handlers are empty here."
-      >
+      <OptionTable title="Wizard.Footer" note="Back and the main action. Handlers are empty here.">
         <Option name="First step" use="Leave out onBack and the Back button is hidden.">
           <Frame>
-            <Wizard.Footer step={0} totalSteps={3} onNext={noop} />
+            <Wizard.Footer onNext={noop} />
           </Frame>
         </Option>
         <Option name="Middle of the flow" use="Back and Continue.">
           <Frame>
-            <Wizard.Footer step={1} totalSteps={3} onBack={noop} onNext={noop} />
+            <Wizard.Footer onBack={noop} onNext={noop} />
           </Frame>
         </Option>
         <Option name="Last step" use="Pass onSubmit to swap Continue for the submit action.">
           <Frame>
             <Wizard.Footer
-              step={2}
-              totalSteps={3}
               onBack={noop}
               onNext={noop}
               onSubmit={noop}
@@ -573,8 +526,6 @@ function PartsDemo() {
         <Option name="pending" use="Disables both buttons and shows pendingLabel while saving.">
           <Frame>
             <Wizard.Footer
-              step={2}
-              totalSteps={3}
               onBack={noop}
               onNext={noop}
               onSubmit={noop}
@@ -586,13 +537,7 @@ function PartsDemo() {
         </Option>
         <Option name="backLabel" use="Rename the Back button.">
           <Frame>
-            <Wizard.Footer
-              step={1}
-              totalSteps={3}
-              onBack={noop}
-              backLabel="Previous"
-              onNext={noop}
-            />
+            <Wizard.Footer onBack={noop} backLabel="Previous" onNext={noop} />
           </Frame>
         </Option>
       </OptionTable>
@@ -664,7 +609,7 @@ function PartsDemo() {
         </Option>
         <Option
           name="Wizard.Step fullPage"
-          use="Fills the modal with no rail or footer. Use it before the flow, such as a kind picker."
+          use="Fills the modal with no steps or footer. Use it before the flow, such as a kind picker."
         >
           {opener('full-page')}
         </Option>
@@ -687,13 +632,12 @@ function StepLineDemo() {
   const [step, setStep] = React.useState(1);
   const [open, setOpen] = React.useState(true);
   const steps = [
-    { id: 'start', title: 'Start', sub: 'Choose a starting point' },
+    { id: 'start', title: 'Start' },
     {
       id: 'sandbox',
       title: 'Sandbox image, size and the network it may reach from a run',
-      sub: 'Choose an image and size',
     },
-    { id: 'access', title: 'Access', sub: 'Choose what agents can reach' },
+    { id: 'access', title: 'Access' },
   ];
   return (
     <>
@@ -703,8 +647,8 @@ function StepLineDemo() {
         onClose={() => setOpen(false)}
         icon="layers"
         title="New environment"
-        rail={
-          <Wizard.Rail
+        steps={
+          <Wizard.Steps
             label="New environment"
             steps={steps}
             current={step}
@@ -712,17 +656,10 @@ function StepLineDemo() {
             onGoTo={setStep}
           />
         }
-        footer={
-          <Wizard.Footer
-            step={step}
-            totalSteps={steps.length}
-            onNext={() => setStep(step + 1)}
-            nextDisabled={step > 0}
-          />
-        }
+        footer={<Wizard.Footer onNext={() => setStep(step + 1)} nextDisabled={step > 0} />}
       >
         <Wizard.Step>
-          <StepHeading title={steps[step]!.title} description={steps[step]!.sub} />
+          <StepHeading title={steps[step]!.title} description="What this step asks for." />
         </Wizard.Step>
       </Wizard>
     </>
@@ -730,7 +667,7 @@ function StepLineDemo() {
 }
 
 /**
- * On a narrow screen the rail is one line, "Step 2 of 3" and the step's name, which opens the list
+ * On a narrow screen the steps is one line, "Step 2 of 3" and the step's name, which opens the list
  * of visited steps. A long name ends in an ellipsis.
  */
 export const StepLine: Story = {
@@ -754,9 +691,7 @@ function FooterHintDemo() {
         icon="layers"
         title="New environment"
         hint="Give the environment a name, then choose the image its sandbox starts from."
-        footer={
-          <Wizard.Footer step={0} totalSteps={3} onBack={() => {}} onNext={() => {}} nextDisabled />
-        }
+        footer={<Wizard.Footer onBack={() => {}} onNext={() => {}} nextDisabled />}
       >
         <Wizard.Step>
           <StepHeading title="Sandbox" description="Choose an image and size" />

@@ -198,7 +198,7 @@ describe('TriggerWizard step phase', () => {
   it.each(KIND_ORDER)('opens %s on the step that defines the kind', (kind) => {
     const view = renderWizard(kind);
     expect(screen.getAllByText(FIRST_STEP[kind]).length).toBeGreaterThan(0);
-    expect(screen.getByText(`Step 1 of 4`)).toBeTruthy();
+    expect(screen.getByText(/^Step 1 of 4/)).toBeTruthy();
     view.unmount();
   });
 

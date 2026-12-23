@@ -317,8 +317,7 @@ export function brandedCopy(copy: BrandedCopy, productName: string): string {
 /** One step in the wizard: a rail entry and the pane it shows. */
 export interface KindStep {
   id: string;
-  railTitle: string;
-  railSub: string;
+  title: string;
   /** The sentence under the step heading. */
   description: BrandedCopy;
   Component: React.ComponentType<StepComponentProps>;

@@ -58,17 +58,14 @@ interface EnvironmentWizardProps {
 }
 
 const STEPS = [
-  { id: 'start', title: 'Start', sub: 'Choose a starting point' },
-  { id: 'sandbox', title: 'Sandbox', sub: 'Choose an image and size' },
-  { id: 'access', title: 'Access', sub: 'Choose what agents can reach' },
-  { id: 'review', title: 'Review', sub: 'Name it and check what it opens' },
+  { id: 'start', title: 'Start' },
+  { id: 'sandbox', title: 'Sandbox' },
+  { id: 'access', title: 'Access' },
+  { id: 'review', title: 'Review' },
 ];
 
 // An existing environment has nothing to start from, so its first step is the name.
-const EDIT_STEPS = [
-  { id: 'identity', title: 'Identity', sub: 'Name and description' },
-  ...STEPS.slice(1),
-];
+const EDIT_STEPS = [{ id: 'identity', title: 'Identity' }, ...STEPS.slice(1)];
 
 const START = 0;
 const SANDBOX = 1;
@@ -475,8 +472,8 @@ export function EnvironmentWizard({
       title={isEdit ? 'Edit environment' : 'New environment'}
       subtitle={environment?.name}
       hint={hint}
-      rail={
-        <Wizard.Rail
+      steps={
+        <Wizard.Steps
           label={isEdit ? 'Edit environment' : 'Create environment'}
           steps={isEdit ? EDIT_STEPS : STEPS}
           current={step}
@@ -486,8 +483,6 @@ export function EnvironmentWizard({
       }
       footer={
         <Wizard.Footer
-          step={step}
-          totalSteps={STEPS.length}
           onBack={step > START ? () => goTo(step - 1) : undefined}
           onNext={() => goTo(step + 1)}
           nextDisabled={hint !== undefined}

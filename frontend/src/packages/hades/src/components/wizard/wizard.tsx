@@ -1,6 +1,6 @@
 'use client';
 
-/** @tier 1 — Zero keelgate domain knowledge. Multi-step builder modal chrome: rail, step, review card, footer. */
+/** @tier 1 — Zero keelgate domain knowledge. Multi-step builder modal chrome: steps, step, review card, footer. */
 
 import * as React from 'react';
 import { Alert } from '../alert/alert';
@@ -11,48 +11,41 @@ import { Icon } from '../icon/icon';
 import { Stack } from '../layout/stack';
 import { Modal, ModalAccessibleTitle } from '../modal/modal';
 import { Popover, PopoverContent, PopoverTrigger } from '../popover/popover';
-import { Progress } from '../progress/progress';
 import { Separator } from '../separator/separator';
-import { StepConnector } from '../step-dot/step-connector';
 import { Show } from '../show/show';
-import { StepDot } from '../step-dot/step-dot';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../tooltip/tooltip';
 import { Heading, Text } from '../typography/typography';
+import { cn } from '../../utils';
 import type { IconName } from '../icon/icon';
 
 // ── Interfaces ────────────────────────────────────────────────────────────────
 
-export interface WizardRailStep {
+export interface WizardStepItem {
   id: string;
+  /** One or two words. */
   title: string;
-  sub: string;
 }
 
-export interface WizardRailProps {
-  /**
-   * Accessible name of the rail (e.g. "Create agent", "New trigger"). The rail draws no title:
-   * the header says the same.
-   */
+export interface WizardStepsProps {
+  /** Accessible name of the steps (e.g. "Create agent"). It is not drawn: the header says it. */
   label: string;
-  steps: WizardRailStep[];
+  steps: WizardStepItem[];
   current: number;
   /** Highest step index reached; steps beyond it are disabled. */
   maxVisited: number;
   onGoTo: (index: number) => void;
-  /** Info card rendered at the bottom of the rail. Copy differs between wizards. */
-  footer?: React.ReactNode;
 }
 
 interface WizardHeaderProps {
   icon: IconName;
   title: string;
   subtitle?: string | undefined;
+  steps?: React.ReactNode;
   actions?: React.ReactNode;
   onClose: () => void;
 }
 
 export interface WizardFooterProps {
-  step: number;
-  totalSteps: number;
   /** Omit to hide the Back button (agent builder hides it at step 0). */
   onBack?: () => void;
   /** @default "Back" */
@@ -82,11 +75,10 @@ export interface WizardReviewCardProps {
 export interface WizardStepProps {
   children: React.ReactNode;
   /**
-   * When true, the step fills the full modal body with no rail or footer.
+   * When true, the step fills the full modal body with no steps or footer.
    * Use for a pre-flow phase such as a kind picker; use `Wizard.Success` for the post-flow screen.
-   * Progress bar displays a frozen value while any fullPage step is active.
    * Like `Wizard.Success`, it is only recognised as a direct child of `<Wizard>`: wrapping it in a
-   * fragment or a helper component leaves the rail and footer on screen.
+   * fragment or a helper component leaves the steps and footer on screen.
    */
   fullPage?: boolean;
 }
@@ -111,8 +103,8 @@ export interface WizardProps {
   subtitle?: string;
   /** Feature-specific controls between the subtitle and the close button (e.g. save-status indicator). */
   actions?: React.ReactNode;
-  /** Must be a <Wizard.Rail> element. Omit when the active step is fullPage. */
-  rail?: React.ReactElement<WizardRailProps>;
+  /** Must be a <Wizard.Steps> element. Omit when the active step is fullPage. */
+  steps?: React.ReactElement<WizardStepsProps>;
   /** Pass <Wizard.Footer> with the caller's step handlers. Omit when the active step is fullPage. */
   footer?: React.ReactElement<WizardFooterProps>;
   /**
@@ -133,7 +125,7 @@ export interface WizardProps {
 const FooterHintContext = React.createContext<{ hint: string; id: string } | null>(null);
 
 const WizardHeader = React.forwardRef<HTMLDivElement, WizardHeaderProps>(
-  ({ icon, title, subtitle, actions, onClose }, ref) => (
+  ({ icon, title, subtitle, steps, actions, onClose }, ref) => (
     <Stack
       ref={ref}
       data-slot="wizard-header"
@@ -144,10 +136,11 @@ const WizardHeader = React.forwardRef<HTMLDivElement, WizardHeaderProps>(
       shrink={false}
       className="pl-4"
     >
-      <Icon name={icon} size="sm" container containerVariant="accent" label="" />
+      <Icon name={icon} size="sm" color="subtle" label="" />
       <Text as="span" size="supporting" weight="heavy">
         {title}
       </Text>
+      {steps}
       <Stack grow />
       {subtitle && (
         <Text as="span" size="micro" mono color="subtle">
@@ -155,15 +148,9 @@ const WizardHeader = React.forwardRef<HTMLDivElement, WizardHeaderProps>(
         </Text>
       )}
       {/* The gap keeps the close button's focus ring off the text beside it. */}
-      <Stack direction="horizontal" align="stretch" gap="snug" className="h-full">
+      <Stack direction="horizontal" align="center" gap="cozy" className="pr-2">
         {actions}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Close ${title}`}
-          onClick={onClose}
-          className="h-full w-auto aspect-square rounded-none lg:rounded-tr-xl"
-        >
+        <Button variant="ghost" size="icon-sm" aria-label={`Close ${title}`} onClick={onClose}>
           <Icon name="close" />
         </Button>
       </Stack>
@@ -172,81 +159,76 @@ const WizardHeader = React.forwardRef<HTMLDivElement, WizardHeaderProps>(
 );
 WizardHeader.displayName = 'WizardHeader';
 
-const WizardRail = React.forwardRef<HTMLDivElement, WizardRailProps>(
-  ({ label, steps, current, maxVisited, onGoTo, footer }, ref) => (
+/**
+ * The steps as small pips beside the title of the wizard: the current one is a longer pill, the
+ * ones behind it take the text colour. The step's own heading says its name; a pip says it in a tooltip, and a
+ * visited one goes back to its step. Hidden below lg, where WizardStepLine takes its place.
+ */
+const WizardSteps = React.forwardRef<HTMLDivElement, WizardStepsProps>(
+  ({ label, steps, current, maxVisited, onGoTo }, ref) => (
     <Stack
       ref={ref}
-      data-slot="wizard-rail"
+      data-slot="wizard-steps"
       role="group"
       aria-label={label}
-      minWidth="compact"
-      maxWidth="compact"
+      direction="horizontal"
+      align="center"
+      gap="none"
       shrink={false}
-      paddingBlock="relaxed"
-      paddingInline="comfortable"
-      overflowY="auto"
+      className="hidden lg:flex"
     >
-      <Stack>
-        {steps.map((s, i) => {
-          const done = i < current;
-          const isCurrent = i === current;
-          return (
-            <Button
-              key={s.id}
-              variant="ghost"
-              size="tile"
-              fullWidth
-              disabled={i > maxVisited}
-              onClick={() => onGoTo(i)}
-              aria-current={isCurrent ? 'step' : undefined}
-            >
-              <Stack direction="horizontal" gap="cozy" paddingInline="snug">
-                <Stack align="center" gap="none" shrink={false}>
-                  <StepDot size="lg" state={done ? 'complete' : isCurrent ? 'current' : 'pending'}>
-                    {done ? <Icon name="check" size="xs" /> : i + 1}
-                  </StepDot>
-                  {i < steps.length - 1 && <StepConnector complete={done} />}
-                </Stack>
-                <Stack gap="tight" paddingBottom="relaxed" paddingTop="tight" textAlign="start">
-                  <Text
-                    as="span"
-                    size="supporting"
-                    weight="heavy"
-                    color={isCurrent || done ? 'foreground' : 'subtle'}
-                  >
-                    {s.title}
-                  </Text>
-                  <Text as="span" size="micro" color="subtle">
-                    {s.sub}
-                  </Text>
-                </Stack>
-              </Stack>
-            </Button>
-          );
-        })}
-      </Stack>
-
-      <Stack grow />
-
-      {footer}
+      <TooltipProvider delayDuration={150}>
+        {steps.map((s, i) => (
+          <Tooltip key={s.id}>
+            <TooltipTrigger asChild>
+              {/* aria-disabled, not disabled: a step ahead still says its name. */}
+              <button
+                type="button"
+                aria-label={s.title}
+                aria-current={i === current ? 'step' : undefined}
+                aria-disabled={i > maxVisited || undefined}
+                onClick={() => {
+                  if (i <= maxVisited) onGoTo(i);
+                }}
+                className={cn(
+                  'group flex h-6 items-center rounded-md px-[5px] outline-none',
+                  'focus-visible:shadow-[0_0_0_2px_var(--color-accent)]',
+                  i > maxVisited && 'cursor-default',
+                )}
+              >
+                <span
+                  className={cn(
+                    'block h-1.5 rounded-full transition-[width,background-color] duration-300 motion-reduce:transition-none',
+                    i === current ? 'w-6 bg-accent' : 'w-1.5',
+                    i < current && 'bg-foreground',
+                    i > current && 'bg-control',
+                    i > current && i <= maxVisited && 'group-hover:bg-foreground',
+                  )}
+                />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{s.title}</TooltipContent>
+          </Tooltip>
+        ))}
+      </TooltipProvider>
     </Stack>
   ),
 );
-WizardRail.displayName = 'WizardRail';
+WizardSteps.displayName = 'WizardSteps';
 
 /**
- * The rail on a narrow screen: one line, "Step 2 of 4: Sandbox", that opens a list of the steps
+ * The steps on a narrow screen: one line, "Step 2 of 4: Sandbox", that opens a list of the steps
  * already visited. Rendered by WizardRoot below the lg breakpoint, for a wizard of two steps or
  * more.
  *
  * The list is a Popover, not a DropdownMenu: the Popover shares the Modal's dismissable layer, so
  * Escape closes the list and leaves the wizard open.
  */
-const WizardStepLine = ({ steps, current, maxVisited, onGoTo }: WizardRailProps) => {
+const WizardStepLine = ({ steps, current, maxVisited, onGoTo }: WizardStepsProps) => {
   const textId = React.useId();
   const [open, setOpen] = React.useState(false);
   return (
-    <Stack data-slot="wizard-step-line" paddingInline="snug" paddingBottom="tight" shrink={false}>
+    <Stack data-slot="wizard-step-line" paddingInline="snug" paddingBottom="snug" shrink={false}>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button variant="ghost" size="sm" fullWidth aria-label="Steps" aria-describedby={textId}>
@@ -313,7 +295,7 @@ const WizardStepLine = ({ steps, current, maxVisited, onGoTo }: WizardRailProps)
  * overflowY="auto" scroll layer and the document-width constraint.
  * Render one per active step based on caller step state.
  *
- * Pass `fullPage` to fill the entire modal body with no rail or footer —
+ * Pass `fullPage` to fill the entire modal body with no steps or footer —
  * use for a pre-flow phase such as a kind picker. For the post-flow screen use `Wizard.Success`.
  */
 const WizardStep = React.forwardRef<HTMLDivElement, WizardStepProps>(
@@ -344,7 +326,7 @@ WizardStep.displayName = 'WizardStep';
 
 /**
  * Post-flow screen: a centred icon, title, description, optional body and actions. It fills the
- * modal body like `Wizard.Step fullPage`, so the rail and footer are hidden while it is a direct
+ * modal body like `Wizard.Step fullPage`, so the steps and footer are hidden while it is a direct
  * child of `<Wizard>` (wrapping it in a fragment or helper component stops it being recognised).
  *
  * Accessibility: the submit button that had focus unmounts with the form, so on mount focus moves
@@ -461,8 +443,6 @@ WizardReviewCard.displayName = 'WizardReviewCard';
 const WizardFooter = React.forwardRef<HTMLDivElement, WizardFooterProps>(
   (
     {
-      step,
-      totalSteps,
       onBack,
       backLabel = 'Back',
       onNext,
@@ -535,22 +515,13 @@ const WizardFooter = React.forwardRef<HTMLDivElement, WizardFooterProps>(
           <Stack grow className="hidden lg:flex" />
         )}
 
-        {/* Mobile: two-thirds continue cell (full-width when no back); Desktop: step count + continue grouped right */}
+        {/* Mobile: two-thirds continue cell (full-width when no back); Desktop: continue on the right */}
         <Stack
           direction="horizontal"
           align="center"
           gap="comfortable"
           className={`basis-0 lg:[flex-grow:0] lg:basis-auto${onBack ? ' [flex-grow:2]' : ' [flex-grow:1]'}`}
         >
-          <Text
-            as="span"
-            size="caption"
-            color="subtle"
-            align="center"
-            className="hidden lg:block whitespace-nowrap"
-          >
-            Step {step + 1} of {totalSteps}
-          </Text>
           <Stack className="flex-1 lg:flex-none">
             {onSubmit ? (
               <Button
@@ -625,13 +596,13 @@ function WizardHint({ hint, variant }: WizardHintProps) {
 }
 
 /**
- * Full builder modal: owns the Modal shell, renders the header and progress bar,
- * and lays out the rail + scrollable content column + footer.
+ * Full builder modal: owns the Modal shell and lays out the header with the steps, the scrollable
+ * content and the footer, in one column.
  *
  * Pass `open`, `onClose`, `icon`, and `title` as props. Children should be
  * one or more Wizard.Step (or Wizard.ReviewStep) elements, or a Wizard.Success. When a
- * Wizard.Step with `fullPage` or a Wizard.Success is a direct child, the rail and footer
- * are hidden and the progress bar freezes at its last non-fullPage value.
+ * Wizard.Step with `fullPage` or a Wizard.Success is a direct child, the steps and
+ * footer are hidden.
  */
 const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
   (
@@ -642,7 +613,7 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
       title,
       subtitle,
       actions,
-      rail,
+      steps,
       footer,
       hint,
       hintVariant = 'error',
@@ -650,7 +621,6 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
     },
     ref,
   ) => {
-    const [frozenProgress, setFrozenProgress] = React.useState(0);
     const hintId = React.useId();
     // An error belongs beside the button it holds back; a warning, or an error with no footer to
     // hold it, stays above the step.
@@ -665,69 +635,39 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
             (child as React.ReactElement<WizardStepProps>).props.fullPage === true)),
     );
 
-    const footerEl = footer ? (footer as React.ReactElement<WizardFooterProps>) : null;
-    const progressValue = footerEl
-      ? ((footerEl.props.step + 1) / Math.max(1, footerEl.props.totalSteps)) * 100
-      : 0;
-
-    React.useEffect(() => {
-      if (!activeIsFullPage) {
-        setFrozenProgress(progressValue);
-      }
-    }, [activeIsFullPage, progressValue]);
-
-    const displayProgress = activeIsFullPage ? frozenProgress : progressValue;
-    const railProps = rail ? (rail as React.ReactElement<WizardRailProps>).props : undefined;
+    const stepsProps = steps?.props;
+    const showSteps = !activeIsFullPage && stepsProps !== undefined && stepsProps.steps.length > 1;
 
     return (
-      <Modal open={open} onClose={onClose} size="builder" dismissOnOutsideClick={false}>
+      <Modal open={open} onClose={onClose} size="wizard" dismissOnOutsideClick={false}>
         <ModalAccessibleTitle>{title}</ModalAccessibleTitle>
         <Stack ref={ref} data-slot="wizard" grow overflow="hidden" gap="none">
           <WizardHeader
             icon={icon}
             title={title}
             subtitle={subtitle}
+            steps={showSteps ? steps : undefined}
             actions={actions}
             onClose={onClose}
           />
-          {!activeIsFullPage && railProps && railProps.steps.length > 1 && (
+          {showSteps && (
             <Show below="lg">
-              <WizardStepLine {...railProps} />
+              <WizardStepLine {...stepsProps} />
             </Show>
           )}
-          <Progress size="hairline" label="Wizard progress" value={displayProgress} />
-          {activeIsFullPage ? (
-            <Stack grow overflow="hidden" gap="none">
-              {children}
-            </Stack>
-          ) : (
-            <Stack grow overflow="hidden" gap="none">
-              <Stack
-                direction={{ base: 'vertical', lg: 'horizontal' }}
-                grow
-                overflow="hidden"
-                gap="none"
-              >
-                {rail && (
-                  // `contents` makes the wrapper transparent to flex layout so
-                  // the rail and vertical separator are direct flex children of
-                  // the row — required for the separator's h-full to resolve.
-                  <Stack className="hidden lg:contents" gap="none">
-                    {rail}
-                    <Separator orientation="vertical" />
-                  </Stack>
-                )}
-                <Stack grow overflow="hidden" gap="none">
-                  <WizardHint hint={footerHint ? undefined : hint} variant={hintVariant} />
-                  {children}
-                  <Separator />
-                  <FooterHintContext.Provider value={footerHint}>
-                    {footer}
-                  </FooterHintContext.Provider>
-                </Stack>
-              </Stack>
-            </Stack>
-          )}
+          <Separator />
+          <Stack grow overflow="hidden" gap="none">
+            {!activeIsFullPage && (
+              <WizardHint hint={footerHint ? undefined : hint} variant={hintVariant} />
+            )}
+            {children}
+            {!activeIsFullPage && (
+              <>
+                <Separator />
+                <FooterHintContext.Provider value={footerHint}>{footer}</FooterHintContext.Provider>
+              </>
+            )}
+          </Stack>
         </Stack>
       </Modal>
     );
@@ -738,7 +678,7 @@ WizardRoot.displayName = 'Wizard';
 // ── Compound export ───────────────────────────────────────────────────────────
 
 export const Wizard = Object.assign(WizardRoot, {
-  Rail: WizardRail,
+  Steps: WizardSteps,
   Step: WizardStep,
   Success: WizardSuccess,
   ReviewStep: WizardReviewStep,

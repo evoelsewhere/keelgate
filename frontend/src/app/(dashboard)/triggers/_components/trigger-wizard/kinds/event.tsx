@@ -72,8 +72,7 @@ export const eventKind: TriggerKindDefinition = {
   steps: [
     {
       id: 'event',
-      railTitle: 'Event',
-      railSub: 'What it listens for',
+      title: 'Event',
       description: (productName) =>
         `Choose the ${productName} event that starts a run, which of them match, and what the agent is asked to do.`,
       Component: StepEvent,

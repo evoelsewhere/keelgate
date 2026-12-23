@@ -577,8 +577,7 @@ function sourceKind(
     steps: [
       {
         id: 'source',
-        railTitle: 'Source',
-        railSub: category === 'chat' ? 'Where messages come from' : 'Where it comes from',
+        title: 'Source',
         description: (productName) =>
           category === 'chat'
             ? `Choose the chat app that sends messages to ${productName}, which message starts a run, and what the agent is asked to do.`

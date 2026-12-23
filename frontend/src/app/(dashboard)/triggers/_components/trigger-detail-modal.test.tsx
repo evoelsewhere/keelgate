@@ -932,7 +932,7 @@ describe('the Configuration sections follow the wizard', () => {
     openConfiguration();
     // Senders appears once the source's catalogue says its provider identifies senders.
     await screen.findByRole('button', { name: /Senders/ });
-    const rail = document.querySelector('[data-slot="configuration-rail"]');
+    const rail = document.querySelector('[data-slot="section-nav"]');
     const titles = Array.from(rail?.querySelectorAll('button') ?? []).map(
       (b) => b.textContent ?? '',
     );
@@ -947,7 +947,7 @@ describe('the Configuration sections follow the wizard', () => {
     expect(screen.getByLabelText('Source')).toBeDisabled();
   });
 
-  it('links the target agent from the Overview, not the Configuration rail', async () => {
+  it('links the target agent from the Overview, not the Configuration sections', async () => {
     renderDetailModal(trigger());
     expect(screen.getByRole('link', { name: /Open agent/ })).toBeTruthy();
     openConfiguration();

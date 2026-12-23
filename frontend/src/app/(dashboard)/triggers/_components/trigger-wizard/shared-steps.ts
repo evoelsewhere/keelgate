@@ -12,8 +12,7 @@ import type { KindStep } from './types';
 
 export const TARGET_STEP: KindStep = {
   id: 'target',
-  railTitle: 'Target',
-  railSub: 'Which agent',
+  title: 'Target',
   description: (productName) =>
     `The agent this trigger runs, or the agents ${productName} chooses between.`,
   Component: StepTarget,
@@ -22,8 +21,7 @@ export const TARGET_STEP: KindStep = {
 
 export const DELIVERY_STEP: KindStep = {
   id: 'delivery',
-  railTitle: 'Delivery',
-  railSub: 'Capacity and safety',
+  title: 'Delivery',
   description:
     'What happens between a delivery arriving and its run starting: capacity, overlap, duplicates, and failure.',
   Component: StepDelivery,
@@ -32,8 +30,7 @@ export const DELIVERY_STEP: KindStep = {
 
 export const REVIEW_STEP: KindStep = {
   id: 'review',
-  railTitle: 'Review',
-  railSub: 'Confirm and create',
+  title: 'Review',
   description: 'Confirm the trigger. Nothing fires until you create it.',
   Component: StepReview,
   validate: () => VALID,

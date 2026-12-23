@@ -379,7 +379,8 @@ components read the semantic tokens, never the raw values.
 | Foreground | `#171717` | `#EDEDED` | `--color-foreground` |
 | Muted text | `#4D4D4D` | `#A1A1A1` | `--color-muted` |
 | Subtle text | `#666666` | `#A1A1A1` | `--color-subtle` |
-| Border | `#8F8F8F` | `#7D7D7D` | `--color-border` |
+| Border of a field, panel or button | `#8F8F8F` | `#3D3D3D` | `--color-border` |
+| Outline of a radio, checkbox or step | `#8F8F8F` | `#7D7D7D` | `--color-control` |
 | Hairline | `#00000014` | `#FFFFFF1A` | `--color-border-subtle` |
 | Accent | `#006CE8` | `#3291FF` | `--color-accent` |
 | Accent hover | `#005FCC` | `#52A8FF` | `--color-accent-hover` |
@@ -420,7 +421,8 @@ How every portal page is built, so that the same job looks the same everywhere. 
 
 ### Wizards and charts
 
-- A wizard shows the step's number, the number of steps and the step's name; on a narrow screen they are one line.
+- A wizard is one column: header, content, footer. The steps are small pips beside the title: the current one is a longer accent pill, the ones behind it are the foreground colour, the rest the control outline. A pip's tooltip and the heading of the step say its name. On a narrow screen the steps are one line, "Step 2 of 4: Sandbox".
+- Sections that open in any order are a plain list of icon and title beside the content, never numbered. Neither has numbered circles, connectors or a second line under each entry.
 - One question per chart and one y axis. Two measures with different units get two charts. The title is a plain noun phrase with its period.
 
 ---

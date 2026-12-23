@@ -83,8 +83,7 @@ export const scheduledKind: TriggerKindDefinition = {
   steps: [
     {
       id: 'schedule',
-      railTitle: 'Schedule',
-      railSub: 'When it fires',
+      title: 'Schedule',
       description:
         'Pick how often the agent should run and in which timezone. Nothing fires until you create the trigger.',
       Component: StepSchedule,

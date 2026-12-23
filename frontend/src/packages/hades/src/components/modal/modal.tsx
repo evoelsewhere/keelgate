@@ -29,6 +29,14 @@ const MODAL_SIZE: Record<Required<ModalProps>['size'], string> = {
   // Full-screen below `lg`, centred from `lg` up.
   builder:
     'inset-0 lg:inset-auto lg:left-1/2 lg:top-1/2 lg:-translate-x-1/2 lg:-translate-y-1/2 max-w-[1200px] w-full lg:w-[calc(100vw-4rem)] h-[100dvh] lg:h-[840px] lg:max-h-[calc(100vh-4rem)] overflow-hidden rounded-none lg:rounded-xl',
+  // One column of steps (Wizard): the builder's behaviour, no wider than its content needs.
+  wizard:
+    'inset-0 lg:inset-auto lg:left-1/2 lg:top-1/2 lg:-translate-x-1/2 lg:-translate-y-1/2 max-w-[880px] w-full lg:w-[calc(100vw-4rem)] h-[100dvh] lg:h-[760px] lg:max-h-[calc(100vh-4rem)] overflow-hidden rounded-none lg:rounded-xl',
+};
+
+const focusPanel = (event: Event) => {
+  event.preventDefault();
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
 };
 
 // ── Modal ────────────────────────────────────────────────────────────────────
@@ -54,8 +62,9 @@ export interface ModalProps {
    *   viewport minus a 2 rem margin; full-screen below `lg`). Unlike the
    *   width-only sizes, `builder` gives the panel an explicit height, so
    *   children can `flex-1` to fill it and manage their own internal scrolling.
+   * - `'wizard'` — the shell of `Wizard` (880 × 760 px), otherwise like `builder`.
    */
-  size?: 'sm' | 'md' | 'lg' | 'xl' | 'builder';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'builder' | 'wizard';
   /**
    * When `false`, clicking outside the modal panel will NOT close it.
    * Use for modals that require an explicit action (e.g. copy-once token display).
@@ -117,6 +126,9 @@ const Modal = ({
         <DialogPrimitive.Content
           data-slot="modal"
           onCloseAutoFocus={returnFocus}
+          // A wizard starts on the dialog itself, so its name is read first and Tab reaches the
+          // steps; a field with `autoFocus` still wins, as this does not run then.
+          {...(size === 'wizard' && { onOpenAutoFocus: focusPanel })}
           onPointerDownOutside={(e) => {
             if (!dismissOnOutsideClick) e.preventDefault();
           }}
@@ -128,7 +140,7 @@ const Modal = ({
             // Visual
             // `overflow-hidden` clips a scrolling body's square scrollbar track to
             // the rounded corners; without it the track pokes out of them.
-            'overflow-hidden rounded-xl border border-border bg-surface p-0 shadow-2xl',
+            'overflow-hidden rounded-xl border border-border bg-surface p-0 shadow-2xl outline-none',
             // Animation
             'data-[state=open]:animate-in data-[state=closed]:animate-out',
             'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
