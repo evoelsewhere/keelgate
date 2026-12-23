@@ -32,19 +32,21 @@ const (
 )
 
 // toolFillScript copies the payload of the tool image into the volume mounted at /out, unless it is there already.
-// A volume without the mark holds a copy that was cut short, which goes first.
+// A volume without the mark holds a copy that was cut short, which goes first. The copy is on the disk before the mark,
+// which would otherwise outlive a power cut that the files do not.
 const toolFillScript = `set -e
 [ -f /out/` + toolComplete + ` ] && exit 0
 chmod -R u+w /out
 find /out -mindepth 1 -delete
 cp -a /software/. /out/
+sync
 touch /out/` + toolComplete
 
 // ToolSpec is one tool of a sandbox.
 type ToolSpec struct {
 	Name    string
 	Version string
-	// Image holds the tool's payload in /software, and sh, cp, find and chmod.
+	// Image holds the tool's payload in /software, and sh, cp, find, chmod and sync.
 	Image string
 	// Target is the folder of the sandbox the tool is mounted at.
 	Target string
