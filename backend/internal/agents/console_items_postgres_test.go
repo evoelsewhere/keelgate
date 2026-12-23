@@ -13,10 +13,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
-	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 )
 
 func testConsoleItems(t *testing.T) (*ConsoleItems, *ConsoleStore, *PostgresRepository, string) {
@@ -114,8 +114,8 @@ func TestPostgres_ConsoleDeleteInUse(t *testing.T) {
 		addServer(t, items, tenant, name)
 	}
 	env := Environment{
-		ID: uuid.NewString(), TenantID: tenant, Slug: "env-" + uuid.NewString()[:8], Name: "E",
-		Size: EnvironmentSize{}, Connectors: []Connector{{Connection: "viaenv", Actions: []string{"read"}}},
+		ID: uuid.NewString(), TenantID: tenant, Slug: "env-" + uuid.NewString()[:8], Name: "E", EgressHosts: []string{},
+		Connectors: []Connector{{Connection: "viaenv", Actions: []string{"read"}}},
 	}
 	if err := repo.CreateEnvironment(ctx, env); err != nil {
 		t.Fatal(err)
@@ -239,7 +239,7 @@ func TestPostgres_ConsoleDeleteRacesASave(t *testing.T) {
 	})
 	t.Run("an environment gets the connection", func(t *testing.T) {
 		addConnection(t, items, tenant, "fourth")
-		env := Environment{ID: uuid.NewString(), TenantID: tenant, Slug: "env-" + uuid.NewString()[:8], Name: "E"}
+		env := Environment{ID: uuid.NewString(), TenantID: tenant, Slug: "env-" + uuid.NewString()[:8], Name: "E", EgressHosts: []string{}}
 		if err := repo.CreateEnvironment(ctx, env); err != nil {
 			t.Fatal(err)
 		}
