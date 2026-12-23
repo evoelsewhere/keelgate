@@ -177,9 +177,9 @@ type RoutingDecision struct {
 	Router     string      `json:"router"`
 	Preset     string      `json:"preset,omitempty"`
 	Candidates []RoutePick `json:"candidates,omitempty"`
-	KeyMatched bool    `json:"key_matched"`
-	JoinKey    *string `json:"join_key"`
-	Model      *string `json:"model"`
+	KeyMatched bool        `json:"key_matched"`
+	JoinKey    *string     `json:"join_key"`
+	Model      *string     `json:"model"`
 	// AgentTypeID is the agent that received the delivery.
 	AgentTypeID *string `json:"agent_type_id"`
 	// RunID is the run started or joined. The delivery run row carries it on the API.
