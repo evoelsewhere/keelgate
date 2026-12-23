@@ -54,8 +54,15 @@ func (f *fakeRepositories) ListConnectionResources(_ context.Context, bearer, co
 
 type fakeSkills struct{ skills skillsclient.RunSkills }
 
+// ResolveRunSkills answers a copy, as the client does: the kinds of a list are
+// read side by side, and each turns its answer into a run's record.
 func (f fakeSkills) ResolveRunSkills(context.Context, string, string, []string) (skillsclient.RunSkills, error) {
-	return f.skills, nil
+	var out skillsclient.RunSkills
+	data, err := json.Marshal(f.skills)
+	if err == nil {
+		err = json.Unmarshal(data, &out)
+	}
+	return out, err
 }
 
 type mentionFixture struct {
