@@ -7,7 +7,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Alert,
   Button,
-  ConfirmDialog,
   EmptyState,
   Grid,
   Icon,
@@ -22,6 +21,8 @@ import {
 } from '@keelgate/hades';
 import { createFromWizardDraft } from '../_services/create-from-wizard';
 import { useTriggerActions } from './use-trigger-actions';
+import { DeleteTriggerDialog } from './delete-trigger-dialog';
+import { deleteUnusedSource } from '../_services/delete-unused-source';
 import type { TriggerNotice } from './use-trigger-actions';
 import { DeliveryDetailPanel, runHrefFor } from './delivery-detail-panel';
 import { RunTriggerModal } from './run-trigger-modal';
@@ -298,6 +299,22 @@ export function TriggersPage({
       return result;
     },
     [router, ingestHost],
+  );
+
+  const sourceRemoval = useMemo(
+    () =>
+      canWrite
+        ? {
+            triggersOn: (sourceId: string) =>
+              triggers.filter((t) => t.sourceId === sourceId).map((t) => t.name),
+            remove: async (sourceId: string) => {
+              const { error: failure } = await deleteUnusedSource(sourceId);
+              if (failure === null) router.refresh();
+              return failure;
+            },
+          }
+        : undefined,
+    [canWrite, triggers, router],
   );
 
   // Read the open trigger back out of the live list rather than trusting the
@@ -577,6 +594,7 @@ export function TriggersPage({
           ingestHost={ingestHost}
           allowRouting
           onCreate={createFromWizard}
+          sourceRemoval={sourceRemoval}
           onClose={() => setWizardOpen(false)}
         />
       )}
@@ -590,14 +608,13 @@ export function TriggersPage({
       )}
 
       {/* Delete confirmations */}
-      <ConfirmDialog
-        open={!!deleteCandidate}
-        title="Delete trigger"
+      <DeleteTriggerDialog
+        trigger={deleteCandidate}
+        sources={sources}
         description={`Permanently delete "${deleteCandidate?.name ?? ''}"? It will stop firing runs.`}
-        confirmLabel="Delete trigger"
         confirming={deleting}
         error={deleteError}
-        onConfirm={() => void confirmDelete()}
+        onConfirm={(source) => void confirmDelete(source)}
         onClose={closeDeleteDialog}
       />
     </Stack>

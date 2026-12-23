@@ -20,8 +20,9 @@ import {
   updateSource,
   updateTrigger,
 } from '../_services/triggers-api';
+import { deleteUnusedSource } from '../_services/delete-unused-source';
 import { toTriggerUpdateRequest } from '../_types';
-import type { DeliveryRow, TriggerRow } from '../_types';
+import type { DeliveryRow, SourceRow, TriggerRow } from '../_types';
 import type { GenericAttribution } from '../_lib/generic-source';
 import type { TriggerEditPatch } from './trigger-detail-modal';
 
@@ -169,19 +170,34 @@ export function useTriggerActions({ refresh, notify }: TriggerActionsOptions) {
     [refresh],
   );
 
-  const confirmDelete = useCallback(async () => {
-    if (!deleteCandidate) return;
-    setDeleting(true);
-    setDeleteError(null);
-    const result = await deleteTrigger(deleteCandidate.id);
-    setDeleting(false);
-    if (result.error) {
-      setDeleteError(result.error);
-      return;
-    }
-    setDeleteCandidate(null);
-    refresh();
-  }, [deleteCandidate, refresh]);
+  /** Deletes the candidate and, when the dialog asked for it, the source it leaves unused. */
+  const confirmDelete = useCallback(
+    async (source?: SourceRow) => {
+      if (!deleteCandidate) return;
+      setDeleting(true);
+      setDeleteError(null);
+      const result = await deleteTrigger(deleteCandidate.id);
+      if (result.error) {
+        setDeleting(false);
+        setDeleteError(result.error);
+        return;
+      }
+      if (source !== undefined) {
+        const removed = await deleteUnusedSource(source.id);
+        // The trigger is gone either way, so the dialog closes and the page says what stayed.
+        if (removed.error) {
+          notify({
+            ok: false,
+            message: `The trigger was deleted, but the source ${source.name} was not: ${removed.error}`,
+          });
+        }
+      }
+      setDeleting(false);
+      setDeleteCandidate(null);
+      refresh();
+    },
+    [deleteCandidate, refresh, notify],
+  );
 
   const closeDeleteDialog = useCallback(() => {
     setDeleteCandidate(null);

@@ -195,6 +195,11 @@ export async function updateSource(
   return { source: res.data, error: res.error };
 }
 
+export async function deleteSource(id: string): Promise<{ error: string | null }> {
+  const res = await send<never>(ApiRoute.triggerSources.delete(id), { method: 'DELETE' });
+  return { error: res.error };
+}
+
 /** The event types this source has sent, beside its provider's declared ones. */
 export async function fetchEventTypes(
   sourceId: string,

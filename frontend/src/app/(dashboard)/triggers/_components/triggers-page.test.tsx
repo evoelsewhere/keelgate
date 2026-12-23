@@ -9,7 +9,13 @@ vi.mock('next/navigation', () => ({
   usePathname: () => '/triggers',
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
-const api = vi.hoisted(() => ({ listDeliveryPage: vi.fn(), getDelivery: vi.fn() }));
+const api = vi.hoisted(() => ({
+  listDeliveryPage: vi.fn(),
+  getDelivery: vi.fn(),
+  listTriggers: vi.fn(),
+  deleteTrigger: vi.fn(),
+  deleteSource: vi.fn(),
+}));
 vi.mock('../_services/triggers-api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../_services/triggers-api')>()),
   ...api,
@@ -459,5 +465,141 @@ describe('on a narrow screen', () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Open on-push' }));
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+});
+
+const HOOK: SourceRow = {
+  ...SOURCE,
+  id: 'gen',
+  name: 'issue-tracker',
+  provider: 'generic',
+  category: 'webhook',
+};
+const onHook = makeTrigger({ id: 'g1', name: 'on-issue', sourceId: 'gen' });
+/** The trigger as the list API sends it, which is all the delete checks read. */
+const wire = (id: string, name: string) => ({ id, name, source_id: 'gen' });
+
+function mockDeletes(triggersOnSource: { id: string; name: string; source_id: string }[]) {
+  api.listTriggers.mockReset().mockResolvedValue({ triggers: triggersOnSource, error: null });
+  api.deleteTrigger.mockReset().mockResolvedValue({ error: null });
+  api.deleteSource.mockReset().mockResolvedValue({ error: null });
+}
+
+/** Opens a trigger and asks to delete it, ending on the confirmation. */
+async function askToDelete(name: string) {
+  fireEvent.click(screen.getByText(name));
+  const modal = await screen.findByRole('dialog');
+  fireEvent.mouseDown(within(modal).getByRole('tab', { name: 'Configuration' }), { button: 0 });
+  fireEvent.click(await within(modal).findByRole('button', { name: /Danger zone/ }));
+  fireEvent.click(await within(modal).findByRole('button', { name: 'Delete' }));
+  return screen.findByRole('dialog', { name: 'Delete trigger' });
+}
+
+const alsoDelete = { name: /Also delete the source issue-tracker/ };
+
+describe('deleting the last trigger of a generic source', () => {
+  const view = () => renderWithProviders(page({ sources: [HOOK], triggers: [onHook] }));
+
+  it('keeps the source unless asked', async () => {
+    mockDeletes([wire('g1', 'on-issue')]);
+    view();
+    const dialog = await askToDelete('on-issue');
+    expect(await within(dialog).findByRole('checkbox', alsoDelete)).not.toBeChecked();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete trigger' }));
+    await waitFor(() => expect(nav.refresh).toHaveBeenCalled());
+    expect(api.deleteTrigger).toHaveBeenCalledWith('g1');
+    expect(api.deleteSource).not.toHaveBeenCalled();
+  });
+
+  it('deletes the trigger, then the source, when asked', async () => {
+    mockDeletes([wire('g1', 'on-issue')]);
+    view();
+    const dialog = await askToDelete('on-issue');
+    fireEvent.click(await within(dialog).findByRole('checkbox', alsoDelete));
+    // The trigger is gone by the time the source is checked.
+    api.listTriggers.mockResolvedValue({ triggers: [], error: null });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete trigger and source' }));
+    await waitFor(() => expect(api.deleteSource).toHaveBeenCalledWith('gen'));
+    expect(api.deleteTrigger.mock.invocationCallOrder[0]).toBeLessThan(
+      api.deleteSource.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('says the source stayed when it could not be deleted', async () => {
+    mockDeletes([wire('g1', 'on-issue')]);
+    view();
+    const dialog = await askToDelete('on-issue');
+    fireEvent.click(await within(dialog).findByRole('checkbox', alsoDelete));
+    api.listTriggers.mockResolvedValue({ triggers: [wire('g2', 'new-one')], error: null });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete trigger and source' }));
+    expect(
+      await screen.findByText(/the source issue-tracker was not: .*in use by new-one/),
+    ).toBeInTheDocument();
+    expect(api.deleteSource).not.toHaveBeenCalled();
+  });
+
+  it('offers nothing while another trigger uses the source', async () => {
+    mockDeletes([wire('g1', 'on-issue'), wire('g2', 'other')]);
+    view();
+    const dialog = await askToDelete('on-issue');
+    await waitFor(() => expect(api.listTriggers).toHaveBeenCalled());
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+  });
+
+  it.each([
+    ['declared', { declared: true }],
+    ['owned by an integration', { integration: 'tracker' }],
+  ])('offers nothing for a source that is %s', async (_, override) => {
+    mockDeletes([wire('g1', 'on-issue')]);
+    renderWithProviders(page({ sources: [{ ...HOOK, ...override }], triggers: [onHook] }));
+    const dialog = await askToDelete('on-issue');
+    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    expect(api.listTriggers).not.toHaveBeenCalled();
+  });
+});
+
+describe('deleting a source from the new trigger wizard', () => {
+  /** The wizard's webhook step, where the first source is already chosen. */
+  async function openStep(sources: SourceRow[], triggers = TRIGGERS) {
+    renderWithProviders(page({ sources, triggers }));
+    fireEvent.click(screen.getByRole('button', { name: 'New trigger' }));
+    fireEvent.click(await screen.findByRole('radio', { name: /Webhook/ }));
+    await screen.findByRole('radio', { name: new RegExp(sources[0]!.name) });
+  }
+
+  it('confirms, then deletes an unused source', async () => {
+    mockDeletes([]);
+    await openStep([HOOK]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete source' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete source issue-tracker?' });
+    expect(api.deleteSource).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete source' }));
+    await waitFor(() => expect(nav.refresh).toHaveBeenCalled());
+    expect(api.deleteSource).toHaveBeenCalledWith('gen');
+  });
+
+  it('keeps the dialog open with the reason when the API refuses', async () => {
+    mockDeletes([]);
+    api.deleteSource.mockResolvedValue({ error: 'Not allowed.' });
+    await openStep([HOOK]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete source' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete source issue-tracker?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete source' }));
+    expect(await within(dialog).findByText('Not allowed.')).toBeInTheDocument();
+  });
+
+  it('refuses a source that triggers use, and names them', async () => {
+    await openStep([HOOK], [onHook]);
+    expect(screen.getByRole('button', { name: 'Delete source' })).toBeDisabled();
+    expect(screen.getByText(/Used by on-issue\./)).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ declared: true, repository: 'acme/config' }, /Make changes in that repository/],
+    [{ integration: 'tracker' }, /delete the integration/],
+  ])('gives the reason instead of a button for %o', async (override, reason) => {
+    await openStep([{ ...HOOK, ...override }], []);
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete source' })).toBeNull();
   });
 });
