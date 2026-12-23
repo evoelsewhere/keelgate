@@ -21,7 +21,12 @@ import {
 import { useBrand } from '@keelgate/theme/brand-provider';
 import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import type { DataTableColumn } from '@keelgate/hades';
-import type { ConnectionCatalogEntry, EnvironmentSizes, SandboxImage } from '@keelgate/shared/api';
+import type {
+  ConnectionCatalogEntry,
+  EnvironmentSizeReport,
+  SandboxImage,
+  SoftwareCatalog,
+} from '@keelgate/shared/api';
 import { deleteEnvironment } from '../_services/environments-api';
 import { EnvironmentWizard } from './environment-wizard';
 import { imageProblem, sizeLabel } from '@keelgate/lib/environments';
@@ -34,6 +39,7 @@ import {
   PageHeader,
   PermissionHint,
   RecordList,
+  SoftwareChips,
   useFitsTable,
 } from '@keelgate/components';
 import { ImageWarning } from './image-warning';
@@ -41,14 +47,18 @@ import { EnvironmentMenu } from './environment-menu';
 import { EnvironmentReach } from './environment-reach';
 import { EnvironmentRecordCard } from './environment-record-card';
 import { EnvironmentView } from './environment-view';
+import { EnvironmentStatus } from './environment-status';
+import type { PresetName } from './environment-size';
 
 interface EnvironmentsPageProps {
   rows: EnvironmentRow[];
   connections: ConnectionCatalogEntry[];
   /** Registered sandbox images, or null when the list did not load. */
   images: SandboxImage[] | null;
-  /** The platform's default and maximum sizes, or null when they did not load. */
-  sizes: EnvironmentSizes | null;
+  /** The sizes, presets and server figures, or null when they did not load. */
+  sizes: EnvironmentSizeReport | null;
+  /** The software catalogue and templates, or null when they did not load. */
+  software?: SoftwareCatalog | null;
   error: string | null;
 }
 
@@ -76,6 +86,7 @@ export function EnvironmentsPage({
   connections,
   images,
   sizes,
+  software = null,
   error,
 }: EnvironmentsPageProps) {
   const router = useRouter();
@@ -83,7 +94,12 @@ export function EnvironmentsPage({
   const { productName } = useBrand();
 
   // null = closed; { environment: null } = create; { environment: row } = edit.
-  const [formState, setFormState] = useState<{ environment: EnvironmentRow | null } | null>(null);
+  const [formState, setFormState] = useState<{
+    environment: EnvironmentRow | null;
+    step?: 'software' | 'size';
+    preset?: PresetName | undefined;
+  } | null>(null);
+  const mayChangeSettings = useHasScope('platform:settings:write');
   const canWrite = useHasScope('agents:environments:write');
   // A locked tenant takes its environments from the configuration repository.
   const locked = useTenantLocked();
@@ -93,6 +109,15 @@ export function EnvironmentsPage({
   const [viewed, setViewed] = useState<EnvironmentRow | null>(null);
 
   const edit = useCallback((environment: EnvironmentRow) => setFormState({ environment }), []);
+  const updateSoftware = useCallback(
+    (environment: EnvironmentRow) => setFormState({ environment, step: 'software' }),
+    [],
+  );
+  // From the view, a suggested size opens the form on it, and saving stays the person's step.
+  const applySize = useCallback((environment: EnvironmentRow, preset: PresetName) => {
+    setViewed(null);
+    setFormState({ environment, step: 'size', preset });
+  }, []);
   // A row opens the form, or the environment as text where the person may not change it.
   const open = useCallback(
     (row: EnvironmentRow) => {
@@ -140,6 +165,7 @@ export function EnvironmentsPage({
                 {row.description}
               </Text>
             )}
+            <SoftwareChips software={row.software ?? []} catalog={software} limit={3} />
           </Stack>
         ),
       },
@@ -190,14 +216,23 @@ export function EnvironmentsPage({
       {
         id: 'size',
         header: 'Size',
-        gridWidth: '12rem',
-        minWidth: '9rem',
+        gridWidth: '15rem',
+        minWidth: '11rem',
         locked: true,
         wrap: true,
         cell: (row) => (
-          <Text size="supporting" color="muted">
-            {sizeLabel(row.size)}
-          </Text>
+          <Stack gap="tight" minWidth="none">
+            <Text size="supporting" color="muted">
+              {sizeLabel(row.size)}
+            </Text>
+            <EnvironmentStatus
+              environment={row}
+              catalog={software}
+              onUpdate={
+                canWrite && !managedInGit(row.declared, locked) ? updateSoftware : undefined
+              }
+            />
+          </Stack>
         ),
       },
       {
@@ -218,7 +253,7 @@ export function EnvironmentsPage({
         ),
       },
     ],
-    [rows, images, canWrite, locked, edit],
+    [rows, images, software, canWrite, locked, edit, updateSoftware],
   );
 
   const createButton = locked ? undefined : (
@@ -288,6 +323,8 @@ export function EnvironmentsPage({
             <EnvironmentRecordCard
               environment={row}
               images={images}
+              catalog={software}
+              onUpdate={updateSoftware}
               canWrite={canWrite}
               readOnly={managedInGit(row.declared, locked)}
               onOpen={open}
@@ -317,7 +354,18 @@ export function EnvironmentsPage({
       )}
 
       {viewed && (
-        <EnvironmentView environment={viewed} images={images} onClose={() => setViewed(null)} />
+        <EnvironmentView
+          environment={viewed}
+          images={images}
+          catalog={software}
+          canWrite={canWrite}
+          onApplySize={
+            canWrite && !managedInGit(viewed.declared, locked)
+              ? (preset) => applySize(viewed, preset)
+              : undefined
+          }
+          onClose={() => setViewed(null)}
+        />
       )}
 
       {/* Create / edit wizard, keyed so its internal state resets per open. */}
@@ -329,6 +377,10 @@ export function EnvironmentsPage({
           connections={connections}
           images={images}
           sizes={sizes}
+          catalog={software}
+          {...(formState.step && { initialStep: formState.step })}
+          initialPreset={formState.preset}
+          mayChangeSettings={mayChangeSettings}
           onClose={() => setFormState(null)}
           onSaved={() => {
             setFormState(null);

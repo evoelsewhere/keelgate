@@ -1,11 +1,12 @@
 // Client-side fetch helpers for the /api/platform-settings BFF routes.
 
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
+import type { EnvironmentSizeReport, SoftwareCatalog } from '@keelgate/shared/api';
 import type {
   PlatformSetting,
   PlatformSettingsView,
   SettingKey,
-  ThemeCheckResult,
+  StoredFile,
   ThemeFault,
 } from '../_types';
 
@@ -68,11 +69,23 @@ const json = (method: string, body: object): RequestInit => ({
 export const fetchPlatformSettings = () =>
   request<PlatformSettingsView>(ApiRoute.platformSettings.list());
 
+/** What the server can do now, which the automatic sizes follow. */
+export const fetchSizeReport = () =>
+  request<EnvironmentSizeReport>(ApiRoute.environmentSizes.get());
+
+export const fetchSoftwareCatalog = () =>
+  request<SoftwareCatalog>(ApiRoute.environmentSoftware.get());
+
 export const saveSetting = (key: SettingKey, value: unknown, version: number) =>
   request<PlatformSetting>(ApiRoute.platformSettings.setting(key), json('PUT', { value, version }));
 
 export const resetSetting = (key: SettingKey) =>
   request<PlatformSetting>(ApiRoute.platformSettings.setting(key), { method: 'DELETE' });
 
-export const checkThemeText = (theme: string) =>
-  request<ThemeCheckResult>(ApiRoute.platformSettings.themeCheck(), json('POST', { theme }));
+/** Sends the bytes themselves: the server looks at them, and not at a name or type. */
+export const uploadThemeFile = async (file: Blob) =>
+  request<StoredFile>(ApiRoute.platformSettings.themeAssets(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body: await file.arrayBuffer(),
+  });

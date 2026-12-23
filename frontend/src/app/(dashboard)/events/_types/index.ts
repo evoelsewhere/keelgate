@@ -33,7 +33,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
   {
     value: 'environments',
     label: 'Environments',
-    categories: ['agents.environment', 'platform.sandbox_image'],
+    categories: ['agents.environment', 'platform.sandbox_image', 'platform.sandbox_service'],
   },
   {
     value: 'triggers',
@@ -51,6 +51,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
       'identity.tenant',
       'identity.integration_link',
       'platform.setting',
+      'platform.theme_asset',
     ],
   },
   { value: 'policy', label: 'Policy', categories: ['policy.grant', 'policy.role'] },
@@ -144,6 +145,8 @@ const ENTITY_NOUN: Record<string, string> = {
   'agents.environment': 'Environment',
   'agents.grader': 'Grader',
   'platform.sandbox_image': 'Sandbox image',
+  'platform.sandbox_service': 'Sandbox service',
+  'platform.theme_asset': 'Theme file',
   'skills.bundle': 'Skill bundle',
   'triggers.trigger': 'Trigger',
   'triggers.source': 'Source',
@@ -186,6 +189,8 @@ export function eventSummary(e: KeelgateEvent): string {
   const error = str(entity.error) ?? str(entity.reason);
   const name = str(entity.name);
   switch (bare) {
+    case 'agents.environment.setup_cleared':
+      return `Setup results cleared${name ? `: ${name}` : ''}`;
     case 'agents.run.created':
       return 'Run queued';
     case 'agents.run.placed':
@@ -265,6 +270,10 @@ export function eventSummary(e: KeelgateEvent): string {
       return `Platform setting changed${settingName(e)}`;
     case 'platform.setting.reset':
       return `Platform setting restored to default${settingName(e)}`;
+    case 'platform.theme_asset.uploaded':
+      return entity.content_type === 'font/woff2'
+        ? 'Font uploaded for the theme'
+        : 'Image uploaded for the theme';
     case 'declarative.resource.failed':
       return `Declared ${str(entity.kind) ?? 'resource'} not applied${name ? `: ${name}` : ''}`;
   }
@@ -290,8 +299,10 @@ const RESOURCE_KIND: Record<string, string> = {
   agents: 'Agent',
   environments: 'Environment',
   'sandbox-images': 'Sandbox image',
+  'sandbox-services': 'Sandbox service',
   declared: 'Declared resource',
   'platform-settings': 'Platform setting',
+  'theme-assets': 'Theme file',
 };
 
 /** What the event concerns, from its subject: `runs/2b4e8c1d-…` reads as Run 2b4e8c1d. */

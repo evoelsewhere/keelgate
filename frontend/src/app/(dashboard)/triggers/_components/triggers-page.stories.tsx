@@ -20,6 +20,7 @@ import {
   TRIGGERS,
   modelCatalog,
   routedDelivery,
+  languageDecision,
   routingCandidates,
 } from './triggers-mock-data';
 import type { RoutingCase } from './triggers-mock-data';
@@ -332,7 +333,7 @@ async function chooseKeelgate(
     fallback = candidates[0],
   }: { model?: string | null; fallback?: string } = {},
 ) {
-  await userEvent.click(await body.findByRole('radio', { name: /Let Keelgate choose/ }));
+  await userEvent.click(await body.findByRole('radio', { name: /A decision model chooses/ }));
   for (const name of candidates) {
     await userEvent.click(await body.findByRole('checkbox', { name }));
   }
@@ -404,7 +405,38 @@ export const WizardNoDecisionModels: Story = {
   decorators: routingFrame({ 'GET /api/models': { data: modelCatalog(false) } }),
   play: async ({ canvasElement }) => {
     const body = await openTargetStep(canvasElement);
-    await userEvent.click(await body.findByRole('radio', { name: /Let Keelgate choose/ }));
+    await userEvent.click(await body.findByRole('radio', { name: /A decision model chooses/ }));
+  },
+};
+
+/** A language model chooses, and may start more than one agent. */
+export const WizardLanguageModelChooses: Story = {
+  decorators: routingFrame(),
+  play: async ({ canvasElement }) => {
+    const body = await openTargetStep(canvasElement);
+    await userEvent.click(await body.findByRole('radio', { name: /A language model chooses/ }));
+    await userEvent.click((await body.findAllByRole('radio', { name: /gpt|claude/i }))[0]!);
+    for (const name of ['Code Reviewer', 'Coder', 'Security Reviewer']) {
+      await userEvent.click(await body.findByRole('checkbox', { name }));
+    }
+    await userEvent.click(await body.findByRole('switch', { name: /more than one agent/ }));
+  },
+};
+
+/** Try it: the router's answer for a typed message, with nothing started. */
+export const WizardTryRouter: Story = {
+  decorators: routingFrame({
+    'POST /api/triggers/routing/preview': { data: languageDecision(true) },
+  }),
+  play: async (context) => {
+    await WizardLanguageModelChooses.play?.(context);
+    const body = within(document.body);
+    await userEvent.type(
+      await body.findByLabelText('Message'),
+      'Please review the change to the sign-in page.',
+    );
+    await userEvent.click(await body.findByRole('button', { name: 'Try it' }));
+    (await body.findByText('What the router would do')).scrollIntoView({ block: 'start' });
   },
 };
 
@@ -502,6 +534,9 @@ export const DeliveryLowConfidenceFallback = deliveryStory('fallback');
 
 /** Below the confidence bar with no fallback: nothing ran. */
 export const DeliveryLowConfidenceNoRun = deliveryStory('no-run');
+
+/** A language model started two agents for one delivery. */
+export const DeliveryLanguageModelSeveral = deliveryStory('several');
 
 /** The decision model did not answer: the fallback agent took it. */
 export const DeliveryModelFailed = deliveryStory('model-failed');

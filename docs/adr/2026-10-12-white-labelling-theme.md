@@ -1,6 +1,6 @@
 # White-labelling Theme
 
-**Status:** Accepted, amended 2026-10-19, superseded in part by [Console: Platform Settings](2026-12-23-console-platform-settings.md)
+**Status:** Accepted, amended 2026-10-19 and 2026-12-23, superseded in part by [Console: Platform Settings](2026-12-23-console-platform-settings.md)
 **Date:** 2026-10-12
 **Deciders:** Platform Engineering
 **Technical Story:** The six architectural decisions the [White-labelling PRD](../prd/white-labelling.md) defers to this ADR, numbered as that PRD numbers them so other documents can cite each one. Depends on [Hades Versioning and Theme Surface Manifest](2026-10-11-hades-versioning-and-theme-surface-manifest.md) for the manifest and the version, and on [Hades Delivery to External Consumers](2026-10-11-hades-delivery-to-external-consumers.md) for how a producer obtains Hades.
@@ -8,6 +8,8 @@
 > **Amendment, 2026-10-15.** The theme no longer records a Hades contract version. Hades is released with keelgate under one version, so a theme records the keelgate release it was written against, `keelgateVersion`, and an instance accepts a theme of the same major. The versioning ADR carries the reasoning. The `contractVersion` key, the `contractVersion` and `hadesVersion` health fields and the contract-minor handling in this ADR are replaced accordingly; nothing else in the decisions changes.
 
 > **Amendment, 2026-10-19.** A theme no longer carries its assets. Chart consumers are platform teams and themes are written by trusted administrators, so the bundle image, its registry, Dockerfile, digest, second copy of the document and the Kubernetes 1.36 node floor were more machinery than a logo, a favicon and a couple of webfonts justify. The document is now the whole theme: its `slots` hold `https://` URLs and the browser loads the assets directly from them. Decisions 2 to 4 are replaced accordingly, and Decisions 1 and 5 lose their references to the bundle. The cost is recorded under Consequences: an air-gapped install must host its assets internally, and asset content is not checked at deploy.
+
+> **Amendment, 2026-12-23.** A person can upload a logo, a favicon or a font in the console, so that nobody needs a host of their own for three files. The format of the document does not change: an uploaded file has an `https://` address on the console, and the document names it like any other. [Uploaded files](#uploaded-files) decides where the file is kept, what is accepted and how it is served. It replaces two statements of Decision 4 for these files, "the instance serves none" and "there is no asset route". The consequence for an air-gapped install is gone.
 
 ---
 
@@ -212,6 +214,34 @@ An entry under `tokens` or `slots` whose key the running manifest does not know 
 - The decision is revisited if a consumer needs real-page previews badly enough to justify the cost. Option 1 is the starting point, and it would amend this decision rather than supersede it.
 - Nothing in the theme contract, the Hades package or the instance depends on the outcome, so reversing it later changes no contract.
 
+### Uploaded files
+
+Added 2026-12-23.
+
+**Options considered, where the file is kept:**
+
+1. **In identity, in a table beside `platform_settings`.** Identity already answers before anyone signs in, holds the theme, knows which tenant manages the platform and is part of the backup of the database.
+2. **In a volume of the console.** The console has no volume and no database, and a backup would have one more part.
+3. **Inside the document, as a `data:` address.** The document is at most 64 KiB and is sent with every page. It would also change the format.
+
+**Options considered, the address:**
+
+1. **`https://<console>/theme-assets/<sha-256>.<svg|woff2>`.** It is a valid slot value today, so the validator, the CSS generator and older documents stay as they are.
+2. **A path without a host.** It survives a change of the host name, but the format requires `https://`, and an unknown shape breaks every older instance of the major.
+
+**Chosen: Option 1 of both.**
+
+- **Storage.** The table `theme_assets` of identity has one row for each file: its name, its bytes, its type, who uploaded it and when. The name is the SHA-256 of the bytes and the extension, so the same file is stored once and a name never means other bytes.
+- **Limits.** An SVG is at most 200 KB and a font at most 2 MB. At most 40 files that no saved theme names are kept at a time. A further upload is refused until some of them are removed.
+- **Removal.** A write of the theme compares the names in its text with the table. A file that the saved theme does not name is removed 24 hours after it was uploaded or last named. The wait is what lets a person upload first and save later, and take back "Restore default". After that time identity no longer returns the file, and the next upload or write of the theme that comes an hour later or more removes its row, so no timer is needed. The hour covers a save that is on its way: the console looks for the files of a theme first and saves it then. Uploads and writes of the theme take one lock, so that they cannot remove what the other just named.
+- **SVG.** An SVG is a program for a browser, so identity parses it and refuses what a logo does not need. Only drawing elements of the SVG namespace pass. Scripts, `foreignObject`, animation, links and elements of XHTML do not. Attributes that start with `on`, `xml:base`, references that leave the file, entity declarations, processing instructions and style rules that load something are refused as well. Metadata of a drawing program passes, because a browser ignores it. The file has to be UTF-8, so that a browser cannot read other names in it than identity did. A small file can also be made to draw millions of shapes, and the sign-in page would hang for everyone. So elements stand at most 100 deep, and at most 100,000 are drawn with every repeated shape, mask and pattern counted as often as an attribute names it. The message names what was found. The bytes are stored as they were sent, never rewritten.
+- **Fonts.** A file has to start with the WOFF2 signature and to have the length that its header names.
+- **Serving.** The console answers `GET /theme-assets/{name}` without sign-in, because the sign-in page shows the logo. It reads the bytes from `GET /identity/theme-assets/{name}`, which needs no sign-in either and is refused at the edge, as the appearance is. Both send `Cache-Control: public, max-age=31536000, immutable`, `X-Content-Type-Options: nosniff`, `Access-Control-Allow-Origin: *` for fonts of a console with a second address, and `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox`. A person who opens the address of an SVG directly gets a page without scripts, forms or an origin. The console draws a logo only through `<img>`, as before.
+- **Who may upload.** `POST /identity/platform-settings/theme-assets` needs `platform:settings:write` and the tenant that manages the platform, and it is refused for a tenant whose changes come from files, as the other settings are. The console refuses an upload when a theme file is mounted, and when its own address (`KEELGATE_APP_URL`) is not `https://`. Every upload of a new file is an event, `platform.theme_asset.uploaded.v1`, with the name, type and size.
+- **Saving.** The console refuses to save a theme that names a file of its own address that is no longer stored, so a saved theme never starts with a broken image.
+- **Checking while a person edits.** The validator is pure and runs in the browser too, so the editor shows faults and contrast as the person types. The server side of the console still checks every theme before it is saved and when it is loaded. No rule exists twice.
+- **Accepted trade-offs.** The address holds the host name, so a console that moves to another name needs its files uploaded again, or its theme edited. A theme file that is mounted can name uploaded files, but they are removed when no saved theme names them, so a mounted theme should name files that its operator hosts.
+
 ---
 
 ## Decision
@@ -239,7 +269,7 @@ The theme is install configuration, so it travels as values, and a theme written
 
 - A product name outside bounds is served in backend text until the values change is reverted, because the backend reads the chart-rendered name and nothing orders it after the init container.
 - Validation feedback arrives at rollout rather than in a pull request check, unless a consumer runs the validator in their own pipeline.
-- An air-gapped install cannot use custom assets unless it hosts them on a host its users' browsers can reach.
+- An air-gapped install that uses a theme file hosts its assets on a host its users' browsers can reach. Uploaded files (2026-12-23) need no such host.
 - Asset content is not checked at deploy: the validator checks each URL's form, not that it resolves, how large the file is or what it contains. A missing logo shows as a broken image and a font without CORS headers does not load.
 - The browser of every visitor, including an unauthenticated one on the login page, contacts the asset host.
 - A file replaced at an unchanged URL is served stale from caches until they expire.
@@ -323,4 +353,4 @@ The implementation lands as separate pull requests, each stacked on the previous
 
 The decision numbers match the list in the PRD's Solution Overview, so a document in another repository cites "decision 6 of the white-labelling theme ADR" and finds it here.
 
-**Last Updated:** 2026-10-19
+**Last Updated:** 2026-12-23

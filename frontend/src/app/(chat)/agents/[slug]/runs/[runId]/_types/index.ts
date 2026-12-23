@@ -96,7 +96,8 @@ export type AgentElement =
   /** A stopped turn; byGuardrail when keelgate's loop guard paused it, not the user. */
   | { kind: 'stopped'; byGuardrail?: boolean }
   /** A platform notice, such as a guardrail asking the agent to change approach. */
-  | { kind: 'notice'; message: string; tone?: 'error' };
+  /** `output` is what a setup script wrote, shown when asked for. */
+  | { kind: 'notice'; message: string; tone?: 'error'; output?: string };
 
 export type Turn = HumanTurn | AgentTurn | ErrorTurn;
 

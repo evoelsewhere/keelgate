@@ -435,6 +435,38 @@ export const ApiRoute = {
       `${API_BASE}/agents/environments/${id}`,
     delete: (id: string): `${typeof API_BASE}/agents/environments/${string}` =>
       `${API_BASE}/agents/environments/${id}`,
+    /** GET lists what the setup script did and DELETE clears what it kept. */
+    setup: (id: string): `${typeof API_BASE}/agents/environments/${string}/setup` =>
+      `${API_BASE}/agents/environments/${encodeURIComponent(id)}/setup`,
+  },
+
+  sandboxServices: {
+    list: (): `${typeof API_BASE}/agents/sandbox-services` => `${API_BASE}/agents/sandbox-services`,
+    check: (): `${typeof API_BASE}/agents/sandbox-service-check` =>
+      `${API_BASE}/agents/sandbox-service-check`,
+    detail: (name: string): `${typeof API_BASE}/agents/sandbox-services/${string}` =>
+      `${API_BASE}/agents/sandbox-services/${encodeURIComponent(name)}`,
+    recheck: (name: string): `${typeof API_BASE}/agents/sandbox-services/${string}/check` =>
+      `${API_BASE}/agents/sandbox-services/${encodeURIComponent(name)}/check`,
+  },
+
+  environmentSuggestions: {
+    suggest: (): `${typeof API_BASE}/agents/environment-suggestions` =>
+      `${API_BASE}/agents/environment-suggestions`,
+    repositories: (
+      connection: string,
+    ): `${typeof API_BASE}/agents/environment-suggestions?${string}` =>
+      `${API_BASE}/agents/environment-suggestions?${new URLSearchParams({ connection })}`,
+  },
+
+  /** GET: the default and largest environment size, the presets and what the server has. */
+  environmentSizes: {
+    get: (): `${typeof API_BASE}/environment-sizes` => `${API_BASE}/environment-sizes`,
+  },
+
+  /** GET: the software catalogue and its templates. */
+  environmentSoftware: {
+    get: (): `${typeof API_BASE}/environment-software` => `${API_BASE}/environment-software`,
   },
 
   sandboxImages: {
@@ -494,6 +526,9 @@ export const ApiRoute = {
     /** Agent types a routed trigger may name, each marked runnable for the caller. */
     routingCandidates: (): `${typeof API_BASE}/triggers/routing/candidates` =>
       `${API_BASE}/triggers/routing/candidates`,
+    /** What a router would choose for a delivery or a text. Starts nothing. */
+    routingPreview: (): `${typeof API_BASE}/triggers/routing/preview` =>
+      `${API_BASE}/triggers/routing/preview`,
     /** The platform event types an event trigger can listen for. */
     eventTypes: (): `${typeof API_BASE}/triggers/event-types` => `${API_BASE}/triggers/event-types`,
     /** Next fires for a cron expression, resolved by the scheduler itself. */
@@ -720,9 +755,9 @@ export const ApiRoute = {
     /** PUT saves one setting and DELETE goes back to its default. */
     setting: (key: string): `${typeof API_BASE}/platform-settings/${string}` =>
       `${API_BASE}/platform-settings/${encodeURIComponent(key)}`,
-    /** POST checks a theme document without saving it. */
-    themeCheck: (): `${typeof API_BASE}/platform-settings/theme-check` =>
-      `${API_BASE}/platform-settings/theme-check`,
+    /** POST stores a logo, favicon or font for the theme. */
+    themeAssets: (): `${typeof API_BASE}/platform-settings/theme-assets` =>
+      `${API_BASE}/platform-settings/theme-assets`,
   },
 
   /** The signed-in person's linked accounts, and the route an outside sign-in returns to. */
@@ -853,6 +888,12 @@ export type ApiRoutePath =
   | ReturnType<(typeof ApiRoute)['agentTypes']['graders']>
   | ReturnType<(typeof ApiRoute)['agentTypes']['grader']>
   | ReturnType<(typeof ApiRoute)['agentTypes']['graderModels']>
+  | ReturnType<(typeof ApiRoute)['sandboxServices']['list']>
+  | ReturnType<(typeof ApiRoute)['sandboxServices']['check']>
+  | ReturnType<(typeof ApiRoute)['sandboxServices']['detail']>
+  | ReturnType<(typeof ApiRoute)['sandboxServices']['recheck']>
+  | ReturnType<(typeof ApiRoute)['environmentSuggestions']['suggest']>
+  | ReturnType<(typeof ApiRoute)['environmentSuggestions']['repositories']>
   | ReturnType<(typeof ApiRoute)['sandboxImages']['list']>
   | ReturnType<(typeof ApiRoute)['sandboxImages']['check']>
   | ReturnType<(typeof ApiRoute)['sandboxImages']['detail']>

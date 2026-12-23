@@ -71,27 +71,6 @@ target "backend-images" {
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-${item.service}:${IMAGE_TAG}"]
 }
 
-target "backend-tenant-images" {
-  inherits = ["_backend-default"]
-  name     = "keelgate-${item.service}"
-  matrix = {
-    item = [
-      { service = "example" },
-    ]
-  }
-  args = {
-    SERVICE = item.service
-  }
-  labels = {
-    "org.opencontainers.image.title" = "keelgate-${item.service}"
-    "org.opencontainers.image.description" = "keelgate backend service image for ${item.service}"
-    "org.opencontainers.image.source" = REPOSITORY_URL
-    "org.opencontainers.image.url" = REPOSITORY_URL
-    "org.opencontainers.image.licenses" = "Apache-2.0"
-  }
-  tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-${item.service}:${IMAGE_TAG}"]
-}
-
 target "keelgate-config" {
   inherits = ["_backend-default"]
   args = {
@@ -152,21 +131,6 @@ target "keelgate-events" {
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-events:${IMAGE_TAG}"]
 }
 
-target "keelgate-shell" {
-  inherits = ["_backend-default"]
-  args = {
-    SERVICE = "keelgate-shell"
-  }
-  labels = {
-    "org.opencontainers.image.title" = "keelgate-shell"
-    "org.opencontainers.image.description" = "keelgate shell proxy for agent sandbox environments"
-    "org.opencontainers.image.source" = REPOSITORY_URL
-    "org.opencontainers.image.url" = REPOSITORY_URL
-    "org.opencontainers.image.licenses" = "Apache-2.0"
-  }
-  tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-shell:${IMAGE_TAG}"]
-}
-
 // Not a matrix entry: the matrix names images "keelgate-${service}", which would
 // yield "keelgate-keelgate-mcp" for the keelgate-mcp service directory.
 target "keelgate-mcp" {
@@ -197,21 +161,6 @@ target "keelgate-slack-mcp" {
     "org.opencontainers.image.licenses" = "Apache-2.0"
   }
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-slack-mcp:${IMAGE_TAG}"]
-}
-
-target "keelgate-runtime-mcp" {
-  inherits = ["_backend-default"]
-  args = {
-    SERVICE = "keelgate-runtime-mcp"
-  }
-  labels = {
-    "org.opencontainers.image.title" = "keelgate-runtime-mcp"
-    "org.opencontainers.image.description" = "keelgate MCP server for agent runtime tooling"
-    "org.opencontainers.image.source" = REPOSITORY_URL
-    "org.opencontainers.image.url" = REPOSITORY_URL
-    "org.opencontainers.image.licenses" = "Apache-2.0"
-  }
-  tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-runtime-mcp:${IMAGE_TAG}"]
 }
 
 target "keelgate-session-manager" {
@@ -298,8 +247,9 @@ target "keelgate-sandbox-node" {
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-sandbox-node:${IMAGE_TAG}"]
 }
 
-// keelgate-dev: keelgate's own development tools at the versions in versions.hcl. The
-// release bundle does not register it.
+// keelgate-dev: keelgate's own development tools at the versions in versions.hcl. No
+// stack uses it, so it is not in the default group. Build it by name when an
+// environment for work on keelgate itself needs it.
 target "keelgate-sandbox-dev" {
   inherits   = ["_sandbox-image"]
   dockerfile = "Dockerfile.sandbox-dev"
@@ -404,7 +354,9 @@ target "software-images" {
 }
 
 // Default group — all images built by CI and `docker buildx bake`.
-// Adding a new image here automatically includes it in the CI matrix.
+// Adding a new image here automatically includes it in the CI matrix. List only images a
+// stack starts: keelgate-shell and keelgate-runtime-mcp, for example, are built into
+// keelgate-session-manager and have no image of their own.
 group "default" {
   targets = [
     "backend-images",
@@ -412,16 +364,13 @@ group "default" {
     "keelgate-agents",
     "keelgate-triggers",
     "keelgate-events",
-    "keelgate-shell",
     "keelgate-mcp",
     "keelgate-slack-mcp",
-    "keelgate-runtime-mcp",
     "keelgate-session-manager",
     "keelgate-sandbox-base",
     "keelgate-sandbox-go",
     "keelgate-sandbox-python",
     "keelgate-sandbox-node",
-    "keelgate-sandbox-dev",
     "keelgate-frontend",
   ]
 }

@@ -82,12 +82,14 @@ type Environment struct {
 	Software    []software.Selection `json:"software"`
 	Variables   []software.Variable  `json:"variables"`
 	SetupScript string               `json:"setup_script"`
-	// Fit, SoftwareMemory, AgentGuide and OutdatedSoftware are read from the catalogue and the server, not stored.
+	// Fit, SoftwareMemory, AgentGuide and OutdatedSoftware are read from the catalog and the server, not stored.
 	// SoftwareMemory is the memory of the services in bytes, and AgentGuide what an agent is told about the software.
 	Fit              *Fit               `json:"fit,omitempty"`
 	SoftwareMemory   int64              `json:"software_memory_bytes"`
 	AgentGuide       string             `json:"agent_guide,omitempty"`
 	OutdatedSoftware []OutdatedSoftware `json:"outdated_software,omitempty"`
+	// Usage is what the runs of the last 30 days used, once there were enough of them.
+	Usage *EnvironmentUsage `json:"usage,omitempty"`
 	// Source is declarative.SourceAPI or SourceDeclared. A declared row is read-only through the API.
 	Source string `json:"source"`
 	// ResourceUID is the UID of the Environment resource a declared row projects.
@@ -220,10 +222,12 @@ type EnvironmentServiceConfig struct {
 	CurrentSizes func() EnvironmentSizes
 	// Server returns what the server can give, which decides the largest size. Nil knows nothing of it.
 	Server func() ServerFigures
-	// Catalog is the software an environment may name. Nil is the catalogue of this release.
+	// Catalog is the software an environment may name. Nil is the catalog of this release.
 	Catalog *software.Catalog
-	// SoftwarePolicy returns what the administrator decided about the catalogue. Nil turns nothing off.
+	// SoftwarePolicy returns what the administrator decided about the catalog. Nil turns nothing off.
 	SoftwarePolicy func() SoftwarePolicy
+	// TeamServices adds the services of a tenant to the catalog. Nil has none.
+	TeamServices teamCatalog
 }
 
 // TenantNamespaceFn returns the tenant ID, the key of the tenant's sandbox images. ListSandboxImages calls it.
@@ -281,6 +285,10 @@ type EnvironmentService struct {
 	host imageHost
 	// softwareHost tells which software is downloaded. Nil cannot tell.
 	softwareHost softwareHost
+	// usage reads what runs used, and setupRecords and setupVolumes what setup scripts kept. Nil has none.
+	usage        usageReader
+	setupRecords environmentSetupStore
+	setupVolumes setupRemover
 	// resolver checks connector actions against their adapters; nil skips it.
 	resolver *ScopeResolver
 }
@@ -329,7 +337,7 @@ func (s *EnvironmentService) CreateEnvironment(ctx context.Context, req Environm
 		observability.RecordFailure(span, err, errSpanCreateEnvironment)
 		return nil, fmt.Errorf("create environment: %w", err)
 	}
-	s.describe(&env)
+	s.describe(&env, s.listCatalog(ctx, env.TenantID))
 	return &env, nil
 }
 
@@ -339,7 +347,8 @@ func (s *EnvironmentService) GetEnvironment(ctx context.Context, id string) (*En
 	if err != nil {
 		return nil, err
 	}
-	s.describe(env)
+	s.describe(env, s.listCatalog(ctx, env.TenantID))
+	s.addUsage(ctx, env.TenantID, env)
 	return env, nil
 }
 
@@ -349,9 +358,13 @@ func (s *EnvironmentService) ListEnvironments(ctx context.Context) ([]Environmen
 	if err != nil {
 		return nil, err
 	}
+	catalog := s.listCatalog(ctx, tenantFromContext(ctx))
+	all := make([]*Environment, len(envs))
 	for i := range envs {
-		s.describe(&envs[i])
+		s.describe(&envs[i], catalog)
+		all[i] = &envs[i]
 	}
+	s.addUsage(ctx, tenantFromContext(ctx), all...)
 	return envs, nil
 }
 
@@ -422,7 +435,7 @@ func (s *EnvironmentService) UpdateEnvironment(ctx context.Context, req Environm
 		return nil, fmt.Errorf("update environment: %w", err)
 	}
 	s.reReconcileAgents(ctx, affected)
-	s.describe(&env)
+	s.describe(&env, s.listCatalog(ctx, env.TenantID))
 	return &env, nil
 }
 
@@ -443,6 +456,11 @@ func (s *EnvironmentService) DeleteEnvironment(ctx context.Context, id string) e
 	err = s.repo.DeleteEnvironment(ctx, tenantID, id)
 	switch {
 	case err == nil:
+		// What its script kept has no use any more. The sweep removes what stays behind here.
+		if clearErr := s.clearSetups(ctx, *existing); clearErr != nil {
+			s.logger.Warn(ctx, "removing the setup results of a deleted environment failed",
+				logging.Field{Key: "error", Value: clearErr.Error()})
+		}
 		return nil
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrEnvironmentInUse):
 		return err
@@ -483,7 +501,7 @@ func (s *EnvironmentService) validate(ctx context.Context, env *Environment) err
 	if err := env.Validate(s.Sizes().Max); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 	}
-	if err := s.checkExtras(env); err != nil {
+	if err := s.checkExtras(ctx, env); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidEnvironment, err)
 	}
 	if s.resolver != nil {

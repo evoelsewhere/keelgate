@@ -16,11 +16,11 @@ var (
 	ErrMemory   = errors.New("invalid software memory")
 )
 
-// Resolve resolves a choice against the catalogue of this release.
+// Resolve resolves a choice against the catalog of this release.
 func Resolve(selection []Selection) (Resolved, error) { return Default().Resolve(selection) }
 
 // Resolve applies default versions, adds the tools that the entries use, refuses entries that cannot run together
-// and reads the memory limits. A version the catalogue no longer has runs as the default version, and its item
+// and reads the memory limits. A version the catalog no longer has runs as the default version, and its item
 // names it in RequestedVersion: saving an environment refuses that, and a run does not.
 func (c Catalog) Resolve(selection []Selection) (Resolved, error) {
 	var items []Item

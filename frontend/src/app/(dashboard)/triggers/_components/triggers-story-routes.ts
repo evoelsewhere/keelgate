@@ -1,7 +1,11 @@
 import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
-import type { TriggerDelivery, TriggerDeliverySender } from '@keelgate/shared/api';
+import type {
+  TriggerDelivery,
+  TriggerDeliverySender,
+  TriggerRoutingDecision,
+} from '@keelgate/shared/api';
 import { deliveryDotStatus } from '../_types';
-import type { DeliveryRow } from '../_types';
+import type { DeliveryRoutingRow, DeliveryRow } from '../_types';
 import {
   CHAT_FIELDS,
   DELIVERIES,
@@ -25,10 +29,6 @@ function providerEventTypes(provider: string) {
   return { data: EVENT_TYPES_BY_PROVIDER[provider] ?? GITHUB_EVENT_TYPES };
 }
 
-/**
- * A delivery as the API returns it, from the row the stories already hold. A routed decision is
- * left out: the modal's list only needs the outcome, and the routing stories seed the page.
- */
 /** The sender as the API sends it: a matched person by name, an unmatched account by its own. */
 function toWireSender(s: NonNullable<DeliveryRow['sender']>): TriggerDeliverySender {
   const external_id = `U0${(s.name ?? 'anon').length.toString(16).toUpperCase()}7K2Q`;
@@ -37,6 +37,38 @@ function toWireSender(s: NonNullable<DeliveryRow['sender']>): TriggerDeliverySen
     : { external_id, ...(s.name !== null && { name: s.name }), match: 'none' };
 }
 
+function toWireRouting(d: DeliveryRoutingRow): TriggerRoutingDecision {
+  return {
+    outcome: d.outcome,
+    ...(d.router !== undefined && { router: d.router }),
+    ...(d.preset !== undefined && { preset: d.preset }),
+    ...(d.candidates !== undefined && {
+      candidates: d.candidates.map((c) => ({
+        agent_type_id: c.agentTypeId,
+        chosen: c.chosen,
+        ...(c.probability !== null && { probability: c.probability }),
+        ...(c.level !== null && { level: c.level }),
+        ...(c.reason !== null && { reason: c.reason }),
+        ...(c.status !== null && { status: c.status }),
+        ...(c.runId !== null && { run_id: c.runId }),
+        ...(c.error !== null && { error: c.error }),
+      })),
+    }),
+    key_matched: d.keyMatched,
+    join_key: d.joinKey,
+    model: d.model,
+    agent_type_id: d.agentTypeId,
+    probability: d.probability,
+    threshold: d.threshold,
+    scores: {
+      agents: Object.fromEntries(d.agentScores.map((s) => [s.agentTypeId, s.probability])),
+    },
+    fallback_reason: d.fallbackReason,
+    error: d.error,
+  };
+}
+
+/** A delivery as the API returns it, from the row the stories already hold. */
 function toWireDelivery(d: DeliveryRow): TriggerDelivery {
   return {
     id: d.id,
@@ -65,6 +97,7 @@ function toWireDelivery(d: DeliveryRow): TriggerDelivery {
       ...(r.runId !== null && { run_id: r.runId }),
       status: r.status,
       ...(r.error !== null && { error: r.error }),
+      ...(r.routing !== undefined && { routing: toWireRouting(r.routing) }),
       ...(r.supersededBy !== undefined && { superseded_by: r.supersededBy }),
       created_at: r.createdAt ?? d.receivedAt,
     })),

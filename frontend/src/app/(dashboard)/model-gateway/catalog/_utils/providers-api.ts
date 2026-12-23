@@ -79,6 +79,7 @@ export interface CreateProviderBody extends Record<string, unknown> {
   api_key?: string;
   base_url?: string;
   apis?: string[];
+  decision_models?: string[];
 }
 
 export interface UpdateProviderBody extends Record<string, unknown> {
@@ -88,6 +89,7 @@ export interface UpdateProviderBody extends Record<string, unknown> {
   models: string[];
   base_url?: string;
   apis?: string[];
+  decision_models?: string[];
   api_key?: string;
 }
 

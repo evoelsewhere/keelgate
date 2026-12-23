@@ -191,6 +191,7 @@ func providerEntity(st Stored) events.InferenceProviderPayload {
 	}
 	if c := st.Provider.Spec.Compatible; c != nil {
 		p.BaseURL = c.BaseURL
+		p.DecisionModels = append([]string(nil), c.DecisionModels...)
 		for _, a := range c.APIs {
 			p.APIs = append(p.APIs, string(a))
 		}

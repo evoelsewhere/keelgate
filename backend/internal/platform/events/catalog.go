@@ -41,9 +41,11 @@ const (
 	EnvironmentCreated Type = "agents.environment.created.v1"
 	EnvironmentUpdated Type = "agents.environment.updated.v1"
 	EnvironmentDeleted Type = "agents.environment.deleted.v1"
-	GraderCreated      Type = "agents.grader.created.v1"
-	GraderUpdated      Type = "agents.grader.updated.v1"
-	GraderDeleted      Type = "agents.grader.deleted.v1"
+	// EnvironmentSetupCleared records that a person cleared what the environment's setup script kept.
+	EnvironmentSetupCleared Type = "agents.environment.setup_cleared.v1"
+	GraderCreated           Type = "agents.grader.created.v1"
+	GraderUpdated           Type = "agents.grader.updated.v1"
+	GraderDeleted           Type = "agents.grader.deleted.v1"
 
 	DeliveryFailed    Type = "triggers.delivery.failed.v1"
 	DeliveryDenied    Type = "triggers.delivery.denied.v1"
@@ -108,8 +110,12 @@ const (
 	SandboxImageCreated    Type = "platform.sandbox_image.created.v1"
 	SandboxImageUpdated    Type = "platform.sandbox_image.updated.v1"
 	SandboxImageDeleted    Type = "platform.sandbox_image.deleted.v1"
+	SandboxServiceCreated  Type = "platform.sandbox_service.created.v1"
+	SandboxServiceUpdated  Type = "platform.sandbox_service.updated.v1"
+	SandboxServiceDeleted  Type = "platform.sandbox_service.deleted.v1"
 	PlatformSettingUpdated Type = "platform.setting.updated.v1"
 	PlatformSettingReset   Type = "platform.setting.reset.v1"
+	ThemeAssetUploaded     Type = "platform.theme_asset.uploaded.v1"
 
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
@@ -146,15 +152,16 @@ var catalog = map[Type]entry{
 	SandboxFailed:   {kind[SandboxPayload](), "A sandbox failed to provision."},
 	SandboxDeleted:  {kind[SandboxPayload](), "A run's sandbox was removed."},
 
-	AgentCreated:       {kind[AgentPayload](), "An agent was created."},
-	AgentUpdated:       {kind[AgentPayload](), "An agent was changed."},
-	AgentDeleted:       {kind[AgentPayload](), "An agent was deleted."},
-	EnvironmentCreated: {kind[EnvironmentPayload](), "An environment was created."},
-	EnvironmentUpdated: {kind[EnvironmentPayload](), "An environment was changed."},
-	EnvironmentDeleted: {kind[EnvironmentPayload](), "An environment was deleted."},
-	GraderCreated:      {kind[GraderPayload](), "A Grader was created."},
-	GraderUpdated:      {kind[GraderPayload](), "A Grader was changed."},
-	GraderDeleted:      {kind[GraderPayload](), "A Grader was deleted."},
+	AgentCreated:            {kind[AgentPayload](), "An agent was created."},
+	AgentUpdated:            {kind[AgentPayload](), "An agent was changed."},
+	AgentDeleted:            {kind[AgentPayload](), "An agent was deleted."},
+	EnvironmentCreated:      {kind[EnvironmentPayload](), "An environment was created."},
+	EnvironmentUpdated:      {kind[EnvironmentPayload](), "An environment was changed."},
+	EnvironmentDeleted:      {kind[EnvironmentPayload](), "An environment was deleted."},
+	EnvironmentSetupCleared: {kind[EnvironmentPayload](), "What an environment's setup script kept was cleared."},
+	GraderCreated:           {kind[GraderPayload](), "A Grader was created."},
+	GraderUpdated:           {kind[GraderPayload](), "A Grader was changed."},
+	GraderDeleted:           {kind[GraderPayload](), "A Grader was deleted."},
 
 	DeliveryFailed:    {kind[DeliveryPayload](), "A fire could not start its run."},
 	DeliveryDenied:    {kind[DeliveryPayload](), "A fire was refused for lack of permission."},
@@ -219,8 +226,12 @@ var catalog = map[Type]entry{
 	SandboxImageCreated:    {kind[SandboxImagePayload](), "A sandbox image was added in the console."},
 	SandboxImageUpdated:    {kind[SandboxImagePayload](), "A sandbox image or its registry credentials were changed in the console."},
 	SandboxImageDeleted:    {kind[SandboxImagePayload](), "A sandbox image was deleted in the console."},
+	SandboxServiceCreated:  {kind[SandboxServicePayload](), "A service of the team was added in the console."},
+	SandboxServiceUpdated:  {kind[SandboxServicePayload](), "A service of the team or its registry credentials were changed in the console."},
+	SandboxServiceDeleted:  {kind[SandboxServicePayload](), "A service of the team was deleted in the console."},
 	PlatformSettingUpdated: {kind[PlatformSettingPayload](), "A setting of the install was changed in the console."},
 	PlatformSettingReset:   {kind[PlatformSettingPayload](), "A setting of the install went back to its default."},
+	ThemeAssetUploaded:     {kind[ThemeAssetPayload](), "A logo, favicon or font was uploaded for the theme in the console."},
 
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }
@@ -234,11 +245,12 @@ var hiddenChanges = map[reflect.Type][]string{
 	kind[EnvironmentPayload](): {"description", "egress_hosts", "connectors", "repository", "variables", "setup_script"},
 	kind[TriggerPayload](): {"match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
 		"coalesce", "routing"},
-	kind[SourcePayload]():       {"config"},
-	kind[IntegrationPayload]():  {"account_linking", "credential_updated_at", "feedback", "tools"},
-	kind[ConnectionPayload]():   {"ca_cert", "config"},
-	kind[MCPServerPayload]():    {"auth_headers", "headers", "reintrospect_interval_seconds"},
-	kind[SandboxImagePayload](): {"credential_updated_at"},
+	kind[SourcePayload]():         {"config"},
+	kind[IntegrationPayload]():    {"account_linking", "credential_updated_at", "feedback", "tools"},
+	kind[ConnectionPayload]():     {"ca_cert", "config"},
+	kind[MCPServerPayload]():      {"auth_headers", "headers", "reintrospect_interval_seconds"},
+	kind[SandboxImagePayload]():   {"credential_updated_at"},
+	kind[SandboxServicePayload](): {"command", "credential_updated_at", "env", "tmpfs", "usage", "variables", "volumes"},
 }
 
 // Types lists the catalog in name order.

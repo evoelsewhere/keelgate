@@ -275,6 +275,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	}
 	settings := identity.NewPlatformSettings(
 		identity.NewPostgresPlatformSettingRepository(pool),
+		identity.NewPostgresThemeAssetRepository(pool),
 		declarative.NewRegistry(identityCfg.Registry.TenantsPath),
 		platformsettings.OperatorValues,
 		func(ctx context.Context, e events.Event) error { return events.Publish(ctx, pool, e) },
@@ -384,6 +385,7 @@ func identityRoutes() []routescopes.RouteScope {
 		// Settings of the install (docs/adr/2026-12-23-console-platform-settings.md). The handlers also require the
 		// tenant that manages the platform.
 		{PathPrefix: "/api/v1/identity/platform-settings", Method: "GET", RequiredScope: identity.PlatformSettingsReadScope},
+		{PathPrefix: "/api/v1/identity/platform-settings/theme-assets", Method: "POST", RequiredScope: identity.PlatformSettingsWriteScope},
 		{PathPrefix: "/api/v1/identity/platform-settings/", Method: "PUT", RequiredScope: identity.PlatformSettingsWriteScope},
 		{PathPrefix: "/api/v1/identity/platform-settings/", Method: "DELETE", RequiredScope: identity.PlatformSettingsWriteScope},
 	}

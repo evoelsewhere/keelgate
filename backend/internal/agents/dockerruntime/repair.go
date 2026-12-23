@@ -80,9 +80,9 @@ func (d *Driver) shortenDrain(ctx context.Context, id string, grace time.Duratio
 
 // Repair finishes what an engine that failed for a while left undone. It removes every draining instance that no removal
 // works on, attaches the control containers a tenant network misses, such as a recreated proxy, and removes leftover
-// volumes. The scaler calls it on each pass.
+// volumes. It also reads what the sandboxes use. The scaler calls it on each pass.
 func (d *Driver) Repair(ctx context.Context) error {
-	return errors.Join(d.retryRemovals(ctx), d.attachMissing(ctx), d.sweepServices(ctx, ""), d.sweepVolumes(ctx))
+	return errors.Join(d.retryRemovals(ctx), d.attachMissing(ctx), d.sweepServices(ctx, ""), d.sweepVolumes(ctx), d.SampleUsage(ctx))
 }
 
 // retryRemovals starts the removal of every draining instance that no removal works on.

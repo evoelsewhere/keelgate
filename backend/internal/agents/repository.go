@@ -44,8 +44,8 @@ type RunRepository interface {
 	// and reports inserted=false.
 	// A run with sources is linked, and a failed link is returned as linkErr with the run still created.
 	CreateRun(ctx context.Context, r Run) (inserted bool, linkErr error, err error)
-	// GetRunByDelivery returns the run started for a trigger delivery, or ErrNotFound.
-	GetRunByDelivery(ctx context.Context, tenantID, triggerID, deliveryID string) (*Run, error)
+	// GetRunByDelivery returns the run of the agent type started for a trigger delivery, or ErrNotFound.
+	GetRunByDelivery(ctx context.Context, tenantID, triggerID, deliveryID, agentTypeID string) (*Run, error)
 	GetRun(ctx context.Context, id string) (*Run, error)
 	// ListRuns returns up to q.Limit runs in q.Scope, newest first, after q.After.
 	ListRuns(ctx context.Context, tenantID string, q RunListQuery) ([]Run, error)

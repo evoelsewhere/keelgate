@@ -94,7 +94,11 @@ func (c *Console) Create(ctx context.Context, req inferencegw.ProviderCreate) (i
 	if err = c.checkScheme(baseURL); err != nil {
 		return none, err
 	}
+	if req.Preset != inferencegw.PresetCompatible && len(req.DecisionModels) > 0 {
+		return none, invalid("decision_models cannot be set for this preset")
+	}
 	spec := consoleSpec(req.DisplayName, req.Models, baseURL, apis)
+	spec.Compatible.DecisionModels = cleanIDs(req.DecisionModels)
 	if err = validate(req.Name, spec); err != nil {
 		return none, err
 	}
@@ -166,7 +170,24 @@ func (c *Console) updatedSpec(before *Stored, req inferencegw.ProviderUpdate, ne
 		}
 	}
 	spec := consoleSpec(req.DisplayName, req.Models, baseURL, apis)
+	switch {
+	case req.DecisionModels != nil:
+		spec.Compatible.DecisionModels = cleanIDs(req.DecisionModels)
+	case slices.Contains(apis, ip.APISystemOne):
+		spec.Compatible.DecisionModels = old.DecisionModels
+	}
 	return spec, validate(before.Provider.Name, spec)
+}
+
+// cleanIDs trims model ids and drops empty and repeated ones.
+func cleanIDs(ids []string) []string {
+	var out []string
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // SetCredential replaces the API key of a provider.
@@ -306,8 +327,12 @@ func consoleSpec(displayName string, models []string, baseURL string, apis []ip.
 
 // validate applies the rules of the resource schema to a console provider.
 func validate(name string, spec ip.Spec) error {
-	if len(spec.Models) > maxModels || slices.ContainsFunc(spec.Models, func(m string) bool { return len(m) > maxModelIDLength }) {
+	tooLong := func(m string) bool { return len(m) > maxModelIDLength }
+	if len(spec.Models) > maxModels || slices.ContainsFunc(spec.Models, tooLong) {
 		return invalid("models holds too many or too long ids")
+	}
+	if c := spec.Compatible; c != nil && (len(c.DecisionModels) > maxModels || slices.ContainsFunc(c.DecisionModels, tooLong)) {
+		return invalid("decision_models holds too many or too long ids")
 	}
 	p := ip.InferenceProvider{ObjectMeta: dv1.ObjectMeta{Name: name, Namespace: dv1.SystemNamespace}, Spec: spec}
 	if err := p.Validate(); err != nil {
@@ -331,7 +356,7 @@ func consoleProvider(st *Stored) inferencegw.ConsoleProvider {
 	entity := providerEntity(*st)
 	p := inferencegw.ConsoleProvider{
 		Name: st.Provider.Name, Preset: st.Preset, DisplayName: st.Provider.Spec.DisplayName, BaseURL: entity.BaseURL,
-		APIs: entity.APIs, Models: st.Provider.Spec.Models, Enabled: st.Enabled, Version: st.Generation,
+		APIs: entity.APIs, Models: st.Provider.Spec.Models, DecisionModels: entity.DecisionModels, Enabled: st.Enabled, Version: st.Generation,
 		HasKey: st.SealedAPIKey != "",
 	}
 	if p.HasKey {

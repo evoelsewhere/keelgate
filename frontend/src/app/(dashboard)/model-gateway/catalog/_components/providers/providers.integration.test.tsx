@@ -476,3 +476,60 @@ describe('a saved provider', () => {
     expect(onOpen).toHaveBeenCalledWith('anthropic/claude-sonnet-4-6');
   });
 });
+
+describe('adding a decision provider', () => {
+  async function open(user: ReturnType<typeof userEvent.setup>, choice: RegExp) {
+    renderWithProviders(<ProvidersSection providers={[]} apiAuthoring />);
+    await user.click(screen.getByRole('button', { name: /Add provider/ }));
+    await user.click(screen.getByRole('radio', { name: choice }));
+  }
+
+  it('preselects what the test found and saves the named decision models', async () => {
+    const user = userEvent.setup();
+    const tests = answer('post', '/api/catalog/provider-test', () =>
+      HttpResponse.json({
+        data: { result: 'ok', model_count: 2, apis: ['chatCompletions', 'systemone'] },
+      }),
+    );
+    const created = answer('post', '/api/catalog/providers', () =>
+      HttpResponse.json({ data: provider({ status: 'pending' }) }, { status: 201 }),
+    );
+    discovered([], []);
+    await open(user, /OpenAI-compatible/);
+    await user.type(screen.getByLabelText('Address'), 'https://models.example.com/v1');
+    await user.click(screen.getByRole('button', { name: 'Test connection' }));
+    expect(await screen.findByRole('checkbox', { name: 'Decisions' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Chat Completions' })).toBeChecked();
+    expect(tests).toEqual([{ preset: 'compatible', base_url: 'https://models.example.com/v1' }]);
+
+    await user.type(screen.getByLabelText(/Other decision models/), 'clef');
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({
+      preset: 'compatible',
+      apis: ['chatCompletions', 'systemone'],
+      decision_models: ['clef'],
+    });
+  });
+
+  it('fills in TypeSafe and asks for its key', async () => {
+    const user = userEvent.setup();
+    const created = answer('post', '/api/catalog/providers', () =>
+      HttpResponse.json({ data: provider({ status: 'pending' }) }, { status: 201 }),
+    );
+    discovered([], []);
+    await open(user, /TypeSafe/);
+    expect(screen.getByLabelText('Address')).toHaveValue('https://api.typesafe.ai/v1');
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    expect(screen.getByText('Enter the API key.')).toBeInTheDocument();
+    await user.type(keyInput(), KEY);
+    await user.click(screen.getByRole('button', { name: 'Save provider' }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({
+      name: 'typesafe',
+      preset: 'compatible',
+      display_name: 'TypeSafe',
+      apis: ['systemone'],
+    });
+  });
+});

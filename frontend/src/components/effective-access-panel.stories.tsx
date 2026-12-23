@@ -23,7 +23,12 @@ const access: EffectiveAccess = {
   own_hosts: ['api.example.com', '*.staging.internal'],
   environments: [
     { id: 'env-1', name: 'Staging', hosts: ['telemetry.example.com'] },
-    { id: 'env-2', name: 'Go services', hosts: ['proxy.golang.org'] },
+    {
+      id: 'env-2',
+      name: 'Go services',
+      hosts: ['proxy.golang.org'],
+      software: 'PostgreSQL 18, Redis 8',
+    },
   ],
   environment_hosts: ['proxy.golang.org', 'telemetry.example.com'],
   connector_egress: [

@@ -18,6 +18,7 @@ import type {
   KindStep,
   RoutingAgent,
   RoutingDraft,
+  RoutingMode,
   RoutingOptions,
   StepValidation,
   TriggerDraft,
@@ -244,6 +245,7 @@ export const DEFAULT_ROUTING: RoutingDraft = {
   mode: 'one',
   candidateIds: [],
   modelId: '',
+  multiple: false,
   confidence: 'balanced',
   unsure: 'fallback',
   fallbackId: '',
@@ -256,6 +258,13 @@ export function decisionModelsOf(models: ModelObject[]): DecisionModel[] {
   // The gateway omits capabilities for a model it has no discovered route data for.
   return models
     .filter((m) => m.status === 'available' && (m.capabilities ?? []).includes('decision'))
+    .map((m) => ({ id: m.id, name: m.display_name || m.id }));
+}
+
+/** The tenant catalog narrowed to the chat models that can route. */
+export function chatModelsOf(models: ModelObject[]): DecisionModel[] {
+  return models
+    .filter((m) => m.status === 'available' && (m.capabilities ?? []).includes('chat'))
     .map((m) => ({ id: m.id, name: m.display_name || m.id }));
 }
 
@@ -279,35 +288,50 @@ export function needsDescription(agent: RoutingAgent): boolean {
   return agent.description.trim().length < MIN_DESCRIPTION;
 }
 
-/** Whether the Target step is set to let keelgate choose. */
+/** Whether the Target step is set to a router. */
 export function isRouted(state: WizardState, context: WizardContext): boolean {
-  return context.routing !== undefined && state.routing.mode === 'choose';
+  return context.routing !== undefined && state.routing.mode !== 'one';
 }
 
-/** No decision model in the catalog: the mode cannot be completed. */
-export function noDecisionModels(options: RoutingOptions): boolean {
-  return options.models.status === 'ready' && options.models.items.length === 0;
+/** The router models the chosen target can use. */
+export function routerModels(mode: RoutingMode, options: RoutingOptions) {
+  return mode === 'chat' ? options.chatModels : options.models;
+}
+
+/** No model of the chosen kind in the catalog: the target cannot be completed. */
+export function noRouterModels(mode: RoutingMode, options: RoutingOptions): boolean {
+  const list = routerModels(mode, options);
+  return list.status === 'ready' && list.items.length === 0;
 }
 
 export function validateRouting(draft: RoutingDraft, options: RoutingOptions): StepValidation {
   // The step says why inline and hides everything else, so no hint repeats it.
-  if (noDecisionModels(options)) return { valid: false };
+  if (noRouterModels(draft.mode, options)) return { valid: false };
   if (draft.candidateIds.length < 1)
     return { valid: false, hint: 'Pick at least one candidate agent.' };
-  if (draft.modelId === '') return { valid: false, hint: 'Choose a decision model.' };
+  if (draft.modelId === '')
+    return {
+      valid: false,
+      hint: draft.mode === 'chat' ? 'Choose a language model.' : 'Choose a decision model.',
+    };
   if (draft.unsure === 'fallback' && !draft.candidateIds.includes(draft.fallbackId))
     return { valid: false, hint: 'Choose the fallback agent.' };
-  if (draft.joinOpenRuns && textEncoder.encode(draft.joinKey.trim()).length > LIMITS.joinKeyBytes)
+  if (
+    !draft.multiple &&
+    draft.joinOpenRuns &&
+    textEncoder.encode(draft.joinKey.trim()).length > LIMITS.joinKeyBytes
+  )
     return { valid: false, hint: `Join key must be at most ${LIMITS.joinKeyBytes} bytes.` };
   return VALID;
 }
 
 /** The Target step: one agent, or the routing settings when keelgate chooses. */
 export function validateTarget(state: WizardState, context?: WizardContext): StepValidation {
-  if (context?.routing !== undefined && state.routing.mode === 'choose') {
+  if (context?.routing !== undefined && state.routing.mode !== 'one') {
     const routing = validateRouting(state.routing, context.routing);
+    const joins = state.routing.joinOpenRuns && !state.routing.multiple;
     // eventFields is set only for a chat command, whose backend refuses a join key outside its fields.
-    if (!routing.valid || !state.routing.joinOpenRuns || state.eventFields === null) return routing;
+    if (!routing.valid || !joins || state.eventFields === null) return routing;
     const unknown = firstUnknownChatField(
       placeholderKeys(state.routing.joinKey),
       state.eventFields,
@@ -319,16 +343,22 @@ export function validateTarget(state: WizardState, context?: WizardContext): Ste
 }
 
 /** The routing settings as the trigger stores them. */
-export function routingRowOf(draft: RoutingDraft): TriggerRoutingRow {
+export function routingRowOf(draft: RoutingDraft, joinable = true): TriggerRoutingRow {
+  const joins = joinable && !draft.multiple && draft.joinOpenRuns;
   return {
     candidates: draft.candidateIds,
     model: draft.modelId,
+    ...(draft.mode === 'chat' && { router: 'chat' as const }),
+    ...(draft.multiple && { multiple: true }),
     confidence: draft.confidence,
     fallbackAgentTypeId: draft.unsure === 'fallback' ? draft.fallbackId : null,
-    joinRuns: draft.joinOpenRuns,
-    joinKey: draft.joinOpenRuns ? draft.joinKey.trim() : '',
+    joinRuns: joins,
+    joinKey: joins ? draft.joinKey.trim() : '',
   };
 }
+
+/** The fewest parallel runs a trigger that may start several agents takes. */
+export const SEVERAL_AGENTS = 3;
 
 /** The coalesce setting as edited: a switch, and the raw key and window. */
 export interface CoalesceDraft {
@@ -378,6 +408,11 @@ export function coalesceFrom(c: CoalesceDraft): TriggerCoalesce | undefined {
  * they are configured together.
  */
 export function validateDelivery(state: WizardState): StepValidation {
+  if (state.routing.mode !== 'one' && state.routing.multiple && state.maxParallel < SEVERAL_AGENTS)
+    return {
+      valid: false,
+      hint: `A trigger that may start several agents needs at least ${SEVERAL_AGENTS} parallel runs.`,
+    };
   if (state.maxParallel < LIMITS.parallel.min || state.maxParallel > LIMITS.parallel.max)
     return {
       valid: false,
@@ -443,21 +478,24 @@ export function previewBody(fields: WizardField[]): string {
   return JSON.stringify({ variables }, null, 2);
 }
 
-/** Whether a trigger of this kind can be routed: a webhook, a chat command included, or an event trigger. */
-export function routable(def: TriggerKindDefinition): boolean {
+/** Whether a trigger of this kind has a subject, so its events can join an open run. */
+export function joinable(def: TriggerKindDefinition): boolean {
   return def.apiKind === 'webhook' || def.apiKind === 'event';
 }
 
 /** Builds the draft the parent submits: shared fields plus the kind's own. */
 export function toDraft(def: TriggerKindDefinition, state: WizardState): TriggerDraft {
-  // The Target step offers the mode only for a routable kind.
-  const routed = routable(def) && state.routing.mode === 'choose';
+  const routed = state.routing.mode !== 'one';
   return {
     kind: def.apiKind,
     name: state.name.trim(),
     promptTemplate: state.promptTemplate,
     ...(routed
-      ? { targetKind: 'routed' as const, agentTypeId: '', routing: routingRowOf(state.routing) }
+      ? {
+          targetKind: 'routed' as const,
+          agentTypeId: '',
+          routing: routingRowOf(state.routing, joinable(def)),
+        }
       : { targetKind: 'agent' as const, agentTypeId: state.agentTypeId }),
     maxParallel: state.maxParallel,
     overflow: state.overflow,

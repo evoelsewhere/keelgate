@@ -11,17 +11,16 @@ import { useBrand } from '@keelgate/theme/brand-provider';
 import type { TriggerRoutingRow } from '../_types';
 import type { RoutingAgentName } from './delivery-routing';
 import { PlainRow } from './plain-row';
-
-const CONFIDENCE_LABEL: Record<TriggerRoutingRow['confidence'], string> = {
-  strict: 'Strict',
-  balanced: 'Balanced',
-  loose: 'Loose',
-};
+import { PRESET_LABEL } from './routing-words';
 
 /** One line on how a routed trigger decides, for the modal and the list. */
 export function routingSummary(routing: TriggerRoutingRow): string {
-  const joins = routing.joinRuns ? 'joins open runs' : 'never joins runs';
-  return `${routing.model}, ${CONFIDENCE_LABEL[routing.confidence]}, ${joins}`;
+  const joins = routing.multiple
+    ? 'up to 3 agents'
+    : routing.joinRuns
+      ? 'joins open runs'
+      : 'never joins runs';
+  return `${routing.model}, ${PRESET_LABEL[routing.confidence]}, ${joins}`;
 }
 
 export function RoutedTarget({
@@ -57,7 +56,8 @@ export function RoutedTarget({
       >
         <Stack gap="none">
           <Text size="supporting" weight="emphasis">
-            {productName} chooses between {routing.candidates.length} agents
+            A {routing.router === 'chat' ? 'language' : 'decision'} model chooses between{' '}
+            {routing.candidates.length} agents
           </Text>
           <Text mono size="micro" color="subtle">
             {routingSummary(routing)}

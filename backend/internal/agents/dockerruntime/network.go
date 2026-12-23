@@ -135,6 +135,15 @@ func (d *Driver) RemoveTenant(ctx context.Context, tenantID string) error {
 		return err
 	}
 
+	if err = d.removeTenantSetups(ctx, tenantID); err != nil {
+		return err
+	}
+
+	return d.removeTenantNetwork(ctx, tenantID)
+}
+
+// removeTenantNetwork removes the tenant's network, with what keeps it, and its CA.
+func (d *Driver) removeTenantNetwork(ctx context.Context, tenantID string) error {
 	d.netMu.Lock()
 	defer d.netMu.Unlock()
 	all, err := d.engine.ListNetworks(ctx, map[string]string{LabelManaged: "true", LabelTenant: tenantID})

@@ -3,6 +3,7 @@ package triggers
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -45,9 +46,20 @@ type Worker struct {
 	// second cost two table scans a second to fix conditions measured in
 	// minutes.
 	sweepEvery int
-	// ticks counts drains since start, so the sweep can run on its own cadence.
-	// Only the single drain goroutine touches it.
+	// ticks counts polls since start, so the sweep can run on its own cadence.
+	// Only the single poll goroutine touches it.
 	ticks int
+
+	// mu guards lanes and held. A lane is the claimed fires of one trigger, which
+	// dispatch one at a time and in order: a fire can join the run the one before
+	// it started. Lanes run beside each other, so a trigger whose router model
+	// takes a minute holds up no other trigger.
+	mu    sync.Mutex
+	lanes map[string][]PendingDelivery
+	// held counts the fires in all lanes, at most maxHeld.
+	held    int
+	maxHeld int
+	running sync.WaitGroup
 
 	stopped chan struct{}
 }
@@ -61,14 +73,17 @@ func NewWorker(svc *Service, repo PendingQueue, logger logging.Logger) *Worker {
 		interval:   time.Second,
 		batch:      16,
 		sweepEvery: 30,
+		lanes:      map[string][]PendingDelivery{},
+		maxHeld:    256,
 		stopped:    make(chan struct{}),
 	}
 }
 
-// Start runs the drain loop until ctx is canceled.
+// Start runs the poll loop until ctx is canceled.
 func (w *Worker) Start(ctx context.Context) {
 	go func() {
 		defer close(w.stopped)
+		defer w.running.Wait()
 		ticker := time.NewTicker(w.interval)
 		defer ticker.Stop()
 
@@ -79,15 +94,15 @@ func (w *Worker) Start(ctx context.Context) {
 				w.logger.Info(ctx, "trigger delivery worker stopped")
 				return
 			case <-ticker.C:
-				w.drain(ctx)
+				w.poll(ctx)
 			}
 		}
 	}()
 }
 
-// Wait blocks until the drain loop has exited or the grace context expires. A
-// dispatch already in flight when shutdown was signaled runs to completion on
-// its own detached context (see drain), so the loop returns without cutting it;
+// Wait blocks until the poll loop and every lane have ended or the grace context
+// expires. A dispatch already in flight when shutdown was signaled runs to
+// completion on its own detached context (see runLane), so nothing cuts it;
 // rows not yet started keep their claim for the next tick.
 func (w *Worker) Wait(ctx context.Context) {
 	select {
@@ -150,12 +165,9 @@ func (w *Worker) reclaimStale(ctx context.Context) {
 	}
 }
 
-// drain sweeps the queue on its slower cadence, then claims a batch of waiting
-// fires and dispatches each.
-//
-// A claim that fails to dispatch is still released: leaving it claimed would
-// hold a slot no run occupies, silently throttling a healthy trigger.
-func (w *Worker) drain(ctx context.Context) {
+// poll sweeps the queue on its slower cadence, then claims a batch of waiting
+// fires and hands each to its trigger's lane. It does not wait for them.
+func (w *Worker) poll(ctx context.Context) {
 	// Sweep on the first tick, then every sweepEvery ticks. The first one
 	// matters: a restart is exactly when there are stranded claims to
 	// take back, and waiting half a minute to look would be waiting for no
@@ -165,46 +177,80 @@ func (w *Worker) drain(ctx context.Context) {
 		w.sweep(ctx)
 	}
 
-	claimed, err := w.repo.ClaimPending(ctx, w.batch)
+	w.mu.Lock()
+	limit := min(w.batch, w.maxHeld-w.held)
+	w.mu.Unlock()
+	if limit <= 0 {
+		return
+	}
+	claimed, err := w.repo.ClaimPending(ctx, limit)
 	if err != nil {
 		w.logger.Error(ctx, "failed to claim pending deliveries",
 			logging.Field{Key: "error", Value: err.Error()})
 		return
 	}
-	for i := range claimed {
-		p := claimed[i]
-		// Once shutdown is signaled, stop taking new rows from the batch. The
-		// untouched ones keep their claim and the next tick — here or on
-		// another replica — picks them up. Only the row already in flight below
-		// must be allowed to finish.
-		if ctx.Err() != nil {
+	byTrigger := map[string][]PendingDelivery{}
+	for _, p := range claimed {
+		byTrigger[p.TriggerID] = append(byTrigger[p.TriggerID], p)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.held += len(claimed)
+	for triggerID, fires := range byTrigger {
+		_, busy := w.lanes[triggerID]
+		w.lanes[triggerID] = append(w.lanes[triggerID], fires...)
+		if !busy {
+			w.running.Go(func() { w.runLane(ctx, triggerID) })
+		}
+	}
+}
+
+// runLane dispatches the claimed fires of one trigger until none is left.
+//
+// Once shutdown is signaled it takes no new one. The untouched ones keep their
+// claim, and the stale-claim sweep hands them out again, here or on another
+// replica.
+func (w *Worker) runLane(ctx context.Context, triggerID string) {
+	for {
+		w.mu.Lock()
+		fires := w.lanes[triggerID]
+		if len(fires) == 0 || ctx.Err() != nil {
+			w.held -= len(fires)
+			delete(w.lanes, triggerID)
+			w.mu.Unlock()
 			return
 		}
+		// Re-stamp this row AND the rows still waiting behind it, or a row
+		// behind slow dispatches would carry a claim old enough for another
+		// replica's reaper to take it back and start the same fire a second
+		// time. One dispatch is bounded below the stale-claim window, so
+		// stamping the whole lane before each one holds all of it inside the
+		// window while this worker lives.
+		remaining := make([]string, len(fires))
+		for i := range fires {
+			remaining[i] = fires[i].ID
+		}
+		w.mu.Unlock()
+
 		// A dispatch that has begun runs to completion on a context detached
 		// from shutdown cancellation, the same way ingest detaches its fan-out.
 		// Cutting it after StartRun had landed would leave the outcome unwritten
-		// and the row still claimed, and a later reaper would start the same
-		// fire a second time. DispatchPending bounds its own StartRun, so this
-		// cannot hang indefinitely.
-		dctx := context.WithoutCancel(ctx)
-		// Re-stamp this row AND the rows still waiting behind it. The batch was
-		// claimed in one statement and dispatched serially, so a row waiting
-		// behind slow dispatches would otherwise carry a claim stamped before
-		// the first dispatch even began — old enough for another replica's
-		// reaper to reclaim it and start the same fire a second time. One
-		// dispatch is bounded below the stale-claim window, so re-stamping the
-		// remaining batch before each dispatch holds all of it inside the window
-		// while this worker lives.
-		remaining := make([]string, len(claimed)-i)
-		for j := i; j < len(claimed); j++ {
-			remaining[j-i] = claimed[j].ID
-		}
-		w.dispatch(dctx, p, remaining)
+		// and the row still claimed. DispatchPending bounds its own calls, so
+		// this cannot hang indefinitely.
+		w.dispatch(context.WithoutCancel(ctx), fires[0], remaining)
+
+		w.mu.Lock()
+		w.lanes[triggerID] = w.lanes[triggerID][1:]
+		w.held--
+		w.mu.Unlock()
 	}
 }
 
 // dispatch runs one claimed fire in the trace of the fire that queued it. The
 // poll that claimed it records no span.
+//
+// A claim that fails to dispatch is still released: leaving it claimed would
+// hold a slot no run occupies, silently throttling a healthy trigger.
 func (w *Worker) dispatch(ctx context.Context, p PendingDelivery, remaining []string) {
 	ctx = observability.ContextWithTraceParent(ctx, p.TraceParent)
 	ctx, span := triggersTracer.Start(observability.WithTenant(ctx, p.TenantID), "triggers.Worker.dispatch", trace.WithAttributes(

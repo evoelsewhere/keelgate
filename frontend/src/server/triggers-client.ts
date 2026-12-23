@@ -15,6 +15,8 @@ import type {
   TriggerFireResponse,
   TriggerRetention,
   TriggerRoutingCandidate,
+  TriggerRoutingDecision,
+  TriggerRoutingPreviewRequest,
   TriggerUpdateRequest,
   WebhookSource,
   WebhookSourceCreateRequest,
@@ -40,9 +42,9 @@ const UPSTREAM_TIMEOUT_MS = 10_000;
 async function request<T>(
   path: string,
   accessToken: string,
-  options: { method?: string; body?: unknown } = {},
+  options: { method?: string; body?: unknown; timeoutMs?: number } = {},
 ): Promise<T | undefined> {
-  const { method = 'GET', body } = options;
+  const { method = 'GET', body, timeoutMs = UPSTREAM_TIMEOUT_MS } = options;
   const url = `${config.keelgateTriggersUrl}/${path.replace(/^\//, '')}`;
 
   const response = await fetch(url, {
@@ -54,7 +56,7 @@ async function request<T>(
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
     cache: 'no-store',
-    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (!response.ok) {
@@ -220,6 +222,20 @@ export async function listRoutingCandidates(
     accessToken,
   );
   return body?.agent_types ?? [];
+}
+
+/** A router call may take a minute, so the console waits longer than that. */
+const PREVIEW_TIMEOUT_MS = 70_000;
+
+export async function previewRouting(
+  accessToken: string,
+  body: TriggerRoutingPreviewRequest,
+): Promise<TriggerRoutingDecision | undefined> {
+  return request<TriggerRoutingDecision>('/triggers/routing/preview', accessToken, {
+    method: 'POST',
+    body,
+    timeoutMs: PREVIEW_TIMEOUT_MS,
+  });
 }
 
 export async function deleteTrigger(accessToken: string, id: string): Promise<void> {

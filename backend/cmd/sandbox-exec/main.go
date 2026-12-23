@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"errors"
@@ -316,7 +317,7 @@ func setRunHome() error {
 	if workspace == "" {
 		return nil
 	}
-	home := runfs.LocalDir(workspace)
+	home := cmp.Or(os.Getenv(runfs.HomeVariable), runfs.LocalDir(workspace))
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return fmt.Errorf("create run home: %w", err)
 	}

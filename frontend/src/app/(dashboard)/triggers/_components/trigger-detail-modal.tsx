@@ -74,6 +74,8 @@ import { useTriggerDeliveries } from './use-trigger-deliveries';
 import type { RoutingAgentName } from './delivery-routing';
 import { PlainRow } from './plain-row';
 import { RoutedTarget } from './routed-target';
+import { TryRouter } from './try-router';
+import { toRoutingRequest } from '../_types';
 import { DeliverySection, deliveryBlocker, sameDelivery } from './delivery-section';
 import type { DeliveryValue } from './delivery-section';
 import { EventFiltersSection } from './event-filters-section';
@@ -1463,6 +1465,16 @@ function TriggerDetailModalBody({
 
                 {trigger.routing !== null && (
                   <RoutedTarget routing={trigger.routing} agents={agents} />
+                )}
+
+                {trigger.routing !== null && canShapeRuns && (
+                  <TryRouter
+                    kind={trigger.kind}
+                    promptTemplate={trigger.promptTemplate}
+                    routing={toRoutingRequest(trigger.routing)}
+                    agents={agents}
+                    triggerId={trigger.id}
+                  />
                 )}
 
                 {/* Deliveries: what it has actually done, newest first, older on request. */}

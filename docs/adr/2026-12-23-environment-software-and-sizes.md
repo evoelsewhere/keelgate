@@ -138,6 +138,38 @@ The person who sets up the environment sees this text in the form, under **What 
 
 ---
 
+## Amendments
+
+### 2026-12-23: who may read a repository (D9)
+
+A suggestion needs `agents:environments:write`. A repository of github.com is read in one of two ways.
+
+*   **Without a connection** it is read anonymously, so only a public repository can be read. A private one answers the same as one that does not exist.
+*   **Through a GitHub connection** the person must hold two scopes of that connection for the repository: `metadata:read`, which the egress gateway checks while it lists the installation's repositories with the person's own token, and `contents:read`, which `keelgate-agents` checks against policy. The connection must be a GitHub App connection of the tenant whose owner is the repository's owner, on github.com. Any refusal answers 403 with one message, and no token is minted before all checks pass.
+
+`keelgate-agents` then asks the egress gateway for a token of the connection narrowed to `contents: read`. **This adds `keelgate-agents` to the callers of the gateway's mint endpoint**, limited to GitHub App connections and to `contents: read` and `metadata: read`. A connection that belongs to no integration mints no token. The token covers the installation; `keelgate-agents` reads only the repository it checked, keeps the token for that request and returns it to nobody.
+
+The repository is read as the archive of one commit, held in memory, within 100 MiB compressed, 512 MiB unpacked, 100,000 entries, 256 KiB a file, 40 files, 45 seconds and four reads at once. Besides the files D9 names, keelgate reads `pnpm-workspace.yaml`, `.nvmrc`, `.node-version`, `.python-version`, `.ruby-version`, `requirements.txt`, `rust-toolchain`, `rust-toolchain.toml` and the `package.json` of the workspaces of a monorepo, up to two folders deep. Links are not followed. Aliases of a YAML file are not expanded. A name repeated from a file is cut to 80 characters and loses its control and format characters.
+
+### 2026-12-23: services of the team's own (D10)
+
+*   The image needs a version tag or a digest. `latest` is refused.
+*   The registry credentials are sealed for the tenant, the service and the registry host. A sandbox start gives them to the container engine with the pull, only for the image they are stored with. They are never logged, returned, put in a container label or told to the agent.
+*   The declarative file has no new kind: a service of the team's own is made in the console or through the API only. An `Environment` file may name one as `custom/<name>`.
+
+### 2026-12-23: setup scripts and use (D8, D9)
+
+Made while building D8 and D9.
+
+*   **The home folder of a sandbox with a script is `/home/keelgate`.** The sandbox's own path holds the run's id, and much of what a script installs, such as a Python environment, holds the path it was made at. The same folder stays mounted at the run's path too.
+*   **The key also holds the access of the agent and the environment, and for a delegated agent the person who started the run.** Otherwise what one person's access fetched would land in another person's sandbox, and access taken away would live on in a copy.
+*   **One run at a time runs the script of a key.** The others wait and start from its result, and go without it when it failed.
+*   **A failed script's sandbox is replaced,** so that nothing it left behind, processes included, is there.
+*   **Reading `memory.peak`.** The engine's API reports no peak on cgroup v2 and the socket proxy refuses exec. A throwaway container with the host's cgroup namespace, no network, no capability and a read-only root reads the files of every running sandbox and service. Starting a container takes a second or more, so no removal waits for one: it runs every 30 seconds, and a removal records what was read last. The kernel's figures are cumulative, so only the last half minute of a sandbox can be missed, and a sandbox that lived less has no figures.
+*   **A larger size is suggested only after a run ran out of memory,** since the peak counts the file cache, which fills to the limit without harm.
+
+---
+
 ## Consequences
 
 *   A person sets up a project with a database and a browser without building an image.

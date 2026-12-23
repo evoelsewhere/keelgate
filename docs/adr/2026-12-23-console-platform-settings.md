@@ -31,7 +31,7 @@ What exists to build on: identity answers before anyone has signed in. `config-s
 
 *   A theme or a name per tenant.
 *   Other settings of a service. Addresses, limits of the machine and secrets stay with the operator.
-*   Uploading a logo or a font. A theme names them by address, as before.
+*   Uploading a logo or a font. A theme names them by address, as before. Added later by the amendment of 2026-12-23 in [White-labelling Theme](2026-10-12-white-labelling-theme.md#uploaded-files).
 
 ---
 
@@ -104,7 +104,7 @@ The frontend asks identity for the appearance at most every 10 seconds and keeps
 
 ### 5. Console
 
-**Settings > Platform** has one section for each value, with the default, who changed it last and "Restore default". The theme can be pasted, chosen as a file and downloaded. The form for the common fields (product name, accent colour, logo addresses) writes into the same document.
+**Settings > Platform** has one section for each value, with the default, who changed it last and "Restore default". The theme can be pasted, chosen as a file and downloaded. The form for the common fields (product name, accent colour, logo addresses) writes into the same document. Since 2026-12-23 the form is an editor with palettes, uploads and a live preview, and the validator runs in the browser as the person types ([White-labelling Theme](2026-10-12-white-labelling-theme.md#uploaded-files)).
 
 ---
 

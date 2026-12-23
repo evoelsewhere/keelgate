@@ -101,7 +101,7 @@ type EnvironmentSpec struct {
 	// EgressHosts are the hosts a sandbox may reach, exact or "*.suffix".
 	EgressHosts []string    `json:"egressHosts,omitempty"`
 	Connectors  []Connector `json:"connectors,omitempty"`
-	// Software is what every sandbox starts with, from the catalogue.
+	// Software is what every sandbox starts with, from the catalog.
 	Software []EnvironmentSoftware `json:"software,omitempty"`
 	// Variables are settings of the sandbox. They are not secrets.
 	Variables []EnvironmentVariable `json:"variables,omitempty"`
@@ -109,7 +109,7 @@ type EnvironmentSpec struct {
 	SetupScript string `json:"setupScript,omitempty"`
 }
 
-// EnvironmentSoftware names a tool or service of the catalogue. An empty version
+// EnvironmentSoftware names a tool or service of the catalog. An empty version
 // is the default one, and memory raises the limit of a service.
 type EnvironmentSoftware struct {
 	Name    string `json:"name"`
@@ -311,13 +311,18 @@ type Coalesce struct {
 	WindowSeconds int32  `json:"windowSeconds"`
 }
 
-// Routing lets a decision model pick among Agents. Candidates and Fallback
+// Routing lets a router model pick among Agents. Candidates and Fallback
 // are Agent names. A nil JoinRuns means on.
 type Routing struct {
 	// Candidates are Agent names in this namespace.
 	Candidates []string `json:"candidates"`
 	// Model is the VirtualModel that decides.
 	Model ModelRef `json:"model"`
+	// Router says how Model is asked: decision (the default) or chat, for a
+	// language model.
+	Router string `json:"router,omitempty"`
+	// Multiple lets the router start up to 3 agents. Such a trigger joins no run.
+	Multiple bool `json:"multiple,omitempty"`
 	// Confidence is the probability the chosen Agent must reach. Unset means
 	// balanced.
 	Confidence string `json:"confidence,omitempty"`

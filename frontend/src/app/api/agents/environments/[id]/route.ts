@@ -27,6 +27,9 @@ export const PUT = withAuth(
         size: body.size ?? { cpu: '', memory: '', disk: '' },
         egress_hosts: body.egress_hosts ?? [],
         connectors: body.connectors ?? [],
+        software: body.software ?? [],
+        variables: body.variables ?? [],
+        setup_script: body.setup_script ?? '',
       });
       return NextResponse.json({ data: updated });
     } catch (err) {

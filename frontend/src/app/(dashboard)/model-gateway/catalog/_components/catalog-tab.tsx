@@ -41,7 +41,11 @@ interface CatalogTabProps {
   apiAuthoring?: boolean;
   /** The same switch as the provider list reports it: false hides adding and changing providers. */
   providerAuthoring?: boolean;
+  /** The tab a link asked for. */
+  initialTab?: string;
 }
+
+const TABS = ['virtual', 'provider', 'providers'];
 
 export function CatalogTab({
   initialVirtualModels,
@@ -52,10 +56,11 @@ export function CatalogTab({
   syncSummary,
   apiAuthoring = true,
   providerAuthoring = false,
+  initialTab = 'virtual',
 }: CatalogTabProps) {
   const canWrite = useHasScope('platform:catalog:write');
   const canAddProvider = canWrite && providerAuthoring;
-  const [tab, setTab] = useState('virtual');
+  const [tab, setTab] = useState(TABS.includes(initialTab) ? initialTab : 'virtual');
   const [addingProvider, setAddingProvider] = useState(false);
   const {
     providers: initialProviders,

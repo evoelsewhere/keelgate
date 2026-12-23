@@ -349,6 +349,8 @@ export interface Environment {
   /** What an agent is told about the software, with `<password>` for the passwords. */
   agent_guide?: string;
   /** Choices whose version the catalogue no longer has. */
+  /** What recent runs used; left out until enough of them were measured. */
+  usage?: EnvironmentUsage;
   outdated_software?: { name: string; version: string; runs_version: string }[];
 }
 
@@ -362,6 +364,62 @@ export interface SoftwareSelection {
 export interface EnvironmentVariable {
   name: string;
   value: string;
+}
+
+/** What one service of an environment used across the runs. */
+export interface ServiceUsageStats {
+  name: string;
+  peak_memory_bytes: number;
+  memory_limit_bytes: number;
+  out_of_memory_runs: number;
+}
+
+/** A preset that fits the runs better than the environment's size. */
+export interface SizeSuggestion {
+  size: 'small' | 'medium' | 'large' | 'x-large';
+  memory: string;
+  reason: string;
+}
+
+/** What the runs of an environment used in the last `days` days. Mirrors Go: agents.EnvironmentUsage. */
+export interface EnvironmentUsage {
+  runs: number;
+  days: number;
+  peak_memory_bytes: number;
+  cpu_seconds: number;
+  out_of_memory_runs: number;
+  services: ServiceUsageStats[];
+  suggestion?: SizeSuggestion;
+}
+
+/** `unsaved` is a script that ended well and whose home folder could not be kept. */
+export type SetupStatus = 'running' | 'ready' | 'failed' | 'unsaved';
+
+/** What the setup script of an environment last did for one agent. Mirrors Go: agents.SetupView. */
+export interface SetupResult {
+  agent_type_id: string;
+  run_id: string;
+  status: SetupStatus;
+  ran_at: string;
+  used_at: string;
+  /** When a ready result stops being used. */
+  expires_at?: string;
+  duration_seconds: number;
+  /** -1 is a script that timed out or was cut short. */
+  exit_code: number;
+  size_bytes: number;
+  /** The end of what a script that did not end well wrote; never that of an agent that acts for people. */
+  output?: string;
+}
+
+/** Payload of a `sandbox_setup` run event: what the run's sandbox got of the setup script. */
+export interface SandboxSetupPayload {
+  environment: string;
+  status: 'ready' | 'restored' | 'failed' | 'unsaved';
+  exit_code: number;
+  duration_seconds: number;
+  ran_at: string;
+  output?: string;
 }
 
 export interface EnvironmentFit {
@@ -1245,6 +1303,8 @@ interface EnvironmentAccess {
   id: string;
   name: string;
   hosts: string[];
+  /** The names and versions of the software its sandboxes start with, left out without any. */
+  software?: string;
 }
 
 /**
@@ -1620,15 +1680,49 @@ export interface TenantTriggerStats {
 /** What a trigger starts. Mirrors Go: triggers.TargetKindAgent, TargetKindRouted. */
 export type TriggerTargetKind = 'agent' | 'routed';
 
-/** How sure the decision model must be before a delivery is routed. */
+/** How a routed trigger's model is asked. Mirrors Go: triggers.RouterDecision, RouterChat. */
+export type TriggerRouterKind = 'decision' | 'chat';
+
+/** How sure a language model router says it is. */
+export type TriggerRouteLevel = 'high' | 'medium' | 'low';
+
+/** A router's answer for one candidate and what came of it. Mirrors Go: triggers.RoutePick. */
+export interface TriggerRoutePick {
+  agent_type_id: string;
+  chosen: boolean;
+  /** A decision model's probability. */
+  probability?: number;
+  /** A language model's confidence word and short reason. */
+  level?: TriggerRouteLevel;
+  reason?: string;
+  /** Absent until a chosen agent is started or joined. */
+  status?: 'started' | 'joined' | 'failed';
+  run_id?: string;
+  error?: string;
+}
+
+/** Request body for POST /api/triggers/routing/preview. Exactly one of delivery_id and text. */
+export interface TriggerRoutingPreviewRequest {
+  routing: TriggerRouting;
+  kind: TriggerKind;
+  prompt_template: string;
+  delivery_id?: string;
+  text?: string;
+}
+
+/** How sure the router model must be before a delivery is routed. */
 export type TriggerRoutingConfidence = 'strict' | 'balanced' | 'loose';
 
 /** A routed trigger's routing object. Mirrors Go: triggers.RoutingConfig. */
 export interface TriggerRouting {
-  /** Agent type ids a delivery may start or join, 2..20. */
+  /** Agent type ids a delivery may start or join, 1..20. */
   candidates: string[];
-  /** The decision model's catalog id, e.g. "liquid/d1". */
+  /** The router model's catalog id, e.g. "liquid/d1". */
   model: string;
+  /** Read from the model; a request that names it is only checked. */
+  router?: TriggerRouterKind;
+  /** The router may start up to 3 agents. Such a trigger joins no run. */
+  multiple?: boolean;
   confidence: TriggerRoutingConfidence;
   /** The candidate that takes a delivery routing is unsure about; null starts no run. */
   fallback_agent_type_id: string | null;
@@ -1663,6 +1757,10 @@ export type TriggerRouteOutcome = 'new_run' | 'joined_run' | 'fallback_run' | 'n
  */
 export interface TriggerRoutingDecision {
   outcome: TriggerRouteOutcome;
+  /** Absent on a decision recorded before routers had a kind. */
+  router?: TriggerRouterKind;
+  preset?: TriggerRoutingConfidence;
+  candidates?: TriggerRoutePick[];
   key_matched: boolean;
   join_key: string | null;
   /** Null when the join key decided without a model call. */
@@ -1690,7 +1788,7 @@ export interface TriggerCreateRequest {
   name: string;
   /** Required unless `target_kind` is "routed". */
   agent_type_id?: string;
-  /** Defaults to "agent". "routed" is for webhook and event triggers and needs `routing`. */
+  /** Defaults to "agent". "routed" needs `routing`. */
   target_kind?: TriggerTargetKind;
   routing?: TriggerRouting;
   /**
@@ -2586,4 +2684,98 @@ export interface CheckSkillSourceResponse {
   source: SkillSourceSummary;
   /** Null when the source is up to date. */
   draft: SkillDraft | null;
+}
+
+/** A service of a team's own, as an environment runs it. Mirrors Go: agents.TeamServiceSpec. */
+export interface TeamServiceSpec {
+  image: string;
+  description: string;
+  /** How an agent uses it, at most 300 characters. */
+  usage: string;
+  port: number;
+  also_ports?: number[];
+  /** "uid:gid", never root. */
+  user: string;
+  command?: string[];
+  /** The environment of the service's container. */
+  env?: Record<string, string>;
+  /** Variables set in the sandbox. */
+  variables?: Record<string, string>;
+  volumes?: string[];
+  tmpfs?: string[];
+  memory: string;
+  start_seconds: number;
+}
+
+/** Mirrors Go: agents.TeamServiceView. Credentials are never returned. */
+export interface TeamService extends TeamServiceSpec {
+  name: string;
+  /** The name an environment uses, "custom/<name>". */
+  software: string;
+  digest: string;
+  version: number;
+  has_credentials?: boolean;
+  registry_host: string;
+  download_error?: string;
+  environments?: string[];
+  /** Why a new check could not read the registry. The pinned digest then stays in use. */
+  read_problem?: string;
+}
+
+export interface TeamServicesResponse {
+  services: TeamService[];
+  api_authoring: boolean;
+}
+
+/** Body of a create, a change and a check. In a change a field that is left out keeps its value. */
+export interface TeamServiceRequest extends Partial<TeamServiceSpec> {
+  name?: string;
+  username?: string;
+  password?: string;
+  version?: number;
+}
+
+export interface TeamServiceCheck {
+  image: string;
+  digest: string;
+  /** The user the image runs as by itself, when it names one. */
+  user?: string;
+  /** What the image says, to start the form from. */
+  ports?: number[];
+  command?: string[];
+  volumes?: string[];
+}
+
+/** Body of POST /api/v1/environment-suggestions: a repository or files. */
+export interface SuggestionRequest {
+  repository?: string;
+  branch?: string;
+  folder?: string;
+  connection?: string;
+  files?: { name: string; content: string }[];
+}
+
+export interface SuggestionChoice {
+  name: string;
+  label?: string;
+  version?: string;
+  reason: string;
+  file?: string;
+}
+
+export interface SuggestionNote {
+  name?: string;
+  text: string;
+  file?: string;
+}
+
+/** What the files of a project ask for. Mirrors Go: suggest.Result. */
+export interface EnvironmentSuggestion {
+  sandbox_image?: SuggestionChoice;
+  software: SuggestionChoice[];
+  size?: SuggestionChoice;
+  template?: SuggestionChoice;
+  missing: SuggestionNote[];
+  hints: SuggestionNote[];
+  files: string[];
 }

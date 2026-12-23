@@ -4,8 +4,8 @@ import type {
   Connector,
   EffectiveAccess,
   EffectiveAccessPreviewRequest,
-  EnvironmentSizes,
   SandboxImage,
+  SetupResult,
 } from '@keelgate/shared/api';
 import { COMMON_PACKAGE_REGISTRIES } from '../_types';
 import type { EnvironmentRow } from '../_types';
@@ -92,6 +92,37 @@ export const MOCK_ENVIRONMENTS: EnvironmentRow[] = [
     size: { cpu: '4', memory: '8Gi', disk: '20Gi' },
     description: 'GitHub and Slack for reviewing pull requests and reporting back.',
     egressHosts: ['telemetry.keelgate.example'],
+    software: [
+      { name: 'postgresql', version: '18' },
+      { name: 'redis', version: '8' },
+      { name: 'chromium', version: '1.66' },
+    ],
+    variables: [{ name: 'GOFLAGS', value: '-mod=readonly' }],
+    setupScript: 'git clone https://github.com/acme/payments\ncd payments && go mod download\n',
+    usage: {
+      runs: 14,
+      days: 30,
+      peak_memory_bytes: 2.4 * 2 ** 30,
+      cpu_seconds: 212,
+      out_of_memory_runs: 0,
+      services: [
+        {
+          name: 'postgresql',
+          peak_memory_bytes: 512 * 2 ** 20,
+          memory_limit_bytes: 512 * 2 ** 20,
+          out_of_memory_runs: 2,
+        },
+      ],
+      suggestion: {
+        size: 'medium',
+        memory: '4Gi',
+        reason:
+          'The 14 runs in 30 days used at most 2.4 GB of 8 GB. Medium leaves room above that.',
+      },
+    },
+    fit: { ok: true, reason: '' },
+    agentGuide:
+      "# Software in this sandbox\n\nDocker and `docker compose` do not exist here. The listed services take the place of a project's Compose file.\n\n## PostgreSQL 18 on localhost:5432\nDATABASE_URL=postgresql://dev:<password>@localhost:5432/dev\nConnect with $DATABASE_URL, or run psql.\n",
     connectors: [
       {
         connection: 'github-evoelsewhere',
@@ -112,6 +143,12 @@ export const MOCK_ENVIRONMENTS: EnvironmentRow[] = [
     size: { cpu: '1', memory: '2Gi', disk: '5Gi' },
     description: 'Read-only billing data plus paging and chat.',
     egressHosts: ['api.pagerduty.com', 'status.keelgate.example'],
+    software: [{ name: 'postgresql', version: '16' }],
+    outdatedSoftware: [{ name: 'postgresql', version: '16', runs_version: '18' }],
+    fit: {
+      ok: false,
+      reason: 'Needs 14 GB of memory with its software, and the largest size is 13 GB.',
+    },
     connectors: [
       {
         connection: 'billing-api',
@@ -150,11 +187,6 @@ export const MOCK_ENVIRONMENTS: EnvironmentRow[] = [
     declared: false,
   },
 ];
-
-export const MOCK_SIZES: EnvironmentSizes = {
-  default: { cpu: '2', memory: '4Gi', disk: '10Gi' },
-  max: { cpu: '8', memory: '16Gi', disk: '50Gi' },
-};
 
 export const MOCK_IMAGES: SandboxImage[] = [
   {
@@ -247,3 +279,46 @@ export function previewHandler(request: MockRequest): { data: EffectiveAccess } 
     },
   };
 }
+
+/** One result of each kind, the last from an agent that acts for people. */
+export const MOCK_SETUP_RESULTS: SetupResult[] = [
+  {
+    agent_type_id: 'agent-review',
+    run_id: 'run-1',
+    status: 'ready',
+    ran_at: '2026-12-23T09:12:00Z',
+    used_at: '2026-12-23T11:00:00Z',
+    expires_at: '2026-12-30T09:12:00Z',
+    duration_seconds: 41,
+    exit_code: 0,
+    size_bytes: 320 * 2 ** 20,
+  },
+  {
+    agent_type_id: 'agent-triage',
+    run_id: 'run-2',
+    status: 'failed',
+    ran_at: '2026-12-22T17:40:00Z',
+    used_at: '2026-12-22T17:40:00Z',
+    duration_seconds: 125,
+    exit_code: 2,
+    size_bytes: 0,
+    output:
+      'go: downloading github.com/acme/ledger v1.4.0\ngo: github.com/acme/ledger@v1.4.0: reading go.mod: 403 Forbidden',
+  },
+  {
+    agent_type_id: 'agent-assistant',
+    run_id: 'run-3',
+    status: 'failed',
+    ran_at: '2026-12-21T08:05:00Z',
+    used_at: '2026-12-21T08:05:00Z',
+    duration_seconds: 600,
+    exit_code: -1,
+    size_bytes: 0,
+  },
+];
+
+export const MOCK_SETUP_AGENTS = [
+  { id: 'agent-review', slug: 'code-review', name: 'Code reviewer' },
+  { id: 'agent-triage', slug: 'triage', name: 'Issue triage' },
+  { id: 'agent-assistant', slug: 'assistant', name: 'Assistant', identity_mode: 'delegated' },
+];

@@ -10,9 +10,11 @@ import {
   MOCK_CATALOG,
   MOCK_ENVIRONMENTS,
   MOCK_IMAGES,
-  MOCK_SIZES,
+  MOCK_SETUP_AGENTS,
+  MOCK_SETUP_RESULTS,
   previewHandler,
 } from './environments-mock-data';
+import { MOCK_SIZE_REPORT, MOCK_SOFTWARE, UNKNOWN_SIZE_REPORT } from './software-mock-data';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 
 /** The environments list and its create/edit wizard, with mock environments and a mock preview endpoint. */
@@ -33,7 +35,8 @@ const meta: Meta<typeof EnvironmentsPage> = {
     rows: MOCK_ENVIRONMENTS,
     connections: MOCK_CATALOG,
     images: MOCK_IMAGES,
-    sizes: MOCK_SIZES,
+    sizes: MOCK_SIZE_REPORT,
+    software: MOCK_SOFTWARE,
     error: null,
   },
 };
@@ -69,7 +72,12 @@ export const Wildcard: Story = {
 };
 
 /** A person who may read environments and not change them. */
-const readOnlySession = mockApi(sessionRoutes(['agents:read']));
+const SETUP_ROUTES = {
+  'GET /api/agents/environments/:id/setup': { data: MOCK_SETUP_RESULTS },
+  'DELETE /api/agents/environments/:id/setup': () => new Response(null, { status: 204 }),
+  'GET /api/agents/types': { data: MOCK_SETUP_AGENTS },
+};
+const readOnlySession = mockApi({ ...sessionRoutes(['agents:read']), ...SETUP_ROUTES });
 
 export const ReadOnly: Story = { decorators: [readOnlySession] };
 
@@ -133,10 +141,10 @@ async function openCreate(canvasElement: HTMLElement) {
   return within(await within(document.body).findByRole('dialog', { name: 'New environment' }));
 }
 
-/** Opens Custom on the Sandbox step and types the given CPU value. */
+/** Opens Custom on the Size step and types the given CPU value. */
 async function customSize(canvasElement: HTMLElement, cpu: string) {
   const dialog = await openCreate(canvasElement);
-  await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
+  await onward(dialog, 3);
   await userEvent.click(dialog.getByRole('radio', { name: 'Custom' }));
   const input = dialog.getByLabelText(/^CPU/);
   await userEvent.clear(input);
@@ -150,7 +158,7 @@ async function onward(dialog: ReturnType<typeof within>, times: number) {
   }
 }
 
-/** The create wizard on its Start step, from an image. */
+/** The create wizard on its Start step: the templates, blank and copy. */
 export const CreateWizard: Story = {
   args: { images: MANY_IMAGES_120 },
   play: async ({ canvasElement }) => {
@@ -168,31 +176,96 @@ export const CreateWizardCopy: Story = {
   },
 };
 
+/** Picks a template, which fills the image, software and size, and goes `times` steps on. */
+async function fromTemplate(canvasElement: HTMLElement, name: string, times: number) {
+  const dialog = await openCreate(canvasElement);
+  await userEvent.click(dialog.getByRole('radio', { name }));
+  await onward(dialog, times);
+  return dialog;
+}
+
+/** The Software step with a template's choices and the summary beside them. */
+export const CreateWizardSoftware: Story = {
+  play: async ({ canvasElement }) => {
+    await fromTemplate(canvasElement, 'Web app', 2);
+  },
+};
+
+/** The Size step: the server's memory, the presets and each service's memory. */
+export const CreateWizardSize: Story = {
+  play: async ({ canvasElement }) => {
+    await fromTemplate(canvasElement, 'Web app', 3);
+  },
+};
+
+/** Before the server's figures are read. */
+export const CreateWizardSizeUnknownServer: Story = {
+  args: { sizes: UNKNOWN_SIZE_REPORT },
+  play: async ({ canvasElement }) => {
+    await fromTemplate(canvasElement, 'Go service', 3);
+  },
+};
+
+/** The script and the plain variables. */
+export const CreateWizardSetup: Story = {
+  play: async ({ canvasElement }) => {
+    const dialog = await fromTemplate(canvasElement, 'Go service', 5);
+    await userEvent.type(dialog.getByLabelText('Setup script'), 'go mod download');
+    await userEvent.click(dialog.getByRole('button', { name: 'Add variable' }));
+    await userEvent.type(dialog.getByLabelText('Variable 1 name'), 'LOG_LEVEL');
+    await userEvent.type(dialog.getByLabelText('Variable 1 value'), 'debug');
+  },
+};
+
+/** A variable the API refuses, said at its row. */
+export const CreateWizardRefusedVariable: Story = {
+  decorators: [
+    mockApi({
+      ...sessionRoutes(),
+      'POST /api/agents/types/effective-access': previewHandler,
+      'POST /api/agents/environments': () =>
+        new Response(
+          JSON.stringify({
+            message:
+              'invalid environment: variable TOKEN looks like a key. A variable is not a secret: add the key as a connection',
+          }),
+          { status: 400 },
+        ),
+    }),
+  ],
+  play: async ({ canvasElement }) => {
+    const dialog = await fromTemplate(canvasElement, 'Go service', 5);
+    await userEvent.click(dialog.getByRole('button', { name: 'Add variable' }));
+    await userEvent.type(dialog.getByLabelText('Variable 1 name'), 'TOKEN');
+    await userEvent.type(dialog.getByLabelText('Variable 1 value'), 'x');
+    await onward(dialog, 1);
+    await userEvent.click(dialog.getByRole('button', { name: 'Create environment' }));
+  },
+};
+
 /** A host that opens everything, said as a warning. */
 export const CreateWizardAnyHost: Story = {
   args: { images: MANY_IMAGES_120 },
   play: async ({ canvasElement }) => {
     const dialog = await openCreate(canvasElement);
-    await onward(dialog, 2);
+    await onward(dialog, 4);
     await userEvent.type(dialog.getByLabelText(/^Add a host/), '*{Enter}');
   },
 };
 
-/** The last step: the name, then what the environment opens. */
+/** The last step: the name, then what the environment holds and opens. */
 export const CreateWizardReview: Story = {
-  args: { images: MANY_IMAGES_120 },
   play: async ({ canvasElement }) => {
     const dialog = await openCreate(canvasElement);
-    await userEvent.click(dialog.getByRole('radio', { name: 'Copy an environment' }));
-    await userEvent.click(dialog.getByRole('radio', { name: 'Code review' }));
-    await onward(dialog, 3);
+    await userEvent.click(dialog.getByRole('radio', { name: 'Web app' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Go straight to Review' }));
   },
 };
 
 /** A new environment that opens nothing. */
 export const CreateWizardReviewNothing: Story = {
   play: async ({ canvasElement }) => {
-    await onward(await openCreate(canvasElement), 3);
+    await onward(await openCreate(canvasElement), 6);
   },
 };
 
@@ -211,36 +284,32 @@ export const CreateWizardRefused: Story = {
   ],
   play: async ({ canvasElement }) => {
     const dialog = await openCreate(canvasElement);
-    await onward(dialog, 3);
+    await onward(dialog, 6);
     await userEvent.click(dialog.getByRole('button', { name: 'Create environment' }));
   },
 };
 
-/** The Sandbox step: the images, a few at a time, and the sizes. */
-export const CreateWizardSandbox: Story = {
+/** The Image step: the images, a few at a time. */
+export const CreateWizardImage: Story = {
   args: { images: MANY_IMAGES_120 },
   play: async ({ canvasElement }) => {
-    const dialog = await openCreate(canvasElement);
-    await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
+    await onward(await openCreate(canvasElement), 1);
   },
 };
 
 export const CreateWizardCustomSize: Story = {
-  args: { images: MANY_IMAGES_120 },
   play: ({ canvasElement }) => customSize(canvasElement, '4'),
 };
 
 export const CreateWizardCustomSizeError: Story = {
-  args: { images: MANY_IMAGES_120 },
-  play: ({ canvasElement }) => customSize(canvasElement, '12'),
+  play: ({ canvasElement }) => customSize(canvasElement, '16'),
 };
 
-/** The Sandbox step when only keelgate-base is registered: a note replaces the images. */
+/** The Image step when only keelgate-base is registered: a note replaces the images. */
 export const CreateWizardOnlyBaseImage: Story = {
   args: { images: MOCK_IMAGES.filter((i) => i.name === 'keelgate-base') },
   play: async ({ canvasElement }) => {
-    const dialog = await openCreate(canvasElement);
-    await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
+    await onward(await openCreate(canvasElement), 1);
   },
 };
 
@@ -262,9 +331,28 @@ export const EditWizardAccess: Story = {
     const dialog = within(
       await within(document.body).findByRole('dialog', { name: 'Edit environment' }),
     );
-    await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
-    await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
+    await onward(dialog, 4);
     await expect(await dialog.findByRole('list', { name: 'Allowed hosts' })).toBeTruthy();
+  },
+};
+
+/** Update on an outdated environment opens its software. */
+export const EditWizardOutdated: Story = {
+  play: async ({ canvasElement }) => {
+    await enabledButton(canvasElement, /New environment/);
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', {
+        name: 'Update software of Incident response',
+      }),
+    );
+  },
+};
+
+/** The environment as text, with its software and what the agent is told. */
+export const ViewSoftware: Story = {
+  decorators: [readOnlySession],
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByLabelText('Open Code review'));
   },
 };
 
@@ -313,4 +401,24 @@ export const DefaultTablet: Story = {
   ...Default,
   ...TABLET,
   parameters: { ...Default.parameters, ...TABLET.parameters },
+};
+
+/** What runs used and what the setup script did, with clearing for a person who may. */
+export const ViewUseAndSetup: Story = {
+  decorators: [mockApi({ ...sessionRoutes(), ...SETUP_ROUTES })],
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await enabledButton(canvasElement, 'Actions for Code review'));
+    await userEvent.click(await within(document.body).findByRole('menuitem', { name: 'View' }));
+  },
+};
+
+/** The Size step of an edit, with what recent runs used. */
+export const EditWizardUsage: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByLabelText('Open Code review'));
+    const dialog = within(
+      await within(document.body).findByRole('dialog', { name: 'Edit environment' }),
+    );
+    await onward(dialog, 3);
+  },
 };

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   addressProblem,
+  canMarkDecisionModels,
+  choicePreset,
+  ENDPOINT_ENTRIES,
   clisFor,
   credentialWords,
   familyFor,
@@ -101,5 +104,28 @@ describe('console provider rules', () => {
   it('calls a pending provider connecting', () => {
     expect(providerStatus('pending').label).toBe('Connecting');
     expect(providerStatus('disabled').label).toBe('Disabled');
+  });
+});
+
+describe('decision providers', () => {
+  it('fills in TypeSafe and OpenRouter as compatible endpoints that serve decisions', () => {
+    for (const choice of ['typesafe', 'openrouter'] as const) {
+      expect(choicePreset(choice)).toBe('compatible');
+      expect(ENDPOINT_ENTRIES[choice]?.apis).toContain('systemone');
+      expect(addressProblem(ENDPOINT_ENTRIES[choice]?.address ?? '')).toBeNull();
+    }
+    expect(choicePreset('openai')).toBe('openai');
+  });
+
+  it('asks for model names only where decisions are served beside other APIs', () => {
+    expect(canMarkDecisionModels(['systemone'])).toBe(false);
+    expect(canMarkDecisionModels(['chatCompletions'])).toBe(false);
+    expect(canMarkDecisionModels(['chatCompletions', 'systemone'])).toBe(true);
+  });
+
+  it('says what a test found the endpoint to serve', () => {
+    expect(testResultMessage({ result: 'ok', model_count: 2, apis: ['systemone'] })).toBe(
+      'It works. Found 2 models. It serves Decisions.',
+    );
   });
 });

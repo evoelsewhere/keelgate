@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,6 +47,9 @@ func (r *PostgresRepository) CreateEnvironment(ctx context.Context, env Environm
 			return err
 		}
 		if err := r.holdSandboxImage(ctx, env); err != nil {
+			return err
+		}
+		if err := r.holdTeamServices(ctx, env); err != nil {
 			return err
 		}
 		_, err := r.pool.Exec(ctx, `
@@ -164,6 +168,9 @@ func (r *PostgresRepository) UpdateEnvironment(ctx context.Context, env Environm
 		if err = r.holdSandboxImage(ctx, env); err != nil {
 			return err
 		}
+		if err = r.holdTeamServices(ctx, env); err != nil {
+			return err
+		}
 		if _, err = r.pool.Exec(ctx, `
 			UPDATE environments
 			SET display_name=$1, description=$2, sandbox_image=$3, cpu=$4, memory=$5, disk=$6, egress_hosts=$7, connectors=$8::jsonb, updated_at=$9, resource_uid=NULLIF($12, ''), resource_generation=$13, repository=NULLIF($14, ''), software=$15::jsonb, variables=$16::jsonb, setup_script=$17
@@ -200,6 +207,26 @@ func (r *PostgresRepository) holdSandboxImage(ctx context.Context, env Environme
 	}
 	if err != nil {
 		return fmt.Errorf("lock sandbox image %q: %w", env.SandboxImage, err)
+	}
+	return nil
+}
+
+// holdTeamServices locks the services of the team env names until the transaction in ctx ends. A service deleted
+// since it was validated refuses the write.
+func (r *PostgresRepository) holdTeamServices(ctx context.Context, env Environment) error {
+	for _, s := range env.Software {
+		name, custom := strings.CutPrefix(s.Name, software.CustomPrefix)
+		if !custom {
+			continue
+		}
+		var one int
+		err := r.pool.QueryRow(ctx, `SELECT 1 FROM team_services WHERE tenant_id = $1 AND name = $2 FOR SHARE`, env.TenantID, name).Scan(&one)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("%w: service %q is not registered", ErrInvalidEnvironment, s.Name)
+		}
+		if err != nil {
+			return fmt.Errorf("lock service %q: %w", s.Name, err)
+		}
 	}
 	return nil
 }

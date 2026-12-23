@@ -34,6 +34,8 @@ type ProviderInfo struct {
 	AssumeRoleARN  string       `json:"assume_role_arn,omitempty"`
 	Models         []string     `json:"models,omitempty"`
 	BuildError     string       `json:"-"`
+	// DecisionModels are model ids served on systemone that the endpoint does not mark.
+	DecisionModels []string `json:"decision_models,omitempty"`
 
 	// Source is ProviderSourceDeclared or ProviderSourceAPI.
 	Source string `json:"source"`

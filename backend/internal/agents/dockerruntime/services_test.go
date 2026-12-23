@@ -3,6 +3,7 @@ package dockerruntime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
@@ -101,7 +102,7 @@ func TestServiceRunsBesideTheSandboxWithItsHardening(t *testing.T) {
 		t.Errorf("labels = %v", labels)
 	}
 	sandbox := containerNamed(eng, res.ID).spec.Labels
-	if sandbox[LabelMemory] != "805306368" || sandbox[LabelServices] != "postgresql" {
+	if sandbox[LabelMemory] != "805306368" || sandbox[LabelServices] != "postgresql=268435456" {
 		t.Errorf("sandbox labels = %v: the memory is the sandbox's and the service's", sandbox)
 	}
 	if recs, _ := reg.List(context.Background(), "acme"); slices.ContainsFunc(recs, func(r Record) bool { return r.ID == svc.info.ID }) {
@@ -456,5 +457,43 @@ func TestToolVolumeSweep(t *testing.T) {
 	}
 	if sweepAfter(2 * 24 * time.Hour) {
 		t.Error("an unused tool volume was left")
+	}
+}
+
+// The credentials of a service's registry go to the pull and into no container or label.
+func TestServiceCredentialsGoOnlyToThePull(t *testing.T) {
+	d, eng, _ := softwareDriver(t, nil)
+	service := database()
+	service.Auths = []string{"sealed-auth"}
+	res := provision(t, d, softwareRequest(boundHost(t, d).ID, service))
+	d.Wait()
+	eng.mu.Lock()
+	defer eng.mu.Unlock()
+	if !slices.Equal(eng.imageAuths, service.Auths) {
+		t.Errorf("auths = %v (result %+v)", eng.imageAuths, res)
+	}
+	for _, c := range eng.containers {
+		if said := fmt.Sprintf("%v %v %v %v", c.spec.Env, c.spec.Labels, c.spec.Command, c.spec.Entrypoint); strings.Contains(said, "sealed-auth") {
+			t.Errorf("container %s holds the credential: %s", c.spec.Name, said)
+		}
+	}
+}
+
+// The budget counted the sandbox with the limits its services had then, so a restart does not take more.
+func TestServiceKeepsTheMemoryItsSandboxWasCountedWith(t *testing.T) {
+	d, eng, _ := softwareDriver(t, nil)
+	host := boundHost(t, d)
+	res := provision(t, d, softwareRequest(host.ID, database()))
+	if err := eng.RemoveContainer(context.Background(), serviceName); err != nil {
+		t.Fatal(err)
+	}
+	raised := database()
+	raised.Memory = 1 << 30
+	again := provision(t, d, softwareRequest(host.ID, raised))
+	if again.ID != res.ID {
+		t.Fatalf("sandbox = %s, want the one of %s", again.ID, res.ID)
+	}
+	if svc := containerNamed(eng, serviceName); svc == nil || svc.spec.Memory != 256<<20 {
+		t.Errorf("service = %+v, want 256 MiB", svc)
 	}
 }
