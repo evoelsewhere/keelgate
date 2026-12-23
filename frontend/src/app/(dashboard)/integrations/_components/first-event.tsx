@@ -73,7 +73,7 @@ export function FirstEvent({ integration }: { integration: Integration }) {
         )}
       </Stack>
       {!received && host && (
-        <Stack gap="tight" minWidth="none">
+        <Stack gap="tight" minWidth="none" maxWidth="prose">
           {integration.provider === 'slack' ? (
             <Text size="supporting" color="muted">
               Verify the address in Slack: open{' '}
