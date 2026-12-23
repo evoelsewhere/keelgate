@@ -21,6 +21,7 @@ import (
 	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/gitblob"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/skills/source"
 )
 
 const (
@@ -567,21 +568,6 @@ func (c *Crawler) skillFolders(ctx context.Context, m *Marketplace, tree []ghcli
 	return out
 }
 
-// skillIdentity is the folder path without a leading skills root: a top-level
-// skills/ or a top-level dot-folder followed by skills/ (.agents/skills/,
-// .claude/skills/). It is empty for a folder not under such a root, which is
-// never a copy of another skill.
-func skillIdentity(dir string) string {
-	parts := strings.Split(dir, "/")
-	switch {
-	case len(parts) > 1 && parts[0] == "skills":
-		return strings.Join(parts[1:], "/")
-	case len(parts) > 2 && strings.HasPrefix(parts[0], ".") && parts[1] == "skills":
-		return strings.Join(parts[2:], "/")
-	}
-	return ""
-}
-
 // findSkills returns the folders holding a SKILL.md in path order, one per
 // skill identity, up to skillsPerMarketplace and skillMdBytesPerMarketplace.
 func (c *Crawler) findSkills(ctx context.Context, m *Marketplace, tree []ghclient.TreeEntry) []*skillFolder {
@@ -610,7 +596,7 @@ func (c *Crawler) findSkills(ctx context.Context, m *Marketplace, tree []ghclien
 	// one skills root. Duplicates use no budget.
 	winners := make(map[string]string, len(found))
 	for _, f := range found {
-		id := skillIdentity(f.path)
+		id := source.Identity(f.path)
 		if win, dup := winners[id]; id != "" && dup {
 			c.skip(ctx, m, f.path, "duplicate of "+win)
 			continue
