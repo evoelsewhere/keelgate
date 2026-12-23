@@ -389,6 +389,10 @@ function ConfigureBody({
                   canCreate={canCreateBundles}
                   onChange={cfg.setBundles}
                   framework={cfg.framework}
+                  tools={{
+                    grants: cfg.mcpTools,
+                    servers: cfg.mcpLoaded ? cfg.mcpServers.map((s) => s.name) : undefined,
+                  }}
                 />
                 <RepositoryContentSetting
                   value={cfg.repositoryContent}

@@ -49,7 +49,7 @@ export function harnessNotes(
     .map((plugin) => ({
       plugin,
       leftOut: plugin.uses[harness] ?? [],
-      waiting: plugin.programs.total - plugin.programs.accepted,
+      waiting: plugin.toAccept[harness] ?? 0,
     }))
     .filter((n) => n.leftOut.length > 0 || n.waiting > 0 || n.plugin.missing);
 }
@@ -77,9 +77,20 @@ export function lossLine(plugin: BundlePlugin): string | null {
   return parts.length ? `This plugin loses ${parts.join(', and ')}.` : null;
 }
 
+/** A bundle plugin's remote servers as the list counts them; one that cannot be connected waits for nobody. */
+export function serverCounts({ servers }: Pick<BundlePlugin, 'servers'>) {
+  const count = (state: string) => servers.filter((s) => s.state === state).length;
+  return {
+    total: servers.length - count('impossible'),
+    connected: count('connected'),
+    changed: count('changed'),
+  };
+}
+
 /** A plugin of the list as a bundle holds it, before the bundle is saved. */
 export function toBundlePlugin(p: PluginSummary): BundlePlugin {
   const { source, name, title, version, commit, counts, programs } = p;
-  const rest = { skills: [], uses: {}, missing: false };
+  // Only skills-service knows the rest, which it answers with the saved bundle.
+  const rest = { skills: [], uses: {}, servers: [], toAccept: {}, missing: false };
   return { source, name, title, version, commit, counts, programs, ...rest };
 }

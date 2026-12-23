@@ -20,7 +20,12 @@ describe('RunCatalog', () => {
     const repository = within(screen.getByRole('group', { name: 'From the repository' }));
     await userEvent.click(repository.getByRole('button', { name: /acme\/web/ }));
 
-    expect(repository.getByRole('group', { name: 'Not used' })).toHaveTextContent('dark');
+    expect(repository.getByRole('group', { name: 'Not used' })).toHaveTextContent(
+      '.claude/settings.json',
+    );
+    // A repository's hooks and servers are never waiting for anyone.
+    expect(repository.queryByRole('group', { name: 'Waits for an admin' })).toBeNull();
+    expect(repository.getAllByText(/reads it from the repository itself/)).toHaveLength(1);
     expect(repository.getByRole('link', { name: 'Import from this repository' })).toHaveAttribute(
       'href',
       '/catalogs?add=acme%2Fweb',
@@ -33,7 +38,7 @@ describe('RunCatalog', () => {
     await userEvent.click(screen.getByRole('button', { name: /Code Review/ }));
     await userEvent.click(screen.getByRole('button', { name: /acme\/web/ }));
 
-    expect(screen.getAllByRole('group', { name: 'Waits for an admin' })[0]).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Waits for an admin' })).toBeVisible();
     expect(screen.queryByRole('link', { name: 'Import from this repository' })).toBeNull();
   });
 

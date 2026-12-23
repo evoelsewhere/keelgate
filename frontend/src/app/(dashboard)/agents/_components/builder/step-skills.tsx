@@ -29,6 +29,13 @@ export function StepSkills() {
         canCreate={canCreate}
         onChange={(next) => setField('bundles', next)}
         framework={fields.framework}
+        tools={{
+          grants: fields.mcpTools,
+          servers:
+            catalogues.status.mcp === 'success'
+              ? catalogues.mcpServers.map((s) => s.name)
+              : undefined,
+        }}
       />
       <RepositoryContentSetting
         value={fields.repositoryContent}

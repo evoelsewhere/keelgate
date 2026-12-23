@@ -2351,7 +2351,18 @@ export interface BundlePlugin extends PluginRef {
   skills: BundleSkill[];
   /** Short lines of what each harness leaves out, such as "3 hooks". */
   uses: Partial<Record<HarnessId, string[]>>;
+  /** Its remote servers that a harness can use. */
+  servers: BundlePluginServer[];
+  /** Per harness, the programs it runs once accepted and nobody accepted yet. */
+  toAccept: Partial<Record<HarnessId, number>>;
   missing: boolean;
+}
+
+/** A remote server of a bundle's plugin, with the MCP server it was connected as. */
+export interface BundlePluginServer {
+  name: string;
+  state: PluginConnection['state'];
+  server?: string;
 }
 
 /**

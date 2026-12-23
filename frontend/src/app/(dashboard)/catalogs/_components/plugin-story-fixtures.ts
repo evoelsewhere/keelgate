@@ -614,6 +614,8 @@ export const BUNDLE_PLUGIN: BundlePlugin = {
   programs: CLAUDE_PLUGIN.programs,
   skills: [],
   uses: { 'claude-code': ['2 hooks', '1 language server'], codex: ['4 hooks'] },
+  servers: [{ name: 'tracker', state: 'not_connected' }],
+  toAccept: { 'claude-code': 2, codex: 1, opencode: 1 },
   missing: false,
 };
 
@@ -645,7 +647,24 @@ const runPlugin = (detail: PluginDetail): RunPlugin => ({
 /** CLAUDE_PLUGIN in the record of a Claude Code run. */
 export const RUN_PLUGIN: RunPlugin = runPlugin(CLAUDE_PLUGIN);
 
-/** A plugin the run's repository brought, with one part of every status. */
+/** A part of a repository as skills-service records it: a text, or a file that is named and not used. */
+const repositoryPart = (
+  kind: PluginComponentKind,
+  name: string,
+  note?: string,
+): RunPlugin['parts'][number] => ({
+  id: `${kind}:${name}`,
+  kind,
+  name,
+  status: note ? 'unused' : 'delivered',
+  file: name,
+  ...(note && { note }),
+});
+
+const NOT_READ_AGAIN =
+  'The harness reads it from the repository itself, so it is not delivered again.';
+
+/** A plugin the run's repository brought. Its hooks, servers and settings are never used. */
 export const REPOSITORY_PLUGIN: RunPlugin = {
   source: 'repository',
   name: 'team-tools',
@@ -653,22 +672,22 @@ export const REPOSITORY_PLUGIN: RunPlugin = {
   repository: 'acme/web',
   commit: COMMIT,
   bundles: [],
-  parts: (
-    [
-      ['command', 'deploy', 'delivered', '.claude/commands/deploy.md'],
-      ['hook', 'Stop-1', 'not_accepted', '.claude/settings.json'],
-      ['theme', 'dark', 'unused', '.claude/themes/dark.json', 'No harness here uses this part.'],
-      ['mcp_server', 'tracker', 'gateway', '.mcp.json'],
-      ['mcp_server', 'desk', 'blocked', '.mcp.json', 'Needs the option "Site".'],
-    ] as const
-  ).map(([kind, name, status, from, note]) => ({
-    id: `${kind}:${name}`,
-    kind,
-    name,
-    status,
-    file: from,
-    ...(note && { note }),
-  })),
+  parts: [
+    repositoryPart('command', 'deploy'),
+    repositoryPart('agent', 'reviewer'),
+    repositoryPart(
+      'hook',
+      '.claude/settings.json',
+      'Hooks of a repository do not run, and its settings are not used.',
+    ),
+    repositoryPart(
+      'mcp_server',
+      '.mcp.json',
+      'MCP servers of a repository are not started. Add them in the tool gateway.',
+    ),
+    repositoryPart('other', 'AGENTS.md', NOT_READ_AGAIN),
+    repositoryPart('other', 'CLAUDE.md', NOT_READ_AGAIN),
+  ],
 };
 
 /** A run with two plugins from the catalog and one from its repository. */

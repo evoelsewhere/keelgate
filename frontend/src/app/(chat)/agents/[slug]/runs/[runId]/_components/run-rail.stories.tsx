@@ -267,8 +267,9 @@ export const SkillsAndPlugins: StoryObj = (() => {
     ),
     play: async ({ canvasElement }) => {
       const canvas = within(canvasElement);
-      await userEvent.click(await canvas.findByRole('button', { name: /Code Review/ }));
-      await userEvent.click(canvas.getByRole('button', { name: /acme\/web/ }));
+      await userEvent.click(await canvas.findByRole('button', { name: /acme\/web/ }));
+      (canvasElement.ownerDocument.activeElement as HTMLElement | null)?.blur();
+      canvas.getByText('Skills and plugins').scrollIntoView({ block: 'start' });
     },
   };
 })();

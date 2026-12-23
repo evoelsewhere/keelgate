@@ -18,7 +18,16 @@ const WITH_PLUGIN: SkillBundle[] = BUNDLE_FIXTURES.map((b, i) =>
   i === 0
     ? {
         ...b,
-        plugins: [{ ...BUNDLE_PLUGIN, uses: { ...BUNDLE_PLUGIN.uses, opencode: ['4 hooks'] } }],
+        plugins: [
+          {
+            ...BUNDLE_PLUGIN,
+            uses: { ...BUNDLE_PLUGIN.uses, opencode: ['4 hooks'] },
+            servers: [
+              { name: 'linear', state: 'connected', server: 'linear' },
+              { name: 'tracker', state: 'not_connected' },
+            ],
+          },
+        ],
       }
     : b,
 );
@@ -43,6 +52,7 @@ function Section({
         canCreate
         onChange={setAssigned}
         framework={framework}
+        tools={{ grants: ['mcp:github:repo:use'], servers: ['github', 'linear'] }}
       />
       <RepositoryContentSetting
         value={repository}

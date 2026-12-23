@@ -57,6 +57,15 @@ function origin(plugin: RunPlugin): string {
   return [plugin.source, version].filter(Boolean).join(', ');
 }
 
+/** The parts that share a reason stand together, so that it is said once. */
+function byReason(parts: RunPluginPart[]) {
+  const groups = new Map<string, RunPluginPart[]>();
+  for (const part of parts) {
+    groups.set(part.note ?? '', [...(groups.get(part.note ?? '') ?? []), part]);
+  }
+  return [...groups];
+}
+
 function Parts({ plugin }: { plugin: RunPlugin }) {
   const repository = plugin.origin === 'repository';
   return GROUPS.map(({ status, label, dot }) => {
@@ -64,28 +73,23 @@ function Parts({ plugin }: { plugin: RunPlugin }) {
     if (parts.length === 0) return null;
     // A repository's programs run in no harness, so none is named.
     const words = repository && status === 'unused' ? 'Not used' : label;
-    // A reason that every part of the group has is said once.
-    const shared = parts.every((p) => p.note === parts[0]!.note) ? parts[0]!.note : undefined;
     return (
       <Stack key={status} gap="tight" role="group" aria-label={words}>
         <StateLine status={dot}>{words}</StateLine>
-        <Stack gap="tight" paddingInline="cozy">
-          {shared && (
-            <Text size="caption" color="muted" style={WRAP}>
-              {shared}
-            </Text>
-          )}
-          {parts.map((part) => (
-            <Stack key={part.id} gap="none" minWidth="none">
-              <Text size="caption" style={WRAP}>
-                {part.name}{' '}
-                <Text as="span" size="caption" color="subtle">
-                  {kindName(part.kind)}
+        <Stack gap="snug" paddingInline="cozy">
+          {byReason(parts).map(([note, same]) => (
+            <Stack key={note} gap="none" minWidth="none">
+              {same.map((part) => (
+                <Text key={part.id} size="caption" style={WRAP}>
+                  {part.name}{' '}
+                  <Text as="span" size="caption" color="subtle">
+                    {kindName(part.kind)}
+                  </Text>
                 </Text>
-              </Text>
-              {part.note && !shared && (
+              ))}
+              {note && (
                 <Text size="caption" color="muted" style={WRAP}>
-                  {part.note}
+                  {note}
                 </Text>
               )}
             </Stack>

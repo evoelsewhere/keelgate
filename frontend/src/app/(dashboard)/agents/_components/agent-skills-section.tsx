@@ -27,6 +27,7 @@ import { ClampedList, OptionRow, useIsWide } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { AgentFramework, BundlePlugin, BundleSkill, SkillBundle } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
+import { scopeCovers } from '@keelgate/lib/permissions';
 import {
   harnessNotes,
   itemCount,
@@ -169,50 +170,111 @@ function SkillLine({ skill, alsoIn }: { skill: BundleSkill; alsoIn: string[] }) 
 
 const newTab = { target: '_blank', rel: 'noopener noreferrer' } as const;
 
-/** What the chosen harness will not use of the assigned plugins, and what of them waits for an admin. */
-function HarnessFit({ bundles, framework }: { bundles: SkillBundle[]; framework: AgentFramework }) {
-  const notes = harnessNotes(bundles, framework);
-  const withServers = [
-    ...new Map(bundles.flatMap(pluginsOf).map((p) => [pluginKey(p), p])).values(),
-  ]
-    .filter((p) => (p.counts.mcp_server ?? 0) > 0)
-    .map(pluginTitle);
-  if (notes.length === 0 && withServers.length === 0) return null;
+const listed = (items: string[]) =>
+  items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+
+/** The tool grants as the screen holds them, saved or not. */
+export interface AgentTools {
+  grants: string[];
+  /** The MCP servers that exist; absent while they cannot be read. */
+  servers?: string[] | undefined;
+}
+
+/**
+ * What the agent lacks for a plugin's remote servers: a grant for one that is connected, or the
+ * connection itself. A server that is connected and granted needs no words.
+ */
+export function serverNeeds(plugin: BundlePlugin, { grants, servers }: AgentTools) {
+  const connected = plugin.servers.flatMap(({ state, server }) =>
+    (state === 'connected' || state === 'changed') && server && (servers?.includes(server) ?? true)
+      ? [server]
+      : [],
+  );
+  const without = (name: string) => {
+    const tools = `mcp:${name}:use`;
+    // A grant over the server or every server, or of one of its tools.
+    return !grants.some((g) => scopeCovers(g, tools) || scopeCovers(tools, g));
+  };
+  return {
+    ungranted: [...new Set(connected.filter(without))],
+    open: plugin.servers
+      .filter(
+        (s) =>
+          s.state === 'not_connected' ||
+          (!!s.server && !!servers && !servers.includes(s.server) && s.state !== 'impossible'),
+      )
+      .map((s) => s.name),
+    impossible: plugin.servers.filter((s) => s.state === 'impossible').map((s) => s.name),
+  };
+}
+
+/** What the chosen harness will not use of the assigned plugins, what waits for an admin and what the agent lacks. */
+function HarnessFit({
+  bundles,
+  framework,
+  tools,
+}: {
+  bundles: SkillBundle[];
+  framework: AgentFramework;
+  tools?: AgentTools | undefined;
+}) {
+  const notes = new Map(harnessNotes(bundles, framework).map((n) => [pluginKey(n.plugin), n]));
+  const plugins = [...new Map(bundles.flatMap(pluginsOf).map((p) => [pluginKey(p), p])).values()];
+  const lines = plugins.flatMap((plugin) => {
+    const title = pluginTitle(plugin);
+    const id = pluginKey(plugin);
+    if (plugin.missing) {
+      return [
+        <StateLine key={id} status="error">
+          {title} is no longer in its source.
+        </StateLine>,
+      ];
+    }
+    const link = (
+      <Anchor href={APP_ROUTES.catalogs.plugin(plugin.source, plugin.name)} {...newTab}>
+        {title}
+      </Anchor>
+    );
+    const { leftOut = [], waiting = 0 } = notes.get(id) ?? {};
+    const need = tools && serverNeeds(plugin, tools);
+    const one = (names: string[]) => names.length === 1;
+    return [
+      leftOut.length > 0 && (
+        <StateLine key={`${id} left`} status="muted">
+          {lossOn(framework, leftOut, title)}
+        </StateLine>
+      ),
+      waiting > 0 && (
+        <StateLine key={`${id} waiting`} status="degraded">
+          {link}: {plural(waiting, 'program', 'programs')} to accept. Until an admin does,{' '}
+          {waiting === 1 ? 'it does' : 'they do'} not run.
+        </StateLine>
+      ),
+      !!need?.ungranted.length && (
+        <StateLine key={`${id} grant`} status="degraded">
+          {title} needs the MCP {one(need.ungranted) ? 'server' : 'servers'}{' '}
+          {listed(need.ungranted)}. This agent has no tool of {one(need.ungranted) ? 'it' : 'them'}:
+          grant them under Tools &amp; access.
+        </StateLine>
+      ),
+      !!need?.open.length && (
+        <StateLine key={`${id} open`} status="degraded">
+          {link} names the {one(need.open) ? 'server' : 'servers'} {listed(need.open)}, which{' '}
+          {one(need.open) ? 'is' : 'are'} not connected.
+        </StateLine>
+      ),
+      !!need?.impossible.length && (
+        <StateLine key={`${id} impossible`} status="muted">
+          {link} names the {one(need.impossible) ? 'server' : 'servers'} {listed(need.impossible)},
+          which cannot be connected.
+        </StateLine>
+      ),
+    ].filter(Boolean);
+  });
+  if (lines.length === 0) return null;
   return (
     <Stack gap="tight" role="group" aria-label="What this agent will not get">
-      {notes.map(({ plugin, leftOut, waiting }) => {
-        const title = pluginTitle(plugin);
-        const link = (
-          <Anchor href={APP_ROUTES.catalogs.plugin(plugin.source, plugin.name)} {...newTab}>
-            {title}
-          </Anchor>
-        );
-        return (
-          <Stack key={pluginKey(plugin)} gap="tight">
-            {plugin.missing ? (
-              <StateLine status="error">{title} is no longer in its source.</StateLine>
-            ) : (
-              <>
-                {leftOut.length > 0 && (
-                  <StateLine status="muted">{lossOn(framework, leftOut, title)}</StateLine>
-                )}
-                {waiting > 0 && (
-                  <StateLine status="degraded">
-                    {link}: {plural(waiting, 'program', 'programs')} to accept. Until an admin does,{' '}
-                    {waiting === 1 ? 'it does' : 'they do'} not run.
-                  </StateLine>
-                )}
-              </>
-            )}
-          </Stack>
-        );
-      })}
-      {withServers.length > 0 && (
-        <Text size="caption" color="subtle">
-          {withServers.join(', ')} {withServers.length === 1 ? 'names' : 'name'} MCP servers. A
-          remote server gives this agent tools only by a grant under Tools &amp; access.
-        </Text>
-      )}
+      {lines}
     </Stack>
   );
 }
@@ -334,6 +396,8 @@ interface Props {
   onChange: (next: string[]) => void;
   /** The harness chosen for the agent, which decides what of a plugin it uses. */
   framework?: AgentFramework;
+  /** The agent's tool grants, which a plugin's servers need. */
+  tools?: AgentTools | undefined;
 }
 
 export function AgentSkillsSection({
@@ -344,6 +408,7 @@ export function AgentSkillsSection({
   canCreate = false,
   onChange,
   framework,
+  tools,
 }: Props) {
   const sorted = useAssignedFirst(bundles ?? [], assigned);
   if (error) {
@@ -390,6 +455,7 @@ export function AgentSkillsSection({
         <HarnessFit
           bundles={bundles.filter((b) => assigned.includes(b.slug))}
           framework={framework}
+          tools={tools}
         />
       )}
       <Stack gap="snug">

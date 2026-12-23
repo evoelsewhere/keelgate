@@ -8,7 +8,7 @@ import { Button, Separator, Stack, Text } from '@keelgate/hades';
 import { RowActionIcon, rowPress } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { BundlePlugin } from '@keelgate/shared/api';
-import { lossLine, pluginKey, pluginTitle } from './bundle-items';
+import { lossLine, pluginKey, pluginTitle, serverCounts } from './bundle-items';
 import { holdsLine, pluginStates } from './plugin-words';
 import { StateLine } from './state-line';
 
@@ -42,7 +42,7 @@ function PluginName({ plugin, href }: { plugin: BundlePlugin; href?: string }) {
       {plugin.missing ? (
         <StateLine status="error">No longer in its source. Agents do not get it.</StateLine>
       ) : (
-        pluginStates(plugin).map((state) => (
+        pluginStates({ programs: plugin.programs, servers: serverCounts(plugin) }).map((state) => (
           <StateLine key={state.words} status={state.status}>
             {state.words}
           </StateLine>
