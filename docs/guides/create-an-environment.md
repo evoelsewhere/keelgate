@@ -28,6 +28,33 @@ USER 100:100
 - Install tools into system paths such as `/usr/local/bin`. A sandbox mounts its own `HOME` at run time, so files baked into `/home/keelgate` are not available there.
 - Do not override the base image's command, the server keelgate sends commands to.
 
+Push the image to a registry. keelgate does not build images.
+
+### Add it in the console
+
+Open **Environments**, choose **Sandbox images** and then **Add image**. You need `platform:sandbox-images:write`, which only `platform-admin` holds among the built-in roles, and a tenant whose `apiAuthoring` is not `Disabled`.
+
+1. Enter the reference, such as `ghcr.io/example-org/sandbox-go:1.4.0`, and for a private registry a user name and a password or token.
+2. keelgate reads the image from its registry. An image that fails a check is not saved:
+
+   | Check | Answer |
+   | --- | --- |
+   | The image runs as `USER 100` or `100:<gid>`. A user name such as `keelgate` is rejected. | not usable |
+   | The image carries the `io.keelgate.sandbox.base` label, which the base image sets | not usable |
+   | The registry can be read with the credentials | the registry's error |
+
+3. Name the image and describe it.
+
+The image is pinned to its digest, and every sandbox runs that digest. **Check again** reads the tag once more and pins what it now points at. If the registry cannot be read then, the pinned digest stays in use.
+
+The credentials are stored encrypted, are never shown again and are sent only to the registry they were entered for. A change of the reference to another registry asks for them again. Because they are stored, keelgate downloads the image again when the host has lost it.
+
+The registry has to be on a public `https` address. `KEELGATE_PROVIDERS_ALLOW_PRIVATE=true` in `.env` also allows `http` and private addresses. Loopback, link-local and the addresses of keelgate's own networks stay refused.
+
+The page shows whether the host holds the image and, after a failed download, why. An image that an environment uses cannot be deleted.
+
+### Or declare it in a file
+
 Declare the image as a `SandboxImage` in the [declared directory](declarative-resources.md#where-the-files-live):
 
 ```yaml
@@ -46,19 +73,13 @@ Then run `keelgate apply`:
 docker compose run --rm config apply /etc/keelgate/declared
 ```
 
-keelgate reads the image from its registry and checks it:
+The checks are the same. An image that fails one is refused, and one whose registry cannot be read is pending, with the registry's error. A new push to the same tag takes effect at the next `keelgate apply`.
 
-| Check | When it fails |
-| --- | --- |
-| The image runs as `USER 100` or `100:<gid>`. A user name such as `keelgate` is rejected. | refused |
-| The image carries the `io.keelgate.sandbox.base` label, which the base image sets | refused |
-| The registry can be read | pending, with the registry's error |
+A name belongs to the console or to a file. The console shows an image of a file and cannot change it, and `keelgate apply` neither changes nor removes an image of the console. It refuses a file with the name of one.
 
-A valid image is pinned to its digest, and every sandbox runs that digest. A new push to the same tag takes effect at the next `keelgate apply`. The environment form in the console lists the tenant's images and says why an invalid one cannot be used. `GET /api/v1/sandbox-images` returns the same list.
+The names of the four built-in images are taken. The environment form lists the tenant's images and says why an invalid one cannot be used.
 
-The names of the four built-in images are taken.
-
-### Private registries
+#### Private registries of a declared image
 
 Put the registry credentials in a [Secret](declarative-resources.md#give-a-resource-a-secret) under the key `.dockerconfigjson`, and name it in `spec.pullSecretRef`. The value is the content of a Docker `config.json`. As a document:
 
@@ -80,15 +101,15 @@ spec:
     name: example-registry
 ```
 
-`keelgate apply` checks the image with the credentials, and the engine then downloads it in the background. A sandbox that starts before the download ends waits for it. keelgate does not store the credentials. If you delete the image from the host, run `keelgate apply` again to download it.
+`keelgate apply` checks the image with the credentials, and the engine then downloads it in the background. A sandbox that starts before the download ends waits for it. keelgate does not store the credentials of a file. If you delete the image from the host, run `keelgate apply` again to download it.
 
 `docker compose logs agents` shows a download that fails.
 
 ### Download an image ahead of its first use
 
-The engine downloads a public image when the first sandbox needs it. Set `spec.warm: true` to have `keelgate apply` download it instead, so that the first start is as quick as the next.
+The engine downloads a public image when the first sandbox needs it. Set **Warm** in the console, or `spec.warm: true` in the file, to have it downloaded when it is saved or applied, so that the first start is as quick as the next.
 
-keelgate also downloads the warm images the host is missing each time the `agents` service starts, one after the other. A private image comes back only with the next `keelgate apply`, because its credentials are not stored.
+keelgate also downloads the warm images the host is missing each time the `agents` service starts, one after the other. A private image of a file comes back only with the next `keelgate apply`, because its credentials are not stored.
 
 The console marks an image as **Warm** when the host holds it, however it got there.
 
@@ -121,4 +142,4 @@ An agent can use the hosts and connections of every environment attached to it, 
 
 An environment attached to an agent cannot be deleted. Detach it from every agent first.
 
-Environments can also be managed through the API at `/api/v1/environments` and the `agents.environments.*` tools in the keelgate MCP server. Sandbox images are registered only as `SandboxImage` files.
+Environments can also be managed through the API at `/api/v1/environments` and the `agents.environments.*` tools in the keelgate MCP server. Sandbox images are written at `/api/v1/sandbox-images`.

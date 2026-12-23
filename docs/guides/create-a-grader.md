@@ -1,10 +1,21 @@
 # Create a Grader
 
-In keelgate, a Grader scores every run of one agent against a fixed set of questions. Graders are declared as `Grader` files and applied with `keelgate apply`. See [Graders](../concepts/graders.md) for how answers become verdicts.
+In keelgate, a Grader scores every run of one agent against a fixed set of questions. You write one on the agent's **Grades** tab, or declare it as a `Grader` file. See [Graders](../concepts/graders.md) for how answers become verdicts.
 
-A Grader needs its agent, a declared `Agent`, and its model, a declared `VirtualModel`. They can be applied together, in any order.
+## Write it in the console
 
-## Write the file
+Open the agent, go to **Grades** and choose **New Grader**. Whoever may change the agent may change its Graders, also when the agent is declared in a file, unless the tenant's `apiAuthoring` is `Disabled`.
+
+1. Give the Grader a name and a description.
+2. Choose the model. The list has the decision models you may use: a Grader asks its model once for every run, so you need `inference:<family>:<name>:use` for it, and `inference:list` to see the list.
+3. Write the questions. A new Grader starts with one yes or no question, which is all most Graders need. See [Write the questions](#write-the-questions).
+4. Under **Advanced**, set the thresholds if the defaults do not fit.
+
+**Edit** changes the Grader. A change of the model, the thresholds, the applies-when question or a question makes a new version, and recent runs are graded again. If somebody else saved the Grader after you opened it, the form says so and saves nothing. Deleting a Grader removes its grades. Deleting an agent removes the Graders written for it in the console.
+
+## Or declare it in a file
+
+A declared Grader needs its agent, a declared `Agent`, and its model, a declared `VirtualModel`. They can be applied together, in any order. A name belongs to the console or to a file: the console shows a Grader of a file and cannot change it, and `keelgate apply` neither changes nor removes a Grader of the console. It refuses a file with the name of one.
 
 Put the Grader in the [declared directory](declarative-resources.md#where-the-files-live), next to its agent:
 
@@ -65,7 +76,7 @@ Give each option and level a `name` and a `description`. The model reads the des
 
 ## Read the grades
 
-A Grader scores runs that end after it is applied.
+A Grader scores runs that end after it is saved or applied.
 
 - **Run page:** the **Grades** section of the rail shows each Grader's verdict and each question's verdict and probability.
 - **Agent Grades tab:** each Grader's pass rate and standing, failing Graders first. Choose a Grader to see its answers and the runs that failed or were uncertain on each question.

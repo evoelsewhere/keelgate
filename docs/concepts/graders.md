@@ -2,7 +2,7 @@
 
 A Grader scores every run of one agent against a fixed set of questions. When a run ends, a decision model reads the run and answers each question. The answers give the run a verdict, and the verdicts of recent runs show whether the agent is still doing its job.
 
-Graders are declared as `Grader` files, next to the agent they score. The console shows their results but cannot create one. See [create a Grader](../guides/create-a-grader.md) to define one.
+You write a Grader on the agent's **Grades** tab, or declare it as a `Grader` file next to the agent it scores. Each Grader has one owner: the console or the file. See [create a Grader](../guides/create-a-grader.md) to define one.
 
 ## Questions
 

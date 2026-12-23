@@ -363,6 +363,8 @@ services:
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
       # Seals the credentials of integrations added in the console.
       KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
+      # true also lets the registry of a sandbox image added in the console be on a private address.
+      KEELGATE_PROVIDERS_ALLOW_PRIVATE: ${KEELGATE_PROVIDERS_ALLOW_PRIVATE:-false}
     secrets: [{source: credential_keelgate_agents, target: component_credential}]
     volumes:
       - config:/etc/keelgate/config:ro
