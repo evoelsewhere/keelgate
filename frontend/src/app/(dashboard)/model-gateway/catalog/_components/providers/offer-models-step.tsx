@@ -17,7 +17,7 @@ import {
   Text,
   Textarea,
 } from '@keelgate/hades';
-import { useIsDesktop } from '@keelgate/components';
+import { Branded, useIsDesktop } from '@keelgate/components';
 import type {
   ProviderModel as ApiProviderModel,
   ProviderStatusWire,
@@ -358,12 +358,23 @@ export function OfferModelsStep({
                           <Text size="caption" color="subtle" mono>
                             {m.model_id}
                           </Text>
-                          <Text size="caption" color="muted">
-                            {clis.length > 0
-                              ? `Works with ${clis.join(', ')}`
-                              : 'Works with no coding CLI'}
-                            {!m.pricing && '. No price'}
-                          </Text>
+                          <Stack direction="horizontal" align="center" gap="snug" wrap>
+                            <Text as="span" size="caption" color="muted">
+                              {clis.length > 0 ? 'Works with' : 'Works with no coding CLI'}
+                            </Text>
+                            {clis.map((cli) => (
+                              <Branded key={cli} name={cli.replace(' ', '-')}>
+                                <Text as="span" size="caption" color="muted">
+                                  {cli}
+                                </Text>
+                              </Branded>
+                            ))}
+                            {!m.pricing && (
+                              <Text as="span" size="caption" color="muted">
+                                No price
+                              </Text>
+                            )}
+                          </Stack>
                         </Stack>
                       </Checkbox>
                     </ListItem>
