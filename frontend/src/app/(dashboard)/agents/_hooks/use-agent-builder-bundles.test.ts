@@ -57,5 +57,59 @@ describe('useAgentBuilder bundles', () => {
 
     const sent = api.createAgentType.mock.calls[0]![0] as CreateAgentTypeRequest;
     expect(sent.bundles).toEqual(['kept']);
+    expect(sent.reasoning_effort).toBeUndefined();
+  });
+});
+
+describe('useAgentBuilder effort', () => {
+  const models = [{ id: 'model-a', reasoning_efforts: ['low', 'high'] }];
+  const ready = () => {
+    const empty = { data: [], error: null };
+    api.fetchModels.mockResolvedValue({ data: models, error: null });
+    api.fetchConnections.mockResolvedValue(empty);
+    api.fetchEnvironments.mockResolvedValue(empty);
+    api.fetchSkillBundles.mockResolvedValue(empty);
+    api.fetchMcpCatalogue.mockResolvedValue({ data: { servers: [], catalog: [] }, error: null });
+    api.createDraft.mockResolvedValue({ draft: null, error: null });
+    api.createAgentType.mockReset().mockResolvedValue({ agentType: { id: 'a1' }, error: null });
+  };
+
+  it('restores a draft’s effort, saves it and sends it on create', async () => {
+    ready();
+    const payload = {
+      name: 'Docs Writer',
+      slug: 'docs-writer',
+      model_id: 'model-a',
+      system_prompt: 'Write docs.',
+      reasoning_effort: 'high',
+    };
+    api.fetchDraft.mockResolvedValue({ draft: { id: 'd1', payload } });
+    api.updateDraft.mockResolvedValue({ draft: { id: 'd1' }, error: null });
+
+    const { result } = renderHook(() => useAgentBuilder({ initialDraftId: 'd1' }));
+    await waitFor(() => expect(result.current.fields.reasoningEffort).toBe('high'));
+    act(() => result.current.saveNow());
+    act(() => result.current.setField('reasoningEffort', 'low'));
+    act(() => result.current.saveNow());
+    await waitFor(() =>
+      expect(api.updateDraft).toHaveBeenLastCalledWith(
+        'd1',
+        expect.objectContaining({ reasoning_effort: 'low' }),
+      ),
+    );
+    await act(() => result.current.submit());
+    const sent = api.createAgentType.mock.calls[0]![0] as CreateAgentTypeRequest;
+    expect(sent.reasoning_effort).toBe('low');
+  });
+
+  it('does not send a level the draft’s model no longer takes', async () => {
+    ready();
+    api.fetchDraft.mockResolvedValue({
+      draft: { id: 'd2', payload: { model_id: 'model-a', reasoning_effort: 'max' } },
+    });
+    const { result } = renderHook(() => useAgentBuilder({ initialDraftId: 'd2' }));
+    await waitFor(() => expect(result.current.catalogues.status.models).toBe('success'));
+    await waitFor(() => expect(result.current.fields.modelId).toBe('model-a'));
+    expect(result.current.fields.reasoningEffort).toBe('');
   });
 });

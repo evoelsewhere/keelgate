@@ -311,6 +311,27 @@ const builderStep = (
 export const BuilderIdentityStep: Story = builderStep(0);
 export const BuilderBehaviourStep: Story = builderStep(1);
 
+/** A chosen effort, under the row of the model it belongs to. */
+export const BuilderEffortChosen: Story = builderStep(1, { reasoning_effort: 'high' });
+
+/** A model that takes no effort has no choice under it. */
+export const BuilderModelWithoutEffort: Story = builderStep(1, {
+  model_id: 'anthropic/claude-haiku-4-5',
+});
+
+/** A change to a model that does not take the chosen level: back to the default, and said so. */
+export const BuilderEffortReset: Story = {
+  ...builderStep(1, { reasoning_effort: 'max' }),
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await body.findByRole('group', { name: 'Effort' });
+    await userEvent.click(body.getByRole('radio', { name: 'Claude Haiku 4.5' }));
+  },
+};
+
+/** The effort stands beside the model on the review. */
+export const BuilderReviewWithEffort: Story = builderStep(5, { reasoning_effort: 'high' });
+
 /** The builder's Skills step, after Behaviour, with nothing chosen yet. */
 export const BuilderSkillsStep: Story = builderStep(2);
 

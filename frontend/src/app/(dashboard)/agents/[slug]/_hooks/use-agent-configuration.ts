@@ -20,6 +20,7 @@ import type {
   McpCatalogTool,
   McpServer,
   ModelObject,
+  ReasoningEffort,
   SkillBundle,
 } from '@keelgate/shared/api';
 import {
@@ -81,6 +82,7 @@ interface ConfigurationBaseline {
   framework: AgentFramework;
   systemPrompt: string;
   modelId: string;
+  reasoningEffort: ReasoningEffort | '';
   mcpTools: string[];
   connectors: Connector[];
   connectivityMode: ConnectivityMode;
@@ -101,6 +103,7 @@ function baselineFrom(agent: AgentTypeRow | null): ConfigurationBaseline {
     framework: (agent?.frameworkKey ?? 'claude-code') as AgentFramework,
     systemPrompt: agent?.systemPrompt ?? '',
     modelId: agent?.modelId ?? '',
+    reasoningEffort: agent?.reasoningEffort ?? '',
     mcpTools: agent?.mcpTools ?? [],
     connectors: agent?.connectors ?? [],
     connectivityMode: agent?.connectivity?.mode ?? 'none',
@@ -127,6 +130,7 @@ export function useAgentConfiguration() {
   const [framework, setFramework] = useState<AgentFramework>(initial.framework);
   const [systemPrompt, setSystemPrompt] = useState(initial.systemPrompt);
   const [modelId, setModelId] = useState(initial.modelId);
+  const [reasoningEffort, setReasoningEffort] = useState(initial.reasoningEffort);
   const [mcpTools, setMcpTools] = useState<string[]>(initial.mcpTools);
   const [connectors, setConnectors] = useState<Connector[]>(initial.connectors);
   const [connectivityMode, setConnectivityMode] = useState<ConnectivityMode>(
@@ -221,6 +225,7 @@ export function useAgentConfiguration() {
     framework !== savedBaseline.framework && 'the framework',
     systemPrompt !== savedBaseline.systemPrompt && 'the instructions',
     modelId !== savedBaseline.modelId && 'the model',
+    reasoningEffort !== savedBaseline.reasoningEffort && 'the effort',
     sortedJson(mcpTools) !== sortedJson(savedBaseline.mcpTools) && 'the tools',
     normalizeConnectors(connectors) !== normalizeConnectors(savedBaseline.connectors) &&
       'the connections',
@@ -294,6 +299,7 @@ export function useAgentConfiguration() {
       max_concurrent_runs: maxRuns,
       guardrails: loopGuardrailsPayload(loopGuardrails),
       model_id: modelId,
+      reasoning_effort: reasoningEffort,
       mcp_tools: mcpTools,
       connectors,
       connectivity: { mode: connectivityMode, hosts },
@@ -338,6 +344,7 @@ export function useAgentConfiguration() {
       framework,
       systemPrompt: trimmedSystemPrompt,
       modelId,
+      reasoningEffort,
       mcpTools,
       connectors,
       connectivityMode,
@@ -361,6 +368,7 @@ export function useAgentConfiguration() {
     framework,
     systemPrompt,
     modelId,
+    reasoningEffort,
     mcpTools,
     connectors,
     connectivityMode,
@@ -382,6 +390,7 @@ export function useAgentConfiguration() {
     setFramework(savedBaseline.framework);
     setSystemPrompt(savedBaseline.systemPrompt);
     setModelId(savedBaseline.modelId);
+    setReasoningEffort(savedBaseline.reasoningEffort);
     setMcpTools(savedBaseline.mcpTools);
     setConnectors(savedBaseline.connectors);
     setConnectivityMode(savedBaseline.connectivityMode);
@@ -428,6 +437,9 @@ export function useAgentConfiguration() {
     setSystemPrompt,
     modelId,
     setModelId,
+    reasoningEffort,
+    setReasoningEffort,
+    savedReasoningEffort: savedBaseline.reasoningEffort,
     mcpTools,
     setMcpTools,
     connectors,

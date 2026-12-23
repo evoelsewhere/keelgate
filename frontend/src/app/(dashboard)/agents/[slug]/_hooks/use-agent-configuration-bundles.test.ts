@@ -50,3 +50,24 @@ describe('useAgentConfiguration bundles', () => {
     expect(assign?.bundles).toEqual(['code-review-kit', 'office-documents']);
   });
 });
+
+describe('useAgentConfiguration effort', () => {
+  it('names a changed effort, sends it, and sends an empty one to clear it', async () => {
+    detail.updateAgentType.mockReset().mockResolvedValue({ agentType: agent, error: null });
+    detail.fetchAgentDetail.mockResolvedValue({ agentType: null, error: 'skip' });
+    detail.previewEffectiveAccess.mockResolvedValue({ access: null, error: null });
+    const { result } = renderHook(() => useAgentConfiguration());
+
+    act(() => result.current.setReasoningEffort('high'));
+    expect(result.current.changes).toEqual(['the effort']);
+    act(() => result.current.handleDiscard());
+    expect(result.current.reasoningEffort).toBe('');
+
+    act(() => result.current.setReasoningEffort('high'));
+    await act(() => result.current.handleSave());
+    act(() => result.current.setReasoningEffort(''));
+    await act(() => result.current.handleSave());
+
+    expect(sentBodies().map((body) => body.reasoning_effort)).toEqual(['high', '']);
+  });
+});

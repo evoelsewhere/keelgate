@@ -62,6 +62,10 @@ export function StepBehaviour() {
             models={catalogues.models}
             value={fields.modelId}
             onChange={(id) => setField('modelId', id)}
+            effort={{
+              value: fields.reasoningEffort,
+              onChange: (level) => setField('reasoningEffort', level),
+            }}
           />
         </Stack>
       </SectionHeading>

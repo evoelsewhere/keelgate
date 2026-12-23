@@ -159,6 +159,8 @@ function ConfigureBody({
             display_name: cfg.modelId,
             status: 'available',
             aliases: [],
+            // The catalogue does not say what this model takes, so the saved level stays on offer.
+            ...(cfg.savedReasoningEffort ? { reasoning_efforts: [cfg.savedReasoningEffort] } : {}),
             input_modalities: [],
             output_modalities: [],
             dialects: [],
@@ -360,6 +362,7 @@ function ConfigureBody({
                     models={modelOptions}
                     value={cfg.modelId}
                     onChange={cfg.setModelId}
+                    effort={{ value: cfg.reasoningEffort, onChange: cfg.setReasoningEffort }}
                   />
                 </Stack>
               </Stack>
@@ -532,6 +535,12 @@ function ConfigureBody({
                         <Text size="caption" color="muted">
                           New runs use the new model and framework. Runs in progress keep the old
                           ones; very long ones can be stopped.
+                        </Text>
+                      )}
+                      {/* An effort goes with each new run and replaces no instance. */}
+                      {!rolls && cfg.changes.includes('the effort') && (
+                        <Text size="caption" color="muted">
+                          New runs use the new effort.
                         </Text>
                       )}
                       {cfg.removesAccess && (

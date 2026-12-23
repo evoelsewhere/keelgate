@@ -6,6 +6,7 @@
 import { isDeclared } from '@keelgate/lib/declarative';
 import { FRAMEWORK_LABELS } from '@keelgate/shared/agent-frameworks';
 import type {
+  ReasoningEffort,
   RunSource,
   AgentEnvironment,
   AgentType,
@@ -73,6 +74,8 @@ export interface AgentTypeRow {
   updatedAt: string;
   /** Model identifier, e.g. "anthropic/claude-sonnet-4-6". */
   modelId: string;
+  /** Absent is the model's default. */
+  reasoningEffort?: ReasoningEffort;
   /** Budget on the agent's policy grant (present on detail reads when configured). */
   budget: AgentBudget | null;
   /** Attached environments. One is the default. Empty means the keelgate base image. */
@@ -158,6 +161,7 @@ export function toAgentTypeRow(a: AgentType): AgentTypeRow {
     createdAt: a.created_at,
     updatedAt: a.updated_at,
     modelId: a.model_id ?? '',
+    ...(a.reasoning_effort ? { reasoningEffort: a.reasoning_effort } : {}),
     budget: a.budget ?? null,
     environments: a.environments ?? [],
     bundles: a.bundles ?? [],

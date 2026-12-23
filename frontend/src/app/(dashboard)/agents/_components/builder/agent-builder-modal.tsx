@@ -18,10 +18,12 @@ import {
 } from '@keelgate/hades';
 import type { IconName } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import { brandIcon } from '@keelgate/components';
 import { fetchAgentType } from '../../_services/agents-api';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
 import { BUILDER_STEPS } from '../../_hooks/use-agent-builder';
 import { FRAMEWORK_LABELS } from '../motif/framework-cards';
+import { EFFORT_LABELS } from '@keelgate/shared/reasoning-effort';
 import { budgetWords, connectionWords, runBudgetWords, toolWords } from '../../_lib/config-words';
 import { StepIdentity } from './step-identity';
 import { StepBehaviour } from './step-behaviour';
@@ -196,7 +198,14 @@ function SuccessPanel({ onClose }: { onClose: () => void }) {
   const frameworkName = FRAMEWORK_LABELS[fields.framework];
   const summary: { icon: IconName; label: string; value: string }[] = [
     { icon: 'cpu', label: 'Model', value: model ? model.display_name || model.id : fields.modelId },
-    { icon: 'square-terminal', label: 'Framework', value: frameworkName },
+    ...(fields.reasoningEffort
+      ? [{ icon: 'gauge' as const, label: 'Effort', value: EFFORT_LABELS[fields.reasoningEffort] }]
+      : []),
+    {
+      icon: brandIcon(fields.framework) ?? 'square-terminal',
+      label: 'Framework',
+      value: frameworkName,
+    },
     { icon: 'wrench', label: 'MCP tools', value: toolWords(fields.mcpTools) },
     {
       icon: 'network',

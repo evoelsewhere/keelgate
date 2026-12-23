@@ -26,8 +26,10 @@ import type {
   McpCatalogTool,
   McpServer,
   ModelObject,
+  ReasoningEffort,
   SkillBundle,
 } from '@keelgate/shared/api';
+import { effortForModel } from '@keelgate/shared/reasoning-effort';
 import {
   createAgentType,
   createDraft,
@@ -81,6 +83,8 @@ export interface BuilderFields extends LoopGuardrailValues {
   systemPrompt: string;
   framework: AgentFramework;
   modelId: string;
+  /** `''` is the model's default. */
+  reasoningEffort: ReasoningEffort | '';
   /** Slugs of the skill bundles to assign. */
   bundles: string[];
   mcpTools: string[];
@@ -160,6 +164,7 @@ const EMPTY_FIELDS: BuilderFields = {
   systemPrompt: '',
   framework: 'claude-code',
   modelId: '',
+  reasoningEffort: '',
   bundles: [],
   mcpTools: [],
   connectors: [],
@@ -217,6 +222,7 @@ function toPayload(fields: BuilderFields, step: number): DraftPayload {
     system_prompt: fields.systemPrompt || undefined,
     framework: fields.framework,
     model_id: fields.modelId || undefined,
+    reasoning_effort: fields.reasoningEffort || undefined,
     bundles: fields.bundles,
     mcp_tools: fields.mcpTools,
     connectors: fields.connectors,
@@ -244,6 +250,7 @@ function fromPayload(payload: DraftPayload): { fields: BuilderFields; step: numb
     systemPrompt: payload.system_prompt ?? '',
     framework: payload.framework ?? 'claude-code',
     modelId: payload.model_id ?? '',
+    reasoningEffort: payload.reasoning_effort ?? '',
     bundles: payload.bundles ?? [],
     mcpTools: payload.mcp_tools ?? [],
     connectors: payload.connectors ?? [],
@@ -333,7 +340,7 @@ export function useAgentBuilder(params: {
   // When neither mode is available the selection stands: the identity step
   // disables both cards and the server refuses. The resolved fields feed the
   // UI, the draft saver, and submission alike.
-  const resolvedFields = useMemo<BuilderFields>(() => {
+  const modeFields = useMemo<BuilderFields>(() => {
     if (!identityModeAccess.loaded) return fields;
     if (
       fields.identityMode === 'autonomous' &&
@@ -351,6 +358,14 @@ export function useAgentBuilder(params: {
     }
     return fields;
   }, [fields, identityModeAccess]);
+
+  // A resumed draft may name a level its model no longer takes. Nothing offers it, so it is not sent.
+  const resolvedFields = useMemo<BuilderFields>(() => {
+    const model = catalogues.models.find((m) => m.id === modeFields.modelId);
+    if (!model) return modeFields;
+    const { effort, dropped } = effortForModel(modeFields.reasoningEffort, model);
+    return dropped ? { ...modeFields, reasoningEffort: effort } : modeFields;
+  }, [modeFields, catalogues.models]);
 
   // Refs the debounced saver reads without re-arming on every keystroke.
   // Synced on commit — the debounce fires long after, so it always sees the

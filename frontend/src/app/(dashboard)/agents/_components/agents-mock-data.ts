@@ -578,8 +578,14 @@ const model = (id: string, display: string, owner: string, family: string): Mode
 });
 
 export const MODELS_CATALOGUE: ModelObject[] = [
-  model('anthropic/claude-sonnet-4-6', 'Claude Sonnet 4.6', 'bedrock', 'anthropic'),
-  model('anthropic/claude-opus-4-6', 'Claude Opus 4.6', 'bedrock', 'anthropic'),
+  {
+    ...model('anthropic/claude-sonnet-4-6', 'Claude Sonnet 4.6', 'bedrock', 'anthropic'),
+    reasoning_efforts: ['low', 'medium', 'high', 'max'],
+  },
+  {
+    ...model('anthropic/claude-opus-4-6', 'Claude Opus 4.6', 'bedrock', 'anthropic'),
+    reasoning_efforts: ['low', 'medium', 'high', 'max'],
+  },
   model('anthropic/claude-haiku-4-5', 'Claude Haiku 4.5', 'bedrock', 'anthropic'),
   model('openai/gpt-5-codex', 'GPT-5 Codex', 'azure', 'openai'),
 ];

@@ -11,6 +11,7 @@ const agent = {
   declared: false,
 };
 let current = agent;
+let savedEffort = '';
 let dirty = true;
 let changed: string[] = ['the instructions', 'the run budget'];
 let removed = false;
@@ -31,6 +32,9 @@ vi.mock('../_hooks/use-agent-configuration', () => ({
     framework: 'claude-code',
     setFramework: vi.fn(),
     modelId: 'anthropic/claude-sonnet-4-6',
+    reasoningEffort: savedEffort,
+    savedReasoningEffort: savedEffort,
+    setReasoningEffort: vi.fn(),
     mcpTools: storedMcpTools,
     mcpServers: [],
     mcpCatalog: [],
@@ -82,6 +86,7 @@ describe('AgentConfigureModal', () => {
     changed = ['the instructions', 'the run budget'];
     removed = false;
     current = agent;
+    savedEffort = '';
     handleSave.mockClear();
   });
 
@@ -287,6 +292,27 @@ describe('AgentConfigureModal', () => {
     current = { ...agent, canEdit: false };
     renderModal({ initialSection: 'behaviour' });
     expect(screen.getAllByText('anthropic/claude-sonnet-4-6').length).toBeGreaterThan(0);
+  });
+
+  it('keeps the saved effort on offer for a model the catalogue does not hold', () => {
+    savedEffort = 'high';
+    renderModal({ initialSection: 'behaviour' });
+    expect(screen.getByRole('button', { name: 'High', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Model default' })).toBeInTheDocument();
+  });
+
+  it('states the effort to a viewer who cannot edit', () => {
+    current = { ...agent, canEdit: false };
+    savedEffort = 'xhigh';
+    renderModal({ initialSection: 'behaviour' });
+    expect(screen.getByText('Extra high')).toBeInTheDocument();
+  });
+
+  it('says that new runs use a changed effort, which replaces no instance', () => {
+    changed = ['the effort'];
+    renderModal();
+    expect(screen.getByText('New runs use the new effort.')).toBeInTheDocument();
+    expect(screen.queryByText(/Runs in progress keep the old/)).toBeNull();
   });
 
   it('shows server-wide and uncatalogued grants to a read-only viewer', () => {

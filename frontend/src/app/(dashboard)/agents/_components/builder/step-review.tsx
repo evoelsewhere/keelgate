@@ -19,6 +19,7 @@ import {
   toolWords,
 } from '../../_lib/config-words';
 import { plural } from '@keelgate/utils';
+import { EFFORT_LABELS } from '@keelgate/shared/reasoning-effort';
 import { distinctSkillCount } from '../agent-skills-section';
 
 export function StepReview() {
@@ -84,6 +85,9 @@ export function StepReview() {
               label: 'Model',
               value: model ? `${model.display_name || model.id} on ${model.owned_by}` : 'Not set',
             },
+            ...(fields.reasoningEffort
+              ? [{ label: 'Effort', value: EFFORT_LABELS[fields.reasoningEffort] }]
+              : []),
             {
               label: 'Framework',
               value: FRAMEWORK_LABELS[fields.framework],
