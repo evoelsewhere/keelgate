@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   addressProblem,
   clisFor,
+  credentialWords,
   familyFor,
   parseModelIds,
   providerNameProblem,
+  providerNames,
   providerStatus,
   testResultMessage,
   virtualNameFor,
@@ -19,6 +21,26 @@ const base: ProviderStatusWire = {
   status: 'ready',
   model_count: 0,
 };
+
+describe('a provider in words', () => {
+  it('leads with the display name and keeps the resource under it', () => {
+    expect(providerNames({ ...base, display_name: 'My router' })).toEqual({
+      name: 'My router',
+      detail: 'Compatible endpoint: my-router',
+    });
+    expect(providerNames(base)).toEqual({ name: 'Compatible endpoint: my-router' });
+  });
+
+  it('says how the gateway signs in, for every mode the API returns', () => {
+    const words = (credential_mode: string, type = 'compatible') =>
+      credentialWords({ ...base, credential_mode, type });
+    expect(words('secret')).toBe('API key');
+    expect(words('secret', 'bedrock')).toBe('AWS access key');
+    expect(words('secret', 'vertexai')).toBe('Service account key');
+    expect(words('workload identity', 'bedrock')).toBe('Workload identity');
+    expect(words('none')).toBe('None');
+  });
+});
 
 describe('console provider rules', () => {
   it('makes a virtual model name from a model id', () => {

@@ -19,13 +19,13 @@ import {
   Textarea,
 } from '@keelgate/hades';
 import type { Fact } from '@keelgate/hades';
-import { useIsDesktop } from '@keelgate/components';
-import { fmtDate } from '@keelgate/utils';
+import { LocalTime, useIsDesktop } from '@keelgate/components';
 import type { ProviderStatusWire } from '../../../_services/catalog-server';
 import { StatusLabel } from '../../../_components/status-label';
 import { providerTitle } from '../../_utils/catalog-constants';
 import {
   addressProblem,
+  credentialWords,
   isConsoleProvider,
   parseModelIds,
   presetTitle,
@@ -85,23 +85,27 @@ function facts(p: ProviderStatusWire): Fact[] {
       ? [
           {
             label: 'API key',
-            value: p.credential_updated_at
-              ? `Last changed ${fmtDate(p.credential_updated_at)}`
-              : 'None',
+            value: p.credential_updated_at ? (
+              <>
+                Last changed <LocalTime at={p.credential_updated_at} />
+              </>
+            ) : (
+              'None'
+            ),
           },
         ]
       : [
           {
             label: 'Credentials',
             value: p.assume_role_arn
-              ? `${p.credential_mode}, assumes ${p.assume_role_arn}`
-              : p.credential_mode,
+              ? `${credentialWords(p)}, assumes ${p.assume_role_arn}`
+              : credentialWords(p),
           },
         ]),
     { label: 'Models', value: String(p.model_count) },
     {
       label: 'Last discovery',
-      value: p.last_discovered_at ? fmtDate(p.last_discovered_at) : '—',
+      value: p.last_discovered_at ? <LocalTime at={p.last_discovered_at} /> : '—',
     },
   ];
 }

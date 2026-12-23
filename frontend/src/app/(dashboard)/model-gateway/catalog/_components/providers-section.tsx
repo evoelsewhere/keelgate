@@ -5,17 +5,19 @@
 import { useMemo, useState } from 'react';
 import { Alert, Button, CodeBlock, EmptyState, Icon, Stack, Text } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
-import { RecordCard, SmartTable, useIsDesktop } from '@keelgate/components';
+import { LocalTime, RecordCard, SmartTable, useIsDesktop } from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
-import { fmtDate } from '@keelgate/utils';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
 import { NarrowRecordList } from '../../_components/narrow-record-list';
 import { StatusLabel } from '../../_components/status-label';
-import { providerTitle } from '../_utils/catalog-constants';
-import { ProviderBadge } from './provider-badge';
 import { useWideLayout } from '../../_components/use-wide-layout';
 import { useHasScope } from '../../../_components/permissions-provider';
-import { isConsoleProvider, providerStatus } from '../_utils/providers';
+import {
+  credentialWords,
+  isConsoleProvider,
+  providerNames,
+  providerStatus,
+} from '../_utils/providers';
 import { AddProviderDialog } from './providers/add-provider-dialog';
 import type { OfferModelsActions } from './providers/offer-models-step';
 import { ProviderDetailDialog } from './providers/provider-detail-dialog';
@@ -47,10 +49,28 @@ spec:
       key: apiKey`;
 
 function providerMatchesSearch(p: ProviderStatusWire, q: string): boolean {
+  const { name, detail } = providerNames(p);
+  return [p.name, name, detail, p.location].some((text) => text?.toLowerCase().includes(q));
+}
+
+function openLabel(p: ProviderStatusWire): string {
+  const { name, detail } = providerNames(p);
+  return `Open provider ${detail ? `${name}, ${detail}` : name}`;
+}
+
+function ProviderName({ provider }: { provider: ProviderStatusWire }) {
+  const { name, detail } = providerNames(provider);
   return (
-    p.name.toLowerCase().includes(q) ||
-    (p.display_name ?? '').toLowerCase().includes(q) ||
-    (p.location ?? '').toLowerCase().includes(q)
+    <Stack gap="none" minWidth="none">
+      <Text size="supporting" weight="emphasis" truncate title={name}>
+        {name}
+      </Text>
+      {detail && (
+        <Text size="caption" color="muted" truncate title={detail}>
+          {detail}
+        </Text>
+      )}
+    </Stack>
   );
 }
 
@@ -80,19 +100,10 @@ export function ProvidersSection({
         id: 'name',
         header: 'Provider',
         sortable: true,
-        sortAccessor: (p) => p.name,
+        sortAccessor: (p) => providerNames(p).name.toLowerCase(),
         gridWidth: 'minmax(0, 1.4fr)',
         minWidth: '12rem',
-        cell: (p) => (
-          <Stack gap="tight">
-            <ProviderBadge provider={p.name} />
-            {p.display_name && (
-              <Text size="caption" color="muted">
-                {p.display_name}
-              </Text>
-            )}
-          </Stack>
-        ),
+        cell: (p) => <ProviderName provider={p} />,
       },
       {
         id: 'status',
@@ -100,7 +111,7 @@ export function ProvidersSection({
         sortable: true,
         sortAccessor: (p) => p.status,
         wrap: true,
-        gridWidth: '11rem',
+        gridWidth: '9.5rem',
         minWidth: '8rem',
         cell: (p) => (
           // align="start" keeps the badge its natural width; a stretched badge fills the column.
@@ -130,11 +141,11 @@ export function ProvidersSection({
       {
         id: 'credentials',
         header: 'Credentials',
-        gridWidth: 'minmax(0, 1.1fr)',
-        minWidth: '7rem',
+        gridWidth: '9.5rem',
+        minWidth: '9.5rem',
         cell: (p) => (
           <Stack gap="tight">
-            <Text size="supporting">{p.credential_mode}</Text>
+            <Text size="supporting">{credentialWords(p)}</Text>
             {p.assume_role_arn && (
               <Text size="caption" color="muted" mono>
                 assumes {p.assume_role_arn}
@@ -180,7 +191,7 @@ export function ProvidersSection({
         gridWidth: '9rem',
         cell: (p) => (
           <Text size="supporting" color="muted">
-            {p.last_discovered_at ? fmtDate(p.last_discovered_at) : '—'}
+            {p.last_discovered_at ? <LocalTime at={p.last_discovered_at} /> : '—'}
           </Text>
         ),
       },
@@ -267,7 +278,7 @@ export function ProvidersSection({
           emptyMessage="No providers registered."
           filteredEmptyMessage="No providers match your search."
           onRowClick={(p) => setSelectedName(p.name)}
-          rowLabel={(p) => `Open provider ${providerTitle(p.name)}`}
+          rowLabel={openLabel}
         />
       ) : (
         <NarrowRecordList
@@ -280,9 +291,9 @@ export function ProvidersSection({
           filteredEmptyMessage="No providers match your search."
           renderCard={(p) => (
             <RecordCard
-              title={providerTitle(p.name)}
-              subtitle={p.display_name || undefined}
-              label={`Open provider ${providerTitle(p.name)}`}
+              title={providerNames(p).name}
+              subtitle={providerNames(p).detail}
+              label={openLabel(p)}
               onClick={() => setSelectedName(p.name)}
               trailing={
                 <StatusLabel status={providerStatus(p.status).dot} size="caption">

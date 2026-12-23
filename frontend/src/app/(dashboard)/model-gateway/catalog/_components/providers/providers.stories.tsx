@@ -69,7 +69,7 @@ const PROVIDERS: ProviderStatusWire[] = [
     type: 'bedrock',
     display_name: 'AWS Bedrock (prod)',
     location: 'us-east-1',
-    credential_mode: 'assume-role',
+    credential_mode: 'workload identity',
     status: 'ready',
     model_count: 12,
     source: 'declared',

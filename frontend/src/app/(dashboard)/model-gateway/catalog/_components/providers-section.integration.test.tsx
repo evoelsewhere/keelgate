@@ -51,7 +51,7 @@ describe('ProvidersSection', () => {
     expect(screen.getByText('InferenceProvider/openrouter')).toBeInTheDocument();
     expect(screen.getByTitle('AWS Bedrock: us')).toHaveTextContent('us');
     expect(screen.getByText('InferenceProvider/us')).toBeInTheDocument();
-    expect(screen.getByText('workload identity')).toBeInTheDocument();
+    expect(screen.getByText('Workload identity')).toBeInTheDocument();
     expect(screen.getByText('list models: AccessDenied')).toBeInTheDocument();
     expect(screen.getByText('Ready')).toBeInTheDocument();
     expect(screen.getByText('Error')).toBeInTheDocument();
@@ -77,7 +77,7 @@ describe('on a phone', () => {
             display_name: 'AWS Bedrock (prod)',
             resource: 'prod',
             location: 'us-east-1',
-            credential_mode: 'assume-role',
+            credential_mode: 'workload identity',
             status: 'error',
             error: 'discovery failed: upstream returned 401',
             model_count: 12,
@@ -86,6 +86,7 @@ describe('on a phone', () => {
       />,
     );
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByText('AWS Bedrock (prod)')).toBeInTheDocument();
     expect(screen.getByText('AWS Bedrock: prod')).toBeInTheDocument();
     expect(screen.getByText('Error')).toBeInTheDocument();
     expect(screen.getByText('us-east-1')).toBeInTheDocument();

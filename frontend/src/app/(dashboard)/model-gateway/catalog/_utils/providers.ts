@@ -1,6 +1,7 @@
 /** Words and rules of console providers. No request is made here. */
 import type { StatusDotProps } from '@keelgate/hades';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
+import { providerTitle } from './catalog-constants';
 
 export type ProviderPreset = 'anthropic' | 'openai' | 'compatible';
 
@@ -39,6 +40,34 @@ const STATUS: Record<
   disabled: { label: 'Disabled', dot: 'muted' },
   pending: { label: 'Connecting', dot: 'pending' },
 };
+
+/** What a list calls a provider: its display name, with the type and resource name under it. */
+export function providerNames(p: ProviderStatusWire): { name: string; detail?: string } {
+  const title = providerTitle(p.name);
+  return p.display_name && p.display_name !== title
+    ? { name: p.display_name, detail: title }
+    : { name: title };
+}
+
+/** A stored credential, by provider type; every other type stores an API key. */
+const STORED: Record<string, string> = {
+  bedrock: 'AWS access key',
+  vertexai: 'Service account key',
+};
+
+/** How the gateway signs in to a provider. */
+export function credentialWords({ credential_mode, type }: ProviderStatusWire): string {
+  switch (credential_mode) {
+    case 'secret':
+      return STORED[type] ?? 'API key';
+    case 'workload identity':
+      return 'Workload identity';
+    case 'none':
+      return 'None';
+    default:
+      return credential_mode;
+  }
+}
 
 export function providerStatus(status: ProviderStatusWire['status']) {
   return STATUS[status] ?? STATUS.error;
