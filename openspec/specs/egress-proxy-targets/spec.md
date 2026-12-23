@@ -6,6 +6,14 @@ Defines which network addresses a sandbox can reach through the egress proxy, wh
 
 ## Requirements
 
+### Requirement: A tunnel ends with its client
+
+The proxy SHALL end the upstream call of an intercepted request when the client leaves, also when the upstream is silent. It MUST NOT end a call to a client that is still there because the upstream is quiet.
+
+#### Scenario: The client leaves a silent stream
+- **WHEN** an upstream has sent its headers and nothing more, and the client closes the tunnel
+- **THEN** the proxy ends the upstream call
+
 ### Requirement: A brokered connection upgrades no protocol
 
 A Kubernetes or `apikey` connection SHALL refuse any request that carries an `Upgrade` header, whatever its `Connection` headers say.
