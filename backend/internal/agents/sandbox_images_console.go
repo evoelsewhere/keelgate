@@ -265,21 +265,49 @@ func (s *ConsoleImages) Check(ctx context.Context, tenantID string, req ImageReq
 	return ImageCheck{Image: ref, Digest: cfg.Digest, BaseVersion: cfg.Labels[si.BaseLabel]}, nil
 }
 
+// spec is base with the fields the request names.
+func (req ImageRequest) spec(base si.Spec) (si.Spec, error) {
+	if req.Image != nil {
+		base.Image = strings.TrimSpace(*req.Image)
+	}
+	if req.Description != nil {
+		if len(*req.Description) > maxImageDescription {
+			return base, invalidField("description", "the description is too long")
+		}
+		base.Description = *req.Description
+	}
+	if req.Warm != nil {
+		base.Warm = *req.Warm
+	}
+	return base, nil
+}
+
+// nameFree refuses a name the platform, a file or the console holds.
+func (s *ConsoleImages) nameFree(ctx context.Context, tenantID, name string) error {
+	if sandboximages.Builtin(name) {
+		return api.ConflictError(api.ErrCodeResourceExists, sandboximages.ErrReserved.Error(), map[string]any{"field": "name"})
+	}
+	prev, err := s.store.Get(ctx, tenantID, name)
+	switch {
+	case err != nil:
+		return err
+	case prev == nil:
+		return nil
+	case prev.Origin != sandboximages.OriginConsole:
+		return api.ConflictError(api.ErrCodeManagedByResource, "an image of a file holds this name", map[string]any{"field": "name"})
+	}
+	return api.ConflictError(api.ErrCodeResourceExists, errImageNameTaken.Error(), map[string]any{"field": "name"})
+}
+
 // Create reads, checks and saves an image.
 func (s *ConsoleImages) Create(ctx context.Context, tenantID, principalID string, req ImageRequest) (sandboximages.Record, error) {
 	var none sandboximages.Record
 	if err := s.writable(tenantID); err != nil {
 		return none, err
 	}
-	spec := si.Spec{}
-	if req.Image != nil {
-		spec.Image = strings.TrimSpace(*req.Image)
-	}
-	if req.Description != nil {
-		spec.Description = *req.Description
-	}
-	if req.Warm != nil {
-		spec.Warm = *req.Warm
+	spec, err := req.spec(si.Spec{})
+	if err != nil {
+		return none, err
 	}
 	host, err := checkReference(spec.Image)
 	if err != nil {
@@ -289,25 +317,12 @@ func (s *ConsoleImages) Create(ctx context.Context, tenantID, principalID string
 	if img.Validate() != nil {
 		return none, invalidField("name", "the name must be at most 63 lower-case letters, digits and hyphens")
 	}
-	if len(spec.Description) > maxImageDescription {
-		return none, invalidField("description", "the description is too long")
-	}
-	if sandboximages.Builtin(req.Name) {
-		return none, api.ConflictError(api.ErrCodeResourceExists, sandboximages.ErrReserved.Error(), map[string]any{"field": "name"})
-	}
 	l, _, err := req.login()
 	if err != nil {
 		return none, err
 	}
-	prev, err := s.store.Get(ctx, tenantID, req.Name)
-	if err != nil {
+	if err = s.nameFree(ctx, tenantID, req.Name); err != nil {
 		return none, err
-	}
-	switch {
-	case prev != nil && prev.Origin != sandboximages.OriginConsole:
-		return none, api.ConflictError(api.ErrCodeManagedByResource, "an image of a file holds this name", map[string]any{"field": "name"})
-	case prev != nil:
-		return none, api.ConflictError(api.ErrCodeResourceExists, errImageNameTaken.Error(), map[string]any{"field": "name"})
 	}
 	cfg, err := s.read(ctx, spec.Image, host, l)
 	if err != nil {
@@ -352,71 +367,78 @@ func (s *ConsoleImages) held(ctx context.Context, tenantID, name string) (sandbo
 	return *rec, nil
 }
 
+// imageChange is a change of a saved image: the row to write, the credentials of its registry and what differs.
+type imageChange struct {
+	rec     sandboximages.Record
+	login   registryLogin
+	rotated bool // new credentials, or removed ones
+	reread  bool // the registry has to be read again
+}
+
+// change applies req to before. A stored credential is only ever sent to the registry it was entered for.
+func (s *ConsoleImages) change(before sandboximages.Record, req ImageRequest) (imageChange, error) {
+	c := imageChange{rec: before}
+	var err error
+	if c.rec.Spec, err = req.spec(before.Spec); err != nil {
+		return c, err
+	}
+	if c.rec.RegistryHost, err = checkReference(c.rec.Spec.Image); err != nil {
+		return c, err
+	}
+	login, given, err := req.login()
+	if err != nil {
+		return c, err
+	}
+	if !given && c.rec.RegistryHost != before.RegistryHost && before.SealedCredentials != "" {
+		return c, unprocessable(errCodeCredentialRequired, "Enter the credentials for the new registry.", map[string]any{"field": "password"})
+	}
+	c.rotated = given && (login.set() || before.SealedCredentials != "")
+	c.reread = c.rec.Spec.Image != before.Spec.Image || c.rotated
+	if given {
+		c.login = login
+		c.rec.SealedCredentials, err = s.seal(before.TenantID, before.Name, c.rec.RegistryHost, login)
+		return c, err
+	}
+	// A stored credential that cannot be opened does not stop a change of the description.
+	if c.login, err = s.open(before); err != nil && (c.reread || c.rec.Spec.Warm != before.Spec.Warm) {
+		return c, err
+	}
+	return c, nil
+}
+
 // Update changes the description, the reference, the credentials or warm. A new reference or new credentials are
 // read from the registry first.
 func (s *ConsoleImages) Update(ctx context.Context, tenantID, principalID, name string, req ImageRequest) (sandboximages.Record, error) {
 	var none sandboximages.Record
-	rec, err := s.held(ctx, tenantID, name)
+	before, err := s.held(ctx, tenantID, name)
 	if err != nil {
 		return none, err
 	}
-	if req.Version != rec.Version {
+	if req.Version != before.Version {
 		return none, errImageVersion
 	}
-	before := rec
-	if req.Image != nil {
-		rec.Spec.Image = strings.TrimSpace(*req.Image)
-	}
-	if req.Description != nil {
-		if len(*req.Description) > maxImageDescription {
-			return none, invalidField("description", "the description is too long")
-		}
-		rec.Spec.Description = *req.Description
-	}
-	if req.Warm != nil {
-		rec.Spec.Warm = *req.Warm
-	}
-	host, err := checkReference(rec.Spec.Image)
+	c, err := s.change(before, req)
 	if err != nil {
 		return none, err
 	}
-	l, given, err := req.login()
-	if err != nil {
-		return none, err
-	}
-	// A stored credential is only ever sent to the registry it was entered for.
-	if !given && host != before.RegistryHost && before.SealedCredentials != "" {
-		return none, unprocessable(errCodeCredentialRequired, "Enter the credentials for the new registry.", map[string]any{"field": "password"})
-	}
-	rotated := given && (l.set() || before.SealedCredentials != "")
-	reread := rec.Spec.Image != before.Spec.Image || rotated
-	if !given {
-		if l, err = s.open(before); err != nil && (reread || rec.Spec.Warm != before.Spec.Warm) {
-			return none, err
-		}
-	}
-	rec.RegistryHost, rec.UpdatedBy = host, principalID
-	if given {
-		if rec.SealedCredentials, err = s.seal(tenantID, name, host, l); err != nil {
-			return none, err
-		}
-	}
-	if reread {
-		cfg, readErr := s.read(ctx, rec.Spec.Image, host, l)
+	c.rec.UpdatedBy = principalID
+	if c.reread {
+		cfg, readErr := s.read(ctx, c.rec.Spec.Image, c.rec.RegistryHost, c.login)
 		if readErr != nil {
 			return none, readErr
 		}
-		sandboximages.Judge(&rec, cfg, nil)
+		sandboximages.Judge(&c.rec, cfg, nil)
 	}
-	if rec.Spec == before.Spec && !rotated {
+	if c.rec.Spec == before.Spec && !c.rotated {
 		return before, nil
 	}
-	out, err := s.store.UpdateConsole(ctx, rec, rotated)
+	out, err := s.store.UpdateConsole(ctx, c.rec, c.rotated)
 	if err != nil {
 		return none, err
 	}
-	if (reread && (out.Spec.Warm || l.set())) || (out.Spec.Warm && !before.Spec.Warm) {
-		s.download(ctx, out, l)
+	warmed := out.Spec.Warm && !before.Spec.Warm
+	if warmed || (c.reread && (out.Spec.Warm || c.login.set())) {
+		s.download(ctx, out, c.login)
 	}
 	return out, nil
 }

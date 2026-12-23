@@ -446,7 +446,7 @@ func (s *ConsoleGraders) Create(ctx context.Context, principalID, agentTypeID st
 	default:
 		return none, graderExists()
 	}
-	if err := s.checkModel(ctx, c.spec.Model, true); err != nil {
+	if err = s.checkModel(ctx, c.spec.Model, true); err != nil {
 		return none, err
 	}
 	g := Grader{
@@ -494,7 +494,7 @@ func (s *ConsoleGraders) Replace(ctx context.Context, principalID, agentTypeID, 
 	if err != nil {
 		return none, err
 	}
-	if err := s.checkModel(ctx, c.spec.Model, stored != c.spec.Model.Family+"/"+c.spec.Model.Name); err != nil {
+	if err = s.checkModel(ctx, c.spec.Model, stored != c.spec.Model.Family+"/"+c.spec.Model.Name); err != nil {
 		return none, err
 	}
 	next := *g
@@ -538,7 +538,7 @@ func (s *ConsoleGraders) Delete(ctx context.Context, agentTypeID, name string) e
 	if err != nil {
 		return err
 	}
-	if _, err := s.held(ctx, at, name); err != nil {
+	if _, err = s.held(ctx, at, name); err != nil {
 		return err
 	}
 	err = s.store.WithGrantLock(ctx, graderGrantLockKey(at.TenantID), func(ctx context.Context) error {
