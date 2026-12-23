@@ -105,6 +105,9 @@ func (rn *run) holders() map[string]held {
 	// Every console resource holds its source, also one that cannot be projected now or whose tenant is not active:
 	// deleting a source detaches the triggers made on it, and keelgate-triggers refuses deliveries for such a tenant.
 	for _, res := range rn.in.resources {
+		if res.Kind != v1.KindIntegration {
+			continue
+		}
 		d := rn.kindOf(v1.KindTriggerSource)
 		if out[d] == nil {
 			out[d] = held{}

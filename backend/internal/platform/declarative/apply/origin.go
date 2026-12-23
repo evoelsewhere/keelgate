@@ -25,6 +25,7 @@ var sharedFiles = []string{
 	pathJoin(ConnectionsDir, ConnectionsFile),
 	pathJoin(MCPServersDir, MCPServersFile),
 	pathJoin(IntegrationsDir, IntegrationsFile),
+	pathJoin(OAuthClientsDir, OAuthClientsFile),
 }
 
 // foreignEntry is an entry of the other origin.
@@ -34,6 +35,7 @@ type foreignEntry struct {
 	Origin   string          `json:"origin"`
 	TenantID string          `json:"tenant_id"`
 	Name     string          `json:"name"`
+	ClientID string          `json:"client_id"`
 	Adapter  string          `json:"adapter"`
 	BaseHost string          `json:"base_host"`
 	Config   json.RawMessage `json:"config"`
@@ -83,10 +85,14 @@ func readSnapshot(dir, origin string) (*snapshot, error) {
 }
 
 // holdsName reports whether the other writer has an entry of the name in the
-// tenant, in any of the shared files. An empty tenant matches every tenant, and
-// an entry without one is global.
+// tenant, in any of the files of connections, MCP servers and integrations. An
+// empty tenant matches every tenant, and an entry without one is global.
 func (s *snapshot) holdsName(tenantID, name string) bool {
-	for _, entries := range s.foreign {
+	for rel, entries := range s.foreign {
+		// An OAuth client's name is its own.
+		if rel == pathJoin(OAuthClientsDir, OAuthClientsFile) {
+			continue
+		}
 		if slices.ContainsFunc(entries, func(e foreignEntry) bool {
 			return e.Name == name && (tenantID == "" || e.TenantID == "" || e.TenantID == tenantID)
 		}) {
@@ -94,6 +100,15 @@ func (s *snapshot) holdsName(tenantID, name string) bool {
 		}
 	}
 	return false
+}
+
+// clientIDs are the OAuth client ids of the other writer, in any tenant.
+func (s *snapshot) clientIDs() map[string]bool {
+	out := map[string]bool{}
+	for _, e := range s.foreign[pathJoin(OAuthClientsDir, OAuthClientsFile)] {
+		out[e.ClientID] = true
+	}
+	return out
 }
 
 // conflictingConnection returns the name of a connection of the other writer
@@ -139,7 +154,7 @@ func writeEntries[T any](rn *run, rel string, own []T, key func(T) (tenantID, na
 			all = append(all, keyed{tenantID, name, mustJSON(e)})
 		}
 		for _, e := range foreign {
-			all = append(all, keyed{e.TenantID, e.Name, e.raw})
+			all = append(all, keyed{e.TenantID, cmp.Or(e.ClientID, e.Name), e.raw})
 		}
 		// Both writers order a mixed file the same way, so neither rewrites what the other wrote.
 		slices.SortStableFunc(all, func(a, b keyed) int {

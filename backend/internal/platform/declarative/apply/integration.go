@@ -398,13 +398,7 @@ func providesSource(provider string) bool {
 	return false
 }
 
-// integrationOnlyAdapters are Connection adapters that exist only as the child
-// of an Integration.
-func integrationOnlyAdapter(adapter string) bool {
-	return adapter == "github_app" || adapter == "slack_bot"
-}
-
-// unreadableMessage is what a console integration says when one of its credentials does not open.
+// unreadableMessage is what a console item says when one of its credentials does not open.
 const unreadableMessage = "The credential cannot be read. Enter it again."
 
 // checkAgainstOther refuses an Integration that cannot stand beside the items of
@@ -414,9 +408,6 @@ func (rn *run) checkAgainstOther(ig *integration) {
 		return
 	}
 	switch {
-	case rn.console() && ig.mcpServer != nil && usesHeaders(ig.mcpServer):
-		// The tool gateway reads header credentials as they are, and holds no key to open a sealed one.
-		ig.problem = "An integration added in the console cannot send a tool credential. Declare it in a file."
 	case ig.connection != nil:
 		spec := ig.connection.Typed.(*v1.Connection).Spec
 		if other := rn.files.conflictingConnection(ig.res.Tenant, &spec); other != "" {
@@ -426,9 +417,4 @@ func (rn *run) checkAgainstOther(ig *integration) {
 	if ig.problem != "" {
 		ig.last, ig.triggerSource, ig.connection, ig.mcpServer = nil, nil, nil, nil
 	}
-}
-
-func usesHeaders(res *manifest.Resource) bool {
-	auth := res.Typed.(*v1.MCPServer).Spec.Auth
-	return auth != nil && len(auth.Headers) > 0
 }
