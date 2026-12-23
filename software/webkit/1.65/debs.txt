@@ -9,6 +9,8 @@ libcairo2
 libdbus-1-3
 libdrm2
 libegl1
+libegl-mesa0
+libgl1-mesa-dri
 libenchant-2-2
 libepoxy0
 libevdev2
