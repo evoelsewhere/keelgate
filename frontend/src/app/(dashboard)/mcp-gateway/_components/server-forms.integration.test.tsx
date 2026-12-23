@@ -21,7 +21,7 @@ const writes = ['platform:read', 'platform:write'];
 let tested: unknown;
 const answerTest = (result: object, status = 200) =>
   server.use(
-    http.post('/api/mcp-servers/test', async ({ request }) => {
+    http.post('/api/mcp-server-test', async ({ request }) => {
       tested = await request.json();
       return HttpResponse.json(result, { status });
     }),

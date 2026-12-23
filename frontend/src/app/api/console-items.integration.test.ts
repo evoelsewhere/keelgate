@@ -15,7 +15,7 @@ vi.mock('@keelgate/server/session', () => ({
 import { isSessionValid } from '@keelgate/server/session';
 import { POST as create } from './connections/route';
 import { DELETE as remove, PATCH as change } from './mcp-servers/[name]/route';
-import { POST as test } from './mcp-servers/test/route';
+import { POST as test } from './mcp-server-test/route';
 
 const request = (method: string, body?: object) =>
   new NextRequest('http://localhost/api/x', {

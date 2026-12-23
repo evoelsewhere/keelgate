@@ -650,7 +650,7 @@ export const ApiRoute = {
     ): `${typeof API_BASE}/${ConsoleItemKind}/${string}` =>
       `${API_BASE}/${kind}/${encodeURIComponent(name)}`,
     /** POST tests an MCP server. */
-    testMcpServer: (): `${typeof API_BASE}/mcp-servers/test` => `${API_BASE}/mcp-servers/test`,
+    testMcpServer: (): `${typeof API_BASE}/mcp-server-test` => `${API_BASE}/mcp-server-test`,
   },
 
   /** The signed-in person's linked accounts, and the route an outside sign-in returns to. */

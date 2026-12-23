@@ -23,7 +23,7 @@ import * as connections from './connections/route';
 import * as connection from './connections/[name]/route';
 import * as mcpServers from './mcp-servers/route';
 import * as mcpServer from './mcp-servers/[name]/route';
-import * as mcpTest from './mcp-servers/test/route';
+import * as mcpTest from './mcp-server-test/route';
 import * as oauthClients from './oauth-clients/route';
 import * as oauthClient from './oauth-clients/[name]/route';
 import * as messages from './agents/runs/[runId]/messages/route';
@@ -61,7 +61,7 @@ const required = [
   route('PATCH connections/[name]', connection.PATCH),
   route('POST mcp-servers', mcpServers.POST),
   route('PATCH mcp-servers/[name]', mcpServer.PATCH),
-  route('POST mcp-servers/test', mcpTest.POST),
+  route('POST mcp-server-test', mcpTest.POST),
   route('POST oauth-clients', oauthClients.POST),
   route('PATCH oauth-clients/[name]', oauthClient.PATCH),
   route('PUT agents/environments/[id]', environment.PUT),

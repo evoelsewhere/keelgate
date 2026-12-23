@@ -1,5 +1,5 @@
 /**
- * POST /api/mcp-servers/test: the tool gateway connects to a server and lists
+ * POST /api/mcp-server-test: the tool gateway connects to a server and lists
  * its tools. Takes typed values or the name of a saved server; stores nothing.
  */
 import 'server-only';

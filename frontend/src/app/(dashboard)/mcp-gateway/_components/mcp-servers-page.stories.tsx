@@ -107,7 +107,7 @@ export const TestPassed: Story = {
     mockApi({
       // The innermost mock answers every call, the session's too.
       ...sessionRoutes(),
-      'POST /api/mcp-servers/test': {
+      'POST /api/mcp-server-test': {
         ok: true,
         tools: [
           { name: 'issues.create', description: 'Open an issue with labels and a body.' },
@@ -126,7 +126,7 @@ export const TestFailed: Story = {
   decorators: [
     mockApi({
       ...sessionRoutes(),
-      'POST /api/mcp-servers/test': { ok: false, reason: 'unauthorized' },
+      'POST /api/mcp-server-test': { ok: false, reason: 'unauthorized' },
     }),
   ],
   play: TestPassed.play!,
