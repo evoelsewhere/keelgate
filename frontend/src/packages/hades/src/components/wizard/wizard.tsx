@@ -7,6 +7,7 @@ import { Alert } from '../alert/alert';
 import { Button } from '../button/button';
 import { Card, CardContent, CardHeader } from '../card/card';
 import { Collapsible, CollapsibleContent } from '../collapsible/collapsible';
+import { ConfirmDialog } from '../confirm-dialog/confirm-dialog';
 import { Icon } from '../icon/icon';
 import { Stack } from '../layout/stack';
 import { Modal, ModalAccessibleTitle } from '../modal/modal';
@@ -117,6 +118,11 @@ export interface WizardProps {
   hint?: string;
   /** @default 'error' */
   hintVariant?: 'error' | 'warning';
+  /**
+   * The person has entered something that closing would throw away. The close button and Escape
+   * then ask first.
+   */
+  dirty?: boolean;
   children: React.ReactNode;
 }
 
@@ -164,56 +170,80 @@ WizardHeader.displayName = 'WizardHeader';
  * The steps as small pips beside the title of the wizard: the current one is a longer pill, the
  * ones behind it take the text colour. The step's own heading says its name; a pip says it in a tooltip, and a
  * visited one goes back to its step. Hidden below lg, where WizardStepLine takes its place.
+ *
+ * The pips are one tab stop, on the current step. Arrow keys, Home and End move between them.
  */
 const WizardSteps = React.forwardRef<HTMLDivElement, WizardStepsProps>(
-  ({ label, steps, current, maxVisited, onGoTo }, ref) => (
-    <Stack
-      ref={ref}
-      data-slot="wizard-steps"
-      role="group"
-      aria-label={label}
-      direction="horizontal"
-      align="center"
-      gap="none"
-      shrink={false}
-      className="hidden lg:flex"
-    >
-      <TooltipProvider delayDuration={150}>
-        {steps.map((s, i) => (
-          <Tooltip key={s.id}>
-            <TooltipTrigger asChild>
-              {/* aria-disabled, not disabled: a step ahead still says its name. */}
-              <button
-                type="button"
-                aria-label={s.title}
-                aria-current={i === current ? 'step' : undefined}
-                aria-disabled={i > maxVisited || undefined}
-                onClick={() => {
-                  if (i <= maxVisited) onGoTo(i);
-                }}
-                className={cn(
-                  'group flex h-6 items-center rounded-md px-[5px] outline-none',
-                  'focus-visible:shadow-[0_0_0_2px_var(--color-accent)]',
-                  i > maxVisited && 'cursor-default',
-                )}
-              >
-                <span
+  ({ label, steps, current, maxVisited, onGoTo }, ref) => {
+    // The pip the arrows stand on, while the focus is among them.
+    const [roving, setRoving] = React.useState<number | null>(null);
+    const tabStop = roving ?? current;
+    const move = (e: React.KeyboardEvent<HTMLButtonElement>, from: number) => {
+      const to = {
+        ArrowRight: (from + 1) % steps.length,
+        ArrowLeft: (from - 1 + steps.length) % steps.length,
+        Home: 0,
+        End: steps.length - 1,
+      }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      e.currentTarget.parentElement?.querySelectorAll('button')[to]?.focus();
+    };
+    return (
+      <Stack
+        ref={ref}
+        onBlur={(e: React.FocusEvent) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setRoving(null);
+        }}
+        data-slot="wizard-steps"
+        role="group"
+        aria-label={label}
+        direction="horizontal"
+        align="center"
+        gap="none"
+        shrink={false}
+        className="hidden lg:flex"
+      >
+        <TooltipProvider delayDuration={150}>
+          {steps.map((s, i) => (
+            <Tooltip key={s.id}>
+              <TooltipTrigger asChild>
+                {/* aria-disabled, not disabled: a step ahead still says its name. */}
+                <button
+                  type="button"
+                  aria-label={s.title}
+                  aria-current={i === current ? 'step' : undefined}
+                  aria-disabled={i > maxVisited || undefined}
+                  tabIndex={i === tabStop ? 0 : -1}
+                  onFocus={() => setRoving(i)}
+                  onKeyDown={(e) => move(e, i)}
+                  onClick={() => {
+                    if (i <= maxVisited) onGoTo(i);
+                  }}
                   className={cn(
-                    'block h-1.5 rounded-full transition-[width,background-color] duration-300 motion-reduce:transition-none',
-                    i === current ? 'w-6 bg-accent' : 'w-1.5',
-                    i < current && 'bg-foreground',
-                    i > current && 'bg-control',
-                    i > current && i <= maxVisited && 'group-hover:bg-foreground',
+                    'group flex h-6 items-center rounded-md px-[5px] outline-none',
+                    'focus-visible:shadow-[0_0_0_2px_var(--color-accent)]',
+                    i > maxVisited && 'cursor-default',
                   )}
-                />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">{s.title}</TooltipContent>
-          </Tooltip>
-        ))}
-      </TooltipProvider>
-    </Stack>
-  ),
+                >
+                  <span
+                    className={cn(
+                      'block h-1.5 rounded-full transition-[width,background-color] duration-300 motion-reduce:transition-none',
+                      i === current ? 'w-6 bg-accent' : 'w-1.5',
+                      i < current && 'bg-foreground',
+                      i > current && 'bg-control',
+                      i > current && i <= maxVisited && 'group-hover:bg-foreground',
+                    )}
+                  />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{s.title}</TooltipContent>
+            </Tooltip>
+          ))}
+        </TooltipProvider>
+      </Stack>
+    );
+  },
 );
 WizardSteps.displayName = 'WizardSteps';
 
@@ -228,6 +258,8 @@ WizardSteps.displayName = 'WizardSteps';
 const WizardStepLine = ({ steps, current, maxVisited, onGoTo }: WizardStepsProps) => {
   const textId = React.useId();
   const [open, setOpen] = React.useState(false);
+  // Set by choosing another step: the focus then belongs to that step, not back on the line.
+  const moved = React.useRef(false);
   return (
     <Stack data-slot="wizard-step-line" paddingInline="snug" paddingBottom="snug" shrink={false}>
       <Popover open={open} onOpenChange={setOpen}>
@@ -257,6 +289,10 @@ const WizardStepLine = ({ steps, current, maxVisited, onGoTo }: WizardStepsProps
           aria-label="Visited steps"
           collisionPadding={16}
           className="max-w-[calc(100vw-2rem)]"
+          onCloseAutoFocus={(e) => {
+            if (moved.current) e.preventDefault();
+            moved.current = false;
+          }}
         >
           <Stack gap="none" minWidth="none">
             {steps.slice(0, maxVisited + 1).map((s, i) => (
@@ -267,6 +303,7 @@ const WizardStepLine = ({ steps, current, maxVisited, onGoTo }: WizardStepsProps
                 fullWidth
                 aria-current={i === current ? 'step' : undefined}
                 onClick={() => {
+                  moved.current = i !== current;
                   setOpen(false);
                   onGoTo(i);
                 }}
@@ -627,6 +664,7 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
       footer,
       hint,
       hintVariant = 'error',
+      dirty = false,
       children,
     },
     ref,
@@ -648,8 +686,32 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
     const stepsProps = steps?.props;
     const showSteps = !activeIsFullPage && stepsProps !== undefined && stepsProps.steps.length > 1;
 
+    const [asking, setAsking] = React.useState(false);
+    const requestClose = () => {
+      if (dirty) setAsking(true);
+      else onClose();
+    };
+
+    // After a change of step the focus goes to its heading, so that a screen reader says where the
+    // person is. Not on opening, which starts on the dialog, nor on Wizard.Success, which sees to
+    // itself.
+    const bodyRef = React.useRef<HTMLDivElement>(null);
+    const position = activeIsFullPage ? 'full' : (stepsProps?.current ?? 0);
+    const shown = React.useRef(position);
+    React.useEffect(() => {
+      if (shown.current === position) return;
+      shown.current = position;
+      const body = bodyRef.current;
+      if (!body || body.querySelector('[data-slot="wizard-success"]')) return;
+      const heading = body.querySelector<HTMLElement>('h1, h2, h3, h4');
+      if (!heading) return;
+      heading.tabIndex = -1;
+      heading.style.outline = 'none';
+      heading.focus();
+    }, [position]);
+
     return (
-      <Modal open={open} onClose={onClose} size="wizard" dismissOnOutsideClick={false}>
+      <Modal open={open} onClose={requestClose} size="wizard" dismissOnOutsideClick={false}>
         <ModalAccessibleTitle>{title}</ModalAccessibleTitle>
         <Stack ref={ref} data-slot="wizard" grow overflow="hidden" gap="none">
           <WizardHeader
@@ -658,7 +720,7 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
             subtitle={subtitle}
             steps={showSteps ? steps : undefined}
             actions={actions}
-            onClose={onClose}
+            onClose={requestClose}
           />
           {showSteps && (
             <Show below="lg">
@@ -666,7 +728,7 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
             </Show>
           )}
           <Separator />
-          <Stack grow overflow="hidden" gap="none">
+          <Stack ref={bodyRef} grow overflow="hidden" gap="none">
             {!activeIsFullPage && (
               <WizardHint hint={footerHint ? undefined : hint} variant={hintVariant} />
             )}
@@ -679,6 +741,18 @@ const WizardRoot = React.forwardRef<HTMLDivElement, WizardProps>(
             )}
           </Stack>
         </Stack>
+        {/* Inside the wizard's dialog, so that it lies on top of it and Escape closes it first. */}
+        <ConfirmDialog
+          open={asking}
+          onClose={() => setAsking(false)}
+          title="Discard your changes?"
+          description="What you entered here is lost."
+          confirmLabel="Discard"
+          onConfirm={() => {
+            setAsking(false);
+            onClose();
+          }}
+        />
       </Modal>
     );
   },

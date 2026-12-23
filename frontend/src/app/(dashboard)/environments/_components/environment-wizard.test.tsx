@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { TooltipProvider } from '@keelgate/hades';
 import type * as Hades from '@keelgate/hades';
 import type { EnvironmentSizeReport, SandboxImage } from '@keelgate/shared/api';
@@ -583,6 +583,19 @@ describe('EnvironmentWizard software, size and setup', () => {
       'env-2',
       expect.objectContaining({ size: { cpu: '1', memory: '2Gi', disk: '5Gi' } }),
     );
+  });
+
+  it('asks before closing only when something was entered', () => {
+    for (const environment of [null, EVERYTHING]) {
+      const { dialog } = renderWizard(environment);
+      fireEvent.click(dialog.getByRole('button', { name: /^Close/ }));
+      expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull();
+      cleanup();
+    }
+    const { dialog } = renderWizard(EVERYTHING);
+    type(dialog, 'Name', 'Renamed');
+    fireEvent.click(dialog.getByRole('button', { name: /^Close/ }));
+    expect(screen.getByRole('dialog', { name: 'Discard your changes?' })).toBeInTheDocument();
   });
 
   it('keeps them when the catalogue did not load', async () => {
