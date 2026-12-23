@@ -221,6 +221,9 @@ func containerConfigs(spec ContainerSpec) (*container.Config, *container.HostCon
 	case spec.Network == "":
 		host.NetworkMode = "none"
 	}
+	if spec.HostCgroups {
+		host.CgroupnsMode = container.CgroupnsModeHost
+	}
 	if spec.PidsLimit > 0 {
 		limit := spec.PidsLimit
 		host.PidsLimit = &limit
@@ -294,7 +297,7 @@ func (m *Moby) InspectContainer(ctx context.Context, id string) (ContainerInfo, 
 	c := res.Container
 	info := ContainerInfo{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Addrs: map[string]netip.Addr{}}
 	if c.Config != nil {
-		info.Labels, info.Env = c.Config.Labels, c.Config.Env
+		info.Labels, info.Env, info.User = c.Config.Labels, c.Config.Env, c.Config.User
 	}
 	if s := c.State; s != nil {
 		info.Status, info.Running, info.ExitCode, info.OOMKilled, info.Error = string(s.Status), s.Running, s.ExitCode, s.OOMKilled, s.Error

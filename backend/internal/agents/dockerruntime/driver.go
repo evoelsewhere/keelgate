@@ -108,6 +108,13 @@ type Driver struct {
 	toolFilled map[string]bool
 	toolUnused map[string]time.Time
 
+	// usageSink takes what each removed sandbox used.
+	usageSink func(context.Context, SandboxUsage)
+	// usage holds what was last read of each running sandbox and service, and sampled when. Guarded by mu.
+	usage    map[string]ContainerUsage
+	sampled  time.Time
+	sampling bool
+
 	// bg tracks the background pool fills and removals, so a test and a shutdown can wait for them.
 	bg sync.WaitGroup
 }
@@ -121,7 +128,7 @@ func New(engine Engine, reg Registry, cfg Config, logger logging.Logger) (*Drive
 		engine: engine, reg: reg, cfg: cfg, logger: logger, probe: dialProbe,
 		nets: map[string]Network{}, locks: map[string]*sync.Mutex{}, busy: map[string]bool{},
 		waits: map[string]int32{}, waiting: map[string]waiter{}, filling: map[string]bool{}, readyAt: map[string]time.Time{},
-		runLocks: map[string]*runLock{}, fills: map[string]*fill{}, toolFilled: map[string]bool{},
+		runLocks: map[string]*runLock{}, usage: map[string]ContainerUsage{}, fills: map[string]*fill{}, toolFilled: map[string]bool{},
 		pulls: map[string]*pull{}, pullSlot: make(chan struct{}, 1), removals: map[string]removal{}, now: time.Now,
 	}, nil
 }
@@ -435,3 +442,7 @@ func newKey() (string, error) {
 
 // fieldInstance is the log field that names an instance.
 func fieldInstance(id string) logging.Field { return logging.Field{Key: "instance", Value: id} }
+
+func fieldVolume(name string) logging.Field { return logging.Field{Key: "volume", Value: name} }
+
+func fieldError(err error) logging.Field { return logging.Field{Key: "error", Value: err.Error()} }

@@ -173,8 +173,8 @@ func TestCreateEnvironment_MalformedImageName(t *testing.T) {
 	if !errors.Is(err, ErrInvalidEnvironment) || !strings.Contains(err.Error(), "sandbox_image") {
 		t.Fatalf("err = %v, want ErrInvalidEnvironment about sandbox_image", err)
 	}
-	if rt.imageLookups != 0 {
-		t.Errorf("looked up %d images for a malformed name", rt.imageLookups)
+	if rt.imageLookups.Load() != 0 {
+		t.Errorf("looked up %d images for a malformed name", rt.imageLookups.Load())
 	}
 }
 

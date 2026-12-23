@@ -135,6 +135,10 @@ func (d *Driver) RemoveTenant(ctx context.Context, tenantID string) error {
 		return err
 	}
 
+	if err = d.removeTenantSetups(ctx, tenantID); err != nil {
+		return err
+	}
+
 	d.netMu.Lock()
 	defer d.netMu.Unlock()
 	all, err := d.engine.ListNetworks(ctx, map[string]string{LabelManaged: "true", LabelTenant: tenantID})
