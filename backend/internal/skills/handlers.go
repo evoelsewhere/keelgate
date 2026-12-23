@@ -15,6 +15,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/skills/source"
 )
 
 // Scopes skills-service owns.
@@ -27,6 +28,9 @@ const (
 	marketplacesPrefix = apiPrefix + "/marketplaces"
 	bundlesPrefix      = apiPrefix + "/bundles"
 	blobsPath          = "/internal/v1/blobs"
+	sourcesPrefix      = apiPrefix + "/skill-sources"
+	draftsPrefix       = apiPrefix + "/skill-drafts"
+	uploadsPrefix      = apiPrefix + "/skill-uploads"
 )
 
 // Error codes in skills-service responses.
@@ -37,6 +41,9 @@ const (
 	codeUnavailable            = "unavailable"
 	codeTimeout                = "timeout"
 	codeMarketplaceTooLarge    = "marketplace_too_large"
+	codeTooLarge               = "too_large"
+	codeInUse                  = "in_use"
+	codeConflict               = "conflict"
 )
 
 // skillReader is the service surface the handlers use.
@@ -81,6 +88,14 @@ func Routes() []routescopes.RouteScope {
 		{PathPrefix: bundlesPrefix, Method: http.MethodPost, RequiredScope: bundlesWriteScope},
 		{PathPrefix: bundlesPrefix, Method: http.MethodPatch, RequiredScope: bundlesWriteScope},
 		{PathPrefix: bundlesPrefix, Method: http.MethodDelete, RequiredScope: bundlesWriteScope},
+		{PathPrefix: sourcesPrefix, Method: http.MethodGet, RequiredScope: skillsReadScope},
+		{PathPrefix: sourcesPrefix, Method: http.MethodPost, RequiredScope: skillsWriteScope},
+		{PathPrefix: sourcesPrefix, Method: http.MethodPut, RequiredScope: skillsWriteScope},
+		{PathPrefix: sourcesPrefix, Method: http.MethodDelete, RequiredScope: skillsWriteScope},
+		// A preview belongs to the person who may import.
+		{PathPrefix: draftsPrefix, Method: http.MethodGet, RequiredScope: skillsWriteScope},
+		{PathPrefix: draftsPrefix, Method: http.MethodPost, RequiredScope: skillsWriteScope},
+		{PathPrefix: uploadsPrefix, Method: http.MethodPost, RequiredScope: skillsWriteScope},
 		// The blob handler checks the agent and the scope for each requested bundle.
 		{PathPrefix: blobsPath, Method: http.MethodPost},
 	}
@@ -261,7 +276,21 @@ func respondError(w http.ResponseWriter, r *http.Request, logger logging.Logger,
 
 // apiError maps an error to its status, code and product message.
 func apiError(err error) *api.APIError {
+	var inUse *SourceInUseError
 	switch {
+	case errors.As(err, &inUse):
+		return api.ConflictError(codeInUse, "Bundles hold these skills: "+strings.Join(inUse.Bundles, ", ")+". Remove the skills from them first.",
+			map[string]any{"bundles": inUse.Bundles})
+	case errors.Is(err, source.ErrAddress), errors.Is(err, source.ErrUnsafeArchive), errors.Is(err, ErrInvalidSource), errors.Is(err, ErrIntegration):
+		return api.ValidationError(codeInvalidRequest, err.Error(), nil)
+	case errors.Is(err, source.ErrTooLarge):
+		return statusError(http.StatusRequestEntityTooLarge, codeTooLarge, err.Error())
+	case errors.Is(err, ErrSourceNotFound):
+		return api.NotFoundError(codeNotFound, "Skill source not found.", nil)
+	case errors.Is(err, ErrDraftNotFound):
+		return api.NotFoundError(codeNotFound, "Preview not found or expired. Start it again.", nil)
+	case errors.Is(err, ErrSourceConflict), errors.Is(err, ErrDeclaredSource):
+		return api.ConflictError(codeConflict, err.Error(), nil)
 	case errors.Is(err, ErrInvalidPage):
 		return api.ValidationError(codeInvalidRequest, "offset must be 0 or more and limit 1 or more.", nil)
 	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace), errors.Is(err, ErrBlobsTooLarge), errors.Is(err, ErrInvalidBlobsRequest):
@@ -273,7 +302,7 @@ func apiError(err error) *api.APIError {
 	case errors.Is(err, ErrMarketplaceNotFound):
 		return api.NotFoundError(codeNotFound, "Marketplace not found.", nil)
 	case errors.Is(err, ErrRepositoryNotFound):
-		return api.NotFoundError(codeNotFound, "The repository or ref of this Marketplace was not found.", nil)
+		return api.NotFoundError(codeNotFound, "The repository or ref was not found. A private repository needs a connected integration.", nil)
 	case errors.Is(err, ErrSkillNotFound):
 		return api.NotFoundError(codeNotFound, "Skill not found.", nil)
 	case errors.Is(err, ErrFileNotFound):

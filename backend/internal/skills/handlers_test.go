@@ -362,6 +362,13 @@ func TestRoutes(t *testing.T) {
 		"POST /v1/bundles skills:bundles:write",
 		"PATCH /v1/bundles skills:bundles:write",
 		"DELETE /v1/bundles skills:bundles:write",
+		"GET /v1/skill-sources skills:read",
+		"POST /v1/skill-sources skills:write",
+		"PUT /v1/skill-sources skills:write",
+		"DELETE /v1/skill-sources skills:write",
+		"GET /v1/skill-drafts skills:write",
+		"POST /v1/skill-drafts skills:write",
+		"POST /v1/skill-uploads skills:write",
 		"POST /internal/v1/blobs ",
 	}
 	if !slices.Equal(got, want) {
