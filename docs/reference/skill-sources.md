@@ -11,12 +11,13 @@ All routes are under `/v1`. The tenant comes from the platform token.
 | `POST /skill-drafts` | `skills:write` | Starts a preview from a repository address |
 | `POST /skill-uploads` | `skills:write` | Starts a preview from files |
 | `GET /skill-drafts/{id}`, `GET /skill-drafts/{id}/plugins/{name}` | `skills:write` | Reads a preview |
+| `GET /skill-drafts/{id}/plugins/{name}/file` | `skills:write` | Reads one file of a previewed skill |
 | `POST /skill-drafts/{id}/accept` | `skills:write` | Imports the choice, or accepts an update |
 | `POST /skill-sources/{slug}/check` | `skills:write` | Looks for an update and starts its preview |
 | `PUT /skill-sources/{slug}`, `DELETE /skill-sources/{slug}` | `skills:write` | Changes or removes a source |
 | `DELETE /skill-sources/uploads/skills/{name}` | `skills:write` | Removes an uploaded skill |
 
-A preview lives for one hour, and only the person who started it can read or accept it. A person holds at most five previews; a new one drops the oldest. A tenant with `apiAuthoring: Disabled` gets `403` with the code `api_authoring_disabled` on every route that needs `skills:write`, except the two `GET /skill-drafts` routes.
+A preview lives for one hour, and only the person who started it can read or accept it. A person holds at most five previews; a new one drops the oldest. A tenant with `apiAuthoring: Disabled` gets `403` with the code `api_authoring_disabled` on every route that needs `skills:write`, except the three `GET /skill-drafts` routes.
 
 A stored source is also a marketplace of `GET /marketplaces`, `GET /marketplaces/skills` and the skill bundles, under its slug. Its `commit` there, and in a run, is a hash over its stored skills, not a Git commit.
 
@@ -76,6 +77,16 @@ A stored source is also a marketplace of `GET /marketplaces`, `GET /marketplaces
 ```
 
 `problem` is set on a skill that cannot be imported. `status` is `new`, `changed`, `unchanged` or `removed`. A change's `status` is `added`, `changed` or `removed`. `before` and `after` come only from this route.
+
+## Read a file of a preview
+
+`GET /skill-drafts/{id}/plugins/{name}/file?skill={path}&file={path}` returns the text of one file, to read before importing it. `skill` is the `path` of a skill of the plugin and `file` the `path` of one of its `files`.
+
+```json
+{"path": "run.sh", "content": "#!/bin/sh\n…"}
+```
+
+The content is the one stored with the preview, so it is that of the previewed commit or upload. Read the plugin first: an unread plugin lists no file. A plugin, skill or file that the preview does not list answers `404`, and a file over `bytesPerFile` answers `413`.
 
 ## Upload
 

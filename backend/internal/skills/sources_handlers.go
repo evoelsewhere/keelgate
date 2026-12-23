@@ -28,6 +28,7 @@ type sourceManager interface {
 	CreateUpload(ctx context.Context, tenantID string, actor Actor, upload Upload) (DraftView, error)
 	GetDraft(ctx context.Context, tenantID string, actor Actor, id string) (DraftView, error)
 	GetDraftPlugin(ctx context.Context, tenantID string, actor Actor, id, name string) (DraftPluginView, error)
+	GetDraftFile(ctx context.Context, tenantID string, actor Actor, id, plugin, skill, file string) (SkillFileContent, error)
 	Accept(ctx context.Context, tenantID string, actor Actor, id string, req AcceptRequest) (AcceptResponse, error)
 	Check(ctx context.Context, tenantID string, actor Actor, slug string) (CheckResponse, error)
 	Update(ctx context.Context, tenantID string, actor Actor, slug string, req UpdateSourceRequest) (SourceDetail, error)
@@ -72,6 +73,7 @@ func (c *SourceController) Boot(mux *api.Mux) {
 	mux.Handle("POST /skill-drafts", c.handleCreateDraft)
 	mux.Handle("GET /skill-drafts/{id}", c.handleGetDraft)
 	mux.Handle("GET /skill-drafts/{id}/plugins/{name}", c.handleGetDraftPlugin)
+	mux.Handle("GET /skill-drafts/{id}/plugins/{name}/file", c.handleGetDraftFile)
 	mux.Handle("POST /skill-drafts/{id}/accept", c.handleAccept)
 	mux.Handle("POST /skill-uploads", c.handleUpload)
 }
@@ -192,6 +194,14 @@ func (c *SourceController) handleGetDraft(w http.ResponseWriter, r *http.Request
 func (c *SourceController) handleGetDraftPlugin(w http.ResponseWriter, r *http.Request) {
 	if tenantID, actor, ok := c.caller(w, r); ok {
 		out, err := c.service.GetDraftPlugin(r.Context(), tenantID, actor, r.PathValue("id"), r.PathValue("name"))
+		reply(c, w, r, http.StatusOK, out, err)
+	}
+}
+
+func (c *SourceController) handleGetDraftFile(w http.ResponseWriter, r *http.Request) {
+	if tenantID, actor, ok := c.caller(w, r); ok {
+		q := r.URL.Query()
+		out, err := c.service.GetDraftFile(r.Context(), tenantID, actor, r.PathValue("id"), r.PathValue("name"), q.Get("skill"), q.Get("file"))
 		reply(c, w, r, http.StatusOK, out, err)
 	}
 }

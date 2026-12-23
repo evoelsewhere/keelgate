@@ -134,6 +134,7 @@ All routes are under `/v1` of skills-service:
 | `POST /skill-drafts` | Starts a preview from an address |
 | `POST /skill-uploads` | Starts a preview from files |
 | `GET /skill-drafts/{id}`, `GET /skill-drafts/{id}/plugins/{name}` | Reads a preview |
+| `GET /skill-drafts/{id}/plugins/{name}/file` | Reads one file of a previewed skill, from what the preview stored |
 | `POST /skill-drafts/{id}/accept` | Imports the choice, or accepts an update |
 | `POST /skill-sources/{slug}/check` | Looks for an update, and starts its preview |
 | `PUT /skill-sources/{slug}`, `DELETE /skill-sources/{slug}` | Changes the name, the reference or `follow`, or removes it |

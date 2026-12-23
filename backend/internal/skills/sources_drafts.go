@@ -622,6 +622,50 @@ func (s *SourceService) GetDraftPlugin(ctx context.Context, tenantID string, act
 	return s.pluginView(ctx, d, d.Data.Units[i])
 }
 
+// GetDraftFile returns the text of one file of a skill in a preview, from the
+// content stored with the draft. plugin, skill and file only look up what the
+// preview lists; the blob SHA comes from the draft.
+func (s *SourceService) GetDraftFile(ctx context.Context, tenantID string, actor Actor, id, plugin, skill, file string) (SkillFileContent, error) {
+	d, err := s.store.GetDraft(ctx, tenantID, actor.ID, id)
+	if err != nil {
+		return SkillFileContent{}, err
+	}
+	f, ok := d.Data.file(plugin, skill, file)
+	if !ok {
+		return SkillFileContent{}, ErrFileNotFound
+	}
+	if limit := s.limits.BytesPerFile; limit > 0 && f.Size > limit {
+		return SkillFileContent{}, fmt.Errorf("%w: the file is over bytesPerFile (%d)", source.ErrTooLarge, limit)
+	}
+	blobs, err := s.store.DraftBlobs(ctx, d.ID, []string{f.SHA})
+	if err != nil {
+		return SkillFileContent{}, err
+	}
+	data, ok := blobs[f.SHA]
+	if !ok {
+		return SkillFileContent{}, fmt.Errorf("the draft lists %s and does not hold it", f.SHA)
+	}
+	return SkillFileContent{Path: f.Path, Content: string(data)}, nil
+}
+
+// file returns the file a preview lists at these three names.
+func (d draftData) file(plugin, skill, file string) (manifestFile, bool) {
+	for _, u := range d.Units {
+		if u.Name != plugin {
+			continue
+		}
+		for _, k := range u.Skills {
+			if k.Path != skill {
+				continue
+			}
+			if i := slices.IndexFunc(k.Files, func(f manifestFile) bool { return f.Path == file }); i >= 0 {
+				return k.Files[i], true
+			}
+		}
+	}
+	return manifestFile{}, false
+}
+
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
 // slugOf makes a slug from a name.
