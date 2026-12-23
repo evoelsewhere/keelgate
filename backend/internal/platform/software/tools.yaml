@@ -135,7 +135,7 @@
   default: "24"
   versions:
     - {version: "24", download_mb: 69}
-    - {version: "22"}
+    - {version: "22", download_mb: 72}
   commands: [node, npm, npx, corepack, pnpm, yarn]
   usage: "yarn is 1.x: for a project whose packageManager is Yarn 2 or later, run corepack yarn. A global npm install goes to ~/.npm-global."
 
@@ -210,7 +210,7 @@
   homepage: https://clang.llvm.org
   default: "23"
   versions:
-    - {version: "23", download_mb: 467}
+    - {version: "23", download_mb: 468}
   commands: [clang, clang++, cmake, ctest, ninja]
   usage: "cmake -G Ninja builds fastest. clang uses the headers and the C++ library of the image's GCC. gcc and make are also there."
 
@@ -249,7 +249,7 @@
   homepage: https://semgrep.dev
   default: "1"
   versions:
-    - {version: "1"}
+    - {version: "1", download_mb: 158}
   commands: [semgrep]
   variables: {SEMGREP_SEND_METRICS: "off", SEMGREP_ENABLE_VERSION_CHECK: "0"}
   usage: "Registry rules need semgrep.dev, which is often blocked: write rules in a file and run semgrep scan --config rules.yaml --metrics=off."
@@ -262,7 +262,7 @@
   homepage: https://trivy.dev
   default: "0.77"
   versions:
-    - {version: "0.77"}
+    - {version: "0.77", download_mb: 58}
   commands: [trivy]
   usage: "A vulnerability scan downloads a database first. Without it use trivy fs --scanners secret,misconfig --skip-check-update."
 
@@ -274,7 +274,7 @@
   homepage: https://github.com/gitleaks/gitleaks
   default: "8"
   versions:
-    - {version: "8"}
+    - {version: "8", download_mb: 10}
   commands: [gitleaks]
   usage: "gitleaks dir . scans files and gitleaks git . the history. It exits with 1 when it finds a secret."
 
@@ -286,7 +286,7 @@
   homepage: https://www.shellcheck.net
   default: "0.11"
   versions:
-    - {version: "0.11"}
+    - {version: "0.11", download_mb: 6}
   commands: [shellcheck]
   usage: "shellcheck script.sh reports mistakes of a shell script. -x follows sourced files."
 
@@ -298,7 +298,7 @@
   homepage: https://k6.io
   default: "2"
   versions:
-    - {version: "2"}
+    - {version: "2", download_mb: 34}
   commands: [k6]
   variables: {K6_NO_USAGE_REPORT: "true"}
   usage: "k6 run script.js. It is not Node: npm packages do not load. Test only localhost, and keep the load small: it shares the sandbox's CPU."
@@ -311,7 +311,7 @@
   homepage: https://opentofu.org
   default: "1.13"
   versions:
-    - {version: "1.13"}
+    - {version: "1.13", download_mb: 39}
   commands: [tofu]
   usage: "The command is tofu, not terraform. tofu validate needs tofu init -backend=false first, which downloads providers from registry.opentofu.org."
 
@@ -323,7 +323,7 @@
   homepage: https://aws.amazon.com/cli/
   default: "2"
   versions:
-    - {version: "2"}
+    - {version: "2", download_mb: 112}
   commands: [aws]
   variables: {AWS_PAGER: ""}
   usage: "There is no credential in the sandbox of its own: aws works only through a connection the platform offers. Set AWS_PAGER to an empty value."
@@ -336,7 +336,7 @@
   homepage: https://learn.microsoft.com/cli/azure/
   default: "2"
   versions:
-    - {version: "2"}
+    - {version: "2", download_mb: 117}
   commands: [az]
   variables: {AZURE_CORE_COLLECT_TELEMETRY: "false"}
   usage: "az login needs a person and does not work here: use a connection the platform offers. az extension add downloads into the home folder."
@@ -349,7 +349,7 @@
   homepage: https://cloud.google.com/sdk
   default: "596"
   versions:
-    - {version: "596"}
+    - {version: "596", download_mb: 237}
   commands: [gcloud, gsutil, bq]
   variables: {CLOUDSDK_CORE_DISABLE_USAGE_REPORTING: "true", CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK: "true"}
   usage: "gcloud auth login needs a person and does not work here. gcloud components install is off: only what ships is there."
@@ -410,6 +410,6 @@
   homepage: https://graphviz.org
   default: "14"
   versions:
-    - {version: "14"}
+    - {version: "14", download_mb: 93}
   commands: [dot, neato, twopi, circo, fdp, sfdp]
   usage: "dot -Tsvg graph.dot -o graph.svg, or -Tpng."
