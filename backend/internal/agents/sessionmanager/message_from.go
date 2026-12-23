@@ -6,9 +6,6 @@ import (
 	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 )
 
-// maxFromFieldLen caps each field of a message header.
-const maxFromFieldLen = smclient.MaxFieldRunes
-
 // MessageFrom is who sent a message, as keelgate-agents reports it.
 // Kind is "person", "agent" or "trigger".
 type MessageFrom struct {

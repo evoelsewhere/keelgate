@@ -50,23 +50,9 @@ func (r *repositorySource) gitConnections(ctx context.Context, tenantID string) 
 	if err != nil {
 		return nil, err
 	}
-	var gitlabs []string
-	if r.integrationsPath != "" {
-		body, err := os.ReadFile(r.integrationsPath) // #nosec G304 -- operator-configured registry path
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("read integrations: %w", err)
-		}
-		var listed []integrationRegistryEntry
-		if len(body) > 0 {
-			if err := json.Unmarshal(body, &listed); err != nil {
-				return nil, fmt.Errorf("parse integrations: %w", err)
-			}
-		}
-		for _, i := range listed {
-			if i.TenantID == tenantID && i.Provider == gitlab.Provider && i.Connection != "" {
-				gitlabs = append(gitlabs, i.Connection)
-			}
-		}
+	gitlabs, err := r.gitlabConnectionNames(tenantID)
+	if err != nil {
+		return nil, err
 	}
 	var out []gitConnection
 	for _, e := range entries {
@@ -98,6 +84,30 @@ func (r *repositorySource) gitConnections(ctx context.Context, tenantID string) 
 			continue
 		}
 		out = append(out, c)
+	}
+	return out, nil
+}
+
+// gitlabConnectionNames are the connections of the tenant that a GitLab integration uses.
+func (r *repositorySource) gitlabConnectionNames(tenantID string) ([]string, error) {
+	if r.integrationsPath == "" {
+		return nil, nil
+	}
+	body, err := os.ReadFile(r.integrationsPath) // #nosec G304 -- operator-configured registry path
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("read integrations: %w", err)
+	}
+	var listed []integrationRegistryEntry
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &listed); err != nil {
+			return nil, fmt.Errorf("parse integrations: %w", err)
+		}
+	}
+	var out []string
+	for _, i := range listed {
+		if i.TenantID == tenantID && i.Provider == gitlab.Provider && i.Connection != "" {
+			out = append(out, i.Connection)
+		}
 	}
 	return out, nil
 }
@@ -205,11 +215,11 @@ func (m *repositoryMentions) list(ctx context.Context, q *mentionQuery, text str
 		if a.kind != integrations.ObjectRepository {
 			return nil, "", nil
 		}
-		a, reached, err := m.repos.reaches(ctx, q, a)
+		full, reached, err := m.repos.reaches(ctx, q, a)
 		if err != nil {
 			return nil, "", err
 		}
-		return []Mentionable{m.item(a, reached)}, "", nil
+		return []Mentionable{m.item(full, reached)}, "", nil
 	}
 	if m.repos.lister == nil {
 		return nil, "", nil
@@ -219,15 +229,29 @@ func (m *repositoryMentions) list(ctx context.Context, q *mentionQuery, text str
 		return nil, "", err
 	}
 	conns = slices.DeleteFunc(conns, func(c gitConnection) bool { return c.provider != github.Provider })
+	found, incomplete := m.installed(ctx, q.at.TenantID, conns, text)
+	access, err := q.effectiveAccess(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	var notice string
+	if incomplete {
+		notice = "Some repositories could not be listed"
+	}
+	return m.reachedFirst(conns, access.Connectors, found), notice, nil
+}
+
+// installed are the repositories of the installations of conns whose path holds text. incomplete reports that
+// one installation could not be listed.
+func (m *repositoryMentions) installed(ctx context.Context, tenantID string, conns []gitConnection, text string) (found []repoAddress, incomplete bool) {
 	names := make([][]string, len(conns))
 	errs := make([]error, len(conns))
 	var wg sync.WaitGroup
 	for i, c := range conns {
-		wg.Go(func() { names[i], errs[i] = m.repos.names(ctx, q.at.TenantID, c.name) })
+		wg.Go(func() { names[i], errs[i] = m.repos.names(ctx, tenantID, c.name) })
 	}
 	wg.Wait()
 
-	var found []repoAddress
 	for i, c := range conns {
 		for _, name := range names[i] {
 			a := repoAddress{provider: c.provider, host: c.host, path: c.owner + "/" + strings.ToLower(name), kind: integrations.ObjectRepository}
@@ -236,13 +260,14 @@ func (m *repositoryMentions) list(ctx context.Context, q *mentionQuery, text str
 			}
 		}
 	}
-	access, err := q.effectiveAccess(ctx)
-	if err != nil {
-		return nil, "", err
-	}
+	return found, slices.ContainsFunc(errs, func(e error) bool { return e != nil })
+}
+
+// reachedFirst lists the repositories the agent reaches, then ones it does not.
+func (m *repositoryMentions) reachedFirst(conns []gitConnection, connectors []Connector, found []repoAddress) []Mentionable {
 	var reached, unreached []Mentionable
 	for _, a := range found {
-		if _, ok := reachedThrough(conns, access.Connectors, a); ok {
+		if _, ok := reachedThrough(conns, connectors, a); ok {
 			reached = append(reached, m.item(a, true))
 		} else if len(unreached) < mentionGroupLimit {
 			unreached = append(unreached, m.item(a, false))
@@ -251,11 +276,7 @@ func (m *repositoryMentions) list(ctx context.Context, q *mentionQuery, text str
 			break
 		}
 	}
-	var notice string
-	if slices.ContainsFunc(errs, func(e error) bool { return e != nil }) {
-		notice = "Some repositories could not be listed"
-	}
-	return append(reached, unreached...), notice, nil
+	return append(reached, unreached...)
 }
 
 // objectMentions are the issues and pull requests that runs the caller can read worked on, and a pasted address.
@@ -326,11 +347,11 @@ func (m *objectMentions) list(ctx context.Context, q *mentionQuery, text string)
 		if a.kind == integrations.ObjectRepository {
 			return nil, "", nil
 		}
-		t, a, err := m.thing(ctx, q, a, nil)
+		t, full, err := m.thing(ctx, q, a, nil)
 		if err != nil {
 			return nil, "", err
 		}
-		return []Mentionable{{Kind: MentionObject, ID: a.id(), Label: a.label(), Detail: a.path + " · " + t.what, URL: t.url, Unavailable: t.unavailable}}, "", nil
+		return []Mentionable{{Kind: MentionObject, ID: full.id(), Label: full.label(), Detail: full.path + " · " + t.what, URL: t.url, Unavailable: t.unavailable}}, "", nil
 	}
 	held, err := m.held(ctx, q, mentionObjectFilter{Text: text, Limit: mentionGroupLimit})
 	if err != nil {
@@ -339,11 +360,11 @@ func (m *objectMentions) list(ctx context.Context, q *mentionQuery, text string)
 	out := make([]Mentionable, 0, len(held))
 	for _, o := range held {
 		if a, ok := parseMentionID(o.key); ok && a.provider != "" {
-			t, a, err := m.thing(ctx, q, a, &o)
+			t, full, err := m.thing(ctx, q, a, &o)
 			if err != nil {
 				return nil, "", err
 			}
-			out = append(out, Mentionable{Kind: MentionObject, ID: o.key, Label: a.label(), Detail: a.path + " · " + t.what, URL: t.url, Unavailable: t.unavailable})
+			out = append(out, Mentionable{Kind: MentionObject, ID: o.key, Label: full.label(), Detail: full.path + " · " + t.what, URL: t.url, Unavailable: t.unavailable})
 			continue
 		}
 		label := cleanOr(o.ref, o.label)

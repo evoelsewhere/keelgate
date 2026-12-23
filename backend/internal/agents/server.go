@@ -486,60 +486,9 @@ func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 
 	run, err := c.runs.StartRun(ctx, req)
 	if err != nil {
-		switch {
-		case c.writeMentionError(ctx, w, err):
-		case errors.Is(err, ErrNotFound):
-			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-		case errors.Is(err, ErrDelegatedRunPrincipal):
-			apiErr := api.ForbiddenError(api.ErrCodeForbidden,
-				"this agent uses the delegated identity model: runs can only be started by a person (HUMAN or PAT principal)", nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-		case errors.Is(err, ErrTriggerAttributionRefused):
-			apiErr := api.ForbiddenError(api.ErrCodeForbidden,
-				"only a service principal may record a run as started by a trigger", nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-		case errors.Is(err, ErrTriggerAttributionIncomplete):
-			apiErr := api.ValidationError(api.ErrCodeMissingField,
-				"trigger_id is required when attributing a run to a trigger", nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-		case errors.Is(err, ErrRunSourcesRefused), errors.Is(err, ErrRunEventRefused):
-			apiErr := api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-		case errors.Is(err, ErrInvalidChain), errors.Is(err, ErrRunSourcesInvalid), errors.Is(err, ErrRunEventInvalid), errors.Is(err, ErrTriggerKindInvalid), errors.Is(err, ErrTriggerIdleTimeoutInvalid),
-			errors.Is(err, ErrRunSenderInvalid):
-			apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-		case errors.Is(err, ErrDelegationUnavailable):
-			apiErr := api.InternalError(api.ErrCodeInternalError,
-				"this agent uses the delegated identity model and no delegation could be minted; the run was not started", nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
-		case errors.Is(err, ErrRunModelFixed), errors.Is(err, ErrRunModelInvalid), errors.Is(err, ErrInvalidReasoningEffort):
-			apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-		// The message names the scope a person lacks.
-		case errors.Is(err, ErrRunChoiceRefused), errors.Is(err, ErrRunModelNotHeld):
-			apiErr := api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
-		case errors.Is(err, ErrRunModelGrant):
-			apiErr := api.InternalError(api.ErrCodeInternalError,
-				"the agent's access to the chosen model could not be written; the run was not started", nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
-		case errors.Is(err, ErrForbidden):
-			// A refused start is the caller's answer, not a server fault. It
-			// also has to arrive as 403 for the caller to tell it apart from a
-			// broken service: keelgate-triggers retries a refusal while a young
-			// grant propagates, and cannot do so if the refusal reads as 500.
-			msg := "not permitted to start runs for this agent"
-			var denied *runStartDeniedError
-			if errors.As(err, &denied) {
-				msg = denied.Message()
-			}
-			apiErr := api.ForbiddenError(api.ErrCodeForbidden, msg, nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
-		default:
-			apiErr := api.InternalError(api.ErrCodeInternalError, "failed to start run", nil)
-			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		if !c.writeMentionError(ctx, w, err) {
+			apiErr, logged := startRunError(err)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, logged)
 		}
 		return
 	}
@@ -549,6 +498,63 @@ func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusOK
 	}
 	api.JSON(ctx, w, c.logger, status, run)
+}
+
+// startRunError is the response to a failed start, and the error to log with it, which is nil when the caller can
+// put the request right.
+func startRunError(err error) (apiErr *api.APIError, logged error) {
+	if apiErr = startRunRequestError(err); apiErr != nil {
+		return apiErr, nil
+	}
+	switch {
+	case errors.Is(err, ErrDelegationUnavailable):
+		return api.InternalError(api.ErrCodeInternalError,
+			"this agent uses the delegated identity model and no delegation could be minted; the run was not started", nil), err
+	case errors.Is(err, ErrRunModelFixed), errors.Is(err, ErrRunModelInvalid), errors.Is(err, ErrInvalidReasoningEffort):
+		return api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil), nil
+	// The message names the scope a person lacks.
+	case errors.Is(err, ErrRunChoiceRefused), errors.Is(err, ErrRunModelNotHeld):
+		return api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil), nil
+	case errors.Is(err, ErrRunModelGrant):
+		return api.InternalError(api.ErrCodeInternalError,
+			"the agent's access to the chosen model could not be written; the run was not started", nil), err
+	case errors.Is(err, ErrForbidden):
+		// A refused start is the caller's answer, not a server fault. It
+		// also has to arrive as 403 for the caller to tell it apart from a
+		// broken service: keelgate-triggers retries a refusal while a young
+		// grant propagates, and cannot do so if the refusal reads as 500.
+		msg := "not permitted to start runs for this agent"
+		var denied *runStartDeniedError
+		if errors.As(err, &denied) {
+			msg = denied.Message()
+		}
+		return api.ForbiddenError(api.ErrCodeForbidden, msg, nil), err
+	}
+	return api.InternalError(api.ErrCodeInternalError, "failed to start run", nil), err
+}
+
+// startRunRequestError is the response to a start refused for its agent, its caller or what it records of its
+// origin, nil for any other error.
+func startRunRequestError(err error) *api.APIError {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil)
+	case errors.Is(err, ErrDelegatedRunPrincipal):
+		return api.ForbiddenError(api.ErrCodeForbidden,
+			"this agent uses the delegated identity model: runs can only be started by a person (HUMAN or PAT principal)", nil)
+	case errors.Is(err, ErrTriggerAttributionRefused):
+		return api.ForbiddenError(api.ErrCodeForbidden,
+			"only a service principal may record a run as started by a trigger", nil)
+	case errors.Is(err, ErrTriggerAttributionIncomplete):
+		return api.ValidationError(api.ErrCodeMissingField,
+			"trigger_id is required when attributing a run to a trigger", nil)
+	case errors.Is(err, ErrRunSourcesRefused), errors.Is(err, ErrRunEventRefused):
+		return api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
+	case errors.Is(err, ErrInvalidChain), errors.Is(err, ErrRunSourcesInvalid), errors.Is(err, ErrRunEventInvalid), errors.Is(err, ErrTriggerKindInvalid), errors.Is(err, ErrTriggerIdleTimeoutInvalid),
+		errors.Is(err, ErrRunSenderInvalid):
+		return api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
+	}
+	return nil
 }
 
 // handleListRuns handles GET /api/v1/runs?agent_type_id=&state=&started_by=&created_by=&mine=&started_by_user=&trigger_kind=&q=&created_after=&created_before=&limit=&cursor=, clamping limit to maxRunsLimit.

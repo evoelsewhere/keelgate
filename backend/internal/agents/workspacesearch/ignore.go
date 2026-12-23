@@ -77,6 +77,17 @@ func parseIgnoreLine(base, line string) (ignoreRule, bool) {
 	if line == "" {
 		return ignoreRule{}, false
 	}
+	pattern, err := regexp.Compile(globExpression(line, anchored))
+	if err != nil {
+		return ignoreRule{}, false
+	}
+	rule.pattern = pattern
+	return rule, true
+}
+
+// globExpression is the regular expression of the pattern of a .gitignore line. An anchored pattern is read from
+// its file's directory only.
+func globExpression(line string, anchored bool) string {
 	var b strings.Builder
 	b.WriteString("^")
 	if !anchored {
@@ -114,10 +125,5 @@ func parseIgnoreLine(base, line string) (ignoreRule, bool) {
 		}
 	}
 	b.WriteString("$")
-	pattern, err := regexp.Compile(b.String())
-	if err != nil {
-		return ignoreRule{}, false
-	}
-	rule.pattern = pattern
-	return rule, true
+	return b.String()
 }

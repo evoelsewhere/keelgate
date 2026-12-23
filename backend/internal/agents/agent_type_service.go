@@ -233,13 +233,9 @@ func validateRunLimits(req UpdateAgentTypeRequest) error {
 	return nil
 }
 
-// validateAgentTypeUpdate runs the partial-update field validations
-// (connectivity posture, connectors, environment reference). Extracted from
-// UpdateAgentType to keep that method's cyclomatic complexity in check.
-func (s *AgentTypeService) validateAgentTypeUpdate(ctx context.Context, at *AgentType, req UpdateAgentTypeRequest) error {
-	if err := validateIdentityModeUpdate(at, req.IdentityMode); err != nil {
-		return err
-	}
+// validateRunSettings checks how an update says the agent's runs are made:
+// the framework, the run ceiling and idle timeout, and the model settings.
+func validateRunSettings(req UpdateAgentTypeRequest) error {
 	// Only create defaults an empty framework; an update to "" is rejected.
 	if req.Framework != nil {
 		if err := validateFramework(*req.Framework); err != nil {
@@ -256,9 +252,20 @@ func (s *AgentTypeService) validateAgentTypeUpdate(ctx context.Context, at *Agen
 		}
 	}
 	if req.RunModelChoice != nil {
-		if err := validateRunModelChoice(*req.RunModelChoice); err != nil {
-			return err
-		}
+		return validateRunModelChoice(*req.RunModelChoice)
+	}
+	return nil
+}
+
+// validateAgentTypeUpdate runs the partial-update field validations
+// (connectivity posture, connectors, environment reference). Extracted from
+// UpdateAgentType to keep that method's cyclomatic complexity in check.
+func (s *AgentTypeService) validateAgentTypeUpdate(ctx context.Context, at *AgentType, req UpdateAgentTypeRequest) error {
+	if err := validateIdentityModeUpdate(at, req.IdentityMode); err != nil {
+		return err
+	}
+	if err := validateRunSettings(req); err != nil {
+		return err
 	}
 	if req.Connectivity != nil {
 		if vErr := req.Connectivity.Validate(); vErr != nil {
@@ -957,9 +964,21 @@ func (s *AgentTypeService) loadAgentTypeForWrite(ctx context.Context, id string,
 
 // applyAgentTypeUpdates copies non-nil fields from req onto at.
 func applyAgentTypeUpdates(at *AgentType, req UpdateAgentTypeRequest) {
-	if req.Guardrails != nil {
-		at.Guardrails = *req.Guardrails
+	applyDefinitionUpdates(at, req)
+	applyAccessUpdates(at, req)
+	if req.MaxConcurrentRuns != nil {
+		at.MaxConcurrentRuns = *req.MaxConcurrentRuns
 	}
+	if req.IdleTimeoutSecs != nil {
+		at.IdleTimeoutSecs = *req.IdleTimeoutSecs
+	}
+	if req.Environments != nil {
+		at.Environments = *req.Environments
+	}
+}
+
+// applyDefinitionUpdates copies what the agent is and the model it runs with.
+func applyDefinitionUpdates(at *AgentType, req UpdateAgentTypeRequest) {
 	if req.Name != nil {
 		at.Name = *req.Name
 	}
@@ -972,12 +991,6 @@ func applyAgentTypeUpdates(at *AgentType, req UpdateAgentTypeRequest) {
 	if req.Framework != nil {
 		at.Framework = *req.Framework
 	}
-	if req.MaxConcurrentRuns != nil {
-		at.MaxConcurrentRuns = *req.MaxConcurrentRuns
-	}
-	if req.IdleTimeoutSecs != nil {
-		at.IdleTimeoutSecs = *req.IdleTimeoutSecs
-	}
 	if req.ModelID != nil {
 		at.ModelID = req.ModelID
 	}
@@ -986,6 +999,13 @@ func applyAgentTypeUpdates(at *AgentType, req UpdateAgentTypeRequest) {
 	}
 	if req.RunModelChoice != nil {
 		at.RunModelChoice = req.RunModelChoice.OrDefault()
+	}
+}
+
+// applyAccessUpdates copies what bounds the agent: its guardrails, grants, tools, budget and connections.
+func applyAccessUpdates(at *AgentType, req UpdateAgentTypeRequest) {
+	if req.Guardrails != nil {
+		at.Guardrails = *req.Guardrails
 	}
 	if req.GrantScopes != nil {
 		at.GrantScopes = req.GrantScopes
@@ -1001,9 +1021,6 @@ func applyAgentTypeUpdates(at *AgentType, req UpdateAgentTypeRequest) {
 	}
 	if req.Connectors != nil {
 		at.Connectors = req.Connectors
-	}
-	if req.Environments != nil {
-		at.Environments = *req.Environments
 	}
 }
 

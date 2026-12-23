@@ -42,38 +42,45 @@ func parseRepoAddress(raw string) (repoAddress, bool) {
 		return repoAddress{}, false
 	}
 	a := repoAddress{host: integrations.ObjectHost(u.Host), kind: integrations.ObjectRepository}
-	trimmed := strings.Trim(u.Path, "/")
-	segments := strings.Split(trimmed, "/")
-	if project, object, ok := strings.Cut(trimmed, "/-/"); ok {
-		a.provider, segments = gitlab.Provider, strings.Split(project, "/")
-		kind, number, _ := strings.Cut(object, "/")
-		number, _, _ = strings.Cut(number, "/")
-		switch {
-		case kind == "issues" || kind == "work_items":
-			a.kind = integrations.ObjectIssue
-		case kind == "merge_requests":
-			a.kind = integrations.ObjectPullRequest
-		default:
-			return repoAddress{}, false
-		}
-		a.number = number
-	} else if len(segments) >= 4 && (segments[2] == "issues" || segments[2] == "pull") {
-		a.provider, a.kind, a.number = github.Provider, integrations.ObjectIssue, segments[3]
-		if segments[2] == "pull" {
-			a.kind = integrations.ObjectPullRequest
-		}
-		segments = segments[:2]
-	} else {
-		segments[len(segments)-1] = strings.TrimSuffix(segments[len(segments)-1], ".git")
-		if len(segments) > 2 {
-			a.provider = gitlab.Provider
-		}
-	}
-	if !validRepoPath(segments) || (a.kind != integrations.ObjectRepository && !objectNumber.MatchString(a.number)) {
+	segments, ok := a.readWebPath(strings.Trim(u.Path, "/"))
+	if !ok || !validRepoPath(segments) || (a.kind != integrations.ObjectRepository && !objectNumber.MatchString(a.number)) {
 		return repoAddress{}, false
 	}
 	a.path = strings.ToLower(strings.Join(segments, "/"))
 	return a, true
+}
+
+// readWebPath reads the provider, kind and number that the path of a web address shows into a, and returns the
+// segments that name the repository. ok is false for a GitLab path to anything but an issue or merge request.
+func (a *repoAddress) readWebPath(webPath string) (segments []string, ok bool) {
+	segments = strings.Split(webPath, "/")
+	if project, object, found := strings.Cut(webPath, "/-/"); found {
+		a.provider, segments = gitlab.Provider, strings.Split(project, "/")
+		kind, number, _ := strings.Cut(object, "/")
+		number, _, _ = strings.Cut(number, "/")
+		switch kind {
+		case "issues", "work_items":
+			a.kind = integrations.ObjectIssue
+		case "merge_requests":
+			a.kind = integrations.ObjectPullRequest
+		default:
+			return nil, false
+		}
+		a.number = number
+		return segments, true
+	}
+	if len(segments) >= 4 && (segments[2] == "issues" || segments[2] == "pull") {
+		a.provider, a.kind, a.number = github.Provider, integrations.ObjectIssue, segments[3]
+		if segments[2] == "pull" {
+			a.kind = integrations.ObjectPullRequest
+		}
+		return segments[:2], true
+	}
+	segments[len(segments)-1] = strings.TrimSuffix(segments[len(segments)-1], ".git")
+	if len(segments) > 2 {
+		a.provider = gitlab.Provider
+	}
+	return segments, true
 }
 
 // parseMentionID reads the id of a repository or object mention: a key such as github:github.com/acme/api#12, the
@@ -83,22 +90,10 @@ func parseMentionID(id string) (repoAddress, bool) {
 	if !ok || (provider != github.Provider && provider != gitlab.Provider) {
 		return parseRepoAddress(id)
 	}
-	a := repoAddress{provider: provider, kind: integrations.ObjectRepository}
-	if i := strings.LastIndexAny(rest, "#!"); i >= 0 {
-		switch {
-		case rest[i] == '!' && provider == gitlab.Provider:
-			a.kind = integrations.ObjectPullRequest
-		case rest[i] == '#' && provider == gitlab.Provider:
-			a.kind = integrations.ObjectIssue
-		case rest[i] == '#':
-			a.kind = ""
-		default:
-			return repoAddress{}, false
-		}
-		a.number, rest = rest[i+1:], rest[:i]
-		if !objectNumber.MatchString(a.number) {
-			return repoAddress{}, false
-		}
+	a := repoAddress{provider: provider}
+	rest, a.kind, a.number, ok = cutKeyNumber(provider, rest)
+	if !ok {
+		return repoAddress{}, false
 	}
 	segments := strings.Split(rest, "/")
 	a.host = provider + ".com"
@@ -110,6 +105,30 @@ func parseMentionID(id string) (repoAddress, bool) {
 	}
 	a.path = strings.ToLower(strings.Join(segments, "/"))
 	return a, true
+}
+
+// cutKeyNumber splits the number of an issue or pull request off the path of a key. "!" marks a GitLab merge
+// request, and "#" a GitLab issue or a GitHub number whose kind is unknown. A path without either names a
+// repository. ok is false for "!" on GitHub and for a number that is none.
+func cutKeyNumber(provider, rest string) (path string, kind integrations.ObjectKind, number string, ok bool) {
+	i := strings.LastIndexAny(rest, "#!")
+	if i < 0 {
+		return rest, integrations.ObjectRepository, "", true
+	}
+	switch {
+	case rest[i] == '!' && provider == gitlab.Provider:
+		kind = integrations.ObjectPullRequest
+	case rest[i] == '#' && provider == gitlab.Provider:
+		kind = integrations.ObjectIssue
+	case rest[i] == '#':
+		kind = ""
+	default:
+		return "", "", "", false
+	}
+	if !objectNumber.MatchString(rest[i+1:]) {
+		return "", "", "", false
+	}
+	return rest[:i], kind, rest[i+1:], true
 }
 
 // name is the last segment of the path.

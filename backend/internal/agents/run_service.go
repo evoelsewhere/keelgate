@@ -320,18 +320,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	if err != nil {
 		return nil, err
 	}
-	linkRunID, err := s.linkRunOf(ctx, span, startedBy, req.CausedBy, req.LinkRunID, req.LinkRunAgent, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	if err = authorizeRunReferences(ctx, req.References); err != nil {
-		observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
-		return nil, err
-	}
-	if len(req.Mentions) > 0 && req.InitialMessage == "" {
-		return nil, fmt.Errorf("%w: they need an initial_message", ErrInvalidMentions)
-	}
-	tagged, mentions, err := s.tagMessage(ctx, *at, nil, req.Mentions)
+	added, err := s.authorizeRunAdditions(ctx, span, req, *at, startedBy)
 	if err != nil {
 		return nil, err
 	}
@@ -350,12 +339,12 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		StartedBy:      startedBy,
 		Sources:        sources,
 		InitialMessage: req.InitialMessage,
-		InitialTagged:  tagged,
+		InitialTagged:  added.tagged,
 		TraceParent:    observability.TraceParent(ctx),
 		CausedBy:       chain.causedBy,
 		ChainDepth:     chain.depth,
 		TriggerIDs:     chain.triggers,
-		LinkRunID:      linkRunID,
+		LinkRunID:      added.linkRunID,
 		References:     req.References,
 
 		ModelID:         chosen.model,
@@ -407,7 +396,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	// Recorded before the run is queued, so it is the run's first event. The
 	// starter's claims are only in this request.
 	if run.InitialMessage != "" {
-		s.emitHumanMessage(ctx, run.ID, humanMessagePayload{Content: run.InitialMessage, Sender: messageSender(ctx), Event: req.Event, Mentions: mentions})
+		s.emitHumanMessage(ctx, run.ID, humanMessagePayload{Content: run.InitialMessage, Sender: messageSender(ctx), Event: req.Event, Mentions: added.mentions})
 	}
 
 	// Queued last, so the scheduler never claims a run whose delegation is not yet stored.
@@ -425,6 +414,33 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		return stored, nil
 	}
 	return &run, nil
+}
+
+// runAdditions is what a start adds to a run beyond its agent: the run it links to and what its first message tags.
+type runAdditions struct {
+	linkRunID string
+	tagged    string
+	mentions  []Mention
+}
+
+// authorizeRunAdditions checks the run a start links to, the objects it refers to and what its message mentions.
+func (s *RunService) authorizeRunAdditions(ctx context.Context, span trace.Span, req StartRunRequest, at AgentType, startedBy *StartedByTrigger) (runAdditions, error) {
+	linkRunID, err := s.linkRunOf(ctx, span, startedBy, req.CausedBy, req.LinkRunID, req.LinkRunAgent, req.TenantID)
+	if err != nil {
+		return runAdditions{}, err
+	}
+	if err = authorizeRunReferences(ctx, req.References); err != nil {
+		observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
+		return runAdditions{}, err
+	}
+	if len(req.Mentions) > 0 && req.InitialMessage == "" {
+		return runAdditions{}, fmt.Errorf("%w: they need an initial_message", ErrInvalidMentions)
+	}
+	tagged, mentions, err := s.tagMessage(ctx, at, nil, req.Mentions)
+	if err != nil {
+		return runAdditions{}, err
+	}
+	return runAdditions{linkRunID: linkRunID, tagged: tagged, mentions: mentions}, nil
 }
 
 // errNoRowWithoutDelivery reports that CreateRun inserted no row for a run that has no trigger delivery.
