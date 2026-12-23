@@ -28,15 +28,14 @@ function Node({ icon, title, note }: { icon: IconName; title: string; note: stri
   );
 }
 
-/** Points to the next node: along the row, or down once the picture stacks. */
+/** Points to the next node: along the row, or down once the picture stacks,
+ * where the padding makes it as wide as the tiles it stands between. */
 function Arrow({ wide }: { wide: boolean }) {
+  if (wide) return <Icon name="chevron-right" size="2xs" color="subtle" label="leads to" />;
   return (
-    <Icon
-      name={wide ? 'chevron-right' : 'chevron-down'}
-      size="2xs"
-      color="subtle"
-      label="leads to"
-    />
+    <Stack paddingInline="snug">
+      <Icon name="chevron-down" size="sm" color="subtle" label="leads to" />
+    </Stack>
   );
 }
 
