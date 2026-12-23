@@ -186,6 +186,8 @@ export function eventSummary(e: KeelgateEvent): string {
   const error = str(entity.error) ?? str(entity.reason);
   const name = str(entity.name);
   switch (bare) {
+    case 'agents.environment.setup_cleared':
+      return `Setup results cleared${name ? `: ${name}` : ''}`;
     case 'agents.run.created':
       return 'Run queued';
     case 'agents.run.placed':

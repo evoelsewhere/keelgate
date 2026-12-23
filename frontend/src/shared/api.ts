@@ -349,6 +349,8 @@ export interface Environment {
   /** What an agent is told about the software, with `<password>` for the passwords. */
   agent_guide?: string;
   /** Choices whose version the catalogue no longer has. */
+  /** What recent runs used; left out until enough of them were measured. */
+  usage?: EnvironmentUsage;
   outdated_software?: { name: string; version: string; runs_version: string }[];
 }
 
@@ -362,6 +364,62 @@ export interface SoftwareSelection {
 export interface EnvironmentVariable {
   name: string;
   value: string;
+}
+
+/** What one service of an environment used across the runs. */
+export interface ServiceUsageStats {
+  name: string;
+  peak_memory_bytes: number;
+  memory_limit_bytes: number;
+  out_of_memory_runs: number;
+}
+
+/** A preset that fits the runs better than the environment's size. */
+export interface SizeSuggestion {
+  size: 'small' | 'medium' | 'large' | 'x-large';
+  memory: string;
+  reason: string;
+}
+
+/** What the runs of an environment used in the last `days` days. Mirrors Go: agents.EnvironmentUsage. */
+export interface EnvironmentUsage {
+  runs: number;
+  days: number;
+  peak_memory_bytes: number;
+  cpu_seconds: number;
+  out_of_memory_runs: number;
+  services: ServiceUsageStats[];
+  suggestion?: SizeSuggestion;
+}
+
+/** `unsaved` is a script that ended well and whose home folder could not be kept. */
+export type SetupStatus = 'running' | 'ready' | 'failed' | 'unsaved';
+
+/** What the setup script of an environment last did for one agent. Mirrors Go: agents.SetupView. */
+export interface SetupResult {
+  agent_type_id: string;
+  run_id: string;
+  status: SetupStatus;
+  ran_at: string;
+  used_at: string;
+  /** When a ready result stops being used. */
+  expires_at?: string;
+  duration_seconds: number;
+  /** -1 is a script that timed out or was cut short. */
+  exit_code: number;
+  size_bytes: number;
+  /** The end of what a script that did not end well wrote; never that of an agent that acts for people. */
+  output?: string;
+}
+
+/** Payload of a `sandbox_setup` run event: what the run's sandbox got of the setup script. */
+export interface SandboxSetupPayload {
+  environment: string;
+  status: 'ready' | 'restored' | 'failed' | 'unsaved';
+  exit_code: number;
+  duration_seconds: number;
+  ran_at: string;
+  output?: string;
 }
 
 export interface EnvironmentFit {

@@ -6,6 +6,7 @@ import { memo } from 'react';
 import { Avatar, Icon, Stack, StreamingCursor, Text } from '@keelgate/hades';
 import { AgentAvatar, InstructionsMarkdown } from '@keelgate/components';
 import { agentNameFromPrincipalId } from '@keelgate/utils';
+import { ScriptOutput } from '@keelgate/components/script-output';
 import { useRunLayout } from '../_lib/run-layout';
 import type { Entry, Row } from '../_lib/run-view';
 import { CallBlock, QuietLine } from './call-block';
@@ -118,6 +119,7 @@ export const RowView = memo(function RowView({
               {e.detail}
             </Text>
           )}
+          {e.output && <ScriptOutput text={e.output} />}
         </Stack>
       );
   }

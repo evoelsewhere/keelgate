@@ -22,9 +22,12 @@ import type {
   RunStatePayload,
   RunWithAttribution,
   RunsPageResponse,
+  SandboxSetupPayload,
   SandboxEnvironmentPayload,
   TriggerMessagePayload,
 } from '@keelgate/shared/api';
+import { setupLine } from '@keelgate/lib/sandbox-setup';
+import { localTimeZone } from '@keelgate/utils';
 import type { MentionFieldValue } from '@keelgate/hades';
 import { markTag, mentionsOf, refusalOf, refusalText } from '../../../../../_lib/tags';
 
@@ -66,6 +69,7 @@ const RECORDED = new Set([
   'api_retry',
   'sandbox_status',
   'sandbox_environment',
+  'sandbox_setup',
   'agent_waking',
 ]);
 
@@ -735,6 +739,17 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     es.addEventListener('sandbox_environment', (e: MessageEvent) => {
       const payload = read<SandboxEnvironmentPayload>(e);
       if (payload?.image) setSandbox(payload);
+    });
+
+    es.addEventListener('sandbox_setup', (e: MessageEvent) => {
+      const payload = read<SandboxSetupPayload>(e);
+      if (!payload?.status) return;
+      appendElement({
+        kind: 'notice',
+        message: setupLine(payload, localTimeZone()),
+        ...(payload.status === 'failed' && { tone: 'error' as const }),
+        ...(payload.output && { output: payload.output }),
+      });
     });
 
     es.addEventListener('message_complete', (e: MessageEvent) => {
