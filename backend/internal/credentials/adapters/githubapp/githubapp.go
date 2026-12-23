@@ -1200,7 +1200,7 @@ func (c *connector) mintInstallation(ctx context.Context, cacheKey string, body 
 		}
 		// A revoked key, or a suspended or removed installation. An outage or a
 		// rate limit matches neither.
-		if errors.Is(err, ghclient.ErrUnauthorized) || errors.Is(err, ghclient.ErrNotFound) {
+		if errors.Is(err, ghclient.ErrUnauthorized) || errors.Is(err, ghclient.ErrInstallationNotFound) {
 			return credentials.Credential{}, fmt.Errorf("%w: create installation token: %w", credentials.ErrCredentialRefused, err)
 		}
 		return credentials.Credential{}, fmt.Errorf("create installation token: %w", err)

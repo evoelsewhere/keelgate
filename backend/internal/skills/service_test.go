@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"sync"
@@ -303,6 +304,34 @@ func TestGetSkillFile_EvictedBlobIsReadBySHA(t *testing.T) {
 	}
 	if crawler.fileFetches != 1 || store.blobs[tenantKey("example", "blob", blobSHA("forms"))] != "forms" {
 		t.Errorf("file fetches %d, want one read stored for the tenant", crawler.fileFetches)
+	}
+}
+
+// A removed App installation is an unavailable credential, not a missing file.
+func TestGetSkillFile_RemovedInstallationIsACredentialFailure(t *testing.T) {
+	m := testMarketplace(t, "example", "team-skills")
+	svc, crawler, store := newTestService(t, sampleRepo(), m)
+	ctx := context.Background()
+	if _, err := listOne(ctx, svc, "example", "team-skills", "", 0, 10); err != nil {
+		t.Fatal(err)
+	}
+	delete(store.blobs, tenantKey("example", "blob", blobSHA("forms")))
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+	client := ghclient.NewClient(server.URL, discard())
+	tokens, err := newTokenProvider(client, "1", 2, "team-skills", testKeyPEM(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.tokens = tokens
+	crawler.inner = NewCrawler(client, testLimits, discard())
+
+	_, err = svc.GetSkillFile(ctx, "example", "team-skills", "skills/pdf", "forms.md")
+	if !errors.Is(err, ErrCredentialUnavailable) || errors.Is(err, ErrFileNotFound) {
+		t.Errorf("GetSkillFile = %v, want ErrCredentialUnavailable only", err)
 	}
 }
 
