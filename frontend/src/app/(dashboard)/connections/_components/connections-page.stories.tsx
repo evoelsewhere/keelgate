@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
-import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
+import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
+import { mockApi } from '@keelgate/storybook/mock-api';
 import { ConnectionsPage } from './connections-page';
-import { LONG_CONNECTIONS, MOCK_CONNECTIONS } from './connections-mock-data';
+import { LONG_CONNECTIONS, MANAGED_CONNECTIONS, MOCK_CONNECTIONS } from './connections-mock-data';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 
 /**
@@ -68,3 +69,76 @@ export const Phone: Story = { ...PHONE };
 
 /** At a tablet's width (768 px): the narrowest width with the sidebar rail and tables. */
 export const Tablet: Story = { ...TABLET };
+
+/** Console, file and still connecting, with the add button. */
+export const Managed: Story = { args: { rows: MANAGED_CONNECTIONS } };
+
+const openManaged = async (canvasElement: HTMLElement) => {
+  await userEvent.click(await within(canvasElement).findByLabelText('View details for acme-api'));
+};
+
+/** A console connection's detail, with its actions. */
+export const ManagedDetail: Story = {
+  args: { rows: MANAGED_CONNECTIONS },
+  play: async ({ canvasElement }) => openManaged(canvasElement),
+};
+
+export const AddDialog: Story = {
+  args: { rows: MANAGED_CONNECTIONS },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'Add connection' }),
+    );
+    const dialog = within(await within(document.body).findByRole('dialog'));
+    await userEvent.click(await dialog.findByRole('button', { name: 'Add header' }));
+  },
+};
+
+/** A new host asks for the credential again. */
+export const EditNewHost: Story = {
+  args: { rows: MANAGED_CONNECTIONS },
+  play: async ({ canvasElement }) => {
+    await openManaged(canvasElement);
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole('button', { name: 'Edit' }));
+    await userEvent.type(await body.findByLabelText('Host'), '.internal');
+  },
+};
+
+export const ReplaceCredential: Story = {
+  args: { rows: MANAGED_CONNECTIONS },
+  play: async ({ canvasElement }) => {
+    await openManaged(canvasElement);
+    await userEvent.click(
+      await within(document.body).findByRole('button', { name: 'Replace credential' }),
+    );
+  },
+};
+
+export const DeleteInUse: Story = {
+  args: { rows: MANAGED_CONNECTIONS },
+  decorators: [
+    mockApi({
+      // The innermost mock answers every call, the session's too.
+      ...sessionRoutes(),
+      'DELETE /api/connections/:name': () =>
+        new Response(
+          JSON.stringify({
+            code: 'in_use',
+            message: 'agents use it',
+            details: {
+              agents: [{ id: '1', name: 'Issue Triager', slug: 'issue-triager' }],
+              others: 2,
+            },
+          }),
+          { status: 409 },
+        ),
+    }),
+  ],
+  play: async ({ canvasElement }) => {
+    await openManaged(canvasElement);
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole('button', { name: 'Delete' }));
+    await userEvent.click(await body.findByRole('button', { name: 'Delete' }));
+  },
+};

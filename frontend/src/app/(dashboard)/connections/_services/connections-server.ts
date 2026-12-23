@@ -4,7 +4,7 @@ import type { AgentType } from '@keelgate/shared/api';
 import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
-import { listConnections } from '@keelgate/server/connections-client';
+import { listConnectionItems } from '@keelgate/server/console-items';
 import { buildConnectionRows } from '../_types';
 import type { ConnectionRow } from '../_types';
 
@@ -14,15 +14,17 @@ export type ConnectionsResult =
       rows: ConnectionRow[];
       /** Why "used by" is empty for every row, when the agents could not be read. */
       usedByError: string | null;
+      /** False when the tenant takes its changes from files. */
+      apiAuthoring: boolean;
     }
   | { ok: false; message: string };
 
 /**
- * Loads the read-only connection catalog and computes, for each connection,
+ * Loads the tenant's connections and computes, for each connection,
  * which agents attach it and through which actions.
  *
  * Two upstreams:
- *   - the egress gateway's connection catalog (via `listConnections`), and
+ *   - keelgate-agents' connections (via `listConnectionItems`), and
  *   - the keelgate-agents agent-type list (via `agentsClient`, the same client
  *     the /agents page uses) to derive `usedBy`.
  *
@@ -42,7 +44,8 @@ export async function fetchConnections(
     const agentTypes = await loadAgentTypes(accessToken, tenantId);
     return {
       ok: true,
-      rows: buildConnectionRows(catalog, agentTypes.ok ? agentTypes.data : []),
+      rows: buildConnectionRows(catalog.items, agentTypes.ok ? agentTypes.data : []),
+      apiAuthoring: catalog.apiAuthoring,
       usedByError: agentTypes.ok ? null : agentTypes.message,
     };
   } catch (err) {
@@ -53,16 +56,15 @@ export async function fetchConnections(
   }
 }
 
-// The gateway owning connections may be unreachable in a partial deployment; the
-// picker route already treats that as "no connections", so we mirror it here and
-// degrade to an empty catalog instead of failing the page. A refusal is not an
-// outage: it propagates so the page says the caller has no access.
+// An unreachable service is an empty list, as the agent editor's picker treats
+// it. A refusal is not an outage: it propagates so the page says the caller has
+// no access.
 async function loadCatalog(accessToken: string) {
   try {
-    return await listConnections(accessToken);
+    return await listConnectionItems(accessToken);
   } catch (err) {
     if (err instanceof ApiError && (err.status === 401 || err.status === 403)) throw err;
-    return [];
+    return { items: [], apiAuthoring: false };
   }
 }
 

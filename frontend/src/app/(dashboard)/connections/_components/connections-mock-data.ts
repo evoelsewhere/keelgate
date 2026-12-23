@@ -1,3 +1,4 @@
+import type { ConnectionItem } from '@keelgate/shared/console-items';
 import type { ConnectionRow } from '../_types';
 
 const GITHUB_ACTIONS = [
@@ -98,4 +99,47 @@ export const LONG_CONNECTIONS: ConnectionRow[] = [
     ],
   },
   ...MOCK_CONNECTIONS,
+];
+
+/** A console connection that can be changed here. */
+export const CONSOLE_ITEM: ConnectionItem = {
+  name: 'acme-api',
+  adapter: 'apikey',
+  actions: ['read', 'write'],
+  base_host: 'api.acme.example',
+  config: { headers: [{ name: 'X-Api-Key' }], placeholder_env: 'ACME_API_KEY' },
+  managed_by: 'console',
+  state: 'connected',
+  version: 3,
+  credential_updated_at: '2026-12-20T09:30:00Z',
+};
+
+const row = (item: ConnectionItem, usedBy: ConnectionRow['usedBy'] = []): ConnectionRow => ({
+  name: item.name,
+  adapter: item.adapter,
+  actions: item.actions,
+  usedBy,
+  item,
+});
+
+/** One of each owner: the console, a file, and one that is still connecting. */
+export const MANAGED_CONNECTIONS: ConnectionRow[] = [
+  row(CONSOLE_ITEM, [{ slug: 'issue-triager', name: 'Issue Triager' }]),
+  row({
+    name: 'prod-cluster',
+    adapter: 'kubernetes',
+    actions: ['pods:read', 'logs:read'],
+    base_host: 'k8s.example.com:6443',
+    managed_by: 'file',
+    state: 'connected',
+  }),
+  row({
+    name: 'staging-cluster',
+    adapter: 'kubernetes',
+    actions: ['pods:read'],
+    base_host: 'k8s.staging.example.com',
+    managed_by: 'console',
+    state: 'connecting',
+    version: 1,
+  }),
 ];
