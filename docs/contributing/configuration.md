@@ -117,7 +117,7 @@ At start, the `render-config` service fills in these placeholders and writes the
 | `${KEELGATE_HOST}` | `.env` |
 | `${KEELGATE_API_HOST}`, `${KEELGATE_API_HOSTNAME}` | `KEELGATE_API_HOST` of `.env`, or `api.<host>`; the second is without the port |
 | `${KEELGATE_IMAGE_PREFIX}`, `${KEELGATE_TAG}` | `.env`, or the defaults of `compose.yaml` |
-| `${KEELGATE_HOST_MEMORY_BUDGET}` | `.env`, or `6Gi` |
+| `${KEELGATE_HOST_MEMORY_BUDGET}` | `.env`, or `auto` |
 
 A template that names any other `KEELGATE_` placeholder stops the start.
 

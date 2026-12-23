@@ -257,7 +257,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	images := agents.NewSandboxImageCatalog(imageStore, "", b, cfg.Agents.SandboxImage, cfg.Agents.BundledSandboxImages)
 	runSvc, err := agents.NewRunService(repo, repo, sm, rt, pubsub, authz, repo, images, rt, rt, repo, repo, agents.RunServiceConfig{
 		DefaultEnvironmentSize: sizes.Default,
-		CurrentEnvironmentSize: func() agents.EnvironmentSize { return currentSizes().Default },
+		CurrentEnvironmentSize: func() agents.EnvironmentSize { return agents.ResolveSizes(currentSizes(), rt.Server()).Default },
 		SandboxGuardrails:      sandboxGuardrails(cfg),
 		IdleTimeouts: agents.IdleTimeouts{
 			Manual:  cfg.Agents.IdleTimeout.ManualSecs,
@@ -293,6 +293,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	envSvc := agents.NewEnvironmentService(repo, repo, images, rt, atSvc, tenants, agents.EnvironmentServiceConfig{
 		EnvironmentSizes: sizes,
 		CurrentSizes:     currentSizes,
+		Server:           rt.Server,
 	}, logger)
 	envSvc.SetImageHost(rt)
 	// The registry of a console image is an address an admin entered, so it is read through the guard, as is the token

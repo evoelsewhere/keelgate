@@ -108,7 +108,8 @@ workspace volume starts writable by it.
 
 ## Placement and the host memory budget
 
-`agents.scheduling.hostMemoryBudget` is the sum of the hard memory limits the runtime may hold. The driver refuses a
+`agents.scheduling.hostMemoryBudget` is the sum of the hard memory limits the runtime may hold, or `auto` for the
+engine's memory less 2 GiB and at least half of it. The driver refuses a
 container that would go past it (a sandbox reports `sandbox_unschedulable`; a pending run fails after
 `agents.scheduling.startBudgetSecs`). A warm instance keeps its hard limit and drops its memory reservation to
 `agents.sessionManager.warmReservation`; a cold agent's instances are stopped and removed with their volumes.

@@ -50,9 +50,9 @@ type EnvironmentSizes struct {
 	Max     EnvironmentSize `json:"max"`
 }
 
-// Validate checks every maximum is a positive quantity and the default fits within it.
+// Validate checks the default is a size and fits the maximum. An empty maximum dimension is automatic.
 func (s EnvironmentSizes) Validate() error {
-	if err := s.Max.positive(); err != nil {
+	if err := s.Max.withDefaults(s.Default).positive(); err != nil {
 		return fmt.Errorf("maximum environment %w", err)
 	}
 	if err := s.Default.within(s.Max); err != nil {
@@ -200,6 +200,8 @@ type EnvironmentServiceConfig struct {
 	EnvironmentSizes EnvironmentSizes
 	// CurrentSizes returns the sizes of the moment, which the console may change. Nil keeps EnvironmentSizes.
 	CurrentSizes func() EnvironmentSizes
+	// Server returns what the server can give, which decides the largest size. Nil knows nothing of it.
+	Server func() ServerFigures
 }
 
 // TenantNamespaceFn returns the tenant ID, the key of the tenant's sandbox images. ListSandboxImages calls it.
@@ -316,12 +318,25 @@ func (s *EnvironmentService) ListEnvironments(ctx context.Context) ([]Environmen
 	return s.repo.ListEnvironments(ctx, tenantFromContext(ctx))
 }
 
-// Sizes are the install's default and maximum environment sizes.
-func (s *EnvironmentService) Sizes() EnvironmentSizes {
+// Sizes are the default and maximum environment sizes in force: those set, bounded by what the server can run.
+func (s *EnvironmentService) Sizes() EnvironmentSizes { return ResolveSizes(s.setSizes(), s.server()) }
+
+// SizeReport is the sizes in force with the presets and the server's figures.
+func (s *EnvironmentService) SizeReport() SizeReport { return sizeReport(s.setSizes(), s.server()) }
+
+// setSizes are the sizes a file or the console set.
+func (s *EnvironmentService) setSizes() EnvironmentSizes {
 	if s.cfg.CurrentSizes != nil {
 		return s.cfg.CurrentSizes()
 	}
 	return s.cfg.EnvironmentSizes
+}
+
+func (s *EnvironmentService) server() ServerFigures {
+	if s.cfg.Server == nil {
+		return ServerFigures{}
+	}
+	return s.cfg.Server()
 }
 
 // UpdateEnvironment replaces an environment's fields and recompiles the grants

@@ -18,8 +18,8 @@ func TestBaseDefaults_NoLocalRegistry(t *testing.T) {
 	if cfg.Agents.SandboxImage != "ghcr.io/evoelsewhere/keelgate-sandbox-base:latest" {
 		t.Errorf("sandboxImage = %q, want the ghcr.io default", cfg.Agents.SandboxImage)
 	}
-	if e := cfg.Agents.Environments; e.DefaultSize != (EnvironmentSize{CPU: "2", Memory: "4Gi", Disk: "10Gi"}) || e.MaxSize != e.DefaultSize {
-		t.Errorf("environments = %+v, want the documented default and maximum sizes", e)
+	if e := cfg.Agents.Environments; e.DefaultSize != (EnvironmentSize{CPU: "2", Memory: "4Gi", Disk: "10Gi"}) || e.MaxSize != (EnvironmentSize{}) {
+		t.Errorf("environments = %+v, want the documented default size and an automatic maximum", e)
 	}
 }
 
@@ -39,8 +39,8 @@ func TestBaseDefaults_RuntimeValidates(t *testing.T) {
 	if a := cfg.Agents.Scheduling.StartingRunAllowance; a.ClaudeCode != 220<<20 || a.OpenCode != 440<<20 {
 		t.Errorf("allowances = %+v, want 220Mi and 440Mi parsed from the YAML", a)
 	}
-	if cfg.Agents.Scheduling.HostMemoryBudget != 0 {
-		t.Errorf("hostMemoryBudget = %d, want no budget by default", cfg.Agents.Scheduling.HostMemoryBudget)
+	if got := cfg.Agents.Scheduling.HostMemoryBudget; got != (MemoryBudget{Auto: true}) {
+		t.Errorf("hostMemoryBudget = %+v, want automatic by default", got)
 	}
 	if got := cfg.Runtime.TenantNetworkPrefix; got != "keelgate-t-" {
 		t.Errorf("tenantNetworkPrefix = %q, want keelgate-t-", got)
@@ -67,7 +67,7 @@ func TestValidate_Runtime(t *testing.T) {
 		"warm above full":   func(c *Config) { c.Agents.SessionManager.WarmReservation = c.Agents.SessionManager.Reservation + 1 },
 		"full above limit":  func(c *Config) { c.Agents.SessionManager.Reservation = c.Agents.SessionManager.Memory + 1 },
 		"no warm":           func(c *Config) { c.Agents.SessionManager.WarmReservation = 0 },
-		"negative budget":   func(c *Config) { c.Agents.Scheduling.HostMemoryBudget = -1 },
+		"negative budget":   func(c *Config) { c.Agents.Scheduling.HostMemoryBudget.Bytes = -1 },
 		"bad cpu":           func(c *Config) { c.Agents.SessionManager.CPU = "lots" },
 	} {
 		cfg := validConfig()
@@ -197,5 +197,24 @@ func TestMCPServersPath(t *testing.T) {
 	cfg.Agents.ConnectionRegistryPath = "/etc/keelgate/registry/connections/connections.json"
 	if got := cfg.MCPServersPath(); got != "/etc/keelgate/registry/mcp-servers/servers.json" {
 		t.Errorf("MCPServersPath() = %q", got)
+	}
+}
+
+func TestMemoryBudgetUnmarshal(t *testing.T) {
+	for _, tc := range []struct {
+		in      string
+		want    MemoryBudget
+		invalid bool
+	}{
+		{in: `"auto"`, want: MemoryBudget{Auto: true}},
+		{in: `"6Gi"`, want: MemoryBudget{Bytes: 6 << 30}},
+		{in: `0`, want: MemoryBudget{}},
+		{in: `"automatic"`, invalid: true},
+	} {
+		var got MemoryBudget
+		err := got.UnmarshalJSON([]byte(tc.in))
+		if (err != nil) != tc.invalid || (!tc.invalid && got != tc.want) {
+			t.Errorf("%s: got %+v, %v", tc.in, got, err)
+		}
 	}
 }

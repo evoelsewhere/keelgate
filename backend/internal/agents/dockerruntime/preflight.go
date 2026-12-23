@@ -48,6 +48,7 @@ func (d *Driver) Preflight(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("engine preflight failed: reach the container engine: %w. Check the socket or socket proxy address", err)
 	}
+	d.noteEngine(info)
 	if !skip(CheckAPIVersion) && compareVersion(info.APIVersion, MinAPIVersion) < 0 {
 		return &PreflightError{CheckAPIVersion, fmt.Sprintf("%s serves API %s, and the driver needs %s", info.Name, info.APIVersion, MinAPIVersion),
 			"Upgrade to Docker Engine 25 or later, or Podman 5 or later"}

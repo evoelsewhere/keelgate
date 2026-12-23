@@ -86,8 +86,14 @@ type Driver struct {
 	// template is the hash of the pool template, "" until Reconcile resolved it.
 	template string
 
-	// noQuota is set once the engine refused to limit a volume.
+	// noQuota is set once the engine refused to limit a volume, and quota once it limited one.
 	noQuota atomic.Bool
+	quota   atomic.Bool
+
+	// engineCPUs and engineMemory are the engine's figures as last read, and used is the memory last counted.
+	engineCPUs   atomic.Int64
+	engineMemory atomic.Int64
+	used         atomic.Int64
 
 	// tableMu guards lastTable, the tenant network table last written.
 	tableMu   sync.Mutex
@@ -284,16 +290,17 @@ func (d *Driver) createWithAddr(ctx context.Context, p launchPlan, net Network) 
 
 // checkBudget refuses a container that would take the sum of hard limits past the host memory budget.
 func (d *Driver) checkBudget(ctx context.Context, want int64) error {
-	if d.cfg.HostMemoryBudget <= 0 {
+	budget := d.budget()
+	if budget <= 0 {
 		return nil
 	}
 	used, err := d.memoryInUse(ctx)
 	if err != nil {
 		return err
 	}
-	if used+want > d.cfg.HostMemoryBudget {
+	if used+want > budget {
 		return fmt.Errorf("%w: %d MiB held of %d MiB, %d MiB requested", ErrHostBudget,
-			used>>20, d.cfg.HostMemoryBudget>>20, want>>20)
+			used>>20, budget>>20, want>>20)
 	}
 	return nil
 }
@@ -311,13 +318,14 @@ func (d *Driver) memoryInUse(ctx context.Context) (int64, error) {
 			used += n
 		}
 	}
+	d.used.Store(used)
 	return used, nil
 }
 
 // MemoryInUse is the sum of the hard limits the runtime holds, and the budget it must stay within.
 func (d *Driver) MemoryInUse(ctx context.Context) (used, budget int64, err error) {
 	used, err = d.memoryInUse(ctx)
-	return used, d.cfg.HostMemoryBudget, err
+	return used, d.budget(), err
 }
 
 func (d *Driver) dropVolumes(ctx context.Context, volumes []string) {

@@ -70,7 +70,7 @@ func (m *Moby) Info(ctx context.Context) (EngineInfo, error) {
 	}
 	in := res.Info
 	out := EngineInfo{
-		APIVersion: ping.APIVersion, CgroupVersion: in.CgroupVersion, MemTotal: in.MemTotal,
+		APIVersion: ping.APIVersion, CgroupVersion: in.CgroupVersion, MemTotal: in.MemTotal, NCPU: in.NCPU,
 		Name: strings.TrimSpace(in.Name + " " + in.ServerVersion),
 	}
 	for _, o := range in.SecurityOptions {

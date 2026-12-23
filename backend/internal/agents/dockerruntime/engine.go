@@ -99,6 +99,8 @@ type EngineInfo struct {
 	Name string
 	// MemTotal is the host memory in bytes, zero when unreported.
 	MemTotal int64
+	// NCPU is the number of CPUs the engine may use, zero when unreported.
+	NCPU int
 }
 
 // NetworkSpec describes one tenant network.

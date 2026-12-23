@@ -119,18 +119,24 @@ Open **Environments** and choose **New environment**. Start from an image, or co
 
 - **Name and description:** agents read the description when they choose an environment. Mention the repositories or tasks it is for. The slug is fixed once the environment is created.
 - **Image:** choose a valid sandbox image. The engine downloads an image the first time a sandbox uses it, so the first start takes longer. [A warm or private image](#download-an-image-ahead-of-its-first-use) is downloaded earlier.
-- **Size:** choose Small, Medium or Large, or set CPU, memory and disk yourself. Medium is the platform default and Large the platform maximum. A sandbox cannot use more than its CPU and memory. The disk size limits the sandbox's own volume where the host supports it. See [Disk size](#disk-size).
+- **Size:** choose a preset, or set CPU, memory and disk yourself. See [Sizes](#sizes). A sandbox cannot use more than its CPU and memory. The disk size limits the sandbox's own volume where the host supports it. See [Disk size](#disk-size).
 - **Access:** add the hosts agents can reach from this environment, such as `api.github.com` or `*.internal.example.com`. **Add common package registries** adds npm, PyPI, the Go proxy, crates.io and Debian. Grant actions on [connections](register-connection.md) the same way as on an agent.
 
 The effective access panel shows everything agents can reach with the environment.
+
+### Sizes
+
+The presets are Small (1 CPU, 2 GB, 5 GB disk), Medium (2 CPU, 4 GB, 10 GB), Large (4 CPU, 8 GB, 20 GB) and X-Large (8 CPU, 16 GB, 40 GB). Medium is the default. A preset that does not fit cannot be chosen.
+
+The largest size follows the server unless an administrator sets a lower one: all CPUs the container engine has, the [memory for agents](deployment.md#size-the-host) less the 1 GB of the agent itself, and 40 GB of disk. `GET /api/v1/environment-sizes` shows the figures, what is free now and how many sandboxes of each preset fit at the same time.
+
+The default and maximum sizes are the [platform setting](white-labelling.md#change-it-in-the-console) `environment_sizes`. A dimension of the maximum left empty is automatic, and one above what the server has is cut to it. `agents.environments.defaultSize` and `agents.environments.maxSize` in `config/cmd.keelgate-agents.yaml` of the bundle win over the setting. A smaller maximum leaves environments that exist as they are and refuses the next save of one that is over it. A run whose environment the server can no longer hold fails and says why.
 
 ### Disk size
 
 The size limits the volume that holds a sandbox's home folder and temporary files. It does not limit the run's workspace, which the sandbox shares with the agent.
 
 The container engine enforces it only when its data directory is on XFS or ext4 with project quotas turned on. On any other host the sandbox starts without a limit, and `docker compose logs agents` shows one warning that says so.
-
-The default and maximum sizes are the [platform setting](white-labelling.md#change-it-in-the-console) `environment_sizes`, 2 CPU, 4Gi of memory and 10Gi of disk without one. `agents.environments.defaultSize` and `agents.environments.maxSize` in `config/cmd.keelgate-agents.yaml` of the bundle win over it. A smaller maximum leaves environments that exist as they are and refuses the next save of one that is over it.
 
 To keep environments in files, declare an `Environment`. See [Declarative resources](declarative-resources.md#create-an-environment).
 
