@@ -6,7 +6,7 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { loadBundles, loadMarketplaces, loadSkill } from '../../_services/skills-server';
-import { browseQuery, decodeParam, toBrowse } from '../../_types';
+import { browseQuery, decodeParam, servedMarketplaces, toBrowse } from '../../_types';
 import { SkillDetail } from './_components/skill-detail';
 import { LoadErrorAlert } from '../../_components/load-error-alert';
 
@@ -32,6 +32,7 @@ export default async function SkillPage({ params, searchParams }: SkillPageProps
         null,
         null,
       ];
+  const served = marketplaces?.ok ? servedMarketplaces(marketplaces.data) : [];
   const overview = `${APP_ROUTES.skills.root}${browseQuery(toBrowse(query))}`;
 
   return (
@@ -48,10 +49,8 @@ export default async function SkillPage({ params, searchParams }: SkillPageProps
       {result.ok ? (
         <SkillDetail
           skill={result.data}
-          marketplace={
-            marketplaces?.ok ? marketplaces.data.find((m) => m.slug === marketplace) : undefined
-          }
-          marketplaces={marketplaces?.ok ? marketplaces.data : []}
+          marketplace={served.find((m) => m.slug === marketplace)}
+          marketplaces={served}
           bundles={bundles?.ok ? bundles.data : []}
           bundlesError={bundles && !bundles.ok ? bundles.message : undefined}
         />

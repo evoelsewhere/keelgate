@@ -183,6 +183,18 @@ describe('Marketplaces tab', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('names the declared repository on a card when a console one has its slug', () => {
+    const declared = MARKETPLACE_FIXTURES[0];
+    renderPage([
+      declared,
+      { ...CONSOLE, slug: declared.slug, conflict: 'A marketplace managed in git has this slug.' },
+    ]);
+
+    expect(screen.queryByText(CONSOLE.repository)).not.toBeInTheDocument();
+    // The chip and at least one card.
+    expect(screen.getAllByText(declared.repository).length).toBeGreaterThan(1);
+  });
+
   it('sends only the changed fields', async () => {
     const mock = stubFetch(() => json({ data: CONSOLE }));
     renderPage([CONSOLE], { tab });

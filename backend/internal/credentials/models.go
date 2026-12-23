@@ -116,6 +116,11 @@ var (
 	// to a client-facing forbidden, distinct from an internal mint failure.
 	ErrCredentialScopeRejected = errors.New("upstream refused to issue a credential for the requested scope")
 
+	// ErrCredentialRefused is returned by a standalone or repository mint when
+	// the connection's own credential cannot be used: the upstream refuses it
+	// or its key cannot be read. Trying again does not help.
+	ErrCredentialRefused = errors.New("the connection's credential is refused or unusable")
+
 	// ErrPermissionAboveCeiling is returned by MintStandalone for a requested
 	// permission the connection's declared ceiling does not hold.
 	ErrPermissionAboveCeiling = errors.New("requested permission is above the connection's ceiling")

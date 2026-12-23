@@ -16,7 +16,7 @@ import {
   Text,
 } from '@keelgate/hades';
 import { useSkillsContext } from '../_context/skills-context';
-import { skillHref, skillKey } from '../_types';
+import { servedMarketplaces, skillHref, skillKey } from '../_types';
 import {
   clampLines,
   ShareButton,
@@ -30,7 +30,7 @@ export function SkillGrid() {
   const { skills, browse, marketplaces, favourites, toggleFavourite } = useSkillsContext();
   const router = useRouter();
   // The chips' Marketplace list gives each card its repository and origin.
-  const sources = new Map(marketplaces.map((m) => [m.slug, m]));
+  const sources = new Map(servedMarketplaces(marketplaces).map((m) => [m.slug, m]));
 
   return (
     <Grid cols={{ base: 1, sm: 2 }} gap="comfortable">

@@ -1187,16 +1187,21 @@ func (c *connector) mintInstallation(ctx context.Context, cacheKey string, body 
 	}
 	pem, err := a.secrets.Resolve(ctx, conn.SecretRef)
 	if err != nil {
-		return credentials.Credential{}, fmt.Errorf("resolve github app secret: %w", err)
+		return credentials.Credential{}, fmt.Errorf("%w: resolve github app secret: %w", credentials.ErrCredentialRefused, err)
 	}
 	appJWT, err := signAppJWT(cfg.AppID, pem, a.now())
 	if err != nil {
-		return credentials.Credential{}, fmt.Errorf("sign github app jwt: %w", err)
+		return credentials.Credential{}, fmt.Errorf("%w: sign github app jwt: %w", credentials.ErrCredentialRefused, err)
 	}
 	tok, err := c.api.CreateInstallationToken(ctx, appJWT, cfg.InstallationID, body)
 	if err != nil {
 		if errors.Is(err, ghclient.ErrInstallationPermissions) {
 			return credentials.Credential{}, fmt.Errorf("%w: the connection's permissions: %w", credentials.ErrCredentialScopeRejected, err)
+		}
+		// A revoked key, or a suspended or removed installation. An outage or a
+		// rate limit matches neither.
+		if errors.Is(err, ghclient.ErrUnauthorized) || errors.Is(err, ghclient.ErrNotFound) {
+			return credentials.Credential{}, fmt.Errorf("%w: create installation token: %w", credentials.ErrCredentialRefused, err)
 		}
 		return credentials.Credential{}, fmt.Errorf("create installation token: %w", err)
 	}

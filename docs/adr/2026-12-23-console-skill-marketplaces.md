@@ -89,6 +89,8 @@ The mint endpoint admits `skills-service` for `github_app` connections, with `co
 
 An integration that declares its own GitHub API endpoint cannot back a console Marketplace, because skills-service reads one GitHub API.
 
+When GitHub refuses the App (a revoked key, or a suspended or removed installation), or the key cannot be read, the gateway answers `skills-service` with `403`, and the Marketplace fails closed, cached content included. A GitHub outage or rate limit stays a `500`, and the cached commit is still served. The other callers of the endpoint get `500` in both cases, as before.
+
 ---
 
 ## Consequences
@@ -107,4 +109,5 @@ An integration that declares its own GitHub API endpoint cannot back a console M
 
 ### Neutral
 
+- A new Marketplace can take a slug that existing bundles still name, for example after a delete. Those bundles then read the new repository, so `skills:marketplaces:write` with the use of an integration decides what they give an agent.
 - Removing an integration leaves its Marketplaces stored. They fail closed until the integration returns or they are moved to another one.

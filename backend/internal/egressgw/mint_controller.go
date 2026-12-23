@@ -203,14 +203,7 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 	}
 	cred, err := mint(ctx, minter, req)
 	if err != nil {
-		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to mint the connection token", nil)
-		switch {
-		case errors.Is(err, credentials.ErrPermissionAboveCeiling):
-			apiErr = api.ConflictError(api.ErrCodeConflict, "a requested permission is above the connection's ceiling", nil)
-		case errors.Is(err, credentials.ErrCredentialScopeRejected):
-			apiErr = api.ConflictError(api.ErrCodeConflict, "the upstream refused the connection's permissions", nil)
-		}
-		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		api.ErrorResponse(ctx, w, c.logger, mintError(err, caller), err)
 		return
 	}
 	c.logger.Info(ctx, "returned a connection token",
@@ -222,6 +215,22 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 	)
 	w.Header().Set("Cache-Control", "no-store")
 	api.JSON(ctx, w, c.logger, http.StatusOK, mintResponse{Token: cred.Token, ExpiresAt: cred.ExpiresAt})
+}
+
+// mintError is the response for a failed mint.
+func mintError(err error, caller string) *api.APIError {
+	switch {
+	case errors.Is(err, credentials.ErrPermissionAboveCeiling):
+		return api.ConflictError(api.ErrCodeConflict, "a requested permission is above the connection's ceiling", nil)
+	case errors.Is(err, credentials.ErrCredentialScopeRejected):
+		return api.ConflictError(api.ErrCodeConflict, "the upstream refused the connection's permissions", nil)
+	// skills-service serves cached content through a 5xx, so it is told of
+	// a refusal. keelgate-triggers keeps the 500, which it retries.
+	case errors.Is(err, credentials.ErrCredentialRefused) && caller == skillsServiceCaller:
+		return api.ForbiddenError(api.ErrCodeForbidden, "the connection's credential is refused or unusable", nil)
+	default:
+		return api.InternalError(api.ErrCodeInternalError, "failed to mint the connection token", nil)
+	}
 }
 
 // mint mints what req asks for.

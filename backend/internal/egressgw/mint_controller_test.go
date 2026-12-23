@@ -137,6 +137,25 @@ func TestMintEndpoint(t *testing.T) {
 	}
 }
 
+// A refused App reaches skills-service as a 403, which stops it serving cached
+// content. The other callers keep the 500.
+func TestMintEndpointRefusedCredential(t *testing.T) {
+	conns := tenantLister{{TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp, Integration: "github"}}
+	const body = `{"tenant_id":"example","permissions":{"metadata":"read"}}`
+	for caller, want := range map[string]int{
+		"skills-service": http.StatusForbidden,
+		"tool-gateway":   http.StatusInternalServerError,
+	} {
+		mints := 0
+		reg := NewAdapterRegistry()
+		reg.Register(mintAdapter{rcAdapter: rcAdapter{typ: credentials.AdapterGitHubApp}, err: credentials.ErrCredentialRefused, mints: &mints})
+		c := NewMintController(conns, reg, nil, logging.NewLoggerWithOutput(&bytes.Buffer{}))
+		if rec := mintRequestAs(c, "github", body, systemClaims(caller)); rec.Code != want {
+			t.Errorf("%s: status = %d, want %d: %s", caller, rec.Code, want, rec.Body)
+		}
+	}
+}
+
 // The controller's own middleware admits the platform tokens of the tool
 // gateway and keelgate-triggers, and refuses every other caller before the handler runs.
 func TestMintController_MiddlewareAdmitsOnlyMintCallers(t *testing.T) {

@@ -74,7 +74,8 @@ var (
 	ErrRateLimited = errors.New("github rate limit")
 
 	// ErrNotFound is returned by ResolveRef, GetTree, GetBlob and GetTarball when the
-	// repository, ref or file does not exist or the token cannot see it.
+	// repository, ref or file does not exist or the token cannot see it, and by
+	// CreateInstallationToken when the installation does not exist.
 	ErrNotFound = errors.New("github repository, ref or file not found")
 
 	// ErrTooLarge is returned by GetBlob for a blob over its byte limit.
@@ -188,7 +189,8 @@ func NewEndpointClient(baseURL string, logger logging.Logger) *Client {
 // freshly-signed App JWT (RS256, at most 10 minutes TTL). GitHub returns 201
 // Created on success.
 // Returns an error that matches ErrUnavailable when GitHub is down or
-// rate-limits the call.
+// rate-limits the call, ErrUnauthorized when it refuses the App, and
+// ErrNotFound when it has no such installation.
 func (c *Client) CreateInstallationToken(
 	ctx context.Context,
 	appJWT string,
@@ -223,7 +225,8 @@ func (c *Client) CreateInstallationToken(
 		if resp.StatusCode == http.StatusUnprocessableEntity {
 			sentinel = ErrInstallationPermissions
 		}
-		return InstallationToken{}, statusError(resp, c.HandleErrorResponse(span, resp, sentinel))
+		// A 404 is an installation that is gone.
+		return InstallationToken{}, statusError(resp, c.HandleErrorResponse(span, resp, sentinel), http.StatusNotFound)
 	}
 
 	var tok InstallationToken

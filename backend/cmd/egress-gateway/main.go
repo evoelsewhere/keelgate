@@ -213,7 +213,7 @@ func realMain() error {
 			mw.LoggingMiddleware(logger),
 		),
 		connectionsReadController,
-		// The mint endpoint. Its own middleware admits only the tool-gateway and keelgate-triggers.
+		// The mint endpoint. Its own middleware admits only the tool-gateway, keelgate-triggers and skills-service.
 		egressgw.NewMintController(connRegistry, registry, verifier, logger),
 	)
 

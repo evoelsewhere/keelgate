@@ -281,7 +281,7 @@ None at this time.
 
 ### Glossary
 
-*   **Marketplace:** One GitHub repository of skills, declared as a resource in a tenant namespace with its GitHub App and the commit or branch it serves. Only that tenant can browse it.
+*   **Marketplace:** One GitHub repository of skills, either declared as a resource in a tenant namespace with its GitHub App, or added in the console through one of the tenant's GitHub integrations, with the commit or branch it serves. Only that tenant can browse it.
 *   **Skill:** A folder with a `SKILL.md` file of instructions and optional supporting files that helps an agent perform a task. The dashboard previews text files and does not run them.
 *   **Tenant:** A company or team workspace inside a Keelgate installation.
 *   **Tenant administrator:** A person who can create resources in their tenant's namespace.

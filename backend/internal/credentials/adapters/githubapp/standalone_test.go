@@ -244,3 +244,37 @@ func TestMintRepository(t *testing.T) {
 		t.Errorf("a refused mint called GitHub: %d calls", len(bodies))
 	}
 }
+
+// A refused App is told apart from an outage and a rate limit.
+func TestMintRepositoryRefusedCredential(t *testing.T) {
+	for _, tc := range []struct {
+		status    int
+		rateLimit bool
+		refused   bool
+	}{
+		{http.StatusUnauthorized, false, true},
+		{http.StatusForbidden, false, true},
+		{http.StatusNotFound, false, true},
+		{http.StatusForbidden, true, false},
+		{http.StatusBadGateway, false, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if tc.rateLimit {
+				w.Header().Set("X-RateLimit-Remaining", "0")
+			}
+			w.WriteHeader(tc.status)
+		}))
+		logger := logging.NewLoggerWithOutput(io.Discard)
+		a := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+		conn := credentials.Connection{
+			ID: "example|github", TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp, SecretRef: "ref",
+			Config: mustConfig(t, config{AppID: "1", InstallationID: 42, Owner: "example-org"}),
+		}
+		minter := open(t, a, conn).(credentials.RepositoryMinter)
+		_, err := minter.MintRepository(context.Background(), "example-org", "skills", map[string]string{"contents": "read"})
+		if err == nil || errors.Is(err, credentials.ErrCredentialRefused) != tc.refused {
+			t.Errorf("status %d, rate limit %v: err = %v, want refused %v", tc.status, tc.rateLimit, err, tc.refused)
+		}
+		srv.Close()
+	}
+}

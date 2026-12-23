@@ -352,3 +352,11 @@ func TestIntegrationTokens_OutageIsTransient(t *testing.T) {
 		t.Errorf("err = %v, want a transient failure", err)
 	}
 }
+
+func TestIntegrationTokens_RefusalFailsClosed(t *testing.T) {
+	// The gateway's 403 for a refused App.
+	p := &integrationTokens{minter: &fakeRepoMinter{errs: map[string]error{"contents:read": egressgateway.ErrUnexpectedStatus}}, now: time.Now}
+	if _, err := p.Token(context.Background()); !errors.Is(err, ErrCredentialUnavailable) || errors.Is(err, ghclient.ErrUnavailable) {
+		t.Errorf("err = %v, want ErrCredentialUnavailable and not transient", err)
+	}
+}
