@@ -33,10 +33,21 @@ export const SHOWN_FIRST = 8;
 /** Creating, changing and deleting bundles needs this scope; reading them needs only skills:read. */
 export const BUNDLES_WRITE_SCOPE = 'skills:bundles:write';
 
-export type SkillsTab = 'catalog' | 'bundles';
+/** Importing, uploading, updating and removing skills needs this scope. */
+export const SKILLS_WRITE_SCOPE = 'skills:write';
 
-/** The Skills page tab a URL names: `?tab=bundles`, or the Catalog. */
-export const toTab = (tab: unknown): SkillsTab => (tab === 'bundles' ? 'bundles' : 'catalog');
+export type SkillsTab = 'catalog' | 'bundles' | 'sources';
+
+/** The Skills page tab a URL names: `?tab=bundles`, `?tab=sources`, or the Catalog. */
+export const toTab = (tab: unknown): SkillsTab =>
+  tab === 'bundles' || tab === 'sources' ? tab : 'catalog';
+
+/** The source that holds a tenant's uploaded skills. */
+export const UPLOADS_SLUG = 'uploads';
+
+/** A Marketplace by its repository. Uploaded skills have none. */
+export const marketplaceLabel = (m: { slug: string; repository: string }) =>
+  m.repository || (m.slug === UPLOADS_SLUG ? 'Uploads' : m.slug);
 
 /** A bundle declared in git changes only in git. */
 export const isDeclared = (bundle: { source: string }) => bundle.source === 'declared';
@@ -131,7 +142,7 @@ export function toggleFavouriteKey(prev: UserPreferences, key: string): UserPref
 /** The browse values as a query string, for the overview URL and a skill's way back to it. */
 export function browseQuery(browse: SkillsBrowse, tab: SkillsTab = 'catalog'): string {
   const query = new URLSearchParams();
-  if (tab === 'bundles') query.set('tab', tab);
+  if (tab !== 'catalog') query.set('tab', tab);
   if (browse.favourites) query.set('favourites', '1');
   else if (browse.marketplace) query.set('marketplace', browse.marketplace);
   if (browse.search) query.set('search', browse.search);

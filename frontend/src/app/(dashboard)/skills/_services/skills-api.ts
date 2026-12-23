@@ -24,16 +24,18 @@ import type { BundleRow, SkillsBrowse, SkillsLoadError } from '../_types';
 export type FetchResult<T> = { data: T; error: null } | { data: null; error: SkillsLoadError };
 
 /** Never throws; an aborted request returns an error the caller ignores. */
-async function getData<T>(
+export async function getData<T>(
   url: string,
   signal?: AbortSignal,
-  init: { method?: 'POST' | 'PATCH' | 'DELETE'; body?: unknown } = {},
+  init: { method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; form?: FormData } = {},
 ): Promise<FetchResult<T>> {
   try {
     const res = await fetch(url, {
       cache: 'no-store',
       signal,
       method: init.method ?? 'GET',
+      // The browser names the form's boundary itself.
+      ...(init.form && { body: init.form }),
       ...(init.body === undefined
         ? {}
         : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(init.body) }),

@@ -7,6 +7,7 @@ import type {
   Skill,
   SkillBundle,
   SkillFile,
+  SkillSourceDetail,
   SkillsPage,
 } from '@keelgate/shared/api';
 import { agentsClient } from '@keelgate/server/agents-client';
@@ -18,6 +19,7 @@ import {
   fetchMarketplaces,
   fetchSkill,
   fetchSkillFile,
+  fetchSkillSource,
   fetchSkills,
 } from '@keelgate/server/skills-client';
 import {
@@ -106,6 +108,17 @@ export async function loadMarketplaces(accessToken: string): Promise<Loaded<Mark
     return { ok: true, data: (await fetchMarketplaces(accessToken)).marketplaces };
   } catch (err) {
     return failure('[loadMarketplaces]', err, 'the Marketplaces');
+  }
+}
+
+export async function loadSource(
+  accessToken: string,
+  slug: string,
+): Promise<Loaded<SkillSourceDetail>> {
+  try {
+    return { ok: true, data: await fetchSkillSource(accessToken, slug) };
+  } catch (err) {
+    return failure('[loadSource]', err, 'this source');
   }
 }
 

@@ -10,6 +10,7 @@ import { toBrowse } from '../_types';
 import SkillsLoading from '../loading';
 import { SkillsShell } from './skills-shell';
 import { skillsPage, STORY_FAVOURITES, storyOverview } from './skills-story-fixtures';
+import { SOURCE_LIST } from './source-story-fixtures';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 
 const UNAVAILABLE = 'This Marketplace could not be loaded. Try again later.';
@@ -40,6 +41,7 @@ const meta: Meta<typeof SkillsShell> = {
         return { data: skillsPage(toBrowse(query), STORY_FAVOURITES) };
       },
       'PUT /api/preferences': {},
+      'GET /api/skills/sources': { data: SOURCE_LIST },
     }),
   ],
   args: {
@@ -71,6 +73,15 @@ export const BundlesEmpty: Story = { parameters: BUNDLES_TAB, args: { initialBun
 
 /** Without skills:bundles:write: no New bundle. */
 export const BundlesReadOnly: Story = { parameters: { ...BUNDLES_TAB, readOnly: true } };
+
+export const Sources: Story = {
+  parameters: {
+    nextjs: {
+      appDirectory: true,
+      navigation: { pathname: '/skills', query: { tab: 'sources' } },
+    },
+  },
+};
 
 export const BundlesUnavailable: Story = {
   parameters: BUNDLES_TAB,
