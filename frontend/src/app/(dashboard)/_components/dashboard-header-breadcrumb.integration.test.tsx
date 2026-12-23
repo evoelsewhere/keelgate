@@ -89,3 +89,14 @@ describe('DashboardHeader in Catalogs', () => {
     expect(screen.queryByText('team-skills')).not.toBeInTheDocument();
   });
 });
+
+describe('DashboardHeader in Environments', () => {
+  it.each([
+    [APP_ROUTES.sandboxImages, 'Sandbox images'],
+    [APP_ROUTES.teamServices, 'Your services'],
+  ])('names %s as its heading does, not by its address', (path, name) => {
+    renderHeader(path);
+
+    expect(screen.getByText(name)).toBeInTheDocument();
+  });
+});

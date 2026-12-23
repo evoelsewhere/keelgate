@@ -38,6 +38,12 @@ const SECTIONS: Record<string, SectionHeader> = {
   catalogs: { title: 'Catalogs', href: APP_ROUTES.catalogs.root },
 };
 
+/** Pages with no navigation entry, named as their headings are. */
+const HEADED: Record<string, string> = {
+  [APP_ROUTES.sandboxImages]: 'Sandbox images',
+  [APP_ROUTES.teamServices]: 'Your services',
+};
+
 /** The navigation label of a page that has an entry, such as Policy › Grants. */
 function navLabelFor(pathname: string): string | undefined {
   for (const group of NAV_GROUPS) {
@@ -76,14 +82,7 @@ export function DashboardHeader() {
   const returning = section === 'integrations' && segments[1] === 'github' && segments.length > 2;
   // A preview's id says nothing to a person.
   const preview = section === 'catalogs' && segments[1] === 'drafts' && segments.length > 2;
-  const images = pathname === APP_ROUTES.sandboxImages;
-  const pageName = returning
-    ? 'Connect GitHub'
-    : preview
-      ? 'Preview'
-      : images
-        ? 'Sandbox images'
-        : navLabel;
+  const pageName = returning ? 'Connect GitHub' : preview ? 'Preview' : (HEADED[pathname] ?? navLabel);
 
   const tenantName = tenants.find((t) => t.active)?.displayName ?? tenantId;
   const failed = badges['runs-attention'];
