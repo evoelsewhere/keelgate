@@ -11,6 +11,7 @@ package apply
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -22,6 +23,7 @@ import (
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	siv1 "github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages/v1alpha1"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
 
 // Client is the part of clients/declared.Client the reconciler calls.
@@ -54,8 +56,13 @@ type Options struct {
 	// it as the global server "keelgate" unless the directory declares one of that
 	// name. Empty registers none.
 	KeelgateMCP string
+	// Origin is "" for the resources of files and declarative.OriginConsole for
+	// those created in the console, which Sync projects.
+	Origin string
+	// Box seals the credential files of a console run.
+	Box *secretbox.Box
 	// SweepLinks removes the account links of integrations the tenant no longer
-	// declares. Nil skips the sweep.
+	// declares, among those of Origin. Nil skips the sweep.
 	SweepLinks func(ctx context.Context, tenantID string, keep []IntegrationRef) error
 	// Retries is how many more passes a resource waiting for a reference or for
 	// readiness gets after the first. RetryDelay separates the passes.
@@ -193,19 +200,49 @@ type run struct {
 	igs    []*integration
 	ids    map[manifest.Key]state
 	report *Report
+	// files is what the shared registry files held when the run started.
+	files *snapshot
+	// in is set for a console run.
+	in consoleInput
 }
 
 // Run reconciles set. It never returns an error for a resource that did not
 // apply: Report says so. An error means the run could not start or finish.
 func (r *Reconciler) Run(ctx context.Context, set *manifest.Set) (*Report, error) {
-	rn := &run{r: r, set: set, ids: map[manifest.Key]state{}, report: &Report{}}
-	rn.igs = r.expandIntegrations(set)
+	if r.opts.Origin == declarative.OriginConsole {
+		return nil, errors.New("a console run goes through Sync")
+	}
+	unlock, err := r.lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	return r.run(ctx, set, consoleInput{})
+}
 
-	removed, err := rn.projectTenants(ctx)
+// run is one reconcile, with the lock held.
+func (r *Reconciler) run(ctx context.Context, set *manifest.Set, in consoleInput) (*Report, error) {
+	rn := &run{r: r, set: set, ids: map[manifest.Key]state{}, report: &Report{}, in: in}
+	files, err := readSnapshot(r.opts.OutDir, r.opts.Origin)
 	if err != nil {
 		return rn.report, err
 	}
-	rn.applyTenants(ctx)
+	rn.files = files
+	rn.igs = r.expandIntegrations(set, rn)
+
+	for _, p := range in.problems {
+		rn.report.Outcomes = append(rn.report.Outcomes, Outcome{
+			Kind: p.Resource.Kind, Tenant: p.Resource.TenantID, Name: p.Resource.Name, Status: StatusRefused, Message: p.Message,
+		})
+	}
+	var removed []string
+	// Tenants are declared in files, so a console run leaves them to `keelgate apply`.
+	if !rn.console() {
+		if removed, err = rn.projectTenants(ctx); err != nil {
+			return rn.report, err
+		}
+		rn.applyTenants(ctx)
+	}
 	rn.applyAll(ctx, rn.jobs())
 	// After the apply: an integration's registry entry names the webhook path
 	// of the source the service has just created.
@@ -313,7 +350,7 @@ func (rn *run) applyOne(ctx context.Context, j job) *Outcome {
 		return o
 	}
 	result, err := client.Apply(ctx, j.kind.name, declarative.Item{
-		TenantID: j.tenantID, Namespace: res.Namespace, Name: res.Name, UID: res.UID(),
+		ID: res.ID, TenantID: j.tenantID, Namespace: res.Namespace, Name: res.Name, UID: res.UID(),
 		Generation: res.Generation(), Spec: spec, Repository: res.Repository(),
 		Refs: p.refs, Secret: p.secret, Integration: res.Owner,
 	})
@@ -526,7 +563,7 @@ func (rn *run) prepareSource(p *prepared, res *manifest.Resource, t *v1.TriggerS
 		return
 	}
 	ref := t.Spec.SigningSecretRef
-	data, labeled, ok := rn.set.SecretData(res.Namespace, ref.Name)
+	data, labeled, ok := rn.set.SecretDataOf(res, ref.Name)
 	// One message for every failure. A resource cannot probe which Secrets exist.
 	if !ok || !labeled || len(data[ref.Key]) == 0 {
 		p.missing = []string{fmt.Sprintf("Secret %q with key %q and label %s=true", ref.Name, ref.Key, manifest.SecretLabel)}

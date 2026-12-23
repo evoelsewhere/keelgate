@@ -33,6 +33,8 @@ type integration struct {
 	triggerSource *manifest.Resource
 	connection    *manifest.Resource
 	mcpServer     *manifest.Resource
+	// hidden leaves the Integration out of the registry: the other writer holds its name.
+	hidden bool
 	// secrets are the Secret values the registry files need.
 	botToken, clientSecret []byte
 }
@@ -40,13 +42,20 @@ type integration struct {
 // expandIntegrations expands every Integration of the set. A derived child
 // carries its owner's name. A child whose name another resource holds is a
 // problem of the Integration: it never adopts.
-func (r *Reconciler) expandIntegrations(set *manifest.Set) []*integration {
+func (r *Reconciler) expandIntegrations(set *manifest.Set, rn *run) []*integration {
 	var out []*integration
 	for _, res := range set.OfKind(v1.KindIntegration) {
 		if !r.tenantActive(set, res) {
 			continue
 		}
-		out = append(out, r.expand(set, res))
+		if rn.files.holdsName(res.Tenant, res.Name) {
+			out = append(out, &integration{res: res, spec: res.Typed.(*v1.Integration), hidden: true,
+				problem: fmt.Sprintf("The name %q is taken by an item %s.", res.Name, rn.otherSide())})
+			continue
+		}
+		ig := r.expand(set, res)
+		rn.checkAgainstOther(ig)
+		out = append(out, ig)
 	}
 	return out
 }
@@ -69,11 +78,15 @@ func (r *Reconciler) expand(set *manifest.Set, res *manifest.Resource) *integrat
 		return ig
 	}
 	spec.DisplayName = cmp.Or(spec.DisplayName, def.Validator.Account(spec))
+	if res.Unreadable {
+		ig.problem = unreadableMessage
+		return ig
+	}
 
 	want := ig.children(def, spec)
 	withdrawn := false
 	for _, ref := range ig.secretRefs(def, spec, want.mcpServer) {
-		msg, missing := checkSecret(set, res.Namespace, ref)
+		msg, missing := checkSecret(set, res, ref)
 		ig.problem = cmp.Or(ig.problem, msg)
 		withdrawn = withdrawn || msg != "" && !missing
 	}
@@ -85,15 +98,16 @@ func (r *Reconciler) expand(set *manifest.Set, res *manifest.Resource) *integrat
 			return ig
 		}
 	}
-	ig.botToken, ig.clientSecret = readSecretKey(set, res.Namespace, ig.botTokenRef()), nil
+	ig.botToken, ig.clientSecret = readSecretKey(set, res, ig.botTokenRef()), nil
 	if al := ig.spec.Spec.AccountLinking; al != nil {
-		ig.clientSecret = readSecretKey(set, res.Namespace, &al.ClientSecretRef)
+		ig.clientSecret = readSecretKey(set, res, &al.ClientSecretRef)
 	}
 
 	derive := func(kind string, typed any, spec map[string]any) *manifest.Resource {
 		return &manifest.Resource{
 			Kind: kind, Name: res.Name, Namespace: res.Namespace, Tenant: res.Tenant,
 			Annotations: repositoryAnnotation(res), Typed: typed, Spec: spec, File: res.File, Owner: res.Name,
+			ID: res.ID, Secrets: res.Secrets,
 		}
 	}
 	for _, c := range []struct {
@@ -278,8 +292,8 @@ func (r *Reconciler) lastIntegration(res *manifest.Resource) *integrationEntry {
 // checkSecret reports a referenced Secret that is missing, lacks the label that
 // offers it, or lacks the key. It returns "" when the Secret is usable. missing
 // is false for a Secret whose label was taken off.
-func checkSecret(set *manifest.Set, namespace string, ref secretRef) (problem string, missing bool) {
-	data, labeled, ok := set.SecretData(namespace, ref.name)
+func checkSecret(set *manifest.Set, res *manifest.Resource, ref secretRef) (problem string, missing bool) {
+	data, labeled, ok := set.SecretDataOf(res, ref.name)
 	switch {
 	case !ok:
 		return fmt.Sprintf("%s: Secret %s does not exist.", ref.what, ref.name), true
@@ -292,11 +306,11 @@ func checkSecret(set *manifest.Set, namespace string, ref secretRef) (problem st
 }
 
 // readSecretKey returns the value of a labeled Secret key, or nil.
-func readSecretKey(set *manifest.Set, namespace string, ref *v1.SecretKeyRef) []byte {
+func readSecretKey(set *manifest.Set, res *manifest.Resource, ref *v1.SecretKeyRef) []byte {
 	if ref == nil {
 		return nil
 	}
-	data, labeled, ok := set.SecretData(namespace, ref.Name)
+	data, labeled, ok := set.SecretDataOf(res, ref.Name)
 	if !ok || !labeled {
 		return nil
 	}
@@ -388,4 +402,33 @@ func providesSource(provider string) bool {
 // of an Integration.
 func integrationOnlyAdapter(adapter string) bool {
 	return adapter == "github_app" || adapter == "slack_bot"
+}
+
+// unreadableMessage is what a console integration says when one of its credentials does not open.
+const unreadableMessage = "The credential cannot be read. Enter it again."
+
+// checkAgainstOther refuses an Integration that cannot stand beside the items of
+// the other writer. What is in the files already stays.
+func (rn *run) checkAgainstOther(ig *integration) {
+	if ig.problem != "" {
+		return
+	}
+	switch {
+	case rn.console() && ig.mcpServer != nil && usesHeaders(ig.mcpServer):
+		// The tool gateway reads header credentials as they are, and holds no key to open a sealed one.
+		ig.problem = "An integration added in the console cannot send a tool credential. Declare it in a file."
+	case ig.connection != nil:
+		spec := ig.connection.Typed.(*v1.Connection).Spec
+		if other := rn.files.conflictingConnection(ig.res.Tenant, &spec); other != "" {
+			ig.problem = fmt.Sprintf("Connection %q, %s, already serves this account.", other, rn.otherSide())
+		}
+	}
+	if ig.problem != "" {
+		ig.last, ig.triggerSource, ig.connection, ig.mcpServer = nil, nil, nil, nil
+	}
+}
+
+func usesHeaders(res *manifest.Resource) bool {
+	auth := res.Typed.(*v1.MCPServer).Spec.Auth
+	return auth != nil && len(auth.Headers) > 0
 }
