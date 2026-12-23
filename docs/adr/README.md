@@ -161,6 +161,7 @@ keelgate records every significant technical decision as an ADR. This index is t
 - [Generic Webhook Attribution](2026-11-23-generic-webhook-attribution.md) — `Accepted` · 2026-11-23
 - [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) — `Accepted (Amended 2026-12-23)` · 2026-11-25
 - [Skill Bundles](2026-11-26-skill-bundles.md) — `Accepted` · 2026-11-26
+- [Skill Import and Upload](2026-12-23-skill-import-and-upload.md) — `Proposed` · 2026-12-23
 - [Integration Feedback](2026-12-05-integration-feedback.md) — `Accepted (Amended 2026-12-11)` · 2026-12-05
 - [Run Linking](2026-12-07-run-linking.md) — `Accepted` · 2026-12-07
 - [Run Chain View](2026-12-11-run-chain-view.md) — `Accepted` · 2026-12-11
@@ -191,6 +192,8 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Declarative Resources](2026-10-24-declarative-resources.md) — `Accepted (Amended 2026-12-01, 2026-12-23)` · 2026-10-24
 - [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) — `Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05, read-only console superseded in part 2026-12-23)` · 2026-12-01
 - [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) — `Accepted` · 2026-12-23
+- [Console: First Setup and Organizations](2026-12-23-console-first-setup-and-organizations.md) — `Accepted` · 2026-12-23
+- [Console Connections, MCP Servers and OAuth Clients](2026-12-23-console-connections-tools-and-clients.md) — `Accepted` · 2026-12-23
 - [Plane Integration](2026-12-02-plane-integration.md) — `Accepted` · 2026-12-02
 - [GitLab Integration](2026-12-03-gitlab-integration.md) — `Accepted` · 2026-12-03
 - [Atlassian Integration](2026-12-03-atlassian-integration.md) — `Accepted` · 2026-12-03
@@ -397,5 +400,8 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-14 | [Skill and Bundle Usage](2026-12-14-skill-usage.md) | Accepted | — |
 | 2026-12-15 | [Docker Runtime](2026-12-15-docker-runtime.md) | Accepted (Amended 2026-12-22) | — |
 | 2026-12-23 | [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) | Accepted (Amended 2026-12-23) | — |
+| 2026-12-23 | [Console: First Setup and Organizations](2026-12-23-console-first-setup-and-organizations.md) | Accepted | — |
+| 2026-12-23 | [Console Connections, MCP Servers and OAuth Clients](2026-12-23-console-connections-tools-and-clients.md) | Accepted | — |
+| 2026-12-23 | [Skill Import and Upload](2026-12-23-skill-import-and-upload.md) | Proposed | — |
 | 2026-12-23 | [Refresh the Policy Bundle Before Refusing](2026-12-23-refresh-policy-before-refusing.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |

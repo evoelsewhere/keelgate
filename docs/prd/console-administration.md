@@ -98,7 +98,7 @@ Some settings are files of the Compose bundle: the product name and theme, how l
 
 **Acceptance Criteria:**
 
-- [ ] An admin changes the display name, the email domains, the issuer, the client, the client secret, the claim that selects members and how long events are kept.
+- [ ] An admin changes the display name, the email domains, the issuer, the client, the claim that selects members and how long events are kept.
 - [ ] A change of the sign-in details is saved only after a test sign-in with them has worked.
 - [ ] An admin chooses which groups of the identity provider are admins, and at least one person must remain one.
 - [ ] An admin adds, suspends and removes an organization. Removing one names what is deleted with it and asks for its name.
@@ -138,7 +138,7 @@ Some settings are files of the Compose bundle: the product name and theme, how l
 
 **Acceptance Criteria:**
 
-- [ ] A marketplace is a repository chosen from a connected GitHub integration. No App ID or key is entered again.
+- [ ] Skills are imported from a marketplace or a repository, or uploaded, as [Skill Import and Upload](skill-import-and-upload.md) describes.
 - [ ] A sandbox image is checked when it is added, and the page shows the download and why an image is not usable.
 - [ ] A Grader is written and changed on the agent's Grades tab. A change creates a new version, as it does today.
 
