@@ -32,11 +32,19 @@ An `apikey` connection SHALL refuse any request that carries an `Upgrade` header
 
 ### Requirement: A request is decided on the path that is forwarded
 
-The proxy SHALL answer 400, before it classifies the request or injects a credential, to a request inside a tunnel or on a platform listener whose path is not the one its upstream would receive: an opaque request-target, a path that does not start with `/` (`*`, an authority or an empty path), a `CONNECT` inside a tunnel, or a path with a `.` or `..` segment, encoded or not. A platform listener that serves only some paths SHALL match them against the encoded path. A request inside a tunnel goes to the `CONNECT` target, whatever host its request line or `Host` header names.
+The proxy SHALL answer 400, before it classifies the request or injects a credential, to a request inside a tunnel or on a platform listener whose path is not the one its upstream would receive: an opaque request-target, a path that does not start with `/` (`*`, an authority or an empty path), a `CONNECT` inside a tunnel, or a path with a `.` or `..` segment, encoded or not.
 
 #### Scenario: A scheme written twice
 - **WHEN** an agent with only `connection:prod:read` sends `GET https:https://api.test/v1/secrets` inside the tunnel
 - **THEN** the proxy answers 400 and the upstream receives nothing
+
+### Requirement: A request goes where its tunnel was opened
+
+The proxy SHALL send a request inside a tunnel to the `CONNECT` target, whatever host its request line or `Host` header names. A platform listener that serves only some paths SHALL match them against the encoded path.
+
+#### Scenario: Another host in the request
+- **WHEN** an agent opens a tunnel to `api.test` and sends a request inside it with `Host: other.test`
+- **THEN** the proxy sends the request to `api.test`
 
 ### Requirement: The platform's own networks are out of reach
 
