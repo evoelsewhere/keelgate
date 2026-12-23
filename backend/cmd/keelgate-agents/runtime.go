@@ -115,6 +115,7 @@ func runtimeConfigs(cfg *agentsConfig.Config, b brand.Brand) (dockerruntime.Conf
 		GitAuthorName: cfg.Agents.SandboxGitAuthorName, GitAuthorEmail: cfg.Agents.SandboxGitAuthorEmail,
 		EgressProxyURL: rt.EgressProxyURL, TenantCAVolume: rt.TenantCAVolume, SandboxMount: cfg.Agents.SandboxMount,
 		HelperImage: rt.Preflight.Image,
+		SoftwareImagePrefix: cfg.Agents.SoftwareImagePrefix, SoftwareImageTag: cfg.Agents.SoftwareImageTag,
 	}
 	return driver, provisioner, nil
 }

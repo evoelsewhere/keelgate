@@ -39,6 +39,8 @@ type Sandbox struct {
 	// CanaryHost is a host the agent may reach, which the session-manager probes before handing the sandbox over.
 	// Empty skips the probe.
 	CanaryHost string `json:"canary_host,omitempty"`
+	// Software is what the agent is told about the sandbox's tools and services, empty without any.
+	Software string `json:"software,omitempty"`
 	// Created reports that this call started the container. It is false for a reused live container.
 	Created bool `json:"-"`
 }
@@ -83,6 +85,10 @@ type RuntimeConfig struct {
 	SandboxMount bool
 	// HelperImage creates the directories a sandbox mounts by subpath. Empty uses the sandbox image.
 	HelperImage string
+	// SoftwareImagePrefix and SoftwareImageTag name the images of the catalogue's tools:
+	// `<prefix>software-<name>-<version>:<tag>`.
+	SoftwareImagePrefix string
+	SoftwareImageTag    string
 }
 
 // runtimeDriver is what the provisioner asks of the Docker driver.
@@ -351,13 +357,16 @@ func (p *RuntimeProvisioner) ProvisionSandbox(ctx context.Context, run Run, agen
 			Source: driverSource(e.Source), Subpath: e.Subpath, Target: e.Target, ReadOnly: e.ReadOnly, TmpfsSize: e.Size,
 		})
 	}
+	if err = p.addSoftware(&req, spec); err != nil {
+		return Sandbox{}, err
+	}
 	res, err := p.driver.ProvisionSandbox(ctx, req)
 	if err != nil {
 		// A replacement after an out-of-memory exit is running, and the caller is told why it was replaced. Its next call
 		// reuses the replacement.
 		return Sandbox{}, mapSandboxError(err, workspace)
 	}
-	return Sandbox{Endpoint: res.Endpoint, ExecToken: res.ExecToken, Created: res.Created}, nil
+	return Sandbox{Endpoint: res.Endpoint, ExecToken: res.ExecToken, Created: res.Created, Software: softwareGuide(spec, res)}, nil
 }
 
 // PrefetchImage pulls a sandbox image to the host in the background. See dockerruntime.Driver.PrefetchImage.

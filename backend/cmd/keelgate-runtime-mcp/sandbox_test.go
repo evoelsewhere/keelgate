@@ -27,7 +27,7 @@ func TestProvisionSandbox_SendsTheRunToken(t *testing.T) {
 	t.Setenv("TRACEPARENT", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
 
 	s := &mcpServer{sessionManagerURL: srv.URL, runID: "run-1", httpClient: srv.Client()}
-	if err := s.post("provision-sandbox", ""); err != nil {
+	if _, err := s.post("provision-sandbox", ""); err != nil {
 		t.Fatalf("post: %v", err)
 	}
 

@@ -36,6 +36,7 @@ type agentConfigBrief struct {
 	Open           bool                `json:"open"`
 	Product        string              `json:"product"`
 	SandboxMount   bool                `json:"sandbox_mount"`
+	Software       []string            `json:"software,omitempty"`
 }
 
 // agentConfigDigest is the sha256 hex of the config a run of at starts with (docs/adr/2026-11-19-graders.md).
@@ -71,6 +72,7 @@ func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails session
 			Open:           access.Open,
 			Product:        product,
 			SandboxMount:   sandboxMount,
+			Software:       softwareLines(access),
 		}
 	}
 	// Marshal cannot fail: the config holds only strings, ints, bools, slices and string-keyed maps.
