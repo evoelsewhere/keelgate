@@ -1,6 +1,6 @@
 # Chat Composer: Mentions and Model Choice
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-12-23  
 **Deciders:** khuonghung  
 **Technical Story:** [Chat Composer PRD](../prd/chat-composer.md)

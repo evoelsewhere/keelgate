@@ -163,7 +163,7 @@ keelgate records every significant technical decision as an ADR. This index is t
 - [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) — `Accepted (Amended 2026-12-23)` · 2026-11-25
 - [Skill Bundles](2026-11-26-skill-bundles.md) — `Accepted` · 2026-11-26
 - [Skill Import and Upload](2026-12-23-skill-import-and-upload.md) — `Proposed` · 2026-12-23
-- [Chat Composer: Mentions and Model Choice](2026-12-23-chat-composer.md) — `Proposed` · 2026-12-23
+- [Chat Composer: Mentions and Model Choice](2026-12-23-chat-composer.md) — `Accepted` · 2026-12-23
 - [Integration Feedback](2026-12-05-integration-feedback.md) — `Accepted (Amended 2026-12-11)` · 2026-12-05
 - [Run Linking](2026-12-07-run-linking.md) — `Accepted` · 2026-12-07
 - [Run Chain View](2026-12-11-run-chain-view.md) — `Accepted` · 2026-12-11
@@ -409,5 +409,5 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-23 | [Skill Import and Upload](2026-12-23-skill-import-and-upload.md) | Proposed | — |
 | 2026-12-23 | [Refresh the Policy Bundle Before Refusing](2026-12-23-refresh-policy-before-refusing.md) | Accepted | — |
 | 2026-12-23 | [Reasoning Effort](2026-12-23-reasoning-effort.md) | Accepted | — |
-| 2026-12-23 | [Chat Composer: Mentions and Model Choice](2026-12-23-chat-composer.md) | Proposed | — |
+| 2026-12-23 | [Chat Composer: Mentions and Model Choice](2026-12-23-chat-composer.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |
