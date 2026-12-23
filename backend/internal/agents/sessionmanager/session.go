@@ -756,24 +756,9 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 	started := time.Now()
 	reg.sandboxStatus(ctx, runID, SandboxPhaseProvisioning, started, "")
 	sandbox, err := reg.provision(ctx, s, environment, replace)
-	if errors.Is(err, ErrSandboxPreparing) {
-		reg.sandboxStatus(ctx, runID, SandboxPhaseProvisioning, started, "the environment's software or setup script takes longer")
-		return "", err
-	}
 	if err != nil {
-		// The error names internal addresses, and anyone who can read the run reads the event.
-		// A refused environment choice keeps its message for the agent.
-		msg := "sandbox provisioning failed"
-		if errors.Is(err, ErrEnvironmentRejected) {
-			msg = err.Error()
-		}
-		if reason := unschedulableReason(err); reason != "" {
-			msg = reason
-		}
-		if detail := notReadyDetail(err); detail != "" {
-			msg = "sandbox container did not become ready: " + detail
-		}
-		reg.sandboxStatus(ctx, runID, SandboxPhaseFailed, started, msg)
+		phase, msg := provisionOutcome(err)
+		reg.sandboxStatus(ctx, runID, phase, started, msg)
 		return "", err
 	}
 
@@ -814,6 +799,26 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 	reg.sandboxStatus(ctx, runID, egressPhase, started, egressNote)
 	reg.rememberSandbox(runID, sandbox)
 	return sandbox.Endpoint, nil
+}
+
+// provisionOutcome is what the run records of a provision that gave no sandbox. The error names internal addresses, and
+// anyone who can read the run reads the event.
+func provisionOutcome(err error) (phase, message string) {
+	if errors.Is(err, ErrSandboxPreparing) {
+		return SandboxPhaseProvisioning, "the environment's software or setup script takes longer"
+	}
+	// A refused environment choice keeps its message for the agent.
+	message = "sandbox provisioning failed"
+	if errors.Is(err, ErrEnvironmentRejected) {
+		message = err.Error()
+	}
+	if reason := unschedulableReason(err); reason != "" {
+		message = reason
+	}
+	if detail := notReadyDetail(err); detail != "" {
+		message = "sandbox container did not become ready: " + detail
+	}
+	return SandboxPhaseFailed, message
 }
 
 // cachedSandbox returns the run's sandbox from its descriptor when that sandbox
@@ -1016,7 +1021,8 @@ func readSmallIn(root *os.Root, name string) string {
 		return ""
 	}
 	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > maxWorkspaceNote {
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxWorkspaceNote {
 		return ""
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxWorkspaceNote))

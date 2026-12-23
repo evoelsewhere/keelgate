@@ -1105,16 +1105,22 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 		observability.RecordFailure(span, err, errSpanSoftDeleteAgentType)
 		return fmt.Errorf("soft delete agent type: %w", err)
 	}
-	if s.removeSetups != nil {
-		if err = s.removeSetups(ctx, at.TenantID, id); err != nil {
-			s.logger.Warn(ctx, "removing the setup results of a deleted agent failed",
-				logging.Field{Key: "agent_type_id", Value: id}, logging.Field{Key: "error", Value: err.Error()})
-		}
-	}
+	s.dropSetups(ctx, *at)
 	if s.hook != nil {
 		s.hook()
 	}
 	return nil
+}
+
+// dropSetups removes what the setup scripts of a deleted agent kept. The sweep removes what stays behind here.
+func (s *AgentTypeService) dropSetups(ctx context.Context, at AgentType) {
+	if s.removeSetups == nil {
+		return
+	}
+	if err := s.removeSetups(ctx, at.TenantID, at.ID); err != nil {
+		s.logger.Warn(ctx, "removing the setup results of a deleted agent failed",
+			logging.Field{Key: "agent_type_id", Value: at.ID}, logging.Field{Key: "error", Value: err.Error()})
+	}
 }
 
 // cleanupCancelledRun records and publishes the run's terminal state and why it failed, revokes its delegation and deletes its
