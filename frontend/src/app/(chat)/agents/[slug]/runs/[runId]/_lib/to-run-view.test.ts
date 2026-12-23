@@ -335,6 +335,7 @@ function hookState(over: Partial<UseRunReturn>): UseRunReturn {
     liveActivity: null,
     addHumanMessage: () => {},
     closedDraft: null,
+    returned: null,
     loadStatus: null,
     retryLoad: () => {},
     interruptRun: () => {},

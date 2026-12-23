@@ -20,6 +20,10 @@ import {
 import { EFFORT_LABELS } from '@keelgate/shared/reasoning-effort';
 import type { AgentTypeRow } from '../../_types';
 import type { useAgentConfiguration } from '../_hooks/use-agent-configuration';
+import {
+  RUN_MODEL_CHOICE_LABEL,
+  RUN_MODEL_CHOICES,
+} from '../../_components/run-model-choice-field';
 
 type Configuration = ReturnType<typeof useAgentConfiguration>;
 
@@ -100,6 +104,7 @@ export function ReadOnlyConfig({
             ...(cfg.reasoningEffort
               ? [{ label: 'Effort', value: EFFORT_LABELS[cfg.reasoningEffort] }]
               : []),
+            { label: RUN_MODEL_CHOICE_LABEL, value: RUN_MODEL_CHOICES[cfg.runModelChoice] },
           ]}
         />
         <Stack gap="tight">

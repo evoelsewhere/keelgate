@@ -398,6 +398,8 @@ export interface AgentEnvironment {
  * An AgentType defines the configuration template for a class of agents.
  * Mirrors Go: agents.AgentType
  */
+export type RunModelChoice = 'allowed' | 'fixed';
+
 export interface AgentType {
   id: string;
   tenant_id: string;
@@ -423,6 +425,8 @@ export interface AgentType {
   model_id?: string;
   /** Absent is the model's default. */
   reasoning_effort?: ReasoningEffort;
+  /** Whether people may choose the model and effort of one run. Absent is "allowed". */
+  run_model_choice?: RunModelChoice;
   /** Budget on the agent's policy grant. Present on detail reads when configured. */
   budget?: AgentBudget;
   /** Attached environments. None means the agent runs on the keelgate base image. */
@@ -544,6 +548,7 @@ export interface RunBudgetStop {
 /** Payload of a `human_message` run event. */
 export interface HumanMessagePayload {
   content: string;
+  mentions?: Mention[];
   sender?: RunMessageSender;
   /** Set on the first message of a trigger-started run. */
   event?: RunEventSummary;
@@ -610,6 +615,10 @@ export interface Run {
   agent_config?: string | null;
   /** The effort the run started with. Absent is the model's default. */
   reasoning_effort?: ReasoningEffort;
+  /** The model the run started with. Absent before the run starts. */
+  model_id?: string;
+  /** Someone chose the model or effort for this run. */
+  model_chosen?: boolean;
   /** The bundles and skills the run started with. Absent before the run's session is created. */
   skills?: RunSkills;
   /**
@@ -948,6 +957,7 @@ export interface CreateAgentTypeRequest {
   model_id?: string;
   /** Absent or empty is the model's default. */
   reasoning_effort?: ReasoningEffort | '';
+  run_model_choice?: RunModelChoice;
   /** Budget applied to the agent's policy grant. */
   budget?: AgentBudget;
   /** Environments to attach. One is the default. Omit for none (the keelgate base image). */
@@ -956,9 +966,40 @@ export interface CreateAgentTypeRequest {
   bundles?: string[];
 }
 
+export type MentionKind = 'skill' | 'tool' | 'repository' | 'object' | 'run' | 'agent' | 'file';
+
+/** A thing a message tags; the text holds "@" and the label. */
+export interface Mention {
+  kind: MentionKind;
+  id: string;
+  label: string;
+  /** Set by the platform on a recorded message, for a thing with an address outside it. */
+  url?: string;
+}
+
+/** One thing a message to an agent can tag. */
+export interface Mentionable {
+  kind: MentionKind;
+  id: string;
+  label: string;
+  detail?: string;
+  url?: string;
+  /** Why the agent cannot use it; absent when it can. */
+  unavailable?: string;
+}
+
+/** Answer of GET /api/agents/types/:typeId/mentionables. */
+export interface MentionablesResponse {
+  groups: { kind: MentionKind; items: Mentionable[] | null; notice?: string }[];
+}
+
 /** Request body for POST /api/agents/types/:typeId/runs. */
 export interface StartRunRequest {
   task?: string;
+  mentions?: Mention[];
+  /** "family/name", for this run only. */
+  model_id?: string;
+  reasoning_effort?: ReasoningEffort;
 }
 
 /**
@@ -1042,6 +1083,7 @@ export interface UpdateAgentTypeRequest {
   model_id?: string;
   /** Absent keeps the stored effort; empty returns to the model's default. */
   reasoning_effort?: ReasoningEffort | '';
+  run_model_choice?: RunModelChoice;
   grant_scopes?: string[];
   /** Budget update: omit = unchanged; both limits zero = remove. */
   budget?: AgentBudget;

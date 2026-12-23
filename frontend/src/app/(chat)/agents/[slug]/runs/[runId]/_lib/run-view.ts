@@ -4,7 +4,13 @@
  * page renders Claude Code, Codex and OpenCode runs the same way. `toRunView` builds it.
  */
 import type { IconName } from '@keelgate/hades';
-import type { ReasoningEffort, RunSender, RunSource, TriggerKind } from '@keelgate/shared/api';
+import type {
+  Mention,
+  ReasoningEffort,
+  RunSender,
+  RunSource,
+  TriggerKind,
+} from '@keelgate/shared/api';
 import { PROVIDER_NAME } from '@keelgate/components';
 import { FRAMEWORK_LABELS } from '@keelgate/shared/agent-frameworks';
 import type { RunState } from '../_types';
@@ -171,6 +177,8 @@ export type Entry =
         };
       } & TriggerOrigin;
       text: string;
+      /** What the message tags. */
+      mentions?: Mention[] | undefined;
       /** A trigger_message: a trigger that sent this to a run already working. */
       joined?: boolean;
       /** The event behind a trigger's message, as its adapter recorded it. */
@@ -197,6 +205,8 @@ export interface RunView {
   model: string;
   /** The effort the run started with; absent is the model's default. */
   effort?: ReasoningEffort;
+  /** Someone chose the model or effort for this run. */
+  modelChosen?: boolean;
   /** Absent until the stream or the run record reports one. */
   state?: RunState;
   /** ISO time the run started, and when an ended run ended. */

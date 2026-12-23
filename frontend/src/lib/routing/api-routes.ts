@@ -372,6 +372,9 @@ export const ApiRoute = {
       `${API_BASE}/agents/types/${id}`,
     delete: (id: string): `${typeof API_BASE}/agents/types/${string}` =>
       `${API_BASE}/agents/types/${id}`,
+    /** GET: what a message to the agent can tag. `?q=&kind=&run=` */
+    mentionables: (id: string): `${typeof API_BASE}/agents/types/${string}/mentionables` =>
+      `${API_BASE}/agents/types/${id}/mentionables`,
     connectors: (): `${typeof API_BASE}/agents/connectors` => `${API_BASE}/agents/connectors`,
     mcpTools: (): `${typeof API_BASE}/agents/mcp-tools` => `${API_BASE}/agents/mcp-tools`,
     effectiveAccess: (id: string): `${typeof API_BASE}/agents/types/${string}/effective-access` =>

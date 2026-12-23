@@ -53,8 +53,13 @@ async function request<T>(
 
   if (!response.ok) {
     const errJson = await response.json().catch(() => ({}));
-    const err = errJson as { code?: string; message?: string };
-    throw new ApiError(response.status, err.code ?? 'UNKNOWN', err.message ?? response.statusText);
+    const err = errJson as { code?: string; message?: string; details?: Record<string, unknown> };
+    throw new ApiError(
+      response.status,
+      err.code ?? 'UNKNOWN',
+      err.message ?? response.statusText,
+      err.details,
+    );
   }
 
   if (response.status === 204 || response.headers.get('Content-Length') === '0') {
@@ -70,7 +75,8 @@ async function request<T>(
 
 export function agentsClient(accessToken: string) {
   return {
-    get: <T>(path: string) => request<T>(path, accessToken),
+    get: <T>(path: string, signal?: AbortSignal) =>
+      request<T>(path, accessToken, { ...(signal && { signal }) }),
     post: <T>(path: string, body: unknown, timeoutMs?: number) =>
       request<T>(path, accessToken, {
         method: 'POST',

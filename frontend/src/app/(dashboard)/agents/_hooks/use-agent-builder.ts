@@ -27,6 +27,7 @@ import type {
   McpServer,
   ModelObject,
   ReasoningEffort,
+  RunModelChoice,
   SkillBundle,
 } from '@keelgate/shared/api';
 import { effortForModel } from '@keelgate/shared/reasoning-effort';
@@ -85,6 +86,8 @@ export interface BuilderFields extends LoopGuardrailValues {
   modelId: string;
   /** `''` is the model's default. */
   reasoningEffort: ReasoningEffort | '';
+  /** Whether people may choose the model and effort of one run. */
+  runModelChoice: RunModelChoice;
   /** Slugs of the skill bundles to assign. */
   bundles: string[];
   mcpTools: string[];
@@ -165,6 +168,7 @@ const EMPTY_FIELDS: BuilderFields = {
   framework: 'claude-code',
   modelId: '',
   reasoningEffort: '',
+  runModelChoice: 'allowed',
   bundles: [],
   mcpTools: [],
   connectors: [],
@@ -223,6 +227,8 @@ function toPayload(fields: BuilderFields, step: number): DraftPayload {
     framework: fields.framework,
     model_id: fields.modelId || undefined,
     reasoning_effort: fields.reasoningEffort || undefined,
+    // Left out, the API takes "allowed".
+    run_model_choice: fields.runModelChoice === 'fixed' ? 'fixed' : undefined,
     bundles: fields.bundles,
     mcp_tools: fields.mcpTools,
     connectors: fields.connectors,
@@ -251,6 +257,7 @@ function fromPayload(payload: DraftPayload): { fields: BuilderFields; step: numb
     framework: payload.framework ?? 'claude-code',
     modelId: payload.model_id ?? '',
     reasoningEffort: payload.reasoning_effort ?? '',
+    runModelChoice: payload.run_model_choice ?? 'allowed',
     bundles: payload.bundles ?? [],
     mcpTools: payload.mcp_tools ?? [],
     connectors: payload.connectors ?? [],

@@ -7,9 +7,20 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Button, Icon, SETTLE_EASING, Stack, Text, Textarea } from '@keelgate/hades';
+import {
+  Button,
+  EMPTY_MENTION_VALUE,
+  Icon,
+  SETTLE_EASING,
+  Stack,
+  Text,
+  type MentionFieldValue,
+} from '@keelgate/hades';
 import { PermissionHint } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import { Composer as MessageComposer } from '../../../../../_components/composer';
+import { sendBlocker, trimmed } from '../../../../../_lib/tags';
+import { useTagSearch } from '../../../../../_lib/use-tag-search';
 import { useRunContext } from '../_context/run-context';
 import { useRunLayout } from '../_lib/run-layout';
 import type { RunView } from '../_lib/run-view';
@@ -21,19 +32,6 @@ export const BOX = {
   borderRadius: 10,
   background: 'var(--color-surface)',
 } as const;
-
-/**
- * The message field inside the frame: the frame carries the border and padding. A phone's field is
- * 16px, the size below which iOS Safari zooms the page when a field takes focus.
- */
-export const fieldStyle = (phone: boolean) =>
-  ({
-    fontSize: phone ? 16 : 14,
-    lineHeight: 1.6,
-    width: '100%',
-    padding: 0,
-    borderRadius: 0,
-  }) as const;
 
 /** Send and Stop share one square: 32px, or 40px on a phone where it is a touch target. */
 const actionStyle = (phone: boolean) =>
@@ -103,17 +101,40 @@ function Pending({ run }: { run: RunView }) {
  * works, and Stop, which ends the turn. A strip on top says what the agent is doing now.
  */
 export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect }) {
-  const { addHumanMessage, interruptRun, canSteer, isStarting, isPending, stopError, closedDraft } =
-    useRunContext();
+  const {
+    addHumanMessage,
+    interruptRun,
+    canSteer,
+    isStarting,
+    isPending,
+    stopError,
+    closedDraft,
+    returned = null,
+    agentType,
+  } = useRunContext();
   const phone = useRunLayout() === 'phone';
-  const [text, setText] = useState(closedDraft ?? '');
+  const [draft, setDraft] = useState<MentionFieldValue>(() =>
+    closedDraft ? { text: closedDraft, mentions: [] } : EMPTY_MENTION_VALUE,
+  );
+  const [problem, setProblem] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
-  // A message the run refused comes back into the field.
+  // A message the run refused comes back into the field, before anything typed since.
+  const [seenReturned, setSeenReturned] = useState(returned);
   const [seenDraft, setSeenDraft] = useState(closedDraft);
-  if (closedDraft !== seenDraft) {
+  if (returned !== seenReturned) {
+    setSeenReturned(returned);
     setSeenDraft(closedDraft);
-    if (closedDraft) setText(closedDraft);
+    if (returned) {
+      setDraft(after(returned.draft, draft));
+      setProblem(returned.error);
+    }
+  } else if (closedDraft !== seenDraft) {
+    setSeenDraft(closedDraft);
+    if (closedDraft) setDraft({ text: closedDraft, mentions: [] });
   }
+  // The list of things to tag is for those who may start runs of this agent.
+  const search = useTagSearch(agentType?.can_run ? agentType.id : undefined, run.id);
+  const text = draft.text;
 
   // A composer handed over by the chat page moves here from where that page's composer stood.
   const frameRef = useRef<HTMLDivElement>(null);
@@ -137,18 +158,24 @@ export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect
   const name = run.agent.name;
   const send = () => {
     if (!ready) return;
-    addHumanMessage(text.trim());
-    setText('');
+    const message = trimmed(draft);
+    const blocker = sendBlocker(message);
+    setProblem(blocker);
+    if (blocker) return;
+    if (message.mentions.length > 0) addHumanMessage(message.text, message);
+    else addHumanMessage(message.text);
+    setDraft(EMPTY_MENTION_VALUE);
   };
 
   // Opening a waiting run on a wide screen puts the cursor in the reply. Only the first state the
   // page learns counts, so a run that starts to wait later does not take the focus from the reader.
-  const fieldRef = useRef<HTMLTextAreaElement>(null);
   const opened = useRef(false);
   useEffect(() => {
     if (opened.current || run.state === undefined) return;
     opened.current = true;
-    if (run.state === 'idle' && allowed && !phone) fieldRef.current?.focus();
+    if (run.state === 'idle' && allowed && !phone) {
+      frameRef.current?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+    }
   }, [run.state, allowed, phone]);
 
   const stop = working && !text.trim() && !closed;
@@ -171,41 +198,32 @@ export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect
   ) : (
     <SendButton ready={ready} onClick={send} />
   );
-  const field = (
-    <Textarea
-      ref={fieldRef}
-      variant="bare"
-      autoResize
-      // A phone's field is one line until it is used.
-      rows={phone ? (focused || text ? 2 : 1) : 3}
-      maxRows={phone ? 8 : 14}
-      // A composer handed over keeps the focus the chat page's composer had.
-      autoFocus={!!enterFrom}
-      value={text}
-      disabled={!allowed}
-      aria-label={`Message ${name}`}
-      onChange={(e) => setText(e.target.value)}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-          e.preventDefault();
-          send();
-        }
-      }}
-      placeholder={
-        !allowed
-          ? 'You cannot message this run'
-          : // A phone's one line holds the name and no more.
-            isStarting || (working && phone)
-            ? `Message ${name}`
-            : working
-              ? `Message ${name}. It reads this at its next step.`
-              : `Reply to ${name}`
-      }
-      style={fieldStyle(phone)}
-    />
-  );
+  const field = {
+    value: draft,
+    onChange: (next: MentionFieldValue) => {
+      setDraft(next);
+      // An edit answers what was said about the text.
+      if (next.text !== draft.text) setProblem(null);
+    },
+    onSubmit: send,
+    'aria-label': `Message ${name}`,
+    disabled: !allowed,
+    // A composer handed over keeps the focus the chat page's composer had.
+    autoFocus: !!enterFrom,
+    // A phone's field is one line until it is used.
+    minRows: phone ? (focused || text ? 2 : 1) : 3,
+    maxRows: phone ? 8 : 14,
+    onFocus: () => setFocused(true),
+    onBlur: () => setFocused(false),
+    placeholder: !allowed
+      ? 'You cannot message this run'
+      : // A phone's one line holds the name and no more.
+        isStarting || (working && phone)
+        ? `Message ${name}`
+        : working
+          ? `Message ${name}. It reads this at its next step.`
+          : `Reply to ${name}`,
+  };
 
   return (
     <Stack style={{ padding: phone ? '0 12px 12px' : '0 32px 22px' }}>
@@ -220,40 +238,47 @@ export function Composer({ run, enterFrom }: { run: RunView; enterFrom?: DOMRect
             waiting={waiting}
           />
           {run.queued.length > 0 && <Pending run={run} />}
-          {phone ? (
-            <Stack gap="tight" style={{ padding: '10px 10px 10px 14px' }}>
-              {stopError && (
-                <Text size="caption" color="status-error">
-                  {stopError}
-                </Text>
-              )}
-              <Stack direction="horizontal" align="end" gap="snug">
-                <Stack grow minWidth="none">
-                  {field}
-                </Stack>
-                {action}
-              </Stack>
-            </Stack>
-          ) : (
-            <Stack gap="snug" style={{ padding: '14px 10px 10px 14px' }}>
-              {field}
-              <Stack direction="horizontal" align="center" gap="snug">
-                <Text
-                  size="caption"
-                  color={stopError ? 'status-error' : 'subtle'}
-                  style={{ flex: 1 }}
-                >
-                  {stopError ??
-                    (stop ? 'Stop ends its current turn' : 'Shift+Enter for a new line')}
-                </Text>
-                {action}
-              </Stack>
-            </Stack>
-          )}
+          <MessageComposer
+            {...field}
+            search={search}
+            phone={phone}
+            compact={phone}
+            error={problem ?? (phone ? stopError : null)}
+            end={
+              phone ? (
+                action
+              ) : (
+                <>
+                  <Text
+                    size="caption"
+                    color={stopError ? 'status-error' : 'subtle'}
+                    style={{ marginRight: 8 }}
+                  >
+                    {stopError ??
+                      (stop ? 'Stop ends its current turn' : 'Shift+Enter for a new line')}
+                  </Text>
+                  {action}
+                </>
+              )
+            }
+          />
         </Stack>
       </Stack>
     </Stack>
   );
+}
+
+/** A returned message with what was typed since it was sent on the lines after it. */
+function after(returned: MentionFieldValue, typed: MentionFieldValue): MentionFieldValue {
+  if (!typed.text) return returned;
+  const shift = returned.text.length + 1;
+  return {
+    text: `${returned.text}\n${typed.text}`,
+    mentions: [
+      ...returned.mentions,
+      ...typed.mentions.map((tag) => ({ ...tag, start: tag.start + shift })),
+    ],
+  };
 }
 
 /** The line over the field: what the agent is doing, or why a message would not reach it. */

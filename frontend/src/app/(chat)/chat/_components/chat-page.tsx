@@ -7,22 +7,24 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   Button,
+  EMPTY_MENTION_VALUE,
   EmptyState,
   Icon,
   SidePanel,
   SidePanelAccessibleTitle,
   Stack,
   Text,
-  Textarea,
   TooltipProvider,
+  type MentionFieldValue,
 } from '@keelgate/hades';
 import { AgentAvatar, useMediaQuery } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { AgentTypeRow as Agent } from '@keelgate/app/(dashboard)/agents/_types';
-import { fetchStartRun } from '@keelgate/app/(dashboard)/agents/_services/agents-api';
+import { fetchModels, fetchStartRun } from '@keelgate/app/(dashboard)/agents/_services/agents-api';
+import type { ModelObject, StartRunRequest } from '@keelgate/shared/api';
 import {
   useHasScope,
   useSession,
@@ -38,9 +40,20 @@ import {
 } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_lib/run-styles';
 import {
   BOX,
-  fieldStyle,
   SendButton,
 } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_components/run-composer';
+import { Composer } from '../../_components/composer';
+import {
+  markTag,
+  mentionsOf,
+  refusalOf,
+  refusalText,
+  sendBlocker,
+  trimmed,
+  unusableTags,
+} from '../../_lib/tags';
+import { useTagSearch } from '../../_lib/use-tag-search';
+import { offeredModels, runFields, takesRunChoice, type RunChoice } from '../_lib/run-model';
 import { useActiveAgents } from '../_hooks/use-active-agents';
 import { useOwnRuns } from '../_hooks/use-own-runs';
 import { handOver } from '../_lib/hand-over';
@@ -49,13 +62,48 @@ import { AgentNote } from './agent-note';
 import { AgentPicker } from './agent-picker';
 import { HeadingReveal } from './heading-reveal';
 import { HistoryPane } from './history-pane';
+import { ModelButton } from './model-button';
 
-/** The run page's composer frame with the agent to start in its footer. */
+interface StartFailure {
+  error: string;
+  details?: Record<string, unknown> | undefined;
+}
+
+/** What the page keeps of a run not yet started, so that a second read of the agents loses none. */
+interface Draft {
+  task: MentionFieldValue;
+  /** The model and effort chosen for the run of one agent. */
+  choice: (RunChoice & { agentId: string }) | null;
+}
+
+/** The models a new run of the agent can be given; null until they are read. */
+function useRunModels(agent: Agent | null): ModelObject[] | null {
+  const { scopes } = useSession();
+  const [models, setModels] = useState<ModelObject[] | null>(null);
+  const wanted = !!agent?.canRun;
+  useEffect(() => {
+    if (!wanted) return;
+    let gone = false;
+    // Without the list the button stays off and the run takes the agent's model.
+    void fetchModels().then(({ data, error }) => {
+      if (!gone && !error) setModels(data);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [wanted]);
+  return useMemo(
+    () => (agent?.modelId && models ? offeredModels(models, agent, scopes) : null),
+    [agent, models, scopes],
+  );
+}
+
+/** The run page's composer frame with the agent to start and its model in its footer. */
 function NewRunComposer({
   agents,
   agent,
-  text,
-  onText,
+  draft,
+  onDraft,
   onAgent,
   onStart,
   frameRef,
@@ -64,71 +112,139 @@ function NewRunComposer({
   /** Null while the agents load. */
   agents: Agent[] | null;
   agent: Agent | null;
-  /** The task, which the page keeps so that a second read of the agents does not lose it. */
-  text: string;
-  onText: (text: string) => void;
+  draft: Draft;
+  onDraft: (next: (current: Draft) => Draft) => void;
   onAgent: (a: Agent) => void;
-  /** Starts the run. Resolves to an error to show, or null once it started. */
-  onStart: (task: string) => Promise<string | null>;
+  /** Starts the run. Resolves to what to show, or null once it started. */
+  onStart: (request: StartRunRequest) => Promise<StartFailure | null>;
   frameRef: RefObject<HTMLDivElement | null>;
-  /** A phone's field is 16px so iOS does not zoom the page on focus. */
   phone: boolean;
 }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const task = draft.task;
+  const setTask = useCallback(
+    (next: (current: MentionFieldValue) => MentionFieldValue) =>
+      onDraft((d) => ({ ...d, task: next(d.task) })),
+    [onDraft],
+  );
   // The field takes the task before the agent is known; only sending waits for it.
   const locked = !!agent && !agent.canRun;
-  const ready = !!agent?.canRun && !!text.trim() && !sending;
+  const ready = !!agent?.canRun && !!task.text.trim() && !sending;
   // A touch keyboard sends from its own button, and has no Shift+Enter to tell apart.
   const keys = useMediaQuery('(min-width: 768px) and (pointer: fine)');
+  const agentId = agent?.canRun ? agent.id : undefined;
+  const search = useTagSearch(agentId);
+  const models = useRunModels(agent);
+  const choice = draft.choice?.agentId === agent?.id ? draft.choice : null;
+
+  // Tags picked for one agent are looked up again for another, and marked when it cannot use them.
+  const taggedFor = useRef(agentId);
+  const taskRef = useRef(task);
+  useEffect(() => {
+    taskRef.current = task;
+  });
+  useEffect(() => {
+    const before = taggedFor.current;
+    taggedFor.current = agentId ?? before;
+    if (!agentId || !before || before === agentId) return;
+    const controller = new AbortController();
+    unusableTags(agentId, taskRef.current, controller.signal).then(
+      (marks) => {
+        if (controller.signal.aborted || marks.size === 0) return;
+        setTask((t) => [...marks].reduce((v, [key, why]) => markTag(v, key, why), t));
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [agentId, setTask]);
+
   // A started run leaves the page, so the composer stays sending until then.
   const send = async () => {
-    if (!ready) return;
+    if (!ready || !agent) return;
+    const message = trimmed(task);
+    const blocker = sendBlocker(message);
+    setError(blocker);
+    if (blocker) return;
     setSending(true);
-    const failed = await onStart(text.trim()).catch(() => 'Something went wrong.');
-    setError(failed);
-    if (failed) setSending(false);
+    const mentions = mentionsOf(message);
+    const failed = await onStart({
+      task: message.text,
+      ...(mentions.length > 0 && { mentions }),
+      ...(takesRunChoice(agent) ? runFields(choice, agent) : {}),
+    }).catch((): StartFailure => ({ error: 'Something went wrong.' }));
+    if (!failed) return;
+    const refusal = refusalOf(failed.details);
+    if (refusal) setTask((t) => markTag(t, refusal.key, refusal.reason));
+    setError(refusal ? refusalText(refusal) : failed.error);
+    setSending(false);
   };
   return (
     <Stack gap="snug">
       <Stack ref={frameRef} overflow="hidden" style={BOX}>
-        <Stack gap="snug" style={{ padding: '14px 10px 10px 14px' }}>
-          <Textarea
-            variant="bare"
-            autoResize
-            rows={3}
-            maxRows={14}
-            autoFocus
-            value={text}
-            disabled={locked}
-            aria-label="Describe the task"
-            onChange={(e) => onText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-            placeholder={locked ? `You cannot start ${agent.name}` : 'Describe the task'}
-            style={fieldStyle(phone)}
-          />
-          <Stack direction="horizontal" align="center" gap="tight">
-            <AgentPicker agents={agents} value={agent} onChange={onAgent} />
-            <Stack grow />
-            {keys && !!text && !locked && (
-              <Text as="span" size="caption" color="subtle">
-                Enter to send
-              </Text>
-            )}
-            <SendButton ready={ready} onClick={() => void send()} />
-          </Stack>
-        </Stack>
+        <Composer
+          value={task}
+          onChange={(next) => {
+            if (next.text !== task.text) setError(null);
+            setTask(() => next);
+          }}
+          onSubmit={() => void send()}
+          aria-label="Describe the task"
+          placeholder={
+            locked ? `You cannot start ${agent.name}` : 'Describe the task. Type @ to tag.'
+          }
+          disabled={locked}
+          autoFocus
+          minRows={3}
+          maxRows={14}
+          search={search}
+          phone={phone}
+          error={error}
+          tools={
+            <>
+              <AgentPicker
+                agents={agents}
+                value={agent}
+                onChange={(next) => {
+                  // What was said about the last agent's tags does not hold for this one.
+                  setError(null);
+                  setTask((t) => ({
+                    ...t,
+                    mentions: t.mentions.map((m) => ({ ...m, invalid: undefined })),
+                  }));
+                  onAgent(next);
+                }}
+              />
+              {agent?.canRun && (
+                <ModelButton
+                  key={agent.id}
+                  agent={agent}
+                  models={models}
+                  choice={choice}
+                  onChoice={(next) =>
+                    onDraft((d) => {
+                      const current = d.choice?.agentId === agent.id ? d.choice : null;
+                      const chosen = next(current);
+                      return { ...d, choice: chosen && { ...chosen, agentId: agent.id } };
+                    })
+                  }
+                  phone={phone}
+                />
+              )}
+            </>
+          }
+          end={
+            <>
+              {keys && !!task.text && !locked && (
+                <Text as="span" size="caption" color="subtle" style={{ whiteSpace: 'nowrap' }}>
+                  Enter to send
+                </Text>
+              )}
+              <SendButton ready={ready} onClick={() => void send()} />
+            </>
+          }
+        />
       </Stack>
-      {error && (
-        <Text size="caption" color="status-error" role="alert" style={{ padding: '0 14px' }}>
-          {error}
-        </Text>
-      )}
       <AgentNote agent={agent} phone={phone} />
     </Stack>
   );
@@ -150,7 +266,7 @@ export function ChatPage({
   const canCreateDelegated = useHasScope('agents:types:delegated:write');
   const canCreateAutonomous = useHasScope('agents:types:autonomous:write');
   const canCreate = (canCreateDelegated || canCreateAutonomous) && !locked;
-  const [task, setTask] = useState('');
+  const [draft, setDraft] = useState<Draft>({ task: EMPTY_MENTION_VALUE, choice: null });
   const [picked, setPicked] = useState<Agent | null>(null);
   const [drawer, setDrawer] = useState(false);
   const router = useRouter();
@@ -175,10 +291,12 @@ export function ChatPage({
   const none = !!agents && !failed && agents.list.length === 0;
 
   // The run's page replaces this one in history. The composer's box goes with it, so it moves.
-  const start = async (task: string) => {
-    if (!agent) return 'Choose an agent to start.';
-    const result = await fetchStartRun(agent.id, { task });
-    if (result.error || !result.run) return result.error ?? 'The run did not start.';
+  const start = async (request: StartRunRequest): Promise<StartFailure | null> => {
+    if (!agent) return { error: 'Choose an agent to start.' };
+    const result = await fetchStartRun(agent.id, request);
+    if (result.error || !result.run) {
+      return { error: result.error ?? 'The run did not start.', details: result.details };
+    }
     if (left.current) return null;
     const from = frameRef.current?.getBoundingClientRect();
     handOver(result.run.id, { own, ...(from ? { enter: { from, layout } } : {}) });
@@ -263,8 +381,8 @@ export function ChatPage({
                       <NewRunComposer
                         agents={agents?.list ?? null}
                         agent={agent}
-                        text={task}
-                        onText={setTask}
+                        draft={draft}
+                        onDraft={setDraft}
                         onAgent={setPicked}
                         onStart={start}
                         frameRef={frameRef}

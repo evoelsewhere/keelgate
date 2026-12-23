@@ -651,3 +651,16 @@ export const RunsTablet: Story = {
   ...TABLET,
   parameters: { ...Runs.parameters, ...TABLET.parameters },
 };
+
+/** The owner keeps every run on this agent's model. */
+export const ConfigureRunModelFixed: Story = {
+  decorators: withRoutes({ ...CODE_REVIEWER, run_model_choice: 'fixed' }),
+  args: { initialAgent: rowFor({ ...CODE_REVIEWER, run_model_choice: 'fixed' }) },
+  play: async (ctx) => {
+    await configureSection('Behaviour')(ctx);
+    const dialog = await within(ctx.canvasElement.ownerDocument.body).findByRole('dialog');
+    (await within(dialog).findByRole('button', { name: 'Always this model' })).scrollIntoView({
+      block: 'center',
+    });
+  },
+};

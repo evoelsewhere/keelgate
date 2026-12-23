@@ -14,16 +14,15 @@ import {
   deleteBackward,
   deleteForward,
   deleteRange,
-  domPositionToModelOffset,
   exampleMap,
   insertAt,
-  modelOffsetToDom,
   normalizeTemplate,
   parseTemplate,
   readModelFromDom,
   renderPreview,
   replaceSelection,
   serializeToken,
+  tokenDom,
   tokenSpans,
   type TemplateCatalogEntry,
   type TokenSpan,
@@ -120,27 +119,7 @@ function buildNodes(doc: Document, value: string, known: ReadonlySet<string>): N
 
 // ── Selection helpers ─────────────────────────────────────────────────────────
 
-interface ModelSelection {
-  start: number;
-  end: number;
-}
-
-/**
- * The current selection as model offsets, or null when there is no usable
- * selection. Returns null rather than guessing so callers can decline to
- * intercept a key they cannot place.
- */
-function readSelection(root: HTMLElement): ModelSelection | null {
-  const view = root.ownerDocument?.defaultView;
-  const selection = view?.getSelection?.();
-  if (!selection || selection.rangeCount === 0) return null;
-  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
-  if (!anchorNode || !focusNode) return null;
-  if (!root.contains(anchorNode) || !root.contains(focusNode)) return null;
-  const a = domPositionToModelOffset(root, anchorNode, anchorOffset);
-  const b = domPositionToModelOffset(root, focusNode, focusOffset);
-  return { start: Math.min(a, b), end: Math.max(a, b) };
-}
+const { readSelection, placeCaret } = tokenDom;
 
 /**
  * Each rendered pill paired with its model span, in document order. The DOM
@@ -157,26 +136,6 @@ function pillSpans(
     pill,
     span: spans[i],
   }));
-}
-
-/** Place the caret at a model offset. Best-effort: no-op where unsupported. */
-function placeCaret(root: HTMLElement, offset: number): void {
-  const doc = root.ownerDocument;
-  const view = doc?.defaultView;
-  const selection = view?.getSelection?.();
-  if (!selection || typeof doc?.createRange !== 'function') return;
-  try {
-    const position = modelOffsetToDom(root, offset);
-    const range = doc.createRange();
-    range.setStart(position.node, position.offset);
-    range.collapse(true);
-    selection.removeAllRanges();
-    selection.addRange(range);
-  } catch {
-    // happy-dom and some browsers reject positions in a just-replaced tree.
-    // A missing caret is recoverable; a thrown error inside an input handler
-    // is not.
-  }
 }
 
 // ── TemplateField ─────────────────────────────────────────────────────────────

@@ -150,7 +150,7 @@ export async function fetchRunStats(
 export async function fetchStartRun(
   agentTypeId: string,
   payload: StartRunRequest,
-): Promise<{ run: RunRow | null; error: string | null }> {
+): Promise<{ run: RunRow | null; error: string | null; details?: Record<string, unknown> }> {
   let res: Response;
   try {
     res = await fetch(ApiRoute.runs.start(agentTypeId), {
@@ -162,10 +162,14 @@ export async function fetchStartRun(
     return { run: null, error: 'Network error: could not reach the server.' };
   }
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}) as { message?: string });
+    const body = (await res.json().catch(() => ({}))) as {
+      message?: string;
+      details?: Record<string, unknown>;
+    };
     return {
       run: null,
-      error: (body as { message?: string }).message ?? `Request failed (${res.status})`,
+      error: body.message ?? `Request failed (${res.status})`,
+      ...(body.details ? { details: body.details } : {}),
     };
   }
   const body = (await res.json()) as { data: Run };

@@ -21,6 +21,7 @@ import {
 import { plural } from '@keelgate/utils';
 import { EFFORT_LABELS } from '@keelgate/shared/reasoning-effort';
 import { distinctSkillCount } from '../agent-skills-section';
+import { RUN_MODEL_CHOICE_LABEL, RUN_MODEL_CHOICES } from '../run-model-choice-field';
 
 export function StepReview() {
   const { fields, catalogues, goTo, createBlockers, submitError } = useAgentBuilderContext();
@@ -87,6 +88,9 @@ export function StepReview() {
             },
             ...(fields.reasoningEffort
               ? [{ label: 'Effort', value: EFFORT_LABELS[fields.reasoningEffort] }]
+              : []),
+            ...(fields.runModelChoice === 'fixed'
+              ? [{ label: RUN_MODEL_CHOICE_LABEL, value: RUN_MODEL_CHOICES.fixed }]
               : []),
             {
               label: 'Framework',

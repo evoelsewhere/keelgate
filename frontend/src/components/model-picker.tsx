@@ -42,6 +42,8 @@ const vendorName = (family: string) =>
 export interface EffortChoice {
   value: ReasoningEffort | '';
   onChange: (effort: ReasoningEffort | '') => void;
+  /** Leaves "Model default" out for this model, where it cannot be asked for. */
+  noDefaultFor?: string | undefined;
 }
 
 const nameOf = (model: ModelObject) => model.display_name || model.id;
@@ -51,12 +53,15 @@ export function ModelPicker({
   value,
   onChange,
   effort,
+  first,
 }: {
   models: ModelObject[];
   value: string;
   onChange: (id: string) => void;
   /** Offers the levels of the chosen model under its row. */
   effort?: EffortChoice | undefined;
+  /** A model listed above the families under its own heading, such as an agent's own. */
+  first?: { id: string; label: string } | undefined;
 }) {
   const [modelSearch, setModelSearch] = useState('');
   // Said after a change of model took the chosen level away, until the next choice.
@@ -87,7 +92,13 @@ export function ModelPicker({
 
   const under = (model: ModelObject) =>
     effort && (
-      <Effort model={model} value={effort.value} onChange={chooseEffort} reset={resetText} />
+      <Effort
+        model={model}
+        value={effort.value}
+        onChange={chooseEffort}
+        reset={resetText}
+        noDefault={effort.noDefaultFor === model.id}
+      />
     );
 
   // Filtered and grouped by family, so 30+ models stay navigable.
@@ -102,13 +113,15 @@ export function ModelPicker({
       : models;
     const byFamily = new Map<string, typeof filtered>();
     for (const m of filtered) {
+      if (m.id === first?.id) continue;
       const family = m.family || 'other';
       const list = byFamily.get(family);
       if (list) list.push(m);
       else byFamily.set(family, [m]);
     }
     return [...byFamily.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [models, modelSearch]);
+  }, [models, modelSearch, first?.id]);
+  const lead = models.find((m) => m.id === first?.id);
 
   return (
     <Stack gap="cozy">
@@ -123,6 +136,14 @@ export function ModelPicker({
 
       <RadioGroup value={value} onValueChange={chooseModel} aria-label="Model">
         <Stack gap="cozy">
+          {lead && (
+            <Stack gap="snug">
+              <Branded name={lead.family}>
+                <SectionLabel>{first!.label}</SectionLabel>
+              </Branded>
+              <ModelRows models={[lead]} selectedId={value} onSelect={chooseModel} under={under} />
+            </Stack>
+          )}
           {modelFamilies.map(([family, familyModels]) => (
             <Stack key={family} gap="snug">
               <Branded name={family}>
@@ -136,7 +157,7 @@ export function ModelPicker({
               />
             </Stack>
           ))}
-          {modelFamilies.length === 0 && models.length > 0 && (
+          {modelFamilies.length === 0 && !lead && models.length > 0 && (
             <Text size="caption" color="subtle">
               No models match “{modelSearch}”.
             </Text>
@@ -168,11 +189,13 @@ function Effort({
   value,
   onChange,
   reset,
+  noDefault,
 }: {
   model: ModelObject;
   value: ReasoningEffort | '';
   onChange: (effort: ReasoningEffort | '') => void;
   reset: string;
+  noDefault: boolean;
 }) {
   const levels = model.reasoning_efforts ?? [];
   if (levels.length === 0 && !reset) return null;
@@ -191,7 +214,7 @@ function Effort({
               value={value}
               onChange={(level) => onChange(level as ReasoningEffort | '')}
               options={[
-                { value: '', label: 'Model default' },
+                ...(noDefault ? [] : [{ value: '', label: 'Model default' }]),
                 ...levels.map((level) => ({ value: level, label: EFFORT_LABELS[level] })),
               ]}
             />

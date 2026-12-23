@@ -213,6 +213,7 @@ export {
   Combobox,
   ComboboxInput,
   ComboboxList,
+  ComboboxGroup,
   ComboboxItem,
   ComboboxEmpty,
 } from './components/combobox';
@@ -220,6 +221,7 @@ export type {
   ComboboxProps,
   ComboboxInputProps,
   ComboboxListProps,
+  ComboboxGroupProps,
   ComboboxItemProps,
   ComboboxEmptyProps,
 } from './components/combobox';
@@ -285,6 +287,22 @@ export type {
   TemplateTokenPart,
   TemplateCatalogGroup,
 } from './components/template-field';
+
+export {
+  MentionField,
+  MentionChip,
+  EMPTY_MENTION_VALUE,
+  splitMentions,
+} from './components/mention-field';
+export type {
+  MentionFieldHandle,
+  MentionFieldProps,
+  MentionFieldTag,
+  MentionFieldValue,
+  MentionChipProps,
+  MentionGroup,
+  MentionItem,
+} from './components/mention-field';
 
 // ─── Molecules: Chat ─────────────────────────────────────────────────────────
 
