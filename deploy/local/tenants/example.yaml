@@ -24,3 +24,9 @@ spec:
       - groups
     emailDomains:
       - local.keelgate.evoelsewhere.asia
+
+  # The people who get the platform-admin role when they sign in. The dev user is also in the glauth group
+  # platform-admin, which gives the role by itself.
+  admins:
+    emails:
+      - dev@local.keelgate.evoelsewhere.asia
