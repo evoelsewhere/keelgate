@@ -29,24 +29,35 @@ import {
   serverName,
   serverProblems,
   testPlan,
+  unfilled,
   type ServerForm,
 } from './server-form';
 import { ServerTest, useServerTest } from './server-test';
 
+/** A form somebody else filled in, such as a plugin's server. */
+export interface ServerPrefill {
+  form: ServerForm;
+  /** Says where the values come from. */
+  note: React.ReactNode;
+  /** What each credential header's value is, by header name. */
+  secrets: Record<string, string>;
+}
+
 interface ServerFormDialogProps {
   /** The server to change. Without one the dialog adds. */
   server?: McpServerItem;
+  prefill?: ServerPrefill;
   onClose: () => void;
   onSaved: (name: string) => void;
 }
 
-export function ServerFormDialog({ server, onClose, onSaved }: ServerFormDialogProps) {
+export function ServerFormDialog({ server, prefill, onClose, onSaved }: ServerFormDialogProps) {
   const size = useIsDesktop() ? 'sm' : 'lg';
   const formId = useId();
   // The version the form was filled from: a later change by someone else is refused.
   const [version] = useState(server?.version ?? 0);
-  const [form, setForm] = useState<ServerForm>(() =>
-    server ? formOfServer(server) : newServerForm(),
+  const [form, setForm] = useState<ServerForm>(
+    () => prefill?.form ?? (server ? formOfServer(server) : newServerForm()),
   );
   const [submitted, setSubmitted] = useState(false);
   const [testAsked, setTestAsked] = useState(false);
@@ -110,6 +121,7 @@ export function ServerFormDialog({ server, onClose, onSaved }: ServerFormDialogP
             void save();
           }}
         >
+          {prefill && <Alert variant="info">{prefill.note}</Alert>}
           <FormField label="Display name">
             <Input
               value={form.displayName}
@@ -134,7 +146,7 @@ export function ServerFormDialog({ server, onClose, onSaved }: ServerFormDialogP
             {...(editing && {
               hint: 'A new host, port or scheme needs the credential again. A stored credential is only sent where it was saved for.',
             })}
-            {...shown(problems.endpoint, asked)}
+            {...shown(problems.endpoint, asked || !!unfilled(form.endpoint))}
           >
             <Input
               type="url"
@@ -156,6 +168,7 @@ export function ServerFormDialog({ server, onClose, onSaved }: ServerFormDialogP
             withValue
             secretValue
             valuePlaceholder={(row) => (keepsStored(row, form, server) ? 'Unchanged' : undefined)}
+            valueLabel={(row) => prefill?.secrets[row.name]}
             rows={form.auth}
             onChange={(auth) => set({ auth })}
           />

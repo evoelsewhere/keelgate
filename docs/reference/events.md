@@ -81,6 +81,14 @@ Category `agents.agent`.
 | `agents.agent.updated.v1` | An agent was changed. |
 | `agents.agent.deleted.v1` | An agent was deleted. |
 
+### Agent defaults
+
+Category `agents.defaults`.
+
+| Type | Recorded when |
+| --- | --- |
+| `agents.defaults.updated.v1` | The settings the tenant's agents take by default were saved. |
+
 ### Environments
 
 Category `agents.environment`.
@@ -312,20 +320,28 @@ Category `skills.bundle`.
 
 | Type | Recorded when |
 | --- | --- |
-| `skills.bundle.created.v1` | A skill bundle was created. |
-| `skills.bundle.updated.v1` | A skill bundle was changed. |
-| `skills.bundle.deleted.v1` | A skill bundle was deleted. |
+| `skills.bundle.created.v1` | A bundle of skills and plugins was created. |
+| `skills.bundle.updated.v1` | A bundle of skills and plugins was changed. |
+| `skills.bundle.deleted.v1` | A bundle of skills and plugins was deleted. |
 
-### Skill sources
+### Skill plugins
 
-Category `skills.source`. The payload names the source, its commits and its skills, and never holds their content.
+Category `skills.plugin`. The payload names the plugin and what changed: the hooks and local servers whose acceptance changed, each with its digest, the keys of options, and the remote servers connected. It never holds an option value.
 
 | Type | Recorded when |
 | --- | --- |
-| `skills.source.created.v1` | Skills were imported or uploaded as a new source. |
-| `skills.source.updated.v1` | A skill source was changed, or a version of it was accepted. |
-| `skills.source.update_available.v1` | A skill source has a newer version that nobody has accepted. |
-| `skills.source.deleted.v1` | A skill source was removed. |
+| `skills.plugin.updated.v1` | A program of a plugin was accepted or taken back, an option was set, or a server was connected. |
+
+### Skill sources
+
+Category `skills.source`. The payload names the source, its commits, its skills and its plugins, and never holds their content.
+
+| Type | Recorded when |
+| --- | --- |
+| `skills.source.created.v1` | Skills or plugins were imported or uploaded as a new source. |
+| `skills.source.updated.v1` | A source of skills and plugins was changed, or a version of it was accepted. |
+| `skills.source.update_available.v1` | A source of skills and plugins has a newer version that nobody has accepted. |
+| `skills.source.deleted.v1` | A source of skills and plugins was removed. |
 
 ### Platform settings
 

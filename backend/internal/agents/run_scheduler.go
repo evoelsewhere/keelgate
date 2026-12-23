@@ -194,7 +194,7 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	// A digest is stored before the session exists, so every run that reaches the agent carries one.
 	// An earlier attempt's digest is kept until this attempt's session is created.
 	access := s.briefAccess(ctx, *at, run.ID)
-	skills := s.resolveRunSkills(ctx, *at, run.ID)
+	skills := s.resolveRunSkills(ctx, *at, run.ID, s.runRepositories(ctx, *at, run, access)...)
 	digest := agentConfigDigest(*at, access, runGuardrails(s.cfg.SandboxGuardrails, at.Guardrails), s.cfg.SandboxMount, s.cfg.Brand.ProductName(), skills.keys)
 	if err := s.repo.InitRunAgentConfig(ctx, run.ID, digest, at.model(), at.ReasoningEffort); err != nil {
 		s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, err, "The run's configuration could not be recorded.")
@@ -207,6 +207,11 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	}
 	req := s.sessionRequest(run, *at, access)
 	req.Skills = skills.deliver
+	req.Plugins = skills.plugins
+	if !at.repositoryContentOn() {
+		off := false
+		req.RepositoryContent = &off
+	}
 	req.Record = &sessionmanager.StartRecord{Digest: digest, Model: req.Model, ReasoningEffort: req.ReasoningEffort, Skills: skills.record}
 	if !s.openSession(ctx, span, run, claimedAt, target, req, inst) || !s.activateStarted(ctx, span, run, claimedAt, target) {
 		return

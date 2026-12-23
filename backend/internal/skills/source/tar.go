@@ -79,7 +79,7 @@ func ReadTarGz(r io.Reader, folder string, rules Rules, limits TarLimits) (Tree,
 }
 
 // tarEntryName is the path of an archive entry below folder of its top folder. ok is false for an entry outside
-// folder and for a path that is not clean.
+// folder and for a path that is not clean or holds a control character.
 func tarEntryName(entry, folder string) (name string, ok bool) {
 	_, name, _ = strings.Cut(entry, "/")
 	if folder != "" {
@@ -88,7 +88,7 @@ func tarEntryName(entry, folder string) (name string, ok bool) {
 		}
 	}
 	clean, ok := CleanPath(name)
-	return name, ok && clean != "" && clean == name
+	return name, ok && clean != "" && clean == name && printable(name)
 }
 
 // readTarFile applies rules to a regular entry. It adds the bytes it holds in memory to kept, up to maxKept.
@@ -101,11 +101,11 @@ func readTarFile(r io.Reader, h *tar.Header, name string, rules Rules, kept *int
 		return File{Size: h.Size, Omitted: OmittedTooLarge}, nil
 	}
 	if *kept += h.Size; maxKept > 0 && *kept > maxKept {
-		return File{}, fmt.Errorf("%w: over %d bytes of text files", ErrTooLarge, maxKept)
+		return File{}, fmt.Errorf("%w: over %d bytes of files", ErrTooLarge, maxKept)
 	}
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return File{}, fmt.Errorf("read archive: %w", err)
 	}
-	return file(data, h.Mode&0o111 != 0), nil
+	return rules.file(data, h.Mode&0o111 != 0), nil
 }

@@ -31,15 +31,18 @@ marketplace:
   limits:
     skillsPerMarketplace: 500
     filesPerSkill: 500
-    bytesPerFile: 131072 # 128 KiB
+    bytesPerFile: 4194304 # 4 MiB
     skillMdBytesPerMarketplace: 8388608 # 8 MiB
+    # A plugin holds up to these, its skills' files included.
+    filesPerPlugin: 2000
+    bytesPerPlugin: 16777216 # 16 MiB
     archiveBytes: 268435456 # 256 MiB
     fallbackReads: 500
     bytesPerTenant: 536870912 # 512 MiB
 
 skills:
-  # A skill that would take a run's skills past it is not delivered, as too_large.
-  runSkillBytes: 8388608 # 8 MiB
+  # A skill or plugin that would take a run's files past it is not delivered, as too_large.
+  runSkillBytes: 33554432 # 32 MiB
   # Run resolutions served at once, the rest waiting in order. Each holds up to a few times runSkillBytes in memory.
   runResolutions: 2
 

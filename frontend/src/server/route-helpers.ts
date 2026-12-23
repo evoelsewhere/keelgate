@@ -65,6 +65,9 @@ export async function readJsonObject<T>(
   return body as T;
 }
 
+/** For answers that carry a file of a skill or plugin, which no cache may keep. */
+export const NO_STORE = { headers: { 'Cache-Control': 'private, no-store' } };
+
 // ── withAuth ──────────────────────────────────────────────────────────────────
 
 /**
@@ -117,6 +120,11 @@ const isStringList = (value: unknown): value is string[] =>
 
 /** Which value of an integration form was refused, and why: the console words it. */
 function checkDetails({ code, details }: ApiError) {
+  // Which values of a form were refused, by key.
+  const fields = details?.fields;
+  if (code === 'invalid_request' && isJsonObject(fields)) {
+    return isStringList(Object.values(fields)) ? { fields } : undefined;
+  }
   if (code !== 'integration_check_failed') return undefined;
   const { field, reason, scopes } = details ?? {};
   if (typeof field !== 'string' || typeof reason !== 'string') return undefined;

@@ -162,8 +162,9 @@ RUN apk add --no-cache ca-certificates bash git ripgrep libgcc libstdc++ tini
 ENV SHELL=/opt/keelgate/shell/bash
 ENV CLAUDE_CODE_SHELL=/opt/keelgate/shell/bash
 # Managed settings outrank the project settings an agent can write in its workspace.
-# They pin the shell to keelgate-shell, turn off every hook, skill hooks included, and
-# refuse every plugin marketplace.
+# They pin the shell to keelgate-shell and refuse every plugin marketplace. Only the hooks
+# they declare run, never those of the workspace, a skill or a plugin: `keelgate-shell
+# plugin-hook`, which runs a run's accepted plugin hooks in its sandbox.
 COPY cmd/session-manager/agent-clis/claude-managed-settings.json /etc/claude-code/managed-settings.json
 
 # keelgate-session-runner lets a run execute only its harness binary, keelgate-shell,

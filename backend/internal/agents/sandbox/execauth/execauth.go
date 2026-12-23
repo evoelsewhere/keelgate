@@ -20,7 +20,22 @@ const (
 	// MetadataKey is where a caller presents it. gRPC lowercases metadata keys,
 	// so this is already in its wire form.
 	MetadataKey = "keelgate-sandbox-exec-token"
+	// platformKey marks a command of the platform, whose output no agent reads.
+	platformKey = "keelgate-sandbox-platform-command"
 )
+
+// AsPlatform returns ctx for a command of the platform's own, such as a setup
+// script or a probe. The exec server then keeps what it tells an agent once,
+// the skills of a checkout, for the agent's first command.
+func AsPlatform(ctx context.Context) context.Context {
+	return metadata.AppendToOutgoingContext(ctx, platformKey, "1")
+}
+
+// ByPlatform reports whether an incoming call is marked by AsPlatform.
+func ByPlatform(ctx context.Context) bool {
+	md, _ := metadata.FromIncomingContext(ctx)
+	return len(md.Get(platformKey)) > 0
+}
 
 // WithToken returns ctx carrying the token as outgoing gRPC metadata.
 func WithToken(ctx context.Context, token string) context.Context {

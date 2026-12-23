@@ -24,8 +24,10 @@ type agentConfig struct {
 	Model        string                       `json:"model"`
 	// Omitted when unset, so the digest of an agent without an effort stays what it was.
 	ReasoningEffort effort.Level `json:"reasoning_effort,omitempty"`
-	Skills          []string     `json:"skills"`
-	SystemPrompt    string       `json:"system_prompt"`
+	// Omitted when on, the default, so the digest of such an agent stays what it was.
+	RepositoryContentOff bool     `json:"repository_content_off,omitempty"`
+	Skills               []string `json:"skills"`
+	SystemPrompt         string   `json:"system_prompt"`
 }
 
 // agentConfigBrief holds what the runtime-environment brief is rendered from, except the run's workspace dir.
@@ -60,6 +62,7 @@ func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails session
 		cfg.Model = *at.ModelID
 	}
 	cfg.ReasoningEffort = at.ReasoningEffort
+	cfg.RepositoryContentOff = !at.repositoryContentOn()
 	if access != nil {
 		hosts := make(map[string][]string, len(access.ConnectorEgress))
 		for _, ce := range access.ConnectorEgress {

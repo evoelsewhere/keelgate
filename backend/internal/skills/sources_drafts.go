@@ -5,7 +5,9 @@ package skills
 // accept stores.
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -80,6 +82,8 @@ type draftData struct {
 	SourceVersion int64       `json:"sourceVersion,omitempty"`
 	Update        bool        `json:"update,omitempty"`
 	Units         []draftUnit `json:"units"`
+	// Folders are the folders that the plugins of the repository are built from.
+	Folders []string `json:"folders,omitempty"`
 }
 
 // draftUnit is a plugin of a preview, or the skills of a source without plugins.
@@ -99,6 +103,34 @@ type draftUnit struct {
 	Skills      []draftSkill  `json:"skills,omitempty"`
 	LeftOut     []source.Part `json:"leftOut,omitempty"`
 	Warnings    []string      `json:"warnings,omitempty"`
+	// OverLimit says why the plugin cannot be taken whole.
+	OverLimit string `json:"overLimit,omitempty"`
+	// Dropped is a plugin that the catalog no longer lists.
+	Dropped bool         `json:"dropped,omitempty"`
+	Status  string       `json:"status,omitempty"`
+	Changes []fileChange `json:"changes,omitempty"`
+	draftPlugin
+}
+
+// draftPlugin is what a plugin of a preview holds besides its skills.
+type draftPlugin struct {
+	Title        string               `json:"title,omitempty"`
+	Version      string               `json:"version,omitempty"`
+	Format       string               `json:"format,omitempty"`
+	AuthorName   string               `json:"authorName,omitempty"`
+	AuthorURL    string               `json:"authorUrl,omitempty"`
+	License      string               `json:"license,omitempty"`
+	Homepage     string               `json:"homepage,omitempty"`
+	Keywords     []string             `json:"keywords,omitempty"`
+	ManifestPath string               `json:"manifestPath,omitempty"`
+	Manifest     string               `json:"manifest,omitempty"`
+	Readme       string               `json:"readme,omitempty"`
+	Components   []source.Component   `json:"components,omitempty"`
+	Files        []manifestFile       `json:"files,omitempty"`
+	Omitted      []source.OmittedFile `json:"omitted,omitempty"`
+	Options      []source.Option      `json:"options,omitempty"`
+	Dependencies []source.Dependency  `json:"dependencies,omitempty"`
+	Network      json.RawMessage      `json:"network,omitempty"`
 }
 
 type draftSkill struct {
@@ -118,6 +150,10 @@ type draftSkill struct {
 	Problem     string               `json:"problem,omitempty"`
 	Status      string               `json:"status,omitempty"`
 	Changes     []fileChange         `json:"changes,omitempty"`
+	// Folder is the skill's folder in its plugin.
+	Folder      string             `json:"folder,omitempty"`
+	Frontmatter []source.Field     `json:"frontmatter,omitempty"`
+	References  []source.Reference `json:"references,omitempty"`
 }
 
 // fileChange is one file that differs, by the blob SHA before and after.
@@ -126,6 +162,10 @@ type fileChange struct {
 	Status string `json:"status"`
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
+	// Binary is a file that is not text, and ModeChanged one of which only the
+	// executable bit differs.
+	Binary      bool `json:"binary,omitempty"`
+	ModeChanged bool `json:"modeChanged,omitempty"`
 }
 
 // importable reports whether the skill can be stored.
@@ -150,6 +190,7 @@ type sourceStore interface {
 	Write(ctx context.Context, tenantID string, fn func(context.Context) error) error
 	GetSource(ctx context.Context, tenantID, slug string) (SourceState, error)
 	SaveSource(ctx context.Context, state SourceState, blobs map[string][]byte, tenantBytes int64) error
+	SaveSettings(ctx context.Context, state SourceState) error
 	DeleteSource(ctx context.Context, tenantID, id string) error
 	Blobs(ctx context.Context, tenantID string, shas []string) (map[string][]byte, error)
 	InsertDraft(ctx context.Context, d draft, blobs map[string][]byte) error
@@ -186,6 +227,10 @@ type SourceService struct {
 	tenantBytes int64
 	logger      logging.Logger
 	reads       *semaphore.Weighted
+	// runReads bounds the repositories read at once for runs, whose start must
+	// not wait for an import.
+	runReads *semaphore.Weighted
+	held     heldRepository
 }
 
 // NewSourceService returns a SourceService whose sources are held to limits
@@ -193,7 +238,8 @@ type SourceService struct {
 func NewSourceService(store sourceStore, repos repositories, tokens repositoryTokens, declared declaredRegistry, tenants authoringSwitch, limits Limits, tenantBytes int64, logger logging.Logger) *SourceService {
 	return &SourceService{
 		store: store, repos: repos, tokens: tokens, declared: declared, tenants: tenants,
-		limits: limits, tenantBytes: tenantBytes, logger: logger, reads: semaphore.NewWeighted(sourceReads),
+		limits: limits, tenantBytes: tenantBytes, logger: logger, reads: semaphore.NewWeighted(sourceReads), runReads: semaphore.NewWeighted(sourceReads),
+		held: heldRepository{lock: semaphore.NewWeighted(1)},
 	}
 }
 
@@ -204,8 +250,9 @@ func (s *SourceService) writable(tenantID string) error {
 	return nil
 }
 
+// rules hold every file of an upload.
 func (s *SourceService) rules() source.Rules {
-	return source.Rules{MaxFileBytes: s.limits.BytesPerFile, IsText: isTextPath}
+	return source.Rules{MaxFileBytes: s.limits.BytesPerFile}
 }
 
 // token returns the token that reads owner/repo, "" without an integration.
@@ -239,30 +286,6 @@ func (s *SourceService) refs(ctx context.Context, token, owner, repo string) (so
 	return refs, nil
 }
 
-// tree reads the files below folder at commit sha.
-func (s *SourceService) tree(ctx context.Context, token, owner, repo, sha, folder string) (source.Tree, error) {
-	if err := s.reads.Acquire(ctx, 1); err != nil {
-		return nil, err
-	}
-	defer s.reads.Release(1)
-	kept := int64(sourceKeptBytes)
-	if s.limits.ArchiveBytes > 0 {
-		kept = min(kept, s.limits.ArchiveBytes)
-	}
-	var out source.Tree
-	err := s.repos.GetArchive(ctx, token, owner, repo, sha, func(r io.Reader) error {
-		var err error
-		out, err = source.ReadTarGz(r, folder, s.rules(), source.TarLimits{
-			Received: sourceReceivedBytes, Unpacked: sourceUnpackedBytes, Entries: sourceEntries, Kept: kept,
-		})
-		return err
-	})
-	if err != nil {
-		return nil, repositoryError(err)
-	}
-	return out, nil
-}
-
 // CreateDraft starts a preview from a repository address.
 func (s *SourceService) CreateDraft(ctx context.Context, tenantID string, actor Actor, req CreateDraftRequest) (DraftView, error) {
 	if err := s.writable(tenantID); err != nil {
@@ -288,7 +311,7 @@ func (s *SourceService) CreateDraft(ctx context.Context, tenantID string, actor 
 	if !ok {
 		return DraftView{}, fmt.Errorf("%w: the repository has no commit", source.ErrAddress)
 	}
-	tree, err := s.tree(ctx, token, addr.Owner, addr.Repo, commit, folder)
+	tree, err := s.tree(ctx, token, addr.Owner, addr.Repo, commit, folder, s.textRules())
 	if err != nil {
 		return DraftView{}, err
 	}
@@ -304,11 +327,13 @@ func (s *SourceService) CreateDraft(ctx context.Context, tenantID string, actor 
 	}
 	blobs := map[string][]byte{}
 	if len(data.Catalogs) == 0 {
-		unit, err := s.repositoryUnit(ctx, tenantID, data, tree, blobs, "")
+		unit, err := s.repositoryUnit(ctx, tenantID, token, data, tree, blobs, "")
 		if err != nil {
 			return DraftView{}, err
 		}
 		data.Units = []draftUnit{unit}
+	} else {
+		data.Folders = heldFolders(data, tree)
 	}
 	return s.insertDraft(ctx, tenantID, actor, data, blobs)
 }
@@ -338,11 +363,55 @@ func readCatalogs(data *draftData, catalogs []source.Catalog, wanted string) err
 }
 
 func (s *SourceService) insertDraft(ctx context.Context, tenantID string, actor Actor, data draftData, blobs map[string][]byte) (DraftView, error) {
+	data, err := storable(data)
+	if err != nil {
+		return DraftView{}, err
+	}
 	d := draft{ID: uuid.NewString(), TenantID: tenantID, CreatedBy: actor.ID, Data: data, ExpiresAt: time.Now().UTC().Add(draftTTL)}
 	if err := s.store.InsertDraft(ctx, d, blobs); err != nil {
 		return DraftView{}, err
 	}
 	return s.draftView(d), nil
+}
+
+// storable is v without the NUL characters that an escape in a manifest or a
+// frontmatter can hold and Postgres refuses.
+func storable[T any](v T) (T, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return v, fmt.Errorf("encode skill draft: %w", err)
+	}
+	clean := withoutNUL(data)
+	if len(clean) == len(data) {
+		return v, nil
+	}
+	var out T
+	if err := json.Unmarshal(clean, &out); err != nil {
+		return v, fmt.Errorf("decode skill draft: %w", err)
+	}
+	return out, nil
+}
+
+// withoutNUL drops the escaped NUL characters of marshaled JSON.
+func withoutNUL(data []byte) []byte {
+	const nul = `\u0000`
+	if !bytes.Contains(data, []byte(nul)) {
+		return data
+	}
+	out := make([]byte, 0, len(data))
+	for i := 0; i < len(data); i++ {
+		switch {
+		case data[i] != '\\' || i+1 == len(data):
+			out = append(out, data[i])
+		case bytes.HasPrefix(data[i:], []byte(nul)):
+			i += len(nul) - 1
+		default:
+			// The escaped character is not the start of another escape.
+			out = append(out, data[i], data[i+1])
+			i++
+		}
+	}
+	return out
 }
 
 // draftView is the view of d with the address its repository links start at.
@@ -370,53 +439,13 @@ func (d draftData) sameRepository(u draftUnit) bool {
 	return u.Entry.Source.Kind != source.SourceRepository
 }
 
-// repositoryUnit reads a repository without a catalog: one plugin when its
-// root has a manifest, else every folder with a SKILL.md. keep is the name the
-// unit has in an existing source, "" for a new preview, which needs a skill.
-func (s *SourceService) repositoryUnit(ctx context.Context, tenantID string, data draftData, tree source.Tree, blobs map[string][]byte, keep string) (draftUnit, error) {
-	name := data.Repo
-	if data.Folder != "" {
-		name = path.Base(data.Folder)
-	}
-	u := draftUnit{Name: name, Owner: data.Owner, Repo: data.Repo, Folder: data.Folder, Ref: data.Ref, Commit: data.Commit, Read: true}
-	var folders []source.SkillFolder
-	if man, ok := source.ReadManifest(tree, ""); ok {
-		if man.Name != "" && !strings.ContainsAny(man.Name, "/\\?#%") {
-			u.Name = man.Name
-		}
-		plugin := source.ReadPlugin(tree, source.Entry{Name: u.Name}, man.Format, true)
-		u.Plugin, u.Description, u.LeftOut, folders = true, plugin.Description, plugin.LeftOut, plugin.Skills
-	} else {
-		folders = source.FindSkills(tree)
-	}
-	if keep != "" {
-		u.Name = keep
-	} else if len(folders) == 0 {
-		return u, fmt.Errorf("%w: no SKILL.md was found", ErrInvalidSource)
-	}
-	root := data.Repo
-	u.Skills = s.draftSkills(folders, func(folder, _ string) string {
-		if folder == "" {
-			return root
-		}
-		return folder
-	}, blobs)
-	return u, s.compare(ctx, tenantID, data, &u)
-}
-
-// scriptExtensions mark the files an agent may run.
-var scriptExtensions = map[string]bool{
-	".sh": true, ".bash": true, ".zsh": true, ".ps1": true, ".py": true, ".js": true, ".mjs": true, ".cjs": true,
-	".ts": true, ".rb": true, ".pl": true, ".php": true, ".lua": true,
-}
-
 // draftSkills parses each folder and holds it to the limits of a skill. pathOf
 // gives the path of a skill from its folder and name. The files go to blobs.
 func (s *SourceService) draftSkills(folders []source.SkillFolder, pathOf func(folder, name string) string, blobs map[string][]byte) []draftSkill {
 	var out []draftSkill
 	seen := map[string]bool{}
 	for _, f := range folders {
-		k := draftSkill{Omitted: f.Omitted, Warnings: f.Warnings}
+		k := draftSkill{Omitted: f.Omitted, Warnings: f.Warnings, Folder: f.Folder}
 		var md []byte
 		if len(f.Files) > 0 && f.Files[0].Path == skillFileName {
 			md = f.Files[0].Data
@@ -425,6 +454,10 @@ func (s *SourceService) draftSkills(folders []source.SkillFolder, pathOf func(fo
 		switch {
 		case md == nil:
 			k.Problem = "SKILL.md is " + omittedReason(f.Omitted, skillFileName)
+		case isBinary(md):
+			k.Problem = "SKILL.md is not a text file"
+		case int64(len(md)) > s.limits.skillMDLimit():
+			k.Problem = fmt.Sprintf("SKILL.md is over %d bytes", s.limits.skillMDLimit())
 		case err != nil:
 			k.Problem = err.Error()
 		default:
@@ -444,6 +477,8 @@ func (s *SourceService) draftSkills(folders []source.SkillFolder, pathOf func(fo
 		}
 		seen[k.Path] = true
 		if k.Problem == "" {
+			k.Frontmatter, _ = source.Frontmatter(md)
+			k.References = source.References(f.Files)
 			s.addSkillFiles(&k, f.Files, blobs)
 		}
 		out = append(out, k)
@@ -461,8 +496,9 @@ func (s *SourceService) addSkillFiles(k *draftSkill, files []source.SkillFile, b
 		}
 		sha := gitblob.SHA(file.Data)
 		blobs[sha] = file.Data
-		k.Files = append(k.Files, manifestFile{SkillFileInfo: SkillFileInfo{Path: file.Path, Size: int64(len(file.Data)), Executable: file.Executable}, SHA: sha})
-		if file.Executable || scriptExtensions[strings.ToLower(path.Ext(file.Path))] {
+		m := manifestFile{SkillFileInfo: SkillFileInfo{Path: file.Path, Size: int64(len(file.Data)), Executable: file.Executable}, SHA: sha, Binary: file.Binary}
+		k.Files = append(k.Files, m)
+		if isScript(m) {
 			k.Scripts = append(k.Scripts, file.Path)
 		}
 	}
@@ -512,20 +548,76 @@ func (s *SourceService) compare(ctx context.Context, tenantID string, data draft
 			k.Status = statusChanged
 		}
 	}
-	// An upload adds to what was uploaded before and removes nothing.
-	if data.Kind == kindUpload {
+	comparePlugin(state, u)
+	// An upload of loose skills adds to what was uploaded before and removes
+	// nothing. An uploaded plugin replaces the one of its name.
+	if data.Kind == kindUpload && !u.Plugin {
 		return nil
 	}
-	prev, imported := state.plugin(u.Name)
+	u.Skills = append(u.Skills, removedSkills(state, u.Name, present)...)
+	return nil
+}
+
+// removedSkills are the skills of the plugin that the preview no longer has.
+func removedSkills(state SourceState, plugin string, present map[string]bool) []draftSkill {
+	if _, imported := state.plugin(plugin); !imported {
+		return nil
+	}
+	var out []draftSkill
 	for _, old := range state.Skills {
-		if imported && !present[old.Path] && slices.Contains(old.Plugins, prev.Name) {
-			u.Skills = append(u.Skills, draftSkill{
+		if !present[old.Path] && slices.Contains(old.Plugins, plugin) {
+			out = append(out, draftSkill{
 				Path: old.Path, Name: old.Name, Title: old.Title, Description: old.Description,
 				Status: statusRemoved, Changes: fileChanges(old.Files, nil),
 			})
 		}
 	}
-	return nil
+	return out
+}
+
+// comparePlugin sets the status of a plugin and the changes of its files that
+// belong to no skill.
+func comparePlugin(state SourceState, u *draftUnit) {
+	if !u.Plugin {
+		return
+	}
+	old, ok := state.plugin(u.Name)
+	if !ok {
+		u.Status = statusNew
+		return
+	}
+	// A file is told by its path. By its content a hook's script that becomes a
+	// copy of a skill's file would not show as changed.
+	before, after := map[string]bool{}, map[string]bool{}
+	for _, k := range state.Skills {
+		if slices.Contains(k.Plugins, u.Name) {
+			skillPaths(before, k.Folder, k.Files)
+		}
+	}
+	for _, k := range u.Skills {
+		if k.importable() {
+			skillPaths(after, k.Folder, k.Files)
+		}
+	}
+	outside := func(files []manifestFile, inSkill map[string]bool) []manifestFile {
+		return slices.DeleteFunc(slices.Clone(files), func(f manifestFile) bool { return inSkill[f.Path] })
+	}
+	u.Changes = fileChanges(outside(old.Files, before), outside(u.Files, after))
+	u.Status = statusUnchanged
+	skillChanged := slices.ContainsFunc(u.Skills, func(k draftSkill) bool {
+		prev, had := state.skill(k.Path)
+		return !had || !slices.Contains(prev.Plugins, u.Name) || len(fileChanges(prev.Files, k.Files)) > 0
+	})
+	if len(u.Changes) > 0 || skillChanged {
+		u.Status = statusChanged
+	}
+}
+
+// skillPaths adds to paths where the files of a skill in folder lie in its plugin.
+func skillPaths(paths map[string]bool, folder string, files []manifestFile) {
+	for _, f := range files {
+		paths[path.Join(folder, f.Path)] = true
+	}
 }
 
 // fileChanges lists the files that differ between two manifests.
@@ -540,67 +632,19 @@ func fileChanges(before, after []manifestFile) []fileChange {
 		delete(old, f.Path)
 		switch {
 		case !ok:
-			out = append(out, fileChange{Path: f.Path, Status: "added", After: f.SHA})
+			out = append(out, fileChange{Path: f.Path, Status: "added", After: f.SHA, Binary: f.Binary})
 		case prev.SHA != f.SHA || prev.Executable != f.Executable:
-			out = append(out, fileChange{Path: f.Path, Status: statusChanged, Before: prev.SHA, After: f.SHA})
+			out = append(out, fileChange{
+				Path: f.Path, Status: statusChanged, Before: prev.SHA, After: f.SHA,
+				Binary: prev.Binary || f.Binary, ModeChanged: prev.SHA == f.SHA,
+			})
 		}
 	}
 	for _, f := range old {
-		out = append(out, fileChange{Path: f.Path, Status: statusRemoved, Before: f.SHA})
+		out = append(out, fileChange{Path: f.Path, Status: statusRemoved, Before: f.SHA, Binary: f.Binary})
 	}
 	slices.SortFunc(out, func(a, b fileChange) int { return strings.Compare(a.Path, b.Path) })
 	return out
-}
-
-// readUnit reads the plugin of a catalog unit. tree is the files below the
-// source's folder at the draft's commit, or nil to read them.
-func (s *SourceService) readUnit(ctx context.Context, tenantID string, data draftData, u draftUnit, tree source.Tree, blobs map[string][]byte) (draftUnit, error) {
-	// The token reads the source's repository and no other, so a catalog
-	// cannot reach another private repository of the integration.
-	var token string
-	if strings.EqualFold(u.Owner, data.Owner) && strings.EqualFold(u.Repo, data.Repo) {
-		var err error
-		if token, err = s.token(ctx, tenantID, data.Integration, u.Owner, u.Repo); err != nil {
-			return u, err
-		}
-	}
-	if u.Commit == "" {
-		refs, err := s.refs(ctx, token, u.Owner, u.Repo)
-		if err != nil {
-			return u, err
-		}
-		commit, ok := refs.Commit(u.Ref)
-		if !ok {
-			return u, fmt.Errorf("%w: %s/%s has no %q", ErrRepositoryNotFound, u.Owner, u.Repo, u.Ref)
-		}
-		u.Commit = commit
-	}
-	local := data.sameRepository(u)
-	var root source.Tree
-	if local && tree != nil {
-		root = tree.Sub(u.Entry.Source.Path)
-	} else {
-		var err error
-		if root, err = s.tree(ctx, token, u.Owner, u.Repo, u.Commit, u.Folder); err != nil {
-			return u, err
-		}
-	}
-	plugin := source.ReadPlugin(root, u.Entry, data.Format, local && u.Entry.Source.Path == "")
-	base := u.Name
-	if local {
-		base = u.Entry.Source.Path
-	}
-	u.Skills = s.draftSkills(plugin.Skills, func(folder, _ string) string {
-		if p := path.Join(base, folder); p != "" && p != "." {
-			return p
-		}
-		return data.Repo
-	}, blobs)
-	u.Read, u.LeftOut, u.Warnings = true, plugin.LeftOut, nil
-	if u.Description == "" {
-		u.Description = plugin.Description
-	}
-	return u, s.compare(ctx, tenantID, data, &u)
 }
 
 // GetDraft returns a preview of the person who started it.
@@ -629,6 +673,9 @@ func (s *SourceService) GetDraftPlugin(ctx context.Context, tenantID string, act
 	}
 	blobs := map[string][]byte{}
 	read, err := s.readUnit(ctx, tenantID, d.Data, unit, nil, blobs)
+	if err == nil {
+		read, err = storable(read)
+	}
 	if err != nil {
 		return DraftPluginView{}, err
 	}
@@ -658,32 +705,39 @@ func (s *SourceService) GetDraftFile(ctx context.Context, tenantID string, actor
 	if !ok {
 		return SkillFileContent{}, ErrFileNotFound
 	}
-	if limit := s.limits.BytesPerFile; limit > 0 && f.Size > limit {
-		return SkillFileContent{}, fmt.Errorf("%w: the file is over bytesPerFile (%d)", source.ErrTooLarge, limit)
-	}
-	blobs, err := s.store.DraftBlobs(ctx, d.ID, []string{f.SHA})
-	if err != nil {
-		return SkillFileContent{}, err
-	}
-	data, ok := blobs[f.SHA]
-	if !ok {
-		return SkillFileContent{}, fmt.Errorf("the draft lists %s and does not hold it", f.SHA)
-	}
-	return SkillFileContent{Path: f.Path, Content: string(data)}, nil
+	return fileContent(f, func() (string, error) {
+		blobs, err := s.store.DraftBlobs(ctx, d.ID, []string{f.SHA})
+		if err != nil {
+			return "", err
+		}
+		data, ok := blobs[f.SHA]
+		if !ok {
+			return "", fmt.Errorf("the draft lists %s and does not hold it", f.SHA)
+		}
+		return string(data), nil
+	})
 }
 
-// file returns the file a preview lists at these three names.
+// file returns the file a preview lists at these three names. An empty skill
+// names a file of the plugin.
 func (d draftData) file(plugin, skill, file string) (manifestFile, bool) {
+	at := func(files []manifestFile) (manifestFile, bool) {
+		i := slices.IndexFunc(files, func(f manifestFile) bool { return f.Path == file })
+		if i < 0 {
+			return manifestFile{}, false
+		}
+		return files[i], true
+	}
 	for _, u := range d.Units {
 		if u.Name != plugin {
 			continue
 		}
+		if skill == "" {
+			return at(u.Files)
+		}
 		for _, k := range u.Skills {
-			if k.Path != skill {
-				continue
-			}
-			if i := slices.IndexFunc(k.Files, func(f manifestFile) bool { return f.Path == file }); i >= 0 {
-				return k.Files[i], true
+			if k.Path == skill {
+				return at(k.Files)
 			}
 		}
 	}
@@ -705,7 +759,9 @@ func slugOf(name string) string {
 }
 
 // reservedSlug reports whether a repository cannot be imported under slug.
-func reservedSlug(slug string) bool { return marketplace.ReservedSlug(slug) || slug == UploadsSlug }
+func reservedSlug(slug string) bool {
+	return marketplace.ReservedSlug(slug) || slug == UploadsSlug || slug == repositorySlug
+}
 
 // target finds the source an import adds to, or a free slug for a new one.
 func (s *SourceService) target(ctx context.Context, tenantID string, data *draftData) error {

@@ -10,12 +10,24 @@ import { ApiRoute } from './api-routes';
 describe('APP_ROUTES', () => {
   it('encodes each segment of a skill path and keeps its slashes', () => {
     const url = new URL(
-      APP_ROUTES.skills.skill('team/repo ?#', 'skills/50% ?#'),
+      APP_ROUTES.catalogs.skill('team/repo ?#', 'skills/50% ?#'),
       'http://localhost',
     );
-    expect(url.pathname).toBe('/skills/team%2Frepo%20%3F%23/skills/50%25%20%3F%23');
+    expect(url.pathname).toBe('/catalogs/skills/team%2Frepo%20%3F%23/skills/50%25%20%3F%23');
     expect(url.search).toBe('');
     expect(url.hash).toBe('');
+  });
+
+  it('names what a page should open its form with', () => {
+    const add = new URL(APP_ROUTES.catalogs.add('acme/market'), 'http://localhost');
+    const server = new URL(
+      APP_ROUTES.integrations.addMcpServer('official', 'code-review', 'tracker'),
+      'http://localhost',
+    );
+
+    expect(add.searchParams.get('add')).toBe('acme/market');
+    expect(server.searchParams.get('tab')).toBe('mcp-servers');
+    expect(server.searchParams.get('add')).toBe('official/code-review/tracker');
   });
 
   // APP_ROUTES is `as const` — TypeScript enforces value types at every call

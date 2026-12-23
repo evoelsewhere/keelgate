@@ -1,8 +1,10 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,14 +30,16 @@ func (m *skillMentions) skills(ctx context.Context, q *mentionQuery) (skillsclie
 	if m.runs.skills == nil || len(q.at.Bundles) == 0 {
 		return none, nil
 	}
-	key := q.at.TenantID + "\x00" + strings.Join(q.at.Bundles, "\x00")
+	key := q.at.TenantID + "\x00" + string(q.at.Framework) + "\x00" + strconv.FormatBool(q.at.repositoryContentOn()) + "\x00" + strings.Join(q.at.Bundles, "\x00")
 	if cached, ok := m.cache.get(key); ok {
 		return cached, nil
 	}
-	out, err := m.runs.skills.ResolveRunSkills(ctx, q.at.TenantID, q.at.Bundles)
+	out, err := m.runs.skills.ResolveRunSkills(ctx, q.at.TenantID, string(q.at.Framework), q.at.Bundles)
 	if err != nil {
 		return none, err
 	}
+	// The run's record form, so that the list offers what a run would get.
+	m.runs.acceptRunSkills(ctx, "", q.at, &out)
 	m.cache.put(key, out)
 	return out, nil
 }
@@ -62,7 +66,8 @@ func (m *skillMentions) resolve(ctx context.Context, q *mentionQuery, id string)
 	if s.Error != "" {
 		return taggedThing{unavailable: skillNotDelivered}, nil
 	}
-	return taggedThing{name: skillName(s)}, nil
+	// A plugin's skill goes by the name the harness gives it.
+	return taggedThing{name: cmp.Or(s.Load, skillName(s))}, nil
 }
 
 func (m *skillMentions) list(ctx context.Context, q *mentionQuery, text string) ([]Mentionable, string, error) {
@@ -76,7 +81,17 @@ func (m *skillMentions) list(ctx context.Context, q *mentionQuery, text string) 
 		if !matches(text, name, s.Marketplace+"/"+s.Path) {
 			continue
 		}
-		item := Mentionable{Kind: MentionSkill, ID: s.Marketplace + "/" + s.Path, Label: name, Detail: strings.Join(s.Bundles, ", ")}
+		detail := strings.Join(s.Bundles, ", ")
+		if s.Plugin != "" {
+			title := sessionmanager.CleanField(s.Plugin)
+			if i := slices.IndexFunc(skills.Plugins, func(p skillsclient.RunPlugin) bool {
+				return p.Source == s.PluginSource && p.Name == s.Plugin
+			}); i >= 0 {
+				title = pluginTitle(skills.Plugins[i])
+			}
+			detail += ", from plugin " + title
+		}
+		item := Mentionable{Kind: MentionSkill, ID: s.Marketplace + "/" + s.Path, Label: name, Detail: detail}
 		if s.Error != "" {
 			item.Unavailable = skillNotDelivered
 		}

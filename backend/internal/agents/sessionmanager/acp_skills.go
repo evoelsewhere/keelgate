@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 )
 
 // acpSkills identifies the delivered manifests by the two paths the runner
@@ -15,23 +16,54 @@ type acpSkills struct {
 	workDir string
 	root    string
 	names   map[string]bool
+	// plugin maps a folder of a plugin's skill to the name its use carries.
+	plugin map[string]string
 }
 
-func indexACPSkills(workDir string, skills []SessionSkill) acpSkills {
-	if len(skills) == 0 {
+func indexACPSkills(workDir string, plugins *runPlugins) acpSkills {
+	if len(plugins.loose) == 0 && len(plugins.plugins) == 0 {
 		return acpSkills{}
 	}
-	names := make(map[string]bool, len(skills))
-	for _, skill := range skills {
+	names := make(map[string]bool, len(plugins.loose))
+	for _, skill := range plugins.loose {
 		if skill.Check() != nil {
 			continue
 		}
 		_, duplicate := names[skill.Name]
 		names[skill.Name] = !duplicate && skill.Commit != "" && slices.ContainsFunc(skill.Files, func(f SkillFile) bool {
-			return f.Path == "SKILL.md"
+			return f.Path == skillFile
 		})
 	}
-	return acpSkills{workDir: workDir, root: runfs.SkillsDir(workDir), names: names}
+	out := acpSkills{workDir: workDir, root: runfs.SkillsDir(workDir), names: names, plugin: map[string]string{}}
+	for _, rp := range plugins.plugins {
+		for _, s := range rp.skills {
+			names[s.load] = true
+			dir := filepath.FromSlash(s.at)
+			out.plugin[filepath.Join(rp.root, dir)] = s.load
+			// Codex reaches the folder through the link in its skills folders.
+			if plugins.harness == harnesses.Codex {
+				for _, base := range []string{skillsClaudeDir, skillsAgentsDir} {
+					out.plugin[filepath.Join(out.root, base, plugins.link, rp.folder, dir)] = s.load
+				}
+			}
+		}
+	}
+	return out
+}
+
+// loadName is the name a use of the skill in dir carries, or "" for a folder the run got no skill in.
+func (s acpSkills) loadName(dir string) string {
+	if name, ok := s.plugin[dir]; ok {
+		return name
+	}
+	if name := filepath.Base(dir); s.loose(name, dir) {
+		return name
+	}
+	return ""
+}
+
+func (s acpSkills) loose(name, dir string) bool {
+	return s.names[name] && (dir == filepath.Join(s.root, skillsClaudeDir, name) || dir == filepath.Join(s.root, skillsAgentsDir, name))
 }
 
 // Claude's native Skill call supplies a name without its source directory.
@@ -59,5 +91,8 @@ func (s acpSkills) uniqueClaudeSkill(name string) bool {
 // owns compares exact adapter paths. Cleaning a supplied path could admit a
 // different directory through a symlink and "..".
 func (s acpSkills) owns(name, dir string) bool {
-	return s.names[name] && (dir == filepath.Join(s.root, skillsClaudeDir, name) || dir == filepath.Join(s.root, skillsAgentsDir, name))
+	if load, ok := s.plugin[dir]; ok {
+		return name == load
+	}
+	return s.loose(name, dir)
 }

@@ -1,6 +1,6 @@
 # Skill Import and Upload
 
-**Status:** Accepted  
+**Status:** Accepted (Amended 2026-12-23)  
 **Date:** 2026-12-23  
 **Deciders:** khuonghung  
 **Technical Story:** [Skill Import and Upload PRD](../prd/skill-import-and-upload.md)

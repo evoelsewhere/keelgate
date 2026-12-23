@@ -1,7 +1,7 @@
 /**
- * Integration tests for the header of DashboardHeader in Integrations and Skills.
+ * Integration tests for the header of DashboardHeader in Integrations and Catalogs.
  *
- * An integration page shows the section and the integration's name. The Skills overview shows the section title; a skill page shows the section and the
+ * An integration page shows the section and the integration's name. The Catalogs overview shows the section title; a skill page shows the section and the
  * skill's folder name, following the Agents detail pattern.
  *
  * `next/navigation` is mocked, so each test controls the path.
@@ -68,23 +68,23 @@ describe('DashboardHeader on the pages GitHub returns to', () => {
   });
 });
 
-describe('DashboardHeader in Skills', () => {
-  it('overview: shows "Skills" as the section title', () => {
-    renderHeader('/skills');
+describe('DashboardHeader in Catalogs', () => {
+  it('overview: shows "Catalogs" as the section title', () => {
+    renderHeader('/catalogs');
 
-    expect(screen.getByText('Skills')).toBeInTheDocument();
+    expect(screen.getByText('Catalogs')).toBeInTheDocument();
   });
 
   it('overview: has no Back link', () => {
-    renderHeader('/skills');
+    renderHeader('/catalogs');
 
     expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
   });
 
   it("skill page: shows the skill's folder name as the breadcrumb label", () => {
-    renderHeader(APP_ROUTES.skills.skill('team-skills', 'skills/react-expert'));
+    renderHeader(APP_ROUTES.catalogs.skill('team-skills', 'skills/react-expert'));
 
-    expect(screen.getByText('Skills')).toBeInTheDocument();
+    expect(screen.getByText('Catalogs')).toBeInTheDocument();
     expect(screen.getByText('react-expert')).toBeInTheDocument();
     expect(screen.queryByText('team-skills')).not.toBeInTheDocument();
   });

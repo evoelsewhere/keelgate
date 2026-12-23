@@ -329,8 +329,10 @@ describe('DashboardSidebar', () => {
   });
 
   describe('active state', () => {
-    it('keeps Skills active on a skill page', () => {
-      vi.mocked(usePathname).mockReturnValue(APP_ROUTES.skills.skill('team-skills', 'skills/pdf'));
+    it('keeps Catalogs active on a skill page', () => {
+      vi.mocked(usePathname).mockReturnValue(
+        APP_ROUTES.catalogs.skill('team-skills', 'skills/pdf'),
+      );
       // Both entries are scope-gated: grant them so the test can check which is active.
       vi.mocked(useSession).mockReturnValue({
         scopes: ['agents:read', 'skills:read'],
@@ -338,7 +340,10 @@ describe('DashboardSidebar', () => {
         loaded: true,
       });
       renderSidebar();
-      expect(screen.getByRole('link', { name: 'Skills' })).toHaveAttribute('aria-current', 'page');
+      expect(screen.getByRole('link', { name: 'Catalogs' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
       expect(screen.getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
     });
 

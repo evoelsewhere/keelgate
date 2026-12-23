@@ -42,6 +42,8 @@ A message to an agent can tag what the task is about. `POST /api/v1/runs` and `P
 | Kind | `id` |
 | --- | --- |
 | `skill` | `<marketplace>/<path>` of a skill in the agent's bundles |
+| `command` | `<source>/<plugin>/<name>` of a command of a plugin in the agent's bundles |
+| `subagent` | `<source>/<plugin>/<name>` of a subagent of such a plugin |
 | `tool` | `connection:<name>` or `mcp:<server>` |
 | `repository` | `github:github.com/<owner>/<name>`, or a pasted `https` address |
 | `object` | the object's key, such as `github:github.com/<owner>/<name>#12`, or a pasted address of an issue or pull request |
@@ -49,7 +51,7 @@ A message to an agent can tag what the task is about. `POST /api/v1/runs` and `P
 | `agent` | the agent type id |
 | `file` | `workspace:<path>`, a file in the workspace of a running run |
 
-A tag grants nothing. The platform checks each one against what the agent and the person may already use, and a tag that does not resolve refuses the whole message with its kind, label and reason. Only a person may send tags. The agent reads a block after the message that says what each tag is, and the text of a tagged run is marked there as data. Repositories are listed for GitHub connections. A GitLab repository, issue or merge request is tagged by its pasted address. Uploading files is not supported yet.
+A tag grants nothing. The platform checks each one against what the agent and the person may already use, and a tag that does not resolve refuses the whole message with its kind, label and reason. Only a person may send tags. The agent reads a block after the message that says what each tag is, and the text of a tagged run is marked there as data. Repositories are listed for GitHub connections. A GitLab repository, issue or merge request is tagged by its pasted address. For a command the agent reads its file in the run and takes the rest of the message as its arguments. For a subagent it gives that part of the work to the subagent. Uploading files is not supported yet.
 
 ### Idle timeout
 
@@ -63,7 +65,8 @@ The agent can only reach what you grant here. Every request is checked against t
 - **Connections:** grant the actions the agent may take on each connected system. For systems such as GitHub, you can narrow the grant to selected repositories. The agent never sees the connection's credential.
 - **Network egress:** choose `None` for platform services only, `Allowlist` for the hosts you list, or `Open` for any host. Credentialed systems are still reached only through connections. A host may be on your own network: an agent with `Open` can reach every address there that the keelgate host can reach, apart from keelgate's own networks and the host's loopback and link-local addresses. Use `Allowlist` where that matters, and close the rest with a firewall on the host.
 - **Environments:** attach the [environments](../concepts/sandboxes.md) the agent may run its sandboxes in. The first one becomes the default. An agent with none runs on the `keelgate-base` image at the default size.
-- **Skill bundles:** assign up to 50 [skill bundles](register-skill-marketplace.md#bundle-skills) by slug. Through the API the field is `bundles`. Assigning a bundle requires `skills:bundle:<slug>:use` or the covering `skills:bundle:use` scope. A missing use scope returns `403`. A create or update that adds a slug the tenant has no bundle for returns `400`, and `503` when the bundles cannot be read. On an update, leaving `bundles` out keeps the assignment and an empty list clears it. A deleted bundle's slug stays on the agent and is left out of reads, and an update may send it back. `GET /api/v1/agent-types?bundle=<slug>` lists the agents assigned a bundle.
+- **Skill bundles:** assign up to 50 [skill bundles](register-skill-marketplace.md#bundle-skills) by slug. Through the API the field is `bundles`. A bundle can hold [plugins](use-plugins.md) too. Assigning a bundle requires `skills:bundle:<slug>:use` or the covering `skills:bundle:use` scope. A missing use scope returns `403`. A create or update that adds a slug the tenant has no bundle for returns `400`, and `503` when the bundles cannot be read. On an update, leaving `bundles` out keeps the assignment and an empty list clears it. A deleted bundle's slug stays on the agent and is left out of reads, and an update may send it back. `GET /api/v1/agent-types?bundle=<slug>` lists the agents assigned a bundle.
+- **Use what the repository brings:** on by default. A run then reads what its GitHub repositories hold, at most 3 of them, known before the start from its sources and the tags of its first message. It reads them only with the access the agent already has, and only public ones without a connector that reads contents. Through the API the field is `repository_content`, and `null` takes the tenant's default, which `GET` and `PUT /api/v1/agent-defaults` read and write. In an `Agent` file the field is `spec.repositoryContent`.
 
 The effective access panel shows what the agent can reach once its environments' hosts and connections are added to its own.
 

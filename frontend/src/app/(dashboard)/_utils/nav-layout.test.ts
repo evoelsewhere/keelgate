@@ -131,8 +131,8 @@ describe('NAV_GROUPS', () => {
       '/triggers',
       '/triggers?tab=deliveries',
       '/events',
-      '/skills',
-      '/skills?tab=bundles',
+      '/catalogs',
+      '/catalogs?tab=bundles',
       '/integrations',
       '/integrations?tab=connections',
       '/integrations?tab=mcp-servers',
@@ -177,8 +177,10 @@ describe('active route', () => {
   });
 
   it('needs the tab for an entry that is one tab of a page', () => {
-    expect(entryMatches({ href: '/skills?tab=bundles' }, here('/skills', 'bundles'))).toBe(true);
-    expect(entryMatches({ href: '/skills?tab=bundles' }, here('/skills'))).toBe(false);
+    expect(entryMatches({ href: '/catalogs?tab=bundles' }, here('/catalogs', 'bundles'))).toBe(
+      true,
+    );
+    expect(entryMatches({ href: '/catalogs?tab=bundles' }, here('/catalogs'))).toBe(false);
   });
 
   it('honours alsoActiveOn prefixes', () => {
@@ -200,12 +202,12 @@ describe('active route', () => {
   ]);
 
   it('lights a tab and not the page under it, and reports the parent and group', () => {
-    expect(findActive(layout, here('/skills', 'bundles'))).toEqual({
+    expect(findActive(layout, here('/catalogs', 'bundles'))).toEqual({
       groupId: 'control-plane',
       itemId: 'skills',
       childId: 'skills.bundles',
     });
-    expect(findActive(layout, here('/skills'))).toEqual({
+    expect(findActive(layout, here('/catalogs'))).toEqual({
       groupId: 'control-plane',
       itemId: 'skills',
       childId: null,

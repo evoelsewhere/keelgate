@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 )
 
 // TestPostgres_AgentTypeRoundTrip creates, reads and updates an agent type against
@@ -62,6 +64,33 @@ func TestPostgres_AgentTypeRoundTrip(t *testing.T) {
 	if updated.SystemPrompt != "be thorough" || updated.MaxConcurrentRuns != 3 || updated.CreatedBy != "alice" {
 		t.Errorf("after update got prompt %q, max runs %d and creator %q, want %q, 3 and alice", updated.SystemPrompt, updated.MaxConcurrentRuns, updated.CreatedBy, "be thorough")
 	}
+
+	// An unset repository_content takes the tenant's default, which is on without a row.
+	effective := func(want bool) {
+		t.Helper()
+		read, err := r.GetAgentType(ctx, at.ID)
+		if err != nil || read.RepositoryContentEffective == nil || *read.RepositoryContentEffective != want {
+			t.Errorf("effective = %v, %v, want %t", read, err, want)
+		}
+	}
+	effective(true)
+	if err := r.PutAgentDefaults(ctx, tenant, AgentDefaults{RepositoryContent: false, UpdatedBy: "alice", UpdatedAt: &updated.UpdatedAt}); err != nil {
+		t.Fatalf("PutAgentDefaults: %v", err)
+	}
+	if d, err := r.GetAgentDefaults(ctx, tenant); err != nil || d.RepositoryContent || d.UpdatedBy != "alice" {
+		t.Errorf("defaults = %+v, %v", d, err)
+	}
+	effective(false)
+	var recorded int
+	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM event_outbox WHERE tenant_id = $1 AND type = $2`, tenant, events.AgentDefaultsUpdated).
+		Scan(&recorded); err != nil || recorded != 1 {
+		t.Errorf("default events = %d, %v", recorded, err)
+	}
+	updated.RepositoryContent = new(true)
+	if err := r.UpdateAgentType(ctx, *updated); err != nil {
+		t.Fatalf("UpdateAgentType: %v", err)
+	}
+	effective(true)
 }
 
 func TestPostgres_ListActiveAgentTypes(t *testing.T) {

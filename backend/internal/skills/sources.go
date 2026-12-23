@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
 	"github.com/evoelsewhere/keelgate/backend/internal/skills/source"
 )
 
@@ -116,6 +117,34 @@ type SourcePlugin struct {
 	Commit       string
 	LatestCommit string
 	LeftOut      []source.Part
+	// The manifest of the plugin. Manifest is its text.
+	Title        string
+	Version      string
+	Format       string
+	AuthorName   string
+	AuthorURL    string
+	License      string
+	Homepage     string
+	Keywords     []string
+	ManifestPath string
+	Manifest     string
+	Readme       string
+	Components   []source.Component
+	// Files are every file of the plugin, those of its skills included, their
+	// paths relative to the plugin's folder.
+	Files   []manifestFile
+	Omitted []source.OmittedFile
+	// Options is the manifest's userConfig. Network is the addresses it names,
+	// as JSON kept for the console.
+	Options      []skillsclient.PluginOption
+	Dependencies []skillsclient.PluginDependency
+	Network      json.RawMessage
+	Warnings     []string
+	// Complete is false for a plugin imported before its parts were stored.
+	Complete      bool
+	UpdatedBy     string
+	UpdatedByName string
+	UpdatedAt     time.Time
 }
 
 // SourceSkill is one skill of a source with its files.
@@ -138,6 +167,9 @@ type SourceSkill struct {
 	UpdatedAt     time.Time
 	// Files lists SKILL.md first.
 	Files []manifestFile
+	// Folder is the skill's folder in its plugin, "" for its root.
+	Folder  string
+	Omitted []source.OmittedFile
 }
 
 // SourceState is a source with its plugins and skills.
@@ -145,6 +177,11 @@ type SourceState struct {
 	Source
 	Plugins []SourcePlugin
 	Skills  []SourceSkill
+	// Programs are the acceptances of the plugins' programs.
+	Programs []Program
+	// Options are the option values set, and Servers the connections made.
+	Options []OptionValue
+	Servers []ServerLink
 }
 
 func (s SourceState) skill(path string) (SourceSkill, bool) {
@@ -170,8 +207,10 @@ func updateAvailable(src Source, plugins []SourcePlugin) bool {
 		slices.ContainsFunc(plugins, func(p SourcePlugin) bool { return moved(p.LatestCommit, p.Commit) })
 }
 
-// contentVersion names what a source serves, in the shape of a commit SHA.
-func contentVersion(skills []SourceSkill) string {
+// contentVersion names what a source serves, in the shape of a commit SHA. The
+// plugins' files and parts are in it only where there are some, so a source
+// without them keeps its version.
+func contentVersion(skills []SourceSkill, plugins []SourcePlugin) string {
 	type entry struct {
 		Path, Name, Title, Description string
 		Version                        *string
@@ -185,6 +224,22 @@ func contentVersion(skills []SourceSkill) string {
 	}
 	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.Path, b.Path) })
 	data, _ := json.Marshal(entries) // strings, bools and ints only
-	sum := sha1.Sum(data)            // #nosec G401
+	type parts struct {
+		Name       string
+		Files      []manifestFile
+		Components []source.Component
+	}
+	var held []parts
+	for _, p := range plugins {
+		if len(p.Files) > 0 || len(p.Components) > 0 {
+			held = append(held, parts{p.Name, p.Files, p.Components})
+		}
+	}
+	if len(held) > 0 {
+		slices.SortFunc(held, func(a, b parts) int { return strings.Compare(a.Name, b.Name) })
+		more, _ := json.Marshal(held)
+		data = append(data, more...)
+	}
+	sum := sha1.Sum(data) // #nosec G401
 	return hex.EncodeToString(sum[:])
 }

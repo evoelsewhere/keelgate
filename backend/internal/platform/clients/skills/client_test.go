@@ -52,11 +52,11 @@ func TestResolveRunSkills(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewClient(srv.URL, func(context.Context) (string, error) { return "tok", nil }, logging.NewLoggerWithOutput(io.Discard))
-	got, err := c.ResolveRunSkills(context.Background(), "example", []string{"a"})
+	got, err := c.ResolveRunSkills(context.Background(), "example", "codex", []string{"a"})
 	if err != nil || len(got.Skills) != 1 || got.Skills[0].Files[0].SHA != "s" || got.Bundles[0].Skills[0].Path != "p" {
 		t.Fatalf("ResolveRunSkills = %+v, %v", got, err)
 	}
-	if gotBody["tenant_id"] != "example" || gotBody["agent"] != nil {
+	if gotBody["tenant_id"] != "example" || gotBody["harness"] != "codex" || gotBody["agent"] != nil {
 		t.Errorf("body = %v", gotBody)
 	}
 }
@@ -73,7 +73,7 @@ func TestFetchBlobs(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 		case r.URL.Path == "/run/run-1/internal/v1/blobs":
 			auth = r.Header.Get("Authorization")
-			_, _ = io.WriteString(w, `{"blobs":{"s":"x"}}`)
+			_, _ = io.WriteString(w, `{"blobs":{"s":"x"},"encoded":{"b":"AP8="}}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -82,7 +82,7 @@ func TestFetchBlobs(t *testing.T) {
 	c := NewClient(srv.URL, nil, logging.NewLoggerWithOutput(io.Discard))
 	req := BlobsRequest{Bundles: []string{"a"}, Skills: []BlobSkill{{Marketplace: "m", Commit: "c", Path: "p", SHAs: []string{"s"}}}}
 	got, err := c.FetchBlobs(context.Background(), "run-1", req)
-	if err != nil || got["s"] != "x" || auth != "" {
+	if err != nil || string(got["s"]) != "x" || string(got["b"]) != "\x00\xff" || auth != "" {
 		t.Errorf("FetchBlobs = %v, %v, Authorization %q", got, err, auth)
 	}
 	if _, err := c.FetchBlobs(context.Background(), "denied", req); !errors.Is(err, ErrBundleForbidden) {
@@ -95,15 +95,20 @@ func TestFetchBlobsBatches(t *testing.T) {
 		name                 string
 		skills, files, calls int
 		denyLast             bool
+		plugins              int
 	}{
-		{"at limit", 500, 0, 1, false},
-		{"warm store still checks every skill", 501, 0, 2, false},
-		{"many small files", 50, 490, 2, false},
-		{"one large manifest", 1, 25000, 2, false},
-		{"denial discards earlier batches", 501, 1, 2, true},
+		{"at limit", 500, 0, 1, false, 0},
+		{"warm store still checks every skill", 501, 0, 2, false, 0},
+		{"many small files", 50, 490, 2, false, 0},
+		{"one large manifest", 1, 25000, 2, false, 0},
+		{"denial discards earlier batches", 501, 1, 2, true, 0},
+		{"plugins count towards the limit", 490, 1, 2, false, 20},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := BlobsRequest{Bundles: []string{"a", "b"}}
+			for i := range tc.plugins {
+				req.Plugins = append(req.Plugins, BlobPlugin{Source: "test", Name: fmt.Sprintf("p%d", i), SHAs: []string{fmt.Sprintf("p%039x", i)}})
+			}
 			for i := range tc.skills {
 				skill := BlobSkill{Marketplace: "test", Path: fmt.Sprintf("skills/s%d", i), Commit: strings.Repeat("a", 40), SHAs: []string{}}
 				for j := range tc.files {
@@ -116,7 +121,7 @@ func TestFetchBlobsBatches(t *testing.T) {
 				calls++
 				var part BlobsRequest
 				data, err := io.ReadAll(r.Body)
-				if err != nil || len(data) > MaxBlobsBody || json.Unmarshal(data, &part) != nil || len(part.Skills) > MaxBlobSkills || !slices.Equal(part.Bundles, req.Bundles) || r.URL.Path != "/run/run-1/internal/v1/blobs" {
+				if err != nil || len(data) > MaxBlobsBody || json.Unmarshal(data, &part) != nil || len(part.Skills)+len(part.Plugins) > MaxBlobSkills || !slices.Equal(part.Bundles, req.Bundles) || r.URL.Path != "/run/run-1/internal/v1/blobs" {
 					t.Errorf("bad request: %d bytes, %d skills, %v", len(data), len(part.Skills), err)
 					w.WriteHeader(http.StatusBadRequest)
 					return
@@ -129,6 +134,11 @@ func TestFetchBlobsBatches(t *testing.T) {
 				blobs := map[string]string{}
 				for _, s := range part.Skills {
 					for _, sha := range s.SHAs {
+						blobs[sha] = "ok"
+					}
+				}
+				for _, p := range part.Plugins {
+					for _, sha := range p.SHAs {
 						blobs[sha] = "ok"
 					}
 				}
@@ -146,7 +156,7 @@ func TestFetchBlobsBatches(t *testing.T) {
 				if got != nil || !errors.Is(err, ErrBundleForbidden) {
 					t.Errorf("partial response: %d blobs, %v", len(got), err)
 				}
-			} else if err != nil || len(got) != tc.skills*tc.files {
+			} else if err != nil || len(got) != tc.skills*tc.files+tc.plugins {
 				t.Errorf("got %d blobs, %v", len(got), err)
 			}
 		})

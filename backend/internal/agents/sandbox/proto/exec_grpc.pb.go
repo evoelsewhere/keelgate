@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	ExecService_Execute_FullMethodName = "/sandbox.exec.v1.ExecService/Execute"
+	ExecService_Attach_FullMethodName  = "/sandbox.exec.v1.ExecService/Attach"
 )
 
 // ExecServiceClient is the client API for ExecService service.
@@ -29,6 +30,10 @@ const (
 // ExecService runs shell commands inside a sandbox container and streams output back.
 type ExecServiceClient interface {
 	Execute(ctx context.Context, in *ExecuteRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ExecuteResponse], error)
+	// Attach is Execute with standard input, for the hooks and local MCP servers
+	// of plugins. The first message is start. The command and its process group
+	// are killed when the stream ends.
+	Attach(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[AttachRequest, ExecuteResponse], error)
 }
 
 type execServiceClient struct {
@@ -58,6 +63,19 @@ func (c *execServiceClient) Execute(ctx context.Context, in *ExecuteRequest, opt
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ExecService_ExecuteClient = grpc.ServerStreamingClient[ExecuteResponse]
 
+func (c *execServiceClient) Attach(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[AttachRequest, ExecuteResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &ExecService_ServiceDesc.Streams[1], ExecService_Attach_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[AttachRequest, ExecuteResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ExecService_AttachClient = grpc.BidiStreamingClient[AttachRequest, ExecuteResponse]
+
 // ExecServiceServer is the server API for ExecService service.
 // All implementations should embed UnimplementedExecServiceServer
 // for forward compatibility.
@@ -65,6 +83,10 @@ type ExecService_ExecuteClient = grpc.ServerStreamingClient[ExecuteResponse]
 // ExecService runs shell commands inside a sandbox container and streams output back.
 type ExecServiceServer interface {
 	Execute(*ExecuteRequest, grpc.ServerStreamingServer[ExecuteResponse]) error
+	// Attach is Execute with standard input, for the hooks and local MCP servers
+	// of plugins. The first message is start. The command and its process group
+	// are killed when the stream ends.
+	Attach(grpc.BidiStreamingServer[AttachRequest, ExecuteResponse]) error
 }
 
 // UnimplementedExecServiceServer should be embedded to have
@@ -76,6 +98,9 @@ type UnimplementedExecServiceServer struct{}
 
 func (UnimplementedExecServiceServer) Execute(*ExecuteRequest, grpc.ServerStreamingServer[ExecuteResponse]) error {
 	return status.Errorf(codes.Unimplemented, "method Execute not implemented")
+}
+func (UnimplementedExecServiceServer) Attach(grpc.BidiStreamingServer[AttachRequest, ExecuteResponse]) error {
+	return status.Errorf(codes.Unimplemented, "method Attach not implemented")
 }
 func (UnimplementedExecServiceServer) testEmbeddedByValue() {}
 
@@ -108,6 +133,13 @@ func _ExecService_Execute_Handler(srv interface{}, stream grpc.ServerStream) err
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ExecService_ExecuteServer = grpc.ServerStreamingServer[ExecuteResponse]
 
+func _ExecService_Attach_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(ExecServiceServer).Attach(&grpc.GenericServerStream[AttachRequest, ExecuteResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ExecService_AttachServer = grpc.BidiStreamingServer[AttachRequest, ExecuteResponse]
+
 // ExecService_ServiceDesc is the grpc.ServiceDesc for ExecService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -120,6 +152,12 @@ var ExecService_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "Execute",
 			Handler:       _ExecService_Execute_Handler,
 			ServerStreams: true,
+		},
+		{
+			StreamName:    "Attach",
+			Handler:       _ExecService_Attach_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
 		},
 	},
 	Metadata: "internal/agents/sandbox/proto/exec.proto",

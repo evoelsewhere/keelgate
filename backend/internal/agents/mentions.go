@@ -26,6 +26,8 @@ type MentionKind string
 // The kinds of a mention, in the order their groups are listed.
 const (
 	MentionSkill      MentionKind = "skill"
+	MentionCommand    MentionKind = "command"
+	MentionSubagent   MentionKind = "subagent"
 	MentionTool       MentionKind = "tool"
 	MentionRepository MentionKind = "repository"
 	MentionObject     MentionKind = "object"
@@ -34,7 +36,7 @@ const (
 	MentionFile       MentionKind = "file"
 )
 
-var mentionKinds = []MentionKind{MentionSkill, MentionTool, MentionRepository, MentionObject, MentionRun, MentionAgent, MentionFile}
+var mentionKinds = []MentionKind{MentionSkill, MentionCommand, MentionSubagent, MentionTool, MentionRepository, MentionObject, MentionRun, MentionAgent, MentionFile}
 
 const (
 	maxMentions          = 20
@@ -201,8 +203,11 @@ func NewMentionService(runs *RunService, src MentionSources, logger logging.Logg
 		connections: src.Connections, integrationsPath: src.IntegrationsPath, lister: src.Repositories,
 		cache: newTTLCache[[]string](repositoryCacheTTL),
 	}
+	skills := &skillMentions{runs: runs, cache: newTTLCache[skillsclient.RunSkills](skillCacheTTL)}
 	s.resolvers = map[MentionKind]mentionResolver{
-		MentionSkill:      &skillMentions{runs: runs, cache: newTTLCache[skillsclient.RunSkills](skillCacheTTL)},
+		MentionSkill:      skills,
+		MentionCommand:    &pluginMentions{skills: skills, kind: skillsclient.KindCommand},
+		MentionSubagent:   &pluginMentions{skills: skills, kind: skillsclient.KindAgent},
 		MentionTool:       &toolMentions{connections: src.Connections},
 		MentionRepository: &repositoryMentions{repos: repos},
 		MentionObject:     &objectMentions{runs: runs, store: src.Store, repos: repos},

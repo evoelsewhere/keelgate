@@ -1,13 +1,14 @@
 'use client';
 
 /**
- * @tier 3 — agents-scoped. The Skills section where bundles are assigned, shared by the Configure modal and
- * the Agent Builder. Bundles are the Tools & access cards with their skill names on the second line.
+ * @tier 3 — agents-scoped. The "Skills and plugins" section where bundles are assigned, shared by the
+ * Configure modal and the Agent Builder. It says what the agent's harness will not use before saving.
  */
 
 import { useState } from 'react';
 import {
   Alert,
+  Anchor,
   Button,
   Card,
   CardContent,
@@ -24,9 +25,21 @@ import {
 } from '@keelgate/hades';
 import { ClampedList, OptionRow, useIsWide } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { BundleSkill, SkillBundle } from '@keelgate/shared/api';
+import type { AgentFramework, BundlePlugin, BundleSkill, SkillBundle } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
-import { bundleSkillTitle, skillKey } from '../../skills/_types';
+import { scopeCovers } from '@keelgate/lib/permissions';
+import {
+  harnessNotes,
+  itemCount,
+  itemNames,
+  lossOn,
+  pluginKey,
+  pluginsOf,
+  pluginTitle,
+} from '../../catalogs/_components/bundle-items';
+import { holdsLine } from '../../catalogs/_components/plugin-words';
+import { StateLine } from '../../catalogs/_components/state-line';
+import { bundleSkillTitle, skillKey } from '../../catalogs/_types';
 
 /** Ends text at its second line with an ellipsis. */
 const TWO_LINES = {
@@ -71,17 +84,24 @@ export function distinctSkillCount(bundles: SkillBundle[], assigned: string[]): 
   return new Set(keys).size;
 }
 
-/** "2 bundles, 7 skills", counting a skill in two bundles once. Nothing until a bundle is chosen. */
+/** "2 bundles, 1 plugin, 7 skills", counting an item in two bundles once. Nothing until a bundle is chosen. */
 function Summary({ bundles, assigned }: { bundles: SkillBundle[]; assigned: string[] }) {
   const chosen = bundles.filter((b) => assigned.includes(b.slug)).length;
   if (!chosen) return null;
   const skills = distinctSkillCount(bundles, assigned);
+  const plugins = new Set(
+    bundles
+      .filter((b) => assigned.includes(b.slug))
+      .flatMap(pluginsOf)
+      .map(pluginKey),
+  ).size;
   return (
     <Text as="span" size="supporting" color="muted" tabular>
       <Text as="span" size="supporting" weight="heavy" color="accent">
         {chosen}
       </Text>{' '}
       {chosen === 1 ? 'bundle' : 'bundles'},{' '}
+      {plugins > 0 && `${plural(plugins, 'plugin', 'plugins')}, `}
       <Text as="span" size="supporting" weight="heavy">
         {skills}
       </Text>{' '}
@@ -90,7 +110,7 @@ function Summary({ bundles, assigned }: { bundles: SkillBundle[]; assigned: stri
   );
 }
 
-/** Bundles are edited on the Skills page; a new tab keeps unsaved agent changes. */
+/** Bundles are edited on the Catalogs page; a new tab keeps unsaved agent changes. */
 function BundlesLink({
   label,
   variant = 'ghost',
@@ -100,7 +120,7 @@ function BundlesLink({
 }) {
   return (
     <Button asChild variant={variant} size="xs">
-      <a href={APP_ROUTES.skills.bundles} target="_blank" rel="noopener noreferrer">
+      <a href={APP_ROUTES.catalogs.bundles} target="_blank" rel="noopener noreferrer">
         {label}
         <Icon name="external-link" size="2xs" label="" />
       </a>
@@ -148,6 +168,130 @@ function SkillLine({ skill, alsoIn }: { skill: BundleSkill; alsoIn: string[] }) 
   );
 }
 
+const newTab = { target: '_blank', rel: 'noopener noreferrer' } as const;
+
+const listed = (items: string[]) =>
+  items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+
+/** The tool grants as the screen holds them, saved or not. */
+export interface AgentTools {
+  grants: string[];
+  /** The MCP servers that exist; absent while they cannot be read. */
+  servers?: string[] | undefined;
+}
+
+/**
+ * What the agent lacks for a plugin's remote servers: a grant for one that is connected, or the
+ * connection itself. A server that is connected and granted needs no words.
+ */
+export function serverNeeds(plugin: BundlePlugin, { grants, servers }: AgentTools) {
+  const connected = plugin.servers.flatMap(({ state, server }) =>
+    (state === 'connected' || state === 'changed') && server && (servers?.includes(server) ?? true)
+      ? [server]
+      : [],
+  );
+  const without = (name: string) => {
+    const tools = `mcp:${name}:use`;
+    // A grant over the server or every server, or of one of its tools.
+    return !grants.some((g) => scopeCovers(g, tools) || scopeCovers(tools, g));
+  };
+  return {
+    ungranted: [...new Set(connected.filter(without))],
+    open: plugin.servers
+      .filter(
+        (s) =>
+          s.state === 'not_connected' ||
+          (!!s.server && !!servers && !servers.includes(s.server) && s.state !== 'impossible'),
+      )
+      .map((s) => s.name),
+    impossible: plugin.servers.filter((s) => s.state === 'impossible').map((s) => s.name),
+  };
+}
+
+/** What the chosen harness will not use of the assigned plugins, what waits for an admin and what the agent lacks. */
+function HarnessFit({
+  bundles,
+  framework,
+  tools,
+}: {
+  bundles: SkillBundle[];
+  framework: AgentFramework;
+  tools?: AgentTools | undefined;
+}) {
+  const notes = new Map(harnessNotes(bundles, framework).map((n) => [pluginKey(n.plugin), n]));
+  const plugins = [...new Map(bundles.flatMap(pluginsOf).map((p) => [pluginKey(p), p])).values()];
+  const lines = plugins.flatMap((plugin) => {
+    const title = pluginTitle(plugin);
+    const id = pluginKey(plugin);
+    if (plugin.missing) {
+      return [
+        <StateLine key={id} status="error">
+          {title} is no longer in its source.
+        </StateLine>,
+      ];
+    }
+    const link = (
+      <Anchor href={APP_ROUTES.catalogs.plugin(plugin.source, plugin.name)} {...newTab}>
+        {title}
+      </Anchor>
+    );
+    const { leftOut = [], waiting = 0 } = notes.get(id) ?? {};
+    const need = tools && serverNeeds(plugin, tools);
+    const one = (names: string[]) => names.length === 1;
+    return [
+      leftOut.length > 0 && (
+        <StateLine key={`${id} left`} status="muted">
+          {lossOn(framework, leftOut, title)}
+        </StateLine>
+      ),
+      waiting > 0 && (
+        <StateLine key={`${id} waiting`} status="degraded">
+          {link}: {plural(waiting, 'program', 'programs')} to accept. Until an admin does,{' '}
+          {waiting === 1 ? 'it does' : 'they do'} not run.
+        </StateLine>
+      ),
+      !!need?.ungranted.length && (
+        <StateLine key={`${id} grant`} status="degraded">
+          {title} needs the MCP {one(need.ungranted) ? 'server' : 'servers'}{' '}
+          {listed(need.ungranted)}. This agent has no tool of {one(need.ungranted) ? 'it' : 'them'}:
+          grant them under Tools &amp; access.
+        </StateLine>
+      ),
+      !!need?.open.length && (
+        <StateLine key={`${id} open`} status="degraded">
+          {link} names the {one(need.open) ? 'server' : 'servers'} {listed(need.open)}, which{' '}
+          {one(need.open) ? 'is' : 'are'} not connected.
+        </StateLine>
+      ),
+      !!need?.impossible.length && (
+        <StateLine key={`${id} impossible`} status="muted">
+          {link} names the {one(need.impossible) ? 'server' : 'servers'} {listed(need.impossible)},
+          which cannot be connected.
+        </StateLine>
+      ),
+    ].filter(Boolean);
+  });
+  if (lines.length === 0) return null;
+  return (
+    <Stack gap="tight" role="group" aria-label="What this agent will not get">
+      {lines}
+    </Stack>
+  );
+}
+
+function PluginLine({ plugin }: { plugin: BundlePlugin }) {
+  return (
+    <Stack gap="tight" minWidth="none">
+      <Text as="span" size="caption" weight="heavy" truncate>
+        {pluginTitle(plugin)}
+      </Text>
+      <Text as="span" size="micro" color="subtle">
+        Plugin: {holdsLine(plugin.counts)}
+      </Text>
+    </Stack>
+  );
+}
+
 function BundleCard({
   bundle,
   on,
@@ -163,34 +307,35 @@ function BundleCard({
 }) {
   const [open, setOpen] = useState(false);
   const wide = useIsWide();
-  const names = bundle.skills.map(bundleSkillTitle).join(', ');
+  const names = itemNames(bundle).join(', ');
+  const plugins = pluginsOf(bundle);
+  const items = [
+    ...plugins.map((p) => ({ key: pluginKey(p), title: pluginTitle(p) })),
+    ...bundle.skills.map((s) => ({ key: skillKey(s), title: bundleSkillTitle(s) })),
+  ];
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <OptionRow
         title={bundle.name}
         detail={
-          bundle.skills.length === 0 ? undefined : !wide ? (
+          items.length === 0 ? undefined : !wide ? (
             // A phone row is too narrow for even one tag beside the count.
             <Text as="span" size="caption" color="muted" style={TWO_LINES} title={names}>
               {names}
             </Text>
           ) : (
             <ClampedList
-              items={bundle.skills}
-              getKey={skillKey}
-              renderItem={(s) => (
-                <TruncatingBadge
-                  label={bundleSkillTitle(s)}
-                  variant="outline"
-                  textColor="foreground"
-                />
+              items={items}
+              getKey={(item) => item.key}
+              renderItem={(item) => (
+                <TruncatingBadge label={item.title} variant="outline" textColor="foreground" />
               )}
-              noun="skills"
+              noun={plugins.length ? 'items' : 'skills'}
               maxRows={1}
             />
           )
         }
-        meta={plural(bundle.skills.length, 'skill', 'skills')}
+        meta={itemCount(bundle)}
         selected={on && !readOnly}
         {...(!readOnly && { onSelect: () => onToggle(!on) })}
         control={
@@ -208,7 +353,7 @@ function BundleCard({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={`${open ? 'Collapse' : 'Expand'} ${bundle.name} skills`}
+              aria-label={`${open ? 'Collapse' : 'Expand'} ${bundle.name} ${plugins.length ? 'contents' : 'skills'}`}
             >
               <Icon name="chevron-down" rotate={open ? 180 : 0} />
             </Button>
@@ -216,6 +361,14 @@ function BundleCard({
         }
       >
         <CollapsibleContent>
+          {plugins.map((p) => (
+            <Stack key={pluginKey(p)} gap="none">
+              <Separator />
+              <Stack padding="cozy" paddingInline="relaxed">
+                <PluginLine plugin={p} />
+              </Stack>
+            </Stack>
+          ))}
           {bundle.skills.map((s) => (
             <Stack key={skillKey(s)} gap="none">
               <Separator />
@@ -241,6 +394,10 @@ interface Props {
   /** The caller may create bundles, so an empty tenant links to the Bundles tab. */
   canCreate?: boolean;
   onChange: (next: string[]) => void;
+  /** The harness chosen for the agent, which decides what of a plugin it uses. */
+  framework?: AgentFramework;
+  /** The agent's tool grants, which a plugin's servers need. */
+  tools?: AgentTools | undefined;
 }
 
 export function AgentSkillsSection({
@@ -250,6 +407,8 @@ export function AgentSkillsSection({
   readOnly,
   canCreate = false,
   onChange,
+  framework,
+  tools,
 }: Props) {
   const sorted = useAssignedFirst(bundles ?? [], assigned);
   if (error) {
@@ -292,6 +451,13 @@ export function AgentSkillsSection({
         </Stack>
         {!readOnly && canCreate && <BundlesLink label="Manage bundles" />}
       </Stack>
+      {framework && (
+        <HarnessFit
+          bundles={bundles.filter((b) => assigned.includes(b.slug))}
+          framework={framework}
+          tools={tools}
+        />
+      )}
       <Stack gap="snug">
         {shown.map((b) => (
           <BundleCard

@@ -93,6 +93,7 @@ interface ConfigurationBaseline {
   connectivityHosts: string;
   environments: AgentEnvironment[];
   bundles: string[];
+  repositoryContent: boolean | null;
   maxConcurrentRuns: string;
   /** Null is the platform default. */
   idleTimeoutSecs: string | null;
@@ -117,6 +118,7 @@ function baselineFrom(agent: AgentTypeRow | null): ConfigurationBaseline {
     connectivityHosts: (agent?.connectivity?.hosts ?? []).join('\n'),
     environments: agent?.environments ?? [],
     bundles: agent?.bundles ?? [],
+    repositoryContent: agent?.repositoryContent ?? null,
     maxConcurrentRuns: String(agent?.maxConcurrentRuns ?? DEFAULT_MAX_CONCURRENT_RUNS),
     idleTimeoutSecs: agent?.idleTimeoutSecs ? String(agent.idleTimeoutSecs) : null,
     loopGuardrails: loopGuardrailValues(agent?.guardrails),
@@ -148,6 +150,7 @@ export function useAgentConfiguration() {
   const [connectivityHosts, setConnectivityHosts] = useState(initial.connectivityHosts);
   const [environments, setEnvironments] = useState<AgentEnvironment[]>(initial.environments);
   const [bundles, setBundles] = useState<string[]>(initial.bundles);
+  const [repositoryContent, setRepositoryContent] = useState(initial.repositoryContent);
   const [maxConcurrentRuns, setMaxConcurrentRuns] = useState(initial.maxConcurrentRuns);
   // The switch is its own state, so that an emptied input stays on and is refused.
   const [idleTimeoutOn, setIdleTimeoutOn] = useState(initial.idleTimeoutSecs !== null);
@@ -251,6 +254,7 @@ export function useAgentConfiguration() {
     environmentsKey(environments) !== environmentsKey(savedBaseline.environments) &&
       'the environments',
     sortedJson(bundles) !== sortedJson(savedBaseline.bundles) && 'the skills',
+    repositoryContent !== savedBaseline.repositoryContent && 'the repository setting',
     maxConcurrentRuns !== savedBaseline.maxConcurrentRuns && 'the capacity',
     idleTimeoutSecs !== savedBaseline.idleTimeoutSecs && 'the idle timeout',
     JSON.stringify(loopGuardrails) !== JSON.stringify(savedBaseline.loopGuardrails) &&
@@ -337,6 +341,10 @@ export function useAgentConfiguration() {
       environments,
       // Sent only when changed: keelgate-agents checks each added slug against skills-service.
       ...(sortedJson(bundles) !== sortedJson(savedBaseline.bundles) ? { bundles } : {}),
+      // Null returns the agent to the organization's default.
+      ...(repositoryContent !== savedBaseline.repositoryContent
+        ? { repository_content: repositoryContent }
+        : {}),
       ...(budgetChanged
         ? {
             budget: {
@@ -383,6 +391,7 @@ export function useAgentConfiguration() {
       connectivityHosts,
       environments,
       bundles,
+      repositoryContent,
       maxConcurrentRuns,
       idleTimeoutSecs,
       loopGuardrails,
@@ -409,6 +418,7 @@ export function useAgentConfiguration() {
     connectivityHosts,
     environments,
     bundles,
+    repositoryContent,
     maxConcurrentRuns,
     idleTimeoutOn,
     idleTimeoutInput,
@@ -435,6 +445,7 @@ export function useAgentConfiguration() {
     setConnectivityHosts(savedBaseline.connectivityHosts);
     setEnvironments(savedBaseline.environments);
     setBundles(savedBaseline.bundles);
+    setRepositoryContent(savedBaseline.repositoryContent);
     setMaxConcurrentRuns(savedBaseline.maxConcurrentRuns);
     setIdleTimeoutOn(savedBaseline.idleTimeoutSecs !== null);
     setIdleTimeoutInput(savedBaseline.idleTimeoutSecs ?? String(DEFAULT_IDLE_TIMEOUT_SECS));
@@ -494,6 +505,8 @@ export function useAgentConfiguration() {
     setEnvironments,
     bundles,
     setBundles,
+    repositoryContent,
+    setRepositoryContent,
     maxConcurrentRuns,
     setMaxConcurrentRuns,
     idleTimeoutOn,

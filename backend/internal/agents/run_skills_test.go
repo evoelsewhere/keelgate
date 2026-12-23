@@ -18,7 +18,7 @@ type fakeSkillResolver struct {
 	bundles []string
 }
 
-func (f *fakeSkillResolver) ResolveRunSkills(_ context.Context, _ string, bundles []string) (skillsclient.RunSkills, error) {
+func (f *fakeSkillResolver) ResolveRunSkills(_ context.Context, _, _ string, bundles []string) (skillsclient.RunSkills, error) {
 	f.bundles = bundles
 	return f.res, f.err
 }

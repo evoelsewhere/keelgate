@@ -18,6 +18,7 @@ export type EventTab =
   | 'sandboxes'
   | 'agents'
   | 'environments'
+  | 'catalogs'
   | 'triggers'
   | 'budgets'
   | 'identity'
@@ -29,11 +30,16 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
   { value: 'all', label: 'All', categories: [] },
   { value: 'runs', label: 'Runs', categories: ['agents.run'] },
   { value: 'sandboxes', label: 'Sandboxes', categories: ['agents.sandbox'] },
-  { value: 'agents', label: 'Agents', categories: ['agents.agent'] },
+  { value: 'agents', label: 'Agents', categories: ['agents.agent', 'agents.defaults'] },
   {
     value: 'environments',
     label: 'Environments',
     categories: ['agents.environment', 'platform.sandbox_image', 'platform.sandbox_service'],
+  },
+  {
+    value: 'catalogs',
+    label: 'Catalogs',
+    categories: ['skills.bundle', 'skills.plugin', 'skills.source'],
   },
   {
     value: 'triggers',
@@ -144,10 +150,17 @@ const ENTITY_NOUN: Record<string, string> = {
   'agents.agent': 'Agent',
   'agents.environment': 'Environment',
   'agents.grader': 'Grader',
+  'agents.integration': 'Integration',
+  'agents.connection': 'Connection',
+  'agents.mcp_server': 'MCP server',
+  'agents.oauth_client': 'OAuth client',
+  'inference.provider': 'Model provider',
   'platform.sandbox_image': 'Sandbox image',
   'platform.sandbox_service': 'Sandbox service',
   'platform.theme_asset': 'Theme file',
-  'skills.bundle': 'Skill bundle',
+  'skills.bundle': 'Bundle',
+  'skills.plugin': 'Plugin',
+  'skills.source': 'Catalog source',
   'triggers.trigger': 'Trigger',
   'triggers.source': 'Source',
   'identity.integration_link': 'Account link',
@@ -180,6 +193,31 @@ const SETTING_WORDS: Record<string, string> = {
 function settingName(e: KeelgateEvent): string {
   const words = SETTING_WORDS[str(e.data.entity.key) ?? ''];
   return words ? `: ${words}` : '';
+}
+
+const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+/** What was done to a plugin: its programs, its options and its servers. */
+function pluginChange(entity: Record<string, unknown>): string {
+  const list = (value: unknown) => (Array.isArray(value) ? value : []) as Record<string, unknown>[];
+  const programs = list(entity.programs);
+  const accepted = programs.filter((p) => p.accepted === true).length;
+  const servers = list(entity.servers);
+  const connected = servers.filter((s) => s.connected === true).length;
+  const options = list(entity.options).length;
+  const done = [
+    accepted ? `${counted(accepted, 'program')} accepted` : '',
+    programs.length - accepted
+      ? `${counted(programs.length - accepted, 'acceptance')} taken back`
+      : '',
+    options ? `${counted(options, 'option')} set` : '',
+    connected ? `${counted(connected, 'server')} connected` : '',
+    servers.length - connected
+      ? `${counted(servers.length - connected, 'server')} disconnected`
+      : '',
+  ].filter(Boolean);
+  const name = str(entity.name);
+  return `Plugin ${name ?? ''}: ${done.join(', ') || 'changed'}`;
 }
 
 /** One short sentence saying what happened, without the principal. */
@@ -274,6 +312,10 @@ export function eventSummary(e: KeelgateEvent): string {
       return entity.content_type === 'font/woff2'
         ? 'Font uploaded for the theme'
         : 'Image uploaded for the theme';
+    case 'skills.plugin.updated':
+      return pluginChange(entity);
+    case 'agents.defaults.updated':
+      return `Agent defaults saved: use what the repository brings is ${entity.repository_content === false ? 'off' : 'on'}`;
     case 'declarative.resource.failed':
       return `Declared ${str(entity.kind) ?? 'resource'} not applied${name ? `: ${name}` : ''}`;
   }
@@ -303,6 +345,8 @@ const RESOURCE_KIND: Record<string, string> = {
   declared: 'Declared resource',
   'platform-settings': 'Platform setting',
   'theme-assets': 'Theme file',
+  'skill-plugins': 'Plugin',
+  'agent-defaults': 'Agent defaults',
 };
 
 /** What the event concerns, from its subject: `runs/2b4e8c1d-…` reads as Run 2b4e8c1d. */

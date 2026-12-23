@@ -1,6 +1,10 @@
 package skills
 
-import "time"
+import (
+	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/skills/source"
+)
 
 // MarketplaceSummary is one Marketplace in GET /marketplaces. Commit, SyncedAt
 // and SkillCount are nil until the Marketplace has been crawled.
@@ -60,14 +64,25 @@ type SkillDetail struct {
 	Commit     string          `json:"commit"`
 	Content    string          `json:"content"`
 	Files      []SkillFileInfo `json:"files"`
+	// Frontmatter is what SKILL.md sets, in the author's keys and order.
+	Frontmatter []source.Field       `json:"frontmatter"`
+	References  []source.Reference   `json:"references"`
+	Plugins     []PluginRef          `json:"plugins"`
+	Omitted     []source.OmittedFile `json:"omitted"`
 	// GitHubWebURL is the web address Repository is below.
 	GitHubWebURL string `json:"githubWebUrl"`
 }
 
-// SkillFileContent is the response of a skill request with ?file=.
+// SkillFileContent is the response of a file request. Encoding is "base64" for
+// an image and "" for text. A binary or very large file has no content.
 type SkillFileContent struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
+	Path      string `json:"path"`
+	Content   string `json:"content"`
+	Encoding  string `json:"encoding"`
+	MediaType string `json:"mediaType,omitempty"`
+	Type      string `json:"type"`
+	Size      int64  `json:"size"`
+	TooLarge  bool   `json:"tooLarge,omitempty"`
 }
 
 // marketplaceHead is the served commit of a Marketplace as cached in Redis.
@@ -103,7 +118,8 @@ type skillList struct {
 // skillManifest is one skill at one commit as cached in Redis: its files,
 // SKILL.md first, each stored under its Git blob.
 type skillManifest struct {
-	Files []manifestFile `json:"files"`
+	Files   []manifestFile       `json:"files"`
+	Omitted []source.OmittedFile `json:"omitted,omitempty"`
 }
 
 // size is the bytes of the skill's files, SKILL.md included.
@@ -115,10 +131,13 @@ func (m skillManifest) size() int64 {
 	return n
 }
 
-// manifestFile is one file of a skill and the Git blob that holds its content.
+// manifestFile is one file of a skill or plugin and the Git blob that holds its
+// content. Binary is left out for text, so the version of a text skill does not
+// change.
 type manifestFile struct {
 	SkillFileInfo
-	SHA string `json:"sha"`
+	SHA    string `json:"sha"`
+	Binary bool   `json:"binary,omitempty"`
 }
 
 // SkillFileInfo is one supporting file of a skill, its path relative to the
@@ -128,6 +147,9 @@ type SkillFileInfo struct {
 	Size int64  `json:"size"`
 	// Executable marks a file with mode 100755 in the Marketplace tree.
 	Executable bool `json:"executable,omitempty"`
+	// Script and Type are set on answers and never stored.
+	Script bool   `json:"script,omitempty"`
+	Type   string `json:"type,omitempty"`
 }
 
 // skillRecord is one crawled skill. Content is the full SKILL.md, used for the
@@ -143,8 +165,9 @@ type skillRecord struct {
 	ManualOnly  bool     `json:"manualOnly,omitempty"`
 	Content     string   `json:"content"`
 	// BodyStart is where the text after the frontmatter starts in Content.
-	BodyStart int            `json:"bodyStart"`
-	Files     []manifestFile `json:"files,omitempty"`
+	BodyStart int                  `json:"bodyStart"`
+	Files     []manifestFile       `json:"files,omitempty"`
+	Omitted   []source.OmittedFile `json:"omitted,omitempty"`
 }
 
 // crawlFailure is a failed crawl as cached in Redis.

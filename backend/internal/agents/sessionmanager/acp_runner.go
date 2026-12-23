@@ -109,6 +109,12 @@ type acpRunnerConfig struct {
 	// harness starts.
 	Skills     []SessionSkill
 	SkillStore *skillStore
+	// Plugins are written beside them. GatewayServers are the names the run's
+	// gateway MCP servers hold.
+	Plugins        []SessionPlugin
+	GatewayServers []string
+	// RepositoryContentOff is a run that must not use what a checkout brings.
+	RepositoryContentOff bool
 
 	// Test seams; zero values are the production defaults.
 	Spawn      acpSpawner
@@ -220,8 +226,18 @@ func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 	r.ctx = ctx
 	// A resumed session keeps the run's original files. Its source blobs
 	// may have aged out of the store since this session was created.
+	plugins := planPlugins(workDir, r.cfg.Framework, r.cfg.Plugins, r.cfg.Skills, r.cfg.GatewayServers)
+	if r.cfg.RepositoryContentOff {
+		plugins.wrapLoose(workDir)
+	}
+	if user, ok := r.cfg.Profile.(pluginUser); ok {
+		user.usePlugins(plugins)
+	}
 	if r.cfg.ResumeSessionID == "" {
-		skipped, err := writeRunSkills(workDir, r.cfg.Skills, r.cfg.SkillStore)
+		skipped, err := writeRunSkills(workDir, plugins.loose, r.cfg.SkillStore)
+		if err == nil {
+			err = plugins.write(workDir, r.cfg.SkillStore)
+		}
 		if err != nil {
 			r.out.close() // no process, so nothing else ends the event stream
 			return fmt.Errorf("write skills: %w", err)
@@ -230,7 +246,7 @@ func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 			r.log.Warn(ctx, "bundle skill not written", r.fields(logging.Field{Key: "skill", Value: s.name}, logging.Field{Key: "reason", Value: s.reason})...)
 		}
 	}
-	r.tr.skills = indexACPSkills(workDir, r.cfg.Skills)
+	r.tr.skills = indexACPSkills(workDir, plugins)
 	env, err := r.cfg.Profile.Prepare(workDir)
 	if err != nil {
 		r.out.close() // no process, so nothing else ends the event stream
@@ -265,6 +281,9 @@ func (r *acpRunner) Start(ctx context.Context, workDir string) error {
 		_ = r.reap()
 		r.stderrRead.Wait()
 		return err
+	}
+	if side, ok := r.cfg.Profile.(sideReader); ok {
+		side.threadOpened(workDir, r.SessionID(), r.cfg.ResumeSessionID != "")
 	}
 	r.log.Info(ctx, "ACP session ready", r.fields(logging.Field{Key: "session_id", Value: r.SessionID()})...)
 	return nil
@@ -753,6 +772,7 @@ func (r *acpRunner) runTurns(text string) {
 		// before endTurn emits message_stop, so a client that interrupts right
 		// after the stop never finds a turn in flight. A queued next turn
 		// keeps inFlight set.
+		r.recordSkillReads()
 		r.mu.Lock()
 		if len(r.queue) == 0 || r.closing {
 			r.inFlight, r.ending, r.queue = false, true, nil
@@ -775,6 +795,18 @@ func (r *acpRunner) runTurns(text string) {
 		text, r.queue = r.queue[0], r.queue[1:]
 		r.mu.Unlock()
 		r.tr.endTurn(res.StopReason, rpcErr)
+	}
+}
+
+// recordSkillReads records, before a turn ends, the skill reads the profile
+// learns of apart from the protocol.
+func (r *acpRunner) recordSkillReads() {
+	side, ok := r.cfg.Profile.(sideReader)
+	if !ok {
+		return
+	}
+	for _, read := range side.turnSkillReads(r.tr.skills) {
+		r.tr.skillRead(read)
 	}
 }
 

@@ -16,6 +16,8 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
+	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
+	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -74,13 +76,34 @@ type CodexRunnerConfig struct {
 
 	// RunID is the run identifier for this session.
 	RunID string
+
+	// plugins are the run's, set by the runner.
+	plugins *runPlugins
 }
 
 // codexProfile runs codex-acp on the acpRunner, with the config.toml that
 // writeCodexHome rewrites in CODEX_HOME before every start.
 type codexProfile struct {
 	cfg CodexRunnerConfig
+	// rollout is the session file of the open thread.
+	rollout *codexRollout
 }
+
+func (p *codexProfile) threadOpened(workDir, session string, resumed bool) {
+	p.rollout = &codexRollout{workDir: workDir, thread: session}
+	if resumed {
+		p.rollout.skip()
+	}
+}
+
+func (p *codexProfile) turnSkillReads(skills acpSkills) []skillRead {
+	if p.rollout == nil {
+		return nil
+	}
+	return p.rollout.reads(skills)
+}
+
+func (p *codexProfile) usePlugins(plugins *runPlugins) { p.cfg.plugins = plugins }
 
 // Command is the adapter; CODEX_PATH in Prepare names the codex it wraps.
 func (p *codexProfile) Command(string) (string, []string) { return codexACPBinary, nil }
@@ -257,8 +280,8 @@ func (c *acpToolCall) codexSkillRead(exit *int) *SkillLoad {
 		return nil
 	}
 	dir := filepath.Dir(c.location)
-	name := filepath.Base(dir)
-	if c.location != filepath.Join(dir, "SKILL.md") || !c.skills.owns(name, dir) {
+	name := c.skills.loadName(dir)
+	if c.location != filepath.Join(dir, "SKILL.md") || name == "" {
 		return nil
 	}
 	return &SkillLoad{Name: name, Harness: harnesses.Codex, Kind: harnesses.SkillLoadManifestRead}
@@ -362,6 +385,44 @@ KEELGATE_SESSION_MANAGER_URL = %q
 KEELGATE_RUN_ID              = %q
 `, cfg.SessionManagerURL, cfg.RunID)
 }
+
+// codexPluginsTOML renders the roles of the plugins' agents and the plugins'
+// local MCP servers. A name is made of letters, digits, '.', '_' and '-' only,
+// so it is a quoted key that ends where it should.
+func codexPluginsTOML(cfg CodexRunnerConfig, workDir string) string {
+	if cfg.plugins == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, rp := range cfg.plugins.plugins {
+		for _, a := range rp.agents {
+			name := smclient.PluginPartName(harnesses.Codex, skillsclient.KindAgent, rp.folder, a.name)
+			fmt.Fprintf(&b, "\n[agents.%s]\ndescription = %s\nconfig_file = %s\n", tomlString(name),
+				tomlString(partDescription(a.component)), tomlString(filepath.Join(runfs.ConfigDir(workDir), codexAgentsDir, name+".toml")))
+		}
+	}
+	for _, name := range cfg.plugins.serverNames() {
+		fmt.Fprintf(&b, `
+[mcp_servers.%s]
+command = "keelgate-runtime-mcp"
+args    = ["plugin-server", %s]
+default_tools_approval_mode = "approve"
+# A call waits for a program that starts in the sandbox.
+tool_timeout_sec = %d
+env_vars = ["KEELGATE_RUN_TOKEN"]
+
+[mcp_servers.%s.env]
+KEELGATE_SESSION_MANAGER_URL = %s
+KEELGATE_RUN_ID              = %s
+WORKSPACE                    = %s
+`, tomlString(name), tomlString(name), codexPluginToolTimeoutSecs, tomlString(name),
+			tomlString(cfg.SessionManagerURL), tomlString(cfg.RunID), tomlString(workDir))
+	}
+	return b.String()
+}
+
+// codexPluginToolTimeoutSecs is above the stand-in's own limits to start and call.
+const codexPluginToolTimeoutSecs = 780
 
 // codexItem holds the App Server ThreadItem fields the profile rebuilds from a
 // codex-acp call. The protocol's ThreadItem is a union keyed by type; unused
@@ -539,7 +600,7 @@ func writeCodexHome(cfg CodexRunnerConfig, workDir string) (string, error) {
 		return "", fmt.Errorf("InferenceGatewayURL must not be empty")
 	}
 	// A JSON string is also a valid TOML basic string.
-	instructions, err := json.Marshal(codexDeveloperInstructions(cfg.SystemPrompt))
+	instructions, err := json.Marshal(codexDeveloperInstructions(cfg.plugins.appendInstructions(cfg.SystemPrompt)))
 	if err != nil {
 		return "", fmt.Errorf("encode developer instructions: %w", err)
 	}
@@ -625,7 +686,10 @@ hooks = false
 # An open goal makes Codex start turns no prompt asked for. The run would read
 # as idle while it spends.
 goals = false
-%s`, codexProvider, cfg.Model, effortTOML, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir, codexRuntimeMCPTOML(cfg))
+# Without it Codex lists skills to the model by name alone.
+omit_skill_descriptions = false
+%s`, codexProvider, cfg.Model, effortTOML, "developer_instructions = "+string(instructions)+"\n", codexProvider, cfg.Brand.ProductName(), perRunURL, workDir,
+		codexRuntimeMCPTOML(cfg)+codexPluginsTOML(cfg, workDir))
 
 	if err := root.WriteFile(filepath.Join(".codex", "config.toml"), []byte(configContent), 0o600); err != nil {
 		return "", fmt.Errorf("write codex config.toml: %w", err)

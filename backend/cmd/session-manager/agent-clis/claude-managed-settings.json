@@ -3,7 +3,19 @@
     "CLAUDE_CODE_SHELL": "/opt/keelgate/shell/bash"
   },
   "allowManagedHooksOnly": true,
-  "disableAllHooks": true,
+  "disableAllHooks": false,
   "allowedHttpHookUrls": [],
-  "strictKnownMarketplaces": []
+  "strictKnownMarketplaces": [],
+  "hooks": {
+    "PreToolUse": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/keelgate-shell", "args": ["plugin-hook"], "timeout": 1260 }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/keelgate-shell", "args": ["plugin-hook"], "timeout": 1260 }] }],
+    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/keelgate-shell", "args": ["plugin-hook"], "timeout": 1260 }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/keelgate-shell", "args": ["plugin-hook"], "timeout": 1260 }] }],
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/keelgate-shell", "args": ["plugin-hook"], "timeout": 1260 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/keelgate-shell", "args": ["plugin-hook"], "timeout": 1260 }] }],
+    "SubagentStart": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/keelgate-shell", "args": ["plugin-hook"], "timeout": 1260 }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/keelgate-shell", "args": ["plugin-hook"], "timeout": 1260 }] }],
+    "PreCompact": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/keelgate-shell", "args": ["plugin-hook"], "timeout": 1260 }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "/usr/local/bin/keelgate-shell", "args": ["plugin-hook"], "timeout": 1260 }] }]
+  }
 }

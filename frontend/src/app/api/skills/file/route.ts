@@ -11,8 +11,8 @@
 import 'server-only';
 
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
-import { loadSkillFile } from '../../../(dashboard)/skills/_services/skills-server';
+import { NO_STORE, withAuth } from '@keelgate/server/route-helpers';
+import { loadSkillFile } from '../../../(dashboard)/catalogs/_services/skills-server';
 
 export const GET = withAuth(async (req: NextRequest, session) => {
   const query = req.nextUrl.searchParams;
@@ -28,5 +28,5 @@ export const GET = withAuth(async (req: NextRequest, session) => {
       { status: result.status },
     );
   }
-  return NextResponse.json({ data: result.data });
+  return NextResponse.json({ data: result.data }, NO_STORE);
 });

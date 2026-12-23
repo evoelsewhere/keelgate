@@ -64,12 +64,18 @@ type ClaudeRunnerConfig struct {
 
 	// RunID is the run identifier, passed to keelgate-runtime-mcp.
 	RunID string
+
+	// RepositoryContentOff keeps Claude Code from loading what a checkout brings.
+	RepositoryContentOff bool
 }
 
 // claudeProfile runs claude-agent-acp on the acpRunner.
 type claudeProfile struct {
-	cfg ClaudeRunnerConfig
+	cfg     ClaudeRunnerConfig
+	plugins *runPlugins
 }
+
+func (p *claudeProfile) usePlugins(plugins *runPlugins) { p.plugins = plugins }
 
 // claudeAttributionSettings disables Claude Code's own commit trailer and
 // pull-request footer. keelgate is the control plane of record for who ran an
@@ -123,6 +129,9 @@ func (p *claudeProfile) Prepare(workDir string) ([]string, error) {
 	}
 	env := append(append([]string{}, claudeOfflineEnv...), p.cfg.ExtraEnv...)
 	env = append(env, "CLAUDE_CODE_EXECUTABLE="+claudePath)
+	if p.cfg.RepositoryContentOff {
+		env = append(env, "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1")
+	}
 	if p.cfg.Model != "" {
 		env = append(env, "ANTHROPIC_MODEL="+p.cfg.Model)
 	}
@@ -171,7 +180,7 @@ func (p *claudeProfile) ClientCapabilities() map[string]any { return nil }
 func (p *claudeProfile) SessionParams(workDir string) acpSessionParams {
 	options := map[string]any{
 		"strictMcpConfig":   true,
-		"settingSources":    claudeSettingSources,
+		"settingSources":    p.settingSources(),
 		"settings":          json.RawMessage(claudeAttributionSettings),
 		"disallowedTools":   claudeExcludedTools,
 		"promptSuggestions": false,
@@ -182,21 +191,40 @@ func (p *claudeProfile) SessionParams(workDir string) acpSessionParams {
 	if p.cfg.Model != "" {
 		options["model"] = p.cfg.Model
 	}
+	if p.plugins != nil && len(p.plugins.plugins) > 0 {
+		local := []map[string]string{}
+		for _, rp := range p.plugins.plugins {
+			local = append(local, map[string]string{"type": "local", "path": rp.root})
+		}
+		options["plugins"] = local
+	}
 	meta := map[string]any{"claudeCode": map[string]any{
 		"options":            options,
 		"emitRawSDKMessages": []map[string]string{{"type": "system"}, {"type": "result"}},
 	}}
-	if p.cfg.SystemPrompt != "" {
-		meta["systemPrompt"] = map[string]string{"append": p.cfg.SystemPrompt}
+	if prompt := p.plugins.appendInstructions(p.cfg.SystemPrompt); prompt != "" {
+		meta["systemPrompt"] = map[string]string{"append": prompt}
 	}
 	// Claude Code passes its process environment, run token included, to
 	// keelgate-runtime-mcp, so the token stays off the ACP channel.
 	servers := append([]acp.McpServer{acpRuntimeServer(p.cfg.SessionManagerURL, p.cfg.RunID)}, acpGatewayServers(p.cfg.ToolGatewayURL, p.cfg.MCPServers)...)
+	servers = append(servers, acpPluginServers(p.plugins.serverNames(), p.cfg.SessionManagerURL, p.cfg.RunID, workDir)...)
 	// Claude Code reads .claude/skills under each additional directory.
 	return acpSessionParams{
 		CWD: workDir, MCPServers: servers, Meta: meta, Mode: claudeBypassMode, OwnTurns: true,
 		AdditionalDirectories: []string{runfs.SkillsDir(workDir)},
 	}
+}
+
+// settingSources are the tiers of this run. Claude Code finds the skills of a
+// checkout through the project tier, which also carries the skills of an
+// additional directory. So a run without repository content drops the tiers
+// only when it has no skill that needs them: plugins load without them.
+func (p *claudeProfile) settingSources() []string {
+	if p.cfg.RepositoryContentOff && p.plugins != nil && len(p.plugins.loose) == 0 {
+		return []string{}
+	}
+	return claudeSettingSources
 }
 
 // decodeClaudeSDKMessage is the raw SDK message of a _claude/sdkMessage

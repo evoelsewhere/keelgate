@@ -16,7 +16,7 @@ const host = "github.com"
 
 func isText(p string) bool { return !strings.HasSuffix(p, ".png") }
 
-var rules = Rules{MaxFileBytes: 1 << 10, IsText: isText}
+var rules = Rules{MaxFileBytes: 1 << 10, TextOnly: true, IsText: isText}
 
 func tree(files map[string]string) Tree {
 	t := Tree{}
@@ -185,14 +185,14 @@ func TestReadPlugin_PartsAndWarnings(t *testing.T) {
 	for _, part := range p.LeftOut {
 		kinds = append(kinds, part.Kind)
 	}
-	if !slices.Equal(kinds, []string{"hooks", "commands", "agents", "mcpServers", "lspServers"}) {
+	if !slices.Equal(kinds, []string{"lspServers"}) {
 		t.Errorf("left out = %q", kinds)
 	}
 	s := p.Skills[0]
 	if len(s.Warnings) != 2 {
 		t.Errorf("warnings = %q, want the plugin root and the file outside", s.Warnings)
 	}
-	want := []OmittedFile{{Path: "big.md", Reason: OmittedTooLarge}, {Path: "logo.png", Reason: OmittedNotText}}
+	want := []OmittedFile{{Path: "big.md", Reason: OmittedTooLarge}, {Path: "logo.png", Reason: OmittedNotRead}}
 	if !slices.Equal(s.Omitted, want) {
 		t.Errorf("omitted = %+v", s.Omitted)
 	}
@@ -321,7 +321,7 @@ func TestReadZip_SkipsPackagingFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 || !got["s/run.sh"].Executable || got["s/bin.md"].Omitted != OmittedNotText {
+	if len(got) != 3 || !got["s/run.sh"].Executable || got["s/bin.md"].Omitted != OmittedNotRead {
 		t.Errorf("tree = %+v", got)
 	}
 }

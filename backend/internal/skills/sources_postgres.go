@@ -94,40 +94,167 @@ func (r *SourcePostgres) GetSource(ctx context.Context, tenantID, slug string) (
 		if out.Plugins, err = r.plugins(ctx, src.ID); err != nil {
 			return err
 		}
-		out.Skills, err = r.skills(ctx, src.ID)
+		if out.Skills, err = r.skills(ctx, src.ID); err != nil {
+			return err
+		}
+		if out.Programs, err = r.programs(ctx, src.ID); err != nil {
+			return err
+		}
+		if out.Options, err = r.options(ctx, src.ID); err != nil {
+			return err
+		}
+		out.Servers, err = r.servers(ctx, src.ID)
 		return err
 	})
 	return out, err
 }
 
 func (r *SourcePostgres) plugins(ctx context.Context, sourceID string) ([]SourcePlugin, error) {
-	rows, err := r.pool.Query(ctx, `SELECT name, description, is_plugin, whole, owner, repo, folder, ref, pinned, commit_sha, latest_sha, left_out
+	rows, err := r.pool.Query(ctx, `SELECT name, description, is_plugin, whole, owner, repo, folder, ref, pinned, commit_sha, latest_sha, left_out,
+			title, version, format, author_name, author_url, license, homepage, keywords, manifest_path, manifest, readme,
+			components, omitted, complete, updated_by, updated_by_name, updated_at, options, dependencies, network, warnings
 		FROM skill_source_plugins WHERE source_id = $1 ORDER BY name`, sourceID)
 	if err != nil {
 		return nil, fmt.Errorf("query skill source plugins: %w", err)
 	}
 	defer rows.Close()
 	var out []SourcePlugin
+	index := map[string]int{}
 	for rows.Next() {
 		var p SourcePlugin
-		var leftOut []byte
-		if err := rows.Scan(&p.Name, &p.Description, &p.IsPlugin, &p.Whole, &p.Owner, &p.Repo, &p.Folder, &p.Ref, &p.Pinned, &p.Commit, &p.LatestCommit, &leftOut); err != nil {
+		var leftOut, keywords, components, omitted, options, dependencies, network, warnings []byte
+		if err = rows.Scan(&p.Name, &p.Description, &p.IsPlugin, &p.Whole, &p.Owner, &p.Repo, &p.Folder, &p.Ref, &p.Pinned, &p.Commit, &p.LatestCommit, &leftOut,
+			&p.Title, &p.Version, &p.Format, &p.AuthorName, &p.AuthorURL, &p.License, &p.Homepage, &keywords, &p.ManifestPath, &p.Manifest, &p.Readme,
+			&components, &omitted, &p.Complete, &p.UpdatedBy, &p.UpdatedByName, &p.UpdatedAt, &options, &dependencies, &network, &warnings); err != nil {
 			return nil, fmt.Errorf("scan skill source plugin: %w", err)
 		}
-		if err := json.Unmarshal(leftOut, &p.LeftOut); err != nil {
-			return nil, fmt.Errorf("decode left out parts: %w", err)
+		if err = errors.Join(json.Unmarshal(leftOut, &p.LeftOut), json.Unmarshal(keywords, &p.Keywords),
+			json.Unmarshal(components, &p.Components), json.Unmarshal(omitted, &p.Omitted),
+			json.Unmarshal(dependencies, &p.Dependencies), json.Unmarshal(warnings, &p.Warnings), json.Unmarshal(options, &p.Options)); err != nil {
+			return nil, fmt.Errorf("decode skill source plugin lists: %w", err)
 		}
+		p.Network = network
+		index[p.Name] = len(out)
 		out = append(out, p)
 	}
-	if err := rows.Err(); err != nil {
+	if err = rows.Err(); err != nil {
 		return nil, fmt.Errorf("read skill source plugins: %w", err)
+	}
+	files, err := r.pool.Query(ctx, `SELECT plugin, file, sha, size, executable, is_binary FROM skill_source_plugin_files
+		WHERE source_id = $1 ORDER BY plugin, file COLLATE "C"`, sourceID)
+	if err != nil {
+		return nil, fmt.Errorf("query skill source plugin files: %w", err)
+	}
+	defer files.Close()
+	for files.Next() {
+		var plugin string
+		var f manifestFile
+		if err := files.Scan(&plugin, &f.Path, &f.SHA, &f.Size, &f.Executable, &f.Binary); err != nil {
+			return nil, fmt.Errorf("scan skill source plugin file: %w", err)
+		}
+		if i, ok := index[plugin]; ok {
+			out[i].Files = append(out[i].Files, f)
+		}
+	}
+	if err := files.Err(); err != nil {
+		return nil, fmt.Errorf("read skill source plugin files: %w", err)
+	}
+	return out, nil
+}
+
+func (r *SourcePostgres) programs(ctx context.Context, sourceID string) ([]Program, error) {
+	rows, err := r.pool.Query(ctx, `SELECT plugin, component_id, digest, accepted_by, accepted_by_name, accepted_at, ended
+		FROM skill_plugin_programs WHERE source_id = $1 ORDER BY plugin, component_id`, sourceID)
+	if err != nil {
+		return nil, fmt.Errorf("query accepted programs: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Program])
+	if err != nil {
+		return nil, fmt.Errorf("read accepted programs: %w", err)
+	}
+	return out, nil
+}
+
+// SaveSettings replaces the acceptances, option values and connections of a
+// source. It must run inside Write.
+func (r *SourcePostgres) SaveSettings(ctx context.Context, state SourceState) error {
+	batch := &pgx.Batch{}
+	if err := queueSettings(batch, state); err != nil {
+		return err
+	}
+	if err := r.send(ctx, batch); err != nil {
+		return fmt.Errorf("write plugin settings: %w", err)
+	}
+	return nil
+}
+
+func queueSettings(batch *pgx.Batch, state SourceState) error {
+	batch.Queue(`DELETE FROM skill_plugin_programs WHERE source_id = $1`, state.ID)
+	batch.Queue(`DELETE FROM skill_plugin_options WHERE source_id = $1`, state.ID)
+	batch.Queue(`DELETE FROM skill_plugin_servers WHERE source_id = $1`, state.ID)
+	for _, p := range state.Programs {
+		batch.Queue(`INSERT INTO skill_plugin_programs (source_id, plugin, component_id, digest, accepted_by, accepted_by_name, accepted_at, ended)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			state.ID, p.Plugin, p.Component, p.Digest, p.AcceptedBy, p.AcceptedByName, p.AcceptedAt, p.Ended)
+	}
+	for _, o := range state.Options {
+		batch.Queue(`INSERT INTO skill_plugin_options (source_id, plugin, option_key, value, updated_by, updated_by_name, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			state.ID, o.Plugin, o.Key, []byte(o.Value), o.UpdatedBy, o.UpdatedByName, o.UpdatedAt)
+	}
+	for _, l := range state.Servers {
+		definition, err := json.Marshal(l.Definition)
+		if err != nil {
+			return fmt.Errorf("encode a connected server: %w", err)
+		}
+		batch.Queue(`INSERT INTO skill_plugin_servers (source_id, plugin, component_id, server_name, digest, definition, connected_by, connected_by_name, connected_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			state.ID, l.Plugin, l.Component, l.Server, l.Digest, definition, l.ConnectedBy, l.ConnectedByName, l.ConnectedAt)
+	}
+	return nil
+}
+
+func (r *SourcePostgres) options(ctx context.Context, sourceID string) ([]OptionValue, error) {
+	rows, err := r.pool.Query(ctx, `SELECT plugin, option_key, value, updated_by, updated_by_name, updated_at
+		FROM skill_plugin_options WHERE source_id = $1 ORDER BY plugin, option_key`, sourceID)
+	if err != nil {
+		return nil, fmt.Errorf("query plugin options: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[OptionValue])
+	if err != nil {
+		return nil, fmt.Errorf("read plugin options: %w", err)
+	}
+	return out, nil
+}
+
+func (r *SourcePostgres) servers(ctx context.Context, sourceID string) ([]ServerLink, error) {
+	rows, err := r.pool.Query(ctx, `SELECT plugin, component_id, server_name, digest, definition, connected_by, connected_by_name, connected_at
+		FROM skill_plugin_servers WHERE source_id = $1 ORDER BY plugin, component_id`, sourceID)
+	if err != nil {
+		return nil, fmt.Errorf("query connected servers: %w", err)
+	}
+	defer rows.Close()
+	var out []ServerLink
+	for rows.Next() {
+		var l ServerLink
+		var definition []byte
+		if err := rows.Scan(&l.Plugin, &l.Component, &l.Server, &l.Digest, &definition, &l.ConnectedBy, &l.ConnectedByName, &l.ConnectedAt); err != nil {
+			return nil, fmt.Errorf("scan connected server: %w", err)
+		}
+		if err := json.Unmarshal(definition, &l.Definition); err != nil {
+			return nil, fmt.Errorf("decode connected server: %w", err)
+		}
+		out = append(out, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read connected servers: %w", err)
 	}
 	return out, nil
 }
 
 func (r *SourcePostgres) skills(ctx context.Context, sourceID string) ([]SourceSkill, error) {
 	rows, err := r.pool.Query(ctx, `SELECT path, plugins, name, title, description, version, tags, tools, manual_only, body_start,
-			repository, commit_sha, removed, updated_by, updated_by_name, updated_at
+			repository, commit_sha, removed, updated_by, updated_by_name, updated_at, folder, omitted
 		FROM skill_source_skills WHERE source_id = $1 ORDER BY path COLLATE "C"`, sourceID)
 	if err != nil {
 		return nil, fmt.Errorf("query skill source skills: %w", err)
@@ -137,12 +264,12 @@ func (r *SourcePostgres) skills(ctx context.Context, sourceID string) ([]SourceS
 	index := map[string]int{}
 	for rows.Next() {
 		var s SourceSkill
-		var tags, tools []byte
+		var tags, tools, omitted []byte
 		if err = rows.Scan(&s.Path, &s.Plugins, &s.Name, &s.Title, &s.Description, &s.Version, &tags, &tools, &s.ManualOnly, &s.BodyStart,
-			&s.Repository, &s.Commit, &s.Removed, &s.UpdatedBy, &s.UpdatedByName, &s.UpdatedAt); err != nil {
+			&s.Repository, &s.Commit, &s.Removed, &s.UpdatedBy, &s.UpdatedByName, &s.UpdatedAt, &s.Folder, &omitted); err != nil {
 			return nil, fmt.Errorf("scan skill source skill: %w", err)
 		}
-		if err = errors.Join(json.Unmarshal(tags, &s.Tags), json.Unmarshal(tools, &s.Tools)); err != nil {
+		if err = errors.Join(json.Unmarshal(tags, &s.Tags), json.Unmarshal(tools, &s.Tools), json.Unmarshal(omitted, &s.Omitted)); err != nil {
 			return nil, fmt.Errorf("decode skill lists: %w", err)
 		}
 		index[s.Path] = len(out)
@@ -151,7 +278,7 @@ func (r *SourcePostgres) skills(ctx context.Context, sourceID string) ([]SourceS
 	if err = rows.Err(); err != nil {
 		return nil, fmt.Errorf("read skill source skills: %w", err)
 	}
-	files, err := r.pool.Query(ctx, `SELECT path, file, sha, size, executable FROM skill_source_files
+	files, err := r.pool.Query(ctx, `SELECT path, file, sha, size, executable, is_binary FROM skill_source_files
 		WHERE source_id = $1 ORDER BY path, file <> 'SKILL.md', file COLLATE "C"`, sourceID)
 	if err != nil {
 		return nil, fmt.Errorf("query skill source files: %w", err)
@@ -160,7 +287,7 @@ func (r *SourcePostgres) skills(ctx context.Context, sourceID string) ([]SourceS
 	for files.Next() {
 		var path string
 		var f manifestFile
-		if err := files.Scan(&path, &f.Path, &f.SHA, &f.Size, &f.Executable); err != nil {
+		if err := files.Scan(&path, &f.Path, &f.SHA, &f.Size, &f.Executable, &f.Binary); err != nil {
 			return nil, fmt.Errorf("scan skill source file: %w", err)
 		}
 		if i, ok := index[path]; ok {
@@ -199,10 +326,13 @@ func (r *SourcePostgres) SaveSource(ctx context.Context, state SourceState, blob
 		s.CreatedBy, s.CreatedByName, s.CreatedAt, s.UpdatedBy, s.UpdatedByName, s.UpdatedAt)
 	batch.Queue(`DELETE FROM skill_source_plugins WHERE source_id = $1`, s.ID)
 	batch.Queue(`DELETE FROM skill_source_skills WHERE source_id = $1`, s.ID)
-	if err = queuePlugins(batch, s.ID, state.Plugins); err != nil {
+	if err = queuePlugins(batch, s, state.Plugins); err != nil {
 		return err
 	}
 	if err = queueSkills(batch, s, state.Skills); err != nil {
+		return err
+	}
+	if err = queueSettings(batch, state); err != nil {
 		return err
 	}
 	if err = r.send(ctx, batch); err != nil {
@@ -228,20 +358,53 @@ func queueBlobs(batch *pgx.Batch, tenantID string, blobs map[string][]byte) {
 	}
 }
 
-func queuePlugins(batch *pgx.Batch, sourceID string, plugins []SourcePlugin) error {
+func queuePlugins(batch *pgx.Batch, s Source, plugins []SourcePlugin) error {
 	for _, p := range plugins {
-		leftOut, err := json.Marshal(p.LeftOut)
-		if err != nil {
-			return fmt.Errorf("encode left out parts: %w", err)
+		leftOut, err1 := jsonList(p.LeftOut)
+		keywords, err2 := jsonList(p.Keywords)
+		components, err3 := jsonList(p.Components)
+		omitted, err4 := jsonList(p.Omitted)
+		dependencies, err5 := jsonList(p.Dependencies)
+		warnings, err6 := jsonList(p.Warnings)
+		options, err7 := jsonList(p.Options)
+		if err := errors.Join(err1, err2, err3, err4, err5, err6, err7); err != nil {
+			return fmt.Errorf("encode skill source plugin lists: %w", err)
 		}
-		if p.LeftOut == nil {
-			leftOut = []byte("[]")
+		updatedAt := p.UpdatedAt
+		if updatedAt.IsZero() {
+			updatedAt = s.UpdatedAt
 		}
-		batch.Queue(`INSERT INTO skill_source_plugins (source_id, name, description, is_plugin, whole, owner, repo, folder, ref, pinned, commit_sha, latest_sha, left_out)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-			sourceID, p.Name, p.Description, p.IsPlugin, p.Whole, p.Owner, p.Repo, p.Folder, p.Ref, p.Pinned, p.Commit, p.LatestCommit, leftOut)
+		batch.Queue(`INSERT INTO skill_source_plugins (source_id, name, description, is_plugin, whole, owner, repo, folder, ref, pinned, commit_sha, latest_sha, left_out,
+				title, version, format, author_name, author_url, license, homepage, keywords, manifest_path, manifest, readme,
+				components, omitted, complete, updated_by, updated_by_name, updated_at, options, dependencies, network, warnings)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34)`,
+			s.ID, p.Name, p.Description, p.IsPlugin, p.Whole, p.Owner, p.Repo, p.Folder, p.Ref, p.Pinned, p.Commit, p.LatestCommit, leftOut,
+			p.Title, p.Version, p.Format, p.AuthorName, p.AuthorURL, p.License, p.Homepage, keywords, p.ManifestPath, p.Manifest, p.Readme,
+			components, omitted, p.Complete, p.UpdatedBy, p.UpdatedByName, updatedAt,
+			options, dependencies, rawList(p.Network), warnings)
+		for _, f := range p.Files {
+			batch.Queue(`INSERT INTO skill_source_plugin_files (source_id, plugin, file, tenant_id, sha, size, executable, is_binary)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+				s.ID, p.Name, f.Path, s.TenantID, f.SHA, f.Size, f.Executable, f.Binary)
+		}
 	}
 	return nil
+}
+
+// rawList is stored JSON, [] when there is none.
+func rawList(v json.RawMessage) []byte {
+	if len(v) == 0 {
+		return []byte("[]")
+	}
+	return v
+}
+
+// jsonList encodes a list, an empty one as [] and not null.
+func jsonList[T any](v []T) ([]byte, error) {
+	if len(v) == 0 {
+		return []byte("[]"), nil
+	}
+	return json.Marshal(v)
 }
 
 // queueSkills queues the skills of source s with their files.
@@ -255,14 +418,18 @@ func queueSkills(batch *pgx.Batch, s Source, skills []SourceSkill) error {
 		if err != nil {
 			return fmt.Errorf("encode tools: %w", err)
 		}
+		omitted, err := jsonList(k.Omitted)
+		if err != nil {
+			return fmt.Errorf("encode omitted files: %w", err)
+		}
 		batch.Queue(`INSERT INTO skill_source_skills (source_id, path, plugins, name, title, description, version, tags, tools, manual_only,
-				body_start, repository, commit_sha, removed, updated_by, updated_by_name, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+				body_start, repository, commit_sha, removed, updated_by, updated_by_name, updated_at, folder, omitted)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)`,
 			s.ID, k.Path, nonNil(k.Plugins), k.Name, k.Title, k.Description, k.Version, tags, tools, k.ManualOnly,
-			k.BodyStart, k.Repository, k.Commit, k.Removed, k.UpdatedBy, k.UpdatedByName, k.UpdatedAt)
+			k.BodyStart, k.Repository, k.Commit, k.Removed, k.UpdatedBy, k.UpdatedByName, k.UpdatedAt, k.Folder, omitted)
 		for _, f := range k.Files {
-			batch.Queue(`INSERT INTO skill_source_files (source_id, path, file, tenant_id, sha, size, executable) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-				s.ID, k.Path, f.Path, s.TenantID, f.SHA, f.Size, f.Executable)
+			batch.Queue(`INSERT INTO skill_source_files (source_id, path, file, tenant_id, sha, size, executable, is_binary) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+				s.ID, k.Path, f.Path, s.TenantID, f.SHA, f.Size, f.Executable, f.Binary)
 		}
 	}
 	return nil
@@ -291,7 +458,8 @@ func (r *SourcePostgres) send(ctx context.Context, batch *pgx.Batch) error {
 }
 
 func (r *SourcePostgres) shas(ctx context.Context, sourceID string) ([]string, error) {
-	rows, err := r.pool.Query(ctx, `SELECT DISTINCT sha FROM skill_source_files WHERE source_id = $1`, sourceID)
+	rows, err := r.pool.Query(ctx, `SELECT sha FROM skill_source_files WHERE source_id = $1
+		UNION SELECT sha FROM skill_source_plugin_files WHERE source_id = $1`, sourceID)
 	if err != nil {
 		return nil, fmt.Errorf("query skill source blobs: %w", err)
 	}
@@ -302,10 +470,11 @@ func (r *SourcePostgres) shas(ctx context.Context, sourceID string) ([]string, e
 	return out, nil
 }
 
-// collect deletes the blobs of shas that no skill of the tenant refers to.
+// collect deletes the blobs of shas that no skill or plugin of the tenant refers to.
 func (r *SourcePostgres) collect(ctx context.Context, tenantID string, shas []string) error {
 	_, err := r.pool.Exec(ctx, `DELETE FROM skill_blobs b WHERE b.tenant_id = $1 AND b.sha = ANY($2)
-		AND NOT EXISTS (SELECT 1 FROM skill_source_files f WHERE f.tenant_id = b.tenant_id AND f.sha = b.sha)`, tenantID, shas)
+		AND NOT EXISTS (SELECT 1 FROM skill_source_files f WHERE f.tenant_id = b.tenant_id AND f.sha = b.sha)
+		AND NOT EXISTS (SELECT 1 FROM skill_source_plugin_files p WHERE p.tenant_id = b.tenant_id AND p.sha = b.sha)`, tenantID, shas)
 	if err != nil {
 		return fmt.Errorf("delete unused skill files: %w", err)
 	}
@@ -516,8 +685,12 @@ func (r *SourcePostgres) SourceBundles(ctx context.Context, tenantID, slug, sour
 	if err != nil {
 		return nil, fmt.Errorf("encode bundle reference: %w", err)
 	}
+	plugin, err := json.Marshal([]map[string]string{{"source": slug}})
+	if err != nil {
+		return nil, fmt.Errorf("encode bundle reference: %w", err)
+	}
 	rows, err := r.pool.Query(ctx, `SELECT `+bundleColumns+` FROM skill_bundles
-		WHERE tenant_id = $1 AND (skills @> $2 OR source_id::text = $3) ORDER BY slug FOR UPDATE OF skill_bundles`, tenantID, ref, sourceID)
+		WHERE tenant_id = $1 AND (skills @> $2 OR plugins @> $3 OR source_id::text = $4) ORDER BY slug FOR UPDATE OF skill_bundles`, tenantID, ref, plugin, sourceID)
 	if err != nil {
 		return nil, fmt.Errorf("query bundles of a skill source: %w", err)
 	}

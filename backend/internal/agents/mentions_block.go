@@ -31,6 +31,8 @@ type taggedThing struct {
 	url  string
 	// path is a file's absolute path.
 	path string
+	// root is the folder of a command's plugin in the run.
+	root string
 	run  *taggedRun
 }
 
@@ -57,6 +59,11 @@ func renderTagged(things []taggedThing) string {
 				b.WriteString(", named " + name)
 			}
 			b.WriteString(". Use it for this task.")
+		case MentionCommand:
+			b.WriteString("the command " + clean(t.name) + " of the plugin " + clean(t.what) + ". Carry it out: read its file at " + t.path +
+				" and follow it, with the rest of the message as its arguments. Where the file names ${CLAUDE_PLUGIN_ROOT}, that is " + t.root + " .")
+		case MentionSubagent:
+			b.WriteString("a subagent of the plugin " + clean(t.what) + ". Give that part of the work to the subagent named " + clean(t.name) + ".")
 		case MentionTool:
 			b.WriteString("the " + t.what + " " + clean(t.name) + ". Use it for this task.")
 		case MentionRepository:

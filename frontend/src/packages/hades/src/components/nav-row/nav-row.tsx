@@ -15,7 +15,7 @@ export interface NavRowProps extends Omit<React.ComponentPropsWithoutRef<'div'>,
  *
  * ```tsx
  * <NavRow action={<Button aria-label="Show Skills pages" … />}>
- *   <NavItem asChild icon={<Icon name="box" />}><a href="/skills">Skills</a></NavItem>
+ *   <NavItem asChild icon={<Icon name="box" />}><a href="/catalogs">Skills</a></NavItem>
  * </NavRow>
  * ```
  */

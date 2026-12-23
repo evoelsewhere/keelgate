@@ -164,7 +164,7 @@ describe('groups', () => {
       'aria-expanded',
       'false',
     );
-    expect(links()).toEqual(['Runs', 'Agents', 'Triggers', 'Events', 'Skills', 'Integrations']);
+    expect(links()).toEqual(['Runs', 'Agents', 'Triggers', 'Events', 'Catalogs', 'Integrations']);
   });
 
   it('opens the group that holds the page the viewer is on', () => {
@@ -271,15 +271,15 @@ describe('child pages', () => {
     renderSidebar();
     expect(screen.queryByRole('link', { name: 'Bundles' })).not.toBeInTheDocument();
 
-    const toggle = screen.getByRole('button', { name: 'Show Skills pages' });
+    const toggle = screen.getByRole('button', { name: 'Show Catalogs pages' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await user.click(toggle);
 
     expect(screen.getByRole('link', { name: 'Bundles' })).toHaveAttribute(
       'href',
-      '/skills?tab=bundles',
+      '/catalogs?tab=bundles',
     );
-    expect(screen.getByRole('button', { name: 'Hide Skills pages' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Hide Catalogs pages' })).toHaveAttribute(
       'aria-expanded',
       'true',
     );
@@ -287,11 +287,11 @@ describe('child pages', () => {
   });
 
   it('keeps the parent of the active page open, even over a saved close', () => {
-    nav.pathname = '/skills';
+    nav.pathname = '/catalogs';
     nav.search = 'tab=bundles';
     renderSidebar({ openBranches: [] });
     expect(screen.getByRole('link', { name: 'Bundles' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Skills' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Catalogs' })).not.toHaveAttribute('aria-current');
   });
 
   it('puts the Policy pages under one parent in the Platform group', () => {
@@ -322,7 +322,10 @@ describe('child pages', () => {
       'href',
       '/model-gateway/catalog',
     );
-    expect(screen.getByRole('link', { name: 'Catalog' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Model catalog' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
   });
 
   it('shows a badge with its status and a label for screen readers', () => {

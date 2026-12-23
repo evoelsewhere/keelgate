@@ -336,6 +336,7 @@ func agentCreateRequest(name string, spec v1alpha1.AgentSpec, envs []AgentEnviro
 		MCPTools:          mcpTools,
 		Environments:      envs,
 		Bundles:           spec.Bundles,
+		RepositoryContent: spec.RepositoryContent,
 		MaxConcurrentRuns: int(spec.MaxConcurrentRuns),
 		IdleTimeoutSecs:   int(spec.IdleTimeoutSecs),
 		ModelID:           &modelID,
@@ -393,6 +394,8 @@ func agentUpdateRequest(id string, c CreateAgentTypeRequest) UpdateAgentTypeRequ
 	req.IdleTimeoutSecs = &c.IdleTimeoutSecs
 	// An unset reasoningEffort returns the agent to the model's default.
 	req.ReasoningEffort = &c.ReasoningEffort
+	// An unset repositoryContent returns the agent to the tenant's default.
+	req.RepositoryContent = OptionalBool{Set: true, Value: c.RepositoryContent}
 	// An unset runChoice allows the choice again.
 	req.RunModelChoice = &c.RunModelChoice
 	return req

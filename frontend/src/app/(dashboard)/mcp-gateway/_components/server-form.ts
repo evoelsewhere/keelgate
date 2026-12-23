@@ -3,6 +3,14 @@
 import { headerRow, type HeaderRow } from '@keelgate/components';
 import type { McpServerItem } from '@keelgate/shared/console-items';
 
+/** Said where a server's address can only change in the file that declares it. */
+export const FILE_MANAGED =
+  'This server cannot be changed from here. Ask a platform admin, or change its address in the file it is declared in.';
+
+/** Only a server added in the console can be changed here. */
+export const consoleEditable = (server: { item?: McpServerItem }) =>
+  server.item?.managed_by === 'console';
+
 export interface ServerForm {
   displayName: string;
   /** Null until the person types one; the display name gives it until then. */
@@ -56,6 +64,9 @@ export function destinationOf(endpoint: string): string {
   }
 }
 
+/** A `${NAME}` a plugin left for the person to fill. */
+export const unfilled = (value: string) => /\$\{[^}]*\}/.exec(value)?.[0];
+
 const filled = (rows: HeaderRow[]) => rows.filter((row) => row.name.trim() || row.value);
 
 /** A stored value stays for a header of the same name while the address goes to the same place. */
@@ -75,9 +86,11 @@ export function serverProblems(form: ServerForm, saved?: McpServerItem) {
       saved || /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(serverName(form))
         ? null
         : 'Use lower case letters, digits and hyphens.',
-    endpoint: /^https?:\/\/[^/\s]+/i.test(form.endpoint.trim())
-      ? null
-      : 'Enter an address that starts with https://.',
+    endpoint: unfilled(form.endpoint)
+      ? `Replace ${unfilled(form.endpoint)} with your own value.`
+      : /^https?:\/\/[^/\s]+/i.test(form.endpoint.trim())
+        ? null
+        : 'Enter an address that starts with https://.',
     auth: auth.some((row) => !row.name.trim())
       ? 'Name each credential header.'
       : auth.some((row) => !row.value && !keepsStored(row, form, saved))
@@ -85,7 +98,9 @@ export function serverProblems(form: ServerForm, saved?: McpServerItem) {
         : null,
     headers: filled(form.headers).some((row) => !row.name.trim() || !row.value)
       ? 'Each header needs a name and a value.'
-      : null,
+      : filled(form.headers).some((row) => unfilled(row.value))
+        ? 'Replace each ${NAME} with your own value.'
+        : null,
     minutes:
       !minutes || (/^\d+$/.test(minutes) && Number(minutes) >= 1 && Number(minutes) <= 1440)
         ? null

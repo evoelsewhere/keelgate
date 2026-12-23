@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ErrUnsafeArchive is an upload with an entry that is refused.
@@ -48,10 +51,33 @@ func packaging(name string) bool {
 // uploadPath returns name as a path inside the upload.
 func uploadPath(name string) (string, error) {
 	clean, ok := CleanPath(name)
-	if !ok || clean == "" || clean != name || strings.Contains(name, ":") {
+	if !ok || clean == "" || clean != name || strings.Contains(name, ":") || !printable(name) {
 		return "", fmt.Errorf("%w: %q is not a path inside the upload", ErrUnsafeArchive, name)
 	}
 	return clean, nil
+}
+
+// printable reports a name that is text without control characters, which could
+// forge lines where the name is written.
+func printable(name string) bool {
+	return utf8.ValidString(name) && !strings.ContainsFunc(name, unicode.IsControl)
+}
+
+// checkFolders refuses an upload with a file at the path of a folder, which
+// cannot be written anywhere. Names that differ in case only are one.
+func checkFolders(t Tree) error {
+	files := map[string]bool{}
+	for p := range t {
+		files[strings.ToLower(p)] = true
+	}
+	for p := range t {
+		for dir := path.Dir(p); dir != "."; dir = path.Dir(dir) {
+			if files[strings.ToLower(dir)] {
+				return fmt.Errorf("%w: %q is a file and a folder", ErrUnsafeArchive, dir)
+			}
+		}
+	}
+	return nil
 }
 
 // ReadZip reads an uploaded ZIP file into memory. It refuses paths that leave
@@ -94,9 +120,9 @@ func ReadZip(data []byte, rules Rules, limits UploadLimits) (Tree, error) {
 		if limits.Ratio > 0 && unpacked > ratioFloor && unpacked/limits.Ratio > max(packed, 1) {
 			return nil, fmt.Errorf("%w: it unpacks to more than %d times its size", ErrTooLarge, limits.Ratio)
 		}
-		out[name] = entry(name, content, mode&0o111 != 0, rules)
+		out[name] = entry(name, content, zipExecutable(e, content), rules)
 	}
-	return out, nil
+	return out, checkFolders(out)
 }
 
 // checkZipEntry refuses a link, a device, an encrypted entry and a repeated name.
@@ -140,6 +166,22 @@ func readEntry(e *zip.File, limit int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(r, limit))
 }
 
+// The systems of a ZIP entry that record unix modes.
+const (
+	zipUnix  = 3
+	zipMacOS = 19
+)
+
+// zipExecutable reads the executable bit of an entry. An entry made without
+// unix modes, as on Windows, is told by its first line.
+func zipExecutable(e *zip.File, content []byte) bool {
+	system := e.CreatorVersion >> 8
+	if (system == zipUnix || system == zipMacOS) && (e.ExternalAttrs>>16)&0o777 != 0 {
+		return e.Mode()&0o111 != 0
+	}
+	return hasShebang(content)
+}
+
 // entry applies rules to a file read from an upload.
 func entry(name string, content []byte, executable bool, rules Rules) File {
 	limit, why := rules.limit(name)
@@ -149,7 +191,7 @@ func entry(name string, content []byte, executable bool, rules Rules) File {
 	case limit > 0 && int64(len(content)) > limit:
 		return File{Size: int64(len(content)), Omitted: OmittedTooLarge}
 	}
-	return file(content, executable)
+	return rules.file(content, executable)
 }
 
 // UploadedFile is one file of an uploaded folder.
@@ -179,8 +221,9 @@ func ReadFiles(files []UploadedFile, rules Rules, limits UploadLimits) (Tree, er
 			return nil, fmt.Errorf("%w: the upload is over %d bytes", ErrTooLarge, limits.Received)
 		}
 		if !packaging(name) {
-			out[name] = entry(name, f.Data, false, rules)
+			// A folder upload has no modes, so a script is told by its first line.
+			out[name] = entry(name, f.Data, hasShebang(f.Data), rules)
 		}
 	}
-	return out, nil
+	return out, checkFolders(out)
 }

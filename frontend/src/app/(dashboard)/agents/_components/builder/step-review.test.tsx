@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { BUNDLE_FIXTURES } from '../../../skills/_components/bundle-story-fixtures';
+import { BUNDLE_FIXTURES } from '../../../catalogs/_components/bundle-story-fixtures';
 import type { AgentBuilderStateShape } from '../../_hooks/use-agent-builder';
 import { StepReview } from './step-review';
 
@@ -62,7 +62,13 @@ describe('StepReview', () => {
 
   it('has a group per step, each with a way back to it', () => {
     render(<StepReview />);
-    const names = ['Who it is', 'How it behaves', 'Skills', 'What it can use', 'Limits'];
+    const names = [
+      'Who it is',
+      'How it behaves',
+      'Skills and plugins',
+      'What it can use',
+      'Limits',
+    ];
     for (const name of names) expect(screen.getByText(name)).toBeInTheDocument();
     expect(screen.getByText('Itself, with its own access')).toBeInTheDocument();
     expect(screen.getByText('None. It cannot call any tool.')).toBeInTheDocument();

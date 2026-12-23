@@ -31,6 +31,12 @@ import (
 const provisionTimeout = 720 * time.Second
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == pluginServerArg {
+		if err := runPluginServer(os.Args[2]); err != nil {
+			log.Fatalf("keelgate-runtime-mcp: %v", err)
+		}
+		return
+	}
 	srv := &mcpServer{
 		sessionManagerURL: requireEnv("KEELGATE_SESSION_MANAGER_URL"),
 		runID:             requireEnv("KEELGATE_RUN_ID"),

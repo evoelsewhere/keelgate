@@ -389,7 +389,9 @@ func (r *SkillBundle) Validate() error {
 	s := r.Spec
 	c.ok(len(s.Name) >= 1 && len(s.Name) <= 100, "spec.name", "must be 1 to 100 characters")
 	c.ok(len(s.Description) <= 500, "spec.description", "must be at most 500 characters")
-	c.rangeInt(int64(len(s.Skills)), "spec.skills", 1, 50)
+	c.rangeInt(int64(len(s.Skills)), "spec.skills", 0, 50)
+	c.rangeInt(int64(len(s.Plugins)), "spec.plugins", 0, 20)
+	c.ok(len(s.Skills)+len(s.Plugins) > 0, "spec", "needs at least one skill or plugin")
 	var keys []string
 	for i, sk := range s.Skills {
 		p := fmt.Sprintf("spec.skills[%d]", i)
@@ -398,6 +400,14 @@ func (r *SkillBundle) Validate() error {
 		keys = append(keys, sk.Marketplace+"\x00"+sk.Path)
 	}
 	c.unique(keys, "spec.skills")
+	var plugins []string
+	for i, pl := range s.Plugins {
+		p := fmt.Sprintf("spec.plugins[%d]", i)
+		c.ok(len(pl.Source) >= 1 && len(pl.Source) <= 63, p+".source", "must be 1 to 63 characters")
+		c.ok(len(pl.Name) >= 1 && len(pl.Name) <= 100, p+".name", "must be 1 to 100 characters")
+		plugins = append(plugins, pl.Source+"\x00"+pl.Name)
+	}
+	c.unique(plugins, "spec.plugins")
 	return c.err()
 }
 

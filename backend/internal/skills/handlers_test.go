@@ -166,11 +166,11 @@ func TestAPI_Contract(t *testing.T) {
 		skill["githubWebUrl"] != "https://ghe.example.test" {
 		t.Errorf("GET skill = %d %+v", code, skill)
 	}
-	if files, _ := skill["files"].([]any); len(files) != 1 || !reflect.DeepEqual(files[0], map[string]any{"path": "forms.md", "size": float64(5)}) {
-		t.Errorf("files = %v, want one entry with path and size only", skill["files"])
+	if files, _ := skill["files"].([]any); len(files) != 1 || !reflect.DeepEqual(files[0], map[string]any{"path": "forms.md", "size": float64(5), "type": "text"}) {
+		t.Errorf("files = %v, want one entry with path, size and type", skill["files"])
 	}
 	var file SkillFileContent
-	if code := f.get("/marketplaces/team-skills/skills/skills/pdf?file=forms.md", &file); code != http.StatusOK || file != (SkillFileContent{Path: "forms.md", Content: "forms"}) {
+	if code := f.get("/marketplaces/team-skills/skills/skills/pdf?file=forms.md", &file); code != http.StatusOK || file != (SkillFileContent{Path: "forms.md", Content: "forms", Type: "text", Size: 5}) {
 		t.Errorf("GET ?file= = %d %+v", code, file)
 	}
 
@@ -363,6 +363,9 @@ func TestRoutes(t *testing.T) {
 		"POST /v1/bundles skills:bundles:write",
 		"PATCH /v1/bundles skills:bundles:write",
 		"DELETE /v1/bundles skills:bundles:write",
+		"GET /v1/plugins skills:read",
+		"PUT /v1/plugins skills:write",
+		"DELETE /v1/plugins skills:write",
 		"GET /v1/skill-sources skills:read",
 		"POST /v1/skill-sources skills:write",
 		"PUT /v1/skill-sources skills:write",

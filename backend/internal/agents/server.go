@@ -42,6 +42,8 @@ type Controller struct {
 	graders     *ConsoleGraders
 	services    *TeamServices
 	suggestions *SuggestionService
+	// defaults adds the routes of the tenant's agent defaults when set.
+	defaults *AgentDefaultsService
 }
 
 // NewController creates a keelgate-agents HTTP controller.
@@ -130,6 +132,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	// rejects "GET /api/v1/agent-types/drafts/{id}" as ambiguous against the
 	// existing "GET /api/v1/agent-types/{id}/effective-access" (neither is more
 	// specific — both match ".../drafts/effective-access"), and panics at boot.
+	c.bootAgentDefaults(mux)
 	mux.Handle("POST /api/v1/agent-type-drafts", c.handleCreateDraft)
 	mux.Handle("GET /api/v1/agent-type-drafts", c.handleListDrafts)
 	mux.Handle("GET /api/v1/agent-type-drafts/{id}", c.handleGetDraft)

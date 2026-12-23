@@ -167,6 +167,8 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 		SkillsPerMarketplace:       limits.SkillsPerMarketplace,
 		FilesPerSkill:              limits.FilesPerSkill,
 		BytesPerFile:               limits.BytesPerFile,
+		FilesPerPlugin:             limits.FilesPerPlugin,
+		BytesPerPlugin:             limits.BytesPerPlugin,
 		SkillMdBytesPerMarketplace: limits.SkillMdBytesPerMarketplace,
 		ArchiveBytes:               limits.ArchiveBytes,
 		FallbackReads:              limits.FallbackReads,
@@ -188,7 +190,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	bundles := skills.NewBundlePostgres(pool)
-	svc := skills.NewService(catalog, cache, skills.NewStoredCrawler(crawler, sourceStore), sc.Current.CheckInterval(), limits.BytesPerTenant, logger)
+	svc := skills.NewService(catalog, cache, skills.NewStoredCrawler(crawler, sourceStore), sc.Current.CheckInterval(), limits.BytesPerTenant, logger).WithPlugins(sourceStore)
 	// The check loop keeps every Marketplace current and reads them all again
 	// when Redis loses a tenant's keys, first start included.
 	go svc.Run(ctx)
@@ -199,13 +201,13 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	// `keelgate apply` declares SkillBundle resources (docs/adr/2026-10-24-declarative-resources.md).
 	declared := declarative.NewController(verifier, logger, map[string]declarative.Applier{
-		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, catalog),
+		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, catalog).WithPlugins(sourceStore),
 	}).WithEvents(pool)
 
 	bundleSvc := skills.NewBundleService(bundles, catalog, svc, skills.RunLimits{
 		SkillBytes:  sc.Current.Skills.RunSkillBytes,
 		Resolutions: sc.Current.Skills.RunResolutions,
-	}, logger)
+	}, logger).WithPlugins(sourceStore).WithRepositories(cache)
 	public := ghclient.NewPublicClient(ghclient.PublicConfig{
 		WebBaseURL:     sc.Current.GitHub.WebBaseURL,
 		ArchiveBaseURL: sc.Current.GitHub.ArchiveBaseURL,
@@ -220,7 +222,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 		skills.NewSourceController(logger, sources, svc, verifier, pol, jtiBlocklist),
 		skills.NewController(logger, svc, verifier, pol, jtiBlocklist).WithGitHubWebURL(public.WebURL()),
 		skills.NewBundleController(logger, bundleSvc, verifier, pol, jtiBlocklist),
-		skills.NewInternalController(bundles, bundleSvc, verifier, logger),
+		skills.NewInternalController(bundles, bundleSvc, verifier, logger).WithRepositories(skills.NewRepositories(sources, cache, logger)),
 		skills.NewBlobController(bundleSvc, verifier, pol, jtiBlocklist, logger),
 		declared,
 	}

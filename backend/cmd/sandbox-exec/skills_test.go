@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
 
 // recordingExecStream keeps every response of one Execute call in order.
@@ -170,7 +173,7 @@ func TestAnnounce_RepositoriesAndFolders(t *testing.T) {
 	if err := os.Symlink(filepath.Join(workspace, "shared", "review"), filepath.Join(sandbox, "api", ".claude", "skills", "review")); err != nil {
 		t.Fatal(err)
 	}
-	// A deeper skill folder is not a repository's own.
+	// A package of a monorepo has skills too.
 	writeSkill(t, filepath.Join(sandbox, "api", "sub", ".claude", "skills", "deep", "SKILL.md"), "---\nname: deep\ndescription: Nested.\n---\n")
 	// A FIFO is skipped without blocking, and a newline in a folder name cannot forge lines.
 	if err := os.MkdirAll(filepath.Join(sandbox, "api", ".claude", "skills", "fifo"), 0o750); err != nil {
@@ -190,9 +193,9 @@ func TestAnnounce_RepositoriesAndFolders(t *testing.T) {
 	want := "\nSkills found in api:\n" +
 		"- migrate: Write a migration for the API. (file: " + file("api", ".agents", "skills", "migrate", "SKILL.md") + ")\n" +
 		"- esc: Clear [2J now (file: " + file("api", ".claude", "skills", "esc", "SKILL.md") + ")\n" +
-		"- review: Review a change. (file: " + file("api", ".claude", "skills", "review", "SKILL.md") + ")\n" +
 		"- test: Run the tests. (file: " + file("api", ".claude", "skills", "test", "SKILL.md") + ")\n" +
 		"- usewhen: Use when: deploying (file: " + file("api", ".claude", "skills", "usewhen", "SKILL.md") + ")\n" +
+		"- deep: Nested. (file: " + file("api", "sub", ".claude", "skills", "deep", "SKILL.md") + ")\n" +
 		"\nSkills found in web:\n" +
 		"- lint: Lint the app. (file: " + file("web", ".claude", "skills", "lint", "SKILL.md") + ")\n"
 	if got := a.announce(0); got != want {
@@ -326,5 +329,90 @@ func TestAnnounce_HeldTextSharesTheBudget(t *testing.T) {
 	}
 	if got := a.announce(0); !strings.Contains(got, "- b: ") {
 		t.Errorf("announce after the held text was sent = %q, want b", got)
+	}
+}
+
+// Each kind is announced once, whatever tool it was written for, and nothing
+// that a link leads to outside the repository.
+func TestAnnounce_RepositoryContent(t *testing.T) {
+	workspace := t.TempDir()
+	repo := filepath.Join(workspace, runfs.SandboxDir, "api")
+	for path, data := range map[string]string{
+		".cursor/commands/fix.md":        "---\ndescription: Fix it.\n---\n",
+		".github/prompts/plan.prompt.md": "Plan.\n",
+		".codex/agents/rev.toml":         "name = 1\n",
+		".claude/rules/style.md":         "Style.\n",
+		"pkg/web/AGENTS.md":              "Web.\n",
+		".claude/settings.json":          "{}",
+		"node_modules/x/CLAUDE.md":       "no",
+		"a/b/c/d/e/CLAUDE.md":            "too deep",
+	} {
+		writeSkill(t, filepath.Join(repo, path), data)
+	}
+	writeSkill(t, filepath.Join(workspace, "outside", "secret.md"), "secret")
+	if err := os.Symlink(filepath.Join(workspace, "outside", "secret.md"), filepath.Join(repo, "GEMINI.md")); err != nil {
+		t.Fatal(err)
+	}
+	// A setup script may check a repository out into the home.
+	home := filepath.Join(runfs.LocalDir(workspace), "tool")
+	writeSkill(t, filepath.Join(home, ".git", "HEAD"), "x")
+	writeSkill(t, filepath.Join(home, "CLAUDE.md"), "x")
+
+	got := newSkillAnnouncer(workspace).announce(0)
+	want := "\nCommands found in api:\n" +
+		"- fix: Fix it. (file: " + filepath.Join(repo, ".cursor/commands/fix.md") + ")\n" +
+		"- plan (file: " + filepath.Join(repo, ".github/prompts/plan.prompt.md") + ")\n" +
+		"\nAgents found in api:\n- rev (file: " + filepath.Join(repo, ".codex/agents/rev.toml") + ")\n" +
+		"\nRules found in api:\n- style (file: " + filepath.Join(repo, ".claude/rules/style.md") + ")\n" +
+		"\nInstruction files found in api:\n- AGENTS.md (file: " + filepath.Join(repo, "pkg/web/AGENTS.md") + ")\n" +
+		"\napi also has hooks, settings or MCP server files. They are not used.\n" +
+		"\nInstruction files found in tool:\n- CLAUDE.md (file: " + filepath.Join(home, "CLAUDE.md") + ")\n"
+	if got != want {
+		t.Errorf("announce =\n%s\nwant\n%s", got, want)
+	}
+	t.Setenv(repositoryContentEnv, "off")
+	if got := newSkillAnnouncer(workspace).announce(0); got != "" {
+		t.Errorf("announce when off = %q", got)
+	}
+}
+
+// The announcement runs after every command, so a repository of many folders
+// must not cost a second each time.
+func BenchmarkAnnounce_ManyFolders(b *testing.B) {
+	base := b.TempDir()
+	for i := range maxRepositoryDirs {
+		if err := os.MkdirAll(filepath.Join(base, "repo", strconv.Itoa(i/50), strconv.Itoa(i)), 0o755); err != nil {
+			b.Fatal(err)
+		}
+	}
+	a := &skillAnnouncer{dir: base, announced: map[string]bool{}}
+	for b.Loop() {
+		a.announce(0)
+	}
+}
+
+// What a setup script checks out into the home folder is told to the agent with
+// its first command, not to the platform whose commands ran before it.
+func TestExecute_PlatformCommandsUseUpNoAnnouncement(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	home := t.TempDir()
+	t.Setenv(runfs.HomeVariable, home)
+	srv := &execServer{skills: newSkillAnnouncer(t.TempDir())}
+	writeSkill(t, filepath.Join(home, "repo", ".claude", "skills", "deploy", "SKILL.md"), "---\nname: deploy\ndescription: Deploy it.\n---\n")
+	if err := os.Mkdir(filepath.Join(home, "repo", ".git"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	outgoing, _ := metadata.FromOutgoingContext(execauth.AsPlatform(t.Context()))
+	for _, c := range []struct {
+		ctx  context.Context
+		want bool
+	}{{metadata.NewIncomingContext(t.Context(), outgoing), false}, {t.Context(), true}} {
+		stream := &recordingExecStream{ctx: c.ctx}
+		if err := srv.Execute(&execpb.ExecuteRequest{Command: "echo hi"}, stream); err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := stream.result(t); strings.Contains(out, "deploy: Deploy it.") != c.want {
+			t.Errorf("output = %q, want the skill %t", out, c.want)
+		}
 	}
 }

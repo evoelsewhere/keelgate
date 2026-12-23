@@ -281,7 +281,17 @@ type CreateSessionRequest struct {
 	// manifest. The runner copies them from the store where every harness reads
 	// them as a skills root.
 	Skills []SessionSkill `json:"skills"`
-	Record *StartRecord   `json:"record,omitempty"`
+	// Plugins are the plugins of the run's bundles and repositories, by manifest.
+	Plugins []SessionPlugin `json:"plugins"`
+	// RepositoryContent is false for a run that must not use what its
+	// repositories bring. Nil is true.
+	RepositoryContent *bool        `json:"repository_content,omitempty"`
+	Record            *StartRecord `json:"record,omitempty"`
+}
+
+// The nil value is a run of a keelgate-agents that does not send it.
+func (r CreateSessionRequest) repositoryContentOff() bool {
+	return r.RepositoryContent != nil && !*r.RepositoryContent
 }
 
 // SessionSkill and SkillFile are the wire form of a skill and its manifest,
@@ -391,7 +401,8 @@ func (c *Controller) handleCreateSession(w http.ResponseWriter, r *http.Request)
 	}
 	runner := newACPRunner(acpRunnerConfig{
 		Profile: profile, Framework: framework, WrapperPath: c.cfg.WrapperPath, RunID: req.RunID, Model: req.Model, Logger: c.logger,
-		Skills: req.Skills, SkillStore: c.skills,
+		Skills: req.Skills, Plugins: req.Plugins, GatewayServers: req.MCPServers, SkillStore: c.skills,
+		RepositoryContentOff: req.repositoryContentOff(),
 	})
 
 	cfg := SessionConfig{
@@ -438,7 +449,7 @@ func (c *Controller) prepareSkills(ctx context.Context, w http.ResponseWriter, r
 	// The files a run's skills need are fetched before the session exists, so
 	// a skills-service that fails sends keelgate-agents to retry the start. A
 	// bundle the agent may not use fails the start.
-	err := c.skills.prepare(ctx, req.RunID, req.Skills)
+	err := c.skills.prepare(ctx, req.RunID, req.Skills, req.Plugins)
 	if errors.Is(err, skillsclient.ErrBundleForbidden) {
 		apiErr := api.ForbiddenError(api.ErrCodeForbidden, "the agent may not use a skill bundle of the run", nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
@@ -473,15 +484,16 @@ func (c *Controller) profileFor(ctx context.Context, req CreateSessionRequest, r
 		}
 		extraEnv = append(extraEnv, claudeTelemetryEnv(ctx, c.cfg.OTLPEndpoint, c.cfg.OTLPProtocol, req.RunID, req.TenantID, req.AgentTypeID, req.AgentSlug)...)
 		profile = &claudeProfile{cfg: ClaudeRunnerConfig{
-			Model:             req.Model,
-			ReasoningEffort:   req.ReasoningEffort,
-			SystemPrompt:      req.SystemPrompt,
-			Bare:              c.cfg.ClaudeBare,
-			SessionManagerURL: fmt.Sprintf("http://localhost:%d", c.cfg.SelfPort),
-			ToolGatewayURL:    toolGatewayURLForRun(c.cfg.ToolGatewayURL, req.RunID),
-			MCPServers:        req.MCPServers,
-			RunID:             req.RunID,
-			ExtraEnv:          extraEnv,
+			Model:                req.Model,
+			ReasoningEffort:      req.ReasoningEffort,
+			SystemPrompt:         req.SystemPrompt,
+			Bare:                 c.cfg.ClaudeBare,
+			RepositoryContentOff: req.repositoryContentOff(),
+			SessionManagerURL:    fmt.Sprintf("http://localhost:%d", c.cfg.SelfPort),
+			ToolGatewayURL:       toolGatewayURLForRun(c.cfg.ToolGatewayURL, req.RunID),
+			MCPServers:           req.MCPServers,
+			RunID:                req.RunID,
+			ExtraEnv:             extraEnv,
 		}}
 	case "codex":
 		inferenceURL = inferenceURLForRun(c.cfg.InferenceGatewayURL, req.RunID)

@@ -24,11 +24,18 @@ type declaredBundleStore interface {
 type BundleApplier struct {
 	store    declaredBundleStore
 	registry marketplaceFinder
+	plugins  pluginReader
+}
+
+// WithPlugins lets declared bundles hold the plugins that reader stores.
+func (a *BundleApplier) WithPlugins(reader pluginReader) *BundleApplier {
+	a.plugins = reader
+	return a
 }
 
 // NewBundleApplier returns the declarative.Applier for KindSkillBundles.
 func NewBundleApplier(store declaredBundleStore, registry marketplaceFinder) *BundleApplier {
-	return &BundleApplier{store: store, registry: registry}
+	return &BundleApplier{store: store, registry: registry, plugins: noPlugins{}}
 }
 
 // Apply creates or updates the bundle named item.Name. A Marketplace skills-service does not serve yet leaves it Pending.
@@ -44,16 +51,18 @@ func (a *BundleApplier) Apply(ctx context.Context, item declarative.Item) (decla
 	for _, s := range spec.Skills {
 		b.Skills = append(b.Skills, SkillRef{Marketplace: s.Marketplace, Path: s.Path})
 	}
+	for _, p := range spec.Plugins {
+		b.Plugins = append(b.Plugins, PluginRef{Source: p.Source, Name: p.Name})
+	}
 	if err := validateBundle(b); err != nil {
 		return invalid(err), nil
 	}
-	// `keelgate apply` checked the SkillMarketplace resources, but the registry
-	// here can lag behind the file it wrote. A pending bundle is sent again.
-	if err := checkMarketplaces(ctx, a.registry, b.TenantID, b.Skills); err != nil {
-		if !errors.Is(err, ErrUnknownMarketplace) {
-			return declarative.Result{}, err
-		}
-		return declarative.Result{Outcome: declarative.OutcomePending, Message: err.Error()}, nil
+	missing, err := a.missing(ctx, b)
+	if err != nil {
+		return declarative.Result{}, err
+	}
+	if missing != "" {
+		return declarative.Result{Outcome: declarative.OutcomePending, Message: missing}, nil
 	}
 	row, err := a.store.GetBundle(ctx, b.TenantID, b.Slug)
 	if err != nil && !errors.Is(err, ErrBundleNotFound) {
@@ -75,6 +84,24 @@ func (a *BundleApplier) Apply(ctx context.Context, item declarative.Item) (decla
 	return projected(put.ID), nil
 }
 
+// missing says what b names that is not there yet, "" for nothing. `keelgate
+// apply` checked the SkillMarketplace resources, but the registry here can lag
+// behind the file it wrote, and a source is imported in the console. A pending
+// bundle is sent again.
+func (a *BundleApplier) missing(ctx context.Context, b Bundle) (string, error) {
+	err := checkMarketplaces(ctx, a.registry, b.TenantID, b.Skills)
+	if err == nil {
+		err = checkPlugins(ctx, a.plugins, b.TenantID, b.Plugins)
+	}
+	switch {
+	case err == nil:
+		return "", nil
+	case errors.Is(err, ErrUnknownMarketplace), errors.Is(err, ErrUnknownPlugin):
+		return err.Error(), nil
+	}
+	return "", err
+}
+
 // Delete deletes the declared bundle. A bundle built through the API stays.
 func (a *BundleApplier) Delete(ctx context.Context, tenantID, name string) error {
 	return a.store.DeleteDeclaredBundle(ctx, tenantID, name)
@@ -88,7 +115,7 @@ func (a *BundleApplier) List(ctx context.Context, tenantID string) ([]declarativ
 // sameDeclared reports whether row already holds the declared fields of b.
 func sameDeclared(row, b Bundle) bool {
 	return row.ResourceUID == b.ResourceUID && row.ResourceGeneration == b.ResourceGeneration && row.Repository == b.Repository &&
-		row.Name == b.Name && row.Description == b.Description && slices.Equal(row.Skills, b.Skills)
+		row.Name == b.Name && row.Description == b.Description && slices.Equal(row.Skills, b.Skills) && slices.Equal(row.Plugins, b.Plugins)
 }
 
 func projected(id string) declarative.Result {

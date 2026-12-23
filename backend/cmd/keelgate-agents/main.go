@@ -332,6 +332,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	go feed.Start(ctx)
 	controller := agents.NewController(atSvc, runSvc, envSvc, draftSvc, feed, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger)
 	controller.SetConsoleImages(consoleImages)
+	controller.SetAgentDefaults(agents.NewAgentDefaultsService(repo, authz, tenants))
 	controller.SetTeamServices(teamServices)
 
 	// connections.json, which the egress gateway brokers from: the console's connections and the grant compiler read it.
@@ -374,6 +375,8 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		skills := skillsclient.NewClient(url, selfToken, logger)
 		atSvc.SetBundleSource(skills)
 		runSvc.SetSkillResolver(skills)
+		runSvc.SetRepositoryContent(skillsclient.NewRepositoryClient(url, selfToken, logger), agents.NewConnectionCatalog(cfg.Agents.ConnectionRegistryPath, logger),
+			cfg.Agents.IntegrationRegistryPath, cfg.GitHub.WebURL)
 	}
 	envSvc.SetScopeResolver(resolver)
 	// An autonomous agent's grant may not exceed the scopes of whoever creates or changes it.
@@ -603,6 +606,9 @@ func agentRoutes() []routescopes.RouteScope {
 		// at the route layer, with the service requiring create authority for
 		// at least one identity mode (Authz.checkAnyAgentTypeWrite) so a
 		// delegated-only creator can still use the builder.
+		// The defaults change every agent of the tenant, so they need the scope over all agent types.
+		{PathPrefix: "/api/v1/agent-defaults", Method: "GET", RequiredScope: "agents:types:read"},
+		{PathPrefix: "/api/v1/agent-defaults", Method: "PUT", RequiredScope: "agents:types:write"},
 		{PathPrefix: "/api/v1/agent-type-drafts", Method: "POST", RequiredScope: ""},
 		{PathPrefix: "/api/v1/agent-type-drafts", Method: "GET", RequiredScope: "agents:types:read"},
 		{PathPrefix: "/api/v1/agent-type-drafts/", Method: "GET", RequiredScope: "agents:types:read"},

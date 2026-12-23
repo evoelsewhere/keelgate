@@ -79,7 +79,7 @@ export const ActiveChild: Story = {
   parameters: {
     nextjs: {
       appDirectory: true,
-      navigation: { pathname: '/skills', query: { tab: 'bundles' } },
+      navigation: { pathname: '/catalogs', query: { tab: 'bundles' } },
     },
   },
 };

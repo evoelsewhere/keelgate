@@ -13,7 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/semaphore"
@@ -28,6 +27,8 @@ const (
 	skillFileName = "SKILL.md"
 	// perCrawlFetches bounds the concurrent file reads of one crawl.
 	perCrawlFetches = 10
+	// maxSkillMDBytes bounds a SKILL.md, which is kept whole for search.
+	maxSkillMDBytes = 1 << 20
 )
 
 // Limits caps what one Marketplace may cost a crawl. A zero limit is no cap.
@@ -36,6 +37,9 @@ type Limits struct {
 	FilesPerSkill              int
 	BytesPerFile               int64
 	SkillMdBytesPerMarketplace int64
+	// FilesPerPlugin and BytesPerPlugin cap the files of one imported plugin.
+	FilesPerPlugin int
+	BytesPerPlugin int64
 	// ArchiveBytes bounds the skill files one crawl reads from a tarball. A
 	// crawl whose archive passes it reads the rest of its files one by one.
 	ArchiveBytes int64
@@ -44,13 +48,21 @@ type Limits struct {
 	FallbackReads int
 }
 
+// skillMDLimit is the most bytes of a SKILL.md.
+func (l Limits) skillMDLimit() int64 {
+	if l.BytesPerFile > 0 {
+		return min(l.BytesPerFile, maxSkillMDBytes)
+	}
+	return maxSkillMDBytes
+}
+
 // over reports whether n passes limit. A zero limit is no cap.
 func over[T int | int64](n, limit T) bool {
 	return limit > 0 && n > limit
 }
 
-// textExtensions are the supporting files fetched. Anything else is treated as
-// binary and never downloaded.
+// textExtensions are files known to be text, which are not looked into again
+// to say what they are.
 var textExtensions = map[string]bool{
 	".md": true, ".markdown": true, ".txt": true, ".rst": true, ".adoc": true,
 	".json": true, ".yaml": true, ".yml": true, ".toml": true, ".ini": true, ".cfg": true, ".conf": true,
@@ -143,7 +155,7 @@ const (
 // Crawl reads the skills of commit sha: the tree, then every file of every
 // skill that the tenant's blobs lack, from one tarball or by SHA, whichever
 // takes fewer calls. It stores the files it reads and returns the skills in
-// path order. A file that is not UTF-8 text is left out. A commit whose files
+// path order. Files of any type are kept; only SKILL.md has to be text. A commit whose files
 // pass budget bytes is refused before any is read; a zero budget is no cap.
 func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs tenantBlobs, budget int64) (skillList, error) {
 	token, err := m.Token(ctx)
@@ -177,6 +189,9 @@ func (c *Crawler) Crawl(ctx context.Context, m *Marketplace, sha string, blobs t
 	if err := c.readHeldSkillMDs(ctx, token, m, folders, read, blobs); err != nil {
 		return skillList{}, err
 	}
+	if err := sniffHeld(ctx, m.TenantID, want, read, blobs); err != nil {
+		return skillList{}, err
+	}
 	skills := c.records(ctx, m, folders, read)
 	now := time.Now().UTC()
 	return skillList{
@@ -207,11 +222,48 @@ func (c *Crawler) Reusable(head marketplaceHead) bool {
 	return head.Limits == c.limits
 }
 
-// crawlRead is what a crawl read from GitHub: the SKILL.md files by blob SHA,
-// and the SHAs of files that are not text.
+// crawlRead is what a crawl read: the SKILL.md files by blob SHA, the SHAs of
+// SKILL.md files that are not text, and whether each file seen is binary.
 type crawlRead struct {
 	skillMDs map[string]string
 	notText  map[string]bool
+	binary   map[string]bool
+}
+
+// sniffHeld says of each file the tenant already held whether it is binary.
+// Files of a known text name are taken as text, so they are not read again.
+func sniffHeld(ctx context.Context, tenantID string, want map[string]manifestFile, read crawlRead, blobs tenantBlobs) error {
+	var batch []manifestFile
+	var size int64
+	flush := func() error {
+		contents, found, err := blobs.GetBlobs(ctx, tenantID, batch)
+		if err != nil {
+			return err
+		}
+		for i, f := range batch {
+			if found[i] {
+				read.binary[f.SHA] = isBinary([]byte(contents[i]))
+			}
+		}
+		batch, size = nil, 0
+		return nil
+	}
+	for _, p := range slices.Sorted(maps.Keys(want)) {
+		f := want[p]
+		if _, seen := read.binary[f.SHA]; seen || isTextPath(f.Path) || fileType(f.Path, false) == fileImage {
+			continue
+		}
+		batch, size = append(batch, f), size+f.Size
+		if size >= blobBatchBytes {
+			if err := flush(); err != nil {
+				return err
+			}
+		}
+	}
+	if len(batch) == 0 {
+		return nil
+	}
+	return flush()
 }
 
 // readHeldSkillMDs adds to read each SKILL.md of folders the tenant already
@@ -230,10 +282,13 @@ func (c *Crawler) readHeldSkillMDs(ctx context.Context, token string, m *Marketp
 	}
 	evicted := map[string]manifestFile{}
 	for i, f := range held {
-		if found[i] {
-			read.skillMDs[f.SHA] = contents[i]
-		} else {
+		switch {
+		case !found[i]:
 			evicted[f.SHA] = f
+		case isBinary([]byte(contents[i])):
+			read.notText[f.SHA] = true
+		default:
+			read.skillMDs[f.SHA] = contents[i]
 		}
 	}
 	if len(evicted) == 0 {
@@ -247,7 +302,7 @@ func (c *Crawler) readHeldSkillMDs(ctx context.Context, token string, m *Marketp
 	err = c.readBlobs(ctx, token, m, evicted, func(f manifestFile, data []byte) error {
 		mu.Lock()
 		defer mu.Unlock()
-		if !utf8.Valid(data) || slices.Contains(data, 0) {
+		if isBinary(data) {
 			read.notText[f.SHA] = true
 			return nil
 		}
@@ -260,8 +315,7 @@ func (c *Crawler) readHeldSkillMDs(ctx context.Context, token string, m *Marketp
 	return blobs.SetBlobs(ctx, m.TenantID, stored, pendingTTL)
 }
 
-// records parses the SKILL.md of each folder into a skill whose files leave
-// out the ones that are not text.
+// records parses the SKILL.md of each folder into a skill.
 func (c *Crawler) records(ctx context.Context, m *Marketplace, folders []skillFolder, read crawlRead) []skillRecord {
 	var skills []skillRecord
 	for _, f := range folders {
@@ -277,14 +331,13 @@ func (c *Crawler) records(ctx context.Context, m *Marketplace, folders []skillFo
 		}
 		files := []manifestFile{f.skill}
 		for _, file := range f.files {
-			if !read.notText[file.SHA] {
-				files = append(files, file)
-			}
+			file.Binary = read.binary[file.SHA]
+			files = append(files, file)
 		}
 		skills = append(skills, skillRecord{
 			Path: f.path, Name: fm.Name, Title: fm.Title, Description: fm.Description,
 			Version: fm.Version, Tags: fm.Tags, Tools: fm.Tools, ManualOnly: fm.ManualOnly,
-			Content: raw, BodyStart: fm.BodyStart, Files: files,
+			Content: raw, BodyStart: fm.BodyStart, Files: files, Omitted: f.omitted,
 		})
 	}
 	return skills
@@ -310,9 +363,9 @@ func missingFiles(ctx context.Context, m *Marketplace, want map[string]manifestF
 }
 
 // readMissing reads every file of want, by path, that the tenant does not
-// hold, and stores the text ones.
+// hold, and stores them.
 func (c *Crawler) readMissing(ctx context.Context, token string, m *Marketplace, sha string, want map[string]manifestFile, blobs tenantBlobs) (crawlRead, error) {
-	read := crawlRead{skillMDs: map[string]string{}, notText: map[string]bool{}}
+	read := crawlRead{skillMDs: map[string]string{}, notText: map[string]bool{}, binary: map[string]bool{}}
 	todo, err := missingFiles(ctx, m, want, blobs)
 	if err != nil || len(todo) == 0 {
 		return read, err
@@ -331,11 +384,12 @@ func (c *Crawler) readMissing(ctx context.Context, token string, m *Marketplace,
 			return nil
 		}
 		delete(missing, f.SHA)
-		if !utf8.Valid(data) || slices.Contains(data, 0) {
-			read.notText[f.SHA] = true
-			return nil
-		}
+		read.binary[f.SHA] = isBinary(data)
 		if f.Path == skillFileName {
+			if read.binary[f.SHA] {
+				read.notText[f.SHA] = true
+				return nil
+			}
 			read.skillMDs[f.SHA] = string(data)
 		}
 		batch[f.SHA], batchBytes = data, batchBytes+len(data)
@@ -517,12 +571,13 @@ func (c *Crawler) ResolveCommit(ctx context.Context, m *Marketplace, etag string
 
 // skillFolder is a folder holding a SKILL.md and its supporting files.
 type skillFolder struct {
-	path  string
-	skill manifestFile
-	files []manifestFile
+	path    string
+	skill   manifestFile
+	files   []manifestFile
+	omitted []source.OmittedFile
 }
 
-// skillFolders finds every folder with a SKILL.md and assigns each other text
+// skillFolders finds every folder with a SKILL.md and assigns each other
 // blob to its deepest enclosing skill. Skills and files over the limits are
 // skipped and logged.
 func (c *Crawler) skillFolders(ctx context.Context, m *Marketplace, tree []ghclient.TreeEntry) []skillFolder {
@@ -540,14 +595,16 @@ func (c *Crawler) skillFolders(ctx context.Context, m *Marketplace, tree []ghcli
 		}
 	}
 	for _, e := range tree {
-		if e.Type != "blob" || e.Mode == ghclient.SymlinkMode || path.Base(e.Path) == skillFileName || !isTextPath(e.Path) {
+		if e.Type != "blob" || e.Mode == ghclient.SymlinkMode || path.Base(e.Path) == skillFileName {
 			continue
 		}
 		owner := kept[deepestSkill(e.Path, skillDirs)]
 		switch {
 		case owner == nil:
 		case over(e.Size, c.limits.BytesPerFile):
-			c.skip(ctx, m, e.Path, fmt.Sprintf("over bytesPerFile (%d)", c.limits.BytesPerFile))
+			reason := fmt.Sprintf("over bytesPerFile (%d)", c.limits.BytesPerFile)
+			c.skip(ctx, m, e.Path, reason)
+			owner.omitted = append(owner.omitted, source.OmittedFile{Path: strings.TrimPrefix(e.Path, owner.path+"/"), Reason: reason})
 		default:
 			info := SkillFileInfo{Path: strings.TrimPrefix(e.Path, owner.path+"/"), Size: e.Size, Executable: e.Mode == ghclient.ExecutableMode}
 			owner.files = append(owner.files, manifestFile{SkillFileInfo: info, SHA: e.SHA})
@@ -559,7 +616,9 @@ func (c *Crawler) skillFolders(ctx context.Context, m *Marketplace, tree []ghcli
 		slices.SortFunc(f.files, func(a, b manifestFile) int { return strings.Compare(a.Path, b.Path) })
 		if over(len(f.files), c.limits.FilesPerSkill) {
 			for _, file := range f.files[c.limits.FilesPerSkill:] {
-				c.skip(ctx, m, path.Join(f.path, file.Path), fmt.Sprintf("over filesPerSkill (%d)", c.limits.FilesPerSkill))
+				reason := fmt.Sprintf("over filesPerSkill (%d)", c.limits.FilesPerSkill)
+				c.skip(ctx, m, path.Join(f.path, file.Path), reason)
+				f.omitted = append(f.omitted, source.OmittedFile{Path: file.Path, Reason: reason})
 			}
 			f.files = f.files[:c.limits.FilesPerSkill]
 		}
@@ -582,8 +641,8 @@ func (c *Crawler) findSkills(ctx context.Context, m *Marketplace, tree []ghclien
 			c.skip(ctx, m, e.Path, "SKILL.md is a symbolic link")
 		case dir == ".":
 			c.skip(ctx, m, e.Path, "a SKILL.md at the repository root is not in a skill folder")
-		case over(e.Size, c.limits.BytesPerFile):
-			c.skip(ctx, m, dir, fmt.Sprintf("SKILL.md is over bytesPerFile (%d)", c.limits.BytesPerFile))
+		case over(e.Size, c.limits.skillMDLimit()):
+			c.skip(ctx, m, dir, fmt.Sprintf("SKILL.md is over %d bytes", c.limits.skillMDLimit()))
 		default:
 			found = append(found, &skillFolder{path: dir, skill: manifestFile{SkillFileInfo: SkillFileInfo{Path: skillFileName, Size: e.Size}, SHA: e.SHA}})
 		}

@@ -99,6 +99,9 @@ export const APP_ROUTES = {
   integrations: {
     list: '/integrations',
     tab: integrationsTab,
+    /** The MCP server form filled in from a plugin's remote server. */
+    addMcpServer: (source: string, plugin: string, server: string) =>
+      integrationsTab('mcp-servers', { add: [source, plugin, server].join('/') }),
     detail: (name: string) => `/integrations/${encodeURIComponent(name)}` as const,
     /** GitHub returns here with `code` and `state` after it made the App. */
     githubCreated: '/integrations/github/created',
@@ -122,20 +125,27 @@ export const APP_ROUTES = {
   mcpGateway: {
     server: (slug: string) => `/mcp-gateway/${slug}` as const,
   },
-  skills: {
-    root: '/skills',
+  /** Skills and plugins. */
+  catalogs: {
+    root: '/catalogs',
     /** A skill is addressed by its folder path; each segment is encoded on its own. */
     skill: (slug: string, path: string) =>
-      `/skills/${encodeURIComponent(slug)}/${path.split('/').map(encodeURIComponent).join('/')}` as const,
-    /** The Skills page open on its Bundles tab. */
-    bundles: '/skills?tab=bundles',
-    bundle: (slug: string) => `/skills/bundles/${encodeURIComponent(slug)}` as const,
-    /** The Skills page open on its Sources tab. */
-    sources: '/skills?tab=sources',
-    source: (slug: string) => `/skills/sources/${encodeURIComponent(slug)}` as const,
+      `/catalogs/skills/${encodeURIComponent(slug)}/${path.split('/').map(encodeURIComponent).join('/')}` as const,
+    /** Opens the Add dialog with the repository address filled in. */
+    add: (address: string) => `/catalogs?add=${encodeURIComponent(address)}` as const,
+    /** The Catalogs page open on its Plugins tab. */
+    plugins: '/catalogs?tab=plugins',
+    plugin: (source: string, name: string) =>
+      `/catalogs/plugins/${encodeURIComponent(source)}/${encodeURIComponent(name)}` as const,
+    /** The Catalogs page open on its Bundles tab. */
+    bundles: '/catalogs?tab=bundles',
+    bundle: (slug: string) => `/catalogs/bundles/${encodeURIComponent(slug)}` as const,
+    /** The Catalogs page open on its Sources tab. */
+    sources: '/catalogs?tab=sources',
+    source: (slug: string) => `/catalogs/sources/${encodeURIComponent(slug)}` as const,
     /** A preview before an import or an update. `query` says how to start it again. */
     draft: (id: string, query = '') =>
-      `/skills/drafts/${encodeURIComponent(id)}${query ? `?${query}` : ''}` as const,
+      `/catalogs/drafts/${encodeURIComponent(id)}${query ? `?${query}` : ''}` as const,
   },
 
   // ── Policy ───────────────────────────────────────────────────────────────

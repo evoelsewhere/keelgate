@@ -7,6 +7,11 @@ import type {
   CreateBundleRequest,
   CreateSkillDraftRequest,
   MarketplaceList,
+  PluginConnectRequest,
+  PluginDetail,
+  PluginList,
+  PluginOptionsRequest,
+  PluginProgramsRequest,
   Skill,
   SkillBundle,
   SkillBundleList,
@@ -28,8 +33,17 @@ const UPSTREAM_TIMEOUT_MS = 10_000;
 const REPOSITORY_TIMEOUT_MS = 120_000;
 
 async function refusal(response: Response): Promise<ApiError> {
-  const err = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
-  return new ApiError(response.status, err.code ?? 'UNKNOWN', err.message ?? response.statusText);
+  const err = (await response.json().catch(() => ({}))) as {
+    code?: string;
+    message?: string;
+    details?: Record<string, unknown>;
+  };
+  return new ApiError(
+    response.status,
+    err.code ?? 'UNKNOWN',
+    err.message ?? response.statusText,
+    err.details,
+  );
 }
 
 /** skills-service takes the tenant from the forwarded session token. */
@@ -102,6 +116,90 @@ export async function fetchSkillFile(
   return request<SkillFile>(`${skillPath(slug, path)}?${query.toString()}`, accessToken);
 }
 
+/** GET /plugins: the tenant's plugins, in name order. */
+export function fetchPlugins(
+  accessToken: string,
+  { search, source }: { search?: string; source?: string } = {},
+): Promise<PluginList> {
+  const query = new URLSearchParams();
+  if (search) query.set('search', search);
+  if (source) query.set('source', source);
+  const qs = query.toString();
+  return request<PluginList>(`/plugins${qs ? `?${qs}` : ''}`, accessToken);
+}
+
+const pluginPath = (source: string, name: string) => `/plugins/${segment(source)}/${segment(name)}`;
+
+/** GET /plugins/{source}/{name} */
+export async function fetchPlugin(
+  accessToken: string,
+  source: string,
+  name: string,
+): Promise<PluginDetail> {
+  return request<PluginDetail>(pluginPath(source, name), accessToken);
+}
+
+/** GET /plugins/{source}/{name}/file?path=: one file of a plugin. */
+export async function fetchPluginFile(
+  accessToken: string,
+  source: string,
+  name: string,
+  path: string,
+): Promise<SkillFile> {
+  path.split('/').forEach(segment);
+  const query = new URLSearchParams({ path });
+  return request<SkillFile>(`${pluginPath(source, name)}/file?${query}`, accessToken);
+}
+
+/** PUT /plugins/{source}/{name}/programs: needs skills:write. A changed digest answers 409. */
+export async function putPluginPrograms(
+  accessToken: string,
+  source: string,
+  name: string,
+  body: PluginProgramsRequest,
+): Promise<PluginDetail> {
+  return request<PluginDetail>(`${pluginPath(source, name)}/programs`, accessToken, {
+    method: 'PUT',
+    body,
+  });
+}
+
+/** PUT /plugins/{source}/{name}/options. A refused value answers 400 with `details.fields`. */
+export async function putPluginOptions(
+  accessToken: string,
+  source: string,
+  name: string,
+  body: PluginOptionsRequest,
+): Promise<PluginDetail> {
+  return request<PluginDetail>(`${pluginPath(source, name)}/options`, accessToken, {
+    method: 'PUT',
+    body,
+  });
+}
+
+/** PUT /plugins/{source}/{name}/servers/{server}. A changed digest answers 409. */
+export async function connectPluginServer(
+  accessToken: string,
+  source: string,
+  name: string,
+  server: string,
+  body: PluginConnectRequest,
+): Promise<PluginDetail> {
+  const path = `${pluginPath(source, name)}/servers/${segment(server)}`;
+  return request<PluginDetail>(path, accessToken, { method: 'PUT', body });
+}
+
+/** DELETE /plugins/{source}/{name}/servers/{server}: answers the plugin. */
+export async function disconnectPluginServer(
+  accessToken: string,
+  source: string,
+  name: string,
+  server: string,
+): Promise<PluginDetail> {
+  const path = `${pluginPath(source, name)}/servers/${segment(server)}`;
+  return request<PluginDetail>(path, accessToken, { method: 'DELETE' });
+}
+
 /** GET /bundles: the tenant's skill bundles with their skills. */
 export function fetchBundles(accessToken: string): Promise<SkillBundleList> {
   return request<SkillBundleList>('/bundles', accessToken);
@@ -170,6 +268,13 @@ export async function deleteSkillSource(accessToken: string, slug: string): Prom
 /** DELETE /skill-sources/uploads/skills/{name} */
 export async function deleteUploadedSkill(accessToken: string, name: string): Promise<void> {
   return request<void>(`/skill-sources/uploads/skills/${segment(name)}`, accessToken, {
+    method: 'DELETE',
+  });
+}
+
+/** DELETE /skill-sources/uploads/plugins/{name} */
+export async function deleteUploadedPlugin(accessToken: string, name: string): Promise<void> {
+  return request<void>(`/skill-sources/uploads/plugins/${segment(name)}`, accessToken, {
     method: 'DELETE',
   });
 }

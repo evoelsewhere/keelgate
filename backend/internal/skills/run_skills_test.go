@@ -26,7 +26,7 @@ func runBundles() []Bundle {
 // removed Marketplace and an unserved skill are left out.
 func TestResolveRun(t *testing.T) {
 	bs, _ := newBundleService(t, runBundles()...)
-	got, err := bs.ResolveRun(context.Background(), "example", []string{"b", "missing", "a", "b"})
+	got, err := bs.ResolveRun(context.Background(), "example", "", []string{"b", "missing", "a", "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestResolveRun_UnavailableMarketplace(t *testing.T) {
 	g.refErr = ghclient.ErrUnavailable
 	svc, _, _ := newTestService(t, g, testMarketplace(t, "example", "team-skills"))
 	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, RunLimits{}, discard())
-	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
+	got, err := bs.ResolveRun(context.Background(), "example", "", []string{"a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestResolveRun_UnavailableMarketplace(t *testing.T) {
 // A skill that would pass the run cap is too_large; a later skill that fits is still delivered.
 func TestResolveRun_RunSkillBytes(t *testing.T) {
 	bs, _ := newBundleService(t, Bundle{TenantID: "example", Slug: "a", Name: "A", Skills: []SkillRef{ref("skills/pdf"), ref("skills/docx"), ref("skills/xlsx")}, Source: declarative.SourceAPI})
-	uncapped, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
+	uncapped, err := bs.ResolveRun(context.Background(), "example", "", []string{"a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestResolveRun_RunSkillBytes(t *testing.T) {
 		t.Fatalf("fixture: docx (%d) must be larger than xlsx (%d)", docx, xlsx)
 	}
 	bs.runs.SkillBytes = pdf + xlsx
-	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
+	got, err := bs.ResolveRun(context.Background(), "example", "", []string{"a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestResolveRun_Executable(t *testing.T) {
 	g.tree = append(g.tree, script)
 	svc, _, _ := newTestService(t, g, testMarketplace(t, "example", "team-skills"))
 	bs := NewBundleService(newMemBundles(runBundles()...), svc.registry, svc, RunLimits{}, discard())
-	got, err := bs.ResolveRun(context.Background(), "example", []string{"a"})
+	got, err := bs.ResolveRun(context.Background(), "example", "", []string{"a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestServeRun_Resolutions(t *testing.T) {
 	writing, release := make(chan struct{}), make(chan struct{})
 	first := make(chan error, 1)
 	go func() {
-		first <- bs.ServeRun(context.Background(), "example", []string{"a"}, func(RunSkillsResponse) {
+		first <- bs.ServeRun(context.Background(), "example", "", []string{"a"}, func(RunSkillsResponse) {
 			close(writing)
 			<-release
 		})
@@ -284,7 +284,7 @@ func TestServeRun_Resolutions(t *testing.T) {
 
 	waiting, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if err := bs.ServeRun(waiting, "example", []string{"a"}, func(RunSkillsResponse) {}); !errors.Is(err, context.DeadlineExceeded) {
+	if err := bs.ServeRun(waiting, "example", "", []string{"a"}, func(RunSkillsResponse) {}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("second run while the first writes = %v, want it to wait until its deadline", err)
 	}
 	close(release)
@@ -292,7 +292,7 @@ func TestServeRun_Resolutions(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got RunSkillsResponse
-	if err := bs.ServeRun(context.Background(), "example", []string{"a"}, func(out RunSkillsResponse) { got = out }); err != nil || len(got.Skills) != 2 {
+	if err := bs.ServeRun(context.Background(), "example", "", []string{"a"}, func(out RunSkillsResponse) { got = out }); err != nil || len(got.Skills) != 2 {
 		t.Errorf("run after the slot is free = %d skills, %v", len(got.Skills), err)
 	}
 }

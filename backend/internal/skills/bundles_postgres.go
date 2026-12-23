@@ -16,7 +16,7 @@ import (
 )
 
 const bundleColumns = `id, tenant_id, slug, name, description, skills, source, COALESCE(resource_uid, ''), resource_generation, COALESCE(repository, ''), created_at, updated_at,
-	COALESCE(source_id::text, ''), COALESCE((SELECT s.slug FROM skill_sources s WHERE s.id = skill_bundles.source_id), ''), plugin, edited`
+	COALESCE(source_id::text, ''), COALESCE((SELECT s.slug FROM skill_sources s WHERE s.id = skill_bundles.source_id), ''), plugin, edited, plugins`
 
 // BundlePostgres stores skill bundles in skill_bundles. Every write records
 // its event in the same transaction.
@@ -85,19 +85,19 @@ func (r *BundlePostgres) get(ctx context.Context, tenantID, slug string, forUpda
 
 // CreateBundle stores an API bundle. A taken slug returns ErrBundleExists.
 func (r *BundlePostgres) CreateBundle(ctx context.Context, b Bundle) (*Bundle, error) {
-	skills, encErr := json.Marshal(b.Skills)
+	skills, plugins, encErr := encodeItems(b)
 	if encErr != nil {
-		return nil, fmt.Errorf("encode bundle skills: %w", encErr)
+		return nil, encErr
 	}
 	var out *Bundle
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		// A taken slug inserts nothing, which leaves an enclosing transaction usable.
 		created, err := scanBundle(r.pool.QueryRow(ctx, `
-			INSERT INTO skill_bundles (id, tenant_id, slug, name, description, skills, source)
-			VALUES ($1, $2, $3, $4, $5, $6, 'api')
+			INSERT INTO skill_bundles (id, tenant_id, slug, name, description, skills, source, plugins)
+			VALUES ($1, $2, $3, $4, $5, $6, 'api', $7)
 			ON CONFLICT (tenant_id, slug) DO NOTHING
 			RETURNING `+bundleColumns,
-			uuid.NewString(), b.TenantID, b.Slug, b.Name, b.Description, skills))
+			uuid.NewString(), b.TenantID, b.Slug, b.Name, b.Description, skills, plugins))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrBundleExists
 		}
@@ -124,20 +124,20 @@ func (r *BundlePostgres) UpdateBundle(ctx context.Context, tenantID, slug string
 			return declarative.ErrManagedByResource
 		}
 		b := *before
-		b.Skills = slices.Clone(before.Skills)
+		b.Skills, b.Plugins = slices.Clone(before.Skills), slices.Clone(before.Plugins)
 		if err = apply(&b); err != nil {
 			return err
 		}
-		skills, err := json.Marshal(b.Skills)
+		skills, plugins, err := encodeItems(b)
 		if err != nil {
-			return fmt.Errorf("encode bundle skills: %w", err)
+			return err
 		}
 		// A change by a person keeps later updates of the plugin off the bundle.
 		edited := before.Edited || (before.Plugin != "" && len(events.Changed(bundleEntity(*before), bundleEntity(b))) > 0)
 		updated, err := scanBundle(r.pool.QueryRow(ctx, `
-			UPDATE skill_bundles SET name = $2, description = $3, skills = $4, edited = $5, updated_at = now()
+			UPDATE skill_bundles SET name = $2, description = $3, skills = $4, edited = $5, plugins = $6, updated_at = now()
 			WHERE id = $1 RETURNING `+bundleColumns,
-			before.ID, b.Name, b.Description, skills, edited))
+			before.ID, b.Name, b.Description, skills, edited, plugins))
 		if err != nil {
 			return err
 		}
@@ -183,9 +183,9 @@ func (r *BundlePostgres) delete(ctx context.Context, tenantID, slug, source stri
 // PutDeclaredBundle upserts a declared bundle by tenant and slug. It returns
 // nil when an API bundle holds the slug.
 func (r *BundlePostgres) PutDeclaredBundle(ctx context.Context, b Bundle) (*Bundle, error) {
-	skills, encErr := json.Marshal(b.Skills)
+	skills, plugins, encErr := encodeItems(b)
 	if encErr != nil {
-		return nil, fmt.Errorf("encode bundle skills: %w", encErr)
+		return nil, encErr
 	}
 	var out *Bundle
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
@@ -198,15 +198,15 @@ func (r *BundlePostgres) PutDeclaredBundle(ctx context.Context, b Bundle) (*Bund
 		}
 		// A concurrent API create of the slug updates nothing here and leaves out nil.
 		put, err := scanBundle(r.pool.QueryRow(ctx, `
-			INSERT INTO skill_bundles (id, tenant_id, slug, name, description, skills, source, resource_uid, resource_generation, repository)
-			VALUES ($1, $2, $3, $4, $5, $6, 'declared', $7, $8, NULLIF($9, ''))
+			INSERT INTO skill_bundles (id, tenant_id, slug, name, description, skills, source, resource_uid, resource_generation, repository, plugins)
+			VALUES ($1, $2, $3, $4, $5, $6, 'declared', $7, $8, NULLIF($9, ''), $10)
 			ON CONFLICT (tenant_id, slug) DO UPDATE SET
 				name = EXCLUDED.name, description = EXCLUDED.description, skills = EXCLUDED.skills,
 				resource_uid = EXCLUDED.resource_uid, resource_generation = EXCLUDED.resource_generation,
-				repository = EXCLUDED.repository, updated_at = now()
+				repository = EXCLUDED.repository, plugins = EXCLUDED.plugins, updated_at = now()
 			WHERE skill_bundles.source = 'declared'
 			RETURNING `+bundleColumns,
-			uuid.NewString(), b.TenantID, b.Slug, b.Name, b.Description, skills, b.ResourceUID, b.ResourceGeneration, b.Repository))
+			uuid.NewString(), b.TenantID, b.Slug, b.Name, b.Description, skills, b.ResourceUID, b.ResourceGeneration, b.Repository, plugins))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -266,26 +266,41 @@ func bundleEntity(b Bundle) events.SkillBundlePayload {
 	for i, s := range b.Skills {
 		skills[i] = events.SkillBundleSkill{Marketplace: s.Marketplace, Path: s.Path}
 	}
+	plugins := make([]events.SkillBundlePlugin, len(b.Plugins))
+	for i, p := range b.Plugins {
+		plugins[i] = events.SkillBundlePlugin{Source: p.Source, Name: p.Name}
+	}
 	return events.SkillBundlePayload{
-		ID: b.ID, Slug: b.Slug, Name: b.Name, Description: b.Description, Skills: skills,
+		ID: b.ID, Slug: b.Slug, Name: b.Name, Description: b.Description, Skills: skills, Plugins: plugins,
 		Source: b.Source, Repository: b.Repository,
 	}
 }
 
+// encodeItems encodes what a bundle holds.
+func encodeItems(b Bundle) (skills, plugins []byte, err error) {
+	if skills, err = jsonList(b.Skills); err != nil {
+		return nil, nil, fmt.Errorf("encode bundle skills: %w", err)
+	}
+	if plugins, err = jsonList(b.Plugins); err != nil {
+		return nil, nil, fmt.Errorf("encode bundle plugins: %w", err)
+	}
+	return skills, plugins, nil
+}
+
 func scanBundle(row pgx.Row) (Bundle, error) {
 	var b Bundle
-	var skills []byte
+	var skills, plugins []byte
 	err := row.Scan(&b.ID, &b.TenantID, &b.Slug, &b.Name, &b.Description, &skills, &b.Source,
 		&b.ResourceUID, &b.ResourceGeneration, &b.Repository, &b.CreatedAt, &b.UpdatedAt,
-		&b.SourceID, &b.SourceSlug, &b.Plugin, &b.Edited)
+		&b.SourceID, &b.SourceSlug, &b.Plugin, &b.Edited, &plugins)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return b, err
 		}
 		return b, fmt.Errorf("scan skill bundle: %w", err)
 	}
-	if err := json.Unmarshal(skills, &b.Skills); err != nil {
-		return b, fmt.Errorf("decode skill bundle skills: %w", err)
+	if err := errors.Join(json.Unmarshal(skills, &b.Skills), json.Unmarshal(plugins, &b.Plugins)); err != nil {
+		return b, fmt.Errorf("decode skill bundle items: %w", err)
 	}
 	return b, nil
 }

@@ -13,8 +13,8 @@ import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
 import { withAuth } from '@keelgate/server/route-helpers';
 import { getPreferences } from '../../(dashboard)/_preferences/preferences-server';
-import { loadSkills } from '../../(dashboard)/skills/_services/skills-server';
-import { toBrowse } from '../../(dashboard)/skills/_types';
+import { loadSkills } from '../../(dashboard)/catalogs/_services/skills-server';
+import { toBrowse } from '../../(dashboard)/catalogs/_types';
 
 export const GET = withAuth(async (req: NextRequest, session) => {
   const browse = toBrowse(Object.fromEntries(req.nextUrl.searchParams));

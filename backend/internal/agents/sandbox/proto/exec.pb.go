@@ -81,6 +81,164 @@ func (x *ExecuteRequest) GetEnv() []string {
 	return nil
 }
 
+type AttachRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Input:
+	//
+	//	*AttachRequest_Start
+	//	*AttachRequest_Stdin
+	//	*AttachRequest_CloseStdin
+	Input         isAttachRequest_Input `protobuf_oneof:"input"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AttachRequest) Reset() {
+	*x = AttachRequest{}
+	mi := &file_internal_agents_sandbox_proto_exec_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AttachRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AttachRequest) ProtoMessage() {}
+
+func (x *AttachRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agents_sandbox_proto_exec_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AttachRequest.ProtoReflect.Descriptor instead.
+func (*AttachRequest) Descriptor() ([]byte, []int) {
+	return file_internal_agents_sandbox_proto_exec_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *AttachRequest) GetInput() isAttachRequest_Input {
+	if x != nil {
+		return x.Input
+	}
+	return nil
+}
+
+func (x *AttachRequest) GetStart() *AttachStart {
+	if x != nil {
+		if x, ok := x.Input.(*AttachRequest_Start); ok {
+			return x.Start
+		}
+	}
+	return nil
+}
+
+func (x *AttachRequest) GetStdin() []byte {
+	if x != nil {
+		if x, ok := x.Input.(*AttachRequest_Stdin); ok {
+			return x.Stdin
+		}
+	}
+	return nil
+}
+
+func (x *AttachRequest) GetCloseStdin() bool {
+	if x != nil {
+		if x, ok := x.Input.(*AttachRequest_CloseStdin); ok {
+			return x.CloseStdin
+		}
+	}
+	return false
+}
+
+type isAttachRequest_Input interface {
+	isAttachRequest_Input()
+}
+
+type AttachRequest_Start struct {
+	Start *AttachStart `protobuf:"bytes,1,opt,name=start,proto3,oneof"` // first message only
+}
+
+type AttachRequest_Stdin struct {
+	Stdin []byte `protobuf:"bytes,2,opt,name=stdin,proto3,oneof"`
+}
+
+type AttachRequest_CloseStdin struct {
+	CloseStdin bool `protobuf:"varint,3,opt,name=close_stdin,json=closeStdin,proto3,oneof"`
+}
+
+func (*AttachRequest_Start) isAttachRequest_Input() {}
+
+func (*AttachRequest_Stdin) isAttachRequest_Input() {}
+
+func (*AttachRequest_CloseStdin) isAttachRequest_Input() {}
+
+type AttachStart struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Command       string                 `protobuf:"bytes,1,opt,name=command,proto3" json:"command,omitempty"`                         // shell command passed to bash -c
+	WorkingDir    string                 `protobuf:"bytes,2,opt,name=working_dir,json=workingDir,proto3" json:"working_dir,omitempty"` // working directory for the command
+	Env           []string               `protobuf:"bytes,3,rep,name=env,proto3" json:"env,omitempty"`                                 // additional env vars in KEY=VALUE form
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AttachStart) Reset() {
+	*x = AttachStart{}
+	mi := &file_internal_agents_sandbox_proto_exec_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AttachStart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AttachStart) ProtoMessage() {}
+
+func (x *AttachStart) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agents_sandbox_proto_exec_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AttachStart.ProtoReflect.Descriptor instead.
+func (*AttachStart) Descriptor() ([]byte, []int) {
+	return file_internal_agents_sandbox_proto_exec_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *AttachStart) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *AttachStart) GetWorkingDir() string {
+	if x != nil {
+		return x.WorkingDir
+	}
+	return ""
+}
+
+func (x *AttachStart) GetEnv() []string {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
 type ExecuteResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Output:
@@ -95,7 +253,7 @@ type ExecuteResponse struct {
 
 func (x *ExecuteResponse) Reset() {
 	*x = ExecuteResponse{}
-	mi := &file_internal_agents_sandbox_proto_exec_proto_msgTypes[1]
+	mi := &file_internal_agents_sandbox_proto_exec_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -107,7 +265,7 @@ func (x *ExecuteResponse) String() string {
 func (*ExecuteResponse) ProtoMessage() {}
 
 func (x *ExecuteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_agents_sandbox_proto_exec_proto_msgTypes[1]
+	mi := &file_internal_agents_sandbox_proto_exec_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -120,7 +278,7 @@ func (x *ExecuteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecuteResponse.ProtoReflect.Descriptor instead.
 func (*ExecuteResponse) Descriptor() ([]byte, []int) {
-	return file_internal_agents_sandbox_proto_exec_proto_rawDescGZIP(), []int{1}
+	return file_internal_agents_sandbox_proto_exec_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ExecuteResponse) GetOutput() isExecuteResponse_Output {
@@ -188,14 +346,26 @@ const file_internal_agents_sandbox_proto_exec_proto_rawDesc = "" +
 	"\acommand\x18\x01 \x01(\tR\acommand\x12\x1f\n" +
 	"\vworking_dir\x18\x02 \x01(\tR\n" +
 	"workingDir\x12\x10\n" +
+	"\x03env\x18\x03 \x03(\tR\x03env\"\x89\x01\n" +
+	"\rAttachRequest\x124\n" +
+	"\x05start\x18\x01 \x01(\v2\x1c.sandbox.exec.v1.AttachStartH\x00R\x05start\x12\x16\n" +
+	"\x05stdin\x18\x02 \x01(\fH\x00R\x05stdin\x12!\n" +
+	"\vclose_stdin\x18\x03 \x01(\bH\x00R\n" +
+	"closeStdinB\a\n" +
+	"\x05input\"Z\n" +
+	"\vAttachStart\x12\x18\n" +
+	"\acommand\x18\x01 \x01(\tR\acommand\x12\x1f\n" +
+	"\vworking_dir\x18\x02 \x01(\tR\n" +
+	"workingDir\x12\x10\n" +
 	"\x03env\x18\x03 \x03(\tR\x03env\"n\n" +
 	"\x0fExecuteResponse\x12\x18\n" +
 	"\x06stdout\x18\x01 \x01(\fH\x00R\x06stdout\x12\x18\n" +
 	"\x06stderr\x18\x02 \x01(\fH\x00R\x06stderr\x12\x1d\n" +
 	"\texit_code\x18\x03 \x01(\x05H\x00R\bexitCodeB\b\n" +
-	"\x06output2]\n" +
+	"\x06output2\xad\x01\n" +
 	"\vExecService\x12N\n" +
-	"\aExecute\x12\x1f.sandbox.exec.v1.ExecuteRequest\x1a .sandbox.exec.v1.ExecuteResponse0\x01BHZFgithub.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/protob\x06proto3"
+	"\aExecute\x12\x1f.sandbox.exec.v1.ExecuteRequest\x1a .sandbox.exec.v1.ExecuteResponse0\x01\x12N\n" +
+	"\x06Attach\x12\x1e.sandbox.exec.v1.AttachRequest\x1a .sandbox.exec.v1.ExecuteResponse(\x010\x01BHZFgithub.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/protob\x06proto3"
 
 var (
 	file_internal_agents_sandbox_proto_exec_proto_rawDescOnce sync.Once
@@ -209,19 +379,24 @@ func file_internal_agents_sandbox_proto_exec_proto_rawDescGZIP() []byte {
 	return file_internal_agents_sandbox_proto_exec_proto_rawDescData
 }
 
-var file_internal_agents_sandbox_proto_exec_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_internal_agents_sandbox_proto_exec_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_internal_agents_sandbox_proto_exec_proto_goTypes = []any{
 	(*ExecuteRequest)(nil),  // 0: sandbox.exec.v1.ExecuteRequest
-	(*ExecuteResponse)(nil), // 1: sandbox.exec.v1.ExecuteResponse
+	(*AttachRequest)(nil),   // 1: sandbox.exec.v1.AttachRequest
+	(*AttachStart)(nil),     // 2: sandbox.exec.v1.AttachStart
+	(*ExecuteResponse)(nil), // 3: sandbox.exec.v1.ExecuteResponse
 }
 var file_internal_agents_sandbox_proto_exec_proto_depIdxs = []int32{
-	0, // 0: sandbox.exec.v1.ExecService.Execute:input_type -> sandbox.exec.v1.ExecuteRequest
-	1, // 1: sandbox.exec.v1.ExecService.Execute:output_type -> sandbox.exec.v1.ExecuteResponse
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	2, // 0: sandbox.exec.v1.AttachRequest.start:type_name -> sandbox.exec.v1.AttachStart
+	0, // 1: sandbox.exec.v1.ExecService.Execute:input_type -> sandbox.exec.v1.ExecuteRequest
+	1, // 2: sandbox.exec.v1.ExecService.Attach:input_type -> sandbox.exec.v1.AttachRequest
+	3, // 3: sandbox.exec.v1.ExecService.Execute:output_type -> sandbox.exec.v1.ExecuteResponse
+	3, // 4: sandbox.exec.v1.ExecService.Attach:output_type -> sandbox.exec.v1.ExecuteResponse
+	3, // [3:5] is the sub-list for method output_type
+	1, // [1:3] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_internal_agents_sandbox_proto_exec_proto_init() }
@@ -230,6 +405,11 @@ func file_internal_agents_sandbox_proto_exec_proto_init() {
 		return
 	}
 	file_internal_agents_sandbox_proto_exec_proto_msgTypes[1].OneofWrappers = []any{
+		(*AttachRequest_Start)(nil),
+		(*AttachRequest_Stdin)(nil),
+		(*AttachRequest_CloseStdin)(nil),
+	}
+	file_internal_agents_sandbox_proto_exec_proto_msgTypes[3].OneofWrappers = []any{
 		(*ExecuteResponse_Stdout)(nil),
 		(*ExecuteResponse_Stderr)(nil),
 		(*ExecuteResponse_ExitCode)(nil),
@@ -240,7 +420,7 @@ func file_internal_agents_sandbox_proto_exec_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_agents_sandbox_proto_exec_proto_rawDesc), len(file_internal_agents_sandbox_proto_exec_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

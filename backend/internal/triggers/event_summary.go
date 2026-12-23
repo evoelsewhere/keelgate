@@ -321,6 +321,8 @@ var platformEventVerbs = map[string]string{
 	"pat.revoked":               "revoked token",
 	"session.created":           "signed in with session",
 	"tenant.switched":           "switched to tenant",
+	"defaults.updated":          "updated the defaults of agents",
+	"plugin.updated":            "changed the settings of plugin",
 }
 
 // linkProviders names the provider in a link event's verb: "linked a GitHub account in".

@@ -25,6 +25,10 @@ func TestValidate(t *testing.T) {
 			t.Errorf("Validate(%d, %d) = %v, want %q", tc.cache, tc.failure, err, tc.wantErr)
 		}
 	}
+	limits := sc.Current.Marketplace.Limits
+	if limits.BytesPerFile != 4<<20 || limits.FilesPerPlugin != 2000 || limits.BytesPerPlugin != 16<<20 || sc.Current.Skills.RunSkillBytes != 32<<20 {
+		t.Errorf("limits = %+v, run %d", limits, sc.Current.Skills.RunSkillBytes)
+	}
 	if err := sc.Current.Validate(); err != nil {
 		t.Errorf("base.yaml does not validate: %v", err)
 	}

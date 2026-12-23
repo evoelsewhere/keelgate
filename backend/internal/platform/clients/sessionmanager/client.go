@@ -172,18 +172,25 @@ type CreateSessionRequest struct {
 	// Skills are the bundle skills the run starts with, in bundle order, each
 	// by its manifest. session-manager fetches the files it lacks.
 	Skills []SessionSkill `json:"skills,omitempty"`
-	Record *StartRecord   `json:"record,omitempty"`
+	// Plugins are the plugins of the run's bundles and repositories.
+	Plugins []SessionPlugin `json:"plugins,omitempty"`
+	// RepositoryContent is false for a run that must not use what its
+	// repositories hold. Left out, it may.
+	RepositoryContent *bool        `json:"repository_content,omitempty"`
+	Record            *StartRecord `json:"record,omitempty"`
 }
 
 // SessionSkill is one skill a run starts with: its folder name, where it was
 // resolved, the run's bundles that hold it, and its manifest.
 type SessionSkill struct {
-	Name        string      `json:"name"`
-	Marketplace string      `json:"marketplace"`
-	Path        string      `json:"path"`
-	Commit      string      `json:"commit"`
-	Bundles     []string    `json:"bundles,omitempty"`
-	Files       []SkillFile `json:"files"`
+	Name        string   `json:"name"`
+	Marketplace string   `json:"marketplace"`
+	Path        string   `json:"path"`
+	Commit      string   `json:"commit"`
+	Bundles     []string `json:"bundles,omitempty"`
+	// Plugin is the plugin the skill came with, empty for a skill alone.
+	Plugin string      `json:"plugin,omitempty"`
+	Files  []SkillFile `json:"files"`
 }
 
 // SkillFile is one file of a skill: its path in the skill folder, size, mode
@@ -214,7 +221,7 @@ func (s SessionSkill) Check() error {
 			return fmt.Errorf("%w: file %q is outside the skill folder or names no blob", ErrSkillPath, f.Path)
 		}
 	}
-	return nil
+	return checkFolders(s.Files)
 }
 
 // RunGuardrails carries the install's sandbox settings and the agent type's

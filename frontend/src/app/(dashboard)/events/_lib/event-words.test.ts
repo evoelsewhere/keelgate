@@ -1,3 +1,4 @@
+import { eventSummary } from '../_types';
 import { describe, expect, it } from 'vitest';
 import type { KeelgateEvent } from '../_types';
 import { eventSentence, fieldName, fieldWords, typeOptions } from './event-words';
@@ -44,6 +45,21 @@ describe('eventSentence', () => {
   });
 });
 
+describe('eventSummary', () => {
+  it.each([
+    ['agents.integration.created.v1', 'Integration created: x'],
+    ['agents.connection.updated.v1', 'Connection updated: x'],
+    ['agents.mcp_server.deleted.v1', 'MCP server deleted: x'],
+    ['agents.oauth_client.created.v1', 'OAuth client created: x'],
+    ['inference.provider.created.v1', 'Model provider created: x'],
+    ['platform.sandbox_service.created.v1', 'Sandbox service created: x'],
+    ['skills.bundle.created.v1', 'Bundle created: x'],
+  ])('names what %s is about', (type, words) => {
+    const event = { type, subject: '', data: { entity: { name: 'x' } } };
+    expect(eventSummary(event as unknown as KeelgateEvent)).toBe(words);
+  });
+});
+
 describe('typeOptions', () => {
   it('lists types by their words, sorted, and tells two of the same words apart', () => {
     expect(
@@ -54,10 +70,33 @@ describe('typeOptions', () => {
         'x.b.done.v1',
       ]),
     ).toMatchObject([
+      { value: 'skills.bundle.created.v1', label: 'Bundle created' },
       { value: 'x.a.done.v1', label: 'Resource done (x.a.done.v1)' },
       { value: 'x.b.done.v1', label: 'Resource done (x.b.done.v1)' },
       { value: 'agents.run.completed.v1', label: 'Run completed' },
-      { value: 'skills.bundle.created.v1', label: 'Skill bundle created' },
     ]);
+  });
+});
+
+describe('catalog events', () => {
+  const summary = (type: string, entity: Record<string, unknown>) =>
+    eventSummary({ type, subject: '', data: { entity } } as unknown as KeelgateEvent);
+
+  it('says what was done to a plugin', () => {
+    const entity = { name: 'review', programs: [{ accepted: true }, { accepted: false }] };
+
+    expect(summary('skills.plugin.updated.v1', entity)).toBe(
+      'Plugin review: 1 program accepted, 1 acceptance taken back',
+    );
+  });
+
+  it('says what the organization saved for its agents', () => {
+    expect(summary('agents.defaults.updated.v1', { repository_content: false })).toBe(
+      'Agent defaults saved: use what the repository brings is off',
+    );
+  });
+
+  it('reads the plugins of a bundle by name', () => {
+    expect(fieldWords('plugins', [{ source: 'official', name: 'review' }], {})).toEqual(['review']);
   });
 });

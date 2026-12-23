@@ -135,6 +135,14 @@ type InternalController struct {
 	runs   runSkillResolver
 	auth   mw.Middleware
 	logger logging.Logger
+	// repositories reads the repositories of runs; nil is none.
+	repositories repositoryResolver
+}
+
+// WithRepositories adds the route that reads the repositories of runs.
+func (c *InternalController) WithRepositories(r repositoryResolver) *InternalController {
+	c.repositories = r
+	return c
 }
 
 // NewInternalController verifies the platform token with verifier.
@@ -154,6 +162,9 @@ func (c *InternalController) Middleware() mw.MiddlewareHandler {
 func (c *InternalController) Boot(mux *api.Mux) {
 	mux.Handle("GET /internal/v1/bundles", c.handleSlugs)
 	mux.Handle("POST /internal/v1/runs/skills", c.handleRunSkills)
+	if c.repositories != nil {
+		mux.Handle("POST /internal/v1/runs/repositories", c.handleRunRepositories)
+	}
 }
 
 // BundleSlugsResponse is the response of GET /internal/v1/bundles.

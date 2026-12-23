@@ -30,6 +30,8 @@ import {
   type Plan,
   type QueuedMessage,
   type RunBundleView,
+  type RunPluginView,
+  type RunSkillView,
   type RunView,
   type TriggerEventSummary,
   type TriggerOrigin,
@@ -398,24 +400,49 @@ function firstLineOf(turns: RunChatState['turns'], run: RunWithAttribution | nul
   return `${atWord.length >= TITLE_MAX / 2 ? atWord.slice(0, TITLE_MAX) : line.slice(0, TITLE_MAX)}…`;
 }
 
-/** The run's bundles with each skill's commit, or null for a skill that was not delivered. */
+function skillView(
+  ref: { marketplace: string; path: string },
+  s: RunSkills['skills'][number] | undefined,
+): RunSkillView {
+  return {
+    name: s?.name || ref.path.split('/').pop()!,
+    marketplace: ref.marketplace,
+    path: ref.path,
+    commit: s && !s.error && s.commit ? s.commit : null,
+    ...(s?.commit && !s.error ? { invocations: s.invocations ?? null } : {}),
+    ...(s?.error ? { reason: s.error } : {}),
+  };
+}
+
+/**
+ * The run's bundles with each skill's commit, or null for a skill that was not delivered. A plugin's
+ * skills are shown with the plugin, so a bundle left with none is left out.
+ */
 export function runBundles(skills: RunSkills | undefined): RunBundleView[] {
   if (!skills) return [];
   const byKey = new Map(skills.skills.map((s) => [`${s.marketplace}:${s.path}`, s]));
-  return skills.bundles.map((b) => ({
-    name: b.name || b.slug,
-    slug: b.slug,
-    skills: b.skills.map((ref) => {
-      const s = byKey.get(`${ref.marketplace}:${ref.path}`);
-      return {
-        name: s?.name || ref.path.split('/').pop()!,
-        marketplace: ref.marketplace,
-        path: ref.path,
-        commit: s && !s.error && s.commit ? s.commit : null,
-        ...(s?.commit && !s.error ? { invocations: s.invocations ?? null } : {}),
-        ...(s?.error ? { reason: s.error } : {}),
-      };
-    }),
+  return skills.bundles.flatMap((b) => {
+    const own = b.skills.filter((ref) => !byKey.get(`${ref.marketplace}:${ref.path}`)?.plugin);
+    if (own.length === 0 && skills.plugins?.some((p) => p.bundles.includes(b.slug))) return [];
+    return [
+      {
+        name: b.name || b.slug,
+        slug: b.slug,
+        skills: own.map((ref) => skillView(ref, byKey.get(`${ref.marketplace}:${ref.path}`))),
+      },
+    ];
+  });
+}
+
+/** The run's plugins, each with the skills it brought. */
+export function runPlugins(skills: RunSkills | undefined): RunPluginView[] {
+  return (skills?.plugins ?? []).map((plugin) => ({
+    plugin,
+    skills: (skills?.skills ?? [])
+      .filter(
+        (s) => s.plugin === plugin.name && (s.pluginSource ?? plugin.source) === plugin.source,
+      )
+      .map((s) => skillView(s, s)),
   }));
 }
 
@@ -471,6 +498,7 @@ export function toRunView(s: UseRunReturn): RunView {
               actions: c.actions,
             })),
             bundles: runBundles(run.skills),
+            plugins: runPlugins(run.skills),
             skillsUnavailable: run.skills?.error === 'skills_unavailable',
           },
         }

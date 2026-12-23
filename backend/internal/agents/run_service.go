@@ -115,7 +115,9 @@ type RunService struct {
 	grades    gradeReader
 	chains    linkChainReader
 	skills    runSkillResolver // resolves the agent's bundles at run start; nil = no skills
-	mentions  *MentionService  // resolves what a message tags; nil = mentions are refused
+	// repositories is nil where runs do not use what their repositories bring.
+	repositories *repositoryContent
+	mentions     *MentionService // resolves what a message tags; nil = mentions are refused
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.
@@ -363,6 +365,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		ModelChosen:     chosen.choice != "",
 		modelChoice:     chosen.choice,
 	}
+	run.InitialTagged = withRunID(run.InitialTagged, run.ID)
 	run.TraceID = observability.SampledTraceID(run.TraceParent)
 	span.SetAttributes(observability.RunIDKey.String(run.ID), observability.AgentSlugKey.String(at.Slug))
 	ctx = observability.WithRun(ctx, run.ID)
@@ -1632,6 +1635,7 @@ func (s *RunService) chooseSandbox(ctx context.Context, span trace.Span, run Run
 	if err != nil {
 		return SandboxSpec{}, false, failSpan(span, errResolveSandboxImage, err)
 	}
+	spec.RepositoryContentOff = !at.repositoryContentOn()
 	return spec, switching, nil
 }
 

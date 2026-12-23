@@ -47,6 +47,8 @@ const (
 	GraderUpdated           Type = "agents.grader.updated.v1"
 	GraderDeleted           Type = "agents.grader.deleted.v1"
 
+	AgentDefaultsUpdated Type = "agents.defaults.updated.v1"
+
 	DeliveryFailed    Type = "triggers.delivery.failed.v1"
 	DeliveryDenied    Type = "triggers.delivery.denied.v1"
 	TriggerAutopaused Type = "triggers.trigger.autopaused.v1"
@@ -84,6 +86,8 @@ const (
 	SkillBundleCreated Type = "skills.bundle.created.v1"
 	SkillBundleUpdated Type = "skills.bundle.updated.v1"
 	SkillBundleDeleted Type = "skills.bundle.deleted.v1"
+
+	SkillPluginUpdated Type = "skills.plugin.updated.v1"
 
 	SkillSourceCreated         Type = "skills.source.created.v1"
 	SkillSourceUpdated         Type = "skills.source.updated.v1"
@@ -163,6 +167,8 @@ var catalog = map[Type]entry{
 	GraderUpdated:           {kind[GraderPayload](), "A Grader was changed."},
 	GraderDeleted:           {kind[GraderPayload](), "A Grader was deleted."},
 
+	AgentDefaultsUpdated: {kind[AgentDefaultsPayload](), "The settings the tenant's agents take by default were saved."},
+
 	DeliveryFailed:    {kind[DeliveryPayload](), "A fire could not start its run."},
 	DeliveryDenied:    {kind[DeliveryPayload](), "A fire was refused for lack of permission."},
 	TriggerAutopaused: {kind[TriggerPayload](), "A trigger paused itself after repeated failures."},
@@ -197,14 +203,16 @@ var catalog = map[Type]entry{
 	TenantBudgetUpdated: {kind[TenantBudgetPayload](), "The tenant budget was changed."},
 	TenantBudgetDeleted: {kind[TenantBudgetPayload](), "The tenant budget was removed."},
 
-	SkillBundleCreated: {kind[SkillBundlePayload](), "A skill bundle was created."},
-	SkillBundleUpdated: {kind[SkillBundlePayload](), "A skill bundle was changed."},
-	SkillBundleDeleted: {kind[SkillBundlePayload](), "A skill bundle was deleted."},
+	SkillBundleCreated: {kind[SkillBundlePayload](), "A bundle of skills and plugins was created."},
+	SkillBundleUpdated: {kind[SkillBundlePayload](), "A bundle of skills and plugins was changed."},
+	SkillBundleDeleted: {kind[SkillBundlePayload](), "A bundle of skills and plugins was deleted."},
 
-	SkillSourceCreated:         {kind[SkillSourcePayload](), "Skills were imported or uploaded as a new source."},
-	SkillSourceUpdated:         {kind[SkillSourcePayload](), "A skill source was changed, or a version of it was accepted."},
-	SkillSourceUpdateAvailable: {kind[SkillSourcePayload](), "A skill source has a newer version that nobody has accepted."},
-	SkillSourceDeleted:         {kind[SkillSourcePayload](), "A skill source was removed."},
+	SkillPluginUpdated: {kind[SkillPluginPayload](), "A program of a plugin was accepted or taken back, an option was set, or a server was connected."},
+
+	SkillSourceCreated:         {kind[SkillSourcePayload](), "Skills or plugins were imported or uploaded as a new source."},
+	SkillSourceUpdated:         {kind[SkillSourcePayload](), "A source of skills and plugins was changed, or a version of it was accepted."},
+	SkillSourceUpdateAvailable: {kind[SkillSourcePayload](), "A source of skills and plugins has a newer version that nobody has accepted."},
+	SkillSourceDeleted:         {kind[SkillSourcePayload](), "A source of skills and plugins was removed."},
 
 	ProviderCreated: {kind[InferenceProviderPayload](), "A model provider was added in the console."},
 	ProviderUpdated: {kind[InferenceProviderPayload](), "A model provider or its API key was changed in the console."},
@@ -241,7 +249,7 @@ var catalog = map[Type]entry{
 var hiddenChanges = map[reflect.Type][]string{
 	kind[RunPayload](): {"instance_id", "summary"},
 	kind[AgentPayload](): {"description", "system_prompt", "framework", "grant_scopes", "connectivity", "connectors",
-		"mcp_tools", "guardrails", "max_concurrent_runs", "repository", "idle_timeout_secs", "reasoning_effort", "run_model_choice"},
+		"mcp_tools", "guardrails", "max_concurrent_runs", "repository", "idle_timeout_secs", "reasoning_effort", "run_model_choice", "repository_content"},
 	kind[EnvironmentPayload](): {"description", "egress_hosts", "connectors", "repository", "variables", "setup_script"},
 	kind[TriggerPayload](): {"match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
 		"coalesce", "routing"},

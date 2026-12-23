@@ -33,19 +33,24 @@ type fakeBlobs struct {
 	err      error
 }
 
-func (f *fakeBlobs) FetchBlobs(_ context.Context, runID string, req skillsclient.BlobsRequest) (map[string]string, error) {
+func (f *fakeBlobs) FetchBlobs(_ context.Context, runID string, req skillsclient.BlobsRequest) (map[string][]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reqs, f.runs = append(f.reqs, req), append(f.runs, runID)
 	if f.err != nil {
 		return nil, f.err
 	}
-	out := map[string]string{}
+	out := map[string][]byte{}
+	wanted := []string{}
 	for _, s := range req.Skills {
-		for _, sha := range s.SHAs {
-			f.asked = append(f.asked, sha)
-			out[sha] = f.contents[sha]
-		}
+		wanted = append(wanted, s.SHAs...)
+	}
+	for _, p := range req.Plugins {
+		wanted = append(wanted, p.SHAs...)
+	}
+	for _, sha := range wanted {
+		f.asked = append(f.asked, sha)
+		out[sha] = []byte(f.contents[sha])
 	}
 	return out, nil
 }
@@ -100,7 +105,7 @@ func TestWriteRunSkills(t *testing.T) {
 	}
 	store := testStore(t, blobs)
 	valid := []SessionSkill{skills[0], skills[1], skills[2], skills[5]}
-	if err := store.prepare(context.Background(), "run-1", valid); err != nil {
+	if err := store.prepare(context.Background(), "run-1", valid, nil); err != nil {
 		t.Fatal(err)
 	}
 	skipped, err := writeRunSkills(workDir, skills, store)
@@ -200,7 +205,7 @@ func TestSkillStore_FetchesMissingOnly(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
-			if err := store.prepare(context.Background(), "run-1", []SessionSkill{a, b}); err != nil {
+			if err := store.prepare(context.Background(), "run-1", []SessionSkill{a, b}, nil); err != nil {
 				t.Error(err)
 			}
 		})
@@ -210,7 +215,7 @@ func TestSkillStore_FetchesMissingOnly(t *testing.T) {
 		t.Errorf("fetched %v, want the three distinct files once", got)
 	}
 	c := skill(blobs, "c", map[string]string{"SKILL.md": "c", "notes.md": "shared"})
-	if err := store.prepare(context.Background(), "run-1", []SessionSkill{a, c}); err != nil {
+	if err := store.prepare(context.Background(), "run-1", []SessionSkill{a, c}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := blobs.askedFor(); len(got) != 4 || got[3] != c.Files[0].SHA {
@@ -219,7 +224,7 @@ func TestSkillStore_FetchesMissingOnly(t *testing.T) {
 
 	bad := skill(&fakeBlobs{}, "bad", map[string]string{"SKILL.md": "real"})
 	blobs.contents[bad.Files[0].SHA] = "forged"
-	if err := store.prepare(context.Background(), "run-1", []SessionSkill{bad}); !errors.Is(err, errBlobMismatch) {
+	if err := store.prepare(context.Background(), "run-1", []SessionSkill{bad}, nil); !errors.Is(err, errBlobMismatch) {
 		t.Errorf("forged content = %v, want errBlobMismatch", err)
 	}
 	if _, err := os.Stat(store.blobPath(bad.Files[0])); !os.IsNotExist(err) {
@@ -229,7 +234,7 @@ func TestSkillStore_FetchesMissingOnly(t *testing.T) {
 	// A file named by a path rather than a blob SHA is never fetched or read.
 	asked := len(blobs.askedFor())
 	traversal := SessionSkill{Name: "t", Files: []SkillFile{{Path: "SKILL.md", SHA: "../../etc/passwd"}}}
-	if err := store.prepare(context.Background(), "run-1", []SessionSkill{traversal}); err != nil || len(blobs.askedFor()) != asked || store.blobPath(traversal.Files[0]) != "" {
+	if err := store.prepare(context.Background(), "run-1", []SessionSkill{traversal}, nil); err != nil || len(blobs.askedFor()) != asked || store.blobPath(traversal.Files[0]) != "" {
 		t.Errorf("a path as a SHA = %v after %d fetches, want none", err, len(blobs.askedFor())-asked)
 	}
 }
@@ -242,7 +247,7 @@ func TestSkillStore_ChecksEachRunStart(t *testing.T) {
 	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "pdf"})
 	store := testStore(t, blobs)
 	for _, run := range []string{"run-1", "run-2"} {
-		if err := store.prepare(context.Background(), run, []SessionSkill{pdf}); err != nil {
+		if err := store.prepare(context.Background(), run, []SessionSkill{pdf}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -251,7 +256,7 @@ func TestSkillStore_ChecksEachRunStart(t *testing.T) {
 		t.Errorf("requests = %+v for runs %v, want one per run start, the second naming the held skill with no SHAs", blobs.reqs, blobs.runs)
 	}
 	blobs.err = fmt.Errorf("refused: %w", skillsclient.ErrBundleForbidden)
-	if err := store.prepare(context.Background(), "run-3", []SessionSkill{pdf}); !errors.Is(err, skillsclient.ErrBundleForbidden) {
+	if err := store.prepare(context.Background(), "run-3", []SessionSkill{pdf}, nil); !errors.Is(err, skillsclient.ErrBundleForbidden) {
 		t.Errorf("revoked = %v, want ErrBundleForbidden", err)
 	}
 }
@@ -282,7 +287,7 @@ func TestWriteRunSkills_RunsGetTheirOwnCopies(t *testing.T) {
 	blobs := &fakeBlobs{}
 	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "real"})
 	store := testStore(t, blobs)
-	if err := store.prepare(context.Background(), "run-1", []SessionSkill{pdf}); err != nil {
+	if err := store.prepare(context.Background(), "run-1", []SessionSkill{pdf}, nil); err != nil {
 		t.Fatal(err)
 	}
 	base := t.TempDir()
@@ -312,7 +317,7 @@ func TestCopySkill_StaysInsideTheRoot(t *testing.T) {
 	blobs := &fakeBlobs{}
 	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "real"})
 	store := testStore(t, blobs)
-	if err := store.prepare(context.Background(), "run-1", []SessionSkill{pdf}); err != nil {
+	if err := store.prepare(context.Background(), "run-1", []SessionSkill{pdf}, nil); err != nil {
 		t.Fatal(err)
 	}
 	base := t.TempDir()
@@ -344,7 +349,7 @@ func TestSkillStore_RefetchesACorruptFile(t *testing.T) {
 	blobs := &fakeBlobs{}
 	pdf := skill(blobs, "pdf", map[string]string{"SKILL.md": "real"})
 	store := testStore(t, blobs)
-	if err := store.prepare(context.Background(), "run-1", []SessionSkill{pdf}); err != nil {
+	if err := store.prepare(context.Background(), "run-1", []SessionSkill{pdf}, nil); err != nil {
 		t.Fatal(err)
 	}
 	p := store.blobPath(pdf.Files[0])
@@ -354,7 +359,7 @@ func TestSkillStore_RefetchesACorruptFile(t *testing.T) {
 	if err := os.WriteFile(p, []byte("evil"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.prepare(context.Background(), "run-1", []SessionSkill{pdf}); err != nil {
+	if err := store.prepare(context.Background(), "run-1", []SessionSkill{pdf}, nil); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(p)
@@ -391,7 +396,7 @@ func TestSkillStore_Sweep(t *testing.T) {
 	kept := skill(blobs, "kept", map[string]string{"SKILL.md": "kept"})
 	gone := skill(blobs, "gone", map[string]string{"SKILL.md": "gone"})
 	store := testStore(t, blobs)
-	if err := store.prepare(context.Background(), "run-1", []SessionSkill{gone, kept}); err != nil {
+	if err := store.prepare(context.Background(), "run-1", []SessionSkill{gone, kept}, nil); err != nil {
 		t.Fatal(err)
 	}
 	old := time.Now().Add(-storeKeep - time.Hour)
@@ -416,7 +421,7 @@ func TestACPRunner_CopyFailureStopsStart(t *testing.T) {
 	cfg := testACPConfig(newFakeACPAgent(t), &fakeACPProfile{})
 	cfg.Skills = []SessionSkill{pdf}
 	cfg.SkillStore = testStore(t, blobs)
-	if err := cfg.SkillStore.prepare(t.Context(), "run-1", cfg.Skills); err != nil {
+	if err := cfg.SkillStore.prepare(t.Context(), "run-1", cfg.Skills, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(cfg.SkillStore.blobPath(pdf.Files[1])); err != nil {
@@ -441,7 +446,7 @@ func TestACPRunner_ResumeKeepsRunSkillsAfterStoreSweep(t *testing.T) {
 	cfg.Skills = []SessionSkill{pdf}
 	cfg.SkillStore = testStore(t, blobs)
 	dir := filepath.Join(t.TempDir(), "run-1")
-	if err := cfg.SkillStore.prepare(t.Context(), "run-1", cfg.Skills); err != nil {
+	if err := cfg.SkillStore.prepare(t.Context(), "run-1", cfg.Skills, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := writeRunSkills(dir, cfg.Skills, cfg.SkillStore); err != nil {

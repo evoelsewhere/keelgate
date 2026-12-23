@@ -13,7 +13,8 @@ const SkillFileName = "SKILL.md"
 
 // Why a file is in a Tree without its content.
 const (
-	OmittedNotText  = "not a text file"
+	// OmittedNotRead is a file a reader listed and was not asked to hold.
+	OmittedNotRead  = "not read"
 	OmittedTooLarge = "over the size limit of a file"
 	OmittedLink     = "a link"
 )
@@ -22,9 +23,11 @@ const (
 var ErrTooLarge = errors.New("over the size limit")
 
 // File is one file of a repository or upload. Data is nil when Omitted says why.
+// Binary says the content is not text.
 type File struct {
 	Size       int64
 	Executable bool
+	Binary     bool
 	Data       []byte
 	Omitted    string
 }
@@ -47,11 +50,17 @@ func (t Tree) Sub(folder string) Tree {
 	return out
 }
 
-// Rules say which file contents a reader keeps.
+// Rules say which file contents a reader keeps. A file that is not kept stays
+// in the tree, so that it can be listed, with Omitted saying why.
 type Rules struct {
-	// MaxFileBytes is the largest skill file. Zero is no cap.
+	// MaxFileBytes is the largest file. Zero is no cap.
 	MaxFileBytes int64
-	// IsText reports whether a path names a text file.
+	// Keep limits the paths whose contents are held. Nil holds all.
+	Keep func(path string) bool
+	// TextOnly holds text only, which is enough to find what a repository
+	// offers without holding all of it.
+	TextOnly bool
+	// IsText reports whether a path names a text file. It is used with TextOnly.
 	IsText func(string) bool
 }
 
@@ -61,22 +70,29 @@ const maxCatalogBytes = 4 << 20
 
 // limit returns the most bytes kept of the file at p, or why none are.
 func (r Rules) limit(p string) (int64, string) {
+	if r.Keep != nil && !r.Keep(p) {
+		return 0, OmittedNotRead
+	}
 	switch {
 	case isManifest(p):
 		return maxCatalogBytes, ""
-	case path.Base(p) != SkillFileName && r.IsText != nil && !r.IsText(p):
-		return 0, OmittedNotText
+	case r.TextOnly && path.Base(p) != SkillFileName && r.IsText != nil && !r.IsText(p):
+		return 0, OmittedNotRead
 	}
 	return r.MaxFileBytes, ""
 }
 
-// file builds the entry of p from its content, which was read in full.
-func file(data []byte, executable bool) File {
-	f := File{Size: int64(len(data)), Executable: executable}
-	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		f.Omitted = OmittedNotText
+// file builds the entry of a file from its content, which was read in full.
+func (r Rules) file(data []byte, executable bool) File {
+	f := File{Size: int64(len(data)), Executable: executable, Binary: isBinary(data)}
+	if f.Binary && r.TextOnly {
+		f.Omitted = OmittedNotRead
 		return f
 	}
 	f.Data = data
 	return f
 }
+
+func isBinary(data []byte) bool { return !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 }
+
+func hasShebang(data []byte) bool { return bytes.HasPrefix(data, []byte("#!")) }

@@ -7,9 +7,27 @@ option go_package = "github.com/evoelsewhere/keelgate/backend/internal/agents/sa
 // ExecService runs shell commands inside a sandbox container and streams output back.
 service ExecService {
   rpc Execute(ExecuteRequest) returns (stream ExecuteResponse);
+  // Attach is Execute with standard input, for the hooks and local MCP servers
+  // of plugins. The first message is start. The command and its process group
+  // are killed when the stream ends.
+  rpc Attach(stream AttachRequest) returns (stream ExecuteResponse);
 }
 
 message ExecuteRequest {
+  string command     = 1; // shell command passed to bash -c
+  string working_dir = 2; // working directory for the command
+  repeated string env = 3; // additional env vars in KEY=VALUE form
+}
+
+message AttachRequest {
+  oneof input {
+    AttachStart start       = 1; // first message only
+    bytes       stdin       = 2;
+    bool        close_stdin = 3;
+  }
+}
+
+message AttachStart {
   string command     = 1; // shell command passed to bash -c
   string working_dir = 2; // working directory for the command
   repeated string env = 3; // additional env vars in KEY=VALUE form

@@ -35,6 +35,13 @@ export function fieldWords(
   if (field.endsWith('_usd') && typeof value === 'number') {
     return amount(value, entity.reset_cadence);
   }
+  // A bundle's skills and plugins read by name, not as records.
+  if ((field === 'plugins' || field === 'skills') && Array.isArray(value)) {
+    const names = value.map((item: { name?: string; path?: string } | string) =>
+      typeof item === 'string' ? item : (item.name ?? item.path?.split('/').at(-1) ?? ''),
+    );
+    return names.length === 0 ? 'None' : names;
+  }
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   if (Array.isArray(value) && value.every((v) => typeof v === 'string')) {
     return value.length === 0 ? 'None' : value;

@@ -5,7 +5,7 @@ import type { SectionNavSection } from '@keelgate/hades';
 export const CONFIG_SECTIONS: SectionNavSection[] = [
   { id: 'identity', title: 'Identity', icon: 'user' },
   { id: 'behaviour', title: 'Behaviour', icon: 'bot' },
-  { id: 'skills', title: 'Skills', icon: 'library' },
+  { id: 'skills', title: 'Skills and plugins', icon: 'library' },
   { id: 'tools', title: 'Tools & access', icon: 'wrench' },
   { id: 'network', title: 'Network access', icon: 'network' },
   { id: 'guardrails', title: 'Guardrails', icon: 'shield' },

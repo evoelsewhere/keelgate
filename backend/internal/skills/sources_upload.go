@@ -48,21 +48,29 @@ func (s *SourceService) CreateUpload(ctx context.Context, tenantID string, actor
 
 	unit := draftUnit{Name: uploadUnit, Read: true}
 	var folders []source.SkillFolder
+	var plugin source.Plugin
 	root := pluginRoot(tree)
+	blobs := map[string][]byte{}
 	if man, ok := source.ReadManifest(tree.Sub(root), ""); ok {
 		if man.Name != "" && !strings.ContainsAny(man.Name, "/\\?#%") {
 			unit.Name = man.Name
 		}
-		plugin := source.ReadPlugin(tree.Sub(root), source.Entry{Name: unit.Name}, man.Format, true)
+		if unit.Name == uploadUnit {
+			// The name of the loose uploaded skills stays theirs.
+			unit.Name += "-plugin"
+		}
+		plugin = source.ReadPlugin(tree.Sub(root), source.Entry{Name: unit.Name}, man.Format, true)
 		unit.Plugin, unit.Description, unit.LeftOut, folders = true, plugin.Description, plugin.LeftOut, plugin.Skills
 	} else {
 		folders = source.FindSkills(tree)
 	}
-	if len(folders) == 0 {
-		return DraftView{}, fmt.Errorf("%w: no SKILL.md was found", ErrInvalidSource)
+	if len(folders) == 0 && len(plugin.Components) == 0 {
+		return DraftView{}, fmt.Errorf("%w: no skill and no plugin was found", ErrInvalidSource)
 	}
-	blobs := map[string][]byte{}
 	unit.Skills = s.draftSkills(folders, func(_, name string) string { return name }, blobs)
+	if unit.Plugin {
+		s.addPluginParts(&unit, plugin, blobs)
+	}
 	if err := s.compare(ctx, tenantID, data, &unit); err != nil {
 		return DraftView{}, err
 	}

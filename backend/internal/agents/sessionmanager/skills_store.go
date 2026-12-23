@@ -32,7 +32,7 @@ const (
 // skills-service checks the run may use their bundles. The skills-service
 // client implements it.
 type blobFetcher interface {
-	FetchBlobs(ctx context.Context, runID string, req skillsclient.BlobsRequest) (map[string]string, error)
+	FetchBlobs(ctx context.Context, runID string, req skillsclient.BlobsRequest) (map[string][]byte, error)
 }
 
 // skillStore holds the files of the skills this instance's runs started with, by
@@ -58,12 +58,13 @@ var (
 	errNoFetcher = errors.New("no skills-service to fetch skill files from")
 )
 
-// prepare puts in the store every file of the skills run runID starts with.
-func (st *skillStore) prepare(ctx context.Context, runID string, skills []SessionSkill) error {
+// prepare puts in the store every file of the skills and plugins run runID starts with.
+func (st *skillStore) prepare(ctx context.Context, runID string, skills []SessionSkill, plugins []SessionPlugin) error {
 	st.sweep(ctx)
-	// A skill the runner would not write needs no files.
+	// What the runner would not write needs no files.
 	valid := slices.DeleteFunc(slices.Clone(skills), func(s SessionSkill) bool { return s.Check() != nil })
-	return st.fetchFiles(ctx, runID, valid)
+	writable := slices.DeleteFunc(slices.Clone(plugins), func(p SessionPlugin) bool { return p.Check() != nil })
+	return st.fetchFiles(ctx, runID, valid, writable)
 }
 
 // blobPath is where the store keeps f, or "" for a SHA that is not a blob ID,
@@ -82,12 +83,13 @@ func (st *skillStore) holds(f SkillFile) bool {
 	return err == nil && gitblob.SHA(data) == f.SHA
 }
 
-// fetchFiles asks skills-service for the files of skills the
+// fetchFiles asks skills-service for the files of skills and plugins the
 // store lacks, checks each against its blob SHA and writes it. The call names
-// every skill and its bundles even when the store holds all their files, so
+// every skill and plugin and its bundles even when the store holds all their files, so
 // skills-service checks at each run start that the run may use them.
-func (st *skillStore) fetchFiles(ctx context.Context, runID string, skills []SessionSkill) error {
-	if len(skills) == 0 {
+func (st *skillStore) fetchFiles(ctx context.Context, runID string, skills []SessionSkill, plugins []SessionPlugin) error {
+	// A repository's parts come from no bundle; skills-service answers for them.
+	if len(skills) == 0 && len(plugins) == 0 {
 		return nil
 	}
 	if st.fetch == nil {
@@ -95,26 +97,7 @@ func (st *skillStore) fetchFiles(ctx context.Context, runID string, skills []Ses
 	}
 	st.fill.Lock()
 	defer st.fill.Unlock()
-	req := skillsclient.BlobsRequest{Bundles: []string{}, Skills: []skillsclient.BlobSkill{}}
-	var missing []SkillFile
-	seen := map[string]bool{}
-	for _, s := range skills {
-		for _, b := range s.Bundles {
-			if !slices.Contains(req.Bundles, b) {
-				req.Bundles = append(req.Bundles, b)
-			}
-		}
-		want := skillsclient.BlobSkill{Marketplace: s.Marketplace, Commit: s.Commit, Path: s.Path, SHAs: []string{}}
-		for _, f := range s.Files {
-			if seen[st.blobPath(f)] || st.holds(f) {
-				continue
-			}
-			seen[st.blobPath(f)] = true
-			missing = append(missing, f)
-			want.SHAs = append(want.SHAs, f.SHA)
-		}
-		req.Skills = append(req.Skills, want)
-	}
+	req, missing := st.blobsRequest(skills, plugins)
 	blobs, err := st.fetch.FetchBlobs(ctx, runID, req)
 	if err != nil {
 		return fmt.Errorf("fetch skill files: %w", err)
@@ -123,7 +106,7 @@ func (st *skillStore) fetchFiles(ctx context.Context, runID string, skills []Ses
 		return fmt.Errorf("create skills store: %w", err)
 	}
 	for _, f := range missing {
-		data := []byte(blobs[f.SHA])
+		data := blobs[f.SHA]
 		if gitblob.SHA(data) != f.SHA {
 			return fmt.Errorf("%w: %s", errBlobMismatch, f.SHA)
 		}
@@ -132,6 +115,37 @@ func (st *skillStore) fetchFiles(ctx context.Context, runID string, skills []Ses
 		}
 	}
 	return nil
+}
+
+// blobsRequest asks for the files the store lacks, each once, and lists them.
+func (st *skillStore) blobsRequest(skills []SessionSkill, plugins []SessionPlugin) (skillsclient.BlobsRequest, []SkillFile) {
+	req := skillsclient.BlobsRequest{Bundles: []string{}, Skills: []skillsclient.BlobSkill{}}
+	var missing []SkillFile
+	seen := map[string]bool{}
+	want := func(bundles []string, files []SkillFile) []string {
+		for _, b := range bundles {
+			if !slices.Contains(req.Bundles, b) {
+				req.Bundles = append(req.Bundles, b)
+			}
+		}
+		shas := []string{}
+		for _, f := range files {
+			if seen[st.blobPath(f)] || st.holds(f) {
+				continue
+			}
+			seen[st.blobPath(f)] = true
+			missing = append(missing, f)
+			shas = append(shas, f.SHA)
+		}
+		return shas
+	}
+	for _, s := range skills {
+		req.Skills = append(req.Skills, skillsclient.BlobSkill{Marketplace: s.Marketplace, Commit: s.Commit, Path: s.Path, SHAs: want(s.Bundles, s.Files)})
+	}
+	for _, p := range plugins {
+		req.Plugins = append(req.Plugins, skillsclient.BlobPlugin{Source: p.Source, Commit: p.Commit, Name: p.Name, SHAs: want(p.Bundles, p.Files)})
+	}
+	return req, missing
 }
 
 // write stores one verified file read-only, through a rename so no reader

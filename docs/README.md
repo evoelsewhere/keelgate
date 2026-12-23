@@ -21,8 +21,9 @@ Tasks for platform teams running keelgate.
 - [Tenants](guides/tenants.md): onboard a tenant so its team can sign in and get their own workspace.
 - [Register an inference provider](guides/register-inference-provider.md): connect the platform to upstream inference providers and offer models to agents.
 - [Register an MCP server](guides/register-mcp-server.md): give agents and humans governed access to a set of tools.
-- [Register a skill marketplace](guides/register-skill-marketplace.md): publish a GitHub repository of agent skills to a tenant's Skills page.
+- [Register a skill marketplace](guides/register-skill-marketplace.md): publish a GitHub repository of agent skills to a tenant's Catalogs page.
 - [Add skills](guides/add-skills.md): import skills from a plugin marketplace or a repository, or upload them.
+- [Use plugins](guides/use-plugins.md): what each harness uses of a plugin, its options, hooks and servers, and what a repository brings along.
 - [Register a connection](guides/register-connection.md): give agents access to an external system without holding its credentials.
 - [Connect GitHub, Slack, Plane, GitLab and Atlassian](guides/integrations.md): declare an integration that provides a system's events, credentials, tools and account links.
 - [OAuth clients](guides/oauth-clients.md): configure clients that authenticate users against keelgate.

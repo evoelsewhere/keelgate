@@ -48,11 +48,13 @@ func NewClient(baseURL string, token func(context.Context) (string, error), logg
 	return &Client{Base: httpclient.New(tracerName, logger, requestTimeout), baseURL: baseURL, token: token}
 }
 
-// RunSkills is the skills a run starts with, by bundle and by skill. Error is
-// set on a run's record when skills-service did not answer.
+// RunSkills is the skills a run starts with, by bundle and by skill, and the
+// plugins those bundles hold. Error is set on a run's record when
+// skills-service did not answer.
 type RunSkills struct {
 	Bundles []RunBundle `json:"bundles"`
 	Skills  []RunSkill  `json:"skills"`
+	Plugins []RunPlugin `json:"plugins,omitempty"`
 	Error   string      `json:"error,omitempty"`
 }
 
@@ -81,6 +83,11 @@ type RunSkill struct {
 	Files       []SkillFile `json:"files,omitempty"`
 	Digest      string      `json:"digest,omitempty"`
 	Error       string      `json:"error,omitempty"`
+	// Plugin and PluginSource name the plugin a skill came with.
+	Plugin       string `json:"plugin,omitempty"`
+	PluginSource string `json:"pluginSource,omitempty"`
+	// Load is what a use of the skill carries when that is not Name. Only a run's record has it.
+	Load string `json:"load,omitempty"`
 }
 
 // SkillFile is one file of a skill's manifest: its path in the skill folder,
@@ -102,8 +109,9 @@ const (
 // each of their skills by blob SHA, at the commit and folder its manifest was
 // resolved at.
 type BlobsRequest struct {
-	Bundles []string    `json:"bundles"`
-	Skills  []BlobSkill `json:"skills"`
+	Bundles []string     `json:"bundles"`
+	Skills  []BlobSkill  `json:"skills"`
+	Plugins []BlobPlugin `json:"plugins,omitempty"`
 }
 
 // BlobSkill names the files wanted of one skill.
@@ -117,13 +125,14 @@ type BlobSkill struct {
 // FetchBlobs returns the content of each blob req names, by SHA, for run
 // runID. A client without a token sends no credential: the enforcement proxy
 // adds the agent's, and the run's delegation for the /run/{run_id} path. A
-// bundle the agent may not use is ErrBundleForbidden.
-func (c *Client) FetchBlobs(ctx context.Context, runID string, req BlobsRequest) (map[string]string, error) {
+// bundle the agent may not use is ErrBundleForbidden. Text comes as is and
+// other contents in base64, so binary files arrive byte for byte.
+func (c *Client) FetchBlobs(ctx context.Context, runID string, req BlobsRequest) (map[string][]byte, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("encode blobs request: %w", err)
 	}
-	if len(req.Skills) > MaxBlobSkills || len(body) > MaxBlobsBody {
+	if len(req.Skills)+len(req.Plugins) > MaxBlobSkills || len(body) > MaxBlobsBody {
 		return c.fetchSplit(ctx, runID, req)
 	}
 	header := http.Header{"Content-Type": {"application/json"}}
@@ -151,26 +160,41 @@ func (c *Client) FetchBlobs(ctx context.Context, runID string, req BlobsRequest)
 	}
 	var out struct {
 		Blobs map[string]string `json:"blobs"`
+		// encoding/json reads a []byte from base64.
+		Encoded map[string][]byte `json:"encoded"`
 	}
 	if err := c.DecodeJSON(span, resp, &out); err != nil {
 		return nil, err
 	}
-	return out.Blobs, nil
+	blobs := make(map[string][]byte, len(out.Blobs)+len(out.Encoded))
+	for sha, content := range out.Blobs {
+		blobs[sha] = []byte(content)
+	}
+	maps.Copy(blobs, out.Encoded)
+	return blobs, nil
 }
 
 // fetchSplit keeps every bundle on both requests for the policy check.
 // Even one skill can exceed the body limit when filesPerSkill is unlimited.
-func (c *Client) fetchSplit(ctx context.Context, runID string, req BlobsRequest) (map[string]string, error) {
+func (c *Client) fetchSplit(ctx context.Context, runID string, req BlobsRequest) (map[string][]byte, error) {
 	left, right := req, req
-	switch {
-	case len(req.Skills) > 1:
-		mid := len(req.Skills) / 2
-		left.Skills, right.Skills = req.Skills[:mid], req.Skills[mid:]
+	switch items := len(req.Skills) + len(req.Plugins); {
+	case items > 1:
+		// Skills come first, then plugins.
+		mid := items / 2
+		skills := min(mid, len(req.Skills))
+		left.Skills, right.Skills = req.Skills[:skills], req.Skills[skills:]
+		left.Plugins, right.Plugins = req.Plugins[:mid-skills], req.Plugins[mid-skills:]
 	case len(req.Skills) == 1 && len(req.Skills[0].SHAs) > 1:
 		a, b := req.Skills[0], req.Skills[0]
 		mid := len(a.SHAs) / 2
 		a.SHAs, b.SHAs = a.SHAs[:mid], b.SHAs[mid:]
 		left.Skills, right.Skills = []BlobSkill{a}, []BlobSkill{b}
+	case len(req.Plugins) == 1 && len(req.Plugins[0].SHAs) > 1:
+		a, b := req.Plugins[0], req.Plugins[0]
+		mid := len(a.SHAs) / 2
+		a.SHAs, b.SHAs = a.SHAs[:mid], b.SHAs[mid:]
+		left.Plugins, right.Plugins = []BlobPlugin{a}, []BlobPlugin{b}
 	default:
 		return nil, errBlobRequestTooLarge
 	}
@@ -182,20 +206,18 @@ func (c *Client) fetchSplit(ctx context.Context, runID string, req BlobsRequest)
 	if err != nil {
 		return nil, err
 	}
-	if first == nil {
-		return second, nil
-	}
 	maps.Copy(first, second)
 	return first, nil
 }
 
-// ResolveRunSkills resolves a run's bundles to their skills and manifests.
-func (c *Client) ResolveRunSkills(ctx context.Context, tenantID string, bundles []string) (RunSkills, error) {
+// ResolveRunSkills resolves a run's bundles to their skills, plugins and
+// manifests. harness is the agent's, as it decides which parts a plugin gives.
+func (c *Client) ResolveRunSkills(ctx context.Context, tenantID, harness string, bundles []string) (RunSkills, error) {
 	tok, err := c.token(ctx)
 	if err != nil {
 		return RunSkills{}, fmt.Errorf("%w: %w", errToken, err)
 	}
-	body, err := c.EncodeJSON(map[string]any{"tenant_id": tenantID, "bundles": bundles})
+	body, err := c.EncodeJSON(map[string]any{"tenant_id": tenantID, "harness": harness, "bundles": bundles})
 	if err != nil {
 		return RunSkills{}, fmt.Errorf("encode run skills request: %w", err)
 	}

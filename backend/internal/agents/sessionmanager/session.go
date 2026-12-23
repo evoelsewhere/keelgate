@@ -1100,7 +1100,7 @@ func (reg *Registry) sandboxExec(ctx context.Context, sandbox Sandbox, command s
 	defer conn.Close() //nolint:errcheck
 
 	client := execpb.NewExecServiceClient(conn)
-	stream, err := client.Execute(execauth.WithToken(ctx, sandbox.ExecToken), &execpb.ExecuteRequest{Command: command})
+	stream, err := client.Execute(execauth.AsPlatform(execauth.WithToken(ctx, sandbox.ExecToken)), &execpb.ExecuteRequest{Command: command})
 	if err != nil {
 		return false, fmt.Errorf("execute canary: %w", err)
 	}
