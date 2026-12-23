@@ -270,6 +270,7 @@ The grant in the policy service is what an agent can do. It was written once, af
 - A budget set at the creation of an agent is stored in the grant alone. A creation that a restart interrupted loses it.
 - Grants of trigger principals and users are not covered.
 - While a run on an earlier model is open, every session of the agent may call that model. To stop a model at once, end those runs or turn the model off in the model gateway. Runs started before this rule have no recorded model.
+- A person can choose the model of one run ([Chat Composer](2026-12-23-chat-composer.md), Decision 4). Such a run records its model when it is created, not when its session starts. `StartRun` writes the grant before it queues the run, and the run's end writes it again without the model. The pass each minute covers a write that was missed.
 
 ---
 

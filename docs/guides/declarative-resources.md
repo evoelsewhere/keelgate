@@ -300,7 +300,7 @@ spec:
   budget: { limitUSD: 50, resetCadence: monthly }
 ```
 
-- `model`: the family and name of a declared `VirtualModel`. `reasoningEffort` inside it is optional: `low`, `medium`, `high`, `xhigh` or `max`, and unset is the model's default. See [Reasoning effort](create-an-agent.md#reasoning-effort).
+- `model`: the family and name of a declared `VirtualModel`. `reasoningEffort` inside it is optional: `low`, `medium`, `high`, `xhigh` or `max`, and unset is the model's default. See [Reasoning effort](create-an-agent.md#reasoning-effort). `runChoice` is optional too: `allowed`, the default, lets people choose another model and effort for one run, and `fixed` does not. See [Model for a run](create-an-agent.md#model-for-a-run).
 - `environments`: the `Environment` resources the agent can use. Mark one as the default.
 - `bundles`: up to 50 `SkillBundle` names. The agent keeps a name whose bundle does not exist, and reads leave it out until the bundle exists.
 - `mcpTools`: the tools the agent can call on each `MCPServer` of the tenant or the platform, including the MCP server an [`Integration`](integrations.md) provides under its own name.
