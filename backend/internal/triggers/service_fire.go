@@ -198,6 +198,7 @@ func scheduleLocation(sc *ScheduleConfig) *time.Location {
 func (s *Service) TickScheduled(ctx context.Context, tick ScheduledTick) {
 	t := tick.Trigger
 	if s.inactive(t.TenantID) {
+		s.skipSuspendedTick(ctx, t, tick.ScheduledAt)
 		return
 	}
 	// Roots a scheduled fire's trace; other fires have a request span.

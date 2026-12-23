@@ -32,6 +32,8 @@ A schedule takes a cadence, from every few minutes to monthly, or a cron express
 
 A schedule follows the clock of its time zone across daylight saving. A schedule at set times of day, such as 01:30 daily, fires once on the autumn change, the first time the clock shows the time. A time the spring change skips, such as 02:30, fires at the first moment after the gap, and several skipped times fire once. An hourly or minute schedule, whose hour is `*` or `*/n`, keeps firing in each hour that passes, a repeated one included.
 
+While an organization is suspended, each due minute of its schedules is recorded as `skipped` and starts nothing, also after the organization is active again.
+
 ### Connect any other system
 
 Use **Generic webhook** for a system with no built-in provider. Set:

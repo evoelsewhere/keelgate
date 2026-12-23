@@ -50,6 +50,14 @@ A schedule that names hours of the day SHALL fire once for a time that the autum
 - **WHEN** a schedule is due at minute 30 of every hour
 - **THEN** it fires in each hour that passes on both days
 
+### Requirement: A suspended organization's schedules are skipped
+
+The platform SHALL record a delivery with the status `skipped` for each due minute of a schedule whose organization is suspended. It MUST NOT fire that minute later, catch-up or not.
+
+#### Scenario: The organization is active again
+- **WHEN** a trigger with `catch_up` on was due while its organization was suspended, and the organization is active again
+- **THEN** the minutes of the suspension have `skipped` deliveries and start no run
+
 ### Requirement: A schedule has no missed minutes from before its last change
 
 The platform SHALL NOT record or fire a minute that lies before the trigger was created or last changed.

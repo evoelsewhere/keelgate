@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -55,8 +56,9 @@ func TestFires_InactiveTenantStartsNothing(t *testing.T) {
 	if err := svc.HandleEvent(ctx, env); err != nil {
 		t.Fatalf("HandleEvent: %v", err)
 	}
-	if n := len(deps.repo.allDeliveries()); n != 0 {
-		t.Errorf("stored %d deliveries for %s", n, onEvent.ID)
+	// Only the two due minutes of the schedule are recorded.
+	if n := len(deps.repo.allDeliveries()); n != 2 {
+		t.Errorf("stored %d deliveries, want 2: none for %s", n, onEvent.ID)
 	}
 
 	svc.DispatchPending(ctx, PendingDelivery{TenantID: testTenant, DeliveryID: "d-1", TriggerID: manual.ID})
@@ -65,5 +67,34 @@ func TestFires_InactiveTenantStartsNothing(t *testing.T) {
 	}
 	if deps.agents.callCount() != 0 {
 		t.Error("a run was started")
+	}
+}
+
+// A schedule of a suspended organization leaves a record for each due minute, so none of them fires once the
+// organization is active again.
+func TestSchedules_InactiveTenantIsSkippedForGood(t *testing.T) {
+	svc, deps := newTestService(t)
+	svc.SetTenants(suspendedTenants{})
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Minute)
+	trig := Trigger{ID: "sched", TenantID: testTenant, Kind: KindScheduled, Overflow: OverflowReplace, MaxParallel: 1}
+
+	svc.TickScheduled(ctx, ScheduledTick{Trigger: trig, ScheduledAt: now})
+	svc.RecordMissedTick(ctx, trig, now.Add(-time.Minute))
+
+	all := deps.repo.allDeliveries()
+	if len(all) != 2 {
+		t.Fatalf("recorded %d deliveries, want one per due minute", len(all))
+	}
+	for _, d := range all {
+		if d.Status != StatusSkipped || d.Reason == nil || !strings.Contains(*d.Reason, "suspended") {
+			t.Errorf("status = %q, reason = %v, want skipped for the suspension", d.Status, d.Reason)
+		}
+	}
+	// The organization is active again, and a late pass reaches the same minute.
+	svc.SetTenants(nil)
+	svc.TickScheduled(ctx, ScheduledTick{Trigger: trig, ScheduledAt: now})
+	if n := len(deps.repo.pending); len(deps.repo.allDeliveries()) != 2 || n != 0 {
+		t.Errorf("deliveries = %d, queued = %d, want 2 and 0", len(deps.repo.allDeliveries()), n)
 	}
 }
