@@ -138,7 +138,7 @@ Some settings are files of the Compose bundle: the product name and theme, how l
 
 **Acceptance Criteria:**
 
-- [ ] A marketplace is a repository chosen from a connected GitHub integration. No App ID or key is entered again.
+- [ ] Skills are imported from a marketplace or a repository, or uploaded, as [Skill Import and Upload](skill-import-and-upload.md) describes.
 - [ ] A sandbox image is checked when it is added, and the page shows the download and why an image is not usable.
 - [ ] A Grader is written and changed on the agent's Grades tab. A change creates a new version, as it does today.
 
