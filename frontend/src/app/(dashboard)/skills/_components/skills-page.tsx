@@ -20,23 +20,27 @@ import {
 } from '@keelgate/hades';
 import { PageHeader, ScrollRow, ViewToggle, useIsWide, type ViewMode } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import { useHasScope } from '../../_components/permissions-provider';
+import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { useBundlesContext } from '../_context/bundles-context';
 import { useSkillsContext } from '../_context/skills-context';
 import {
   BUNDLES_WRITE_SCOPE,
   MIN_SEARCH_LENGTH,
+  SKILLS_WRITE_SCOPE,
   browseQuery,
+  marketplaceLabel,
   searchLength,
   toTab,
   type SkillsTab,
 } from '../_types';
+import { AddSkillsDialog } from './add-skills-dialog';
 import { BundleTable } from './bundle-table';
 import { BundleWizard } from './bundle-wizard';
 import { SkillGrid } from './skill-grid';
 import { SkillList } from './skill-list';
 import { SkillsPagination } from './skills-pagination';
 import { SkillsResultsSkeleton } from './skills-results-skeleton';
+import { SourcesTab } from './sources-tab';
 import { LoadErrorAlert, MarketplaceFailures } from './load-error-alert';
 
 export function SkillsPage() {
@@ -48,6 +52,10 @@ export function SkillsPage() {
   // The URL holds the tab; Next syncs replaceState into useSearchParams without a server request.
   const tab = toTab(useSearchParams()?.get('tab'));
   const [creating, setCreating] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const mayAdd = useHasScope(SKILLS_WRITE_SCOPE);
+  const locked = useTenantLocked();
+  const canAdd = mayAdd && !locked;
   const known = !browse.marketplace || marketplaces.some((m) => m.slug === browse.marketplace);
   const counts = marketplaces.map((m) => m.skillCount);
   // Every Marketplace's skills, or null while any list is still unread.
@@ -59,8 +67,23 @@ export function SkillsPage() {
   const selectTab = (next: SkillsTab) => {
     window.history.replaceState(null, '', `${APP_ROUTES.skills.root}${browseQuery(browse, next)}`);
   };
+  const addSkills = (variant: 'default' | 'outline') => (
+    <Button variant={variant} size={isDesktop ? 'sm' : 'lg'} onClick={() => setAdding(true)}>
+      <Icon name="plus" size="xs" />
+      Add skills
+    </Button>
+  );
+  // One blue button: a new bundle on the Bundles tab, else adding skills.
+  const bundlesFirst = tab === 'bundles' || !canAdd;
+  // With no bundle the Bundles tab's empty state offers it, so it shows once.
+  const offersBundle =
+    canWrite && marketplaces.length > 0 && !(tab === 'bundles' && bundles.length === 0);
   const newBundle = (
-    <Button size={isDesktop ? 'sm' : 'lg'} onClick={() => setCreating(true)}>
+    <Button
+      variant={bundlesFirst ? 'default' : 'outline'}
+      size={isDesktop ? 'sm' : 'lg'}
+      onClick={() => setCreating(true)}
+    >
       <Icon name="plus" size="xs" />
       New bundle
     </Button>
@@ -71,20 +94,26 @@ export function SkillsPage() {
       <PageHeader
         title="Skills"
         description="Instructions and files your agents can load for a task."
-        // With no bundle the Bundles tab's empty state offers it, so it shows once.
-        {...(canWrite &&
-          marketplaces.length > 0 &&
-          !(tab === 'bundles' && bundles.length === 0) && { primaryAction: newBundle })}
+        {...(bundlesFirst
+          ? {
+              ...(offersBundle && { primaryAction: newBundle }),
+              ...(canAdd && { actions: addSkills('outline') }),
+            }
+          : {
+              primaryAction: addSkills('default'),
+              ...(offersBundle && { actions: newBundle }),
+            })}
       />
       <Tabs value={tab} onValueChange={(v) => selectTab(toTab(v))}>
         <TabsList>
           <TabsTrigger value="catalog">Catalog</TabsTrigger>
           <TabsTrigger value="bundles">Bundles</TabsTrigger>
+          <TabsTrigger value="sources">Sources</TabsTrigger>
         </TabsList>
         <TabsContent value="catalog">
           <Stack gap="comfortable">
             {marketplaces.length === 0 ? (
-              <NoMarketplaces />
+              <NoMarketplaces canAdd={canAdd} />
             ) : !known ? (
               <EmptyState
                 icon="box"
@@ -104,7 +133,11 @@ export function SkillsPage() {
         <TabsContent value="bundles">
           <BundleTable newBundle={canWrite ? newBundle : undefined} />
         </TabsContent>
+        <TabsContent value="sources">
+          <SourcesTab />
+        </TabsContent>
       </Tabs>
+      {adding && <AddSkillsDialog onClose={() => setAdding(false)} />}
       {creating && (
         <BundleWizard
           marketplaces={marketplaces}
@@ -138,7 +171,11 @@ function Browse({ allSkills }: { allSkills: number | null }) {
   // One choice among all skills, one Marketplace's and the favourites.
   const chips = [
     { value: 'all', label: 'All', count: allSkills },
-    ...marketplaces.map((m) => ({ value: m.slug, label: m.repository, count: m.skillCount })),
+    ...marketplaces.map((m) => ({
+      value: m.slug,
+      label: marketplaceLabel(m),
+      count: m.skillCount,
+    })),
     { value: 'favourites', label: 'Favourites', count: favourites.size },
   ].map(({ count, ...chip }) => ({ ...chip, ...(count !== null && { count }) }));
   const chip = browse.favourites ? 'favourites' : browse.marketplace || 'all';
@@ -214,7 +251,7 @@ function Browse({ allSkills }: { allSkills: number | null }) {
 }
 
 /** The Marketplace list is empty, or could not load; a retry reloads the page. */
-function NoMarketplaces() {
+function NoMarketplaces({ canAdd }: { canAdd: boolean }) {
   const { error } = useSkillsContext();
 
   if (error) return <LoadErrorAlert error={error} />;
@@ -222,7 +259,11 @@ function NoMarketplaces() {
     <EmptyState
       icon="box"
       title="No marketplaces yet"
-      description="An admin connects a GitHub repository with skills in the configuration."
+      description={
+        canAdd
+          ? 'Add skills from a marketplace, a repository or a file.'
+          : 'An admin adds skills from a marketplace, a repository or a file.'
+      }
     />
   );
 }

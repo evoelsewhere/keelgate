@@ -12,6 +12,7 @@ vi.mock('../../_services/skills-server', () => ({
   loadSkill: vi.fn(),
   loadMarketplaces: vi.fn().mockResolvedValue({ ok: true, data: [] }),
   loadBundles: vi.fn().mockResolvedValue({ ok: true, data: [] }),
+  loadSource: vi.fn().mockResolvedValue({ ok: false, status: 404, message: '' }),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 

@@ -79,6 +79,9 @@ async function openFile(canvasElement: HTMLElement, folder: string | null, file:
 
 export const Default: Story = {};
 
+/** Imported or uploaded: it leads to its source, and GitHub is not linked. */
+export const StoredSource: Story = { args: { stored: { slug: 'acme-tools', name: 'Acme tools' } } };
+
 export const Default940: Story = { globals: at940 };
 
 export const InNoBundle: Story = { args: { bundles: [] } };

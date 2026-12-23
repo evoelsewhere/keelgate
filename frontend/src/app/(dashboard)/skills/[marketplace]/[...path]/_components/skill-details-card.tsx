@@ -36,9 +36,12 @@ export function SkillToolsCard({ tools }: { tools: string[] }) {
 export function SkillDetailsCard({
   skill,
   marketplace,
+  stored = false,
 }: {
   skill: Skill;
   marketplace?: Marketplace;
+  /** Imported or uploaded: its version is a hash over the stored files, not a commit. */
+  stored?: boolean;
 }) {
   return (
     <Card>
@@ -46,11 +49,18 @@ export function SkillDetailsCard({
       <CardContent padded>
         <FactList
           facts={[
-            { label: 'Ref', value: refLabel(skill.ref), mono: true },
-            { label: 'Commit', value: skill.commit.slice(0, SHORT_COMMIT), mono: true },
+            // An upload has no repository, so no ref.
+            ...(skill.repository ? [{ label: 'Ref', value: refLabel(skill.ref), mono: true }] : []),
+            {
+              label: stored ? 'Version' : 'Commit',
+              value: skill.commit.slice(0, SHORT_COMMIT),
+              mono: true,
+            },
             {
               label: 'Folder',
-              value: (
+              value: stored ? (
+                skill.path
+              ) : (
                 <Anchor href={folderUrl(skill)} target="_blank" rel="noopener noreferrer">
                   {skill.path}
                 </Anchor>

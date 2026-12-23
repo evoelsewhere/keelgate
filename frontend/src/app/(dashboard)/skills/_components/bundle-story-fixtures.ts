@@ -6,6 +6,7 @@ import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
 import type { UpdateBundleRequest } from '@keelgate/shared/api';
 import {
   BUNDLES_WRITE_SCOPE,
+  SKILLS_WRITE_SCOPE,
   skillKey,
   toBundleSkill,
   type BundleAgent,
@@ -103,7 +104,7 @@ export const BUNDLE_AGENTS: BundleAgent[] = [
 export function bundlesPage(routes: MockRoutes): Decorator {
   const frame = (scopes: string[]) =>
     dashboardPage({ ...sessionRoutes(scopes), ...bundleWriteRoutes(), ...routes });
-  const writer = frame([...ALL_NAV_SCOPES, BUNDLES_WRITE_SCOPE]);
+  const writer = frame([...ALL_NAV_SCOPES, BUNDLES_WRITE_SCOPE, SKILLS_WRITE_SCOPE]);
   const reader = frame(ALL_NAV_SCOPES);
   return (Story, ctx) => (ctx.parameters.readOnly ? reader : writer)(Story, ctx);
 }

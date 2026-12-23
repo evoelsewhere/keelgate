@@ -1818,6 +1818,8 @@ export interface SkillBundle {
   repository?: string;
   createdAt: string;
   updatedAt: string;
+  /** Set for a bundle made from an imported plugin. */
+  fromPlugin?: { source: string; plugin: string; edited: boolean };
 }
 
 /**
@@ -2058,4 +2060,210 @@ export interface StartIntegrationLinkResponse {
 /** POST /api/v1/identity/integration-links/callback: the new link, and the console path to return to. */
 export interface IntegrationLinkCallbackResponse extends IntegrationLink {
   return_to: string;
+}
+
+// ── Skill sources ───────────────────────────────────────────────────────
+// Mirrors skills-service (docs/reference/skill-sources.md): /v1/skill-sources, /v1/skill-drafts and
+// /v1/skill-uploads.
+
+export type SkillSourceKind = 'marketplace' | 'repository' | 'upload';
+
+export interface SkillPerson {
+  id: string;
+  name: string;
+}
+
+/** One source of GET /v1/skill-sources. */
+export interface SkillSourceSummary {
+  slug: string;
+  name: string;
+  kind: SkillSourceKind;
+  origin: MarketplaceOrigin;
+  /** Declared in files, and changed there. */
+  declared: boolean;
+  repository?: string;
+  folder?: string;
+  ref?: string;
+  integration?: string;
+  /** A Git commit of the source's repository, unlike a Marketplace's `commit`. */
+  commit?: string;
+  latestCommit?: string;
+  updateAvailable: boolean;
+  follow: boolean;
+  checkedAt?: string;
+  checkError?: string;
+  /** Null for a declared source. */
+  skillCount: number | null;
+  version?: number;
+  createdBy?: SkillPerson;
+  createdAt?: string;
+  updatedBy?: SkillPerson;
+  updatedAt?: string;
+}
+
+export interface SkillSourceList {
+  sources: SkillSourceSummary[];
+}
+
+/** A part of a plugin that is not imported, such as its hooks. */
+export interface SkillPluginPart {
+  kind: string;
+  names?: string[];
+}
+
+export interface SkillSourcePlugin {
+  name: string;
+  description: string;
+  /** False for the one entry of a source without plugins. */
+  plugin: boolean;
+  whole: boolean;
+  repository?: string;
+  folder?: string;
+  ref?: string;
+  commit?: string;
+  latestCommit?: string;
+  leftOut: SkillPluginPart[];
+}
+
+export interface SkillFileSize {
+  path: string;
+  size: number;
+  executable?: boolean;
+}
+
+export interface StoredSkill {
+  path: string;
+  name: string;
+  title: string;
+  description: string;
+  version: string | null;
+  plugins: string[];
+  /** Gone from the source, and kept while a bundle holds it. */
+  removed: boolean;
+  repository?: string;
+  commit?: string;
+  updatedBy: SkillPerson;
+  updatedAt: string;
+  files: SkillFileSize[];
+}
+
+export interface SkillSourceBundle {
+  slug: string;
+  name: string;
+  plugin?: string;
+  edited: boolean;
+  skills: string[];
+}
+
+export interface SkillSourceDetail extends SkillSourceSummary {
+  plugins: SkillSourcePlugin[];
+  skills: StoredSkill[];
+  bundles: SkillSourceBundle[];
+}
+
+export interface SkillFileChange {
+  path: string;
+  status: 'added' | 'changed' | 'removed';
+  /** The contents come from the plugin route only. */
+  before?: string;
+  after?: string;
+}
+
+export interface SkillDraftSkill {
+  path: string;
+  name: string;
+  title: string;
+  description: string;
+  version: string | null;
+  tags: string[];
+  tools: string[];
+  manualOnly: boolean;
+  files: SkillFileSize[];
+  scripts: string[];
+  omitted: { path: string; reason: string }[];
+  warnings: string[];
+  /** Why the skill cannot be imported. */
+  problem?: string;
+  status?: 'new' | 'changed' | 'unchanged' | 'removed';
+  changes: SkillFileChange[];
+}
+
+export interface SkillDraftPlugin {
+  name: string;
+  description: string;
+  plugin: boolean;
+  repository?: string;
+  ref?: string;
+  commit?: string;
+  /** Why the entry cannot be imported. */
+  reason?: string;
+  /** Whether `skills` holds the skills of `commit`. Only a read plugin can be accepted. */
+  read: boolean;
+  skills: SkillDraftSkill[];
+  leftOut: SkillPluginPart[];
+  warnings: string[];
+}
+
+export interface SkillCatalogChoice {
+  path: string;
+  format: string;
+  plugins: number;
+}
+
+/** A preview, from POST /v1/skill-drafts or /v1/skill-uploads. It lives for one hour. */
+export interface SkillDraft {
+  id: string;
+  expiresAt: string;
+  kind: SkillSourceKind;
+  /** The accept takes the whole preview as the source's new version. */
+  update: boolean;
+  source: {
+    slug: string;
+    name: string;
+    exists: boolean;
+    origin: MarketplaceOrigin;
+    repository?: string;
+    folder?: string;
+    ref?: string;
+    commit?: string;
+    integration?: string;
+  };
+  catalog?: string;
+  catalogs: SkillCatalogChoice[];
+  plugins: SkillDraftPlugin[];
+}
+
+export interface CreateSkillDraftRequest {
+  address: string;
+  catalog?: string;
+  integration?: string;
+}
+
+export interface AcceptSkillDraftRequest {
+  slug?: string;
+  name?: string;
+  origin?: MarketplaceOrigin;
+  follow?: boolean;
+  plugins?: { name: string; skills?: string[]; bundle?: boolean }[];
+  bundle?: { slug: string; name: string };
+}
+
+export interface AcceptSkillDraftResponse {
+  source: SkillSourceDetail;
+  bundles: { slug: string; plugin?: string; skills: number }[];
+  warnings: string[];
+}
+
+export interface UpdateSkillSourceRequest {
+  version: number;
+  name?: string;
+  origin?: MarketplaceOrigin;
+  ref?: string;
+  follow?: boolean;
+}
+
+export interface CheckSkillSourceResponse {
+  source: SkillSourceSummary;
+  /** Null when the source is up to date. */
+  draft: SkillDraft | null;
 }

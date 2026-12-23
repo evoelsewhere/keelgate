@@ -45,7 +45,7 @@ import { AddToBundle } from './add-to-bundle';
 import { SkillBundlesCard } from './skill-bundles-card';
 import { SkillDetailsCard, SkillToolsCard } from './skill-details-card';
 import { SkillFilesCard } from './skill-files-card';
-import { SkillHeader } from './skill-header';
+import { SkillHeader, type StoredSource } from './skill-header';
 
 type MarkdownView = 'rendered' | 'raw';
 
@@ -69,6 +69,8 @@ interface SkillDetailProps {
   bundles: BundleRow[];
   /** Why the bundles could not be loaded. */
   bundlesError?: string;
+  /** Set for a skill that was imported or uploaded. */
+  stored?: StoredSource;
 }
 
 /**
@@ -97,6 +99,7 @@ export function SkillDetail({
   marketplaces,
   bundles,
   bundlesError,
+  stored,
 }: SkillDetailProps) {
   const router = useRouter();
   const { files, selected, content, failure, open } = useSkillFiles(skill);
@@ -116,6 +119,7 @@ export function SkillDetail({
   return (
     <Stack gap="comfortable">
       <SkillHeader
+        {...(stored && { stored })}
         skill={skill}
         internal={internal}
         {...(canWrite && {
@@ -185,7 +189,7 @@ export function SkillDetail({
             >
               <SkillBundlesCard bundles={holding} error={bundlesError} />
               <SkillToolsCard tools={skill.tools} />
-              <SkillDetailsCard skill={skill} marketplace={marketplace} />
+              <SkillDetailsCard skill={skill} marketplace={marketplace} stored={!!stored} />
             </Stack>
           </Stack>
         </TabsContent>

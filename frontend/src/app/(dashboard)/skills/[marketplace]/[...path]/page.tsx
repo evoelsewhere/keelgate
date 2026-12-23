@@ -5,7 +5,12 @@ import { Button, Icon, Stack } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { getSession, isSessionValid } from '@keelgate/server/session';
-import { loadBundles, loadMarketplaces, loadSkill } from '../../_services/skills-server';
+import {
+  loadBundles,
+  loadMarketplaces,
+  loadSkill,
+  loadSource,
+} from '../../_services/skills-server';
 import { browseQuery, decodeParam, toBrowse } from '../../_types';
 import { SkillDetail } from './_components/skill-detail';
 import { SkillLoadState } from './_components/skill-load-state';
@@ -21,17 +26,27 @@ export default async function SkillPage({ params, searchParams }: SkillPageProps
   const marketplace = decodeParam(route.marketplace);
   const path = route.path.map(decodeParam).join('/');
   const session = await getSession();
-  const [result, marketplaces, bundles] = isSessionValid(session)
+  const [result, marketplaces, bundles, source] = isSessionValid(session)
     ? await Promise.all([
         loadSkill(session.accessToken, marketplace, path),
         loadMarketplaces(session.accessToken),
         loadBundles(session.accessToken),
+        loadSource(session.accessToken, marketplace),
       ])
     : [
         { ok: false as const, status: 401, message: loadErrorMessage(401, 'this skill') },
         null,
         null,
+        null,
       ];
+  // A declared Marketplace is read from GitHub; an imported or uploaded source is not.
+  const stored = !source
+    ? undefined
+    : !source.ok
+      ? ('unknown' as const)
+      : source.data.declared
+        ? undefined
+        : { slug: source.data.slug, name: source.data.name };
   const overview = `${APP_ROUTES.skills.root}${browseQuery(toBrowse(query))}`;
 
   return (
@@ -54,6 +69,7 @@ export default async function SkillPage({ params, searchParams }: SkillPageProps
           marketplaces={marketplaces?.ok ? marketplaces.data : []}
           bundles={bundles?.ok ? bundles.data : []}
           bundlesError={bundles && !bundles.ok ? bundles.message : undefined}
+          {...(stored && { stored })}
         />
       ) : (
         <SkillLoadState status={result.status} message={result.message} overview={overview} />
