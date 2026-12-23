@@ -151,60 +151,76 @@ func (rn *run) projectConnections() error {
 	secrets := map[string][]byte{}
 	var kept []*manifest.Resource
 	for _, res := range conns {
-		conn := res.Typed.(*v1.Connection)
-		if res.Owner == "" && rn.files.holdsName(res.Tenant, res.Name) {
-			rn.refuse(res, "The name %q is taken by an item %s.", res.Name, rn.otherSide())
-			continue
-		}
-		if res.Owner == "" {
-			if other := rn.files.conflictingConnection(res.Tenant, &conn.Spec); other != "" {
-				rn.refuse(res, "conflicts with connection %q, %s: the egress gateway cannot tell them apart", other, rn.otherSide())
-				continue
-			}
-		}
-		if problem := usable(res, check.Connection(conn.Spec, res.Owner != "")); problem != "" {
+		if problem := rn.connectionProblem(res, kept); problem != "" {
 			rn.refuse(res, "%s", problem)
 			continue
 		}
-		if other := firstConflict(res, kept); other != nil {
-			rn.refuse(res, "conflicts with connection %q: the egress gateway cannot tell them apart", other.Name)
-			continue
-		}
 		kept = append(kept, res)
-		data, labeled, ok := rn.set.SecretDataOf(res, conn.Spec.SecretRef)
-		material, found := selectSecretKey(data, conn.Spec.SecretKey)
-		ref := connectionSecretRef(res.Tenant, res.Name)
-		entry := connectionEntry{
-			TenantID: res.Tenant, Name: res.Name, Adapter: conn.Spec.Adapter, BaseHost: conn.Spec.BaseHost,
-			SecretRef: ref, Config: rawConfig(conn.Spec.Config), CACert: conn.Spec.CACert, Namespace: res.Namespace,
-			Origin: rn.r.opts.Origin,
+		if entry, material, ok := rn.serveConnection(res, last); ok {
+			secrets[entry.SecretRef] = material
+			entries = append(entries, entry)
 		}
-		if res.Owner != "" {
-			entry.Integration = res.Owner
-			if ig := rn.integrationNamed(res.Namespace, res.Owner); ig != nil {
-				entry.Provider = ig.spec.Spec.Provider
-			}
-		}
-		withdrawn := ok && !labeled && res.Owner != ""
-		if withdrawn || !found {
-			problem := fmt.Sprintf("Secret %q has no usable key %q.", conn.Spec.SecretRef, conn.Spec.SecretKey)
-			material = rn.lastSecret(ConnectionSecretsDir, ref)
-			if withdrawn || len(material) == 0 || !holdsEntry(last, entry) {
-				rn.refuse(res, "%s", problem)
-				continue
-			}
-			rn.keep(res, problem)
-		} else {
-			rn.accept(res, "")
-		}
-		secrets[ref] = material
-		entries = append(entries, entry)
 	}
 	key := func(e connectionEntry) (string, string) { return e.TenantID, e.Name }
 	if err := writeEntries(rn, pathJoin(ConnectionsDir, ConnectionsFile), entries, key, false); err != nil {
 		return err
 	}
 	return rn.writeSet(ConnectionSecretsDir, secrets)
+}
+
+// connectionProblem says why a connection cannot be served beside the kept ones, or "".
+func (rn *run) connectionProblem(res *manifest.Resource, kept []*manifest.Resource) string {
+	conn := res.Typed.(*v1.Connection)
+	// The name and the hosts of a connection an Integration derives are not checked against the other side.
+	if res.Owner == "" {
+		if rn.files.holdsName(res.Tenant, res.Name) {
+			return fmt.Sprintf("The name %q is taken by an item %s.", res.Name, rn.otherSide())
+		}
+		if other := rn.files.conflictingConnection(res.Tenant, &conn.Spec); other != "" {
+			return fmt.Sprintf("conflicts with connection %q, %s: the egress gateway cannot tell them apart", other, rn.otherSide())
+		}
+	}
+	if problem := usable(res, check.Connection(conn.Spec, res.Owner != "")); problem != "" {
+		return problem
+	}
+	if other := firstConflict(res, kept); other != nil {
+		return fmt.Sprintf("conflicts with connection %q: the egress gateway cannot tell them apart", other.Name)
+	}
+	return ""
+}
+
+// serveConnection renders the entry of a connection and its credential, and reports the outcome. A connection
+// without a usable Secret keeps the credential of the last apply while its entry is unchanged. ok is false when
+// it is refused.
+func (rn *run) serveConnection(res *manifest.Resource, last []connectionEntry) (entry connectionEntry, material []byte, ok bool) {
+	conn := res.Typed.(*v1.Connection)
+	data, labeled, exists := rn.set.SecretDataOf(res, conn.Spec.SecretRef)
+	material, found := selectSecretKey(data, conn.Spec.SecretKey)
+	ref := connectionSecretRef(res.Tenant, res.Name)
+	entry = connectionEntry{
+		TenantID: res.Tenant, Name: res.Name, Adapter: conn.Spec.Adapter, BaseHost: conn.Spec.BaseHost,
+		SecretRef: ref, Config: rawConfig(conn.Spec.Config), CACert: conn.Spec.CACert, Namespace: res.Namespace,
+		Origin: rn.r.opts.Origin,
+	}
+	if res.Owner != "" {
+		entry.Integration = res.Owner
+		if ig := rn.integrationNamed(res.Namespace, res.Owner); ig != nil {
+			entry.Provider = ig.spec.Spec.Provider
+		}
+	}
+	withdrawn := exists && !labeled && res.Owner != ""
+	if !withdrawn && found {
+		rn.accept(res, "")
+		return entry, material, true
+	}
+	problem := fmt.Sprintf("Secret %q has no usable key %q.", conn.Spec.SecretRef, conn.Spec.SecretKey)
+	material = rn.lastSecret(ConnectionSecretsDir, ref)
+	if withdrawn || len(material) == 0 || !holdsEntry(last, entry) {
+		rn.refuse(res, "%s", problem)
+		return connectionEntry{}, nil, false
+	}
+	rn.keep(res, problem)
+	return entry, material, true
 }
 
 // usable is the problem of a resource, or that a credential of it does not open.
@@ -298,55 +314,12 @@ func (rn *run) projectMCPServers() error {
 	last := readLast[[]mcpEntry](rn, pathJoin(MCPServersDir, MCPServersFile))
 	secrets := map[string][]byte{}
 	for _, res := range servers {
-		srv := res.Typed.(*v1.MCPServer)
-		// A global server's name must be free in every tenant.
-		taken := res.Tenant
-		if res.Namespace == v1.SystemNamespace {
-			taken = ""
-		}
-		if res.Owner == "" && rn.files.holdsName(taken, res.Name) {
-			rn.refuse(res, "The name %q is taken by an item %s.", res.Name, rn.otherSide())
+		if problem := rn.mcpServerProblem(res); problem != "" {
+			rn.refuse(res, "%s", problem)
 			continue
 		}
-		msg := check.MCPServer(srv.Spec, check.Server{
-			System: res.Namespace == v1.SystemNamespace, Owner: res.Owner,
-			HasConnection: func(name string) bool { return rn.has(v1.KindConnection, res.Namespace, name) },
-		})
-		if msg = usable(res, msg); msg != "" {
-			rn.refuse(res, "%s", msg)
-			continue
-		}
-		tenant := res.Tenant
-		if res.Namespace == v1.SystemNamespace {
-			tenant = "" // a global server
-		}
-		e := mcpEntry{
-			TenantID: tenant, Name: res.Name, DisplayName: srv.Spec.DisplayName, Description: srv.Spec.Description,
-			Endpoint: srv.Spec.Endpoint, Transport: cmp.Or(srv.Spec.Transport, v1.TransportStreamableHTTP),
-			ReintrospectIntervalSeconds: srv.Spec.ReintrospectIntervalSeconds,
-			CallerIdentity:              cmp.Or(srv.Spec.CallerIdentity, v1.CallerIdentityNone),
-			Headers:                     srv.Spec.Headers,
-			Origin:                      rn.r.opts.Origin,
-		}
-		if res.Owner != "" {
-			e.IntegrationNamespace, e.Integration = res.Namespace, res.Owner
-		}
-		problem, refused := "", false
-		creds := map[string][]byte{}
-		if a := srv.Spec.Auth; a != nil {
-			e.AuthConnection = a.Connection
-			for _, h := range a.Headers {
-				key := mcpSecretKey(res.Namespace, res.Name, h.Name)
-				v, msg, missing := rn.mcpCredential(res, h.SecretRef)
-				if msg != "" {
-					problem = cmp.Or(problem, fmt.Sprintf("header %q: %s.", h.Name, msg))
-					v = rn.lastSecret(MCPServerSecretsDir, key)
-					refused = refused || !missing || len(v) == 0
-				}
-				creds[key] = v
-				e.AuthHeaders = append(e.AuthHeaders, mcpAuthHeaderEntry{Name: h.Name, Prefix: h.Prefix, SecretKey: key})
-			}
-		}
+		e := rn.mcpServerEntry(res)
+		creds, problem, refused := rn.mcpCredentials(res, &e)
 		switch {
 		case problem == "":
 			rn.accept(res, "")
@@ -364,6 +337,68 @@ func (rn *run) projectMCPServers() error {
 		return err
 	}
 	return rn.writeSet(MCPServerSecretsDir, secrets)
+}
+
+// mcpTenant is the tenant of a server, "" for a global one.
+func mcpTenant(res *manifest.Resource) string {
+	if res.Namespace == v1.SystemNamespace {
+		return ""
+	}
+	return res.Tenant
+}
+
+// mcpServerProblem says why a server cannot be served, or "".
+func (rn *run) mcpServerProblem(res *manifest.Resource) string {
+	srv := res.Typed.(*v1.MCPServer)
+	// A global server's name must be free in every tenant.
+	if res.Owner == "" && rn.files.holdsName(mcpTenant(res), res.Name) {
+		return fmt.Sprintf("The name %q is taken by an item %s.", res.Name, rn.otherSide())
+	}
+	return usable(res, check.MCPServer(srv.Spec, check.Server{
+		System: res.Namespace == v1.SystemNamespace, Owner: res.Owner,
+		HasConnection: func(name string) bool { return rn.has(v1.KindConnection, res.Namespace, name) },
+	}))
+}
+
+// mcpServerEntry is the entry of a server without its authentication.
+func (rn *run) mcpServerEntry(res *manifest.Resource) mcpEntry {
+	srv := res.Typed.(*v1.MCPServer)
+	e := mcpEntry{
+		TenantID: mcpTenant(res), Name: res.Name, DisplayName: srv.Spec.DisplayName, Description: srv.Spec.Description,
+		Endpoint: srv.Spec.Endpoint, Transport: cmp.Or(srv.Spec.Transport, v1.TransportStreamableHTTP),
+		ReintrospectIntervalSeconds: srv.Spec.ReintrospectIntervalSeconds,
+		CallerIdentity:              cmp.Or(srv.Spec.CallerIdentity, v1.CallerIdentityNone),
+		Headers:                     srv.Spec.Headers,
+		Origin:                      rn.r.opts.Origin,
+	}
+	if res.Owner != "" {
+		e.IntegrationNamespace, e.Integration = res.Namespace, res.Owner
+	}
+	return e
+}
+
+// mcpCredentials adds a server's authentication to e and returns the credentials of its headers by file name.
+// A header without a usable credential takes the one of the last apply. problem names the first such header.
+// refused reports that one of them cannot be served that way.
+func (rn *run) mcpCredentials(res *manifest.Resource, e *mcpEntry) (creds map[string][]byte, problem string, refused bool) {
+	creds = map[string][]byte{}
+	a := res.Typed.(*v1.MCPServer).Spec.Auth
+	if a == nil {
+		return creds, "", false
+	}
+	e.AuthConnection = a.Connection
+	for _, h := range a.Headers {
+		key := mcpSecretKey(res.Namespace, res.Name, h.Name)
+		v, msg, missing := rn.mcpCredential(res, h.SecretRef)
+		if msg != "" {
+			problem = cmp.Or(problem, fmt.Sprintf("header %q: %s.", h.Name, msg))
+			v = rn.lastSecret(MCPServerSecretsDir, key)
+			refused = refused || !missing || len(v) == 0
+		}
+		creds[key] = v
+		e.AuthHeaders = append(e.AuthHeaders, mcpAuthHeaderEntry{Name: h.Name, Prefix: h.Prefix, SecretKey: key})
+	}
+	return creds, problem, refused
 }
 
 // mcpCredential reads one MCP credential from a Secret the config offers. It returns what is wrong with it, and whether
@@ -529,63 +564,81 @@ func (rn *run) projectIntegrations() error {
 	})
 	last := readLast[[]integrationEntry](rn, pathJoin(IntegrationsDir, IntegrationsFile))
 	for _, ig := range igs {
-		res := ig.res
-		if !rn.r.tenantActive(rn.set, res) {
+		if !rn.r.tenantActive(rn.set, ig.res) {
 			continue
 		}
-		e := integrationEntry{
-			TenantID: res.Tenant, Namespace: res.Namespace, Name: res.Name, UID: res.UID(),
-			Provider: ig.spec.Spec.Provider, DisplayName: ig.spec.Spec.DisplayName, Repository: res.Repository(),
-			Origin: rn.r.opts.Origin,
+		switch {
+		case ig.hidden:
+			rn.refuse(ig.res, "%s", ig.problem)
+		case ig.last != nil:
+			entries = append(entries, rn.keptIntegration(ig, secrets))
+		case ig.problem != "":
+			entries = append(entries, rn.faultyIntegration(ig))
+		default:
+			entries = append(entries, rn.servedIntegration(ig, last, secrets))
 		}
-		if ig.hidden {
-			rn.refuse(res, "%s", ig.problem)
-			continue
-		}
-		if ig.last != nil {
-			// The entry and the credentials stay as they are. A credential that is declared is still brought up to date.
-			for file, v := range ig.credentials() {
-				if len(v) == 0 {
-					v = rn.lastSecret(IntegrationSecretsDir, file)
-				}
-				if len(v) > 0 {
-					secrets[file] = v
-				}
-			}
-			entries = append(entries, *ig.last)
-			rn.keep(res, ig.problem)
-			continue
-		}
-		if ig.problem != "" {
-			e.Fault = &integrationFault{Kind: faultInvalidManifest, Reason: "Manifest is invalid", Message: ig.problem}
-			switch {
-			case res.Unreadable && ig.problem == unreadableMessage:
-				e.Fault.Kind, e.Fault.Reason = faultFailing, "Credential cannot be read"
-			case strings.Contains(ig.problem, "Secret"):
-				e.Fault.Kind, e.Fault.Reason = faultNeedsSetup, "Secret is missing"
-			}
-			entries = append(entries, e)
-			rn.refuse(res, "%s", ig.problem)
-			continue
-		}
-		rn.fillIntegration(&e, ig)
-		if ig.triggerSource != nil && e.WebhookPath == "" {
-			// No id from the triggers service: the address has not changed.
-			e.WebhookPath = lastWebhookPath(last, res)
-		}
-		for file, v := range ig.credentials() {
-			if len(v) > 0 {
-				secrets[file] = v
-			}
-		}
-		entries = append(entries, e)
-		rn.accept(res, "projects "+strings.Join(ig.childNames(), ", "))
 	}
 	key := func(e integrationEntry) (string, string) { return e.TenantID, e.Name }
 	if err := writeEntries(rn, pathJoin(IntegrationsDir, IntegrationsFile), entries, key, false); err != nil {
 		return err
 	}
 	return rn.writeSet(IntegrationSecretsDir, secrets)
+}
+
+// integrationBase is the entry of an Integration before what it projects is filled in.
+func (rn *run) integrationBase(ig *integration) integrationEntry {
+	res := ig.res
+	return integrationEntry{
+		TenantID: res.Tenant, Namespace: res.Namespace, Name: res.Name, UID: res.UID(),
+		Provider: ig.spec.Spec.Provider, DisplayName: ig.spec.Spec.DisplayName, Repository: res.Repository(),
+		Origin: rn.r.opts.Origin,
+	}
+}
+
+// keptIntegration leaves the entry and the credentials of the last apply as they are. A credential that is
+// declared is still brought up to date in secrets.
+func (rn *run) keptIntegration(ig *integration, secrets map[string][]byte) integrationEntry {
+	for file, v := range ig.credentials() {
+		if len(v) == 0 {
+			v = rn.lastSecret(IntegrationSecretsDir, file)
+		}
+		if len(v) > 0 {
+			secrets[file] = v
+		}
+	}
+	rn.keep(ig.res, ig.problem)
+	return *ig.last
+}
+
+// faultyIntegration refuses an Integration with a problem and returns the entry that says what it is.
+func (rn *run) faultyIntegration(ig *integration) integrationEntry {
+	e := rn.integrationBase(ig)
+	e.Fault = &integrationFault{Kind: faultInvalidManifest, Reason: "Manifest is invalid", Message: ig.problem}
+	switch {
+	case ig.res.Unreadable && ig.problem == unreadableMessage:
+		e.Fault.Kind, e.Fault.Reason = faultFailing, "Credential cannot be read"
+	case strings.Contains(ig.problem, "Secret"):
+		e.Fault.Kind, e.Fault.Reason = faultNeedsSetup, "Secret is missing"
+	}
+	rn.refuse(ig.res, "%s", ig.problem)
+	return e
+}
+
+// servedIntegration accepts an Integration and returns its entry, adding its credentials to secrets.
+func (rn *run) servedIntegration(ig *integration, last []integrationEntry, secrets map[string][]byte) integrationEntry {
+	e := rn.integrationBase(ig)
+	rn.fillIntegration(&e, ig)
+	if ig.triggerSource != nil && e.WebhookPath == "" {
+		// No id from the triggers service: the address has not changed.
+		e.WebhookPath = lastWebhookPath(last, ig.res)
+	}
+	for file, v := range ig.credentials() {
+		if len(v) > 0 {
+			secrets[file] = v
+		}
+	}
+	rn.accept(ig.res, "projects "+strings.Join(ig.childNames(), ", "))
+	return e
 }
 
 // lastWebhookPath is the webhook address the last apply wrote for the Integration, or "".
