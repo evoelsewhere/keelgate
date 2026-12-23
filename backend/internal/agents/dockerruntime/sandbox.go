@@ -401,6 +401,7 @@ func (d *Driver) SandboxEnvironment(ctx context.Context, tenantID, runID string)
 // DeleteSandbox removes the run's sandbox, its row and its volume, a row whose container is gone included. It reports
 // whether there was a sandbox, and fails when one could not be removed.
 func (d *Driver) DeleteSandbox(ctx context.Context, tenantID, runID string) (bool, error) {
+	d.served(sandboxWaiter(runID))
 	info, found, err := d.sandboxContainer(ctx, tenantID, runID)
 	if err != nil {
 		return false, err

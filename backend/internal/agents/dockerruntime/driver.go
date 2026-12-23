@@ -66,8 +66,10 @@ type Driver struct {
 	locks    map[string]*sync.Mutex
 	busy     map[string]bool
 	waits    map[string]int32
-	filling  map[string]bool
-	readyAt  map[string]time.Time
+	// waiting holds the requests the host memory budget refused, by sandboxWaiter or agentWaiter.
+	waiting map[string]waiter
+	filling map[string]bool
+	readyAt map[string]time.Time
 	// removals holds the instances this process decided to remove and has not removed, by id.
 	removals map[string]removal
 	// unusedSince is when the volume sweep first saw each managed volume that no container mounts, and
@@ -103,7 +105,7 @@ func New(engine Engine, reg Registry, cfg Config, logger logging.Logger) (*Drive
 	return &Driver{
 		engine: engine, reg: reg, cfg: cfg, logger: logger, probe: dialProbe,
 		nets: map[string]Network{}, locks: map[string]*sync.Mutex{}, busy: map[string]bool{},
-		waits: map[string]int32{}, filling: map[string]bool{}, readyAt: map[string]time.Time{},
+		waits: map[string]int32{}, waiting: map[string]waiter{}, filling: map[string]bool{}, readyAt: map[string]time.Time{},
 		pulls: map[string]*pull{}, pullSlot: make(chan struct{}, 1), removals: map[string]removal{}, now: time.Now,
 	}, nil
 }
@@ -243,8 +245,21 @@ func (d *Driver) launch(ctx context.Context, p launchPlan) (Record, error) {
 func (d *Driver) createWithAddr(ctx context.Context, p launchPlan, net Network) (string, netip.Addr, error) {
 	d.budgetMu.Lock()
 	defer d.budgetMu.Unlock()
+	if p.kind == KindPool {
+		held, err := d.spareHeldBack(ctx, p.tenantID)
+		if err != nil {
+			return "", netip.Addr{}, err
+		}
+		if held {
+			return "", netip.Addr{}, fmt.Errorf("%w: a run or a sandbox waits for it", ErrHostBudget)
+		}
+	}
 	if err := d.checkBudget(ctx, p.spec.Memory); err != nil {
 		if !errors.Is(err, ErrHostBudget) || !d.reclaimPool(ctx, p) {
+			// A pool instance's waiter is the run whose bind found none, which Bind records.
+			if errors.Is(err, ErrHostBudget) && p.kind == KindSandbox {
+				d.noteWaiter(sandboxWaiter(p.runID), waiter{kind: KindSandbox, tenantID: p.tenantID, bytes: p.spec.Memory})
+			}
 			return "", netip.Addr{}, err
 		}
 	}
@@ -260,6 +275,9 @@ func (d *Driver) createWithAddr(ctx context.Context, p launchPlan, net Network) 
 	id, err := d.engine.CreateContainer(ctx, p.spec)
 	if err != nil {
 		return "", netip.Addr{}, fmt.Errorf("create container %s: %w", p.spec.Name, err)
+	}
+	if p.kind == KindSandbox {
+		d.served(sandboxWaiter(p.runID))
 	}
 	return id, addr, nil
 }

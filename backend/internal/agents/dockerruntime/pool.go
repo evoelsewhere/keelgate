@@ -180,7 +180,7 @@ func (d *Driver) fillPool(ctx context.Context, tenantID string) {
 			return
 		}
 		if _, err = d.launchPoolInstance(ctx, tenantID); errors.Is(err, ErrHostBudget) {
-			// The host is full of containers that do work. The pool fills again when one ends.
+			// The host is full of containers that do work, or a request waits for the memory. The pool fills again later.
 			d.logger.Debug(ctx, "no host memory for a pool instance", logging.Field{Key: "tenant_id", Value: tenantID}, logging.Field{Key: "error", Value: err.Error()})
 			return
 		}
@@ -353,12 +353,16 @@ func (d *Driver) bindUsable(ctx context.Context, tenantID, agentTypeID, configHa
 
 // Bind takes a ready pool instance of the tenant, binds it to the agent type and returns it. Two replicas cannot take
 // one instance, because the registry hands it out under a row lock. A replacement is created in the background.
-// busy marks the instance as holding a run, so the scaler keeps it.
+// busy marks the instance as holding a run, so the scaler keeps it. While a request waits for host memory, a bind that
+// places no run takes nothing, and a bind that places a run and finds no instance for lack of memory is such a request.
 func (d *Driver) Bind(ctx context.Context, tenantID, agentTypeID, configHash string, busy bool) (Instance, error) {
 	ctx, span := tracer.Start(observability.WithTenant(ctx, tenantID), "dockerruntime.Driver.Bind",
 		trace.WithAttributes(observability.AgentIDKey.String(agentTypeID)))
 	defer span.End()
 
+	if !busy && len(d.waiters()) > 0 {
+		return Instance{}, fmt.Errorf("%w: a run or a sandbox waits for host memory", ErrNoPoolInstance)
+	}
 	rec, err := d.bindUsable(ctx, tenantID, agentTypeID, configHash)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanBind)
@@ -367,6 +371,10 @@ func (d *Driver) Bind(ctx context.Context, tenantID, agentTypeID, configHash str
 			// A pool the host has no memory for does not refill by itself.
 			if budgetErr := d.checkBudget(ctx, d.cfg.SessionManager.Memory); errors.Is(budgetErr, ErrHostBudget) {
 				err = fmt.Errorf("%w: %w", err, budgetErr)
+				if busy {
+					d.noteWaiter(agentWaiter(agentTypeID),
+						waiter{kind: KindAgent, tenantID: tenantID, bytes: d.cfg.SessionManager.Memory})
+				}
 			}
 			if have, poolErr := d.pool(ctx, tenantID); poolErr == nil && len(have) == 0 {
 				return Instance{}, fmt.Errorf("%w: %w", ErrTenantNoPool, err)
@@ -379,6 +387,7 @@ func (d *Driver) Bind(ctx context.Context, tenantID, agentTypeID, configHash str
 		d.busy[rec.ID] = true
 	}
 	d.mu.Unlock()
+	d.served(agentWaiter(agentTypeID))
 	d.logger.Info(ctx, "bound pool instance to agent",
 		logging.Field{Key: "instance", Value: rec.ID}, logging.Field{Key: "agent_type_id", Value: agentTypeID})
 	d.fillPoolAsync(tenantID)
@@ -597,6 +606,7 @@ func (d *Driver) Remove(ctx context.Context, id string, grace time.Duration) err
 // RemoveAgent removes every instance bound to the agent type with the short delete grace. The agent is going away
 // and its runs end with it.
 func (d *Driver) RemoveAgent(ctx context.Context, tenantID, agentTypeID string) error {
+	d.served(agentWaiter(agentTypeID))
 	recs, err := d.reg.List(ctx, tenantID)
 	if err != nil {
 		return fmt.Errorf("list instances: %w", err)
