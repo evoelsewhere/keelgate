@@ -1,0 +1,71 @@
+name: Proven fix
+
+# Runs a fix's own test on the old code, where it must fail, and on the new code, where it must pass.
+# See docs/fixes/README.md.
+#
+# The rules come from main. GitHub refuses a push that changes a workflow file from an agent, so an agent can change
+# neither the rules nor this file. The job runs the pull request's code: it gets no secrets and a read-only token.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: proven-fix-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    name: Proven fix
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pushed commit, not GitHub's merge of it, and the history to find where the branch started.
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the fix record with the rules from main
+        id: record
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          rm -rf .proof
+          echo '/.proof/' >> .git/info/exclude
+          if ! git show origin/main:scripts/proof/prepare.sh > "$RUNNER_TEMP/prepare.sh"; then
+            echo "::notice::main has no proof rules yet."
+            echo "required=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash "$RUNNER_TEMP/prepare.sh"
+
+      - if: steps.record.outputs.required == 'true'
+        # Not ./.github/actions: an agent can change those files.
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+
+      - if: steps.record.outputs.required == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: '10'
+
+      - if: steps.record.outputs.required == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      # Pinned, so that the judge changes only through a reviewed pull request.
+      - if: steps.record.outputs.required == 'true'
+        uses: evoelsewhere/evo-proof@9ecd5cba71fab24ba454ccd8f146b76bbd08122d # evo-proof#1
+        with:
+          contract: .proof/ci/contract.toml
+          out: .proof/ci/evidence

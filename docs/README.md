@@ -78,6 +78,7 @@ People working on keelgate itself start with [CONTRIBUTING.md](../CONTRIBUTING.m
 - [Observability](contributing/observability.md), [logging](contributing/logging.md) and [tracing](contributing/tracing.md): instrumenting keelgate's services.
 - [Frontend testing](contributing/frontend-testing.md): run and write frontend tests.
 - [Frontend documentation](../frontend/docs/README.md): Hades, component placement, state patterns and frontend conventions.
+- [Proven fixes](fixes/README.md): prove that a fix works, and find how earlier problems were solved.
 - [Agent development guide](../AGENTS.md): the machine-enforced coding rules used by development agents.
 
 ## Decision records
