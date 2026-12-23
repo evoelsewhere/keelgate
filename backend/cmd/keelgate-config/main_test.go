@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
 
 const exampleDir = "../../internal/platform/declarative/testdata/example"
@@ -45,6 +47,13 @@ func TestParse(t *testing.T) {
 		}, ""},
 		{"flags win", []string{"apply", "--agents-url", "http://b", "--platform-mcp", "slack=https://mcp.test", "dir"}, map[string]string{"KEELGATE_AGENTS_URL": "http://a"}, func(t *testing.T, o *options) {
 			if o.agentsURL != "http://b" || o.platformMCP["slack"] != "https://mcp.test" {
+				t.Errorf("options = %+v", o)
+			}
+		}, ""},
+		{"sync-console takes no directory", []string{"sync-console", "dir"}, nil, nil, "takes no directory"},
+		{"sync-console needs an output", []string{"sync-console", "--out", ""}, nil, nil, "needs --out"},
+		{"sync-console", []string{"sync-console"}, map[string]string{"KEELGATE_AGENTS_URL": "http://a"}, func(t *testing.T, o *options) {
+			if o.command != cmdSyncConsole || o.agentsURL != "http://a" || o.out != defaultOut {
 				t.Errorf("options = %+v", o)
 			}
 		}, ""},
@@ -248,5 +257,53 @@ func TestTokenFileIsReadOnEveryCall(t *testing.T) {
 	}
 	if _, err := src(context.Background()); err == nil {
 		t.Error("an empty token file was accepted")
+	}
+}
+
+func TestSyncConsole_NeedsTheSecretsKey(t *testing.T) {
+	t.Setenv("KEELGATE_SECRETS_ENCRYPTION_KEY", "")
+	var out, errOut bytes.Buffer
+
+	err := run(t.Context(), []string{"sync-console", "--token", "t", "--out", t.TempDir()}, noEnv, &out, &errOut)
+
+	if !errors.Is(err, secretbox.ErrKey) {
+		t.Errorf("err = %v, want the key error", err)
+	}
+}
+
+// sync-console reads the resources from keelgate-agents with its token and the last version, and stops with its context.
+func TestSyncConsole_ReadsFromAgents(t *testing.T) {
+	t.Setenv("KEELGATE_SECRETS_ENCRYPTION_KEY", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var (
+		mu       sync.Mutex
+		versions []string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/console-resources" || r.Header.Get("Authorization") != "Bearer t" {
+			t.Errorf("request %s %s", r.Method, r.URL.Path)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		versions = append(versions, r.URL.Query().Get("version"))
+		if len(versions) == 2 {
+			cancel()
+		}
+		_, _ = w.Write([]byte(`{"version":"v1","unchanged":false,"resources":[]}`))
+	}))
+	defer srv.Close()
+	var out, errOut bytes.Buffer
+
+	err := run(ctx, []string{"sync-console", "--token", "t", "--agents-url", srv.URL, "--identity-url", "",
+		"--poll", "1ms", "--out", t.TempDir()}, noEnv, &out, &errOut)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(versions) < 2 || versions[0] != "" || versions[1] != "v1" {
+		t.Errorf("versions = %q", versions)
 	}
 }

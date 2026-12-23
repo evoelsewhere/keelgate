@@ -72,3 +72,28 @@ func TestErrors(t *testing.T) {
 		t.Errorf("err = %v, want the token error", err)
 	}
 }
+
+func TestConsoleResources(t *testing.T) {
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/internal/console-resources" || r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("request %s %s", r.Method, r.URL.Path)
+		}
+		switch r.URL.RawQuery {
+		case "":
+			_, _ = w.Write([]byte(`{"version":"v1","unchanged":false,"resources":[{"id":"i","tenant_id":"acme","kind":"Integration","name":"gh","version":3,"spec":{},"sealed_credentials":{"private-key":"sealed"}}]}`))
+		case "version=v1":
+			_, _ = w.Write([]byte(`{"version":"v1","unchanged":true,"resources":[]}`))
+		default:
+			t.Errorf("query %q", r.URL.RawQuery)
+		}
+	})
+
+	first, err := c.ConsoleResources(context.Background(), "")
+	if err != nil || first.Unchanged || len(first.Resources) != 1 || first.Resources[0].SealedCredentials["private-key"] != "sealed" {
+		t.Errorf("first = %+v, %v", first, err)
+	}
+	again, err := c.ConsoleResources(context.Background(), first.Version)
+	if err != nil || !again.Unchanged || len(again.Resources) != 0 {
+		t.Errorf("again = %+v, %v", again, err)
+	}
+}
