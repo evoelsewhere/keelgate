@@ -1,9 +1,12 @@
 'use client';
 
-/** @tier 3 — settings-scoped. The frame of one setting: what it is, where its value comes from. */
+/**
+ * @tier 3 — settings-scoped. The frame of one setting: what it is and where its value comes from on
+ * one side, the control on the other. A hairline sets it apart, so that no box stands in a box.
+ */
 
 import type { ReactNode } from 'react';
-import { Alert, Badge, Card, CardContent, Heading, Stack, Text } from '@keelgate/hades';
+import { Alert, Badge, Heading, Stack, Text } from '@keelgate/hades';
 import { LocalTime } from '@keelgate/components/local-time';
 import { fmtDateTime } from '@keelgate/utils/format';
 import type { PlatformSetting } from '../_types';
@@ -39,6 +42,57 @@ function Changed({ setting }: { setting: PlatformSetting }) {
   );
 }
 
+/** One setting of the page, under a hairline. */
+export function SettingRegion({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Stack
+      gap="relaxed"
+      minWidth="none"
+      paddingBlock="loose"
+      role="region"
+      aria-label={title}
+      style={{ borderTop: '1px solid var(--color-border-subtle)' }}
+    >
+      {children}
+    </Stack>
+  );
+}
+
+/** Two halves side by side, and one below the other where a half would be narrower than 310 px. */
+export const HALVES = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 1fr))',
+  columnGap: 40,
+  rowGap: 20,
+  alignItems: 'start',
+} as const;
+
+export type SettingHeadProps = Pick<
+  SettingCardProps,
+  'title' | 'description' | 'setting' | 'defaultText'
+>;
+
+/** What the setting is, its default, and who changed it last. */
+export function SettingHead({ title, description, setting, defaultText }: SettingHeadProps) {
+  return (
+    <Stack gap="snug" minWidth="none" maxWidth="prose">
+      <Stack direction="horizontal" align="center" gap="snug" wrap>
+        <Heading variant="subsection">{title}</Heading>
+        <Badge variant="secondary">{SOURCE_WORDS[setting.source]}</Badge>
+      </Stack>
+      <Text size="supporting" color="muted">
+        {description}
+      </Text>
+      <Stack direction="horizontal" gap="none" wrap style={{ columnGap: 16, rowGap: 8 }}>
+        <Text as="span" size="caption" color="muted">
+          {`Default: ${defaultText}`}
+        </Text>
+        <Changed setting={setting} />
+      </Stack>
+    </Stack>
+  );
+}
+
 export function SettingCard({
   title,
   description,
@@ -50,24 +104,15 @@ export function SettingCard({
   children,
 }: SettingCardProps) {
   return (
-    <Card column role="region" aria-label={title}>
-      <CardContent padded>
-        <Stack gap="comfortable">
-          <Stack gap="tight">
-            <Stack direction="horizontal" align="center" gap="snug" wrap>
-              <Heading variant="subsection">{title}</Heading>
-              <Badge variant="secondary">{SOURCE_WORDS[setting.source]}</Badge>
-            </Stack>
-            <Text size="supporting" color="muted">
-              {description}
-            </Text>
-            <Stack direction="horizontal" gap="comfortable" wrap>
-              <Text as="span" size="caption" color="muted">
-                {`Default: ${defaultText}`}
-              </Text>
-              <Changed setting={setting} />
-            </Stack>
-          </Stack>
+    <SettingRegion title={title}>
+      <Stack style={HALVES}>
+        <SettingHead
+          title={title}
+          description={description}
+          setting={setting}
+          defaultText={defaultText}
+        />
+        <Stack gap="comfortable" minWidth="none">
           {setting.source === 'file' && (
             <Text size="supporting">
               This value is set in a configuration file of the install and cannot be changed here.
@@ -82,7 +127,7 @@ export function SettingCard({
             </Text>
           </Stack>
         </Stack>
-      </CardContent>
-    </Card>
+      </Stack>
+    </SettingRegion>
   );
 }

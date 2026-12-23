@@ -14,6 +14,9 @@ vi.mock('@keelgate/server/session', () => ({
 
 import { GET } from './route';
 import { DELETE, PUT } from './[key]/route';
+import { POST } from './theme-assets/route';
+import { GET as serveAsset } from '../../theme-assets/[name]/route';
+import { config as proxyConfig } from '../../../proxy';
 
 const SETTINGS = 'http://test-identity/identity/platform-settings';
 const request = (method: string, body?: unknown) =>
@@ -94,5 +97,105 @@ describe('platform settings BFF', () => {
     expect(data.theme_file).toBe(false);
     expect(data.theme_errors.length).toBeGreaterThan(0);
     expect(data.settings[0]).toMatchObject({ updated_by_name: 'Dana' });
+  });
+
+  it('does not save a theme that names an uploaded file that is gone', async () => {
+    vi.stubEnv('KEELGATE_APP_URL', 'https://console.test');
+    server.use(http.head(`${ASSETS}/${NAME}`, () => new HttpResponse(null, { status: 404 })));
+    const theme = (host: string) =>
+      `keelgateVersion: "1.0.0"\nslots:\n  logo:\n    dark: https://${host}/theme-assets/${NAME}\n`;
+    const save = (value: string) => PUT(request('PUT', { value, version: 1 }), key('theme'));
+    const res = await save(theme('console.test'));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ errors: [{ path: 'slots.logo.dark' }] });
+    expect(writes).toEqual([]);
+    // The file of another host is that host's concern.
+    expect((await save(theme('other.test'))).status).toBe(200);
+  });
+});
+
+const ASSETS = 'http://test-identity/identity/theme-assets';
+const NAME = `${'a'.repeat(64)}.svg`;
+
+describe('uploading a file for the theme', () => {
+  const upload = (body: BodyInit = '<svg/>') =>
+    POST(
+      new NextRequest('https://console.test/api/platform-settings/theme-assets', {
+        method: 'POST',
+        body,
+      }),
+    );
+
+  it('hands the bytes to identity and answers with the address of the console', async () => {
+    vi.stubEnv('KEELGATE_APP_URL', 'https://console.test');
+    let sent = '';
+    server.use(
+      http.post(`${SETTINGS}/theme-assets`, async ({ request: req }) => {
+        expect(req.headers.get('authorization')).toBe('Bearer token');
+        sent = await req.text();
+        return HttpResponse.json({ name: NAME, size: 6 }, { status: 201 });
+      }),
+    );
+    const res = await upload();
+    expect(res.status).toBe(201);
+    expect(sent).toBe('<svg/>');
+    expect(await res.json()).toEqual({
+      data: { url: `https://console.test/theme-assets/${NAME}`, name: NAME, size: 6 },
+    });
+  });
+
+  it('passes on why identity refused it', async () => {
+    vi.stubEnv('KEELGATE_APP_URL', 'https://console.test');
+    server.use(
+      http.post(`${SETTINGS}/theme-assets`, () =>
+        HttpResponse.json(
+          { code: 'invalid_field', message: 'the SVG has a script' },
+          { status: 400 },
+        ),
+      ),
+    );
+    const res = await upload();
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ message: 'the SVG has a script' });
+  });
+
+  it('refuses more than 2 MB, and a console without https', async () => {
+    vi.stubEnv('KEELGATE_APP_URL', 'http://console.test');
+    expect((await upload(new Uint8Array(2 * 1024 * 1024 + 1))).status).toBe(413);
+    const res = await upload();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'https_required' });
+  });
+});
+
+describe('serving a file of the theme', () => {
+  const get = (name: string) =>
+    serveAsset(new Request('https://console.test/'), { params: Promise.resolve({ name }) });
+
+  it('answers with the headers that keep an SVG harmless', async () => {
+    server.use(http.get(`${ASSETS}/${NAME}`, () => HttpResponse.text('<svg/>')));
+    const res = await get(NAME);
+    expect(await res.text()).toBe('<svg/>');
+    expect(Object.fromEntries(res.headers)).toMatchObject({
+      'content-type': 'image/svg+xml',
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy':
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+    });
+  });
+
+  it('keeps no failure, and asks identity for no other name', async () => {
+    server.use(http.get(`${ASSETS}/${NAME}`, () => new HttpResponse(null, { status: 503 })));
+    const failed = await get(NAME);
+    expect(failed.status).toBe(502);
+    expect(failed.headers.get('cache-control')).toBe('no-store');
+    expect((await get('../appearance')).status).toBe(404);
+  });
+
+  it('is left out by the proxy, so that the sign-in page has it', () => {
+    const matcher = new RegExp(`^${proxyConfig.matcher[0]}$`);
+    expect(matcher.test(`/theme-assets/${'a'.repeat(64)}.woff2`)).toBe(false);
+    expect(matcher.test('/settings/platform')).toBe(true);
   });
 });
