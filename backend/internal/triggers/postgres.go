@@ -1628,13 +1628,9 @@ func (r *postgresRepository) EnqueueWithinCeiling(ctx context.Context, p *Pendin
 			return fmt.Errorf("lock trigger for admission: %w", err)
 		}
 
-		var occupied int
-		if err := tx.QueryRow(ctx, occupancySQL, p.TriggerID, StaleClaimWindow.Seconds()).Scan(&occupied); err != nil {
+		var occupied, width int
+		if err := tx.QueryRow(ctx, occupancySQL, p.TriggerID, StaleClaimWindow.Seconds()).Scan(&occupied, &width); err != nil {
 			return fmt.Errorf("count occupancy: %w", err)
-		}
-		width, err := fireWidth(ctx, tx, p.TriggerID)
-		if err != nil {
-			return err
 		}
 		if occupied+width > maxParallel {
 			// Refused, not failed: commit the (empty) transaction and report it.
@@ -1822,24 +1818,16 @@ func (r *postgresRepository) InFlightCount(ctx context.Context, triggerID string
 	return n, nil
 }
 
-// fireWidth is how many runs one fire of the trigger can start.
-func fireWidth(ctx context.Context, tx pgx.Tx, triggerID string) (int, error) {
-	var width int
-	if err := tx.QueryRow(ctx, `SELECT `+widthSQL+` FROM trigger_routes WHERE trigger_id = $1`, triggerID).Scan(&width); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return 1, nil
-		}
-		return 0, fmt.Errorf("read the trigger's width: %w", err)
-	}
-	return width, nil
-}
-
 // widthSQL is the runs one fire of a trigger_routes row can start: maxChosenAgents
 // for a trigger that may start several agents.
 const widthSQL = `CASE WHEN multiple_agents THEN 3 ELSE 1 END`
 
-// inFlightSQL counts the work a trigger currently has running. $1 is the trigger
-// id, $2 the stale-claim window in seconds.
+// fireWidthSQL is widthSQL for the trigger in $1.
+const fireWidthSQL = `COALESCE((SELECT ` + widthSQL + ` FROM trigger_routes WHERE trigger_id = $1), 1)`
+
+// inFlightSQL counts the work a trigger currently has running. A claimed fire
+// holds as many slots as it can start runs. $1 is the trigger id, $2 the
+// stale-claim window in seconds.
 const inFlightSQL = `
 	SELECT
 	    (SELECT count(*)
@@ -1849,7 +1837,7 @@ const inFlightSQL = `
 	       AND  dr.status = 'dispatched'
 	       AND  dr.created_at > now() - interval '1 hour'
 	       AND  (ru.id IS NULL OR ru.state NOT IN ` + settledRunStatesSQL + `))
-	  + (SELECT count(*)
+	  + (SELECT count(*) * ` + fireWidthSQL + `
 	     FROM   trigger_pending_deliveries
 	     WHERE  trigger_id = $1
 	       AND  claimed_at IS NOT NULL
@@ -1859,12 +1847,13 @@ const inFlightSQL = `
 // occupancySQL is what "refuse" measures against the ceiling: work in flight
 // plus fires still waiting. Waiting fires count because in-flight alone only
 // sees what a worker has already picked up, and the worker polls on an interval,
-// so two fires a moment apart would both read an empty count. Same parameters as
-// inFlightSQL.
+// so two fires a moment apart would both read an empty count. The second column
+// is the slots one more fire needs. Same parameters as inFlightSQL.
 const occupancySQL = inFlightSQL + `
-	  + (SELECT count(*)
+	  + (SELECT count(*) * ` + fireWidthSQL + `
 	     FROM   trigger_pending_deliveries
-	     WHERE  trigger_id = $1 AND claimed_at IS NULL)
+	     WHERE  trigger_id = $1 AND claimed_at IS NULL),
+	    ` + fireWidthSQL + `
 `
 
 // SupersedeAndEnqueue replaces a replace-overflow trigger's waiting backlog
