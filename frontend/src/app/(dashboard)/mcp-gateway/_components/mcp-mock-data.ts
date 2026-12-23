@@ -1,3 +1,4 @@
+import type { McpServerItem } from '@keelgate/shared/console-items';
 import type { McpCatalogTool, McpServer } from '@keelgate/shared/api';
 
 /** Mock MCP servers and tool catalog for the page stories. */
@@ -216,3 +217,33 @@ export const LONG_NAMED_SERVERS: McpServer[] = [
     last_synced: '',
   }),
 ];
+
+/** A console server that can be changed here. */
+export const CONSOLE_SERVER_ITEM: McpServerItem = {
+  name: 'tracker',
+  display_name: 'Issue tracker',
+  endpoint: 'https://mcp.tracker.example/mcp',
+  global: false,
+  auth_headers: [{ name: 'Authorization', prefix: 'Bearer ' }],
+  headers: [{ name: 'x-workspace', value: 'platform' }],
+  reintrospect_interval_seconds: 900,
+  managed_by: 'console',
+  state: 'connected',
+  version: 2,
+  credential_updated_at: '2026-12-20T09:30:00Z',
+};
+
+export const CONSOLE_SERVER: McpServer & { item: McpServerItem } = {
+  name: 'tracker',
+  display_name: 'Issue tracker',
+  description: 'Issues and projects of the team.',
+  transport: 'streamable_http',
+  caller_identity: 'none',
+  endpoint: 'https://mcp.tracker.example/mcp',
+  global: false,
+  tool_count: 2,
+  domains: ['issues'],
+  last_synced: '2026-12-23T08:00:00Z',
+  status: 'healthy',
+  item: CONSOLE_SERVER_ITEM,
+};

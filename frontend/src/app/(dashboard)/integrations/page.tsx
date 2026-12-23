@@ -13,14 +13,19 @@ import {
 async function readConnections(token: string, tenantId: string): Promise<ConnectionsData> {
   const result = await fetchConnections(token, tenantId);
   return result.ok
-    ? { rows: result.rows, error: null, usedByError: result.usedByError }
+    ? {
+        rows: result.rows,
+        error: null,
+        usedByError: result.usedByError,
+        apiAuthoring: result.apiAuthoring,
+      }
     : { rows: [], error: result.message, usedByError: null };
 }
 
 async function readMcpServers(token: string): Promise<McpServersData> {
   const result = await fetchMcpServers(token);
   return result.ok
-    ? { servers: result.servers, error: null }
+    ? { servers: result.servers, error: null, apiAuthoring: result.apiAuthoring }
     : { servers: [], error: result.message };
 }
 

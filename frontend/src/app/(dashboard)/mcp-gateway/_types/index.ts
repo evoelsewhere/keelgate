@@ -1,8 +1,12 @@
 import type { McpCatalogTool, McpServer } from '@keelgate/shared/api';
+import type { McpServerItem } from '@keelgate/shared/console-items';
 
 /** @tier 3 — mcp-gateway-scoped models for the MCP catalog views. */
 
 export type { McpServer };
+
+/** A server as the gateway reports it, with who manages it where that could be read. */
+export type McpServerRow = McpServer & { item?: McpServerItem };
 
 /** One tool within a server, as shown in the per-domain grouped detail. */
 export interface McpToolRow {

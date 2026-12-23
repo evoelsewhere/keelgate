@@ -1,12 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { expect, userEvent, within } from 'storybook/test';
-import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
+import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import {
   DEFAULT_INTEGRATIONS,
   listOf,
 } from '../../integrations/_components/integrations-mock-data';
 import { McpServersPage } from './mcp-servers-page';
-import { LONG_NAMED_SERVERS, MOCK_SERVERS } from './mcp-mock-data';
+import { CONSOLE_SERVER, LONG_NAMED_SERVERS, MOCK_SERVERS } from './mcp-mock-data';
+import { mockApi } from '@keelgate/storybook/mock-api';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 
 /**
@@ -75,3 +76,58 @@ export const Phone: Story = { ...PHONE };
 
 /** At a tablet's width (768 px). */
 export const Tablet: Story = { ...TABLET };
+
+const fillServer = async (canvasElement: HTMLElement) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add server' }));
+  const body = within(document.body);
+  await userEvent.type(await body.findByLabelText('Display name'), 'Issue tracker');
+  await userEvent.type(body.getByLabelText('Address'), 'https://mcp.tracker.example/mcp');
+  await userEvent.click(body.getByRole('button', { name: 'Add credential header' }));
+  await userEvent.type(body.getByLabelText('Credential header 1 name'), 'Authorization');
+  await userEvent.type(body.getByLabelText('Credential header 1 prefix'), 'Bearer ');
+  await userEvent.type(body.getByLabelText('Credential header 1 value'), 'example-value');
+};
+
+/** A server in the console that is still connecting. */
+export const Connecting: Story = {
+  args: {
+    servers: [
+      ...MOCK_SERVERS,
+      { ...CONSOLE_SERVER, item: { ...CONSOLE_SERVER.item, state: 'connecting' } },
+    ],
+  },
+};
+
+export const AddDialog: Story = {
+  play: async ({ canvasElement }) => fillServer(canvasElement),
+};
+
+export const TestPassed: Story = {
+  decorators: [
+    mockApi({
+      // The innermost mock answers every call, the session's too.
+      ...sessionRoutes(),
+      'POST /api/mcp-servers/test': {
+        ok: true,
+        tools: [
+          { name: 'issues.create', description: 'Open an issue with labels and a body.' },
+          { name: 'issues.list', description: 'List issues filtered by state or assignee.' },
+        ],
+      },
+    }),
+  ],
+  play: async ({ canvasElement }) => {
+    await fillServer(canvasElement);
+    await userEvent.click(within(document.body).getByRole('button', { name: 'Test connection' }));
+  },
+};
+
+export const TestFailed: Story = {
+  decorators: [
+    mockApi({
+      ...sessionRoutes(),
+      'POST /api/mcp-servers/test': { ok: false, reason: 'unauthorized' },
+    }),
+  ],
+  play: TestPassed.play!,
+};

@@ -24,24 +24,28 @@ import {
 } from '@keelgate/hades';
 import {
   IntegrationMark,
+  ItemStateWords,
   RecordCard,
   RecordList,
   ScrollRow,
   SmartTable,
   useFitsTable,
   useNow,
+  useRefreshWhileConnecting,
   ViewToggle,
 } from '@keelgate/components';
 import type { DataTableColumn, IntegrationSummary, ViewMode } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { McpServer } from '../_types';
+import type { McpServerRow } from '../_types';
+import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
+import { ServerFormDialog } from './server-form-dialog';
 import { BuildConfigWizard } from './build-config-wizard';
 import { HealthWords } from './health-words';
 import { actsAs, healthOf, needsAttention, toolCount, type Health } from './server-words';
 
 type Filter = 'all' | 'global' | 'tenant' | 'attention';
 
-const FILTERS: { value: Filter; label: string; keeps: (s: McpServer) => boolean }[] = [
+const FILTERS: { value: Filter; label: string; keeps: (s: McpServerRow) => boolean }[] = [
   { value: 'all', label: 'All', keeps: () => true },
   { value: 'global', label: 'Global', keeps: (s) => s.global },
   { value: 'tenant', label: 'Tenant', keeps: (s) => !s.global },
@@ -49,15 +53,17 @@ const FILTERS: { value: Filter; label: string; keeps: (s: McpServer) => boolean 
 ];
 
 interface McpServersPageProps {
-  servers: McpServer[];
+  servers: McpServerRow[];
   error: string | null;
+  /** False when the tenant takes its changes from files. */
+  apiAuthoring?: boolean;
   /** The tenant's integrations, read once by the page that holds this list. */
   integrations?: ReadonlyMap<string, IntegrationSummary>;
 }
 
 const NO_INTEGRATIONS: ReadonlyMap<string, IntegrationSummary> = new Map();
 
-function matchesQuery(s: McpServer, q: string): boolean {
+function matchesQuery(s: McpServerRow, q: string): boolean {
   return [s.display_name, s.name, s.integration, s.description].some((v) =>
     v?.toLowerCase().includes(q),
   );
@@ -71,12 +77,19 @@ const TWO_LINES = {
   overflow: 'hidden',
 } as const;
 
+/** "Still connecting" or "Managed in files", for a server this person may manage or look into. */
+function StateWords({ server }: { server: McpServerRow }) {
+  // A part of an integration and a platform-wide server say what they are elsewhere.
+  if (server.integration || server.global) return null;
+  return <ItemStateWords item={server.item} />;
+}
+
 /** The mark of the Integration that owns a server, a link of its own inside a pressable row. */
 function OwnerMark({
   server,
   integrations,
 }: {
-  server: McpServer;
+  server: McpServerRow;
   integrations: ReadonlyMap<string, IntegrationSummary>;
 }) {
   if (!server.integration) return null;
@@ -99,7 +112,7 @@ interface Choice {
   toggle: (name: string) => void;
 }
 
-function Choose({ server, choice }: { server: McpServer; choice: Choice }) {
+function Choose({ server, choice }: { server: McpServerRow; choice: Choice }) {
   return (
     <Stack onClick={(e) => e.stopPropagation()}>
       <Checkbox
@@ -114,8 +127,14 @@ function Choose({ server, choice }: { server: McpServer; choice: Choice }) {
 export function McpServersPage({
   servers,
   error,
+  apiAuthoring = true,
   integrations = NO_INTEGRATIONS,
 }: McpServersPageProps) {
+  const holdsWrite = useHasScope('platform:mcp-servers:write');
+  const locked = useTenantLocked();
+  const canAdd = holdsWrite && apiAuthoring && !locked;
+  const [adding, setAdding] = useState(false);
+  useRefreshWhileConnecting(servers.some((s) => s.item?.state === 'connecting'));
   const router = useRouter();
   const fitsTable = useFitsTable();
   const now = useNow();
@@ -169,13 +188,37 @@ export function McpServersPage({
       </Stack>
     );
   }
+  const addButton = canAdd && (
+    <Button variant="outline" onClick={() => setAdding(true)}>
+      <Icon name="plus" size="2xs" />
+      Add server
+    </Button>
+  );
+  const addDialog = adding && (
+    <ServerFormDialog
+      onClose={() => setAdding(false)}
+      onSaved={(name) => {
+        setAdding(false);
+        router.push(APP_ROUTES.mcpGateway.server(name));
+      }}
+    />
+  );
+
   if (servers.length === 0) {
     return (
-      <EmptyState
-        icon="server"
-        title="No MCP servers yet"
-        description="An admin declares MCP servers in the configuration."
-      />
+      <>
+        <EmptyState
+          icon="server"
+          title="No MCP servers yet"
+          description={
+            canAdd
+              ? 'Add one here, or declare it in the configuration.'
+              : 'An admin declares MCP servers in the configuration.'
+          }
+          {...(addButton && { action: addButton })}
+        />
+        {addDialog}
+      </>
     );
   }
 
@@ -198,10 +241,10 @@ export function McpServersPage({
     </Button>
   );
   const viewToggle = <ViewToggle viewMode={view} onToggle={setView} />;
-  const health = (s: McpServer): Health => healthOf(s, now);
+  const health = (s: McpServerRow): Health => healthOf(s, now);
   const clear = () => setFilter('all');
 
-  const columns: DataTableColumn<McpServer>[] = [
+  const columns: DataTableColumn<McpServerRow>[] = [
     ...(building
       ? [
           {
@@ -209,7 +252,7 @@ export function McpServersPage({
             header: '',
             gridWidth: '2.5rem',
             locked: true,
-            cell: (s: McpServer) => <Choose server={s} choice={choice} />,
+            cell: (s: McpServerRow) => <Choose server={s} choice={choice} />,
           },
         ]
       : []),
@@ -228,6 +271,7 @@ export function McpServersPage({
               {s.display_name}
             </Text>
             <OwnerMark server={s} integrations={integrations} />
+            <StateWords server={s} />
           </Stack>
           <Text size="caption" color="muted" truncate title={s.description}>
             {s.description || 'No description'}
@@ -296,6 +340,7 @@ export function McpServersPage({
               {filters}
             </Stack>
             <Stack direction="horizontal" align="center" gap="snug">
+              {addButton}
               {buildButton}
               {viewToggle}
             </Stack>
@@ -341,6 +386,7 @@ export function McpServersPage({
                           {toolCount(s.tool_count)}, acts as {actsAs(s).toLowerCase()}
                         </Text>
                         <OwnerMark server={s} integrations={integrations} />
+                        <StateWords server={s} />
                       </Stack>
                     </Stack>
                   </CardContent>
@@ -371,6 +417,7 @@ export function McpServersPage({
           quickFilters={filters}
           toolbarActions={
             <Stack direction="horizontal" align="center" gap="snug">
+              {addButton}
               {buildButton}
               {viewToggle}
             </Stack>
@@ -390,7 +437,10 @@ export function McpServersPage({
           toolbar={
             <Stack gap="snug" minWidth="none">
               <ScrollRow>{filters}</ScrollRow>
-              <Stack direction="horizontal">{buildButton}</Stack>
+              <Stack direction="horizontal" gap="snug" wrap>
+                {addButton}
+                {buildButton}
+              </Stack>
             </Stack>
           }
           renderItem={(s) => (
@@ -409,6 +459,7 @@ export function McpServersPage({
                     {toolCount(s.tool_count)}, acts as {actsAs(s).toLowerCase()}
                   </Text>
                   <OwnerMark server={s} integrations={integrations} />
+                  <StateWords server={s} />
                 </Stack>
               }
               label={`${building ? 'Choose' : 'Open'} ${s.display_name}`}
@@ -456,6 +507,7 @@ export function McpServersPage({
           onClose={() => setShowing(false)}
         />
       ) : null}
+      {addDialog}
     </Stack>
   );
 }

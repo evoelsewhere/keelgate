@@ -17,11 +17,11 @@ import {
   INTEGRATIONS_TABS,
   type IntegrationsTab,
 } from '@keelgate/lib/routing';
-import type { McpServer } from '@keelgate/shared/api';
 import { usePermissions } from '../../_components/permissions-provider';
 import { ConnectionsPage } from '../../connections/_components/connections-page';
 import type { ConnectionRow } from '../../connections/_types';
 import { McpServersPage } from '../../mcp-gateway/_components/mcp-servers-page';
+import type { McpServerRow } from '../../mcp-gateway/_types';
 import { IntegrationsPage } from './integrations-page';
 
 const TABS: Record<IntegrationsTab, { label: string; scope?: string }> = {
@@ -34,11 +34,13 @@ export interface ConnectionsData {
   rows: ConnectionRow[];
   error: string | null;
   usedByError: string | null;
+  apiAuthoring?: boolean;
 }
 
 export interface McpServersData {
-  servers: McpServer[];
+  servers: McpServerRow[];
   error: string | null;
+  apiAuthoring?: boolean;
 }
 
 /** The server reads both lists without waiting on them, so the page renders at once. */
@@ -58,12 +60,13 @@ function ConnectionsTab({
   data: Promise<ConnectionsData>;
   integrations: ReadonlyMap<string, IntegrationSummary>;
 }) {
-  const { rows, error, usedByError } = use(data);
+  const { rows, error, usedByError, apiAuthoring } = use(data);
   return (
     <ConnectionsPage
       rows={rows}
       error={error}
       usedByError={usedByError}
+      apiAuthoring={apiAuthoring}
       integrations={integrations}
     />
   );
@@ -76,8 +79,15 @@ function McpServersTab({
   data: Promise<McpServersData>;
   integrations: ReadonlyMap<string, IntegrationSummary>;
 }) {
-  const { servers, error } = use(data);
-  return <McpServersPage servers={servers} error={error} integrations={integrations} />;
+  const { servers, error, apiAuthoring } = use(data);
+  return (
+    <McpServersPage
+      servers={servers}
+      error={error}
+      apiAuthoring={apiAuthoring}
+      integrations={integrations}
+    />
+  );
 }
 
 /** Rows, as the lists of the tabs draw them. */

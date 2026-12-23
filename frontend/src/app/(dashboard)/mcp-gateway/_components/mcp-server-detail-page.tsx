@@ -5,25 +5,33 @@
  * and what it is.
  */
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { McpCatalogTool } from '@keelgate/shared/api';
 import { Alert, Anchor, Button, EmptyState, FactList, Stack, Text } from '@keelgate/hades';
 import type { Fact } from '@keelgate/hades';
 import {
+  DeleteItemDialog,
   IntegrationMark,
+  LocalTime,
   PageHeader,
   ProviderLogo,
   useIntegrationSummaries,
   useMinWidth,
   useNow,
+  useRefreshWhileConnecting,
 } from '@keelgate/components';
 import type { PageFact } from '@keelgate/components';
 import { APP_ROUTES, CONNECTION_PARAM } from '@keelgate/lib/routing';
 import { mcpServerUrl, PLATFORM_MCP_SERVER } from '@keelgate/lib/mcp';
 import { useApiHost } from '@keelgate/lib/api-host';
 import { buildDomainGroups, serverRollupScope } from '../_types';
-import type { McpServer } from '../_types';
+import type { McpServerRow } from '../_types';
+import { isEditableItem, type McpServerItem } from '@keelgate/shared/console-items';
+import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
+import { ReplaceServerCredentialDialog } from './replace-server-credential-dialog';
+import { ServerFormDialog } from './server-form-dialog';
 import { ConnectSection } from './connect-section';
 import { HealthWords } from './health-words';
 import { ServerAvatar } from './server-avatar';
@@ -33,9 +41,11 @@ import { ToolList } from './tool-list';
 
 interface McpServerDetailPageProps {
   serverSlug: string;
-  server: McpServer | null;
+  server: McpServerRow | null;
   tools: McpCatalogTool[];
   error: string | null;
+  /** False when the tenant takes its changes from files. */
+  apiAuthoring?: boolean;
 }
 
 /** Up to this many tools, Connect comes first and the page is one column. */
@@ -80,12 +90,59 @@ export function McpServerDetailPage({
   server,
   tools,
   error,
+  apiAuthoring = true,
 }: McpServerDetailPageProps) {
   if (error || !server) return <Missing error={error} />;
-  return <Server key={serverSlug} server={server} tools={tools} />;
+  return <Server key={serverSlug} server={server} tools={tools} apiAuthoring={apiAuthoring} />;
 }
 
-function Server({ server, tools }: { server: McpServer; tools: McpCatalogTool[] }) {
+/** The facts only the management list has. */
+function managedFacts(item: McpServerItem): Fact[] {
+  return [
+    { label: 'Server address', value: item.endpoint, mono: true },
+    {
+      label: 'Managed',
+      value: item.managed_by === 'file' ? 'Managed in files' : 'In the console',
+    },
+    ...(item.auth_headers?.length
+      ? [
+          {
+            label: 'Credential headers',
+            value: item.auth_headers.map((h) => h.name).join(', '),
+            mono: true,
+          },
+        ]
+      : []),
+    ...(item.credential_updated_at
+      ? [{ label: 'Credential changed', value: <LocalTime at={item.credential_updated_at} /> }]
+      : []),
+  ];
+}
+
+type Change = 'edit' | 'credential' | 'delete';
+
+function Server({
+  server,
+  tools,
+  apiAuthoring,
+}: {
+  server: McpServerRow;
+  tools: McpCatalogTool[];
+  apiAuthoring: boolean;
+}) {
+  const router = useRouter();
+  const holdsWrite = useHasScope('platform:mcp-servers:write');
+  const locked = useTenantLocked();
+  const item = server.item;
+  const changeable = holdsWrite && apiAuthoring && !locked && isEditableItem(item);
+  const [change, setChange] = useState<Change | null>(null);
+  const connecting = item?.state === 'connecting';
+  useRefreshWhileConnecting(connecting);
+  const close = () => setChange(null);
+  const saved = () => {
+    close();
+    router.refresh();
+  };
   const now = useNow();
   const wide = useMinWidth(1280);
   const summary = useIntegrationSummaries().get(server.integration ?? '');
@@ -147,6 +204,7 @@ function Server({ server, tools }: { server: McpServer; tools: McpCatalogTool[] 
       mono: true,
       copy: serverRollupScope(server.name),
     },
+    ...(item && !server.integration && !server.global ? managedFacts(item) : []),
   ];
 
   const connect = <ConnectSection slug={server.name} />;
@@ -183,9 +241,34 @@ function Server({ server, tools }: { server: McpServer; tools: McpCatalogTool[] 
         status={<HealthWords health={health} />}
         description={server.description || undefined}
         facts={facts}
+        {...(changeable && {
+          actions: (
+            <>
+              <Button variant="outline" size="sm" onClick={() => setChange('edit')}>
+                Edit
+              </Button>
+              {Boolean(item.auth_headers?.length) && (
+                <Button variant="outline" size="sm" onClick={() => setChange('credential')}>
+                  Replace credential
+                </Button>
+              )}
+              <Button variant="ghost" size="sm" onClick={() => setChange('delete')}>
+                Delete
+              </Button>
+            </>
+          ),
+        })}
       />
 
-      {advice && (
+      {connecting && (
+        <Alert variant="info">
+          <Text size="supporting">
+            Still connecting. Its tools appear here once they have been read.
+          </Text>
+        </Alert>
+      )}
+
+      {advice && !connecting && (
         <Alert variant="warning">
           <Text size="supporting">{advice}</Text>
         </Alert>
@@ -207,6 +290,23 @@ function Server({ server, tools }: { server: McpServer; tools: McpCatalogTool[] 
           {toolList}
           {aboutSection}
         </Stack>
+      )}
+
+      {changeable && change === 'edit' && (
+        <ServerFormDialog server={item} onClose={close} onSaved={saved} />
+      )}
+      {changeable && change === 'credential' && (
+        <ReplaceServerCredentialDialog server={item} onClose={close} onSaved={saved} />
+      )}
+      {changeable && change === 'delete' && (
+        <DeleteItemDialog
+          kind="mcp-servers"
+          name={item.name}
+          title={`Delete ${server.display_name}`}
+          description="Agents lose its tools, and its stored credential is removed. This cannot be undone."
+          onClose={close}
+          onDeleted={() => router.push(LIST)}
+        />
       )}
     </Stack>
   );

@@ -9,6 +9,7 @@ import {
 import McpServerDetailLoading from '../[server]/loading';
 import { McpServerDetailShell } from './mcp-server-detail-shell';
 import {
+  CONSOLE_SERVER,
   GITHUB,
   GITHUB_TOOLS,
   KEELGATE,
@@ -150,3 +151,38 @@ export const Phone: Story = { args: github, ...PHONE };
 
 /** At a tablet's width (768 px). */
 export const Tablet: Story = { args: github, ...TABLET };
+
+const CONSOLE = { serverSlug: CONSOLE_SERVER.name, server: CONSOLE_SERVER, tools: [], error: null };
+
+/** A console server, with the actions that change it. */
+export const Console: Story = { args: CONSOLE, parameters: at(CONSOLE_SERVER.name) };
+
+const act =
+  (...names: string[]) =>
+  async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: names[0]! }));
+    for (const name of names.slice(1)) {
+      await userEvent.click(await within(document.body).findByRole('button', { name }));
+    }
+  };
+
+export const ConsoleEdit: Story = { ...Console, play: act('Edit') };
+
+export const ConsoleReplaceCredential: Story = { ...Console, play: act('Replace credential') };
+
+export const ConsoleDelete: Story = { ...Console, play: act('Delete') };
+
+/** Saved a moment ago: the gateway has not read it yet. */
+export const ConsoleConnecting: Story = {
+  args: {
+    ...CONSOLE,
+    server: {
+      ...CONSOLE_SERVER,
+      tool_count: 0,
+      status: 'unknown',
+      last_synced: '',
+      item: { ...CONSOLE_SERVER.item, state: 'connecting' },
+    },
+  },
+  parameters: at(CONSOLE_SERVER.name),
+};
