@@ -44,13 +44,13 @@ type DraftView struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 	Kind      string    `json:"kind"`
 	// Update means the accept takes the whole preview as the new version.
-	Update   bool              `json:"update"`
-	Source   DraftTarget       `json:"source"`
+	Update bool        `json:"update"`
+	Source DraftTarget `json:"source"`
 	// GitHubWebURL is the web address the repositories of the preview are below.
-	GitHubWebURL string `json:"githubWebUrl"`
-	Catalog  string            `json:"catalog,omitempty"`
-	Catalogs []CatalogChoice   `json:"catalogs"`
-	Plugins  []DraftPluginView `json:"plugins"`
+	GitHubWebURL string            `json:"githubWebUrl"`
+	Catalog      string            `json:"catalog,omitempty"`
+	Catalogs     []CatalogChoice   `json:"catalogs"`
+	Plugins      []DraftPluginView `json:"plugins"`
 }
 
 // DraftPluginView is one plugin of a preview. A source without plugins has one

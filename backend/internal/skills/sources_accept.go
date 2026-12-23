@@ -279,7 +279,7 @@ func (s *SourceService) base(ctx context.Context, tenantID string, actor Actor, 
 		return SourceState{}, false, fmt.Errorf("%w: slug must be a lowercase DNS label", ErrInvalidSource)
 	}
 	if reservedSlug(slug) && data.Kind != kindUpload {
-		return SourceState{}, false, fmt.Errorf("%w: the slug %q is reserved by keelgate, choose another", ErrInvalidSource, slug)
+		return SourceState{}, false, fmt.Errorf("%w: the slug %q is reserved for the console, choose another", ErrInvalidSource, slug)
 	}
 	name := data.Name
 	if req.Name != "" && data.Kind != kindUpload {
