@@ -9,12 +9,7 @@ RUN test -n "$SERVICE" || (echo "ERROR: --build-arg SERVICE=<service> is require
 
 WORKDIR /app
 
-ENV GOPRIVATE=github.com/keelgate/*
-ENV GONOSUMDB=github.com/keelgate/*
-ENV GONOPROXY=github.com/keelgate/*
-
 COPY go.mod go.sum ./
-# TODO: use .netrc + docker secrets for private modules in CI
 RUN --mount=type=cache,target=/go/pkg/mod \
     go mod download && go mod verify
 
