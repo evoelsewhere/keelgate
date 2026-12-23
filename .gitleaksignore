@@ -11,3 +11,6 @@ bc9ee9ceaf505ccbed3dc8e813c467c87594f841:frontend/src/app/(dashboard)/model-gate
 bc9ee9ceaf505ccbed3dc8e813c467c87594f841:frontend/src/app/(dashboard)/model-gateway/_components/analytics/analytics-latency-chart.tsx:generic-api-key:90
 00ab5a9d7a7b1d3c5ade695c3cf8cddfe94637b7:frontend/src/app/(dashboard)/model-gateway/_components/analytics/analytics-latency-chart.tsx:generic-api-key:9
 00ab5a9d7a7b1d3c5ade695c3cf8cddfe94637b7:frontend/src/app/(dashboard)/model-gateway/_components/analytics/analytics-latency-chart.tsx:generic-api-key:10
+# A counting hex string used as a made-up webhook secret in a test.
+94d4df7307db9779134ff37dda9d4eccff82f63a:frontend/src/app/(dashboard)/integrations/_components/connect-provider.integration.test.tsx:generic-api-key:74
+94d4df7307db9779134ff37dda9d4eccff82f63a:frontend/src/app/(dashboard)/integrations/_components/connect-provider.integration.test.tsx:generic-api-key:78
