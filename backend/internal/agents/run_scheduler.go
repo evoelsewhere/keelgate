@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
@@ -64,7 +66,7 @@ type runQueue interface {
 	QueueRun(ctx context.Context, runID string, notBefore time.Time) error
 	ClaimPendingRuns(ctx context.Context, limit int, now time.Time) ([]Run, error)
 	ReleaseRunClaim(ctx context.Context, id string, claimedAt, notBefore time.Time) error
-	ReleaseFailedStart(ctx context.Context, id string, claimedAt, notBefore time.Time) error
+	ReleaseFailedStart(ctx context.Context, id string, claimedAt, notBefore time.Time, startInstance string) error
 	ReclaimStaleRunClaims(ctx context.Context, cutoff time.Time) ([]string, error)
 }
 
@@ -220,9 +222,13 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 			s.recordAgentConfig(ctx, run.ID, landed.Record)
 		}
 	case isRetryableSessionError(err) || expired:
-		s.closeSession(ctx, target, run.ID)
+		closed := s.closeSession(ctx, target, run.ID)
 		cause := fmt.Errorf("create session on instance %s: %w", inst, err)
-		if stopped {
+		// A session that may be live keeps the next attempt on its instance.
+		if run.StartInstance = ""; !closed && !sessionNeverMade(err) {
+			run.StartInstance = inst
+		}
+		if stopped && run.StartInstance == "" {
 			// A shutdown is not the run's failure.
 			s.releaseStart(ctx, span, run.ID, claimedAt, cause)
 			return
@@ -595,6 +601,9 @@ func (s *RunService) assignInstance(ctx context.Context, run Run, claimedAt time
 	if err != nil {
 		return "", fmt.Errorf("list agent instances: %w", err)
 	}
+	if insts, err = s.startCandidates(ctx, run, insts); err != nil {
+		return "", err
+	}
 	// During a roll the current instances take runs first, so the old instances drain.
 	config := agentConfigHash(*at)
 	ready := slices.Concat(readyOf(insts.current(config)), readyOf(insts.old(config)))
@@ -734,6 +743,44 @@ func hasRoom(m sessionmanager.Memory, starting int, allowance int64, watermark f
 	return float64(m.WorkingSetBytes+int64(starting+1)*allowance) < watermark*float64(m.LimitBytes)
 }
 
+// sessionNeverMade reports whether a failed CreateSession cannot have left a session: the instance answered with a
+// refusal, or no connection to it was made.
+func sessionNeverMade(err error) bool {
+	if _, answered := errors.AsType[*sessionmanager.StatusError](err); answered {
+		return true
+	}
+	if _, unresolved := errors.AsType[*net.DNSError](err); unresolved {
+		return true
+	}
+	op, ok := errors.AsType[*net.OpError](err)
+	return ok && op.Op == "dial"
+}
+
+// errStartInstanceDraining means the instance that may hold the run's session is still there and takes no run.
+var errStartInstanceDraining = errors.New("the instance that may hold the run's session is draining")
+
+// startCandidates narrows the agent's instances to the one that may hold a session of the run, while it is there.
+func (s *RunService) startCandidates(ctx context.Context, run Run, insts agentInstances) (agentInstances, error) {
+	if run.StartInstance == "" || slices.Contains(insts.Finished, run.StartInstance) {
+		return insts, nil
+	}
+	for _, inst := range insts.Live {
+		if inst.ID == run.StartInstance {
+			insts.Live = []agentInstance{inst}
+			return insts, nil
+		}
+	}
+	// An instance that is not listed but still has an address is draining.
+	_, err := s.runtime.InstanceAddr(ctx, run.StartInstance)
+	switch {
+	case err == nil:
+		return agentInstances{}, errStartInstanceDraining
+	case errors.Is(err, dockerruntime.ErrNoRecord):
+		return insts, nil
+	}
+	return agentInstances{}, err
+}
+
 // unplacedReason is why a run that no instance could be chosen for failed.
 const unplacedReason = "No agent instance could be chosen for the run."
 
@@ -786,7 +833,7 @@ func (s *RunService) chargeStart(ctx context.Context, span trace.Span, run Run, 
 		return
 	}
 	observability.RecordFailure(span, cause, errStartReleased)
-	if err := s.queue.ReleaseFailedStart(ctx, run.ID, claimedAt, time.Now().Add(s.startBackoff(failures))); err != nil {
+	if err := s.queue.ReleaseFailedStart(ctx, run.ID, claimedAt, time.Now().Add(s.startBackoff(failures)), run.StartInstance); err != nil {
 		s.logger.Warn(ctx, "release run claim failed",
 			logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
 		return

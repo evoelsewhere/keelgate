@@ -538,13 +538,14 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 	return nil
 }
 
-func (m *mockRepository) ReleaseFailedStart(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
+func (m *mockRepository) ReleaseFailedStart(ctx context.Context, id string, claimedAt, notBefore time.Time, startInstance string) error {
 	if err := m.ReleaseRunClaim(ctx, id, claimedAt, notBefore); err != nil {
 		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.runs[id].StartFailures++
+	m.runs[id].StartInstance = startInstance
 	m.notBefore = append(m.notBefore, notBefore)
 	return nil
 }

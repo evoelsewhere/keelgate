@@ -2,10 +2,15 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 )
 
@@ -165,5 +170,87 @@ func TestStartClaimed_ShutdownReturnsASlowStartToTheQueue(t *testing.T) {
 	if stored.State != RunStatePending || stored.StartFailures != 0 || len(sm.closedSessions) != 1 {
 		t.Errorf("state = %s, failures = %d, closed = %d, want pending, 0 and 1",
 			stored.State, stored.StartFailures, len(sm.closedSessions))
+	}
+}
+
+// targetSM fails every session creation and records where each was asked for.
+type targetSM struct {
+	*mockSMClient
+	err     error
+	targets []string
+}
+
+func (s *targetSM) CreateSession(_ context.Context, target sessionmanager.Target, _ sessionmanager.CreateSessionRequest) error {
+	s.targets = append(s.targets, target.URL)
+	return s.err
+}
+
+// A session that could not be closed may still be live, so the run is not started on another instance. A request
+// that never reached the instance made no session, and nor did one the instance refused.
+func TestStartClaimed_NoSecondInstanceAfterAnUnclosedSession(t *testing.T) {
+	timedOut := &url.Error{Op: "Post", URL: "http://10.0.0.1:8090/session", Err: context.DeadlineExceeded}
+	refused := &url.Error{Op: "Post", URL: "http://10.0.0.1:8090/session",
+		Err: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}}
+	for _, tc := range []struct {
+		name     string
+		err      error
+		closeErr error
+		wantSame bool
+	}{
+		{"the answer timed out", timedOut, errors.New("unreachable"), true},
+		{"the connection was reset", &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}, errors.New("unreachable"), true},
+		{"the connection was refused", refused, errors.New("unreachable"), false},
+		{"the instance answered 503", unavailable(), errors.New("unreachable"), false},
+		{"the session was closed", timedOut, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, repo, rt, sm := schedulerService(t)
+			rt.readyInstances = 2
+			rt.config = agentConfigHash(*repo.agentTypes["at-1"])
+			sm.closeSessionErr = tc.closeErr
+			target := &targetSM{mockSMClient: sm, err: tc.err}
+			f.run.sm = target
+			run := attemptWhilePending(t, f, repo, 1)
+			// A roll makes the second instance the one new runs go to.
+			rt.oldInstances = []int{0}
+
+			claimed, claimedAt := claimRun(repo, run.ID)
+			f.run.startClaimed(context.Background(), claimed, claimedAt)
+
+			if len(target.targets) != 2 {
+				t.Fatalf("creations = %v, want 2", target.targets)
+			}
+			if same := target.targets[0] == target.targets[1]; same != tc.wantSame {
+				t.Errorf("creations = %v, want the same instance: %v", target.targets, tc.wantSame)
+			}
+		})
+	}
+}
+
+func TestStartCandidates(t *testing.T) {
+	two := agentInstances{Live: []agentInstance{{ID: "inst-0"}, {ID: "inst-1"}}, Finished: []string{"inst-3"}}
+	for _, tc := range []struct {
+		name    string
+		start   string
+		addrErr error
+		want    int
+		wantErr error
+	}{
+		{name: "no instance holds a session", want: 2},
+		{name: "a listed instance is the only one", start: "inst-1", want: 1},
+		{name: "a finished instance holds nothing", start: "inst-3", want: 2},
+		{name: "a removed instance holds nothing", start: "inst-2", addrErr: dockerruntime.ErrNoRecord, want: 2},
+		{name: "a draining instance keeps the run waiting", start: "inst-2", wantErr: errStartInstanceDraining},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _, rt, _ := schedulerService(t)
+			rt.addrErr = tc.addrErr
+
+			got, err := f.run.startCandidates(context.Background(), Run{StartInstance: tc.start}, two)
+
+			if !errors.Is(err, tc.wantErr) || len(got.Live) != tc.want {
+				t.Errorf("candidates = %d, err = %v, want %d and %v", len(got.Live), err, tc.want, tc.wantErr)
+			}
+		})
 	}
 }

@@ -48,6 +48,18 @@ The creation of a session MUST have its own limit, longer than the 5 minutes its
 - **WHEN** a run is tried 100 times while its agent has no instance with memory to spare
 - **THEN** the run is still `pending`
 
+### Requirement: A run has at most one live session
+
+When the creation of a session fails and the platform cannot close it, the platform MUST NOT start the run on another instance while that instance is there. A request that never reached the instance, and one the instance refused, leave no session.
+
+#### Scenario: The network fails during a start
+- **WHEN** the answer to a session creation is lost and the session cannot be closed
+- **THEN** the run is tried again on the same instance only, and becomes `active` or fails after 10 attempts
+
+#### Scenario: The instance is removed
+- **WHEN** the instance of such a run is gone
+- **THEN** the run is started on another instance
+
 ### Requirement: Waiting runs are tried in the order they became due
 
 The scheduler SHALL try due runs in the order of the time they became due, and runs due at the same time in the order they were created. A run that could not start MUST go behind the runs that are already due.

@@ -699,6 +699,9 @@ type Run struct {
 	InitialTagged string `json:"-"`
 	// StartFailures is the attempts to start the run that failed retryably. Only a claimed run carries it.
 	StartFailures int `json:"-"`
+	// StartInstance is the instance that may still hold a session of the run from a failed attempt, empty when none
+	// may. Only a claimed run carries it.
+	StartInstance string `json:"-"`
 	// TraceParent is the StartRun span's traceparent; the scheduler and later run actions continue or link to it.
 	TraceParent string `json:"-"`
 	// TraceID is the run's trace, read from TraceParent. Nil when the run was not sampled.

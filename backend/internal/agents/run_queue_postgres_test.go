@@ -766,13 +766,13 @@ func TestPostgres_ReleaseFailedStartCountsTheFailure(t *testing.T) {
 	for want := range 3 {
 		claimedAt := time.Now()
 		got := claimOwn(t, r, tenant, claimedAt)
-		if len(got) != 1 || got[0].StartFailures != want {
+		if len(got) != 1 || got[0].StartFailures != want || (want > 0 && got[0].StartInstance != "inst-a") {
 			t.Fatalf("claimed %+v, want %s with %d failures", got, id, want)
 		}
-		if err := r.ReleaseFailedStart(ctx, id, claimedAt.Add(time.Second), past); !errors.Is(err, ErrConflict) {
+		if err := r.ReleaseFailedStart(ctx, id, claimedAt.Add(time.Second), past, ""); !errors.Is(err, ErrConflict) {
 			t.Fatalf("release with another claim token: err = %v, want ErrConflict", err)
 		}
-		if err := r.ReleaseFailedStart(ctx, id, claimedAt, past); err != nil {
+		if err := r.ReleaseFailedStart(ctx, id, claimedAt, past, "inst-a"); err != nil {
 			t.Fatalf("ReleaseFailedStart: %v", err)
 		}
 	}
