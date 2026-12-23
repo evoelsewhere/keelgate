@@ -29,7 +29,16 @@ export type ProductNameSetting = SettingOf<'product_name', string>;
 export type ThemeSetting = SettingOf<'theme', string | null>;
 export type RetentionSetting = SettingOf<'event_retention_days', number>;
 export type SizesSetting = SettingOf<'environment_sizes', EnvironmentSizes>;
-export type PlatformSetting = ProductNameSetting | ThemeSetting | RetentionSetting | SizesSetting;
+/** The catalogue entries turned off, and those whose terms were accepted. */
+export type DisabledSoftwareSetting = SettingOf<'disabled_software', string[]>;
+export type AcceptedTermsSetting = SettingOf<'accepted_terms', string[]>;
+export type PlatformSetting =
+  | ProductNameSetting
+  | ThemeSetting
+  | RetentionSetting
+  | SizesSetting
+  | DisabledSoftwareSetting
+  | AcceptedTermsSetting;
 export type SettingKey = PlatformSetting['key'];
 
 export interface ThemeFault {

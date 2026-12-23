@@ -4,8 +4,9 @@ import { ApiError } from './client';
 import type {
   Environment,
   EnvironmentRequest,
-  EnvironmentSizes,
+  EnvironmentSizeReport,
   SandboxImage,
+  SoftwareCatalog,
 } from '@keelgate/shared/api';
 import { segment } from '@keelgate/server/path-segment';
 
@@ -99,7 +100,14 @@ export async function listSandboxImages(accessToken: string): Promise<SandboxIma
   return body?.sandbox_images ?? [];
 }
 
-/** Reads the platform's default and maximum environment sizes. */
-export async function getEnvironmentSizes(accessToken: string): Promise<EnvironmentSizes | null> {
-  return (await request<EnvironmentSizes>('/api/v1/environment-sizes', accessToken)) ?? null;
+/** Reads the default and maximum environment sizes, the presets and what the server has. */
+export async function getEnvironmentSizes(
+  accessToken: string,
+): Promise<EnvironmentSizeReport | null> {
+  return (await request<EnvironmentSizeReport>('/api/v1/environment-sizes', accessToken)) ?? null;
+}
+
+/** Reads the software catalogue and its templates. */
+export async function getEnvironmentSoftware(accessToken: string): Promise<SoftwareCatalog | null> {
+  return (await request<SoftwareCatalog>('/api/v1/environment-software', accessToken)) ?? null;
 }

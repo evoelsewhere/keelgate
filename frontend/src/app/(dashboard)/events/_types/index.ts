@@ -169,6 +169,8 @@ const SETTING_WORDS: Record<string, string> = {
   theme: 'theme',
   event_retention_days: 'days events are kept',
   environment_sizes: 'environment sizes',
+  disabled_software: 'software turned off',
+  accepted_terms: 'software terms accepted',
 };
 
 /** ": theme" for a change of the theme, and nothing when the event names no known setting. */

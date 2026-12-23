@@ -336,6 +336,37 @@ export interface Environment {
   source?: ResourceSource;
   /** The repository that drives a declared item, if its resource names one. */
   repository?: string;
+  /** The software every sandbox of the environment starts with. */
+  software?: SoftwareSelection[];
+  /** Plain settings of the sandbox. None is a secret. */
+  variables?: EnvironmentVariable[];
+  /** The script that prepares the home folder, empty for none. */
+  setup_script?: string;
+  /** Whether the server can run it, and why not. */
+  fit?: EnvironmentFit;
+  /** The memory of its services in bytes, beside `size.memory`. */
+  software_memory_bytes?: number;
+  /** What an agent is told about the software, with `<password>` for the passwords. */
+  agent_guide?: string;
+  /** Choices whose version the catalogue no longer has. */
+  outdated_software?: { name: string; version: string; runs_version: string }[];
+}
+
+/** One entry an environment names. An empty version is the default, and memory raises a service's limit. */
+export interface SoftwareSelection {
+  name: string;
+  version?: string;
+  memory?: string;
+}
+
+export interface EnvironmentVariable {
+  name: string;
+  value: string;
+}
+
+export interface EnvironmentFit {
+  ok: boolean;
+  reason: string;
 }
 
 /** A sandbox's CPU, memory and local disk as quantity strings, e.g. "2", "4Gi". */
@@ -354,6 +385,72 @@ export interface EnvironmentSizes {
   max: EnvironmentSize;
 }
 
+/** The answer of GET /api/v1/environment-sizes. Mirrors Go: agents.SizeReport. */
+export interface EnvironmentSizeReport extends EnvironmentSizes {
+  /** The dimensions of the largest size that follow the server. */
+  automatic: { cpu: boolean; memory: boolean; disk: boolean };
+  presets: {
+    name: 'small' | 'medium' | 'large' | 'x-large';
+    label: string;
+    size: EnvironmentSize;
+    fits: boolean;
+    reason: string;
+    /** How many sandboxes of this size fit at once. 0 when unknown or when it does not fit. */
+    at_once: number;
+  }[];
+  server: {
+    /** False until the engine's figures were read. The other figures are then 0. */
+    known: boolean;
+    cpus: number;
+    memory_bytes: number;
+    agent_memory_bytes: number;
+    free_memory_bytes: number;
+    /** The memory of the agent container that runs beside each sandbox. */
+    agent_container_bytes: number;
+    disk_limit: 'enforced' | 'not_enforced' | 'unknown';
+  };
+}
+
+/** The answer of GET /api/v1/environment-software. Mirrors Go: agents.SoftwareCatalogView. */
+export interface SoftwareCatalog {
+  groups: string[];
+  software: SoftwareEntry[];
+  templates: SoftwareTemplate[];
+}
+
+export interface SoftwareEntry {
+  name: string;
+  label: string;
+  group: string;
+  kind: 'tool' | 'service';
+  description: string;
+  homepage: string;
+  /** The address of terms an administrator has to accept, empty for none. */
+  terms: string;
+  terms_accepted: boolean;
+  turned_off: boolean;
+  /** Whether an environment may name the entry. */
+  enabled: boolean;
+  default_version: string;
+  versions: { version: string; download_mb: number; on_host: boolean | null }[];
+  /** The default memory limit of a service, 0 for a tool. */
+  memory_bytes: number;
+  port: number;
+  variables: string[];
+  commands: string[];
+  uses: string[];
+  usage: string;
+}
+
+export interface SoftwareTemplate {
+  name: string;
+  label: string;
+  description: string;
+  sandbox_image: string;
+  size: 'small' | 'medium' | 'large' | 'x-large';
+  software: SoftwareSelection[];
+}
+
 /** Top-level response from GET /api/v1/environments. */
 export interface EnvironmentsListResponse {
   environments: Environment[];
@@ -370,6 +467,10 @@ export interface EnvironmentRequest {
   size: EnvironmentSize;
   egress_hosts: string[];
   connectors: Connector[];
+  /** PUT replaces these too: left out, they are cleared. */
+  software?: SoftwareSelection[];
+  variables?: EnvironmentVariable[];
+  setup_script?: string;
 }
 
 /**
