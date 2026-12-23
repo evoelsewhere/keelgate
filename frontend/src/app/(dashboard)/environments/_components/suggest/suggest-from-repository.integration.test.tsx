@@ -38,7 +38,7 @@ describe('SuggestFromRepository', () => {
 
     await userEvent.click(await dialog.findByRole('checkbox', { name: /Redis/ }));
     // The size has no file: it is ticked because files were read.
-    await userEvent.click(dialog.getByRole('checkbox', { name: /Size medium/ }));
+    await userEvent.click(dialog.getByRole('checkbox', { name: /Size Medium/ }));
     expect(dialog.getByText(/ghcr\.io\/acme\/ledger:3/)).toBeInTheDocument();
     await userEvent.click(dialog.getByRole('button', { name: 'Apply' }));
 

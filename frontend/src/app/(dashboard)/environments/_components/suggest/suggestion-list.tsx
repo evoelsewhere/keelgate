@@ -6,6 +6,12 @@ import { Callout, Checkbox, SectionLabel, Stack, Text } from '@keelgate/hades';
 import type { EnvironmentSuggestion, SuggestionChoice } from '@keelgate/shared/api';
 
 const WRAP = { overflowWrap: 'anywhere' } as const;
+const SIZE_LABEL: Record<string, string> = {
+  small: 'Small',
+  medium: 'Medium',
+  large: 'Large',
+  'x-large': 'X-Large',
+};
 
 export const IMAGE_KEY = 'image';
 export const SIZE_KEY = 'size';
@@ -82,7 +88,14 @@ export function SuggestionList({
             {...tick}
           />
         ))}
-        {size && <Tick id={SIZE_KEY} title={`Size ${size.name}`} choice={size} {...tick} />}
+        {size && (
+          <Tick
+            id={SIZE_KEY}
+            title={`Size ${SIZE_LABEL[size.name] ?? size.name}`}
+            choice={size}
+            {...tick}
+          />
+        )}
       </Stack>
       {missing.length > 0 && (
         <Callout variant="warning">

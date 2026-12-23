@@ -1,6 +1,7 @@
 // Client-side fetch helpers for the /api/platform-settings BFF routes.
 
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
+import type { EnvironmentSizeReport, SoftwareCatalog } from '@keelgate/shared/api';
 import type {
   PlatformSetting,
   PlatformSettingsView,
@@ -67,6 +68,13 @@ const json = (method: string, body: object): RequestInit => ({
 
 export const fetchPlatformSettings = () =>
   request<PlatformSettingsView>(ApiRoute.platformSettings.list());
+
+/** What the server can do now, which the automatic sizes follow. */
+export const fetchSizeReport = () =>
+  request<EnvironmentSizeReport>(ApiRoute.environmentSizes.get());
+
+export const fetchSoftwareCatalog = () =>
+  request<SoftwareCatalog>(ApiRoute.environmentSoftware.get());
 
 export const saveSetting = (key: SettingKey, value: unknown, version: number) =>
   request<PlatformSetting>(ApiRoute.platformSettings.setting(key), json('PUT', { value, version }));

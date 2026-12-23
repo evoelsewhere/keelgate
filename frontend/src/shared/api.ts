@@ -1245,6 +1245,8 @@ interface EnvironmentAccess {
   id: string;
   name: string;
   hosts: string[];
+  /** The names and versions of the software its sandboxes start with, left out without any. */
+  software?: string;
 }
 
 /**

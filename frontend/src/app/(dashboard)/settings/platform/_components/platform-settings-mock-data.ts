@@ -23,6 +23,8 @@ export const DEFAULT_SETTINGS: PlatformSetting[] = [
   { key: 'theme', value: null, default: null, source: 'default', version: 0 },
   { key: 'event_retention_days', value: 30, default: 30, source: 'default', version: 0 },
   { key: 'environment_sizes', value: SIZES, default: SIZES, source: 'default', version: 0 },
+  { key: 'disabled_software', value: [], default: [], source: 'default', version: 0 },
+  { key: 'accepted_terms', value: [], default: [], source: 'default', version: 0 },
 ];
 
 const CHANGED = {
@@ -63,6 +65,21 @@ export const CHANGED_SETTINGS: PlatformSetting[] = [
     source: 'console',
     version: 1,
     ...CHANGED,
+  },
+  {
+    key: 'disabled_software',
+    value: ['mongodb'],
+    default: [],
+    source: 'console',
+    version: 1,
+    ...CHANGED,
+  },
+  {
+    key: 'accepted_terms',
+    value: [],
+    default: [],
+    source: 'default',
+    version: 0,
   },
 ];
 

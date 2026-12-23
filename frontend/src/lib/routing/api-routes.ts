@@ -456,6 +456,16 @@ export const ApiRoute = {
       `${API_BASE}/agents/environment-suggestions?${new URLSearchParams({ connection })}`,
   },
 
+  /** GET: the default and largest environment size, the presets and what the server has. */
+  environmentSizes: {
+    get: (): `${typeof API_BASE}/environment-sizes` => `${API_BASE}/environment-sizes`,
+  },
+
+  /** GET: the software catalogue and its templates. */
+  environmentSoftware: {
+    get: (): `${typeof API_BASE}/environment-software` => `${API_BASE}/environment-software`,
+  },
+
   sandboxImages: {
     list: (): `${typeof API_BASE}/agents/sandbox-images` => `${API_BASE}/agents/sandbox-images`,
     check: (): `${typeof API_BASE}/agents/sandbox-image-check` =>

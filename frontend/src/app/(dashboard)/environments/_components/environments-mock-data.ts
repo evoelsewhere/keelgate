@@ -4,7 +4,6 @@ import type {
   Connector,
   EffectiveAccess,
   EffectiveAccessPreviewRequest,
-  EnvironmentSizes,
   SandboxImage,
 } from '@keelgate/shared/api';
 import { COMMON_PACKAGE_REGISTRIES } from '../_types';
@@ -92,6 +91,16 @@ export const MOCK_ENVIRONMENTS: EnvironmentRow[] = [
     size: { cpu: '4', memory: '8Gi', disk: '20Gi' },
     description: 'GitHub and Slack for reviewing pull requests and reporting back.',
     egressHosts: ['telemetry.keelgate.example'],
+    software: [
+      { name: 'postgresql', version: '18' },
+      { name: 'redis', version: '8' },
+      { name: 'chromium', version: '1.66' },
+    ],
+    variables: [{ name: 'GOFLAGS', value: '-mod=readonly' }],
+    setupScript: 'git clone https://github.com/acme/payments\ncd payments && go mod download\n',
+    fit: { ok: true, reason: '' },
+    agentGuide:
+      "# Software in this sandbox\n\nDocker and `docker compose` do not exist here. The listed services take the place of a project's Compose file.\n\n## PostgreSQL 18 on localhost:5432\nDATABASE_URL=postgresql://dev:<password>@localhost:5432/dev\nConnect with $DATABASE_URL, or run psql.\n",
     connectors: [
       {
         connection: 'github-evoelsewhere',
@@ -112,6 +121,12 @@ export const MOCK_ENVIRONMENTS: EnvironmentRow[] = [
     size: { cpu: '1', memory: '2Gi', disk: '5Gi' },
     description: 'Read-only billing data plus paging and chat.',
     egressHosts: ['api.pagerduty.com', 'status.keelgate.example'],
+    software: [{ name: 'postgresql', version: '16' }],
+    outdatedSoftware: [{ name: 'postgresql', version: '16', runs_version: '18' }],
+    fit: {
+      ok: false,
+      reason: 'Needs 14 GB of memory with its software, and the largest size is 13 GB.',
+    },
     connectors: [
       {
         connection: 'billing-api',
@@ -150,11 +165,6 @@ export const MOCK_ENVIRONMENTS: EnvironmentRow[] = [
     declared: false,
   },
 ];
-
-export const MOCK_SIZES: EnvironmentSizes = {
-  default: { cpu: '2', memory: '4Gi', disk: '10Gi' },
-  max: { cpu: '8', memory: '16Gi', disk: '50Gi' },
-};
 
 export const MOCK_IMAGES: SandboxImage[] = [
   {

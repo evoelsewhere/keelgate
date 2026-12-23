@@ -194,92 +194,99 @@ export function SuggestDialog({
             void read();
           }}
         >
-          <SegmentedControl
-            aria-label="Where the files are"
-            value={source}
-            onChange={(next) => {
-              setSource(next as Source);
-              changed();
-            }}
-            options={[
-              ...(connections.length ? [{ value: 'connected' as const, label: 'Connected' }] : []),
-              { value: 'public' as const, label: 'Public' },
-              { value: 'files' as const, label: 'Files' },
-            ]}
-          />
-          {source === 'connected' && (
-            <Stack gap="cozy">
-              <FormField label="GitHub connection">
-                <NativeSelect value={connection} onChange={(e) => choose(e.target.value)}>
-                  {connections.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </FormField>
-              <FormField
-                label="Repository"
-                hint={
-                  repositories === null
-                    ? 'Reading the list…'
-                    : repositories.length === 0
-                      ? 'You may read no repository through this connection.'
-                      : 'The repositories you may read through it.'
-                }
-              >
-                <NativeSelect
-                  value={repository}
-                  onChange={(e) => {
-                    setRepository(e.target.value);
-                    changed();
-                  }}
+          {/* The answer takes the place of the question, so that it is in view. */}
+          {!result && (
+            <Stack gap="comfortable">
+              <SegmentedControl
+                aria-label="Where the files are"
+                value={source}
+                onChange={(next) => {
+                  setSource(next as Source);
+                  changed();
+                }}
+                options={[
+                  ...(connections.length
+                    ? [{ value: 'connected' as const, label: 'Connected' }]
+                    : []),
+                  { value: 'public' as const, label: 'Public' },
+                  { value: 'files' as const, label: 'Files' },
+                ]}
+              />
+              {source === 'connected' && (
+                <Stack gap="cozy">
+                  <FormField label="GitHub connection">
+                    <NativeSelect value={connection} onChange={(e) => choose(e.target.value)}>
+                      {connections.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </FormField>
+                  <FormField
+                    label="Repository"
+                    hint={
+                      repositories === null
+                        ? 'Reading the list…'
+                        : repositories.length === 0
+                          ? 'You may read no repository through this connection.'
+                          : 'The repositories you may read through it.'
+                    }
+                  >
+                    <NativeSelect
+                      value={repository}
+                      onChange={(e) => {
+                        setRepository(e.target.value);
+                        changed();
+                      }}
+                    >
+                      <option value="">Choose a repository</option>
+                      {repositories?.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </FormField>
+                </Stack>
+              )}
+              {source === 'public' && (
+                <FormField label="Repository" hint="A public repository of github.com.">
+                  <Input
+                    mono
+                    value={address}
+                    placeholder="owner/name"
+                    onChange={(e) => {
+                      setAddress(e.target.value);
+                      changed();
+                    }}
+                  />
+                </FormField>
+              )}
+              {source === 'files' ? (
+                <FormField
+                  label="Project files"
+                  hint="Drop them here or choose them: compose.yaml, package.json, go.mod and the like."
                 >
-                  <option value="">Choose a repository</option>
-                  {repositories?.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </FormField>
-            </Stack>
-          )}
-          {source === 'public' && (
-            <FormField label="Repository" hint="A public repository of github.com.">
-              <Input
-                mono
-                value={address}
-                placeholder="owner/name"
-                onChange={(e) => {
-                  setAddress(e.target.value);
-                  changed();
-                }}
-              />
-            </FormField>
-          )}
-          {source === 'files' ? (
-            <FormField
-              label="Project files"
-              hint="Drop them here or choose them: compose.yaml, package.json, go.mod and the like."
-            >
-              <Input
-                type="file"
-                multiple
-                onChange={(e) => {
-                  setFiles([...(e.target.files ?? [])]);
-                  changed();
-                }}
-              />
-            </FormField>
-          ) : (
-            <Stack direction={{ base: 'vertical', sm: 'horizontal' }} gap="cozy">
-              <FormField label="Branch" hint="Empty for the default.">
-                <Input mono value={branch} onChange={(e) => setBranch(e.target.value)} />
-              </FormField>
-              <FormField label="Folder" hint="Such as apps/web.">
-                <Input mono value={folder} onChange={(e) => setFolder(e.target.value)} />
-              </FormField>
+                  <Input
+                    type="file"
+                    multiple
+                    onChange={(e) => {
+                      setFiles([...(e.target.files ?? [])]);
+                      changed();
+                    }}
+                  />
+                </FormField>
+              ) : (
+                <Stack direction={{ base: 'vertical', sm: 'horizontal' }} gap="cozy">
+                  <FormField label="Branch" hint="Empty for the default.">
+                    <Input mono value={branch} onChange={(e) => setBranch(e.target.value)} />
+                  </FormField>
+                  <FormField label="Folder" hint="Such as apps/web.">
+                    <Input mono value={folder} onChange={(e) => setFolder(e.target.value)} />
+                  </FormField>
+                </Stack>
+              )}
             </Stack>
           )}
           {problem && <Alert variant="error">{problem}</Alert>}
@@ -297,25 +304,26 @@ export function SuggestDialog({
         <Button variant="ghost" size={size} onClick={onClose}>
           Cancel
         </Button>
-        <Button
-          type="submit"
-          form={formId}
-          size={size}
-          variant={result ? 'outline' : 'default'}
-          disabled={busy || !ready}
-        >
-          {busy ? 'Reading…' : result ? 'Read again' : 'Read'}
-        </Button>
-        {result && (
-          <Button
-            size={size}
-            disabled={nothing}
-            onClick={() => {
-              onApply(picked(result, ticked));
-              onClose();
-            }}
-          >
-            Apply
+        {result ? (
+          <>
+            <Button type="button" variant="outline" size={size} onClick={changed}>
+              Back
+            </Button>
+            <Button
+              type="button"
+              size={size}
+              disabled={nothing}
+              onClick={() => {
+                onApply(picked(result, ticked));
+                onClose();
+              }}
+            >
+              Apply
+            </Button>
+          </>
+        ) : (
+          <Button type="submit" form={formId} size={size} disabled={busy || !ready}>
+            {busy ? 'Reading…' : 'Read'}
           </Button>
         )}
       </ModalFooter>
