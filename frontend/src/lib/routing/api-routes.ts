@@ -526,6 +526,9 @@ export const ApiRoute = {
     /** Agent types a routed trigger may name, each marked runnable for the caller. */
     routingCandidates: (): `${typeof API_BASE}/triggers/routing/candidates` =>
       `${API_BASE}/triggers/routing/candidates`,
+    /** What a router would choose for a delivery or a text. Starts nothing. */
+    routingPreview: (): `${typeof API_BASE}/triggers/routing/preview` =>
+      `${API_BASE}/triggers/routing/preview`,
     /** The platform event types an event trigger can listen for. */
     eventTypes: (): `${typeof API_BASE}/triggers/event-types` => `${API_BASE}/triggers/event-types`,
     /** Next fires for a cron expression, resolved by the scheduler itself. */

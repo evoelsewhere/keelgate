@@ -222,6 +222,9 @@ func (r *Trigger) Validate() error {
 		c.rangeInt(int64(len(rt.Candidates)), "spec.routing.candidates", 1, 20)
 		c.items(rt.Candidates, "spec.routing.candidates")
 		c.model(rt.Model, "spec.routing.model")
+		if rt.Router != "" {
+			c.oneOf(rt.Router, "spec.routing.router", "decision", "chat")
+		}
 		if rt.Confidence != "" {
 			c.oneOf(rt.Confidence, "spec.routing.confidence", "strict", "balanced", "loose")
 		}
@@ -283,7 +286,7 @@ func (c *checker) triggerDelivery(s TriggerSpec) {
 	webhook, event := s.Kind == "webhook", s.Kind == "event"
 	hasSource, hasIntegration, hasEventType := s.Source != "", s.Integration != "", s.EventType != ""
 	webhookOnly := hasSource || hasIntegration || s.SenderRestriction != nil
-	deliveryOnly := hasEventType || s.Match != nil || s.MatchContains != nil || s.Coalesce != nil || s.Routing != nil
+	deliveryOnly := hasEventType || s.Match != nil || s.MatchContains != nil || s.Coalesce != nil
 	c.ok(!webhook || ((hasSource || hasIntegration) && hasEventType), "spec",
 		"a webhook trigger needs eventType and one of source and integration")
 	c.ok(!hasSource || !hasIntegration, "spec", "set one of source and integration, not both")
@@ -291,7 +294,19 @@ func (c *checker) triggerDelivery(s TriggerSpec) {
 	c.ok(webhook || !webhookOnly, "spec",
 		"source, integration and senderRestriction apply to webhook triggers only")
 	c.ok(webhook || event || !deliveryOnly, "spec",
-		"eventType, match, matchContains, coalesce and routing apply to webhook and event triggers only")
+		"eventType, match, matchContains and coalesce apply to webhook and event triggers only")
+	c.triggerJoins(s.Routing, webhook || event)
+}
+
+// triggerJoins checks that only a trigger with a subject, and one that starts a
+// single agent, asks to join runs.
+func (c *checker) triggerJoins(rt *Routing, hasSubject bool) {
+	if rt == nil {
+		return
+	}
+	joinSet := rt.JoinKey != "" || (rt.JoinRuns != nil && *rt.JoinRuns)
+	c.ok(hasSubject || !joinSet, "spec.routing", "joinRuns and joinKey apply to webhook and event triggers only")
+	c.ok(!rt.Multiple || !joinSet, "spec.routing", "multiple excludes joinRuns and joinKey")
 }
 
 // Validate checks the PolicyRole's fields.

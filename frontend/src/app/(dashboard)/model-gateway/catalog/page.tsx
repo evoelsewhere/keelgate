@@ -32,7 +32,13 @@ function buildSyncSummary(
   };
 }
 
-export default async function CatalogPage() {
+export default async function CatalogPage({
+  searchParams,
+}: {
+  /** `tab=providers` is where an empty state that needs a provider leads. */
+  searchParams?: Promise<{ tab?: string }>;
+} = {}) {
+  const initialTab = (await searchParams)?.tab;
   const session = await getSession();
   if (!isSessionValid(session)) {
     return (
@@ -80,6 +86,7 @@ export default async function CatalogPage() {
       syncSummary={syncSummary}
       apiAuthoring={apiAuthoring}
       providerAuthoring={providerAuthoring}
+      {...(initialTab && { initialTab })}
     />
   );
 }

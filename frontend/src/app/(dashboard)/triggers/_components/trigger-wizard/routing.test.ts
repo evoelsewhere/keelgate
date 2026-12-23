@@ -8,6 +8,7 @@ import {
   routingRowOf,
   toDraft,
   toRoutingAgent,
+  validateDelivery,
   validateRouting,
   validateTarget,
 } from './wizard-state';
@@ -45,11 +46,12 @@ const AGENTS = [
 const READY: RoutingOptions = {
   candidates: { status: 'ready', items: AGENTS },
   models: { status: 'ready', items: [{ id: 'liquid/d1', name: 'Liquid d1' }] },
+  chatModels: { status: 'ready', items: [{ id: 'openai/mini', name: 'Mini' }] },
 };
 
 const CHOSEN: RoutingDraft = {
   ...DEFAULT_ROUTING,
-  mode: 'choose',
+  mode: 'decision',
   candidateIds: ['a1', 'a2'],
   modelId: 'liquid/d1',
   fallbackId: 'a1',
@@ -187,16 +189,38 @@ describe('the routing payload', () => {
     expect(draft.routing?.joinKey).toBe('{{ conversation.id }}');
   });
 
-  it('keeps one agent for every kind but webhook', () => {
+  it('routes a scheduled trigger, which joins no run', () => {
     const state = {
       ...initialState(TRIGGER_KINDS.scheduled, []),
       agentTypeId: 'a1',
       routing: CHOSEN,
     };
     const draft = toDraft(TRIGGER_KINDS.scheduled, state);
-    expect(draft.targetKind).toBe('agent');
-    expect(draft.agentTypeId).toBe('a1');
-    expect(draft.routing).toBeUndefined();
+    expect(draft.targetKind).toBe('routed');
+    expect(draft.agentTypeId).toBe('');
+    expect(draft.routing).toMatchObject({ joinRuns: false, joinKey: '' });
+  });
+
+  it('asks a language model and may start several agents, which join no run', () => {
+    const state = {
+      ...initialState(TRIGGER_KINDS.webhook, []),
+      routing: { ...CHOSEN, mode: 'chat' as const, modelId: 'openai/mini', multiple: true },
+    };
+    expect(toDraft(TRIGGER_KINDS.webhook, state).routing).toMatchObject({
+      router: 'chat',
+      multiple: true,
+      joinRuns: false,
+    });
+  });
+
+  it('needs 3 parallel runs for a trigger that may start several agents', () => {
+    const state = {
+      ...initialState(TRIGGER_KINDS.webhook, []),
+      routing: { ...CHOSEN, multiple: true },
+      maxParallel: 2,
+    };
+    expect(validateDelivery(state).valid).toBe(false);
+    expect(validateDelivery({ ...state, maxParallel: 3 }).valid).toBe(true);
   });
 
   it('reads a routed trigger back with its routing and no agent', () => {

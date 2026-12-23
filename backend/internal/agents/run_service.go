@@ -380,7 +380,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	}
 	s.recordLinkFailure(ctx, span, run.ID, linkErr)
 	if !inserted {
-		return s.existingRunForDelivery(ctx, span, startedBy)
+		return s.existingRunForDelivery(ctx, span, startedBy, at.ID)
 	}
 	createdRunID, createdRun = run.ID, &run
 
@@ -460,11 +460,11 @@ var errNoRowWithoutDelivery = errors.New("no row inserted for a run without a tr
 // existingRunForDelivery returns the run an earlier call created for the same trigger
 // delivery. It is StartRun's dedup path, which returns before anything is minted or
 // queued; createdRunID stays empty so the failed-start cleanup cannot touch the run.
-func (s *RunService) existingRunForDelivery(ctx context.Context, span trace.Span, startedBy *StartedByTrigger) (*Run, error) {
+func (s *RunService) existingRunForDelivery(ctx context.Context, span trace.Span, startedBy *StartedByTrigger, agentTypeID string) (*Run, error) {
 	if startedBy == nil {
 		return nil, fmt.Errorf("create run: %w", errNoRowWithoutDelivery)
 	}
-	existing, err := s.repo.GetRunByDelivery(ctx, tenantFromContext(ctx), startedBy.TriggerID, startedBy.DeliveryID)
+	existing, err := s.repo.GetRunByDelivery(ctx, tenantFromContext(ctx), startedBy.TriggerID, startedBy.DeliveryID, agentTypeID)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanGetRun)
 		return nil, fmt.Errorf("get run by delivery: %w", err)

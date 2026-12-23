@@ -29,7 +29,8 @@ import {
   isConsoleProvider,
   parseModelIds,
   presetTitle,
-  PROVIDER_APIS,
+  apiLabel,
+  canMarkDecisionModels,
   providerStatus,
 } from '../../_utils/providers';
 import {
@@ -42,6 +43,7 @@ import {
 import { TestResultLine, useConnectionTest } from './connection-test';
 import { OfferModelsStep, type OfferModelsActions } from './offer-models-step';
 import { ProviderApisField } from './provider-apis-field';
+import { DecisionModelsField } from './decision-models-field';
 import { ProviderKeyField } from './provider-key-field';
 
 interface ProviderDetailDialogProps extends OfferModelsActions {
@@ -57,7 +59,7 @@ type View = 'facts' | 'edit' | 'key' | 'offer';
 
 function facts(p: ProviderStatusWire): Fact[] {
   const status = providerStatus(p.status);
-  const apis = p.apis?.map((a) => PROVIDER_APIS.find((x) => x.value === a)?.label ?? a);
+  const apis = p.apis?.map(apiLabel);
   return [
     {
       label: 'Status',
@@ -81,6 +83,9 @@ function facts(p: ProviderStatusWire): Fact[] {
       : [{ label: 'Resource', value: `InferenceProvider/${p.resource}`, mono: true }]),
     { label: 'Region or endpoint', value: p.location || '—', mono: true },
     ...(apis?.length ? [{ label: 'APIs', value: apis.join(', ') }] : []),
+    ...(p.decision_models?.length
+      ? [{ label: 'Named decision models', value: p.decision_models.join(', '), mono: true }]
+      : []),
     ...(isConsoleProvider(p)
       ? [
           {
@@ -306,6 +311,7 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
   const [address, setAddress] = useState(provider.location ?? '');
   const [apis, setApis] = useState(provider.apis ?? []);
   const [models, setModels] = useState((provider.models ?? []).join('\n'));
+  const [decisionModels, setDecisionModels] = useState((provider.decision_models ?? []).join('\n'));
   const [apiKey, setApiKey] = useState('');
   const [keyRequired, setKeyRequired] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -333,6 +339,9 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
       models: parseModelIds(models),
       ...(addressChanged && { base_url: address.trim() }),
       ...(compatible && { apis }),
+      // An empty list clears the names. Without Decisions there is none to keep.
+      ...(compatible &&
+        canMarkDecisionModels(apis) && { decision_models: parseModelIds(decisionModels) }),
       ...(needsKey && { api_key: apiKey.trim() }),
     };
     const res = await updateProvider(provider.resource, body);
@@ -377,6 +386,11 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
               </FormField>
               <ProviderApisField value={apis} onChange={setApis} />
               {submitted && problems.apis && <Alert variant="error">{problems.apis}</Alert>}
+              <DecisionModelsField
+                apis={apis}
+                value={decisionModels}
+                onChange={setDecisionModels}
+              />
             </>
           )}
           {needsKey && (

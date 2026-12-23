@@ -467,6 +467,7 @@ type InferenceProviderPayload struct {
 	Models              []string   `json:"models" doc:"The model ids offered. Empty offers every discovered model."`
 	Enabled             bool       `json:"enabled" doc:"Whether the provider gets requests."`
 	CredentialUpdatedAt *time.Time `json:"credential_updated_at,omitempty" doc:"When the API key was last set."`
+	DecisionModels      []string   `json:"decision_models,omitempty" doc:"Model ids served on systemone that the address does not mark."`
 }
 
 // IntegrationPayload is an integration made in the console after the change, or

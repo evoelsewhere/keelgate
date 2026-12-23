@@ -24,11 +24,44 @@ type fakeDecisions struct {
 	calls []inferenceclient.SystemOneRequest
 	resp  inferenceclient.SystemOneResponse
 	err   error
+	// chats records each chat request. replies answer them in order, the last
+	// one repeating, and chatErrs fail the first calls.
+	chats    []inferenceclient.ChatRequest
+	replies  []string
+	chatErrs []error
+	// block, when set, holds every call until it is closed, and asked gets one
+	// value for each call that waits.
+	block, asked chan struct{}
+	// deadline is when the last call had to end.
+	deadline time.Time
 }
 
-func (f *fakeDecisions) SystemOne(_ context.Context, _ string, req inferenceclient.SystemOneRequest) (inferenceclient.SystemOneResponse, error) {
+func (f *fakeDecisions) Chat(ctx context.Context, _ string, req inferenceclient.ChatRequest) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.deadline, _ = ctx.Deadline()
+	f.chats = append(f.chats, req)
+	if n := len(f.chats) - 1; n < len(f.chatErrs) && f.chatErrs[n] != nil {
+		return "", f.chatErrs[n]
+	}
+	if len(f.replies) == 0 {
+		return "", f.err
+	}
+	reply := f.replies[0]
+	if len(f.replies) > 1 {
+		f.replies = f.replies[1:]
+	}
+	return reply, nil
+}
+
+func (f *fakeDecisions) SystemOne(ctx context.Context, _ string, req inferenceclient.SystemOneRequest) (inferenceclient.SystemOneResponse, error) {
+	if f.block != nil {
+		f.asked <- struct{}{}
+		<-f.block
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deadline, _ = ctx.Deadline()
 	f.calls = append(f.calls, req)
 	return f.resp, f.err
 }
@@ -178,9 +211,9 @@ func TestCreateRoutedTrigger_Validation(t *testing.T) {
 			r.SourceID, r.Routing = src.ID, routingReq(nil)
 			return r
 		}(), wantErr: "routing applies only"},
-		{name: "routed scheduled trigger", req: func() CreateTriggerRequest {
+		{name: "join key on a scheduled trigger", req: func() CreateTriggerRequest {
 			r := validReq(KindScheduled)
-			r.AgentTypeID, r.TargetKind, r.Routing = "", TargetKindRouted, routingReq(nil)
+			r.AgentTypeID, r.TargetKind, r.Routing = "", TargetKindRouted, routingReq(func(c *RoutingConfig) { c.JoinKey = "k" })
 			return r
 		}(), wantErr: "webhook and event triggers only"},
 		{name: "unknown target kind", req: routedReq(src.ID, func(r *CreateTriggerRequest) { r.TargetKind = "workflow" }), wantErr: "target_kind must be"},
@@ -954,7 +987,7 @@ func TestWorker_KeepsAHeldFire(t *testing.T) {
 	if err := deps.repo.EnqueuePending(context.Background(), &PendingDelivery{ID: "p-2", TenantID: testTenant, TriggerID: tr.ID, DeliveryID: "d-2", Fields: routedFields}); err != nil {
 		t.Fatalf("EnqueuePending: %v", err)
 	}
-	NewWorker(svc, deps.repo, silentLogger()).drain(context.Background())
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), context.Background())
 
 	pending := deps.repo.pendingFor(tr.ID)
 	if len(pending) != 1 || pending[0].HoldCount != 1 {
@@ -1033,7 +1066,7 @@ func TestDispatchRouted_RunOptionIgnoresOtherTriggersFields(t *testing.T) {
 	decisions.resp = decisionAnswers(0.9, "", 0)
 	tr := mustRouted(t, deps, src.ID, nil)
 	fireRouted(t, svc, deps, tr, "d-1", routedFields)
-	err := deps.repo.InsertRoutingDecision(context.Background(), &RoutingDecision{
+	_, err := deps.repo.InsertRoutingDecision(context.Background(), &RoutingDecision{
 		DeliveryID: "d-1", TriggerID: "other-trigger", TenantID: tr.TenantID,
 		StartFields: map[string]string{"comment.body": "from another trigger"},
 	})

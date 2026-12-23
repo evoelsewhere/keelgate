@@ -56,6 +56,8 @@ type providerCreateRequest struct {
 	BaseURL     string           `json:"base_url"`
 	APIs        []string         `json:"apis"`
 	Models      []string         `json:"models"`
+	// DecisionModels names models served on systemone that the endpoint does not mark.
+	DecisionModels []string `json:"decision_models"`
 }
 
 type providerUpdateRequest struct {
@@ -66,6 +68,8 @@ type providerUpdateRequest struct {
 	BaseURL     string           `json:"base_url"`
 	APIs        []string         `json:"apis"`
 	APIKey      secretbox.Secret `json:"api_key"`
+	// DecisionModels is left as stored when absent.
+	DecisionModels []string `json:"decision_models"`
 }
 
 type providerKeyRequest struct {
@@ -111,7 +115,7 @@ func consoleStatus(p *ConsoleProvider, loaded map[ProviderName]ProviderStatus) P
 	out := ProviderStatus{
 		ProviderInfo: ProviderInfo{
 			Name: p.ProviderName(), Type: string(ip.TypeCompatible), DisplayName: p.DisplayName, Resource: p.Name,
-			Location: p.BaseURL, CredentialMode: CredentialModeNone, Models: p.Models,
+			Location: p.BaseURL, CredentialMode: CredentialModeNone, Models: p.Models, DecisionModels: p.DecisionModels,
 			Source: ProviderSourceAPI, Preset: p.Preset, Enabled: p.Enabled, APIs: p.APIs,
 			CredentialUpdatedAt: p.CredentialUpdatedAt, Version: p.Version,
 		},
@@ -219,7 +223,7 @@ func (c *CatalogController) handleUpdateProvider(w http.ResponseWriter, r *http.
 	}
 	updated, err := c.admin.Update(ctx, r.PathValue("name"), ProviderUpdate{
 		Version: req.Version, DisplayName: req.DisplayName, Enabled: *req.Enabled, Models: req.Models,
-		BaseURL: req.BaseURL, APIs: req.APIs, APIKey: req.APIKey,
+		BaseURL: req.BaseURL, APIs: req.APIs, APIKey: req.APIKey, DecisionModels: req.DecisionModels,
 	})
 	if err != nil {
 		c.writeProviderError(ctx, w, err)

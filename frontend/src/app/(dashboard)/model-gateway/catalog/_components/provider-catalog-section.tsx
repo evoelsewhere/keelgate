@@ -16,6 +16,7 @@ import { priceLine } from '../../_components/price-format';
 import { PriceCell } from '../../_components/price-summary';
 import type { ProviderModel } from '../_types/catalog';
 import { providerTitle } from '../_utils/catalog-constants';
+import { DECISION_MODEL_SENTENCE } from '../_utils/providers';
 import { useHasScope } from '../../../_components/permissions-provider';
 import { PricingOverlay } from './pricing-overlay';
 import { cellPricing } from '../_utils/entry-pricing';
@@ -229,7 +230,6 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
         header: 'Capabilities',
         gridWidth: 'minmax(0, 1.5fr)',
         minWidth: '6rem',
-        defaultVisible: false,
         filter: {
           mode: 'client',
           options: capabilityOptions,
@@ -287,7 +287,12 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
   );
 
   return (
-    <>
+    <Stack gap="snug">
+      {localModels.some((m) => m.capabilities.includes('decision')) && (
+        <Text size="supporting" color="muted">
+          {DECISION_MODEL_SENTENCE}
+        </Text>
+      )}
       {fitsTable ? (
         <SmartTable
           tableId="catalogProviders"
@@ -331,6 +336,9 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
                 { label: 'Price', value: priceLine(cellPricing(m.pricing)) },
                 { label: 'Family', value: m.family || 'None' },
                 { label: 'Provider', value: providerTitle(m.provider) },
+                ...(m.capabilities.includes('decision')
+                  ? [{ label: 'Capability', value: 'decision' }]
+                  : []),
               ]}
               footer={
                 <Stack direction="horizontal" align="center" justify="between" gap="snug">
@@ -354,6 +362,6 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
           onToggleEnabled={toggle}
         />
       )}
-    </>
+    </Stack>
   );
 }

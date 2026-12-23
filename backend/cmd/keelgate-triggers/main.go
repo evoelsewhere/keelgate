@@ -214,7 +214,7 @@ func initController(
 		admission,
 		tenants,
 		logger,
-	)
+	).WithModelCatalog(inferenceClient)
 
 	// The webhook path prefix is basePath + /webhooks/. Registered sources post
 	// to this address, so it must match the ingress route.

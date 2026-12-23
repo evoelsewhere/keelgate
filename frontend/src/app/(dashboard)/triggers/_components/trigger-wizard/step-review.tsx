@@ -4,41 +4,43 @@
  * the step that owns it, each group jumping back to its step for edits. */
 
 import { Alert, Icon, Stack, Text, Wizard } from '@keelgate/hades';
-import { coalesceDraftOf, coalesceFrom, isRouted, parallelWord } from './wizard-state';
+import { coalesceDraftOf, coalesceFrom, isRouted, joinable, parallelWord } from './wizard-state';
+import { PRESET_LABEL, ROUTER_NAME } from '../routing-words';
 import type { RoutingDraft, RoutingOptions, StepComponentProps, WizardState } from './types';
 
-const CONFIDENCE_LABEL: Record<RoutingDraft['confidence'], string> = {
-  strict: 'Strict',
-  balanced: 'Balanced',
-  loose: 'Loose',
-};
-
 /** The Target card's rows for a routed trigger: who keelgate chooses between, and how. */
-function routingRows(routing: RoutingDraft, options: RoutingOptions) {
+function routingRows(routing: RoutingDraft, options: RoutingOptions, joinable: boolean) {
+  const joins = joinable && !routing.multiple;
   const agents = options.candidates.status === 'ready' ? options.candidates.items : [];
   const name = (id: string) => {
     const a = agents.find((x) => x.id === id);
     return a?.name?.trim() || a?.slug || id;
   };
   return [
+    { label: 'Target', value: ROUTER_NAME[routing.mode === 'chat' ? 'chat' : 'decision'] },
     { label: 'Candidates', value: routing.candidateIds.map(name).join(', ') },
-    { label: 'Decision model', value: routing.modelId, mono: true },
-    { label: 'Confidence', value: CONFIDENCE_LABEL[routing.confidence] },
+    { label: 'Router model', value: routing.modelId, mono: true },
+    { label: 'Agents per event', value: routing.multiple ? 'Up to 3' : 'One' },
+    { label: 'Confidence', value: PRESET_LABEL[routing.confidence] },
     {
       label: 'When unsure',
       value: routing.unsure === 'fallback' ? `Send to ${name(routing.fallbackId)}` : 'No run',
     },
-    {
-      label: 'Join open runs',
-      value: routing.joinOpenRuns ? routing.joinKey.trim() || 'On' : 'Off',
-      mono: routing.joinOpenRuns && routing.joinKey.trim() !== '',
-    },
+    ...(joins
+      ? [
+          {
+            label: 'Join open runs',
+            value: routing.joinOpenRuns ? routing.joinKey.trim() || 'On' : 'Off',
+            mono: routing.joinOpenRuns && routing.joinKey.trim() !== '',
+          },
+        ]
+      : []),
   ];
 }
 
-function targetRows(state: WizardState, context: StepComponentProps['context']) {
+function targetRows(state: WizardState, context: StepComponentProps['context'], joins: boolean) {
   if (context.routing !== undefined && isRouted(state, context))
-    return routingRows(state.routing, context.routing);
+    return routingRows(state.routing, context.routing, joins);
   const agent = context.agents.find((a) => a.id === state.agentTypeId);
   return [{ label: 'Agent', value: agent?.name?.trim() || agent?.slug || '—' }];
 }
@@ -93,7 +95,7 @@ export function StepReview({ state, context, definition, error, onGoTo }: StepCo
           icon="route"
           title="Target"
           onEdit={onGoTo ? () => onGoTo('target') : undefined}
-          rows={targetRows(state, context)}
+          rows={targetRows(state, context, joinable(definition))}
         />
 
         <Wizard.ReviewCard

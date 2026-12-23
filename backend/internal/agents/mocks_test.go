@@ -318,11 +318,11 @@ func (m *mockRepository) SoftDeleteAgentType(_ context.Context, id string) error
 	return nil
 }
 
-func (m *mockRepository) GetRunByDelivery(_ context.Context, tenantID, triggerID, deliveryID string) (*Run, error) {
+func (m *mockRepository) GetRunByDelivery(_ context.Context, tenantID, triggerID, deliveryID, agentTypeID string) (*Run, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, r := range m.runs {
-		if r.TenantID == tenantID && r.StartedBy != nil && r.StartedBy.TriggerID == triggerID && r.StartedBy.DeliveryID == deliveryID {
+		if r.TenantID == tenantID && r.StartedBy != nil && r.StartedBy.TriggerID == triggerID && r.StartedBy.DeliveryID == deliveryID && r.AgentTypeID == agentTypeID {
 			cp := *r
 			return &cp, nil
 		}
@@ -338,7 +338,7 @@ func (m *mockRepository) CreateRun(_ context.Context, r Run) (bool, error, error
 	defer m.mu.Unlock()
 	if r.StartedBy != nil && r.StartedBy.TriggerID != "" && r.StartedBy.DeliveryID != "" {
 		for _, e := range m.runs {
-			if e.TenantID == r.TenantID && e.StartedBy != nil && e.StartedBy.TriggerID == r.StartedBy.TriggerID && e.StartedBy.DeliveryID == r.StartedBy.DeliveryID {
+			if e.TenantID == r.TenantID && e.StartedBy != nil && e.StartedBy.TriggerID == r.StartedBy.TriggerID && e.StartedBy.DeliveryID == r.StartedBy.DeliveryID && e.AgentTypeID == r.AgentTypeID {
 				return false, nil, nil
 			}
 		}

@@ -195,6 +195,41 @@ export const ManagedInFilesOnly: Story = {
 
 export const AddConnection: Story = { decorators: page(), play: openAdd };
 
+/** OpenRouter fills in the address and what it serves, decisions included. */
+export const AddOpenRouter: Story = {
+  decorators: page(),
+  play: async (context) => {
+    await openAdd(context);
+    await userEvent.click(
+      await screenOf(context.canvasElement).findByRole('radio', { name: /OpenRouter/ }),
+    );
+  },
+};
+
+/** A test of an endpoint of your own preselects what it serves. */
+export const AddCompatibleDetected: Story = {
+  decorators: page({
+    'POST /api/catalog/provider-test': {
+      data: {
+        result: 'ok',
+        model_count: 4,
+        apis: ['chatCompletions', 'systemone'],
+        decision_models: ['jev-1'],
+      },
+    },
+  }),
+  play: async (context) => {
+    await openAdd(context);
+    const body = screenOf(context.canvasElement);
+    await userEvent.click(await body.findByRole('radio', { name: /OpenAI-compatible/ }));
+    fireEvent.change(await body.findByLabelText('Address'), {
+      target: { value: 'https://models.example.com/v1' },
+    });
+    await click(context.canvasElement, 'Test connection');
+    (await body.findByText('APIs it serves')).scrollIntoView({ block: 'start' });
+  },
+};
+
 export const AddCompatibleWithProblems: Story = {
   decorators: page(),
   play: async (context) => {

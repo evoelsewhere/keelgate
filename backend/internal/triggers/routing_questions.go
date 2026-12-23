@@ -206,6 +206,8 @@ type routeChoice struct {
 	confidence     *float64
 	fallbackReason string
 	scores         RoutingScores
+	// picks are the router's answers for the candidates it spoke of.
+	picks []RoutePick
 }
 
 // decideRoute applies the outcome order of ADR Decision 9: a run above the

@@ -3,24 +3,60 @@ import type { StatusDotProps } from '@keelgate/hades';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
 import { providerTitle } from './catalog-constants';
 
+/** The presets the gateway knows. */
 export type ProviderPreset = 'anthropic' | 'openai' | 'compatible';
 
-export const PRESET_CHOICES: { value: ProviderPreset; title: string; description: string }[] = [
+/** What the add dialog offers. TypeSafe and OpenRouter are filled-in compatible endpoints. */
+export type ProviderChoice = ProviderPreset | 'openrouter' | 'typesafe';
+
+export const PRESET_CHOICES: { value: ProviderChoice; title: string; description: string }[] = [
   { value: 'anthropic', title: 'Anthropic', description: 'Claude models, with your API key.' },
   { value: 'openai', title: 'OpenAI', description: 'OpenAI models, with your API key.' },
   {
+    value: 'openrouter',
+    title: 'OpenRouter',
+    description: 'Chat, embedding and decision models of many vendors.',
+  },
+  { value: 'typesafe', title: 'TypeSafe', description: 'Decision models only.' },
+  {
     value: 'compatible',
     title: 'OpenAI-compatible',
-    description: 'Another endpoint, such as OpenRouter or a model server.',
+    description: 'Another endpoint, such as a model server of your own.',
   },
 ];
+
+/** The address and APIs a filled-in choice starts with. */
+export const ENDPOINT_ENTRIES: Partial<
+  Record<ProviderChoice, { address: string; apis: string[] }>
+> = {
+  openrouter: {
+    address: 'https://openrouter.ai/api/v1',
+    apis: ['chatCompletions', 'responses', 'embeddings', 'systemone'],
+  },
+  typesafe: { address: 'https://api.typesafe.ai/v1', apis: ['systemone'] },
+};
+
+export function choicePreset(choice: ProviderChoice): ProviderPreset {
+  return choice === 'anthropic' || choice === 'openai' ? choice : 'compatible';
+}
 
 export const PROVIDER_APIS = [
   { value: 'chatCompletions', label: 'Chat Completions' },
   { value: 'responses', label: 'Responses' },
   { value: 'messages', label: 'Messages' },
   { value: 'embeddings', label: 'Embeddings' },
+  { value: 'systemone', label: 'Decisions' },
 ] as const;
+
+export const apiLabel = (api: string): string =>
+  PROVIDER_APIS.find((a) => a.value === api)?.label ?? api;
+
+/** Models can be named as decision models only where the endpoint serves chat or the like too. */
+export const canMarkDecisionModels = (apis: readonly string[]): boolean =>
+  apis.includes('systemone') && apis.length > 1;
+
+export const DECISION_MODEL_SENTENCE =
+  'A decision model answers set questions with a probability, for trigger routing and graders. It cannot chat.';
 
 export function presetTitle(preset: string | undefined): string {
   return PRESET_CHOICES.find((c) => c.value === preset)?.title ?? 'Compatible endpoint';
@@ -119,10 +155,18 @@ export interface TestResult {
     | 'unexpected_answer';
   model_count?: number;
   status_code?: number;
+  /** What a test that named no API found the endpoint to serve. */
+  apis?: string[];
+  decision_models?: string[];
 }
 
 /** One plain sentence or two per test result: what happened and what will not work. */
-export function testResultMessage({ result, model_count, status_code }: TestResult): string {
+export function testResultMessage(test: TestResult): string {
+  const found = test.apis?.length ? ` It serves ${test.apis.map(apiLabel).join(', ')}.` : '';
+  return `${resultSentence(test)}${found}`;
+}
+
+function resultSentence({ result, model_count, status_code }: TestResult): string {
   switch (result) {
     case 'ok':
       return `It works. Found ${model_count ?? 0} ${model_count === 1 ? 'model' : 'models'}.`;

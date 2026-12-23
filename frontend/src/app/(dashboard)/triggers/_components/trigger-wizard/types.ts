@@ -70,14 +70,16 @@ export interface DecisionModel {
 export type LoadedList<T> =
   { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; items: T[] };
 
-/** What "Let keelgate choose" needs: the candidate agents and the decision models. */
+/** What a routed target needs: the candidate agents and the two kinds of router model. */
 export interface RoutingOptions {
   candidates: LoadedList<RoutingAgent>;
+  /** Decision models. */
   models: LoadedList<DecisionModel>;
+  chatModels: LoadedList<DecisionModel>;
 }
 
-/** Route every delivery to one agent, or let keelgate choose the agent per delivery. */
-export type RoutingMode = 'one' | 'choose';
+/** One agent, or a decision model or a language model that chooses for each event. */
+export type RoutingMode = 'one' | 'decision' | 'chat';
 
 /** What happens to a delivery keelgate is unsure about. */
 export type UnsureAction = 'fallback' | 'none';
@@ -87,6 +89,8 @@ export interface RoutingDraft {
   mode: RoutingMode;
   candidateIds: string[];
   modelId: string;
+  /** The router may start up to 3 agents for one event. */
+  multiple: boolean;
   confidence: TriggerRoutingConfidence;
   unsure: UnsureAction;
   fallbackId: string;
