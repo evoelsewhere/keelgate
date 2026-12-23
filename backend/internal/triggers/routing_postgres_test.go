@@ -440,6 +440,19 @@ func TestPostgres_SeveralAgentsWidthAndStats(t *testing.T) {
 	if enqueue(3) {
 		t.Error("admitted beside a queued fire")
 	}
+	// Every waiting or claimed fire holds room for three.
+	if !enqueue(6) {
+		t.Fatal("refused with room for a second fire")
+	}
+	if enqueue(6) {
+		t.Error("admitted a third fire beside two queued ones")
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_pending_deliveries SET claimed_at = now() WHERE trigger_id = $1`, tr.ID); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	if enqueue(6) {
+		t.Error("admitted a third fire beside two claimed ones")
+	}
 
 	deliveryID := seedRoutedDelivery(t, r, tenant, src.ID)
 	for _, status := range []string{RunStatusDispatched, RunStatusDispatched, RunStatusFailed} {
