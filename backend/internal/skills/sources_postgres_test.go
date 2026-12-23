@@ -272,3 +272,34 @@ func utcTimes(data []byte) []byte {
 		return []byte(at.UTC().Format(`"` + time.RFC3339Nano + `"`))
 	})
 }
+
+// Postgres refuses NUL characters, and an escape in a manifest or a frontmatter
+// can hold one. The import works without them.
+func TestPostgres_ImportWithNULCharacters(t *testing.T) {
+	inRolledBackTx(t, func(ctx context.Context, _ *BundlePostgres, pool *storage.Pool, tenant string) {
+		repos := newFakeRepos()
+		repos.push("acme/nul", "main", map[string]string{
+			".claude-plugin/plugin.json": `{"name":"nul","displayName":"N\u0000UL","description":"a\u0000b"}`,
+			"commands/x.md":              "---\ndescription: \"c\\0d\"\n---\nbody",
+			"hooks/hooks.json":           `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo \u0000 hi"}]}]}}`,
+		})
+		s := NewSourceService(NewSourcePostgres(pool), repos, fakeRepositoryTokens{}, fakeDeclared{}, fakeTenants{}, Limits{}, 0, discard())
+		d, err := s.CreateDraft(ctx, tenant, alice, CreateDraftRequest{Address: "acme/nul"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := s.GetDraftPlugin(ctx, tenant, alice, d.ID, "nul")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hook ProgramChoice
+		for _, c := range v.Components {
+			if c.Acceptance != nil {
+				hook = ProgramChoice{ID: c.ID, Digest: c.Acceptance.Digest}
+			}
+		}
+		if _, err := s.Accept(ctx, tenant, alice, d.ID, AcceptRequest{Plugins: []PluginChoice{{Name: "nul", Programs: []ProgramChoice{hook}}}}); err != nil {
+			t.Error(err)
+		}
+	})
+}
