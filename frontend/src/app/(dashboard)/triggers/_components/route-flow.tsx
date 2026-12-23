@@ -5,7 +5,7 @@
 
 import { Icon, IconTile, Stack, Text } from '@keelgate/hades';
 import type { IconName } from '@keelgate/hades';
-import { AgentAvatar } from '@keelgate/components';
+import { AgentAvatar, useIsDesktop } from '@keelgate/components';
 
 /** More agents than this are counted, not drawn. */
 const DRAWN = 4;
@@ -28,8 +28,16 @@ function Node({ icon, title, note }: { icon: IconName; title: string; note: stri
   );
 }
 
-function Arrow() {
-  return <Icon name="chevron-right" size="2xs" color="subtle" label="leads to" />;
+/** Points to the next node: along the row, or down once the picture stacks. */
+function Arrow({ wide }: { wide: boolean }) {
+  return (
+    <Icon
+      name={wide ? 'chevron-right' : 'chevron-down'}
+      size="2xs"
+      color="subtle"
+      label="leads to"
+    />
+  );
 }
 
 export interface RouteFlowProps {
@@ -43,6 +51,7 @@ export interface RouteFlowProps {
 }
 
 export function RouteFlow({ event, eventIcon, router, agents, multiple = false }: RouteFlowProps) {
+  const wide = useIsDesktop();
   const names = agents.map((a) => a.name?.trim() || a.slug);
   const reach =
     router === null
@@ -54,14 +63,14 @@ export function RouteFlow({ event, eventIcon, router, agents, multiple = false }
           : `One of ${agents.length}`;
   return (
     <Stack
-      direction={{ base: 'vertical', md: 'horizontal' }}
-      align="start"
-      gap="comfortable"
+      direction={wide ? 'horizontal' : 'vertical'}
+      align={wide ? 'center' : 'start'}
+      gap={wide ? 'comfortable' : 'tight'}
       role="group"
       aria-label="Where an event goes"
     >
       <Node icon={eventIcon} title={event} note="Event" />
-      <Arrow />
+      <Arrow wide={wide} />
       {router !== null && (
         <>
           <Node
@@ -69,7 +78,7 @@ export function RouteFlow({ event, eventIcon, router, agents, multiple = false }
             title={router.model || 'No model chosen'}
             note={router.kind === 'chat' ? 'Language model' : 'Decision model'}
           />
-          <Arrow />
+          <Arrow wide={wide} />
         </>
       )}
       <Stack direction="horizontal" align="center" gap="snug" minWidth="none">

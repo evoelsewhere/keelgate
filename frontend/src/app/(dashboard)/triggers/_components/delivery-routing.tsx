@@ -181,7 +181,7 @@ export function DeliveryRouting({
             <Text size="caption">{ROUTER_NAME[d.router]}</Text>
           </Row>
         )}
-        {!preview && (
+        {!preview && !several && (
           <Row label="Decision">
             {runId === null ? (
               <Text size="caption">No run started</Text>
@@ -235,7 +235,12 @@ export function DeliveryRouting({
                   `${PRESET_LABEL[d.preset]} accepts ${ACCEPTED_LEVELS[d.preset]}`}
             </Text>
           </Stack>
-          <RouteCandidates picks={picks} nameOf={(id) => named(id).name} preview={preview} />
+          <RouteCandidates
+            picks={picks}
+            nameOf={(id) => named(id).name}
+            preview={preview}
+            showRuns={several}
+          />
         </Stack>
       )}
 

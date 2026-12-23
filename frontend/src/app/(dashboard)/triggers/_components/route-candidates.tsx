@@ -22,11 +22,14 @@ export function RouteCandidates({
   picks,
   nameOf,
   preview,
+  showRuns = false,
 }: {
   picks: RoutePickRow[];
   nameOf: (agentTypeId: string) => string;
   /** Nothing was started: the list says what would happen. */
   preview: boolean;
+  /** Names each candidate's run, where one delivery reached several. */
+  showRuns?: boolean;
 }) {
   return (
     <Stack gap="cozy">
@@ -68,6 +71,11 @@ export function RouteCandidates({
                 label={`${name} score`}
                 variant={pick.chosen ? 'default' : 'pending'}
               />
+            )}
+            {showRuns && pick.runId !== null && (
+              <Text size="micro" mono color="accent">
+                {pick.runId}
+              </Text>
             )}
             {pick.reason !== null && pick.reason !== '' && (
               <Text size="caption" color="muted">

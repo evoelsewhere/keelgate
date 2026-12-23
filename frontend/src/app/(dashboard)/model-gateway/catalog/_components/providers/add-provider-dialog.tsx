@@ -7,6 +7,7 @@ import {
   Button,
   Form,
   FormField,
+  Grid,
   Input,
   Modal,
   ModalBody,
@@ -198,7 +199,7 @@ function ConnectionStep({
           value={choice}
           onValueChange={(v) => choose(v as ProviderChoice)}
         >
-          <Stack gap="snug">
+          <Grid cols={{ base: 1, sm: 2 }} gap="snug">
             {PRESET_CHOICES.map((entry) => (
               <RadioCard
                 key={entry.value}
@@ -210,7 +211,7 @@ function ConnectionStep({
                 description={entry.description}
               />
             ))}
-          </Stack>
+          </Grid>
         </RadioGroup>
 
         <Form
@@ -244,12 +245,15 @@ function ConnectionStep({
               </FormField>
               <ProviderApisField value={apis} onChange={handleApis} />
               {submitted && problems.apis && <Alert variant="error">{problems.apis}</Alert>}
-              <DecisionModelsField
-                apis={apis}
-                marked={marked}
-                value={decisionModels}
-                onChange={setDecisionModels}
-              />
+              {/* OpenRouter marks its decision models itself. */}
+              {choice !== 'openrouter' && (
+                <DecisionModelsField
+                  apis={apis}
+                  marked={marked}
+                  value={decisionModels}
+                  onChange={setDecisionModels}
+                />
+              )}
             </>
           )}
 
