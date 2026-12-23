@@ -86,6 +86,17 @@ describe('the first event', () => {
     );
   });
 
+  it('keeps the status dot in one item with its sentence, apart from the button', async () => {
+    serve(CONSOLE_SLACK, NO_EVENTS);
+    open(CONSOLE_SLACK);
+
+    // The row wraps item by item: a dot of its own would be left alone on a narrow screen.
+    const sentence = await screen.findByText('Waiting for the first event');
+    const item = sentence.parentElement!;
+    expect(item.firstElementChild).toHaveAttribute('aria-hidden');
+    expect(item).not.toContainElement(screen.getByRole('button', { name: 'Check again' }));
+  });
+
   it('says so when the reader may not read triggers', async () => {
     serve(CONSOLE_SLACK, 403);
     open(CONSOLE_SLACK);
