@@ -262,7 +262,7 @@ Every spacing value has a corresponding negative token (e.g., `--geist-space-4x-
 | `--ds-page-width` | 1400px | Design system / wider content |
 | `--geist-page-margin` | 24px (= `--geist-space-gap`) | Horizontal page padding |
 | `--geist-page-width-with-margin` | `calc(1200px + 48px)` | Full width including margins |
-| `--header-height` | 64px | Fixed header height |
+| `--header-height` | 48px | Fixed header height |
 | `--header-sub-menu-height` | 46px | Sub-navigation bar |
 | `--banner-min-height` | 64px | Announcement banner |
 
@@ -503,6 +503,6 @@ Font:              Geist Sans (400/500/600), Geist Mono (500)
 Radius:            6px (default), 12px (cards), 9999px (pills)
 Spacing base:      4px (use multiples: 8, 12, 16, 24, 32, 40, 48)
 Page width:        1200px (standard), 1400px (wide)
-Header height:     64px
+Header height:     48px
 Easing:            cubic-bezier(.175, .885, .32, 1.1)
 ```

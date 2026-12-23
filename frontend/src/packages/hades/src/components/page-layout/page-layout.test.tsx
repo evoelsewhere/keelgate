@@ -84,7 +84,7 @@ describe('PageLayout', () => {
         main
       </PageLayout>,
     );
-    expect(screen.getByText('BRAND')).toHaveClass('h-14', 'md:h-16');
-    expect(screen.getByText('HEADER')).toHaveClass('h-14', 'md:h-16');
+    expect(screen.getByText('BRAND')).toHaveClass('h-12');
+    expect(screen.getByText('HEADER')).toHaveClass('h-12');
   });
 });

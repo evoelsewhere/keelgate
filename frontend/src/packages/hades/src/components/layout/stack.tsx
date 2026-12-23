@@ -187,7 +187,7 @@ export interface StackProps {
   /**
    * Height of the Stack element. Use when the Stack must fill its container
    * (`'full'`), fill the viewport (`'screen'`), or match the standard shell
-   * header bar height (`'header'` = 56 px / h-14).
+   * header bar height (`'header'` = 48 px / h-12).
    */
   height?: StackHeight;
 
