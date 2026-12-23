@@ -53,7 +53,7 @@ make up
 `make up` is idempotent. Run it again whenever the stack drifts. It runs the following steps:
 
 - Generates `secrets/signing.key`, `secrets/config.credential` and the component credentials on first run, and the TLS files through `setup-tls`.
-- Builds the images the engine lacks (`make images`, without the tool images).
+- Builds the images the engine lacks (`make images`).
 - Starts the Compose stack with the development overlay and waits until every service is healthy: Postgres, Redis, glauth, Dex, the one-shot `migrate`, the platform services and the ingress.
 - Applies `deploy/local/tenants` and `deploy/local/declarative` with `keelgate apply`: the example tenant and an example of the common resource kinds.
 
@@ -123,8 +123,8 @@ A migration reaches the database when `migrate` runs, so after adding one run `m
 | `make redeploy SERVICE=<name>` | Build the image, then recreate its container. |
 | `make redeploy SERVICE=session-manager` | Build the image. `keelgate-agents` starts session-manager containers itself, so the next one uses the new image. |
 | `make redeploy-list` | List every service `make redeploy` knows. |
-| `make images` | Build every image the stack runs, then the tool images of the software catalogue (`SOFTWARE_GROUP=` leaves them out). |
-| `make software-images` | Build the tool images only. `TOOLS=keelgate-software-node-24` builds one. |
+| `make images` | Build every image the stack runs. The tool images of the software catalogue are not among them. |
+| `make software-images` | Build the tool images of the software catalogue. `TOOLS=keelgate-software-node-24` builds one. |
 | `make software-test` | Try the built tool images as a sandbox runs them. `TOOLS='node java/21'` tries some. |
 | `make software-update` | Refresh the lock files under `software/` and the service image digests. Review the change before you commit it. |
 | `make bundle` | Validate `deploy/compose/compose.yaml` without starting anything. |

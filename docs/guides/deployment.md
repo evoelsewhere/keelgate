@@ -43,7 +43,7 @@ chmod 600 .env
 
 It holds `compose.yaml`, the config templates and the ingress configuration, and it runs the images of its own release. `images.lock.env` lists the digest of each image, so you can check what you pulled.
 
-To run images you build yourself, clone the repository instead, run `make images IMAGE_TAG=<tag>`, work in `deploy/compose` and set `KEELGATE_TAG=<tag>` in `.env`.
+To run images you build yourself, clone the repository instead, run `make images IMAGE_TAG=<tag>` (and `make software-images IMAGE_TAG=<tag>` for the tools environments can choose), work in `deploy/compose` and set `KEELGATE_TAG=<tag>` in `.env`.
 
 ## Create the secrets
 
