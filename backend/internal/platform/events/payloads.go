@@ -390,6 +390,15 @@ type InferenceProviderPayload struct {
 	CredentialUpdatedAt *time.Time `json:"credential_updated_at,omitempty" doc:"When the API key was last set."`
 }
 
+// IntegrationPayload is an integration made in the console after the change, or
+// before it for a delete. It never carries a credential: a new one shows as a
+// change of credential_updated_at.
+type IntegrationPayload struct {
+	Name        string `json:"name" doc:"The integration's name."`
+	Provider    string `json:"provider" doc:"The outside system."`
+	DisplayName string `json:"display_name" doc:"The name shown in the console."`
+}
+
 // DeclaredResourcePayload is a declared resource the platform could not apply.
 type DeclaredResourcePayload struct {
 	Kind       string `json:"kind" doc:"The declared resource kind."`

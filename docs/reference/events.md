@@ -160,6 +160,18 @@ Providers serve every tenant, so these events are recorded in the tenant of the 
 | `inference.provider.updated.v1` | A model provider or its API key was changed in the console. |
 | `inference.provider.deleted.v1` | A model provider was deleted in the console. |
 
+### Integrations
+
+Category `agents.integration`.
+
+These events record the integrations that are connected in the console. The payload has the name, the provider and the display name, and never a credential. A replaced private key or webhook secret is an update whose changed field is `credential_updated_at`. An integration declared in a file records none of these.
+
+| Type | Recorded when |
+| --- | --- |
+| `agents.integration.created.v1` | An integration was connected in the console. |
+| `agents.integration.updated.v1` | An integration or one of its credentials was changed in the console. |
+| `agents.integration.deleted.v1` | An integration was disconnected in the console. |
+
 ### Sessions
 
 Category `identity.session`.

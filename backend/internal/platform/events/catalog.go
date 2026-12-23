@@ -87,6 +87,10 @@ const (
 	ProviderUpdated Type = "inference.provider.updated.v1"
 	ProviderDeleted Type = "inference.provider.deleted.v1"
 
+	IntegrationCreated Type = "agents.integration.created.v1"
+	IntegrationUpdated Type = "agents.integration.updated.v1"
+	IntegrationDeleted Type = "agents.integration.deleted.v1"
+
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
 
@@ -174,6 +178,10 @@ var catalog = map[Type]entry{
 	ProviderUpdated: {kind[InferenceProviderPayload](), "A model provider or its API key was changed in the console."},
 	ProviderDeleted: {kind[InferenceProviderPayload](), "A model provider was deleted in the console."},
 
+	IntegrationCreated: {kind[IntegrationPayload](), "An integration was connected in the console."},
+	IntegrationUpdated: {kind[IntegrationPayload](), "An integration or one of its credentials was changed in the console."},
+	IntegrationDeleted: {kind[IntegrationPayload](), "An integration was disconnected in the console."},
+
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }
 
@@ -186,7 +194,8 @@ var hiddenChanges = map[reflect.Type][]string{
 	kind[EnvironmentPayload](): {"description", "egress_hosts", "connectors", "repository"},
 	kind[TriggerPayload](): {"match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
 		"coalesce", "routing"},
-	kind[SourcePayload](): {"config"},
+	kind[SourcePayload]():      {"config"},
+	kind[IntegrationPayload](): {"account_linking", "credential_updated_at", "feedback", "tools"},
 }
 
 // Types lists the catalog in name order.
