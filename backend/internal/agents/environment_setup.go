@@ -326,7 +326,11 @@ func (s *RunService) provisionPrepared(ctx context.Context, run Run, at AgentTyp
 // did. One whose script was cut short, or never ran, is deleted.
 func (s *RunService) startInCurrent(ctx context.Context, run Run, at AgentType, spec SandboxSpec) (Sandbox, bool, error) {
 	current, found, err := s.runtime.LookupSandbox(ctx, run.ID, run.TenantID)
-	// A sandbox that cannot be used is replaced by the provision.
+	// A sandbox that cannot be used is replaced by the provision. One that the engine cannot name now may be in use, and
+	// going on would take it for one that was not prepared.
+	if err != nil && !errors.Is(err, errSandboxUnusable) {
+		return Sandbox{}, false, fmt.Errorf("look for the run's sandbox: %w", err)
+	}
 	if err != nil || !found {
 		return Sandbox{}, false, nil
 	}
