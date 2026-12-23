@@ -92,6 +92,7 @@ export interface BuilderFields extends LoopGuardrailValues {
   runModelChoice: RunModelChoice;
   /** Slugs of the skill bundles to assign. */
   bundles: string[];
+  repositoryContent: boolean | null;
   mcpTools: string[];
   connectors: Connector[];
   connectivityMode: ConnectivityMode;
@@ -174,6 +175,7 @@ const EMPTY_FIELDS: BuilderFields = {
   reasoningEffort: '',
   runModelChoice: 'allowed',
   bundles: [],
+  repositoryContent: null,
   mcpTools: [],
   connectors: [],
   connectivityMode: 'none',
@@ -236,6 +238,8 @@ function toPayload(fields: BuilderFields, step: number): DraftPayload {
     // Left out, the API takes "allowed".
     run_model_choice: fields.runModelChoice === 'fixed' ? 'fixed' : undefined,
     bundles: fields.bundles,
+    // Left out, the agent takes the organization's default.
+    repository_content: fields.repositoryContent ?? undefined,
     mcp_tools: fields.mcpTools,
     connectors: fields.connectors,
     connectivity: { mode: fields.connectivityMode, hosts },
@@ -268,6 +272,7 @@ function fromPayload(payload: DraftPayload): { fields: BuilderFields; step: numb
     reasoningEffort: payload.reasoning_effort ?? '',
     runModelChoice: payload.run_model_choice ?? 'allowed',
     bundles: payload.bundles ?? [],
+    repositoryContent: payload.repository_content ?? null,
     mcpTools: payload.mcp_tools ?? [],
     connectors: payload.connectors ?? [],
     connectivityMode: payload.connectivity?.mode ?? 'none',

@@ -1,13 +1,14 @@
 'use client';
 
 /**
- * @tier 3 — agents-scoped. The Skills section where bundles are assigned, shared by the Configure modal and
- * the Agent Builder. Bundles are the Tools & access cards with their skill names on the second line.
+ * @tier 3 — agents-scoped. The "Skills and plugins" section where bundles are assigned, shared by the
+ * Configure modal and the Agent Builder. It says what the agent's harness will not use before saving.
  */
 
 import { useState } from 'react';
 import {
   Alert,
+  Anchor,
   Button,
   Card,
   CardContent,
@@ -24,8 +25,19 @@ import {
 } from '@keelgate/hades';
 import { ClampedList, OptionRow, useIsWide } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { BundleSkill, SkillBundle } from '@keelgate/shared/api';
+import type { AgentFramework, BundlePlugin, BundleSkill, SkillBundle } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
+import {
+  harnessNotes,
+  itemCount,
+  itemNames,
+  lossOn,
+  pluginKey,
+  pluginsOf,
+  pluginTitle,
+} from '../../catalogs/_components/bundle-items';
+import { holdsLine } from '../../catalogs/_components/plugin-words';
+import { StateLine } from '../../catalogs/_components/state-line';
 import { bundleSkillTitle, skillKey } from '../../catalogs/_types';
 
 /** Ends text at its second line with an ellipsis. */
@@ -71,17 +83,24 @@ export function distinctSkillCount(bundles: SkillBundle[], assigned: string[]): 
   return new Set(keys).size;
 }
 
-/** "2 bundles, 7 skills", counting a skill in two bundles once. Nothing until a bundle is chosen. */
+/** "2 bundles, 1 plugin, 7 skills", counting an item in two bundles once. Nothing until a bundle is chosen. */
 function Summary({ bundles, assigned }: { bundles: SkillBundle[]; assigned: string[] }) {
   const chosen = bundles.filter((b) => assigned.includes(b.slug)).length;
   if (!chosen) return null;
   const skills = distinctSkillCount(bundles, assigned);
+  const plugins = new Set(
+    bundles
+      .filter((b) => assigned.includes(b.slug))
+      .flatMap(pluginsOf)
+      .map(pluginKey),
+  ).size;
   return (
     <Text as="span" size="supporting" color="muted" tabular>
       <Text as="span" size="supporting" weight="heavy" color="accent">
         {chosen}
       </Text>{' '}
       {chosen === 1 ? 'bundle' : 'bundles'},{' '}
+      {plugins > 0 && `${plural(plugins, 'plugin', 'plugins')}, `}
       <Text as="span" size="supporting" weight="heavy">
         {skills}
       </Text>{' '}
@@ -90,7 +109,7 @@ function Summary({ bundles, assigned }: { bundles: SkillBundle[]; assigned: stri
   );
 }
 
-/** Bundles are edited on the Skills page; a new tab keeps unsaved agent changes. */
+/** Bundles are edited on the Catalogs page; a new tab keeps unsaved agent changes. */
 function BundlesLink({
   label,
   variant = 'ghost',
@@ -148,6 +167,69 @@ function SkillLine({ skill, alsoIn }: { skill: BundleSkill; alsoIn: string[] }) 
   );
 }
 
+const newTab = { target: '_blank', rel: 'noopener noreferrer' } as const;
+
+/** What the chosen harness will not use of the assigned plugins, and what of them waits for an admin. */
+function HarnessFit({ bundles, framework }: { bundles: SkillBundle[]; framework: AgentFramework }) {
+  const notes = harnessNotes(bundles, framework);
+  const withServers = [
+    ...new Map(bundles.flatMap(pluginsOf).map((p) => [pluginKey(p), p])).values(),
+  ]
+    .filter((p) => (p.counts.mcp_server ?? 0) > 0)
+    .map(pluginTitle);
+  if (notes.length === 0 && withServers.length === 0) return null;
+  return (
+    <Stack gap="tight" role="group" aria-label="What this agent will not get">
+      {notes.map(({ plugin, leftOut, waiting }) => {
+        const title = pluginTitle(plugin);
+        const link = (
+          <Anchor href={APP_ROUTES.catalogs.plugin(plugin.source, plugin.name)} {...newTab}>
+            {title}
+          </Anchor>
+        );
+        return (
+          <Stack key={pluginKey(plugin)} gap="tight">
+            {plugin.missing ? (
+              <StateLine status="error">{title} is no longer in its source.</StateLine>
+            ) : (
+              <>
+                {leftOut.length > 0 && (
+                  <StateLine status="muted">{lossOn(framework, leftOut, title)}</StateLine>
+                )}
+                {waiting > 0 && (
+                  <StateLine status="degraded">
+                    {link}: {plural(waiting, 'program', 'programs')} to accept. Until an admin does,{' '}
+                    {waiting === 1 ? 'it does' : 'they do'} not run.
+                  </StateLine>
+                )}
+              </>
+            )}
+          </Stack>
+        );
+      })}
+      {withServers.length > 0 && (
+        <Text size="caption" color="subtle">
+          {withServers.join(', ')} {withServers.length === 1 ? 'names' : 'name'} MCP servers. A
+          remote server gives this agent tools only by a grant under Tools &amp; access.
+        </Text>
+      )}
+    </Stack>
+  );
+}
+
+function PluginLine({ plugin }: { plugin: BundlePlugin }) {
+  return (
+    <Stack gap="tight" minWidth="none">
+      <Text as="span" size="caption" weight="heavy" truncate>
+        {pluginTitle(plugin)}
+      </Text>
+      <Text as="span" size="micro" color="subtle">
+        Plugin: {holdsLine(plugin.counts)}
+      </Text>
+    </Stack>
+  );
+}
+
 function BundleCard({
   bundle,
   on,
@@ -163,34 +245,35 @@ function BundleCard({
 }) {
   const [open, setOpen] = useState(false);
   const wide = useIsWide();
-  const names = bundle.skills.map(bundleSkillTitle).join(', ');
+  const names = itemNames(bundle).join(', ');
+  const plugins = pluginsOf(bundle);
+  const items = [
+    ...plugins.map((p) => ({ key: pluginKey(p), title: pluginTitle(p) })),
+    ...bundle.skills.map((s) => ({ key: skillKey(s), title: bundleSkillTitle(s) })),
+  ];
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <OptionRow
         title={bundle.name}
         detail={
-          bundle.skills.length === 0 ? undefined : !wide ? (
+          items.length === 0 ? undefined : !wide ? (
             // A phone row is too narrow for even one tag beside the count.
             <Text as="span" size="caption" color="muted" style={TWO_LINES} title={names}>
               {names}
             </Text>
           ) : (
             <ClampedList
-              items={bundle.skills}
-              getKey={skillKey}
-              renderItem={(s) => (
-                <TruncatingBadge
-                  label={bundleSkillTitle(s)}
-                  variant="outline"
-                  textColor="foreground"
-                />
+              items={items}
+              getKey={(item) => item.key}
+              renderItem={(item) => (
+                <TruncatingBadge label={item.title} variant="outline" textColor="foreground" />
               )}
-              noun="skills"
+              noun={plugins.length ? 'items' : 'skills'}
               maxRows={1}
             />
           )
         }
-        meta={plural(bundle.skills.length, 'skill', 'skills')}
+        meta={itemCount(bundle)}
         selected={on && !readOnly}
         {...(!readOnly && { onSelect: () => onToggle(!on) })}
         control={
@@ -208,7 +291,7 @@ function BundleCard({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={`${open ? 'Collapse' : 'Expand'} ${bundle.name} skills`}
+              aria-label={`${open ? 'Collapse' : 'Expand'} ${bundle.name} ${plugins.length ? 'contents' : 'skills'}`}
             >
               <Icon name="chevron-down" rotate={open ? 180 : 0} />
             </Button>
@@ -216,6 +299,14 @@ function BundleCard({
         }
       >
         <CollapsibleContent>
+          {plugins.map((p) => (
+            <Stack key={pluginKey(p)} gap="none">
+              <Separator />
+              <Stack padding="cozy" paddingInline="relaxed">
+                <PluginLine plugin={p} />
+              </Stack>
+            </Stack>
+          ))}
           {bundle.skills.map((s) => (
             <Stack key={skillKey(s)} gap="none">
               <Separator />
@@ -241,6 +332,8 @@ interface Props {
   /** The caller may create bundles, so an empty tenant links to the Bundles tab. */
   canCreate?: boolean;
   onChange: (next: string[]) => void;
+  /** The harness chosen for the agent, which decides what of a plugin it uses. */
+  framework?: AgentFramework;
 }
 
 export function AgentSkillsSection({
@@ -250,6 +343,7 @@ export function AgentSkillsSection({
   readOnly,
   canCreate = false,
   onChange,
+  framework,
 }: Props) {
   const sorted = useAssignedFirst(bundles ?? [], assigned);
   if (error) {
@@ -292,6 +386,12 @@ export function AgentSkillsSection({
         </Stack>
         {!readOnly && canCreate && <BundlesLink label="Manage bundles" />}
       </Stack>
+      {framework && (
+        <HarnessFit
+          bundles={bundles.filter((b) => assigned.includes(b.slug))}
+          framework={framework}
+        />
+      )}
       <Stack gap="snug">
         {shown.map((b) => (
           <BundleCard

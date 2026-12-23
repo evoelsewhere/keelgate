@@ -87,6 +87,8 @@ export interface AgentTypeRow {
   environments: AgentEnvironment[];
   /** Slugs of the assigned skill bundles. */
   bundles: string[];
+  /** Null takes the organization's default. */
+  repositoryContent?: boolean | null;
   /** Whether the caller may start a run of this agent. */
   canRun: boolean;
   /** Whether the caller may change this agent. */
@@ -172,6 +174,7 @@ export function toAgentTypeRow(a: AgentType): AgentTypeRow {
     budget: a.budget ?? null,
     environments: a.environments ?? [],
     bundles: a.bundles ?? [],
+    repositoryContent: a.repository_content ?? null,
     canRun: a.can_run ?? false,
     canEdit: a.can_edit ?? false,
     canDelete: a.can_delete ?? false,

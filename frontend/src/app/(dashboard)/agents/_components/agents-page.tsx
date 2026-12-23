@@ -35,6 +35,7 @@ import type { AgentInsightsResponse } from '@keelgate/shared/api';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useAgentsContext } from '../_context/agents-context';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
+import { AgentDefaultsButton } from './repository-content';
 import { useAgentsInsights } from '../_hooks/use-agents-insights';
 import { openBuilder } from '../_lib/builder-url';
 import { DraftsButton, DraftsList, useDrafts } from './drafts-section';
@@ -312,6 +313,7 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
         {...(!locked && !noAgents && { primaryAction: newAgent })}
         actions={
           <>
+            <AgentDefaultsButton />
             {!locked && (
               <DraftsButton
                 count={drafts.length}

@@ -50,6 +50,7 @@ import { managedInGit as isManagedInGit, repositoryUrl } from '@keelgate/lib/dec
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
 import { BUNDLES_WRITE_SCOPE } from '../../../catalogs/_types';
 import { AgentSkillsSection } from '../../_components/agent-skills-section';
+import { RepositoryContentSetting } from '../../_components/repository-content';
 import { ModelsFailed } from '../../_components/motif/models-failed';
 import { CONFIG_SECTIONS } from './configuration-sections';
 import { useAgentConfiguration } from '../_hooks/use-agent-configuration';
@@ -173,7 +174,7 @@ function ConfigureBody({
     identity:
       'Who this agent is on the control plane. The slug is its permanent identity and cannot change.',
     behaviour: 'How the agent behaves, and the model and framework it runs on.',
-    skills: "The skill bundles this agent's runs start with.",
+    skills: "The bundles this agent's runs start with, and what they take from its repositories.",
     tools:
       'The MCP servers and connections this agent may call. Every call is checked before it runs.',
     network: 'The hosts the agent may reach, and the environments it can run in.',
@@ -379,14 +380,23 @@ function ConfigureBody({
             )}
 
             {activeSection.id === 'skills' && (
-              <AgentSkillsSection
-                bundles={cfg.bundleCatalogue.data}
-                error={cfg.bundleCatalogue.error}
-                assigned={cfg.bundles}
-                readOnly={readOnly}
-                canCreate={canCreateBundles}
-                onChange={cfg.setBundles}
-              />
+              <Stack gap="relaxed">
+                <AgentSkillsSection
+                  bundles={cfg.bundleCatalogue.data}
+                  error={cfg.bundleCatalogue.error}
+                  assigned={cfg.bundles}
+                  readOnly={readOnly}
+                  canCreate={canCreateBundles}
+                  onChange={cfg.setBundles}
+                  framework={cfg.framework}
+                />
+                <RepositoryContentSetting
+                  value={cfg.repositoryContent}
+                  framework={cfg.framework}
+                  readOnly={readOnly}
+                  onChange={cfg.setRepositoryContent}
+                />
+              </Stack>
             )}
 
             {/* ── Tools & access ───────────────────────────────────────────────── */}

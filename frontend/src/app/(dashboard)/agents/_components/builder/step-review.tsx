@@ -20,6 +20,8 @@ import {
 } from '../../_lib/config-words';
 import { plural } from '@keelgate/utils';
 import { EFFORT_LABELS } from '@keelgate/shared/reasoning-effort';
+import { REPOSITORY_SETTING } from '../repository-content';
+import { pluginKey, pluginsOf } from '../../../catalogs/_components/bundle-items';
 import { distinctSkillCount } from '../agent-skills-section';
 import { RUN_MODEL_CHOICE_LABEL, RUN_MODEL_CHOICES } from '../run-model-choice-field';
 
@@ -49,11 +51,16 @@ export function StepReview() {
   // "Code review kit, Office documents (7 skills)", counting a skill in two bundles once.
   const chosen = catalogues.bundles.filter((b) => fields.bundles.includes(b.slug));
   const skillCount = distinctSkillCount(catalogues.bundles, fields.bundles);
+  const pluginCount = new Set(chosen.flatMap(pluginsOf).map(pluginKey)).size;
+  const items = [
+    ...(pluginCount ? [plural(pluginCount, 'plugin', 'plugins')] : []),
+    plural(skillCount, 'skill', 'skills'),
+  ].join(', ');
   const bundlesSummary =
     catalogues.status.bundles !== 'success' && fields.bundles.length
       ? fields.bundles.join(', ')
       : chosen.length
-        ? `${chosen.map((b) => b.name).join(', ')} (${plural(skillCount, 'skill', 'skills')})`
+        ? `${chosen.map((b) => b.name).join(', ')} (${items})`
         : 'None';
 
   return (
@@ -105,7 +112,18 @@ export function StepReview() {
           icon="library"
           title="Skills and plugins"
           onEdit={edit('skills')}
-          rows={[{ label: 'Bundles', value: bundlesSummary }]}
+          rows={[
+            { label: 'Bundles', value: bundlesSummary },
+            {
+              label: REPOSITORY_SETTING,
+              value:
+                fields.repositoryContent === null
+                  ? "The organization's default"
+                  : fields.repositoryContent
+                    ? 'On'
+                    : 'Off',
+            },
+          ]}
         />
         <Wizard.ReviewCard
           icon="wrench"

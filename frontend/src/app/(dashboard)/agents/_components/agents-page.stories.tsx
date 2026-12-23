@@ -35,6 +35,7 @@ import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 function listRoutes(overrides: MockRoutes = {}): MockRoutes {
   return {
     'GET /api/agents/types/drafts': { data: DRAFTS },
+    'GET /api/agent-defaults': { data: { repository_content: true } },
     'GET /api/agents/types': { data: AGENT_TYPES },
     'GET /api/agents/runs': { data: RAW_RUNS, next_cursor: null },
     'GET /api/agents/runs/stats': { data: mockRunStats(RUN_ROWS) },
