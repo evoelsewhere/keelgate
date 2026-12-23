@@ -93,7 +93,7 @@ The run's record lists a repository as a plugin with origin `repository`, its co
 
 ### 6. With the setup script of an environment
 
-Another decision of the same day, on environment software and sizes, lets a setup script check out a repository into the home folder of the sandbox before the agent's first command. The harness does not see that folder, and it does not need to: a known repository is read from GitHub. The announcement looks for checkouts in the home folder as well as in the run's working folder.
+Another decision of the same day, on environment software and sizes, lets a setup script check out a repository into the home folder of the sandbox before the agent's first command. The harness does not see that folder, and it does not need to: a known repository is read from GitHub. The announcement looks for checkouts in the home folder as well as in the run's working folder. The platform's own commands, such as that script and the probe of the network, get no announcement, so that the agent's first command does.
 
 ---
 

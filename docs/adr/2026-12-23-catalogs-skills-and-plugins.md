@@ -267,7 +267,7 @@ The managed settings of the image change from "no hooks" to "managed hooks only"
 
 The binary reads `plugins.json`, picks the hooks whose event and matcher fit, and runs each command in the sandbox with the event on standard input, `CLAUDE_PLUGIN_ROOT` set, and the hook's timeout. A hook is not a security barrier: one that fails, takes too long or loses the sandbox has no say, and the agent goes on. The binary passes on exit code 2, a block, a denial, changed input and added context, and nothing else. Without a sandbox it does nothing: the agent cannot run commands then either. `SessionStart` hooks therefore run after the sandbox has started, before the next event is answered. A `Stop` hook that blocks ten times in a row is no longer asked. An async hook is started and not waited for. A hook whose matcher Go cannot read, such as one with a lookahead, is shown as not supported.
 
-`sandbox-exec` gains `Attach`, an exec with standard input, for hooks and servers. It has the token check of `Execute`.
+`sandbox-exec` gains `Attach`, an exec with standard input, for hooks and servers. It has the token check and the environment of `Execute`, with the tools and variables of the run's environment.
 
 The agent could make the binary read another file by changing its own environment. It would then run a command of its choice in its own sandbox, which it can do anyway.
 
