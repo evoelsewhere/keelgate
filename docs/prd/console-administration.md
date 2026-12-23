@@ -98,7 +98,7 @@ Some settings are files of the Compose bundle: the product name and theme, how l
 
 **Acceptance Criteria:**
 
-- [ ] An admin changes the display name, the email domains, the issuer, the client, the client secret, the claim that selects members and how long events are kept.
+- [ ] An admin changes the display name, the email domains, the issuer, the client, the claim that selects members and how long events are kept.
 - [ ] A change of the sign-in details is saved only after a test sign-in with them has worked.
 - [ ] An admin chooses which groups of the identity provider are admins, and at least one person must remain one.
 - [ ] An admin adds, suspends and removes an organization. Removing one names what is deleted with it and asks for its name.
