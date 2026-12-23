@@ -10,6 +10,8 @@ import type { EnvironmentUsage, SizeSuggestion, SoftwareCatalog } from '@keelgat
 import { entryOf } from '../_lib/software-rules';
 import { formatBytes } from './environment-size';
 
+const LABELS = { small: 'Small', medium: 'Medium', large: 'Large', 'x-large': 'X-Large' };
+
 const runsWord = (n: number) => (n === 1 ? '1 run' : `${n} runs`);
 
 export interface SizeUsageNoteProps {
@@ -37,7 +39,7 @@ export function SizeUsageNote({ usage, limitBytes, catalog, onApply }: SizeUsage
   const { suggestion } = usage;
   const share = limitBytes > 0 ? (usage.peak_memory_bytes / limitBytes) * 100 : 0;
   return (
-    <Stack gap="tight" role="group" aria-label="What runs used">
+    <Stack gap="snug" role="group" aria-label="What runs used">
       <Text size="caption" color="muted">
         {`${runsWord(usage.runs)} of the last ${usage.days} days used at most ${formatBytes(usage.peak_memory_bytes)}`}
         {limitBytes > 0 && ` of ${formatBytes(limitBytes)}`} of memory.
@@ -50,7 +52,23 @@ export function SizeUsageNote({ usage, limitBytes, catalog, onApply }: SizeUsage
           variant={share >= 90 || usage.out_of_memory_runs > 0 ? 'degraded' : 'default'}
         />
       )}
-      {usage.out_of_memory_runs > 0 && (
+      {suggestion && (
+        <Stack direction="horizontal" align="center" gap="snug" wrap>
+          <Text as="span" size="caption">
+            {/* Without such a run the reason repeats the line above, so a short one stands. */}
+            {usage.out_of_memory_runs > 0
+              ? suggestion.reason
+              : `${LABELS[suggestion.size]} is enough for that.`}
+          </Text>
+          {onApply && (
+            <Button variant="outline" size="xs" onClick={() => onApply(suggestion)}>
+              Apply {LABELS[suggestion.size]}
+            </Button>
+          )}
+        </Stack>
+      )}
+      {/* A suggestion for runs out of memory says this itself. */}
+      {usage.out_of_memory_runs > 0 && !suggestion && (
         <Warning>{runsWord(usage.out_of_memory_runs)} ran out of memory in the sandbox.</Warning>
       )}
       {usage.services
@@ -61,21 +79,6 @@ export function SizeUsageNote({ usage, limitBytes, catalog, onApply }: SizeUsage
             {runsWord(s.out_of_memory_runs)}, with a limit of {formatBytes(s.memory_limit_bytes)}.
           </Warning>
         ))}
-      {suggestion && (
-        <Stack direction="horizontal" align="center" gap="snug" wrap>
-          <Text as="span" size="caption">
-            {suggestion.reason}
-          </Text>
-          {onApply && (
-            <Button variant="outline" size="xs" onClick={() => onApply(suggestion)}>
-              Apply{' '}
-              {suggestion.size === 'x-large'
-                ? 'X-Large'
-                : suggestion.size[0]!.toUpperCase() + suggestion.size.slice(1)}
-            </Button>
-          )}
-        </Stack>
-      )}
     </Stack>
   );
 }
