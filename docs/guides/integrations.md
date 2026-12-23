@@ -20,7 +20,7 @@ You can connect GitHub without a file. keelgate creates the GitHub App for you, 
 
 You need `platform:integrations:write`, which only `platform-admin` holds among the built-in roles, and a tenant whose `apiAuthoring` is not `Disabled`. GitHub must be able to reach `https://api.<host>`, or it refuses the App.
 
-1. Open **Integrations** and select **Connect GitHub**.
+1. Open **Integrations**, select **Connect** and then **GitHub**.
 2. Enter a name and choose an organization or your own account. Read the permissions the App asks for.
 3. Confirm the App on GitHub.
 4. Choose the repositories and install the App.
