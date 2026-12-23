@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 )
 
@@ -21,6 +22,8 @@ type agentConfig struct {
 	Guardrails   sessionmanager.RunGuardrails `json:"guardrails"`
 	MCPTools     []string                     `json:"mcp_tools"`
 	Model        string                       `json:"model"`
+	// Omitted when unset, so the digest of an agent without an effort stays what it was.
+	ReasoningEffort effort.Level `json:"reasoning_effort,omitempty"`
 	Skills       []string                     `json:"skills"`
 	SystemPrompt string                       `json:"system_prompt"`
 }
@@ -55,6 +58,7 @@ func agentConfigDigest(at AgentType, access *EffectiveAccess, guardrails session
 	if at.ModelID != nil {
 		cfg.Model = *at.ModelID
 	}
+	cfg.ReasoningEffort = at.ReasoningEffort
 	if access != nil {
 		hosts := make(map[string][]string, len(access.ConnectorEgress))
 		for _, ce := range access.ConnectorEgress {

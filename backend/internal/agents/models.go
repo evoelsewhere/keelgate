@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
 
 // RunOutcomes counts the runs that finished in a window.
@@ -254,6 +256,8 @@ type AgentType struct {
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 	ModelID     *string   `json:"model_id,omitempty"`
+	// ReasoningEffort is how much the model thinks. Empty is the model's default.
+	ReasoningEffort effort.Level `json:"reasoning_effort,omitempty"`
 	// Budget mirrors the budget on the agent's policy grant. Transient: never
 	// written to the agent_types table; populated on detail reads and carried
 	// as the desired state during grant reconciliation.
@@ -643,6 +647,8 @@ type Run struct {
 	// AgentConfig is the sha256 hex digest of the agent's effective config when the run started
 	// (docs/adr/2026-11-19-graders.md). Nil for a run that never reached a session attempt.
 	AgentConfig *string `json:"agent_config"`
+	// ReasoningEffort is the effort the run started with. Empty is the model's default.
+	ReasoningEffort effort.Level `json:"reasoning_effort,omitempty"`
 	// Skills are the bundles and skills the run started with, each skill with its
 	// commit or why it was not delivered, without file content. Nil before the
 	// run's session is created (docs/adr/2026-11-26-skill-bundles.md, Decision 8).

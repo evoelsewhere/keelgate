@@ -10,25 +10,27 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
 // SetRunAgentConfig records the winning session's digest, model, snapshot and membership together.
 // A retry can replace the configuration up to the first recorded skill load.
-func (r *PostgresRepository) SetRunAgentConfig(ctx context.Context, runID, digest, model string, skills json.RawMessage) error {
+func (r *PostgresRepository) SetRunAgentConfig(ctx context.Context, runID, digest, model string, reasoning effort.Level, skills json.RawMessage) error {
 	save := func(ctx context.Context, _ pgx.Tx) error {
 		var saved bool
 		err := r.pool.QueryRow(ctx, `
 			WITH winner AS (
-				UPDATE runs SET agent_config=$1, skills=$2, updated_at=$3, model_id=COALESCE(NULLIF($5, ''), model_id)
+				UPDATE runs SET agent_config=$1, skills=$2, updated_at=$3, model_id=COALESCE(NULLIF($5, ''), model_id),
+					reasoning_effort=CASE WHEN $5 = '' THEN reasoning_effort ELSE $6 END
 				WHERE id=$4 AND NOT EXISTS (SELECT FROM run_skill_invocations WHERE run_id=$4)
 				RETURNING id
 			), cleared AS (
 				DELETE FROM run_skill_attachments WHERE run_id IN (SELECT id FROM winner)
 			)
 			SELECT EXISTS (SELECT FROM winner)`,
-			digest, skills, time.Now().UTC(), runID, model).Scan(&saved)
+			digest, skills, time.Now().UTC(), runID, model, string(reasoning)).Scan(&saved)
 		if err != nil {
 			return fmt.Errorf("set run agent config: %w", err)
 		}

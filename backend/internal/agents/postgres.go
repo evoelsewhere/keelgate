@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
@@ -90,12 +91,12 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType) 
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO agent_types
-				(id, tenant_id, name, slug, description, system_prompt, framework, grant_scopes, max_concurrent_runs, state, model_id, created_at, updated_at, connectivity, connectors, mcp_tools, identity_mode, guardrails, created_by, source, resource_uid, resource_generation, repository, idle_timeout_secs)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17,$18::jsonb,$19,$20,NULLIF($21, ''),$22,NULLIF($23, ''),$24)`,
+				(id, tenant_id, name, slug, description, system_prompt, framework, grant_scopes, max_concurrent_runs, state, model_id, created_at, updated_at, connectivity, connectors, mcp_tools, identity_mode, guardrails, created_by, source, resource_uid, resource_generation, repository, idle_timeout_secs, reasoning_effort)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16,$17,$18::jsonb,$19,$20,NULLIF($21, ''),$22,NULLIF($23, ''),$24,$25)`,
 			at.ID, at.TenantID, at.Name, at.Slug, at.Description, at.SystemPrompt, string(at.Framework),
 			at.GrantScopes, at.MaxConcurrentRuns, string(at.State), at.ModelID, now, now, string(connectivityJSON), string(connectorsJSON), at.MCPTools, string(at.IdentityMode.OrDefault()),
 			guardrailsColumn(at.Guardrails), at.CreatedBy, cmp.Or(at.Source, declarative.SourceAPI), at.ResourceUID, at.ResourceGeneration, at.Repository,
-			storage.NullIfZero(at.IdleTimeoutSecs),
+			storage.NullIfZero(at.IdleTimeoutSecs), string(at.ReasoningEffort),
 		)
 		if err != nil {
 			if isUniqueViolation(err) {
@@ -255,10 +256,11 @@ func (r *PostgresRepository) UpdateAgentType(ctx context.Context, at AgentType) 
 		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE agent_types
-			SET name=$1, slug=$2, description=$3, system_prompt=$4, framework=$5, grant_scopes=$6, max_concurrent_runs=$7, model_id=$8, updated_at=$9, connectivity=$10::jsonb, connectors=$11::jsonb, mcp_tools=$12, guardrails=$13::jsonb, resource_generation=$15, repository=NULLIF($16, ''), idle_timeout_secs=$17
+			SET name=$1, slug=$2, description=$3, system_prompt=$4, framework=$5, grant_scopes=$6, max_concurrent_runs=$7, model_id=$8, updated_at=$9, connectivity=$10::jsonb, connectors=$11::jsonb, mcp_tools=$12, guardrails=$13::jsonb, resource_generation=$15, repository=NULLIF($16, ''), idle_timeout_secs=$17, reasoning_effort=$18
 			WHERE id=$14 AND deleted_at IS NULL`,
 			at.Name, at.Slug, at.Description, at.SystemPrompt, string(at.Framework), at.GrantScopes, at.MaxConcurrentRuns, at.ModelID, time.Now().UTC(), string(connectivityJSON), string(connectorsJSON), at.MCPTools,
 			guardrailsColumn(at.Guardrails), at.ID, at.ResourceGeneration, at.Repository, storage.NullIfZero(at.IdleTimeoutSecs),
+			string(at.ReasoningEffort),
 		)
 		if err != nil {
 			return fmt.Errorf("update agent_type: %w", err)
@@ -559,7 +561,7 @@ const runColumns = `
 	r.id, r.tenant_id, r.agent_type_id, r.state, COALESCE(r.instance_id, ''), r.created_by, r.started_at, r.completed_at, r.created_at, r.updated_at, r.summary, r.delegation_jti, r.agent_config, at.identity_mode, at.slug, at.name,
 	r.trigger_id, r.trigger_name, r.trigger_kind, r.delivery_id, r.environment_id, r.trace_parent, r.deleted_at, r.caused_by, r.chain_depth, r.trigger_ids, r.sources,
 	r.started_by_user_id, r.sender_external_id, r.sender_name, r.sender_match, r.sender_provider, r.trigger_idle_timeout_secs,
-	(SELECT sp.display_name FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id), r.link_chain_id::text, r.skills`
+	(SELECT sp.display_name FROM user_profiles sp WHERE sp.id = r.started_by_user_id AND sp.tenant_id = r.tenant_id), r.link_chain_id::text, r.skills, r.reasoning_effort`
 
 // GetRun returns the run, a terminated one included.
 func (r *PostgresRepository) GetRun(ctx context.Context, id string) (*Run, error) {
@@ -999,12 +1001,13 @@ func (r *PostgresRepository) SetRunDelegationJTI(ctx context.Context, runID, jti
 	return nil
 }
 
-// InitRunAgentConfig records the run's agent config digest and model, each when none is set.
+// InitRunAgentConfig records the run's agent config digest, model and effort, each when none is set.
 // Zero rows affected (run gone) is not an error.
-func (r *PostgresRepository) InitRunAgentConfig(ctx context.Context, runID, digest, model string) error {
+func (r *PostgresRepository) InitRunAgentConfig(ctx context.Context, runID, digest, model string, reasoning effort.Level) error {
 	_, err := r.pool.Exec(ctx, `
-		UPDATE runs SET agent_config=COALESCE(agent_config, $1), model_id=COALESCE(model_id, NULLIF($2, '')), updated_at=$3
-		WHERE id=$4`, digest, model, time.Now().UTC(), runID)
+		UPDATE runs SET agent_config=COALESCE(agent_config, $1), model_id=COALESCE(model_id, NULLIF($2, '')), updated_at=$3,
+			reasoning_effort=CASE WHEN agent_config IS NULL THEN $5 ELSE reasoning_effort END
+		WHERE id=$4`, digest, model, time.Now().UTC(), runID, string(reasoning))
 	if err != nil {
 		return fmt.Errorf("init run agent config: %w", err)
 	}
@@ -1528,7 +1531,7 @@ type scanner interface {
 // than at compile time.
 // The last two columns aggregate the agent's environment links, default first,
 // and its skill bundle slugs.
-const agentTypeColumns = `id, tenant_id, name, slug, description, system_prompt, framework, grant_scopes, max_concurrent_runs, state, model_id, created_at, updated_at, connectivity, connectors, mcp_tools, identity_mode, guardrails, created_by, activated_at, source, COALESCE(resource_uid, ''), resource_generation, COALESCE(repository, ''), COALESCE(idle_timeout_secs, 0),
+const agentTypeColumns = `id, tenant_id, name, slug, description, system_prompt, framework, grant_scopes, max_concurrent_runs, state, model_id, created_at, updated_at, connectivity, connectors, mcp_tools, identity_mode, guardrails, created_by, activated_at, source, COALESCE(resource_uid, ''), resource_generation, COALESCE(repository, ''), COALESCE(idle_timeout_secs, 0), reasoning_effort,
 	COALESCE((SELECT jsonb_agg(jsonb_build_object('environment_id', ae.environment_id, 'is_default', ae.is_default) ORDER BY ae.is_default DESC, ae.environment_id)
 		FROM agent_environments ae WHERE ae.agent_type_id = agent_types.id), '[]'::jsonb),
 	ARRAY(SELECT ab.bundle_slug FROM agent_bundles ab WHERE ab.agent_type_id = agent_types.id ORDER BY ab.bundle_slug)`
@@ -1540,7 +1543,7 @@ func scanAgentType(s scanner) (*AgentType, error) {
 	var activatedAt *time.Time
 	err := s.Scan(
 		&at.ID, &at.TenantID, &at.Name, &at.Slug, &at.Description, &at.SystemPrompt, &framework,
-		&at.GrantScopes, &at.MaxConcurrentRuns, &state, &at.ModelID, &at.CreatedAt, &at.UpdatedAt, &connectivityJSON, &connectorsJSON, &at.MCPTools, &identityMode, &guardrailsJSON, &at.CreatedBy, &activatedAt, &at.Source, &at.ResourceUID, &at.ResourceGeneration, &at.Repository, &at.IdleTimeoutSecs, &environmentsJSON, &at.Bundles,
+		&at.GrantScopes, &at.MaxConcurrentRuns, &state, &at.ModelID, &at.CreatedAt, &at.UpdatedAt, &connectivityJSON, &connectorsJSON, &at.MCPTools, &identityMode, &guardrailsJSON, &at.CreatedBy, &activatedAt, &at.Source, &at.ResourceUID, &at.ResourceGeneration, &at.Repository, &at.IdleTimeoutSecs, &at.ReasoningEffort, &environmentsJSON, &at.Bundles,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -1589,7 +1592,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 		&r.Summary, &r.DelegationJTI, &r.AgentConfig, &identityMode, &r.AgentSlug, &r.AgentName,
 		&triggerID, &triggerName, &triggerKind, &deliveryID, &r.EnvironmentID, &traceParent,
 		&r.DeletedAt, &causedBy, &r.ChainDepth, &r.TriggerIDs, &sourcesJSON,
-		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderProvider, &triggerIdleTimeout, &senderUserName, &linkChainID, &r.Skills,
+		&senderUserID, &senderExternalID, &senderName, &senderMatch, &senderProvider, &triggerIdleTimeout, &senderUserName, &linkChainID, &r.Skills, &r.ReasoningEffort,
 	}, extra...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound

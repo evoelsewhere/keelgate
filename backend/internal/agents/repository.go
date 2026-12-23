@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
 
 // AgentTypeRepository is the persistence interface for agent type operations.
@@ -79,10 +81,10 @@ type RunRepository interface {
 	SetRunDelegationJTI(ctx context.Context, runID, jti string) error
 	// InitRunAgentConfig records the digest of the agent config and the model a start attempt sends, each when
 	// none is set.
-	InitRunAgentConfig(ctx context.Context, runID, digest, model string) error
+	InitRunAgentConfig(ctx context.Context, runID, digest, model string, reasoning effort.Level) error
 	// SetRunAgentConfig replaces the digest, model and skills with the session's snapshot. An empty model keeps the
 	// recorded one. A retry after the first recorded skill load leaves the snapshot unchanged.
-	SetRunAgentConfig(ctx context.Context, runID, digest, model string, skills json.RawMessage) error
+	SetRunAgentConfig(ctx context.Context, runID, digest, model string, reasoning effort.Level, skills json.RawMessage) error
 	// RunSkillsWithUsage adds observed loads to the run's skill snapshot for the run detail.
 	RunSkillsWithUsage(ctx context.Context, tenantID, runID string) (json.RawMessage, error)
 	// TerminateRun ends a live run as terminated and marks the run deleted. It returns the run.

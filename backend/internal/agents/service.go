@@ -5,6 +5,7 @@ import (
 
 	"go.opentelemetry.io/otel"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 )
 
@@ -69,6 +70,8 @@ type CreateAgentTypeRequest struct {
 	// IdleTimeoutSecs is the agent's idle timeout for runs a person or another agent starts, 1 to 86400. Zero leaves it to the install.
 	IdleTimeoutSecs int     `json:"idle_timeout_secs"`
 	ModelID         *string `json:"model_id"`
+	// ReasoningEffort is one of the effort levels, or empty for the model's default.
+	ReasoningEffort effort.Level `json:"reasoning_effort"`
 	// Guardrails sets loop-guard thresholds; omitted fields take the defaults.
 	Guardrails *Guardrails `json:"guardrails"`
 	// Budget is applied to the agent's policy grant (nil = no budget).
@@ -87,6 +90,8 @@ type UpdateAgentTypeRequest struct {
 	// IdleTimeoutSecs replaces the agent's idle timeout. nil = unchanged; zero clears it.
 	IdleTimeoutSecs *int    `json:"idle_timeout_secs"`
 	ModelID         *string `json:"model_id"`
+	// ReasoningEffort replaces the agent's effort. nil = unchanged; empty is the model's default.
+	ReasoningEffort *effort.Level `json:"reasoning_effort"`
 	// Guardrails replaces the loop-guard thresholds. nil = unchanged; an empty
 	// object restores every default.
 	Guardrails  *Guardrails `json:"guardrails"`

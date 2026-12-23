@@ -11,6 +11,7 @@ import (
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 )
 
 // `keelgate apply` projects Environment, Agent and Grader resources through these Appliers, which write
@@ -326,6 +327,7 @@ func agentCreateRequest(name string, spec v1alpha1.AgentSpec, envs []AgentEnviro
 		MaxConcurrentRuns: int(spec.MaxConcurrentRuns),
 		IdleTimeoutSecs:   int(spec.IdleTimeoutSecs),
 		ModelID:           &modelID,
+		ReasoningEffort:   effort.Level(spec.Model.ReasoningEffort),
 	}
 	if g := spec.Guardrails; g != nil {
 		req.Guardrails = &Guardrails{
@@ -376,6 +378,8 @@ func agentUpdateRequest(id string, c CreateAgentTypeRequest) UpdateAgentTypeRequ
 	}
 	// An unset idleTimeoutSecs clears the stored one, like an unset guardrail.
 	req.IdleTimeoutSecs = &c.IdleTimeoutSecs
+	// An unset reasoningEffort returns the agent to the model's default.
+	req.ReasoningEffort = &c.ReasoningEffort
 	return req
 }
 

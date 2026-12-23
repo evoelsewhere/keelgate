@@ -118,6 +118,8 @@ func TargetAt(addr string) Target {
 type StartRecord struct {
 	Digest string          `json:"digest"`
 	Model  string          `json:"model,omitempty"`
+	// ReasoningEffort is empty for the model's default.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	Skills json.RawMessage `json:"skills,omitempty"`
 }
 
@@ -140,6 +142,8 @@ type CreateSessionRequest struct {
 	TenantID     string `json:"tenant_id"`
 	Framework    string `json:"framework,omitempty"`
 	Model        string `json:"model,omitempty"`
+	// ReasoningEffort is how much the model thinks. Empty is its default.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 	SystemPrompt string `json:"system_prompt,omitempty"`
 	// MCPServers are the distinct MCP servers the agent has tool grants on; the
 	// runner provisions one governed endpoint (/v1/mcp/<server>) per entry.

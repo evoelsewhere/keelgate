@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 )
 
@@ -25,6 +26,7 @@ type agentFields struct {
 	MaxConcurrentRuns int            `json:"max_concurrent_runs"`
 	Repository        string         `json:"repository"`
 	IdleTimeoutSecs   int            `json:"idle_timeout_secs"`
+	ReasoningEffort   effort.Level   `json:"reasoning_effort"`
 }
 
 // environmentFields are the environment's settings an update compares.
@@ -118,6 +120,7 @@ func newAgentFields(at AgentType) agentFields {
 		GrantScopes: at.GrantScopes, Connectivity: at.Connectivity, Connectors: at.Connectors, MCPTools: at.MCPTools,
 		Guardrails: at.Guardrails, MaxConcurrentRuns: at.MaxConcurrentRuns,
 		Repository: at.Repository, IdleTimeoutSecs: at.IdleTimeoutSecs,
+		ReasoningEffort: at.ReasoningEffort,
 	}
 }
 

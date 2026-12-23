@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 )
 
@@ -149,7 +150,10 @@ func (r *Agent) Validate() error {
 	c.required(s.DisplayName, "spec.displayName")
 	c.oneOf(s.Framework, "spec.framework", harnesses.IDs()...)
 	c.oneOf(s.IdentityMode, "spec.identityMode", "autonomous", "delegated")
-	c.model(s.Model, "spec.model")
+	c.model(s.Model.ModelRef, "spec.model")
+	if v := s.Model.ReasoningEffort; v != "" {
+		c.ok(effort.Valid(effort.Level(v)), "spec.model.reasoningEffort", "must be one of %v", effort.Levels())
+	}
 	var envs []string
 	for i, e := range s.Environments {
 		c.required(e.Name, fmt.Sprintf("spec.environments[%d].name", i))
