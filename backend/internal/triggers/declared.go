@@ -42,20 +42,11 @@ func (s *SourceService) Apply(ctx context.Context, item declarative.Item) (decla
 	if err != nil {
 		return invalid(err), nil
 	}
-	if item.ID != "" {
-		if _, err := uuid.Parse(item.ID); err != nil {
-			return invalid(fmt.Errorf("%w: id must be a UUID", ErrValidation)), nil
-		}
-		// Before any delete, so that a refusal leaves the source that holds the name.
-		switch other, err := s.repo.GetSourceByID(ctx, item.ID); {
-		case errors.Is(err, ErrSourceNotFound):
-		case err != nil:
-			return declarative.Result{}, err
-		case other.TenantID != item.TenantID || other.Name != item.Name:
-			return idConflict, nil
-		}
-		want.ID = item.ID
+	// Before any delete, so that a refusal leaves the source that holds the name.
+	if refused, idErr := s.checkItemID(ctx, item); idErr != nil || refused.Outcome != "" {
+		return refused, idErr
 	}
+	want.ID = item.ID
 	stored, err := s.repo.GetSourceByName(ctx, item.TenantID, item.Name)
 	switch {
 	case errors.Is(err, ErrSourceNotFound):
@@ -83,6 +74,25 @@ func (s *SourceService) Apply(ctx context.Context, item declarative.Item) (decla
 		return declarative.Result{}, err
 	}
 	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: want.ID, Ready: true}, nil
+}
+
+// checkItemID refuses an id an item names that is no UUID or that another
+// source holds. An item without an id passes.
+func (s *SourceService) checkItemID(ctx context.Context, item declarative.Item) (declarative.Result, error) {
+	if item.ID == "" {
+		return declarative.Result{}, nil
+	}
+	if _, err := uuid.Parse(item.ID); err != nil {
+		return invalid(fmt.Errorf("%w: id must be a UUID", ErrValidation)), nil
+	}
+	switch other, err := s.repo.GetSourceByID(ctx, item.ID); {
+	case errors.Is(err, ErrSourceNotFound):
+	case err != nil:
+		return declarative.Result{}, err
+	case other.TenantID != item.TenantID || other.Name != item.Name:
+		return idConflict, nil
+	}
+	return declarative.Result{}, nil
 }
 
 // declaredSource builds the source a TriggerSource declares and checks it and

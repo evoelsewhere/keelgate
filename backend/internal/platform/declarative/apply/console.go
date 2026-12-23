@@ -109,6 +109,23 @@ type SyncOptions struct {
 // fetchFailureLogEvery limits the log while the resources cannot be read.
 const fetchFailureLogEvery = time.Minute
 
+// consoleWatch is the state of one WatchConsole.
+type consoleWatch struct {
+	r    *Reconciler
+	opts SyncOptions
+
+	// version and resources are those of the last answer that had resources. have says there was one.
+	version   string
+	resources []declarative.ConsoleResource
+	have      bool
+	// changed is set by an answer of another version and cleared by the run for it.
+	changed bool
+	// tenants, lastRun and ok describe the last run.
+	tenants             string
+	lastRun, lastLogged time.Time
+	ok                  bool
+}
+
 // WatchConsole runs Sync when the console resources or the tenants change, and
 // every Resync. Nothing is written while the resources cannot be read. It
 // returns when ctx ends.
@@ -122,35 +139,12 @@ func (r *Reconciler) WatchConsole(ctx context.Context, opts SyncOptions) error {
 	if opts.Retry <= 0 {
 		opts.Retry = 10 * time.Second
 	}
-	var (
-		version, tenants    string
-		resources           []declarative.ConsoleResource
-		have, ok, changed   bool
-		lastRun, lastLogged time.Time
-		tick                = time.NewTicker(opts.Poll)
-	)
+	w := &consoleWatch{r: r, opts: opts}
+	tick := time.NewTicker(opts.Poll)
 	defer tick.Stop()
 	for {
-		answer, err := opts.Fetch(ctx, version)
-		switch {
-		case err != nil:
-			if ctx.Err() == nil && time.Since(lastLogged) >= fetchFailureLogEvery {
-				lastLogged = time.Now()
-				r.opts.Logger.Warn(ctx, "cannot read the console resources", logging.Field{Key: "error", Value: err.Error()})
-			}
-		case !answer.Unchanged:
-			changed = changed || !have || answer.Version != version
-			version, resources, have, lastLogged = answer.Version, answer.Resources, true, time.Time{}
-		}
-		if err == nil && have {
-			sum, sumErr := tenantsSum(r.opts.OutDir)
-			switch {
-			case sumErr != nil:
-				r.opts.Logger.Warn(ctx, "cannot read the tenant registry", logging.Field{Key: "error", Value: sumErr.Error()})
-			case changed || sum != tenants || time.Since(lastRun) >= opts.Resync || !ok && time.Since(lastRun) >= opts.Retry:
-				changed, tenants, lastRun = false, sum, time.Now()
-				ok = r.syncOnce(ctx, resources)
-			}
+		if w.fetch(ctx) && w.have {
+			w.syncWhenDue(ctx)
 		}
 		select {
 		case <-ctx.Done():
@@ -158,6 +152,38 @@ func (r *Reconciler) WatchConsole(ctx context.Context, opts SyncOptions) error {
 		case <-tick.C:
 		}
 	}
+}
+
+// fetch asks for the console resources and reports whether it got an answer.
+func (w *consoleWatch) fetch(ctx context.Context) bool {
+	answer, err := w.opts.Fetch(ctx, w.version)
+	if err != nil {
+		if ctx.Err() == nil && time.Since(w.lastLogged) >= fetchFailureLogEvery {
+			w.lastLogged = time.Now()
+			w.r.opts.Logger.Warn(ctx, "cannot read the console resources", logging.Field{Key: "error", Value: err.Error()})
+		}
+		return false
+	}
+	if !answer.Unchanged {
+		w.changed = w.changed || !w.have || answer.Version != w.version
+		w.version, w.resources, w.have, w.lastLogged = answer.Version, answer.Resources, true, time.Time{}
+	}
+	return true
+}
+
+// syncWhenDue runs Sync after a change, after Resync, and after Retry when the last run did not end well.
+func (w *consoleWatch) syncWhenDue(ctx context.Context) {
+	tenants, err := tenantsSum(w.r.opts.OutDir)
+	if err != nil {
+		w.r.opts.Logger.Warn(ctx, "cannot read the tenant registry", logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	age := time.Since(w.lastRun)
+	if !w.changed && tenants == w.tenants && age < w.opts.Resync && (w.ok || age < w.opts.Retry) {
+		return
+	}
+	w.changed, w.tenants, w.lastRun = false, tenants, time.Now()
+	w.ok = w.r.syncOnce(ctx, w.resources)
 }
 
 // syncOnce runs Sync, logs what it did and reports whether all went well.
