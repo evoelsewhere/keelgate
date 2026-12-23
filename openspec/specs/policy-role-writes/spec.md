@@ -6,6 +6,14 @@ Defines what a write of a role's scopes does with the budget that the role alrea
 
 ## Requirements
 
+### Requirement: Deleting a role with a budget needs the budget scope
+
+`DELETE /policy/roles/{role}` SHALL answer 403 for a role that has a budget unless the caller holds `platform:budgets:write` or is a SYSTEM principal, so that a role cannot lose its budget by being deleted and created again.
+
+#### Scenario: A role editor deletes a budgeted role
+- **WHEN** a person who holds `platform:roles:write` and not `platform:budgets:write` deletes a role with a budget
+- **THEN** the answer is 403 and the role keeps its scopes and budget
+
 ### Requirement: A role write without a budget keeps the budget
 
 The policy service SHALL keep the stored budget when `PUT /policy/roles` names none. It MUST NOT ask for `platform:budgets:write` for such a write, and it MUST answer with the stored budget.

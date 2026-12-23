@@ -154,6 +154,27 @@ func (c *Controller) roleBudgetChangeAllowed(ctx context.Context, w http.Respons
 	return c.requireBudgetsWrite(ctx, w, claims, "changing a role's budget requires platform:budgets:write")
 }
 
+// roleBudgetRemovalAllowed lets a role with a budget be deleted only by a
+// caller holding platform:budgets:write: the delete removes the budget, and a
+// role created again under the name has none. It writes the error response
+// otherwise.
+func (c *Controller) roleBudgetRemovalAllowed(ctx context.Context, w http.ResponseWriter, claims *token.PlatformClaims, tenantID, role string) bool {
+	if claims.Keelgate.PrincipalType == token.PrincipalTypeSystem {
+		return true
+	}
+	existing, err := c.svc.GetRole(ctx, tenantID, role)
+	switch {
+	case errors.Is(err, roles.ErrRoleNotFound):
+		return true
+	case err != nil:
+		platformapi.ErrorResponse(ctx, w, c.logger, roleErrorResponse(err), err)
+		return false
+	case existing.Budget == nil:
+		return true
+	}
+	return c.requireBudgetsWrite(ctx, w, claims, "deleting a role with a budget requires platform:budgets:write")
+}
+
 // handleUpdateRoleBudget handles PATCH /policy/roles/{role}/budget: it sets or
 // clears a role's budget and leaves its scopes alone. The route requires
 // platform:budgets:write.
@@ -276,6 +297,10 @@ func (c *Controller) handleDeleteRole(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if c.refuseRoleWrite(ctx, w, tenantID, r.PathValue("role")) {
+		return
+	}
+
+	if !c.roleBudgetRemovalAllowed(ctx, w, claims, tenantID, r.PathValue("role")) {
 		return
 	}
 

@@ -15,6 +15,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/roles"
 )
 
 // recordingEval answers every Check with one decision and keeps the scopes asked for.
@@ -121,6 +122,64 @@ func TestCreateGrant_DelegationRequiredIsTheSystemsForAnAgent(t *testing.T) {
 			}
 			if created := tc.wantStatus == http.StatusCreated; (repo.created == 1) != created {
 				t.Errorf("grants created = %d", repo.created)
+			}
+		})
+	}
+}
+
+// budgetedRole is a stored role, with a budget when budget is set.
+type budgetedRole struct {
+	roles.Repository
+	budget  *roles.BudgetAssignment
+	deleted int
+}
+
+func (r *budgetedRole) GetByRole(_ context.Context, tenantID, role string) (*roles.RoleEntry, error) {
+	return &roles.RoleEntry{TenantID: tenantID, Role: role, Source: "api", Budget: r.budget}, nil
+}
+
+func (r *budgetedRole) Delete(context.Context, string, string) error {
+	r.deleted++
+	return nil
+}
+
+// Deleting a role removes its budget, and the role can then be created again
+// without one, so the delete needs the scope that changes the budget.
+func TestDeleteRole_WithABudgetNeedsBudgetsWrite(t *testing.T) {
+	budget := &roles.BudgetAssignment{LimitUSD: 50, ResetCadence: "monthly"}
+	cases := []struct {
+		name       string
+		caller     token.PrincipalType
+		budget     *roles.BudgetAssignment
+		allowed    bool
+		wantStatus int
+	}{
+		{"budget without the scope", token.PrincipalTypeHuman, budget, false, http.StatusForbidden},
+		{"budget with the scope", token.PrincipalTypeHuman, budget, true, http.StatusNoContent},
+		{"no budget", token.PrincipalTypeHuman, nil, false, http.StatusNoContent},
+		{"a SYSTEM caller is not asked", token.PrincipalTypeSystem, budget, false, http.StatusNoContent},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &budgetedRole{budget: tc.budget}
+			logger := logging.NewLoggerWithOutput(io.Discard)
+			svc := &Service{roleRepo: repo, logger: logger, rebuild: &countingKicker{}}
+			c := &Controller{svc: svc, eval: &recordingEval{allow: tc.allowed}, logger: logger, registry: fakeRegistry{}}
+
+			req := httptest.NewRequest(http.MethodDelete, "/?tenant_id=t1", nil)
+			req.SetPathValue("role", "engineer")
+			claims := &token.PlatformClaims{
+				RegisteredClaims: jwt.RegisteredClaims{Subject: "caller-1"},
+				Keelgate:         token.KeelgateClaims{PrincipalType: tc.caller, TenantID: "t1"},
+			}
+			w := httptest.NewRecorder()
+			c.handleDeleteRole(w, req.WithContext(token.WithClaims(req.Context(), claims)))
+
+			if w.Code != tc.wantStatus {
+				t.Errorf("status = %d, want %d (body %s)", w.Code, tc.wantStatus, w.Body)
+			}
+			if deleted := tc.wantStatus == http.StatusNoContent; (repo.deleted == 1) != deleted {
+				t.Errorf("roles deleted = %d", repo.deleted)
 			}
 		})
 	}
