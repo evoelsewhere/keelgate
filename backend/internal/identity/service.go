@@ -431,7 +431,7 @@ func (s *Service) PollDeviceAuth(ctx context.Context, req SessionRequest) (*Sess
 		return nil, err
 	}
 
-	principal := s.federatedPrincipal(ctx, claims, tenantID, idToken.Issuer)
+	principal := s.federatedPrincipal(ctx, claims, ts, tenantID, idToken.Issuer)
 
 	session, err := s.createSession(ctx, principal, nil, true)
 	if err != nil {
@@ -444,8 +444,10 @@ func (s *Service) PollDeviceAuth(ctx context.Context, req SessionRequest) (*Sess
 // idTokenClaims are the standard claims a federated sign-in reads from a
 // verified ID token.
 type idTokenClaims struct {
-	Sub               string   `json:"sub"`
-	Email             string   `json:"email"`
+	Sub   string `json:"sub"`
+	Email string `json:"email"`
+	// EmailVerified counts only as the boolean true. Any other value, of any type, must not fail the sign-in.
+	EmailVerified     any      `json:"email_verified"`
 	Name              string   `json:"name"`
 	PreferredUsername string   `json:"preferred_username"`
 	Roles             []string `json:"roles"`
@@ -457,9 +459,10 @@ type idTokenClaims struct {
 // would become several roles.
 func holdsComma(name string) bool { return strings.Contains(name, ",") }
 
-// federatedPrincipal is the principal claims sign in to tenantID. It warns of the
-// role and group names it leaves out.
-func (s *Service) federatedPrincipal(ctx context.Context, claims idTokenClaims, tenantID, issuer string) *Principal {
+// federatedPrincipal is the principal claims sign in to tenantID, with the admin
+// role when tenantID names them. requested is the state of the tenant whose
+// provider verified the token. It warns of the role and group names it leaves out.
+func (s *Service) federatedPrincipal(ctx context.Context, claims idTokenClaims, requested *tenantOIDCState, tenantID, issuer string) *Principal {
 	left := 0
 	for _, name := range slices.Concat(claims.Roles, claims.Groups) {
 		if holdsComma(name) {
@@ -472,7 +475,9 @@ func (s *Service) federatedPrincipal(ctx context.Context, claims idTokenClaims, 
 			logging.Field{Key: "count", Value: left},
 		)
 	}
-	return claims.principal(tenantID, issuer)
+	principal := claims.principal(tenantID, issuer)
+	s.grantAdmin(ctx, principal, claims, s.adminsOf(requested, tenantID))
+	return principal
 }
 
 // principal returns the human principal these claims sign in to tenantID.
@@ -576,7 +581,7 @@ func (s *Service) ExchangeIDToken(ctx context.Context, req SessionRequest) (*Ses
 		}
 	}
 
-	principal := s.federatedPrincipal(ctx, claims, tenantID, idToken.Issuer)
+	principal := s.federatedPrincipal(ctx, claims, tenant, tenantID, idToken.Issuer)
 
 	resp, err := s.createSession(ctx, principal, replacedRefresh, true)
 	if refreshNotLive(err) {
