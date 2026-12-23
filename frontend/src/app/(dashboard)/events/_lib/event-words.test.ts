@@ -45,6 +45,21 @@ describe('eventSentence', () => {
   });
 });
 
+describe('eventSummary', () => {
+  it.each([
+    ['agents.integration.created.v1', 'Integration created: x'],
+    ['agents.connection.updated.v1', 'Connection updated: x'],
+    ['agents.mcp_server.deleted.v1', 'MCP server deleted: x'],
+    ['agents.oauth_client.created.v1', 'OAuth client created: x'],
+    ['inference.provider.created.v1', 'Model provider created: x'],
+    ['platform.sandbox_service.created.v1', 'Sandbox service created: x'],
+    ['skills.bundle.created.v1', 'Bundle created: x'],
+  ])('names what %s is about', (type, words) => {
+    const event = { type, subject: '', data: { entity: { name: 'x' } } };
+    expect(eventSummary(event as unknown as KeelgateEvent)).toBe(words);
+  });
+});
+
 describe('typeOptions', () => {
   it('lists types by their words, sorted, and tells two of the same words apart', () => {
     expect(
