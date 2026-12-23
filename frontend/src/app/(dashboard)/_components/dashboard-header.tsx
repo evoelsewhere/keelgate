@@ -82,7 +82,11 @@ export function DashboardHeader() {
   const returning = section === 'integrations' && segments[1] === 'github' && segments.length > 2;
   // A preview's id says nothing to a person.
   const preview = section === 'catalogs' && segments[1] === 'drafts' && segments.length > 2;
-  const pageName = returning ? 'Connect GitHub' : preview ? 'Preview' : (HEADED[pathname] ?? navLabel);
+  const pageName = returning
+    ? 'Connect GitHub'
+    : preview
+      ? 'Preview'
+      : (HEADED[pathname] ?? navLabel);
 
   const tenantName = tenants.find((t) => t.active)?.displayName ?? tenantId;
   const failed = badges['runs-attention'];
