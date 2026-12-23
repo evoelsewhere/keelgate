@@ -372,7 +372,7 @@ export interface TriggerKindDefinition {
   icon: IconName;
   title: string;
   description: BrandedCopy;
-  /** The mono usage hint under the picker card, e.g. "GitHub · Alertmanager". */
+  /** The mono usage hint under the picker card, e.g. "GitHub, Alertmanager". */
   example: string;
   /** State this kind starts from, merged over the shared defaults. */
   defaults?: Partial<WizardState>;

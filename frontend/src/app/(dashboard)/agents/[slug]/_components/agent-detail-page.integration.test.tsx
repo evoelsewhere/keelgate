@@ -71,7 +71,7 @@ describe('AgentDetailPage URL', () => {
     expect(runQueries[0]!.get('question')).toBe('summary-correct');
     expect(runQueries[0]!.get('verdict')).toBe('fail');
     expect(
-      await screen.findByText('Grader summary-accurate · Question summary-correct · Fail'),
+      await screen.findByText('Grader summary-accurate, question summary-correct, Fail'),
     ).toBeInTheDocument();
 
     // The same URL again does not read the runs again.

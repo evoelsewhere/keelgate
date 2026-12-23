@@ -15,8 +15,8 @@ const question = (over: Partial<GraderQuestion>): GraderQuestion => ({
 
 describe('passesOn', () => {
   it('names the expected boolean answer', () => {
-    expect(passesOn(question({ expect: true }))).toBe('Passes on Yes');
-    expect(passesOn(question({ expect: false }))).toBe('Passes on No');
+    expect(passesOn(question({ expect: true }))).toBe('passes on Yes');
+    expect(passesOn(question({ expect: false }))).toBe('passes on No');
   });
 
   it("names a choice's accepted options by description", () => {
@@ -28,7 +28,7 @@ describe('passesOn', () => {
       ],
       accept: ['merge'],
     });
-    expect(passesOn(q)).toBe('Passes on Safe to merge');
+    expect(passesOn(q)).toBe('passes on “Safe to merge”');
   });
 
   it("names a scale's accepted levels by description", () => {
@@ -40,7 +40,7 @@ describe('passesOn', () => {
       ],
       accept: ['one'],
     });
-    expect(passesOn(q)).toBe('Passes on One round');
+    expect(passesOn(q)).toBe('passes on “One round”');
   });
 });
 

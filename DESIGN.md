@@ -397,6 +397,7 @@ How every portal page is built, so that the same job looks the same everywhere. 
 3. **Say it once.** No title repeated in the body, no box that explains the page, no icon that repeats its label.
 4. **Mono is for text a person copies or types:** ids, scopes, commands, hosts. Names, numbers and dates use Geist Sans; numbers use tabular figures.
 5. **Sentence case** for every title, button, tab and column. No spaced capitals outside the account menu.
+6. **Commas join facts** on one line: "12 graded, 1 too large". No middle dots. A fact that may hold a comma itself, such as the text of an answer, stands in quotes.
 
 ### Parts
 

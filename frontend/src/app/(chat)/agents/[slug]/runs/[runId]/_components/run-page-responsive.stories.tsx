@@ -21,9 +21,9 @@ const meta: Meta = {
 export default meta;
 
 const DEVICES = [
-  { label: 'iPad landscape · 1180', width: 1180, height: 820 },
-  { label: 'iPad portrait · 820', width: 820, height: 1180 },
-  { label: 'iPhone · 390', width: 390, height: 844 },
+  { label: 'iPad landscape, 1180', width: 1180, height: 820 },
+  { label: 'iPad portrait, 820', width: 820, height: 1180 },
+  { label: 'iPhone, 390', width: 390, height: 844 },
 ];
 
 function Frames({ run }: { run: MockRun }) {

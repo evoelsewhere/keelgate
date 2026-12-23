@@ -101,7 +101,7 @@ export interface StatCardProps
  * five-across row, where the flat form scans best.
  *
  * ```tsx
- * <StatCard label="SUCCESS RATE" value="98.9%" detail="2,387 ok · 27 failed"
+ * <StatCard label="SUCCESS RATE" value="98.9%" detail="2,387 ok, 27 failed"
  *           icon={<Icon name="circle-check" size="xs" />} />
  * ```
  */

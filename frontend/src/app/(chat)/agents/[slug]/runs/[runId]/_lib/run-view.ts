@@ -342,10 +342,10 @@ function targetOf(kind: StepKind, call: AcpToolCall): string {
     case 'subagent':
       return str(input.description) ?? str(input.prompt)?.split('\n')[0] ?? call.title;
     case 'sandbox':
-      return [str(input.image), str(input.size)].filter(Boolean).join(' · ');
+      return [str(input.image), str(input.size)].filter(Boolean).join(', ');
     case 'mcp': {
       const mcp = mcpName(call);
-      return mcp ? `${mcp.server} · ${mcp.tool}` : call.title;
+      return mcp ? `${mcp.server}, ${mcp.tool}` : call.title;
     }
     default:
       return call.title;
@@ -696,7 +696,7 @@ export const compact = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` :
 export function tokensLine(run: RunView): string {
   const r = run.record;
   if (!r) return '';
-  return `${compact(r.inputTokens)} in · ${compact(r.outputTokens)} out · ${compact(r.cachedTokens)} cached`;
+  return `${compact(r.inputTokens)} in, ${compact(r.outputTokens)} out, ${compact(r.cachedTokens)} cached`;
 }
 
 export const ENDED: ReadonlySet<RunState> = new Set([

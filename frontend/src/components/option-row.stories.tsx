@@ -23,8 +23,8 @@ export default meta;
 type Story = StoryObj<typeof OptionRow>;
 
 const MODELS = [
-  { id: 'anthropic/claude-sonnet-4-6', name: 'Claude Sonnet 4.6', price: '$3 / $15 · Mtok' },
-  { id: 'anthropic/claude-haiku-4-5', name: 'Claude Haiku 4.5', price: '$1 / $5 · Mtok' },
+  { id: 'anthropic/claude-sonnet-4-6', name: 'Claude Sonnet 4.6', price: '$3 / $15 per Mtok' },
+  { id: 'anthropic/claude-haiku-4-5', name: 'Claude Haiku 4.5', price: '$1 / $5 per Mtok' },
   { id: 'openai/gpt-5-codex', name: 'GPT-5 Codex', price: undefined },
 ];
 

@@ -37,6 +37,7 @@ import {
   gradeRunsHref,
   graderName,
   passesOn,
+  quoted,
   QUESTION_TYPE_LABEL,
   WINDOW,
   answerLabel,
@@ -160,8 +161,8 @@ function RunList({ runs, slug }: { runs: GraderFlaggedRun[]; slug: string }) {
   );
 }
 
-/** "Threshold pass 0.7, fail 0.3". */
-const band = (t: { pass: number; fail: number }) => `Threshold pass ${t.pass}, fail ${t.fail}`;
+/** "threshold pass 0.7, fail 0.3". */
+const band = (t: { pass: number; fail: number }) => `threshold pass ${t.pass}, fail ${t.fail}`;
 
 /** The grader's own spec fields: appliesWhen when set, threshold, model and short version. */
 const specFacts = (g: GraderDetail): Fact[] => [
@@ -171,18 +172,18 @@ const specFacts = (g: GraderDetail): Fact[] => [
   { label: 'Version', value: g.version.slice(0, 7), mono: true },
 ];
 
-/** "Scale · Passes on …", then its skipOn and its own threshold when set. */
+/** "Scale, passes on …", then its skipOn and its own threshold when set. */
 function questionLine(q: GraderQuestion): string {
   const answers = q.options ?? q.levels ?? [];
   const skips = (q.skip_on ?? []).map((n) => answers.find((a) => a.name === n)?.description || n);
   return [
     QUESTION_TYPE_LABEL[q.type],
     passesOn(q),
-    skips.length && `Skips on ${skips.join(', ')}`,
+    skips.length && `skips on ${quoted(skips)}`,
     q.threshold && band(q.threshold),
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 }
 
 const PAGE_BADGE = {
@@ -192,11 +193,11 @@ const PAGE_BADGE = {
   not_enough_runs: 'muted',
 } as const satisfies Record<GraderStatus, string>;
 
-/** "Fail 5 · Uncertain 2", leaving out a zero. */
+/** "Fail 5, Uncertain 2", leaving out a zero. */
 const counts = (q: GraderQuestion) =>
   [q.failed && `Fail ${q.failed}`, q.uncertain && `Uncertain ${q.uncertain}`]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 
 /** Every answer a question can get, whether it passes or skips, and how many window runs had it. */
 function Answers({ q }: { q: GraderQuestion }) {
@@ -219,8 +220,7 @@ function Answers({ q }: { q: GraderQuestion }) {
           {answerLabel(q, a)}
           {a.skips && (
             <Text as="span" size="supporting" color="subtle">
-              {' '}
-              · skips the question
+              , skips the question
             </Text>
           )}
         </Text>
@@ -376,8 +376,7 @@ export function GraderPage({
             {grader.passed} of the last {grader.graded} runs passed
             {grader.min_pass_rate !== null && (
               <Text as="span" size="supporting" color="subtle">
-                {' '}
-                · needs {grader.min_pass_rate}%
+                , needs {grader.min_pass_rate}%
               </Text>
             )}
             <TooLarge n={grader.too_large} />
@@ -400,13 +399,12 @@ export function GraderPage({
   );
 }
 
-/** " · 2 too large to grade": the window's runs whose state did not fit the model. */
+/** ", 2 too large to grade": the window's runs whose state did not fit the model. */
 function TooLarge({ n }: { n: number }) {
   if (!n) return null;
   return (
     <Text as="span" size="supporting" color="subtle">
-      {' '}
-      · {n} too large to grade
+      , {n} too large to grade
     </Text>
   );
 }

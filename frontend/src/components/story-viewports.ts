@@ -8,8 +8,8 @@
  */
 export const STORY_VIEWPORTS = {
   options: {
-    phone: { name: 'Phone · 360', styles: { width: '360px', height: '780px' }, type: 'mobile' },
-    tablet: { name: 'Tablet · 768', styles: { width: '768px', height: '1024px' }, type: 'tablet' },
+    phone: { name: 'Phone, 360', styles: { width: '360px', height: '780px' }, type: 'mobile' },
+    tablet: { name: 'Tablet, 768', styles: { width: '768px', height: '1024px' }, type: 'tablet' },
   },
 } as const;
 

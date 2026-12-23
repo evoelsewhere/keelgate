@@ -27,7 +27,7 @@ describe('describeTool', () => {
       'mcp__github__get_pull_request',
       { owner: 'evoelsewhere', pull_number: 42 },
       'mcp',
-      'GitHub · get pull request',
+      'GitHub, get pull request',
       'evoelsewhere #42',
     ],
     ['mcp__runtime__provision_sandbox', {}, 'platform', 'provision sandbox', ''],
@@ -52,7 +52,7 @@ describe('policyDenial', () => {
       {},
       { status: 'error', result: 'tool not permitted (deny)' },
     );
-    expect(policyDenial(tool)).toEqual({ blocked: 'GitHub · merge' });
+    expect(policyDenial(tool)).toEqual({ blocked: 'GitHub, merge' });
   });
 
   it('ignores ordinary results', () => {

@@ -119,15 +119,11 @@ export function RunListRow({
         {/* One text run, so a narrow row ends it with an ellipsis instead of clipping a glyph. */}
         <Stack direction="horizontal" align="center" gap="tight" minWidth="none">
           {showAgent && <AgentAvatar slug={row.agentTypeSlug} size={20} />}
-          <Text as="span" mono size="caption" color="muted" truncate title={metaParts.join(' · ')}>
+          <Text as="span" mono size="caption" color="muted" truncate title={metaParts.join(', ')}>
             {metaParts.map((part, i) => (
               <Fragment key={i}>
-                {/* The dots are in the body face, which keeps them narrower than mono. */}
-                {i > 0 && (
-                  <Text as="span" size="caption" color="subtle">
-                    {' · '}
-                  </Text>
-                )}
+                {/* The commas keep the mono face: a body space is narrower than the one in "4m 1s". */}
+                {i > 0 && ', '}
                 {/* An agent name is prose, so it keeps the body face. */}
                 {showAgent && i === 0 ? (
                   <Text as="span" size="caption" color="muted">

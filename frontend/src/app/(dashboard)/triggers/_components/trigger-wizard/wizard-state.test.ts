@@ -378,7 +378,7 @@ describe('describeMatchCondition', () => {
         { field: 'action', values: 'opened | synchronize' },
         { field: 'pr.base_ref', values: 'main' },
       ]),
-    ).toBe('action=opened|synchronize · pr.base_ref=main');
+    ).toBe('action=opened|synchronize, pr.base_ref=main');
   });
 
   it('is null when there is nothing to say', () => {
@@ -391,7 +391,7 @@ describe('describeMatchCondition', () => {
         { field: 'action', values: 'created' },
         { field: 'comment.body', operator: 'contains', values: '@keelgate-agent' },
       ]),
-    ).toBe('action=created · comment.body contains @keelgate-agent');
+    ).toBe('action=created, comment.body contains @keelgate-agent');
   });
 });
 

@@ -143,13 +143,13 @@ const laptop = (children: React.ReactNode) => (
 );
 
 export const EmptyLaptop: Story = {
-  name: 'Empty · 1024',
+  name: 'Empty, 1024',
   render: (args) => laptop(<ChatPage height="768px" {...args} />),
   decorators: chatStory(),
 };
 
 export const RunningLaptop: Story = {
-  name: 'Running · 1024',
+  name: 'Running, 1024',
   render: () => laptop(<FramedRun run={startedRun('active')} height="768px" />),
   decorators: chatStory({ run: startedRun('active') }),
 };

@@ -127,7 +127,7 @@ export const Options: Story = {
         </Option>
         <Option name="detail" use="A line under the value for a comparison or a breakdown.">
           <div className="w-56">
-            <StatCard label="Active triggers" value="40" detail="27 webhook · 11 scheduled" />
+            <StatCard label="Active triggers" value="40" detail="27 webhook, 11 scheduled" />
           </div>
         </Option>
         <Option name="icon" use="A small icon at the top right.">

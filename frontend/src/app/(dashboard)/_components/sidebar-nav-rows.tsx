@@ -193,7 +193,7 @@ export function SidebarGroup({ group, ctx }: { group: ResolvedGroup; ctx: RowCon
 
 /** What the rail's tooltip says: the label, and the figure when there is one. */
 function tipText(label: string, badge: NavBadge | undefined) {
-  return badge ? `${label} · ${badge.label}` : label;
+  return badge ? `${label}, ${badge.label}` : label;
 }
 
 function RailItem({ item, ctx }: { item: ResolvedItem; ctx: RowContext }) {

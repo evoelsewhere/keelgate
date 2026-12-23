@@ -165,7 +165,7 @@ export function SkillFilesCard({ files, selectedPath, onSelect }: SkillFilesCard
         divider
         action={
           <Text as="span" size="caption" color="subtle" tabular>
-            {plural(files.length, 'file')} · {formatBytes(total)}
+            {plural(files.length, 'file')}, {formatBytes(total)}
           </Text>
         }
       />
