@@ -43,7 +43,7 @@ describe('ConnectionCards opened card', () => {
 
 describe('ConnectionCards with an Integration connection', () => {
   const MIXED: ConnectionCatalogEntry[] = [
-    { name: 'prod-cluster', adapter: 'kubernetes', actions: ['pods:read'], baseline: [] },
+    { name: 'billing-api', adapter: 'apikey', actions: ['read'], baseline: [] },
     {
       name: 'github-example-org',
       adapter: 'github_app',
@@ -58,7 +58,7 @@ describe('ConnectionCards with an Integration connection', () => {
     const grants = screen.getAllByRole('checkbox', { name: /^Grant all / });
     expect(grants.map((c) => c.getAttribute('aria-label'))).toEqual([
       'Grant all github-example-org actions',
-      'Grant all prod-cluster actions',
+      'Grant all billing-api actions',
     ]);
     expect(screen.getByText('from github-example-org')).toBeTruthy();
   });

@@ -55,7 +55,7 @@ describe('console connections', () => {
   it('shows a file connection as read only', async () => {
     const user = userEvent.setup();
     renderPage();
-    await open(user, 'prod-cluster');
+    await open(user, 'billing-api');
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Managed in files')).toBeVisible();
     expect(within(dialog).queryByRole('button', { name: 'Edit' })).toBeNull();

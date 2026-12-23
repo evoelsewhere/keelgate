@@ -33,7 +33,7 @@ export type APIDialect = 'openai' | 'anthropic' | 'responses';
  * Endpoint family a model belongs to.
  * Mirrors Go: inferencegw.ModelCapability
  *
- * Three-layer taxonomy (matches docs/adr/2026-03-31-tenant-registration-and-oidc-provider-binding.md / docs/adr/2026-03-31-helm-chart-distribution-and-gitops-repository-structure.md):
+ * Three-layer taxonomy (matches docs/adr/2026-03-31-tenant-registration-and-oidc-provider-binding.md):
  *   ModelCapability — what endpoint family?    (chat, embedding, image, …)
  *   APIDialect      — which wire format?       (openai, anthropic) [chat only]
  *   Modality        — what physical I/O types? (text, image, embedding, …)
@@ -239,7 +239,7 @@ export interface Connector {
   actions: string[];
   /**
    * Optional narrowing to specific upstream resources (the adapter's qualifier
-   * dimension — repositories, namespaces). Omitted = all resources; the
+   * dimension, such as repositories). Omitted = all resources; the
    * compiled scopes stay unqualified. Mirrors Go: agents.Connector.
    */
   resources?: string[];
@@ -247,7 +247,7 @@ export interface Connector {
 
 /**
  * A connection's resource-qualifier dimension, as declared by its adapter:
- * the dimension's name ("repository", "namespace") an attachment narrows to.
+ * the dimension's name ("repository") an attachment narrows to.
  * Mirrors Go: agents.ConnectionQualifierEntry.
  */
 export interface ConnectionQualifierEntry {
@@ -338,7 +338,7 @@ export interface Environment {
   repository?: string;
 }
 
-/** A sandbox's CPU, memory and local disk as Kubernetes quantities, e.g. "2", "4Gi". */
+/** A sandbox's CPU, memory and local disk as quantity strings, e.g. "2", "4Gi". */
 export interface EnvironmentSize {
   cpu: string;
   memory: string;

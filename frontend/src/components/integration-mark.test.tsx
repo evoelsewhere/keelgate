@@ -27,7 +27,7 @@ describe('IntegrationMark', () => {
 describe('integration providers', () => {
   it('maps the GitHub App adapter to GitHub, and knows the providers an Integration connects', () => {
     expect(adapterProvider('github_app')).toBe('github');
-    expect(adapterProvider('kubernetes')).toBeUndefined();
+    expect(adapterProvider('apikey')).toBeUndefined();
     expect(isIntegrationProvider('slack')).toBe(true);
     expect(isIntegrationProvider('alertmanager')).toBe(false);
     expect(isIntegrationProvider('constructor')).toBe(false);

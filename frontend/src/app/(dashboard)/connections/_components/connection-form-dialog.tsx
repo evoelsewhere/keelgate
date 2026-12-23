@@ -16,8 +16,6 @@ import {
   ModalBody,
   ModalFooter,
   ModalHeader,
-  SegmentedControl,
-  Stack,
   Textarea,
 } from '@keelgate/hades';
 import { HeaderRows, MoreSettings, useIsDesktop } from '@keelgate/components';
@@ -31,13 +29,7 @@ import {
   newConnectionForm,
   normalHost,
   type ConnectionForm,
-  type ConnectionKind,
 } from './connection-form';
-
-const CREDENTIAL_LABEL: Record<ConnectionKind, string> = {
-  apikey: 'API key or token',
-  kubernetes: 'Service account token',
-};
 
 interface ConnectionFormDialogProps {
   /** The connection to change. Without one the dialog adds. */
@@ -65,7 +57,6 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
   const problems = connectionProblems(form, needsCredential);
   if (editing) problems.name = null;
   const shown = (problem: string | null) => (submitted && problem ? { error: problem } : {});
-  const apikey = form.kind === 'apikey';
 
   function set(patch: Partial<ConnectionForm>) {
     setForm((before) => ({ ...before, ...patch }));
@@ -85,22 +76,6 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
     if (res.code === 'credential_required') setRefusedForCredential(true);
     setError(res.message);
   }
-
-  const caField = (
-    <FormField
-      label="Certificate authority (optional)"
-      hint="PEM certificates, when the host's certificate is not from a public authority."
-    >
-      <Textarea
-        mono
-        rows={4}
-        spellCheck={false}
-        placeholder="-----BEGIN CERTIFICATE-----"
-        value={form.caCert}
-        onChange={(e) => set({ caCert: e.target.value })}
-      />
-    </FormField>
-  );
 
   return (
     <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={false}>
@@ -122,26 +97,13 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
           }}
         >
           {!editing && (
-            <>
-              <Stack direction="horizontal">
-                <SegmentedControl
-                  aria-label="Kind of connection"
-                  value={form.kind}
-                  onChange={(kind) => set({ kind: kind as ConnectionKind })}
-                  options={[
-                    { value: 'apikey', label: 'API key' },
-                    { value: 'kubernetes', label: 'Kubernetes' },
-                  ]}
-                />
-              </Stack>
-              <FormField
-                label="Name"
-                hint="Used in scopes and by agents. It cannot be changed later."
-                {...shown(problems.name)}
-              >
-                <Input mono value={form.name} onChange={(e) => set({ name: e.target.value })} />
-              </FormField>
-            </>
+            <FormField
+              label="Name"
+              hint="Used in scopes and by agents. It cannot be changed later."
+              {...shown(problems.name)}
+            >
+              <Input mono value={form.name} onChange={(e) => set({ name: e.target.value })} />
+            </FormField>
           )}
           <FormField
             label="Host"
@@ -155,14 +117,14 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
             <Input
               mono
               spellCheck={false}
-              placeholder={apikey ? 'api.example.com' : 'k8s.example.com:6443'}
+              placeholder="api.example.com"
               value={form.host}
               onChange={(e) => set({ host: e.target.value })}
             />
           </FormField>
           {needsCredential && (
             <FormField
-              label={CREDENTIAL_LABEL[form.kind]}
+              label="API key or token"
               hint="Stored encrypted. It is never shown again."
               {...shown(problems.credential)}
             >
@@ -176,45 +138,51 @@ export function ConnectionFormDialog({ connection, onClose, onSaved }: Connectio
               />
             </FormField>
           )}
-          {apikey ? (
-            <>
-              <HeaderRows
-                label="Header"
-                hint={'Without one, the credential is sent as "Authorization: Bearer".'}
-                withPrefix
-                rows={form.headers}
-                onChange={(headers) => set({ headers })}
+          <HeaderRows
+            label="Header"
+            hint={'Without one, the credential is sent as "Authorization: Bearer".'}
+            withPrefix
+            rows={form.headers}
+            onChange={(headers) => set({ headers })}
+          />
+          <MoreSettings open={Boolean(form.placeholderEnv || form.gitUser || form.caCert)}>
+            <FormField
+              label="Sandbox variable (optional)"
+              hint="An environment variable set to a placeholder, for a client that will not send a request without one."
+            >
+              <Input
+                mono
+                spellCheck={false}
+                placeholder="EXAMPLE_API_KEY"
+                value={form.placeholderEnv}
+                onChange={(e) => set({ placeholderEnv: e.target.value })}
               />
-              <MoreSettings open={Boolean(form.placeholderEnv || form.gitUser || form.caCert)}>
-                <FormField
-                  label="Sandbox variable (optional)"
-                  hint="An environment variable set to a placeholder, for a client that will not send a request without one."
-                >
-                  <Input
-                    mono
-                    spellCheck={false}
-                    placeholder="EXAMPLE_API_KEY"
-                    value={form.placeholderEnv}
-                    onChange={(e) => set({ placeholderEnv: e.target.value })}
-                  />
-                </FormField>
-                <FormField
-                  label="Git user (optional)"
-                  hint="Sends the credential as the password of this user on git over HTTPS."
-                >
-                  <Input
-                    mono
-                    spellCheck={false}
-                    value={form.gitUser}
-                    onChange={(e) => set({ gitUser: e.target.value })}
-                  />
-                </FormField>
-                {caField}
-              </MoreSettings>
-            </>
-          ) : (
-            caField
-          )}
+            </FormField>
+            <FormField
+              label="Git user (optional)"
+              hint="Sends the credential as the password of this user on git over HTTPS."
+            >
+              <Input
+                mono
+                spellCheck={false}
+                value={form.gitUser}
+                onChange={(e) => set({ gitUser: e.target.value })}
+              />
+            </FormField>
+            <FormField
+              label="Certificate authority (optional)"
+              hint="PEM certificates, when the host's certificate is not from a public authority."
+            >
+              <Textarea
+                mono
+                rows={4}
+                spellCheck={false}
+                placeholder="-----BEGIN CERTIFICATE-----"
+                value={form.caCert}
+                onChange={(e) => set({ caCert: e.target.value })}
+              />
+            </FormField>
+          </MoreSettings>
           {error && <Alert variant="error">{error}</Alert>}
         </Form>
       </ModalBody>

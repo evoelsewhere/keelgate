@@ -49,7 +49,7 @@ export const DetailOpen: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(
       await within(canvasElement).findByLabelText(
-        'View details for constellation-kubernetes-cluster-eu-west-production-primary',
+        'View details for constellation-payments-gateway-eu-west-production-primary',
       ),
     );
   },

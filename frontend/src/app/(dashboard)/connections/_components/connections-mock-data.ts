@@ -59,9 +59,9 @@ export const MOCK_CONNECTIONS: ConnectionRow[] = [
     usedBy: [],
   },
   {
-    name: 'prod-cluster',
-    adapter: 'kubernetes',
-    actions: ['pods:read', 'logs:read', 'deployments:read', 'deployments:write'],
+    name: 'billing-api',
+    adapter: 'apikey',
+    actions: ['invoice:read', 'invoice:write', 'payment:read', 'refund:write'],
     usedBy: [{ slug: 'incident-responder', name: 'Incident Responder' }],
   },
   {
@@ -75,16 +75,16 @@ export const MOCK_CONNECTIONS: ConnectionRow[] = [
 /** Identifiers, adapters and agent names far longer than the columns and cards, and a connection many agents attach. */
 export const LONG_CONNECTIONS: ConnectionRow[] = [
   {
-    name: 'constellation-kubernetes-cluster-eu-west-production-primary',
-    adapter: 'kubernetes',
+    name: 'constellation-payments-gateway-eu-west-production-primary',
+    adapter: 'apikey',
     actions: [
-      'pods:read',
-      'pods:logs:read',
-      'deployments:read',
-      'deployments:write',
-      'secrets:metadata:read',
-      'namespaces:read',
-      'nodes:read',
+      'invoices:read',
+      'invoices:lines:read',
+      'payments:read',
+      'payments:write',
+      'customers:metadata:read',
+      'refunds:read',
+      'disputes:read',
     ],
     usedBy: [
       { slug: 'incident-responder', name: 'Incident Responder' },
@@ -126,18 +126,18 @@ const row = (item: ConnectionItem, usedBy: ConnectionRow['usedBy'] = []): Connec
 export const MANAGED_CONNECTIONS: ConnectionRow[] = [
   row(CONSOLE_ITEM, [{ slug: 'issue-triager', name: 'Issue Triager' }]),
   row({
-    name: 'prod-cluster',
-    adapter: 'kubernetes',
-    actions: ['pods:read', 'logs:read'],
-    base_host: 'k8s.example.com:6443',
+    name: 'billing-api',
+    adapter: 'apikey',
+    actions: ['read', 'write'],
+    base_host: 'billing.example.com:6443',
     managed_by: 'file',
     state: 'connected',
   }),
   row({
-    name: 'staging-cluster',
-    adapter: 'kubernetes',
-    actions: ['pods:read'],
-    base_host: 'k8s.staging.example.com',
+    name: 'staging-api',
+    adapter: 'apikey',
+    actions: ['read'],
+    base_host: 'api.staging.example.com',
     managed_by: 'console',
     state: 'connecting',
     version: 1,
