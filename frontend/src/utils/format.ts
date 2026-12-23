@@ -195,3 +195,13 @@ export function isExpired(expiresAt: string | null | undefined): boolean {
   if (!expiresAt) return false;
   return new Date(expiresAt) < new Date();
 }
+
+/**
+ * A list’s plural noun as it reads beside `n`: "integrations" is "integration" beside 1. It knows
+ * the endings the console’s list names have.
+ */
+export function nounFor(n: number, many: string): string {
+  if (n !== 1) return many;
+  if (many.endsWith('people')) return `${many.slice(0, -'people'.length)}person`;
+  return many.replace(/ies$/, 'y').replace(/s$/, '');
+}

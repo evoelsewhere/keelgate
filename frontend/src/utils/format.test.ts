@@ -11,6 +11,7 @@ import {
   fmtTokens,
   fmtUsd,
   isExpired,
+  nounFor,
   plural,
 } from './format';
 
@@ -226,5 +227,21 @@ describe('plural', () => {
   it('uses the plural for zero and many', () => {
     expect(plural(0, 'scope', 'scopes')).toBe('0 scopes');
     expect(plural(3, 'day', 'days')).toBe('3 days');
+  });
+});
+
+describe('nounFor', () => {
+  it.each([
+    ['integrations', 'integration'],
+    ['applications', 'application'],
+    ['deliveries', 'delivery'],
+    ['people', 'person'],
+    ['provider models', 'provider model'],
+    ['routes', 'route'],
+    ['images', 'image'],
+  ])('writes one of %s as %s', (many, one) => {
+    expect(nounFor(1, many)).toBe(one);
+    expect(nounFor(0, many)).toBe(many);
+    expect(nounFor(2, many)).toBe(many);
   });
 });

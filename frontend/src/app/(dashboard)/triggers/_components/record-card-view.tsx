@@ -15,6 +15,7 @@ import type { ReactNode } from 'react';
 import { Button, EmptyState, Icon, Input, Stack, Text } from '@keelgate/hades';
 import type { IconName } from '@keelgate/hades';
 import { RecordCardList } from '@keelgate/components';
+import { nounFor } from '@keelgate/utils/format';
 
 /** How many cards show before "Show more". */
 const PAGE = 10;
@@ -160,7 +161,8 @@ export function RecordCardView<T>({
         <Stack direction="horizontal" align="center" justify="between" gap="snug">
           <Text size="caption" color="subtle">
             Showing {visible.length} of {matches.length}
-            {more?.hasMore === true ? '+' : ''} {noun}
+            {more?.hasMore === true ? '+' : ''}{' '}
+            {nounFor(more?.hasMore === true ? 2 : matches.length, noun)}
           </Text>
           {hidden > 0 ? (
             <Button variant="outline" size="lg" onClick={() => setShown((n) => n + PAGE)}>
