@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
@@ -312,7 +314,7 @@ func sourceAPIError(err error) *api.APIError {
 		return api.ConflictError(codeInUse, "Bundles hold skills or plugins of this source: "+strings.Join(inUse.Bundles, ", ")+". Remove them from the bundles first.",
 			map[string]any{"bundles": inUse.Bundles})
 	case errors.Is(err, source.ErrAddress), errors.Is(err, source.ErrUnsafeArchive), errors.Is(err, ErrInvalidSource), errors.Is(err, ErrIntegration):
-		return api.ValidationError(codeInvalidRequest, err.Error(), nil)
+		return api.ValidationError(codeInvalidRequest, refusal(err), nil)
 	case errors.Is(err, source.ErrTooLarge):
 		return statusError(http.StatusRequestEntityTooLarge, codeTooLarge, err.Error())
 	case errors.Is(err, ErrPluginNotFound):
@@ -327,6 +329,17 @@ func sourceAPIError(err error) *api.APIError {
 		return api.ValidationError(codeInvalidRequest, "offset must be 0 or more and limit 1 or more.", nil)
 	}
 	return nil
+}
+
+// refusal is the text a person reads for a refused request. ErrInvalidSource only sorts an error, so its name is
+// left out.
+func refusal(err error) string {
+	text, named := strings.CutPrefix(err.Error(), ErrInvalidSource.Error()+": ")
+	if !named || text == "" {
+		return err.Error()
+	}
+	first, size := utf8.DecodeRuneInString(text)
+	return string(unicode.ToUpper(first)) + text[size:]
 }
 
 // catalogAPIError answers an error about a bundle, a Marketplace or what it holds, nil for any other.

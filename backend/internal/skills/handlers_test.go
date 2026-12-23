@@ -318,6 +318,18 @@ func TestRespondError(t *testing.T) {
 	}
 }
 
+// The text a refusal of a request carries is what the console shows: it starts with what is wrong, not with the
+// name of the error that sorts it.
+func TestRespondError_InvalidRequestSaysWhatIsWrong(t *testing.T) {
+	rr := httptest.NewRecorder()
+	respondError(rr, httptest.NewRequest(http.MethodPost, "/", nil), discard(), fmt.Errorf("%w: no skill and no plugin was found", ErrInvalidSource))
+	var body api.APIError
+	_ = json.Unmarshal(rr.Body.Bytes(), &body)
+	if want := "No skill and no plugin was found"; rr.Code != http.StatusBadRequest || body.Message != want {
+		t.Errorf("= %d %q, want 400 %q", rr.Code, body.Message, want)
+	}
+}
+
 // A caller that went away gets no response, on the bundle routes too.
 func TestRespondError_CancelledWritesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
