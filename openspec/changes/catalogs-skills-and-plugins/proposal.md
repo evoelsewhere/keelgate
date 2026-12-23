@@ -25,6 +25,7 @@ The problem, the goals and the user stories are in the [Catalogs PRD](../../../d
 ### New Capabilities
 
 - `catalog-plugins`: plugins, their parts, what a harness uses and what an admin accepts.
+- `repository-content`: what a run uses from the repository it works on.
 
 ### Modified Capabilities
 

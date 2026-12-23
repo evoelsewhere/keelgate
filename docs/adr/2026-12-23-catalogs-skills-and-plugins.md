@@ -25,6 +25,71 @@ Counted on 2026-12-23 in the default branches:
 
 Of the servers, 430 are remote and 21 are local programs.
 
+### What a plugin can hold
+
+A plugin is a unit with a manifest, not a list of skills. This is the format of Claude Code, from its [manifest](https://code.claude.com/docs/en/plugins-reference), [marketplace](https://code.claude.com/docs/en/plugin-marketplaces), [hooks](https://code.claude.com/docs/en/hooks), [skills](https://code.claude.com/docs/en/skills), [subagents](https://code.claude.com/docs/en/sub-agents) and [MCP](https://code.claude.com/docs/en/mcp) pages, read on 2026-12-23. How often each occurs is counted below.
+
+| Component | Default place | Manifest key | The key |
+| --- | --- | --- | --- |
+| Skills | `skills/<name>/SKILL.md`, else a `SKILL.md` at the root | `skills`: folder or list | adds |
+| Commands | `commands/**/*.md` | `commands`: path, list, or an object with inline content | replaces |
+| Agents | `agents/**/*.md` | `agents`: file or list | replaces |
+| Hooks | `hooks/hooks.json` | `hooks`: file, inline object or list | merges |
+| JavaScript hooks | `modules` in the hooks file | the same | merges |
+| MCP servers | `.mcp.json` | `mcpServers`: file, inline map, bundle file or address, or a list | merges |
+| Language servers | `.lsp.json` | `lspServers` | merges |
+| Output styles | `output-styles/` | `outputStyles` | replaces |
+| Workflows | `workflows/*.js` | `workflows` | replaces |
+| Themes, monitors, evals | `themes/`, `monitors/monitors.json`, `evals/` | `experimental.themes`, `.monitors`, `.evals` | replaces |
+| Programs for the shell | `bin/` | none | |
+| Channels | none | `channels` | |
+
+*   **Metadata:** `name` is the only required field. Beside the usual ones there are `displayName`, `engines`, `network.hosts`, `defaultEnabled` and `dependencies` on other plugins.
+*   **Options:** `userConfig` declares values that a user fills in, some of them secret. Files use them as `${user_config.KEY}`.
+*   **Variables:** `${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}` and `${CLAUDE_PROJECT_DIR}`, in hooks, servers and the text of skills, commands and agents. The shell of the agent does not have them.
+*   **Names:** `/plugin:skill`, `/plugin:command`, `plugin:agent`. A server is `plugin:<plugin>:<server>`.
+*   **Versions:** `version` in the manifest or the entry. Without one, the commit is the version.
+*   **Marketplace entries** may carry every field of the manifest. Without a `plugin.json` the entry is the manifest. With `strict: false`, components in both are an error.
+
+How the others differ:
+
+| | Codex | Cursor | Copilot | OpenCode |
+| --- | --- | --- | --- | --- |
+| Manifest | Agent Plugins `plugin.json`, `.codex-plugin/`, `.claude-plugin/` or `.cursor-plugin/` | `.cursor-plugin/plugin.json` | Agent Plugins `plugin.json`, `.plugin/`, `.github/plugin/`, `.claude-plugin/` | None. A plugin is JavaScript |
+| Skills key | replaces | replaces | adds | Folder `skill/` of a config folder |
+| Commands | Turned into skills when they are simple | `commands/` | `commands/`, `*.prompt.md` | Folder `command/` |
+| Agents | None in a plugin. Roles are TOML files in its home | `agents/*.md` | `agents/*.agent.md` | Folder `agent/` |
+| Hooks | As Claude Code, 5 to 14 events | Own events and payload | Own events, `bash` and `powershell` | None |
+| Rules | None | `rules/*.mdc` | `rules/` | None |
+| Only there | `apps` (ChatGPT connectors), `interface` | `variables`, `minClientVersions` | `extensions` | |
+| Names | `$plugin:skill` | Not documented in public | `plugin:skill` | No namespace |
+
+The Cursor pages now redirect to a site that refuses readers without an account. Its column comes from its public repository and its plugins.
+
+Agent Plugins (`agent-plugins.org`) is the shared format: a `plugin.json` at the root with no component keys, and `skills/`, `mcp.json` and `hooks.json` at fixed places.
+
+What real plugins hold, counted in 958 plugins of four marketplaces: those kept in the marketplace, and those it takes from other public repositories, of which 7 could not be read.
+
+| Component | `anthropics/claude-plugins-official` (310) | `openai/plugins` (62) | `cursor/plugins` (421) | `github/awesome-copilot` (165) | For example |
+| --- | --- | --- | --- | --- | --- |
+| Skills | 228 | 46 | 27 | 120 | `claude-code-setup`, `figma` |
+| MCP servers | 176 | 31 | 394 | 63 | `context7`, `linear` |
+| Hooks | 60 | 2 | 3 | 21 | `claude-security`, `superpowers` |
+| Commands | 47 | 6 | 0 | 8 | `agent-sdk-dev`, `vercel` |
+| Agents | 42 | 3 | 8 | 19 | `champion-kit`, `cursor-team-kit` |
+| Options | 22 | 0 | 23 | 7 | `alloydb`, `salesforce` |
+| Evals | 21 | 0 | 0 | 11 | `bigquery-data-analytics` |
+| ChatGPT apps | 1 | 36 | 0 | 1 | `atlassian-rovo` |
+| Language servers | 14 | 0 | 0 | 1 | `gopls-lsp`, `dotnet` |
+| Rules | 9 | 0 | 4 | 4 | `create-plugin`, `sonarqube` |
+| `bin/` | 2 | 0 | 0 | 5 | `excel-cli` |
+| Workflows | 2 | 0 | 0 | 0 | `code-modernization` |
+| Dependencies | 2 | 0 | 0 | 0 | `agentforce-adlc` |
+| Output styles | 1 | 0 | 0 | 0 | `dominodatalab` |
+| Monitors, themes, channels | 0 | 0 | 0 | 0 | none found |
+
+Skills and MCP servers matter most, then hooks, agents and commands. The first five cover nearly every plugin.
+
 ### Where files get lost
 
 Traced from a repository to the harness:
@@ -44,9 +109,10 @@ Tested with the pinned versions (Claude Code 2.1.355 with claude-agent-acp 0.119
 
 | Part | Claude Code | Codex | OpenCode |
 | --- | --- | --- | --- |
-| A command | A skill with `disable-model-invocation`, called as `/name` with arguments | A skill, called as `$name` | The `command` key of the config, called as `/name` |
-| An agent | The `agents` option of the session | `[agents.<name>]` in `config.toml` with a file | The `agent` key of the config |
-| A local MCP server | Declared at session start | Declared in `config.toml` | Declared at session start |
+| A plugin | The session option `plugins` loads a folder: `/plugin:command`, `plugin:skill`, `plugin:agent`, lazy, with the root variable filled in | A folder with a manifest below an additional directory gives `$plugin:skill`. Installing one needs its own marketplace store and network | No plugin folders of these formats |
+| A command | In the plugin folder | Only as a skill | A file in the config folder, `/plugin/command` |
+| An agent | In the plugin folder | `[agents.<name>]` in `config.toml` with a file | A file in the config folder |
+| A local MCP server | `strictMcpConfig` ignores the plugin's own. Declared at session start | Declared in `config.toml` | Declared at session start |
 | Hooks | From managed settings, also with `allowManagedHooksOnly`. The exec form starts one binary without a shell, which Landlock allows | Off through `hooks = false` | Only as JavaScript that runs inside the harness |
 
 A hook that the workspace's own settings declared did not run in that test. With `disableAllHooks`, as today, none does.
@@ -60,7 +126,7 @@ OpenCode replaces `{env:NAME}` and `{file:path}` anywhere in the text of its con
 
 ### Non-Goals
 
-*   The native plugin loaders of the harnesses. See decision 2.
+*   Installing plugins with a harness's own package manager, which reads from the internet and updates by itself.
 
 ---
 
@@ -73,8 +139,9 @@ OpenCode replaces `{env:NAME}` and `{file:path}` anywhere in the text of its con
 
 ### Decision 2: How parts reach a harness
 
-*   **Option A (chosen):** keelgate reads the parts and gives each harness its own form: a skill folder, an option, a config entry. The plugin's files lie beside them, read-only.
-*   **Option B (rejected):** Hand the plugin folder to the harness (`--plugin-dir`, a Codex marketplace). The harness would then start hooks, servers, language servers and monitors on its own, in the agent container, and each new kind of part in a later version would be on by default. OpenCode has no such loader for these formats.
+*   **Option A (chosen):** Natively, from a folder that keelgate writes. session-manager builds a clean plugin folder for the harness from the accepted parts: its own manifest, the skills, commands and agents, and the plugin's files. The harness finds, names and loads them itself. What a harness would start or apply by itself is not in the folder: hook, server, language server, monitor, workflow, theme and settings files, and the author's manifest.
+*   **Option B (rejected):** Hand the author's folder to the harness. It would then start hooks, servers and language servers on its own, in the agent container, and each new kind of part in a later version would be on by default.
+*   **Option C (rejected):** Texts of our own that name the files. The harness could not list, name or load them lazily, and commands would not be commands.
 
 ### Decision 3: Where hooks run
 
@@ -108,9 +175,11 @@ A catalog item is a skill or a plugin. A plugin has a manifest, files and compon
 | `rule` | `rules/*.mdc` and `.md`, manifest key `rules` | Always on, or file patterns |
 | `hook` | `hooks/hooks.json`, `hooks.json`, manifest key `hooks` | Event, matcher, command, timeout, format |
 | `mcp_server` | `.mcp.json`, `mcp.json`, manifest key `mcpServers` | `stdio` with command, arguments and environment, or `http` with address and headers |
-| `lsp_server`, `output_style`, `app`, `extension`, `theme`, `monitor`, `other` | Their files or keys | Name only |
+| `lsp_server`, `output_style`, `workflow`, `monitor`, `theme`, `channel`, `eval`, `bin`, `mod`, `app`, `extension`, `other` | Their files or keys | Name and file |
 
 A header or environment value that has a placeholder, or whose name reads like a credential, is not stored in the definition. Only its name is.
+
+A plugin also has its options, with defaults except for secret ones, and its dependencies. An option without a default that a part needs is shown on that part. Every part is read, stored and shown, also when no harness here uses it.
 
 The formats differ in the place of the manifest, in what a manifest key replaces, and in the spelling of hook events. `source.ReadPlugin` maps them, with the rules of the import ADR for skills applied to each kind. A plugin of `github/awesome-copilot` that names files under `extensions` gets them from the root of the repository, at the paths that its build gives them.
 
@@ -121,8 +190,8 @@ This table is code (`internal/skills/support.go`). The API returns it for each c
 | Kind | Claude Code | Codex | OpenCode |
 | --- | --- | --- | --- |
 | Skill | Yes | Yes | Yes |
-| Command | Yes, `/name` | Yes, `$name` | Yes, `/name` |
-| Agent | Yes | Yes, tool limits do not apply | Yes, tool limits do not apply |
+| Command | Yes, `/plugin:command` | Yes, as the skill `$plugin:command` | Yes, `/plugin/command` |
+| Agent | Yes, `plugin:agent` | Yes, `plugin-agent`, tool limits do not apply | Yes, `plugin-agent`, tool limits do not apply |
 | Rule | Yes, as instructions | Yes, as instructions | Yes, as instructions |
 | Hook, Claude Code or Codex format, type `command`, no `if` | Once accepted | No | No |
 | Other hooks | No | No | No |
@@ -175,15 +244,18 @@ session-manager writes below the run's config folder, which the agent can only r
 
 | Path | Holds | Seen by the sandbox |
 | --- | --- | --- |
-| `skills/.claude/skills/<name>/` | Skills, as today, and for Claude Code and Codex each command as a skill that the model does not call by itself | Yes |
-| `skills/plugins/<plugin>/` | The files of the plugin | Yes |
+| `skills/.claude/skills/<name>/` | Skills that are in a bundle alone, as today | Yes |
+| `skills/plugins/<plugin>/` | The clean plugin folder of decision 2 | Yes |
+| `opencode/agent/`, `opencode/command/<plugin>/` | Agents and commands for OpenCode, whose config folder this is | No |
 | `plugins.json` | The hooks and local servers of the run | No |
 
-In the text of a delivered skill, command or agent, `${CLAUDE_PLUGIN_ROOT}` and the names the other tools use for it become the plugin's folder. A plugin's skill ends with a line that names this folder.
+*   **Claude Code** gets each plugin folder with the session option `plugins`.
+*   **Codex** finds the folders below its additional directory. A command becomes a skill of the plugin that the model does not start by itself. An agent becomes a role in `config.toml` with a file of its own.
+*   **OpenCode** reads its config folder, and the plugins' skills through `skills.paths`. Its skills have no namespace: a name that is taken gets the plugin's name in front.
 
-Text that goes into OpenCode's config has its opening braces escaped, so that nothing in it is replaced. Codex gets skill descriptions in its list.
+Rules become instructions. The frontmatter of a command, a skill or an agent keeps what says how to use it and loses `hooks`, `mcpServers`, `permissionMode` and `model`.
 
-Commands, agents and servers keep their own names. When a name is taken in the run or by the harness, the plugin's name goes in front.
+No text of a plugin goes into OpenCode's config variable, which replaces `{env:NAME}` in its text. An opening brace is escaped there all the same. Codex gets skill descriptions in its list.
 
 ### 7. Hooks
 
@@ -243,12 +315,12 @@ The pages move from `/skills` to `/catalogs`, and the old addresses redirect. Th
 ### Positive
 
 *   A catalog item is whole, in the console and in a run.
-*   One plugin serves three harnesses, whatever tool it was written for.
+*   One plugin serves three harnesses, whatever tool it was written for, under the names its harness gives it.
 *   No program from a plugin runs outside a sandbox.
 
 ### Negative
 
-*   keelgate follows four plugin formats, and a new kind of part does nothing until it is added here.
+*   keelgate follows four plugin formats, and a new kind of part is shown as "other" and does nothing until it is added here.
 *   Claude Code starts one small process for each hook event of every run.
 *   A local server's tools are one step further away for the model than native ones.
 *   Image and font files make the database larger. The limit for a tenant bounds it.
@@ -261,6 +333,7 @@ The pages move from `/skills` to `/catalogs`, and the old addresses redirect. Th
 
 ## Related Decisions
 
+*   [Repository Content in a Run](2026-12-23-repository-content-in-a-run.md): skills, commands and agents that a repository brings along.
 *   [Skill Import and Upload](2026-12-23-skill-import-and-upload.md): reading sources, previews, updates. Its lists of text file types and of parts left out are replaced here.
 *   [Skill Bundles](2026-11-26-skill-bundles.md): bundles and the delivery to a run.
 *   [Sandbox Exec Trust Boundary](2026-09-18-sandbox-exec-trust-boundary.md): why commands run in the sandbox only.

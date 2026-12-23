@@ -1,6 +1,6 @@
 # Skill Bundles
 
-**Status:** Accepted  
+**Status:** Accepted (Amended 2026-12-23)  
 **Date:** 2026-11-26  
 **Deciders:** Platform Engineering  
 **Technical Story:** [Skill Bundles PRD](../prd/skill-bundles.md). Group skills from any of a tenant's Marketplaces into bundles, assign bundles to agents, and start every run with the skills of its agent's bundles.
@@ -240,6 +240,8 @@ The sandbox pod gains a volume mount of the workspaces volume at `ConfigDir/skil
 **Consequences:** Bundle skills are listed natively by every harness from the first turn. The agent cannot change them: Landlock makes ConfigDir read-only in the agent pod, and the sandbox mount is read-only. A skill script runs in the sandbox like any command. Claude Code runs with `bare` off. In bare mode it loads no skills. The first run of a skill version on a pod fetches its files. Later runs on that pod copy them from the store.
 
 ### Decision 7: Repository Skills
+
+*Amended 2026-12-23 by [Repository Content in a Run](2026-12-23-repository-content-in-a-run.md): the announcement covers more than skills, and a repository that is known before the start is loaded natively.*
 
 **Context:** Repositories are cloned below the harness's working folder during the run (Context). Every command passes through `sandbox-exec`.
 

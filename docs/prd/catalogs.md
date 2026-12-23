@@ -155,6 +155,21 @@ Skills are imported from the marketplaces of Claude Code, Codex, Cursor and Copi
 - [ ] Every old address under `/skills` leads to the new one.
 - [ ] The page of models in Model Gateway is called "Model catalog", so the two cannot be mixed up.
 
+### US-008: Use what a repository brings
+
+**As an** agent author,  
+**I want to** let an agent use the skills, commands and agents of the repository it works on,  
+**So that** it works the way that team works, whichever harness it runs.
+
+**Acceptance Criteria:**
+
+- [ ] An agent has the setting "Use what the repository brings", which says what that includes and what it does not. The organization has a default.
+- [ ] A run from a GitHub trigger, or with a tagged repository, has the repository's skills, commands, agents and rules in its first turn, under the repository's name.
+- [ ] A repository that is cloned later is announced to the agent, for all formats and for packages below the root.
+- [ ] Hooks, servers and settings of a repository never run or apply.
+- [ ] The run's page shows catalog items and repository items apart, each with its source and commit, and what was left out and why.
+- [ ] From there I can import the repository in Catalogs.
+
 ---
 
 ## Scope
@@ -162,7 +177,8 @@ Skills are imported from the marketplaces of Claude Code, Codex, Cursor and Copi
 ### In Scope
 
 *   The plugin formats of Claude Code, Codex, Cursor and Copilot, and the shared Agent Plugins format.
-*   Delivery to the three harnesses.
+*   Delivery to the three harnesses, with their own plugin and command mechanisms and names.
+*   Text parts of repositories on GitHub that a run works on.
 *   `SkillBundle` files can name plugins of an imported source.
 
 ### Out of Scope
@@ -179,6 +195,7 @@ Skills are imported from the marketplaces of Claude Code, Codex, Cursor and Copi
 *   **Who is this agent?** Unchanged. A plugin has no identity. What it runs is the agent's run.
 *   **What can it access?** A plugin's program runs only in the run's sandbox, where the agent's own commands run, and its traffic passes the same proxy and policy. A plugin's part never adds a scope, a grant, an environment or a network target.
 *   **How does it connect?** A remote server is reached through the tool gateway. Credentials are never read from a plugin. The console shows their names.
+*   A repository of a run is not reviewed by anyone here. Only its texts are used, from its default branch, and only when the agent can read it.
 *   Accepting a program needs `skills:write` and is an event with the person, the plugin and the digest.
 *   Nothing of a plugin runs in skills-service, in the console or in the agent container.
 

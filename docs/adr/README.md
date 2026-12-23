@@ -391,7 +391,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-11-23 | [Generic Webhook Attribution](2026-11-23-generic-webhook-attribution.md) | Accepted | — |
 | 2026-11-25 | [Runs List Live Stream](2026-11-25-runs-list-live-stream.md) | Accepted (Amended 2026-12-23) | — |
 | 2026-11-26 | [Chat Page](2026-11-26-chat-page.md) | Accepted | — |
-| 2026-11-26 | [Skill Bundles](2026-11-26-skill-bundles.md) | Accepted | — |
+| 2026-11-26 | [Skill Bundles](2026-11-26-skill-bundles.md) | Accepted (Amended 2026-12-23) | — |
 | 2026-11-27 | [Message Sender Header](2026-11-27-message-sender-header.md) | Accepted (Amended 2026-12-01) | — |
 | 2026-12-01 | [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md) | Accepted (Amended 2026-12-03, Slack connection adapter non-goal superseded in part 2026-12-05, read-only console superseded in part 2026-12-23) | — |
 | 2026-12-01 | [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md) | Accepted (Amended 2026-12-02, 2026-12-22) | — |
@@ -415,6 +415,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-23 | [Organization Admins](2026-12-23-organization-admins.md) | Accepted | — |
 | 2026-12-23 | [Skill Import and Upload](2026-12-23-skill-import-and-upload.md) | Accepted (Amended 2026-12-23) | — |
 | 2026-12-23 | [Catalogs: Skills and Plugins](2026-12-23-catalogs-skills-and-plugins.md) | Accepted | — |
+| 2026-12-23 | [Repository Content in a Run](2026-12-23-repository-content-in-a-run.md) | Accepted | — |
 | 2026-12-23 | [Refresh the Policy Bundle Before Refusing](2026-12-23-refresh-policy-before-refusing.md) | Accepted | — |
 | 2026-12-23 | [Reasoning Effort](2026-12-23-reasoning-effort.md) | Accepted | — |
 | 2026-12-23 | [Chat Composer: Mentions and Model Choice](2026-12-23-chat-composer.md) | Accepted | — |

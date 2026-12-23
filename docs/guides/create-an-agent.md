@@ -42,6 +42,8 @@ A message to an agent can tag what the task is about. `POST /api/v1/runs` and `P
 | Kind | `id` |
 | --- | --- |
 | `skill` | `<marketplace>/<path>` of a skill in the agent's bundles |
+| `command` | `<source>/<plugin>/<name>` of a command of a plugin in the agent's bundles |
+| `subagent` | `<source>/<plugin>/<name>` of a subagent of such a plugin |
 | `tool` | `connection:<name>` or `mcp:<server>` |
 | `repository` | `github:github.com/<owner>/<name>`, or a pasted `https` address |
 | `object` | the object's key, such as `github:github.com/<owner>/<name>#12`, or a pasted address of an issue or pull request |
@@ -49,7 +51,7 @@ A message to an agent can tag what the task is about. `POST /api/v1/runs` and `P
 | `agent` | the agent type id |
 | `file` | `workspace:<path>`, a file in the workspace of a running run |
 
-A tag grants nothing. The platform checks each one against what the agent and the person may already use, and a tag that does not resolve refuses the whole message with its kind, label and reason. Only a person may send tags. The agent reads a block after the message that says what each tag is, and the text of a tagged run is marked there as data. Repositories are listed for GitHub connections. A GitLab repository, issue or merge request is tagged by its pasted address. Uploading files is not supported yet.
+A tag grants nothing. The platform checks each one against what the agent and the person may already use, and a tag that does not resolve refuses the whole message with its kind, label and reason. Only a person may send tags. The agent reads a block after the message that says what each tag is, and the text of a tagged run is marked there as data. Repositories are listed for GitHub connections. A GitLab repository, issue or merge request is tagged by its pasted address. For a command the agent reads its file in the run and takes the rest of the message as its arguments. For a subagent it gives that part of the work to the subagent. Uploading files is not supported yet.
 
 ### Idle timeout
 

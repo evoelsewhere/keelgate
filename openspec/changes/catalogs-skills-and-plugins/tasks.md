@@ -15,15 +15,21 @@
 - [ ] 3.2 Commands, agents, rules and servers for each harness
 - [ ] 3.3 Exec with input, the hook binary, the plugin server
 
-## 4. Console
+## 4. Repositories
 
-- [ ] 4.1 Move to `/catalogs`, names, redirects
-- [ ] 4.2 File browser, skill page, plugin page
-- [ ] 4.3 Previews, updates, sources, bundles
-- [ ] 4.4 Agent settings, builder, composer, run page, events
+- [ ] 4.1 Failing test: a hostile repository, a monorepo, one repository for each format
+- [ ] 4.2 Snapshot of the default branch, delivery under the name of the repository, announcement of all kinds
+- [ ] 4.3 The setting of the agent and the default
 
-## 5. Checks
+## 5. Console
 
-- [ ] 5.1 Look at 390, 768 and 1440 in both themes and with the keyboard
-- [ ] 5.2 Go vet, tests, migration lint, architecture tests; type-check, lint, unit and integration tests
-- [ ] 5.3 Guides, reference and this spec
+- [ ] 5.1 Move to `/catalogs`, names, redirects
+- [ ] 5.2 File browser, skill page, plugin page
+- [ ] 5.3 Previews, updates, sources, bundles
+- [ ] 5.4 Agent settings, builder, composer, run page, events
+
+## 6. Checks
+
+- [ ] 6.1 Look at 390, 768 and 1440 in both themes and with the keyboard
+- [ ] 6.2 Go vet, tests, migration lint, architecture tests; type-check, lint, unit and integration tests
+- [ ] 6.3 Guides, reference and this spec
