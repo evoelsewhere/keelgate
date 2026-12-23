@@ -23,6 +23,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/gitblob"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/marketplace"
 	"github.com/evoelsewhere/keelgate/backend/internal/skills/source"
 )
 
@@ -680,7 +681,8 @@ func slugOf(name string) string {
 	return s
 }
 
-func reservedSlug(slug string) bool { return slug == ReservedMarketplaceSlug || slug == UploadsSlug }
+// reservedSlug reports whether a repository cannot be imported under slug.
+func reservedSlug(slug string) bool { return marketplace.ReservedSlug(slug) || slug == UploadsSlug }
 
 // target finds the source an import adds to, or a free slug for a new one.
 func (s *SourceService) target(ctx context.Context, tenantID string, data *draftData) error {

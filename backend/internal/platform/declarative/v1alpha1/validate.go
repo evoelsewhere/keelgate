@@ -10,6 +10,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/marketplace"
 )
 
 // ErrInvalid wraps every validation failure.
@@ -505,6 +506,7 @@ var ownerRepoRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 func (r *SkillMarketplace) Validate() error {
 	var c checker
 	c.label(r.Name, 63)
+	c.ok(!marketplace.ReservedSlug(r.Name), "metadata.name", "is reserved: the console uses /skills/bundles, /skills/drafts and /skills/sources for its own pages")
 	s := r.Spec
 	c.oneOf(s.Origin, "spec.origin", "internal", "external")
 	c.ok(ownerRepoRE.MatchString(s.GitHub.Owner), "spec.github.owner", "must name a GitHub account")

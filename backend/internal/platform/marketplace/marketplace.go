@@ -9,6 +9,16 @@ package marketplace
 // FileName is the registry file skills-service reads.
 const FileName = "marketplaces.json"
 
+// ReservedSlug reports whether a Marketplace or source cannot have this slug:
+// the console has a page of its own at /skills/{slug}, which would hide it.
+func ReservedSlug(slug string) bool {
+	switch slug {
+	case "bundles", "drafts", "sources":
+		return true
+	}
+	return false
+}
+
 // File is the content of FileName. Tenants are in ID order.
 type File struct {
 	Tenants []Tenant `json:"tenants"`

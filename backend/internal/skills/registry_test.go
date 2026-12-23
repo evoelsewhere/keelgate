@@ -215,9 +215,9 @@ func TestRegistry_SkipsAnEntryWithoutOrigin(t *testing.T) {
 	}
 }
 
-// The slug the dashboard's bundle pages use is not served as a Marketplace.
-func TestRegistry_SkipsTheReservedSlug(t *testing.T) {
-	sources, keysDir := writeRegistryFiles(t, t.TempDir(), registryFile("ok", ReservedMarketplaceSlug), nil)
+// The slugs the dashboard's own pages use are not served as Marketplaces.
+func TestRegistry_SkipsTheReservedSlugs(t *testing.T) {
+	sources, keysDir := writeRegistryFiles(t, t.TempDir(), registryFile("ok", "bundles", "drafts", "sources"), nil)
 	r, err := NewRegistry(context.Background(), sources, keysDir, &fakeMinter{}, discard())
 	if err != nil {
 		t.Fatal(err)

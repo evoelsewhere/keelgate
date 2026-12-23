@@ -111,7 +111,7 @@ The content is the one stored with the preview, so it is that of the previewed c
 }
 ```
 
-Every field is optional. `slug` and `name` apply to a new source. A plugin without `skills` is taken whole and becomes a bundle unless `bundle` is `false`. `bundle` at the top makes one bundle of every chosen skill. `follow` needs `origin: "internal"`.
+Every field is optional. `slug` and `name` apply to a new source. The slugs `bundles`, `drafts`, `sources` and `uploads` are reserved; a preview proposes a free slug such as `drafts-2` instead. A plugin without `skills` is taken whole and becomes a bundle unless `bundle` is `false`. `bundle` at the top makes one bundle of every chosen skill. `follow` needs `origin: "internal"`.
 
 ```json
 {
