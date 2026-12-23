@@ -17,7 +17,7 @@ The engine marks a network `internal` when it has no gateway, so a container on 
 
 ## Services
 
-- **Ingress.** HAProxy terminates TLS and routes by host and path: the console host to the frontend, `api.<host>` to the platform services.
+- **Ingress.** HAProxy terminates TLS and routes by host and path: the console host to the frontend, the API host (`api.<host>` unless `KEELGATE_API_HOST` names another) to the platform services.
 - **Platform services.** Identity, policy, the inference, tool and egress gateways, the agent control plane, triggers, the event spine and skills. They share Postgres and Redis. The `migrate` service applies every service's migrations before the others start.
 - **`keelgate-agents`.** It owns agent types and runs, and it starts and removes containers through the [runtime interface](agent-execution.md#runtime-interface). It is the only workload that reaches the container engine, and it does so through a socket proxy that forwards the container, network, volume and image calls and refuses the rest.
 - **Tenant containers.** The agent containers (an unbound pool and the ones bound to an agent type) and the per-run sandbox containers. Neither holds a credential or a mounted socket.
