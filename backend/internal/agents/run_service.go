@@ -961,9 +961,12 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	}
 
 	idleTimeout, fromPerson := s.messageIdleTimeout(run, at, from, sender)
+	// What the run emits from here shows whether a message with no answer arrived.
+	live, unsubscribe := s.SubscribeRun(runID)
+	defer unsubscribe()
 	if err := s.sm.SendMessage(ctx, target, runID, content, idleTimeout, fromPerson, messageFrom(from, sender), sessionmanager.WithTagged(tagged)); err != nil {
 		observability.RecordFailure(span, err, errSpanForwardMessageToSessionManager)
-		return s.forwardFailed(ctx, run, at, activated, err)
+		return s.forwardFailed(ctx, run, at, activated && !turnUnderWay(live), err)
 	}
 
 	if from != nil {
@@ -974,8 +977,25 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	return nil
 }
 
+// turnUnderWay reports whether the events waiting on live hold a model's output, which only a turn produces.
+func turnUnderWay(live <-chan PushedEvent) bool {
+	for {
+		select {
+		case ev, open := <-live:
+			if !open {
+				return false
+			}
+			if modelEventTypes[ev.Type] {
+				return true
+			}
+		default:
+			return false
+		}
+	}
+}
+
 // forwardFailed handles a message that did not reach the run's instance. activated says this call moved the run
-// from idle to active.
+// from idle to active, and no turn has shown since.
 func (s *RunService) forwardFailed(ctx context.Context, run *Run, at *AgentType, activated bool, sendErr error) error {
 	err := s.closeLostRun(ctx, run, at, fmt.Errorf("forward message to instance %s: %w", run.InstanceID, sendErr))
 	if activated && !errors.Is(err, ErrRunNotAcceptingMessages) {

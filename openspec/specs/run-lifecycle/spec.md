@@ -92,6 +92,10 @@ When the agent does not take a message sent to an idle run, the platform SHALL r
 - **WHEN** a message is sent to an idle run and its instance answers with an error
 - **THEN** the sender gets an error, the run is `idle`, and a second message can be sent
 
+#### Scenario: The answer was lost and the turn is under way
+- **WHEN** a message is sent to an idle run, the answer times out and the agent's output for it has arrived
+- **THEN** the sender gets an error and the run stays `active`
+
 #### Scenario: The session has just closed
 - **WHEN** a message is sent to an idle run and its instance answers that the session does not exist
 - **THEN** the sender gets 409 and the run is `completed`
