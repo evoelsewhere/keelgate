@@ -289,6 +289,32 @@ export const doneRun = (): MockRun => ({
   grades: RUN_GRADES.fail,
 });
 
+/** A review whose environment has a setup script that failed, then was run again and kept. */
+export const setupRun = (): MockRun => {
+  const setup = (s: number, status: string, more: object = {}) =>
+    t(s, 'sandbox_setup', {
+      environment: 'default',
+      status,
+      exit_code: 0,
+      duration_seconds: 41,
+      ran_at: '2026-10-14T08:19:00Z',
+      ...more,
+    });
+  return {
+    ...runningRun(),
+    events: [
+      ...OPENING.slice(0, 4),
+      setup(97, 'failed', {
+        exit_code: 2,
+        output: 'go: github.com/example-org/ledger@v1.4.0: reading go.mod: 403 Forbidden',
+      }),
+      setup(98, 'ready'),
+      setup(99, 'restored'),
+      ...OPENING.slice(4),
+    ],
+  };
+};
+
 /** The ceilings the gateway names, as keelgate-agents records them on the run_state event. */
 export const BUDGETS = {
   monthly: {
