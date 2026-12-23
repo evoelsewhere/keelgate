@@ -252,7 +252,7 @@ func githubWorkflowRun(doc any, action string) *agentsclient.RunEventSummary {
 		Verb:   verb,
 		Object: object,
 		Preview: &agentsclient.RunEventPreview{
-			Title:  name + " · run " + integrations.ResolvePath(doc, "workflow_run.run_number"),
+			Title:  name + ", run " + integrations.ResolvePath(doc, "workflow_run.run_number"),
 			Facts:  facts,
 			Status: status,
 		},
