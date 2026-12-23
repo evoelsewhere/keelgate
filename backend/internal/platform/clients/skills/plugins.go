@@ -168,7 +168,8 @@ type RunPart struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
 	Name string `json:"name"`
-	// File is the part's file in the plugin, kept on a run's record.
+	// File is, on a run's record, where a delivered command, agent or rule lies
+	// in the plugin's folder of the run, else the part's file in the plugin.
 	File   string `json:"file,omitempty"`
 	Status string `json:"status"`
 	Note   string `json:"note,omitempty"`

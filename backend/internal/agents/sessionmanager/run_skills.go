@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
@@ -99,6 +101,10 @@ func copySkill(root *os.Root, s SessionSkill, store *skillStore) error {
 	folder := filepath.Join(skillsClaudeDir, s.Name)
 	now := time.Now()
 	for _, f := range s.Files {
+		// With a manifest in its folder Codex names the skill after a plugin.
+		if slices.Contains(pluginManifests, path.Clean(filepath.ToSlash(f.Path))) {
+			continue
+		}
 		target := filepath.Join(folder, f.Path)
 		if err := root.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return errors.Join(fmt.Errorf("create folder for %q: %w", f.Path, err), root.RemoveAll(folder))

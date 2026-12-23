@@ -1,9 +1,7 @@
 package agents
 
 import (
-	"regexp"
 	"strconv"
-	"strings"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
@@ -63,7 +61,7 @@ func (n *skillNames) wrapLoose(plugins []sessionmanager.SessionPlugin) {
 		return out
 	}
 	for _, p := range plugins {
-		free(loadPart(p.Name))
+		free(sessionmanager.PluginFolder(p.Name))
 	}
 	n.own = free(catalogPlugin)
 }
@@ -87,13 +85,6 @@ func (n *skillNames) reject(s sessionmanager.SessionSkill) string {
 	return ""
 }
 
-var unsafeLoadName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
-
-// loadPart is s as session-manager writes it into a plugin's names.
-func loadPart(s string) string {
-	return strings.Trim(unsafeLoadName.ReplaceAllString(s, "-"), "-.")
-}
-
 // take holds s's name and returns what a use of it carries, "" when that is its name.
 func (n *skillNames) take(s sessionmanager.SessionSkill) string {
 	plugin := n.space(s)
@@ -102,9 +93,9 @@ func (n *skillNames) take(s sessionmanager.SessionSkill) string {
 		if n.own == "" {
 			return ""
 		}
-		return sessionmanager.PluginPartName(n.harness, "skill", n.own, loadPart(s.Name))
+		return sessionmanager.PluginPartName(n.harness, "skill", n.own, sessionmanager.PluginFolder(s.Name))
 	}
-	folder, name := loadPart(plugin), loadPart(s.Name)
+	folder, name := sessionmanager.PluginFolder(plugin), sessionmanager.PluginFolder(s.Name)
 	load := sessionmanager.PluginPartName(n.harness, "skill", folder, name)
 	if n.harness == harnesses.OpenCode {
 		if n.plugins[plugin] == sessionmanager.OriginRepository || n.flat[name] {

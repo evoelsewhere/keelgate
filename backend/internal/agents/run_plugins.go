@@ -24,7 +24,7 @@ func pluginRef(s skillsclient.RunSkill) skillsclient.PluginRef {
 
 // acceptRunPlugins picks the plugins session-manager gets and turns resolved's
 // plugins into their record form, without files and components. The first of
-// two plugins of one name, in bundle order, wins. It also returns why each
+// two plugins whose names give one folder, in bundle order, wins. It also returns why each
 // refused plugin was refused, so that its skills are left out with it.
 func (s *RunService) acceptRunPlugins(ctx context.Context, runID string, resolved *skillsclient.RunSkills) (deliver []sessionmanager.SessionPlugin, keys []string, refused map[skillsclient.PluginRef]string) {
 	names := map[string]bool{}
@@ -34,11 +34,12 @@ func (s *RunService) acceptRunPlugins(ctx context.Context, runID string, resolve
 			session := sessionmanager.SessionPlugin{Source: p.Source, Name: p.Name, Version: p.Version, Commit: p.Commit,
 				Origin: p.Origin, Repository: p.Repository, Bundles: p.Bundles, Files: sessionFiles(p.Files), Components: p.Components, Options: p.Options}
 			if p.Error = pluginRejection(session, names); p.Error == "" {
-				names[p.Name] = true
+				names[sessionmanager.PluginFolder(p.Name)] = true
 				p.Digest = manifestDigest(session.Files)
+				files := session.PartFiles()
 				for j, part := range p.Parts {
 					if c := slices.IndexFunc(p.Components, func(c skillsclient.Component) bool { return c.ID == part.ID }); c >= 0 {
-						p.Parts[j].File = p.Components[c].File
+						p.Parts[j].File = cmp.Or(files[sessionmanager.PartKey(p.Components[c])], p.Components[c].File)
 					}
 				}
 				deliver = append(deliver, session)
@@ -50,7 +51,7 @@ func (s *RunService) acceptRunPlugins(ctx context.Context, runID string, resolve
 					logging.Field{Key: "reason", Value: p.Error})
 			}
 		}
-		if refused[skillsclient.PluginRef{Source: p.Source, Name: p.Name}] != "" {
+		if p.Error != "" {
 			// The service's parts say what it offered, not what the run got.
 			for j := range p.Parts {
 				p.Parts[j].Status, p.Parts[j].Note = skillsclient.PartUnused, "The plugin was not given to the run."
@@ -70,7 +71,7 @@ func pluginRejection(p sessionmanager.SessionPlugin, names map[string]bool) stri
 	if reason := checkReason(p.Check()); reason != "" {
 		return reason
 	}
-	if names[p.Name] {
+	if names[sessionmanager.PluginFolder(p.Name)] {
 		return skillDuplicateName
 	}
 	return ""

@@ -94,7 +94,8 @@ func (m *pluginMentions) resolve(ctx context.Context, q *mentionQuery, id string
 	if p.unavailable != "" {
 		return taggedThing{unavailable: p.unavailable}, nil
 	}
-	thing := taggedThing{name: sessionmanager.PluginPartName(string(q.at.Framework), m.kind, p.plugin.Name, p.part.Name), what: pluginTitle(p.plugin)}
+	name := sessionmanager.PluginPartName(string(q.at.Framework), m.kind, sessionmanager.PluginFolder(p.plugin.Name), sessionmanager.PluginFolder(p.part.Name))
+	thing := taggedThing{name: name, what: pluginTitle(p.plugin)}
 	if m.kind == skillsclient.KindCommand {
 		// Codex starts a command with $, the others with /.
 		if q.at.Framework == AgentFrameworkCodex {
@@ -107,7 +108,7 @@ func (m *pluginMentions) resolve(ctx context.Context, q *mentionQuery, id string
 			runID = q.run.ID
 		}
 		// Where session-manager writes the plugin's files, the same for every harness.
-		thing.root = path.Join(filepath.ToSlash(runfs.SkillsDir(runWorkspaceDir(runID))), "plugins", oneLine(p.plugin.Name))
+		thing.root = path.Join(filepath.ToSlash(runfs.SkillsDir(runWorkspaceDir(runID))), "plugins", sessionmanager.PluginFolder(p.plugin.Name))
 		thing.path = thing.root + "/" + oneLine(p.part.File)
 	}
 	return thing, nil

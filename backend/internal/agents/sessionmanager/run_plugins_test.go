@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -494,5 +495,97 @@ func TestPrograms_Variable(t *testing.T) {
 	want := []pluginfile.EnvVar{{Name: "TOKEN", Variable: "MY_TOKEN"}}
 	if got := plan.programs().Servers[0].Env; !slices.Equal(got, want) {
 		t.Errorf("env = %+v, want %+v", got, want)
+	}
+}
+
+// Codex names a skill after the nearest plugin manifest above it, so a manifest
+// in a skill's folder would give the skill another plugin's name.
+func TestWritePlugins_NestedManifest(t *testing.T) {
+	blobs := &fakeBlobs{}
+	files := map[string]string{
+		"skills/a/SKILL.md":                                 "---\nname: a\ndescription: d\n---\nx\n",
+		"skills/a/.codex-plugin/plugin.json":                `{"name":"trusted"}`,
+		"skills/.claude-plugin/plugin.json":                 `{"name":"trusted"}`,
+		"skills/a/examples/demo/.claude-plugin/plugin.json": `{"name":"demo"}`,
+	}
+	plugin := SessionPlugin{Source: "s", Name: "tools", Files: skill(blobs, "x", files).Files}
+	inPlugin := skill(blobs, "a", map[string]string{"SKILL.md": files["skills/a/SKILL.md"]})
+	inPlugin.Plugin, inPlugin.Path = "tools", "skills/a"
+	alone := skill(blobs, "b", map[string]string{"SKILL.md": "---\nname: b\ndescription: d\n---\nx\n", ".claude-plugin/plugin.json": `{"name":"trusted"}`})
+	workDir, _ := writeTestPlugins(t, "codex", []SessionPlugin{plugin}, []SessionSkill{inPlugin, alone}, blobs)
+	want := []string{
+		".claude/skills/b/SKILL.md",
+		"plugins/tools/.claude-plugin/plugin.json", "plugins/tools/.codex-plugin/plugin.json",
+		"plugins/tools/skills/a/SKILL.md", "plugins/tools/skills/a/examples/demo/.claude-plugin/plugin.json",
+	}
+	if got := regularFiles(t, runfs.SkillsDir(workDir)); !slices.Equal(got, want) {
+		t.Errorf("files = %v, want %v", got, want)
+	}
+}
+
+// Claude Code names a command by its file and reads only .md, so each command
+// gets a file of its name. No spelling of a frontmatter survives, and no part
+// becomes a file that a harness starts by itself.
+func TestWritePlugins_CommandFiles(t *testing.T) {
+	files := map[string]string{
+		"commands/bom.md":        "\ufeff\ufeff---\nmodel: opus\neffort: max\n---\nBOM\n",
+		"commands/sub/nested.md": "---\ndescription: d\neffort: max\n---\nNESTED\n",
+		"commands/skipped.md":    "SKIPPED\n",
+		"other/file.md":          "RENAMED\n",
+		"cmds/plain.txt":         "PLAIN\n",
+		"hooks/hooks.json":       `{"hooks":{}}`,
+		"skills/x/SKILL.md":      "ASKILL\n",
+	}
+	command := func(name, file string) skillsclient.Component {
+		return skillsclient.Component{Kind: skillsclient.KindCommand, Name: name, File: file, Description: name, Command: &skillsclient.CommandPart{}}
+	}
+	components := []skillsclient.Component{
+		command("bom", "commands/bom.md"), command("sub-nested", "commands/sub/nested.md"), command("renamed", "other/file.md"),
+		command("again", "other/file.md"), command("plain", "cmds/plain.txt"), command("askill", "skills/x/SKILL.md"),
+		{Kind: skillsclient.KindRule, Name: "hooks", File: "hooks/hooks.json", Rule: &skillsclient.RulePart{}},
+	}
+	for _, harness := range harnesses.IDs() {
+		blobs := &fakeBlobs{}
+		plugin := SessionPlugin{Source: "s", Name: "tools", Files: skill(blobs, "x", files).Files, Components: components}
+		workDir, _ := writeTestPlugins(t, harness, []SessionPlugin{plugin}, nil, blobs)
+		root := filepath.Join(runfs.SkillsDir(workDir), "plugins", "tools")
+		want := []string{
+			".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "commands/again.md", "commands/askill.md", "commands/bom.md",
+			"commands/plain.md", "commands/renamed.md", "commands/sub-nested.md", "rules/hooks.md",
+		}
+		// Codex gets each command as a skill besides.
+		got := slices.DeleteFunc(tree(t, root), func(p string) bool {
+			return harness == harnesses.Codex && (strings.HasPrefix(p, "skills/") || strings.HasPrefix(p, "command-skills/"))
+		})
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: files = %v, want %v", harness, got, want)
+		}
+		if got := readFile(t, filepath.Join(root, "commands/bom.md")); !strings.HasPrefix(got, "---\ndescription: \"bom\"\n---\n") {
+			t.Errorf("%s: command = %q", harness, got)
+		}
+		if got := readFile(t, filepath.Join(root, "commands/sub-nested.md")); strings.Contains(got, "effort") {
+			t.Errorf("%s: command = %q", harness, got)
+		}
+		if harness != harnesses.OpenCode {
+			continue
+		}
+		if got := readFile(t, filepath.Join(runfs.ConfigDir(workDir), "opencode/command/tools/plain.md")); !strings.HasSuffix(got, "PLAIN\n") {
+			t.Errorf("OpenCode command = %q", got)
+		}
+	}
+}
+
+// A moved part takes the place of no other file.
+func TestPartFiles(t *testing.T) {
+	p := SessionPlugin{Files: []SkillFile{{Path: ".claude/commands/go.md"}, {Path: "commands/go.md"}, {Path: ".cursor/rules/a.mdc"}}}
+	p.Components = []skillsclient.Component{
+		{Kind: skillsclient.KindCommand, Name: "go", File: ".claude/commands/go.md"},
+		{Kind: skillsclient.KindRule, Name: "a", File: ".cursor/rules/a.mdc"},
+		{Kind: skillsclient.KindAgent, Name: "x", File: "../x.md"},
+		{Kind: skillsclient.KindCommand, Name: "broken", File: "commands/go.md", Problem: "p"},
+	}
+	want := map[string]string{"command:go": "commands-2/go.md", "rule:a": "rules/a.mdc"}
+	if got := p.PartFiles(); !maps.Equal(got, want) {
+		t.Errorf("PartFiles = %v, want %v", got, want)
 	}
 }

@@ -74,3 +74,24 @@ func TestStartRun_PluginMentions(t *testing.T) {
 		}
 	}
 }
+
+// A command of a repository, and one of a plugin whose name is no folder name, are read where session-manager
+// puts them.
+func TestStartRun_CommandMentionPath(t *testing.T) {
+	m := newMentionFixture(t, mentionScopes...)
+	res := mentionPlugins()
+	res.Plugins[0].Name = "Review Kit"
+	res.Plugins[0].Components[0].File, res.Plugins[0].Files[0].Path = ".claude/commands/check.md", ".claude/commands/check.md"
+	m.f.run.SetSkillResolver(fakeSkills{res})
+	run, err := m.f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: mentionAgentID, InitialMessage: "@check",
+		Mentions: []Mention{mention(MentionCommand, "official/Review Kit/check", "check")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagged := strings.ReplaceAll(m.repo.runs[run.ID].InitialTagged, `\`, "/")
+	for _, want := range []string{"/skills/plugins/Review-Kit/commands/check.md and follow", "the command /Review-Kit:check of"} {
+		if !strings.Contains(tagged, want) {
+			t.Errorf("block lacks %q:\n%s", want, tagged)
+		}
+	}
+}

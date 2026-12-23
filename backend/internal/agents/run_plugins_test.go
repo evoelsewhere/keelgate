@@ -107,6 +107,24 @@ func TestResolveRunSkills_LeavesOutPlugins(t *testing.T) {
 	if record.Plugins[1].Parts[0].Status != skillsclient.PartUnused {
 		t.Errorf("a refused plugin's part is %q", record.Plugins[1].Parts[0].Status)
 	}
+
+	// A plugin over the limit of a run comes with an error, and none of its parts was given.
+	large := reviewPlugin()
+	large.Error, large.Files, large.Components = "too_large", nil, nil
+	spelled := reviewPlugin()
+	spelled.Source, spelled.Name = "other", "review kit"
+	f.run.SetSkillResolver(&fakeSkillResolver{res: pluginSkills(large, reviewPlugin(), spelled)})
+	got = f.run.resolveRunSkills(context.Background(), AgentType{TenantID: "t", Bundles: []string{"platform"}}, "run-1")
+	if err := json.Unmarshal(got.record, &record); err != nil {
+		t.Fatal(err)
+	}
+	if p := record.Plugins[0]; p.Error != "too_large" || p.Parts[0].Status != skillsclient.PartUnused {
+		t.Errorf("a plugin over the limit = %+v", p)
+	}
+	// "review kit" would get the folder of "review-kit".
+	if len(got.plugins) != 1 || record.Plugins[2].Error != "duplicate_name" {
+		t.Errorf("plugins = %+v, record %+v", got.plugins, record.Plugins[2])
+	}
 }
 
 // The digest key names what the run gets of a plugin: its files, components with their accepted programs, and

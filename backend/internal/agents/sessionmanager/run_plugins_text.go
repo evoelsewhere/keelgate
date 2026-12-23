@@ -13,8 +13,9 @@ import (
 )
 
 // forbiddenKeys are the frontmatter keys that would start a program, change
-// what the agent may do, or name a model the run may not use.
-var forbiddenKeys = []string{"hooks", "mcpServers", "permissionMode", "model"}
+// what the agent may do, name a model the run may not use, or set its effort,
+// which is the agent's setting.
+var forbiddenKeys = []string{"hooks", "mcpServers", "permissionMode", "model", "effort"}
 
 var codexArgument = regexp.MustCompile(`\$ARGUMENTS(?:\[([0-9]+)\])?|\$([1-9][0-9]*)\b`)
 
@@ -60,7 +61,8 @@ func splitFrontmatter(text string) (front, body string) {
 
 // cleanFrontmatter rewrites text's frontmatter from what it parses to, without
 // forbiddenKeys and with set. Writing it anew leaves no spelling a harness reads
-// otherwise. A block that does not parse is dropped.
+// otherwise. A block that does not parse is dropped. The result always starts
+// with a block, so that nothing after it can be read as one.
 func cleanFrontmatter(text string, set map[string]any) string {
 	front, body := splitFrontmatter(text)
 	values := map[string]any{}
@@ -77,13 +79,6 @@ func cleanFrontmatter(text string, set map[string]any) string {
 	}
 	for k, v := range set {
 		values[k] = v
-	}
-	if len(values) == 0 {
-		// A body that starts with a block of its own must not become the frontmatter.
-		if strings.HasPrefix(body, "---") {
-			return "\n" + body
-		}
-		return body
 	}
 	return withFrontmatter(values, body)
 }

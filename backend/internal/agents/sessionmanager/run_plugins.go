@@ -78,8 +78,8 @@ type runPlugin struct {
 	// commands, agents and servers are the delivered parts under the names the harness knows.
 	commands, agents, servers []pluginPart
 	rules, hooks              []skillsclient.Component
-	// moved maps a part's file to where it lies in the folder, when that differs.
-	moved map[string]string
+	// files is where each command, agent and rule lies in the folder, by its key.
+	files map[string]string
 	// own marks the folder of the run's own skills, which are no plugin's.
 	own bool
 }
@@ -96,17 +96,6 @@ type pluginSkill struct {
 type pluginPart struct {
 	component skillsclient.Component
 	name      string
-}
-
-var unsafePluginName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
-
-// pluginName is s as a name every harness, a file system and a TOML key take.
-func pluginName(s string) string {
-	s = strings.Trim(unsafePluginName.ReplaceAllString(s, "-"), "-.")
-	if s == "" {
-		return "plugin"
-	}
-	return s
 }
 
 // unique is name, or name with a number when taken holds it.
@@ -148,11 +137,10 @@ func planPlugins(workDir, harness string, plugins []SessionPlugin, skills []Sess
 		if p.Check() != nil || len(p.Files) == 0 {
 			continue
 		}
-		rp := &runPlugin{SessionPlugin: p, folder: unique(pluginName(p.Name), folders), moved: map[string]string{}}
+		rp := &runPlugin{SessionPlugin: p, folder: unique(smclient.PluginFolder(p.Name), folders), files: p.PartFiles()}
 		rp.root = filepath.Join(runfs.SkillsDir(workDir), pluginsDir, rp.folder)
 		rp.planSkills(harness, skills, placed, skillNames)
 		rp.planParts(harness, serverNames)
-		rp.planMoves()
 		out.plugins = append(out.plugins, rp)
 	}
 	for i, s := range skills {
@@ -176,7 +164,7 @@ func (r *runPlugins) wrapLoose(workDir string) {
 	}
 	folder := unique(catalogPlugin, folders)
 	rp := &runPlugin{
-		SessionPlugin: SessionPlugin{Name: folder}, folder: folder, own: true, moved: map[string]string{},
+		SessionPlugin: SessionPlugin{Name: folder}, folder: folder, own: true,
 		root: filepath.Join(runfs.SkillsDir(workDir), pluginsDir, folder),
 	}
 	written, dirs := map[string]bool{}, map[string]bool{}
@@ -185,7 +173,7 @@ func (r *runPlugins) wrapLoose(workDir string) {
 			continue
 		}
 		written[s.Name] = true
-		name := pluginName(s.Name)
+		name := smclient.PluginFolder(s.Name)
 		at := "skills/" + unique(name, dirs)
 		for _, f := range s.Files {
 			f.Path = path.Join(at, f.Path)
@@ -199,7 +187,14 @@ func (r *runPlugins) wrapLoose(workDir string) {
 // planSkills takes the run's skills that are the plugin's and marks them as
 // placed. taken are the names OpenCode, which has no namespace, has given out.
 func (rp *runPlugin) planSkills(harness string, skills []SessionSkill, placed []bool, taken map[string]bool) {
+	// A skill that moves takes no folder the author has.
 	folderNames := map[string]bool{}
+	for _, f := range rp.Files {
+		if rest, ok := strings.CutPrefix(path.Clean(f.Path), "skills/"); ok {
+			name, _, _ := strings.Cut(rest, "/")
+			folderNames[name] = true
+		}
+	}
 	for i, s := range skills {
 		if placed[i] || s.Plugin != rp.Name || s.Check() != nil {
 			continue
@@ -209,7 +204,7 @@ func (rp *runPlugin) planSkills(harness string, skills []SessionSkill, placed []
 			continue
 		}
 		placed[i] = true
-		name := pluginName(s.Name)
+		name := smclient.PluginFolder(s.Name)
 		load := smclient.PluginPartName(harness, "skill", rp.folder, name)
 		if harness == harnesses.OpenCode {
 			// A taken name gets the plugin's in front.
@@ -223,7 +218,7 @@ func (rp *runPlugin) planSkills(harness string, skills []SessionSkill, placed []
 		// its skills move to the plugin's own.
 		at := dir
 		if hidden(dir) {
-			at = "skills/" + unique(pluginName(s.Name), folderNames)
+			at = "skills/" + unique(smclient.PluginFolder(s.Name), folderNames)
 		}
 		rp.skills = append(rp.skills, pluginSkill{dir: dir, at: at, skill: s, name: name, load: load})
 	}
@@ -266,12 +261,12 @@ func (rp *runPlugin) planParts(harness string, serverNames map[string]bool) {
 		if c.Problem != "" {
 			continue
 		}
-		local := c.File != "" && filepath.IsLocal(c.File)
+		_, local := rp.files[smclient.PartKey(c)]
 		switch {
 		case c.Kind == skillsclient.KindCommand && local:
 			rp.commands = append(rp.commands, pluginPart{c, commandName(harness, c, commands)})
 		case c.Kind == skillsclient.KindAgent && local:
-			rp.agents = append(rp.agents, pluginPart{c, unique(pluginName(c.Name), agents)})
+			rp.agents = append(rp.agents, pluginPart{c, unique(smclient.PluginFolder(c.Name), agents)})
 		case c.Kind == skillsclient.KindRule && local:
 			rp.rules = append(rp.rules, c)
 		case c.Kind == skillsclient.KindHook || c.Kind == skillsclient.KindMCPServer:
@@ -283,7 +278,7 @@ func (rp *runPlugin) planParts(harness string, serverNames map[string]bool) {
 // commandName is a command's name. Codex makes a command a skill, which shares
 // the names of the skills in taken.
 func commandName(harness string, c skillsclient.Component, taken map[string]bool) string {
-	name := pluginName(c.Name)
+	name := smclient.PluginFolder(c.Name)
 	if harness != harnesses.Codex {
 		return name
 	}
@@ -302,9 +297,9 @@ func (rp *runPlugin) planProgram(harness string, c skillsclient.Component, serve
 			rp.hooks = append(rp.hooks, c)
 		}
 	case c.Server != nil && c.Server.Transport == skillsclient.TransportStdio && c.Server.Command != "":
-		name := pluginName(strings.ReplaceAll(c.Name, ".", "-"))
+		name := smclient.PluginFolder(strings.ReplaceAll(c.Name, ".", "-"))
 		if serverNames[name] {
-			name = pluginName(strings.ReplaceAll(rp.folder, ".", "-")) + "-" + name
+			name = smclient.PluginFolder(strings.ReplaceAll(rp.folder, ".", "-")) + "-" + name
 		}
 		rp.servers = append(rp.servers, pluginPart{c, unique(name, serverNames)})
 	}
@@ -320,34 +315,8 @@ func hidden(file string) bool {
 	return strings.HasPrefix(file, ".") || strings.Contains(file, "/.")
 }
 
-// planMoves gives each delivered part that lies in a hidden folder a place in the plugin's own.
-func (rp *runPlugin) planMoves() {
-	taken := map[string]bool{}
-	move := func(file, dir, name string) {
-		file = path.Clean(file)
-		if hidden(file) {
-			rp.moved[file] = dir + "/" + unique(dir+"/"+name, taken)[len(dir)+1:] + path.Ext(file)
-		}
-	}
-	for _, p := range rp.commands {
-		move(p.component.File, "commands", p.name)
-	}
-	for _, p := range rp.agents {
-		move(p.component.File, "agents", p.name)
-	}
-	for _, c := range rp.rules {
-		move(c.File, "rules", pluginName(c.Name))
-	}
-}
-
-// at is where the part in file lies in the delivered folder.
-func (rp *runPlugin) at(file string) string {
-	file = path.Clean(file)
-	if to, ok := rp.moved[file]; ok {
-		return to
-	}
-	return file
-}
+// at is where the command, agent or rule c lies in the delivered folder.
+func (rp *runPlugin) at(c skillsclient.Component) string { return rp.files[smclient.PartKey(c)] }
 
 // optionEnv is the plugin's option values as hooks and local servers get them.
 func (rp *runPlugin) optionEnv() []pluginfile.EnvVar {
@@ -580,7 +549,7 @@ func (r *runPlugins) writePlugin(skills, config *os.Root, rp *runPlugin, store *
 		return err
 	}
 	for _, s := range rp.skills {
-		text := cleanFrontmatter(texts[path.Join(s.dir, skillFile)], map[string]any{"name": s.name})
+		text := cleanFrontmatter(texts.files[path.Join(s.dir, skillFile)], map[string]any{"name": s.name})
 		if !rp.own {
 			text = strings.TrimRight(text, "\n") + "\n\nThe files of the " + rp.folder + " plugin are in `" + rp.root + "`.\n"
 		}
@@ -612,12 +581,20 @@ type pluginLayout struct {
 	hookFiles map[string]bool
 	// sources are the files a part was made from, which are not delivered.
 	sources map[string]bool
-	// parts are the delivered commands, agents and rules by their file.
-	parts map[string]skillsclient.Component
+	// parts are the delivered commands, agents and rules by their file, and
+	// targets the places they go to.
+	parts   map[string][]skillsclient.Component
+	targets map[string]bool
+	// skillManifests are the files that would give a delivered skill, or a
+	// folder it lies in, another plugin's name.
+	skillManifests map[string]bool
 }
 
 func newPluginLayout(rp *runPlugin) pluginLayout {
-	l := pluginLayout{rp: rp, hookFiles: map[string]bool{}, sources: map[string]bool{}, parts: map[string]skillsclient.Component{}}
+	l := pluginLayout{
+		rp: rp, hookFiles: map[string]bool{}, sources: map[string]bool{}, parts: map[string][]skillsclient.Component{},
+		targets: map[string]bool{}, skillManifests: map[string]bool{},
+	}
 	for _, c := range rp.Components {
 		if c.SourceFile != "" {
 			l.sources[path.Clean(c.SourceFile)] = true
@@ -626,48 +603,64 @@ func newPluginLayout(rp *runPlugin) pluginLayout {
 			l.hookFiles[path.Clean(c.File)] = true
 		}
 	}
+	part := func(c skillsclient.Component) {
+		file := path.Clean(c.File)
+		l.parts[file] = append(l.parts[file], c)
+		l.targets[rp.at(c)] = true
+	}
 	for _, list := range [][]pluginPart{rp.commands, rp.agents} {
 		for _, p := range list {
-			l.parts[path.Clean(p.component.File)] = p.component
+			part(p.component)
 		}
 	}
 	for _, c := range rp.rules {
-		l.parts[path.Clean(c.File)] = c
+		part(c)
+	}
+	for _, s := range rp.skills {
+		for dir := s.at; dir != "" && dir != "."; dir = path.Dir(dir) {
+			for _, manifest := range pluginManifests {
+				l.skillManifests[path.Join(dir, manifest)] = true
+			}
+		}
 	}
 	return l
 }
 
-// place is where file goes, whether it is text of a skill or a part, and
-// whether it is copied at all.
+// pluginManifests are the files that make a folder a plugin for some harness.
+// Codex names a skill after the nearest one above it.
+var pluginManifests = []string{".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".cursor-plugin/plugin.json"}
+
+// place is where file goes besides the parts made of it, whether it is text of
+// a skill, and whether it is copied there at all.
 func (l pluginLayout) place(file string) (target string, text, ok bool) {
-	_, isPart := l.parts[file]
-	target = l.rp.at(file)
+	target = file
 	i := slices.IndexFunc(l.rp.skills, func(s pluginSkill) bool { return underDir(file, s.dir) })
 	inSkill := i >= 0
 	if inSkill && l.rp.skills[i].at != l.rp.skills[i].dir {
 		target = l.rp.skills[i].at + strings.TrimPrefix(file, l.rp.skills[i].dir)
 	}
-	if l.startsByItself(file, target, isPart, inSkill) {
+	// The place of a part is the part's, and a part outside a skill is only there.
+	if l.targets[target] || !inSkill && len(l.parts[file]) > 0 || l.startsByItself(file, target, inSkill) {
 		return "", false, false
 	}
 	// A harness would find a command, an agent or a skill that the run does not get.
 	first, _, _ := strings.Cut(file, "/")
-	if !isPart && isMarkdown(file) && (first == "commands" || first == "agents") {
+	if isMarkdown(file) && (first == "commands" || first == "agents") {
 		return "", false, false
 	}
 	if path.Base(file) == skillFile && !slices.ContainsFunc(l.rp.skills, func(s pluginSkill) bool { return path.Join(s.dir, skillFile) == file }) {
 		return "", false, false
 	}
-	return target, isMarkdown(file) && (isPart || inSkill), true
+	return target, isMarkdown(file) && inSkill, true
 }
 
 // startsByItself reports a file that must not be copied to target: a harness
 // would start or apply it, or it is what an agent was made from.
-func (l pluginLayout) startsByItself(file, target string, isPart, inSkill bool) bool {
-	if excluded(target, l.hookFiles) {
+func (l pluginLayout) startsByItself(file, target string, inSkill bool) bool {
+	if excluded(target, l.hookFiles) || l.skillManifests[target] {
 		return true
 	}
-	return !inSkill && (l.authorAgent(file) || !isPart && excluded(file, l.hookFiles))
+	return !inSkill && (l.authorAgent(file) || excluded(file, l.hookFiles))
 }
 
 // authorAgent reports a file an agent was made from, and any TOML below a
@@ -677,27 +670,42 @@ func (l pluginLayout) authorAgent(file string) bool {
 	return l.sources[file] || strings.ToLower(path.Ext(file)) == ".toml" && slices.Contains(strings.Split(path.Dir(file), "/"), "agents")
 }
 
+// pluginTexts are the delivered texts: the Markdown of skills by the author's
+// file, and the parts by their key.
+type pluginTexts struct{ files, parts map[string]string }
+
 // copyPlugin writes the plugin's files, the text of its skills and parts made
-// ready for the harness, and returns those texts by their file.
-func (r *runPlugins) copyPlugin(w pluginWriter, rp *runPlugin) (map[string]string, error) {
+// ready for the harness, and returns those texts.
+func (r *runPlugins) copyPlugin(w pluginWriter, rp *runPlugin) (pluginTexts, error) {
 	layout := newPluginLayout(rp)
-	texts := map[string]string{}
+	texts := pluginTexts{files: map[string]string{}, parts: map[string]string{}}
 	for _, f := range rp.Files {
 		file := path.Clean(f.Path)
 		target, isText, ok := layout.place(file)
-		if !ok {
+		parts := layout.parts[file]
+		if !ok && len(parts) == 0 {
 			continue
 		}
 		data, err := w.read(f)
 		if err != nil {
-			return nil, err
+			return texts, err
+		}
+		for _, c := range parts {
+			text := r.delivered(rp, c, string(data))
+			texts.parts[smclient.PartKey(c)] = text
+			if err := w.put(rp.at(c), []byte(text), 0o644); err != nil {
+				return texts, err
+			}
+		}
+		if !ok {
+			continue
 		}
 		if isText {
-			texts[file] = r.delivered(rp, layout.parts[file], string(data))
-			data = []byte(texts[file])
+			texts.files[file] = r.delivered(rp, skillsclient.Component{}, string(data))
+			data = []byte(texts.files[file])
 		}
 		if err := w.put(target, data, fileMode(f)); err != nil {
-			return nil, err
+			return texts, err
 		}
 	}
 	return texts, nil
@@ -711,7 +719,9 @@ func (r *runPlugins) delivered(rp *runPlugin, part skillsclient.Component, text 
 	}
 	switch part.Kind {
 	case skillsclient.KindCommand:
-		return cleanFrontmatter(text, nil)
+		// With a frontmatter of its own no other start of the text is one, such
+		// as a block behind an invisible character.
+		return cleanFrontmatter(text, map[string]any{"description": partDescription(part)})
 	case skillsclient.KindAgent:
 		return r.claudeAgent(part, text)
 	}
@@ -735,10 +745,10 @@ func (r *runPlugins) manifest(rp *runPlugin) ([]byte, error) {
 		skills = append(skills, s.at)
 	}
 	for _, p := range rp.commands {
-		commands = append(commands, rp.at(p.component.File))
+		commands = append(commands, rp.at(p.component))
 	}
 	for _, p := range rp.agents {
-		agents = append(agents, rp.at(p.component.File))
+		agents = append(agents, rp.at(p.component))
 	}
 	for key, files := range map[string][]string{"skills": skills, "commands": commands, "agents": agents} {
 		if len(files) > 0 {
@@ -757,7 +767,7 @@ func (r *runPlugins) manifest(rp *runPlugin) ([]byte, error) {
 // mode, hooks or MCP servers.
 func (r *runPlugins) claudeAgent(c skillsclient.Component, text string) string {
 	_, body := splitFrontmatter(text)
-	front := map[string]any{"name": pluginName(c.Name), "description": partDescription(c)}
+	front := map[string]any{"name": smclient.PluginFolder(c.Name), "description": partDescription(c)}
 	if a := c.Agent; a != nil && a.Format == agentFormatClaude && len(a.Tools) > 0 &&
 		!slices.ContainsFunc(a.Tools, func(t string) bool { return !knownTool(t) }) {
 		front["tools"] = strings.Join(a.Tools, ", ")
@@ -780,9 +790,9 @@ func partDescription(c skillsclient.Component) string {
 
 // writeCodexParts makes each command a skill that the model does not start by
 // itself, and each agent a role file for config.toml.
-func (r *runPlugins) writeCodexParts(w pluginWriter, config *os.Root, rp *runPlugin, texts map[string]string) error {
+func (r *runPlugins) writeCodexParts(w pluginWriter, config *os.Root, rp *runPlugin, texts pluginTexts) error {
 	for _, p := range rp.commands {
-		_, body := splitFrontmatter(texts[path.Clean(p.component.File)])
+		_, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
 		body = codexArguments("$"+smclient.PluginPartName(r.harness, skillsclient.KindCommand, rp.folder, p.name), body)
 		dir := "skills/" + p.name
 		if slices.ContainsFunc(rp.Files, func(f SkillFile) bool { return underDir(f.Path, dir) }) {
@@ -803,7 +813,7 @@ func (r *runPlugins) writeCodexParts(w pluginWriter, config *os.Root, rp *runPlu
 		return fmt.Errorf("create %s: %w", codexAgentsDir, err)
 	}
 	for _, p := range rp.agents {
-		_, body := splitFrontmatter(texts[path.Clean(p.component.File)])
+		_, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
 		file := filepath.Join(codexAgentsDir, smclient.PluginPartName(r.harness, skillsclient.KindAgent, rp.folder, p.name)+".toml")
 		if err := config.WriteFile(file, []byte("developer_instructions = "+tomlString(body)+"\n"), 0o600); err != nil {
 			return fmt.Errorf("write %s: %w", file, err)
@@ -815,7 +825,7 @@ func (r *runPlugins) writeCodexParts(w pluginWriter, config *os.Root, rp *runPlu
 // writeOpenCodeParts writes agents and commands as files of OpenCode's config
 // folder. OpenCode 1.19.6 reads them as they stand: unlike in its config, it
 // puts no variable or file in place of {env:} or {file:} there.
-func (r *runPlugins) writeOpenCodeParts(config *os.Root, rp *runPlugin, texts map[string]string) error {
+func (r *runPlugins) writeOpenCodeParts(config *os.Root, rp *runPlugin, texts pluginTexts) error {
 	write := func(file, text string) error {
 		if err := config.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 			return fmt.Errorf("create folder for %s: %w", file, err)
@@ -826,7 +836,7 @@ func (r *runPlugins) writeOpenCodeParts(config *os.Root, rp *runPlugin, texts ma
 		return nil
 	}
 	for _, p := range rp.agents {
-		_, body := splitFrontmatter(texts[path.Clean(p.component.File)])
+		_, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
 		file := filepath.Join(openCodeDir, "agent", smclient.PluginPartName(r.harness, skillsclient.KindAgent, rp.folder, p.name)+".md")
 		agent := withFrontmatter(map[string]any{"description": partDescription(p.component), "mode": "subagent"}, body)
 		if err := write(file, agent); err != nil {
@@ -834,7 +844,7 @@ func (r *runPlugins) writeOpenCodeParts(config *os.Root, rp *runPlugin, texts ma
 		}
 	}
 	for _, p := range rp.commands {
-		_, body := splitFrontmatter(texts[path.Clean(p.component.File)])
+		_, body := splitFrontmatter(texts.parts[smclient.PartKey(p.component)])
 		file := filepath.Join(openCodeDir, "command", rp.folder, p.name+".md")
 		if err := write(file, withFrontmatter(map[string]any{"description": partDescription(p.component)}, body)); err != nil {
 			return err
@@ -878,7 +888,7 @@ func (r *runPlugins) instructions() string {
 			if rule == nil {
 				continue
 			}
-			file := filepath.Join(rp.root, filepath.FromSlash(rp.at(c.File)))
+			file := filepath.Join(rp.root, filepath.FromSlash(rp.at(c)))
 			text := r.ruleText(rp, file)
 			if rule.Always && len(text) > 0 && len(text) <= budget {
 				budget -= len(text)

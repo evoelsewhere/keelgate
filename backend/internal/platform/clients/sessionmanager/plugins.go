@@ -2,7 +2,10 @@ package sessionmanager
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
@@ -44,6 +47,68 @@ func (p SessionPlugin) Check() error {
 		}
 	}
 	return nil
+}
+
+var unsafePluginName = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+// PluginFolder is s as the name of a plugin's folder or part, which every
+// harness, a file system and a TOML key take.
+func PluginFolder(s string) string {
+	s = strings.Trim(unsafePluginName.ReplaceAllString(s, "-"), "-.")
+	if s == "" {
+		return "plugin"
+	}
+	return s
+}
+
+// PartKey names a component in its plugin.
+func PartKey(c skillsclient.Component) string { return c.Kind + ":" + c.Name }
+
+// partDirs are the kinds that are a file each, with the folder of a moved one.
+var partDirs = map[string]string{
+	skillsclient.KindCommand: "commands", skillsclient.KindAgent: "agents", skillsclient.KindRule: "rules",
+}
+
+// PartFiles is where session-manager writes the commands, agents and rules of
+// p, by PartKey, relative to the plugin's folder. A part stays where its author
+// put it, except in a folder whose name starts with a dot, which is one tool's
+// own, in a file that a harness reads as something else, such as hooks.json or
+// SKILL.md, and for a command whose file has another name, as Claude Code names
+// a command by its file. A moved part never takes the place of another file of
+// the plugin.
+func (p SessionPlugin) PartFiles() map[string]string {
+	taken := map[string]bool{}
+	for _, f := range p.Files {
+		taken[path.Clean(f.Path)] = true
+	}
+	out := map[string]string{}
+	for _, c := range p.Components {
+		dir, ok := partDirs[c.Kind]
+		if !ok || c.Problem != "" || c.File == "" || !filepath.IsLocal(c.File) {
+			continue
+		}
+		file, name, ext := path.Clean(c.File), PluginFolder(c.Name), ".md"
+		if c.Kind == skillsclient.KindRule && path.Ext(file) == ".mdc" {
+			ext = ".mdc"
+		}
+		stays := path.Ext(file) == ext && !hiddenPath(file) && !strings.EqualFold(path.Base(file), "SKILL.md")
+		if stays && (c.Kind != skillsclient.KindCommand || path.Base(file) == name+ext) {
+			out[PartKey(c)] = file
+			continue
+		}
+		to := dir + "/" + name + ext
+		for i := 2; taken[to]; i++ {
+			to = dir + "-" + strconv.Itoa(i) + "/" + name + ext
+		}
+		taken[to] = true
+		out[PartKey(c)] = to
+	}
+	return out
+}
+
+// hiddenPath reports a path in a folder whose name starts with a dot.
+func hiddenPath(file string) bool {
+	return strings.HasPrefix(file, ".") || strings.Contains(file, "/.")
 }
 
 // PluginPartName is the name a harness knows a plugin's command, agent or
