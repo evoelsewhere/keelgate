@@ -121,6 +121,8 @@ At start, the `render-config` service fills in these placeholders and writes the
 
 A template that names any other `KEELGATE_` placeholder stops the start.
 
+After a change of one of these in `.env`, `docker compose up -d --wait` recreates the services that read the files. A change to a template itself needs `--force-recreate`, as below.
+
 To change a setting, add its key to the module's file. The keys follow the Go config struct:
 
 ```yaml

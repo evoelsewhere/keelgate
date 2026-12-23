@@ -123,7 +123,7 @@ KEELGATE_API_HOST=gateway.example.com
 - The console's setup commands, webhook URLs, MCP server addresses, the GitHub App and the OAuth metadata use it. Wherever this documentation says `api.<host>`, use your name.
 - The ingress still sends a host that begins with `api.` to the platform, but sign-in discovery for MCP clients trusts the configured name only.
 
-Set it before people connect tools. After a change, run `docker compose up -d --force-recreate`, then update every address that was copied out: tool settings, webhook URLs at the sender, and the webhook URL of a connected GitHub App.
+Set it before people connect tools. After a change, run `docker compose up -d --wait`, then update every address that was copied out: tool settings, webhook URLs at the sender, and the webhook URL of a connected GitHub App.
 
 ## Start the platform
 
