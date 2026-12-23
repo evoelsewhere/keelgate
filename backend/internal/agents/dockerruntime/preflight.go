@@ -288,6 +288,14 @@ func (d *Driver) removeUnknown(ctx context.Context, infos []ContainerInfo, known
 	for _, c := range orphanServices(infos, func(sandbox ContainerInfo) bool { return known[sandbox.ID] }) {
 		orphan[c.ID] = true
 	}
+	// Before any service of theirs goes.
+	for _, c := range infos {
+		if c.Labels[LabelKind] == string(KindSandbox) && !known[c.ID] {
+			if info, err := d.engine.InspectContainer(ctx, c.ID); err == nil {
+				d.measureSandbox(ctx, info)
+			}
+		}
+	}
 	var errs []error
 	for _, c := range infos {
 		if c.Labels[LabelKind] == string(KindService) && !orphan[c.ID] {

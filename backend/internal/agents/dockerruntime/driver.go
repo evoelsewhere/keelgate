@@ -108,6 +108,9 @@ type Driver struct {
 	toolFilled map[string]bool
 	toolUnused map[string]time.Time
 
+	// usageSink takes what each removed sandbox used.
+	usageSink func(context.Context, SandboxUsage)
+
 	// bg tracks the background pool fills and removals, so a test and a shutdown can wait for them.
 	bg sync.WaitGroup
 }
@@ -435,3 +438,7 @@ func newKey() (string, error) {
 
 // fieldInstance is the log field that names an instance.
 func fieldInstance(id string) logging.Field { return logging.Field{Key: "instance", Value: id} }
+
+func fieldVolume(name string) logging.Field { return logging.Field{Key: "volume", Value: name} }
+
+func fieldError(err error) logging.Field { return logging.Field{Key: "error", Value: err.Error()} }
