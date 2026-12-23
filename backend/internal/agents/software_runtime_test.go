@@ -125,8 +125,8 @@ func TestCapabilitiesBriefNamesTheSoftware(t *testing.T) {
 	t.Parallel()
 	plain := renderCapabilitiesBrief(&EffectiveAccess{Environments: []EnvironmentAccess{{Slug: "a", Default: true}}}, testWorkspaceDir, false, "Acme")
 	none := renderCapabilitiesBrief(&EffectiveAccess{}, testWorkspaceDir, false, "Acme")
-	if plain != none || !strings.Contains(plain, "\n"+software.DockerSentence+"\n") || strings.Contains(plain, software.ComposeSentence) {
-		t.Errorf("an environment without software adds only the Docker sentence:\n%s", plain)
+	if plain != none || strings.Contains(plain, software.DockerSentence) || strings.Contains(plain, "\n\n\n") {
+		t.Errorf("an environment without software changes the brief:\n%s", plain)
 	}
 	brief := renderCapabilitiesBrief(&EffectiveAccess{Environments: []EnvironmentAccess{
 		{Slug: "tools", Software: "Java 21"},

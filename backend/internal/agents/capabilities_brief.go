@@ -102,15 +102,15 @@ func renderCapabilitiesBrief(access *EffectiveAccess, workspaceDir string, sandb
 	return b.String()
 }
 
-// writeSoftwareBrief tells the agent that Docker does not exist here and, when an environment has software, what each
-// environment starts with and how to get a stopped service back. The sandbox's own answer gives the addresses.
+// writeSoftwareBrief tells the agent, when an environment has software, what each environment starts with, that Docker
+// does not exist here and how to get a stopped service back. The sandbox's own answer gives the addresses. An agent whose
+// environments have none is told nothing, as before.
 func writeSoftwareBrief(b *strings.Builder, access *EffectiveAccess) {
-	b.WriteString(software.DockerSentence)
 	lines := softwareLines(access)
 	if len(lines) == 0 {
-		b.WriteString("\n")
 		return
 	}
+	b.WriteString(software.DockerSentence)
 	services := slices.ContainsFunc(access.Environments, func(e EnvironmentAccess) bool { return e.Services })
 	if services {
 		b.WriteString(" " + software.ComposeSentence)
