@@ -2,7 +2,9 @@
 
 In keelgate, a tenant's users browse and read agent skills on the Skills page. The skills come from GitHub repositories that platform teams register as skill marketplaces. A marketplace can be the organisation's own repository of skills, or a third-party one such as `anthropics/skills`.
 
-Each marketplace reads its repository with its own GitHub App. This allows a tenant to register repositories from several GitHub organisations.
+There are two ways to register one: [on the Skills page](#add-a-marketplace-in-the-console), with a GitHub integration the tenant already has, or as a declared resource with its own GitHub App, described first. Both kinds work side by side.
+
+Each declared marketplace reads its repository with its own GitHub App. This allows a tenant to register repositories from several GitHub organisations.
 
 The following guide assumes keelgate is already installed and the tenant exists. See [Tenants](tenants.md) to create one.
 
@@ -67,6 +69,25 @@ The Skills page lists the marketplace and its skills. When GitHub refuses the ke
 
 Users need the `skills:read` scope to open the Skills page. Every built-in role from `keelgate-viewer` up holds it, so no role change is needed. Only a user who holds `keelgate-finops` alone needs a tenant role with the scope. See [managing roles](policy-and-roles.md#managing-roles).
 
+## Add a marketplace in the console
+
+You need:
+
+- a GitHub integration of the tenant. The marketplace reads the repository with that integration's GitHub App, so nobody handles a private key. The App must be installed on a private repository, in the organisation the integration names. It can read a public repository it is not installed on, such as `anthropics/skills`.
+- the `skills:marketplaces:write` scope, and permission to read contents through the integration's connection (`connection:<name>:contents:read`). No built-in tenant role holds the write scope: platform administrators have it, and you can give it to a [tenant role](policy-and-roles.md#managing-roles).
+
+Open **Skills**, choose **Add marketplace**, and give the slug, the origin, the GitHub owner and repository, an optional branch or commit SHA, and the integration. keelgate reads the ref before it saves, so a repository or ref the App cannot read is refused in the form. The marketplace is served at once. Another replica of the skills service picks it up within 30 seconds.
+
+Edit and delete it on the **Marketplaces** tab. The slug cannot change. Deleting a marketplace that bundles use names those bundles and asks again.
+
+| Request | Scope | Does |
+| --- | --- | --- |
+| `POST /v1/marketplaces` | `skills:marketplaces:write` | Adds a marketplace from `slug`, `origin`, `owner`, `repo`, `ref` and `integration` |
+| `PATCH /v1/marketplaces/{slug}` | `skills:marketplaces:write` | Changes any of those fields but `slug` |
+| `DELETE /v1/marketplaces/{slug}` | `skills:marketplaces:write` | Deletes it. When bundles use it, returns `409` `marketplace_in_use` with the bundles, unless `?confirm=true` |
+
+`keelgate apply` never changes or deletes a console marketplace. A write to a declared marketplace returns `409` `managed_by_resource`, and a tenant with API authoring turned off gets `403` `api_authoring_disabled`. When a declared marketplace has the same slug or repository as a console one, the declared one is served and the console one is listed with the conflict until one of them is removed. A declared `SkillBundle` can name only declared marketplaces. Each write records a `skills.marketplace.created.v1`, `skills.marketplace.updated.v1` or `skills.marketplace.deleted.v1` event.
+
 ## Bundle skills
 
 A skill bundle groups skills from any of the tenant's marketplaces under one slug. Declare one as a `SkillBundle` resource (see [Declarative resources](declarative-resources.md#bundle-skills)), or manage it through the API:
@@ -116,4 +137,4 @@ keelgate checks each marketplace's branch for a new commit every 10 minutes. On 
 
 ## Reference
 
-See [Agent Skills](../adr/2026-08-17-agent-skills.md) for how keelgate reads and caches marketplaces.
+See [Agent Skills](../adr/2026-08-17-agent-skills.md) for how keelgate reads and caches marketplaces, and [Console skill marketplaces](../adr/2026-12-23-console-skill-marketplaces.md) for those added in the console.

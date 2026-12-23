@@ -49,7 +49,6 @@ The first release does not:
 
 *   Install, update, roll back or remove skills.
 *   Add skills to agents, or load or run skill files.
-*   Let users add, change or delete Marketplaces in the dashboard.
 
 ## User Stories
 
@@ -95,11 +94,24 @@ The first release does not:
 
 *   As a security reviewer, I want to read a skill's instructions and files in Keelgate, so that I can check the skill before a team uses it.
 
+**As a** tenant administrator,  
+**I want to** add, change and delete Marketplaces on the Skills page,  
+**So that** I can offer skills without writing a file or restarting anything.
+
+**Acceptance Criteria:**
+
+*   [ ] I add a Marketplace with a slug, an origin, a GitHub owner and repository, an optional branch or commit, and one of my tenant's GitHub integrations. I never enter a private key.
+*   [ ] The Marketplace and its skills are listed once saved, and its skills can go into a bundle.
+*   [ ] A repository the integration cannot read, a missing branch or commit, and a tenant without a GitHub integration are each explained in the form.
+*   [ ] Before I delete a Marketplace, I see the bundles that use it.
+*   [ ] A Marketplace declared in git is shown as managed in git and cannot be changed here. A tenant that takes changes only from git has no write actions.
+*   [ ] Only a user with the Marketplace write scope who may read through the integration can add one.
+
 ## Proposed Solution
 
 ### High-Level Approach
 
-Keelgate adds a read-only Skills page to the dashboard. Tenant administrators declare Marketplaces through GitOps, and the Skills page reads them.
+Keelgate adds a Skills page to the dashboard. Skills are read-only. Tenant administrators declare Marketplaces through GitOps or add them on the page ([Console skill marketplaces](../adr/2026-12-23-console-skill-marketplaces.md)).
 
 ### User Experience
 
@@ -137,7 +149,7 @@ The Skills page sits under Control Plane in the Keelgate dashboard.
 *   **Users:** Signed-in tenant members with Skills read access.
 *   **Sources:** GitHub repositories.
 *   **Content:** Skills only, read-only.
-*   **Actions:** Browse, search and read skills.
+*   **Actions:** Browse, search and read skills. Add, change and delete Marketplaces.
 
 ### Out of Scope
 
@@ -170,8 +182,8 @@ The Skills page sits under Control Plane in the Keelgate dashboard.
 **Must Have (P0):**
 
 *   Show the Skills navigation entry only to users with Skills read access.
-*   Show tenant members only the Marketplaces declared in their tenant's namespace.
-*   Read each Marketplace with the GitHub App declared on it, limited to that one repository and read-only access.
+*   Show tenant members only their own tenant's Marketplaces.
+*   Read each Marketplace with the GitHub App declared on it, or with the App of the integration chosen for it, limited to that one repository and read-only access.
 *   Identify each skill by its folder path in the repository.
 *   Show clear messages for loading, no Marketplaces, no skills, no search matches, a missing skill, and an unavailable Marketplace. Let users retry.
 *   Display Marketplace content without executing it or changing Keelgate's behavior.

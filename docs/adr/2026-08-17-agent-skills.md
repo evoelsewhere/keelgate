@@ -2,11 +2,12 @@
 
 <!-- Filename: 2026-08-17-agent-skills.md  (decision date + slug; no sequential number) -->
 
-**Status:** Accepted, amended by [Skill Bundles](2026-11-26-skill-bundles.md)
+**Status:** Accepted, amended by [Skill Bundles](2026-11-26-skill-bundles.md) and [Console Skill Marketplaces](2026-12-23-console-skill-marketplaces.md)
 **Date:** 2026-08-17
 **Deciders:** Justin Wilkin
 **Technical Story:** [Agent Skills PRD](../prd/agent-skills.md)
 **Amended by:** [skill-bundles](2026-11-26-skill-bundles.md) (2026-11-26). Decision 1 there gives skills-service a database for bundles. Decision 4 there replaces the cache layout and the per-file fetch described under Crawl and Cache.
+[console-skill-marketplaces](2026-12-23-console-skill-marketplaces.md) (2026-12-23) also registers Marketplaces through the API and the console.
 
 ---
 

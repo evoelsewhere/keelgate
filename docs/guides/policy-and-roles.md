@@ -56,7 +56,7 @@ keelgate ships six reserved roles. Built-in roles cannot be created, edited, or 
 | `keelgate-finops` | `platform:analytics:read`, `agents:usage:read`, `platform:budgets:read`, `platform:budgets:write`, `platform:roles:read`, `platform:grants:read`, `identity:users:read`, `agents:types:read`, `inference:list` | See tenant spend and every agent's usage, and set role, tenant, and human grant budgets. |
 | `platform-admin` | Every scope in the vocabulary | Administer the tenant: grants, roles, budgets, the model catalog, every agent and run. |
 
-Writing bundles requires `skills:bundles:write`. Assigning a bundle requires its use scope. Give a tenant role `skills:bundle:<slug>:use` for a specific bundle or `skills:bundle:use` for all bundles. A delegated run needs the bundle scope on both the agent and the delegator.
+Writing bundles requires `skills:bundles:write`. Adding, changing and deleting [skill marketplaces](register-skill-marketplace.md#add-a-marketplace-in-the-console) requires `skills:marketplaces:write` and permission to read contents through the chosen integration's connection. No `keelgate-*` role holds that scope. Assigning a bundle requires its use scope. Give a tenant role `skills:bundle:<slug>:use` for a specific bundle or `skills:bundle:use` for all bundles. A delegated run needs the bundle scope on both the agent and the delegator.
 
 Listing connections needs `platform:connections:read`. The built-in roles carry no model, connection, or MCP tool scopes. Add a tenant role for each model family a group may use (e.g. `inference:anthropic:use`) and for the connections and tools they may act through. A `keelgate-user` with no model scope cannot run a model.
 
