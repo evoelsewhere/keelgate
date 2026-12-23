@@ -65,7 +65,7 @@ A saved product name replaces the `productName` of the theme, so that field is u
 keelgate stores an uploaded logo, favicon or font and serves it from the address of your console, without sign-in, because the sign-in page shows it. The theme names it by that address.
 
 - An SVG can have at most 200 KB and a `.woff2` font 2 MB.
-- An SVG with scripts, event attributes, links, animation, entities or references to other files is refused, and the page says what was found. Export it as a plain SVG.
+- An SVG with scripts, event attributes, links, animation, entities or references to other files is refused, and the page says what was found. So is one that is not UTF-8 or repeats its shapes so often that a browser would hang. Export it as a plain SVG.
 - A file that the saved theme does not name is removed after 24 hours.
 - The address holds the host name of the console. If you give the console another name, upload the files again.
 - A theme file that you mount should name files that you host yourself. Uploads are refused while one is mounted.
@@ -84,7 +84,6 @@ If a saved theme stops passing after an upgrade, the console shows the default t
 | `PUT /api/v1/identity/platform-settings/{key}` | Saves `{"value": …, "version": …}`, where `version` is the one you read. A later change in between answers `409` |
 | `DELETE /api/v1/identity/platform-settings/{key}` | Goes back to the default |
 | `POST /api/v1/identity/platform-settings/theme-assets` | Stores the SVG or `.woff2` file in the body and returns its `name`. The theme names it as `https://<your-host>/theme-assets/<name>` |
-| `GET /api/v1/identity/theme-assets/{name}` | Returns a stored file, without sign-in |
 
 Reading needs `platform:settings:read` and changing `platform:settings:write`, which `platform-admin` holds. These settings hold for every tenant, so your tenant must be the only one of the install, or its [`KeelgateTenant` file](tenants.md) must set `managesPlatform: true`.
 

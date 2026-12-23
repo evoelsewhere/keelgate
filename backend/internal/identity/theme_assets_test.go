@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"slices"
@@ -32,6 +33,15 @@ func testFont(size int) []byte {
 
 func svg(inner string) string {
 	return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">` + inner + `</svg>`
+}
+
+// multiplying is 40 shapes of which each draws the next one twice.
+func multiplying(shape string) string {
+	var b strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&b, shape, i, i+1)
+	}
+	return b.String()
 }
 
 func TestCheckSVG(t *testing.T) {
@@ -72,13 +82,26 @@ func TestCheckSVG(t *testing.T) {
 		"outside DTD":        {`<!DOCTYPE svg SYSTEM "https://evil.test/a.dtd">` + goodSVG, "document type"},
 		"unknown entity":     {svg(`<text>&a;</text>`), "cannot be read"},
 		"style sheet":        {`<?xml-stylesheet href="https://evil.test/a.css"?>` + goodSVG, "xml-stylesheet"},
-		"use of a use":       {svg(`<g id="a"><use href="#b"/><use href="#b"/></g><use href="#a"/><path id="b"/>`), "repeats a shape"},
-		"other encoding":     {`<?xml version="1.0" encoding="UTF-16"?>` + goodSVG, "cannot be read"},
-		"cut short":          {goodSVG[:40], "cannot be read"},
-		"no namespace":       {`<svg><path/></svg>`, "must start with"},
-		"HTML":               {`<html><body/></html>`, "must start with"},
-		"a picture":          {"\x89PNG\r\n", "cannot be read"},
-		"empty":              {"", "no <svg>"},
+		"import in pieces":   {svg(`<style>@im<!-- -->port "https://evil.test/a.css";</style>`), "@import"},
+		"url in pieces":      {svg(`<style>.a{fill:u<![CDATA[rl(https://evil.test/a)]]>}</style>`), "outside the file"},
+		"use of a use":       {svg(`<g id="a"><use href="#b"/><use href="#b"/></g><use href="#a"/><path id="b"/>`), ""},
+		"use of itself":      {svg(`<g id="a"><use href="#b"/></g><g id="b"><use href="#%61"/></g>`), "refers to itself"},
+		"uses that multiply": {svg(multiplying(`<g id="g%d"><use href="#g%[2]d"/><use href="#g%[2]d"/></g>`)), "draws more than"},
+		"masks that multiply": {
+			svg(multiplying(`<mask id="g%d"><g mask="url('#g%[2]d')"/><g mask="url(#g%[2]d)"/></mask>`)), "draws more than",
+		},
+		"many copies": {
+			svg(`<g id="a">` + strings.Repeat("<path/>", 2000) + `</g>` + strings.Repeat(`<use href="#a"/>`, 2000)), "draws more than",
+		},
+		"too deep":        {svg(strings.Repeat("<g>", 5000) + strings.Repeat("</g>", 5000)), "inside each other"},
+		"hidden encoding": {`<?xml version="1.0" encoding = "shift_jis"?>` + goodSVG, "UTF-8"},
+		"older encoding":  {`<?xml version="1.0" encoding="iso-8859-1"?>` + goodSVG, "UTF-8"},
+		"other encoding":  {`<?xml version="1.0" encoding="UTF-16"?>` + goodSVG, "cannot be read"},
+		"cut short":       {goodSVG[:40], "cannot be read"},
+		"no namespace":    {`<svg><path/></svg>`, "must start with"},
+		"HTML":            {`<html><body/></html>`, "must start with"},
+		"a picture":       {"\x89PNG\r\n", "cannot be read"},
+		"empty":           {"", "no <svg>"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := CheckSVG([]byte(tc.svg))
@@ -217,6 +240,13 @@ func TestThemeAssetRoutes(t *testing.T) {
 		if got := w.Header().Get(header); got != want {
 			t.Errorf("%s = %q, want %q", header, got, want)
 		}
+	}
+	// The console asks this way whether the files of a theme are still there.
+	if w := call(false, false, "HEAD", "/theme-assets/"+view.Name, nil); w.Code != 200 {
+		t.Errorf("HEAD of a stored file = %d", w.Code)
+	}
+	if w := call(false, false, "HEAD", "/theme-assets/"+strings.Repeat("0", 64)+".svg", nil); w.Code != 404 {
+		t.Errorf("HEAD of no file = %d", w.Code)
 	}
 	for _, name := range []string{strings.Repeat("0", 64) + ".svg", "..%2Fappearance", "logo.svg"} {
 		if w := call(false, false, "GET", "/theme-assets/"+name, nil); w.Code != 404 || w.Header().Get("Cache-Control") != "" {

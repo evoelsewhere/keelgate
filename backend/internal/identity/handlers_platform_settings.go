@@ -163,7 +163,11 @@ func (c *PlatformSettingsController) handleUploadThemeAsset(w http.ResponseWrite
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxThemeFontBytes))
 	if err != nil {
-		api.ErrorResponse(ctx, w, c.logger, api.PayloadTooLargeError(api.ErrCodePayloadTooLarge, "the file is larger than 2 MB", nil), err)
+		apiErr := api.ValidationError(api.ErrCodeInvalidField, "the file did not arrive whole", nil)
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			apiErr = api.PayloadTooLargeError(api.ErrCodePayloadTooLarge, "the file is larger than 2 MB", nil)
+		}
+		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 		return
 	}
 	view, err := c.settings.UploadThemeAsset(ctx, claims.Keelgate.TenantID, claims.Subject, data)

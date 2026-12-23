@@ -20,10 +20,19 @@ func NewPostgresThemeAssetRepository(pool *storage.Pool) *PostgresThemeAssetRepo
 	return &PostgresThemeAssetRepository{pool: pool}
 }
 
+// lock lets one transaction at a time change the files. Each changes many rows, in no order, and an upload counts them.
+func (r *PostgresThemeAssetRepository) lock(ctx context.Context) error {
+	if _, err := r.pool.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('theme-assets', 0))`); err != nil {
+		return fmt.Errorf("lock theme assets: %w", err)
+	}
+	return nil
+}
+
 // sweep removes the files no saved theme has named for a day. A person uploads before they save, and can take back a
-// return to the default theme.
+// return to the default theme. Asset hides a file after the day, and its row stays for an hour more: the console looks
+// for the files of a theme and then saves it, and a file it found must not go in between.
 func (r *PostgresThemeAssetRepository) sweep(ctx context.Context) error {
-	if _, err := r.pool.Exec(ctx, `DELETE FROM theme_assets WHERE unused_since < NOW() - INTERVAL '24 hours'`); err != nil {
+	if _, err := r.pool.Exec(ctx, `DELETE FROM theme_assets WHERE unused_since < NOW() - INTERVAL '25 hours'`); err != nil {
 		return fmt.Errorf("remove unused theme assets: %w", err)
 	}
 	return nil
@@ -33,6 +42,9 @@ func (r *PostgresThemeAssetRepository) sweep(ctx context.Context) error {
 // records nothing.
 func (r *PostgresThemeAssetRepository) Save(ctx context.Context, asset ThemeAsset, actor string, record func(ctx context.Context) error) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if err := r.lock(ctx); err != nil {
+			return err
+		}
 		if err := r.sweep(ctx); err != nil {
 			return err
 		}
@@ -51,22 +63,21 @@ func (r *PostgresThemeAssetRepository) Save(ctx context.Context, asset ThemeAsse
 		if unused >= maxUnusedThemeAssets {
 			return ErrThemeAssetsFull
 		}
-		tag, err = r.pool.Exec(ctx, `
+		if _, err := r.pool.Exec(ctx, `
 			INSERT INTO theme_assets (name, content, content_type, uploaded_by)
-			VALUES ($1, $2, $3, $4)
-			ON CONFLICT (name) DO NOTHING`, asset.Name, asset.Content, asset.ContentType, actor)
-		if err != nil {
+			VALUES ($1, $2, $3, $4)`, asset.Name, asset.Content, asset.ContentType, actor); err != nil {
 			return fmt.Errorf("store theme asset: %w", err)
-		}
-		if tag.RowsAffected() == 0 {
-			return nil
 		}
 		return record(ctx)
 	})
 }
 
 // Use marks the files the saved theme names, starts the wait of the others, and removes those that waited long enough.
+// It runs in the transaction of ctx, which saves the theme.
 func (r *PostgresThemeAssetRepository) Use(ctx context.Context, names []string) error {
+	if err := r.lock(ctx); err != nil {
+		return err
+	}
 	if _, err := r.pool.Exec(ctx, `
 		UPDATE theme_assets
 		SET unused_since = CASE WHEN name = ANY($1) THEN NULL ELSE COALESCE(unused_since, NOW()) END`, names); err != nil {
@@ -75,10 +86,12 @@ func (r *PostgresThemeAssetRepository) Use(ctx context.Context, names []string) 
 	return r.sweep(ctx)
 }
 
-// Asset returns a stored file.
+// Asset returns a stored file, unless no saved theme has named it for a day.
 func (r *PostgresThemeAssetRepository) Asset(ctx context.Context, name string) (ThemeAsset, error) {
 	asset := ThemeAsset{Name: name}
-	err := r.pool.QueryRow(ctx, `SELECT content, content_type FROM theme_assets WHERE name = $1`, name).Scan(&asset.Content, &asset.ContentType)
+	err := r.pool.QueryRow(ctx, `
+		SELECT content, content_type FROM theme_assets
+		WHERE name = $1 AND (unused_since IS NULL OR unused_since >= NOW() - INTERVAL '24 hours')`, name).Scan(&asset.Content, &asset.ContentType)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ThemeAsset{}, ErrThemeAssetUnknown
 	}
