@@ -37,17 +37,24 @@ def download(url, sha256, path):
 
 def unzip(path, dest):
     """Extracts a zip and keeps its permissions and links, which zipfile alone drops."""
+    links = []
     with zipfile.ZipFile(path) as archive:
         for info in archive.infolist():
             mode = info.external_attr >> 16
             if stat.S_ISLNK(mode):
-                link = dest / info.filename
-                link.parent.mkdir(parents=True, exist_ok=True)
-                os.symlink(archive.read(info).decode(), link)
+                links.append((info.filename, archive.read(info).decode()))
                 continue
             target = archive.extract(info, dest)
             if mode & 0o111 and not info.is_dir():
                 os.chmod(target, 0o755)
+    # Links are made last, so that no file is written through one, and must stay inside dest.
+    root = dest.resolve()
+    for name, to in links:
+        link = dest / name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if not (link.parent.resolve() / to).resolve().is_relative_to(root) or not link.parent.resolve().is_relative_to(root):
+            raise SystemExit(f"{path.name}: the link {name} -> {to} leads out of the archive")
+        os.symlink(to, link)
 
 
 def deb(path, root):

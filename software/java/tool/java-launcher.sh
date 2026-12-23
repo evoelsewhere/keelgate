@@ -7,8 +7,15 @@ if [ -n "${HTTPS_PROXY:-}" ]; then
   proxy=${proxy##*@}
   host=${proxy%:*}
   port=${proxy##*:}
-  set -- "-Dhttps.proxyHost=$host" "-Dhttps.proxyPort=$port" "-Dhttp.proxyHost=$host" "-Dhttp.proxyPort=$port" \
-    "-Dhttp.nonProxyHosts=localhost|127.*" "$@"
+  # A proxy without a numeric port is not passed on.
+  case "$proxy" in
+    *:*) case "$port" in "" | *[!0-9]*) port="" ;; esac ;;
+    *) port="" ;;
+  esac
+  if [ -n "$host" ] && [ -n "$port" ]; then
+    set -- "-Dhttps.proxyHost=$host" "-Dhttps.proxyPort=$port" "-Dhttp.proxyHost=$host" "-Dhttp.proxyPort=$port" \
+      "-Dhttp.nonProxyHosts=localhost|127.*" "$@"
+  fi
 fi
 if [ -n "${SSL_CERT_FILE:-}" ] && [ -r "${SSL_CERT_FILE:-}" ]; then
   store=/tmp/keelgate-java-$(id -u)-$(cksum < "$SSL_CERT_FILE" | cut -d' ' -f1).p12
