@@ -196,10 +196,6 @@ func (e *OAuthError) Error() string {
 	return "oauth2 error: " + e.Code
 }
 
-// PatTokenPrefix is prepended to every issued PAT JWT for visual identification.
-// Security-significant: auth middleware strips this prefix before JWT validation.
-const PatTokenPrefix = "keelgate_"
-
 // ─── PAT types ───────────────────────────────────────────────────────────────
 
 // PAT is a Personal Access Token record stored in user_pat_tokens.

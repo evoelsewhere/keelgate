@@ -9,16 +9,18 @@ Follows `portal-page-patterns`. Addresses and sidebar items stay.
 ```
 Policy  . Live
 Who may do what in this tenant.                                [Check access]
-| Live since      | Grants 9      | Roles 4          | Scopes 20      | Routes 19  |
-| today, 21:51    | 3 agents, 2.. | 3 custom         | 1 not used     | 5 services |
+| Last built      | Grants 9      | Roles 4          | Scopes 20      | Routes 19  |
+| 3m ago          | 3 agents, 6.. | 3 custom         | 1 not used     | 5 services |
 + Recent grants                                                      View all +
 | table: principal, type, scopes (first, +n), created                          |
 ```
 
 - Title "Policy" (the breadcrumb and sidebar say so). Status words: "Live", "Changes not live", "Refusing all requests", "Unknown".
-- Not live: callout with the time, the reason from the API and what still works.
+- "Last built" is `last_compiled_at`, the last successful build. Every rebuild writes it again, so it is not the time the policy went live. While a build is failing, changes made after it are not live.
+- Not live: callout with that time and what still works. The API gives a state and a time but no reason, so the callout points to the policy service's log.
 - Figures of the strip link to their pages; `onSelect` is for filters, so use the hint as the link ("View grants").
 - "Check access" is the primary action and opens Evaluate.
+- Recent grants: the grants API orders by principal, not by age, so the page reads every grant to find the newest five.
 - About policy: the old bundle text in two sentences.
 - "1 not used" links to Vocabulary with the unused ones when that filter exists; else plain text.
 
@@ -50,13 +52,14 @@ Common header, toolbar and columns only. Vocabulary: one table with the resource
 Evaluate (about)
 Check what someone may do, with the same rules that are enforced.
 + Can someone do something? ----------------------------------------+
-| Who [Person v] [dev@...]   Does [GET v] [/v1/agents]     [Check]   |
+| Who [Person v] [id]  Scope [agents:read v]  With role [v]  [Check] |
 | Allowed. The role ml-engineer holds agents:read.                   |
 + What can someone do? ---------------------------------------------+
 | [Person v] [dev@...] [Look up]   7 scopes: from roles, from grants |
 ```
 
-- Keep the inputs the API needs; only their order and labels change. If the check needs a role instead of a principal, the label says "With role".
+- The check takes a principal and a scope, not a method and a path, and optionally roles. "With role" is offered for a person only: roles apply to people, and another person’s sign-in roles are not known here. API keys cannot be checked.
+- The API answers with a code such as `role:ml-engineer` or `deny:no_matching_grant`; the page puts it into words.
 - The answer is an `aria-live` region: icon, "Allowed" or "Denied" in 16/500, the reason below.
 - Lookup result: a table with Scope and "From" instead of nested boxes.
 - Your own session loads as today.

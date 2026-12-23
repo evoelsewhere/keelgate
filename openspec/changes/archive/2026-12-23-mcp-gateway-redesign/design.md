@@ -19,7 +19,7 @@ GitHub repositories, issues, pull requests..    12m ago
 
 ### Server page, from 1280 px
 
-- Header: mark, name, health; facts: Slug (copy), Type ("Tenant server"), Last sync, Integration (link). Description under it. Primary action: "Connect a client", which moves to the Connect section and focuses the client choice.
+- Header: mark, name, health; facts: Slug (copy), Type ("Tenant server"), Last sync, Integration (link). Description under it. No primary action: the Connect section is in view below the header at every width.
 - Main column: Connect first when the server has 8 tools or fewer; else Tools first, with Connect in the right column of 26rem. One rule in code, no user setting.
 - Tools: heading "Tools 51", search from 10 tools on; groups as rows with name and count, open by default when there are 3 groups or fewer. Tool row: name mono 13/500 (14rem), description. Opening a row shows the scope with copy. The group's scope and the whole server's scope sit in the group's header menu: "Copy scope for all actions".
 - Connect: client choice, file path, code block with inner scroll and copy, one sentence: "The file holds no secret. The gateway adds the credential to each call."

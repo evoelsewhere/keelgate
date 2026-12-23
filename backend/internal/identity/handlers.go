@@ -106,12 +106,10 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("OPTIONS /oauth/token", c.handleOAuthCORSPreflight)
 	mux.Handle("OPTIONS /oauth/register", c.handleOAuthCORSPreflight)
 
-	// PAT management routes: require a non-PAT authenticated caller.
-	// AuthMiddleware verifies the JWT; rejectPATMiddleware then ensures the
-	// token is not itself a PAT — PATs are scoped exclusively to the inference
-	// gateway and must not be used to manage identity resources.
-	// ScopeEnforcementMiddleware (docs/adr/2026-06-04-platform-scope-enforcement-middleware.md) then checks the route's required
-	// scope against the principal's grants.
+	// Routes on the caller's own account: tokens and preferences. No scope
+	// limits them, so rejectPATMiddleware refuses a PAT. ScopeEnforcementMiddleware
+	// (docs/adr/2026-06-04-platform-scope-enforcement-middleware.md) then checks
+	// the tenant and any scope the route requires.
 	auth := c.authChain()
 	// OAuth authorization code creation: called by the BFF /authorize with the
 	// human's session token. Any authenticated human may start their own MCP OAuth
@@ -131,10 +129,11 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.HandleWithMiddleware("PATCH /tokens/{id}/scopes", auth, c.handleUpdatePATScopes)
 	mux.HandleWithMiddleware("DELETE /tokens/{id}", auth, c.handleRevokePAT)
 
-	// User profile resolution: requires a human session token.
-	mux.HandleWithMiddleware("GET /users", auth, c.handleListUsers)
-	mux.HandleWithMiddleware("GET /users/{id}", auth, c.handleGetUser)
-	mux.HandleWithMiddleware("GET /users/names", auth, c.handleResolveUserNames)
+	// The tenant directory: any principal, a PAT included, within its scopes.
+	directory := c.directoryChain()
+	mux.HandleWithMiddleware("GET /users", directory, c.handleListUsers)
+	mux.HandleWithMiddleware("GET /users/{id}", directory, c.handleGetUser)
+	mux.HandleWithMiddleware("GET /users/names", directory, c.handleResolveUserNames)
 
 	// User preferences: requires a human session token.
 	mux.HandleWithMiddleware("GET /preferences", auth, c.handleGetPreferences)
@@ -175,10 +174,20 @@ func (c *Controller) authChain() mw.MiddlewareHandler {
 	)
 }
 
-// rejectPATMiddleware rejects requests that carry a PAT token with 403
-// Forbidden. PATs are scoped exclusively to the inference gateway — they must
-// not authenticate against identity endpoints (including PAT management routes,
-// to prevent a PAT from minting or revoking other PATs).
+// directoryChain is authChain for the routes of the tenant directory, which a
+// PAT may use within its scopes.
+func (c *Controller) directoryChain() mw.MiddlewareHandler {
+	return mw.MiddlewareChain(
+		c.svc.AuthMiddleware(c.logger),
+		mw.DelegationMiddlewareWithBlocklist(c.logger, c.svc.delegationVerifier(), c.svc.blocklist),
+		mw.ScopeEnforcementMiddleware(c.eval, c.routes, c.basePath, c.logger),
+	)
+}
+
+// rejectPATMiddleware refuses a PAT with 403 on the routes that manage its
+// owner's account. No scope limits those routes, and a leaked PAT must not be
+// able to mint its successor (docs/adr/2026-04-02-personal-access-tokens.md,
+// Amendment 3).
 //
 // This middleware is a no-op when no claims are present in the context (i.e.
 // on unauthenticated routes where AuthMiddleware has not run).

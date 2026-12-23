@@ -127,7 +127,7 @@ func (s *Service) CreatePAT(ctx context.Context, tenantID, userID string, userCl
 	return &CreatePATResponse{
 		ID:        id,
 		Name:      req.Name,
-		Token:     PatTokenPrefix + rawJWT,
+		Token:     token.PATPrefix + rawJWT,
 		Scopes:    req.Scopes,
 		ExpiresAt: expiresAt.Format(time.RFC3339),
 		CreatedAt: now.Format(time.RFC3339),

@@ -69,13 +69,11 @@ func (c *Controller) GroupedBy() string { return "" }
 // Execution order:
 //
 //	xAPIKeyMiddleware                 — promotes x-api-key to Authorization: Bearer
-//	keelgateCredentialMiddleware           — strips keelgate_ prefix from bearer value
 //	AuthMiddlewareWithRevocation      — verifies JWT, refuses a revoked one, stores claims in context
 //	DelegationMiddlewareWithBlocklist — extracts X-Keelgate-Delegation-Token, stores in context
 func (c *Controller) Middleware() mw.MiddlewareHandler {
 	return mw.MiddlewareChain(
 		xAPIKeyMiddleware(),
-		keelgateCredentialMiddleware(),
 		mw.AuthMiddlewareWithRevocation(c.verifier, c.blocklist, c.logger),
 		mw.DelegationMiddlewareWithBlocklist(c.logger, c.verifier, c.blocklist),
 		mw.ScopeEnforcementMiddleware(c.eval, c.routes, c.basePath, c.logger),

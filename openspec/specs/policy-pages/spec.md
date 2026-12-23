@@ -1,4 +1,10 @@
-## ADDED Requirements
+# policy-pages Specification
+
+## Purpose
+
+What the policy pages of the portal show and let people do: see whether the policy is live, read and change roles and grants, look up scopes and routes, and check what someone may do.
+
+## Requirements
 
 ### Requirement: Is the policy live
 
@@ -36,6 +42,15 @@ Roles and Grants SHALL list name, who or what it applies to, number of scopes wi
 
 - **WHEN** a role is reserved
 - **THEN** the row says so and offers no edit or delete
+
+### Requirement: A budget needs its own permission
+
+The portal SHALL let only a person with `platform:budgets:write` set or change the budget of a role or a grant, and SHALL say so to everyone else.
+
+#### Scenario: Create without the budget permission
+
+- **WHEN** a person who may create grants or roles, but not set budgets, reaches the budget step
+- **THEN** its limits are switched off, the step names the missing permission, and the grant or role is created without a budget
 
 ### Requirement: Scopes stay exact
 

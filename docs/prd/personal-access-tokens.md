@@ -109,7 +109,7 @@ Neither type is practical for a developer running a coding agent locally and poi
 **So that** the inference-only scope of the token is enforced by the platform, not by convention.
 
 **Acceptance Criteria:**
-- [ ] A PAT presented to any main keelgate API endpoint (`/api/v1/...` excluding inference) returns 403 Forbidden.
+- [ ] A PAT presented to any main keelgate API endpoint (`/api/v1/...` excluding inference) returns 403 Forbidden. Replaced on 2026-12-23: a PAT works on every service within its scopes, and cannot manage tokens or its owner's account ([Amendment 3](../adr/2026-04-02-personal-access-tokens.md)).
 - [ ] The inference gateway accepts PATs alongside existing `AGENT` and `HUMAN` session tokens.
 
 ---

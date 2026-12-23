@@ -1289,9 +1289,10 @@ func (s *Service) IsPlatformToken(raw string) bool {
 }
 
 // parseToken parses and validates an RS256 platform JWT, returning its claims.
+// Like token.Verifier, it accepts a personal access token as it was issued.
 func (s *Service) parseToken(tokenString string) (*PlatformClaims, error) {
 	var claims PlatformClaims
-	_, err := jwt.ParseWithClaims(tokenString, &claims, func(t *jwt.Token) (any, error) {
+	_, err := jwt.ParseWithClaims(strings.TrimPrefix(tokenString, token.PATPrefix), &claims, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodRSA); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
 		}

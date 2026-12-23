@@ -191,7 +191,7 @@ func TestHandleCreatePAT_TokenPrefixed(t *testing.T) {
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	prefix := PatTokenPrefix
+	prefix := token.PATPrefix
 	if len(resp.Token) < len(prefix) || resp.Token[:len(prefix)] != prefix {
 		t.Errorf("token should be prefixed with %q, got: %q", prefix, resp.Token[:min(10, len(resp.Token))])
 	}

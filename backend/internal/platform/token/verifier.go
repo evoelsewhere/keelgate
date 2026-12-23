@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto"
 	"fmt"
+	"strings"
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
 )
@@ -59,9 +60,11 @@ func NewStaticVerifier(publicKey crypto.PublicKey, issuer, audience string) *Ver
 // Verify parses rawToken, verifies its signature against the remote JWKS,
 // checks issuer, audience, and expiry, then returns the embedded PlatformClaims.
 //
+// A personal access token is accepted as it was issued, with PATPrefix in front.
+//
 // It does not check the JTI blocklist. AuthMiddlewareWithRevocation does.
 func (v *Verifier) Verify(ctx context.Context, rawToken string) (*PlatformClaims, error) {
-	idToken, err := v.inner.Verify(ctx, rawToken)
+	idToken, err := v.inner.Verify(ctx, strings.TrimPrefix(rawToken, PATPrefix))
 	if err != nil {
 		return nil, fmt.Errorf("verify platform token: %w", err)
 	}
