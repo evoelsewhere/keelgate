@@ -67,6 +67,9 @@ type Session struct {
 	CreatedAt      time.Time         `db:"created_at"`
 	ExpiresAt      time.Time         `db:"expires_at"`
 	RevokedAt      *time.Time        `db:"revoked_at"`
+	// FamilyID is the id of the session this one was renewed or switched
+	// from, through every step. Empty for a session that started a family.
+	FamilyID string `db:"family_id"`
 }
 
 // RefreshToken is a server-side refresh token record.

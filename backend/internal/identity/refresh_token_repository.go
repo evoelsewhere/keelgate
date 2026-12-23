@@ -25,9 +25,6 @@ type RefreshTokenRepository interface {
 
 	// RevokeRefreshToken marks a specific refresh token as revoked at revokedAt.
 	RevokeRefreshToken(ctx context.Context, id string, revokedAt time.Time) error
-
-	// RevokeAllForSession revokes every active refresh token belonging to a session.
-	RevokeAllForSession(ctx context.Context, sessionID string, revokedAt time.Time) error
 }
 
 // ─── PostgreSQL implementation ────────────────────────────────────────────────
@@ -72,10 +69,6 @@ func (r *postgresRefreshTokenRepository) GetRefreshTokenByHash(ctx context.Conte
 
 func (r *postgresRefreshTokenRepository) RevokeRefreshToken(ctx context.Context, id string, revokedAt time.Time) error {
 	return revokeRefreshToken(ctx, r.pool, id, revokedAt)
-}
-
-func (r *postgresRefreshTokenRepository) RevokeAllForSession(ctx context.Context, sessionID string, revokedAt time.Time) error {
-	return revokeAllForSession(ctx, r.pool, sessionID, revokedAt)
 }
 
 // ─── Statements shared with the switch transaction ───────────────────────────

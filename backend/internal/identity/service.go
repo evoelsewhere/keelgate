@@ -784,9 +784,11 @@ func (s *Service) ExchangeInstance(ctx context.Context, r *http.Request) (*Sessi
 
 // RevokeToken revokes an access token or refresh token.
 //
-//   - "access_token": the JTI is added to the Redis blocklist; the backing
-//     session and all its refresh tokens are also revoked in PostgreSQL.
-//   - "refresh_token": only the specific refresh token record is revoked.
+//   - "access_token": the JTI is added to the Redis blocklist, and the session's
+//     family ends: every session renewed or switched from the same sign-in,
+//     with its refresh tokens and access token.
+//   - "refresh_token": only the specific refresh token record is revoked. One
+//     that a renewal had already replaced ends the family too.
 func (s *Service) RevokeToken(ctx context.Context, req RevokeRequest) error {
 	ctx, span := s.tracer.Start(ctx, "identity.RevokeToken",
 		trace.WithAttributes(
@@ -863,16 +865,9 @@ func (s *Service) revokeAccessToken(ctx context.Context, token string) error {
 
 	span.SetAttributes(observability.SessionIDKey.String(session.ID))
 
-	now := time.Now()
-	if rErr := s.refreshTokens.RevokeAllForSession(ctx, session.ID, now); rErr != nil {
-		observability.RecordFailure(span, rErr, errSpanRefreshTokenRevocationFailed)
-		return fmt.Errorf("revoke refresh tokens for session: %w", rErr)
-	}
-	if rErr := s.sessions.RevokeSession(ctx, session.ID, now); rErr != nil {
-		if !errors.Is(rErr, ErrSessionNotFound) {
-			observability.RecordFailure(span, rErr, errSpanSessionRevocationFailed)
-			return fmt.Errorf("revoke session: %w", rErr)
-		}
+	if err := s.endSessionFamily(ctx, session.ID); err != nil {
+		observability.RecordFailure(span, err, errSpanSessionRevocationFailed)
+		return err
 	}
 
 	span.SetStatus(codes.Ok, "access_token revoked")
@@ -898,17 +893,45 @@ func (s *Service) revokeRefreshToken(ctx context.Context, token string) error {
 
 	span.SetAttributes(observability.RefreshTokenIDKey.String(rt.ID))
 
-	if err := s.refreshTokens.RevokeRefreshToken(ctx, rt.ID, time.Now()); err != nil {
-		if errors.Is(err, ErrRefreshTokenNotFound) {
-			// Concurrent revocation — already gone, still a success per RFC 7009.
-			span.SetStatus(codes.Ok, "refresh_token concurrently revoked")
-			return nil
+	replaced := rt.RevokedAt != nil
+	if !replaced {
+		err := s.refreshTokens.RevokeRefreshToken(ctx, rt.ID, time.Now())
+		// Already gone: a renewal or another sign-out consumed it meanwhile.
+		replaced = errors.Is(err, ErrRefreshTokenNotFound)
+		if err != nil && !replaced {
+			observability.RecordFailure(span, err, errSpanRevocationFailed)
+			return err
 		}
-		observability.RecordFailure(span, err, errSpanRevocationFailed)
-		return err
+	}
+	// The holder signs out with a token a renewal has replaced, so the session
+	// that replaced it ends too.
+	if replaced {
+		if err := s.endSessionFamily(ctx, rt.SessionID); err != nil {
+			observability.RecordFailure(span, err, errSpanSessionRevocationFailed)
+			return err
+		}
 	}
 
 	span.SetStatus(codes.Ok, "refresh_token revoked")
+	return nil
+}
+
+// endSessionFamily revokes the sessions of one sign-in and blocks their access
+// tokens. It can be repeated after a failure.
+func (s *Service) endSessionFamily(ctx context.Context, sessionID string) error {
+	now := time.Now()
+	ended, err := s.sessions.RevokeFamily(ctx, sessionID, now)
+	if errors.Is(err, ErrSessionNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("revoke session family: %w", err)
+	}
+	for _, e := range ended {
+		if err := s.blocklist.BlockJTI(ctx, e.JTI, e.ExpiresAt.Sub(now)); err != nil {
+			return fmt.Errorf("block jti: %w", err)
+		}
+	}
 	return nil
 }
 
