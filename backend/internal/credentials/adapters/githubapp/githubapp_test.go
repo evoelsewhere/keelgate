@@ -711,6 +711,7 @@ func TestClassify_GitOnlyInTheShapeGitSends(t *testing.T) {
 		"dot segment":               {http.MethodPost, "https://github.com/evoelsewhere/../git-upload-pack"},
 		"query on a fetch":          {http.MethodPost, git + "/git-upload-pack?x=1"},
 		"two services":              {http.MethodGet, git + "/info/refs?service=git-upload-pack&service=git-receive-pack"},
+		"no service parameter":      {http.MethodGet, git + "/info/refs?git-receive-pack"},
 		"API host":                  {http.MethodPost, "https://api.github.com/evoelsewhere/keelgate/git-receive-pack"},
 		"API route ending like git": {http.MethodDelete, "https://api.github.com/repos/evoelsewhere/keelgate/git/refs/heads/git-upload-pack"},
 		"content host":              {http.MethodPost, "https://raw.githubusercontent.com/evoelsewhere/keelgate/git-upload-pack"},

@@ -142,8 +142,9 @@ func gitService(req *http.Request, path string) string {
 	}
 	switch {
 	case req.Method == http.MethodGet && follows("/info/refs"):
-		service, _ := strings.CutPrefix(req.URL.RawQuery, "service=")
-		return service
+		if service, ok := strings.CutPrefix(req.URL.RawQuery, "service="); ok {
+			return service
+		}
 	case req.Method == http.MethodPost && follows("/git-upload-pack") && req.URL.RawQuery == "" &&
 		req.Header.Get("Content-Type") == "application/x-git-upload-pack-request":
 		return "git-upload-pack"

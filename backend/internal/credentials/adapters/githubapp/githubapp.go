@@ -410,7 +410,9 @@ func gitSmartHTTPAction(req *http.Request) (action string, segs []string, ok boo
 	service := ""
 	switch {
 	case req.Method == http.MethodGet && len(segs) == 4 && segs[2] == "info" && segs[3] == "refs":
-		service, _ = strings.CutPrefix(req.URL.RawQuery, "service=")
+		if name, found := strings.CutPrefix(req.URL.RawQuery, "service="); found {
+			service = name
+		}
 	case req.Method == http.MethodPost && len(segs) == 3 && req.URL.RawQuery == "":
 		service = segs[2]
 	}

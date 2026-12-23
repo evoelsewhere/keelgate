@@ -325,6 +325,7 @@ func TestClassify_GitOnlyInTheShapeGitSends(t *testing.T) {
 		"query on a push": {http.MethodPost, "https://gitlab.com/g/p.git/git-receive-pack?x=1"},
 		"two services":    {http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-upload-pack&service=git-receive-pack"},
 		"extra parameter": {http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-upload-pack&x=1"},
+		"no parameter":    {http.MethodGet, "https://gitlab.com/g/p.git/info/refs?git-receive-pack"},
 	} {
 		req, _ := http.NewRequest(call.method, call.url, nil)
 		got, err := c.Classify(req)
