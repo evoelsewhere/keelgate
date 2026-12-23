@@ -349,6 +349,7 @@ People connect their own Claude Code, Codex or OpenCode under **Model Gateway**,
 - The key needs `inference:invoke`, `inference:list` and `inference:<family>:use` for the model's family, so a person can make one only if they hold those scopes. It is named after the tool and the system and expires after 90 days unless another choice is made.
 - On macOS and Linux the command writes to `~/.zshrc` or `~/.bashrc`, between marker lines, and for Codex and OpenCode also to their config. On Windows it sets user environment variables. Running it again replaces what it wrote.
 - It changes nothing when a setting it would write is already there, and prints what to add instead.
+- For a model that takes a [reasoning effort](#reasoning-effort), the command also writes what lets the tool offer its levels: `CLAUDE_CODE_ALWAYS_ENABLE_EFFORT=1` for Claude Code, which you change with `/effort`; `model_reasoning_effort = "medium"` for Codex, when the model takes `medium` and `config.toml` has no such key of your own; and one variant for each level for OpenCode, which `Ctrl+T` cycles through.
 - The key stays in the shell's history. Revoke it under **Keys** if others can read that history.
 
 **Set it up by hand** on the same page lists the files to edit, also for VS Code.
