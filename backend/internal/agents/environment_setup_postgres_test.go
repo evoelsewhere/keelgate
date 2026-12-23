@@ -1,0 +1,110 @@
+package agents
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+func TestPostgres_EnvironmentSetups(t *testing.T) {
+	r, tenant := testEnvironmentRepo(t)
+	ctx := context.Background()
+	env := testEnvironment(t, r, tenant, "setup")
+	key, run := uuid.NewString(), uuid.NewString()
+	t.Cleanup(func() {
+		_ = r.DeleteSetup(ctx, tenant, key)
+		_, _ = r.pool.Exec(ctx, `DELETE FROM run_setups WHERE tenant_id=$1`, tenant)
+	})
+
+	if _, ok, err := r.SetupResult(ctx, tenant, key); err != nil || ok {
+		t.Fatalf("missing result: %v, %v", ok, err)
+	}
+	ran := time.Now().UTC().Truncate(time.Millisecond)
+	started := SetupResult{
+		TenantID: tenant, Key: key, EnvironmentID: env.ID, AgentTypeID: "at", RunID: run, Delegated: true,
+		Status: SetupRunning, RanAt: ran, UsedAt: ran,
+	}
+	for range 2 {
+		if err := r.StartSetup(ctx, started); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := started
+	done.Status, done.ExitCode, done.Output, done.Duration, done.Size = SetupFailed, 2, "boom", 3*time.Second, 7
+	if kept, err := r.FinishSetup(ctx, done); err != nil || !kept {
+		t.Fatalf("finish: %v, %v", kept, err)
+	}
+	// A result that is no longer running is not written over.
+	if kept, err := r.FinishSetup(ctx, done); err != nil || kept {
+		t.Fatalf("second finish: %v, %v", kept, err)
+	}
+	got, ok, err := r.SetupResult(ctx, tenant, key)
+	if err != nil || !ok || got.Status != SetupFailed || got.ExitCode != 2 || got.Output != "boom" || got.Duration != 3*time.Second ||
+		got.Size != 7 || !got.Delegated || !got.RanAt.Equal(ran) {
+		t.Fatalf("result = %+v, %v", got, err)
+	}
+	if err = r.TouchSetup(ctx, tenant, key, ran.Add(-20*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	unused, err := r.UnusedSetups(ctx, ran.Add(-setupKeepUnused))
+	if err != nil || !slices.ContainsFunc(unused, func(s SetupResult) bool { return s.Key == key }) {
+		t.Fatalf("unused = %v, %v", unused, err)
+	}
+	if keys, err := r.AllSetupKeys(ctx); err != nil || !slices.Contains(keys, key) {
+		t.Fatalf("keys = %v, %v", keys, err)
+	}
+	if list, err := r.EnvironmentSetups(ctx, tenant, env.ID); err != nil || len(list) != 1 {
+		t.Fatalf("list = %v, %v", list, err)
+	}
+	keys, err := r.ClearEnvironmentSetups(ctx, env)
+	if err != nil || !slices.Equal(keys, []string{key}) {
+		t.Fatalf("cleared = %v, %v", keys, err)
+	}
+
+	record := runSetup{RunID: run, TenantID: tenant, ContainerID: "c1", Running: true}
+	if err = r.PutRunSetup(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	record.ContainerID, record.Running, record.Note = "c2", false, "note"
+	if err = r.PutRunSetup(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err := r.RunSetup(ctx, run); err != nil || stored != record {
+		t.Fatalf("run setup = %+v, %v", stored, err)
+	}
+	if stored, err := r.RunSetup(ctx, uuid.NewString()); err != nil || stored.ContainerID != "" {
+		t.Fatalf("missing run setup = %+v, %v", stored, err)
+	}
+}
+
+func TestPostgres_SandboxUsage(t *testing.T) {
+	r, tenant := testEnvironmentRepo(t)
+	ctx := context.Background()
+	t.Cleanup(func() { _, _ = r.pool.Exec(ctx, `DELETE FROM sandbox_usage WHERE tenant_id=$1`, tenant) })
+	record := UsageRecord{
+		TenantID: tenant, EnvironmentID: "env", RunID: "run", ContainerID: uuid.NewString(), PeakBytes: 5, LimitBytes: 9,
+		CPU: 2 * time.Second, OOM: true, Ran: time.Minute,
+		Services: []ServiceUsage{{Name: "redis", PeakBytes: 1, LimitBytes: 2, OOM: true}},
+	}
+	for range 2 {
+		if err := r.RecordSandboxUsage(ctx, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := r.SandboxUsages(ctx, tenant, []string{"env", "other"}, time.Now().Add(-time.Hour))
+	if err != nil || len(got) != 1 {
+		t.Fatalf("usages = %+v, %v", got, err)
+	}
+	if got[0].PeakBytes != 5 || got[0].CPU != 2*time.Second || !got[0].OOM || got[0].Ran != time.Minute || !slices.Equal(got[0].Services, record.Services) {
+		t.Errorf("usage = %+v", got[0])
+	}
+	if err = r.PruneSetupRecords(ctx, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = r.SandboxUsages(ctx, tenant, []string{"env"}, time.Now().Add(-time.Hour)); err != nil || len(got) != 0 {
+		t.Errorf("after prune = %+v, %v", got, err)
+	}
+}
