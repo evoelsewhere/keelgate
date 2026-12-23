@@ -1,6 +1,7 @@
 package v1alpha1_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -98,6 +99,44 @@ func TestEveryRule(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), r.message) {
 				t.Errorf("error = %q, want it to contain %q", err, r.message)
+			}
+		})
+	}
+}
+
+func TestTenantAdmins(t *testing.T) {
+	list := func(n int) string {
+		var names []string
+		for i := range n {
+			names = append(names, fmt.Sprintf("n%d", i))
+		}
+		return "[" + strings.Join(names, ", ") + "]"
+	}
+	tests := []struct {
+		name    string
+		admins  string
+		message string
+	}{
+		{"all three lists", `{groups: [leads], emails: [ana@example.test], subjects: [00u1]}`, ""},
+		{"at both limits", "{groups: " + list(50) + ", subjects: [" + strings.Repeat("a", 255) + "]}", ""},
+		{"empty entry", `{groups: [""]}`, "spec.admins.groups[0]: must not be empty"},
+		{"spaces only", `{subjects: ["  "]}`, "spec.admins.subjects[0]: must not start or end with a space"},
+		{"comma", `{groups: [leads, "a,platform-admin"]}`, "spec.admins.groups[1]: must not contain a comma"},
+		{"comma in an email", `{emails: ["a@b.test,c@d.test"]}`, "spec.admins.emails[0]: must not contain a comma"},
+		{"long entry", "{emails: [" + strings.Repeat("a", 256) + "]}", "spec.admins.emails[0]: must be at most 255 characters"},
+		{"long list", "{subjects: " + list(51) + "}", "spec.admins.subjects: must have at most 50 entries"},
+		{"listed twice", `{groups: [leads, leads]}`, "spec.admins.groups[1]: is listed twice"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			doc := "apiVersion: keelgate.evoelsewhere.asia/v1alpha1\nkind: KeelgateTenant\nmetadata: {name: beta}\n" +
+				"spec: {displayName: B, oidc: {issuerURL: \"https://i.test\", clientID: c}, admins: " + tc.admins + "}\n"
+			_, err := manifest.LoadBytes("rule.yaml", []byte(doc))
+			switch {
+			case tc.message == "" && err != nil:
+				t.Errorf("refused: %v", err)
+			case tc.message != "" && (err == nil || !strings.Contains(err.Error(), tc.message)):
+				t.Errorf("error = %v, want it to contain %q", err, tc.message)
 			}
 		})
 	}

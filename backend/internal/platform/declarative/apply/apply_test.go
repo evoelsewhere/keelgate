@@ -534,6 +534,16 @@ func TestProjections(t *testing.T) {
 	if !reg.APIAuthoringEnabled("example") {
 		t.Error("api authoring must default to Enabled")
 	}
+	registry := readFile(t, filepath.Join(e.out, apply.RegistryFile))
+	for _, want := range []string{"platform-leads", "ana@example.test", "00u1abcd"} {
+		if !strings.Contains(registry, want) {
+			t.Errorf("the registry lacks the admin %s:\n%s", want, registry)
+		}
+	}
+	network := e.agents.item("keelgatetenants", "example", "example")
+	if len(network.Spec) == 0 || strings.Contains(string(network.Spec), "ana@example.test") {
+		t.Errorf("the spec sent for the network = %s, want one without the admins", network.Spec)
+	}
 
 	// connections.json and its secret.
 	var conns []map[string]any

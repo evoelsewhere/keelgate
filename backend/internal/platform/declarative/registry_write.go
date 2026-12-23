@@ -34,6 +34,15 @@ type RegistryEntry struct {
 	Events       *Events      `json:"events,omitempty"`
 	// ManagesPlatform marks the tenant whose admins change the settings of the install.
 	ManagesPlatform bool `json:"managesPlatform,omitempty"`
+	// Admins is spec.admins of the tenant. Identity reads it.
+	Admins *Admins `json:"admins,omitempty"`
+}
+
+// Admins names the people who get the platform-admin role of a tenant.
+type Admins struct {
+	Groups   []string `json:"groups,omitempty"`
+	Emails   []string `json:"emails,omitempty"`
+	Subjects []string `json:"subjects,omitempty"`
 }
 
 // RegistryOIDC is the identity provider of a registry entry. The client secret

@@ -9,6 +9,8 @@ spec:
     issuerURL: https://dex.example.test/dex
     clientID: keelgate-example
     emailDomains: [example.test]
+  # These people get the platform-admin role when they sign in.
+  admins: {groups: [platform-leads], emails: [ana@example.test], subjects: [00u1abcd]}
   budget: {limitUSD: 100}
   events: {retentionDays: 30}
   # With several tenants, one sets this so that its admins can change the settings of the install.

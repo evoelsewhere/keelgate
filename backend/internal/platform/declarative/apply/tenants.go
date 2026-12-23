@@ -164,6 +164,9 @@ func registryEntry(t *manifest.Resource, spec v1.KeelgateTenantSpec) declarative
 		},
 		APIAuthoring: spec.APIAuthoring, ManagesPlatform: spec.ManagesPlatform,
 	}
+	if a := spec.Admins; a != nil {
+		e.Admins = &declarative.Admins{Groups: a.Groups, Emails: a.Emails, Subjects: a.Subjects}
+	}
 	if cb := spec.OIDC.ClaimBinding; cb != nil {
 		e.OIDC.ClaimBinding = &claimbinding.Binding{Claim: cb.Claim, Values: cb.Values}
 	}
@@ -196,6 +199,17 @@ func lastRegistry(path string) map[string]declarative.RegistryOIDC {
 	return out
 }
 
+// specWithoutAdmins renders the tenant's spec without spec.admins.
+func specWithoutAdmins(t *manifest.Resource) ([]byte, error) {
+	spec := t.TenantSpec()
+	spec.Admins = nil
+	body, err := json.Marshal(spec)
+	if err != nil {
+		return nil, fmt.Errorf("marshal tenant spec: %w", err)
+	}
+	return body, nil
+}
+
 // applyTenants asks keelgate-agents to make sure each active tenant has its
 // Docker network. A tenant file creates the tenant record (the registry above)
 // and this call creates the network; deleting the tenant removes it.
@@ -210,7 +224,8 @@ func (rn *run) applyTenants(ctx context.Context) {
 		case client == nil:
 			o.Status, o.Message = StatusError, errors.New("no client for "+tenantKind.name).Error()
 		default:
-			body, err := t.SpecJSON()
+			// keelgate-agents only makes the network, so the admins, who may be named by email, are not sent to it.
+			body, err := specWithoutAdmins(t)
 			if err != nil {
 				o.Status, o.Message = StatusError, err.Error()
 				break

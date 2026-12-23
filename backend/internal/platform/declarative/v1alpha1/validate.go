@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
@@ -418,7 +419,34 @@ func (r *KeelgateTenant) Validate() error {
 		c.required(cb.Claim, "spec.oidc.claimBinding.claim")
 		c.ok(len(cb.Values) >= 1, "spec.oidc.claimBinding.values", "needs at least one value")
 	}
+	if a := s.Admins; a != nil {
+		c.admins(a.Groups, "spec.admins.groups")
+		c.admins(a.Emails, "spec.admins.emails")
+		c.admins(a.Subjects, "spec.admins.subjects")
+	}
 	return c.err()
+}
+
+// Limits of each list of spec.admins.
+const (
+	maxAdminEntries     = 50
+	maxAdminEntryLength = 255
+)
+
+// admins checks one list of spec.admins. A comma is refused because roles travel as one comma-separated text. No
+// message repeats an entry, which may be an email.
+func (c *checker) admins(vs []string, path string) {
+	c.ok(len(vs) <= maxAdminEntries, path, "must have at most %d entries", maxAdminEntries)
+	seen := map[string]bool{}
+	for i, v := range vs {
+		p := fmt.Sprintf("%s[%d]", path, i)
+		c.ok(v != "", p, "must not be empty")
+		c.ok(strings.TrimSpace(v) == v, p, "must not start or end with a space")
+		c.ok(!strings.Contains(v, ","), p, "must not contain a comma")
+		c.ok(utf8.RuneCountInString(v) <= maxAdminEntryLength, p, "must be at most %d characters", maxAdminEntryLength)
+		c.ok(!seen[v], p, "is listed twice")
+		seen[v] = true
+	}
 }
 
 // Validate checks the Connection rules that need no other resource.
