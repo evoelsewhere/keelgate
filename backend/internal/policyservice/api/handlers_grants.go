@@ -233,6 +233,11 @@ func (c *Controller) handleDeleteGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The delete removes the grant's budget with it.
+	if g.Budget != nil && !c.requireBudgetsWrite(ctx, w, claims, "deleting a grant with a budget requires platform:budgets:write") {
+		return
+	}
+
 	if err := c.svc.DeleteGrant(ctx, g.ID, g.TenantID); err != nil {
 		platformapi.ErrorResponse(ctx, w, c.logger, grantErrorResponse(err), err)
 		return

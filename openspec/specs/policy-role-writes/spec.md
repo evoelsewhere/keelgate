@@ -6,6 +6,14 @@ Defines what a write of a role's scopes does with the budget that the role alrea
 
 ## Requirements
 
+### Requirement: Deleting a grant with a budget needs the budget scope
+
+`DELETE /policy/grants/{id}` SHALL answer 403 for a grant that has a budget unless the caller holds `platform:budgets:write` or is a SYSTEM principal.
+
+#### Scenario: A grant editor deletes a budgeted grant
+- **WHEN** a person who holds `platform:grants:write` and not `platform:budgets:write` deletes a grant with a budget
+- **THEN** the answer is 403 and the grant keeps its scopes and budget
+
 ### Requirement: Deleting a role with a budget needs the budget scope
 
 `DELETE /policy/roles/{role}` SHALL answer 403 for a role that has a budget unless the caller holds `platform:budgets:write` or is a SYSTEM principal, so that a role cannot lose its budget by being deleted and created again.

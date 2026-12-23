@@ -687,3 +687,42 @@ func TestMint_RESTMintsTheEndpointPermissions(t *testing.T) {
 		}
 	}
 }
+
+// A contents grant is for the calls git makes. A path that only ends like one of
+// them is another call, classified by the route table or refused.
+func TestClassify_GitOnlyInTheShapeGitSends(t *testing.T) {
+	c, err := New(nil, stubSecrets{}, logging.NewLoggerWithOutput(io.Discard)).Open(credentials.Connection{
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 1, Owner: "evoelsewhere"}),
+	})
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	const git = "https://github.com/evoelsewhere/keelgate.git"
+	for name, call := range map[string]struct{ method, url string }{
+		"another method":            {http.MethodDelete, git + "/git-upload-pack"},
+		"fetch by GET":              {http.MethodGet, git + "/git-upload-pack"},
+		"push by PUT":               {http.MethodPut, git + "/git-receive-pack"},
+		"discovery by POST":         {http.MethodPost, git + "/info/refs?service=git-upload-pack"},
+		"deeper path":               {http.MethodPost, git + "/contents/git-upload-pack"},
+		"no repository":             {http.MethodPost, "https://github.com/evoelsewhere/git-upload-pack"},
+		"gist":                      {http.MethodPost, "https://gist.github.com/abc.git/git-receive-pack"},
+		"empty segment":             {http.MethodPost, git + "//git-upload-pack"},
+		"encoded slash":             {http.MethodPost, "https://github.com/evoelsewhere/a%2Fb/git-upload-pack"},
+		"dot segment":               {http.MethodPost, "https://github.com/evoelsewhere/../git-upload-pack"},
+		"query on a fetch":          {http.MethodPost, git + "/git-upload-pack?x=1"},
+		"two services":              {http.MethodGet, git + "/info/refs?service=git-upload-pack&service=git-receive-pack"},
+		"API host":                  {http.MethodPost, "https://api.github.com/evoelsewhere/keelgate/git-receive-pack"},
+		"API route ending like git": {http.MethodDelete, "https://api.github.com/repos/evoelsewhere/keelgate/git/refs/heads/git-upload-pack"},
+		"content host":              {http.MethodPost, "https://raw.githubusercontent.com/evoelsewhere/keelgate/git-upload-pack"},
+	} {
+		req, err := http.NewRequest(call.method, call.url, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, err := c.Classify(req)
+		// The route table may still classify an API route, as a write here.
+		if err == nil && (got.Action == ActionContentsRead || name != "API route ending like git") {
+			t.Errorf("%s: classified as %q (%q), want it refused", name, got.Action, got.Qualifier)
+		}
+	}
+}

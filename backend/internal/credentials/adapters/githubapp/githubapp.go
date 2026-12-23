@@ -360,7 +360,8 @@ func classifyGit(req *http.Request, owner string) (credentials.Classification, b
 	return classifyGitLFS(req, owner)
 }
 
-// classifyGitSmartHTTP recognizes the two well-known git smart-HTTP shapes:
+// classifyGitSmartHTTP recognizes the requests git's smart HTTP makes, each
+// with its method, path and query exactly:
 //
 //	GET  /{owner}/{repo}(.git)/info/refs?service=git-upload-pack    → contents:read
 //	GET  /{owner}/{repo}(.git)/info/refs?service=git-receive-pack   → contents:write
@@ -369,31 +370,16 @@ func classifyGit(req *http.Request, owner string) (credentials.Classification, b
 //
 // Returns (cls, true, nil) on a match, denying with ErrUnsupportedAction when
 // the connection's declared owner does not match the path's owner segment.
-// ok=false means the path is not a git smart-HTTP shape, so fall through.
+// ok=false means the request is none of them, so fall through: a path that only
+// ends like one is another call, for the route table to classify or refuse.
 func classifyGitSmartHTTP(req *http.Request, owner string) (credentials.Classification, bool, error) {
-	path := req.URL.Path
-
-	var action string
-	switch {
-	case strings.HasSuffix(path, "/info/refs"):
-		switch req.URL.Query().Get("service") {
-		case "git-upload-pack":
-			action = ActionContentsRead
-		case "git-receive-pack":
-			action = ActionContentsWrite
-		default:
-			return credentials.Classification{}, false, nil
-		}
-	case strings.HasSuffix(path, "/git-upload-pack"):
-		action = ActionContentsRead
-	case strings.HasSuffix(path, "/git-receive-pack"):
-		action = ActionContentsWrite
-	default:
+	action, segs, ok := gitSmartHTTPAction(req)
+	if !ok {
 		return credentials.Classification{}, false, nil
 	}
 
 	qualifier := ""
-	if segs := pathSegments(path); len(segs) >= 3 && owner != "" {
+	if owner != "" {
 		if normalizeName(segs[0]) != owner {
 			return credentials.Classification{}, true, credentials.ErrUnsupportedAction
 		}
@@ -404,6 +390,37 @@ func classifyGitSmartHTTP(req *http.Request, owner string) (credentials.Classifi
 		cls.Optional = []string{actionWorkflowsWrite}
 	}
 	return cls, true, nil
+}
+
+// gitSmartHTTPAction is the action of a smart HTTP request and its path
+// segments. The API and content hosts serve no git.
+func gitSmartHTTPAction(req *http.Request) (action string, segs []string, ok bool) {
+	switch host := requestHost(req); {
+	case host == "api.github.com", host == uploadsHost, host == resultsReceiverHost,
+		host == releaseAssetsHost, host == "codeload.github.com", strings.HasSuffix(host, ".githubusercontent.com"):
+		return "", nil, false
+	}
+	// Owner and repository names need no encoding, and no empty segment.
+	segs = pathSegments(req.URL.Path)
+	if req.URL.EscapedPath() != "/"+strings.Join(segs, "/") || hasDotSegment(segs) ||
+		strings.Contains(req.URL.EscapedPath(), "%") {
+		return "", nil, false
+	}
+
+	service := ""
+	switch {
+	case req.Method == http.MethodGet && len(segs) == 4 && segs[2] == "info" && segs[3] == "refs":
+		service, _ = strings.CutPrefix(req.URL.RawQuery, "service=")
+	case req.Method == http.MethodPost && len(segs) == 3 && req.URL.RawQuery == "":
+		service = segs[2]
+	}
+	switch service {
+	case "git-upload-pack":
+		return ActionContentsRead, segs, true
+	case "git-receive-pack":
+		return ActionContentsWrite, segs, true
+	}
+	return "", nil, false
 }
 
 // Verb classes and category names, shared by the classifier and the minting

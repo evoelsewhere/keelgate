@@ -316,3 +316,20 @@ func TestClassify_UpgradeDeniedHoweverItIsSpelled(t *testing.T) {
 		}
 	}
 }
+
+// Git credentials go only with the calls git makes.
+func TestClassify_GitOnlyInTheShapeGitSends(t *testing.T) {
+	c := mustOpen(t, `{"headers":[{"name":"Authorization","prefix":"Bearer "}],"gitBasicUser":"oauth2"}`)
+	for name, call := range map[string]struct{ method, url string }{
+		"no repository":   {http.MethodPost, "https://gitlab.com/git-receive-pack"},
+		"query on a push": {http.MethodPost, "https://gitlab.com/g/p.git/git-receive-pack?x=1"},
+		"two services":    {http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-upload-pack&service=git-receive-pack"},
+		"extra parameter": {http.MethodGet, "https://gitlab.com/g/p.git/info/refs?service=git-upload-pack&x=1"},
+	} {
+		req, _ := http.NewRequest(call.method, call.url, nil)
+		got, err := c.Classify(req)
+		if err == nil && got.Git {
+			t.Errorf("%s: classified as git", name)
+		}
+	}
+}

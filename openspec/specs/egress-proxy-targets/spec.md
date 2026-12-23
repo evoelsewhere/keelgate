@@ -6,6 +6,14 @@ Defines which network addresses a sandbox can reach through the egress proxy, wh
 
 ## Requirements
 
+### Requirement: Git is recognised only in the shape git sends
+
+A GitHub connection SHALL treat a request as a git fetch or push only for `GET /{owner}/{repo}/info/refs` with the query `service=git-upload-pack` or `service=git-receive-pack` alone, and for `POST /{owner}/{repo}/git-upload-pack` or `/git-receive-pack` without a query, on a host that serves git. An `apikey` connection SHALL apply the same methods and queries after any non-empty repository path. Any other request is classified by the connection's other rules, or refused.
+
+#### Scenario: A path that only ends like git
+- **WHEN** an agent sends `DELETE` to a GitHub path that ends in `/git-upload-pack`
+- **THEN** it is not authorized as a contents read
+
 ### Requirement: A tunnel ends with its client
 
 The proxy SHALL end the upstream call of an intercepted request when the client leaves, also when the upstream is silent. It MUST NOT end a call to a client that is still there because the upstream is quiet.

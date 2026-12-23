@@ -15,6 +15,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/grants"
 	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/roles"
 )
 
@@ -180,6 +181,63 @@ func TestDeleteRole_WithABudgetNeedsBudgetsWrite(t *testing.T) {
 			}
 			if deleted := tc.wantStatus == http.StatusNoContent; (repo.deleted == 1) != deleted {
 				t.Errorf("roles deleted = %d", repo.deleted)
+			}
+		})
+	}
+}
+
+// storedGrant is one stored grant of a person, with a budget when budget is set.
+type storedGrant struct {
+	grants.Repository
+	budget  *grants.BudgetAssignment
+	deleted int
+}
+
+func (r *storedGrant) GetByID(_ context.Context, id string) (*grants.Grant, error) {
+	return &grants.Grant{ID: id, TenantID: "t1", PrincipalType: grants.PrincipalTypeHuman, PrincipalID: "p1", Budget: r.budget}, nil
+}
+
+func (r *storedGrant) Delete(context.Context, string, string) error {
+	r.deleted++
+	return nil
+}
+
+// Deleting a grant removes its budget, as deleting a role does.
+func TestDeleteGrant_WithABudgetNeedsBudgetsWrite(t *testing.T) {
+	budget := &grants.BudgetAssignment{PerRunLimitUSD: 5}
+	cases := []struct {
+		name       string
+		caller     token.PrincipalType
+		budget     *grants.BudgetAssignment
+		allowed    bool
+		wantStatus int
+	}{
+		{"budget without the scope", token.PrincipalTypeHuman, budget, false, http.StatusForbidden},
+		{"budget with the scope", token.PrincipalTypeHuman, budget, true, http.StatusNoContent},
+		{"no budget", token.PrincipalTypeHuman, nil, false, http.StatusNoContent},
+		{"a SYSTEM caller is not asked", token.PrincipalTypeSystem, budget, false, http.StatusNoContent},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := &storedGrant{budget: tc.budget}
+			logger := logging.NewLoggerWithOutput(io.Discard)
+			svc := &Service{grantRepo: repo, logger: logger, rebuild: &countingKicker{}}
+			c := &Controller{svc: svc, eval: &recordingEval{allow: tc.allowed}, logger: logger}
+
+			req := httptest.NewRequest(http.MethodDelete, "/", nil)
+			req.SetPathValue("id", "g1")
+			claims := &token.PlatformClaims{
+				RegisteredClaims: jwt.RegisteredClaims{Subject: "caller-1"},
+				Keelgate:         token.KeelgateClaims{PrincipalType: tc.caller, TenantID: "t1"},
+			}
+			w := httptest.NewRecorder()
+			c.handleDeleteGrant(w, req.WithContext(token.WithClaims(req.Context(), claims)))
+
+			if w.Code != tc.wantStatus {
+				t.Errorf("status = %d, want %d (body %s)", w.Code, tc.wantStatus, w.Body)
+			}
+			if deleted := tc.wantStatus == http.StatusNoContent; (repo.deleted == 1) != deleted {
+				t.Errorf("grants deleted = %d", repo.deleted)
 			}
 		})
 	}
