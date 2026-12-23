@@ -12,7 +12,8 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 const diagramsDir = path.resolve(dir, "../../docs/diagrams");
 
 export const STAMP = "diagram-sha256";
-export const sourceHash = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
+// Line endings are left out: a checkout may have CRLF where the commit has LF.
+export const sourceHash = (buf) => crypto.createHash("sha256").update(buf.toString("utf8").replaceAll("\r\n", "\n")).digest("hex");
 
 export function sources() {
   if (!fs.existsSync(diagramsDir)) return [];

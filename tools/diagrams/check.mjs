@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const diagramsDir = path.resolve(dir, "../../docs/diagrams");
 const STAMP = "diagram-sha256";
-const hash = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
+// As sourceHash in export.mjs, which needs a browser package to import.
+const hash = (buf) => crypto.createHash("sha256").update(buf.toString("utf8").replaceAll("\r\n", "\n")).digest("hex");
 
 if (!fs.existsSync(diagramsDir)) process.exit(0);
 
