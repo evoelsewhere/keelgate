@@ -1350,6 +1350,8 @@ func (m *mockRepository) RecordAccepted(_ context.Context, sourceID string) erro
 	defer m.mu.Unlock()
 	if src, ok := m.sources[sourceID]; ok {
 		src.AcceptedCount++
+		now := time.Now()
+		src.LastAcceptedAt = &now
 	}
 	return nil
 }

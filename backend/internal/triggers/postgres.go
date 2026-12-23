@@ -123,7 +123,7 @@ func sourceWriteError(what string, err error) error {
 	return fmt.Errorf("%s: %w", what, err)
 }
 
-const sourceColumns = `id, tenant_id, name, provider, principal_id, grant_id, secret_ciphertext, config, enabled, created_at, updated_at, rejection_count, last_rejection_at, last_rejection_reason, accepted_count, secret_rotated_at, source, resource_uid, repository, integration`
+const sourceColumns = `id, tenant_id, name, provider, principal_id, grant_id, secret_ciphertext, config, enabled, created_at, updated_at, rejection_count, last_rejection_at, last_rejection_reason, accepted_count, secret_rotated_at, source, resource_uid, repository, integration, last_accepted_at`
 
 func scanSource(row pgx.Row) (*WebhookSource, error) {
 	var s WebhookSource
@@ -133,7 +133,7 @@ func scanSource(row pgx.Row) (*WebhookSource, error) {
 		&s.ID, &s.TenantID, &s.Name, &s.Provider, &s.PrincipalID, &s.GrantID,
 		&s.SecretCiphertext, &configJSON, &s.Enabled, &s.CreatedAt, &s.UpdatedAt,
 		&s.RejectionCount, &s.LastRejectionAt, &lastRejectionReason,
-		&s.AcceptedCount, &s.SecretRotatedAt, &s.Source, &resourceUID, &repository, &integration,
+		&s.AcceptedCount, &s.SecretRotatedAt, &s.Source, &resourceUID, &repository, &integration, &s.LastAcceptedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -1454,7 +1454,7 @@ func (r *postgresRepository) RecordSourceRejection(ctx context.Context, sourceID
 // against a busy source" from "this source's signing secret is wrong".
 func (r *postgresRepository) RecordAccepted(ctx context.Context, sourceID string) error {
 	_, err := r.pool.Exec(ctx, `
-		UPDATE webhook_sources SET accepted_count = accepted_count + 1 WHERE id = $1
+		UPDATE webhook_sources SET accepted_count = accepted_count + 1, last_accepted_at = now() WHERE id = $1
 	`, sourceID)
 	if err != nil {
 		return fmt.Errorf("record accepted delivery: %w", err)

@@ -86,8 +86,8 @@ type SourceStore interface {
 	// regardless of volume (ADR Decision 4).
 	RecordSourceRejection(ctx context.Context, sourceID, reason string) error
 
-	// RecordAccepted counts an inbound request that authenticated and was
-	// taken. The counterpart to RecordSourceRejection: a rejection count is
+	// RecordAccepted counts and dates an inbound request that authenticated and
+	// was taken. The counterpart to RecordSourceRejection: a rejection count is
 	// only readable next to the number of requests that got through.
 	RecordAccepted(ctx context.Context, sourceID string) error
 
