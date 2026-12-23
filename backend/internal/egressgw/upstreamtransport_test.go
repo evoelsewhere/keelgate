@@ -49,7 +49,7 @@ func TestTransportCache_NilConnectionReturnsBase(t *testing.T) {
 func TestTransportCache_CACertBuildsScopedTransport(t *testing.T) {
 	base := &http.Transport{}
 	c := NewTransportCache(base)
-	conn := &credentials.Connection{ID: "acme|k8s", CACert: testCACertPEM(t)}
+	conn := &credentials.Connection{ID: "acme|internal", CACert: testCACertPEM(t)}
 
 	got, err := c.For(conn)
 	if err != nil {
@@ -86,8 +86,8 @@ func TestTransportCache_ScopedPerConnection(t *testing.T) {
 	base := &http.Transport{}
 	c := NewTransportCache(base)
 	pem := testCACertPEM(t)
-	connA := &credentials.Connection{ID: "acme|k8s-a", CACert: pem}
-	connB := &credentials.Connection{ID: "acme|k8s-b", CACert: pem}
+	connA := &credentials.Connection{ID: "acme|internal-a", CACert: pem}
+	connB := &credentials.Connection{ID: "acme|internal-b", CACert: pem}
 
 	trA, err := c.For(connA)
 	if err != nil {
@@ -116,7 +116,7 @@ func TestTransportCache_InvalidCACertErrors(t *testing.T) {
 	base := &http.Transport{}
 	c := NewTransportCache(base)
 
-	_, err := c.For(&credentials.Connection{ID: "acme|k8s", CACert: "not a real certificate"})
+	_, err := c.For(&credentials.Connection{ID: "acme|internal", CACert: "not a real certificate"})
 	if err == nil {
 		t.Fatal("For: expected error for an unparseable ca_cert, got nil")
 	}
@@ -128,7 +128,7 @@ func TestTransportCache_InvalidCACertErrors(t *testing.T) {
 func TestTransportCache_IgnoresAdapterConfig(t *testing.T) {
 	c := NewTransportCache(&http.Transport{})
 
-	got, err := c.For(&credentials.Connection{ID: "acme|k8s", Config: json.RawMessage(`{not json`)})
+	got, err := c.For(&credentials.Connection{ID: "acme|internal", Config: json.RawMessage(`{not json`)})
 	if err != nil {
 		t.Fatalf("For: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestTransportCache_IgnoresAdapterConfig(t *testing.T) {
 func TestTransportCache_InvalidateClearsCache(t *testing.T) {
 	base := &http.Transport{}
 	c := NewTransportCache(base)
-	conn := &credentials.Connection{ID: "acme|k8s", CACert: testCACertPEM(t)}
+	conn := &credentials.Connection{ID: "acme|internal", CACert: testCACertPEM(t)}
 
 	first, err := c.For(conn)
 	if err != nil {

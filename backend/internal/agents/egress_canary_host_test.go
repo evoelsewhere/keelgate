@@ -44,12 +44,12 @@ func TestEgressCanaryHost(t *testing.T) {
 			name: "a connector base host keeps its port",
 			at: AgentType{
 				Connectivity: Connectivity{Mode: ConnectivityWhitelist, Hosts: []string{"pypi.org"}},
-				Connectors:   []Connector{{Connection: "cluster", Actions: []string{"cluster:read"}}},
+				Connectors:   []Connector{{Connection: "internal", Actions: []string{"read"}}},
 			},
 			conns: stubConns{entries: map[string]struct{ adapter, baseHost string }{
-				"cluster": {platformconns.AdapterKubernetesBearer, "k3d-server-0:6443"},
+				"internal": {platformconns.AdapterAPIKey, "api.internal.test:6443"},
 			}},
-			want: "k3d-server-0:6443",
+			want: "api.internal.test:6443",
 		},
 		{
 			name:  "whitelist skips wildcard hosts",

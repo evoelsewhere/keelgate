@@ -28,15 +28,6 @@ func TestActionNames(t *testing.T) {
 			"members:read", "members:write",
 			"org_projects:read", "org_projects:write",
 		},
-		AdapterKubernetesBearer: {
-			"workloads:read", "workloads:write",
-			"config:read", "config:write",
-			"secrets:read", "secrets:write",
-			"networking:read", "networking:write",
-			"storage:read", "storage:write",
-			"rbac:read", "rbac:write",
-			"cluster:read", "cluster:write",
-		},
 		AdapterAPIKey:     {"read", "write"},
 		"unknown_adapter": {},
 	}
@@ -83,30 +74,17 @@ func TestEgressHosts_Unknown(t *testing.T) {
 	}
 }
 
-// TestEgressHosts_KubernetesBearer locks that a cluster connection serves
-// exactly its own declared host, no host family the way GitHub's does, and
-// that the PORT IS STRIPPED. An egress scope names a host, never a host:port:
-// the grant path rejects a host segment containing ":" (it reserves the colon
-// for IPv6 literals), and the rego matcher compares against the CONNECT
-// :authority with the port already removed. Returning "host:6443" here yielded
-// "egress:host:6443:connect": ungrantable, and unmatchable even if granted.
-// which made every kubernetes connection unusable by any agent.
-func TestEgressHosts_KubernetesBearer(t *testing.T) {
-	want := []string{"k8s.acme.internal"}
-	if got := EgressHosts(AdapterKubernetesBearer, "k8s.acme.internal:6443"); !slices.Equal(got, want) {
-		t.Errorf("EgressHosts(kubernetes, k8s.acme.internal:6443) = %v, want %v", got, want)
-	}
-	// A baseHost with no port is returned unchanged.
-	if got := EgressHosts(AdapterKubernetesBearer, "k8s.acme.internal"); !slices.Equal(got, want) {
-		t.Errorf("EgressHosts(kubernetes, k8s.acme.internal) = %v, want %v", got, want)
-	}
-	// Mixed case is lowercased: EKS endpoints are upper-case, and the rego
-	// lowercases the CONNECT host before matching.
-	if got := EgressHosts(AdapterKubernetesBearer, "ABC123.gr7.ap-southeast-2.eks.amazonaws.com:443"); !slices.Equal(got, []string{"abc123.gr7.ap-southeast-2.eks.amazonaws.com"}) {
-		t.Errorf("EgressHosts(kubernetes, mixed-case EKS host) = %v, want lowercased and port-stripped", got)
-	}
-	if got := EgressHosts(AdapterKubernetesBearer, ""); got != nil {
-		t.Errorf("EgressHosts(kubernetes, \"\") = %v, want nil", got)
+// TestEgressHosts_DeclaredHost locks that an apikey connection serves exactly
+// its own declared host, with the port stripped and the case lowered. An egress
+// scope names a host, never a host:port: the grant path rejects a host segment
+// containing ":" (it reserves the colon for IPv6 literals), and the rego matcher
+// compares against the CONNECT :authority with the port already removed.
+func TestEgressHosts_DeclaredHost(t *testing.T) {
+	want := []string{"api.acme.internal"}
+	for _, baseHost := range []string{"api.acme.internal:6443", "api.acme.internal", "API.Acme.internal:443"} {
+		if got := EgressHosts(AdapterAPIKey, baseHost); !slices.Equal(got, want) {
+			t.Errorf("EgressHosts(apikey, %q) = %v, want %v", baseHost, got, want)
+		}
 	}
 }
 
@@ -117,8 +95,8 @@ func TestEgressHosts_KubernetesBearer(t *testing.T) {
 // same rule applied at the source.
 func TestEgressHosts_PortStrippedIsGrantable(t *testing.T) {
 	cases := map[string]string{
-		AdapterKubernetesBearer: "cluster.example.com:6443",
-		AdapterGitHubApp:        "github.acme.com",
+		AdapterAPIKey:    "api.example.com:6443",
+		AdapterGitHubApp: "github.acme.com",
 	}
 	for adapter, baseHost := range cases {
 		for _, h := range EgressHosts(adapter, baseHost) {
@@ -129,45 +107,33 @@ func TestEgressHosts_PortStrippedIsGrantable(t *testing.T) {
 	}
 }
 
-// TestValidateBaseHost_KubernetesBearer locks that kubernetes rejects a bare
-// IP literal base host but accepts any DNS hostname, with or without a port.
-func TestValidateBaseHost_KubernetesBearer(t *testing.T) {
+// TestValidateBaseHost_APIKey locks that apikey rejects a bare IP literal base
+// host but accepts any DNS hostname, with or without a port.
+func TestValidateBaseHost_APIKey(t *testing.T) {
 	rejected := []string{
 		"34.147.135.56",
 		"34.147.135.56:6443",
 		"https://34.147.135.56",
 		"2001:db8::1",
 		"[2001:db8::1]:6443",
+		"[::1]",
 	}
 	for _, host := range rejected {
-		if err := ValidateBaseHost(AdapterKubernetesBearer, host); !errors.Is(err, ErrBaseHostMustBeHostname) {
-			t.Errorf("ValidateBaseHost(kubernetes, %q) = %v, want ErrBaseHostMustBeHostname", host, err)
+		if err := ValidateBaseHost(AdapterAPIKey, host); !errors.Is(err, ErrBaseHostMustBeHostname) {
+			t.Errorf("ValidateBaseHost(apikey, %q) = %v, want ErrBaseHostMustBeHostname", host, err)
 		}
 	}
 
 	accepted := []string{
 		"",
-		"k8s.acme.internal",
-		"k8s.acme.internal:6443",
-		"gke-c4c0472d49e6471d92316a4b9be133063d35-27365390763.europe-west2-a.gke.goog",
+		"api.acme.internal",
+		"api.acme.internal:6443",
+		"npm.pkg.github.com",
 	}
 	for _, host := range accepted {
-		if err := ValidateBaseHost(AdapterKubernetesBearer, host); err != nil {
-			t.Errorf("ValidateBaseHost(kubernetes, %q) = %v, want nil", host, err)
+		if err := ValidateBaseHost(AdapterAPIKey, host); err != nil {
+			t.Errorf("ValidateBaseHost(apikey, %q) = %v, want nil", host, err)
 		}
-	}
-}
-
-// TestValidateBaseHost_APIKey locks that apikey rejects a bare IP literal base
-// host but accepts a DNS hostname.
-func TestValidateBaseHost_APIKey(t *testing.T) {
-	for _, host := range []string{"10.0.0.1", "10.0.0.1:443", "[::1]"} {
-		if err := ValidateBaseHost(AdapterAPIKey, host); !errors.Is(err, ErrBaseHostMustBeHostname) {
-			t.Errorf("ValidateBaseHost(apikey, %q) = %v, want ErrBaseHostMustBeHostname", host, err)
-		}
-	}
-	if err := ValidateBaseHost(AdapterAPIKey, "npm.pkg.github.com"); err != nil {
-		t.Errorf("ValidateBaseHost(apikey, npm.pkg.github.com) = %v, want nil", err)
 	}
 }
 
@@ -178,17 +144,5 @@ func TestValidateBaseHost_NoRequirement(t *testing.T) {
 		if err := ValidateBaseHost(adapter, "34.147.135.56"); err != nil {
 			t.Errorf("ValidateBaseHost(%q, IP) = %v, want nil", adapter, err)
 		}
-	}
-}
-
-// TestEgressHosts_APIKey locks that an apikey connection serves exactly its
-// declared host.
-func TestEgressHosts_APIKey(t *testing.T) {
-	want := []string{"npm.pkg.github.com"}
-	if got := EgressHosts(AdapterAPIKey, "npm.pkg.github.com"); !slices.Equal(got, want) {
-		t.Errorf("EgressHosts(apikey) = %v, want %v", got, want)
-	}
-	if got := EgressHosts(AdapterAPIKey, ""); got != nil {
-		t.Errorf("EgressHosts(apikey, \"\") = %v, want nil", got)
 	}
 }

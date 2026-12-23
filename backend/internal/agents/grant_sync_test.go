@@ -86,7 +86,7 @@ func TestSyncGrants_OneAgentThatFailsDoesNotStopTheOthers(t *testing.T) {
 type lateConnection struct{ host string }
 
 func (l *lateConnection) ResolveConnection(context.Context, string, string) (string, string, bool, error) {
-	return platformconns.AdapterKubernetesBearer, l.host, l.host != "", nil
+	return platformconns.AdapterAPIKey, l.host, l.host != "", nil
 }
 
 // policyStore is a policy service that keeps grants and counts the writes.

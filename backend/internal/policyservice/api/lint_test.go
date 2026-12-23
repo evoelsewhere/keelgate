@@ -31,7 +31,7 @@ func TestCoherenceWarnings(t *testing.T) {
 		{"connection category covered by requires", []string{"connection:github:issues:write"}, nil},
 		{"qualified connection scope without metadata", []string{"connection:github:issues:keelgate:write"},
 			[]string{"connection:github:issues:keelgate:write needs connection:github:metadata:read, which is not included"}},
-		{"adapter without metadata scope", []string{"connection:k8s:workloads:read"}, nil},
+		{"adapter without metadata scope", []string{"connection:internal:read"}, nil},
 		{"per-agent run without types read", []string{"agents:runs:coder:write"},
 			[]string{"agents:runs:coder:write needs agents:types:coder:read, which is not included"}},
 		{"per-agent run with tenant types read", []string{"agents:runs:coder:read", "agents:types:read"}, nil},

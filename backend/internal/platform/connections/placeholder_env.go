@@ -20,7 +20,7 @@ func ValidPlaceholderEnvName(name string) bool {
 	}
 	u := strings.ToUpper(name)
 	switch u {
-	case "PATH", "HOME", "USER", "SHELL", "PWD", "IFS", "ENV", "BASH_ENV", "PYTHONPATH", "NODE_OPTIONS", "KUBECONFIG":
+	case "PATH", "HOME", "USER", "SHELL", "PWD", "IFS", "ENV", "BASH_ENV", "PYTHONPATH", "NODE_OPTIONS":
 		return false
 	}
 	return !strings.HasPrefix(u, "LD_") && !strings.HasPrefix(u, "DYLD_") && !strings.HasPrefix(u, "KEELGATE_")

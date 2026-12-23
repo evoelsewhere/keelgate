@@ -6,7 +6,7 @@ func TestConflict(t *testing.T) {
 	gh := func(owner string) Identity {
 		return Identity{Adapter: AdapterGitHubApp, BaseHost: "github.com", Owner: owner}
 	}
-	kube := func(host string) Identity { return Identity{Adapter: AdapterKubernetesBearer, BaseHost: host} }
+	api := func(host string) Identity { return Identity{Adapter: AdapterAPIKey, BaseHost: host} }
 	tests := []struct {
 		name string
 		a, b Identity
@@ -18,9 +18,9 @@ func TestConflict(t *testing.T) {
 		{"github distinct owners", gh("fabrikam"), gh("contoso"), false},
 		{"github enterprise hosts differ", Identity{Adapter: AdapterGitHubApp, BaseHost: "ghe.a.example"}, Identity{Adapter: AdapterGitHubApp, BaseHost: "ghe.b.example"}, false},
 		{"github enterprise same host no owners", Identity{Adapter: AdapterGitHubApp, BaseHost: "ghe.a.example"}, Identity{Adapter: AdapterGitHubApp, BaseHost: "GHE.a.example"}, true},
-		{"kubernetes same host", kube("k8s.example:443"), kube("K8S.example"), true},
-		{"kubernetes distinct hosts", kube("a.example:443"), kube("b.example:443"), false},
-		{"different adapters on different hosts", gh("fabrikam"), kube("k8s.example:443"), false},
+		{"apikey same host", api("api.example:443"), api("API.example"), true},
+		{"apikey distinct hosts", api("a.example:443"), api("b.example:443"), false},
+		{"different adapters on different hosts", gh("fabrikam"), api("api.example:443"), false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

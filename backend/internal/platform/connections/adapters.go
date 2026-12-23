@@ -1,5 +1,5 @@
 // Package connections holds cross-cutting metadata about connection adapters,
-// the credential mechanisms (github_app, kubernetes) the egress gateway brokers.
+// the credential mechanisms (github_app, apikey) the egress gateway brokers.
 // It is the single source of truth for each adapter's grantable action
 // vocabulary and the egress hosts a connection of that adapter requires.
 //
@@ -28,9 +28,8 @@ import (
 // but are declared here as plain strings so platform carries no dependency on
 // the feature package; the credential adapters key off these same values.
 const (
-	AdapterGitHubApp        = "github_app"
-	AdapterKubernetesBearer = "kubernetes"
-	AdapterAPIKey           = "apikey"
+	AdapterGitHubApp = "github_app"
+	AdapterAPIKey    = "apikey"
 	// AdapterSlackBot holds a Slack integration's bot token for keelgate's own
 	// components. It serves the mint endpoint only and classifies no agent request.
 	AdapterSlackBot = "slack_bot"
@@ -69,26 +68,6 @@ const (
 	// docs/adr/2026-11-11-apikey-connection-adapter.md.
 	ActionAPIKeyRead  = "read"
 	ActionAPIKeyWrite = "write"
-
-	// Kubernetes actions are resource-category-scoped, not one coarse
-	// read/write pair. See docs/adr/2026-07-06-kubernetes-connection-bearer-
-	// adapter-and-gateway-ca-trust.md, Amendment 1. ActionClusterRead/Write is
-	// the catch-all for cluster-scoped/administrative resources not covered by
-	// a more specific category, and for API discovery calls.
-	ActionClusterRead     = "cluster:read"
-	ActionClusterWrite    = "cluster:write"
-	ActionWorkloadsRead   = "workloads:read"
-	ActionWorkloadsWrite  = "workloads:write"
-	ActionConfigRead      = "config:read"
-	ActionConfigWrite     = "config:write"
-	ActionSecretsRead     = "secrets:read"
-	ActionSecretsWrite    = "secrets:write"
-	ActionNetworkingRead  = "networking:read"
-	ActionNetworkingWrite = "networking:write"
-	ActionStorageRead     = "storage:read"
-	ActionStorageWrite    = "storage:write"
-	ActionRBACRead        = "rbac:read"
-	ActionRBACWrite       = "rbac:write"
 )
 
 // ActionMeta describes one grantable action an adapter classifies requests into.
@@ -112,8 +91,8 @@ type ActionMeta struct {
 // See docs/adr/2026-07-22-connection-scope-qualifiers.md. Adapters without a
 // qualifier dimension leave it nil.
 type QualifierMeta struct {
-	// Name is the singular, human-facing dimension name ("repository",
-	// "namespace"), used by the attachment picker's labels.
+	// Name is the singular, human-facing dimension name ("repository"),
+	// used by the attachment picker's labels.
 	Name string
 	// Description explains the dimension for admins.
 	Description string
@@ -125,7 +104,7 @@ type adapterMeta struct {
 	egressHosts func(baseHost string) []string
 
 	// requiresHostname, when true, rejects a base host that is a bare IP
-	// literal. Set by kubernetes and apikey: see ErrBaseHostMustBeHostname.
+	// literal. See ErrBaseHostMustBeHostname.
 	requiresHostname bool
 
 	// qualifier is the adapter's grant-time resource dimension, nil when the
@@ -178,32 +157,6 @@ var registry = map[string]adapterMeta{
 		},
 		baselineActions: []string{ActionGitHubMetadataRead},
 	},
-	AdapterKubernetesBearer: {
-		actions: []ActionMeta{
-			{Action: ActionWorkloadsRead, Description: "Read access to workload resources (pods, deployments, replicasets, statefulsets, daemonsets, jobs, cronjobs)"},
-			{Action: ActionWorkloadsWrite, Description: "Write access to workload resources (pods, deployments, replicasets, statefulsets, daemonsets, jobs, cronjobs)"},
-			{Action: ActionConfigRead, Description: "Read access to ConfigMaps"},
-			{Action: ActionConfigWrite, Description: "Write access to ConfigMaps"},
-			{Action: ActionSecretsRead, Description: "Read access to Secrets"},
-			{Action: ActionSecretsWrite, Description: "Write access to Secrets"},
-			{Action: ActionNetworkingRead, Description: "Read access to networking resources (services, endpoints, ingresses, network policies)"},
-			{Action: ActionNetworkingWrite, Description: "Write access to networking resources (services, endpoints, ingresses, network policies)"},
-			{Action: ActionStorageRead, Description: "Read access to storage resources (persistent volumes/claims, storage classes)"},
-			{Action: ActionStorageWrite, Description: "Write access to storage resources (persistent volumes/claims, storage classes)"},
-			{Action: ActionRBACRead, Description: "Read access to RBAC resources (roles, role bindings, cluster roles, cluster role bindings, service accounts)"},
-			{Action: ActionRBACWrite, Description: "Write access to RBAC resources (roles, role bindings, cluster roles, cluster role bindings, service accounts)"},
-			{Action: ActionClusterRead, Description: "Read access to cluster-scoped/administrative resources not covered by a more specific category (nodes, namespaces, events, resource quotas), and API discovery"},
-			{Action: ActionClusterWrite, Description: "Write access to cluster-scoped/administrative resources not covered by a more specific category (nodes, namespaces, events, resource quotas)"},
-		},
-		// A cluster connection serves exactly its own API server host:port. It
-		// has no host family the way GitHub's github.com/api.github.com does.
-		egressHosts: declaredHostOnly,
-		// Every real Kubernetes cluster's API server is reachable by a DNS
-		// hostname (cloud-managed or self-hosted); an IP literal is either a
-		// misconfiguration or a cluster's default bare-IP control-plane
-		// endpoint. See ErrBaseHostMustBeHostname.
-		requiresHostname: true,
-	},
 	AdapterAPIKey: {
 		actions: []ActionMeta{
 			{Action: ActionAPIKeyRead, Description: "Read access to the host: GET and HEAD requests, and git fetch on a git connection"},
@@ -212,8 +165,8 @@ var registry = map[string]adapterMeta{
 		// An apikey connection serves exactly its declared host. It has no
 		// qualifier and no baseline actions.
 		egressHosts: declaredHostOnly,
-		// A bare IP is rejected, as for kubernetes. See
-		// ErrBaseHostMustBeHostname.
+		// TLS to an IP carries no SNI, which the sandbox's egress interception
+		// cannot authorize, so a bare IP is rejected.
 		requiresHostname: true,
 	},
 	// A slack_bot connection has no grantable action and serves no egress host.
@@ -239,7 +192,7 @@ func githubEgressHosts(baseHost string) []string {
 // grant path rejects a host segment containing ":" (isStructurallyValidEgressScope
 // reserves the colon for IPv6 literals), and the rego matcher compares against
 // the CONNECT :authority with its port already removed (_connect_host in
-// authz.rego). A kubernetes baseHost is conventionally "host:443", which would
+// authz.rego). A declared baseHost may be "host:443", which would
 // otherwise yield the ungrantable scope "egress:host:443:connector".
 func declaredHostOnly(baseHost string) []string {
 	h := strings.ToLower(strings.TrimSpace(baseHost))
@@ -257,13 +210,13 @@ func declaredHostOnly(baseHost string) []string {
 
 // ErrBaseHostMustBeHostname is returned by ValidateBaseHost when adapter
 // requires a DNS hostname and baseHost is a bare IP literal. See
-// docs/adr/2026-07-06-kubernetes-connection-bearer-adapter-and-gateway-ca-trust.md.
+// docs/adr/2026-11-11-apikey-connection-adapter.md.
 var ErrBaseHostMustBeHostname = errors.New("base_host must be a DNS hostname, not an IP address")
 
 // ValidateBaseHost checks baseHost against adapter's shape requirements.
 // Unknown adapters, and adapters with no requirement, always return nil: this
 // rejects only the case an adapter has opted into: today the bare-IP
-// rejection of kubernetes and apikey.
+// rejection of apikey.
 func ValidateBaseHost(adapter, baseHost string) error {
 	m, ok := registry[adapter]
 	if !ok || !m.requiresHostname {

@@ -12,8 +12,7 @@
 // categorization and no qualifier. See
 // docs/adr/2026-11-11-apikey-connection-adapter.md.
 //
-// Rotation is a new secret file, picked up on the next resolve, as for
-// k8sbearer.
+// Rotation is a new secret file, picked up on the next resolve.
 package apikey
 
 import (

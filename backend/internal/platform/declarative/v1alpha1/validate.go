@@ -429,7 +429,7 @@ func (r *Connection) Validate() error {
 	s := r.Spec
 	c.required(s.Adapter, "spec.adapter")
 	c.required(s.SecretRef, "spec.secretRef")
-	if s.Adapter == "apikey" || s.Adapter == "kubernetes" {
+	if s.Adapter == "apikey" {
 		if c.ok(s.BaseHost != "", "spec.baseHost", "%s connections require a non-empty baseHost", s.Adapter) {
 			c.ok(!bareIP(s.BaseHost), "spec.baseHost",
 				"%s connections must use a DNS hostname as baseHost, not a bare IP address", s.Adapter)

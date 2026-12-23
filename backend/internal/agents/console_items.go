@@ -290,8 +290,8 @@ func normalizeBaseHost(host string) string { return strings.ToLower(strings.Trim
 // validateConnection applies the rules of the reconciler, and those of an
 // address a person typed.
 func validateConnection(name string, spec v1.ConnectionSpec) error {
-	if spec.Adapter != platformconns.AdapterAPIKey && spec.Adapter != platformconns.AdapterKubernetesBearer {
-		return invalidf("adapter must be apikey or kubernetes")
+	if spec.Adapter != platformconns.AdapterAPIKey {
+		return invalidf("adapter must be apikey")
 	}
 	resource := v1.Connection{ObjectMeta: v1.ObjectMeta{Name: name}, Spec: spec}
 	if err := resource.Validate(); err != nil {
@@ -302,9 +302,6 @@ func validateConnection(name string, spec v1.ConnectionSpec) error {
 	}
 	if len(spec.BaseHost) > 260 || !hostPattern.MatchString(spec.BaseHost) || !validPort(spec.BaseHost) {
 		return invalidf("base_host must be a host name, with a port when it is not 443, and no scheme or path")
-	}
-	if spec.Adapter != platformconns.AdapterAPIKey && len(spec.Config) > 0 {
-		return invalidf("config is for apikey connections only")
 	}
 	if spec.CACert != "" && (len(spec.CACert) > maxCACertLength || !x509.NewCertPool().AppendCertsFromPEM([]byte(spec.CACert))) {
 		return invalidf("ca_cert must be certificates in PEM form, at most %d bytes", maxCACertLength)

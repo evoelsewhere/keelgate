@@ -352,8 +352,7 @@ func (h *ConnectHandler) shouldIntercept(ctx context.Context, tenantID, authorit
 // connection.
 //
 // It serializes the response as HTTP/1.1 with Transfer-Encoding: chunked, so
-// large or open-ended upstream responses (git pack-receive, kubectl logs,
-// SSE) flow byte-for-byte to the agent without buffering the full body in
+// large or open-ended upstream responses (git pack-receive, SSE) flow byte-for-byte to the agent without buffering the full body in
 // memory. Each Write becomes one chunk frame, flushed immediately. finish()
 // writes the terminator frame. An answer to HEAD and the statuses 204 and 304
 // have no body, so they get neither chunks nor a terminator, and an interim 1xx

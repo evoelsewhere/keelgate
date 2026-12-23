@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/kubeconfig"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/mount"
 	platformconns "github.com/evoelsewhere/keelgate/backend/internal/platform/connections"
 )
@@ -18,6 +17,10 @@ import (
 // (docs/adr/2026-12-15-docker-runtime.md, Decision 2). HTTPS_PROXY names the proxy. A tool that ignores it finds no
 // route, so the variable is a convenience and the network is the boundary.
 //
+// placeholderToken is the value of a token variable in a sandbox. It is not a credential: the proxy replaces the
+// Authorization header of every request on the wire.
+const placeholderToken = "placeholder-credential-injected-by-keelgate-egress-gateway"
+
 // SSL_CERT_FILE and its siblings point common runtimes at the per-tenant CA root mounted at mount.TenantCADir. The
 // proxy presents a leaf for whatever upstream the tool dialed, signed by this CA. Without the hint every TLS handshake
 // would fail because the leaves chain to a CA that is not in the system trust store.
@@ -56,7 +59,7 @@ func sandboxEnv(cfg RuntimeConfig, spec SandboxSpec, workspaceDir, execToken str
 		"REQUESTS_CA_BUNDLE="+ca, "GIT_SSL_CAINFO="+ca, "PIP_CERT="+ca,
 		// gh refuses to run without a token, yet the agent never holds a real one: the proxy injects a short-lived
 		// credential on the wire. A non-empty, obviously-non-functional placeholder lets gh issue the request.
-		"GH_TOKEN="+kubeconfig.PlaceholderToken,
+		"GH_TOKEN="+placeholderToken,
 	)
 	// apikey connections with config.placeholderEnv: the tool needs a non-empty token variable to issue the request,
 	// and the proxy injects the real one on the wire. A name already set above is not overridden.
@@ -65,14 +68,8 @@ func sandboxEnv(cfg RuntimeConfig, spec SandboxSpec, workspaceDir, execToken str
 			continue
 		}
 		if !slices.ContainsFunc(env, func(e string) bool { return len(e) > len(name) && e[:len(name)+1] == name+"=" }) {
-			env = append(env, name+"="+kubeconfig.PlaceholderToken)
+			env = append(env, name+"="+placeholderToken)
 		}
-	}
-	// Kubernetes connections the agent is granted. sandbox-exec renders these to $HOME/.kube/config at startup, so the
-	// agent runs `kubectl get pods` with no server URL, no kubeconfig and no token. Omitted entirely when the agent has
-	// no Kubernetes connector.
-	if encoded, err := kubeconfig.Encode(spec.KubeClusters); err == nil && encoded != "" {
-		env = append(env, kubeconfig.ClustersEnvVar+"="+encoded)
 	}
 	return env
 }

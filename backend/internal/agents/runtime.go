@@ -8,7 +8,6 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/kubeconfig"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/mount"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -51,9 +50,7 @@ type SandboxSpec struct {
 	// Image is pinned by digest. A host's cached copy always matches it.
 	Image string
 	Size  EnvironmentSize
-	// KubeClusters are the Kubernetes connections the agent is granted.
-	KubeClusters []kubeconfig.Cluster
-	// PlaceholderEnvs names env vars set to kubeconfig.PlaceholderToken, one per
+	// PlaceholderEnvs names env vars set to placeholderToken, one per
 	// granted apikey connection with config.placeholderEnv.
 	PlaceholderEnvs []string
 }

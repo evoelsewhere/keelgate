@@ -68,7 +68,6 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials"
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials/adapters/apikey"
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials/adapters/githubapp"
-	"github.com/evoelsewhere/keelgate/backend/internal/credentials/adapters/k8sbearer"
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials/adapters/passthrough"
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials/adapters/slackbot"
 	"github.com/evoelsewhere/keelgate/backend/internal/credentials/resolvers/secretfile"
@@ -377,9 +376,6 @@ func newAdapterRegistry(secretResolver credentials.SecretResolver, logger loggin
 	).WithAPIForBaseURL(func(baseURL string) githubapp.API {
 		return ghclient.NewEndpointClient(baseURL, logger)
 	}))
-	// Static ServiceAccount bearer token of a customer's cluster, reusing the
-	// same secret resolver as githubapp. No minting, no cache.
-	registry.Register(k8sbearer.New(secretResolver, logger))
 	// Static API key for hosts such as the GitHub Packages npm registry, sent in
 	// configurable headers. Serves only the host a Connection declares; other
 	// hosts stay passthrough.
