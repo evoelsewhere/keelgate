@@ -230,17 +230,17 @@ type productNamer interface {
 // NewRegistry creates a session registry.
 func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier, idleTimeout time.Duration, brand productNamer) *Registry {
 	return &Registry{
-		logger:      logger,
-		workspaces:  workspacesBase,
-		notifier:    notifier,
-		brand:       brand,
-		summarizer:  newSummarizer(logger),
-		idleTimeout: idleTimeout,
-		guardrails:  DefaultGuardrails(),
+		logger:        logger,
+		workspaces:    workspacesBase,
+		notifier:      notifier,
+		brand:         brand,
+		summarizer:    newSummarizer(logger),
+		idleTimeout:   idleTimeout,
+		guardrails:    DefaultGuardrails(),
 		workGrace:     workIdleGrace,
 		workHeartbeat: workHeartbeatEvery,
-		startLimit:  sessionStartLimit,
-		sessions:    make(map[string]*session),
+		startLimit:    sessionStartLimit,
+		sessions:      make(map[string]*session),
 
 		closeReportWait: closeReportWait,
 		finalReportWait: finalReportWait,

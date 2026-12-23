@@ -110,9 +110,9 @@ type RunService struct {
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.
-	attempts      sync.WaitGroup
+	attempts sync.WaitGroup
 	// stopping closes when the scheduler is told to stop.
-	stopping <-chan struct{}
+	stopping      <-chan struct{}
 	schedulerDone chan struct{}
 }
 
