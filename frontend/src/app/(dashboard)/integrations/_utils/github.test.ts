@@ -4,7 +4,7 @@ import { appsAddress, integrationNameProblem, organizationProblem } from './gith
 describe('the checks of the connect dialog', () => {
   it('take a resource name and refuse others', () => {
     expect(integrationNameProblem('github-acme')).toBeNull();
-    for (const bad of ['', 'GitHub', '-a', 'a_b', 'a'.repeat(64)]) {
+    for (const bad of ['', 'GitHub', '-a', 'a_b', 'a-', 'setups', 'a'.repeat(53)]) {
       expect(integrationNameProblem(bad)).not.toBeNull();
     }
   });

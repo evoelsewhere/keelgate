@@ -131,7 +131,7 @@ describe('Connect GitHub', () => {
     server.use(
       http.post('/api/integrations/github/setups', () =>
         HttpResponse.json(
-          { code: 'conflict', message: 'The name github is held by a connection.' },
+          { code: 'conflict', message: 'the name "github" is already used by a connection' },
           { status: 409 },
         ),
       ),
@@ -141,7 +141,9 @@ describe('Connect GitHub', () => {
     await userEvent.type(organization(), 'acme');
     await submit();
 
-    expect(await screen.findByText('The name github is held by a connection.')).toBeVisible();
+    expect(
+      await screen.findByText('The name "github" is already used by a connection'),
+    ).toBeVisible();
     expect(screen.getByRole('button', { name: 'Continue to GitHub' })).toBeEnabled();
     expect(posted).toEqual([]);
   });
@@ -200,6 +202,7 @@ describe('unfinished setups', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Continue github-personal' }));
     expect(screen.getByLabelText('Name')).toHaveValue('github-personal');
     expect(screen.getByRole('radio', { name: /My own account/ })).toBeChecked();
+    expect(screen.getByRole('dialog')).toHaveTextContent('that app stays on GitHub');
     await submit();
 
     await waitFor(() => expect(posted).toHaveLength(1));

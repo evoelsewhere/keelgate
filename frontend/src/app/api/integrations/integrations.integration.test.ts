@@ -167,7 +167,7 @@ describe('/api/integrations console writes', () => {
 
   it('pass a refusal through with its code and no part of the body', async () => {
     mocks.replaceIntegrationCredentials.mockRejectedValue(
-      new ApiError(400, 'bad_request', 'The key does not belong to this App.'),
+      new ApiError(400, 'validation_failed', 'this private key belongs to another App'),
     );
 
     const res = await credentials(
@@ -177,7 +177,7 @@ describe('/api/integrations console writes', () => {
 
     expect(res.status).toBe(400);
     const text = await res.text();
-    expect(text).toContain('does not belong to this App');
+    expect(text).toContain('belongs to another App');
     expect(text).not.toContain('marker-key');
   });
 

@@ -147,7 +147,10 @@ describe('a console integration', () => {
     server.use(
       http.put('/api/integrations/:name', () =>
         HttpResponse.json(
-          { code: 'conflict', message: 'The integration was changed.' },
+          {
+            code: 'conflict',
+            message: 'the integration changed since it was read; reload it and try again',
+          },
           { status: 409 },
         ),
       ),
@@ -157,7 +160,9 @@ describe('a console integration', () => {
     await press('Save changes');
 
     expect(
-      await screen.findByText('The integration was changed. Close this window and try again.'),
+      await screen.findByText(
+        'The integration changed since it was read; reload it and try again. Close this window and open it again.',
+      ),
     ).toBeVisible();
   });
 
@@ -195,6 +200,16 @@ describe('a console integration', () => {
     for (const input of document.querySelectorAll('input, textarea')) {
       expect((input as HTMLInputElement).value).not.toContain('marker');
     }
+  });
+
+  it('saves an empty display name, which means the GitHub account', async () => {
+    serve();
+    open();
+    await press('Edit');
+    await userEvent.clear(screen.getByLabelText('Display name'));
+    await press('Save changes');
+
+    await waitFor(() => expect(writes).toMatchObject([{ body: { display_name: '' } }]));
   });
 
   it('refuses a webhook secret that is too short before sending it', async () => {

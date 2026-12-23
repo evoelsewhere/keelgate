@@ -72,6 +72,11 @@ const MESSAGES: Record<string, string> = {
 /** The bodies' credential fields, which are removed from any error text before it is shown. */
 const SECRET_FIELDS = ['private_key', 'webhook_secret'];
 
+/** The server writes its messages as Go errors, in lower case. A field name stays as it is. */
+function sentence(message: string): string {
+  return /^[a-z]+\s/.test(message) ? message.charAt(0).toUpperCase() + message.slice(1) : message;
+}
+
 /** A change. Some bodies carry a credential, which goes only into the request body. */
 async function send<T>(method: string, url: string, body?: object): Promise<RequestResult<T>> {
   let res: Response;
@@ -97,7 +102,7 @@ async function send<T>(method: string, url: string, body?: object): Promise<Requ
 
   const code = payload?.code ?? '';
   let message =
-    MESSAGES[code] ?? (payload?.message || `Request failed (${res.status}). Try again.`);
+    MESSAGES[code] ?? sentence(payload?.message || `Request failed (${res.status}). Try again.`);
   for (const [field, value] of Object.entries(body ?? {})) {
     if (SECRET_FIELDS.includes(field) && typeof value === 'string' && value) {
       message = message.split(value).join('[redacted]');

@@ -13,15 +13,17 @@ export const APP_PERMISSIONS: { label: string; value: string }[] = [
 
 export function integrationNameProblem(name: string): string | null {
   if (!name) return 'Enter a name.';
-  if (name.length > 63 || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name)) {
-    return 'Use up to 63 lower-case letters, digits and hyphens. Start and end with a letter or digit.';
+  // The limits of keelgate-agents. `setups` is a route under /integrations.
+  if (name.length > 52 || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(name)) {
+    return 'Use up to 52 lower-case letters, digits and hyphens. Start and end with a letter or digit.';
   }
+  if (name === 'setups') return 'This name is taken. Choose another one.';
   return null;
 }
 
 export function organizationProblem(organization: string): string | null {
   if (!organization) return 'Enter the name of the organization.';
-  if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(organization)) {
+  if (!/^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(organization)) {
     return 'Enter the name as it shows in the address on GitHub, such as acme.';
   }
   return null;

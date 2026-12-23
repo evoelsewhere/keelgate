@@ -44,7 +44,7 @@ const WORDS: Record<CredentialKind, { title: string; label: string; help: string
 
 function problemOf(kind: CredentialKind, value: string): string | null {
   if (!value.trim()) return null;
-  if (kind === 'webhook_secret' && !/^[\x20-\x7e]{16,256}$/.test(value)) {
+  if (kind === 'webhook_secret' && !/^[\x20-\x7e]{16,256}$/.test(value.trim())) {
     return 'Use 16 to 256 letters, digits or symbols.';
   }
   return null;
@@ -90,7 +90,12 @@ export function ReplaceCredentialDialog({
       return onSaved(res.data);
     }
     setBusy(false);
-    setError(res.status === 409 ? `${res.message} Close this window and try again.` : res.message);
+    // A `conflict` here is a change by someone else: this form holds the old version.
+    setError(
+      res.code === 'conflict'
+        ? `${res.message}. Close this window and open it again.`
+        : res.message,
+    );
     if (res.status === 409) onStale();
   }
 

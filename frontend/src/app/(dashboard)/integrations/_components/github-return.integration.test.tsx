@@ -60,12 +60,22 @@ describe('the return after GitHub made the app', () => {
   it('says what happened and offers to start again', async () => {
     server.use(
       http.post('/api/integrations/github/setups/exchange', () =>
-        HttpResponse.json({ code: 'not_found', message: 'No such setup.' }, { status: 404 }),
+        HttpResponse.json(
+          {
+            code: 'resource_not_found',
+            message: 'this setup is unknown, expired or already used; start again',
+          },
+          { status: 404 },
+        ),
       ),
     );
     renderWithProviders(<GithubCreated />);
 
-    expect(await screen.findByText('No such setup.')).toBeVisible();
+    expect(
+      await screen.findByText(
+        /^This setup is unknown, expired or already used; start again\. If GitHub already created/,
+      ),
+    ).toBeVisible();
     expect(leave).not.toHaveBeenCalled();
     expect(screen.getByRole('link', { name: 'Back to Integrations' })).toHaveAttribute(
       'href',

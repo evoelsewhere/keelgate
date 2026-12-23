@@ -14,6 +14,10 @@ import { exchangeGithubSetup } from '../_services/integrations-api';
 import { leaveTo } from '../_utils/leave';
 import { ConnectGithubDialog } from './connect-github-dialog';
 
+/** A refused exchange removes the setup here, and nothing removes the App there. */
+const APP_STAYS =
+  'If GitHub already created the app, it stays there: delete it in the developer settings of its owner on GitHub, or choose another app name when you start again.';
+
 const NOTHING_TO_FINISH =
   'This address has nothing to finish. A setup that was started is listed on the Integrations page.';
 
@@ -35,7 +39,7 @@ export function GithubCreated() {
     async function exchange() {
       if (!code || !state) return setFailure(NOTHING_TO_FINISH);
       const res = await exchangeGithubSetup({ code, state });
-      if (!res.ok) return setFailure(res.message);
+      if (!res.ok) return setFailure(`${res.message.replace(/\.$/, '')}. ${APP_STAYS}`);
       if (!leaveTo(res.data.install_url)) {
         setFailure('The address of GitHub is not safe to open. Ask the operator to check it.');
       }

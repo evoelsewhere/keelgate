@@ -50,7 +50,7 @@ export function EditIntegrationDialog({
   const [error, setError] = useState<string | null>(null);
 
   async function save() {
-    if (busy || !label.trim()) return;
+    if (busy) return;
     setBusy(true);
     setError(null);
     const res = await updateIntegration(name, {
@@ -62,7 +62,12 @@ export function EditIntegrationDialog({
     });
     if (res.ok) return onSaved(res.data);
     setBusy(false);
-    setError(res.status === 409 ? `${res.message} Close this window and try again.` : res.message);
+    // A `conflict` here is a change by someone else: this form holds the old version.
+    setError(
+      res.code === 'conflict'
+        ? `${res.message}. Close this window and open it again.`
+        : res.message,
+    );
     if (res.status === 409) onStale();
   }
 
@@ -80,11 +85,8 @@ export function EditIntegrationDialog({
             void save();
           }}
         >
-          <FormField
-            label="Display name"
-            {...(!label.trim() && { error: 'Enter a display name.' })}
-          >
-            <Input value={label} onChange={(e) => setLabel(e.target.value)} />
+          <FormField label="Display name" hint="Leave empty to use the name of the GitHub account.">
+            <Input maxLength={128} value={label} onChange={(e) => setLabel(e.target.value)} />
           </FormField>
           <Stack gap="none">
             <ToggleRow
@@ -113,7 +115,7 @@ export function EditIntegrationDialog({
         <Button variant="ghost" size={size} onClick={onClose} disabled={busy}>
           Cancel
         </Button>
-        <Button type="submit" form={formId} size={size} disabled={busy || !label.trim()}>
+        <Button type="submit" form={formId} size={size} disabled={busy}>
           {busy ? 'Saving…' : 'Save changes'}
         </Button>
       </ModalFooter>

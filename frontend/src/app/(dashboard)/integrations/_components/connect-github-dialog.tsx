@@ -174,6 +174,13 @@ export function ConnectGithubDialog({ onClose, replaces }: ConnectGithubDialogPr
             </Text>
           </Stack>
 
+          {replaces && (
+            <Text size="supporting" color="muted">
+              This replaces the unfinished setup {replaces.name}. If GitHub already created an app
+              for it, that app stays on GitHub until you delete it there.
+            </Text>
+          )}
+
           {error && <Alert variant="error">{error}</Alert>}
         </Form>
       </ModalBody>
