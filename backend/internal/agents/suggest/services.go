@@ -5,8 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
-
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
@@ -91,69 +90,40 @@ func tagVersion(e software.Entry, tag string) string {
 // maxComposeServices bounds the services of a Compose file that are looked at.
 const maxComposeServices = 100
 
-// compose reads the images of the Compose files. The file is read as a tree of nodes, so that no alias is expanded.
+// composeLimits bound a Compose file, which nobody here wrote.
+var composeLimits = config.YAMLLimits{Bytes: MaxFileBytes, Depth: 64, Nodes: 200_000}
+
+// compose reads the images of the Compose files.
 func (a *analysis) compose() {
 	for _, file := range []string{"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"} {
 		content, ok := a.files[file]
 		if !ok {
 			continue
 		}
-		var doc yaml.Node
-		if err := yaml.Unmarshal([]byte(content), &doc); err != nil {
-			a.hint(file, "Not understood: it is not valid YAML.")
+		doc, err := config.UntrustedYAML([]byte(content), composeLimits)
+		if err != nil {
+			a.hint(file, "Not understood: it is not valid YAML, or it is too large or deep.")
 			continue
 		}
-		if len(doc.Content) == 0 {
-			continue
-		}
-		services := child(doc.Content[0], "services")
-		if services == nil || services.Kind != yaml.MappingNode {
-			continue
-		}
-		for i := 0; i+1 < len(services.Content) && i < 2*maxComposeServices; i += 2 {
-			a.composeService(file, services.Content[i].Value, services.Content[i+1])
-		}
-	}
-}
-
-// child is the value of key in a mapping, followed through one alias and through merge keys. Nil when it is not there.
-func child(n *yaml.Node, key string) *yaml.Node { return lookup(n, key, 0) }
-
-func lookup(n *yaml.Node, key string, depth int) *yaml.Node {
-	if n != nil && n.Kind == yaml.AliasNode {
-		n = n.Alias
-	}
-	if n == nil || n.Kind != yaml.MappingNode || depth > 4 {
-		return nil
-	}
-	var merged []*yaml.Node
-	for i := 0; i+1 < len(n.Content) && i < 1000; i += 2 {
-		switch n.Content[i].Value {
-		case key:
-			if v := n.Content[i+1]; v.Kind != yaml.AliasNode {
-				return v
-			} else {
-				return v.Alias
+		root, _ := doc.(map[string]any)
+		services, _ := root["services"].(map[string]any)
+		for i, name := range sortedKeys(services) {
+			if i == maxComposeServices {
+				break
 			}
-		case "<<":
-			merged = append(merged, n.Content[i+1])
+			service, _ := services[name].(map[string]any)
+			a.composeService(file, name, service)
 		}
 	}
-	for _, m := range merged {
-		if v := lookup(m, key, depth+1); v != nil {
-			return v
-		}
-	}
-	return nil
 }
 
-func (a *analysis) composeService(file, name string, service *yaml.Node) {
-	image := child(service, "image")
+func (a *analysis) composeService(file, name string, service map[string]any) {
+	image, ok := service["image"].(string)
 	// A service the project builds is the project itself.
-	if child(service, "build") != nil || image == nil || image.Kind != yaml.ScalarNode || len(image.Value) > 300 {
+	if _, built := service["build"]; built || !ok || len(image) > 300 {
 		return
 	}
-	repo, tag := repository(image.Value)
+	repo, tag := repository(image)
 	if repo == "" || slices.Contains(notNeeded, repo) {
 		return
 	}
@@ -181,5 +151,5 @@ func (a *analysis) composeService(file, name string, service *yaml.Node) {
 			return
 		}
 	}
-	a.missing(file, image.Value, "Service "+Clean(name)+" has no match. Add it under Your services.")
+	a.missing(file, image, "Service "+Clean(name)+" has no match. Add it under Your services.")
 }

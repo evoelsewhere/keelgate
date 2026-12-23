@@ -8,6 +8,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -385,6 +386,36 @@ type TeamServiceCheck struct {
 	Digest string `json:"digest"`
 	// User is the user the image runs as by itself, "" when it names none.
 	User string `json:"user,omitempty"`
+	// Ports, Command and Volumes are what the image says, to start the form from. A value the form would refuse is
+	// left out.
+	Ports   []int    `json:"ports,omitempty"`
+	Command []string `json:"command,omitempty"`
+	Volumes []string `json:"volumes,omitempty"`
+}
+
+// imagePorts are the TCP ports an image exposes, lowest first.
+func imagePorts(exposed []string) []int {
+	var out []int
+	for _, e := range exposed {
+		number, protocol, _ := strings.Cut(e, "/")
+		p, err := strconv.Atoi(number)
+		if err == nil && (protocol == "" || protocol == "tcp") && validServicePort(p) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return out[:min(len(out), maxServicePorts)]
+}
+
+// imageFolders are the volumes of an image that a service could be given.
+func imageFolders(volumes []string) []string {
+	var out []string
+	for _, dir := range volumes {
+		if len(out) < maxServiceFolders && checkServiceFolders("volumes", []string{dir}, map[string]bool{}) == nil {
+			out = append(out, dir)
+		}
+	}
+	return out
 }
 
 // Check reads a reference that is not saved, so that a form can show the verdict before it asks for the rest.
@@ -405,7 +436,14 @@ func (s *TeamServices) Check(ctx context.Context, tenantID string, req TeamServi
 	if err != nil {
 		return TeamServiceCheck{}, err
 	}
-	return TeamServiceCheck{Image: ref, Digest: cfg.Digest, User: cfg.User}, nil
+	out := TeamServiceCheck{
+		Image: ref, Digest: cfg.Digest, User: cfg.User,
+		Ports: imagePorts(cfg.ExposedPorts), Volumes: imageFolders(cfg.Volumes),
+	}
+	if checkServiceCommand(cfg.Cmd) == nil {
+		out.Command = cfg.Cmd
+	}
+	return out, nil
 }
 
 // Create checks, pins and saves a service.

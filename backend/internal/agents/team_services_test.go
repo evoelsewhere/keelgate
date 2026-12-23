@@ -327,3 +327,20 @@ func TestAccessSoftwareNamesTeamServices(t *testing.T) {
 		t.Errorf("%q %v", summary, services)
 	}
 }
+
+// A check says what the image says of itself, without what the form would refuse.
+func TestTeamServicesCheckReadsTheImage(t *testing.T) {
+	t.Parallel()
+	s := testTeamServices(t, newMemServices(), &consoleRegistryFake{cfg: sandboximages.ImageConfig{
+		Digest: digestA, User: "1001", Cmd: []string{"serve", "--quiet"},
+		ExposedPorts: []string{"9300/tcp", "9200/tcp", "53/udp", "0/tcp", "no"}, Volumes: []string{"/data", "relative", "/proc"},
+	}})
+	got, err := s.Check(context.Background(), "t1", TeamServiceRequest{Image: new("registry.example.com/team/search:9")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.User != "1001" || !slices.Equal(got.Ports, []int{9200, 9300}) || !slices.Equal(got.Volumes, []string{"/data"}) ||
+		!slices.Equal(got.Command, []string{"serve", "--quiet"}) {
+		t.Errorf("%+v", got)
+	}
+}
