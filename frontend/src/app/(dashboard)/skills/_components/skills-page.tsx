@@ -19,19 +19,23 @@ import {
 } from '@keelgate/hades';
 import { FilterChip, PageHeader, ScrollRow, ViewToggle, type ViewMode } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import { useHasScope } from '../../_components/permissions-provider';
+import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
 import { useBundlesContext } from '../_context/bundles-context';
 import { useSkillsContext } from '../_context/skills-context';
 import {
   BUNDLES_WRITE_SCOPE,
+  MARKETPLACES_WRITE_SCOPE,
   MIN_SEARCH_LENGTH,
   browseQuery,
   searchLength,
+  servedMarketplaces,
   toTab,
   type SkillsTab,
 } from '../_types';
 import { BundleTable } from './bundle-table';
 import { BundleWizard } from './bundle-wizard';
+import { MarketplaceForm } from './marketplace-form';
+import { MarketplaceTable } from './marketplace-table';
 import { SkillGrid } from './skill-grid';
 import { SkillList } from './skill-list';
 import { SkillsPagination } from './skills-pagination';
@@ -51,7 +55,8 @@ const getDesktop = () => window.matchMedia(DESKTOP_QUERY).matches;
 const getServerDesktop = () => false;
 
 export function SkillsPage() {
-  const { marketplaces, browse } = useSkillsContext();
+  const { marketplaces: listed, browse, selectChip, retry } = useSkillsContext();
+  const marketplaces = servedMarketplaces(listed);
   const { bundles } = useBundlesContext();
   const canWrite = useHasScope(BUNDLES_WRITE_SCOPE);
   const router = useRouter();
@@ -59,6 +64,11 @@ export function SkillsPage() {
   // The URL holds the tab; Next syncs replaceState into useSearchParams without a server request.
   const tab = toTab(useSearchParams()?.get('tab'));
   const [creating, setCreating] = useState(false);
+  const [adding, setAdding] = useState(false);
+  // A tenant that takes its changes only from git has no write actions here.
+  const hasMarketplaceScope = useHasScope(MARKETPLACES_WRITE_SCOPE);
+  const locked = useTenantLocked();
+  const canManage = hasMarketplaceScope && !locked;
   const known = !browse.marketplace || marketplaces.some((m) => m.slug === browse.marketplace);
   const counts = marketplaces.map((m) => m.skillCount);
   // Every Marketplace's skills, or null while any list is still unread.
@@ -77,22 +87,45 @@ export function SkillsPage() {
     </Button>
   );
 
+  const addMarketplace = canManage ? (
+    <Button size={isDesktop ? 'sm' : 'lg'} onClick={() => setAdding(true)}>
+      <Icon name="plus" size="xs" />
+      Add marketplace
+    </Button>
+  ) : undefined;
+  // The skills and the Marketplace list are read on the server, so a write reloads both.
+  const reload = (deleted?: string) => {
+    router.refresh();
+    if (deleted && browse.marketplace === deleted) selectChip('');
+    else retry();
+  };
+  // An empty state offers the action itself.
+  const headerAction =
+    tab === 'bundles'
+      ? canWrite && bundles.length > 0
+        ? newBundle
+        : undefined
+      : listed.length > 0
+        ? addMarketplace
+        : undefined;
+
   return (
     <Stack gap="comfortable">
       <PageHeader
         title="Skills"
         description="Browse the skills your Marketplaces offer, and group them into bundles for your agents."
-        actions={tab === 'bundles' && canWrite && bundles.length > 0 ? newBundle : undefined}
+        actions={headerAction}
       />
       <Tabs value={tab} onValueChange={(v) => selectTab(toTab(v))}>
         <TabsList>
           <TabsTrigger value="catalog">Catalog</TabsTrigger>
           <TabsTrigger value="bundles">Bundles</TabsTrigger>
+          <TabsTrigger value="marketplaces">Marketplaces</TabsTrigger>
         </TabsList>
         <TabsContent value="catalog">
           <Stack gap="comfortable">
             {marketplaces.length === 0 ? (
-              <NoMarketplaces />
+              <NoMarketplaces addAction={addMarketplace} />
             ) : !known ? (
               <EmptyState
                 icon="box"
@@ -112,7 +145,24 @@ export function SkillsPage() {
         <TabsContent value="bundles">
           <BundleTable newBundle={canWrite ? newBundle : undefined} />
         </TabsContent>
+        <TabsContent value="marketplaces">
+          <MarketplaceTable
+            marketplaces={listed}
+            canManage={canManage}
+            addAction={addMarketplace}
+            onChanged={reload}
+          />
+        </TabsContent>
       </Tabs>
+      {adding && (
+        <MarketplaceForm
+          onClose={() => setAdding(false)}
+          onSaved={() => {
+            setAdding(false);
+            reload();
+          }}
+        />
+      )}
       {creating && (
         <BundleWizard
           marketplaces={marketplaces}
@@ -126,7 +176,7 @@ export function SkillsPage() {
 
 function Browse({ allSkills }: { allSkills: number | null }) {
   const {
-    marketplaces,
+    marketplaces: listed,
     browse,
     skills,
     total,
@@ -137,6 +187,7 @@ function Browse({ allSkills }: { allSkills: number | null }) {
     selectChip,
     retry,
   } = useSkillsContext();
+  const marketplaces = servedMarketplaces(listed);
   const [preferredView, setView] = useState<ViewMode>('cards');
   const isDesktop = useSyncExternalStore(subscribeDesktop, getDesktop, getServerDesktop);
   const view: ViewMode = isDesktop ? preferredView : 'cards';
@@ -254,7 +305,7 @@ function SearchRow({ toggle }: { toggle: React.ReactNode }) {
 }
 
 /** The Marketplace list is empty, or could not load; a retry reloads the page. */
-function NoMarketplaces() {
+function NoMarketplaces({ addAction }: { addAction?: React.ReactNode }) {
   const { error } = useSkillsContext();
 
   if (error) return <LoadErrorAlert error={error} />;
@@ -263,6 +314,7 @@ function NoMarketplaces() {
       icon="box"
       title="No Marketplaces available"
       description="No Marketplace sources are configured."
+      action={addAction}
     />
   );
 }

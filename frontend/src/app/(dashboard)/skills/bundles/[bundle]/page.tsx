@@ -7,7 +7,7 @@ import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { LoadErrorAlert } from '../../_components/load-error-alert';
 import { loadBundle, loadBundleAgents, loadMarketplaces } from '../../_services/skills-server';
-import { decodeParam } from '../../_types';
+import { decodeParam, servedMarketplaces } from '../../_types';
 import { BundleDetail } from './_components/bundle-detail';
 
 interface BundlePageProps {
@@ -40,7 +40,7 @@ export default async function BundlePage({ params }: BundlePageProps) {
         <BundleDetail
           initialBundle={bundle.data}
           agents={agents?.ok ? agents.data : null}
-          marketplaces={marketplaces?.ok ? marketplaces.data : []}
+          marketplaces={marketplaces?.ok ? servedMarketplaces(marketplaces.data) : []}
         />
       ) : bundle.status === 404 ? (
         <EmptyState

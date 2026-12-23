@@ -651,6 +651,27 @@ export const ApiRoute = {
   },
 
   /**
+   * `/api/skills/marketplaces`
+   *
+   * POST: add a Marketplace.
+   */
+  skillMarketplaces: {
+    POST: (): `${typeof API_BASE}/skills/marketplaces` => `${API_BASE}/skills/marketplaces`,
+  },
+
+  /**
+   * `/api/skills/marketplaces/:slug`
+   *
+   * PATCH: change a Marketplace. DELETE: delete it; `confirm` deletes one that bundles use.
+   */
+  skillMarketplace: {
+    PATCH: (slug: string): `${typeof API_BASE}/skills/marketplaces/${string}` =>
+      `${API_BASE}/skills/marketplaces/${encodeURIComponent(slug)}`,
+    DELETE: (slug: string, confirm: boolean): `${typeof API_BASE}/skills/marketplaces/${string}` =>
+      `${API_BASE}/skills/marketplaces/${encodeURIComponent(slug)}${confirm ? '?confirm=true' : ''}`,
+  },
+
+  /**
    * `/api/skills/bundles`
    *
    * GET: the tenant's skill bundles, each with the number of agents it is assigned to.
@@ -691,6 +712,9 @@ export type ApiRoutePath =
   | `${typeof AUTH_BASE}/discover?email=${string}`
   | ReturnType<(typeof ApiRoute)['models']['GET']>
   | ReturnType<(typeof ApiRoute)['policyStats']['GET']>
+  | ReturnType<(typeof ApiRoute)['skillMarketplaces']['POST']>
+  | ReturnType<(typeof ApiRoute)['skillMarketplace']['PATCH']>
+  | ReturnType<(typeof ApiRoute)['skillMarketplace']['DELETE']>
   | ReturnType<(typeof ApiRoute)['policyGrants']['GET']>
   | ReturnType<(typeof ApiRoute)['policyGrants']['POST']>
   | ReturnType<(typeof ApiRoute)['policyGrant']['DELETE']>

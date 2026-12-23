@@ -2,6 +2,8 @@ import 'server-only';
 
 import type {
   CreateBundleRequest,
+  CreateMarketplaceRequest,
+  Marketplace,
   MarketplaceList,
   Skill,
   SkillBundle,
@@ -9,6 +11,7 @@ import type {
   SkillFile,
   SkillsPage,
   UpdateBundleRequest,
+  UpdateMarketplaceRequest,
 } from '@keelgate/shared/api';
 import { config } from '@keelgate/server/config';
 import { ApiError } from './api-error';
@@ -34,8 +37,17 @@ async function request<T>(
   });
 
   if (!response.ok) {
-    const err = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
-    throw new ApiError(response.status, err.code ?? 'UNKNOWN', err.message ?? response.statusText);
+    const err = (await response.json().catch(() => ({}))) as {
+      code?: string;
+      message?: string;
+      details?: Record<string, unknown>;
+    };
+    throw new ApiError(
+      response.status,
+      err.code ?? 'UNKNOWN',
+      err.message ?? response.statusText,
+      err.details,
+    );
   }
 
   // DELETE answers 204 with no body.
@@ -57,6 +69,36 @@ function segment(value: string): string {
 /** GET /marketplaces */
 export function fetchMarketplaces(accessToken: string): Promise<MarketplaceList> {
   return request<MarketplaceList>('/marketplaces', accessToken);
+}
+
+/** POST /marketplaces: needs skills:marketplaces:write. */
+export function createMarketplace(
+  accessToken: string,
+  body: CreateMarketplaceRequest,
+): Promise<Marketplace> {
+  return request<Marketplace>('/marketplaces', accessToken, { method: 'POST', body });
+}
+
+/** PATCH /marketplaces/{slug}: a Marketplace declared in git answers 409. */
+export async function updateMarketplace(
+  accessToken: string,
+  slug: string,
+  body: UpdateMarketplaceRequest,
+): Promise<Marketplace> {
+  return request<Marketplace>(`/marketplaces/${segment(slug)}`, accessToken, {
+    method: 'PATCH',
+    body,
+  });
+}
+
+/** DELETE /marketplaces/{slug}: without `confirm`, one that bundles use answers 409. */
+export async function deleteMarketplace(
+  accessToken: string,
+  slug: string,
+  confirm: boolean,
+): Promise<void> {
+  const query = confirm ? '?confirm=true' : '';
+  return request<void>(`/marketplaces/${segment(slug)}${query}`, accessToken, { method: 'DELETE' });
 }
 
 /** What one page of GET /marketplaces/skills asks for. No marketplace and no keys means every Marketplace. */

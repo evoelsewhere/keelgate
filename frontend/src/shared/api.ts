@@ -1646,6 +1646,32 @@ export interface Marketplace {
   commit: string | null;
   syncedAt: string | null;
   skillCount: number | null;
+  /** `declared` is managed in git; `api` was added in the console and can be changed here. */
+  source: 'declared' | 'api';
+  /** The GitHub integration a console Marketplace reads through. */
+  integration?: string;
+  /** Why a console Marketplace is not served. */
+  conflict?: string;
+}
+
+/** The body of POST /v1/marketplaces; needs skills:marketplaces:write. */
+export interface CreateMarketplaceRequest {
+  slug: string;
+  origin: MarketplaceOrigin;
+  owner: string;
+  repo: string;
+  /** A branch or commit SHA, or `""` for the default branch. */
+  ref: string;
+  integration: string;
+}
+
+/** The body of PATCH /v1/marketplaces/{slug}. An absent field is unchanged; the slug cannot change. */
+export type UpdateMarketplaceRequest = Partial<Omit<CreateMarketplaceRequest, 'slug'>>;
+
+/** A bundle that holds skills of a Marketplace, named before the Marketplace is deleted. */
+export interface MarketplaceBundleUse {
+  slug: string;
+  name: string;
 }
 
 export interface MarketplaceList {

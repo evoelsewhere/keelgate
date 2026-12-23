@@ -4,11 +4,16 @@ import { ApiRoute } from '@keelgate/lib/routing/api-routes';
 import { skillUsageParams } from '@keelgate/shared/skill-usage';
 import type {
   CreateBundleRequest,
+  CreateMarketplaceRequest,
+  Integration,
+  Marketplace,
+  MarketplaceBundleUse,
   SkillBundle,
   SkillFile,
   SkillUsageResponse,
   SkillsPage,
   UpdateBundleRequest,
+  UpdateMarketplaceRequest,
 } from '@keelgate/shared/api';
 import {
   invocationOptions,
@@ -85,6 +90,59 @@ export function updateBundle(
 
 export function deleteBundle(slug: string): Promise<FetchResult<null>> {
   return getData(ApiRoute.skillBundle.DELETE(slug), undefined, { method: 'DELETE' });
+}
+
+export function createMarketplace(
+  body: CreateMarketplaceRequest,
+): Promise<FetchResult<Marketplace>> {
+  return getData(ApiRoute.skillMarketplaces.POST(), undefined, { method: 'POST', body });
+}
+
+export function updateMarketplace(
+  slug: string,
+  body: UpdateMarketplaceRequest,
+): Promise<FetchResult<Marketplace>> {
+  return getData(ApiRoute.skillMarketplace.PATCH(slug), undefined, { method: 'PATCH', body });
+}
+
+/** `bundles` is set when the delete was refused because bundles use the Marketplace. */
+export type DeleteMarketplaceResult =
+  { ok: true } | { ok: false; message: string; bundles?: MarketplaceBundleUse[] };
+
+export async function deleteMarketplace(
+  slug: string,
+  confirm: boolean,
+): Promise<DeleteMarketplaceResult> {
+  try {
+    const res = await fetch(ApiRoute.skillMarketplace.DELETE(slug, confirm), { method: 'DELETE' });
+    if (res.ok) return { ok: true };
+    const body = (await res.json().catch(() => ({}))) as {
+      message?: string;
+      details?: { bundles?: MarketplaceBundleUse[] };
+    };
+    return {
+      ok: false,
+      message: body.message ?? `Request failed (${res.status})`,
+      bundles: body.details?.bundles,
+    };
+  } catch {
+    return { ok: false, message: 'Could not reach the server. Try again.' };
+  }
+}
+
+/** The tenant's GitHub integrations a Marketplace can read through: those with a connection. */
+export async function fetchGitHubIntegrations(
+  signal: AbortSignal,
+): Promise<FetchResult<Integration[]>> {
+  const result = await getData<{ integrations: Integration[] }>(
+    ApiRoute.integrations.list(),
+    signal,
+  );
+  if (result.error) return result;
+  return {
+    data: result.data.integrations.filter((i) => i.provider === 'github' && i.connection),
+    error: null,
+  };
 }
 
 export function bundleUsage(slug: string): UsageLoader<HistoryQuery, UsageWindow> {

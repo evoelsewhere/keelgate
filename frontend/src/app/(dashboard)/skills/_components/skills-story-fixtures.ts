@@ -53,6 +53,7 @@ function marketplace(
     commit: COMMIT,
     syncedAt: TWO_HOURS_AGO,
     skillCount: skills.length,
+    source: 'declared',
   };
 }
 
