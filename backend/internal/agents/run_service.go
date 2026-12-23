@@ -907,14 +907,7 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	defer span.End()
 
 	content := req.Content
-	from, err := messageTrigger(ctx, req)
-	if err == nil {
-		err = messageSenderOf(from, req.Sender)
-	}
-	var chain runChain
-	if err == nil {
-		chain, err = requestChain(ctx, s.repo, from, req.CausedBy, req.ChainDepth, runID)
-	}
+	from, chain, err := s.messageOrigin(ctx, runID, req)
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanAuthorizeTriggerAttribution)
 		return err
@@ -991,6 +984,23 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	}
 	s.emitHumanMessage(ctx, runID, humanMessagePayload{Content: content, Sender: sender, Event: req.Event, Mentions: mentions})
 	return nil
+}
+
+// messageOrigin checks who a message to the run says it is from, and returns the trigger that sent it, nil for
+// none, with the chain the message continues.
+func (s *RunService) messageOrigin(ctx context.Context, runID string, req SendMessageRequest) (*StartedByTrigger, runChain, error) {
+	from, err := messageTrigger(ctx, req)
+	if err != nil {
+		return nil, runChain{}, err
+	}
+	if err = messageSenderOf(from, req.Sender); err != nil {
+		return nil, runChain{}, err
+	}
+	chain, err := requestChain(ctx, s.repo, from, req.CausedBy, req.ChainDepth, runID)
+	if err != nil {
+		return nil, runChain{}, err
+	}
+	return from, chain, nil
 }
 
 // turnUnderWay reports whether the events waiting on live hold a model's output, which only a turn produces.

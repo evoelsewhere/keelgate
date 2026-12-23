@@ -208,8 +208,32 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 	req := s.sessionRequest(run, *at, access)
 	req.Skills = skills.deliver
 	req.Record = &sessionmanager.StartRecord{Digest: digest, Model: req.Model, ReasoningEffort: req.ReasoningEffort, Skills: skills.record}
+	if !s.openSession(ctx, span, run, claimedAt, target, req, inst) || !s.activateStarted(ctx, span, run, claimedAt, target) {
+		return
+	}
+	if err := s.tryInitialMessage(ctx, target, run); err != nil {
+		// A run with a session and no task would sit active with zero requests.
+		s.logger.Error(ctx, "initial message could not be delivered; failing the run",
+			logging.Field{Key: "run_id", Value: run.ID},
+			logging.Field{Key: "instance", Value: inst},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		s.closeSession(ctx, target, run.ID)
+		s.failStart(ctx, span, err, run.ID, RunStateActive, "The agent could not take the run's first message.")
+		return
+	}
+	s.logger.Info(ctx, "Run started",
+		logging.Field{Key: "run_id", Value: run.ID},
+		logging.Field{Key: "agent_type_id", Value: run.AgentTypeID},
+		logging.Field{Key: "instance", Value: inst},
+	)
+}
+
+// openSession creates the run's session on inst and records the configuration it runs with. It reports false
+// when the attempt ends here: the run is then released, charged or failed.
+func (s *RunService) openSession(ctx context.Context, span trace.Span, run Run, claimedAt time.Time, target sessionmanager.Target, req sessionmanager.CreateSessionRequest, inst string) bool {
 	createCtx, cancel := s.creationContext(ctx)
-	err = s.sm.CreateSession(createCtx, target, req)
+	err := s.sm.CreateSession(createCtx, target, req)
 	expired, stopped := createCtx.Err() != nil, errors.Is(context.Cause(createCtx), errSchedulerStopping)
 	cancel()
 	switch {
@@ -231,47 +255,38 @@ func (s *RunService) startClaimed(ctx context.Context, run Run, claimedAt time.T
 		if stopped && run.StartInstance == "" {
 			// A shutdown is not the run's failure.
 			s.releaseStart(ctx, span, run.ID, claimedAt, cause)
-			return
+			return false
 		}
 		s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, cause,
 			"The agent instance did not start a session. Its skill files or its sandbox may be out of reach.")
-		return
+		return false
 	default:
 		s.closeSession(ctx, target, run.ID)
 		s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent instance refused the run.")
-		return
+		return false
 	}
+	return true
+}
+
+// activateStarted moves a run whose session exists to active. It reports false when the attempt ends here.
+func (s *RunService) activateStarted(ctx context.Context, span trace.Span, run Run, claimedAt time.Time, target sessionmanager.Target) bool {
 	// The session exists now, so the attempt timeout must not strand the run in starting.
-	if err = s.Transition(context.WithoutCancel(ctx), run.ID, RunStateStarting, RunStateActive); err != nil && !s.runIsActive(ctx, run.ID) {
-		closed := s.closeSession(ctx, target, run.ID)
-		switch {
-		case errors.Is(err, ErrConflict), errors.Is(err, ErrNotFound):
-			// Terminated while the session was created.
-		case closed:
-			s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, fmt.Errorf("set run active: %w", err),
-				"The run could not be set active.")
-		default:
-			// A retry on another instance would leave two live sessions for one run.
-			s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent instance did not confirm the run.")
-		}
-		return
+	err := s.Transition(context.WithoutCancel(ctx), run.ID, RunStateStarting, RunStateActive)
+	if err == nil || s.runIsActive(ctx, run.ID) {
+		return true
 	}
-	if err := s.tryInitialMessage(ctx, target, run); err != nil {
-		// A run with a session and no task would sit active with zero requests.
-		s.logger.Error(ctx, "initial message could not be delivered; failing the run",
-			logging.Field{Key: "run_id", Value: run.ID},
-			logging.Field{Key: "instance", Value: inst},
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-		s.closeSession(ctx, target, run.ID)
-		s.failStart(ctx, span, err, run.ID, RunStateActive, "The agent could not take the run's first message.")
-		return
+	closed := s.closeSession(ctx, target, run.ID)
+	switch {
+	case errors.Is(err, ErrConflict), errors.Is(err, ErrNotFound):
+		// Terminated while the session was created.
+	case closed:
+		s.chargeStart(ctx, span, run, claimedAt, RunStateStarting, fmt.Errorf("set run active: %w", err),
+			"The run could not be set active.")
+	default:
+		// A retry on another instance would leave two live sessions for one run.
+		s.failStart(ctx, span, err, run.ID, RunStateStarting, "The agent instance did not confirm the run.")
 	}
-	s.logger.Info(ctx, "Run started",
-		logging.Field{Key: "run_id", Value: run.ID},
-		logging.Field{Key: "agent_type_id", Value: run.AgentTypeID},
-		logging.Field{Key: "instance", Value: inst},
-	)
+	return false
 }
 
 // growPlaced grows the placed instance to its full memory reservation before it takes the run.
