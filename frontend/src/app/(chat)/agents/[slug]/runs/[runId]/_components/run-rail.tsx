@@ -24,6 +24,7 @@ import {
   type IconName,
 } from '@keelgate/hades';
 import { isSafeUrl } from '@keelgate/lib/safe-url';
+import { EFFORT_LABELS } from '@keelgate/shared/reasoning-effort';
 import { agentNameFromPrincipalId } from '@keelgate/utils';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import {
@@ -358,7 +359,7 @@ function RunsOn({ run }: { run: RunView }) {
   return (
     <Stack gap="cozy">
       <Label>Runs on</Label>
-      {(run.harness || model) && (
+      {(run.harness || model || run.effort) && (
         <Stack direction="horizontal" align="start" gap="snug">
           <LeadIcon name={brandIcon(run.harness) ?? 'square-terminal'} color="default" />
           <Stack grow minWidth="none" gap="none">
@@ -367,6 +368,11 @@ function RunsOn({ run }: { run: RunView }) {
               {model}
               {provider && `, ${provider}`}
             </Text>
+            {run.effort && (
+              <Text size="caption" color="subtle">
+                {EFFORT_LABELS[run.effort]} effort
+              </Text>
+            )}
           </Stack>
         </Stack>
       )}

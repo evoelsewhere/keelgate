@@ -439,6 +439,7 @@ export function toRunView(s: UseRunReturn): RunView {
     // An agent with no framework recorded runs on Claude Code, the session manager's default.
     harness: agentType ? agentType.framework || 'claude-code' : '',
     model: agentType?.model_id ?? '',
+    ...(run?.reasoning_effort ? { effort: run.reasoning_effort } : {}),
     ...(state ? { state } : {}),
     startedAt,
     ...(endedAt ? { endedAt } : {}),

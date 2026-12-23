@@ -435,6 +435,13 @@ describe('agents and previews', () => {
     );
     expect(view.harness).toBe('claude-code');
   });
+
+  it('takes the effort from the run, not from the agent as it is now', () => {
+    const agentType = { reasoning_effort: 'low' } as unknown as UseRunReturn['agentType'];
+    const run = { reasoning_effort: 'max' } as unknown as UseRunReturn['run'];
+    expect(toRunView(hookState({ agentType, run })).effort).toBe('max');
+    expect(toRunView(hookState({ agentType })).effort).toBeUndefined();
+  });
 });
 
 describe('trigger fallback', () => {

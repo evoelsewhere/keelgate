@@ -31,6 +31,7 @@ import {
   brandIcon,
 } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import { EFFORT_LABELS } from '@keelgate/shared/reasoning-effort';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
 import { AgentOverviewTab } from './agent-overview-tab';
 import { useAgentOverview } from '../_hooks/use-agent-overview';
@@ -182,6 +183,9 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
         facts={[
           { label: 'Slug', value: agent.slug, mono: true, copy: agent.slug },
           { label: 'Model', value: agent.modelId, mono: true },
+          ...(agent.reasoningEffort
+            ? [{ label: 'Effort', value: EFFORT_LABELS[agent.reasoningEffort] }]
+            : []),
           { label: 'Runtime', value: agent.framework, icon: brandIcon(agent.frameworkKey) },
           {
             label: 'Identity',

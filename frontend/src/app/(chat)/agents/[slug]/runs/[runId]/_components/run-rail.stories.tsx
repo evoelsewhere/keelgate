@@ -33,6 +33,7 @@ export default meta;
 // The finished run takes its own id, so its stream and record are told apart from the live one.
 const done = doneRun();
 done.body.data.id = 'done-run';
+done.body.data.reasoning_effort = 'high';
 
 const STATES = [
   { label: 'Code Reviewer, mid-run', run: runningRun() },

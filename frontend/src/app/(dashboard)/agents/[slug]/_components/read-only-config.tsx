@@ -17,6 +17,7 @@ import {
   networkWords,
   runBudgetWords,
 } from '../../_lib/config-words';
+import { EFFORT_LABELS } from '@keelgate/shared/reasoning-effort';
 import type { AgentTypeRow } from '../../_types';
 import type { useAgentConfiguration } from '../_hooks/use-agent-configuration';
 
@@ -96,6 +97,9 @@ export function ReadOnlyConfig({
               value: model?.display_name || cfg.modelId || 'Not set',
               mono: !model?.display_name,
             },
+            ...(cfg.reasoningEffort
+              ? [{ label: 'Effort', value: EFFORT_LABELS[cfg.reasoningEffort] }]
+              : []),
           ]}
         />
         <Stack gap="tight">

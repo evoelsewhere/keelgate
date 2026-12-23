@@ -80,3 +80,13 @@ describe('RunRail chain', () => {
     expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['CON-355']);
   });
 });
+
+describe('RunRail effort', () => {
+  it('says what effort the run started with, and nothing for the default', () => {
+    const on = { ...run, harness: 'claude-code', model: 'anthropic/claude-opus-4-7' };
+    const { rerender } = render(<RunRail run={{ ...on, effort: 'xhigh' }} chain={[]} />);
+    expect(screen.getAllByText('Extra high effort').length).toBeGreaterThan(0);
+    rerender(<RunRail run={on} chain={[]} />);
+    expect(screen.queryByText(/effort/)).toBeNull();
+  });
+});

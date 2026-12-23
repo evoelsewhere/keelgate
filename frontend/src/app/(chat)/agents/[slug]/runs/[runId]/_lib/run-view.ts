@@ -4,7 +4,7 @@
  * page renders Claude Code, Codex and OpenCode runs the same way. `toRunView` builds it.
  */
 import type { IconName } from '@keelgate/hades';
-import type { RunSender, RunSource, TriggerKind } from '@keelgate/shared/api';
+import type { ReasoningEffort, RunSender, RunSource, TriggerKind } from '@keelgate/shared/api';
 import { PROVIDER_NAME } from '@keelgate/components';
 import { FRAMEWORK_LABELS } from '@keelgate/shared/agent-frameworks';
 import type { RunState } from '../_types';
@@ -195,6 +195,8 @@ export interface RunView {
   /** The agent's harness id, such as `claude-code`; empty until known. */
   harness: string;
   model: string;
+  /** The effort the run started with; absent is the model's default. */
+  effort?: ReasoningEffort;
   /** Absent until the stream or the run record reports one. */
   state?: RunState;
   /** ISO time the run started, and when an ended run ended. */

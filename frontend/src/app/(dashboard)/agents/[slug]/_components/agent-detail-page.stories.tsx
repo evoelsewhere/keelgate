@@ -199,6 +199,25 @@ export const ConfigureBehaviour: Story = {
   play: configureSection('Behaviour'),
 };
 
+const WITH_EFFORT: AgentType = { ...CODE_REVIEWER, reasoning_effort: 'high' };
+
+/** An agent with an effort: the header names it, and the dialog has it chosen. */
+export const ConfigureEffort: Story = {
+  decorators: withRoutes(WITH_EFFORT),
+  args: { initialAgent: rowFor(WITH_EFFORT) },
+  play: configureSection('Behaviour'),
+};
+
+/** A changed effort: the footer says that new runs use it. */
+export const ConfigureEffortChanged: Story = {
+  ...ConfigureEffort,
+  play: async (ctx) => {
+    await configureSection('Behaviour')(ctx);
+    const dialog = await within(ctx.canvasElement.ownerDocument.body).findByRole('dialog');
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Low' }));
+  },
+};
+
 /** Two assigned bundles that share a skill: it reaches a run once. */
 const WITH_BUNDLES: AgentType = {
   ...CODE_REVIEWER,
