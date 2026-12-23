@@ -43,11 +43,9 @@ func TestPostgres_PlatformSettings(t *testing.T) {
 	errs := make([]error, 2)
 	var wg sync.WaitGroup
 	for i, value := range []string{`"one"`, `"two"`} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, errs[i] = write(value, 0)
-		}()
+		})
 	}
 	wg.Wait()
 	if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs...), ErrSettingVersion) || events != 1 {
