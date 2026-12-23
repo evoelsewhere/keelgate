@@ -46,7 +46,8 @@ import { STATS_RANGE_OPTIONS, statsWindowOf } from '../../../triggers/_types/sta
 import type { StatsRange } from '../../../triggers/_types/stats';
 import type { TriggerStatsWindow } from '@keelgate/shared/api';
 import { useStatsRange } from '../../../triggers/_components/use-stats-range';
-import { ingestHostFromWindow } from '../../../triggers/_lib/endpoints';
+import { useApiHost } from '@keelgate/lib/api-host';
+import { INGEST_HOST_FALLBACK } from '../../../triggers/_lib/endpoints';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
 import { useHasScope, useTenantLocked } from '../../../_components/permissions-provider';
 import { ManagedInGitCallout, PermissionHint } from '@keelgate/components';
@@ -62,7 +63,7 @@ const RANGE_TEXT: Record<StatsRange, string> = {
 
 export function AgentTriggersTab() {
   const { agent } = useAgentDetailContext();
-  const ingestHost = ingestHostFromWindow();
+  const ingestHost = useApiHost() ?? INGEST_HOST_FALLBACK;
 
   const [sources, setSources] = useState<SourceRow[]>([]);
   const [triggers, setTriggers] = useState<TriggerRow[]>([]);

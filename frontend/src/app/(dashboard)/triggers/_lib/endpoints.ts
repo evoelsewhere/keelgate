@@ -7,24 +7,15 @@
  * Where inbound webhooks arrive.
  *
  * The inbound path is owned by the source, so every surface that shows an
- * endpoint (wizard step, success screen, modal, created-trigger result) is
- * showing the same derivation. Written once so a routing change is one edit
- * rather than four that drift.
+ * endpoint (wizard step, success screen, modal, created-trigger result) builds
+ * it here. Written once so a routing change is one edit rather than four that
+ * drift. The host is the API's (`useApiHost`): the ingress routes
+ * `/api/v1/webhooks/` there to keelgate-triggers, while the console host
+ * redirects to login.
  */
 
 /** Shown before the browser can say what host it is on, e.g. during SSR. */
 export const INGEST_HOST_FALLBACK = 'this host';
-
-/**
- * The public host webhook senders post to.
- *
- * Webhooks are ingested on the API ingress (`api.<host>`), not the console's
- * own host: the ingress routes `/api/v1/webhooks/` there to keelgate-triggers,
- * while the console host redirects to login.
- */
-export function ingestHostFromWindow(): string {
-  return typeof window === 'undefined' ? INGEST_HOST_FALLBACK : `api.${window.location.host}`;
-}
 
 /** The full URL a provider posts deliveries for one source to. */
 export function endpointFor(ingestHost: string, sourceId: string): string {

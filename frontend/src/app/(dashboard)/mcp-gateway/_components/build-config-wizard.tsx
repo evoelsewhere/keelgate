@@ -22,6 +22,7 @@ import {
   isCommandClient,
   type McpClient,
 } from '@keelgate/lib/mcp';
+import { useApiHost } from '@keelgate/lib/api-host';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import type { McpServer } from '../_types';
 import { serverRollupScope } from '../_types';
@@ -42,6 +43,7 @@ const STEPS = [
 
 export function BuildConfigWizard({ servers, selected, onClose }: BuildConfigWizardProps) {
   const { productName } = useBrand();
+  const apiHost = useApiHost();
   const [step, setStep] = useState(0);
   const [maxVisited, setMaxVisited] = useState(0);
   const [client, setClient] = useState<McpClient>('desktop');
@@ -50,7 +52,7 @@ export function BuildConfigWizard({ servers, selected, onClose }: BuildConfigWiz
     () => servers.filter((s) => selected.includes(s.name)),
     [servers, selected],
   );
-  const config = buildMcpConfig(client, selected);
+  const config = buildMcpConfig(apiHost, client, selected);
   const clientDef = MCP_CLIENTS.find((c) => c.id === client) ?? MCP_CLIENTS[0];
   const isLast = step === STEPS.length - 1;
 

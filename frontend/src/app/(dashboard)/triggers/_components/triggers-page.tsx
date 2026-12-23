@@ -38,7 +38,8 @@ import { useTriggerDeliveries } from './use-trigger-deliveries';
 import { useLinkedDelivery } from './use-linked-delivery';
 import { useSenderPeople } from './use-sender-people';
 import { useStatsRange } from './use-stats-range';
-import { ingestHostFromWindow } from '../_lib/endpoints';
+import { useApiHost } from '@keelgate/lib/api-host';
+import { INGEST_HOST_FALLBACK } from '../_lib/endpoints';
 import type {
   AgentOption,
   ConsoleKind,
@@ -140,7 +141,7 @@ export function TriggersPage({
   const canWrite = useHasScope('triggers:write');
   // A locked tenant takes its triggers and sources from the configuration repository.
   const locked = useTenantLocked();
-  const ingestHost = ingestHostFromWindow();
+  const ingestHost = useApiHost() ?? INGEST_HOST_FALLBACK;
 
   const canRunAgent = useCallback(
     (agentTypeId: string) => agents.some((a) => a.id === agentTypeId && a.canRun),

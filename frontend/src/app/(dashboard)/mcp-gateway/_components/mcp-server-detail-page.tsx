@@ -5,7 +5,6 @@
  * and what it is.
  */
 
-import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { McpCatalogTool } from '@keelgate/shared/api';
@@ -22,6 +21,7 @@ import {
 import type { PageFact } from '@keelgate/components';
 import { APP_ROUTES, CONNECTION_PARAM } from '@keelgate/lib/routing';
 import { mcpServerUrl, PLATFORM_MCP_SERVER } from '@keelgate/lib/mcp';
+import { useApiHost } from '@keelgate/lib/api-host';
 import { buildDomainGroups, serverRollupScope } from '../_types';
 import type { McpServer } from '../_types';
 import { ConnectSection } from './connect-section';
@@ -89,8 +89,8 @@ function Server({ server, tools }: { server: McpServer; tools: McpCatalogTool[] 
   const now = useNow();
   const wide = useMinWidth(1280);
   const summary = useIntegrationSummaries().get(server.integration ?? '');
-  // The address of the gateway is the browser's, so it is read after the first paint.
-  const [endpoint] = useState(() => mcpServerUrl(server.name));
+  const apiHost = useApiHost();
+  const endpoint = mcpServerUrl(apiHost, server.name);
 
   const groups = buildDomainGroups(tools, server.name);
   const health = healthOf(server, now);

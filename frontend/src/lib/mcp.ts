@@ -1,35 +1,18 @@
 /**
  * MCP tool-gateway client helpers.
  *
- * Per the north-south exposure convention (ADR 2026-07-04), backend APIs — the
- * MCP gateway included — live on the `api.` host, while the dashboard is on the
- * bare host. So we derive the gateway origin from the dashboard origin by
- * prefixing `api.` ("derive, don't hardcode"). Each server is mounted at its own
- * path: POST /v1/mcp/<server> (ADR 2026-06-29 Decision 5, per-server mounts) — a
- * client connects per server, not to one aggregate endpoint.
+ * The gateway is on the API host (`useApiHost`). Each server is mounted at its own path:
+ * POST /v1/mcp/<server> (ADR 2026-06-29 Decision 5, per-server mounts), so a client connects
+ * per server, not to one aggregate endpoint.
  */
 import type { IconName } from '@keelgate/hades';
 
 /** Slug of the platform's own MCP server: the mount path `/v1/mcp/keelgate`, not the product name. */
 export const PLATFORM_MCP_SERVER = 'keelgate';
 
-/** The `api.` host an MCP client uses to reach the gateway, derived from the dashboard origin. */
-export function mcpGatewayHost(): string {
-  if (typeof window === 'undefined') return '';
-  const host = window.location.host;
-  return host.startsWith('api.') ? host : `api.${host}`;
-}
-
-/** The gateway origin (scheme + api. host) for the current dashboard. */
-function mcpGatewayOrigin(): string {
-  if (typeof window === 'undefined') return '';
-  return `${window.location.protocol}//${mcpGatewayHost()}`;
-}
-
 /** The URL an MCP client uses to reach one server through the gateway. */
-export function mcpServerUrl(serverSlug: string): string {
-  const origin = mcpGatewayOrigin();
-  return origin ? `${origin}/v1/mcp/${serverSlug}` : '';
+export function mcpServerUrl(apiHost: string | null, serverSlug: string): string {
+  return apiHost ? `https://${apiHost}/v1/mcp/${serverSlug}` : '';
 }
 
 /** The MCP clients we generate connection config for. */
@@ -70,16 +53,20 @@ export function isCommandClient(client: McpClient): boolean {
  * Claude Code takes `claude mcp add` CLI commands; every other client takes the
  * mcpServers JSON block. One entry per server, each pointing at its gateway URL.
  */
-export function buildMcpConfig(client: McpClient, serverSlugs: string[]): string {
+export function buildMcpConfig(
+  apiHost: string | null,
+  client: McpClient,
+  serverSlugs: string[],
+): string {
   if (serverSlugs.length === 0) return '';
   if (isCommandClient(client)) {
     return serverSlugs
-      .map((slug) => `claude mcp add --transport http ${slug} ${mcpServerUrl(slug)}`)
+      .map((slug) => `claude mcp add --transport http ${slug} ${mcpServerUrl(apiHost, slug)}`)
       .join('\n');
   }
   const servers: Record<string, { url: string; type: string }> = {};
   for (const slug of serverSlugs) {
-    servers[slug] = { url: mcpServerUrl(slug), type: 'streamable-http' };
+    servers[slug] = { url: mcpServerUrl(apiHost, slug), type: 'streamable-http' };
   }
   return JSON.stringify({ mcpServers: servers }, null, 2);
 }
