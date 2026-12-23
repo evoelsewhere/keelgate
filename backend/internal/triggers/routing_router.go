@@ -225,14 +225,9 @@ func routeSchema(r *RoutingConfig, q routingQuestions) map[string]any {
 // and checks every answer names a listed option.
 func parseChatReply(content string, q routingQuestions, multiple bool) (chatReply, error) {
 	var reply chatReply
-	text := strings.TrimSpace(content)
-	if rest, fenced := strings.CutPrefix(text, "```"); fenced {
-		_, body, found := strings.Cut(rest, "\n")
-		body, closed := strings.CutSuffix(strings.TrimSpace(body), "```")
-		if !found || !closed {
-			return reply, errMalformedAnswer
-		}
-		text = strings.TrimSpace(body)
+	text, ok := unfence(content)
+	if !ok {
+		return reply, errMalformedAnswer
 	}
 	dec := json.NewDecoder(strings.NewReader(text))
 	dec.DisallowUnknownFields()
@@ -243,32 +238,61 @@ func parseChatReply(content string, q routingQuestions, multiple bool) (chatRepl
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return reply, fmt.Errorf("%w: more than one value", errMalformedAnswer)
 	}
-	listed := func(a chatAnswer, known func(string) bool) bool {
-		_, level := acceptedLevelSet[a.Confidence]
-		return level && known(a.Choice)
-	}
-	agent := func(id string) bool { _, ok := q.agents[id]; return ok }
-	if multiple {
-		if reply.Agents == nil || reply.Agent != nil || reply.Run != nil || len(*reply.Agents) > maxChosenAgents {
-			return reply, errMalformedAnswer
-		}
-		seen := map[string]bool{}
-		for _, a := range *reply.Agents {
-			if !listed(a, agent) || seen[a.Choice] {
-				return reply, errMalformedAnswer
-			}
-			seen[a.Choice] = true
-		}
-		return reply, nil
-	}
-	if reply.Agent == nil || reply.Agents != nil || !listed(*reply.Agent, agent) || (reply.Run == nil) != (len(q.runs) == 0) {
-		return reply, errMalformedAnswer
-	}
-	run := func(id string) bool { _, ok := q.runs[id]; return ok || id == runOptionNew }
-	if reply.Run != nil && !listed(*reply.Run, run) {
+	if (multiple && !q.listsAgents(reply)) || (!multiple && !q.namesOneAgent(reply)) {
 		return reply, errMalformedAnswer
 	}
 	return reply, nil
+}
+
+// unfence returns the text inside the one code fence that may wrap an answer.
+// ok is false for a fence that is not closed.
+func unfence(content string) (text string, ok bool) {
+	text = strings.TrimSpace(content)
+	rest, fenced := strings.CutPrefix(text, "```")
+	if !fenced {
+		return text, true
+	}
+	_, body, found := strings.Cut(rest, "\n")
+	body, closed := strings.CutSuffix(strings.TrimSpace(body), "```")
+	return strings.TrimSpace(body), found && closed
+}
+
+// listsAgents reports whether a reply is a list of at most maxChosenAgents
+// different candidates.
+func (q routingQuestions) listsAgents(reply chatReply) bool {
+	if reply.Agents == nil || reply.Agent != nil || reply.Run != nil || len(*reply.Agents) > maxChosenAgents {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, a := range *reply.Agents {
+		if !q.namesAgent(a) || seen[a.Choice] {
+			return false
+		}
+		seen[a.Choice] = true
+	}
+	return true
+}
+
+// namesOneAgent reports whether a reply names one candidate and, when runs were
+// offered, one of the run options.
+func (q routingQuestions) namesOneAgent(reply chatReply) bool {
+	if reply.Agent == nil || reply.Agents != nil || !q.namesAgent(*reply.Agent) {
+		return false
+	}
+	if len(q.runs) == 0 || reply.Run == nil {
+		return len(q.runs) == 0 && reply.Run == nil
+	}
+	_, listed := q.runs[reply.Run.Choice]
+	return (listed || reply.Run.Choice == runOptionNew) && isLevel(reply.Run.Confidence)
+}
+
+func (q routingQuestions) namesAgent(a chatAnswer) bool {
+	_, listed := q.agents[a.Choice]
+	return listed && isLevel(a.Confidence)
+}
+
+func isLevel(word string) bool {
+	return slices.Contains(acceptedLevels[ConfidenceLoose], word)
 }
 
 // cleanReason makes a model's own words one short line of plain text, without
@@ -285,8 +309,6 @@ func cleanReason(s string) string {
 	}, strings.ToValidUTF8(s, ""))
 	return truncateBytes(strings.Join(strings.Fields(s), " "), maxReasonBytes)
 }
-
-var acceptedLevelSet = map[string]struct{}{LevelHigh: {}, LevelMedium: {}, LevelLow: {}}
 
 // decideChat applies the outcome order of decideRoute to a language model's
 // answer, where an accepted confidence word stands for the threshold.
@@ -333,14 +355,12 @@ func (s *Service) askChat(ctx context.Context, t Trigger, tok string, q routingQ
 	if err != nil {
 		return chatReply{}, err
 	}
-	send := func() (string, error) {
-		var content string
-		err := s.retryYoungGrant(ctx, t, inferenceclient.ErrForbidden, func() error {
-			var callErr error
+	send := func() (content string, sendErr error) {
+		sendErr = s.retryYoungGrant(ctx, t, inferenceclient.ErrForbidden, func() (callErr error) {
 			content, callErr = s.decisions.Chat(ctx, tok, req)
 			return callErr
 		})
-		return content, err
+		return content, sendErr
 	}
 	content, err := send()
 	if errors.Is(err, inferenceclient.ErrInvalidRequest) {

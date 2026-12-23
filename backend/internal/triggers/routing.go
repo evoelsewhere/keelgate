@@ -220,11 +220,8 @@ func normalizeRouting(r *RoutingConfig) (*RoutingConfig, error) {
 		Candidates: candidates, Model: strings.TrimSpace(r.Model), Router: r.Router,
 		Multiple: r.Multiple, Confidence: r.Confidence, JoinKey: r.JoinKey,
 	}
-	if out.Router != "" && out.Router != RouterDecision && out.Router != RouterChat {
-		return nil, fmt.Errorf("%w: routing.router must be %q or %q", ErrValidation, RouterDecision, RouterChat)
-	}
-	if out.Multiple && ((r.JoinRuns != nil && *r.JoinRuns) || r.JoinKey != "") {
-		return nil, fmt.Errorf("%w: a trigger that may start several agents joins no run, so routing.join_runs and routing.join_key must be unset", ErrValidation)
+	if err := checkRouter(r); err != nil {
+		return nil, err
 	}
 
 	if _, err := modelUseScope(out.Model); err != nil {
@@ -256,6 +253,18 @@ func normalizeRouting(r *RoutingConfig) (*RoutingConfig, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// checkRouter checks the router kind a request names, and that a router of
+// several agents is not asked to join runs.
+func checkRouter(r *RoutingConfig) error {
+	if r.Router != "" && r.Router != RouterDecision && r.Router != RouterChat {
+		return fmt.Errorf("%w: routing.router must be %q or %q", ErrValidation, RouterDecision, RouterChat)
+	}
+	if r.Multiple && ((r.JoinRuns != nil && *r.JoinRuns) || r.JoinKey != "") {
+		return fmt.Errorf("%w: a trigger that may start several agents joins no run, so routing.join_runs and routing.join_key must be unset", ErrValidation)
+	}
+	return nil
 }
 
 // restrictRouting applies what a trigger's kind and limits allow of a routing

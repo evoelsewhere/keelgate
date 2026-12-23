@@ -87,7 +87,26 @@ func (s *Service) recordRouted(ctx context.Context, t Trigger, deliveryID string
 		s.recordUnrouted(ctx, t, deliveryID, d)
 		return
 	}
-	started := slices.ContainsFunc(d.Candidates, func(p RoutePick) bool { return p.RunID != nil && p.Status != PickFailed })
+	s.recordFailedPicks(ctx, t, deliveryID, d, errs, recorded)
+	for _, pick := range d.Candidates {
+		status := RunStatusDispatched
+		if pick.Status == PickJoined {
+			status = RunStatusJoined
+		} else if pick.Status != PickStarted {
+			continue
+		}
+		run := t
+		if t.Routing != nil {
+			run.AgentSlug = t.Routing.candidateSlugs[pick.AgentTypeID]
+		}
+		s.recordStarted(ctx, run, deliveryID, status, deref(pick.RunID))
+	}
+}
+
+// recordFailedPicks records each chosen agent that failed and is not in
+// recorded. The delivery is one failure toward auto-pause, however many of its
+// agents failed, and none when another one started.
+func (s *Service) recordFailedPicks(ctx context.Context, t Trigger, deliveryID string, d *RoutingDecision, errs map[string]error, recorded []DeliveryRun) {
 	var counted error
 	for _, pick := range d.Candidates {
 		if pick.Status != PickFailed {
@@ -105,22 +124,9 @@ func (s *Service) recordRouted(ctx context.Context, t Trigger, deliveryID string
 			counted = err
 		}
 	}
-	// The delivery is one failure, however many of its agents failed.
+	started := slices.ContainsFunc(d.Candidates, func(p RoutePick) bool { return p.RunID != nil && p.Status != PickFailed })
 	if !started && counted != nil {
 		s.noteFailure(ctx, t, counted)
-	}
-	for _, pick := range d.Candidates {
-		status := RunStatusDispatched
-		if pick.Status == PickJoined {
-			status = RunStatusJoined
-		} else if pick.Status != PickStarted {
-			continue
-		}
-		run := t
-		if t.Routing != nil {
-			run.AgentSlug = t.Routing.candidateSlugs[pick.AgentTypeID]
-		}
-		s.recordStarted(ctx, run, deliveryID, status, deref(pick.RunID))
 	}
 }
 
@@ -196,41 +202,64 @@ func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*Rou
 		DeliveryID: p.DeliveryID, TriggerID: t.ID, TenantID: t.TenantID, QuestionVersion: routingQuestionsVersion,
 		Router: r.routerKind(), Preset: r.Confidence,
 	}
-
-	if key, ok := renderJoinKey(r, p.Fields); ok {
-		d.JoinKey = &key
-		if r.joins() {
-			actCtx, cancel := context.WithTimeout(ctx, t.dispatchTimeout())
-			defer cancel()
-			joined, joinErr := s.joinByKey(actCtx, t, tok, prompt, key, p.HoldCount, d, chainOf(p.Fields), linksFromFields(p.Fields), eventFromFields(p.Fields), senderFromFields(p.Fields))
-			var hold *holdForStartingRun
-			if errors.As(joinErr, &hold) {
-				return nil, nil, joinErr
-			}
-			if joined || joinErr != nil {
-				// The message is sent already, so a failed write is only logged.
-				if _, err := s.repo.InsertRoutingDecision(context.WithoutCancel(ctx), d); err != nil {
-					s.logDecisionWrite(ctx, d, err)
-				}
-				return d, nil, joinErr
-			}
-		}
+	if settled, joinErr := s.joinFirst(ctx, t, tok, prompt, p, d); settled {
+		return d, nil, joinErr
 	}
+	if d, tok, err = s.choose(ctx, t, tok, prompt, p, d); err != nil {
+		return nil, nil, err
+	}
+	actCtx, cancel := context.WithTimeout(ctx, t.dispatchTimeout())
+	defer cancel()
+	return d, s.execute(actCtx, t, tok, prompt, p, d), nil
+}
 
+// joinFirst renders the delivery's join key onto d and tries to join the run it
+// names. settled reports that the key decided the delivery: joined, held for a
+// starting run, or failed to join.
+func (s *Service) joinFirst(ctx context.Context, t Trigger, tok, prompt string, p PendingDelivery, d *RoutingDecision) (settled bool, err error) {
+	key, ok := renderJoinKey(t.Routing, p.Fields)
+	if !ok {
+		return false, nil
+	}
+	d.JoinKey = &key
+	if !t.Routing.joins() {
+		return false, nil
+	}
+	actCtx, cancel := context.WithTimeout(ctx, t.dispatchTimeout())
+	defer cancel()
+	joined, err := s.joinByKey(actCtx, t, tok, prompt, key, p.HoldCount, d, chainOf(p.Fields), linksFromFields(p.Fields), eventFromFields(p.Fields), senderFromFields(p.Fields))
+	var hold *holdForStartingRun
+	if errors.As(err, &hold) {
+		return true, err
+	}
+	if !joined && err == nil {
+		return false, nil
+	}
+	// The message is sent already, so a failed write is only logged.
+	if _, writeErr := s.repo.InsertRoutingDecision(context.WithoutCancel(ctx), d); writeErr != nil {
+		s.logDecisionWrite(ctx, d, writeErr)
+	}
+	return true, err
+}
+
+// choose asks the router and records its choice, or the fallback, on d. It
+// returns the decision that stands, which is another dispatcher's when that one
+// chose first, and the token to act under.
+func (s *Service) choose(ctx context.Context, t Trigger, tok, prompt string, p PendingDelivery, d *RoutingDecision) (*RoutingDecision, string, error) {
 	choice, decideErr := s.decide(ctx, t, tok, prompt)
 	if decideErr != nil {
-		choice = fallbackChoice(r.FallbackAgentTypeID, FallbackDecisionFailed)
+		choice = fallbackChoice(t.Routing.FallbackAgentTypeID, FallbackDecisionFailed)
 		d.Error, d.decideErr = new(decisionErrorText(decideErr)), decideErr
 	}
-	applyChoice(d, r, choice)
+	applyChoice(d, t.Routing, choice)
 	if choice.outcome != RouteOutcomeNoRun {
 		// The router may have taken a good part of the first token's life.
-		if fresh, mintErr := s.triggerToken(ctx, t); mintErr == nil {
+		if fresh, err := s.triggerToken(ctx, t); err == nil {
 			tok = fresh
 		} else {
 			s.logger.Warn(ctx, "minting a token after the router answered failed; using the first one",
 				logging.Field{Key: "trigger_id", Value: t.ID},
-				logging.Field{Key: "error", Value: mintErr.Error()},
+				logging.Field{Key: "error", Value: err.Error()},
 			)
 		}
 	}
@@ -241,18 +270,16 @@ func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*Rou
 	// ask again, and could start other agents beside the first ones.
 	inserted, err := s.repo.InsertRoutingDecision(context.WithoutCancel(ctx), d)
 	if err != nil {
-		return nil, nil, fmt.Errorf("record the router's choice: %w", err)
+		return nil, "", fmt.Errorf("record the router's choice: %w", err)
 	}
-	if !inserted {
-		// Another dispatch of this delivery chose first. Its choice stands.
-		if d, err = s.repo.GetRoutingDecision(ctx, p.DeliveryID, t.ID); err != nil || d == nil {
-			return nil, nil, fmt.Errorf("read the routing decision: %w", cmp.Or(err, errNoDecisionRecord))
-		}
+	if inserted {
+		return d, tok, nil
 	}
-
-	actCtx, cancel := context.WithTimeout(ctx, t.dispatchTimeout())
-	defer cancel()
-	return d, s.execute(actCtx, t, tok, prompt, p, d), nil
+	// Another dispatch of this delivery chose first. Its choice stands.
+	if d, err = s.repo.GetRoutingDecision(ctx, p.DeliveryID, t.ID); err != nil || d == nil {
+		return nil, "", fmt.Errorf("read the routing decision: %w", cmp.Or(err, errNoDecisionRecord))
+	}
+	return d, tok, nil
 }
 
 // adoptOldDecision completes a decision written before candidates were kept,
@@ -428,30 +455,9 @@ func (s *Service) decide(ctx context.Context, t Trigger, tok, prompt string) (ro
 	}
 	ctx, cancel := context.WithTimeout(ctx, routerTimeout)
 	defer cancel()
-	caller := agentsclient.Caller{Bearer: tok}
-	types, err := s.agents.ListAgentTypesByIDs(ctx, caller, r.Candidates)
+	agents, err := s.candidateAgents(ctx, t, tok)
 	if err != nil {
-		// Without the batch read the agents are described by name and description only.
-		s.logger.Warn(ctx, "reading candidate access failed; describing the candidate agents without it",
-			logging.Field{Key: "trigger_id", Value: t.ID},
-			logging.Field{Key: "error", Value: err.Error()},
-		)
-		if types, err = s.agents.ListAgentTypes(ctx, caller); err != nil {
-			return routeChoice{}, fmt.Errorf("list candidate agents: %w", err)
-		}
-	}
-	byID := make(map[string]agentsclient.AgentType, len(types))
-	for _, at := range types {
-		byID[at.ID] = at
-	}
-	var agents []agentsclient.AgentType
-	for _, id := range r.Candidates {
-		if at, ok := byID[id]; ok {
-			agents = append(agents, at)
-		}
-	}
-	if len(agents) == 0 {
-		return routeChoice{}, errNoCandidateAgents
+		return routeChoice{}, err
 	}
 
 	// No joinable run, for any reason, leaves the agent question to decide.
@@ -492,6 +498,37 @@ func (s *Service) decide(ctx context.Context, t Trigger, tok, prompt string) (ro
 		return decideMulti(q, resp, r)
 	}
 	return decideRoute(q, resp, r.threshold(), r.FallbackAgentTypeID)
+}
+
+// candidateAgents reads the candidates the token may see, in the trigger's order.
+func (s *Service) candidateAgents(ctx context.Context, t Trigger, tok string) ([]agentsclient.AgentType, error) {
+	r := t.Routing
+	caller := agentsclient.Caller{Bearer: tok}
+	types, err := s.agents.ListAgentTypesByIDs(ctx, caller, r.Candidates)
+	if err != nil {
+		// Without the batch read the agents are described by name and description only.
+		s.logger.Warn(ctx, "reading candidate access failed; describing the candidate agents without it",
+			logging.Field{Key: "trigger_id", Value: t.ID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		if types, err = s.agents.ListAgentTypes(ctx, caller); err != nil {
+			return nil, fmt.Errorf("list candidate agents: %w", err)
+		}
+	}
+	byID := make(map[string]agentsclient.AgentType, len(types))
+	for _, at := range types {
+		byID[at.ID] = at
+	}
+	var agents []agentsclient.AgentType
+	for _, id := range r.Candidates {
+		if at, ok := byID[id]; ok {
+			agents = append(agents, at)
+		}
+	}
+	if len(agents) == 0 {
+		return nil, errNoCandidateAgents
+	}
+	return agents, nil
 }
 
 // runStartFields reads what the joinable runs were started from, keyed by
