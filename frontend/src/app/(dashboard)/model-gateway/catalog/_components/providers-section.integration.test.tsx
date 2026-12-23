@@ -47,9 +47,9 @@ describe('ProvidersSection', () => {
         ]}
       />,
     );
-    expect(screen.getByTitle('Compatible endpoint: openrouter')).toHaveTextContent('openrouter');
+    expect(screen.getByTitle('openrouter')).toBeInTheDocument();
     expect(screen.getByText('InferenceProvider/openrouter')).toBeInTheDocument();
-    expect(screen.getByTitle('AWS Bedrock: us')).toHaveTextContent('us');
+    expect(screen.getByTitle('us')).toBeInTheDocument();
     expect(screen.getByText('InferenceProvider/us')).toBeInTheDocument();
     expect(screen.getByText('Workload identity')).toBeInTheDocument();
     expect(screen.getByText('list models: AccessDenied')).toBeInTheDocument();

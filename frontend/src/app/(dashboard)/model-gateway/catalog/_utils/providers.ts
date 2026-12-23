@@ -1,7 +1,7 @@
 /** Words and rules of console providers. No request is made here. */
 import type { StatusDotProps } from '@keelgate/hades';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
-import { providerTitle } from './catalog-constants';
+import { providerLabel, providerTitle, providerTypeTitle } from './catalog-constants';
 
 /** The presets the gateway knows. */
 export type ProviderPreset = 'anthropic' | 'openai' | 'compatible';
@@ -77,12 +77,16 @@ const STATUS: Record<
   pending: { label: 'Connecting', dot: 'pending' },
 };
 
-/** What a list calls a provider: its display name, with the type and resource name under it. */
+/**
+ * What a list calls a provider: its display name, with the type and resource name under it. Without a display name
+ * the resource name leads, because a cut-off type tells no two providers apart.
+ */
 export function providerNames(p: ProviderStatusWire): { name: string; detail?: string } {
   const title = providerTitle(p.name);
-  return p.display_name && p.display_name !== title
-    ? { name: p.display_name, detail: title }
-    : { name: title };
+  if (p.display_name && p.display_name !== title) return { name: p.display_name, detail: title };
+  const name = providerLabel(p.name);
+  const type = providerTypeTitle(p.name);
+  return type && type !== name ? { name, detail: type } : { name };
 }
 
 /** A stored credential, by provider type; every other type stores an API key. */

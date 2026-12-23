@@ -14,6 +14,11 @@ function providerType(provider: string): string {
   return provider.split(':', 1)[0];
 }
 
+// providerTypeTitle names the type alone ('AWS Bedrock'), nothing for a type without a name.
+export function providerTypeTitle(provider: string): string | undefined {
+  return BASE_PROVIDER_LABELS[providerType(provider)];
+}
+
 // providerLabel is the short label a name takes where the type is already
 // shown: the InferenceProvider resource name ('bedrock:aus' shows 'aus').
 export function providerLabel(provider: string): string {

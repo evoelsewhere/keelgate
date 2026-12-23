@@ -31,7 +31,9 @@ describe('a provider in words', () => {
       name: 'My router',
       detail: 'Compatible endpoint: my-router',
     });
-    expect(providerNames(base)).toEqual({ name: 'Compatible endpoint: my-router' });
+    expect(providerNames(base)).toEqual({ name: 'my-router', detail: 'Compatible endpoint' });
+    expect(providerNames({ ...base, name: 'bedrock' })).toEqual({ name: 'AWS Bedrock' });
+    expect(providerNames({ ...base, name: 'anthropic' })).toEqual({ name: 'anthropic' });
   });
 
   it('says how the gateway signs in, for every mode the API returns', () => {

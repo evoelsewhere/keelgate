@@ -189,8 +189,9 @@ export function ProviderDetailDialog({
     }
   }
 
+  const fullName = providerTitle(provider.name);
   const titles: Record<View, string> = {
-    facts: provider.display_name || providerTitle(provider.name),
+    facts: provider.display_name || fullName,
     edit: 'Edit provider',
     key: 'Replace key',
     offer: 'Offer models',
@@ -199,7 +200,10 @@ export function ProviderDetailDialog({
   return (
     <>
       <Modal open onClose={onClose} size="lg" dismissOnOutsideClick={view === 'facts'}>
-        <ModalHeader title={titles[view]} description={providerTitle(provider.name)} />
+        <ModalHeader
+          title={titles[view]}
+          {...(titles[view] !== fullName && { description: fullName })}
+        />
 
         {view === 'facts' && (
           <>

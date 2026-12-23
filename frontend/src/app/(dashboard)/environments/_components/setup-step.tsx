@@ -59,27 +59,30 @@ export function SetupStep({
           return (
             <Stack key={i} gap="tight">
               <Stack direction="horizontal" align="center" gap="snug">
-                <Stack style={{ flex: '2 1 0', minWidth: 0 }}>
-                  <Input
-                    mono
-                    aria-label={`Variable ${i + 1} name`}
-                    placeholder="NAME"
-                    value={variable.name}
-                    spellCheck={false}
-                    onChange={(e) => set(i, { name: e.target.value })}
-                    hasError={error !== null}
-                    {...(error && { 'aria-describedby': errorId })}
-                  />
-                </Stack>
-                <Stack style={{ flex: '3 1 0', minWidth: 0 }}>
-                  <Input
-                    mono
-                    aria-label={`Variable ${i + 1} value`}
-                    placeholder="value"
-                    value={variable.value}
-                    spellCheck={false}
-                    onChange={(e) => set(i, { value: e.target.value })}
-                  />
+                {/* On a phone the value goes under the name, so both can be read. */}
+                <Stack direction="horizontal" wrap gap="snug" grow minWidth="none">
+                  <Stack style={{ flex: '2 1 12rem', minWidth: 0 }}>
+                    <Input
+                      mono
+                      aria-label={`Variable ${i + 1} name`}
+                      placeholder="NAME"
+                      value={variable.name}
+                      spellCheck={false}
+                      onChange={(e) => set(i, { name: e.target.value })}
+                      hasError={error !== null}
+                      {...(error && { 'aria-describedby': errorId })}
+                    />
+                  </Stack>
+                  <Stack style={{ flex: '3 1 12rem', minWidth: 0 }}>
+                    <Input
+                      mono
+                      aria-label={`Variable ${i + 1} value`}
+                      placeholder="value"
+                      value={variable.value}
+                      spellCheck={false}
+                      onChange={(e) => set(i, { value: e.target.value })}
+                    />
+                  </Stack>
                 </Stack>
                 <Button
                   variant="ghost"
