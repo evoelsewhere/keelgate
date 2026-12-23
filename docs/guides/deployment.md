@@ -148,10 +148,13 @@ spec:
   displayName: Acme
   active: true
   oidc:
-    issuerURL: https://login.microsoftonline.com/<directory-id>/v2.0
+    issuerURL: https://login.acme.example
     clientID: <application client id>
-    scopes: [openid, profile, email]
+    scopes: [openid, profile, email, groups]
     emailDomains: [acme.example]
+  # Who administers the organization. Without an admin, nobody can give anyone access.
+  admins:
+    emails: [you@acme.example]
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: InferenceProvider
@@ -191,6 +194,16 @@ stringData:
   apiKey: <your API key>
 ```
 
+`admins` names the people who get the `platform-admin` role when they sign in. Name at least yourself. Which list works depends on what your provider puts in the ID token:
+
+| Your provider | Use |
+| --- | --- |
+| Sends `email_verified: true` | `admins.emails` |
+| Sends groups. Dex and Okta need `groups` in `scopes`, and Okta also a groups claim on the application | `admins.groups` |
+| Sends neither, or no `email_verified`, as Microsoft Entra ID does | `admins.subjects`, the `sub` of each person, or `admins.groups` with app roles or group IDs |
+
+Ask only for scopes your provider knows: Microsoft Entra ID refuses a `groups` scope. See [Admins](tenants.md#admins).
+
 Check the files, then apply them:
 
 ```bash
@@ -221,7 +234,7 @@ docker network inspect keelgate-t-acme --format '{{.Internal}}'
 
 Every service is healthy. The API answers `401` without a token, which proves the certificate and the route. The tenant's network prints `true`: it has no route out.
 
-Then open `https://<host>`, sign in with an account from your OIDC provider, [create an agent](create-an-agent.md) and start a run. `docker ps --filter label=keelgate.managed=true` lists the containers keelgate started for it.
+Then open `https://<host>`, sign in as one of the admins, [create an agent](create-an-agent.md) and start a run. A person without any role signs in and sees **No pages to open**. Before colleagues can run an agent, [give them a role with a model scope](tenants.md#give-people-access). `docker ps --filter label=keelgate.managed=true` lists the containers keelgate started for it.
 
 ## Size the host
 
