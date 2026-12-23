@@ -42,6 +42,12 @@ type Bundle struct {
 	Repository         string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	// SourceID, SourceSlug and Plugin name the plugin the bundle was made
+	// from. Edited means a person changed it since, so updates leave it.
+	SourceID   string
+	SourceSlug string
+	Plugin     string
+	Edited     bool
 }
 
 // BundleSkill is one skill of a bundle as the API returns it. Skill and Commit
@@ -65,9 +71,17 @@ type BundleView struct {
 	Skills      []BundleSkill        `json:"skills"`
 	Source      string               `json:"source"`
 	Repository  string               `json:"repository,omitempty"`
+	FromPlugin  *BundleOrigin        `json:"fromPlugin,omitempty"`
 	CreatedAt   time.Time            `json:"createdAt"`
 	UpdatedAt   time.Time            `json:"updatedAt"`
 	Failures    []MarketplaceFailure `json:"failures,omitempty"`
+}
+
+// BundleOrigin is the imported plugin a bundle was made from.
+type BundleOrigin struct {
+	Source string `json:"source"`
+	Plugin string `json:"plugin"`
+	Edited bool   `json:"edited"`
 }
 
 // ListBundlesResponse is the response of GET /v1/bundles.
@@ -174,7 +188,7 @@ func (s *BundleService) GetBundle(ctx context.Context, tenantID, slug string) (B
 // CreateBundle stores a new API bundle.
 func (s *BundleService) CreateBundle(ctx context.Context, tenantID string, req CreateBundleRequest) (BundleView, error) {
 	b := Bundle{TenantID: tenantID, Slug: req.Slug, Name: req.Name, Description: req.Description, Skills: nonNilRefs(req.Skills), Source: declarative.SourceAPI}
-	if err := s.validate(b); err != nil {
+	if err := s.validate(ctx, b); err != nil {
 		return BundleView{}, err
 	}
 	created, err := s.store.CreateBundle(ctx, b)
@@ -229,7 +243,7 @@ func (s *BundleService) UpdateBundle(ctx context.Context, tenantID, slug string,
 		if err := validateBundle(*b); err != nil {
 			return err
 		}
-		return checkMarketplaces(s.registry, tenantID, addedRefs(before, b.Skills))
+		return checkMarketplaces(ctx, s.registry, tenantID, addedRefs(before, b.Skills))
 	})
 	if err != nil {
 		return BundleView{}, err
@@ -249,7 +263,7 @@ func (s *BundleService) writtenView(ctx context.Context, b Bundle) BundleView {
 	v = view(b, nil)
 	for _, ref := range b.Skills {
 		skill := BundleSkill{Marketplace: ref.Marketplace, Path: ref.Path}
-		if m, ok := s.registry.Find(b.TenantID, ref.Marketplace); ok {
+		if m, ok, err := s.registry.Find(ctx, b.TenantID, ref.Marketplace); err == nil && ok {
 			skill.Repository, skill.Ref = m.Repository(), m.Ref
 		}
 		v.Skills = append(v.Skills, skill)
@@ -263,11 +277,11 @@ func (s *BundleService) DeleteBundle(ctx context.Context, tenantID, slug string)
 }
 
 // validate checks the fields of b and that each Marketplace exists for its tenant.
-func (s *BundleService) validate(b Bundle) error {
+func (s *BundleService) validate(ctx context.Context, b Bundle) error {
 	if err := validateBundle(b); err != nil {
 		return err
 	}
-	return checkMarketplaces(s.registry, b.TenantID, b.Skills)
+	return checkMarketplaces(ctx, s.registry, b.TenantID, b.Skills)
 }
 
 func (s *BundleService) describeOne(ctx context.Context, b Bundle) (BundleView, error) {
@@ -285,6 +299,9 @@ func view(b Bundle, described map[SkillRef]BundleSkill) BundleView {
 	v := BundleView{
 		ID: b.ID, Slug: b.Slug, Name: b.Name, Description: b.Description, Skills: []BundleSkill{},
 		Source: b.Source, Repository: b.Repository, CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt,
+	}
+	if b.SourceSlug != "" && b.Plugin != "" {
+		v.FromPlugin = &BundleOrigin{Source: b.SourceSlug, Plugin: b.Plugin, Edited: b.Edited}
 	}
 	for _, ref := range b.Skills {
 		if skill, ok := described[ref]; ok {
@@ -331,9 +348,13 @@ func validateBundle(b Bundle) error {
 
 // checkMarketplaces returns ErrUnknownMarketplace for the first ref whose
 // Marketplace the tenant does not have.
-func checkMarketplaces(registry marketplaceFinder, tenantID string, refs []SkillRef) error {
+func checkMarketplaces(ctx context.Context, registry marketplaceFinder, tenantID string, refs []SkillRef) error {
 	for _, ref := range refs {
-		if _, ok := registry.Find(tenantID, ref.Marketplace); !ok {
+		_, ok, err := registry.Find(ctx, tenantID, ref.Marketplace)
+		if err != nil {
+			return err
+		}
+		if !ok {
 			return fmt.Errorf("%w: %q", ErrUnknownMarketplace, ref.Marketplace)
 		}
 	}

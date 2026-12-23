@@ -44,15 +44,17 @@ func testMarketplace(t *testing.T, tenant, slug string) *Marketplace {
 // fakeRegistry serves fixed Marketplaces.
 type fakeRegistry map[string][]*Marketplace
 
-func (f fakeRegistry) Marketplaces(tenantID string) []*Marketplace { return f[tenantID] }
+func (f fakeRegistry) Marketplaces(_ context.Context, tenantID string) ([]*Marketplace, error) {
+	return f[tenantID], nil
+}
 
-func (f fakeRegistry) Find(tenantID, slug string) (*Marketplace, bool) {
+func (f fakeRegistry) Find(_ context.Context, tenantID, slug string) (*Marketplace, bool, error) {
 	for _, m := range f[tenantID] {
 		if m.Slug == slug {
-			return m, true
+			return m, true, nil
 		}
 	}
-	return nil, false
+	return nil, false, nil
 }
 
 func (f fakeRegistry) All() []*Marketplace {
