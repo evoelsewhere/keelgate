@@ -1909,11 +1909,82 @@ export interface Integration {
   triggers: number;
   agents: number;
   fault?: IntegrationFault;
+  /** `declared`: written in a file. `console`: created in the console, where it can be changed. */
+  source: 'declared' | 'console';
+  /** `connecting`: saved, and not yet part of the running configuration. */
+  state: 'connecting' | 'connected';
+  /** Present only when `source` is `console`. */
+  console?: IntegrationConsole;
 }
-
+/** What the console knows about an integration that was created in it. */
+export interface IntegrationConsole {
+  /** A write names the version it changes, so a change made by someone else is not overwritten. */
+  version: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+  credential_updated_at: string;
+  account_linking: boolean;
+  tools: boolean;
+  feedback: boolean;
+  /** The App's settings page on GitHub. */
+  settings_url: string;
+  /** Where the App's repositories are chosen on GitHub. */
+  installation_url: string;
+}
 /** GET /api/v1/integrations */
 export interface IntegrationsResponse {
   integrations: Integration[];
+  /** False when the tenant takes its integrations from files only. */
+  api_authoring: boolean;
+}
+export interface IntegrationPermission {
+  name: string;
+  level: string;
+}
+/** A started GitHub setup: the form the browser posts to GitHub. */
+export interface GithubSetupStart {
+  id: string;
+  github_url: string;
+  /** The App manifest as JSON text. */
+  manifest: string;
+  state: string;
+  permissions: IntegrationPermission[];
+  expires_at: string;
+}
+/** A setup that is not finished. `app_created`: the App exists on GitHub and waits to be installed. */
+export interface IntegrationSetup {
+  id: string;
+  provider: 'github';
+  name: string;
+  /** "" for the person's own account. */
+  organization: string;
+  stage: 'created' | 'app_created';
+  install_url: string;
+  expires_at: string;
+  created_at: string;
+}
+export interface IntegrationSetupsResponse {
+  setups: IntegrationSetup[];
+}
+export interface GithubSetupExchange {
+  id: string;
+  name: string;
+  install_url: string;
+}
+export type GithubSetupFinish =
+  { status: 'connected'; integration: Integration } | { status: 'waiting' };
+export interface IntegrationUpdate {
+  version: number;
+  display_name: string;
+  tools: boolean;
+  feedback: boolean;
+  account_linking: boolean;
+}
+export interface IntegrationCredentialsUpdate {
+  version: number;
+  private_key?: string;
+  webhook_secret?: string;
 }
 
 /** GET /api/v1/identity/integration-link-counts: tenant members, and linked people per integration. */

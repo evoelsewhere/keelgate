@@ -7,6 +7,14 @@ const mocks = vi.hoisted(() => ({
   loadIntegrations: vi.fn(),
   loadIntegration: vi.fn(),
   loadIntegrationMembers: vi.fn(),
+  loadIntegrationSetups: vi.fn(),
+  startGithubSetup: vi.fn(),
+  exchangeGithubSetup: vi.fn(),
+  finishGithubSetup: vi.fn(),
+  cancelIntegrationSetup: vi.fn(),
+  updateIntegration: vi.fn(),
+  replaceIntegrationCredentials: vi.fn(),
+  deleteIntegration: vi.fn(),
 }));
 vi.mock('@keelgate/server/session', () => ({
   getSession: vi.fn().mockResolvedValue({ accessToken: 'test-token' }),
@@ -16,11 +24,23 @@ vi.mock('../../(dashboard)/integrations/_services/integrations-server', () => mo
 
 import { isSessionValid } from '@keelgate/server/session';
 import { GET as list } from './route';
-import { GET as detail } from './[name]/route';
+import { DELETE as disconnect, GET as detail, PUT as update } from './[name]/route';
+import { PUT as credentials } from './[name]/credentials/route';
+import { GET as setups } from './setups/route';
+import { DELETE as cancelSetup } from './setups/[id]/route';
+import { POST as startSetup } from './github/setups/route';
+import { POST as exchange } from './github/setups/exchange/route';
+import { POST as finish } from './github/setups/[id]/finish/route';
 import { GET as members } from './[name]/members/route';
 
 const context = { params: Promise.resolve({ name: 'github-example-org' }) };
 const request = (path: string) => new NextRequest(`http://localhost/api/integrations${path}`);
+const send = (method: string, path: string, body?: string) =>
+  new NextRequest(`http://localhost/api/integrations${path}`, {
+    method,
+    ...(body !== undefined && { body }),
+  });
+const byId = { params: Promise.resolve({ id: 'setup-1' }) };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -93,5 +113,84 @@ describe('/api/integrations routes', () => {
         { search: '', state: '', page: 1 },
       );
     }
+  });
+});
+
+describe('/api/integrations console writes', () => {
+  const calls = () => [
+    setups(request('/setups')),
+    startSetup(send('POST', '/github/setups', '{}')),
+    exchange(send('POST', '/github/setups/exchange', '{}')),
+    finish(send('POST', '/github/setups/setup-1/finish'), byId),
+    cancelSetup(send('DELETE', '/setups/setup-1'), byId),
+    update(send('PUT', '/github', '{}'), context),
+    credentials(send('PUT', '/github/credentials', '{}'), context),
+    disconnect(send('DELETE', '/github'), context),
+  ];
+
+  it('refuse a caller with no session and write nothing', async () => {
+    vi.mocked(isSessionValid).mockReturnValue(false);
+
+    for (const res of await Promise.all(calls())) expect(res.status).toBe(401);
+    for (const mock of Object.values(mocks)) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it('start a setup, exchange its code and finish it', async () => {
+    mocks.startGithubSetup.mockResolvedValue({ id: 'setup-1' });
+    mocks.exchangeGithubSetup.mockResolvedValue({ install_url: 'https://github.com/x' });
+    mocks.finishGithubSetup.mockResolvedValue({ status: 'waiting' });
+
+    const started = await startSetup(
+      send('POST', '/github/setups', '{"name":"github","organization":"acme"}'),
+    );
+    expect(started.status).toBe(201);
+    expect(await started.json()).toEqual({ data: { id: 'setup-1' } });
+    expect(mocks.startGithubSetup).toHaveBeenCalledWith('test-token', {
+      name: 'github',
+      organization: 'acme',
+    });
+
+    await exchange(send('POST', '/github/setups/exchange', '{"state":"s","code":"c"}'));
+    expect(mocks.exchangeGithubSetup).toHaveBeenCalledWith('test-token', { state: 's', code: 'c' });
+
+    const finished = await finish(send('POST', '/github/setups/setup-1/finish'), byId);
+    expect(await finished.json()).toEqual({ data: { status: 'waiting' } });
+    expect(mocks.finishGithubSetup).toHaveBeenCalledWith('test-token', 'setup-1');
+  });
+
+  it('answer 204 to a cancel and a disconnect', async () => {
+    expect((await cancelSetup(send('DELETE', '/setups/setup-1'), byId)).status).toBe(204);
+    expect((await disconnect(send('DELETE', '/github'), context)).status).toBe(204);
+    expect(mocks.cancelIntegrationSetup).toHaveBeenCalledWith('test-token', 'setup-1');
+    expect(mocks.deleteIntegration).toHaveBeenCalledWith('test-token', 'github-example-org');
+  });
+
+  it('pass a refusal through with its code and no part of the body', async () => {
+    mocks.replaceIntegrationCredentials.mockRejectedValue(
+      new ApiError(400, 'bad_request', 'The key does not belong to this App.'),
+    );
+
+    const res = await credentials(
+      send('PUT', '/github/credentials', '{"version":1,"private_key":"marker-key"}'),
+      context,
+    );
+
+    expect(res.status).toBe(400);
+    const text = await res.text();
+    expect(text).toContain('does not belong to this App');
+    expect(text).not.toContain('marker-key');
+  });
+
+  it('refuse a body that is not a JSON object', async () => {
+    for (const res of [
+      await startSetup(send('POST', '/github/setups', '[]')),
+      await update(send('PUT', '/github', 'x'), context),
+      await credentials(send('PUT', '/github/credentials', ''), context),
+    ]) {
+      expect(res.status).toBe(400);
+    }
+    expect(mocks.startGithubSetup).not.toHaveBeenCalled();
+    expect(mocks.updateIntegration).not.toHaveBeenCalled();
+    expect(mocks.replaceIntegrationCredentials).not.toHaveBeenCalled();
   });
 });

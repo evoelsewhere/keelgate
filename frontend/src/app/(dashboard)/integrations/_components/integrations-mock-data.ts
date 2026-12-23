@@ -123,6 +123,8 @@ export function buildIntegration({
       account_linking: { enabled: true, email_matching: byEmail > 0 },
       triggers: triggers ? USED_BY[provider].triggers : 0,
       agents: USED_BY[provider].agents,
+      source: 'declared',
+      state: 'connected',
       ...(fault !== undefined && { fault: faultOf(fault, name) }),
     },
     people: { members, linked: Math.min(linked, PEOPLE.length) },
@@ -179,6 +181,7 @@ export function listOf(rows: MockIntegration[], people = true): IntegrationsList
   return {
     integrations: rows.map((row) => row.integration),
     linkCounts: people ? linkCounts : null,
+    apiAuthoring: true,
   };
 }
 

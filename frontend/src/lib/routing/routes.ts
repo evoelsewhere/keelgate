@@ -100,6 +100,11 @@ export const APP_ROUTES = {
     list: '/integrations',
     tab: integrationsTab,
     detail: (name: string) => `/integrations/${encodeURIComponent(name)}` as const,
+    /** GitHub returns here with `code` and `state` after it made the App. */
+    githubCreated: '/integrations/github/created',
+    /** GitHub returns here after the App of the setup was installed. */
+    githubInstalled: (id: string) =>
+      `/integrations/github/installed/${encodeURIComponent(id)}` as const,
   },
   environments: '/environments',
   triggers: '/triggers',

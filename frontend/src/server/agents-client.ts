@@ -33,10 +33,10 @@ const UPSTREAM_TIMEOUT_MS = 10_000;
 async function request<T>(
   path: string,
   accessToken: string,
-  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+  options: { method?: string; body?: unknown; signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<T | undefined> {
-  const { method = 'GET', body, signal } = options;
-  const timeout = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
+  const { method = 'GET', body, signal, timeoutMs = UPSTREAM_TIMEOUT_MS } = options;
+  const timeout = AbortSignal.timeout(timeoutMs);
   const url = `${config.keelgateAgentsUrl}/${path.replace(/^\//, '')}`;
 
   const response = await fetch(url, {
@@ -71,8 +71,18 @@ async function request<T>(
 export function agentsClient(accessToken: string) {
   return {
     get: <T>(path: string) => request<T>(path, accessToken),
-    post: <T>(path: string, body: unknown) =>
-      request<T>(path, accessToken, { method: 'POST', body }),
+    post: <T>(path: string, body: unknown, timeoutMs?: number) =>
+      request<T>(path, accessToken, {
+        method: 'POST',
+        body,
+        ...(timeoutMs !== undefined && { timeoutMs }),
+      }),
+    put: <T>(path: string, body: unknown, timeoutMs?: number) =>
+      request<T>(path, accessToken, {
+        method: 'PUT',
+        body,
+        ...(timeoutMs !== undefined && { timeoutMs }),
+      }),
     patch: <T>(path: string, body: unknown) =>
       request<T>(path, accessToken, { method: 'PATCH', body }),
     delete: <T>(path: string) => request<T>(path, accessToken, { method: 'DELETE' }),

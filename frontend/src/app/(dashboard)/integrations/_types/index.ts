@@ -6,6 +6,8 @@ import type { Integration, IntegrationFault, IntegrationLinkCounts } from '@keel
 export interface IntegrationsList {
   integrations: Integration[];
   linkCounts: IntegrationLinkCounts | null;
+  /** False when the tenant takes its integrations from files only. */
+  apiAuthoring: boolean;
 }
 
 /** The People table's largest page: one read fills a page at any size the table offers. */
