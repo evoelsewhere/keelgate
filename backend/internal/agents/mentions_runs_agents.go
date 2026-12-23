@@ -80,7 +80,7 @@ func (m *runMentions) list(ctx context.Context, q *mentionQuery, text string) ([
 		if q.run != nil && r.ID == q.run.ID {
 			continue
 		}
-		detail := sessionmanager.CleanField(r.AgentName) + " · " + string(r.State) + " · " + r.CreatedAt.UTC().Format("2006-01-02")
+		detail := sessionmanager.CleanField(r.AgentName) + ", " + string(r.State) + ", " + r.CreatedAt.UTC().Format("2006-01-02")
 		out = append(out, Mentionable{Kind: MentionRun, ID: r.ID, Label: runLabel(r), Detail: detail})
 	}
 	return out, "", nil
