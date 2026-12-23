@@ -124,28 +124,33 @@ func gitAction(req *http.Request) (action string, ok bool) {
 	if path != pathpkg.Clean(path) || strings.Contains(path, "%") || strings.HasPrefix(strings.ToLower(path), "/api/") {
 		return "", false
 	}
-	// Each endpoint follows a repository path, and the query is exactly git's.
-	follows := func(endpoint string) bool {
-		repository, found := strings.CutSuffix(path, endpoint)
-		return found && repository != ""
-	}
-	service := ""
-	switch {
-	case req.Method == http.MethodGet && follows("/info/refs"):
-		service, _ = strings.CutPrefix(req.URL.RawQuery, "service=")
-	case req.Method == http.MethodPost && follows("/git-upload-pack") && req.URL.RawQuery == "" &&
-		req.Header.Get("Content-Type") == "application/x-git-upload-pack-request":
-		service = "git-upload-pack"
-	case req.Method == http.MethodPost && follows("/git-receive-pack") && req.URL.RawQuery == "":
-		service = "git-receive-pack"
-	}
-	switch service {
+	switch gitService(req, path) {
 	case "git-upload-pack":
 		return ActionRead, true
 	case "git-receive-pack":
 		return ActionWrite, true
 	}
 	return "", false
+}
+
+// gitService is the git service that req asks of the repository at path, "" for none.
+func gitService(req *http.Request, path string) string {
+	// Each endpoint follows a repository path, and the query is exactly git's.
+	follows := func(endpoint string) bool {
+		repository, found := strings.CutSuffix(path, endpoint)
+		return found && repository != ""
+	}
+	switch {
+	case req.Method == http.MethodGet && follows("/info/refs"):
+		service, _ := strings.CutPrefix(req.URL.RawQuery, "service=")
+		return service
+	case req.Method == http.MethodPost && follows("/git-upload-pack") && req.URL.RawQuery == "" &&
+		req.Header.Get("Content-Type") == "application/x-git-upload-pack-request":
+		return "git-upload-pack"
+	case req.Method == http.MethodPost && follows("/git-receive-pack") && req.URL.RawQuery == "":
+		return "git-receive-pack"
+	}
+	return ""
 }
 
 // isUpgradeRequest reports whether req asks the server to switch protocols.

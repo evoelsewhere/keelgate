@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -252,9 +253,7 @@ func TestConnectRefusals(t *testing.T) {
 		for _, g := range goodForms {
 			if g.provider == c.provider {
 				form = map[string]any{}
-				for k, v := range g.form {
-					form[k] = v
-				}
+				maps.Copy(form, g.form)
 			}
 		}
 		form[c.set] = c.value
@@ -352,9 +351,7 @@ func TestConnectNeverShowsACredential(t *testing.T) {
 		h, f := connectHarness(t)
 		id := h.startProvider(c.provider, "flow").str("id")
 		form := map[string]any{"client_id": "app-1", "client_secret": markerClientSecret}
-		for k, v := range c.form {
-			form[k] = v
-		}
+		maps.Copy(form, c.form)
 		f.refuse = true
 		h.wantCheck(h.finishProvider(c.provider, id, form), map[bool]int{true: 502, false: 400}[c.provider == "atlassian"], map[bool]string{true: "site", false: "token"}[c.provider == "atlassian"],
 			map[bool]string{true: "unreachable", false: "invalid_credential"}[c.provider == "atlassian"])

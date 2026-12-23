@@ -298,7 +298,7 @@ var resourceFields = strings.NewReplacer("metadata.name", "name", "spec.", "", "
 func graderProblems(err error, b GraderBody) []GraderProblem {
 	text := strings.TrimPrefix(err.Error(), v1.ErrInvalid.Error()+": ")
 	var out []GraderProblem
-	for _, line := range strings.Split(text, "; ") {
+	for line := range strings.SplitSeq(text, "; ") {
 		path, message, ok := strings.Cut(line, ": ")
 		if !ok {
 			path, message = "", line
