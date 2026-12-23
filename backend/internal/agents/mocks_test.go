@@ -347,6 +347,7 @@ func (m *mockRepository) CreateRun(_ context.Context, r Run) (bool, error, error
 		cp.CreatedAt = time.Now()
 	}
 	m.runs[r.ID] = &cp
+	m.setRunModelLocked(r.ID, cp.ModelID)
 	return true, m.linkErr, nil
 }
 
@@ -623,7 +624,7 @@ func (m *mockRepository) InitRunAgentConfig(_ context.Context, runID, digest, mo
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r, ok := m.runs[runID]; ok && r.AgentConfig == nil {
-		r.AgentConfig = &digest
+		r.AgentConfig, r.ReasoningEffort = &digest, reasoning
 	}
 	if m.runModels[runID] == "" {
 		m.setRunModelLocked(runID, model)
@@ -632,9 +633,11 @@ func (m *mockRepository) InitRunAgentConfig(_ context.Context, runID, digest, mo
 }
 
 func (m *mockRepository) setRunModelLocked(runID, model string) {
-	if _, ok := m.runs[runID]; !ok || model == "" {
+	r, ok := m.runs[runID]
+	if !ok || model == "" {
 		return
 	}
+	r.ModelID = model
 	if m.runModels == nil {
 		m.runModels = map[string]string{}
 	}
@@ -1237,6 +1240,7 @@ type mockSMClient struct {
 	sentIdleTimeouts []int
 	sentFromPerson   []bool
 	sentFrom         []*sessionmanager.From
+	sentTagged       []string
 	closedSessions   []string
 	interruptedRuns  []string
 
@@ -1265,7 +1269,12 @@ func (m *mockSMClient) CreateSession(_ context.Context, _ sessionmanager.Target,
 	return nil
 }
 
-func (m *mockSMClient) SendMessage(_ context.Context, _ sessionmanager.Target, _, content string, idleTimeoutSecs int, fromPerson bool, from *sessionmanager.From) error {
+func (m *mockSMClient) SendMessage(_ context.Context, _ sessionmanager.Target, _, content string, idleTimeoutSecs int, fromPerson bool, from *sessionmanager.From, opts ...sessionmanager.SendOption) error {
+	payload := map[string]any{}
+	for _, opt := range opts {
+		opt(payload)
+	}
+	tagged, _ := payload["tagged"].(string)
 	m.mu.Lock()
 	m.sendMessageCalls++
 	m.mu.Unlock()
@@ -1280,6 +1289,7 @@ func (m *mockSMClient) SendMessage(_ context.Context, _ sessionmanager.Target, _
 	m.sentIdleTimeouts = append(m.sentIdleTimeouts, idleTimeoutSecs)
 	m.sentFromPerson = append(m.sentFromPerson, fromPerson)
 	m.sentFrom = append(m.sentFrom, from)
+	m.sentTagged = append(m.sentTagged, tagged)
 	m.mu.Unlock()
 	return nil
 }

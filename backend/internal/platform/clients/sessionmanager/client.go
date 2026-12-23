@@ -288,8 +288,11 @@ type FromSender struct {
 // fromPerson marks a message a person sent.
 // from names the sender for the agent. Nil sends no header.
 // Returns ErrSessionNotFound if no session exists for the given run ID.
-func (c *Client) SendMessage(ctx context.Context, target Target, runID, content string, idleTimeoutSecs int, fromPerson bool, from *From) error {
+func (c *Client) SendMessage(ctx context.Context, target Target, runID, content string, idleTimeoutSecs int, fromPerson bool, from *From, opts ...SendOption) error {
 	payload := map[string]any{"content": content}
+	for _, opt := range opts {
+		opt(payload)
+	}
 	if idleTimeoutSecs > 0 {
 		payload["idle_timeout_secs"] = idleTimeoutSecs
 	}

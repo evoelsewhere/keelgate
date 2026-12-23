@@ -58,6 +58,9 @@ type Config struct {
 		// SkillsServiceURL is the base URL of skills-service, which lists a
 		// tenant's skill bundles. When empty, bundle assignments are not checked.
 		SkillsServiceURL string `yaml:"skillsServiceURL"`
+		// EgressGatewayURL is the admin API of the egress gateway, which lists the repositories of a connection for
+		// the composer. Empty lists none.
+		EgressGatewayURL string `yaml:"egressGatewayURL"`
 	} `yaml:"platform"`
 
 	// Console is the public addresses of this install, which the GitHub App of an integration connected in the console

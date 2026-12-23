@@ -328,6 +328,7 @@ func agentCreateRequest(name string, spec v1alpha1.AgentSpec, envs []AgentEnviro
 		IdleTimeoutSecs:   int(spec.IdleTimeoutSecs),
 		ModelID:           &modelID,
 		ReasoningEffort:   effort.Level(spec.Model.ReasoningEffort),
+		RunModelChoice:    RunModelChoice(spec.Model.RunChoice),
 	}
 	if g := spec.Guardrails; g != nil {
 		req.Guardrails = &Guardrails{
@@ -380,6 +381,8 @@ func agentUpdateRequest(id string, c CreateAgentTypeRequest) UpdateAgentTypeRequ
 	req.IdleTimeoutSecs = &c.IdleTimeoutSecs
 	// An unset reasoningEffort returns the agent to the model's default.
 	req.ReasoningEffort = &c.ReasoningEffort
+	// An unset runChoice allows the choice again.
+	req.RunModelChoice = &c.RunModelChoice
 	return req
 }
 

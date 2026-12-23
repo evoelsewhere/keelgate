@@ -38,7 +38,7 @@ type provisioner interface {
 type smClient interface {
 	CreateSession(ctx context.Context, target sessionmanager.Target, req sessionmanager.CreateSessionRequest) error
 	// idleTimeoutSecs, when above zero, replaces the session's idle timeout from this message on.
-	SendMessage(ctx context.Context, target sessionmanager.Target, runID, content string, idleTimeoutSecs int, fromPerson bool, from *sessionmanager.From) error
+	SendMessage(ctx context.Context, target sessionmanager.Target, runID, content string, idleTimeoutSecs int, fromPerson bool, from *sessionmanager.From, opts ...sessionmanager.SendOption) error
 	InterruptSession(ctx context.Context, target sessionmanager.Target, runID string) error
 	CloseSession(ctx context.Context, target sessionmanager.Target, runID string) error
 	Memory(ctx context.Context, target sessionmanager.Target) (sessionmanager.Memory, error)
@@ -72,6 +72,8 @@ type CreateAgentTypeRequest struct {
 	ModelID         *string `json:"model_id"`
 	// ReasoningEffort is one of the effort levels, or empty for the model's default.
 	ReasoningEffort effort.Level `json:"reasoning_effort"`
+	// RunModelChoice is allowed or fixed. Empty is allowed.
+	RunModelChoice RunModelChoice `json:"run_model_choice"`
 	// Guardrails sets loop-guard thresholds; omitted fields take the defaults.
 	Guardrails *Guardrails `json:"guardrails"`
 	// Budget is applied to the agent's policy grant (nil = no budget).
@@ -92,6 +94,8 @@ type UpdateAgentTypeRequest struct {
 	ModelID         *string `json:"model_id"`
 	// ReasoningEffort replaces the agent's effort. nil = unchanged; empty is the model's default.
 	ReasoningEffort *effort.Level `json:"reasoning_effort"`
+	// RunModelChoice replaces the setting. nil = unchanged; empty is allowed.
+	RunModelChoice *RunModelChoice `json:"run_model_choice"`
 	// Guardrails replaces the loop-guard thresholds. nil = unchanged; an empty
 	// object restores every default.
 	Guardrails  *Guardrails `json:"guardrails"`
@@ -120,6 +124,13 @@ type StartRunRequest struct {
 	TenantID       string `json:"tenant_id"`
 	AgentTypeID    string `json:"agent_type_id"`
 	InitialMessage string `json:"initial_message"`
+	// Mentions are the things InitialMessage tags. Only a person may send them.
+	Mentions []Mention `json:"mentions,omitempty"`
+	// ModelID and ReasoningEffort choose the model and effort of this run alone. Empty is the agent's. Only a person
+	// may set them, and only where the agent's run_model_choice allows it. A model without an effort runs on the
+	// model's default effort.
+	ModelID         string       `json:"model_id,omitempty"`
+	ReasoningEffort effort.Level `json:"reasoning_effort,omitempty"`
 	// CreatedBy is intentionally absent: the run creator is always derived from the
 	// verified platform token in ctx, never from the request body.
 
@@ -164,6 +175,8 @@ type StartRunRequest struct {
 // SendMessageRequest is the body of POST /api/v1/runs/{id}/messages.
 type SendMessageRequest struct {
 	Content string `json:"content"`
+	// Mentions are the things Content tags. Only a person may send them.
+	Mentions []Mention `json:"mentions,omitempty"`
 	// TriggerID, TriggerName and DeliveryID name the trigger and delivery that
 	// sent the message. Only a SERVICE principal may set them, under the same
 	// check as a run start's attribution.

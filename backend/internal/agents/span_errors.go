@@ -17,6 +17,8 @@ var (
 	errSpanCreateAgentType                = errors.New("create agent type")
 	errSpanCreateDraft                    = errors.New("create draft")
 	errSpanCreateEnvironment              = errors.New("create environment")
+	errSpanAuthorizeRunModel              = errors.New("authorize run model")
+	errSpanGrantRunModel                  = errors.New("grant run model")
 	errSpanCreateRun                      = errors.New("create run")
 	errSpanDeleteDraft                    = errors.New("delete draft")
 	errSpanDeleteEnvironment              = errors.New("delete environment")

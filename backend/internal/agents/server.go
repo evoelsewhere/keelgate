@@ -135,6 +135,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /api/v1/agent-types", c.handleListAgentTypes)
 	mux.Handle("GET /api/v1/agent-types/{id}", c.handleGetAgentType)
 	mux.Handle("GET /api/v1/agent-types/{id}/effective-access", c.handleGetEffectiveAccess)
+	mux.Handle("GET /api/v1/agent-types/{id}/mentionables", c.handleMentionables)
 	mux.Handle("GET /api/v1/agent-types/{id}/graders", c.handleAgentGraders)
 	mux.Handle("GET /api/v1/agent-types/{id}/graders/{name}", c.handleAgentGrader)
 	mux.Handle("PATCH /api/v1/agent-types/{id}", c.handleUpdateAgentType)
@@ -454,6 +455,7 @@ func (c *Controller) handleDeleteAgentType(w http.ResponseWriter, r *http.Reques
 func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var req StartRunRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxMessageBody)
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
@@ -472,6 +474,7 @@ func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	run, err := c.runs.StartRun(ctx, req)
 	if err != nil {
 		switch {
+		case c.writeMentionError(ctx, w, err):
 		case errors.Is(err, ErrNotFound):
 			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
@@ -497,6 +500,17 @@ func (c *Controller) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ErrDelegationUnavailable):
 			apiErr := api.InternalError(api.ErrCodeInternalError,
 				"this agent uses the delegated identity model and no delegation could be minted; the run was not started", nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+		case errors.Is(err, ErrRunModelFixed), errors.Is(err, ErrRunModelInvalid), errors.Is(err, ErrInvalidReasoningEffort):
+			apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		// The message names the scope a person lacks.
+		case errors.Is(err, ErrRunChoiceRefused), errors.Is(err, ErrRunModelNotHeld):
+			apiErr := api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
+			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+		case errors.Is(err, ErrRunModelGrant):
+			apiErr := api.InternalError(api.ErrCodeInternalError,
+				"the agent's access to the chosen model could not be written; the run was not started", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, err)
 		case errors.Is(err, ErrForbidden):
 			// A refused start is the caller's answer, not a server fault. It
@@ -683,6 +697,7 @@ func (c *Controller) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
 	var req SendMessageRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxMessageBody)
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
@@ -692,7 +707,11 @@ func (c *Controller) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := c.runs.SendMessage(ctx, id, req); err != nil {
+	// Mentions of repositories are checked with the caller's own token.
+	if err := c.runs.SendMessage(withCallerBearerFrom(ctx, r), id, req); err != nil {
+		if c.writeMentionError(ctx, w, err) {
+			return
+		}
 		if errors.Is(err, ErrNotFound) {
 			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "run not found", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
@@ -1305,7 +1324,7 @@ type sandboxEnvironmentRequest struct {
 
 // invalidAgentTypeField reports an agent-type write the request itself got wrong. The handler answers it with a 400.
 func invalidAgentTypeField(err error) bool {
-	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrUnknownBundle, ErrTooManyBundles} {
+	for _, target := range []error{ErrInvalidConnectivity, ErrInvalidConnector, ErrInvalidIdentityMode, ErrInvalidFramework, ErrInvalidGuardrails, ErrInvalidEnvironment, ErrInvalidSlug, ErrInvalidMaxConcurrentRuns, ErrInvalidIdleTimeout, ErrInvalidReasoningEffort, ErrInvalidRunModelChoice, ErrUnknownBundle, ErrTooManyBundles} {
 		if errors.Is(err, target) {
 			return true
 		}

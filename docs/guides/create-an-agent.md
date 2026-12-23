@@ -23,6 +23,34 @@ Write the system instructions that describe how the agent works, then choose the
 
 How much the model thinks is the agent's reasoning effort: `low`, `medium`, `high`, `xhigh` or `max`. Unset is the model's default, which the harness may choose itself. In an `Agent` file the field is `spec.model.reasoningEffort`. In the console the choice is under the chosen model, in the builder and under **Configure**, and offers that model's levels only. Changing to a model that does not take the chosen level sets it back to the model default and says so. A new effort applies to runs that start after the change and replaces no container. Through the API it is `reasoning_effort`, and sending an empty string on an update clears it. `GET /v1/models` lists the levels a model takes in `reasoning_efforts`, lowest first, and a model without the field takes none. keelgate checks the value against the five levels and not against the model. When a request is translated between model APIs, a level above what the model takes becomes its highest one, and a model that takes none gets no effort. A request that stays in the provider's own API reaches it unchanged.
 
+### Model for a run
+
+A person who starts a run can choose another model and effort for that run alone. The agent stays as it is, and its budget and guardrails apply as to any run. The agent's setting `run_model_choice` is `allowed` by default. Set it to `fixed` to run every run on the agent's own model and effort. In an `Agent` file the field is `spec.model.runChoice`. An agent whose inference scopes were named by hand in `grant_scopes` counts as `fixed`.
+
+Through the API, `POST /api/v1/runs` takes `model_id` and `reasoning_effort`:
+
+- Only a person, signed in or with a token of theirs, may set them. A trigger, another agent and the MCP server of the platform start runs on the agent's model.
+- The person needs `inference:invoke` and `inference:<family>:<name>:use` for the chosen model.
+- A `model_id` equal to the agent's model is no choice. An effort without a model applies to the agent's model. A model without an effort runs on the model's default, not on the agent's effort.
+
+The agent's grant holds the chosen model while the run is open, so other sessions of the agent can call it during that time. The run records `model_id`, `reasoning_effort` and, when its starter chose either, `model_chosen`.
+
+### Tags in a message
+
+A message to an agent can tag what the task is about. `POST /api/v1/runs` and `POST /api/v1/runs/{id}/messages` take `mentions`, at most 20, each a `kind`, an `id` and the `label` that the text holds after `@`. `GET /api/v1/agent-types/{id}/mentionables?q=&kind=&run=` lists what can be tagged, at most 8 items a group, and needs the permission to start runs of the agent.
+
+| Kind | `id` |
+| --- | --- |
+| `skill` | `<marketplace>/<path>` of a skill in the agent's bundles |
+| `tool` | `connection:<name>` or `mcp:<server>` |
+| `repository` | `github:github.com/<owner>/<name>`, or a pasted `https` address |
+| `object` | the object's key, such as `github:github.com/<owner>/<name>#12`, or a pasted address of an issue or pull request |
+| `run` | the run id |
+| `agent` | the agent type id |
+| `file` | `workspace:<path>`, a file in the workspace of a running run |
+
+A tag grants nothing. The platform checks each one against what the agent and the person may already use, and a tag that does not resolve refuses the whole message with its kind, label and reason. Only a person may send tags. The agent reads a block after the message that says what each tag is, and the text of a tagged run is marked there as data. Repositories are listed for GitHub connections. A GitLab repository, issue or merge request is tagged by its pasted address. Uploading files is not supported yet.
+
 ### Idle timeout
 
 A run's session closes after it has been idle for a while. A run a person or another agent starts takes the install's `agents.idleTimeout.manualSecs` (1200 seconds by default). Set `idleTimeoutSecs` on an agent (1 to 86400 seconds) to give its runs their own timeout, for example 300 seconds on a sub-agent that a parent run starts, so its sandbox is freed sooner. In an `Agent` file the field is `spec.idleTimeoutSecs`. Through the API it is `idle_timeout_secs`, and sending `0` on an update clears it. The timeout does not apply to a run a trigger starts: that run takes the trigger's `idleTimeoutSecs`, else the install's `agents.idleTimeout.triggerSecs`. A message from a person moves a trigger run to the agent's timeout. A message from another agent leaves a run's timeout unchanged.

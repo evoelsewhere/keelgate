@@ -104,6 +104,7 @@ type RunService struct {
 	grades     gradeReader
 	chains     linkChainReader
 	skills     runSkillResolver // resolves the agent's bundles at run start; nil = no skills
+	mentions   *MentionService  // resolves what a message tags; nil = mentions are refused
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.
@@ -245,26 +246,32 @@ func (s *RunService) authorizeStart(ctx context.Context, span trace.Span, req St
 
 // authorizeStartRun runs StartRun's authorization steps in order: may this
 // caller start this agent, may it also say a trigger is why, is the causal chain
-// valid, and may it record the sources and event.
-func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, req StartRunRequest, tenantID string) (*AgentType, *StartedByTrigger, runChain, []RunSource, error) {
+// valid, may it record the sources and event, and may it choose a model.
+func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, req StartRunRequest, tenantID string) (*AgentType, *StartedByTrigger, runChain, []RunSource, runModelRequest, error) {
+	var none runModelRequest
 	at, err := s.authorizeStart(ctx, span, req, tenantID)
 	if err != nil {
-		return nil, nil, runChain{}, nil, err
+		return nil, nil, runChain{}, nil, none, err
 	}
 	startedBy, err := s.authorizeAttribution(ctx, span, req)
 	if err != nil {
-		return nil, nil, runChain{}, nil, err
+		return nil, nil, runChain{}, nil, none, err
 	}
 	chain, err := requestChain(ctx, s.repo, startedBy, req.CausedBy, req.ChainDepth, "")
 	if err != nil {
 		observability.RecordFailure(span, err, errSpanAuthorizeTriggerAttribution)
-		return nil, nil, runChain{}, nil, err
+		return nil, nil, runChain{}, nil, none, err
 	}
 	sources, err := authorizeRunRecord(ctx, span, req.Sources, req.Event)
 	if err != nil {
-		return nil, nil, runChain{}, nil, err
+		return nil, nil, runChain{}, nil, none, err
 	}
-	return at, startedBy, chain, sources, nil
+	chosen, err := s.authorizeRunModel(ctx, req, *at, startedBy)
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanAuthorizeRunModel)
+		return nil, nil, runChain{}, nil, none, err
+	}
+	return at, startedBy, chain, sources, chosen, nil
 }
 
 // StartRun writes a pending run and returns it. A RunScheduler starts it on a
@@ -291,9 +298,12 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	// Once the run row exists, a later failure fails it at once and revokes a
 	// delegation minted before the failure.
 	var createdRunID, mintedJTI string
+	var createdRun *Run
 	defer func() {
 		if retErr != nil {
 			s.cleanupFailedStart(ctx, createdRunID, mintedJTI)
+			// After the row is failed, so the grant no longer holds the run's model.
+			s.releaseRunModel(ctx, createdRun)
 		}
 	}()
 	req.TenantID = tenantID
@@ -304,7 +314,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		createdBy = claims.Subject
 	}
 
-	at, startedBy, chain, sources, err := s.authorizeStartRun(ctx, span, req, tenantID)
+	at, startedBy, chain, sources, chosen, err := s.authorizeStartRun(ctx, span, req, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -314,6 +324,13 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	}
 	if err = authorizeRunReferences(ctx, req.References); err != nil {
 		observability.RecordFailure(span, err, errSpanAuthorizeRunSources)
+		return nil, err
+	}
+	if len(req.Mentions) > 0 && req.InitialMessage == "" {
+		return nil, fmt.Errorf("%w: they need an initial_message", ErrInvalidMentions)
+	}
+	tagged, mentions, err := s.tagMessage(ctx, *at, nil, req.Mentions)
+	if err != nil {
 		return nil, err
 	}
 
@@ -331,12 +348,18 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		StartedBy:      startedBy,
 		Sources:        sources,
 		InitialMessage: req.InitialMessage,
+		InitialTagged:  tagged,
 		TraceParent:    observability.TraceParent(ctx),
 		CausedBy:       chain.causedBy,
 		ChainDepth:     chain.depth,
 		TriggerIDs:     chain.triggers,
 		LinkRunID:      linkRunID,
 		References:     req.References,
+
+		ModelID:         chosen.model,
+		ReasoningEffort: chosen.effort,
+		ModelChosen:     chosen.choice != "",
+		modelChoice:     chosen.choice,
 	}
 	run.TraceID = observability.SampledTraceID(run.TraceParent)
 	span.SetAttributes(observability.RunIDKey.String(run.ID), observability.AgentSlugKey.String(at.Slug))
@@ -357,7 +380,7 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 	if !inserted {
 		return s.existingRunForDelivery(ctx, span, startedBy)
 	}
-	createdRunID = run.ID
+	createdRunID, createdRun = run.ID, &run
 
 	// Mint the run's delegation from the CALLER's own bearer token (ADR Leg 1):
 	// identity never mints delegated authority the caller does not hold, and the
@@ -373,10 +396,16 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		run.DelegationJTI = &jti
 	}
 
+	// Before the run is queued, so no instance takes it while the agent cannot call its model.
+	if err := s.grantRunModel(ctx, &run); err != nil {
+		observability.RecordFailure(span, err, errSpanGrantRunModel)
+		return nil, err
+	}
+
 	// Recorded before the run is queued, so it is the run's first event. The
 	// starter's claims are only in this request.
 	if run.InitialMessage != "" {
-		s.emitHumanMessage(ctx, run.ID, humanMessagePayload{Content: run.InitialMessage, Sender: messageSender(ctx), Event: req.Event})
+		s.emitHumanMessage(ctx, run.ID, humanMessagePayload{Content: run.InitialMessage, Sender: messageSender(ctx), Event: req.Event, Mentions: mentions})
 	}
 
 	// Queued last, so the scheduler never claims a run whose delegation is not yet stored.
@@ -651,6 +680,7 @@ func (s *RunService) TerminateRun(ctx context.Context, id string) error {
 	}
 	// Termination ends the delegation and the sandbox whatever state the run was in.
 	s.revokeRunDelegation(ctx, terminated)
+	s.releaseRunModel(ctx, terminated)
 	s.deprovisionSandbox(ctx, terminated)
 	return nil
 }
@@ -716,6 +746,7 @@ func (s *RunService) Transition(ctx context.Context, runID string, from, to RunS
 		// The delegation ends with the run (delegated-agent-identity ADR,
 		// Decision 3): tombstone the issuance so no access survives terminal state.
 		s.revokeRunDelegation(ctx, run)
+		s.releaseRunModel(ctx, run)
 		s.deprovisionSandbox(ctx, run)
 	}
 	return nil
@@ -869,6 +900,10 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	if err = checkRunAcceptsMessage(ctx, at, run); err != nil {
 		return err
 	}
+	tagged, mentions, err := s.tagMessage(ctx, *at, run, req.Mentions)
+	if err != nil {
+		return err
+	}
 	s.nameMessageSender(ctx, run.TenantID, from)
 	linkRunID, err := s.messageLinkRun(ctx, span, from, req, run)
 	if err != nil {
@@ -912,7 +947,7 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	}
 
 	idleTimeout, fromPerson := s.messageIdleTimeout(run, at, from, sender)
-	if err := s.sm.SendMessage(ctx, target, runID, content, idleTimeout, fromPerson, messageFrom(from, sender)); err != nil {
+	if err := s.sm.SendMessage(ctx, target, runID, content, idleTimeout, fromPerson, messageFrom(from, sender), sessionmanager.WithTagged(tagged)); err != nil {
 		observability.RecordFailure(span, err, errSpanForwardMessageToSessionManager)
 		return s.forwardFailed(ctx, run, at, activated, err)
 	}
@@ -921,7 +956,7 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 		s.emitTriggerMessage(ctx, runID, content, *from, req.Event)
 		return nil
 	}
-	s.emitHumanMessage(ctx, runID, humanMessagePayload{Content: content, Sender: sender, Event: req.Event})
+	s.emitHumanMessage(ctx, runID, humanMessagePayload{Content: content, Sender: sender, Event: req.Event, Mentions: mentions})
 	return nil
 }
 
@@ -1079,7 +1114,7 @@ func (s *RunService) tryInitialMessage(ctx context.Context, target sessionmanage
 	backoff := initialMessageBackoff
 	for attempt := 1; attempt <= initialMessageAttempts; attempt++ {
 		// The first message is the run's task, not a person's turn: the timeout set at creation stands.
-		if err = s.sm.SendMessage(ctx, target, runID, msg, 0, false, from); err == nil {
+		if err = s.sm.SendMessage(ctx, target, runID, msg, 0, false, from, sessionmanager.WithTagged(run.InitialTagged)); err == nil {
 			return nil
 		}
 		if ctx.Err() != nil || attempt == initialMessageAttempts {
@@ -1162,6 +1197,8 @@ type humanMessagePayload struct {
 	Content string           `json:"content"`
 	Sender  *MessageSender   `json:"sender,omitempty"`
 	Event   *RunEventSummary `json:"event,omitempty"`
+	// Mentions are the things the content tags. Content stays what the person wrote.
+	Mentions []Mention `json:"mentions,omitempty"`
 }
 
 // emitHumanMessage persists a human message to run_events and fans it out via
@@ -1670,6 +1707,7 @@ func (s *RunService) settleReaped(ctx context.Context, what string, reaped []Run
 		}
 		s.publishReapedState(ctx, run.ID, run.State)
 		s.revokeRunDelegation(ctx, &run)
+		s.releaseRunModel(ctx, &run)
 		s.deprovisionSandbox(ctx, &run)
 	}
 }

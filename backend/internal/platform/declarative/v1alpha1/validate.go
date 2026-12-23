@@ -154,6 +154,9 @@ func (r *Agent) Validate() error {
 	if v := s.Model.ReasoningEffort; v != "" {
 		c.ok(effort.Valid(effort.Level(v)), "spec.model.reasoningEffort", "must be one of %v", effort.Levels())
 	}
+	if v := s.Model.RunChoice; v != "" {
+		c.oneOf(v, "spec.model.runChoice", "allowed", "fixed")
+	}
 	var envs []string
 	for i, e := range s.Environments {
 		c.required(e.Name, fmt.Sprintf("spec.environments[%d].name", i))
