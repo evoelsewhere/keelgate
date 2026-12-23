@@ -33,7 +33,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
   {
     value: 'environments',
     label: 'Environments',
-    categories: ['agents.environment', 'platform.sandbox_image'],
+    categories: ['agents.environment', 'platform.sandbox_image', 'platform.sandbox_service'],
   },
   {
     value: 'triggers',
@@ -144,6 +144,7 @@ const ENTITY_NOUN: Record<string, string> = {
   'agents.environment': 'Environment',
   'agents.grader': 'Grader',
   'platform.sandbox_image': 'Sandbox image',
+  'platform.sandbox_service': 'Sandbox service',
   'skills.bundle': 'Skill bundle',
   'triggers.trigger': 'Trigger',
   'triggers.source': 'Source',
@@ -290,6 +291,7 @@ const RESOURCE_KIND: Record<string, string> = {
   agents: 'Agent',
   environments: 'Environment',
   'sandbox-images': 'Sandbox image',
+  'sandbox-services': 'Sandbox service',
   declared: 'Declared resource',
   'platform-settings': 'Platform setting',
 };
