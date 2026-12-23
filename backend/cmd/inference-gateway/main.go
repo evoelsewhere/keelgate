@@ -229,7 +229,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 
 // allowPrivateEnv lets a console provider use http and private addresses, for
 // a model server on the operator's network.
-const allowPrivateEnv = "KEELGATE_PROVIDERS_ALLOW_PRIVATE"
+const allowPrivateEnv = "KEELGATE_ENDPOINTS_ALLOW_PRIVATE"
 
 // providerSecretsDirEnv names the directory that holds the providers' credentials, one
 // file per Secret key: <dir>/<secret name>/<key>. `keelgate apply` writes it, or a

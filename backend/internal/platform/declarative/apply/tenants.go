@@ -14,6 +14,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/claimbinding"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/check"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/manifest"
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 )
@@ -90,7 +91,7 @@ func (rn *run) clientSecret(tenantID string, spec v1.KeelgateTenantSpec, last ma
 	}
 	data, _, ok := rn.set.SecretData(ns, ref.Name)
 	if ok {
-		if secret := trimLineBreak(data[OIDCSecretKey]); len(secret) > 0 {
+		if secret := check.TrimLineBreak(data[OIDCSecretKey]); len(secret) > 0 {
 			return string(secret)
 		}
 	}
@@ -98,7 +99,7 @@ func (rn *run) clientSecret(tenantID string, spec v1.KeelgateTenantSpec, last ma
 	before, had := last[tenantID]
 	kept := ""
 	if had && before.IssuerURL == spec.OIDC.IssuerURL && before.ClientID == spec.OIDC.ClientID {
-		kept = string(trimLineBreak([]byte(lastSecrets[tenantID])))
+		kept = string(check.TrimLineBreak([]byte(lastSecrets[tenantID])))
 	}
 	if kept != "" {
 		problem = keptMessage(problem)

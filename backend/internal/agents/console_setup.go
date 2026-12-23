@@ -21,6 +21,7 @@ import (
 
 	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/check"
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
@@ -138,6 +139,7 @@ type appManifest struct {
 // consoleIntegrationStore is what the authoring of integrations needs of the rows.
 type consoleIntegrationStore interface {
 	ListIntegrations(ctx context.Context, tenantID string) ([]consoleResource, error)
+	TenantResources(ctx context.Context, tenantID string) ([]consoleResource, error)
 	GetIntegration(ctx context.Context, tenantID, name string) (consoleResource, error)
 	IntegrationByID(ctx context.Context, tenantID, id string) (consoleResource, error)
 	DeleteExpiredSetups(ctx context.Context, tenantID string) error
@@ -246,7 +248,7 @@ func (s *IntegrationAuthoring) StartSetup(ctx context.Context, tenantID, princip
 	if err := s.store.DeleteExpiredSetups(ctx, tenantID); err != nil {
 		return none, err
 	}
-	rows, err := s.store.ListIntegrations(ctx, tenantID)
+	rows, err := s.store.TenantResources(ctx, tenantID)
 	if err != nil {
 		return none, err
 	}
@@ -286,10 +288,8 @@ func (s *IntegrationAuthoring) StartSetup(ctx context.Context, tenantID, princip
 
 // checkFree refuses a taken name, and a taken GitHub owner when owner is known.
 func (s *IntegrationAuthoring) checkFree(tenantID, name, owner string, rows []consoleResource) error {
-	for _, r := range rows {
-		if r.Name == name {
-			return conflictf("the name %q is already used by an integration of this tenant", name)
-		}
+	if err := rowHoldsName(rows, name); err != nil {
+		return err
 	}
 	if err := s.files.checkNameFree(tenantID, name); err != nil {
 		return err
@@ -297,7 +297,29 @@ func (s *IntegrationAuthoring) checkFree(tenantID, name, owner string, rows []co
 	if owner == "" {
 		return nil
 	}
-	return s.files.checkOwnerFree(tenantID, owner, rows)
+	if err := s.files.checkOwnerFree(tenantID, owner, rows); err != nil {
+		return err
+	}
+	return s.checkHostFree(owner, rows)
+}
+
+// checkHostFree refuses a GitHub account whose connection the egress gateway
+// could not tell from a connection added in the console.
+func (s *IntegrationAuthoring) checkHostFree(owner string, rows []consoleResource) error {
+	mine := githubConnection(s.githubSpec(consoleApp{Owner: owner}, 1))
+	for _, r := range rows {
+		if r.Kind != v1.KindConnection {
+			continue
+		}
+		spec, err := specOf[v1.ConnectionSpec](r)
+		if err != nil {
+			return err
+		}
+		if check.ConnectionsConflict(mine, spec) {
+			return conflictf("the connection %q already serves the host of this GitHub account", r.Name)
+		}
+	}
+	return nil
 }
 
 func hashState(state string) string {

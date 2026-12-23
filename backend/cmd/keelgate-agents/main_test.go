@@ -111,10 +111,17 @@ func TestInitScopeRegistrationPublishesRoutesAndSlugScopes(t *testing.T) {
 	if _, owned := declared["skills:read"]; owned {
 		t.Fatal("agents claimed the skills service's scope")
 	}
+	// The egress gateway owns the two scopes of connections, and publishes them with the per-connection ones.
+	shared := map[string]bool{"platform:connections:read": true, "platform:connections:write": true}
+	for scope := range shared {
+		if _, owned := declared[scope]; owned {
+			t.Fatalf("agents claimed the egress gateway's scope %q", scope)
+		}
+	}
 	// All other required scopes must be declared in this vocabulary.
 	// Authenticated-only routes carry no scope.
 	for _, r := range reg.Routes {
-		if r.RequiredScope == "" || (r.PathPrefix == "/api/v1/runs/skill-usage" && r.RequiredScope == "skills:read") {
+		if r.RequiredScope == "" || shared[r.RequiredScope] || (r.PathPrefix == "/api/v1/runs/skill-usage" && r.RequiredScope == "skills:read") {
 			continue
 		}
 		if _, ok := declared[r.RequiredScope]; !ok {
@@ -161,7 +168,7 @@ func TestAgentRoutesPerAgentReadsAuthenticatedOnly(t *testing.T) {
 }
 
 func TestConnectionCatalogRouteNeedsConnectionsRead(t *testing.T) {
-	got, ok := mw.ResolveRequiredScope(connectionCatalogRoutes(), "GET", "/api/v1/connections")
+	got, ok := mw.ResolveRequiredScope(agentRoutes(), "GET", "/api/v1/connections")
 	if !ok || got != "platform:connections:read" {
 		t.Errorf("GET /api/v1/connections resolves to %q (matched %v), want platform:connections:read", got, ok)
 	}
@@ -211,6 +218,29 @@ func TestIntegrationRoutesRegisterTogether(t *testing.T) {
 	agents.NewConsoleResourcesController(nil, nil, logger).Boot(mux)
 	agents.NewRuntimeInstancesController(nil, nil, logger).Boot(mux)
 	declaredController(nil, logger, nil, nil, nil, nil, nil, nil).Boot(mux)
+}
+
+// Each write of a connection, MCP server or OAuth client needs its own write
+// scope, and the two new read scopes are published.
+func TestConsoleItemRoutesNeedTheirScopes(t *testing.T) {
+	for _, kind := range []string{"connections", "mcp-servers", "oauth-clients"} {
+		for method, verb := range map[string]string{"GET": "read", "POST": "write", "PATCH": "write", "DELETE": "write"} {
+			path := "/api/v1/" + kind
+			if method == "PATCH" || method == "DELETE" {
+				path += "/x"
+			}
+			want := "platform:" + kind + ":" + verb
+			if got, ok := mw.ResolveRequiredScope(agentRoutes(), method, path); !ok || got != want {
+				t.Errorf("%s %s resolves to %q (matched %v), want %s", method, path, got, ok, want)
+			}
+		}
+	}
+	// platform:connections:read and :write are published by the egress gateway.
+	for _, scope := range []string{"platform:mcp-servers:read", "platform:mcp-servers:write", "platform:oauth-clients:read", "platform:oauth-clients:write"} {
+		if !slices.ContainsFunc(agentScopes(nil), func(d routescopes.ScopeDeclaration) bool { return d.Scope == scope }) {
+			t.Errorf("%s is not declared", scope)
+		}
+	}
 }
 
 func TestSkillUsageScope(t *testing.T) {

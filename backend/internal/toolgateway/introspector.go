@@ -21,6 +21,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -38,6 +39,7 @@ type Introspector struct {
 	version string
 	timeout time.Duration
 	logger  logging.Logger
+	console *ConsoleEndpoints
 
 	mu        sync.RWMutex
 	snapshots map[string]*ServerSnapshot // key: serverKey(tenantID, name)
@@ -50,8 +52,15 @@ func NewIntrospector(creds UpstreamCredentials, version string, logger logging.L
 		version:   version,
 		timeout:   defaultIntrospectTimeout,
 		logger:    logger,
+		console:   NewConsoleEndpoints(&httpclient.EndpointGuard{}),
 		snapshots: make(map[string]*ServerSnapshot),
 	}
+}
+
+// WithConsoleEndpoints dials the servers made in the console through console.
+func (i *Introspector) WithConsoleEndpoints(console *ConsoleEndpoints) *Introspector {
+	i.console = console
+	return i
 }
 
 // serverKey identifies a server uniquely. Two tenants' servers may share a name
@@ -157,7 +166,7 @@ func (i *Introspector) recordResult(ctx context.Context, srv Server, key string,
 		return
 	}
 
-	tools = i.cleanTools(ctx, srv, tools)
+	tools = cleanTools(ctx, i.logger, srv, tools)
 	sort.Slice(tools, func(a, b int) bool { return tools[a].Name < tools[b].Name })
 	snap.Tools = tools
 	snap.AnsweredAt = snap.LastIntrospectedAt
@@ -181,7 +190,7 @@ func (i *Introspector) introspectOne(ctx context.Context, srv Server) ([]Tool, e
 		return nil, fmt.Errorf("upstream credentials: %w", err)
 	}
 	client := sdk.NewClient(&sdk.Implementation{Name: introspectClientName, Version: i.version}, nil)
-	httpClient, upstream := upstreamClient(i.timeout, headers, srv)
+	httpClient, upstream := upstreamClient(i.timeout, headers, srv, i.console)
 	transport := &sdk.StreamableClientTransport{Endpoint: srv.Endpoint, HTTPClient: httpClient}
 
 	session, err := client.Connect(cctx, transport, nil)

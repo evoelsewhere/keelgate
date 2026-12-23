@@ -161,7 +161,7 @@ func TestComposeSecretsKeyHolders(t *testing.T) {
 		}
 	}
 	slices.Sort(holders)
-	want := []string{"agents", "config-sync", "egress-gateway", "identity", "inference-gateway", "skills-service"}
+	want := []string{"agents", "config-sync", "egress-gateway", "identity", "inference-gateway", "skills-service", "tool-gateway", "tool-gateway-publisher"}
 	if !slices.Equal(holders, want) {
 		t.Errorf("services with the secrets key = %v, want %v", holders, want)
 	}

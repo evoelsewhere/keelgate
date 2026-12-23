@@ -213,6 +213,10 @@ func (c *Controller) handleCreateAgentType(w http.ResponseWriter, r *http.Reques
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 			return
 		}
+		if errors.Is(err, ErrAttachmentDeleted) {
+			api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeConflict, attachmentDeletedMessage(err), nil), nil)
+			return
+		}
 		if invalidAgentTypeField(err) {
 			apiErr := api.ValidationError(api.ErrCodeInvalidField, err.Error(), nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
@@ -396,6 +400,10 @@ func (c *Controller) handleUpdateAgentType(w http.ResponseWriter, r *http.Reques
 		if errors.Is(err, ErrNotFound) {
 			apiErr := api.NotFoundError(api.ErrCodeResourceNotFound, "agent type not found", nil)
 			api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+			return
+		}
+		if errors.Is(err, ErrAttachmentDeleted) {
+			api.ErrorResponse(ctx, w, c.logger, api.ConflictError(api.ErrCodeConflict, attachmentDeletedMessage(err), nil), nil)
 			return
 		}
 		if invalidAgentTypeField(err) || errors.Is(err, ErrIdentityModeImmutable) {
@@ -1320,6 +1328,15 @@ func (c *Controller) handleListRunEnvironments(w http.ResponseWriter, r *http.Re
 type sandboxEnvironmentRequest struct {
 	Environment string `json:"environment"`
 	Replace     bool   `json:"replace"`
+}
+
+// attachmentDeletedMessage is the part of a save's failure that names what was deleted.
+func attachmentDeletedMessage(err error) string {
+	var gone *attachmentDeleted
+	if errors.As(err, &gone) {
+		return gone.Error()
+	}
+	return ErrAttachmentDeleted.Error()
 }
 
 // invalidAgentTypeField reports an agent-type write the request itself got wrong. The handler answers it with a 400.

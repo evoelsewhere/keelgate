@@ -10,8 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
-)
+	)
 
 // memConsoleStore is ConsoleStore in memory. The Postgres tests run the same flows on the real one.
 type memConsoleStore struct {
@@ -20,13 +19,95 @@ type memConsoleStore struct {
 	resources []consoleResource
 	setups    []integrationSetup
 	events    []string
+	// users are the agents that use an item, by its name.
+	users map[string][]AgentType
 }
 
 var _ consoleIntegrationStore = (*memConsoleStore)(nil)
 var _ consoleIntegrationStore = (*ConsoleStore)(nil)
+var _ consoleItemStore = (*memConsoleStore)(nil)
+var _ consoleItemStore = (*ConsoleStore)(nil)
 
-func (m *memConsoleStore) record(t events.Type, r consoleResource, changed []string) {
-	e := integrationEvent(t, r, changed)
+func (m *memConsoleStore) ListResources(_ context.Context, tenantID, kind string) ([]consoleResource, error) {
+	return m.list(func(r consoleResource) bool { return r.TenantID == tenantID && r.Kind == kind }), nil
+}
+
+func (m *memConsoleStore) ResourcesOfKind(_ context.Context, kind string) ([]consoleResource, error) {
+	return m.list(func(r consoleResource) bool { return r.Kind == kind }), nil
+}
+
+func (m *memConsoleStore) GetResource(_ context.Context, tenantID, kind, name string) (consoleResource, error) {
+	rows := m.list(func(r consoleResource) bool { return r.TenantID == tenantID && r.Kind == kind && r.Name == name })
+	if len(rows) == 0 {
+		return consoleResource{}, ErrResourceNotFound
+	}
+	return rows[0], nil
+}
+
+// writing serializes the writes, as the tenant's lock does.
+func (m *memConsoleStore) CreateResource(ctx context.Context, _, _ string,
+	build func(context.Context) (consoleResource, error),
+) (consoleResource, error) {
+	m.finishing.Lock()
+	defer m.finishing.Unlock()
+	r, err := build(ctx)
+	if err != nil {
+		return consoleResource{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now().UTC()
+	r.Version, r.CreatedAt, r.UpdatedAt, r.CredentialUpdatedAt = 1, now, now, now
+	m.resources = append(m.resources, r)
+	m.record(changeCreated, r, nil)
+	return r, nil
+}
+
+func (m *memConsoleStore) UpdateResource(ctx context.Context, tenantID, kind, name string, version int64,
+	decide func(context.Context, consoleResource) (consoleResource, []string, error),
+) (consoleResource, error) {
+	m.finishing.Lock()
+	defer m.finishing.Unlock()
+	before, err := m.GetResource(ctx, tenantID, kind, name)
+	if err != nil {
+		return consoleResource{}, err
+	}
+	if version != before.Version {
+		return consoleResource{}, ErrResourceVersion
+	}
+	after, changed, err := decide(ctx, before)
+	if err != nil || len(changed) == 0 {
+		return before, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	after.Version, after.UpdatedAt = before.Version+1, time.Now().UTC()
+	if slices.Contains(changed, changedCredential) {
+		after.CredentialUpdatedAt = after.UpdatedAt
+	}
+	i := slices.IndexFunc(m.resources, func(r consoleResource) bool { return r.ID == before.ID })
+	m.resources[i] = after
+	m.record(changeUpdated, after, changed)
+	return after, nil
+}
+
+func (m *memConsoleStore) DeleteResource(ctx context.Context, tenantID, kind, name string) error {
+	before, err := m.GetResource(ctx, tenantID, kind, name)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if users := m.users[name]; len(users) > 0 {
+		return &inUseError{Agents: slices.Clone(users)}
+	}
+	m.resources = slices.DeleteFunc(m.resources, func(r consoleResource) bool { return r.ID == before.ID })
+	m.record(changeDeleted, before, nil)
+	return nil
+}
+
+func (m *memConsoleStore) record(change int, r consoleResource, changed []string) {
+	e := resourceEvent(change, r, changed)
 	raw, _ := json.Marshal(e)
 	m.events = append(m.events, string(raw))
 }
@@ -47,6 +128,10 @@ func (m *memConsoleStore) list(keep func(consoleResource) bool) []consoleResourc
 
 func (m *memConsoleStore) AllResources(context.Context) ([]consoleResource, error) {
 	return m.list(func(consoleResource) bool { return true }), nil
+}
+
+func (m *memConsoleStore) TenantResources(_ context.Context, tenantID string) ([]consoleResource, error) {
+	return m.list(func(r consoleResource) bool { return r.TenantID == tenantID }), nil
 }
 
 func (m *memConsoleStore) ListIntegrations(_ context.Context, tenantID string) ([]consoleResource, error) {
@@ -174,7 +259,7 @@ func (m *memConsoleStore) CreateFromSetup(ctx context.Context, tenantID, id stri
 	r.Version, r.CreatedAt, r.UpdatedAt, r.CredentialUpdatedAt = 1, now, now, now
 	m.resources = append(m.resources, r)
 	m.setups = slices.DeleteFunc(m.setups, func(s integrationSetup) bool { return s.ID == id })
-	m.record(events.IntegrationCreated, r, nil)
+	m.record(changeCreated, r, nil)
 	return r, nil
 }
 
@@ -203,7 +288,7 @@ func (m *memConsoleStore) UpdateIntegration(ctx context.Context, tenantID, name 
 		return consoleResource{}, ErrIntegrationNotFound
 	}
 	m.resources[i] = after
-	m.record(events.IntegrationUpdated, after, changed)
+	m.record(changeUpdated, after, changed)
 	return after, nil
 }
 
@@ -215,7 +300,7 @@ func (m *memConsoleStore) DeleteIntegration(ctx context.Context, tenantID, name 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.resources = slices.DeleteFunc(m.resources, func(r consoleResource) bool { return r.ID == before.ID })
-	m.record(events.IntegrationDeleted, before, nil)
+	m.record(changeDeleted, before, nil)
 	return nil
 }
 

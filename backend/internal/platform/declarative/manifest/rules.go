@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/claimbinding"
-	platformconns "github.com/evoelsewhere/keelgate/backend/internal/platform/connections"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/check"
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 )
 
@@ -105,7 +105,7 @@ func checkConnections(byTenant map[string][]*Resource) []error {
 	for _, list := range byTenant {
 		for i, a := range list {
 			for _, b := range list[:i] {
-				if ConnectionsConflict(a.Typed.(*v1.Connection), b.Typed.(*v1.Connection)) {
+				if check.ConnectionsConflict(a.Typed.(*v1.Connection).Spec, b.Typed.(*v1.Connection).Spec) {
 					errs = append(errs, duplicate(a, "Connection %q conflicts with %q: the egress gateway cannot tell them apart. github_app connections on one host must each declare a different config.owner, and other connections must use different base hosts", a.Name, b.Name))
 					break
 				}
@@ -130,15 +130,3 @@ func roleName(r *v1.PolicyRole) string {
 // RoleName is the role claim a PolicyRole defines: spec.role, or
 // metadata.name when spec.role is empty.
 func RoleName(r *v1.PolicyRole) string { return roleName(r) }
-
-// ConnectionsConflict reports whether the egress gateway cannot tell a and b apart.
-func ConnectionsConflict(a, b *v1.Connection) bool {
-	return platformconns.Conflict(connectionIdentity(a), connectionIdentity(b))
-}
-
-func connectionIdentity(c *v1.Connection) platformconns.Identity {
-	return platformconns.Identity{
-		Adapter: c.Spec.Adapter, BaseHost: c.Spec.BaseHost,
-		Owner: platformconns.ConfigOwner(c.Spec.Config),
-	}
-}

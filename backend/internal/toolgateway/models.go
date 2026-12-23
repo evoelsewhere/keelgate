@@ -10,6 +10,8 @@ package toolgateway
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 )
 
 // callerIdentityForward is the caller_identity value meaning "forward the
@@ -41,6 +43,9 @@ type Server struct {
 	IntegrationNamespace string `json:"integration_namespace,omitempty"`
 	// Integration names the Integration that projects the server, "" for a standalone one.
 	Integration string `json:"integration,omitempty"`
+	// Origin is declarative.OriginConsole for a server made in the console,
+	// whose address a person typed into a form.
+	Origin string `json:"origin,omitempty"`
 	// PlatformEndpoint is set by the gateway, never by the registry file, when
 	// the endpoint is exactly one of the MCP servers keelgate itself runs. Such an
 	// endpoint is on the control network and skips the declared endpoint
@@ -52,6 +57,12 @@ type Server struct {
 // and is held to the addresses that Integration may call.
 func (s Server) declaredEndpoint() bool {
 	return s.IntegrationNamespace != "" && !s.PlatformEndpoint
+}
+
+// guarded reports whether the endpoint is dialed with the check of console
+// addresses. An Integration's server is held to the stricter declared rule.
+func (s Server) guarded() bool {
+	return s.Origin == declarative.OriginConsole && s.IntegrationNamespace == ""
 }
 
 // AuthHeader is one credential header: Name set to Prefix followed by the

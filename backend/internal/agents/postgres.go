@@ -88,7 +88,14 @@ func (r *PostgresRepository) CreateAgentType(ctx context.Context, at AgentType) 
 	if mErr != nil {
 		return fmt.Errorf("marshal connectors: %w", mErr)
 	}
+	attached, before, err := r.agentAttachments(ctx, at)
+	if err != nil {
+		return err
+	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		if err := r.lockAttachments(ctx, at.TenantID, attached, before); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO agent_types
 				(id, tenant_id, name, slug, description, system_prompt, framework, grant_scopes, max_concurrent_runs, state, model_id, created_at, updated_at, connectivity, connectors, mcp_tools, identity_mode, guardrails, created_by, source, resource_uid, resource_generation, repository, idle_timeout_secs, reasoning_effort, run_model_choice)
@@ -249,7 +256,15 @@ func (r *PostgresRepository) UpdateAgentType(ctx context.Context, at AgentType) 
 	// identity_mode is deliberately absent from the SET list: it is immutable
 	// after creation (the service layer rejects changes; the storage layer never
 	// writes it on update).
+	attached, attachedBefore, err := r.agentAttachments(ctx, at)
+	if err != nil {
+		return err
+	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		// Before the row's lock: a delete takes the two in this order.
+		if err := r.lockAttachments(ctx, at.TenantID, attached, attachedBefore); err != nil {
+			return err
+		}
 		before, err := r.lockAgentType(ctx, at.ID)
 		if err != nil {
 			return err

@@ -13,7 +13,7 @@ Under **Model Gateway**, **Catalog**, **Providers**, people who hold `platform:c
 - The API key is encrypted with `KEELGATE_SECRETS_ENCRYPTION_KEY`, can be replaced, and is never shown again.
 - A change of the address needs the key again, and a test with the stored key uses the stored address.
 - The address must be a public `https` one, without a user, a query or a fragment. A redirect to another host is refused.
-- `KEELGATE_PROVIDERS_ALLOW_PRIVATE=true` in `.env` also allows `http` and private addresses, for a model server on your network. Loopback, link-local and the addresses of keelgate's own networks stay refused. A server on the host of keelgate itself is often in one of those, so declare it in a file instead.
+- `KEELGATE_ENDPOINTS_ALLOW_PRIVATE=true` in `.env` also allows `http` and private addresses, for a model server on your network. Loopback, link-local and the addresses of keelgate's own networks stay refused. A server on the host of keelgate itself is often in one of those, so declare it in a file instead.
 - A provider with virtual models cannot be deleted. Remove their routes first.
 - Anthropic and OpenAI providers take their vendor's list prices. A model without a price does not count against budgets.
 

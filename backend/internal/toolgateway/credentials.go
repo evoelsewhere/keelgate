@@ -22,6 +22,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
 
 var (
@@ -59,6 +60,10 @@ type ConnectionMinter interface {
 	MintConnectionToken(ctx context.Context, tenantID, connection string) (egressgateway.Token, error)
 }
 
+// mcpSecretsDir names the directory in the place of a sealed file. It is the
+// writer's name for the directory and not the path it is mounted at.
+const mcpSecretsDir = "mcp-server-secrets"
+
 // upstreamCredentials reads static credentials from their files on each request,
 // so a rotated one is used at once. It asks minter for a token on each request
 // too: the egress gateway caches it until shortly before it expires, and nothing
@@ -66,12 +71,26 @@ type ConnectionMinter interface {
 type upstreamCredentials struct {
 	secretsDir string
 	minter     ConnectionMinter
+	// box opens the sealed files. Nil is an install without the key.
+	box *secretbox.Box
+}
+
+// CredentialOption configures the credential lookup.
+type CredentialOption func(*upstreamCredentials)
+
+// WithSecretsBox opens the sealed files with box, which may be nil.
+func WithSecretsBox(box *secretbox.Box) CredentialOption {
+	return func(u *upstreamCredentials) { u.box = box }
 }
 
 // NewUpstreamCredentials returns the gateway's credential lookup over the
 // secrets directory and the egress gateway's mint.
-func NewUpstreamCredentials(secretsDir string, minter ConnectionMinter) UpstreamCredentials {
-	return upstreamCredentials{secretsDir: secretsDir, minter: minter}
+func NewUpstreamCredentials(secretsDir string, minter ConnectionMinter, opts ...CredentialOption) UpstreamCredentials {
+	u := upstreamCredentials{secretsDir: secretsDir, minter: minter}
+	for _, o := range opts {
+		o(&u)
+	}
+	return u
 }
 
 // Headers sends a server's declared credential whatever the caller. Otherwise
@@ -139,9 +158,9 @@ func (u upstreamCredentials) credentialHeaders(ctx context.Context, srv Server, 
 	}
 	if len(srv.AuthHeaders) > 0 {
 		for _, a := range srv.AuthHeaders {
-			v, ok := u.read(a.SecretKey)
-			if !ok {
-				return nil, fmt.Errorf("%w: header %q", ErrCredentialUnavailable, a.Name)
+			v, err := u.read(a.SecretKey)
+			if err != nil {
+				return nil, fmt.Errorf("%w: header %q: %w", ErrCredentialUnavailable, a.Name, err)
 			}
 			h.Set(a.Name, a.Prefix+v)
 		}
@@ -157,23 +176,40 @@ func (u upstreamCredentials) credentialHeaders(ctx context.Context, srv Server, 
 	return h, nil
 }
 
-// read returns one value from the secrets directory. Keys are flat file names.
-func (u upstreamCredentials) read(key string) (string, bool) {
+// read returns one value from the secrets directory, opened when the file is
+// sealed. Keys are flat file names. No error carries the content.
+func (u upstreamCredentials) read(key string) (string, error) {
 	if key == "" || strings.HasPrefix(key, ".") || strings.ContainsAny(key, `/\`) {
-		return "", false
+		return "", errors.New("invalid secret key")
 	}
 	b, err := os.ReadFile(filepath.Join(u.secretsDir, key))
-	if err != nil || len(b) == 0 {
-		return "", false
+	if err != nil {
+		return "", errors.New("the secret file cannot be read")
 	}
-	return string(b), true
+	if secretbox.Sealed(b) {
+		if u.box == nil {
+			return "", fmt.Errorf("the secret file is sealed and %s is not set", secretbox.EnvKey)
+		}
+		if b, err = u.box.Open(secretbox.RegistryFilePlace(mcpSecretsDir, key), string(b)); err != nil {
+			return "", fmt.Errorf("open the secret file: %w", err)
+		}
+	}
+	if len(b) == 0 {
+		return "", errors.New("the secret file is empty")
+	}
+	return string(b), nil
 }
 
 // upstreamClient adds headers to every request and does not follow redirects.
 // A followed redirect would carry the headers to another host.
-func upstreamClient(timeout time.Duration, headers http.Header, srv Server) (*http.Client, *headerTransport) {
+// A server made in the console is dialed through console alone, so that a
+// pooled connection of another server never serves it.
+func upstreamClient(timeout time.Duration, headers http.Header, srv Server, console *ConsoleEndpoints) (*http.Client, *headerTransport) {
 	t := &headerTransport{headers: headers, base: http.DefaultTransport}
-	if srv.declaredEndpoint() {
+	switch {
+	case srv.guarded():
+		t.base = console
+	case srv.declaredEndpoint():
 		// An Integration declared the endpoint. Each connection is checked on
 		// the address it resolves to, and none is kept for a later call.
 		t.base = &http.Transport{
@@ -247,6 +283,9 @@ func transportCause(err error) error {
 		return certErr
 	case errors.As(err, &opErr):
 		return opErr
+	case errors.Is(err, integrations.ErrAddressRefused):
+		// Refused before a socket was opened.
+		return integrations.ErrAddressRefused
 	case errors.Is(err, context.DeadlineExceeded):
 		return context.DeadlineExceeded
 	case errors.Is(err, context.Canceled):

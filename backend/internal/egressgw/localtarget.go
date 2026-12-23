@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/netip"
 	"syscall"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 )
 
 // ErrLocalTarget is returned when an egress destination that a sandbox chose is
@@ -21,6 +23,25 @@ var ErrLocalTarget = errors.New("egress target is a local address or on a networ
 // that would be dialed, localhost and an empty host included.
 func RefuseLocalTarget(_, address string, _ syscall.RawConn) error {
 	return targetGuard{subnets: interfaceSubnets}.check(address)
+}
+
+// consoleTarget is the Control function for the host of a connection made in
+// the console: a private address also needs the operator's setting.
+func consoleTarget(allowPrivate bool) func(string, string, syscall.RawConn) error {
+	return func(network, address string, c syscall.RawConn) error {
+		if err := RefuseLocalTarget(network, address, c); err != nil {
+			return err
+		}
+		ap, err := netip.ParseAddrPort(address)
+		if err != nil {
+			return fmt.Errorf("%w: unparseable address %q", ErrLocalTarget, address)
+		}
+		// RefuseLocalTarget has refused the proxy's own networks.
+		if err := integrations.CheckEndpointAddress(ap.Addr(), allowPrivate, nil); err != nil {
+			return fmt.Errorf("%w: %w", ErrLocalTarget, err)
+		}
+		return nil
+	}
 }
 
 // targetGuard refuses local addresses and those inside subnets.

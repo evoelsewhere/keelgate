@@ -444,6 +444,15 @@ func localHost(host string) bool {
 	return host == "localhost" || strings.HasSuffix(host, ".localhost")
 }
 
+// OAuthClientsPath is where oauth-clients.json is read: beside the other
+// directories of the registry.
+func (c *Config) OAuthClientsPath() string {
+	if c.Agents.ConnectionRegistryPath == "" {
+		return ""
+	}
+	return path.Join(path.Dir(path.Dir(c.Agents.ConnectionRegistryPath)), "oauth-clients", "oauth-clients.json")
+}
+
 // MCPServersPath is where servers.json is read.
 func (c *Config) MCPServersPath() string {
 	if c.Agents.MCPServerRegistryPath != "" || c.Agents.ConnectionRegistryPath == "" {

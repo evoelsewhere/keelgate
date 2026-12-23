@@ -137,4 +137,5 @@ which is also what the agent's policy grants and its delegations name.
 | --- | --- | --- |
 | `agents.connectionRegistryPath` | `connections.json` | the tenants' connections |
 | `agents.integrationRegistryPath` | `integrations.json` | the integrations |
+| beside `agents.connectionRegistryPath` | `mcp-servers/servers.json`, `oauth-clients/oauth-clients.json` | the MCP servers and OAuth clients |
 | `agents.tenantsPath` | `tenants.yaml` | the tenants registry |

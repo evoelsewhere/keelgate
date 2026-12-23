@@ -419,6 +419,34 @@ type IntegrationPayload struct {
 	DisplayName string `json:"display_name" doc:"The name shown in the console."`
 }
 
+// ConnectionPayload is a connection made in the console after the change, or
+// before it for a delete. It never carries the credential: a new one shows as a
+// change of credential_updated_at.
+type ConnectionPayload struct {
+	Name                string     `json:"name" doc:"The connection's name."`
+	Adapter             string     `json:"adapter" doc:"The kind of connection."`
+	BaseHost            string     `json:"base_host" doc:"The host the credential is sent to."`
+	CredentialUpdatedAt *time.Time `json:"credential_updated_at,omitempty" doc:"When the credential was last set."`
+}
+
+// MCPServerPayload is an MCP server made in the console after the change, or
+// before it for a delete. It carries no header and no credential.
+type MCPServerPayload struct {
+	Name                string     `json:"name" doc:"The server's name."`
+	DisplayName         string     `json:"display_name" doc:"The name shown in the console."`
+	Endpoint            string     `json:"endpoint" doc:"The address of the server."`
+	CredentialUpdatedAt *time.Time `json:"credential_updated_at,omitempty" doc:"When a credential header was last set."`
+}
+
+// OAuthClientPayload is an OAuth client made in the console after the change, or
+// before it for a delete. A client has no secret.
+type OAuthClientPayload struct {
+	Name         string   `json:"name" doc:"The client's name."`
+	ClientID     string   `json:"client_id" doc:"The id the application signs people in with."`
+	ClientName   string   `json:"client_name" doc:"The name shown on the consent page."`
+	RedirectURIs []string `json:"redirect_uris" doc:"The addresses people are sent back to."`
+}
+
 // DeclaredResourcePayload is a declared resource the platform could not apply.
 type DeclaredResourcePayload struct {
 	Kind       string `json:"kind" doc:"The declared resource kind."`

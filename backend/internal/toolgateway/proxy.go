@@ -15,6 +15,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -30,11 +31,18 @@ type Proxy struct {
 	version string
 	timeout time.Duration
 	logger  logging.Logger
+	console *ConsoleEndpoints
 }
 
 // NewProxy constructs a Proxy.
 func NewProxy(creds UpstreamCredentials, version string, logger logging.Logger) *Proxy {
-	return &Proxy{creds: creds, version: version, timeout: defaultCallTimeout, logger: logger}
+	return &Proxy{creds: creds, version: version, timeout: defaultCallTimeout, logger: logger, console: NewConsoleEndpoints(&httpclient.EndpointGuard{})}
+}
+
+// WithConsoleEndpoints dials the servers made in the console through console.
+func (p *Proxy) WithConsoleEndpoints(console *ConsoleEndpoints) *Proxy {
+	p.console = console
+	return p
 }
 
 // CallTool forwards a tools/call to the upstream server and returns the result.
@@ -47,7 +55,7 @@ func (p *Proxy) CallTool(ctx context.Context, srv Server, toolName string, args 
 	if err != nil {
 		return nil, fmt.Errorf("upstream credentials for %q: %w", srv.Name, err)
 	}
-	httpClient, upstream := upstreamClient(0, headers, srv)
+	httpClient, upstream := upstreamClient(0, headers, srv, p.console)
 
 	client := sdk.NewClient(&sdk.Implementation{Name: proxyClientName, Version: p.version}, nil)
 	transport := &sdk.StreamableClientTransport{Endpoint: srv.Endpoint, HTTPClient: httpClient}

@@ -30,7 +30,16 @@ func (r *PostgresRepository) CreateEnvironment(ctx context.Context, env Environm
 	if err != nil {
 		return err
 	}
+	var attached attachments
+	attached.add(env.Connectors)
+	attachedBefore, err := r.consoleAttachments(ctx, env.TenantID, attached)
+	if err != nil {
+		return err
+	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if err := r.lockAttachments(ctx, env.TenantID, attached, attachedBefore); err != nil {
+			return err
+		}
 		_, err := r.pool.Exec(ctx, `
 			INSERT INTO environments (id, tenant_id, name, display_name, description, sandbox_image, cpu, memory, disk, egress_hosts, connectors, source, resource_uid, resource_generation, repository, created_at, updated_at)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,NULLIF($13, ''),$14,NULLIF($15, ''),$16,$17)`,
@@ -125,7 +134,16 @@ func (r *PostgresRepository) UpdateEnvironment(ctx context.Context, env Environm
 	if err != nil {
 		return err
 	}
+	var attached attachments
+	attached.add(env.Connectors)
+	attachedBefore, err := r.consoleAttachments(ctx, env.TenantID, attached)
+	if err != nil {
+		return err
+	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
+		if err := r.lockAttachments(ctx, env.TenantID, attached, attachedBefore); err != nil {
+			return err
+		}
 		before, err := scanEnvironment(r.pool.QueryRow(ctx, `SELECT `+environmentColumns+` FROM environments WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, env.TenantID, env.ID))
 		if err != nil {
 			return err

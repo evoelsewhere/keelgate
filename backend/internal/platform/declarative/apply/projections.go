@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 
-	platformconns "github.com/evoelsewhere/keelgate/backend/internal/platform/connections"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/check"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/manifest"
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
@@ -40,12 +39,6 @@ const (
 	ProviderSecretsDir = "inference-provider-secrets"
 )
 
-// maxMCPCredentialSize bounds one MCP credential value.
-const maxMCPCredentialSize = 4 << 10
-
-// maxMCPHeaderValueLength bounds a static MCP header value.
-const maxMCPHeaderValueLength = 1024
-
 var secretRefSanitize = regexp.MustCompile(`[^-_a-zA-Z0-9]`)
 var dotRun = regexp.MustCompile(`\.{2,}`)
 
@@ -53,7 +46,7 @@ var dotRun = regexp.MustCompile(`\.{2,}`)
 // Applier for: connections, MCP servers, OAuth clients, skill marketplaces,
 // integrations and the secrets they name. A resource that cannot be served is
 // reported Refused, as the operator marked it Invalid. A console run writes the
-// kinds an Integration projects and no other.
+// kinds the console creates and no other.
 func (rn *run) project() {
 	if rn.r.opts.OutDir == "" {
 		return
@@ -63,7 +56,7 @@ func (rn *run) project() {
 		rn.projectMarketplaces, rn.projectIntegrations, rn.projectProviderSecrets,
 	}
 	if rn.console() {
-		files = []func() error{rn.projectConnections, rn.projectMCPServers, rn.projectIntegrations}
+		files = []func() error{rn.projectConnections, rn.projectMCPServers, rn.projectOAuthClients, rn.projectIntegrations}
 	}
 	for _, f := range files {
 		if err := f(); err != nil {
@@ -169,7 +162,7 @@ func (rn *run) projectConnections() error {
 				continue
 			}
 		}
-		if problem := connectionProblem(res, conn); problem != "" {
+		if problem := usable(res, check.Connection(conn.Spec, res.Owner != "")); problem != "" {
 			rn.refuse(res, "%s", problem)
 			continue
 		}
@@ -214,30 +207,17 @@ func (rn *run) projectConnections() error {
 	return rn.writeSet(ConnectionSecretsDir, secrets)
 }
 
-// connectionProblem returns what is wrong with a Connection on its own, or "".
-func connectionProblem(res *manifest.Resource, conn *v1.Connection) string {
-	if integrationOnlyAdapter(conn.Spec.Adapter) && res.Owner == "" {
-		return fmt.Sprintf("A %s connection is part of an Integration. Declare an Integration instead.", conn.Spec.Adapter)
+// usable is the problem of a resource, or that a credential of it does not open.
+func usable(res *manifest.Resource, problem string) string {
+	if problem == "" && res.Unreadable {
+		return unreadableMessage
 	}
-	if err := platformconns.ValidateBaseHost(conn.Spec.Adapter, conn.Spec.BaseHost); err != nil {
-		return fmt.Sprintf("invalid baseHost: %v", err)
-	}
-	if conn.Spec.Adapter != platformconns.AdapterAPIKey {
-		return ""
-	}
-	cfg, err := platformconns.ParseAPIKeyConfig(conn.Spec.Config)
-	if err == nil {
-		err = cfg.ValidatePlaceholderEnv()
-	}
-	if err != nil {
-		return fmt.Sprintf("apikey connections: %v", err)
-	}
-	return ""
+	return problem
 }
 
 func firstConflict(c *manifest.Resource, kept []*manifest.Resource) *manifest.Resource {
 	for _, k := range kept {
-		if k.Tenant == c.Tenant && manifest.ConnectionsConflict(c.Typed.(*v1.Connection), k.Typed.(*v1.Connection)) {
+		if k.Tenant == c.Tenant && check.ConnectionsConflict(c.Typed.(*v1.Connection).Spec, k.Typed.(*v1.Connection).Spec) {
 			return k
 		}
 	}
@@ -328,7 +308,11 @@ func (rn *run) projectMCPServers() error {
 			rn.refuse(res, "The name %q is taken by an item %s.", res.Name, rn.otherSide())
 			continue
 		}
-		if msg := rn.checkMCPServer(res, srv); msg != "" {
+		msg := check.MCPServer(srv.Spec, check.Server{
+			System: res.Namespace == v1.SystemNamespace, Owner: res.Owner,
+			HasConnection: func(name string) bool { return rn.has(v1.KindConnection, res.Namespace, name) },
+		})
+		if msg = usable(res, msg); msg != "" {
 			rn.refuse(res, "%s", msg)
 			continue
 		}
@@ -353,7 +337,7 @@ func (rn *run) projectMCPServers() error {
 			e.AuthConnection = a.Connection
 			for _, h := range a.Headers {
 				key := mcpSecretKey(res.Namespace, res.Name, h.Name)
-				v, msg, missing := rn.mcpCredential(res.Namespace, h.SecretRef)
+				v, msg, missing := rn.mcpCredential(res, h.SecretRef)
 				if msg != "" {
 					problem = cmp.Or(problem, fmt.Sprintf("header %q: %s.", h.Name, msg))
 					v = rn.lastSecret(MCPServerSecretsDir, key)
@@ -379,90 +363,13 @@ func (rn *run) projectMCPServers() error {
 	if err := writeEntries(rn, pathJoin(MCPServersDir, MCPServersFile), entries, key, true); err != nil {
 		return err
 	}
-	// A console server has no header credential of its own, and the directory holds no sealed file.
-	if rn.console() {
-		return nil
-	}
 	return rn.writeSet(MCPServerSecretsDir, secrets)
-}
-
-// checkMCPServer returns what is wrong with an MCPServer, or "".
-func (rn *run) checkMCPServer(res *manifest.Resource, srv *v1.MCPServer) string {
-	s := srv.Spec
-	if u, err := url.Parse(s.Endpoint); err != nil || u.User != nil || u.ForceQuery {
-		return "spec.endpoint must be a URL with no userinfo and no empty query"
-	}
-	if u, _ := url.Parse(s.Endpoint); u != nil && u.RawQuery != "" && res.Owner == "" {
-		return "spec.endpoint carries a query string, which only an Integration's server may"
-	}
-	if s.CallerIdentity == v1.CallerIdentityForward && res.Namespace != v1.SystemNamespace {
-		return "callerIdentity: forward is valid only on global (" + v1.SystemNamespace + ") servers"
-	}
-	if problem := rn.checkMCPAuth(res, s); problem != "" {
-		return problem
-	}
-	return checkMCPHeaders(s)
-}
-
-// usableHeaderName reports a header name of a valid form and length.
-func usableHeaderName(name string) bool {
-	return len(name) <= platformconns.MaxHeaderNameLength && platformconns.IsHeaderName(name)
-}
-
-func (rn *run) checkMCPAuth(res *manifest.Resource, s v1.MCPServerSpec) string {
-	if s.Auth == nil {
-		return ""
-	}
-	switch {
-	case s.CallerIdentity == v1.CallerIdentityForward:
-		return "spec.auth cannot be combined with callerIdentity: forward"
-	case s.Auth.Connection != "" && len(s.Auth.Headers) > 0:
-		return "spec.auth sets headers and connection: set one"
-	case s.Auth.Connection != "":
-		if res.Owner == "" || s.Auth.Connection != res.Owner || !rn.has(v1.KindConnection, res.Namespace, s.Auth.Connection) {
-			return "spec.auth.connection is accepted only on the MCPServer an Integration projects beside that Connection"
-		}
-	case len(s.Auth.Headers) == 0 || len(s.Auth.Headers) > platformconns.MaxAPIKeyHeaders:
-		return fmt.Sprintf("spec.auth.headers must list 1 to %d headers", platformconns.MaxAPIKeyHeaders)
-	}
-	for _, h := range s.Auth.Headers {
-		if !usableHeaderName(h.Name) || platformconns.IsReservedHeader(h.Name) && !strings.EqualFold(h.Name, "authorization") {
-			return fmt.Sprintf("spec.auth.headers: %q is not a usable header name", h.Name)
-		}
-	}
-	return ""
-}
-
-func checkMCPHeaders(s v1.MCPServerSpec) string {
-	if len(s.Headers) > platformconns.MaxAPIKeyHeaders {
-		return fmt.Sprintf("spec.headers lists more than %d headers", platformconns.MaxAPIKeyHeaders)
-	}
-	seen := map[string]bool{"authorization": true, "cookie": true}
-	if s.Auth != nil {
-		for _, h := range s.Auth.Headers {
-			seen[strings.ToLower(h.Name)] = true
-		}
-	}
-	for _, h := range s.Headers {
-		switch {
-		case !usableHeaderName(h.Name):
-			return fmt.Sprintf("spec.headers: %q must be at most %d letters, digits and hyphens", h.Name, platformconns.MaxHeaderNameLength)
-		case platformconns.IsReservedHeader(h.Name):
-			return fmt.Sprintf("spec.headers: %q is reserved", h.Name)
-		case seen[strings.ToLower(h.Name)]:
-			return fmt.Sprintf("spec.headers: %q is a credential header or is listed twice", h.Name)
-		case len(h.Value) > maxMCPHeaderValueLength || !platformconns.IsHeaderValue([]byte(h.Value)):
-			return fmt.Sprintf("spec.headers: the value of %q is over %d characters or contains a control character", h.Name, maxMCPHeaderValueLength)
-		}
-		seen[strings.ToLower(h.Name)] = true
-	}
-	return ""
 }
 
 // mcpCredential reads one MCP credential from a Secret the config offers. It returns what is wrong with it, and whether
 // that is only that the Secret or its key is missing.
-func (rn *run) mcpCredential(namespace string, ref v1.MCPServerSecretRef) (value []byte, problem string, missing bool) {
-	data, labeled, ok := rn.set.SecretData(namespace, ref.Name)
+func (rn *run) mcpCredential(res *manifest.Resource, ref v1.MCPServerSecretRef) (value []byte, problem string, missing bool) {
+	data, labeled, ok := rn.set.SecretDataOf(res, ref.Name)
 	if !ok || !labeled {
 		return nil, fmt.Sprintf("Secret %q not found or not offered (label %s=true)", ref.Name, manifest.SecretLabel), !ok
 	}
@@ -470,14 +377,9 @@ func (rn *run) mcpCredential(namespace string, ref v1.MCPServerSecretRef) (value
 	if !ok {
 		return nil, fmt.Sprintf("Secret %q has no key %q", ref.Name, ref.Key), true
 	}
-	v = trimLineBreak(v)
-	switch {
-	case len(v) == 0:
-		return nil, fmt.Sprintf("Secret %q key %q is empty", ref.Name, ref.Key), false
-	case len(v) > maxMCPCredentialSize:
-		return nil, fmt.Sprintf("Secret %q key %q is over %d bytes", ref.Name, ref.Key, maxMCPCredentialSize), false
-	case !platformconns.IsHeaderValue(v):
-		return nil, fmt.Sprintf("Secret %q key %q contains a control character", ref.Name, ref.Key), false
+	v, problem = check.Credential(v)
+	if problem != "" {
+		return nil, fmt.Sprintf("Secret %q key %q %s", ref.Name, ref.Key, problem), false
 	}
 	return v, "", false
 }
@@ -486,42 +388,42 @@ func (rn *run) mcpCredential(namespace string, ref v1.MCPServerSecretRef) (value
 
 type oauthClientEntry struct {
 	TenantID     string   `json:"tenant_id"`
+	Name         string   `json:"name"`
 	ClientID     string   `json:"client_id"`
 	ClientName   string   `json:"client_name,omitempty"`
 	RedirectURIs []string `json:"redirect_uris"`
-}
-
-func validRedirectURI(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return false
-	}
-	if u.Scheme == "http" {
-		switch u.Hostname() {
-		case "127.0.0.1", "localhost", "::1":
-		default:
-			return false
-		}
-	}
-	return true
+	Origin       string   `json:"origin,omitempty"`
 }
 
 func (rn *run) projectOAuthClients() error {
 	entries := []oauthClientEntry{}
+	taken := rn.files.clientIDs()
 	for _, res := range rn.owned(v1.KindOAuthClient) {
 		oc := res.Typed.(*v1.OAuthClient)
-		if bad := slices.IndexFunc(oc.Spec.RedirectURIs, func(u string) bool { return !validRedirectURI(u) }); bad >= 0 {
+		if bad := slices.IndexFunc(oc.Spec.RedirectURIs, func(u string) bool { return !check.RedirectURI(u) }); bad >= 0 {
 			rn.refuse(res, "redirect URI %q must be https, or http on a loopback host", oc.Spec.RedirectURIs[bad])
 			continue
 		}
+		// The identity service looks a client up by id alone, and a file wins over the console.
+		if rn.console() {
+			if taken[oc.Spec.ClientID] {
+				rn.refuse(res, "The client id %q is taken by another client.", oc.Spec.ClientID)
+				continue
+			}
+			taken[oc.Spec.ClientID] = true
+		}
 		entries = append(entries, oauthClientEntry{
-			TenantID: res.Tenant, ClientID: oc.Spec.ClientID, ClientName: oc.Spec.ClientName,
-			RedirectURIs: slices.Clone(oc.Spec.RedirectURIs),
+			TenantID: res.Tenant, Name: res.Name, ClientID: oc.Spec.ClientID, ClientName: oc.Spec.ClientName,
+			RedirectURIs: slices.Clone(oc.Spec.RedirectURIs), Origin: rn.r.opts.Origin,
 		})
 		rn.accept(res, "")
 	}
-	slices.SortFunc(entries, func(a, b oauthClientEntry) int { return cmp.Compare(a.ClientID, b.ClientID) })
-	return rn.write(pathJoin(OAuthClientsDir, OAuthClientsFile), func() ([]byte, error) { return json.Marshal(entries) }, 0o644)
+	// Both writers order by tenant and client id, so that neither rewrites what the other wrote.
+	key := func(e oauthClientEntry) (string, string) { return e.TenantID, e.ClientID }
+	slices.SortFunc(entries, func(a, b oauthClientEntry) int {
+		return cmp.Or(cmp.Compare(a.TenantID, b.TenantID), cmp.Compare(a.ClientID, b.ClientID))
+	})
+	return writeEntries(rn, pathJoin(OAuthClientsDir, OAuthClientsFile), entries, key, false)
 }
 
 // ─── Skill marketplaces ──────────────────────────────────────────────────────

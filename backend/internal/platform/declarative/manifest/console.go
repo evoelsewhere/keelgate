@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 
+	platformconns "github.com/evoelsewhere/keelgate/backend/internal/platform/connections"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
@@ -81,7 +82,9 @@ func FromConsole(tenants []declarative.RegistryEntry, resources []declarative.Co
 }
 
 func consoleResource(tenant declarative.RegistryEntry, res declarative.ConsoleResource, box *secretbox.Box) (*Resource, error) {
-	if res.Kind != v1.KindIntegration {
+	switch res.Kind {
+	case v1.KindIntegration, v1.KindConnection, v1.KindMCPServer, v1.KindOAuthClient:
+	default:
 		return nil, fmt.Errorf("%w: kind %q cannot be created in the console", ErrUnknownKind, res.Kind)
 	}
 	if res.ID == "" {
@@ -100,6 +103,10 @@ func consoleResource(tenant declarative.RegistryEntry, res declarative.ConsoleRe
 		return nil, err
 	}
 	r.Tenant, r.ID = tenant.ID, res.ID
+	// The other adapters mint from what only an Integration sets up.
+	if c, ok := r.Typed.(*v1.Connection); ok && c.Spec.Adapter != platformconns.AdapterAPIKey && c.Spec.Adapter != platformconns.AdapterKubernetesBearer {
+		return nil, fmt.Errorf("a %s connection cannot be created in the console", c.Spec.Adapter)
+	}
 
 	secrets := consoleSecrets{}
 	for field, sealed := range res.SealedCredentials {

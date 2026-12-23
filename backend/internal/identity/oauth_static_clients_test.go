@@ -159,3 +159,21 @@ func TestLayeredClientRepository_StoreGoesToDynamic(t *testing.T) {
 		t.Errorf("Store must land in the dynamic repo: %v", err)
 	}
 }
+
+// A file that declares the client id of a console client wins, in either order.
+func TestLoadStaticClients_ADeclaredClientWinsOverTheConsole(t *testing.T) {
+	declared := `{"client_id":"app","client_name":"Declared","redirect_uris":["https://declared.test/cb"]}`
+	console := `{"client_id":"app","client_name":"Console","redirect_uris":["https://console.test/cb"],"origin":"console"}`
+	for name, body := range map[string]string{
+		"console first": "[" + console + "," + declared + "]",
+		"console last":  "[" + declared + "," + console + "]",
+	} {
+		got, err := loadStaticClients(t.Context(), writeStaticClientsFile(t, body), testLogger())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got["app"].ClientName != "Declared" {
+			t.Errorf("%s: clients = %+v", name, got)
+		}
+	}
+}

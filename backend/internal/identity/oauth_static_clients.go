@@ -13,6 +13,7 @@
 package identity
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,12 +21,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -37,6 +40,8 @@ type staticClientEntry struct {
 	ClientID     string   `json:"client_id"`
 	ClientName   string   `json:"client_name,omitempty"`
 	RedirectURIs []string `json:"redirect_uris"`
+	// Origin is declarative.OriginConsole for a client added in the console.
+	Origin string `json:"origin,omitempty"`
 }
 
 // StaticClientSource is a file-backed, hot-reloadable, read-only source of
@@ -178,8 +183,9 @@ func (s *StaticClientSource) reload(ctx context.Context) {
 
 // loadStaticClients reads and parses oauth-clients.json into a map keyed by
 // client_id. An empty path or absent file yields an empty map (not an error).
-// Entries missing a client_id or redirect URIs are skipped; a duplicate
-// client_id keeps the first.
+// Entries missing a client_id or redirect URIs are skipped. Of two entries with
+// one client_id, a declared one wins over one added in the console, whatever
+// their order; of two of one kind the first stays.
 func loadStaticClients(ctx context.Context, path string, logger logging.Logger) (map[string]RegisteredClient, error) {
 	if path == "" {
 		return map[string]RegisteredClient{}, nil
@@ -205,6 +211,9 @@ func loadStaticClients(ctx context.Context, path string, logger logging.Logger) 
 		return nil, fmt.Errorf("parse static oauth clients %q: %w", path, err)
 	}
 
+	slices.SortStableFunc(entries, func(a, b staticClientEntry) int {
+		return cmp.Compare(originRank(a.Origin), originRank(b.Origin))
+	})
 	clients := make(map[string]RegisteredClient, len(entries))
 	for _, e := range entries {
 		if e.ClientID == "" || len(e.RedirectURIs) == 0 {
@@ -225,8 +234,9 @@ func loadStaticClients(ctx context.Context, path string, logger logging.Logger) 
 			continue
 		}
 		if _, dup := clients[e.ClientID]; dup {
-			logger.Warn(ctx, "duplicate static oauth client_id, keeping first",
+			logger.Warn(ctx, "duplicate static oauth client_id, the later entry is left out",
 				logging.Field{Key: "client_id", Value: e.ClientID},
+				logging.Field{Key: "origin", Value: e.Origin},
 			)
 			continue
 		}
@@ -237,6 +247,14 @@ func loadStaticClients(ctx context.Context, path string, logger logging.Logger) 
 		}
 	}
 	return clients, nil
+}
+
+// originRank orders declared entries before those of the console.
+func originRank(origin string) int {
+	if origin == declarative.OriginConsole {
+		return 1
+	}
+	return 0
 }
 
 // firstInvalidStaticRedirectURI returns the first redirect URI that is not a

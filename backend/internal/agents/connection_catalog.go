@@ -54,6 +54,8 @@ type connectionRegistryEntry struct {
 	Config json.RawMessage `json:"config,omitempty"`
 	// Integration names the Integration that projects the connection, as `keelgate apply` verified it.
 	Integration string `json:"integration,omitempty"`
+	// Origin is declarative.OriginConsole for an entry of a console connection.
+	Origin string `json:"origin,omitempty"`
 }
 
 // ConnectionCatalog serves the read-only, tenant-filtered connection catalog
@@ -71,38 +73,6 @@ type ConnectionCatalog struct {
 // path. An empty path is permitted and yields an always-empty catalog.
 func NewConnectionCatalog(path string, logger logging.Logger) *ConnectionCatalog {
 	return &ConnectionCatalog{path: path, logger: logger}
-}
-
-// ListByTenant returns the catalog entries for tenantID. It reads and parses
-// connections.json on each call, filters to the tenant, and derives actions from
-// the adapter type. An empty path or absent file returns an empty (non-nil)
-// slice; a parse error is returned wrapped.
-func (c *ConnectionCatalog) ListByTenant(ctx context.Context, tenantID string) ([]ConnectionCatalogEntry, error) {
-	entries, err := c.load(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]ConnectionCatalogEntry, 0, len(entries))
-	for _, e := range entries {
-		if e.TenantID != tenantID {
-			continue
-		}
-		entry := ConnectionCatalogEntry{
-			Name:        e.Name,
-			Adapter:     e.Adapter,
-			Actions:     platformconns.ActionNames(e.Adapter),
-			Baseline:    platformconns.BaselineActions(e.Adapter),
-			Integration: e.Integration,
-		}
-		if qm := platformconns.Qualifier(e.Adapter); qm != nil {
-			entry.Qualifier = &ConnectionQualifierEntry{
-				Name:        qm.Name,
-				Description: qm.Description,
-			}
-		}
-		out = append(out, entry)
-	}
-	return out, nil
 }
 
 // ResolveConnection returns the adapter type and base host for the named

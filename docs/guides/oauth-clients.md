@@ -42,6 +42,17 @@ Refused OAuthClient example/example-app: redirect URI "http://app.example.com/ca
 
 Two clients with one `clientId` do not load, even in different tenants.
 
+## Add a client through the API
+
+A `platform-admin` can add a client without a file, with `POST /api/v1/oauth-clients`:
+
+```json
+{"name": "example-app", "client_id": "example-app", "client_name": "Example App",
+ "redirect_uris": ["https://app.example.com/callback"]}
+```
+
+`PATCH /api/v1/oauth-clients/{name}` changes the name on the consent page and the redirect URIs, with the `version` of the item. The `client_id` does not change. `DELETE` removes the client, and people signed in through it stay signed in until their token expires. A `client_id` is unique in the whole install. When a file later declares the same one, the file wins. The routes need `platform:oauth-clients:read` and `platform:oauth-clients:write`, and a tenant whose `apiAuthoring` is `Disabled` refuses the writes.
+
 To remove a client, delete its file and apply again.
 
 See [identity](../architecture/identity.md) for keelgate's identity and token model.
