@@ -266,8 +266,8 @@ func respondError(w http.ResponseWriter, r *http.Request, logger logging.Logger,
 	api.ErrorResponse(r.Context(), w, logger, apiError(err), err)
 }
 
-// apiError maps an error to its status, code and product message.
-func apiError(err error) *api.APIError {
+// refusalError maps the refusal of a Marketplace write or of a bundle, or is nil.
+func refusalError(err error) *api.APIError {
 	var inUse *MarketplaceInUseError
 	switch {
 	case errors.As(err, &inUse):
@@ -286,14 +286,27 @@ func apiError(err error) *api.APIError {
 		return api.ValidationError(codeRepositoryUnreadable, "The repository or ref was not found, or the integration's GitHub App cannot read it.", nil)
 	case errors.Is(err, ErrVerifyUnavailable):
 		return statusError(http.StatusBadGateway, codeMarketplaceUnavailable, "The repository could not be checked. Try again later.")
-	case errors.Is(err, ErrInvalidPage):
-		return api.ValidationError(codeInvalidRequest, "offset must be 0 or more and limit 1 or more.", nil)
-	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace), errors.Is(err, ErrBlobsTooLarge), errors.Is(err, ErrInvalidBlobsRequest):
-		return api.ValidationError(codeInvalidRequest, err.Error(), nil)
 	case errors.Is(err, ErrBundleNotFound):
 		return api.NotFoundError(codeNotFound, "Bundle not found.", nil)
 	case errors.Is(err, ErrBundleExists):
 		return api.ConflictError(api.ErrCodeResourceExists, "A bundle with this slug already exists.", nil)
+	case errors.Is(err, ErrBundleForbidden):
+		return api.ForbiddenError(api.ErrCodeForbidden, "The agent may not use this skill bundle.", nil)
+	default:
+		return nil
+	}
+}
+
+// apiError maps an error to its status, code and product message.
+func apiError(err error) *api.APIError {
+	if refusal := refusalError(err); refusal != nil {
+		return refusal
+	}
+	switch {
+	case errors.Is(err, ErrInvalidPage):
+		return api.ValidationError(codeInvalidRequest, "offset must be 0 or more and limit 1 or more.", nil)
+	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace), errors.Is(err, ErrBlobsTooLarge), errors.Is(err, ErrInvalidBlobsRequest):
+		return api.ValidationError(codeInvalidRequest, err.Error(), nil)
 	case errors.Is(err, ErrMarketplaceNotFound):
 		return api.NotFoundError(codeNotFound, "Marketplace not found.", nil)
 	case errors.Is(err, ErrRepositoryNotFound):
@@ -302,8 +315,6 @@ func apiError(err error) *api.APIError {
 		return api.NotFoundError(codeNotFound, "Skill not found.", nil)
 	case errors.Is(err, ErrFileNotFound):
 		return api.NotFoundError(codeNotFound, "File not found.", nil)
-	case errors.Is(err, ErrBundleForbidden):
-		return api.ForbiddenError(api.ErrCodeForbidden, "The agent may not use this skill bundle.", nil)
 	case errors.Is(err, ErrCredentialUnavailable):
 		return statusError(http.StatusBadGateway, codeMarketplaceUnavailable, "The credential for this Marketplace is unavailable.")
 	case errors.Is(err, ErrMarketplaceTooLarge):
