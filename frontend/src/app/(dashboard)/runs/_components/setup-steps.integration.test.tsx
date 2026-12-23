@@ -45,6 +45,16 @@ describe('SetupSteps', () => {
     expect(screen.queryByRole('link', { name: 'Add a model provider' })).not.toBeInTheDocument();
   });
 
+  it.each(['agents:types:delegated:write', 'agents:types:autonomous:write'])(
+    'offers a first agent to a person who holds only %s',
+    async (scope) => {
+      serve({});
+      renderWithProviders(<SetupSteps />, { scopes: [scope] });
+
+      expect(await screen.findByRole('link', { name: 'Create your first agent' })).toBeVisible();
+    },
+  );
+
   it('goes for good when dismissed', async () => {
     serve({});
     const user = userEvent.setup();

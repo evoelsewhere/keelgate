@@ -80,7 +80,10 @@ export function SetupSteps() {
   const mayProvider = useHasScope('platform:catalog:write');
   const mayGithub = useHasScope('platform:integrations:write');
   const locked = useTenantLocked();
-  const mayAgent = useHasScope('agents:types:write') && !locked;
+  // Either kind of agent is a first agent, as on the Agents page.
+  const mayDelegated = useHasScope('agents:types:delegated:write');
+  const mayAutonomous = useHasScope('agents:types:autonomous:write');
+  const mayAgent = (mayDelegated || mayAutonomous) && !locked;
   const [open, setOpen] = useState<Step[]>([]);
 
   useEffect(() => {
