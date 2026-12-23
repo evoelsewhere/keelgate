@@ -12,9 +12,7 @@ const review = MOCK_ENVIRONMENTS.find((e) => e.name === 'Code review')!;
 function show({ canWrite = true, onApplySize = vi.fn(), results = MOCK_SETUP_RESULTS } = {}) {
   const cleared = vi.fn();
   server.use(
-    http.get('/api/agents/environments/:id/setup', () =>
-      HttpResponse.json({ data: results }),
-    ),
+    http.get('/api/agents/environments/:id/setup', () => HttpResponse.json({ data: results })),
     http.delete('/api/agents/environments/:id/setup', () => {
       cleared();
       return new HttpResponse(null, { status: 204 });

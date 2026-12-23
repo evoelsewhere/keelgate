@@ -165,10 +165,14 @@ export function SoftwareCard({ disabled, terms, editable, onChanged }: SoftwareC
 
   async function save() {
     if (termsChanged && (await termsChange.save(accepted, terms.version))) setTermsDraft(null);
-    if (offChanged && (await offChange.save(
+    if (
+      offChanged &&
+      (await offChange.save(
         off.filter((name) => ofRelease.some((e) => e.name === name)),
         disabled.version,
-      ))) setOffDraft(null);
+      ))
+    )
+      setOffDraft(null);
   }
 
   const toggleOff = (name: string, available: boolean) => {
