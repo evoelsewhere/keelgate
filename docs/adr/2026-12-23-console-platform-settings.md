@@ -31,7 +31,7 @@ What exists to build on: identity answers before anyone has signed in. `config-s
 
 *   A theme or a name per tenant.
 *   Other settings of a service. Addresses, limits of the machine and secrets stay with the operator.
-*   Uploading a logo or a font. A theme names them by address, as before.
+*   Uploading a logo or a font. A theme names them by address, as before. Added later by the amendment of 2026-12-23 in [White-labelling Theme](2026-10-12-white-labelling-theme.md#uploaded-files).
 
 ---
 
