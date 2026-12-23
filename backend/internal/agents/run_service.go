@@ -1504,6 +1504,13 @@ func (s *RunService) GetSandbox(ctx context.Context, runID string) (Sandbox, err
 // An empty environment keeps the run's current one, or the agent's default before the first sandbox.
 // replace switches a live sandbox to the named environment and ends its commands; a sandbox already in it is reused.
 func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environment string, replace bool) (Sandbox, error) {
+	return s.ProvisionSandboxWithin(ctx, runID, environment, replace, 0)
+}
+
+// ProvisionSandboxWithin is ProvisionSandbox for a caller that waits only so long. After patience it fails with
+// errSandboxPreparing when the setup script of the environment is what takes the time: that is no failure, and the next
+// call waits for the same sandbox. Without patience it waits for the end.
+func (s *RunService) ProvisionSandboxWithin(ctx context.Context, runID, environment string, replace bool, patience time.Duration) (Sandbox, error) {
 	environment = strings.TrimSpace(environment)
 	ctx, span := agentsTracer.Start(ctx, "agents.ProvisionSandbox",
 		trace.WithAttributes(
@@ -1519,9 +1526,13 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 	if s.setups == nil {
 		return s.provisionForRun(ctx, span, runID, environment, replace)
 	}
-	release, _, err := s.setups.runs.acquire(ctx, runID)
+	late := make(chan struct{})
+	if patience > 0 {
+		defer s.setups.after(patience, runID, late)()
+	}
+	release, err := s.runTurn(ctx, runID, late)
 	if err != nil {
-		return Sandbox{}, failSpan(span, errProvisionSandbox, fmt.Errorf("wait for the run's other provision: %w", err))
+		return Sandbox{}, failSpan(span, errProvisionSandbox, err)
 	}
 	// A setup script outlives a request that gives up: the next request waits for it here and gets its sandbox.
 	type answer struct {
@@ -1540,6 +1551,8 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 	select {
 	case a := <-done:
 		return a.sandbox, a.err
+	case <-late:
+		return Sandbox{}, errSandboxPreparing
 	case <-ctx.Done():
 		return Sandbox{}, failSpan(span, errProvisionSandbox, ctx.Err())
 	}

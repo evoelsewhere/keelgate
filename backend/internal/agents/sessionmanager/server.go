@@ -813,6 +813,9 @@ func (c *Controller) writeSandboxError(ctx context.Context, w http.ResponseWrite
 	case errors.Is(err, ErrSandboxLost):
 		apiErr := api.ServiceUnavailableError(events.RunErrorSandboxLost, c.registry.sandboxLostMessage(runID), nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+	case errors.Is(err, ErrSandboxPreparing):
+		apiErr := api.ServiceUnavailableError(smclient.ErrCodeSandboxPreparing, ErrSandboxPreparing.Error(), nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 	case errors.Is(err, ErrEnvironmentRejected):
 		apiErr := api.ConflictError(api.ErrCodeConflict, strings.TrimPrefix(err.Error(), ErrEnvironmentRejected.Error()+": "), nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)

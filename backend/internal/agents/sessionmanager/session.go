@@ -755,6 +755,10 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 	started := time.Now()
 	reg.sandboxStatus(ctx, runID, SandboxPhaseProvisioning, started, "")
 	sandbox, err := reg.provision(ctx, s, environment, replace)
+	if errors.Is(err, ErrSandboxPreparing) {
+		reg.sandboxStatus(ctx, runID, SandboxPhaseProvisioning, started, "the environment's setup script is still running")
+		return "", err
+	}
 	if err != nil {
 		// The error names internal addresses, and anyone who can read the run reads the event.
 		// A refused environment choice keeps its message for the agent.
@@ -904,8 +908,9 @@ func (reg *Registry) provision(ctx context.Context, s *session, environment stri
 		return sandbox, nil
 	}
 	// A closed or replaced session is not evidence the sandbox is gone. A
-	// refused environment choice leaves the sandbox as it was.
-	if runCtx.Err() != nil || errors.Is(err, ErrEnvironmentRejected) {
+	// refused environment choice leaves the sandbox as it was, and one that is
+	// still being prepared is there for the next request.
+	if runCtx.Err() != nil || errors.Is(err, ErrEnvironmentRejected) || errors.Is(err, ErrSandboxPreparing) {
 		return Sandbox{}, err
 	}
 	if !reg.markSandboxLost(context.WithoutCancel(ctx), s, attempts, sandboxLostCause(err), epoch) {

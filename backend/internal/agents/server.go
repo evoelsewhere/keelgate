@@ -1280,8 +1280,13 @@ func (c *Controller) handleProvisionSandbox(w http.ResponseWriter, r *http.Reque
 		api.ErrorResponse(ctx, w, c.logger, api.ClassifyDecodeError(err), err)
 		return
 	}
-	sandbox, err := c.runs.ProvisionSandbox(ctx, id, req.Environment, req.Replace)
+	sandbox, err := c.runs.ProvisionSandboxWithin(ctx, id, req.Environment, req.Replace, time.Duration(max(0, req.PatienceSeconds))*time.Second)
 	if err != nil {
+		if errors.Is(err, errSandboxPreparing) {
+			// Not a failure: the session-manager asks again and waits for the same sandbox.
+			api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError(sessionmanager.ErrCodeSandboxPreparing, err.Error(), nil), nil)
+			return
+		}
 		if c.writeEnvironmentChoiceError(ctx, w, err) {
 			return
 		}
@@ -1349,6 +1354,9 @@ func (c *Controller) handleListRunEnvironments(w http.ResponseWriter, r *http.Re
 type sandboxEnvironmentRequest struct {
 	Environment string `json:"environment"`
 	Replace     bool   `json:"replace"`
+	// PatienceSeconds is how long the session-manager waits for an answer. After it, a sandbox whose setup script still
+	// runs is answered as such. Zero, as an older session-manager sends, waits for the end.
+	PatienceSeconds int `json:"patience_seconds"`
 }
 
 // attachmentDeletedMessage is the part of a save's failure that names what was deleted.

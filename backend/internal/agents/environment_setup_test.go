@@ -388,6 +388,58 @@ func TestSandboxIsNotHandedOutWhileTheScriptRuns(t *testing.T) {
 	}
 }
 
+// A request that waits less than the script takes is told so, and the next one gets the sandbox.
+func TestProvisionOutlastedByTheScriptIsNoFailure(t *testing.T) {
+	f := newSetupFixture(t)
+	f.exec.block = make(chan struct{})
+	for range 2 {
+		// The second waits for its turn behind the first.
+		if _, err := f.svc.ProvisionSandboxWithin(context.Background(), "run-1", "", false, 20*time.Millisecond); !errors.Is(err, errSandboxPreparing) {
+			t.Fatalf("err = %v, want that the script runs", err)
+		}
+	}
+	close(f.exec.block)
+	sandbox, err := f.svc.ProvisionSandboxWithin(context.Background(), "run-1", "", false, time.Minute)
+	if err != nil || sandbox.ID != "c1" || f.exec.ran() != 1 {
+		t.Errorf("sandbox = %+v, %v, ran %d times", sandbox, err, f.exec.ran())
+	}
+}
+
+func TestDeletedAgentKeepsNoSetup(t *testing.T) {
+	f := newSetupFixture(t)
+	f.provision(t, "run-1")
+	if len(f.box.volumes) != 1 {
+		t.Fatalf("volumes = %v", f.box.volumes)
+	}
+	if err := f.svc.RemoveAgentSetups(context.Background(), "t-1", "at-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.box.volumes) != 0 || len(f.store.results) != 0 {
+		t.Errorf("volumes = %v, results = %v", f.box.volumes, f.store.results)
+	}
+
+	// The agent goes while its script runs.
+	f.exec.block = make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.svc.ProvisionSandbox(context.Background(), "run-2", "", false)
+		done <- err
+	}()
+	for f.exec.ran() < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	if err := f.svc.RemoveAgentSetups(context.Background(), "t-1", "at-1"); err != nil {
+		t.Fatal(err)
+	}
+	close(f.exec.block)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(f.box.volumes) != 0 || len(f.store.results) != 0 {
+		t.Errorf("after the script: volumes = %v, results = %v", f.box.volumes, f.store.results)
+	}
+}
+
 func TestSetupCutShortStartsAgain(t *testing.T) {
 	f := newSetupFixture(t)
 	// As a restart of keelgate-agents leaves it: a sandbox whose script nobody works on.

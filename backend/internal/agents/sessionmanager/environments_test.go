@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
@@ -229,6 +230,28 @@ func TestHTTPNotifier_SandboxNotReady(t *testing.T) {
 	_, err := n.ProvisionSandbox(context.Background(), "run-1", "", false)
 	if !errors.Is(err, ErrSandboxNotReady) || !strings.Contains(notReadyDetail(err), "exit code 1") {
 		t.Fatalf("err = %v, detail %q, want ErrSandboxNotReady with the container's state", err, notReadyDetail(err))
+	}
+}
+
+// keelgate-agents is told how long the request waits, and answers before that when a setup script takes longer.
+func TestHTTPNotifier_SandboxPreparing(t *testing.T) {
+	var body struct {
+		Patience int `json:"patience_seconds"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"code":"sandbox_preparing","message":"the setup script is still running"}`))
+	}))
+	defer srv.Close()
+	n := NewHTTPNotifier(srv.URL, logging.NewLoggerWithOutput(io.Discard))
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Second)
+	defer cancel()
+	if _, err := n.ProvisionSandbox(ctx, "run-1", "", false); !errors.Is(err, ErrSandboxPreparing) {
+		t.Fatalf("err = %v", err)
+	}
+	if body.Patience < 190 || body.Patience > 195 {
+		t.Errorf("patience = %d s, want a little less than the request has", body.Patience)
 	}
 }
 

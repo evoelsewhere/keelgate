@@ -48,6 +48,23 @@ func (e *notReadyError) Error() string { return ErrSandboxNotReady.Error() + ": 
 
 func (e *notReadyError) Is(target error) bool { return target == ErrSandboxNotReady }
 
+// ErrSandboxPreparing means the environment's setup script outlasts the provision. It goes on in keelgate-agents, so nothing
+// is lost: the next provision waits for it.
+var ErrSandboxPreparing = errors.New("the environment's setup script is still running. Call the tool again to wait for it")
+
+// provisionAnswerMargin is how long before the end of a provision request keelgate-agents answers that the sandbox is still
+// being prepared.
+const provisionAnswerMargin = 5 * time.Second
+
+// provisionPatience is how many seconds keelgate-agents may take for an answer, 0 when the request has no room for one.
+func provisionPatience(ctx context.Context) int {
+	end, ok := ctx.Deadline()
+	if !ok {
+		return 0
+	}
+	return max(0, int((time.Until(end) - provisionAnswerMargin).Seconds()))
+}
+
 // Notifier delivers events to keelgate-agents for live SSE fan-out and run
 // lifecycle callbacks.
 // Implementations are best-effort — errors are logged but never fatal.
@@ -309,7 +326,11 @@ func (n *HTTPNotifier) GetSandbox(ctx context.Context, runID string) (Sandbox, b
 }
 
 func (n *HTTPNotifier) ProvisionSandbox(ctx context.Context, runID string, environment string, replace bool) (Sandbox, error) {
-	body, _ := json.Marshal(map[string]any{"environment": environment, "replace": replace})
+	request := map[string]any{"environment": environment, "replace": replace}
+	if patience := provisionPatience(ctx); patience > 0 {
+		request["patience_seconds"] = patience
+	}
+	body, _ := json.Marshal(request)
 	header := http.Header{}
 	header.Set("Content-Type", "application/json")
 	_, span, resp, err := n.sandboxClient.Do(observability.WithRun(ctx, runID), httpclient.Request{
@@ -332,6 +353,8 @@ func (n *HTTPNotifier) ProvisionSandbox(ctx context.Context, runID string, envir
 				return Sandbox{}, &unschedulableError{reason: apiErr.Message}
 			case apiErr.Code == smclient.ErrCodeSandboxNotReady:
 				return Sandbox{}, &notReadyError{detail: apiErr.Message}
+			case apiErr.Code == smclient.ErrCodeSandboxPreparing:
+				return Sandbox{}, ErrSandboxPreparing
 			}
 		}
 		_ = n.sandboxClient.RecordError(span, errNotifierUnexpectedStatus)

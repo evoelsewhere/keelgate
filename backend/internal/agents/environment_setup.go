@@ -37,6 +37,8 @@ const (
 	// setupEgressWait bounds the wait for the proxy to know a new sandbox, as the session-manager waits.
 	setupEgressWait = 90 * time.Second
 	setupSweepEvery = time.Hour
+	// patiencePoll is how often a request whose patience is over looks whether a setup script takes the time.
+	patiencePoll = time.Second
 )
 
 // eventSandboxSetup records what a run's sandbox got of the setup script.
@@ -130,6 +132,76 @@ type setups struct {
 
 	mu    sync.Mutex
 	swept time.Time
+	// preparing holds the runs whose sandbox is being provisioned with a setup script.
+	preparing map[string]bool
+}
+
+// errSandboxPreparing reports a provision whose setup script outlasts the patience of the request. The work goes on.
+var errSandboxPreparing = errors.New("the setup script is still running")
+
+// prepare marks the run as being prepared until the returned function is called.
+func (p *setups) prepare(runID string) (done func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.preparing == nil {
+		p.preparing = map[string]bool{}
+	}
+	p.preparing[runID] = true
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		delete(p.preparing, runID)
+	}
+}
+
+// after closes late once patience is over and the run is being prepared. The returned function ends the wait.
+func (p *setups) after(patience time.Duration, runID string, late chan struct{}) (stop func()) {
+	ended := make(chan struct{})
+	go func() {
+		wait := time.NewTimer(patience)
+		defer wait.Stop()
+		for {
+			select {
+			case <-ended:
+				return
+			case <-wait.C:
+			}
+			if p.isPreparing(runID) {
+				close(late)
+				return
+			}
+			// Something else takes the time, such as a download. The script may come after it.
+			wait.Reset(patiencePoll)
+		}
+	}()
+	return func() { close(ended) }
+}
+
+// runTurn waits until no other provision of the run works, and returns how to let the next one in.
+func (s *RunService) runTurn(ctx context.Context, runID string, late <-chan struct{}) (release func(), err error) {
+	turnCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-late:
+			cancel()
+		case <-turnCtx.Done():
+		}
+	}()
+	release, _, err = s.setups.runs.acquire(turnCtx, runID)
+	if err == nil {
+		return release, nil
+	}
+	if ctx.Err() == nil {
+		return nil, errSandboxPreparing
+	}
+	return nil, fmt.Errorf("wait for the run's other provision: %w", err)
+}
+
+func (p *setups) isPreparing(runID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.preparing[runID]
 }
 
 // SetSetups makes environments with a setup script run it. Without it the script is not run.
@@ -216,6 +288,7 @@ func (s *RunService) provisionPrepared(ctx context.Context, run Run, at AgentTyp
 		return s.runtime.ProvisionSandbox(ctx, run, at.Slug, spec)
 	}
 	p := s.setups
+	defer p.prepare(run.ID)()
 	key := setupKey(run, at, spec)
 	spec.Setup = &SandboxSetup{Key: key}
 
@@ -237,6 +310,10 @@ func (s *RunService) provisionPrepared(ctx context.Context, run Run, at AgentTyp
 	}
 	defer release()
 	if waited {
+		// The other script can take long enough for the run to end.
+		if s.runEnded(ctx, run) {
+			return Sandbox{}, fmt.Errorf("%w: the run ended", ErrNotFound)
+		}
 		sandbox, done, err = s.startAfterAnother(ctx, run, at, spec, waitFrom)
 		if err != nil || done {
 			return sandbox, err
