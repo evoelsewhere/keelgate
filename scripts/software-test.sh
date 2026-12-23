@@ -63,7 +63,8 @@ home_volume() {
   local volume=$RUN_ID-home
   if ! docker volume inspect "$volume" > /dev/null 2>&1; then
     docker volume create --label "$LABEL" "$volume" > /dev/null
-    docker run --rm --label "$LABEL" --user 0 -v "$volume:/home/t" "$BASE" chown 100:100 /home/t
+    docker run --rm --label "$LABEL" --user 0 -v "$volume:/home/t" "$BASE" \
+      sh -c 'touch /home/t/.keep && chown -R 100:100 /home/t' # an empty volume would lose its owner again
   fi
   echo "$volume"
 }
