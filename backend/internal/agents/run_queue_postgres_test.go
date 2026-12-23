@@ -755,3 +755,25 @@ func TestPostgres_BudgetExhaustedStampsCompletedAt(t *testing.T) {
 		t.Errorf("LastRunCompletedAt after budget_exhausted = %v, %v; want a time", got, err)
 	}
 }
+
+func TestPostgres_ReleaseFailedStartCountsTheFailure(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	past := time.Now().UTC().Add(-time.Hour)
+	id := queueRun(t, r, tenant, at.ID, past, &past)
+
+	for want := range 3 {
+		claimedAt := time.Now()
+		got := claimOwn(t, r, tenant, claimedAt)
+		if len(got) != 1 || got[0].StartFailures != want {
+			t.Fatalf("claimed %+v, want %s with %d failures", got, id, want)
+		}
+		if err := r.ReleaseFailedStart(ctx, id, claimedAt.Add(time.Second), past); !errors.Is(err, ErrConflict) {
+			t.Fatalf("release with another claim token: err = %v, want ErrConflict", err)
+		}
+		if err := r.ReleaseFailedStart(ctx, id, claimedAt, past); err != nil {
+			t.Fatalf("ReleaseFailedStart: %v", err)
+		}
+	}
+}

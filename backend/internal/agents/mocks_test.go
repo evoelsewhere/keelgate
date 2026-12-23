@@ -72,6 +72,8 @@ type mockRepository struct {
 	setRunAgentConfigErr   error
 	terminateRunErr        error
 	sandboxDeleted         []string
+	// notBefore is when each failed start may be tried again.
+	notBefore []time.Time
 	// queued lists the runs QueueRun made claimable, and released counts ReleaseRunClaim calls.
 	queued   []string
 	released int
@@ -533,6 +535,17 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 	}
 	r.State, r.InstanceID = RunStatePending, ""
 	m.released++
+	return nil
+}
+
+func (m *mockRepository) ReleaseFailedStart(ctx context.Context, id string, claimedAt, notBefore time.Time) error {
+	if err := m.ReleaseRunClaim(ctx, id, claimedAt, notBefore); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.runs[id].StartFailures++
+	m.notBefore = append(m.notBefore, notBefore)
 	return nil
 }
 

@@ -111,6 +111,8 @@ type RunService struct {
 	wakes sync.Map
 	// attempts and schedulerDone track the scheduler started by StartScheduler.
 	attempts      sync.WaitGroup
+	// stopping closes when the scheduler is told to stop.
+	stopping <-chan struct{}
 	schedulerDone chan struct{}
 }
 

@@ -30,6 +30,24 @@ The platform SHALL NOT fail a queued run because it waited for its agent's concu
 - **WHEN** a run was recorded but never queued, and the stale window has passed
 - **THEN** the platform sets it to `failed` with the code `run_stalled`
 
+### Requirement: A start that keeps failing ends the run
+
+The platform SHALL count the attempts to start a run that fail for a reason a retry could cure, and MUST set the run `failed` with `start_failed` and a reason a person can act on after 10 of them. It MUST wait longer after each failure, up to 60 seconds. A wait for memory or for the agent's concurrency total MUST NOT count, and neither does an attempt that a shutdown of the platform cut short.
+
+The creation of a session MUST have its own limit, longer than the 5 minutes its instance gives it.
+
+#### Scenario: An instance keeps refusing for now
+- **WHEN** the run's instance answers that it is unavailable on every attempt
+- **THEN** the run is `failed` after 10 attempts, and its events name the step that failed
+
+#### Scenario: A slow session
+- **WHEN** a session takes 4 minutes to start
+- **THEN** the run becomes `active`
+
+#### Scenario: Full instances
+- **WHEN** a run is tried 100 times while its agent has no instance with memory to spare
+- **THEN** the run is still `pending`
+
 ### Requirement: Waiting runs are tried in the order they became due
 
 The scheduler SHALL try due runs in the order of the time they became due, and runs due at the same time in the order they were created. A run that could not start MUST go behind the runs that are already due.

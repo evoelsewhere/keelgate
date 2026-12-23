@@ -43,6 +43,12 @@ const (
 	tracerName         = "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	clientTimeout      = 30 * time.Second
 	sessionManagerPort = 8090
+
+	// SessionStartLimit is how long a session-manager gives a session to start before it gives up and answers.
+	SessionStartLimit = 5 * time.Minute
+	// CreateSessionTimeout bounds a CreateSession call. It runs past SessionStartLimit, so the session-manager
+	// answers first.
+	CreateSessionTimeout = SessionStartLimit + 30*time.Second
 )
 
 var (
@@ -73,6 +79,8 @@ type TokenFunc func(ctx context.Context) (string, error)
 // Client sends commands to a session-manager instance.
 type Client struct {
 	*httpclient.Base
+	// create serves CreateSession, which outlasts every other call.
+	create    *httpclient.Base
 	tokenFunc TokenFunc
 }
 
@@ -87,6 +95,7 @@ func NewClient(logger logging.Logger, tokenFunc TokenFunc) *Client {
 		// No keep-alives: instance addresses are reused, and a pooled connection to an
 		// instance's old address would reach whichever instance holds it now.
 		Base:      httpclient.New(tracerName, logger, clientTimeout, httpclient.WithDisableKeepAlives()),
+		create:    httpclient.New(tracerName, logger, CreateSessionTimeout, httpclient.WithDisableKeepAlives()),
 		tokenFunc: tokenFunc,
 	}
 }
@@ -229,7 +238,7 @@ func (c *Client) CreateSession(ctx context.Context, target Target, req CreateSes
 		return err
 	}
 
-	_, span, resp, err := c.Do(observability.WithTenant(observability.WithRun(ctx, req.RunID), req.TenantID), httpclient.Request{
+	_, span, resp, err := c.create.Do(observability.WithTenant(observability.WithRun(ctx, req.RunID), req.TenantID), httpclient.Request{
 		Method: http.MethodPost, BaseURL: target.URL, Path: "/session", Header: header, Body: body,
 	})
 	defer span.End()

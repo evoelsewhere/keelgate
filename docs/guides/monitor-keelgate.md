@@ -155,6 +155,8 @@ The state of what a platform team declares is in the output of [`keelgate apply`
 
 A run waits as `pending` until its agent has a container with room. After 180 seconds without one it fails. The setting is `agents.scheduling.startBudgetSecs` in `config/cmd.keelgate-agents.yaml` of the bundle.
 
+A start that fails for a reason a retry could cure, such as a container that does not answer, is tried again after a wait that doubles from 1 second to 60 seconds. After 10 failures the run fails with `start_failed`, and its message says which step failed. Waiting for memory or for the agent's concurrency total does not count. A session may take 5 minutes to start.
+
 Check these in order:
 
 1.  Memory. Compare `keelgate_agents_runtime_memory_reserved_bytes` with the budget. Raise `KEELGATE_HOST_MEMORY_BUDGET` in `.env` when the host has memory to spare, or stop other runs.

@@ -20,6 +20,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
+	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
@@ -87,7 +88,7 @@ var (
 
 const (
 	// sessionStartLimit bounds a session start: initialize, the new or resumed session and its mode.
-	sessionStartLimit = 5 * time.Minute
+	sessionStartLimit = smclient.SessionStartLimit
 	// closeReportWait is how long a close waits for the report of the run's end. The report goes on without it.
 	closeReportWait = time.Second
 	// finalReportWait is how long CloseAll waits for the reports of the runs' ends. The engine kills the container
