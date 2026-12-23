@@ -165,6 +165,17 @@ Change the value in its file and run `keelgate apply` again. The tool-gateway us
 
 The tool-gateway does not log the response body of a server it sends a credential to.
 
+## Add a server in the console
+
+A `platform-admin` can add a server of one tenant on the **MCP servers** tab, with no file and no restart.
+
+1. Choose **Add server**. Enter the display name, the name and the address.
+2. Add a **credential header** for each credential the server needs, such as `Authorization` with the prefix `Bearer `. **More settings** holds plain headers and how often the tools are read again.
+3. Choose **Test connection**. It lists the server's tools, or says why the server was not reached. It stores nothing.
+4. Save. The server says **Still connecting** until its tools have been read.
+
+The server's page has **Edit**, **Replace credential** and **Delete**. A stored value is never shown. A new scheme, host or port, or a new header name, needs the value again. A test cannot combine changed fields with a stored value: it tests the saved server until you type the values again. A server that an agent holds a tool of cannot be deleted.
+
 ## Add a server through the API
 
 A `platform-admin` can add a server of one tenant without a file, with `POST /api/v1/mcp-servers`:

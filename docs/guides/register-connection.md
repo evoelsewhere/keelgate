@@ -55,6 +55,16 @@ Refused Connection example/prod-cluster: Secret "prod-cluster-token" has no usab
 
 The console lists the tenant's connections on the **Connections** tab of the **Integrations** page (`/integrations?tab=connections`).
 
+## Add a connection in the console
+
+A `platform-admin` can add an `apikey` or `kubernetes` connection on the **Connections** tab, with no file and no restart.
+
+1. Choose **Add connection**, then **API key** or **Kubernetes**.
+2. Enter the name, the host and the credential. An `apikey` connection can also name its headers and, under **More settings**, the sandbox variable, the Git user and a certificate authority.
+3. Save. The row says **Still connecting** until the connection is in service, usually a few seconds.
+
+Open a connection to **Edit** it, **Replace credential** or **Delete** it. The stored credential is never shown. A new host needs the credential again. A connection that an agent uses cannot be deleted, and the dialog names those agents. A connection of a file says **Managed in files** and cannot be changed here. A part of an integration is changed on the integration.
+
 ## Add a connection through the API
 
 A `platform-admin` can add an `apikey` or `kubernetes` connection without a file, with `POST /api/v1/connections`:
