@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/canary"
@@ -999,11 +1000,30 @@ func (reg *Registry) sandboxFromDisk(runID string) (Sandbox, bool) {
 // readTrimmedIn returns the trimmed contents of a file under root, or empty if it
 // cannot be read. A symlink out of root reads as empty.
 func readTrimmedIn(root *os.Root, name string) string {
-	data, err := root.ReadFile(name)
+	return strings.TrimSpace(readSmallIn(root, name))
+}
+
+// maxWorkspaceNote bounds the files the platform reads back from a run's workspace.
+const maxWorkspaceNote = 256 << 10
+
+// readSmallIn returns the contents of a small regular file under root, or empty
+// without one. The run can put anything at the name: a named pipe would hold the
+// caller for ever, and an endless file would take the memory of every run here.
+func readSmallIn(root *os.Root, name string) string {
+	// Without O_NONBLOCK the open of a pipe waits for its writer.
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(data))
+	defer file.Close()
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > maxWorkspaceNote {
+		return ""
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxWorkspaceNote))
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 // awaitEgressReady polls outbound connectivity from inside the sandbox by running
@@ -1652,11 +1672,7 @@ func (reg *Registry) softwareGuide(runID string) string {
 		return ""
 	}
 	defer root.Close()
-	text, err := root.ReadFile(software.GuideFile)
-	if err != nil {
-		return ""
-	}
-	return string(text)
+	return readSmallIn(root, software.GuideFile)
 }
 
 // writeSoftwareGuide writes what the agent is told about the software into the run's workspace, where it, and a helper

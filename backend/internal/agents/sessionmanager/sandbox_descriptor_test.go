@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -38,6 +39,44 @@ func TestSandboxDescriptor_RefusesSymlinkOutOfWorkspace(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(victim); string(got) != "run 2 data" {
 		t.Errorf("victim file = %q, want it untouched", got)
+	}
+}
+
+// The run owns its workspace, so what stands at the names the platform reads back can be anything.
+func TestWorkspaceNotesAreReadWithinBounds(t *testing.T) {
+	mkfifo, err := exec.LookPath("mkfifo")
+	if err != nil || os.PathSeparator != '/' {
+		t.Skip("needs mkfifo")
+	}
+	dir := t.TempDir()
+	reg := NewRegistry(logging.NewLoggerWithOutput(io.Discard), dir, nil, time.Minute, testBrand)
+	guide := filepath.Join(dir, "run-1", software.GuideFile)
+	if err := os.MkdirAll(filepath.Dir(guide), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	read := func() string {
+		t.Helper()
+		text := make(chan string, 1)
+		go func() { text <- reg.softwareGuide("run-1") }()
+		select {
+		case s := <-text:
+			return s
+		case <-time.After(5 * time.Second):
+			t.Fatal("the read does not end")
+			return ""
+		}
+	}
+	if err := exec.CommandContext(t.Context(), mkfifo, guide).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "" {
+		t.Errorf("a pipe reads as %q", got)
+	}
+	if err := errors.Join(os.Remove(guide), os.WriteFile(guide, nil, 0o600), os.Truncate(guide, 1<<40)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "" {
+		t.Errorf("an endless file reads as %d bytes", len(got))
 	}
 }
 
