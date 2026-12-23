@@ -102,7 +102,7 @@ Webhook and platform event triggers can also send an event to an open run of a c
 
 **May start more than one agent** is off by default. When on, one event starts a run of each agent that fits, at most 3. Such a trigger joins no open run, and its limit of parallel runs is 3 or more. An event starts each agent at most once, also after a crash or a redelivery of the same fire.
 
-**Try it** shows what the router would choose for a recent delivery or a text you type. It starts nothing, and it costs one model call under your own account. It needs `triggers:write`, the right to run every candidate and the right to use the model. Through the API it is `POST /api/v1/triggers/routing/preview`:
+**Try it** shows what the router would choose for a recent delivery or a text you type. It starts nothing, and it costs one model call under your own account. It needs `triggers:write`, the right to run every candidate and the right to use the model. A recent delivery also needs `triggers:read`. Through the API it is `POST /api/v1/triggers/routing/preview`:
 
 ```json
 {

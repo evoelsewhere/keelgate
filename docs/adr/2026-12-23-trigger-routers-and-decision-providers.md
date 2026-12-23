@@ -59,7 +59,7 @@ The present routing has weaknesses that several runs per delivery would make wor
 | `router` | `decision`, `chat` | How the model is asked. Stored as `trigger_routes.router_kind`. Existing rows are `decision`. |
 | `multiple` | boolean, default `false` | The router may choose up to 3 agents for one delivery. |
 
-On create, and on an update that changes the model, keelgate-triggers lists the caller's models of each capability through `GET /v1/models?capability=`. A model with `decision` is a decision router, one with `chat` a chat router, and any other is refused. A `router` in the request that differs is refused. A caller who may not list models can still create a decision router, as before this change, and cannot create a chat router. An unchanged model keeps its stored kind.
+On create, and on an update that changes the model, keelgate-triggers lists the caller's models of each capability through `GET /v1/models?capability=`. A model with `decision` is a decision router, one with `chat` a chat router, and any other is refused. A `router` in the request that differs is refused. A caller who may not list models can still create a decision router, as before this change, and cannot create a chat router. An unchanged model keeps its stored kind, unless the request names another one: the capability is then read again, which is how a trigger follows a model that changed its kind.
 
 A `Trigger` resource has no caller to list models with. It states `spec.routing.router`, `decision` when unset. A wrong value fails every router call, and deliveries take the fallback.
 
@@ -77,8 +77,9 @@ The call is `POST /v1/chat/completions` with the trigger's token. Policy, budget
 *   The answer is one JSON object: for each question a `choice`, a `confidence` of `high`, `medium` or `low`, and a short `reason`. With `multiple`, the agent answer is a list of at most 3 such objects, which may be empty. No tools and no memory are sent.
 *   The first request carries the JSON schema as `response_format`, `reasoning_effort: low` and a token limit. A 400 or 422 repeats it once without the three, for a model that takes none of them.
 *   An answer is parsed strictly: one JSON object, optionally in one code fence, with no unknown field and only listed ids. A malformed answer is asked again once, and then the delivery takes the fallback.
-*   The router has its own limit of 60 seconds, apart from the trigger's dispatch timeout, which now bounds only the run starts and joins.
-*   `strict` accepts `high`, `balanced` accepts `high` and `medium`, `loose` accepts all three. The reason is cut to 300 bytes and shown as plain text.
+*   The router has its own limit of 60 seconds, apart from the trigger's dispatch timeout, which now bounds only the run starts and joins. The two together stay below the 15 minutes after which another worker takes a claimed fire back. The runs start under a token minted after the router answered.
+*   The worker dispatches each trigger's fires in order, and triggers beside each other. A slow router delays its own trigger only.
+*   `strict` accepts `high`, `balanced` accepts `high` and `medium`, `loose` accepts all three. The reason is cut to 300 bytes, loses control and text direction characters, and is shown as plain text. A malformed answer is never quoted in an error. A caller without `events:read` does not get the reasons of an event delivery.
 
 ### 5. Several agents
 
@@ -86,11 +87,11 @@ The call is `POST /v1/chat/completions` with the trigger's token. Policy, budget
 *   `multiple` and joining exclude each other: `join_runs` is stored off and `join_key` is refused. A delivery that may reach several agents starts new runs only.
 *   Such a trigger needs `max_parallel` of 3 or more. The queue claims its fire only when 3 runs fit, so it never passes the limit. `refuse` counts it as 3.
 *   Each started run is one outcome row of the delivery. Feedback, run links and `max_parallel` count runs. The trigger's statistics count deliveries, so one delivery that starts three runs is one started delivery.
-*   An agent that fails to start is recorded and the others still start. The delivery counts toward auto-pause only when none started.
+*   An agent that fails to start is recorded and the others still start. The delivery counts toward auto-pause only when none started, and then once.
 
 ### 6. Choose first, then start
 
-`trigger_routing_decisions` is written before the first run starts, with a `candidates` array that holds the answer for each candidate. Each start or join then updates its entry. A dispatch of a delivery that already has a decision does not ask the router again. It starts the chosen agents that have no run, and records no outcome twice.
+`trigger_routing_decisions` is written before the first run starts, with a `candidates` array that holds the answer for each candidate. Each start or join then updates its entry. A dispatch of a delivery that already has a decision does not ask the router again. A decision of the previous version with a run on it was carried out already and is only recorded. It starts the chosen agents that have no run, and records no outcome twice.
 
 keelgate-agents keys a run on tenant, trigger, delivery and agent type, so that one delivery can start several agents and each only once.
 
@@ -98,7 +99,7 @@ A crash between a join's message and its record sends the message again. Message
 
 ### 7. Try it
 
-`POST /api/v1/triggers/routing/preview` takes a `routing` object, the trigger's kind and prompt template, and either a `delivery_id` or a `text`. It needs `triggers:write`, `can_run` on every candidate, `inference:invoke` and the model's use scope, and it calls the model with the caller's token. It asks only which agents fit, starts nothing and records nothing. The gateway records the usage.
+`POST /api/v1/triggers/routing/preview` takes a `routing` object, the trigger's kind and prompt template, and either a `delivery_id` or a `text`. It needs `triggers:write`, `can_run` on every candidate, `inference:invoke` and the model's use scope, and it calls the model with the caller's token. A stored delivery also needs `triggers:read`, and `events:read` when it came from an event, because an answer can quote it. It asks only which agents fit, starts nothing and records nothing. The gateway records the usage.
 
 ```json
 {
