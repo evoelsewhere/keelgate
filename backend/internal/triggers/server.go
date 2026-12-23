@@ -106,6 +106,7 @@ func (c *Controller) Middleware() mw.MiddlewareHandler { return nil }
 //	PUT    /api/v1/trigger-retention          Shorten this tenant's payload retention window.
 //	POST   /api/v1/triggers/schedule-preview  Preview a schedule's upcoming fires.
 //	GET    /api/v1/triggers/routing/candidates  Agent types a routed trigger may name.
+//	POST   /api/v1/triggers/routing/preview     What a router would choose. Starts nothing.
 //
 // Fire (authenticated-only route; the handler requires trigger:fire or
 // trigger:{id}:fire because RouteScope cannot express a path-dependent scope):
@@ -159,6 +160,9 @@ func (c *Controller) Boot(mux *api.Mux) {
 	// The routing step of the trigger wizard lists agent types with whether the
 	// caller may make each a candidate (trigger routing ADR, Console).
 	mux.HandleWithMiddleware("GET /triggers/routing/candidates", auth, c.handleRoutingCandidates)
+	// Try it costs a model call under the caller's token. The route table gives
+	// this POST triggers:write.
+	mux.HandleWithMiddleware("POST /triggers/routing/preview", auth, c.handlePreviewRouting)
 
 	// The platform event types an event trigger can listen for.
 	mux.HandleWithMiddleware("GET /triggers/event-types", auth, c.handleEventTypes)
@@ -660,6 +664,21 @@ func (c *Controller) handleProviderEventTypes(w http.ResponseWriter, r *http.Req
 func (c *Controller) handleProviderFields(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	resp, err := c.sources.ProviderFields(r.PathValue("provider"), r.URL.Query().Get("event_type"))
+	if err != nil {
+		c.writeServiceError(w, r, err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, resp)
+}
+
+func (c *Controller) handlePreviewRouting(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	limitBody(w, r)
+	var req PreviewRoutingRequest
+	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
+		return
+	}
+	resp, err := c.svc.PreviewRouting(ctx, c.triggers, tenantFromCtx(ctx), claimsFromCtx(ctx), req, c.canReadEvents(ctx))
 	if err != nil {
 		c.writeServiceError(w, r, err)
 		return
