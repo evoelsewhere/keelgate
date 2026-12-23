@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -578,7 +579,7 @@ func (c *Controller) canReadEvents(ctx context.Context) bool {
 }
 
 // withoutEvents drops from event deliveries every field that can carry event
-// content: the stored event, rendered keys and upstream error text. Redelivery
+// content: the stored event, rendered keys, a router's reasons and upstream error text. Redelivery
 // still reads the stored event.
 func withoutEvents(deliveries []Delivery) {
 	for i := range deliveries {
@@ -596,6 +597,11 @@ func withoutEvents(deliveries []Delivery) {
 			if run.Routing != nil {
 				routing := *run.Routing
 				routing.JoinKey, routing.Error = nil, nil
+				// The router's reason is its own words about the event.
+				routing.Candidates = slices.Clone(routing.Candidates)
+				for k := range routing.Candidates {
+					routing.Candidates[k].Reason, routing.Candidates[k].Error = "", nil
+				}
 				run.Routing = &routing
 			}
 		}

@@ -526,7 +526,12 @@ func TestPreviewRouting(t *testing.T) {
 		"neither delivery nor text": {mutate: func(r *PreviewRoutingRequest) { r.Text = "" }, want: ErrValidation},
 		"both":                      {mutate: func(r *PreviewRoutingRequest) { r.DeliveryID = "d" }, want: ErrValidation},
 		"long text":                 {mutate: func(r *PreviewRoutingRequest) { r.Text = strings.Repeat("x", maxPreviewTextBytes+1) }, want: ErrValidation},
-		"unknown delivery":          {mutate: func(r *PreviewRoutingRequest) { r.Text, r.DeliveryID = "", "nope" }, want: ErrDeliveryNotFound},
+		"long template":             {mutate: func(r *PreviewRoutingRequest) { r.PromptTemplate = strings.Repeat("x", maxPromptTemplateLen+1) }, want: ErrValidation},
+		"a delivery the caller may not see": {
+			mutate: func(r *PreviewRoutingRequest) { r.Text, r.DeliveryID = "", "nope" },
+			setup:  func(d *testDeps) { d.eval.deny = map[string]bool{"triggers:read": true} }, want: ErrCallerLacksScopes,
+		},
+		"unknown delivery": {mutate: func(r *PreviewRoutingRequest) { r.Text, r.DeliveryID = "", "nope" }, want: ErrDeliveryNotFound},
 		"an agent the caller may not run": {
 			setup: func(d *testDeps) { d.agents.atNoRunIDs = map[string]bool{"at-b": true} }, want: ErrBindForbidden,
 		},

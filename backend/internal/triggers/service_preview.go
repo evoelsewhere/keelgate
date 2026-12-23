@@ -16,6 +16,10 @@ import (
 // maxPreviewTextBytes bounds a typed message.
 const maxPreviewTextBytes = 8 << 10
 
+// deliveryReadScopes is what the caller needs to try a stored delivery: the
+// router's answer can quote it.
+var deliveryReadScopes = []string{"triggers:read"}
+
 // PreviewRoutingRequest asks a router about one stored delivery or typed text.
 type PreviewRoutingRequest struct {
 	Routing *RoutingConfig `json:"routing"`
@@ -39,6 +43,14 @@ func (s *Service) PreviewRouting(ctx context.Context, triggers *TriggerService, 
 	}
 	if len(req.Text) > maxPreviewTextBytes {
 		return nil, fmt.Errorf("%w: text must be %d bytes or fewer", ErrValidation, maxPreviewTextBytes)
+	}
+	if err := validateTextBounds("preview", req.PromptTemplate); err != nil {
+		return nil, err
+	}
+	if req.DeliveryID != "" {
+		if err := triggers.authorizeCaller(ctx, claims, deliveryReadScopes); err != nil {
+			return nil, err
+		}
 	}
 	t, err := triggers.draftRouted(ctx, tenantID, claims, req)
 	if err != nil {
