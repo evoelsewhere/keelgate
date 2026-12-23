@@ -16,7 +16,7 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Extended Trigger Types](extended-trigger-types.md) | Implemented | [extended-trigger-types](../adr/2026-06-20-extended-trigger-types.md) |
 | [Trigger Deliveries Filter and Event Detail](trigger-deliveries-filter.md) | Approved | [trigger-deliveries-filter](../adr/2026-06-20-trigger-deliveries-filter.md) |
 | [Trigger Payload Templating](trigger-payload-templating.md) | Implemented | [trigger-payload-templating](../adr/2026-09-28-trigger-payload-templating.md) |
-| [Trigger Routing](trigger-routing.md) | Approved | [trigger-routing](../adr/2026-10-19-trigger-routing.md) |
+| [Trigger Routing](trigger-routing.md) | Approved (Amended 2026-12-23) | [trigger-routing](../adr/2026-10-19-trigger-routing.md), [trigger-routers-and-decision-providers](../adr/2026-12-23-trigger-routers-and-decision-providers.md) |
 | [Chat Command Triggers](chat-command-triggers.md) | Approved | [chat-command-triggers](../adr/2026-10-20-chat-command-triggers.md) |
 | [Generic Webhook Source](generic-webhook-source.md) | Implemented | [generic-webhook-source](../adr/2026-10-27-generic-webhook-source.md) |
 | [Generic Webhook Attribution](generic-webhook-attribution.md) | Implemented | [generic-webhook-attribution](../adr/2026-11-23-generic-webhook-attribution.md) |

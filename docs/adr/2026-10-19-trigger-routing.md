@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-10-19-trigger-routing.md -->
 
-**Status:** Accepted  
+**Status:** Accepted (Amended 2026-12-23: [Trigger Routers and Decision Providers](2026-12-23-trigger-routers-and-decision-providers.md))  
 **Date:** 2026-10-19  
 **Deciders:** Platform Engineering  
 **Technical Story:** [Trigger Routing PRD](../prd/trigger-routing.md)
