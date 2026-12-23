@@ -193,7 +193,7 @@ func TestSources_ImportAndUpdate(t *testing.T) {
 			removed++
 		}
 	}
-	if removed != 3 || res.Source.Commit == accepted {
+	if removed != 3 || res.Source.Commit == accepted || len(res.Source.Plugins) != 1 || res.Source.UpdateAvailable {
 		t.Errorf("skills = %+v, want the dropped plugins' skills kept as removed", res.Source.Skills)
 	}
 	if got := runFiles(t, f, "t1", "pinned"); len(got) != 1 {
@@ -355,12 +355,16 @@ func TestSources_Upload(t *testing.T) {
 	if len(out.Bundles) != 1 || len(out.Source.Skills) != 1 || out.Source.Skills[0].UpdatedBy.ID != "alice" {
 		t.Fatalf("accept = %+v", out)
 	}
+	events1 := len(f.store.events)
 	d, err = upload("v2")
 	if err != nil || d.Plugins[0].Skills[0].Status != statusChanged {
 		t.Fatalf("second upload = %+v %v", d, err)
 	}
 	if _, err := f.sources.Accept(t.Context(), "t1", alice, d.ID, AcceptRequest{}); err != nil {
 		t.Fatal(err)
+	}
+	if len(f.store.events) != events1+1 {
+		t.Error("a replaced skill recorded no event")
 	}
 	f.restart()
 	if got := runFiles(t, f, "t1", "mine"); !strings.Contains(got["a/SKILL.md"], "v2") {
@@ -396,5 +400,29 @@ func TestSources_Upload(t *testing.T) {
 	}
 	if len(f.store.blobs) != 0 || len(f.store.sources) != 0 {
 		t.Errorf("left after the last skill: %d blobs, %d sources", len(f.store.blobs), len(f.store.sources))
+	}
+}
+
+func TestSources_AGonePluginRepositoryDoesNotBlockUpdates(t *testing.T) {
+	f := newSourceFixture(t)
+	market(f)
+	importAll(t, f, "t1")
+	delete(f.repos.refs, "tools/branch")
+	pinned := f.repos.push("tools/pinned", "main", map[string]string{"skills/lint/SKILL.md": importedMD("lint", "pinned v2")})
+	pushCatalog(f, pinned, map[string]string{"plugins/docs/skills/pdf/SKILL.md": importedMD("pdf", "local v2")})
+	checked, err := f.sources.Check(t.Context(), "t1", alice, "acme-tools")
+	if err != nil || checked.Draft == nil || checked.Source.CheckError == "" {
+		t.Fatalf("check = %+v %v", checked, err)
+	}
+	res, err := f.sources.Accept(t.Context(), "t1", alice, checked.Draft.ID, AcceptRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Source.UpdateAvailable {
+		t.Errorf("source = %+v", res.Source.Plugins)
+	}
+	files := runFiles(t, f, "t1", "docs", "pinned", "branch")
+	if !strings.Contains(files["branch/skills/fmt/SKILL.md"], "branch v1") || !strings.Contains(files["pinned/skills/lint/SKILL.md"], "pinned v2") {
+		t.Errorf("files = %v", files)
 	}
 }

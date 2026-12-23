@@ -39,8 +39,8 @@ const (
 	sourceReceivedBytes = 256 << 20
 	sourceUnpackedBytes = 1 << 30
 	sourceEntries       = 100_000
-	// sourceKeptBytes bounds the text files of one read when archiveBytes is unset.
-	sourceKeptBytes = 256 << 20
+	// sourceKeptBytes bounds the text files of one read, which are in memory.
+	sourceKeptBytes = 128 << 20
 )
 
 // The status of a previewed skill against what the source holds.
@@ -243,9 +243,9 @@ func (s *SourceService) tree(ctx context.Context, token, owner, repo, sha, folde
 		return nil, err
 	}
 	defer s.reads.Release(1)
-	kept := s.limits.ArchiveBytes
-	if kept <= 0 {
-		kept = sourceKeptBytes
+	kept := int64(sourceKeptBytes)
+	if s.limits.ArchiveBytes > 0 {
+		kept = min(kept, s.limits.ArchiveBytes)
 	}
 	var out source.Tree
 	err := s.repos.GetArchive(ctx, token, owner, repo, sha, func(r io.Reader) error {

@@ -381,17 +381,19 @@ type SkillBundleSkill struct {
 // SkillSourcePayload is a skill source after the change, or before it for a
 // delete. It names skills and never carries their content.
 type SkillSourcePayload struct {
-	ID           string   `json:"id" doc:"The source id."`
-	Slug         string   `json:"slug" doc:"The source slug."`
-	Name         string   `json:"name" doc:"The source name."`
-	Kind         string   `json:"kind" doc:"Whether the source is a marketplace, a repository or uploads." enum:"skill_source_kind"`
-	Origin       string   `json:"origin" doc:"Whether the source belongs to the organization." enum:"skill_source_origin"`
-	Repository   string   `json:"repository,omitempty" doc:"The repository the source reads."`
-	Ref          string   `json:"ref,omitempty" doc:"The branch, tag or commit the source follows."`
-	Commit       string   `json:"commit,omitempty" doc:"The accepted commit."`
-	LatestCommit string   `json:"latest_commit,omitempty" doc:"The newest commit seen."`
-	Follow       bool     `json:"follow" doc:"Whether new commits are accepted without a person."`
-	Skills       []string `json:"skills" doc:"The names of the skills of the source."`
+	ID           string `json:"id" doc:"The source id."`
+	Slug         string `json:"slug" doc:"The source slug."`
+	Name         string `json:"name" doc:"The source name."`
+	Kind         string `json:"kind" doc:"Whether the source is a marketplace, a repository or uploads." enum:"skill_source_kind"`
+	Origin       string `json:"origin" doc:"Whether the source belongs to the organization." enum:"skill_source_origin"`
+	Repository   string `json:"repository,omitempty" doc:"The repository the source reads."`
+	Ref          string `json:"ref,omitempty" doc:"The branch, tag or commit the source follows."`
+	Commit       string `json:"commit,omitempty" doc:"The accepted commit."`
+	LatestCommit string `json:"latest_commit,omitempty" doc:"The newest commit seen."`
+	// ContentVersion changes with any stored file, also where no commit does.
+	ContentVersion string   `json:"content_version" doc:"A hash over the stored skills."`
+	Follow         bool     `json:"follow" doc:"Whether new commits are accepted without a person."`
+	Skills         []string `json:"skills" doc:"The names of the skills of the source."`
 }
 
 // InferenceProviderPayload is a model provider made in the console after the

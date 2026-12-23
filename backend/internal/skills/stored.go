@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/marketplace"
@@ -121,9 +122,9 @@ func (c *StoredCrawler) ResolveCommit(ctx context.Context, m *Marketplace, etag 
 	return m.stored.version, "", nil
 }
 
-// Reusable is true for a stored source's head, which holds no crawl limits.
+// Reusable is true for a stored source's head, which crawl limits do not shape.
 func (c *StoredCrawler) Reusable(head marketplaceHead) bool {
-	return head.Limits == (Limits{}) || c.skillCrawler.Reusable(head)
+	return strings.HasPrefix(head.Source, listShape+" stored ") || c.skillCrawler.Reusable(head)
 }
 
 // Crawl reads the skills of a stored source and caches their SKILL.md files.

@@ -314,6 +314,9 @@ func (s *SourceService) accept(ctx context.Context, tenantID string, actor Actor
 	if state.Follow && (state.Origin != originInternal || state.Kind == kindUpload) {
 		return "", fmt.Errorf("%w: only a source that belongs to your organization can follow its branch", ErrInvalidSource)
 	}
+	if data.Integration != "" {
+		state.Integration = data.Integration
+	}
 	if err := merge(&state, data, chosen, actor, now); err != nil {
 		return "", err
 	}
@@ -368,13 +371,28 @@ func (s *SourceService) accept(ctx context.Context, tenantID string, actor Actor
 
 	if data.Commit != "" {
 		state.Commit, state.LatestCommit, state.CheckError = data.Commit, data.Commit, ""
-		// A plugin of the source's repository that was not taken now stays at its commit.
 		for i, p := range state.Plugins {
-			if !slices.ContainsFunc(chosen, func(u chosenUnit) bool { return u.Name == p.Name }) &&
-				strings.EqualFold(p.Owner, state.Owner) && strings.EqualFold(p.Repo, state.Repo) && !p.Pinned {
+			if slices.ContainsFunc(chosen, func(u chosenUnit) bool { return u.Name == p.Name }) {
+				continue
+			}
+			own := strings.EqualFold(p.Owner, state.Owner) && strings.EqualFold(p.Repo, state.Repo) && !p.Pinned && p.Ref == state.Ref
+			switch {
+			// An update leaves a plugin it could not read as it is, and is done with it.
+			case data.Update && own:
+				state.Plugins[i].Commit, state.Plugins[i].LatestCommit = data.Commit, data.Commit
+			case data.Update:
+				state.Plugins[i].LatestCommit = p.Commit
+			// A plugin that was not taken now stays at its commit, with an update waiting.
+			case own:
 				state.Plugins[i].LatestCommit = data.Commit
 			}
 		}
+	}
+	// A plugin the catalog dropped is no longer checked once it has no skill left.
+	if data.Update && state.Catalog != "" {
+		state.Plugins = slices.DeleteFunc(state.Plugins, func(p SourcePlugin) bool {
+			return !slices.ContainsFunc(state.Skills, func(k SourceSkill) bool { return slices.Contains(k.Plugins, p.Name) })
+		})
 	}
 	state.UpdatedBy, state.UpdatedByName, state.UpdatedAt = actor.ID, actor.Name, now
 	state.Version++
@@ -500,7 +518,7 @@ func (s *SourceService) bundleSlug(ctx context.Context, tenantID, source, plugin
 func sourceEntity(s SourceState) events.SkillSourcePayload {
 	p := events.SkillSourcePayload{
 		ID: s.ID, Slug: s.Slug, Name: s.Name, Kind: s.Kind, Origin: s.Origin, Repository: s.Repository(), Ref: s.Ref,
-		Commit: s.Commit, LatestCommit: s.LatestCommit, Follow: s.Follow, Skills: []string{},
+		Commit: s.Commit, LatestCommit: s.LatestCommit, ContentVersion: s.ContentVersion, Follow: s.Follow, Skills: []string{},
 	}
 	for _, k := range s.Skills {
 		if !k.Removed {

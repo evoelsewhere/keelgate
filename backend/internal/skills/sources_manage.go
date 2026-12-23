@@ -215,10 +215,14 @@ func (s *SourceService) Check(ctx context.Context, tenantID string, actor Actor,
 		return CheckResponse{}, err
 	}
 	state, err := s.look(ctx, tenantID, slug)
-	if err != nil {
+	// One repository that cannot be read does not hold back the others.
+	if err != nil && !state.UpdateAvailable {
 		return CheckResponse{}, err
 	}
 	out := CheckResponse{Source: summaryOf(state.Source)}
+	// The summary was read before the check.
+	out.Source.UpdateAvailable, out.Source.LatestCommit = state.UpdateAvailable, state.LatestCommit
+	out.Source.CheckedAt, out.Source.CheckError = state.CheckedAt, state.CheckError
 	if !state.UpdateAvailable {
 		return out, nil
 	}
@@ -309,11 +313,17 @@ func (s *SourceService) latest(ctx context.Context, state *SourceState) error {
 	state.LatestCommit = latest
 	var failed error
 	for i, p := range state.Plugins {
+		own := strings.EqualFold(p.Owner, state.Owner) && strings.EqualFold(p.Repo, state.Repo)
 		switch {
-		case strings.EqualFold(p.Owner, state.Owner) && strings.EqualFold(p.Repo, state.Repo) && !p.Pinned:
+		case p.Pinned:
+		case own && p.Ref == state.Ref:
 			state.Plugins[i].LatestCommit = latest
-		case !p.Pinned:
-			sha, err := commit(p.Owner, p.Repo, p.Ref, "")
+		default:
+			var with string
+			if own {
+				with = token
+			}
+			sha, err := commit(p.Owner, p.Repo, p.Ref, with)
 			if err != nil {
 				failed = errors.Join(failed, err)
 				continue
@@ -387,10 +397,15 @@ func (s *SourceService) updateDraft(ctx context.Context, actor Actor, state Sour
 		if !data.sameRepository(unit) && !unit.Pinned && strings.EqualFold(unit.Owner, p.Owner) && strings.EqualFold(unit.Repo, p.Repo) && unit.Ref == p.Ref {
 			unit.Commit = p.LatestCommit
 		}
-		if unit, err = s.readUnit(ctx, state.TenantID, data, unit, tree, blobs); err != nil {
+		read, err := s.readUnit(ctx, state.TenantID, data, unit, tree, blobs)
+		if err != nil {
+			// A plugin whose own repository is gone stays as it was accepted.
+			if !data.sameRepository(unit) && errors.Is(err, ErrRepositoryNotFound) {
+				continue
+			}
 			return DraftView{}, err
 		}
-		data.Units = append(data.Units, unit)
+		data.Units = append(data.Units, read)
 	}
 	return s.insertDraft(ctx, state.TenantID, actor, data, blobs)
 }
@@ -453,7 +468,7 @@ func (s *SourceService) scheduled(ctx context.Context, tenantID, slug string) er
 		return nil
 	}
 	state, err := s.look(ctx, tenantID, slug)
-	if err != nil {
+	if err != nil && !state.UpdateAvailable {
 		return err
 	}
 	if !state.UpdateAvailable || !state.Follow || state.Origin != originInternal || s.writable(tenantID) != nil {
