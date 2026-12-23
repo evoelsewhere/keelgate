@@ -11,11 +11,13 @@ import {
   Anchor,
   Button,
   Checkbox,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   Icon,
   Input,
   NativeSelect,
   SectionLabel,
-  Separator,
   Stack,
   Text,
 } from '@keelgate/hades';
@@ -32,6 +34,7 @@ import {
   formatDownload,
   grouped,
   groupIcon,
+  isOnHost,
   memoryOf,
   resolve,
   runsVersion,
@@ -43,7 +46,7 @@ import {
 import { formatBytes } from './environment-size';
 import { AgentGuide } from './agent-guide';
 
-/** The search shows from this many entries. */
+/** The search and the folding of groups show from this many entries. */
 const SEARCH_FROM = 6;
 
 const HAIRLINE = '1px solid var(--color-border-subtle)';
@@ -116,7 +119,10 @@ function EntryRow({
   const problem = why !== null ? '' : conflict;
   const broughtBy = resolve(value, catalog).find((i) => i.entry.name === entry.name && i.implicit);
   const bringer =
-    broughtBy && catalog.software.find((e) => e.uses.includes(entry.name) && value.some((s) => s.name === e.name));
+    broughtBy &&
+    catalog.software.find(
+      (e) => e.uses.includes(entry.name) && value.some((s) => s.name === e.name),
+    );
   const memory = memoryOf(selection ?? { name: entry.name }, entry);
   const download = downloadMb(entry, version);
   const press = () => onChange(toggle(value, entry));
@@ -145,7 +151,12 @@ function EntryRow({
       <Stack direction="horizontal" align="start" wrap grow minWidth="none" style={ROW_WRAP}>
         <Stack gap="tight" minWidth="none" style={{ flex: '1 1 13rem' }}>
           <Stack direction="horizontal" align="baseline" gap="snug" wrap>
-            <Text as="span" size="supporting" weight="emphasis" {...(disabled && { color: 'muted' })}>
+            <Text
+              as="span"
+              size="supporting"
+              weight="emphasis"
+              {...(disabled && { color: 'muted' })}
+            >
               {entry.versions.length > 1 ? entry.label : `${entry.label} ${version}`}
             </Text>
             {entry.kind === 'service' && (
@@ -184,14 +195,13 @@ function EntryRow({
                 +{formatBytes(memory)}
               </Text>
             )}
-            <Text as="span" size="micro" color="subtle" tabular>
-              {download > 0 ? `${formatDownload(download)} download` : 'on the server'}
-            </Text>
+            {(download > 0 || isOnHost(entry, version)) && (
+              <Text as="span" size="micro" color="subtle" tabular>
+                {download > 0 ? `${formatDownload(download)} download` : 'on the server'}
+              </Text>
+            )}
           </Stack>
-          <Stack
-            onClick={(e: React.MouseEvent) => e.stopPropagation()}
-            style={{ width: '5.5rem' }}
-          >
+          <Stack onClick={(e: React.MouseEvent) => e.stopPropagation()} style={{ width: '5.5rem' }}>
             {entry.versions.length > 1 ? (
               <NativeSelect
                 aria-label={`${entry.label} version`}
@@ -303,15 +313,82 @@ function Summary({
   );
 }
 
+/** One group of the catalogue. Folded, its header names what is chosen, or what it holds. */
+function Group({
+  group,
+  open,
+  onOpenChange,
+  ...row
+}: Omit<SoftwareStepProps, 'guide'> & {
+  group: ReturnType<typeof grouped>[number];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const chosen = group.entries.filter((e) => row.value.some((s) => s.name === e.name));
+  const words = (chosen.length > 0 ? chosen : group.entries).map((e) => e.label).join(', ');
+  return (
+    <Collapsible open={open} onOpenChange={onOpenChange}>
+      <Stack gap="tight" role="group" aria-label={group.label} style={{ borderBottom: HAIRLINE }}>
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost" size="tile" fullWidth>
+            <Stack direction="horizontal" align="center" gap="cozy" grow minWidth="none">
+              <Icon name={open ? 'chevron-down' : 'chevron-right'} size="2xs" label="" />
+              <Icon name={groupIcon(group.entries[0]!)} size="xs" color="subtle" label="" />
+              <Stack gap="none" grow minWidth="none" align="start">
+                <Text as="span" size="supporting" weight="emphasis">
+                  {group.label}
+                </Text>
+                {!open && (
+                  <Text
+                    as="span"
+                    size="caption"
+                    color={chosen.length > 0 ? 'foreground' : 'subtle'}
+                    truncate
+                    style={{ maxWidth: '100%' }}
+                  >
+                    {words}
+                  </Text>
+                )}
+              </Stack>
+              <Text as="span" size="caption" color="subtle" tabular>
+                {chosen.length > 0
+                  ? `${chosen.length} of ${group.entries.length}`
+                  : group.entries.length}
+              </Text>
+            </Stack>
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <Stack gap="tight" paddingBottom="snug">
+            {group.entries.map((entry) => (
+              <EntryRow key={entry.name} entry={entry} {...row} />
+            ))}
+          </Stack>
+        </CollapsibleContent>
+      </Stack>
+    </Collapsible>
+  );
+}
+
 export function SoftwareStep(props: SoftwareStepProps) {
   const { catalog, value, onChange, guide } = props;
   const [query, setQuery] = useState('');
   const groups = grouped(catalog, query);
+  const long = catalog.software.length >= SEARCH_FROM;
+  // Open at first: the groups with something chosen, or the first one. A search opens every match.
+  const [opened, setOpened] = useState<Record<string, boolean>>(() => {
+    const all = grouped(catalog, '');
+    const holding = all.filter((g) => g.entries.some((e) => value.some((s) => s.name === e.name)));
+    return Object.fromEntries(
+      (holding.length > 0 ? holding : all.slice(0, 1)).map((g) => [g.group, true]),
+    );
+  });
+  const searching = query.trim() !== '';
 
   return (
     <Stack direction="horizontal" align="start" wrap style={{ gap: '2rem' }}>
       <Stack gap="comfortable" style={{ flex: '999 1 24rem', minWidth: 0 }}>
-        {catalog.software.length >= SEARCH_FROM && (
+        {long && (
           <Input
             type="search"
             value={query}
@@ -321,19 +398,17 @@ export function SoftwareStep(props: SoftwareStepProps) {
             startAdornment={<Icon name="search" size="2xs" label="" />}
           />
         )}
-        {groups.map((group) => (
-          <Stack key={group.group} gap="tight" role="group" aria-label={group.label}>
-            <Stack paddingInline="snug">
-              <SectionLabel>{group.label}</SectionLabel>
-            </Stack>
-            <Separator />
-            <Stack gap="tight">
-              {group.entries.map((entry) => (
-                <EntryRow key={entry.name} entry={entry} {...props} />
-              ))}
-            </Stack>
-          </Stack>
-        ))}
+        <Stack gap="none">
+          {groups.map((group) => (
+            <Group
+              key={group.group}
+              {...props}
+              group={group}
+              open={!long || searching || (opened[group.group] ?? false)}
+              onOpenChange={(open) => setOpened((o) => ({ ...o, [group.group]: open }))}
+            />
+          ))}
+        </Stack>
         {groups.length === 0 && (
           <Text size="caption" color="muted">
             No software matches.

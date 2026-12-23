@@ -25,8 +25,7 @@ const GROUPS: Record<string, { label: string; icon: IconName }> = {
   [YOUR_SERVICES]: { label: 'Your services', icon: 'box' },
 };
 
-export const groupIcon = (entry: SoftwareEntry): IconName =>
-  GROUPS[groupOf(entry)]?.icon ?? 'box';
+export const groupIcon = (entry: SoftwareEntry): IconName => GROUPS[groupOf(entry)]?.icon ?? 'box';
 
 const groupOf = (entry: SoftwareEntry) =>
   entry.name.startsWith(CUSTOM_PREFIX) ? YOUR_SERVICES : entry.group;
@@ -100,11 +99,14 @@ export const softwareBytes = (
 ): number =>
   resolve(selections, catalog).reduce((sum, i) => sum + memoryOf(i.selection, i.entry), 0);
 
-/** What the first use of one version downloads, zero when the server already holds it. */
+/** What the first use of one version downloads, zero when the server holds it or the size is not stated. */
 export function downloadMb(entry: SoftwareEntry, version: string): number {
   const found = entry.versions.find((v) => v.version === version);
   return found && found.on_host !== true ? found.download_mb : 0;
 }
+
+export const isOnHost = (entry: SoftwareEntry, version: string) =>
+  entry.versions.some((v) => v.version === version && v.on_host === true);
 
 export const downloadTotal = (
   selections: SoftwareSelection[],
@@ -214,6 +216,8 @@ export function sameSelection(a: SoftwareSelection[], b: SoftwareSelection[]): b
 }
 
 const DOCKER_SENTENCE = 'Docker and `docker compose` do not exist here.';
+const RESTART_SENTENCE =
+  'When a service stops, call provision_sandbox: it starts the service again and says why it stopped.';
 
 /**
  * What an agent will be told, built from the catalogue the way the API builds `agent_guide`. The
@@ -245,5 +249,6 @@ export function guidePreview(
     if (entry.variables.length > 0) lines.push(`Variables: ${entry.variables.join(', ')}`);
     lines.push(entry.usage);
   }
+  if (services.length > 0) lines.push('', RESTART_SENTENCE);
   return lines.join('\n');
 }

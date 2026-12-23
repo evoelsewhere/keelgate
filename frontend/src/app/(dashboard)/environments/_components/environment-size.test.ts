@@ -49,9 +49,7 @@ describe('sizeChoiceFor', () => {
   });
 
   it('matches a saved size to its preset, in any unit', () => {
-    expect(sizeChoiceFor({ cpu: '4', memory: '8192Mi', disk: '20Gi' }, SIZES).preset).toBe(
-      'large',
-    );
+    expect(sizeChoiceFor({ cpu: '4', memory: '8192Mi', disk: '20Gi' }, SIZES).preset).toBe('large');
     expect(sizeChoiceFor({ cpu: '1', memory: '2Gi', disk: '5Gi' }, SIZES).preset).toBe('small');
   });
 
@@ -109,7 +107,7 @@ describe('saved sizes', () => {
   });
 
   it('checks an untouched field by its saved quantity', () => {
-    const sizes = { default: SIZES.default, max: { cpu: '8', memory: '1000Mi', disk: '50Gi' } };
+    const sizes = { ...SIZES, max: { cpu: '8', memory: '1000Mi', disk: '50Gi' } };
     const choice = sizeChoiceFor(saved, sizes);
     expect(customError(choice, sizes, 'memory')).toBeUndefined();
     expect(

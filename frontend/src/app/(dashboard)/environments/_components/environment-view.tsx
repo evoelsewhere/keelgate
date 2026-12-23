@@ -5,7 +5,15 @@
  * that is managed in git.
  */
 
-import { FactList, Modal, ModalBody, ModalHeader, SectionLabel, Stack, Text } from '@keelgate/hades';
+import {
+  FactList,
+  Modal,
+  ModalBody,
+  ModalHeader,
+  SectionLabel,
+  Stack,
+  Text,
+} from '@keelgate/hades';
 import type { SandboxImage, SoftwareCatalog } from '@keelgate/shared/api';
 import { SoftwareChips } from '@keelgate/components';
 import { imageProblem, sizeLabel } from '@keelgate/lib/environments';

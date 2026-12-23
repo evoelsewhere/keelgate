@@ -44,7 +44,7 @@ describe('memory and download', () => {
     // PostgreSQL 18 and its client are on the server. Version 17 is not.
     expect(downloadTotal([{ name: 'postgresql', version: '18' }], MOCK_SOFTWARE)).toBe(0);
     expect(downloadTotal([{ name: 'postgresql', version: '17' }], MOCK_SOFTWARE)).toBe(172);
-    expect(downloadTotal([{ name: 'redis' }], MOCK_SOFTWARE)).toBe(55);
+    expect(downloadTotal([{ name: 'mailpit' }], MOCK_SOFTWARE)).toBe(15);
   });
 });
 

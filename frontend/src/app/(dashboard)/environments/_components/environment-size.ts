@@ -186,7 +186,9 @@ export function misfit(
     );
   }
   if (size.disk > max.disk + 1e-9) {
-    reasons.push(`Needs ${round(size.disk)} GB of disk, and the largest size is ${round(max.disk)}.`);
+    reasons.push(
+      `Needs ${round(size.disk)} GB of disk, and the largest size is ${round(max.disk)}.`,
+    );
   }
   return reasons.length > 0 ? reasons.join(' ') : null;
 }
@@ -202,11 +204,8 @@ export function presetProblem(
 }
 
 /** The memory one run of a size takes: the sandbox, its software and the agent's own container. */
-export const runBytes = (
-  memory: number,
-  softwareBytes: number,
-  report: EnvironmentSizeReport,
-) => memory * GIB + softwareBytes + report.server.agent_container_bytes;
+export const runBytes = (memory: number, softwareBytes: number, report: EnvironmentSizeReport) =>
+  memory * GIB + softwareBytes + report.server.agent_container_bytes;
 
 /** How many runs of a size fit at once, or null while the server's figures are not known. */
 export function atOnce(
@@ -223,11 +222,7 @@ export function atOnce(
 export const atOnceWords = (n: number) => (n === 0 ? 'none at once' : `about ${n} at once`);
 
 /** Whether the chosen size cannot be saved with this software. */
-export function sizeInvalid(
-  choice: SizeChoice,
-  report: EnvironmentSizeReport,
-  softwareBytes = 0,
-) {
+export function sizeInvalid(choice: SizeChoice, report: EnvironmentSizeReport, softwareBytes = 0) {
   if (choice.preset === 'custom') {
     const fields = SIZE_FIELDS.some(
       ({ key }) => customError(choice, report, key, softwareBytes) !== undefined,

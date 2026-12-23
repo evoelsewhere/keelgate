@@ -84,18 +84,20 @@ function ServerBar({ report, run }: { report: EnvironmentSizeReport; run: number
         )}
       </Stack>
       <Stack direction="horizontal" wrap style={{ columnGap: 16, rowGap: 4 }}>
-        {parts.filter((part) => part.bytes > 0).map((part) => (
-          <Stack key={part.label} direction="horizontal" align="center" gap="tight">
-            <Stack
-              gap="none"
-              aria-hidden
-              style={{ width: 8, height: 8, borderRadius: 2, background: part.color }}
-            />
-            <Text as="span" size="caption" color="muted" tabular>
-              {part.label} {formatBytes(part.bytes)}
-            </Text>
-          </Stack>
-        ))}
+        {parts
+          .filter((part) => part.bytes > 0)
+          .map((part) => (
+            <Stack key={part.label} direction="horizontal" align="center" gap="tight">
+              <Stack
+                gap="none"
+                aria-hidden
+                style={{ width: 8, height: 8, borderRadius: 2, background: part.color }}
+              />
+              <Text as="span" size="caption" color="muted" tabular>
+                {part.label} {formatBytes(part.bytes)}
+              </Text>
+            </Stack>
+          ))}
       </Stack>
       {over && (
         <Stack direction="horizontal" align="center" gap="tight">
@@ -131,10 +133,13 @@ function ServiceMemory({
   software,
   catalog,
   onChange,
+  most,
 }: {
   software: SoftwareSelection[];
   catalog: SoftwareCatalog | null;
   onChange: (next: SoftwareSelection[]) => void;
+  /** The largest size's memory, in bytes. No service is offered more. */
+  most: number;
 }) {
   const services = resolve(software, catalog).filter((i) => i.entry.kind === 'service');
   if (services.length === 0) return null;
@@ -148,7 +153,9 @@ function ServiceMemory({
         {services.map(({ entry, selection }) => {
           const least = entry.memory_bytes;
           const saved = selection.memory;
-          const options = MEMORY_STEPS.map((mib) => mib * 2 ** 20).filter((b) => b > least);
+          const options = MEMORY_STEPS.map((mib) => mib * 2 ** 20).filter(
+            (b) => b > least && b <= most,
+          );
           const own = saved ? toAmount('memory', saved) * GIB : Number.NaN;
           const known = options.includes(own);
           return (
@@ -334,7 +341,12 @@ export function SizeStep({
         </Text>
       </Stack>
 
-      <ServiceMemory software={software} catalog={catalog} onChange={onSoftwareChange} />
+      <ServiceMemory
+        software={software}
+        catalog={catalog}
+        onChange={onSoftwareChange}
+        most={toAmount('memory', report.max.memory) * GIB}
+      />
       <SizeUsageNote environmentId={environmentId} />
     </Stack>
   );

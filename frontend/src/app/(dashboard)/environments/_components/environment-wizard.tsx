@@ -56,7 +56,10 @@ import { SizeStep } from './size-step';
 import { SetupStep } from './setup-step';
 import { StartStep, templateChoice, type StartChoice } from './start-step';
 import { AgentGuide } from './agent-guide';
-import { SuggestFromRepository, type RepositorySuggestion } from './suggest/suggest-from-repository';
+import {
+  SuggestFromRepository,
+  type RepositorySuggestion,
+} from './suggest/suggest-from-repository';
 import {
   currentVersions,
   entryOf,
@@ -122,7 +125,9 @@ export function stepForError(message: string, isEdit: boolean): number {
   if (/two services need one port|two entries set one variable/.test(message)) return SOFTWARE;
   if (/unknown software|chosen twice|is turned off|has no version/.test(message)) return SOFTWARE;
   if (/invalid software memory|: Needs |: size\./.test(message)) return SIZE;
-  if (/: (variable |"[^"]*" is not a variable name|an environment has at most \d+ var)/.test(message))
+  if (
+    /: (variable |"[^"]*" is not a variable name|an environment has at most \d+ var)/.test(message)
+  )
     return SETUP;
   if (/setup script/.test(message)) return SETUP;
   if (/: (connectivity|connector) /.test(message)) return ACCESS;
@@ -186,8 +191,7 @@ export function EnvironmentWizard({
   const [nameTyped, setNameTyped] = useState(environment?.name);
   const [descriptionTyped, setDescriptionTyped] = useState(environment?.description);
   const name = nameTyped ?? template?.label ?? nameFromImage(image);
-  const description =
-    descriptionTyped ?? template?.description ?? imageInfo?.description ?? '';
+  const description = descriptionTyped ?? template?.description ?? imageInfo?.description ?? '';
   // As in the agent builder, the slug follows the name until someone types in it.
   const [slugTyped, setSlugTyped] = useState<string | undefined>(environment?.slug);
   const slug = slugTyped ?? deriveSlug(name);
@@ -607,7 +611,11 @@ export function EnvironmentWizard({
                 { label: 'Setup script', value: script.trim() ? 'Runs before the agent' : 'None' },
                 {
                   label: 'Variables',
-                  value: variables.map((v) => v.name.trim()).filter(Boolean).join(', ') || 'None',
+                  value:
+                    variables
+                      .map((v) => v.name.trim())
+                      .filter(Boolean)
+                      .join(', ') || 'None',
                 },
               ]}
             />
