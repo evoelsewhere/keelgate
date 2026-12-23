@@ -247,7 +247,7 @@ The rest goes to the containers `keelgate-agents` starts:
 | Agent | 1 GiB | Two idle ones for each tenant, plus one or more for each agent that has run in the last 30 minutes |
 | Sandbox | 4 GiB, or the size of the agent's environment | One for each run that uses an environment, until the run ends or has been idle for 20 minutes |
 
-`KEELGATE_HOST_MEMORY_BUDGET` caps the sum of these limits. Set it to the memory of the machine, or of the WSL2 virtual machine, minus 2 GiB. A run whose agent does not fit waits as `pending`, and fails after 3 minutes when none of the agent's containers is running. A sandbox takes the memory of idle agent containers first, and its run gets an error when there is still no room.
+`KEELGATE_HOST_MEMORY_BUDGET` caps the sum of these limits. Set it to the memory of the machine, or of the WSL2 virtual machine, minus 2 GiB. A run whose agent does not fit waits as `pending`, and fails after 3 minutes when none of the agent's containers is running. A sandbox takes the memory of idle agent containers first, and its run gets an error when there is still no room. Below `5Gi` no sandbox of the default size ever fits, since the agent that asks for it holds 1 GiB. To run several agents with sandboxes at once on a small host, lower the memory of their [environments](create-an-environment.md) in the console.
 
 The images take about 6 GB of disk. Plan more for the workspaces of your agents and for Postgres.
 
