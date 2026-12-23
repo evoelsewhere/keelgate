@@ -38,9 +38,21 @@ keelgate validates the form of each URL. It does not fetch the files. After a ch
 - Serve fonts with an `Access-Control-Allow-Origin` header for your frontend's origin. Without it, the browser shows the keelgate font.
 - Give a replaced file a new URL. Browsers and CDNs keep serving the old file from an unchanged URL. The dated paths in the example follow this pattern.
 
-## Change the name without a file
+## Change it in the console
 
-A platform admin can save the product name through the API, with no restart. Agents, tools, services and the sign-in page use it within a minute. A session container that is already running keeps the old name, and so does the GitHub App that was made under it.
+A platform admin can save the product name and the theme under **Platform › Settings**, with no restart. The same page sets how long events are kept and the sizes of environments. The console, the sign-in page, agents, tools and services use a change within a minute. A session container that is already running keeps the old name, and so does the GitHub App that was made under it.
+
+To change the theme, paste the document, load it from a file or fill in the common fields, then select **Check and preview**. The console lists every fault and draws the page with the theme, for you only. Press Escape or reload to end the preview. **Save theme** is available once the document passes. **Restore default theme** removes it.
+
+A saved name replaces the `productName` of the theme. A theme file that you mount wins over a saved theme as a whole, and the page says so.
+
+### Undo a theme that cannot be read
+
+Open `https://<your-host>/settings/platform?theme=default`. It draws that page with the default theme, for your browser only, and you can replace or restore the saved theme. It works from the sign-in page too.
+
+If a saved theme stops passing after an upgrade, the console shows the default theme and the settings page lists the faults. If the identity service does not answer, the console keeps the last theme it read.
+
+### Use the API
 
 | Route | Does |
 | --- | --- |
@@ -52,11 +64,11 @@ Reading needs `platform:settings:read` and changing `platform:settings:write`, w
 
 A name set in `config/internal.platform.brand.yaml` of the bundle wins: it is shown as `file` and the API refuses to change it.
 
-A saved theme is stored and served to the console, which does not draw it yet. Until then, install a theme as a file.
+The API checks only that a saved theme is text of at most 64 KiB. The console checks the rules of a theme when you save it there and again each time it loads it.
 
-## Install the theme
+## Install the theme as a file
 
-The theme has two parts: the console reads the theme file, and the other services read the product name.
+Use a file when the theme belongs to your deployment's configuration. The theme then has two parts: the console reads the theme file, and the other services read the product name.
 
 1.  Save the document as `theme/theme.yaml` next to `compose.yaml`. The file must have that name. It must be readable by every user.
 

@@ -6,7 +6,7 @@ Run the commands in this guide from the folder that holds `compose.yaml`.
 
 ## Keep events
 
-keelgate deletes events older than the retention of their tenant, at the hourly sweep. A tenant sets its own with [`events.retentionDays`](tenants.md). For the others, a platform admin saves the [platform setting](white-labelling.md#change-the-name-without-a-file) `event_retention_days`, 1 to 3650 and 30 without one. `retention.defaultDays` in `config/cmd.keelgate-events.yaml` of the bundle wins over it. A shorter time deletes events at the next sweep, and they cannot be restored.
+keelgate deletes events older than the retention of their tenant, at the hourly sweep. A tenant sets its own with [`events.retentionDays`](tenants.md). For the others, a platform admin saves the [platform setting](white-labelling.md#change-it-in-the-console) `event_retention_days`, 1 to 3650 and 30 without one. `retention.defaultDays` in `config/cmd.keelgate-events.yaml` of the bundle wins over it. A shorter time deletes events at the next sweep, and they cannot be restored.
 
 ## Export traces and metrics
 

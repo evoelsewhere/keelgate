@@ -130,7 +130,7 @@ The size limits the volume that holds a sandbox's home folder and temporary file
 
 The container engine enforces it only when its data directory is on XFS or ext4 with project quotas turned on. On any other host the sandbox starts without a limit, and `docker compose logs agents` shows one warning that says so.
 
-The default and maximum sizes are the [platform setting](white-labelling.md#change-the-name-without-a-file) `environment_sizes`, 2 CPU, 4Gi of memory and 10Gi of disk without one. `agents.environments.defaultSize` and `agents.environments.maxSize` in `config/cmd.keelgate-agents.yaml` of the bundle win over it. A smaller maximum leaves environments that exist as they are and refuses the next save of one that is over it.
+The default and maximum sizes are the [platform setting](white-labelling.md#change-it-in-the-console) `environment_sizes`, 2 CPU, 4Gi of memory and 10Gi of disk without one. `agents.environments.defaultSize` and `agents.environments.maxSize` in `config/cmd.keelgate-agents.yaml` of the bundle win over it. A smaller maximum leaves environments that exist as they are and refuses the next save of one that is over it.
 
 To keep environments in files, declare an `Environment`. See [Declarative resources](declarative-resources.md#create-an-environment).
 

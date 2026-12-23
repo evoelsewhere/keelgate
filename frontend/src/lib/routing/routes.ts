@@ -153,6 +153,8 @@ export const APP_ROUTES = {
   // ── System ───────────────────────────────────────────────────────────────
   storage: '/storage',
   settings: '/settings',
+  /** The settings of the whole install, which only its managing tenant may see. */
+  platformSettings: '/settings/platform',
 
   // ── Model Gateway ─────────────────────────────────────────────────────────
   modelGateway: {

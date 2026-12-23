@@ -241,6 +241,13 @@ const PLATFORM_NAV: NavEntry[] = [
       },
     ],
   },
+  {
+    id: 'platform-settings',
+    label: 'Settings',
+    href: APP_ROUTES.platformSettings,
+    icon: 'settings',
+    requiredScope: 'platform:settings:read',
+  },
 ];
 
 // ─── Groups ───────────────────────────────────────────────────────────────────

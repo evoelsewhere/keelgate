@@ -7,7 +7,7 @@ import { ThemeProvider } from 'next-themes';
 import { TooltipProvider } from '@keelgate/hades';
 import { RenderedAtProvider } from '@keelgate/components/local-time';
 import { getApiHost } from '@keelgate/server/api-host';
-import { getTheme } from '@keelgate/server/theme';
+import { getPageTheme } from '@keelgate/server/theme';
 import { ApiHostProvider } from '@keelgate/lib/api-host';
 import { BrandProvider } from '@keelgate/theme/brand-provider';
 import type { IdentityTheme } from '@keelgate/theme/default';
@@ -51,7 +51,7 @@ function themeIcons(brand: IdentityTheme): Pick<Metadata, 'icons'> {
 }
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { brand } = await getTheme();
+  const { brand } = await getPageTheme();
   return {
     title: brand.productName,
     description: 'Control plane for autonomous AI agents.',
@@ -77,7 +77,7 @@ export default async function RootLayout({
 }>) {
   // Opt out of prerendering: the theme is mounted at runtime, and a build would ship the default.
   await connection();
-  const { brand, css, fontPreloads } = await getTheme();
+  const { brand, css, fontPreloads } = await getPageTheme();
   const renderedAt = clock();
 
   return (
