@@ -42,7 +42,8 @@ spec:
 - **`oidc.clientID`:** the client registered with the provider. Register `https://<host>/auth/callback` as its redirect URI.
 - **`oidc.clientSecretRef`:** the Secret that holds the client secret. Leave it out for a public client.
 - **`oidc.scopes`:** `openid`, `profile` and `email` when unset. Add `groups` when your provider sends group membership that way.
-- **`events.retentionDays`:** how long the tenant's events are kept. Unset uses `retention.defaultDays` in `config/cmd.keelgate-events.yaml` of the bundle, 30 by default.
+- **`events.retentionDays`:** how long the tenant's events are kept. Unset uses the [platform setting](white-labelling.md#change-the-name-without-a-file) `event_retention_days`, or `retention.defaultDays` in `config/cmd.keelgate-events.yaml` of the bundle when you add it there, and 30 without either.
+- **`managesPlatform`:** `true` lets this tenant's admins change the settings that hold for every tenant: the product name, the theme, the days events are kept and the environment sizes. An install with one tenant needs none. At most one tenant may set it, and with several tenants and none set, nobody can change them through the API.
 - **`apiAuthoring`** and **`budget`:** see [Lock a tenant](declarative-resources.md#lock-a-tenant).
 
 ### The client secret

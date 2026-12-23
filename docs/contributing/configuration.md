@@ -8,6 +8,10 @@ Each keelgate config module (e.g. `cmd/identity`, `internal/platform/storage`) l
 
 Decoding is strict. An unknown key or a value of the wrong type fails startup.
 
+### Platform settings
+
+The product name, the days events are kept and the environment sizes can also be saved through the identity API (see the [ADR](../adr/2026-12-23-console-platform-settings.md)). `config-sync` writes them to `platform.json` in the registry volume, which the services read again when it changes. The order of precedence is the rendered file (the third layer above), then `platform.json`, then the first two layers. So the templates in `deploy/compose/config` must set none of these keys, and a test holds that. `internal/platform/platformsettings` has the keys, the bounds and the reader.
+
 > **Secrets do not go in YAML files.** Passwords, API keys, and certificates belong in environment variables or a secret manager. If rotating a value would trigger a security incident, it's a secret.
 
 ---

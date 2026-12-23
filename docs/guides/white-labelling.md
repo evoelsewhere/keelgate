@@ -38,9 +38,25 @@ keelgate validates the form of each URL. It does not fetch the files. After a ch
 - Serve fonts with an `Access-Control-Allow-Origin` header for your frontend's origin. Without it, the browser shows the keelgate font.
 - Give a replaced file a new URL. Browsers and CDNs keep serving the old file from an unchanged URL. The dated paths in the example follow this pattern.
 
+## Change the name without a file
+
+A platform admin can save the product name through the API, with no restart. Agents, tools, services and the sign-in page use it within a minute. A session container that is already running keeps the old name, and so does the GitHub App that was made under it.
+
+| Route | Does |
+| --- | --- |
+| `GET /api/v1/identity/platform-settings` | Lists the settings `product_name`, `theme`, `event_retention_days` and `environment_sizes`, each with its value, default, source (`default`, `console` or `file`), version and who changed it |
+| `PUT /api/v1/identity/platform-settings/{key}` | Saves `{"value": …, "version": …}`, where `version` is the one you read. A later change in between answers `409` |
+| `DELETE /api/v1/identity/platform-settings/{key}` | Goes back to the default |
+
+Reading needs `platform:settings:read` and changing `platform:settings:write`, which `platform-admin` holds. These settings hold for every tenant, so your tenant must be the only one of the install, or its [`KeelgateTenant` file](tenants.md) must set `managesPlatform: true`.
+
+A name set in `config/internal.platform.brand.yaml` of the bundle wins: it is shown as `file` and the API refuses to change it.
+
+A saved theme is stored and served to the console, which does not draw it yet. Until then, install a theme as a file.
+
 ## Install the theme
 
-The theme has two parts: the console reads the theme file, and the other services read the product name from their own setting.
+The theme has two parts: the console reads the theme file, and the other services read the product name.
 
 1.  Save the document as `theme/theme.yaml` next to `compose.yaml`. The file must have that name. It must be readable by every user.
 
@@ -53,7 +69,7 @@ The theme has two parts: the console reads the theme file, and the other service
           - ./theme:/etc/keelgate/theme:ro
     ```
 
-3.  Set the same product name in `config/internal.platform.brand.yaml` of the bundle. Agents, tools and services use this one.
+3.  Set the same product name for agents, tools and services: save it as above, or add it to `config/internal.platform.brand.yaml` of the bundle.
 
     ```yaml
     productName: Northwind Agents

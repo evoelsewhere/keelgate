@@ -255,6 +255,17 @@ Category `skills.bundle`.
 | `skills.bundle.updated.v1` | A skill bundle was changed. |
 | `skills.bundle.deleted.v1` | A skill bundle was deleted. |
 
+### Platform settings
+
+Category `platform.setting`.
+
+A change of a setting of the install, recorded in the tenant of the person who made it. The payload has the key and the value before and after it, a default included. A theme is in it as its SHA-256 only.
+
+| Type | Recorded when |
+| --- | --- |
+| `platform.setting.updated.v1` | A setting of the install was changed in the console. |
+| `platform.setting.reset.v1` | A setting of the install went back to its default. |
+
 ### Declared resources
 
 Category `declarative.resource`.
