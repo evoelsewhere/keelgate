@@ -63,9 +63,9 @@ The skills service picks the marketplace up without a restart. A new or changed 
 Refused SkillMarketplace example/team-skills: CredentialUnavailable: Secret "skills-github-app" key "private-key.pem" is missing, empty or not offered (label keelgate.evoelsewhere.asia/trigger-source=true).
 ```
 
-The Skills page lists the marketplace and its skills. When GitHub refuses the key, the marketplace is listed and its skills do not load.
+The Catalogs page lists the marketplace and its skills. When GitHub refuses the key, the marketplace is listed and its skills do not load.
 
-Users need the `skills:read` scope to open the Skills page. Every built-in role from `keelgate-viewer` up holds it, so no role change is needed. Only a user who holds `keelgate-finops` alone needs a tenant role with the scope. See [managing roles](policy-and-roles.md#managing-roles).
+Users need the `skills:read` scope to open the Catalogs page. Every built-in role from `keelgate-viewer` up holds it, so no role change is needed. Only a user who holds `keelgate-finops` alone needs a tenant role with the scope. See [managing roles](policy-and-roles.md#managing-roles).
 
 ## Bundle skills
 
@@ -75,8 +75,8 @@ A skill bundle groups skills from any of the tenant's marketplaces under one slu
 | --- | --- | --- |
 | `GET /v1/bundles` | `skills:read` | Lists the tenant's bundles |
 | `GET /v1/bundles/{slug}` | `skills:read` | Reads one bundle |
-| `POST /v1/bundles` | `skills:bundles:write` | Creates a bundle from `slug`, `name`, `description` and `skills` |
-| `PATCH /v1/bundles/{slug}` | `skills:bundles:write` | Changes `name`, `description` or the whole `skills` list |
+| `POST /v1/bundles` | `skills:bundles:write` | Creates a bundle from `slug`, `name`, `description`, `skills` and `plugins` |
+| `PATCH /v1/bundles/{slug}` | `skills:bundles:write` | Changes `name`, `description` or the whole `skills` or `plugins` list |
 | `DELETE /v1/bundles/{slug}` | `skills:bundles:write` | Deletes a bundle |
 
 ```bash
@@ -90,13 +90,13 @@ The slug is a lowercase DNS label. Each skill names a marketplace of the tenant 
 
 `keelgate-builder` and the roles above it hold `skills:bundles:write`. The wider `skills:write` of [add skills](add-skills.md) covers it. A bundle declared as a resource returns `409` with the code `managed_by_resource` on a change or delete. Each write records a `skills.bundle.created.v1`, `skills.bundle.updated.v1` or `skills.bundle.deleted.v1` event.
 
-A bundle holds up to 50 skills.
+A bundle holds up to 50 skills and 20 [plugins](use-plugins.md). A declared marketplace serves its skills only. To get the other parts of its plugins, import the repository in the console.
 
 ### Skills in runs
 
 Assign bundles to an agent (see [Create an agent](create-an-agent.md)). Every run of the agent starts with the skills of its bundles at the commit each marketplace serves when the run starts. A skill held by two bundles is delivered once. Claude Code, Codex and OpenCode list the skills from the first turn. The sandbox mounts the same directory read-only. Run a skill script like any other command.
 
-A skill whose marketplace or files cannot be read when the run starts is not delivered, and the run starts with the rest. If bundle resolution fails, the run starts without skills and records `skills_unavailable`. If a file fetch fails, keelgate retries the start. A denied bundle stops the run. A skill whose name is not a plain folder name, with a file outside its folder, or whose name an earlier skill already holds, is not delivered. A run starts with up to `skills.runSkillBytes` of skill files, 8 MiB by default and no cap at `0`. Set it in `config/cmd.skills-service.yaml` of the bundle. Files are counted in bundle order and then skill order, and a skill that would pass the cap is not delivered. The skills service resolves up to `skills.runResolutions` run starts at once, 2 by default, and the rest wait their turn. A file committed with mode `100755` remains executable. `GET /api/v1/runs/{id}` returns `skills`: each bundle with its skills, and each skill with its commit, or an `error` for one not delivered: `marketplace_unavailable`, `skill_unavailable`, `too_large`, `invalid_name`, `invalid_path` or `duplicate_name`. When resolution fails, `skills` carries `"error": "skills_unavailable"` and lists the bundles with no skills.
+A skill whose marketplace or files cannot be read when the run starts is not delivered, and the run starts with the rest. If bundle resolution fails, the run starts without skills and records `skills_unavailable`. If a file fetch fails, keelgate retries the start. A denied bundle stops the run. A skill whose name is not a plain folder name, with a file outside its folder, or whose name an earlier skill already holds, is not delivered. A run starts with up to `skills.runSkillBytes` of skill files, 32 MiB by default and no cap at `0`. Set it in `config/cmd.skills-service.yaml` of the bundle. Files are counted in bundle order and then skill order, and a skill that would pass the cap is not delivered. The skills service resolves up to `skills.runResolutions` run starts at once, 2 by default, and the rest wait their turn. A file committed with mode `100755` remains executable. `GET /api/v1/runs/{id}` returns `skills`: each bundle with its skills, and each skill with its commit, or an `error` for one not delivered: `marketplace_unavailable`, `skill_unavailable`, `too_large`, `invalid_name`, `invalid_path` or `duplicate_name`. When resolution fails, `skills` carries `"error": "skills_unavailable"` and lists the bundles with no skills.
 
 ## Limits
 
@@ -106,7 +106,9 @@ Platform teams can cap how much of each repository keelgate reads with `marketpl
 | --- | --- | --- |
 | `skillsPerMarketplace` | 500 | Skills listed per marketplace |
 | `filesPerSkill` | 500 | Files listed per skill |
-| `bytesPerFile` | 128 KiB | The size of one file |
+| `bytesPerFile` | 4 MiB | The size of one file. A `SKILL.md` is up to 1 MiB |
+| `filesPerPlugin` | 2,000 | Files of one imported plugin, those of its skills included |
+| `bytesPerPlugin` | 16 MiB | The size of one imported plugin |
 | `skillMdBytesPerMarketplace` | 8 MiB | Every `SKILL.md` in a marketplace together |
 | `bytesPerTenant` | 512 MiB | Skill files of every marketplace of one tenant together. A new commit past it is not read, and the commit served before it stays served |
 | `archiveBytes` | 256 MiB | Skill files read from one commit's tarball. Files past it are read one by one |

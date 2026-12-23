@@ -413,7 +413,7 @@ spec:
 
 ## Bundle skills
 
-A `SkillBundle` groups skills from the tenant's skill marketplaces. `metadata.name` is the bundle's slug.
+A `SkillBundle` groups skills and plugins of the tenant. `metadata.name` is the bundle's slug.
 
 ```yaml
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -426,13 +426,16 @@ spec:
   skills:
     - { marketplace: team-skills, path: skills/review-checklist }
     - { marketplace: team-skills, path: skills/pdf }
+  plugins:
+    - { source: official, name: code-review }
 ```
 
 - `name`: the bundle's display name, up to 100 characters.
 - `description`: optional, up to 500 characters.
 - `skills`: up to 50 skills in order, each a `SkillMarketplace` name of the tenant and the skill's folder in its repository. A skill can be listed once.
+- `plugins`: optional, up to 20 plugins, each the slug of a source that was imported in the console and the plugin's name. `skills` may be left out when there is one. See [use plugins](use-plugins.md).
 
-A bundle stays pending until each marketplace it names is declared. A skill the marketplace does not serve is kept and left out of the bundle until the marketplace serves it. See [Register a skill marketplace](register-skill-marketplace.md#bundle-skills) for the bundle API.
+A bundle stays pending until each marketplace and each source it names exists. A skill the marketplace does not serve is kept and left out of the bundle until the marketplace serves it. See [Register a skill marketplace](register-skill-marketplace.md#bundle-skills) for the bundle API.
 
 ## Grant access with a role
 

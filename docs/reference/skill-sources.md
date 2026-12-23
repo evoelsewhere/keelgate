@@ -1,6 +1,6 @@
 # Skill sources API
 
-Routes of skills-service that import, upload, update and remove skills. The [skill import ADR](../adr/2026-12-23-skill-import-and-upload.md) holds the decisions, and [add skills](../guides/add-skills.md) the steps.
+Routes of skills-service that import, upload, update and remove skills. The [skill import ADR](../adr/2026-12-23-skill-import-and-upload.md) holds the decisions, and [add skills](../guides/add-skills.md) the steps. Imported plugins have routes of their own, see the [plugins API](plugins.md).
 
 All routes are under `/v1`. The tenant comes from the platform token.
 
@@ -15,7 +15,8 @@ All routes are under `/v1`. The tenant comes from the platform token.
 | `POST /skill-drafts/{id}/accept` | `skills:write` | Imports the choice, or accepts an update |
 | `POST /skill-sources/{slug}/check` | `skills:write` | Looks for an update and starts its preview |
 | `PUT /skill-sources/{slug}`, `DELETE /skill-sources/{slug}` | `skills:write` | Changes or removes a source |
-| `DELETE /skill-sources/uploads/skills/{name}` | `skills:write` | Removes an uploaded skill |
+| `DELETE /skill-sources/uploads/skills/{name}` | `skills:write` | Removes an uploaded skill, with its plugin when it has one |
+| `DELETE /skill-sources/uploads/plugins/{name}` | `skills:write` | Removes an uploaded plugin |
 
 A preview lives for one hour, and only the person who started it can read or accept it. A person holds at most five previews; a new one drops the oldest. A tenant with `apiAuthoring: Disabled` gets `403` with the code `api_authoring_disabled` on every route that needs `skills:write`, except the three `GET /skill-drafts` routes.
 
@@ -69,21 +70,24 @@ A stored source is also a marketplace of `GET /marketplaces`, `GET /marketplaces
     "tags": [], "tools": [], "manualOnly": false,
     "files": [{"path": "SKILL.md", "size": 812}, {"path": "run.sh", "size": 40, "executable": true}],
     "scripts": ["run.sh"],
-    "omitted": [{"path": "logo.png", "reason": "not a text file"}],
+    "omitted": [{"path": "model.bin", "reason": "over the size limit of a file"}],
     "warnings": ["SKILL.md refers to the plugin's root folder"],
     "status": "changed",
     "changes": [{"path": "SKILL.md", "status": "changed", "before": "old content", "after": "new content"}]
   }],
-  "leftOut": [{"kind": "hooks", "names": ["hooks/hooks.json"]}],
+  "components": [], "files": [], "changes": [], "omitted": [], "options": [],
+  "leftOut": [{"kind": "lspServers", "names": [".lsp.json"]}],
   "warnings": []
 }
 ```
 
-`problem` is set on a skill that cannot be imported. `status` is `new`, `changed`, `unchanged` or `removed`. A change's `status` is `added`, `changed` or `removed`. `before` and `after` come only from this route.
+A plugin has the fields of a [plugin](plugins.md#a-plugin), with its `components` and the `digest` of each program. `changes` are its files outside the skills that differ from the stored version. `leftOut` names the parts that no harness uses.
+
+`problem` is set on a skill that cannot be imported. `status` is `new`, `changed`, `unchanged` or `removed`. A change's `status` is `added`, `changed` or `removed`. `before` and `after` come only from this route, and only for text. A file that is not text has `binary: true`, and one whose executable bit alone changed `modeChanged: true`.
 
 ## Read a file of a preview
 
-`GET /skill-drafts/{id}/plugins/{name}/file?skill={path}&file={path}` returns the text of one file, to read before importing it. `skill` is the `path` of a skill of the plugin and `file` the `path` of one of its `files`.
+`GET /skill-drafts/{id}/plugins/{name}/file?skill={path}&file={path}` returns one file, to read before importing it, in the form of the [plugins API](plugins.md#files). `skill` is the `path` of a skill of the plugin and `file` the `path` of one of its `files`. Without `skill`, `file` is a file of the plugin.
 
 ```json
 {"path": "run.sh", "content": "#!/bin/sh\n…"}
@@ -114,7 +118,7 @@ The content is the one stored with the preview, so it is that of the previewed c
 }
 ```
 
-Every field is optional. `slug` and `name` apply to a new source. The slugs `bundles`, `drafts`, `sources` and `uploads` are reserved; a preview proposes a free slug such as `drafts-2` instead. A plugin without `skills` is taken whole and becomes a bundle unless `bundle` is `false`. `bundle` at the top makes one bundle of every chosen skill. `follow` needs `origin: "internal"`.
+Every field is optional. `slug` and `name` apply to a new source. The slugs `bundles`, `drafts`, `repository`, `sources` and `uploads` are reserved; a preview proposes a free slug such as `drafts-2` instead. A plugin without `skills` is taken whole and gets a bundle that holds it, unless `bundle` is `false`. With `skills`, only those are stored, without the plugin's other parts. `programs` accepts hooks and local servers in the same step, each with the `id` and `digest` of the preview. An update preview takes `plugins` for `programs` only. `bundle` at the top makes one bundle of every chosen skill. `follow` needs `origin: "internal"`.
 
 ```json
 {
@@ -157,11 +161,11 @@ A declared source has `declared: true`, `skillCount: null` and empty lists but `
 | 403 | `api_authoring_disabled` | The tenant is changed in files only |
 | 404 | `not_found` | No such source, preview, repository, reference or skill |
 | 409 | `conflict` | A taken slug, a stale `version` or preview, a declared source |
-| 409 | `in_use` | Bundles hold the skills. `details.bundles` names them |
+| 409 | `in_use` | Bundles hold the skills or plugins. `details.bundles` names them |
 | 413 | `too_large` | An upload or repository over a read limit |
 | 502 | `marketplace_unavailable` | GitHub or the credential failed |
 | 507 | `marketplace_too_large` | The tenant's skill storage budget |
 
 ## Limits
 
-The [marketplace limits](../guides/register-skill-marketplace.md) of `marketplace.limits` hold for each source and for uploads: `skillsPerMarketplace`, `filesPerSkill`, `bytesPerFile`, `skillMdBytesPerMarketplace` and `bytesPerTenant`. An upload also stops at 32 MiB received, 64 MiB unpacked, 5,000 entries or a ratio of 100 to 1. A repository archive stops at 256 MiB received, 1 GiB unpacked, 100,000 entries or 128 MiB of text files. One import takes up to 20 plugins from other repositories. A bundle holds 50 skills.
+The [marketplace limits](../guides/register-skill-marketplace.md) of `marketplace.limits` hold for each source and for uploads: `skillsPerMarketplace`, `filesPerSkill`, `bytesPerFile`, `filesPerPlugin`, `bytesPerPlugin`, `skillMdBytesPerMarketplace` and `bytesPerTenant`. An upload also stops at 32 MiB received, 64 MiB unpacked, 5,000 entries or a ratio of 100 to 1. A repository archive stops at 256 MiB received, 1 GiB unpacked, 100,000 entries or 128 MiB of files that are kept. One import takes up to 20 plugins from other repositories. A bundle holds 50 skills and 20 plugins.

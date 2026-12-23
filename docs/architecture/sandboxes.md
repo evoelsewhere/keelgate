@@ -21,7 +21,9 @@ Commands reach the sandbox over gRPC:
 3. `keelgate-shell` checks for the address on every command and streams the command to `sandbox-exec` on port 50051 with the run's token. Without a sandbox it refuses the command and tells the agent to call `provision_sandbox`.
 4. `sandbox-exec` rejects any call without the token. Another run on the same agent that finds the address cannot execute commands in the sandbox.
 
-After each command, `sandbox-exec` adds the name, description and path of each new skill in a repository's `.claude/skills` or `.agents/skills` folder to the command's output. After an output over 16 KiB, it adds them at the start of the next command's output.
+`sandbox-exec` also has `Attach`, an exec with standard input, behind the same token. Accepted [plugin hooks and local MCP servers](../guides/use-plugins.md#accept-hooks-and-local-servers) run through it: Claude Code starts `keelgate-shell plugin-hook` for each event, and every harness starts `keelgate-runtime-mcp plugin-server` in place of the server. Neither runs a plugin's program in the agent container, and neither starts a sandbox.
+
+After each command, `sandbox-exec` adds a line for each new skill, command, agent, rule and instruction file of a repository to the command's output, in the folders of Claude Code, Codex, Cursor, Copilot and OpenCode, unless the agent does not use what repositories bring. After an output over 16 KiB, it adds them at the start of the next command's output.
 
 ## Volumes
 
