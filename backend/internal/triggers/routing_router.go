@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	inferenceclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
@@ -25,6 +26,8 @@ const (
 	routerTimeout = 60 * time.Second
 	// maxReasonBytes cuts the reason a language model gives.
 	maxReasonBytes = 300
+	// maxDecisionErrorBytes cuts the error kept on a decision or a candidate.
+	maxDecisionErrorBytes = 1000
 	// routerMaxTokens bounds a language model's answer, reasoning included.
 	routerMaxTokens = 2000
 )
@@ -233,8 +236,9 @@ func parseChatReply(content string, q routingQuestions, multiple bool) (chatRepl
 	}
 	dec := json.NewDecoder(strings.NewReader(text))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&reply); err != nil {
-		return reply, fmt.Errorf("%w: %w", errMalformedAnswer, err)
+	// The decoder's error quotes the answer, so it is not passed on.
+	if dec.Decode(&reply) != nil {
+		return reply, fmt.Errorf("%w: not one JSON object of the asked shape", errMalformedAnswer)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return reply, fmt.Errorf("%w: more than one value", errMalformedAnswer)
@@ -267,13 +271,28 @@ func parseChatReply(content string, q routingQuestions, multiple bool) (chatRepl
 	return reply, nil
 }
 
+// cleanReason makes a model's own words one short line of plain text, without
+// control characters or the ones that change the direction of text.
+func cleanReason(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == 0 || unicode.Is(unicode.Bidi_Control, r):
+			return -1
+		case unicode.IsControl(r):
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+	return truncateBytes(strings.Join(strings.Fields(s), " "), maxReasonBytes)
+}
+
 var acceptedLevelSet = map[string]struct{}{LevelHigh: {}, LevelMedium: {}, LevelLow: {}}
 
 // decideChat applies the outcome order of decideRoute to a language model's
 // answer, where an accepted confidence word stands for the threshold.
 func decideChat(q routingQuestions, reply chatReply, r *RoutingConfig) routeChoice {
 	pick := func(a chatAnswer) RoutePick {
-		return RoutePick{AgentTypeID: q.agents[a.Choice], Level: a.Confidence, Reason: truncateBytes(a.Reason, maxReasonBytes)}
+		return RoutePick{AgentTypeID: q.agents[a.Choice], Level: a.Confidence, Reason: cleanReason(a.Reason)}
 	}
 	if r.Multiple {
 		var picks []RoutePick
@@ -288,7 +307,7 @@ func decideChat(q routingQuestions, reply chatReply, r *RoutingConfig) routeChoi
 	agentSure := r.accepts(agent.Level)
 	if reply.Run != nil {
 		if run, ok := q.runs[reply.Run.Choice]; ok && r.accepts(reply.Run.Confidence) && (!agentSure || run.AgentTypeID == agent.AgentTypeID) {
-			joined := RoutePick{AgentTypeID: run.AgentTypeID, Level: reply.Run.Confidence, Reason: truncateBytes(reply.Run.Reason, maxReasonBytes)}
+			joined := RoutePick{AgentTypeID: run.AgentTypeID, Level: reply.Run.Confidence, Reason: cleanReason(reply.Run.Reason)}
 			picks := []RoutePick{joined}
 			if agent.AgentTypeID != run.AgentTypeID {
 				picks = append(picks, agent)

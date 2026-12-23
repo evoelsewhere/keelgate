@@ -54,7 +54,7 @@ func (s *Service) PreviewRouting(ctx context.Context, triggers *TriggerService, 
 	choice, decideErr := s.decide(ctx, *t, callerOf(ctx).Bearer, prompt)
 	if decideErr != nil {
 		choice = fallbackChoice(r.FallbackAgentTypeID, FallbackDecisionFailed)
-		d.Error = new(decideErr.Error())
+		d.Error = new(decisionErrorText(decideErr))
 	}
 	applyChoice(d, r, choice)
 	return d, nil

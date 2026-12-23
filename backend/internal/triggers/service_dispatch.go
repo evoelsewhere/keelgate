@@ -171,7 +171,7 @@ func (s *Service) recordFailedDispatch(ctx context.Context, t Trigger, deliveryI
 	if recErr := s.repo.RecordDispatchFailure(ctx, &DeliveryRun{
 		ID: newID(), TenantID: t.TenantID, DeliveryID: deliveryID,
 		TriggerID: t.ID, TriggerName: t.Name,
-		Status: runStatusForDispatchError(err), Error: new(err.Error()),
+		Status: runStatusForDispatchError(err), Error: new(cleanText(err.Error())),
 	}, dispatchFailureReason(err)); recErr != nil {
 		s.logger.Error(ctx, "failed to record dispatch failure",
 			logging.Field{Key: "delivery_id", Value: deliveryID},
@@ -179,7 +179,7 @@ func (s *Service) recordFailedDispatch(ctx context.Context, t Trigger, deliveryI
 			logging.Field{Key: "error", Value: recErr.Error()},
 		)
 		// The delivery must not read as in progress when the transaction failed.
-		s.recordFailure(ctx, deliveryID, err.Error())
+		s.recordFailure(ctx, deliveryID, cleanText(err.Error()))
 	} else {
 		// RecordDispatchFailure writes the row in its own transaction, past the
 		// outcome recorder, so it is counted here.

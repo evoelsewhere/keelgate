@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
@@ -111,6 +113,9 @@ func (m *mockRepository) InsertRoutingDecision(_ context.Context, d *RoutingDeci
 	if m.decisionErr != nil {
 		return false, m.decisionErr
 	}
+	if err := refusedByPostgres(d); err != nil {
+		return false, err
+	}
 	for _, e := range m.decisions {
 		if e.DeliveryID == d.DeliveryID && e.TriggerID == d.TriggerID {
 			return false, nil
@@ -138,6 +143,21 @@ func (m *mockRepository) UpdateRoutingDecision(_ context.Context, d *RoutingDeci
 		if e.DeliveryID == d.DeliveryID && e.TriggerID == d.TriggerID {
 			m.decisions[i] = cloneDecision(d)
 		}
+	}
+	return nil
+}
+
+// refusedByPostgres fails on what text and jsonb columns do not store.
+func refusedByPostgres(d *RoutingDecision) error {
+	candidates, err := json.Marshal(d.Candidates)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(string(candidates), `\u0000`) {
+		return errors.New("unsupported Unicode escape sequence")
+	}
+	if text := deref(d.Error); !utf8.ValidString(text) || strings.Contains(text, "\x00") {
+		return errors.New(`invalid byte sequence for encoding "UTF8"`)
 	}
 	return nil
 }

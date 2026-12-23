@@ -90,7 +90,7 @@ func (s *Service) recordRouted(ctx context.Context, t Trigger, deliveryID string
 		if err == nil {
 			err = errors.New(deref(pick.Error))
 		}
-		if slices.ContainsFunc(recorded, func(r DeliveryRun) bool { return r.RunID == nil && deref(r.Error) == err.Error() }) {
+		if slices.ContainsFunc(recorded, func(r DeliveryRun) bool { return r.RunID == nil && deref(r.Error) == cleanText(err.Error()) }) {
 			continue
 		}
 		s.recordFailedDispatch(ctx, t, deliveryID, err, !started)
@@ -204,7 +204,7 @@ func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*Rou
 	choice, decideErr := s.decide(ctx, t, tok, prompt)
 	if decideErr != nil {
 		choice = fallbackChoice(r.FallbackAgentTypeID, FallbackDecisionFailed)
-		d.Error, d.decideErr = new(decideErr.Error()), decideErr
+		d.Error, d.decideErr = new(decisionErrorText(decideErr)), decideErr
 	}
 	applyChoice(d, r, choice)
 	if choice.outcome == RouteOutcomeNewRun || choice.outcome == RouteOutcomeFallbackRun {
@@ -309,8 +309,14 @@ func (s *Service) execute(ctx context.Context, t Trigger, tok, prompt string, p 
 	return errs
 }
 
+// decisionErrorText is an error as the decision keeps it: a choice that
+// Postgres refuses to store starts nothing, the fallback included.
+func decisionErrorText(err error) string {
+	return truncateBytes(cleanText(err.Error()), maxDecisionErrorBytes)
+}
+
 func failPick(pick *RoutePick, errs map[string]error, err error) {
-	pick.Status, pick.Error = PickFailed, new(err.Error())
+	pick.Status, pick.Error = PickFailed, new(decisionErrorText(err))
 	errs[pick.AgentTypeID] = err
 }
 

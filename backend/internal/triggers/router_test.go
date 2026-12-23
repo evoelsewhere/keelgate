@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	inferenceclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
@@ -580,5 +581,49 @@ func TestRouter_ResumesADecisionFromBeforeTheUpgrade(t *testing.T) {
 	}
 	if row := onlyRun(t, deps, "d1"); row.Status != RunStatusDispatched {
 		t.Errorf("outcome = %+v", row)
+	}
+}
+
+// A message can make the model write anything into its reason. It is stored and
+// shown as one short line, and never stops the delivery.
+func TestChatRouter_ReasonIsStoredAsPlainBoundedText(t *testing.T) {
+	svc, deps, model, src := chatHarness(t)
+	model.replies = []string{`{"agent":{"choice":"a1","confidence":"high","reason":"a\u0000b\u001b[31m\nc\u202e ` + strings.Repeat("ệ", 400) + `"}}`}
+	tr := mustRouted(t, deps, src.ID, chatRouted(nil))
+	fireRouted(t, svc, deps, tr, "d1", nil)
+
+	if got := startedAgents(t, deps, "d1"); !slices.Equal(got, []string{"at-a"}) {
+		t.Fatalf("started = %v", got)
+	}
+	reason := deps.repo.decisionFor("d1").Candidates[0].Reason
+	if !strings.HasPrefix(reason, "ab [31m c ") || len(reason) > maxReasonBytes+len("…") || !utf8.ValidString(reason) {
+		t.Errorf("reason = %q (%d bytes)", reason, len(reason))
+	}
+}
+
+func TestChatRouter_MalformedAnswerIsNotQuoted(t *testing.T) {
+	svc, deps, model, src := chatHarness(t)
+	model.replies = []string{`{"` + strings.Repeat("secret", 1000) + `":1}`}
+	tr := mustRouted(t, deps, src.ID, chatRouted(nil))
+	fireRouted(t, svc, deps, tr, "d1", nil)
+
+	if text := deref(deps.repo.decisionFor("d1").Error); strings.Contains(text, "secret") || !strings.Contains(text, "malformed") {
+		t.Errorf("error = %.200q, want no part of the answer", text)
+	}
+}
+
+// The client cuts an upstream error body at a byte count, which can split a
+// character. The fallback agent still takes the delivery.
+func TestRouter_FailureTextThatPostgresRefusesStillReachesTheFallback(t *testing.T) {
+	svc, deps, model, src := routedHarness(t)
+	model.err = fmt.Errorf("%w: status 500: l\xe1\xbb\x00 %s", inferenceclient.ErrUpstreamUnavailable, strings.Repeat("x", 4000))
+	tr := mustRouted(t, deps, src.ID, func(r *CreateTriggerRequest) { r.Routing.FallbackAgentTypeID = new("at-c") })
+	fireRouted(t, svc, deps, tr, "d1", nil)
+
+	if got := startedAgents(t, deps, "d1"); !slices.Equal(got, []string{"at-c"}) {
+		t.Fatalf("started = %v, want the fallback", got)
+	}
+	if text := deref(deps.repo.decisionFor("d1").Error); len(text) > maxDecisionErrorBytes+len("…") {
+		t.Errorf("error is %d bytes", len(text))
 	}
 }
