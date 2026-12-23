@@ -396,6 +396,6 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-11 | [Run Chain View](2026-12-11-run-chain-view.md) | Accepted | — |
 | 2026-12-14 | [Skill and Bundle Usage](2026-12-14-skill-usage.md) | Accepted | — |
 | 2026-12-15 | [Docker Runtime](2026-12-15-docker-runtime.md) | Accepted (Amended 2026-12-22) | — |
-| 2026-12-23 | [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) | Accepted | — |
+| 2026-12-23 | [Console Setup: Providers, GitHub and the API Address](2026-12-23-console-setup.md) | Accepted (Amended 2026-12-23) | — |
 | 2026-12-23 | [Refresh the Policy Bundle Before Refusing](2026-12-23-refresh-policy-before-refusing.md) | Accepted | — |
 | — | [User App Preferences](2026-05-08-user-app-preferences.md) | Proposed | 0061 |
