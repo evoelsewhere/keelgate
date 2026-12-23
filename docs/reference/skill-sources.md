@@ -19,6 +19,8 @@ All routes are under `/v1`. The tenant comes from the platform token.
 
 A preview lives for one hour, and only the person who started it can read or accept it. A person holds at most five previews; a new one drops the oldest. A tenant with `apiAuthoring: Disabled` gets `403` with the code `api_authoring_disabled` on every route that needs `skills:write`, except the three `GET /skill-drafts` routes.
 
+A preview, a source and a skill of `GET /marketplaces/{slug}/skills/{path...}` carry `githubWebUrl`, the web address their `repository` is below. It is `github.webBaseURL` of skills-service, so it is the GitHub Enterprise Server address where one is set.
+
 A stored source is also a marketplace of `GET /marketplaces`, `GET /marketplaces/skills` and the skill bundles, under its slug. Its `commit` there, and in a run, is a hash over its stored skills, not a Git commit.
 
 ## Start a preview
@@ -29,7 +31,7 @@ A stored source is also a marketplace of `GET /marketplaces`, `GET /marketplaces
 {"address": "anthropics/claude-plugins-official", "catalog": "", "integration": ""}
 ```
 
-`address` is `owner/repo`, `owner/repo@ref`, or an `https://github.com/` link to a repository, branch, tag, commit or folder. `catalog` picks one of several catalogs. `integration` names the connected GitHub integration of a private repository.
+`address` is `owner/repo`, `owner/repo@ref`, or a link on the host of `github.webBaseURL`, such as `https://github.com/`, to a repository, branch, tag, commit or folder. `catalog` picks one of several catalogs. `integration` names the connected GitHub integration of a private repository.
 
 `201` with the preview:
 
@@ -39,6 +41,7 @@ A stored source is also a marketplace of `GET /marketplaces`, `GET /marketplaces
   "expiresAt": "2026-12-23T13:00:00Z",
   "kind": "marketplace",
   "update": false,
+  "githubWebUrl": "https://github.com",
   "source": {"slug": "claude-plugins-official", "name": "claude-plugins-official", "exists": false, "origin": "external",
     "repository": "anthropics/claude-plugins-official", "ref": "", "folder": "", "commit": "0123…", "integration": ""},
   "catalog": ".claude-plugin/marketplace.json",
@@ -128,7 +131,7 @@ Every field is optional. `slug` and `name` apply to a new source. The slugs `bun
 ```json
 {
   "slug": "acme-tools", "name": "Acme Tools", "kind": "marketplace", "origin": "external", "declared": false,
-  "repository": "acme/market", "commit": "0123…", "latestCommit": "4567…", "updateAvailable": true, "follow": false,
+  "githubWebUrl": "https://github.com", "repository": "acme/market", "commit": "0123…", "latestCommit": "4567…", "updateAvailable": true, "follow": false,
   "checkedAt": "2026-12-23T12:00:00Z", "checkError": "", "skillCount": 3, "version": 2,
   "createdBy": {"id": "…", "name": "Alice"}, "createdAt": "…", "updatedBy": {"id": "…", "name": "Alice"}, "updatedAt": "…",
   "plugins": [{"name": "docs", "description": "", "plugin": true, "whole": true, "repository": "acme/market",
@@ -150,7 +153,7 @@ A declared source has `declared: true`, `skillCount: null` and empty lists but `
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `invalid_request` | An address of another host, a refused archive, a choice the preview does not hold, an integration that cannot read the repository |
+| 400 | `invalid_request` | An address of a host other than the configured GitHub, a refused archive, a choice the preview does not hold, an integration that cannot read the repository |
 | 403 | `api_authoring_disabled` | The tenant is changed in files only |
 | 404 | `not_found` | No such source, preview, repository, reference or skill |
 | 409 | `conflict` | A taken slug, a stale `version` or preview, a declared source |

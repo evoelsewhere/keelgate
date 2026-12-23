@@ -134,6 +134,7 @@ func (s draftSkill) importable() bool { return s.Problem == "" && s.Status != st
 // repositories reads repositories. *github.PublicClient implements it.
 type repositories interface {
 	Host() string
+	WebURL() string
 	ListRefs(ctx context.Context, token, owner, repo string) (map[string]string, error)
 	GetArchive(ctx context.Context, token, owner, repo, sha string, read func(io.Reader) error) error
 }
@@ -331,7 +332,14 @@ func (s *SourceService) insertDraft(ctx context.Context, tenantID string, actor 
 	if err := s.store.InsertDraft(ctx, d, blobs); err != nil {
 		return DraftView{}, err
 	}
-	return draftView(d), nil
+	return s.draftView(d), nil
+}
+
+// draftView is the view of d with the address its repository links start at.
+func (s *SourceService) draftView(d draft) DraftView {
+	v := draftView(d)
+	v.GitHubWebURL = s.repos.WebURL()
+	return v
 }
 
 // catalogUnit is the unit of a catalog entry before it is read.
@@ -586,7 +594,7 @@ func (s *SourceService) GetDraft(ctx context.Context, tenantID string, actor Act
 	if err != nil {
 		return DraftView{}, err
 	}
-	return draftView(d), nil
+	return s.draftView(d), nil
 }
 
 // GetDraftPlugin returns a plugin of a preview, reading it on first use. The

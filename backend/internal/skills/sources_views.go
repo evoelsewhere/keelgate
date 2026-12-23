@@ -46,6 +46,8 @@ type DraftView struct {
 	// Update means the accept takes the whole preview as the new version.
 	Update   bool              `json:"update"`
 	Source   DraftTarget       `json:"source"`
+	// GitHubWebURL is the web address the repositories of the preview are below.
+	GitHubWebURL string `json:"githubWebUrl"`
 	Catalog  string            `json:"catalog,omitempty"`
 	Catalogs []CatalogChoice   `json:"catalogs"`
 	Plugins  []DraftPluginView `json:"plugins"`
@@ -199,7 +201,9 @@ type SourceSummary struct {
 	Kind   string `json:"kind"`
 	Origin string `json:"origin"`
 	// Declared sources come from files and are read-only.
-	Declared        bool        `json:"declared"`
+	Declared bool `json:"declared"`
+	// GitHubWebURL is the web address Repository is below.
+	GitHubWebURL    string      `json:"githubWebUrl"`
 	Repository      string      `json:"repository,omitempty"`
 	Folder          string      `json:"folder,omitempty"`
 	Ref             string      `json:"ref,omitempty"`
@@ -287,12 +291,18 @@ func declaredSummary(m *Marketplace) SourceSummary {
 	return SourceSummary{Slug: m.Slug, Name: m.Repo, Kind: kindMarketplace, Origin: m.Origin, Declared: true, Repository: m.Repository(), Ref: m.Ref}
 }
 
+// linked adds the address the summary's repository links start at.
+func (s *SourceService) linked(v SourceSummary) SourceSummary {
+	v.GitHubWebURL = s.repos.WebURL()
+	return v
+}
+
 // List returns the tenant's declared and stored sources.
 func (s *SourceService) List(ctx context.Context, tenantID string) (ListSourcesResponse, error) {
 	out := ListSourcesResponse{Sources: []SourceSummary{}}
 	declared := s.declared.Marketplaces(tenantID)
 	for _, m := range declared {
-		out.Sources = append(out.Sources, declaredSummary(m))
+		out.Sources = append(out.Sources, s.linked(declaredSummary(m)))
 	}
 	stored, err := s.store.ListSources(ctx, tenantID)
 	if err != nil {
@@ -300,7 +310,7 @@ func (s *SourceService) List(ctx context.Context, tenantID string) (ListSourcesR
 	}
 	for _, src := range stored {
 		if !slices.ContainsFunc(declared, func(m *Marketplace) bool { return m.Slug == src.Slug }) {
-			out.Sources = append(out.Sources, summaryOf(src))
+			out.Sources = append(out.Sources, s.linked(summaryOf(src)))
 		}
 	}
 	return out, nil
@@ -310,7 +320,7 @@ func (s *SourceService) List(ctx context.Context, tenantID string) (ListSourcesR
 func (s *SourceService) Get(ctx context.Context, tenantID, slug string) (SourceDetail, error) {
 	v := SourceDetail{Plugins: []SourcePluginView{}, Skills: []SourceSkillView{}, Bundles: []SourceBundleView{}}
 	if m, ok := s.declared.Find(tenantID, slug); ok {
-		v.SourceSummary = declaredSummary(m)
+		v.SourceSummary = s.linked(declaredSummary(m))
 		bundles, err := s.store.SourceBundles(ctx, tenantID, slug, "")
 		if err != nil {
 			return SourceDetail{}, err
@@ -322,7 +332,7 @@ func (s *SourceService) Get(ctx context.Context, tenantID, slug string) (SourceD
 	if err != nil {
 		return SourceDetail{}, err
 	}
-	v.SourceSummary = summaryOf(state.Source)
+	v.SourceSummary = s.linked(summaryOf(state.Source))
 	for _, p := range state.Plugins {
 		pv := SourcePluginView{
 			Name: p.Name, Description: p.Description, Plugin: p.IsPlugin, Whole: p.Whole, Folder: p.Folder, Ref: p.Ref,

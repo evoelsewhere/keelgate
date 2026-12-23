@@ -101,3 +101,28 @@ func TestSourceAPI_DraftFile(t *testing.T) {
 		t.Errorf("expired draft = %d %s", rr.Code, rr.Body)
 	}
 }
+
+// The console's links start at the GitHub that is read, which may be GitHub
+// Enterprise Server.
+func TestSources_GitHubWebURL(t *testing.T) {
+	f := newSourceFixture(t)
+	f.repos.web = "https://ghe.example.test"
+	f.repos.push("acme/ours", "main", map[string]string{"skills/a/SKILL.md": importedMD("a", "x")})
+	d, err := f.sources.CreateDraft(t.Context(), "t1", alice, CreateDraftRequest{Address: "acme/ours"})
+	if err != nil || d.GitHubWebURL != f.repos.web {
+		t.Fatalf("draft = %q %v", d.GitHubWebURL, err)
+	}
+	if d, err = f.sources.GetDraft(t.Context(), "t1", alice, d.ID); err != nil || d.GitHubWebURL != f.repos.web {
+		t.Errorf("read draft = %q %v", d.GitHubWebURL, err)
+	}
+	out, err := f.sources.Accept(t.Context(), "t1", alice, d.ID, AcceptRequest{})
+	if err != nil || out.Source.GitHubWebURL != f.repos.web {
+		t.Errorf("source = %q %v", out.Source.GitHubWebURL, err)
+	}
+	f.declared["t1"] = []*Marketplace{{TenantID: "t1"}}
+	f.declared["t1"][0].Slug = "declared"
+	list, err := f.sources.List(t.Context(), "t1")
+	if err != nil || len(list.Sources) != 2 || list.Sources[0].GitHubWebURL != f.repos.web || list.Sources[1].GitHubWebURL != f.repos.web {
+		t.Errorf("list = %+v %v", list, err)
+	}
+}

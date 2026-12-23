@@ -246,7 +246,7 @@ func (s *SourceService) Accept(ctx context.Context, tenantID string, actor Actor
 	// The accept is committed, so a failed read must not answer as a failure.
 	if out.Source, err = s.Get(ctx, tenantID, slug); err != nil {
 		s.logger.Warn(ctx, "failed to read an accepted skill source", logging.Field{Key: "slug", Value: slug}, logging.Field{Key: "error", Value: err.Error()})
-		out.Source = SourceDetail{SourceSummary: SourceSummary{Slug: slug}, Plugins: []SourcePluginView{}, Skills: []SourceSkillView{}, Bundles: []SourceBundleView{}}
+		out.Source = SourceDetail{SourceSummary: s.linked(SourceSummary{Slug: slug}), Plugins: []SourcePluginView{}, Skills: []SourceSkillView{}, Bundles: []SourceBundleView{}}
 	}
 	return out, nil
 }

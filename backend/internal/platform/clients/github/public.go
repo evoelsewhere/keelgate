@@ -76,6 +76,10 @@ func NewPublicClient(cfg PublicConfig, guard *httpclient.EndpointGuard, logger l
 	return c
 }
 
+// WebURL is the web address of the GitHub that is read, without a trailing
+// slash. A repository's pages are below it.
+func (c *PublicClient) WebURL() string { return c.web }
+
 // Host is the host repository addresses name, such as github.com.
 func (c *PublicClient) Host() string {
 	u, err := url.Parse(c.web)

@@ -218,7 +218,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 
 	return []api.Controller{
 		skills.NewSourceController(logger, sources, svc, verifier, pol, jtiBlocklist),
-		skills.NewController(logger, svc, verifier, pol, jtiBlocklist),
+		skills.NewController(logger, svc, verifier, pol, jtiBlocklist).WithGitHubWebURL(public.WebURL()),
 		skills.NewBundleController(logger, bundleSvc, verifier, pol, jtiBlocklist),
 		skills.NewInternalController(bundles, bundleSvc, verifier, logger),
 		skills.NewBlobController(bundleSvc, verifier, pol, jtiBlocklist, logger),

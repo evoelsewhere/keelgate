@@ -141,6 +141,8 @@ All routes are under `/v1` of skills-service:
 | `DELETE /skill-sources/uploads/skills/{name}` | Removes an uploaded skill |
 | `GET /skill-sources/{slug}/archive/{path...}` | Downloads a skill |
 
+Previews, sources and skills answer with `githubWebUrl`, the configured web address of GitHub, so that links also hold on GitHub Enterprise Server.
+
 Reading a source needs `skills:read`. Everything else needs the new scope `skills:write`. A tenant that is locked to files refuses writes. Removing a source or skill that a bundle holds is refused with the names of the bundles.
 
 A private repository is read with the token of a connected GitHub integration of the tenant. skills-service gets the integration from the registry volume and mints a token for that repository alone with `contents: read`. The private key of an integration made in the console is sealed, so skills-service holds `KEELGATE_SECRETS_ENCRYPTION_KEY` like the other services that open a stored credential.
