@@ -10,7 +10,7 @@
 
 ## Executive Summary
 
-After an install has started, everything an admin sets up will be possible in the browser. The operator starts the platform on the server once. From then on nobody edits a file there or runs `keelgate apply`, unless their team chooses to keep its configuration in files. This continues [Console Setup](console-setup.md), which covers model providers, GitHub and the coding CLIs.
+After an install has started and its organization is declared, everything else an admin sets up will be possible in the browser. The operator starts the platform and applies one `KeelgateTenant` file with the organization and its sign-in, as today. From then on nobody edits a file there or runs `keelgate apply`, unless the organization changes or their team chooses to keep its configuration in files. This continues [Console Setup](console-setup.md), which covers model providers, GitHub and the coding CLIs.
 
 ---
 
@@ -18,11 +18,10 @@ After an install has started, everything an admin sets up will be possible in th
 
 ### Current State
 
-[Console Setup](console-setup.md) moves two kinds of configuration into the console. Eight more still exist only as files that someone edits on the server and applies with `keelgate apply`:
+[Console Setup](console-setup.md) moves two kinds of configuration into the console. These still exist only as files that someone edits on the server and applies with `keelgate apply`:
 
 | What | Resource | Needed for |
 | --- | --- | --- |
-| Organization and sign-in | `KeelgateTenant` | Anyone signing in at all |
 | Slack, GitLab, Plane, Atlassian | `Integration` | Events, tools and access for agents in those systems |
 | Connections | `Connection` | An agent calling an API with a credential it never sees |
 | MCP servers | `MCPServer` | Tools for agents |
@@ -37,8 +36,6 @@ Some settings are files of the Compose bundle: the product name and theme, how l
 
 ### User Pain Points
 
-*   **No way in without a file:** A new install has no organization, so nobody can sign in. The first step after the start is a YAML file.
-*   **The first admin depends on the identity provider:** A person is an admin only when their group there is called `platform-admin`. An install without that group has no admin.
 *   **Server access for daily work:** A new MCP server or a rotated token needs SSH.
 *   **One directory for everything:** `keelgate apply` deletes what the directory does not hold. A person who applies part of it removes the rest.
 
@@ -48,7 +45,7 @@ Some settings are files of the Compose bundle: the product name and theme, how l
 
 ### Primary Goals
 
-1.  A new install is set up in the browser, from the organization to the first agent run.
+1.  An install with an organization is set up in the browser, from the model provider to the first agent run.
 2.  Every kind in the table above can be created, tested, changed and deleted in the console.
 3.  Settings of the platform that need no restart by nature can be changed in the console without one.
 4.  Files stay a full alternative, with the rules of Console Setup: each item has one owner, and neither way changes the other's items.
@@ -61,11 +58,12 @@ Some settings are files of the Compose bundle: the product name and theme, how l
 
 ### Success Metrics
 
-*   An operator runs the install commands, opens the console, and completes a first agent run without editing a declared file.
-*   Every kind that `keelgate apply` accepts can also be created in the console.
+*   An operator runs the install commands, declares the organization, opens the console, and completes a first agent run without another file.
+*   Every kind that `keelgate apply` accepts can also be created in the console, except `KeelgateTenant`.
 
 ### Non-Goals
 
+*   Organizations and sign-in in the console. They stay in `KeelgateTenant` files. A design for them was written and withdrawn on 2026-12-23 ([ADR](../adr/2026-12-23-console-first-setup-and-organizations.md)).
 *   Replacing files. A team that reviews its configuration in Git keeps doing so.
 *   Moving an item from files to the console or back. An export of console items as files can come later.
 *   Settings the platform needs before it can serve a page. See [What stays on the server](#what-stays-on-the-server).
@@ -74,35 +72,16 @@ Some settings are files of the Compose bundle: the product name and theme, how l
 
 ## User Stories
 
-### US-001: Set up a new install
-
-**As an** operator,  
-**I want to** open the console after the start and be led through the setup,  
-**So that** my team can sign in without me writing a file.
-
-**Acceptance Criteria:**
-
-- [ ] An install without an organization shows a setup page instead of the sign-in page.
-- [ ] The page asks for a setup code, which a command on the server prints. The code works once and expires after an hour. Without it the page changes nothing.
-- [ ] The person enters the organization's name and the sign-in details of their identity provider. The page shows the redirect address to register there.
-- [ ] "Test sign-in" signs the person in with those details before they are saved, and says what is wrong when it fails.
-- [ ] The person who completes the test becomes the first admin, whatever their groups are.
-- [ ] The next steps are a model provider, GitHub and a first agent. Each can be skipped and is found later in its own place.
-- [ ] After the first admin exists, the setup page cannot be opened again.
-
-### US-002: Manage organizations and sign-in
+### US-001: See what is left to set up
 
 **As a** platform admin,  
-**I want to** change sign-in and add an organization,  
-**So that** a new client secret or a new team needs no server access.
+**I want to** see the open steps of a new install when I sign in,  
+**So that** I reach a first agent run without reading a guide.
 
 **Acceptance Criteria:**
 
-- [ ] An admin changes the display name, the email domains, the issuer, the client, the claim that selects members and how long events are kept.
-- [ ] A change of the sign-in details is saved only after a test sign-in with them has worked.
-- [ ] An admin chooses which groups of the identity provider are admins, and at least one person must remain one.
-- [ ] An admin adds, suspends and removes an organization. Removing one names what is deleted with it and asks for its name.
-- [ ] When sign-in is broken for everyone, a new setup code from the server opens the sign-in details, and nothing else.
+- [ ] The home page lists a model provider, GitHub and a first agent until each exists, to the people who may add it.
+- [ ] Each step leads to the page where it is done, and the list can be dismissed.
 
 ### US-003: Connect Slack, GitLab, Plane and Atlassian
 
@@ -160,11 +139,11 @@ Some settings are files of the Compose bundle: the product name and theme, how l
 
 ### In Scope
 
-The parts ship as separate pull requests. The numbers continue those of Console Setup, whose part 2 is GitHub and part 3 the CLI setup.
+The parts ship as separate pull requests. The numbers continue those of Console Setup, whose part 2 is GitHub and part 3 the CLI setup. Organizations were to be a part of part 4 and were withdrawn.
 
 | Part | Content | Why in this order |
 | --- | --- | --- |
-| 4 | First setup, organizations and sign-in (US-001, US-002) | Until then every new install starts with a file. |
+| 4 | The open steps of a new install (US-001) | It leads to what Console Setup added. |
 | 5 | Connections, MCP servers and OAuth clients (US-004) | What teams change most often. |
 | 6 | Slack, GitLab, Plane and Atlassian (US-003) | They use the storage of the GitHub part. |
 | 7 | Skill marketplaces, sandbox images and Graders (US-005) | A working platform does not need them. |
@@ -174,9 +153,10 @@ Part 2 changes in one way: it stores console items in a form that every kind can
 
 ### What stays on the server
 
-These are needed before the platform can serve a page, or are given to the container engine. They stay in `.env` and are set once:
+These are needed before the platform can serve a page, or are given to the container engine. They stay on the server and are set once:
 
-*   the host names, the ports and the TLS certificate,
+*   the organizations and their sign-in, in `KeelgateTenant` files,
+*   in `.env`: the host names, the ports and the TLS certificate,
 *   the database and Redis passwords, the session secret, the signing key and the two encryption keys,
 *   the container engine's socket, the memory agents may use together, and the versions of the images,
 *   where telemetry is sent.
@@ -185,7 +165,6 @@ Upgrades and backups also stay commands on the server.
 
 ### Out of Scope
 
-*   Creating the application in the identity provider. The page shows the values to enter there.
 *   Sign-in with a password that keelgate stores. An identity provider stays required.
 
 ---
@@ -196,14 +175,13 @@ Upgrades and backups also stay commands on the server.
 
 *   The rules of Console Setup hold for every kind: credentials are encrypted at rest, are never returned, and are only sent to the address they were saved with.
 *   An address entered in the console is reached only when it is public, unless the operator allows private ones.
-*   The setup page gives nobody access without the setup code. The code is stored as a digest, wrong codes are limited, and every use is an event.
-*   Each kind has its own write scope, which only `platform-admin` holds by default. Organizations and platform settings need a permission of the platform, not of one organization.
+*   Each kind has its own write scope, which only `platform-admin` holds by default. Platform settings hold for every organization, so only the admins of one of them can change them.
 *   A tenant that is locked to files refuses changes in the console, as it does today.
 
 ### Reliability
 
 *   A change is in effect within 15 seconds, with no restart.
-*   `keelgate apply` never changes or removes a console item, also with an empty directory. An install that has never used files works without one.
+*   `keelgate apply` never changes or removes a console item, also with an empty directory. An install that declares its organization and nothing else is complete.
 
 ---
 
@@ -211,9 +189,6 @@ Upgrades and backups also stay commands on the server.
 
 | Risk | Mitigation |
 | --- | --- |
-| Someone reaches the setup page of a new install before the operator. | The page needs a code that only the server prints. |
-| A wrong sign-in change locks everyone out. | A test sign-in comes before saving, the last admin cannot be removed, and a setup code opens the sign-in details again. |
-| An organization is removed by mistake. | It is suspended first, and removing it asks for its name and lists what goes. |
 | Two ways to configure confuse a team. | Every item says where it is managed, and a tenant can be locked to files. |
 
 ---

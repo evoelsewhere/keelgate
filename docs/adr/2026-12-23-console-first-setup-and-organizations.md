@@ -1,6 +1,6 @@
 # Console: First Setup and Organizations
 
-**Status:** Accepted  
+**Status:** Deprecated on 2026-12-23, before it was released. Organizations and their sign-in stay in `KeelgateTenant` files, applied with `keelgate apply`. The other parts of the [PRD](../prd/console-administration.md) go on.  
 **Date:** 2026-12-23  
 **Deciders:** khuonghung  
 **Technical Story:** [Console Administration PRD](../prd/console-administration.md), US-001 and US-002
