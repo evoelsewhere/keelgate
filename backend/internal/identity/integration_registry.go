@@ -11,7 +11,12 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
+
+// sealedSecretsDir names the directory in the place of a sealed secret. It is
+// the writer's name for the directory and not the path it is mounted at.
+const sealedSecretsDir = "integration-secrets"
 
 // ErrIntegrationSecretMissing is returned when `keelgate apply` has not written
 // a secret an integration's account linking needs.
@@ -53,6 +58,8 @@ func (in RegisteredIntegration) ref() IntegrationRef {
 type IntegrationRegistry struct {
 	file       *integrations.Registry[RegisteredIntegration]
 	secretsDir string
+	// box opens the secrets config-sync sealed. Nil is an install without the key.
+	box *secretbox.Box
 }
 
 // NewIntegrationRegistry returns the registry at path with secrets under secretsDir.
@@ -61,6 +68,12 @@ func NewIntegrationRegistry(path, secretsDir string, logger logging.Logger) *Int
 		logger.Error(context.Background(), "integration registry is unreadable, keeping the last good contents",
 			logging.Field{Key: "error", Value: err.Error()})
 	})}
+}
+
+// WithBox opens sealed secrets with box, which may be nil.
+func (r *IntegrationRegistry) WithBox(box *secretbox.Box) *IntegrationRegistry {
+	r.box = box
+	return r
 }
 
 // Get returns the tenant's integration with the name.
@@ -104,6 +117,14 @@ func (r *IntegrationRegistry) secret(in RegisteredIntegration, kind string) (str
 		return "", fmt.Errorf("%w: %s", ErrIntegrationSecretMissing, key)
 	}
 	data, err := os.ReadFile(filepath.Join(r.secretsDir, key)) // #nosec G304 -- the key is one path element under secretsDir
+	if err == nil && secretbox.Sealed(data) {
+		if r.box == nil {
+			return "", fmt.Errorf("%w: %s is sealed and %s is not set", ErrIntegrationSecretMissing, key, secretbox.EnvKey)
+		}
+		if data, err = r.box.Open(secretbox.RegistryFilePlace(sealedSecretsDir, key), string(data)); err != nil {
+			return "", fmt.Errorf("%w: %s: %w", ErrIntegrationSecretMissing, key, err)
+		}
+	}
 	value := strings.TrimSpace(string(data))
 	if err != nil || value == "" {
 		return "", fmt.Errorf("%w: %s", ErrIntegrationSecretMissing, key)

@@ -61,6 +61,7 @@ import (
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 	platformtoken "github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 
@@ -135,7 +136,11 @@ func realMain() error {
 	// Every supported credential mechanism is registered here. A connection
 	// naming an unregistered adapter is rejected at request time with
 	// credentials.ErrUnsupportedAdapter, never a panic.
-	secretResolver, err := k8sfile.New(ctx, egc.Current.Secrets.ConnectionSecretRoot, logger)
+	box, err := secretsBox()
+	if err != nil {
+		return err
+	}
+	secretResolver, err := k8sfile.New(ctx, egc.Current.Secrets.ConnectionSecretRoot, logger, k8sfile.WithBox(box))
 	if err != nil {
 		return fmt.Errorf("init secret resolver: %w", err)
 	}
@@ -381,4 +386,13 @@ func newAdapterRegistry(secretResolver credentials.SecretResolver, logger loggin
 	// A Slack integration's bot token, for the mint endpoint only.
 	registry.Register(slackbot.New(secretResolver))
 	return registry
+}
+
+// secretsBox opens the connection secrets config-sync sealed. It is nil without
+// a key, and then only the sealed files fail.
+func secretsBox() (*secretbox.Box, error) {
+	if os.Getenv(secretbox.EnvKey) == "" {
+		return nil, nil
+	}
+	return secretbox.Load()
 }
