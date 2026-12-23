@@ -5,7 +5,9 @@
  * from, and what a person can do with it.
  */
 
+import Link from 'next/link';
 import { Anchor, Button, Icon } from '@keelgate/hades';
+import { APP_ROUTES } from '@keelgate/lib/routing';
 import { PageHeader } from '@keelgate/components';
 import type { Skill } from '@keelgate/shared/api';
 import { usePreferences } from '../../../../_preferences/preferences-context';
@@ -27,16 +29,25 @@ export function folderUrl(skill: Skill): string {
   return `${repoUrl(skill)}/tree/${encode(at)}/${encode(skill.path)}`;
 }
 
+/**
+ * The stored source the skill was imported or uploaded from. Its `commit` is a hash over the stored
+ * files, which GitHub knows nothing of. 'unknown' while the sources cannot be read.
+ */
+export type StoredSource = { slug: string; name: string } | 'unknown';
+
 export function SkillHeader({
   skill,
   internal,
   addTo,
+  stored,
 }: {
   skill: Skill;
   /** Says "Internal", which tells skills apart only where third-party ones are listed too. */
   internal: boolean;
   /** The "Add to bundle" action, left out for a person who cannot change bundles. */
   addTo?: React.ReactNode;
+  /** Left out for a Marketplace declared in files, which GitHub serves. */
+  stored?: StoredSource;
 }) {
   const { preferences, updatePreferences } = usePreferences();
   const key = skillKey(skill);
@@ -49,11 +60,18 @@ export function SkillHeader({
       facts={[
         {
           label: 'Source',
-          value: (
-            <Anchor href={repoUrl(skill)} target="_blank" rel="noopener noreferrer">
-              {skill.repository}
-            </Anchor>
-          ),
+          value:
+            stored && stored !== 'unknown' ? (
+              <Anchor asChild>
+                <Link href={APP_ROUTES.skills.source(stored.slug)}>{stored.name}</Link>
+              </Anchor>
+            ) : skill.repository ? (
+              <Anchor href={repoUrl(skill)} target="_blank" rel="noopener noreferrer">
+                {skill.repository}
+              </Anchor>
+            ) : (
+              'Uploads'
+            ),
         },
         ...(skill.version ? [{ label: 'Version', value: `v${skill.version}` }] : []),
         { label: 'Slug', value: skill.name, mono: true, copy: skill.name },
@@ -66,12 +84,14 @@ export function SkillHeader({
             onToggle={() => updatePreferences((prev) => toggleFavouriteKey(prev, key))}
           />
           <ShareButton skill={skill} />
-          <Button asChild variant="outline" size="sm">
-            <a href={folderUrl(skill)} target="_blank" rel="noopener noreferrer">
-              <Icon name="external-link" size="xs" label="" />
-              View source
-            </a>
-          </Button>
+          {!stored && (
+            <Button asChild variant="outline" size="sm">
+              <a href={folderUrl(skill)} target="_blank" rel="noopener noreferrer">
+                <Icon name="external-link" size="xs" label="" />
+                View source
+              </a>
+            </Button>
+          )}
         </>
       }
     />

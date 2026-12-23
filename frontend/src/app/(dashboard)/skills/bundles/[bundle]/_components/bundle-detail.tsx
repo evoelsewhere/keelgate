@@ -229,6 +229,20 @@ export function BundleDetail({ initialBundle, agents, marketplaces, runHref }: P
         }
       />
       {isDeclared(bundle) && <ManagedInGitNotice declared repository={bundle.repository} />}
+      {bundle.fromPlugin && (
+        <Text size="supporting" color="muted">
+          Made from the plugin {bundle.fromPlugin.plugin} of{' '}
+          <Anchor asChild>
+            <Link href={APP_ROUTES.skills.source(bundle.fromPlugin.source)}>
+              {bundle.fromPlugin.source}
+            </Link>
+          </Anchor>
+          .{' '}
+          {bundle.fromPlugin.edited
+            ? 'It was edited here, so updates of the source leave it as it is.'
+            : 'Updates of the source change its skills until someone edits it.'}
+        </Text>
+      )}
       {error && !removing && !deleting && (
         <Alert variant="error">
           <Text size="caption" color="status-error">

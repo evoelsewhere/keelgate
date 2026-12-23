@@ -4,6 +4,7 @@
 
 import { Badge, Stack, Text } from '@keelgate/hades';
 import type { Marketplace } from '@keelgate/shared/api';
+import { marketplaceLabel } from '../_types';
 
 export function SkillSource({
   marketplaces,
@@ -14,7 +15,7 @@ export function SkillSource({
   slug: string;
 }) {
   const source = marketplaces.find((m) => m.slug === slug);
-  const repository = source?.repository ?? slug;
+  const repository = source ? marketplaceLabel(source) : slug;
   // "Internal" tells skills apart only where third-party ones are listed beside them.
   const internal =
     source?.origin === 'internal' && marketplaces.some((m) => m.origin !== 'internal');

@@ -99,6 +99,16 @@ export const RemoveConfirm: Story = { play: click(/^Remove /) };
 const codeReviewKit = bundleFixture('code-review-kit');
 
 /** One skill left: Remove is disabled, and its tooltip points to Delete. */
+/** Made from an imported plugin, whose updates it follows until someone edits it. */
+export const FromPlugin: Story = {
+  args: {
+    initialBundle: {
+      ...codeReviewKit,
+      fromPlugin: { source: 'acme-tools', plugin: 'docs', edited: false },
+    },
+  },
+};
+
 export const LastSkill: Story = {
   args: { initialBundle: { ...codeReviewKit, skills: codeReviewKit.skills.slice(0, 1) } },
   play: async ({ canvasElement }) => {

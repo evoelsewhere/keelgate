@@ -16,7 +16,7 @@ import {
 import { RowActionIcon, rowPress } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { BundleSkill } from '@keelgate/shared/api';
-import { bundleSkillTitle, skillKey } from '../_types';
+import { bundleSkillTitle, skillKey, marketplaceLabel } from '../_types';
 import { clampLines } from './skill-chips';
 
 /** A skill's title and repository over its description in two lines. */
@@ -37,7 +37,7 @@ function SkillName({ skill, href }: { skill: BundleSkill; href?: string }) {
           </Text>
         )}
         <Text as="span" size="caption" color="muted">
-          {skill.repository}
+          {marketplaceLabel({ slug: skill.marketplace, repository: skill.repository })}
         </Text>
       </Stack>
       <Text size="caption" color="muted" title={description} style={clampLines(2)}>

@@ -6,6 +6,7 @@ import { useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Alert, Button, Icon, Stack, Text } from '@keelgate/hades';
 import type { SkillsOverview, SkillsLoadError } from '../_types';
+import { marketplaceLabel } from '../_types';
 
 interface LoadErrorAlertProps {
   error: SkillsLoadError;
@@ -63,7 +64,10 @@ export function MarketplaceFailures({
   marketplaces,
   retry,
 }: Pick<SkillsOverview, 'failures' | 'marketplaces'> & { retry: () => void }) {
-  const repository = (slug: string) => marketplaces.find((m) => m.slug === slug)?.repository;
+  const repository = (slug: string) => {
+    const found = marketplaces.find((m) => m.slug === slug);
+    return found && marketplaceLabel(found);
+  };
 
   return failures.map((failure) => (
     <LoadErrorAlert

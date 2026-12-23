@@ -19,7 +19,7 @@ import {
 import { OptionRow } from '@keelgate/components';
 import type { BundleSkill, Marketplace, SkillSummary } from '@keelgate/shared/api';
 import { useSkillPicker } from '../_hooks/use-skill-picker';
-import { bundleSkillTitle, skillKey } from '../_types';
+import { bundleSkillTitle, skillKey, marketplaceLabel } from '../_types';
 import { clampLines } from './skill-chips';
 import { MarketplaceFailures } from './load-error-alert';
 
@@ -67,8 +67,10 @@ interface Props {
 
 export function SkillPicker({ marketplaces, chosen, onAdd, onRemove }: Props) {
   const picker = useSkillPicker();
-  const repository = (slug: string) =>
-    marketplaces.find((m) => m.slug === slug)?.repository ?? slug;
+  const repository = (slug: string) => {
+    const found = marketplaces.find((m) => m.slug === slug);
+    return found ? marketplaceLabel(found) : slug;
+  };
   const taken = new Set(chosen.map(skillKey));
   const offered = picker.skills.filter((s) => !taken.has(skillKey(s)));
   const more = picker.skills.length < picker.total;
@@ -83,7 +85,7 @@ export function SkillPicker({ marketplaces, chosen, onAdd, onRemove }: Props) {
               key={skillKey(s)}
               title={bundleSkillTitle(s)}
               description={s.skill?.description ?? 'Its marketplace cannot be read right now.'}
-              repository={s.repository}
+              repository={marketplaceLabel({ slug: s.marketplace, repository: s.repository })}
               checked
               onToggle={() => onRemove(s)}
             />
