@@ -36,6 +36,8 @@ export const NoPeopleAccess: Story = {
 
 export const Empty: Story = { decorators: [withList({ data: listOf([]) })] };
 
+export const Loading: Story = { decorators: [withList(() => new Promise<Response>(() => {}))] };
+
 export const LoadError: Story = { decorators: [withList(() => failure(503))] };
 
 /** At a phone's width (360 px): cards, stacked sections, full-width controls. */

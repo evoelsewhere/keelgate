@@ -63,13 +63,11 @@ describe('IntegrationsTabs', () => {
     await renderPage();
     expect(screen.getByRole('heading', { name: 'Integrations' })).toBeVisible();
     expect(
-      screen.getByText(
-        'Events, credentials and tools from GitHub, Slack and the other systems your agents use.',
-      ),
+      screen.getByText('GitHub, Slack and the other systems your agents work with.'),
     ).toBeVisible();
     expect(tabNames()).toEqual(['Integrations', 'Connections', 'MCP servers']);
     expect(tab('Integrations')).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByText('3 integrations')).toBeVisible();
+    expect(await screen.findByRole('button', { name: /^Needs attention/ })).toBeVisible();
   });
 
   it.each([

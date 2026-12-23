@@ -109,7 +109,8 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
     <Stack gap="comfortable">
       <PageHeader
         title="Integrations"
-        description="Events, credentials and tools from GitHub, Slack and the other systems your agents use."
+        about="An integration brings events in as triggers, gives agents a connection to act with, and offers tools through an MCP server."
+        description="GitHub, Slack and the other systems your agents work with."
       />
       {loaded ? (
         <Tabs value={selected} onValueChange={select}>

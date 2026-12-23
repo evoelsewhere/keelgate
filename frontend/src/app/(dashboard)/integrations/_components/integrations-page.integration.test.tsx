@@ -61,70 +61,84 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('IntegrationsPage', () => {
-  it('lists each integration with its counts and opens one on a row click', async () => {
+  const serve = (rows = DEFAULT_INTEGRATIONS, people = true) =>
     server.use(
-      http.get('/api/integrations', () =>
-        HttpResponse.json({ data: listOf(DEFAULT_INTEGRATIONS) }),
-      ),
+      http.get('/api/integrations', () => HttpResponse.json({ data: listOf(rows, people) })),
     );
+
+  it('lists problems first, with the state and the reason in words', async () => {
+    serve();
     renderWithProviders(<IntegrationsPage />);
 
     expect(await screen.findByText('example-org')).toBeVisible();
-    expect(screen.getByText('3 integrations')).toBeVisible();
+    const first = screen.getAllByRole('row')[1]!;
+    expect(first).toHaveTextContent('Needs setup');
+    expect(first).toHaveTextContent('Trigger source has no signing secret');
+    expect(first).toHaveTextContent('Slack workspace');
+    expect(screen.getAllByText('Working')).toHaveLength(2);
     expect(screen.getByText('8 of 12')).toBeVisible();
-    // A fault's reason takes the place of the kind line.
-    expect(screen.getByText('Trigger source has no signing secret')).toBeVisible();
-    expect(screen.getAllByText('Slack workspace')).toHaveLength(1);
 
     await userEvent.click(screen.getByLabelText('Open github-example-org'));
     expect(push).toHaveBeenCalledWith('/integrations/github-example-org');
   });
 
-  it('lists cards, faults first and no table, on a narrow screen', async () => {
+  it('narrows to what needs attention from the filter', async () => {
+    serve();
+    renderWithProviders(<IntegrationsPage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: /^Needs attention/ }));
+    expect(screen.getAllByRole('row')).toHaveLength(2);
+  });
+
+  it('offers no filter while everything works, and search only from six on', async () => {
+    serve([GITHUB, SLACK]);
+    renderWithProviders(<IntegrationsPage />);
+
+    expect(await screen.findByText('example-org')).toBeVisible();
+    expect(screen.queryByRole('group', { name: /Filter integrations/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('lists a row each on a narrow screen, with what uses it in one line', async () => {
     setViewport(false);
-    server.use(
-      http.get('/api/integrations', () =>
-        HttpResponse.json({ data: listOf(DEFAULT_INTEGRATIONS) }),
-      ),
-    );
+    serve();
     renderWithProviders(<IntegrationsPage />);
 
     expect(await screen.findByText('example-org')).toBeVisible();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.getByText('1 needs attention')).toBeVisible();
-    // The integration with a fault leads the list, and its reason stands where the kind line is.
     const cards = screen.getAllByRole('button', { name: /^Open / });
+    expect(cards[0]).toHaveTextContent('Needs setup');
     expect(cards[0]).toHaveTextContent('Trigger source has no signing secret');
-    expect(screen.getByText('8 of 12')).toBeVisible();
+    expect(screen.getByText('5 triggers, 5 agents, 8 of 12 people linked')).toBeVisible();
 
     await userEvent.click(screen.getByLabelText('Open github-example-org'));
     expect(push).toHaveBeenCalledWith('/integrations/github-example-org');
   });
 
   it('leaves out the people column for a reader who cannot see the tenant people', async () => {
-    server.use(
-      http.get('/api/integrations', () =>
-        HttpResponse.json({ data: listOf(DEFAULT_INTEGRATIONS, false) }),
-      ),
-    );
+    serve(DEFAULT_INTEGRATIONS, false);
     renderWithProviders(<IntegrationsPage />);
 
     expect(await screen.findByText('example-org')).toBeVisible();
-    expect(screen.queryByText('Linked')).not.toBeInTheDocument();
+    expect(screen.queryByText('People linked')).not.toBeInTheDocument();
   });
 
   it('says so when there are no integrations', async () => {
-    server.use(http.get('/api/integrations', () => HttpResponse.json({ data: listOf([]) })));
+    serve([]);
     renderWithProviders(<IntegrationsPage />);
 
-    expect(await screen.findByText('No integrations')).toBeVisible();
+    expect(await screen.findByText('No integrations yet')).toBeVisible();
   });
 
-  it('reads a refusal as no access', async () => {
+  it('says the list did not load, and reads it again on Try again', async () => {
     server.use(http.get('/api/integrations', refused));
     renderWithProviders(<IntegrationsPage />);
 
-    expect(await screen.findByText('You do not have access to integrations.')).toBeVisible();
+    expect(await screen.findByText('Integrations did not load')).toBeVisible();
+    expect(screen.getByText('You do not have access to integrations.')).toBeVisible();
+    serve();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('example-org')).toBeVisible();
   });
 });
 
