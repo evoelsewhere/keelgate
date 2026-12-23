@@ -3,12 +3,15 @@ package agents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
 // setupSandboxes is a runtime whose sandboxes are containers with their own ids, and whose kept home folders are a set.
@@ -21,9 +24,15 @@ type setupSandboxes struct {
 	// restored lists the sandboxes that started from a kept folder.
 	restored []string
 	saveErr  error
+	// lookupErr fails LookupSandbox, and hold holds ProvisionSandbox until it closes.
+	lookupErr error
+	hold      chan struct{}
 }
 
 func (f *setupSandboxes) ProvisionSandbox(_ context.Context, run Run, _ string, spec SandboxSpec) (Sandbox, error) {
+	if f.hold != nil {
+		<-f.hold
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if s, ok := f.live[run.ID]; ok {
@@ -45,6 +54,9 @@ func (f *setupSandboxes) ProvisionSandbox(_ context.Context, run Run, _ string, 
 func (f *setupSandboxes) LookupSandbox(_ context.Context, runID, _ string) (Sandbox, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.lookupErr != nil {
+		return Sandbox{}, false, f.lookupErr
+	}
 	s, ok := f.live[runID]
 	return s, ok, nil
 }
@@ -402,6 +414,41 @@ func TestProvisionOutlastedByTheScriptIsNoFailure(t *testing.T) {
 	sandbox, err := f.svc.ProvisionSandboxWithin(context.Background(), "run-1", "", false, time.Minute)
 	if err != nil || sandbox.ID != "c1" || f.exec.ran() != 1 {
 		t.Errorf("sandbox = %+v, %v, ran %d times", sandbox, err, f.exec.ran())
+	}
+}
+
+// The engine fails to answer for a moment while the agent works in a sandbox its own run prepared.
+func TestSandboxInUseOutlivesAnEngineError(t *testing.T) {
+	f := newSetupFixture(t)
+	f.provision(t, "run-1")
+	f.box.lookupErr = errors.New("the engine does not answer")
+	if _, err := f.svc.ProvisionSandbox(context.Background(), "run-1", "", false); err == nil {
+		t.Error("no error")
+	}
+	f.box.lookupErr = nil
+	if sandbox := f.provision(t, "run-1"); sandbox.ID != "c1" || len(f.box.volumes) != 1 || f.exec.ran() != 1 {
+		t.Errorf("sandbox = %s, volumes = %v, ran %d times: the sandbox in use was replaced", sandbox.ID, f.box.volumes, f.exec.ran())
+	}
+	// A dead one is replaced, from the kept folder.
+	f.box.lookupErr = fmt.Errorf("%w: exited", errSandboxUnusable)
+	delete(f.box.live, "run-1")
+	if sandbox := f.provision(t, "run-1"); !sandbox.SetupRestored {
+		t.Errorf("sandbox = %+v", sandbox)
+	}
+}
+
+// Software takes time too: a first download, or a service that starts slowly.
+func TestSlowSoftwareIsNoFailure(t *testing.T) {
+	f := newSetupFixture(t)
+	f.repo.envs["env-go"].SetupScript = ""
+	f.repo.envs["env-go"].Software = []software.Selection{{Name: "redis"}}
+	f.box.hold = make(chan struct{})
+	if _, err := f.svc.ProvisionSandboxWithin(context.Background(), "run-1", "", false, 20*time.Millisecond); !errors.Is(err, errSandboxPreparing) {
+		t.Fatalf("err = %v", err)
+	}
+	close(f.box.hold)
+	if _, err := f.svc.ProvisionSandboxWithin(context.Background(), "run-1", "", false, time.Minute); err != nil {
+		t.Error(err)
 	}
 }
 

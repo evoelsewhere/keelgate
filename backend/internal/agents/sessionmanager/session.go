@@ -757,7 +757,7 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 	reg.sandboxStatus(ctx, runID, SandboxPhaseProvisioning, started, "")
 	sandbox, err := reg.provision(ctx, s, environment, replace)
 	if errors.Is(err, ErrSandboxPreparing) {
-		reg.sandboxStatus(ctx, runID, SandboxPhaseProvisioning, started, "the environment's setup script is still running")
+		reg.sandboxStatus(ctx, runID, SandboxPhaseProvisioning, started, "the environment's software or setup script takes longer")
 		return "", err
 	}
 	if err != nil {

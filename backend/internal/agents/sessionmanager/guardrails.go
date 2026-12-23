@@ -140,7 +140,7 @@ func (reg *Registry) provisionWithRetry(ctx context.Context, s *session, environ
 		if errors.Is(err, ErrEnvironmentRejected) {
 			return Sandbox{}, attempt, err
 		}
-		// A setup script that runs is no failed attempt. The wait for it ends with the budget, and the agent asks again.
+		// A sandbox that is being prepared is no failed attempt. The wait ends with the budget, and the agent asks again.
 		preparing = errors.Is(err, ErrSandboxPreparing) || preparing && ctx.Err() != nil
 		if preparing {
 			if ctx.Err() != nil {

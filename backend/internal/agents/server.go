@@ -1354,8 +1354,8 @@ func (c *Controller) handleListRunEnvironments(w http.ResponseWriter, r *http.Re
 type sandboxEnvironmentRequest struct {
 	Environment string `json:"environment"`
 	Replace     bool   `json:"replace"`
-	// PatienceSeconds is how long the session-manager waits for an answer. After it, a sandbox whose setup script still
-	// runs is answered as such. Zero, as an older session-manager sends, waits for the end.
+	// PatienceSeconds is how long the session-manager waits for an answer. After it, a sandbox whose software or setup
+	// script still takes time is answered as such. Zero, as an older session-manager sends, waits for the end.
 	PatienceSeconds int `json:"patience_seconds"`
 }
 

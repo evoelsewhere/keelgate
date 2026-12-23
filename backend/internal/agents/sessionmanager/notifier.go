@@ -48,9 +48,9 @@ func (e *notReadyError) Error() string { return ErrSandboxNotReady.Error() + ": 
 
 func (e *notReadyError) Is(target error) bool { return target == ErrSandboxNotReady }
 
-// ErrSandboxPreparing means the environment's setup script outlasts the provision. It goes on in keelgate-agents, so nothing
-// is lost: the next provision waits for it.
-var ErrSandboxPreparing = errors.New("the environment's setup script is still running. Call the tool again to wait for it")
+// ErrSandboxPreparing means the environment's software or setup script outlasts the provision. The work goes on in
+// keelgate-agents, so nothing is lost: the next provision waits for it.
+var ErrSandboxPreparing = errors.New("the sandbox is still being prepared: the environment's downloads, services or setup script take longer. Call the tool again to wait for it")
 
 // provisionAnswerMargin is how long before the end of a provision request keelgate-agents answers that the sandbox is still
 // being prepared.

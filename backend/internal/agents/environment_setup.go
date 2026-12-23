@@ -37,7 +37,7 @@ const (
 	// setupEgressWait bounds the wait for the proxy to know a new sandbox, as the session-manager waits.
 	setupEgressWait = 90 * time.Second
 	setupSweepEvery = time.Hour
-	// patiencePoll is how often a request whose patience is over looks whether a setup script takes the time.
+	// patiencePoll is how often a request whose patience is over looks whether software or a script takes the time.
 	patiencePoll = time.Second
 )
 
@@ -132,12 +132,13 @@ type setups struct {
 
 	mu    sync.Mutex
 	swept time.Time
-	// preparing holds the runs whose sandbox is being provisioned with a setup script.
+	// preparing holds the runs whose sandbox is being provisioned with software or a setup script.
 	preparing map[string]bool
 }
 
-// errSandboxPreparing reports a provision whose setup script outlasts the patience of the request. The work goes on.
-var errSandboxPreparing = errors.New("the setup script is still running")
+// errSandboxPreparing reports a provision whose downloads, services or setup script outlast the patience of the request.
+// The work goes on.
+var errSandboxPreparing = errors.New("the sandbox is still being prepared")
 
 // prepare marks the run as being prepared until the returned function is called.
 func (p *setups) prepare(runID string) (done func()) {
@@ -170,7 +171,7 @@ func (p *setups) after(patience time.Duration, runID string, late chan struct{})
 				close(late)
 				return
 			}
-			// Something else takes the time, such as a download. The script may come after it.
+			// Something else takes the time. The software and the script may come after it.
 			wait.Reset(patiencePoll)
 		}
 	}()
@@ -284,11 +285,14 @@ func setupKey(run Run, at AgentType, spec SandboxSpec) string {
 // provisionPrepared provisions the run's sandbox, with the setup script of its environment when it has one. The
 // caller holds the run's slot.
 func (s *RunService) provisionPrepared(ctx context.Context, run Run, at AgentType, spec SandboxSpec) (Sandbox, error) {
-	if s.setups == nil || strings.TrimSpace(spec.SetupScript) == "" {
+	script := strings.TrimSpace(spec.SetupScript) != ""
+	if s.setups != nil && (script || !spec.Software.Empty()) {
+		defer s.setups.prepare(run.ID)()
+	}
+	if s.setups == nil || !script {
 		return s.runtime.ProvisionSandbox(ctx, run, at.Slug, spec)
 	}
 	p := s.setups
-	defer p.prepare(run.ID)()
 	key := setupKey(run, at, spec)
 	spec.Setup = &SandboxSetup{Key: key}
 

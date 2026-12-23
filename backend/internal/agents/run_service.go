@@ -1508,8 +1508,8 @@ func (s *RunService) ProvisionSandbox(ctx context.Context, runID string, environ
 }
 
 // ProvisionSandboxWithin is ProvisionSandbox for a caller that waits only so long. After patience it fails with
-// errSandboxPreparing when the setup script of the environment is what takes the time: that is no failure, and the next
-// call waits for the same sandbox. Without patience it waits for the end.
+// errSandboxPreparing when the software or the setup script of the environment is what takes the time: that is no
+// failure, and the next call waits for the same sandbox. Without patience it waits for the end.
 func (s *RunService) ProvisionSandboxWithin(ctx context.Context, runID, environment string, replace bool, patience time.Duration) (Sandbox, error) {
 	environment = strings.TrimSpace(environment)
 	ctx, span := agentsTracer.Start(ctx, "agents.ProvisionSandbox",
