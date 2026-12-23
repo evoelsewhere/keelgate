@@ -78,11 +78,11 @@ func ReadTarGz(r io.Reader, folder string, rules Rules, limits TarLimits) (Tree,
 		case tar.TypeSymlink, tar.TypeLink:
 			out[name] = File{Omitted: OmittedLink}
 		case tar.TypeReg:
-			max, why := rules.limit(name)
+			limit, why := rules.limit(name)
 			switch {
 			case why != "":
 				out[name] = File{Size: h.Size, Omitted: why}
-			case max > 0 && h.Size > max:
+			case limit > 0 && h.Size > limit:
 				out[name] = File{Size: h.Size, Omitted: OmittedTooLarge}
 			default:
 				if kept += h.Size; limits.Kept > 0 && kept > limits.Kept {

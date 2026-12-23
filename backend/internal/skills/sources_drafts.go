@@ -330,7 +330,7 @@ func (s *SourceService) insertDraft(ctx context.Context, tenantID string, actor 
 	if err := s.store.InsertDraft(ctx, d, blobs); err != nil {
 		return DraftView{}, err
 	}
-	return s.draftView(ctx, d)
+	return draftView(d), nil
 }
 
 // catalogUnit is the unit of a catalog entry before it is read.
@@ -585,7 +585,7 @@ func (s *SourceService) GetDraft(ctx context.Context, tenantID string, actor Act
 	if err != nil {
 		return DraftView{}, err
 	}
-	return s.draftView(ctx, d)
+	return draftView(d), nil
 }
 
 // GetDraftPlugin returns a plugin of a preview, reading it on first use. The

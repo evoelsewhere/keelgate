@@ -99,7 +99,7 @@ type FileChangeView struct {
 	After  *string `json:"after,omitempty"`
 }
 
-func (s *SourceService) draftView(_ context.Context, d draft) (DraftView, error) {
+func draftView(d draft) DraftView {
 	data := d.Data
 	v := DraftView{
 		ID: d.ID, ExpiresAt: d.ExpiresAt, Kind: data.Kind, Update: data.Update, Catalog: data.Catalog,
@@ -115,7 +115,7 @@ func (s *SourceService) draftView(_ context.Context, d draft) (DraftView, error)
 	for _, u := range data.Units {
 		v.Plugins = append(v.Plugins, unitView(u))
 	}
-	return v, nil
+	return v
 }
 
 func unitView(u draftUnit) DraftPluginView {
