@@ -1,13 +1,14 @@
 'use client';
 
-/** @tier 3 — integrations-scoped. The tenant's integrations, problems first. Read-only. */
+/** @tier 3 — integrations-scoped. The tenant's integrations, problems first. */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Button,
   DataTable,
   EmptyState,
+  Icon,
   SegmentedControl,
   Skeleton,
   Stack,
@@ -22,13 +23,17 @@ import {
   RecordList,
   ScrollRow,
   useFitsTable,
+  useIsDesktop,
 } from '@keelgate/components';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { Integration, IntegrationLinkCounts } from '@keelgate/shared/api';
+import type { Integration, IntegrationLinkCounts, IntegrationSetup } from '@keelgate/shared/api';
+import { useHasScope } from '../../_components/permissions-provider';
 import { useLoad } from '../_hooks/use-load';
-import { fetchIntegrations } from '../_services/integrations-api';
+import { fetchIntegrations, fetchIntegrationSetups } from '../_services/integrations-api';
+import { ConnectGithubDialog } from './connect-github-dialog';
 import { IntegrationStatus } from './integration-status';
+import { UnfinishedSetups } from './unfinished-setups';
 
 /** From this many integrations on, the list has a search field. */
 const SEARCH_FROM = 6;
@@ -155,12 +160,47 @@ function peopleColumn(counts: IntegrationLinkCounts): DataTableColumn<Integratio
   };
 }
 
+/** Why an empty list is empty, and what the reader can do about it. */
+function emptyWords(canConnect: boolean, apiAuthoring: boolean): string {
+  if (canConnect) {
+    return 'Connect GitHub so that events start agents and agents can work on your repositories. A button creates the GitHub App, and there is nothing to copy.';
+  }
+  return apiAuthoring
+    ? 'An admin can connect GitHub here, or declare integrations in files.'
+    : 'Integrations in this organization are managed in files.';
+}
+
+/** The setups that were started and not finished. Read only by someone who can finish them. */
+function useSetups(enabled: boolean) {
+  const [attempt, setAttempt] = useState(0);
+  const [setups, setSetups] = useState<IntegrationSetup[]>([]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    void fetchIntegrationSetups(controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      setFailed(result.error !== null);
+      setSetups(result.data?.setups ?? []);
+    });
+    return () => controller.abort();
+  }, [enabled, attempt]);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+  return { setups: enabled ? setups : [], failed: enabled && failed, reload };
+}
+
 export function IntegrationsPage() {
   const router = useRouter();
   const fitsTable = useFitsTable();
   const [attempt, setAttempt] = useState(0);
   const load = useLoad('', fetchIntegrations, attempt);
   const [filter, setFilter] = useState('all');
+  const isDesktop = useIsDesktop();
+  const canWrite = useHasScope('platform:integrations:write');
+  const apiAuthoring = load.status === 'ready' && load.data.apiAuthoring;
+  const canConnect = canWrite && apiAuthoring;
+  const unfinished = useSetups(canConnect);
+  const [connecting, setConnecting] = useState(false);
   const linkCounts = load.status === 'ready' ? load.data.linkCounts : null;
   const integrations = useMemo(
     () => (load.status === 'ready' ? needsAttentionFirst(load.data.integrations) : []),
@@ -201,13 +241,48 @@ export function IntegrationsPage() {
       </Stack>
     );
   }
+  const connectButton = canConnect ? (
+    <Button size={isDesktop ? 'sm' : 'lg'} onClick={() => setConnecting(true)}>
+      <Icon name="plus" size="2xs" />
+      Connect GitHub
+    </Button>
+  ) : undefined;
+  const above = (
+    <>
+      {unfinished.failed && (
+        <Stack direction="horizontal" align="center" gap="snug" wrap role="alert">
+          <Text size="supporting" color="status-error">
+            Unfinished setups did not load.
+          </Text>
+          <Button variant="ghost" size="sm" onClick={unfinished.reload}>
+            Try again
+          </Button>
+        </Stack>
+      )}
+      <UnfinishedSetups setups={unfinished.setups} onChanged={unfinished.reload} />
+      {connecting && (
+        <ConnectGithubDialog
+          onClose={() => {
+            setConnecting(false);
+            // A setup that reached the server stays when the dialog closes.
+            unfinished.reload();
+          }}
+        />
+      )}
+    </>
+  );
+
   if (integrations.length === 0) {
     return (
-      <EmptyState
-        icon="network"
-        title="No integrations yet"
-        description="An admin declares integrations in the configuration."
-      />
+      <Stack gap="comfortable">
+        {above}
+        <EmptyState
+          icon="network"
+          title="No integrations yet"
+          description={emptyWords(canConnect, load.data.apiAuthoring)}
+          {...(connectButton && { action: connectButton })}
+        />
+      </Stack>
     );
   }
 
@@ -237,9 +312,10 @@ export function IntegrationsPage() {
     filteredEmptyMessage: 'No integrations match',
   };
 
-  return fitsTable ? (
+  const list = fitsTable ? (
     <DataTable
       {...shared}
+      {...(connectButton && { toolbarActions: connectButton })}
       data={shown}
       columns={columns}
       getRowKey={(row) => row.name}
@@ -275,5 +351,13 @@ export function IntegrationsPage() {
         />
       )}
     />
+  );
+
+  return (
+    <Stack gap="comfortable">
+      {above}
+      {!fitsTable && connectButton && <Stack>{connectButton}</Stack>}
+      {list}
+    </Stack>
   );
 }

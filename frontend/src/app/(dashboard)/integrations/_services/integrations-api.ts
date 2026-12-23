@@ -2,7 +2,16 @@
 
 import { readIntegrationsList } from '@keelgate/components';
 import { ApiRoute } from '@keelgate/lib/routing/api-routes';
-import type { Integration, IntegrationMembersResponse } from '@keelgate/shared/api';
+import type {
+  GithubSetupExchange,
+  GithubSetupFinish,
+  GithubSetupStart,
+  Integration,
+  IntegrationCredentialsUpdate,
+  IntegrationMembersResponse,
+  IntegrationSetupsResponse,
+  IntegrationUpdate,
+} from '@keelgate/shared/api';
 import type { IntegrationsList, LoadError, MembersQuery } from '../_types';
 
 export type FetchResult<T> = { data: T; error: null } | { data: null; error: LoadError };
@@ -45,3 +54,81 @@ export function fetchIntegrationMembers(
 ): Promise<FetchResult<IntegrationMembersResponse>> {
   return getData(ApiRoute.integrations.members(name, query), signal);
 }
+
+export interface RequestFailure {
+  ok: false;
+  status: number;
+  code: string;
+  message: string;
+}
+
+export type RequestResult<T> = { ok: true; data: T } | RequestFailure;
+
+const MESSAGES: Record<string, string> = {
+  api_authoring_disabled: 'Integrations in this organization are managed in files.',
+  github_unreachable: 'GitHub did not answer. Try again in a moment.',
+};
+
+/** The bodies' credential fields, which are removed from any error text before it is shown. */
+const SECRET_FIELDS = ['private_key', 'webhook_secret'];
+
+/** A change. Some bodies carry a credential, which goes only into the request body. */
+async function send<T>(method: string, url: string, body?: object): Promise<RequestResult<T>> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      cache: 'no-store',
+      ...(body && {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    });
+  } catch {
+    return { ok: false, status: 0, code: '', message: 'The server was not reached. Try again.' };
+  }
+  if (res.status === 204) return { ok: true, data: undefined as T };
+  const payload = (await res.json().catch(() => null)) as {
+    data?: T;
+    code?: string;
+    message?: string;
+  } | null;
+  if (res.ok && payload?.data !== undefined) return { ok: true, data: payload.data };
+
+  const code = payload?.code ?? '';
+  let message =
+    MESSAGES[code] ?? (payload?.message || `Request failed (${res.status}). Try again.`);
+  for (const [field, value] of Object.entries(body ?? {})) {
+    if (SECRET_FIELDS.includes(field) && typeof value === 'string' && value) {
+      message = message.split(value).join('[redacted]');
+    }
+  }
+  return { ok: false, status: res.status, code, message };
+}
+
+export function fetchIntegrationSetups(
+  signal?: AbortSignal,
+): Promise<FetchResult<IntegrationSetupsResponse>> {
+  return getData(ApiRoute.integrations.setups(), signal);
+}
+
+export const startGithubSetup = (body: { name: string; organization: string }) =>
+  send<GithubSetupStart>('POST', ApiRoute.integrations.startGithubSetup(), body);
+
+export const exchangeGithubSetup = (body: { state: string; code: string }) =>
+  send<GithubSetupExchange>('POST', ApiRoute.integrations.exchangeGithubSetup(), body);
+
+export const finishGithubSetup = (id: string) =>
+  send<GithubSetupFinish>('POST', ApiRoute.integrations.finishGithubSetup(id));
+
+export const cancelIntegrationSetup = (id: string) =>
+  send<undefined>('DELETE', ApiRoute.integrations.setup(id));
+
+export const updateIntegration = (name: string, body: IntegrationUpdate) =>
+  send<Integration>('PUT', ApiRoute.integrations.detail(name), body);
+
+export const replaceIntegrationCredentials = (name: string, body: IntegrationCredentialsUpdate) =>
+  send<Integration>('PUT', ApiRoute.integrations.credentials(name), body);
+
+export const disconnectIntegration = (name: string) =>
+  send<undefined>('DELETE', ApiRoute.integrations.detail(name));
