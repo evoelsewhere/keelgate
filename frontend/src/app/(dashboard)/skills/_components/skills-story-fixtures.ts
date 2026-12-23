@@ -381,6 +381,7 @@ export function pdfSkill(overrides: Partial<Skill> = {}): Skill {
     description: PDF.description,
     origin: 'external',
     repository: 'anthropics/skills',
+    githubWebUrl: 'https://github.com',
     ref: 'main',
     commit: COMMIT,
     version: PDF.version,

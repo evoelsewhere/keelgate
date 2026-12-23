@@ -21,6 +21,17 @@ const DRAFTS = {
   'draft-upload': uploadDraft,
 };
 
+const FILE_TEXT = `#!/usr/bin/env python3
+"""Fill the fields of a PDF form from a JSON file, and save the result beside the original."""
+
+import json
+import sys
+
+# <img src="https://example.com/pixel.png"> stays text, as does **this**.
+with open(sys.argv[2]) as values:
+    print(json.dumps(json.load(values), indent=2))
+`;
+
 const meta: Meta<typeof DraftPage> = {
   title: 'Pages/Skills/Preview',
   component: DraftPage,
@@ -38,6 +49,9 @@ const meta: Meta<typeof DraftPage> = {
               status: 404,
             });
       },
+      'GET /api/skills/drafts/:id/plugins/:name/file': ({ url }: MockRequest) => ({
+        data: { path: url.searchParams.get('file'), content: FILE_TEXT },
+      }),
       'GET /api/skills/drafts/:id/plugins/:name': ({ url }: MockRequest) => {
         const name = url.pathname.split('/').pop()!;
         if (url.pathname.includes('draft-update')) return { data: UPDATE_PLUGIN };
@@ -75,6 +89,17 @@ export const ImportOptions: Story = {
     await openAndChoose!(ctx);
     const body = within(ctx.canvasElement.ownerDocument.body);
     await userEvent.click(await body.findByRole('button', { name: 'Import' }));
+  },
+};
+
+/** A file of a skill, read before the import. */
+export const ReadFile: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Show docs' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Files of PDF' }));
+    await userEvent.click(canvas.getByRole('button', { name: /scripts\/fill\.py/ }));
+    await canvas.findByRole('figure');
   },
 };
 

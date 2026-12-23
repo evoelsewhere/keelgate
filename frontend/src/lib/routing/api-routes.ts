@@ -621,6 +621,13 @@ export const ApiRoute = {
       `${API_BASE}/skills/drafts/${encodeURIComponent(id)}`,
     plugin: (id: string, name: string): `${typeof API_BASE}/skills/drafts/${string}` =>
       `${API_BASE}/skills/drafts/${encodeURIComponent(id)}/plugins/${encodeURIComponent(name)}`,
+    file: (
+      id: string,
+      plugin: string,
+      skill: string,
+      file: string,
+    ): `${typeof API_BASE}/skills/drafts/${string}` =>
+      `${API_BASE}/skills/drafts/${encodeURIComponent(id)}/plugins/${encodeURIComponent(plugin)}/file?${new URLSearchParams({ skill, file })}`,
     accept: (id: string): `${typeof API_BASE}/skills/drafts/${string}/accept` =>
       `${API_BASE}/skills/drafts/${encodeURIComponent(id)}/accept`,
   },

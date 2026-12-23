@@ -8,6 +8,7 @@ import type { SkillDraftSkill } from '@keelgate/shared/api';
 import { FileDiff } from '../../../_components/file-diff';
 import { formatBytes, plural } from '../../../_components/skill-format';
 import { clampLines } from '../../../_components/skill-chips';
+import { DraftFiles } from './draft-files';
 
 const STATUS_LABEL = {
   new: 'New',
@@ -17,6 +18,9 @@ const STATUS_LABEL = {
 } as const;
 
 interface Props {
+  draftId: string;
+  /** The name of the plugin the skill is in. */
+  plugin: string;
   skill: SkillDraftSkill;
   /** Left out where the skill cannot be chosen on its own, as in an update. */
   selection?: { checked: boolean; onToggle: () => void };
@@ -26,7 +30,14 @@ interface Props {
   openChanges?: boolean;
 }
 
-export function SkillPreview({ skill, selection, showStatus, openChanges = false }: Props) {
+export function SkillPreview({
+  draftId,
+  plugin,
+  skill,
+  selection,
+  showStatus,
+  openChanges = false,
+}: Props) {
   const [open, setOpen] = useState(openChanges);
   const removed = skill.status === 'removed';
   const title = skill.title || skill.name || skill.path;
@@ -112,23 +123,20 @@ export function SkillPreview({ skill, selection, showStatus, openChanges = false
             </Button>
           </Stack>
         )}
-        {open &&
-          (changed ? (
-            <Stack gap="snug" align="stretch">
-              {skill.changes.map((change) => (
-                <FileDiff key={change.path} change={change} />
-              ))}
-            </Stack>
-          ) : (
-            <Stack gap="tight">
-              {skill.files.map((file) => (
-                <Text key={file.path} size="caption" mono color="muted">
-                  {file.path}, {formatBytes(file.size)}
-                  {file.executable && ', can be run'}
-                </Text>
-              ))}
-            </Stack>
-          ))}
+        {open && (
+          <Stack gap="snug" align="stretch">
+            {skill.changes.map((change) => (
+              <FileDiff key={change.path} change={change} />
+            ))}
+            {/* The changed lines are not the whole skill, so every file stays in reach. */}
+            {changed && skill.files.length > 0 && (
+              <Text size="caption" color="subtle">
+                All files
+              </Text>
+            )}
+            <DraftFiles draftId={draftId} plugin={plugin} skill={skill.path} files={skill.files} />
+          </Stack>
+        )}
       </Stack>
     </Stack>
   );

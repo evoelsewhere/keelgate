@@ -11,6 +11,8 @@ import { importable, toggleSkill, WHOLE, type Choice } from '../../../_utils/sel
 import { SkillPreview } from './skill-preview';
 
 interface Props {
+  draftId: string;
+  githubWebUrl: string;
   plugin: SkillDraftPlugin;
   /** The source's own repository; another one is named. */
   repository?: string;
@@ -26,6 +28,8 @@ interface Props {
 }
 
 export function PluginRow({
+  draftId,
+  githubWebUrl,
   plugin,
   repository,
   choice,
@@ -134,7 +138,7 @@ export function PluginRow({
                   {plugin.repository && plugin.commit && (
                     <Text size="caption" color="muted">
                       <Anchor
-                        href={githubUrl(plugin.repository, plugin.commit)}
+                        href={githubUrl(githubWebUrl, plugin.repository, plugin.commit)}
                         target="_blank"
                         rel="noopener noreferrer"
                       >
@@ -178,6 +182,8 @@ export function PluginRow({
                   })}
                 >
                   <SkillPreview
+                    draftId={draftId}
+                    plugin={plugin.name}
                     skill={skill}
                     showStatus={showStatus}
                     selection={{

@@ -8,6 +8,7 @@ import type {
   CreateSkillDraftRequest,
   SkillDraft,
   SkillDraftPlugin,
+  SkillFile,
   SkillSourceDetail,
   SkillSourceSummary,
   UpdateSkillSourceRequest,
@@ -46,6 +47,13 @@ export const fetchDraftPlugin = (
   id: string,
   name: string,
 ): Promise<FetchResult<SkillDraftPlugin>> => getData(ApiRoute.skillDrafts.plugin(id, name));
+
+export const fetchDraftFile = (
+  id: string,
+  plugin: string,
+  skill: string,
+  file: string,
+): Promise<FetchResult<SkillFile>> => getData(ApiRoute.skillDrafts.file(id, plugin, skill, file));
 
 export const acceptDraft = (
   id: string,

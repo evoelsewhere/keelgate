@@ -93,7 +93,14 @@ export function UpdateView({ draft, errors, retry, canWrite, onAccepted, onExpir
               </Stack>
             )}
             {changed.map((skill) => (
-              <SkillPreview key={skill.path} skill={skill} showStatus openChanges={openChanges} />
+              <SkillPreview
+                key={skill.path}
+                draftId={draft.id}
+                plugin={plugin.name}
+                skill={skill}
+                showStatus
+                openChanges={openChanges}
+              />
             ))}
           </Card>
         );

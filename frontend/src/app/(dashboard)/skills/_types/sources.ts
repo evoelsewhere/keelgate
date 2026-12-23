@@ -39,8 +39,11 @@ export function partLine({ kind, names }: SkillPluginPart): string {
 
 export const shortCommit = (commit: string) => commit.slice(0, 7);
 
-/** The repository on GitHub, at a commit of its own when one is given. */
-export function githubUrl(repository: string, at?: string): string {
+/**
+ * The repository on GitHub, at a commit of its own when one is given. `webUrl` is the address
+ * skills-service answers with, since GitHub Enterprise Server has its own.
+ */
+export function githubUrl(webUrl: string, repository: string, at?: string): string {
   const path = repository.split('/').map(encodeURIComponent).join('/');
-  return `https://github.com/${path}${at ? `/tree/${encodeURIComponent(at)}` : ''}`;
+  return `${webUrl}/${path}${at ? `/tree/${encodeURIComponent(at)}` : ''}`;
 }

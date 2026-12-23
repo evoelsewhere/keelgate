@@ -257,7 +257,7 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
         actions: (
           <Button asChild variant="outline" size="sm">
             <a
-              href={githubUrl(source.repository, source.commit)}
+              href={githubUrl(draft.githubWebUrl, source.repository, source.commit)}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -377,6 +377,8 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
           {shown.map((plugin) => (
             <PluginRow
               key={plugin.name}
+              draftId={draft.id}
+              githubWebUrl={draft.githubWebUrl}
               plugin={plugin}
               repository={source.repository}
               choice={selection[plugin.name]}

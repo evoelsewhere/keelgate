@@ -17,6 +17,7 @@ import { POST as upload, MAX_UPLOAD_BYTES } from './uploads/route';
 import { GET as download } from './sources/[slug]/archive/[...path]/route';
 import { DELETE as remove, PUT as update } from './sources/[slug]/route';
 import { GET as plugin } from './drafts/[id]/plugins/[name]/route';
+import { GET as draftFile } from './drafts/[id]/plugins/[name]/file/route';
 
 const post = (body: BodyInit, headers: Record<string, string>) =>
   new NextRequest('http://localhost/api/skills/uploads', {
@@ -169,5 +170,25 @@ describe('refusals of skills-service', () => {
     );
 
     expect(body).toEqual({ version: 2, name: 'A' });
+  });
+});
+
+describe('a file of a preview', () => {
+  it('asks skills-service for the file of that skill', async () => {
+    let asked = '';
+    server.use(
+      http.get('http://skills.test/v1/skill-drafts/d1/plugins/docs/file', ({ request }) => {
+        asked = new URL(request.url).search;
+        return HttpResponse.json({ path: 'ref/a&b.md', content: 'text' });
+      }),
+    );
+    const query = new URLSearchParams({ skill: 'skills/pdf', file: 'ref/a&b.md' });
+
+    const res = await draftFile(new NextRequest(`http://localhost/api/x?${query}`), {
+      params: Promise.resolve({ id: 'd1', name: 'docs' }),
+    });
+
+    expect(await res.json()).toEqual({ data: { path: 'ref/a&b.md', content: 'text' } });
+    expect(asked).toBe(`?${query}`);
   });
 });
