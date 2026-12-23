@@ -1,14 +1,13 @@
 name: Hosting
 
-# Deploys this branch to the self-hosted server at https://keelgate.fhmq9.cloud.
-# To deploy the latest main, merge main into this branch.
+# Deploys main to the self-hosted server at https://keelgate.fhmq9.cloud on every push.
 #
 # The server refuses jobs from any other branch, workflow file or person, so
 # changing this file does not give anyone else access to it.
 
 on:
   push:
-    branches: [hosting]
+    branches: [main]
 
 permissions:
   contents: read
