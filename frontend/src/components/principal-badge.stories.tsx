@@ -43,7 +43,7 @@ export const Options: Story = {
         <Option name="HUMAN" use="A person signed in through their organisation.">
           <PrincipalBadge type="HUMAN" />
         </Option>
-        <Option name="PAT" use="A personal access token.">
+        <Option name="PAT" use="An API key, which acts for the person who made it.">
           <PrincipalBadge type="PAT" />
         </Option>
         <Option
