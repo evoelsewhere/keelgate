@@ -107,7 +107,7 @@ A removed admin loses the role at their next sign-in from an ID token, which is 
 ### Negative
 
 *   There are two places that can make an admin: the provider and the file.
-*   A removed admin keeps the role for as long as their sessions are renewed. To end it at once, their sessions have to be revoked.
+*   A removed admin keeps the role for as long as their sessions are renewed. Removing the entry ends none of them.
 *   The tenants registry on the server now holds the emails of admins.
 
 ---
