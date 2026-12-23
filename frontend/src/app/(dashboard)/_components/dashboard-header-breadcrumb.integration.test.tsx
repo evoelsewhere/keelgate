@@ -57,6 +57,17 @@ describe('DashboardHeader in Integrations', () => {
   );
 });
 
+describe('DashboardHeader on the pages GitHub returns to', () => {
+  it.each([
+    APP_ROUTES.integrations.githubCreated,
+    APP_ROUTES.integrations.githubInstalled('a7a5f3c2-0b1f-4c61-9d8e-2f6f1c9b4d10'),
+  ])('names %s for what it does', (path) => {
+    renderHeader(path);
+
+    expect(screen.getByText('Connect GitHub')).toBeInTheDocument();
+  });
+});
+
 describe('DashboardHeader in Skills', () => {
   it('overview: shows "Skills" as the section title', () => {
     renderHeader('/skills');

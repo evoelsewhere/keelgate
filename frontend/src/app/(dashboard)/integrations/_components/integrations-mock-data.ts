@@ -6,6 +6,7 @@ import type {
   IntegrationMember,
   IntegrationMembersResponse,
   IntegrationProvider,
+  IntegrationSetup,
 } from '@keelgate/shared/api';
 import { MEMBERS_PAGE_SIZE } from '../_types';
 import type { IntegrationsList } from '../_types';
@@ -173,7 +174,11 @@ export const MANY_INTEGRATIONS: MockIntegration[] = [
 ];
 
 /** The list the BFF returns for these integrations. `people: false` is a reader who cannot see the tenant's people. */
-export function listOf(rows: MockIntegration[], people = true): IntegrationsList {
+export function listOf(
+  rows: MockIntegration[],
+  people = true,
+  apiAuthoring = true,
+): IntegrationsList {
   const linkCounts: IntegrationLinkCounts = {
     members: PEOPLE.length,
     linked: Object.fromEntries(rows.map((row) => [row.integration.name, row.people.linked])),
@@ -181,7 +186,7 @@ export function listOf(rows: MockIntegration[], people = true): IntegrationsList
   return {
     integrations: rows.map((row) => row.integration),
     linkCounts: people ? linkCounts : null,
-    apiAuthoring: true,
+    apiAuthoring,
   };
 }
 
@@ -223,3 +228,75 @@ export function detailRoutes(mock: MockIntegration): MockRoutes {
     }),
   };
 }
+
+/** An integration that was created in the console. */
+export function fromConsole(
+  mock: MockIntegration,
+  overrides: Partial<Integration> = {},
+): MockIntegration {
+  const { name } = mock.integration;
+  return {
+    ...mock,
+    integration: {
+      ...mock.integration,
+      repository: '',
+      source: 'console',
+      console: {
+        version: 3,
+        created_by: 'usr_dev.operator',
+        created_at: '2026-12-20T10:00:00Z',
+        updated_at: '2026-12-21T10:00:00Z',
+        credential_updated_at: '2026-12-22T10:00:00Z',
+        account_linking: true,
+        tools: true,
+        feedback: true,
+        settings_url: `https://github.com/organizations/example-org/settings/apps/keelgate-${name}`,
+        installation_url: 'https://github.com/organizations/example-org/settings/installations/123',
+      },
+      ...overrides,
+    },
+  };
+}
+
+export const CONSOLE_GITHUB = fromConsole(GITHUB);
+
+/** Saved, and not yet part of the running configuration. */
+export const CONNECTING_GITHUB = fromConsole(
+  buildIntegration({ name: 'github', provider: 'github', linked: 0, triggers: false }),
+  { state: 'connecting' },
+);
+
+/** A console integration whose saved key cannot be read. */
+export const UNREADABLE_GITHUB = fromConsole(GITHUB, {
+  fault: {
+    kind: 'failing',
+    reason: 'Credential cannot be read',
+    message: 'The credential cannot be read. Enter it again.',
+  },
+});
+
+const IN_A_WEEK = new Date(Date.now() + 7 * DAY).toISOString();
+
+/** One setup at each stage. */
+export const SETUPS: IntegrationSetup[] = [
+  {
+    id: 'a7a5f3c2-0b1f-4c61-9d8e-2f6f1c9b4d10',
+    provider: 'github',
+    name: 'github-sandbox',
+    organization: 'example-org',
+    stage: 'app_created',
+    install_url: 'https://github.com/apps/keelgate-example-org/installations/new',
+    expires_at: IN_A_WEEK,
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: 'b2c4d6e8-1a2b-4c3d-8e9f-0a1b2c3d4e5f',
+    provider: 'github',
+    name: 'github-personal',
+    organization: '',
+    stage: 'created',
+    install_url: '',
+    expires_at: IN_A_WEEK,
+    created_at: new Date().toISOString(),
+  },
+];
