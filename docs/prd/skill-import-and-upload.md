@@ -51,7 +51,7 @@ Skills reach keelgate in one way. An operator writes a `SkillMarketplace` file w
 
 ### Non-Goals
 
-*   Running the other parts of a plugin: hooks, commands, agents, MCP servers and language servers. They are listed as not imported.
+*   Running the other parts of a plugin: hooks, commands, agents, MCP servers and language servers. They are listed as not imported. [Catalogs](catalogs.md) changed this later.
 *   Editing a skill in the console.
 *   Publishing skills from keelgate to a marketplace.
 *   Marketplaces that exist only behind a private API.

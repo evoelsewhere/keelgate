@@ -413,7 +413,8 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-23 | [Console: Platform Settings](2026-12-23-console-platform-settings.md) | Accepted | — |
 | 2026-12-23 | [Console: Sandbox Images and Graders](2026-12-23-console-sandbox-images-and-graders.md) | Accepted | — |
 | 2026-12-23 | [Organization Admins](2026-12-23-organization-admins.md) | Accepted | — |
-| 2026-12-23 | [Skill Import and Upload](2026-12-23-skill-import-and-upload.md) | Accepted | — |
+| 2026-12-23 | [Skill Import and Upload](2026-12-23-skill-import-and-upload.md) | Accepted (Amended 2026-12-23) | — |
+| 2026-12-23 | [Catalogs: Skills and Plugins](2026-12-23-catalogs-skills-and-plugins.md) | Accepted | — |
 | 2026-12-23 | [Refresh the Policy Bundle Before Refusing](2026-12-23-refresh-policy-before-refusing.md) | Accepted | — |
 | 2026-12-23 | [Reasoning Effort](2026-12-23-reasoning-effort.md) | Accepted | — |
 | 2026-12-23 | [Chat Composer: Mentions and Model Choice](2026-12-23-chat-composer.md) | Accepted | — |
