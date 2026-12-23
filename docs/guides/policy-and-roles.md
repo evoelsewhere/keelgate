@@ -130,6 +130,10 @@ Firing a manual trigger (`POST /api/v1/trigger-fires/{id}`) needs `trigger:<trig
 
 `platform:integrations:read` lists the tenant's integrations. `platform:integrations:write` [connects GitHub in the console](integrations.md#connect-github-in-the-console), changes an integration added there, replaces its credentials and disconnects it. Among the built-in roles only `platform-admin` holds it. A tenant whose `apiAuthoring` is `Disabled` refuses these writes whatever the caller holds.
 
+## Connections, MCP Servers and OAuth Clients
+
+`platform:connections:write`, `platform:mcp-servers:write` and `platform:oauth-clients:write` add, change and delete [connections](register-connection.md#add-a-connection-through-the-api), [MCP servers](register-mcp-server.md#add-a-server-through-the-api) and [OAuth clients](oauth-clients.md#add-a-client-through-the-api). `platform:mcp-servers:read` and `platform:oauth-clients:read` list the last two, and `platform:connections:read` lists connections. Among the built-in roles only `platform-admin` holds the write scopes and the two new read scopes. Do not add them to other roles without review: a connection or server decides where a credential is sent, and a client decides which application may sign people in.
+
 ## Scopes to Keep Out of Non-Admin Roles
 
 These scopes administer the tenant or confer authority beyond the holder. Keep them in `platform-admin` and in narrow, reviewed grants:

@@ -165,6 +165,19 @@ Change the value in its file and run `keelgate apply` again. The tool-gateway us
 
 The tool-gateway does not log the response body of a server it sends a credential to.
 
+## Add a server through the API
+
+A `platform-admin` can add a server of one tenant without a file, with `POST /api/v1/mcp-servers`:
+
+```json
+{"name": "exa", "display_name": "Exa", "endpoint": "https://mcp.exa.ai/mcp",
+ "auth_headers": [{"name": "Authorization", "prefix": "Bearer ", "value": "..."}],
+ "headers": [{"name": "x-workspace-slug", "value": "example"}],
+ "reintrospect_interval_seconds": 900}
+```
+
+`PATCH /api/v1/mcp-servers/{name}` changes it and `DELETE` removes it. A change carries the `version` of the item, and a list it holds replaces the stored one. A header value is never returned. A header sent without a `value` keeps the stored one, except when the scheme, host or port of `endpoint` or the header's name changes. The address must use `https` unless `KEELGATE_ENDPOINTS_ALLOW_PRIVATE=true`. A server that a live agent holds a tool of cannot be deleted. A server of a file is read-only here, and `callerIdentity: forward` and platform-wide servers stay in files. The routes need `platform:mcp-servers:read` and `platform:mcp-servers:write`, and a tenant whose `apiAuthoring` is `Disabled` refuses the writes. An agent declared in a file cannot name a server added this way.
+
 ## Reference
 
 See [mcp tool gateway](../architecture/mcp-tool-gateway.md) for how the tool-gateway introspects, scopes, and governs tools.

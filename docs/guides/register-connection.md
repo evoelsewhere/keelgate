@@ -55,6 +55,17 @@ Refused Connection example/prod-cluster: Secret "prod-cluster-token" has no usab
 
 The console lists the tenant's connections on the **Connections** tab of the **Integrations** page (`/integrations?tab=connections`).
 
+## Add a connection through the API
+
+A `platform-admin` can add an `apikey` or `kubernetes` connection without a file, with `POST /api/v1/connections`:
+
+```json
+{"name": "acme", "adapter": "apikey", "base_host": "api.acme.example", "credential": "...",
+ "config": {"headers": [{"name": "X-Api-Key"}], "placeholder_env": "ACME_API_KEY"}}
+```
+
+`PATCH /api/v1/connections/{name}` changes it and `DELETE` removes it. A change carries the `version` of the item. The credential is never returned, and it must be sent again when `base_host` changes. keelgate seals it with `KEELGATE_SECRETS_ENCRYPTION_KEY`, and `config-sync` puts the connection into service within seconds. A connection that a live agent uses cannot be deleted. A connection of a file is read-only here. The routes need `platform:connections:read` and `platform:connections:write`, and a tenant whose `apiAuthoring` is `Disabled` refuses the writes. A connection on a private address also needs `KEELGATE_ENDPOINTS_ALLOW_PRIVATE=true`.
+
 To change a credential, change the file and run the command again. The gateway uses the new value for the next request. A connection whose Secret is missing in a run [keeps the credential of the last apply](declarative-resources.md#when-a-secret-is-missing). To withdraw a credential, delete the connection.
 
 ## Adapters
