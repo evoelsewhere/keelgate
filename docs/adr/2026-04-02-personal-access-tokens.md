@@ -456,4 +456,19 @@ The Revocation Flow said that the model gateway refused a revoked token through 
 
 The agents, run list and event streams already close when their token is revoked.
 
-**Last Updated:** 2026-12-23 (Amendment 2: every route that takes a person's token checks the blocklist)
+---
+
+## Amendment 3 (2026-12-23): A token works on every service, within its scopes
+
+This replaces the goal "Scope those tokens to inference only" and the section "Main keelgate API — PAT Rejection". Only the identity service ever refused a token. The other services answered 401 to the `keelgate_` prefix and accepted the same token without it, bounded by the grant that the [scope assignment ADR](2026-04-19-pat-scope-assignment-via-explicit-grants.md) gave it. The inference-only rule came from the time before those grants, when nothing else could limit a token.
+
+- **Every service accepts a token** as it was issued or without its prefix. `token.Verifier.Verify` removes the prefix, and the identity service does the same where it verifies with its own key. The separate middleware of the inference gateway is gone.
+- **The token's own grant decides.** The roles and grants of its owner do not count.
+- **The identity service** accepts a token on the routes of the tenant directory, with `identity:users:read`. It still refuses a token on the routes for tokens, preferences, account links and MCP sign-in. No scope limits those routes, and a leaked token must not be able to create its successor.
+
+Consequences:
+
+- A token can carry any scope its owner holds. A leaked token with a wide scope does more harm than one for models, so a person should choose only the scopes a tool needs.
+- A run of a delegated agent that a token starts acts with the access of the person, as [Decision 3 of the delegated agent ADR](2026-07-23-delegated-agent-identity.md) says. A token that may start such runs therefore reaches further than its scope list shows.
+
+**Last Updated:** 2026-12-23 (Amendment 3: a token works on every service, within its scopes)
