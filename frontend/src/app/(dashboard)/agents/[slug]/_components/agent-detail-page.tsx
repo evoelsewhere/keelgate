@@ -184,7 +184,7 @@ export function AgentDetailPage({ initialOverview }: AgentDetailPageProps) {
           { label: 'Slug', value: agent.slug, mono: true, copy: agent.slug },
           { label: 'Model', value: agent.modelId, mono: true },
           ...(agent.reasoningEffort
-            ? [{ label: 'Effort', value: EFFORT_LABELS[agent.reasoningEffort] }]
+            ? [{ label: 'Effort', value: `${EFFORT_LABELS[agent.reasoningEffort]} effort` }]
             : []),
           { label: 'Runtime', value: agent.framework, icon: brandIcon(agent.frameworkKey) },
           {
