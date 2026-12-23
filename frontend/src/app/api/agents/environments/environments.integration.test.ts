@@ -18,6 +18,7 @@ vi.mock('@keelgate/server/session', () => ({
 
 import { POST } from './route';
 import { PUT } from './[id]/route';
+import { DELETE as CLEAR, GET as RESULTS } from './[id]/setup/route';
 import { getSession } from '@keelgate/server/session';
 
 const session = {
@@ -112,4 +113,32 @@ describe('environments BFF routes', () => {
       expect(received).toMatchObject(extras);
     },
   );
+
+  it('reads and clears the setup results, and passes a refusal on', async () => {
+    const url = 'http://test-agents/api/v1/environments/env-1/setup';
+    let cleared = false;
+    server.use(
+      http.get(url, () => HttpResponse.json({ results: [{ run_id: 'r1', status: 'ready' }] })),
+      http.delete(url, () => {
+        cleared = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const request = () => new NextRequest('http://localhost/api/agents/environments/env-1/setup');
+    const context = { params: Promise.resolve({ id: 'env-1' }) };
+
+    const read = await RESULTS(request(), context);
+    expect(await read.json()).toEqual({ data: [{ run_id: 'r1', status: 'ready' }] });
+    expect((await CLEAR(request(), context)).status).toBe(204);
+    expect(cleared).toBe(true);
+
+    server.use(
+      http.delete(url, () =>
+        HttpResponse.json({ code: 'forbidden', message: 'missing scope' }, { status: 403 }),
+      ),
+    );
+    const refused = await CLEAR(request(), context);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ code: 'forbidden', message: 'missing scope' });
+  });
 });

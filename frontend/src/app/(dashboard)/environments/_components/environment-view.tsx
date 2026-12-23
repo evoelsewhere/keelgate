@@ -21,17 +21,26 @@ import type { EnvironmentRow } from '../_types';
 import { ReachList } from './environment-reach-list';
 import { EnvironmentStatus } from './environment-status';
 import { AgentGuide } from './agent-guide';
+import { SizeUsageNote } from './size-usage-note';
+import { SetupResults } from './setup-results';
+import { toAmount, type PresetName } from './environment-size';
 
 export function EnvironmentView({
   environment,
   images,
   catalog,
+  canWrite = false,
+  onApplySize,
   onClose,
 }: {
   environment: EnvironmentRow;
   /** Registered sandbox images, or null when the list did not load. */
   images: SandboxImage[] | null;
   catalog?: SoftwareCatalog | null;
+  /** Whether the person may clear the setup results. */
+  canWrite?: boolean;
+  /** Opens the form on a suggested size. Left out where the environment cannot change. */
+  onApplySize?: ((preset: PresetName) => void) | undefined;
   onClose: () => void;
 }) {
   const problem = imageProblem(environment.sandboxImage, images);
@@ -51,6 +60,12 @@ export function EnvironmentView({
             ]}
           />
           <EnvironmentStatus environment={environment} catalog={catalog} />
+          <SizeUsageNote
+            usage={environment.usage}
+            limitBytes={toAmount('memory', environment.size.memory) * 2 ** 30 || 0}
+            catalog={catalog}
+            onApply={onApplySize && ((suggestion) => onApplySize(suggestion.size))}
+          />
           {software.length > 0 && (
             <Stack gap="snug">
               <SectionLabel>Software</SectionLabel>
@@ -83,6 +98,7 @@ export function EnvironmentView({
               <AgentGuide text={agentGuide} />
             </Stack>
           )}
+          <SetupResults environment={environment} canClear={canWrite} />
           <ReachList hosts={environment.egressHosts} connectors={environment.connectors} />
         </Stack>
       </ModalBody>

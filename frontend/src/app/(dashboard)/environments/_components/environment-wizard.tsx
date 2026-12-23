@@ -48,6 +48,7 @@ import {
   sizeInvalid,
   sizeRequest,
   templatePreset,
+  type PresetName,
   type SizeChoice,
 } from './environment-size';
 import { ImageChoice, SANDBOX_INTRO } from './sandbox-step';
@@ -82,7 +83,9 @@ interface EnvironmentWizardProps {
   /** The software catalogue and templates, or null when they did not load. */
   catalog: SoftwareCatalog | null;
   /** The step an edit opens on. */
-  initialStep?: 'name' | 'software';
+  initialStep?: 'name' | 'software' | 'size';
+  /** A preset the edit starts with, from a suggestion. */
+  initialPreset?: PresetName | undefined;
   /** Whether the person may change platform settings. */
   mayChangeSettings?: boolean;
   onClose: () => void;
@@ -157,22 +160,27 @@ export function EnvironmentWizard({
   sizes,
   catalog,
   initialStep = 'name',
+  initialPreset,
   mayChangeSettings = false,
   onClose,
   onSaved,
 }: EnvironmentWizardProps) {
   const isEdit = environment !== null;
 
-  const [step, setStep] = useState(isEdit && initialStep === 'software' ? SOFTWARE : START);
+  const [step, setStep] = useState(
+    !isEdit ? START : initialStep === 'software' ? SOFTWARE : initialStep === 'size' ? SIZE : START,
+  );
   // Edit opens with every step reachable: an existing environment has every field filled.
   const [maxVisited, setMaxVisited] = useState(isEdit ? REVIEW : START);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<{ step: number; message: string } | null>(null);
 
   const [image, setImage] = useState(environment?.sandboxImage ?? BASE_IMAGE_NAME);
-  const [size, setSize] = useState<SizeChoice | null>(() =>
-    sizes ? sizeChoiceFor(environment?.size, sizes) : null,
-  );
+  const [size, setSize] = useState<SizeChoice | null>(() => {
+    if (!sizes) return null;
+    const saved = sizeChoiceFor(environment?.size, sizes);
+    return initialPreset ? { ...saved, preset: initialPreset } : saved;
+  });
   const [egressHosts, setEgressHosts] = useState<string[]>(environment?.egressHosts ?? []);
   const [connectors, setConnectors] = useState<Connector[]>(environment?.connectors ?? []);
   const [software, setSoftware] = useState<SoftwareSelection[]>(() =>
@@ -523,7 +531,7 @@ export function EnvironmentWizard({
                 onSoftwareChange={setSoftware}
                 catalog={catalog}
                 softwareBytes={bytes}
-                environmentId={environment?.id ?? null}
+                usage={environment?.usage}
               />
             ) : (
               <Text size="caption" color="muted">

@@ -9,6 +9,7 @@ import {
   joinedByPersonRun,
   runStory,
   runningRun,
+  setupRun,
   unreadRunStory,
   waitingRun,
 } from '../_lib/run-page-mock-data';
@@ -144,3 +145,6 @@ export const ChainError: Story = {
   args: args(chainedRun({ failed: 500 })),
   decorators: runStory([chainedRun({ failed: 500 })]),
 };
+
+/** What the sandbox got of its environment's setup script, on the timeline. */
+export const SetupScript: Story = { args: args(setupRun()), decorators: runStory([setupRun()]) };

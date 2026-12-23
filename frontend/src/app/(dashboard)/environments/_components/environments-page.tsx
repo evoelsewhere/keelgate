@@ -48,6 +48,7 @@ import { EnvironmentReach } from './environment-reach';
 import { EnvironmentRecordCard } from './environment-record-card';
 import { EnvironmentView } from './environment-view';
 import { EnvironmentStatus } from './environment-status';
+import type { PresetName } from './environment-size';
 
 interface EnvironmentsPageProps {
   rows: EnvironmentRow[];
@@ -95,7 +96,8 @@ export function EnvironmentsPage({
   // null = closed; { environment: null } = create; { environment: row } = edit.
   const [formState, setFormState] = useState<{
     environment: EnvironmentRow | null;
-    step?: 'software';
+    step?: 'software' | 'size';
+    preset?: PresetName | undefined;
   } | null>(null);
   const mayChangeSettings = useHasScope('platform:settings:write');
   const canWrite = useHasScope('agents:environments:write');
@@ -111,6 +113,11 @@ export function EnvironmentsPage({
     (environment: EnvironmentRow) => setFormState({ environment, step: 'software' }),
     [],
   );
+  // From the view, a suggested size opens the form on it, and saving stays the person's step.
+  const applySize = useCallback((environment: EnvironmentRow, preset: PresetName) => {
+    setViewed(null);
+    setFormState({ environment, step: 'size', preset });
+  }, []);
   // A row opens the form, or the environment as text where the person may not change it.
   const open = useCallback(
     (row: EnvironmentRow) => {
@@ -351,6 +358,12 @@ export function EnvironmentsPage({
           environment={viewed}
           images={images}
           catalog={software}
+          canWrite={canWrite}
+          onApplySize={
+            canWrite && !managedInGit(viewed.declared, locked)
+              ? (preset) => applySize(viewed, preset)
+              : undefined
+          }
           onClose={() => setViewed(null)}
         />
       )}
@@ -366,6 +379,7 @@ export function EnvironmentsPage({
           sizes={sizes}
           catalog={software}
           {...(formState.step && { initialStep: formState.step })}
+          initialPreset={formState.preset}
           mayChangeSettings={mayChangeSettings}
           onClose={() => setFormState(null)}
           onSaved={() => {
