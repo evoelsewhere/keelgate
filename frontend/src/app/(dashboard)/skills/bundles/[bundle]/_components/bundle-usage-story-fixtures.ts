@@ -194,7 +194,7 @@ export function workload(
     runs: runs.slice(page * pageSize, (page + 1) * pageSize).map((r) => ({
       ...r,
       agent_slug: slug(r.agent),
-      title: r.agent + ' · Run #' + r.id,
+      title: r.agent + ', Run #' + r.id,
       bundles: ['Product definition'],
       skills: r.counts
         .flatMap((count, i) =>

@@ -147,7 +147,7 @@ keelgate records every significant technical decision as an ADR. This index is t
 - [Motif Component Promotion into Hades](2026-07-17-motif-component-promotion.md) — `Accepted` · 2026-07-17
 - [Alertmanager Webhook Adapter](2026-07-21-alertmanager-webhook-adapter.md) — `Accepted (curated fields and sub-decision 3 superseded in part 2026-09-29)` · 2026-07-21
 - [Delegated Agent Identity](2026-07-23-delegated-agent-identity.md) — `Accepted` · 2026-07-23
-- [Hades Wizard Component](2026-08-03-terra-wizard-component.md) — `Proposed` · 2026-08-03
+- [Hades Wizard Component](2026-08-03-terra-wizard-component.md) — `Accepted (Amended 2026-12-23)` · 2026-08-03
 - [Agent Skills](2026-08-17-agent-skills.md) — `Accepted, amended by Skill Bundles` · 2026-08-17
 - [Owner References for Agents and Sandboxes](2026-09-06-owner-references-for-agents-and-sandboxes.md) — `Proposed` · 2026-09-06
 - [Authenticated Sandbox Exec and Runner Isolation Parity](2026-09-18-sandbox-exec-trust-boundary.md) — `Accepted (Amended 2026-10-31: Amendment 1 Accepted)` · 2026-09-18
@@ -316,7 +316,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-07-22 | [GitHub Connection — Category-Scoped Actions, Repository Qualifiers, and Down-Scoped Token Minting](2026-07-22-github-connection-category-scoped-actions.md) | Accepted (Decisions A, B, C and D superseded 2026-11-15) | — |
 | 2026-07-23 | [Delegated Agent Identity](2026-07-23-delegated-agent-identity.md) | Accepted | — |
 | 2026-07-28 | [OAuth2 Web-Redirect Clients: GitOps Pre-Registration via an OAuthClient CRD](2026-07-28-oauth2-web-redirect-clients.md) | Accepted | — |
-| 2026-08-03 | [Hades Wizard Component](2026-08-03-terra-wizard-component.md) | Proposed | — |
+| 2026-08-03 | [Hades Wizard Component](2026-08-03-terra-wizard-component.md) | Accepted (Amended 2026-12-23) | — |
 | 2026-08-17 | [Agent Skills](2026-08-17-agent-skills.md) | Accepted, amended by Skill Bundles | — |
 | 2026-09-06 | [Owner References for Agents and Sandboxes](2026-09-06-owner-references-for-agents-and-sandboxes.md) | Proposed | — |
 | 2026-06-29 | [MCP Server Registration & Introspection](2026-06-29-mcp-server-registration-and-introspection.md) | Accepted (Amended 2026-12-22) | — |

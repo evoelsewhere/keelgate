@@ -7,7 +7,7 @@
 
 import { FactList, Stack, Text } from '@keelgate/hades';
 import type { Fact } from '@keelgate/hades';
-import { EffectiveAccessPanel } from '@keelgate/components';
+import { EffectiveAccessPanel, Branded } from '@keelgate/components';
 import { FRAMEWORK_LABELS } from '../../_components/motif/framework-cards';
 import { ACTS_AS } from '../../_components/motif/identity-mode-cards';
 import {
@@ -87,7 +87,10 @@ export function ReadOnlyConfig({
       <Stack gap="comfortable">
         <FactList
           facts={[
-            { label: 'Framework', value: FRAMEWORK_LABELS[cfg.framework] },
+            {
+              label: 'Framework',
+              value: <Branded name={cfg.framework}>{FRAMEWORK_LABELS[cfg.framework]}</Branded>,
+            },
             {
               label: 'Model',
               value: model?.display_name || cfg.modelId || 'Not set',

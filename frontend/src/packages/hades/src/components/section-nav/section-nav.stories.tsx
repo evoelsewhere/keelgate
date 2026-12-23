@@ -1,16 +1,14 @@
 import * as React from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
-import { Example, Option, OptionTable } from '../../docs/story-ui';
+import { Card } from '../card/card';
 import { Stack } from '../layout/stack';
-import { Text } from '../typography/typography';
+import { Heading, Text } from '../typography/typography';
 import { SectionNav } from './section-nav';
 import type { SectionNavSection } from './section-nav';
 
 /**
- * SectionNav
- *
- * A vertical list of the sections on one page, with the current section
- * highlighted. Use it as the side rail of a settings or setup page.
+ * The list of sections beside their content, as in a Configure dialog. Sections open in any
+ * order; for ordered steps use `Wizard`. On a narrow screen it is a select above the content.
  */
 const meta: Meta<typeof SectionNav> = {
   title: 'Hades/Molecules/SectionNav',
@@ -23,72 +21,41 @@ export default meta;
 type Story = StoryObj<typeof SectionNav>;
 
 const SECTIONS: SectionNavSection[] = [
-  { key: 'identity', title: 'Identity', sub: 'Name & description', icon: 'user' },
-  { key: 'behaviour', title: 'Behaviour', sub: 'Prompt & model', icon: 'bot' },
-  { key: 'tools', title: 'Tools & access', sub: 'Servers & scopes', icon: 'wrench' },
-  { key: 'network', title: 'Network access', sub: 'Connectors & egress', icon: 'network' },
-  { key: 'guardrails', title: 'Guardrails', sub: 'Limits & capacity', icon: 'shield' },
-  { key: 'danger', title: 'Danger zone', sub: 'Delete agent', icon: 'triangle-alert' },
+  { id: 'identity', title: 'Identity', icon: 'user' },
+  { id: 'behaviour', title: 'Behaviour', icon: 'bot' },
+  { id: 'tools', title: 'Tools & access', icon: 'wrench' },
+  { id: 'guardrails', title: 'Guardrails', icon: 'shield' },
+  { id: 'danger', title: 'Delete agent', icon: 'trash', tone: 'danger' },
 ];
 
-function Rail({ sections, initial }: { sections: SectionNavSection[]; initial: string }) {
-  const [active, setActive] = React.useState(initial);
+function Demo({ sections }: { sections: SectionNavSection[] }) {
+  const [current, setCurrent] = React.useState('behaviour');
   return (
-    <Stack maxWidth="compact">
-      <SectionNav sections={sections} active={active} onSelect={setActive} />
-    </Stack>
+    <Card>
+      <Stack direction={{ base: 'vertical', lg: 'horizontal' }} gap="none">
+        <SectionNav label="Sections" sections={sections} current={current} onSelect={setCurrent} />
+        <Stack padding="relaxed" gap="snug">
+          <Heading variant="subsection">{sections.find((s) => s.id === current)?.title}</Heading>
+          <Text size="supporting" color="muted">
+            The content of the section.
+          </Text>
+        </Stack>
+      </Stack>
+    </Card>
   );
 }
 
-function ConfigurationRail() {
-  const [active, setActive] = React.useState('behaviour');
-  const current = SECTIONS.find((s) => s.key === active);
-  return (
-    <Stack direction="horizontal" gap="relaxed" align="start">
-      <Stack minWidth="compact" maxWidth="compact">
-        <SectionNav sections={SECTIONS} active={active} onSelect={setActive} />
-      </Stack>
-      <Stack gap="tight">
-        <Text weight="heavy">{current?.title}</Text>
-        <Text size="supporting" color="muted">
-          {current?.sub}
-        </Text>
-      </Stack>
-    </Stack>
-  );
-}
+export const Overview: Story = { render: () => <Demo sections={SECTIONS} /> };
 
-export const Overview: Story = {
+/** A dot marks unsaved changes, a warning sign a value that was refused. */
+export const UnsavedAndRefused: Story = {
   render: () => (
-    <div className="max-w-xl space-y-8">
-      <Example title="Agent configuration rail">
-        <ConfigurationRail />
-      </Example>
-    </div>
-  ),
-};
-
-export const Options: Story = {
-  render: () => (
-    <div className="max-w-5xl">
-      <OptionTable
-        title="Options"
-        note="Every sample is live. Inactive entries show their number. The active entry shows its icon."
-      >
-        <Option name="sub" use="A second line under the title. Optional.">
-          <Rail sections={SECTIONS.slice(0, 3)} initial="identity" />
-        </Option>
-        <Option name="no sub" use="Titles only, for short and obvious sections.">
-          <Rail
-            initial="general"
-            sections={[
-              { key: 'general', title: 'General', icon: 'settings' },
-              { key: 'members', title: 'Members', icon: 'user' },
-              { key: 'security', title: 'Security', icon: 'shield' },
-            ]}
-          />
-        </Option>
-      </OptionTable>
-    </div>
+    <Demo
+      sections={SECTIONS.map((s) => ({
+        ...s,
+        dirty: s.id === 'identity',
+        invalid: s.id === 'tools',
+      }))}
+    />
   ),
 };

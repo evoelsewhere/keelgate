@@ -106,7 +106,7 @@ function FilterMenu({ filter }: { filter: TableColumnFilter }) {
             onClick={() => onToggle(opt.value)}
             className="pointer-coarse:min-h-10 flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-xs text-foreground transition-colors hover:bg-surface-elevated"
           >
-            <span className="flex size-3.5 shrink-0 items-center justify-center rounded-sm border border-border">
+            <span className="flex size-3.5 shrink-0 items-center justify-center rounded-sm border border-control">
               {selected.has(opt.value) && <span className="size-2 rounded-sm bg-accent" />}
             </span>
             {opt.dot && <span className={cn('size-1.5 shrink-0 rounded-full', opt.dot)} />}

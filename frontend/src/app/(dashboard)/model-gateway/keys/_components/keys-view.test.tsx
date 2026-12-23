@@ -154,6 +154,12 @@ describe('states', () => {
     expect(props.onRetry).toHaveBeenCalled();
   });
 
+  it('counts model calls only, so a key without them does not read as unused', () => {
+    view({ keys: [key({ requests: 0, lastUsedAt: undefined })] });
+    expect(screen.getByRole('columnheader', { name: /Last model call/ })).toBeInTheDocument();
+    expect(screen.queryByText(/last used|never used/i)).not.toBeInTheDocument();
+  });
+
   it('says a figure is not available where the usage did not load', () => {
     view({ keys: [key({ requests: undefined, lastUsedAt: null })] });
     expect(screen.getAllByText('Not available')).toHaveLength(2);
@@ -167,7 +173,7 @@ describe('on a phone', () => {
     const user = userEvent.setup();
     view();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.getByText('48.2K requests, last used today')).toBeInTheDocument();
+    expect(screen.getByText('48.2K model calls, last one today')).toBeInTheDocument();
     expect(screen.queryByText('inference:models:read')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Permissions of ci-bot' }));
     expect(screen.getByText('inference:models:read')).toBeInTheDocument();

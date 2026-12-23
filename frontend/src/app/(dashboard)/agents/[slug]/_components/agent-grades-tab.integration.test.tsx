@@ -55,7 +55,7 @@ describe('AgentGradesTab', () => {
     expect(screen.getByText('Runs (last 30)')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Choice · Passes on A database migration, A public API change, A config change',
+        'Choice, passes on “A database migration”, “A public API change”, “A config change”',
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'All graders' }));

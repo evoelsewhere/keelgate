@@ -5,7 +5,14 @@
 import { useMemo, useState } from 'react';
 import { Alert, Button, CodeBlock, EmptyState, Icon, Stack, Text } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
-import { LocalTime, RecordCard, SmartTable, useIsDesktop } from '@keelgate/components';
+import {
+  LocalTime,
+  RecordCard,
+  SmartTable,
+  useIsDesktop,
+  Branded,
+  BrandMark,
+} from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
 import { NarrowRecordList } from '../../_components/narrow-record-list';
@@ -61,16 +68,18 @@ function openLabel(p: ProviderStatusWire): string {
 function ProviderName({ provider }: { provider: ProviderStatusWire }) {
   const { name, detail } = providerNames(provider);
   return (
-    <Stack gap="none" minWidth="none">
-      <Text size="supporting" weight="emphasis" truncate title={name}>
-        {name}
-      </Text>
-      {detail && (
-        <Text size="caption" color="muted" truncate title={detail}>
-          {detail}
+    <Branded name={provider.name} size="sm" fallback="server">
+      <Stack gap="none" minWidth="none">
+        <Text size="supporting" weight="emphasis" truncate title={name}>
+          {name}
         </Text>
-      )}
-    </Stack>
+        {detail && (
+          <Text size="caption" color="muted" truncate title={detail}>
+            {detail}
+          </Text>
+        )}
+      </Stack>
+    </Branded>
   );
 }
 
@@ -292,6 +301,7 @@ export function ProvidersSection({
           renderCard={(p) => (
             <RecordCard
               title={providerNames(p).name}
+              leading={<BrandMark name={p.name} fallback="server" />}
               subtitle={providerNames(p).detail}
               label={openLabel(p)}
               onClick={() => setSelectedName(p.name)}

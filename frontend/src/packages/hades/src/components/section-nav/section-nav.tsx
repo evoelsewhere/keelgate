@@ -1,101 +1,120 @@
 'use client';
 
+/** @tier 1 — Zero keelgate domain knowledge. The sections of a dialog or page, open in any order. */
+
 import * as React from 'react';
 import { Button } from '../button/button';
 import { Icon } from '../icon/icon';
 import type { IconName } from '../icon/registry';
 import { Stack } from '../layout/stack';
-import { StepDot } from '../step-dot/step-dot';
+import { NativeSelect } from '../native-select/native-select';
+import { Separator } from '../separator/separator';
+import { Show } from '../show/show';
+import { StatusDot } from '../status-dot/status-dot';
 import { Text } from '../typography/typography';
 
 export interface SectionNavSection {
-  /** Stable key reported through `onSelect` and matched against `active`. */
-  key: string;
-  /** Entry title. */
+  /** Reported through `onSelect` and matched against `current`. */
+  id: string;
   title: string;
-  /** Optional supporting line under the title. */
-  sub?: string;
-  /** Icon shown (in an accent tile) when the entry is active. */
   icon: IconName;
+  /** `danger` stands apart at the end, for actions that cannot be undone. */
+  tone?: 'danger';
+  /** The section holds changes that are not saved yet. */
+  dirty?: boolean;
+  /** The section holds a value that was refused. */
+  invalid?: boolean;
 }
 
 export interface SectionNavProps {
-  /** The entries, in order. Inactive entries show their 1-based index in a StepDot. */
+  /** Accessible name, e.g. "Configuration sections". */
+  label: string;
   sections: SectionNavSection[];
-  /** Key of the active section. */
-  active: string;
-  /** Called with the section key when an entry is clicked. */
-  onSelect: (key: string) => void;
+  /** Id of the section on screen. */
+  current: string;
+  onSelect: (id: string) => void;
 }
+
+const optionText = (s: SectionNavSection) =>
+  s.invalid ? `${s.title} (has an error)` : s.dirty ? `${s.title} (unsaved)` : s.title;
 
 /**
  * SectionNav
  *
- * A vertical section rail in the builder's anatomy: each entry is a tile
- * button showing a numbered step dot when inactive and an accent icon tile
- * when active. Used for in-page section navigation (e.g. a configuration
- * tab's rail).
- *
- * ```tsx
- * <SectionNav
- *   sections={[
- *     { key: 'identity', title: 'Identity', sub: 'Name & description', icon: 'user' },
- *     { key: 'behaviour', title: 'Behaviour', sub: 'Prompt & model', icon: 'bot' },
- *   ]}
- *   active={active}
- *   onSelect={setActive}
- * />
- * ```
+ * The list of sections beside their content. Sections are places to go in any order, not steps, so
+ * there is no number, check or connector; for ordered steps use `Wizard`. Put it first in a
+ * `Stack direction={{ base: 'vertical', lg: 'horizontal' }}`: below lg it has no room beside the
+ * content and folds into a select above it.
  */
 const SectionNav = React.forwardRef<HTMLDivElement, SectionNavProps>(
-  ({ sections, active, onSelect }, ref) => (
-    <Stack ref={ref} data-slot="section-nav" gap="tight">
-      {sections.map((section, i) => {
-        const isActive = section.key === active;
-        return (
-          <Button
-            key={section.key}
-            variant={isActive ? 'default' : 'ghost'}
-            size="tile"
-            fullWidth
-            onClick={() => onSelect(section.key)}
-            aria-current={isActive ? 'true' : undefined}
-          >
-            <Stack direction="horizontal" align="center" gap="cozy" padding="snug" grow>
-              {isActive ? (
-                <Icon name={section.icon} size="sm" container containerVariant="surface" label="" />
-              ) : (
-                <StepDot size="lg" state="pending">
-                  {i + 1}
-                </StepDot>
+  ({ label, sections, current, onSelect }, ref) => {
+    const danger = sections.filter((s) => s.tone === 'danger');
+    const renderSection = (s: SectionNavSection) => (
+      <Button
+        key={s.id}
+        variant={s.id === current ? 'secondary' : 'ghost'}
+        fullWidth
+        onClick={() => onSelect(s.id)}
+        aria-current={s.id === current ? 'true' : undefined}
+      >
+        <Stack direction="horizontal" align="center" gap="snug" grow minWidth="none">
+          <Icon name={s.icon} size="xs" label="" />
+          <Text as="span" size="supporting" weight="emphasis" truncate>
+            {s.title}
+          </Text>
+          <Stack grow />
+          {s.invalid ? (
+            <Icon name="triangle-alert" size="xs" color="status-error" label="Has an error" />
+          ) : (
+            s.dirty && <StatusDot status="degraded" size="sm" aria-label="Unsaved changes" />
+          )}
+        </Stack>
+      </Button>
+    );
+
+    return (
+      <>
+        <Show above="lg">
+          <Stack direction="horizontal" height="full" gap="none" shrink={false}>
+            <Stack
+              ref={ref}
+              data-slot="section-nav"
+              role="navigation"
+              aria-label={label}
+              gap="tight"
+              padding="snug"
+              overflowY="auto"
+              className="w-52"
+            >
+              {sections.filter((s) => s.tone !== 'danger').map(renderSection)}
+              {danger.length > 0 && (
+                <Stack gap="tight" paddingTop="comfortable">
+                  {danger.map(renderSection)}
+                </Stack>
               )}
-              <Stack gap="tight" align="start" textAlign="start">
-                <Text
-                  as="span"
-                  size="supporting"
-                  weight="heavy"
-                  color="muted"
-                  {...(isActive ? { className: 'text-accent-foreground' } : {})}
-                >
-                  {section.title}
-                </Text>
-                {section.sub ? (
-                  <Text
-                    as="span"
-                    size="micro"
-                    color="subtle"
-                    {...(isActive ? { className: 'text-accent-foreground' } : {})}
-                  >
-                    {section.sub}
-                  </Text>
-                ) : null}
-              </Stack>
             </Stack>
-          </Button>
-        );
-      })}
-    </Stack>
-  ),
+            <Separator orientation="vertical" />
+          </Stack>
+        </Show>
+        <Show below="lg">
+          <Stack paddingBlock="snug" paddingInline="comfortable">
+            <NativeSelect
+              aria-label={label}
+              value={current}
+              onChange={(e) => onSelect(e.target.value)}
+            >
+              {sections.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {optionText(s)}
+                </option>
+              ))}
+            </NativeSelect>
+          </Stack>
+          <Separator />
+        </Show>
+      </>
+    );
+  },
 );
 
 SectionNav.displayName = 'SectionNav';

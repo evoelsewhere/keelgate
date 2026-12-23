@@ -10,7 +10,7 @@ export type ToolKind =
 
 export interface ToolDescription {
   kind: ToolKind;
-  /** What the call did, in words: "Ran", "Read", "GitHub · get pull request". */
+  /** What the call did, in words: "Ran", "Read", "GitHub, get pull request". */
   label: string;
   /** The key argument, shown in mono: a command, path, pattern, or ids. */
   target: string;
@@ -160,7 +160,7 @@ export function describeTool(name: string, input: Record<string, unknown>): Tool
   const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
   if (mcp) {
     const service = serviceName(mcp[1]);
-    return { kind: 'mcp', label: `${service} · ${words(mcp[2])}`, target: keyArgs(input), service };
+    return { kind: 'mcp', label: `${service}, ${words(mcp[2])}`, target: keyArgs(input), service };
   }
   return { kind: 'other', label: name, target: keyArgs(input) };
 }

@@ -101,7 +101,7 @@ export function DraftsList({ drafts, onChanged }: DraftsListProps) {
                     {draftName(draft)}
                   </Text>
                   <Text as="span" size="micro" color="subtle">
-                    draft · edited <TimeAgo at={draft.updated_at} format={since} />
+                    draft, edited <TimeAgo at={draft.updated_at} format={since} />
                   </Text>
                 </Stack>
                 <Button variant="secondary" size="sm" onClick={() => openBuilder(draft.id)}>

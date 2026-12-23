@@ -95,7 +95,7 @@ function EventLine({ e }: { e: TriggerEvent }) {
         <ObjectLink object={e.object} />
       </Text>
       <Text size="caption" color="subtle" style={NOWRAP}>
-        {e.joined ? 'joined · ' : ''}
+        {e.joined ? 'joined, ' : ''}
         {e.time}
       </Text>
     </Stack>
@@ -129,10 +129,10 @@ function Unfurl({ u }: { u: NonNullable<TriggerEvent['unfurl']> }) {
           {u.title}
         </Text>
         <Text size="caption" color="subtle" truncate>
-          {u.meta.join(' · ')}
+          {u.meta.join(', ')}
           {u.diff && (
             <>
-              {' · '}
+              {', '}
               <Text as="span" size="caption" color="status-healthy" tabular>
                 +{u.diff.added}
               </Text>{' '}

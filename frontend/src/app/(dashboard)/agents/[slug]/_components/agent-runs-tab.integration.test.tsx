@@ -281,7 +281,7 @@ describe('Agent runs tab', () => {
     expect(queries[0].get('question')).toBe('read-callers');
     expect(queries[0].get('verdict')).toBe('fail');
     expect(
-      screen.getByText('Grader review-outcome · Question read-callers · Fail'),
+      screen.getByText('Grader review-outcome, question read-callers, Fail'),
     ).toBeInTheDocument();
 
     const replace = vi.spyOn(window.history, 'replaceState').mockImplementation(() => undefined);

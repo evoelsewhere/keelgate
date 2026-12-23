@@ -1,8 +1,8 @@
 export { Wizard } from './wizard';
 export type {
   WizardProps,
-  WizardRailProps,
-  WizardRailStep,
+  WizardStepsProps,
+  WizardStepItem,
   WizardStepProps,
   WizardSuccessProps,
   WizardFooterProps,

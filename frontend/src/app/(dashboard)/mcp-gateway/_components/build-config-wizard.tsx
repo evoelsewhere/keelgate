@@ -37,8 +37,8 @@ interface BuildConfigWizardProps {
 }
 
 const STEPS = [
-  { id: 'setup', title: 'Servers & client', sub: 'What you request and where' },
-  { id: 'config', title: 'Config', sub: 'Copy and paste' },
+  { id: 'setup', title: 'Servers & client' },
+  { id: 'config', title: 'Config' },
 ];
 
 export function BuildConfigWizard({ servers, selected, onClose }: BuildConfigWizardProps) {
@@ -68,8 +68,8 @@ export function BuildConfigWizard({ servers, selected, onClose }: BuildConfigWiz
       icon="terminal"
       title="Client config"
       subtitle={`${chosen.length} server${chosen.length === 1 ? '' : 's'}`}
-      rail={
-        <Wizard.Rail
+      steps={
+        <Wizard.Steps
           label="Client config"
           steps={STEPS}
           current={step}
@@ -79,8 +79,6 @@ export function BuildConfigWizard({ servers, selected, onClose }: BuildConfigWiz
       }
       footer={
         <Wizard.Footer
-          step={step}
-          totalSteps={STEPS.length}
           {...(step > 0 && { onBack: () => setStep((s) => s - 1) })}
           onNext={() => goTo(step + 1)}
           onSubmit={isLast ? onClose : undefined}

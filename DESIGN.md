@@ -379,12 +379,17 @@ components read the semantic tokens, never the raw values.
 | Foreground | `#171717` | `#EDEDED` | `--color-foreground` |
 | Muted text | `#4D4D4D` | `#A1A1A1` | `--color-muted` |
 | Subtle text | `#666666` | `#A1A1A1` | `--color-subtle` |
-| Border | `#8F8F8F` | `#7D7D7D` | `--color-border` |
+| Border of a field, panel or button | `#8F8F8F` | `#3D3D3D` | `--color-border` |
+| Outline of a radio, checkbox or step | `#8F8F8F` | `#7D7D7D` | `--color-control` |
 | Hairline | `#00000014` | `#FFFFFF1A` | `--color-border-subtle` |
 | Accent | `#006CE8` | `#3291FF` | `--color-accent` |
 | Accent hover | `#005FCC` | `#52A8FF` | `--color-accent-hover` |
 
 The light accent is `#0072F5` darkened to `#006CE8`, the nearest blue that clears 4.5:1 as text on `#FAFAFA`; the marks in diagrams and the logo keep `#0072F5`. Fonts are Geist Sans and Geist Mono, loaded in `frontend/src/app/layout.tsx`.
+
+### Brand marks
+
+The one place other colours appear. Claude Code, Codex, OpenCode, Cursor, model providers and model vendors show their own mark beside their written name (`BrandMark`), in the brand's flat colour or, where it has none, in the text colour. A mark never replaces the name and is never decoration.
 
 ## Page patterns
 
@@ -397,6 +402,7 @@ How every portal page is built, so that the same job looks the same everywhere. 
 3. **Say it once.** No title repeated in the body, no box that explains the page, no icon that repeats its label.
 4. **Mono is for text a person copies or types:** ids, scopes, commands, hosts. Names, numbers and dates use Geist Sans; numbers use tabular figures.
 5. **Sentence case** for every title, button, tab and column. No spaced capitals outside the account menu.
+6. **Commas join facts** on one line: "12 graded, 1 too large". No middle dots. A fact that may hold a comma itself, such as the text of an answer, stands in quotes.
 
 ### Parts
 
@@ -419,7 +425,8 @@ How every portal page is built, so that the same job looks the same everywhere. 
 
 ### Wizards and charts
 
-- A wizard shows the step's number, the number of steps and the step's name; on a narrow screen they are one line.
+- A wizard is one column: header, content, footer. The steps are small pips beside the title: the current one is a longer accent pill, the ones behind it are the foreground colour, the rest the control outline. A pip's tooltip and the heading of the step say its name. On a narrow screen the steps are one line, "Step 2 of 4: Sandbox".
+- Sections that open in any order are a plain list of icon and title beside the content, never numbered. Neither has numbered circles, connectors or a second line under each entry.
 - One question per chart and one y axis. Two measures with different units get two charts. The title is a plain noun phrase with its period.
 
 ---

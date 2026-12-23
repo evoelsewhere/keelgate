@@ -417,6 +417,18 @@
             }
           }
         },
+        "--hades-raw-control": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dark": {
+              "$ref": "#/$defs/hex-or-oklch"
+            },
+            "light": {
+              "$ref": "#/$defs/hex-or-oklch"
+            }
+          }
+        },
         "--hades-raw-degraded": {
           "type": "object",
           "additionalProperties": false,

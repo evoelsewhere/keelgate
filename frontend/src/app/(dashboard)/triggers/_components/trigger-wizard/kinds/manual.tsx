@@ -233,8 +233,7 @@ export const manualKind: TriggerKindDefinition = {
   steps: [
     {
       id: 'inputs',
-      railTitle: 'Inputs',
-      railSub: 'Form and API contract',
+      title: 'Inputs',
       description:
         'Declare what an operator is asked for when they run this agent. The same declaration renders the console form and validates the API call.',
       Component: StepInputs,

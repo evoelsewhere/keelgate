@@ -44,10 +44,10 @@ interface CreateGrantWizardProps {
 }
 
 const STEPS = [
-  { id: 'person', title: 'Person', sub: 'Choose who the grant is for' },
-  { id: 'scopes', title: 'Scopes', sub: 'Choose what they can do' },
-  { id: 'budget', title: 'Budget', sub: 'Optionally cap their spend' },
-  { id: 'review', title: 'Review', sub: 'Check and create the grant' },
+  { id: 'person', title: 'Person' },
+  { id: 'scopes', title: 'Scopes' },
+  { id: 'budget', title: 'Budget' },
+  { id: 'review', title: 'Review' },
 ];
 
 const USER = 0;
@@ -241,8 +241,8 @@ export function CreateGrantWizard({
       icon="shield-check"
       title="Create grant"
       hint={created ? undefined : steps.hint}
-      rail={
-        <Wizard.Rail
+      steps={
+        <Wizard.Steps
           label="Create grant"
           steps={STEPS}
           current={steps.step}
@@ -252,8 +252,6 @@ export function CreateGrantWizard({
       }
       footer={
         <Wizard.Footer
-          step={steps.step}
-          totalSteps={STEPS.length}
           onBack={steps.isFirst ? undefined : steps.back}
           onNext={steps.next}
           nextDisabled={steps.nextDisabled}

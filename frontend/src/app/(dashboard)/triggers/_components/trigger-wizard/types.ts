@@ -317,8 +317,7 @@ export function brandedCopy(copy: BrandedCopy, productName: string): string {
 /** One step in the wizard: a rail entry and the pane it shows. */
 export interface KindStep {
   id: string;
-  railTitle: string;
-  railSub: string;
+  title: string;
   /** The sentence under the step heading. */
   description: BrandedCopy;
   Component: React.ComponentType<StepComponentProps>;
@@ -372,7 +371,7 @@ export interface TriggerKindDefinition {
   icon: IconName;
   title: string;
   description: BrandedCopy;
-  /** The mono usage hint under the picker card, e.g. "GitHub · Alertmanager". */
+  /** The mono usage hint under the picker card, e.g. "GitHub, Alertmanager". */
   example: string;
   /** State this kind starts from, merged over the shared defaults. */
   defaults?: Partial<WizardState>;

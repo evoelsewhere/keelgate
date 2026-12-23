@@ -55,20 +55,18 @@ export type LoadStatus = 'idle' | 'loading' | 'success' | 'error';
 export type SaveStatus = 'unsaved' | 'saving' | 'saved' | 'error';
 
 export const BUILDER_STEPS = [
-  { key: 'identity', title: 'Identity', sub: 'Name & owner', icon: 'user' },
-  { key: 'behaviour', title: 'Behaviour', sub: 'Prompt & model', icon: 'bot' },
-  { key: 'skills', title: 'Skills', sub: 'Skill bundles', icon: 'library' },
+  { key: 'identity', title: 'Identity', icon: 'user' },
+  { key: 'behaviour', title: 'Behaviour', icon: 'bot' },
+  { key: 'skills', title: 'Skills', icon: 'library' },
   {
     key: 'tools',
     title: 'Tools & access',
-    sub: 'Servers & scopes',
     icon: 'wrench',
   },
-  { key: 'guardrails', title: 'Guardrails', sub: 'Limits & policy', icon: 'shield' },
+  { key: 'guardrails', title: 'Guardrails', icon: 'shield' },
   {
     key: 'review',
     title: 'Review & create',
-    sub: 'Confirm & create',
     icon: 'rocket',
   },
 ] as const;

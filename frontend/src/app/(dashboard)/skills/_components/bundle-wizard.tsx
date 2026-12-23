@@ -52,11 +52,9 @@ export function BundleWizard({
   onSaved,
 }: Props) {
   const steps = [
-    { id: 'details', title: 'Details', sub: 'Name and slug' },
-    { id: 'skills', title: 'Skills', sub: 'From any marketplace' },
-    editing
-      ? { id: 'review', title: 'Review & save', sub: 'Check and save' }
-      : { id: 'review', title: 'Review & create', sub: 'Check and create' },
+    { id: 'details', title: 'Details' },
+    { id: 'skills', title: 'Skills' },
+    editing ? { id: 'review', title: 'Review & save' } : { id: 'review', title: 'Review & create' },
   ];
   const last = steps.length - 1;
   const [step, setStep] = useState(0);
@@ -115,8 +113,8 @@ export function BundleWizard({
       title={editing ? 'Edit bundle' : 'New bundle'}
       hint={hint}
       hintVariant={blocked ? 'warning' : 'error'}
-      rail={
-        <Wizard.Rail
+      steps={
+        <Wizard.Steps
           label={editing ? 'Edit bundle' : 'Create bundle'}
           steps={steps}
           current={step}
@@ -126,8 +124,6 @@ export function BundleWizard({
       }
       footer={
         <Wizard.Footer
-          step={step}
-          totalSteps={steps.length}
           onBack={step > 0 ? () => setStep(step - 1) : undefined}
           onNext={() => goTo(step + 1)}
           nextDisabled={!!blocked}

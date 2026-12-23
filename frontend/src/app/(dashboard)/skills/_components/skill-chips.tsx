@@ -26,9 +26,9 @@ function folderLabel(path: string): string | null {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** `pdf · v2.1.0`, or the name alone when the frontmatter declares no version. */
+/** `pdf, v2.1.0`, or the name alone when the frontmatter declares no version. */
 export function nameLine(skill: { name: string; version: string | null }): string {
-  return skill.version ? `${skill.name} · v${skill.version}` : skill.name;
+  return skill.version ? `${skill.name}, v${skill.version}` : skill.name;
 }
 
 export function FavouriteButton({

@@ -43,7 +43,9 @@ import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
+  SectionNav,
 } from '@keelgate/hades';
+import type { SectionNavSection } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { consoleKindOf, relativeTime, triggerToggleOpen } from '../_types';
 import type { DeliveryRow, Senders, SourceRow, TriggerCoalesce, TriggerRow } from '../_types';
@@ -63,8 +65,6 @@ import {
 } from '../_lib/generic-source';
 import type { AttributionDraft, GenericAttribution } from '../_lib/generic-source';
 import { AttributionFields } from './attribution-fields';
-import { ConfigurationRail } from './configuration-rail';
-import type { ConfigurationSection } from './configuration-rail';
 import type { CoalesceDraft } from './coalesce-editor';
 import { DataBlockPreview } from './data-block-preview';
 import { DeliveryList, FAILED_OUTCOMES, outcomeOf, outcomeResult } from './delivery-list';
@@ -804,13 +804,12 @@ function TriggerDetailModalBody({
 
   // The sections follow the wizard's steps, in its order: what the trigger is
   // and listens for, what it asks, which agent it starts, how runs are admitted.
-  const configSections: (ConfigurationSection & { description: string })[] = [
+  const configSections: (SectionNavSection & { description: string })[] = [
     {
       id: 'trigger',
       icon: 'zap' as const,
       dirty: name.dirty,
       title: 'Trigger',
-      sub: trigger.kind === 'webhook' ? 'Name and source' : 'Name',
       description:
         'What this trigger is called' +
         (trigger.kind === 'webhook' ? ' and where it listens.' : '.'),
@@ -822,7 +821,6 @@ function TriggerDetailModalBody({
             icon: 'clock' as const,
             dirty: schedule.dirty,
             title: 'Schedule',
-            sub: 'When it fires',
             description: 'When this trigger starts a run on its own.',
           },
         ]
@@ -834,7 +832,6 @@ function TriggerDetailModalBody({
             icon: 'filter' as const,
             dirty: filters.dirty,
             title: 'Event filters',
-            sub: 'What starts a run',
             description: 'The event this trigger listens for, and which of them start a run.',
           },
         ]
@@ -846,7 +843,6 @@ function TriggerDetailModalBody({
             icon: 'filter' as const,
             dirty: filters.dirty,
             title: 'Event filters',
-            sub: 'What starts a run',
             description:
               'The event this trigger listens for, and which of its deliveries start a run.',
           },
@@ -858,7 +854,6 @@ function TriggerDetailModalBody({
                   icon: 'user' as const,
                   dirty: senders.dirty,
                   title: 'Senders',
-                  sub: 'Who may fire it',
                   description: 'Limit which people and bots can start a run.',
                 },
               ]
@@ -870,7 +865,6 @@ function TriggerDetailModalBody({
       icon: 'scroll-text' as const,
       dirty: prompt.dirty,
       title: 'Prompt',
-      sub: 'What the agent is asked',
       description: 'What each run is asked to do. Fields from the delivery fill the template.',
     },
     {
@@ -878,7 +872,6 @@ function TriggerDetailModalBody({
       icon: 'send' as const,
       dirty: delivery.dirty,
       title: 'Delivery',
-      sub: 'How runs are admitted',
       description:
         "Control how many runs this trigger starts at once, and what happens to events that arrive while it's at the limit.",
     },
@@ -889,7 +882,6 @@ function TriggerDetailModalBody({
             icon: 'external-link' as const,
             dirty: attribution.dirty,
             title: 'Attribution',
-            sub: 'Links and event summary',
             description: 'The links and event summary on each run this source starts or joins.',
           },
         ]
@@ -901,7 +893,6 @@ function TriggerDetailModalBody({
             id: 'danger',
             icon: 'triangle-alert' as const,
             title: 'Danger zone',
-            sub: 'Rotate or delete',
             description: 'Actions that cannot be undone.',
             tone: 'danger' as const,
           },
@@ -957,8 +948,8 @@ function TriggerDetailModalBody({
               overflow="hidden"
               gap="none"
             >
-              <ConfigurationRail
-                label="Configuration"
+              <SectionNav
+                label="Configuration sections"
                 sections={configSections}
                 current={activeSection.id}
                 onSelect={setSection}

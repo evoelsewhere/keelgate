@@ -46,7 +46,7 @@ describe('GradersList', () => {
       <GradersList graders={[{ ...first!, too_large: 1 }, ...rest]} onOpen={vi.fn()} />,
     );
     const row = screen.getByText(first!.name).closest('[role="row"]') as HTMLElement;
-    expect(within(row).getByText(`${first!.graded} · 1 too large`)).toBeInTheDocument();
+    expect(within(row).getByText(`${first!.graded}, 1 too large`)).toBeInTheDocument();
   });
 
   it('filters to failing Graders', async () => {
@@ -97,7 +97,7 @@ describe('GradersList on a phone', () => {
     const row = screen.getByText(first!.name).closest('[role="row"]') as HTMLElement;
     expect(within(row).getAllByRole('cell')).toHaveLength(1);
     expect(within(row).getByText(/% passed/)).toBeInTheDocument();
-    expect(within(row).getByText(`${first!.graded} graded · 1 too large`)).toBeInTheDocument();
+    expect(within(row).getByText(`${first!.graded} graded, 1 too large`)).toBeInTheDocument();
   });
 
   it('keeps the status filter after the search, in the table toolbar', async () => {
@@ -137,7 +137,7 @@ describe('GraderPage', () => {
     const quiet = { ...base.questions[0]!, failed: 0, uncertain: 0, runs: [] };
     const grader = { ...base, too_large: 2, questions: [base.questions[1]!, quiet] };
     renderWithProviders(<GraderPage grader={grader} slug="code-reviewer" onBack={vi.fn()} />);
-    expect(screen.getByText(/· 2 too large to grade/)).toBeInTheDocument();
+    expect(screen.getByText(/, 2 too large to grade/)).toBeInTheDocument();
     await userEvent.click(screen.getByText(quiet.question));
     expect(screen.getByText('No failed or uncertain runs')).toBeInTheDocument();
   });
@@ -162,13 +162,13 @@ describe('GraderPage', () => {
       />,
     );
     expect(screen.getByText('Not enough runs')).toBeInTheDocument();
-    expect(screen.queryByText(/· not enough runs/)).toBeNull();
+    expect(screen.queryByText(/, not enough runs/)).toBeNull();
   });
 
   it('labels each question with its type, and an open question lists its answers with counts', async () => {
     const grader = fleet.detail['summary-accurate']!;
     renderWithProviders(<GraderPage grader={grader} slug="code-reviewer" onBack={vi.fn()} />);
-    expect(screen.getAllByText('Yes/No · Passes on Yes')).toHaveLength(2);
+    expect(screen.getAllByText('Yes/No, passes on Yes')).toHaveLength(2);
     // summary-correct is open first: Yes passes on 25 runs, No on 5.
     const table = screen
       .getByText('Runs (last 30)')
@@ -182,7 +182,7 @@ describe('GraderPage', () => {
 
     await userEvent.click(screen.getByText('How long is the summary?'));
     const skip = screen.getByText('There is no summary').closest('[role="row"]') as HTMLElement;
-    expect(within(skip).getByText('· skips the question', { exact: false })).toBeInTheDocument();
+    expect(within(skip).getByText(', skips the question', { exact: false })).toBeInTheDocument();
     expect(within(skip).queryByLabelText('Passes')).toBeNull();
     expect(within(skip).getByText('0')).toBeInTheDocument();
   });
@@ -211,11 +211,11 @@ describe('GraderPage', () => {
     expect(screen.getByText('typesafe/jev-1-14')).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Scale · Passes on One or two sentences, Three or four sentences · Skips on There is no summary',
+        'Scale, passes on “One or two sentences”, “Three or four sentences”, skips on “There is no summary”',
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Yes/No · Passes on Yes · Threshold pass 0.9, fail 0.1'),
+      screen.getByText('Yes/No, passes on Yes, threshold pass 0.9, fail 0.1'),
     ).toBeInTheDocument();
   });
 

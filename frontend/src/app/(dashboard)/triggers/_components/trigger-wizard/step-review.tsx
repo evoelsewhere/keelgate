@@ -73,7 +73,7 @@ export function StepReview({ state, context, definition, error, onGoTo }: StepCo
       <Wizard.ReviewStep>
         <Wizard.ReviewCard
           icon={definition.icon}
-          title={configStep?.railTitle ?? definition.title}
+          title={configStep?.title ?? definition.title}
           onEdit={configStep && onGoTo ? () => onGoTo(configStep.id) : undefined}
           rows={configRows}
         >

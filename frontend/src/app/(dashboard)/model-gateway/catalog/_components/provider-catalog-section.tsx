@@ -2,7 +2,13 @@
 
 import { useState, useCallback, useMemo } from 'react';
 import { SegmentedControl, Stack, Text, Toggle } from '@keelgate/hades';
-import { PermissionHint, RecordCard, SmartTable, useFitsTable } from '@keelgate/components';
+import {
+  PermissionHint,
+  RecordCard,
+  SmartTable,
+  useFitsTable,
+  Branded,
+} from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
 import { BadgeList } from '../../_components/badge-list';
 import { NarrowRecordList } from '../../_components/narrow-record-list';
@@ -176,9 +182,11 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
           filterFn: (m, selected) => selected.has(m.provider),
         },
         cell: (m) => (
-          <Text size="supporting" color="muted">
-            {providerTitle(m.provider)}
-          </Text>
+          <Branded name={m.provider}>
+            <Text size="supporting" color="muted">
+              {providerTitle(m.provider)}
+            </Text>
+          </Branded>
         ),
       },
       {

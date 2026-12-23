@@ -3,7 +3,7 @@
 /** @tier 3 — agents-scoped motif: shared between the builder wizard and the detail Configuration tab. */
 
 import { RadioGroup, RadioGroupItem, Stack } from '@keelgate/hades';
-import { OptionRow } from '@keelgate/components';
+import { BrandMark, OptionRow } from '@keelgate/components';
 import { AGENT_FRAMEWORKS, FRAMEWORK_LABELS } from '@keelgate/shared/agent-frameworks';
 import type { AgentFramework } from '@keelgate/shared/api';
 
@@ -27,6 +27,7 @@ export function FrameworkCards({
           <OptionRow
             key={f.id}
             title={f.label}
+            leading={<BrandMark name={f.id} size="md" />}
             detail={f.description}
             selected={value === f.id}
             onSelect={() => onChange(f.id)}

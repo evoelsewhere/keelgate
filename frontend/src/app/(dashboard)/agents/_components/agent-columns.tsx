@@ -4,7 +4,13 @@
 
 import { Badge, Stack, Text } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
-import { AgentAvatar, ManagedInGitBadge, StatusBadge, TimeAgo } from '@keelgate/components';
+import {
+  AgentAvatar,
+  ManagedInGitBadge,
+  StatusBadge,
+  TimeAgo,
+  Branded,
+} from '@keelgate/components';
 import { fmtUsd } from '@keelgate/utils';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS, formatRelativeTime } from '../_types';
 import type { AgentListRow } from '../_types';
@@ -111,7 +117,11 @@ export function agentColumns({
       gridWidth: '8rem',
       minWidth: '6rem',
       locked: true,
-      cell: (row) => <Text size="supporting">{row.framework}</Text>,
+      cell: (row) => (
+        <Branded name={row.frameworkKey}>
+          <Text size="supporting">{row.framework}</Text>
+        </Branded>
+      ),
     },
     {
       id: 'running',

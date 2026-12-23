@@ -17,7 +17,7 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
-import { useIsDesktop } from '@keelgate/components';
+import { useIsDesktop, brandIcon } from '@keelgate/components';
 import type { ProviderStatusWire } from '../../../_services/catalog-server';
 import {
   addressProblem,
@@ -167,6 +167,7 @@ function ConnectionStep({
                 value={choice.value}
                 selected={preset === choice.value}
                 onSelect={(v) => choose(v as ProviderPreset)}
+                icon={brandIcon(choice.value) ?? 'server'}
                 title={choice.title}
                 description={choice.description}
               />

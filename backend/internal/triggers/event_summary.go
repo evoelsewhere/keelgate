@@ -342,7 +342,7 @@ func platformEventSummary(head eventHead, doc any) *agentsclient.RunEventSummary
 	case "run":
 		short := id[:min(len(id), 8)]
 		e.Object.Label = short
-		e.Preview = &agentsclient.RunEventPreview{Title: resolvePath(doc, "data.entity.agent") + " · run " + short}
+		e.Preview = &agentsclient.RunEventPreview{Title: resolvePath(doc, "data.entity.agent") + ", run " + short}
 		if state := resolvePath(doc, "data.entity.state"); state != "" {
 			e.Preview.Status = &agentsclient.RunEventStatus{Label: capitalized(words(state)), Tone: runStateTones[state]}
 		}

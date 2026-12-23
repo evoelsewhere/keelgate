@@ -214,7 +214,7 @@ func pathHasPrefix(full, prefix []string) bool {
 // toolDescription builds the leaf scope's human description from the tool.
 func toolDescription(server string, t Tool) string {
 	if t.Description == "" {
-		return fmt.Sprintf("%s · %s", server, t.Name)
+		return fmt.Sprintf("%s, %s", server, t.Name)
 	}
 	d := t.Description
 	const limit = 140
@@ -225,5 +225,5 @@ func toolDescription(server string, t Tool) string {
 		}
 		d = d[:cut] + "…"
 	}
-	return fmt.Sprintf("%s · %s — %s", server, t.Name, d)
+	return fmt.Sprintf("%s, %s: %s", server, t.Name, d)
 }

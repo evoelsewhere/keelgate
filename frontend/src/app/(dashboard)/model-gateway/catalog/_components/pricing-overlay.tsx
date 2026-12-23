@@ -22,7 +22,7 @@ import {
   Toggle,
 } from '@keelgate/hades';
 import type { Fact } from '@keelgate/hades';
-import { LocalTime, PermissionHint, useIsDesktop } from '@keelgate/components';
+import { LocalTime, PermissionHint, useIsDesktop, Branded } from '@keelgate/components';
 import { ApiRoute } from '@keelgate/lib/routing';
 import { priceLines } from '../../_components/price-format';
 import type { ProviderModel } from '../_types/catalog';
@@ -167,7 +167,10 @@ export function PricingOverlay({
     ),
   };
   const facts: Fact[] = [
-    { label: 'Provider', value: providerTitle(model.provider) },
+    {
+      label: 'Provider',
+      value: <Branded name={model.provider}>{providerTitle(model.provider)}</Branded>,
+    },
     { label: 'Model ID', value: model.modelId, mono: true, copy: model.modelId },
     ...(model.family ? [{ label: 'Family', value: model.family }] : []),
     ...(model.capabilities.length > 0

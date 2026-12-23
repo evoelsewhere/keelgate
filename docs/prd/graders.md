@@ -134,7 +134,7 @@ None at this time.
 **Acceptance Criteria:**
 
 *   [ ] The agent page has a Grades tab with a checks list in a `DataTable`.
-*   [ ] The columns are status, description, the pass rate with its minimum (such as "52% passed · needs 90%") and graded runs.
+*   [ ] The columns are status, description, the pass rate with its minimum (such as "52% passed, needs 90%") and graded runs.
 *   [ ] Failing rows come first.
 *   [ ] The list has search, the quick filters Failing, Passing and No minimum, and paging of 12, 25 or 50 rows.
 *   [ ] A Grader with `minPassRate` and under 15 graded runs reads "Not enough runs".

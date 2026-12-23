@@ -27,7 +27,7 @@ function mock(): MockRun {
   const calls = row.counts.flatMap((count, i) =>
     Array.from({ length: count }, () => slug(names[i]!)),
   );
-  const summary = row.agent + ' · Run #' + row.id;
+  const summary = row.agent + ', Run #' + row.id;
   const agent = slug(row.agent);
   const { tenant_id, usage } = doneRun().body.data;
   const end = 12 + calls.length * 6;

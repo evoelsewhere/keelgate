@@ -36,9 +36,9 @@ interface CreateApiKeyWizardProps {
 }
 
 const STEPS = [
-  { id: 'details', title: 'Details', sub: 'Name the key and set its expiry' },
-  { id: 'scopes', title: 'Permissions', sub: 'Choose what it can do' },
-  { id: 'review', title: 'Review', sub: 'Check and create the key' },
+  { id: 'details', title: 'Details' },
+  { id: 'scopes', title: 'Permissions' },
+  { id: 'review', title: 'Review' },
 ];
 
 const DETAILS = 0;
@@ -240,8 +240,8 @@ export function CreateApiKeyWizard({
       icon="key"
       title="Create API key"
       hint={created ? undefined : steps.hint}
-      rail={
-        <Wizard.Rail
+      steps={
+        <Wizard.Steps
           label="Create API key"
           steps={STEPS}
           current={steps.step}
@@ -251,8 +251,6 @@ export function CreateApiKeyWizard({
       }
       footer={
         <Wizard.Footer
-          step={steps.step}
-          totalSteps={STEPS.length}
           onBack={steps.isFirst ? undefined : steps.back}
           onNext={steps.next}
           nextDisabled={steps.nextDisabled}

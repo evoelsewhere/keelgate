@@ -46,10 +46,10 @@ interface CreateRoleWizardProps {
 }
 
 const STEPS = [
-  { id: 'name', title: 'Name', sub: 'Name the role' },
-  { id: 'scopes', title: 'Scopes', sub: 'Choose what it grants' },
-  { id: 'budget', title: 'Budget', sub: 'Optionally cap spend' },
-  { id: 'review', title: 'Review', sub: 'Check and create the role' },
+  { id: 'name', title: 'Name' },
+  { id: 'scopes', title: 'Scopes' },
+  { id: 'budget', title: 'Budget' },
+  { id: 'review', title: 'Review' },
 ];
 
 const NAME = 0;
@@ -243,8 +243,8 @@ export function CreateRoleWizard({
       icon="user-check"
       title="Create role"
       hint={created ? undefined : steps.hint}
-      rail={
-        <Wizard.Rail
+      steps={
+        <Wizard.Steps
           label="Create role"
           steps={STEPS}
           current={steps.step}
@@ -254,8 +254,6 @@ export function CreateRoleWizard({
       }
       footer={
         <Wizard.Footer
-          step={steps.step}
-          totalSteps={STEPS.length}
           onBack={steps.isFirst ? undefined : steps.back}
           onNext={steps.next}
           nextDisabled={steps.nextDisabled}

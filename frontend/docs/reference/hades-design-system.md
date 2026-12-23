@@ -651,29 +651,29 @@ Pass one child per item. A whitespace-only string between items stays as text.
 
 ## Wizard (multi-step builder modal)
 
-Use `Wizard` inside a `Modal size="builder"` to build consistent multi-step configuration flows. `Wizard` is a compound component; all sub-components are accessed via the `Wizard` namespace.
+`Wizard` builds every multi-step flow. It owns its `Modal` (size `wizard`), the header, the steps and the footer, in one column. `Wizard` is a compound component; all sub-components are accessed via the `Wizard` namespace.
 
 ```tsx
-import { Modal, ModalAccessibleTitle, Wizard } from '@keelgate/hades';
+import { Wizard } from '@keelgate/hades';
 
-<Modal open onClose={onClose} size="builder" dismissOnOutsideClick={false}>
-  <ModalAccessibleTitle>New agent</ModalAccessibleTitle>
   <Wizard
+    open
+    onClose={onClose}
+    icon="zap"
+    title="New agent"
+    actions={<SaveControls />} // optional feature-specific controls
     hint={!valid ? 'Name is required' : undefined}
-    rail={
-      <Wizard.Rail
+    steps={
+      <Wizard.Steps
         label="Create agent"
-        steps={steps}           // { id, title, sub }[]
+        steps={steps}           // { id, title }[], titles of one or two words
         current={step}
         maxVisited={maxVisited}
         onGoTo={goTo}
-        footer={<InfoCard />}   // optional info card at the bottom of the rail
       />
     }
     footer={
       <Wizard.Footer
-        step={step}
-        totalSteps={steps.length}
         onBack={step > 0 ? () => setStep(s => s - 1) : undefined}
         onNext={() => setStep(s => s + 1)}
         nextDisabled={!valid}
@@ -683,13 +683,6 @@ import { Modal, ModalAccessibleTitle, Wizard } from '@keelgate/hades';
       />
     }
   >
-    <Wizard.Header
-      icon="zap"
-      title="New agent"
-      subtitle={draftId}        // optional subtitle chip
-      actions={<SaveControls />} // optional feature-specific controls
-      onClose={onClose}
-    />
     {step === 0 && <Wizard.Step><StepIdentity /></Wizard.Step>}
     {step === 4 && (
       <Wizard.Step>
@@ -706,39 +699,35 @@ import { Modal, ModalAccessibleTitle, Wizard } from '@keelgate/hades';
       </Wizard.Step>
     )}
   </Wizard>
-</Modal>
 ```
 
 ### Sub-component props
 
-**`Wizard`**: Root. Props: `rail` (`React.ReactElement<WizardRailProps>`, required), `footer` (`React.ReactElement<WizardFooterProps>`, required), `children`. Renders the header (extracted from children), a hairline `Progress` strip, and the two-column body (rail | content column + footer).
+**`Wizard`**: Root. Props: `open`, `onClose`, `icon` (`IconName`), `title`, `subtitle?`, `actions?` (arbitrary controls, e.g. a save-status indicator), `steps?` (`React.ReactElement<WizardStepsProps>`), `footer?` (`React.ReactElement<WizardFooterProps>`), `hint?`, `hintVariant?`, `children`.
 
-**`Wizard.Header`**: Props: `icon` (`IconName`), `title`, `subtitle?`, `actions?` (arbitrary controls, e.g. save-status indicator + Save Draft button), `onClose`.
-
-**`Wizard.Rail`**: Props: `label` (eyebrow string), `steps` (`{ id, title, sub }[]`), `current`, `maxVisited`, `onGoTo`, `footer?`. Steps past `maxVisited` are disabled.
+**`Wizard.Steps`**: One small pip per step beside the title in the header, the current one a longer pill; a tooltip says the step's name. Props: `label` (accessible name, not drawn), `steps` (`{ id, title }[]`), `current`, `maxVisited`, `onGoTo`. A visited pip goes back to its step; one past `maxVisited` does nothing. Below `lg` it is one line, "Step 2 of 4: Sandbox", that opens the list of visited steps. A wizard of one step draws no pips.
 
 **`Wizard.Step`**: Scrollable content region for one step. Wrap one per active step.
 
-**`Wizard.Success`**: Post-flow screen. Props: `title`, `description?`, `icon?` (default `check-circle`), `children?` (extra body between the description and the actions), `actions`. Renders its own full-page layout; as a direct child of `Wizard` it hides the rail and footer and freezes the progress bar, as `Wizard.Step fullPage` does (detection only sees direct children, so do not wrap it in a fragment or helper component). Accessibility: on mount focus moves to the title (`tabIndex={-1}`, no focus ring) so Tab reaches the actions in order and the form's unmounted Submit button does not drop focus to the body; it moves again on every remount, never on re-render.
+**`Wizard.Success`**: Post-flow screen. Props: `title`, `description?`, `icon?` (default `check-circle`), `children?` (extra body between the description and the actions), `actions`. Renders its own full-page layout; as a direct child of `Wizard` it hides the steps and footer, as `Wizard.Step fullPage` does (detection only sees direct children, so do not wrap it in a fragment or helper component). Accessibility: on mount focus moves to the title (`tabIndex={-1}`, no focus ring) so Tab reaches the actions in order and the form's unmounted Submit button does not drop focus to the body; it moves again on every remount, never on re-render.
 
 **`Wizard.ReviewStep`**: Gap container for `Wizard.ReviewCard` children. Use inside `Wizard.Step` on review screens.
 
 **`Wizard.ReviewCard`**: Props: `icon` (`IconName`), `title`, `rows` (`{ label, value, mono? }[]`), `onEdit?` (renders Edit button), `children?` (block-level content below rows, separated by a `Separator`).
 
-**`Wizard.Footer`**: Props: `step`, `totalSteps`, `onBack?` (omit to hide Back), `backLabel?` (default `"Back"`), `onNext` (required), `nextDisabled?`, `onSubmit?` (swaps Continue to Submit on the final step), `submitLabel?` (default `"Create"`), `pending?` (disables both buttons), `pendingLabel?` (default `"Creating…"`).
+**`Wizard.Footer`**: Props: `onBack?` (omit to hide Back), `backLabel?` (default `"Back"`), `onNext` (required), `nextDisabled?`, `onSubmit?` (swaps Continue to Submit on the final step), `submitLabel?` (default `"Create"`), `pending?` (disables both buttons), `pendingLabel?` (default `"Creating…"`).
 
-**`useWizardSteps`**: Step state for a wizard. `useWizardSteps({ stepCount, hints, locked?, reviewStep?, initialStep?, initialMaxVisited?, onNavigate? })` returns `{ step, maxVisited, goTo, next, back, isFirst, isLast, hint, nextDisabled, reset }`. `hints` has one entry per step (why it cannot be left yet, or `undefined`); on `reviewStep` the hint is the first defined entry. Pass the values to `Wizard.Rail`, `Wizard.Footer` and `Wizard`'s `hint` explicitly. Submit state, errors and the success screen stay in the wizard.
+**`useWizardSteps`**: Step state for a wizard. `useWizardSteps({ stepCount, hints, locked?, reviewStep?, initialStep?, initialMaxVisited?, onNavigate? })` returns `{ step, maxVisited, goTo, next, back, isFirst, isLast, hint, nextDisabled, reset }`. `hints` has one entry per step (why it cannot be left yet, or `undefined`); on `reviewStep` the hint is the first defined entry. Pass the values to `Wizard.Steps`, `Wizard.Footer` and `Wizard`'s `hint` explicitly. Submit state, errors and the success screen stay in the wizard.
 
-**`Wizard` `hint`**: An error (`hintVariant` `'error'`, the default) is drawn in the footer, left of the step count and Continue, or on its own line above the buttons below `lg`; it is announced and describes the button with `aria-describedby`. A `'warning'` is a banner above the step content that rolls down when set and up when cleared (instant under `prefers-reduced-motion`); so is an error in a wizard with no footer.
+**`Wizard` `hint`**: An error (`hintVariant` `'error'`, the default) is drawn in the footer, left of Continue, or on its own line above the buttons below `lg`; it is announced and describes the button with `aria-describedby`. A `'warning'` is a banner above the step content that rolls down when set and up when cleared (instant under `prefers-reduced-motion`); so is an error in a wizard with no footer.
 
 ### Exported prop types
 
 ```ts
 import type {
   WizardProps,
-  WizardRailProps,
-  WizardRailStep,
-  WizardHeaderProps,
+  WizardStepsProps,
+  WizardStepItem,
   WizardFooterProps,
   WizardReviewCardProps,
   WizardSuccessProps,

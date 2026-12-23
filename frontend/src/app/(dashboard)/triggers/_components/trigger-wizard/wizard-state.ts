@@ -237,7 +237,7 @@ export function describeMatchCondition(filters: FilterRow[]): string | null {
       ([field, values]) => `${field} contains ${values.join('|')}`,
     ),
   ];
-  return parts.length > 0 ? parts.join(' · ') : null;
+  return parts.length > 0 ? parts.join(', ') : null;
 }
 
 export const DEFAULT_ROUTING: RoutingDraft = {

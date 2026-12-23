@@ -49,16 +49,16 @@ describe('Wizard hint banner', () => {
 });
 
 describe('Wizard.Success', () => {
-  const rail = (
-    <Wizard.Rail
+  const steps = (
+    <Wizard.Steps
       label="Create"
-      steps={[{ id: 'a', title: 'A', sub: 'First' }]}
+      steps={[{ id: 'a', title: 'A' }]}
       current={0}
       maxVisited={0}
       onGoTo={() => {}}
     />
   );
-  const footer = <Wizard.Footer step={0} totalSteps={1} onNext={() => {}} />;
+  const footer = <Wizard.Footer onNext={() => {}} />;
 
   it('renders the title, description, children and actions', () => {
     render(
@@ -124,42 +124,15 @@ describe('Wizard.Success', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Done' }));
   });
 
-  it('hides the rail and footer as a direct child', () => {
+  it('hides the steps and footer as a direct child', () => {
     render(
-      <Wizard open onClose={() => {}} icon="rocket" title="Demo" rail={rail} footer={footer}>
+      <Wizard open onClose={() => {}} icon="rocket" title="Demo" steps={steps} footer={footer}>
         <Wizard.Success title="Done" actions={<button type="button">Close</button>} />
       </Wizard>,
     );
     expect(screen.getByRole('heading', { name: 'Done' })).toBeInTheDocument();
-    expect(document.querySelector('[data-slot="wizard-rail"]')).toBeNull();
+    expect(document.querySelector('[data-slot="wizard-steps"]')).toBeNull();
     expect(document.querySelector('[data-slot="wizard-footer"]')).toBeNull();
-  });
-
-  it('freezes the progress bar at its last non-full-page value', () => {
-    const ui = (done: boolean) => (
-      <Wizard
-        open
-        onClose={() => {}}
-        icon="rocket"
-        title="Demo"
-        rail={rail}
-        footer={<Wizard.Footer step={done ? 3 : 1} totalSteps={4} onNext={() => {}} />}
-      >
-        {done ? (
-          <Wizard.Success title="Done" actions={null} />
-        ) : (
-          <Wizard.Step>
-            <p>Body</p>
-          </Wizard.Step>
-        )}
-      </Wizard>
-    );
-    const view = render(ui(false));
-    const bar = () => screen.getByRole('progressbar', { name: 'Wizard progress' });
-    expect(bar()).toHaveAttribute('aria-valuenow', '50');
-    view.rerender(ui(true));
-    // Without the freeze this would follow the footer to step 3 of 4 and read 100.
-    expect(bar()).toHaveAttribute('aria-valuenow', '50');
   });
 
   it('renders the default icon when icon is omitted', () => {
@@ -195,16 +168,16 @@ describe('Wizard.Success', () => {
     expect(success?.querySelectorAll('p')).toHaveLength(0);
   });
 
-  it('keeps hiding the rail and footer for a plain fullPage Wizard.Step', () => {
+  it('keeps hiding the steps and footer for a plain fullPage Wizard.Step', () => {
     render(
-      <Wizard open onClose={() => {}} icon="rocket" title="Demo" rail={rail} footer={footer}>
+      <Wizard open onClose={() => {}} icon="rocket" title="Demo" steps={steps} footer={footer}>
         <Wizard.Step fullPage>
           <p>Pick a kind</p>
         </Wizard.Step>
       </Wizard>,
     );
     expect(screen.getByText('Pick a kind')).toBeInTheDocument();
-    expect(document.querySelector('[data-slot="wizard-rail"]')).toBeNull();
+    expect(document.querySelector('[data-slot="wizard-steps"]')).toBeNull();
     expect(document.querySelector('[data-slot="wizard-footer"]')).toBeNull();
   });
 });
@@ -216,7 +189,7 @@ describe('Wizard hint in the footer', () => {
       onClose={() => {}}
       icon="rocket"
       title="Demo"
-      footer={<Wizard.Footer step={0} totalSteps={2} onNext={() => {}} nextDisabled />}
+      footer={<Wizard.Footer onNext={() => {}} nextDisabled />}
       {...props}
     >
       <Wizard.Step>
@@ -250,11 +223,84 @@ describe('Wizard hint in the footer', () => {
   });
 });
 
+describe('Wizard.Steps', () => {
+  const STEPS = [
+    { id: 'a', title: 'Details' },
+    { id: 'b', title: 'Sandbox' },
+    { id: 'c', title: 'Access' },
+    { id: 'd', title: 'Review' },
+  ];
+  const bar = (current: number, maxVisited: number, onGoTo = vi.fn()) => {
+    render(
+      <Wizard.Steps
+        label="New thing"
+        steps={STEPS}
+        current={current}
+        maxVisited={maxVisited}
+        onGoTo={onGoTo}
+      />,
+    );
+    return within(screen.getByRole('group', { name: 'New thing' }));
+  };
+
+  it('names every step and marks the current one', () => {
+    const steps = bar(1, 2);
+    expect(steps.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(
+      STEPS.map((s) => s.title),
+    );
+    expect(steps.getByRole('button', { current: 'step' })).toHaveAccessibleName('Sandbox');
+  });
+
+  it('goes to a visited step, before or after the current one, and to no other', () => {
+    const onGoTo = vi.fn();
+    const steps = bar(1, 2, onGoTo);
+    steps.getAllByRole('button').forEach((b) => fireEvent.click(b));
+    expect(onGoTo.mock.calls).toEqual([[0], [1], [2]]);
+    expect(steps.getByRole('button', { name: 'Review' })).toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+describe('Wizard focus', () => {
+  const open = (field: React.ReactNode) =>
+    render(
+      <Wizard
+        open
+        onClose={() => {}}
+        icon="rocket"
+        title="Demo"
+        steps={
+          <Wizard.Steps
+            label="Demo"
+            steps={[
+              { id: 'a', title: 'A' },
+              { id: 'b', title: 'B' },
+            ]}
+            current={0}
+            maxVisited={0}
+            onGoTo={() => {}}
+          />
+        }
+      >
+        <Wizard.Step>{field}</Wizard.Step>
+      </Wizard>,
+    );
+
+  it('starts on the dialog, not on the first step', () => {
+    open(<input aria-label="Name" />);
+    expect(screen.getByRole('dialog')).toHaveFocus();
+  });
+
+  it('leaves the focus to a field that asks for it', () => {
+    open(<input aria-label="Name" autoFocus />);
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+  });
+});
+
 describe('Wizard step line on narrow screens', () => {
   const STEPS = [
-    { id: 'a', title: 'Details', sub: 'Name it' },
-    { id: 'b', title: 'Sandbox', sub: 'Pick an image' },
-    { id: 'c', title: 'Access', sub: 'Hosts' },
+    { id: 'a', title: 'Details' },
+    { id: 'b', title: 'Sandbox' },
+    { id: 'c', title: 'Access' },
   ];
   const line = () => document.querySelector('[data-slot="wizard-step-line"]');
   const open = (steps = STEPS, onGoTo = vi.fn(), onClose = vi.fn()) => {
@@ -264,8 +310,14 @@ describe('Wizard step line on narrow screens', () => {
         onClose={onClose}
         icon="rocket"
         title="Demo"
-        rail={
-          <Wizard.Rail label="New thing" steps={steps} current={1} maxVisited={1} onGoTo={onGoTo} />
+        steps={
+          <Wizard.Steps
+            label="New thing"
+            steps={steps}
+            current={1}
+            maxVisited={1}
+            onGoTo={onGoTo}
+          />
         }
       >
         <Wizard.Step>
@@ -298,7 +350,7 @@ describe('Wizard step line on narrow screens', () => {
 
   it('keeps a long step name inside the screen', () => {
     const long = 'Sandbox image, size and the network it may reach from a run';
-    open([STEPS[0]!, { id: 'b', title: long, sub: 'Pick an image' }, STEPS[2]!]);
+    open([STEPS[0]!, { id: 'b', title: long }, STEPS[2]!]);
     const list = openList();
     expect(list.className).toContain('max-w-[calc(100vw-2rem)]');
     expect(within(list).getByText(`2. ${long}`).className).toContain('truncate');
@@ -318,7 +370,7 @@ describe('Wizard step line on narrow screens', () => {
     expect(line()).toBeNull();
   });
 
-  it('names the rail without drawing a title in it', () => {
+  it('names the steps without drawing a title in it', () => {
     open();
     expect(screen.getByRole('group', { name: 'New thing' })).not.toHaveTextContent('New thing');
   });

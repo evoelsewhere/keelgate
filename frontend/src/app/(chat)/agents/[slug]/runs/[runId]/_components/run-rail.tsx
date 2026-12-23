@@ -32,6 +32,7 @@ import {
   sourceIcon,
   sourceKey,
   sourceOrigin,
+  brandIcon,
 } from '@keelgate/components';
 import { plural as countOf } from '@keelgate/utils';
 import {
@@ -298,7 +299,7 @@ function Access({ actions }: { actions: string[] }) {
       {writes.length ? `Writes ${writes.join(', ')}` : 'Read only'}
       {reads > 0 && (
         <>
-          {' · '}
+          {', '}
           <Popover>
             <Anchor asChild size="inherit">
               <PopoverTrigger
@@ -359,12 +360,12 @@ function RunsOn({ run }: { run: RunView }) {
       <Label>Runs on</Label>
       {(run.harness || model) && (
         <Stack direction="horizontal" align="start" gap="snug">
-          <LeadIcon name="square-terminal" />
+          <LeadIcon name={brandIcon(run.harness) ?? 'square-terminal'} color="default" />
           <Stack grow minWidth="none" gap="none">
             <Text size="supporting">{harnessLabel(run.harness)}</Text>
             <Text size="caption" color="subtle" truncate>
               {model}
-              {provider && ` · ${provider}`}
+              {provider && `, ${provider}`}
             </Text>
           </Stack>
         </Stack>
@@ -378,7 +379,7 @@ function RunsOn({ run }: { run: RunView }) {
               {r.sandbox.environment} environment
               {digest && (
                 <>
-                  {' · '}
+                  {', '}
                   <Text as="span" size="caption" color="subtle" mono>
                     {digest.slice(0, 7)}
                   </Text>

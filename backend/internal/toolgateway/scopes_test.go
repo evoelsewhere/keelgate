@@ -23,6 +23,17 @@ func TestNormalizeSegment(t *testing.T) {
 	}
 }
 
+func TestToolDescription(t *testing.T) {
+	for _, tc := range []struct{ description, want string }{
+		{"", "github, create_issue"},
+		{"Creates an issue", "github, create_issue: Creates an issue"},
+	} {
+		if got := toolDescription("github", Tool{Name: "create_issue", Description: tc.description}); got != tc.want {
+			t.Errorf("toolDescription(%q) = %q, want %q", tc.description, got, tc.want)
+		}
+	}
+}
+
 func TestToolScopePath(t *testing.T) {
 	got := toolScopePath("keelgate", "agents.create")
 	want := []string{"keelgate", "agents", "create"}

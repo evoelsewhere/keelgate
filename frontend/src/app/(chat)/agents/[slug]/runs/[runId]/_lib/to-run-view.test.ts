@@ -268,7 +268,7 @@ describe('tool calls', () => {
     expect(stepOf(acpCallOf(tool('runtime_provision_sandbox', {}))).kind).toBe('sandbox');
     expect(stepOf(acpCallOf(tool('mcp__github__get_pull_request', {})))).toMatchObject({
       kind: 'mcp',
-      target: 'github · get_pull_request',
+      target: 'github, get_pull_request',
     });
   });
 

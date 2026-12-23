@@ -46,7 +46,7 @@ export interface UseWizardStepsReturn {
 
 /**
  * Tracks the current step, the furthest step reached, and the hint for the current step. Pass the
- * result to `Wizard.Rail`, `Wizard.Footer` and the `hint` prop of `Wizard`. It does not own the
+ * result to `Wizard.Steps`, `Wizard.Footer` and the `hint` prop of `Wizard`. It does not own the
  * submit lifecycle, errors or the success screen.
  */
 export function useWizardSteps({

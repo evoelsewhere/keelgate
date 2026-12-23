@@ -75,8 +75,7 @@ describe('TRIGGER_KINDS', () => {
   it('gives every step a rail entry and a description', () => {
     for (const def of KINDS) {
       for (const step of stepsFor(def, SHARED_STEPS)) {
-        expect(step.railTitle.length).toBeGreaterThan(0);
-        expect(step.railSub.length).toBeGreaterThan(0);
+        expect(step.title.length).toBeGreaterThan(0);
         expect(step.description.length).toBeGreaterThan(0);
       }
     }

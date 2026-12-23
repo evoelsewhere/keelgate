@@ -60,10 +60,7 @@ export function TriggerWizard({
   const definition = kind ? TRIGGER_KINDS[kind] : null;
   const steps = useMemo(() => (definition ? stepsFor(definition, SHARED_STEPS) : []), [definition]);
 
-  const wizardSteps = useMemo(
-    () => steps.map((s) => ({ id: s.id, title: s.railTitle, sub: s.railSub })),
-    [steps],
-  );
+  const wizardSteps = useMemo(() => steps.map((s) => ({ id: s.id, title: s.title })), [steps]);
 
   const patch = useCallback(
     (next: Partial<WizardState>) => setState((prev) => (prev ? { ...prev, ...next } : prev)),
@@ -140,9 +137,9 @@ export function TriggerWizard({
       subtitle={definition ? definition.id : undefined}
       hint={validation.hint}
       hintVariant={validation.valid ? 'warning' : 'error'}
-      rail={
+      steps={
         hasKind && !created ? (
-          <Wizard.Rail
+          <Wizard.Steps
             label="New trigger"
             steps={wizardSteps}
             current={step}
@@ -157,8 +154,6 @@ export function TriggerWizard({
       footer={
         hasKind && !created ? (
           <Wizard.Footer
-            step={step}
-            totalSteps={steps.length}
             onBack={handleBack}
             onNext={() => void handleNext()}
             nextDisabled={!validation.valid}
@@ -207,7 +202,7 @@ export function TriggerWizard({
       ) : (
         <Wizard.Step>
           <Stack gap="snug">
-            <Heading variant="subsection">{currentStep?.railTitle}</Heading>
+            <Heading variant="subsection">{currentStep?.title}</Heading>
             <Text size="supporting" color="muted">
               {currentStep && brandedCopy(currentStep.description, productName)}
             </Text>

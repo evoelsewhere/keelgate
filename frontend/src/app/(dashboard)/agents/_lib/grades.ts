@@ -73,13 +73,16 @@ export const answerLabel = (q: GraderQuestion, a: { name: string; description: s
 export const passRate = (passed: number, graded: number) =>
   graded ? Math.round((passed / graded) * 100) : null;
 
-/** "Passes on Yes", "Passes on No", or "Passes on" and the accepted answers' descriptions. */
+/** "passes on Yes", "passes on No", or "passes on" and the accepted answers' descriptions. */
 export function passesOn(q: GraderQuestion): string {
-  if (q.type === 'boolean') return `Passes on ${q.expect === false ? 'No' : 'Yes'}`;
+  if (q.type === 'boolean') return `passes on ${q.expect === false ? 'No' : 'Yes'}`;
   const answers = q.options ?? q.levels ?? [];
   const names = (q.accept ?? []).map((n) => answers.find((o) => o.name === n)?.description ?? n);
-  return `Passes on ${names.join(', ')}`;
+  return `passes on ${quoted(names)}`;
 }
+
+/** Answers are sentences with commas of their own, so each stands in quotes. */
+export const quoted = (answers: string[]) => answers.map((a) => `“${a}”`).join(', ');
 
 /** The agent's Runs tab filtered by grade. */
 export function gradeRunsHref(slug: string, filter: GradeFilter): string {

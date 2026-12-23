@@ -132,8 +132,12 @@
   /* utilities, and only var() references can be re-themed at runtime.           */
   /* subtle: L=63% is the minimum clearing WCAG AA 4.5:1 on every dark layer.    */
   --hades-raw-subtle: #a1a1a1;
-  /* border: L=52% is the minimum clearing WCAG 1.4.11 non-text 3:1.             */
-  --hades-raw-border: #7d7d7d;
+  /* control: the outline that alone shows a radio, a checkbox or a step. 3:1     */
+  /* is the minimum of WCAG 1.4.11.                                              */
+  --hades-raw-control: #7d7d7d;
+  /* border: the edge of a field, a panel or a button. Its fill, label or text   */
+  /* tells what it is, so the line stays quiet.                                  */
+  --hades-raw-border: #3d3d3d;
   /* border-subtle: decorative separators only — WCAG-exempt.                    */
   --hades-raw-border-subtle: #ffffff1a;
 }
@@ -155,6 +159,7 @@
   --hades-raw-pending: #0062d1;
 
   --hades-raw-subtle: #666666;
+  --hades-raw-control: #8f8f8f;
   --hades-raw-border: #8f8f8f;
   --hades-raw-border-subtle: #00000014;
 
@@ -248,6 +253,7 @@
   --color-accent-border: color-mix(in oklch, var(--color-accent) 30%, transparent);
 
   /* Borders */
+  --color-control: var(--hades-raw-control);
   --color-border: var(--hades-raw-border);
   --color-border-subtle: var(--hades-raw-border-subtle);
   --color-border-accent: var(--hades-raw-accent-600);

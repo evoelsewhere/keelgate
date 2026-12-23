@@ -53,7 +53,7 @@ RadioGroup.displayName = 'RadioGroup';
  * surfaces without fighting a built-in layout.
  *
  * Visual states:
- *   - Unchecked — transparent fill, `border-border` ring
+ *   - Unchecked — transparent fill, `border-control` ring
  *   - Checked   — accent fill and border with an accent-foreground dot
  *   - Disabled  — 50 % opacity, pointer events off
  */
@@ -69,7 +69,7 @@ const RadioGroupItem = React.forwardRef<
       'inline-flex size-[18px] shrink-0 items-center justify-center rounded-full',
       TOUCH_MARGIN,
       // Unchecked ring
-      'border-[1.5px] border-border bg-transparent',
+      'border-[1.5px] border-control bg-transparent',
       // Checked fill
       'data-[state=checked]:border-accent data-[state=checked]:bg-accent',
       // Transition + focus ring (house idiom)
