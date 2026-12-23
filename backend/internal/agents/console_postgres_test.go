@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"reflect"
 	"context"
 	"errors"
 	"slices"
@@ -70,7 +71,7 @@ func TestPostgres_ConsoleSetupStore(t *testing.T) {
 	insert := func(name string, ttl time.Duration) integrationSetup {
 		t.Helper()
 		st, err := store.InsertSetup(ctx, integrationSetup{
-			ID: uuid.NewString(), TenantID: tenant, PrincipalID: "ann", Name: name,
+			ID: uuid.NewString(), TenantID: tenant, PrincipalID: "ann", Provider: "github", Name: name,
 			StateHash: hashState(uuid.NewString()), ExpiresAt: time.Now().Add(ttl),
 		})
 		if err != nil {
@@ -79,7 +80,21 @@ func TestPostgres_ConsoleSetupStore(t *testing.T) {
 		return st
 	}
 	first := insert("github", time.Hour)
-	if _, err := store.InsertSetup(ctx, integrationSetup{ID: uuid.NewString(), TenantID: tenant, PrincipalID: "bob", Name: "github",
+	if first.Provider != githubProvider {
+		t.Errorf("provider = %q", first.Provider)
+	}
+	// A form's setup has no state, and two of them do not clash on the empty one.
+	for _, name := range []string{"chat", "code"} {
+		form := integrationSetup{ID: uuid.NewString(), TenantID: tenant, PrincipalID: "ann", Provider: "slack", Name: name,
+			ExpiresAt: time.Now().Add(time.Hour)}
+		if st, err := store.InsertSetup(ctx, form); err != nil || st.Provider != "slack" {
+			t.Fatalf("insert %s: %+v %v", name, st, err)
+		}
+		if err := store.DeleteSetup(ctx, tenant, form.ID, "ann"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.InsertSetup(ctx, integrationSetup{ID: uuid.NewString(), TenantID: tenant, PrincipalID: "bob", Provider: "github", Name: "github",
 		StateHash: hashState("x"), ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, errSetupNameTaken) {
 		t.Errorf("a second setup of the name: %v", err)
 	}
@@ -143,7 +158,7 @@ func TestPostgres_ConsoleSetupStore(t *testing.T) {
 		}
 	}
 	rows, err := store.ListIntegrations(ctx, tenant)
-	if err != nil || won != 1 || len(rows) != 1 || rows[0].Version != 1 || rows[0].Details != app {
+	if err != nil || won != 1 || len(rows) != 1 || rows[0].Version != 1 || !reflect.DeepEqual(rows[0].Details, app) {
 		t.Fatalf("won %d, rows = %+v, %v", won, rows, err)
 	}
 

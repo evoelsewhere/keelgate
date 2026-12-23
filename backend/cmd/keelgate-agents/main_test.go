@@ -187,6 +187,8 @@ func TestIntegrationRoutesNeedIntegrationsRead(t *testing.T) {
 func TestIntegrationWriteRoutesNeedIntegrationsWrite(t *testing.T) {
 	for _, tt := range []struct{ method, path string }{
 		{"POST", "/api/v1/integrations/github/setups"},
+		{"POST", "/api/v1/integrations/slack/setups"},
+		{"POST", "/api/v1/integrations/gitlab/setups/0b6c1f0e-0000-0000-0000-000000000000/finish"},
 		{"GET", "/api/v1/integrations/setups"},
 		{"POST", "/api/v1/integrations/github/setups/exchange"},
 		{"POST", "/api/v1/integrations/github/setups/0b6c1f0e-0000-0000-0000-000000000000/finish"},

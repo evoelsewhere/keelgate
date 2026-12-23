@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
@@ -35,18 +37,33 @@ type consoleResource struct {
 	UpdatedAt           time.Time
 }
 
-// consoleApp is the GitHub App of a setup or an integration. It has no credential.
+// consoleApp is what a setup or an integration knows of its outside account: the
+// GitHub App, or what the check of another provider's form answered. It has no
+// credential.
 type consoleApp struct {
 	AppID     int64  `json:"app_id"`
 	Slug      string `json:"slug"`
 	Owner     string `json:"owner"`
 	OwnerType string `json:"owner_type"`
 	ClientID  string `json:"client_id"`
+
+	// Account is the Slack team id, GitLab group path, Plane workspace slug or Atlassian site.
+	Account     string `json:"account,omitempty"`
+	AccountName string `json:"account_name,omitempty"`
+	CloudID     string `json:"cloud_id,omitempty"`
+	// Address is the origin of a self-hosted system.
+	Address string `json:"address,omitempty"`
+	// Warnings are what the last check of the token found missing.
+	Warnings []integrations.CheckWarning `json:"warnings,omitempty"`
 }
+
+// label is the account's name, which is the display name when none is typed.
+func (a consoleApp) label() string { return cmp.Or(a.AccountName, a.Account, a.Owner) }
 
 // integrationSetup is one row of integration_setups.
 type integrationSetup struct {
 	ID, TenantID, PrincipalID string
+	Provider                  string
 	Name, Organization        string
 	StateHash                 string
 	// App is nil until the code was exchanged.
@@ -305,12 +322,12 @@ func (s *ConsoleStore) DeleteResource(ctx context.Context, tenantID, kind, name 
 	})
 }
 
-const setupColumns = `id::text, tenant_id, principal_id, name, organization, state_hash, app, sealed_credentials, expires_at, created_at`
+const setupColumns = `id::text, tenant_id, principal_id, provider, name, organization, state_hash, app, sealed_credentials, expires_at, created_at`
 
 func scanSetup(row pgx.Row) (integrationSetup, error) {
 	var st integrationSetup
 	var app, sealed []byte
-	err := row.Scan(&st.ID, &st.TenantID, &st.PrincipalID, &st.Name, &st.Organization, &st.StateHash, &app, &sealed, &st.ExpiresAt, &st.CreatedAt)
+	err := row.Scan(&st.ID, &st.TenantID, &st.PrincipalID, &st.Provider, &st.Name, &st.Organization, &st.StateHash, &app, &sealed, &st.ExpiresAt, &st.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return integrationSetup{}, ErrSetupNotFound
 	}
@@ -362,11 +379,11 @@ func (s *ConsoleStore) GetSetup(ctx context.Context, tenantID, id string) (integ
 // InsertSetup stores a new setup. A name a setup of the tenant holds returns errSetupNameTaken.
 func (s *ConsoleStore) InsertSetup(ctx context.Context, st integrationSetup) (integrationSetup, error) {
 	out, err := scanSetup(s.pool.QueryRow(ctx, `
-		INSERT INTO integration_setups (id, tenant_id, principal_id, name, organization, state_hash, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO integration_setups (id, tenant_id, principal_id, name, organization, state_hash, expires_at, provider)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (tenant_id, name) DO NOTHING
 		RETURNING `+setupColumns,
-		st.ID, st.TenantID, st.PrincipalID, st.Name, st.Organization, st.StateHash, st.ExpiresAt))
+		st.ID, st.TenantID, st.PrincipalID, st.Name, st.Organization, st.StateHash, st.ExpiresAt, st.Provider))
 	if errors.Is(err, ErrSetupNotFound) {
 		return integrationSetup{}, errSetupNameTaken
 	}

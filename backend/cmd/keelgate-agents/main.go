@@ -26,6 +26,16 @@ import (
 	skillsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/skills"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	atlassianclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/atlassian"
+	gitlabclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/gitlab"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
+	planeclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/plane"
+	slackclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/slack"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
+	atlassianint "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/atlassian"
+	gitlabint "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/gitlab"
+	planeint "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/plane"
+	slackint "github.com/evoelsewhere/keelgate/backend/internal/platform/integrations/slack"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	platformmetrics "github.com/evoelsewhere/keelgate/backend/internal/platform/metrics"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
@@ -309,7 +319,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 			GitHubWebURL: cfg.GitHub.WebURL, GitHubAPIURL: cfg.GitHub.APIURL, ProductName: b.ProductName(),
 			IntegrationsPath: cfg.Agents.IntegrationRegistryPath, ConnectionsPath: cfg.Agents.ConnectionRegistryPath,
 			MCPServersPath: cfg.MCPServersPath(),
-		}, logger)
+		}, logger).WithConnectors(consoleConnectors(logger, os.Getenv(allowPrivateEndpointsEnv) == "true"))
 	go authoring.StartReaper(ctx, cfg.Drafts.ReaperInterval())
 	integrationController := agents.NewIntegrationController(integrationSvc, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger).
 		WithAuthoring(authoring)
@@ -485,6 +495,19 @@ func initScopeRegistration(logger logging.Logger, selfToken routescopes.TokenSou
 // allowPrivateEndpointsEnv lets an address typed into the console use http.
 // The services that call the address read it too, for private addresses.
 const allowPrivateEndpointsEnv = "KEELGATE_ENDPOINTS_ALLOW_PRIVATE"
+
+// consoleConnectors are the checks of the forms that connect a provider. Only a
+// self-hosted GitLab or Plane may be on a private address.
+func consoleConnectors(logger logging.Logger, allowPrivate bool) map[string]integrations.ConsoleConnector {
+	public := &httpclient.EndpointGuard{}
+	operator := &httpclient.EndpointGuard{AllowPrivate: allowPrivate}
+	return map[string]integrations.ConsoleConnector{
+		slackint.Provider:     slackint.NewConnector(slackclient.NewGuardedClient(logger, public)),
+		gitlabint.Provider:    gitlabint.NewConnector(gitlabclient.NewGuardedClient(logger, operator)),
+		planeint.Provider:     planeint.NewConnector(planeclient.NewGuardedClient(logger, operator)),
+		atlassianint.Provider: atlassianint.NewConnector(atlassianclient.NewGuardedClient(logger, public)),
+	}
+}
 
 // agentRoutes returns the static route→scope bindings for keelgate-agents.
 //

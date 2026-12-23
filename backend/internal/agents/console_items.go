@@ -325,10 +325,18 @@ func validPort(host string) bool {
 // from another of the tenant: a declared one, a console one, or that of a
 // console integration. self is the connection that is being changed.
 func (s *ConsoleItems) checkConnectionFree(ctx context.Context, tenantID, self string, spec v1.ConnectionSpec) error {
+	rows, err := s.store.TenantResources(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	return checkConnectionFree(s.cfg.ConnectionsPath, rows, tenantID, self, spec)
+}
+
+func checkConnectionFree(connectionsPath string, rows []consoleResource, tenantID, self string, spec v1.ConnectionSpec) error {
 	refuse := func(name string) error {
 		return conflictf("conflicts with the connection %q: the egress gateway cannot tell them apart", name)
 	}
-	declared, err := readDeclaredItems(s.cfg.ConnectionsPath)
+	declared, err := readDeclaredItems(connectionsPath)
 	if err != nil {
 		return err
 	}
@@ -337,10 +345,6 @@ func (s *ConsoleItems) checkConnectionFree(ctx context.Context, tenantID, self s
 		if e.TenantID == tenantID && check.ConnectionsConflict(spec, other) {
 			return refuse(e.Name)
 		}
-	}
-	rows, err := s.store.TenantResources(ctx, tenantID)
-	if err != nil {
-		return err
 	}
 	for _, r := range rows {
 		var other v1.ConnectionSpec
@@ -357,10 +361,10 @@ func (s *ConsoleItems) checkConnectionFree(ctx context.Context, tenantID, self s
 			if igErr != nil {
 				return igErr
 			}
-			if ig.GitHub == nil {
+			var projects bool
+			if other, projects = projectedConnection(ig); !projects {
 				continue
 			}
-			other = githubConnection(ig)
 		default:
 			continue
 		}
@@ -371,18 +375,23 @@ func (s *ConsoleItems) checkConnectionFree(ctx context.Context, tenantID, self s
 	return nil
 }
 
-// githubConnection is what tells the connection of a GitHub integration apart.
-func githubConnection(spec v1.IntegrationSpec) v1.ConnectionSpec {
-	out := v1.ConnectionSpec{Adapter: platformconns.AdapterGitHubApp, BaseHost: "github.com"}
-	if def, ok := integrations.ByProvider(spec.Provider); ok && def.Credentials != nil {
-		c := def.Credentials.Connection(integrations.Spec{GitHub: &integrations.GitHubSpec{Owner: spec.GitHub.Owner}})
-		out.BaseHost = c.BaseHost
-		out.Config, _ = json.Marshal(c.Config) // strings and numbers only
+// projectedConnection is what tells the connection of an integration apart. It
+// reports false for an integration whose connection serves no host.
+func projectedConnection(spec v1.IntegrationSpec) (v1.ConnectionSpec, bool) {
+	def, ok := integrations.ByProvider(spec.Provider)
+	if !ok || def.Credentials == nil {
+		return v1.ConnectionSpec{}, false
 	}
-	if u, err := url.Parse(spec.Endpoints.API); err == nil && u.Host != "" {
+	c := def.Credentials.Connection(check.ContractSpec("", "", spec))
+	if c.BaseHost == "" {
+		return v1.ConnectionSpec{}, false
+	}
+	out := v1.ConnectionSpec{Adapter: c.Adapter, BaseHost: c.BaseHost}
+	out.Config, _ = json.Marshal(c.Config) // strings, numbers and string maps only
+	if u, err := url.Parse(spec.Endpoints.API); spec.GitHub != nil && err == nil && u.Host != "" {
 		out.BaseHost = u.Host
 	}
-	return out
+	return out, true
 }
 
 // CreateConnection adds a connection.

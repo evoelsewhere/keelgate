@@ -23,6 +23,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/check"
 	v1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
@@ -185,6 +186,8 @@ type IntegrationAuthoring struct {
 	cfg     IntegrationAuthoringConfig
 	logger  logging.Logger
 	now     func() time.Time
+	// connectors check the forms of the providers but GitHub.
+	connectors map[string]integrations.ConsoleConnector
 }
 
 // NewIntegrationAuthoring returns the authoring service. reader serves the
@@ -238,9 +241,8 @@ func (s *IntegrationAuthoring) StartSetup(ctx context.Context, tenantID, princip
 	if err := s.writable(tenantID); err != nil {
 		return none, err
 	}
-	// "setups" is a route under /integrations, so an integration of that name could not be read.
-	if !integrationNamePattern.MatchString(name) || len(name) > maxIntegrationName || name == "setups" {
-		return none, invalidf("name must be at most %d lower-case letters, digits and hyphens, and not \"setups\"", maxIntegrationName)
+	if err := checkIntegrationName(name); err != nil {
+		return none, err
 	}
 	if organization != "" && !githubLoginPattern.MatchString(organization) {
 		return none, invalidf("organization must be a GitHub organization name")
@@ -262,7 +264,8 @@ func (s *IntegrationAuthoring) StartSetup(ctx context.Context, tenantID, princip
 	}
 	state := base64.RawURLEncoding.EncodeToString(raw)
 	setup, err := s.store.InsertSetup(ctx, integrationSetup{
-		ID: uuid.NewString(), TenantID: tenantID, PrincipalID: principalID, Name: name, Organization: organization,
+		ID: uuid.NewString(), TenantID: tenantID, PrincipalID: principalID, Provider: githubProvider,
+		Name: name, Organization: organization,
 		StateHash: hashState(state), ExpiresAt: s.now().Add(setupTTL).UTC(),
 	})
 	if errors.Is(err, errSetupNameTaken) {
@@ -286,6 +289,14 @@ func (s *IntegrationAuthoring) StartSetup(ctx context.Context, tenantID, princip
 	}, nil
 }
 
+func checkIntegrationName(name string) error {
+	// "setups" is a route under /integrations, so an integration of that name could not be read.
+	if !integrationNamePattern.MatchString(name) || len(name) > maxIntegrationName || name == "setups" {
+		return invalidf("name must be at most %d lower-case letters, digits and hyphens, and not \"setups\"", maxIntegrationName)
+	}
+	return nil
+}
+
 // checkFree refuses a taken name, and a taken GitHub owner when owner is known.
 func (s *IntegrationAuthoring) checkFree(tenantID, name, owner string, rows []consoleResource) error {
 	if err := rowHoldsName(rows, name); err != nil {
@@ -306,7 +317,7 @@ func (s *IntegrationAuthoring) checkFree(tenantID, name, owner string, rows []co
 // checkHostFree refuses a GitHub account whose connection the egress gateway
 // could not tell from a connection added in the console.
 func (s *IntegrationAuthoring) checkHostFree(owner string, rows []consoleResource) error {
-	mine := githubConnection(s.githubSpec(consoleApp{Owner: owner}, 1))
+	mine, _ := projectedConnection(s.githubSpec(consoleApp{Owner: owner}, 1))
 	for _, r := range rows {
 		if r.Kind != v1.KindConnection {
 			continue
@@ -364,6 +375,8 @@ type Setup struct {
 	InstallURL   string    `json:"install_url"`
 	ExpiresAt    time.Time `json:"expires_at"`
 	CreatedAt    time.Time `json:"created_at"`
+	// The values to copy to the provider, for a setup of a form.
+	*setupValues
 }
 
 // ListSetups returns the tenant's unfinished setups. A setup with no App yet is
@@ -379,7 +392,7 @@ func (s *IntegrationAuthoring) ListSetups(ctx context.Context, tenantID, princip
 	out := []Setup{}
 	for _, st := range rows {
 		item := Setup{
-			ID: st.ID, Provider: githubProvider, Name: st.Name, Organization: st.Organization, Stage: stageCreated,
+			ID: st.ID, Provider: st.Provider, Name: st.Name, Organization: st.Organization, Stage: stageCreated,
 			ExpiresAt: st.ExpiresAt, CreatedAt: st.CreatedAt,
 		}
 		switch {
@@ -387,6 +400,12 @@ func (s *IntegrationAuthoring) ListSetups(ctx context.Context, tenantID, princip
 			item.Stage, item.InstallURL = stageAppCreated, installURL(s.cfg.GitHubWebURL, st.App.Slug)
 		case st.PrincipalID != principalID:
 			continue
+		case st.Provider != githubProvider:
+			values, err := s.setupValues(st.Provider, st.ID, st.Name)
+			if err != nil {
+				return nil, err
+			}
+			item.setupValues = &values
 		}
 		out = append(out, item)
 	}
@@ -505,7 +524,7 @@ func (s *IntegrationAuthoring) Finish(ctx context.Context, tenantID, principalID
 	if err != nil {
 		return none, err
 	}
-	if setup.App == nil {
+	if setup.Provider != githubProvider || setup.App == nil {
 		return none, ErrSetupNotFound
 	}
 	installation, err := s.installation(ctx, setup)
@@ -660,7 +679,7 @@ func (s *IntegrationAuthoring) encodeSpec(name string, spec v1.IntegrationSpec) 
 	if err := resource.Validate(); err != nil {
 		return nil, invalidf("%s", err.Error())
 	}
-	if err := validateGitHubSpec(name, spec); err != nil {
+	if err := validateDefinition(name, spec); err != nil {
 		return nil, err
 	}
 	raw, err := json.Marshal(spec)
@@ -697,6 +716,10 @@ func (s *IntegrationAuthoring) Update(ctx context.Context, tenantID, principalID
 		if err := json.Unmarshal(before.Spec, &spec); err != nil {
 			return before, nil, fmt.Errorf("decode the spec of integration %q: %w", name, err)
 		}
+		// A form's client id and secret are optional, so there may be none to link with.
+		if *req.AccountLinking && spec.AccountLinking == nil && before.Details.ClientID == "" {
+			return before, nil, &integrations.CheckError{Field: integrations.FieldClientID, Reason: integrations.ReasonMalformed}
+		}
 		changed := applyUpdate(&spec, before.Details, displayName, *req.Tools, *req.Feedback, *req.AccountLinking)
 		after := before
 		raw, err := s.encodeSpec(name, spec)
@@ -710,11 +733,11 @@ func (s *IntegrationAuthoring) Update(ctx context.Context, tenantID, principalID
 }
 
 // applyUpdate makes spec what was asked and names the fields that changed. An
-// empty display name is the GitHub owner. Account linking turns on again with
-// the App's client, which the details keep.
+// empty display name is the account's own. Account linking turns on again with
+// the client the details keep.
 func applyUpdate(spec *v1.IntegrationSpec, app consoleApp, displayName string, tools, feedback, linking bool) []string {
 	if displayName == "" {
-		displayName = app.Owner
+		displayName = app.label()
 	}
 	var changed []string
 	if spec.DisplayName != displayName {
@@ -771,14 +794,29 @@ type CredentialUpdate struct {
 	Version       int64            `json:"version"`
 	PrivateKey    secretbox.Secret `json:"private_key"`
 	WebhookSecret secretbox.Secret `json:"webhook_secret"`
+	// The providers of a form take these, and no private key.
+	Token        secretbox.Secret `json:"token"`
+	ClientID     string           `json:"client_id"`
+	ClientSecret secretbox.Secret `json:"client_secret"`
 }
 
-// SetCredentials replaces the private key, the webhook secret or both. A new
-// private key is checked with GitHub before it is stored.
+// SetCredentials replaces credentials. A new private key or token is checked
+// with the provider before it is stored.
 func (s *IntegrationAuthoring) SetCredentials(ctx context.Context, tenantID, principalID, name string, req CredentialUpdate) (Integration, error) {
 	var none Integration
 	if err := s.authorable(ctx, tenantID, name); err != nil {
 		return none, err
+	}
+	row, err := s.store.GetIntegration(ctx, tenantID, name)
+	if err != nil {
+		return none, err
+	}
+	spec, err := specOf[v1.IntegrationSpec](row)
+	if err != nil {
+		return none, err
+	}
+	if form, ok := providerForms[spec.Provider]; ok {
+		return s.setFormCredentials(ctx, principalID, form, row, spec, req)
 	}
 	values, err := s.newCredentials(ctx, tenantID, name, req)
 	if err != nil {
@@ -808,6 +846,8 @@ func (s *IntegrationAuthoring) newCredentials(ctx context.Context, tenantID, nam
 	privateKey := strings.TrimSpace(req.PrivateKey.Reveal())
 	webhookSecret := strings.TrimSpace(req.WebhookSecret.Reveal())
 	switch {
+	case req.Token.Reveal() != "" || req.ClientID != "" || req.ClientSecret.Reveal() != "":
+		return nil, invalidf("a GitHub integration takes private_key and webhook_secret only")
 	case req.Version <= 0 || (privateKey == "" && webhookSecret == ""):
 		return nil, invalidf("version and private_key or webhook_secret are required")
 	case len(privateKey) > maxPrivateKey:
@@ -860,7 +900,8 @@ func (s *IntegrationAuthoring) checkPrivateKey(ctx context.Context, appID int64,
 	return nil
 }
 
-// Delete disconnects a console integration and deletes its credentials. The App stays on GitHub.
+// Delete disconnects a console integration and deletes its credentials. The app
+// or token stays at the provider.
 func (s *IntegrationAuthoring) Delete(ctx context.Context, tenantID, name string) error {
 	if err := s.authorable(ctx, tenantID, name); err != nil {
 		return err
