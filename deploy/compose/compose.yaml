@@ -217,8 +217,8 @@ services:
       KEELGATE_PROVIDER_SECRETS_DIR: /etc/keelgate/registry/inference-provider-secrets
       # Seals the API keys of providers added in the console.
       KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
-      # true lets a provider added in the console use http and private addresses, for a model server on your network.
-      KEELGATE_PROVIDERS_ALLOW_PRIVATE: ${KEELGATE_PROVIDERS_ALLOW_PRIVATE:-false}
+      # true lets an address typed into the console use http and private addresses, for a model server on your network.
+      KEELGATE_ENDPOINTS_ALLOW_PRIVATE: ${KEELGATE_ENDPOINTS_ALLOW_PRIVATE:-false}
       KEELGATE_COMPONENT_NAME: inference-gateway
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
     secrets: [{source: credential_inference_gateway, target: component_credential}]
@@ -247,8 +247,10 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KEELGATE_COMPONENT_NAME: egress-gateway
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
-      # Opens the connection credentials of integrations added in the console.
+      # Opens the connection credentials added in the console.
       KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
+      # true lets a connection added in the console reach a private address.
+      KEELGATE_ENDPOINTS_ALLOW_PRIVATE: ${KEELGATE_ENDPOINTS_ALLOW_PRIVATE:-false}
     secrets: [{source: credential_egress_gateway, target: component_credential}]
     volumes:
       - config:/etc/keelgate/config:ro
@@ -280,6 +282,10 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KEELGATE_COMPONENT_NAME: tool-gateway
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+      # Opens the credential headers of MCP servers added in the console.
+      KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
+      # true lets an MCP server added in the console use http and private addresses.
+      KEELGATE_ENDPOINTS_ALLOW_PRIVATE: ${KEELGATE_ENDPOINTS_ALLOW_PRIVATE:-false}
     secrets: [{source: credential_tool_gateway, target: component_credential}]
     volumes:
       - config:/etc/keelgate/config:ro
@@ -305,6 +311,10 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       KEELGATE_COMPONENT_NAME: tool-gateway
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
+      # Opens the credential headers of MCP servers added in the console.
+      KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
+      # true lets an MCP server added in the console use http and private addresses.
+      KEELGATE_ENDPOINTS_ALLOW_PRIVATE: ${KEELGATE_ENDPOINTS_ALLOW_PRIVATE:-false}
     secrets: [{source: credential_tool_gateway, target: component_credential}]
     volumes:
       - config-publisher:/etc/keelgate/config:ro
@@ -360,7 +370,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD}
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       KEELGATE_COMPONENT_NAME: keelgate-agents
-      # Lets an address typed into the console use http.
+      # true lets an address typed into the console use http.
       KEELGATE_ENDPOINTS_ALLOW_PRIVATE: ${KEELGATE_ENDPOINTS_ALLOW_PRIVATE:-false}
       KEELGATE_COMPONENT_CREDENTIAL_FILE: /run/secrets/component_credential
       # Seals the credentials of integrations added in the console.
