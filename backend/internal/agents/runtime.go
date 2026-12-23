@@ -12,6 +12,7 @@ import (
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
 // SessionManagerPort is the port each session-manager container listens on. It must match
@@ -53,6 +54,10 @@ type SandboxSpec struct {
 	// PlaceholderEnvs names env vars set to placeholderToken, one per
 	// granted apikey connection with config.placeholderEnv.
 	PlaceholderEnvs []string
+	// Software is the environment's tools and services, resolved against the catalogue.
+	Software software.Resolved
+	// Variables are the environment's own variables. None is a secret.
+	Variables []software.Variable
 }
 
 // RuntimeConfig holds what the provisioner needs that the agent type and the run model do not decide.
