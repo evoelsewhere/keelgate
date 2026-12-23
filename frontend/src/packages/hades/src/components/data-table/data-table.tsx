@@ -1070,7 +1070,7 @@ function ColumnVisibilityToggle({
                     'flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border',
                     item.visible
                       ? 'border-accent bg-accent text-accent-foreground'
-                      : 'border-border',
+                      : 'border-control',
                   )}
                 >
                   {item.visible && <Icon name="check" size="2xs" />}
@@ -1378,7 +1378,7 @@ function FilterButton({
                 <span
                   className={cn(
                     'flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border',
-                    isSelected ? 'border-accent bg-accent text-accent-foreground' : 'border-border',
+                    isSelected ? 'border-accent bg-accent text-accent-foreground' : 'border-control',
                   )}
                 >
                   {isSelected && <Icon name="check" size="2xs" />}

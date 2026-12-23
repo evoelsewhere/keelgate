@@ -131,6 +131,7 @@ export const TOKENS: Readonly<Record<string, TokenDeclaration>> = {
 
   // Text and border minima
   '--hades-raw-subtle': raw('color', 'text', 'subtle'),
+  '--hades-raw-control': raw('color', 'borders', 'control outline'),
   '--hades-raw-border': raw('color', 'borders', 'border'),
   '--hades-raw-border-subtle': raw('color', 'borders', 'border subtle'),
 
@@ -157,6 +158,7 @@ export const SEMANTIC: Readonly<Record<string, Placement>> = {
   '--color-muted': at('text', 'muted'),
   '--color-subtle': at('text', 'subtle'),
 
+  '--color-control': at('borders', 'control outline'),
   '--color-border': at('borders', 'border'),
   '--color-border-subtle': at('borders', 'border subtle'),
   '--color-border-accent': at('borders', 'border accent'),

@@ -194,7 +194,7 @@ function ToolbarColumnsToggle({
                     'flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border',
                     col.visible
                       ? 'border-accent bg-accent text-accent-foreground'
-                      : 'border-border',
+                      : 'border-control',
                   )}
                 >
                   {col.visible && <Check className="h-3 w-3" />}

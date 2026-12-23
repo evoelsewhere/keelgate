@@ -123,7 +123,7 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
             height: dim.box,
             flexShrink: 0,
             borderRadius: dim.radius,
-            border: `1.5px solid ${active ? 'var(--color-accent)' : 'var(--color-border)'}`,
+            border: `1.5px solid ${active ? 'var(--color-accent)' : 'var(--color-control)'}`,
             background: active ? 'var(--color-accent)' : 'transparent',
             color: 'var(--color-accent-foreground)',
             display: 'inline-flex',

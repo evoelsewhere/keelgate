@@ -445,6 +445,17 @@
       ]
     },
     {
+      "name": "--hades-raw-control",
+      "kind": "color",
+      "group": "borders",
+      "label": "control outline",
+      "format": "hex-or-oklch",
+      "modes": [
+        "dark",
+        "light"
+      ]
+    },
+    {
       "name": "--hades-raw-degraded",
       "kind": "color",
       "group": "status",
@@ -958,6 +969,14 @@
       "label": "series 8",
       "tokens": [
         "--hades-raw-chart-8"
+      ],
+      "derived": false
+    },
+    "--color-control": {
+      "group": "borders",
+      "label": "control outline",
+      "tokens": [
+        "--hades-raw-control"
       ],
       "derived": false
     },
