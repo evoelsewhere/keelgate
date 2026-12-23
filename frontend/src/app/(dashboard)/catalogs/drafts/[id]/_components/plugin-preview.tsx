@@ -165,6 +165,7 @@ export function PluginPreview({ draftId, plugin, choices, skills, changes }: Pro
                 plugin={plugin.name}
                 part={part}
                 files={paths}
+                options={plugin.options}
                 accepted={choices.accepted.includes(part.id)}
                 onAccept={(on) => choices.onAccept(part.id, on)}
                 refused={choices.refused}

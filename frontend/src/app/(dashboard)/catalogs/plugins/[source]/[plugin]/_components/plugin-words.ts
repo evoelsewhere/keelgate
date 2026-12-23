@@ -6,8 +6,11 @@ import type {
   PluginConnection,
   PluginDetail,
   PluginDetailComponent,
+  PluginOption,
+  PluginOptionValue,
   PluginUse,
 } from '@keelgate/shared/api';
+import { visible } from '../../../../_utils/visible';
 
 export const HARNESSES: { id: HarnessId; name: string }[] = [
   { id: 'claude-code', name: 'Claude Code' },
@@ -203,20 +206,47 @@ const EVENTS: Record<string, string> = {
 export function eventWords(event: string, matcher?: string): string {
   const when = EVENTS[event] ?? `On ${event}`;
   if (!matcher || matcher === '*') return when;
-  return `${when}, for ${matcher}`;
+  return visible(`${when}, for ${matcher}`);
+}
+
+/** A path below the plugin's folder with its `.` and `..` taken out; undefined when it leaves it. */
+function inFolder(path: string): string | undefined {
+  const out: string[] = [];
+  for (const part of path.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part !== '..') out.push(part);
+    else if (out.pop() === undefined) return undefined;
+  }
+  return out.join('/');
+}
+
+/** The folder of the plugin a program starts in; undefined for the run's own folder or another one. */
+function startFolder(part: PluginDetailComponent): string | undefined {
+  const cwd = part.server?.cwd;
+  if (!cwd) return undefined;
+  const below = cwd.replace(/^\$\{?[A-Z_]*PLUGIN_ROOT\}?/, '');
+  if (below === cwd && /^[/$]/.test(cwd)) return undefined;
+  return inFolder(below);
 }
 
 const ROOT_PATH = /\$\{?[A-Z_]*PLUGIN_ROOT\}?["']?\/([^\s"'`;|&<>)]+)/g;
 
-/** The files of the plugin that a command names. */
+/**
+ * The files of the plugin that a command names. A plain path counts from the folder the program
+ * starts in, which is the run's and not the plugin's unless its definition says so.
+ */
 export function scriptsOf(part: PluginDetailComponent, files: Set<string>): string[] {
   const command = part.hook ?? part.server;
-  const words = [command?.command ?? '', ...(command?.args ?? [])].join(' ');
-  const named = [
-    ...[...words.matchAll(ROOT_PATH)].map((match) => match[1]!),
-    ...words.split(/[\s"'`;|&<>()]+/).map((word) => word.replace(/^\.\//, '')),
-  ];
-  return [...new Set(named.filter((path) => files.has(path)))];
+  const line = [command?.command ?? '', ...(command?.args ?? [])].join(' ');
+  const words = [line, ...(part.server?.env ?? []).map((e) => e.value ?? '')].join(' ');
+  const named = [...words.matchAll(ROOT_PATH)].map((match) => inFolder(match[1]!));
+  // Cursor and Copilot run a hook in the plugin's folder, and a command may change to it.
+  const other = part.hook && !['claude', 'codex'].includes(part.hook.format);
+  const base = startFolder(part) ?? (other || line.includes('PLUGIN_ROOT') ? '' : undefined);
+  if (base !== undefined) {
+    named.push(...words.split(/[\s"'`;|&<>()=]+/).map((word) => inFolder(`${base}/${word}`)));
+  }
+  return [...new Set(named.filter((path) => path !== undefined && files.has(path)))] as string[];
 }
 
 /** The command line of a hook or a local server, exactly as it is run. */
@@ -225,7 +255,32 @@ export function commandLine(part: PluginDetailComponent): string {
   const args = (command?.args ?? []).map((arg) =>
     /^[\w@%+=:,./-]+$/.test(arg) ? arg : JSON.stringify(arg),
   );
-  return [command?.command, ...args].filter(Boolean).join(' ');
+  return visible([command?.command, ...args].filter(Boolean).join(' '));
+}
+
+/**
+ * What a program gets besides its command: the folder it starts in, its environment, and the option
+ * values, which are in the environment of every program. `NODE_OPTIONS` or a folder can change what
+ * a command does, so whoever accepts one reads them.
+ */
+export function programSettings(
+  part: PluginDetailComponent,
+  options: (PluginOption & { value?: PluginOptionValue })[] = [],
+): string[] {
+  const env = (part.server?.env ?? []).map((e) => {
+    if (e.variable) return `${e.name}=$${e.variable} of the sandbox`;
+    return e.credential
+      ? `${e.name} is not passed on, it holds a secret`
+      : `${e.name}=${e.value ?? ''}`;
+  });
+  const values = options.flatMap((o) => {
+    const value = o.value ?? o.default;
+    if (o.sensitive || value === undefined || value === '') return [];
+    return [`CLAUDE_PLUGIN_OPTION_${o.key.replace(/\W/g, '_').toUpperCase()}=${String(value)}`];
+  });
+  return [...(part.server?.cwd ? [`Starts in ${part.server.cwd}`] : []), ...env, ...values].map(
+    visible,
+  );
 }
 
 export interface Decision {

@@ -8,17 +8,20 @@
 
 import { useState } from 'react';
 import { Button, Card, Checkbox, CodeBlock, Skeleton, Stack, Text } from '@keelgate/hades';
-import type { PluginDetailComponent, SkillFileChange } from '@keelgate/shared/api';
+import type { PluginDetailComponent, PluginOption, SkillFileChange } from '@keelgate/shared/api';
 import { FileDiff } from '../../../_components/file-diff';
 import { LoadErrorAlert } from '../../../_components/load-error-alert';
 import { outsideLine, runsInLine } from '../../../_components/runs-in';
 import { plural } from '../../../_components/skill-format';
+import { ProgramSettings } from '../../../_components/program-settings';
 import { StateLine } from '../../../_components/state-line';
 import { fetchDraftFile } from '../../../_services/sources-api';
 import type { SkillsLoadError } from '../../../_types';
+import { visible } from '../../../_utils/visible';
 import {
   commandLine,
   eventWords,
+  programSettings,
   scriptsOf,
 } from '../../../plugins/[source]/[plugin]/_components/plugin-words';
 
@@ -28,6 +31,7 @@ interface Props {
   part: PluginDetailComponent;
   /** Every file of the plugin. */
   files: ReadonlySet<string>;
+  options?: PluginOption[] | undefined;
   accepted: boolean;
   onAccept: (accept: boolean) => void;
   /** Why it cannot be accepted here, such as a missing permission. */
@@ -83,6 +87,7 @@ export function ProgramChoice({
   plugin,
   part,
   files,
+  options,
   accepted,
   onAccept,
   refused,
@@ -92,7 +97,6 @@ export function ProgramChoice({
   const [load, setLoad] = useState<Load>({ status: 'idle' });
   const command = commandLine(part);
   const scripts = scriptsOf(part, new Set(files));
-  const env = part.server?.env ?? [];
   const read = scripts.length === 0 || load.status === 'ready';
   const diffOf = (path: string) => changes?.find((c) => c.path === path);
   const changed = scripts.some(diffOf);
@@ -148,11 +152,7 @@ export function ProgramChoice({
           {part.problem ?? 'It has no command.'}
         </Text>
       )}
-      {env.length > 0 && (
-        <Text size="caption" color="muted" style={{ overflowWrap: 'anywhere' }}>
-          Environment: {env.map((e) => (e.credential ? `${e.name} (secret)` : e.name)).join(', ')}
-        </Text>
-      )}
+      <ProgramSettings lines={programSettings(part, options)} />
       {scripts.length > 0 &&
         (load.status === 'ready' ? (
           scripts.map((path) => {
@@ -165,7 +165,7 @@ export function ProgramChoice({
                   {path}
                 </Text>
                 <Stack maxHeight="scroll-lg" overflow="auto">
-                  <CodeBlock text={text?.content ?? ''} wrap density="compact" />
+                  <CodeBlock text={visible(text?.content ?? '')} wrap density="compact" />
                 </Stack>
               </Stack>
             );

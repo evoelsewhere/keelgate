@@ -239,6 +239,7 @@ export function UpdatePlugin({ draft, plugin, accepted, onAccept, refused, openC
                 plugin={plugin.name}
                 part={part}
                 files={paths}
+                options={plugin.options}
                 accepted={accepted.includes(part.id)}
                 onAccept={(on) => onAccept(part.id, on)}
                 refused={refused}

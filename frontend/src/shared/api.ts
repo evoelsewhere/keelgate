@@ -2004,6 +2004,8 @@ export interface PluginServerValue {
   name: string;
   value?: string;
   credential?: boolean;
+  /** The sandbox's variable an environment entry takes its value from. */
+  variable?: string;
   prefix?: string;
 }
 

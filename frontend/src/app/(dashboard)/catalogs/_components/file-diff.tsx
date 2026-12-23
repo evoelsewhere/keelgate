@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { Button, Card, Stack, Text } from '@keelgate/hades';
 import type { SkillFileChange } from '@keelgate/shared/api';
 import { diffLines, type DiffLine } from '../_utils/line-diff';
+import { visible } from '../_utils/visible';
 import { plural } from './skill-format';
 import { StateLine } from './state-line';
 
@@ -48,7 +49,7 @@ function Line({ line }: { line: DiffLine }) {
         preserveWhitespace
         style={{ overflowWrap: 'anywhere', lineHeight: 1.6, minWidth: 0 }}
       >
-        {line.text}
+        {visible(line.text)}
       </Text>
     </Stack>
   );

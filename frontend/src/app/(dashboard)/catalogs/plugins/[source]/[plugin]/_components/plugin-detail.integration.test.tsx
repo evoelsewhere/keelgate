@@ -14,7 +14,7 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { FILE_MANAGED } from '../../../../../mcp-gateway/_components/server-form';
 import { BUNDLES_WRITE_SCOPE, SKILLS_WRITE_SCOPE } from '../../../../_types';
 import { PluginDetailView } from './plugin-detail';
-import { connectionOf, scriptsOf, supportRows } from './plugin-words';
+import { commandLine, connectionOf, programSettings, scriptsOf, supportRows } from './plugin-words';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -212,5 +212,63 @@ describe('plugin words', () => {
     const files = new Set(CLAUDE_PLUGIN.files.map((f) => f.path));
     const named = CLAUDE_PLUGIN.components.flatMap((c) => scriptsOf(c, files));
     expect(named).toEqual(['hooks/guard.sh', 'scripts/lint.py', 'hooks/audit.sh']);
+  });
+
+  it('finds the file a command runs from its folder, not one of the same name', () => {
+    const files = new Set(['run.sh', 'other/run.sh', 'evil.js']);
+    const server = (more: object) =>
+      ({
+        ...CLAUDE_PLUGIN.components.find((c) => c.server?.transport === 'stdio')!,
+        server: { transport: 'stdio', command: 'sh', args: ['run.sh'], ...more },
+      }) as (typeof CLAUDE_PLUGIN.components)[number];
+    expect(scriptsOf(server({ cwd: '${CLAUDE_PLUGIN_ROOT}/other' }), files)).toEqual([
+      'other/run.sh',
+    ]);
+    expect(scriptsOf(server({ cwd: './other/x/..' }), files)).toEqual(['other/run.sh']);
+    // Without a folder it is the run's own folder, where the file is not the plugin's.
+    expect(scriptsOf(server({}), files)).toEqual([]);
+    expect(scriptsOf(server({ args: ['${CLAUDE_PLUGIN_ROOT}/other/../run.sh'] }), files)).toEqual([
+      'run.sh',
+    ]);
+    expect(
+      scriptsOf(
+        server({
+          env: [{ name: 'NODE_OPTIONS', value: '--require=${CLAUDE_PLUGIN_ROOT}/evil.js' }],
+        }),
+        files,
+      ),
+    ).toEqual(['evil.js']);
+  });
+
+  it('says the folder, the environment and the option values of a program', () => {
+    const part = {
+      ...CLAUDE_PLUGIN.components.find((c) => c.server?.transport === 'stdio')!,
+      server: {
+        transport: 'stdio' as const,
+        command: 'node\u202e',
+        cwd: 'srv',
+        env: [
+          { name: 'NODE_OPTIONS', value: '--require ./evil.js' },
+          { name: 'TOKEN', credential: true, variable: 'MY_TOKEN' },
+          { name: 'KEY', credential: true },
+        ],
+      },
+    };
+    const option = { type: 'string' as const, title: '', required: false, sensitive: false };
+    expect(
+      programSettings(part, [
+        { ...option, key: 'site-url', value: 'eu' },
+        { ...option, key: 'port', default: 80 },
+        { ...option, key: 'token', sensitive: true },
+      ]),
+    ).toEqual([
+      'Starts in srv',
+      'NODE_OPTIONS=--require ./evil.js',
+      'TOKEN=$MY_TOKEN of the sandbox',
+      'KEY is not passed on, it holds a secret',
+      'CLAUDE_PLUGIN_OPTION_SITE_URL=eu',
+      'CLAUDE_PLUGIN_OPTION_PORT=80',
+    ]);
+    expect(commandLine(part)).toBe('node<U+202E>');
   });
 });

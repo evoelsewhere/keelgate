@@ -8,6 +8,7 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Stack, Text } from '@keelgate/hades';
 import { CODE_LINE_HEIGHT } from '@keelgate/components';
+import { visible } from '../../_utils/visible';
 import { highlight, type Token, type TokenKind } from './highlight';
 
 export const LINE_STEP = 1000;
@@ -141,7 +142,7 @@ interface CodeViewProps {
 
 export function CodeView({ content, language, line }: CodeViewProps) {
   const steps = useMemo(
-    () => toSteps(highlight(content.replace(/\r\n/g, '\n').replace(/\n$/, ''), language)),
+    () => toSteps(highlight(visible(content.replace(/\r\n/g, '\n').replace(/\n$/, '')), language)),
     [content, language],
   );
   const needed = line ? steps.filter((s) => s.start <= line).length : 1;

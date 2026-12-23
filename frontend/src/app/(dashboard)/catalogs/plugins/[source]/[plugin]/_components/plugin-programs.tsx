@@ -29,7 +29,8 @@ import { putPluginPrograms } from '../../../../_services/plugins-api';
 import { outsideLine, runsInLine } from '../../../../_components/runs-in';
 import { plural } from '../../../../_components/skill-format';
 import { FileLink, Row, Rows, State, WRAP } from './parts';
-import { commandLine, eventWords, scriptsOf } from './plugin-words';
+import { ProgramSettings } from '../../../../_components/program-settings';
+import { commandLine, eventWords, programSettings, scriptsOf } from './plugin-words';
 
 interface Props {
   plugin: PluginDetail;
@@ -134,6 +135,7 @@ function Standing({ part }: { part: PluginDetailComponent }) {
 function Program({
   part,
   files,
+  settings,
   busy,
   canWrite,
   onAccept,
@@ -142,6 +144,7 @@ function Program({
 }: {
   part: PluginDetailComponent;
   files: Set<string>;
+  settings: string[];
   busy: boolean;
   canWrite: boolean;
   onAccept: () => void;
@@ -149,7 +152,6 @@ function Program({
   onOpenFile: (path: string) => void;
 }) {
   const command = commandLine(part);
-  const env = part.server?.env ?? [];
   const scripts = scriptsOf(part, files);
   const outside = outsideOf(part, files);
   return (
@@ -181,25 +183,20 @@ function Program({
         )}
       </Stack>
       <CodeBlock text={command} wrap />
+      <ProgramSettings lines={settings} />
       {/* Someone who cannot accept it reads this too. */}
       {!canWrite && outside && (
         <Text size="caption" color="muted">
           {outside}
         </Text>
       )}
-      {(scripts.length > 0 || env.length > 0) && (
+      {scripts.length > 0 && (
         <Stack direction="horizontal" gap="cozy" wrap align="center">
           {scripts.map((path) => (
             <FileLink key={path} path={path} onOpen={onOpenFile}>
               Read {path}
             </FileLink>
           ))}
-          {env.length > 0 && (
-            <Text size="caption" color="muted" style={WRAP}>
-              Environment:{' '}
-              {env.map((e) => (e.credential ? `${e.name} (secret)` : e.name)).join(', ')}
-            </Text>
-          )}
         </Stack>
       )}
       <Text size="caption" color="muted">
@@ -249,6 +246,7 @@ export function PluginPrograms({ plugin, parts, canWrite, onSaved, onOpenFile }:
               key={part.id}
               part={part}
               files={files}
+              settings={programSettings(part, plugin.options)}
               busy={busy}
               canWrite={canWrite}
               onAccept={() => {
@@ -274,6 +272,7 @@ export function PluginPrograms({ plugin, parts, canWrite, onSaved, onOpenFile }:
             <Stack gap="cozy">
               <Text size="supporting">{whatItIs(asking)}, agents that have this plugin run:</Text>
               <CodeBlock text={commandLine(asking)} wrap />
+              <ProgramSettings lines={programSettings(asking, plugin.options)} />
               {outsideOf(asking, files) && (
                 <Text size="supporting">{outsideOf(asking, files)}</Text>
               )}
@@ -283,7 +282,7 @@ export function PluginPrograms({ plugin, parts, canWrite, onSaved, onOpenFile }:
                 under <Code variant="inline">Files</Code> on this page.
               </Text>
               <Text size="supporting" color="muted">
-                The acceptance ends when any file of the plugin changes.
+                The acceptance ends when a file or an option of the plugin changes.
               </Text>
               {error && <Alert variant="error">{error}</Alert>}
             </Stack>
