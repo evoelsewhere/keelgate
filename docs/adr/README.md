@@ -197,6 +197,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 - [Console Connections, MCP Servers and OAuth Clients](2026-12-23-console-connections-tools-and-clients.md) — `Accepted` · 2026-12-23
 - [Connect Slack, GitLab, Plane and Atlassian in the Console](2026-12-23-console-slack-gitlab-plane-atlassian.md) — `Accepted` · 2026-12-23
 - [Console: Platform Settings](2026-12-23-console-platform-settings.md) — `Accepted` · 2026-12-23
+- [Console: Sandbox Images and Graders](2026-12-23-console-sandbox-images-and-graders.md) — `Accepted` · 2026-12-23
 - [Plane Integration](2026-12-02-plane-integration.md) — `Accepted` · 2026-12-02
 - [GitLab Integration](2026-12-03-gitlab-integration.md) — `Accepted` · 2026-12-03
 - [Atlassian Integration](2026-12-03-atlassian-integration.md) — `Accepted` · 2026-12-03
@@ -407,6 +408,7 @@ Build order: **Registration** is the foundation; the **Gateway** depends on it, 
 | 2026-12-23 | [Console Connections, MCP Servers and OAuth Clients](2026-12-23-console-connections-tools-and-clients.md) | Accepted | — |
 | 2026-12-23 | [Connect Slack, GitLab, Plane and Atlassian in the Console](2026-12-23-console-slack-gitlab-plane-atlassian.md) | Accepted | — |
 | 2026-12-23 | [Console: Platform Settings](2026-12-23-console-platform-settings.md) | Accepted | — |
+| 2026-12-23 | [Console: Sandbox Images and Graders](2026-12-23-console-sandbox-images-and-graders.md) | Accepted | — |
 | 2026-12-23 | [Skill Import and Upload](2026-12-23-skill-import-and-upload.md) | Proposed | — |
 | 2026-12-23 | [Refresh the Policy Bundle Before Refusing](2026-12-23-refresh-policy-before-refusing.md) | Accepted | — |
 | 2026-12-23 | [Reasoning Effort](2026-12-23-reasoning-effort.md) | Accepted | — |
