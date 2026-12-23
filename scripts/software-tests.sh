@@ -89,7 +89,7 @@ const { [process.env.KIND]: browser } = require(`${process.env.HOME}/pw-${proces
 const http = require('http');
 const server = http.createServer((_, res) => {
   res.setHeader('content-type', 'text/html; charset=utf-8');
-  res.end('<h1 style="font:48px sans-serif">Xin chào 世界 🎉</h1><script>document.body.dataset.sum = 6*7</script>');
+  res.end('<h1 style="font:48px sans-serif">Xin chào 世界 🎉</h1><button onclick="this.textContent=1+1">go</button><script>document.body.dataset.sum = 6*7</script>');
 });
 server.listen(0, '127.0.0.1', async () => {
   const b = await browser.launch();
@@ -97,12 +97,14 @@ server.listen(0, '127.0.0.1', async () => {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const sum = await page.getAttribute('body', 'data-sum');
   const width = await page.evaluate(() => document.querySelector('h1').getBoundingClientRect().height);
+  await page.click('button');
+  const clicked = await page.textContent('button');
   await page.screenshot({ path: 'shot.png' });
   await page.context().close();
-  console.log(browser.name(), b.version(), 'sum', sum, 'h1 height', width);
+  console.log(browser.name(), b.version(), 'sum', sum, 'clicked', clicked, 'h1 height', width);
   await b.close();
   server.close();
-  if (sum !== '42' || width < 20) process.exit(1);
+  if (sum !== '42' || clicked !== '2' || width < 20) process.exit(1);
 });
 JS
 timeout 90 node shot.js
