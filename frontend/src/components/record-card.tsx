@@ -34,6 +34,8 @@ export interface RecordCardProps {
   footer?: ReactNode;
   /** Opens the record. Omit for a static card. */
   onClick?: () => void;
+  /** A press chooses the record instead of opening it: no chevron. */
+  chooses?: boolean;
   /**
    * For a row that opens in place, with its details in `footer`: whether it is open. The chevron
    * then points down or up, the state is announced, and an open row shows its whole title.
@@ -52,6 +54,7 @@ export function RecordCard({
   fields,
   footer,
   onClick,
+  chooses = false,
   expanded,
   label,
 }: RecordCardProps) {
@@ -81,14 +84,14 @@ export function RecordCard({
           ) : null}
         </Stack>
         {/* One group, so the chevron is level with a button beside it, whatever its height. */}
-        {trailing || onClick ? (
+        {trailing || (onClick && !chooses) ? (
           <Stack direction="horizontal" align="center" gap="snug">
             {trailing ? (
               <Stack direction="horizontal" align="center">
                 {trailing}
               </Stack>
             ) : null}
-            {onClick ? (
+            {onClick && !chooses ? (
               <Stack direction="horizontal" align="center" data-slot="record-card-chevron">
                 <Icon
                   name={
