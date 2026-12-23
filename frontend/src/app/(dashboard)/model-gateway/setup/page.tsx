@@ -1,7 +1,9 @@
-// RSC: reads what the person may give a key, so "Create key" can open the wizard here.
+// RSC: reads what the person may give a key and the models a tool could use.
 
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { createToken } from '../_actions/tokens';
+import { toSetupModels, type SetupModel } from '../_lib/setup-options';
+import { fetchRawModelsFromGateway } from '../_services/models-server';
 import { loadScopeOptions } from '../_services/scope-options';
 import { fetchEffectiveScopes, fetchVocabulary } from '../../policy/_services/policy-server';
 import { SetupTab } from '../_components/setup-tab';
@@ -16,8 +18,13 @@ export default async function SetupPage({
 
   let scopes: string[] | null = null;
   let scopeOptions;
+  let models: SetupModel[] | null = null;
   if (isSessionValid(session)) {
-    const result = await fetchEffectiveScopes(session.accessToken);
+    const [result, listed] = await Promise.all([
+      fetchEffectiveScopes(session.accessToken),
+      fetchRawModelsFromGateway(session.accessToken, ['chat']),
+    ]);
+    if (listed.ok) models = toSetupModels(listed.models);
     if (result.ok) {
       scopes = result.data.scopes;
       scopeOptions = await loadScopeOptions(scopes, () =>
@@ -27,6 +34,12 @@ export default async function SetupPage({
   }
 
   return (
-    <SetupTab initialTool={tool} scopes={scopes} scopeOptions={scopeOptions} create={createToken} />
+    <SetupTab
+      initialTool={tool}
+      scopes={scopes}
+      scopeOptions={scopeOptions}
+      models={models}
+      create={createToken}
+    />
   );
 }
