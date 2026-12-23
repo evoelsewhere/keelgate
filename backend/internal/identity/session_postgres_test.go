@@ -159,14 +159,14 @@ func TestPostgres_SwitchSession_ConcurrentSwitchesFromOneSession(t *testing.T) {
 func TestPostgres_SwitchSession_RefusesReplacedNotLive(t *testing.T) {
 	tests := []struct {
 		name string
-		end  func(ctx context.Context, sessions SessionRepository, refresh RefreshTokenRepository, replaced *Session, rt *RefreshToken) error
+		end  func(ctx context.Context, pool *pgxpool.Pool, refresh RefreshTokenRepository, replaced *Session, rt *RefreshToken) error
 		want error
 	}{
-		{"refresh consumed the token", func(ctx context.Context, _ SessionRepository, refresh RefreshTokenRepository, _ *Session, rt *RefreshToken) error {
+		{"refresh consumed the token", func(ctx context.Context, _ *pgxpool.Pool, refresh RefreshTokenRepository, _ *Session, rt *RefreshToken) error {
 			return refresh.RevokeRefreshToken(ctx, rt.ID, time.Now())
 		}, ErrRefreshTokenNotFound},
-		{"session revoked", func(ctx context.Context, sessions SessionRepository, _ RefreshTokenRepository, replaced *Session, _ *RefreshToken) error {
-			_, err := sessions.RevokeFamily(ctx, replaced.ID, time.Now())
+		{"only the session revoked", func(ctx context.Context, pool *pgxpool.Pool, _ RefreshTokenRepository, replaced *Session, _ *RefreshToken) error {
+			_, err := pool.Exec(ctx, `UPDATE identity_sessions SET revoked_at = now() WHERE id = $1`, replaced.ID)
 			return err
 		}, ErrSessionNotFound},
 	}
@@ -175,7 +175,7 @@ func TestPostgres_SwitchSession_RefusesReplacedNotLive(t *testing.T) {
 			pool, sessions, refresh, principal := testSwitchRepos(t)
 			ctx := context.Background()
 			replaced, oldRT := seedSwitchSession(t, sessions, refresh, principal, "eng")
-			if err := tc.end(ctx, sessions, refresh, replaced, oldRT); err != nil {
+			if err := tc.end(ctx, pool, refresh, replaced, oldRT); err != nil {
 				t.Fatalf("end the replaced row: %v", err)
 			}
 			liveSessions, liveTokens := liveRows(t, pool, principal)
