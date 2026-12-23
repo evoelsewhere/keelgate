@@ -73,5 +73,5 @@ PRDs capture the problem, user needs, and solution approach for a feature **befo
 | [Docker Runtime](docker-runtime.md) | Approved | [docker-runtime](../adr/2026-12-15-docker-runtime.md) |
 | [Console Setup](console-setup.md) | Approved | [console-setup](../adr/2026-12-23-console-setup.md) |
 | [Console Administration](console-administration.md) | Approved | [console-setup](../adr/2026-12-23-console-setup.md) for the shared storage, [console-first-setup-and-organizations](../adr/2026-12-23-console-first-setup-and-organizations.md) for part 4 |
-| [Skill Import and Upload](skill-import-and-upload.md) | Draft | [skill-import-and-upload](../adr/2026-12-23-skill-import-and-upload.md) |
+| [Skill Import and Upload](skill-import-and-upload.md) | Approved | [skill-import-and-upload](../adr/2026-12-23-skill-import-and-upload.md) |
 
