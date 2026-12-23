@@ -1,6 +1,6 @@
 # Docker Runtime
 
-**Status:** Accepted (Amended 2026-12-22)
+**Status:** Accepted (Amended 2026-12-23)
 **Date:** 2026-12-15
 **Deciders:** evoelsewhere
 **Technical Story:** [Docker Runtime PRD](../prd/docker-runtime.md). Supersedes [kubernetes-only-local-development](2026-07-10-kubernetes-only-local-development.md), [service-mesh-and-network-enforcement-infrastructure](2026-03-05-service-mesh-and-network-enforcement-infrastructure.md), [spiffe-spire-workload-attestation](2026-03-05-spiffe-spire-workload-attestation.md), [dynamic-spiffe-identity-grants-and-tenant-isolation](2026-03-17-dynamic-spiffe-identity-grants-and-tenant-isolation.md), [envoy-ext-proc-sidecar-token-injection](2026-03-21-envoy-ext-proc-sidecar-token-injection.md), [helm-chart-distribution-and-gitops-repository-structure](2026-03-31-helm-chart-distribution-and-gitops-repository-structure.md), [install-and-distribution-model](2026-09-04-install-and-distribution-model.md) and [sandbox-workspace-mount](2026-10-08-sandbox-workspace-mount.md).
@@ -534,6 +534,21 @@ The retries live in the one `keelgate-agents` process of the bundle. A second re
 ## Amendment 4 (2026-12-22): The proxy does not forward into its own networks
 
 Decision 2 gives the proxy a foot in every network. A target that a sandbox names is therefore refused when its address is inside one of those subnets, whatever policy says: see Amendment 8 of [jit-credential-brokering-egress-gateway](2026-06-06-jit-credential-brokering-egress-gateway.md). A service that an operator attaches to a platform network is reachable from a sandbox only on an address outside them.
+
+---
+
+## Amendment 5 (2026-12-23): An agent with no run goes cold early when memory is short
+
+An agent container holds 1 GiB of the host budget until the agent goes cold, 30 minutes after its last run ([agent-cold-tier](2026-11-22-agent-cold-tier.md), D6). The runtime only took memory back from idle pool containers (Amendment 2, item 5). On a small host, a new agent's run then stayed `pending` and failed, or a sandbox was refused, while agents that did nothing held the memory.
+
+**Decision.** Under memory pressure, an agent that holds no run goes cold early (Decision 6).
+
+1. **Shortage.** The runtime keeps the requests that the budget still refuses after the idle pool is taken: a sandbox, and the container of a run whose agent has none. A warm spare for the pool never counts. A request is forgotten one minute after its last refusal, or when its container exists. The missing bytes are computed from what the runtime holds now, without what is already being removed and what the idle pool can still give.
+2. **Choice.** The scaler alone removes agent containers, under the agent lock. It takes only agents with no `pending`, `starting`, `active`, `idle` or `completing` run, the longest idle first, across tenants, and no more containers than cover the missing bytes. It removes none when all of them would not be enough. An agent keeps its containers for 1 minute after its last run ends.
+3. **Operator settings.** With `coldAfterSecs: 0`, or `minReplicas` above 1, no agent goes cold early. The operator asked to keep the containers.
+4. **The waiting request wins.** While a request waits, the pool creates no warm spare, and the scaler binds no container that holds no run. An agent that went cold early stays cold until its next run.
+
+**Consequences.** A small host runs more agents than its budget holds at once. An agent that went cold early loses the files of its finished runs sooner than `coldAfterSecs`, as at any cold transition, and its next run takes a cold wake. The choice is made by the one `keelgate-agents` process of the bundle. It forgets which agents went cold early when it restarts, and binds their containers again while memory allows.
 
 ---
 

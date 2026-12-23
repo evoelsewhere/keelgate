@@ -304,6 +304,12 @@ A t3a.large on-demand node costs $0.095 per hour in ap-southeast-2.
 
 ---
 
+## Amendment 3 (2026-12-23): An agent can go cold before `coldAfterSecs`
+
+When the host memory budget is full, an agent with no run goes cold early, so D6's time is the longest an idle agent stays warm: see Amendment 5 of [docker-runtime](2026-12-15-docker-runtime.md).
+
+---
+
 ## Related Decisions
 
 *   [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md): this ADR supersedes in part the StatefulSet replicas, the surge partition, the per-agent PDB and the floor of 1.
