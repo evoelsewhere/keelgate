@@ -18,6 +18,8 @@ export interface LinkedAccountsState {
   starting: string | null;
   /** The error code of a sign-in that could not be started. */
   startError: string | null;
+  /** Reads the list again after it did not load. */
+  reload(): void;
   /** Sends the browser to the outside system's sign-in page. */
   link(integration: string): Promise<void>;
   /** Removes a link and reloads the list. Resolves to the failure, or null. */
@@ -31,6 +33,8 @@ export function useLinkedAccounts(): LinkedAccountsState {
   const [starting, setStarting] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
 
+  // Counts the reads asked for: "Try again" adds one.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     void fetchIntegrationLinks(controller.signal).then((result) => {
@@ -39,6 +43,11 @@ export function useLinkedAccounts(): LinkedAccountsState {
       setLoadError(result.error);
     });
     return () => controller.abort();
+  }, [attempt]);
+
+  const reload = useCallback(() => {
+    setLoadError(null);
+    setAttempt((n) => n + 1);
   }, []);
 
   const link = useCallback(async (integration: string) => {
@@ -71,5 +80,5 @@ export function useLinkedAccounts(): LinkedAccountsState {
     return null;
   }, []);
 
-  return { links, loadError, starting, startError, link, unlink };
+  return { links, loadError, starting, startError, link, unlink, reload };
 }
