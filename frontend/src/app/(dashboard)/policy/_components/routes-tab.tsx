@@ -1,224 +1,200 @@
 'use client';
 
-import { useMemo } from 'react';
-import { Alert, DataTable, EmptyState, Icon, Stack, Text, TruncatingBadge } from '@keelgate/hades';
-import type { DataTableColumn } from '@keelgate/hades';
-import type { RouteRegistration } from '../_types';
+/**
+ * @tier 3 — policy-scoped. The routes the services registered: which scope a caller needs for each
+ * method and path. A table, and rows below the width a table needs.
+ */
+
+import { Card, CopyButton, EmptyState, Stack, Text } from '@keelgate/hades';
 import {
   PageHeader,
   RecordCard,
   RecordList,
-  ScopeChip,
+  SmartTable,
   scopeColumnFilter,
-  useIsDesktop,
+  useFitsTable,
+  type DataTableColumn,
 } from '@keelgate/components';
-import { PolicyNote } from './policy-note';
+import type { RouteRegistration } from '../_types';
+import { DidNotLoad } from './did-not-load';
+
+export const ROUTES_DESCRIPTION = 'The scope each call to the platform needs.';
+
+const ABOUT =
+  'Each service registers its routes when it starts: the scope a caller needs for every method and path. The policy service and the enforcement proxy enforce this list.';
 
 interface RoutesTabProps {
   initialRegistrations: RouteRegistration[];
   initialError: string | null;
 }
 
-interface FlatRoute {
+interface Route {
   service: string;
-  tenantId: string;
-  pathPrefix: string;
   method: string;
-  requiredScope: string;
+  path: string;
+  scope: string;
 }
 
-function routeMatches(r: FlatRoute, q: string): boolean {
-  const lower = q.toLowerCase();
+const routeKey = (r: Route) => `${r.service} ${r.method} ${r.path} ${r.scope}`;
+
+const matches = (r: Route, q: string) =>
+  [r.path, r.scope, r.service, r.method].some((v) => v.toLowerCase().includes(q));
+
+/** A path and a scope are single tokens: they may break anywhere. */
+const BREAK = { overflowWrap: 'anywhere' } as const;
+
+/** The scope in full, ready to copy exactly. */
+function Scope({ route }: { route: Route }) {
   return (
-    r.pathPrefix.toLowerCase().includes(lower) ||
-    r.requiredScope.toLowerCase().includes(lower) ||
-    r.service.toLowerCase().includes(lower)
+    <Stack
+      direction="horizontal"
+      align="center"
+      gap="tight"
+      minWidth="none"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <Stack minWidth="none">
+        <Text size="caption" mono style={BREAK}>
+          {route.scope}
+        </Text>
+      </Stack>
+      <CopyButton value={route.scope} label={`Copy the scope ${route.scope}`} />
+    </Stack>
   );
 }
 
-const routeKey = (r: FlatRoute) => `${r.service}-${r.method}-${r.pathPrefix}-${r.requiredScope}`;
+const options = (routes: Route[], value: (r: Route) => string) =>
+  [...new Set(routes.map(value))].sort().map((v) => ({ value: v, label: v }));
+
+function columnsFor(routes: Route[]): DataTableColumn<Route>[] {
+  return [
+    {
+      id: 'service',
+      header: 'Service',
+      gridWidth: '12rem',
+      minWidth: '9rem',
+      locked: true,
+      sortable: true,
+      sortAccessor: (r) => r.service,
+      filter: {
+        mode: 'client',
+        options: options(routes, (r) => r.service),
+        filterFn: (r, chosen) => chosen.has(r.service),
+      },
+      cell: (r) => (
+        <Text size="supporting" truncate title={r.service}>
+          {r.service}
+        </Text>
+      ),
+    },
+    {
+      id: 'method',
+      header: 'Method',
+      gridWidth: '7rem',
+      minWidth: '6rem',
+      sortable: true,
+      sortAccessor: (r) => r.method,
+      filter: {
+        mode: 'client',
+        options: options(routes, (r) => r.method),
+        filterFn: (r, chosen) => chosen.has(r.method),
+      },
+      cell: (r) => (
+        <Text size="caption" mono>
+          {r.method}
+        </Text>
+      ),
+    },
+    {
+      id: 'path',
+      header: 'Path',
+      gridWidth: 'minmax(0, 1fr)',
+      minWidth: '14rem',
+      sortable: true,
+      sortAccessor: (r) => r.path,
+      wrap: true,
+      cell: (r) => (
+        <Text size="caption" mono color="muted" style={BREAK}>
+          {r.path}
+        </Text>
+      ),
+    },
+    {
+      id: 'scope',
+      header: 'Scope',
+      gridWidth: 'minmax(0, 1fr)',
+      minWidth: '16rem',
+      sortable: true,
+      sortAccessor: (r) => r.scope,
+      wrap: true,
+      filter: scopeColumnFilter(routes, (r) => [r.scope]),
+      cell: (r) => <Scope route={r} />,
+    },
+  ];
+}
 
 export function RoutesTab({ initialRegistrations, initialError }: RoutesTabProps) {
-  const isDesktop = useIsDesktop();
-  const flatRoutes = useMemo(() => {
-    const rows: FlatRoute[] = [];
-    for (const reg of initialRegistrations) {
-      for (const route of reg.routes) {
-        rows.push({
-          service: reg.service,
-          tenantId: reg.tenant_id || 'global',
-          pathPrefix: route.path_prefix,
-          method: route.method,
-          requiredScope: route.required_scope,
-        });
-      }
-    }
-    return rows;
-  }, [initialRegistrations]);
-
-  const serviceOptions = useMemo(
-    () =>
-      Array.from(new Set(flatRoutes.map((r) => r.service)))
-        .sort()
-        .map((s) => ({ value: s, label: s })),
-    [flatRoutes],
+  const fits = useFitsTable();
+  const routes: Route[] = initialRegistrations.flatMap((reg) =>
+    reg.routes.map((route) => ({
+      service: reg.service,
+      method: route.method,
+      path: route.path_prefix,
+      scope: route.required_scope,
+    })),
   );
 
-  const methodOptions = useMemo(
-    () =>
-      Array.from(new Set(flatRoutes.map((r) => r.method)))
-        .sort()
-        .map((m) => ({ value: m, label: m })),
-    [flatRoutes],
-  );
-
-  const columns = useMemo<DataTableColumn<FlatRoute>[]>(
-    () => [
-      {
-        id: 'service',
-        header: 'Service',
-        gridWidth: '12rem',
-        minWidth: '9rem',
-        sortable: true,
-        sortAccessor: (r) => r.service,
-        filter: {
-          mode: 'client',
-          options: serviceOptions,
-          filterFn: (r, selected) => selected.has(r.service),
-        },
-        cell: (r) => (
-          // Service names are open-ended, so the badge truncates (full name on hover).
-          <Stack direction="horizontal" minWidth="none">
-            <TruncatingBadge label={r.service} variant="elevated" textColor="foreground" />
-          </Stack>
-        ),
-      },
-      {
-        id: 'method',
-        header: 'Method',
-        gridWidth: '5rem',
-        minWidth: '4.5rem',
-        sortable: true,
-        sortAccessor: (r) => r.method,
-        filter: {
-          mode: 'client',
-          options: methodOptions,
-          filterFn: (r, selected) => selected.has(r.method),
-        },
-        cell: (r) => (
-          <Text size="micro" mono weight="strong">
-            {r.method}
-          </Text>
-        ),
-      },
-      {
-        id: 'pathPrefix',
-        header: 'Path Prefix',
-        gridWidth: 'minmax(0, 2fr)',
-        minWidth: '10rem',
-        sortable: true,
-        sortAccessor: (r) => r.pathPrefix,
-        cell: (r) => (
-          <Text size="micro" mono color="subtle">
-            {r.pathPrefix}
-          </Text>
-        ),
-      },
-      {
-        id: 'requiredScope',
-        header: 'Required Scope',
-        gridWidth: 'minmax(0, 2fr)',
-        minWidth: '12rem',
-        sortable: true,
-        sortAccessor: (r) => r.requiredScope,
-        filter: scopeColumnFilter(flatRoutes, (r) => [r.requiredScope]),
-        cell: (r) => <ScopeChip scope={r.requiredScope} />,
-      },
-    ],
-    [serviceOptions, methodOptions, flatRoutes],
-  );
-
-  const header = (
-    <>
-      <PageHeader
-        title="Routes"
-        description="Registered route→scope mappings across all services."
-      />
-      <PolicyNote>
-        <Text size="caption" color="muted">
-          Services register their route→scope mappings at startup. This is the source of truth for
-          what scope is required to call each endpoint, compiled into OPA bundles and enforced by
-          the enforcement proxy and by each service.
-        </Text>
-      </PolicyNote>
-    </>
-  );
-
-  if (flatRoutes.length === 0 && !initialError) {
-    return (
-      <Stack gap="comfortable">
-        {header}
-        <EmptyState
-          icon="route"
-          title="No routes registered"
-          description="Routes are registered by services at startup. Once a service declares its route→scope mappings, they will appear here."
-        />
-      </Stack>
-    );
-  }
+  const shared = {
+    data: routes,
+    getRowKey: routeKey,
+    noun: 'routes',
+    searchPlaceholder: 'Search routes…',
+    searchFn: matches,
+    filteredEmptyMessage: 'No routes match',
+  };
 
   return (
     <Stack gap="comfortable">
-      {header}
+      <PageHeader title="Routes" description={ROUTES_DESCRIPTION} about={ABOUT} />
 
-      {initialError && (
-        <Alert variant="error">
-          <Icon name="triangle-alert" color="status-error" />
-          <Text size="caption" color="status-error">
-            {initialError}
-          </Text>
-        </Alert>
-      )}
-
-      {isDesktop ? (
-        <DataTable
-          data={flatRoutes}
-          columns={columns}
-          getRowKey={routeKey}
-          noun="routes"
-          searchPlaceholder="Search routes…"
-          searchFn={routeMatches}
+      {initialError !== null ? (
+        <DidNotLoad title="Routes did not load" description={initialError} />
+      ) : routes.length === 0 ? (
+        <Card>
+          <EmptyState
+            bare
+            icon="route"
+            title="No routes yet"
+            description="Services register their routes when they start."
+          />
+        </Card>
+      ) : fits ? (
+        <SmartTable
+          {...shared}
+          tableId="policyRoutes"
+          columns={columnsFor(routes)}
           defaultSortId="service"
           defaultSortDir="asc"
-          emptyMessage="No routes registered."
-          filteredEmptyMessage="No routes match your filters."
         />
       ) : (
         <RecordList
-          data={flatRoutes}
-          getRowKey={routeKey}
-          noun="routes"
-          searchPlaceholder="Search routes…"
-          searchFn={routeMatches}
-          emptyMessage="No routes registered."
-          filteredEmptyMessage="No routes match your search."
+          {...shared}
+          sortBy={(r) => `${r.service} ${r.path}`}
           renderItem={(r) => (
             <RecordCard
-              title={r.pathPrefix}
-              mono
-              subtitle={r.service}
+              title={r.service}
+              subtitle={
+                // The path wraps: it is what tells two routes apart.
+                <Text size="caption" mono color="muted" style={BREAK}>
+                  {r.path}
+                </Text>
+              }
               trailing={
-                <Text size="micro" mono weight="strong">
+                <Text size="caption" mono>
                   {r.method}
                 </Text>
               }
-              footer={
-                <Stack direction="horizontal" minWidth="none">
-                  <Stack align="stretch" minWidth="none" overflow="hidden">
-                    <ScopeChip scope={r.requiredScope} />
-                  </Stack>
-                </Stack>
-              }
+              footer={<Scope route={r} />}
             />
           )}
         />

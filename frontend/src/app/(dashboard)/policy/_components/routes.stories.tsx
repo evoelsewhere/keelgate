@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import RoutesLoading from '../routes/loading';
 import { RoutesTab } from './routes-tab';
 import { ROUTE_REGISTRATIONS } from './policy-mock-data';
 import { policyParameters, withPolicy } from './policy-story-setup';
@@ -25,8 +26,32 @@ export const LoadError: Story = {
   args: { initialRegistrations: [], initialError: 'policy-service unavailable (503)' },
 };
 
-/** At a phone's width (360 px): cards, stacked sections, full-width controls. */
+/** A service, a path and a scope longer than a phone is wide. */
+export const LongNames: Story = {
+  args: {
+    initialRegistrations: [
+      {
+        // Sorts first, so it is in view.
+        service: 'analytics-engineering-productivity-metrics-warehouse',
+        tenant_id: '',
+        registered_at: '2026-01-01T00:00:00Z',
+        routes: [
+          {
+            path_prefix: '/v1/metrics/deployment-frequency-and-lead-time/teams/{team}/incidents',
+            method: 'DELETE',
+            required_scope: 'engineering:productivity-metrics:deployment-frequency:delete',
+          },
+        ],
+      },
+      ...ROUTE_REGISTRATIONS,
+    ],
+  },
+};
+
+export const Loading: Story = { render: () => <RoutesLoading /> };
+
+/** At a phone's width (360 px): rows. */
 export const Phone: Story = { ...PHONE };
 
-/** At a tablet's width (768 px): the narrowest width with the sidebar rail and tables. */
+/** At a tablet's width (768 px). */
 export const Tablet: Story = { ...TABLET };
