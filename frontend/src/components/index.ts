@@ -178,3 +178,12 @@ export {
   isAgentBusy,
 } from './agent-avatar-look';
 export type { AgentAvatarLook, AgentAvatarShape, AgentAvatarState } from './agent-avatar-look';
+
+/** The connections, MCP servers and OAuth clients added in the console. */
+export { DeleteItemDialog } from './delete-item-dialog';
+export type { DeleteItemDialogProps } from './delete-item-dialog';
+export { HeaderRows, headerRow } from './header-rows';
+export type { HeaderRow, HeaderRowsProps } from './header-rows';
+export { ItemStateWords } from './item-state-words';
+export { MoreSettings } from './more-settings';
+export { useRefreshWhileConnecting } from './use-refresh-while-connecting';
