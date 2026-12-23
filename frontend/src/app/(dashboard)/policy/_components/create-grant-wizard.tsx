@@ -42,7 +42,7 @@ interface CreateGrantWizardProps {
 }
 
 const STEPS = [
-  { id: 'user', title: 'User', sub: 'Choose who the grant is for' },
+  { id: 'person', title: 'Person', sub: 'Choose who the grant is for' },
   { id: 'scopes', title: 'Scopes', sub: 'Choose what they can do' },
   { id: 'budget', title: 'Budget', sub: 'Optionally cap their spend' },
   { id: 'review', title: 'Review', sub: 'Check and create the grant' },
@@ -91,7 +91,7 @@ export function CreateGrantWizard({
   const userName = user ? user.display_name || user.email : userId;
 
   const hints: (string | undefined)[] = [
-    userId ? undefined : 'Choose a user before you continue.',
+    userId ? undefined : 'Choose a person before you continue.',
     scopes.length === 0 ? 'Choose at least one scope before you continue.' : undefined,
     budgetProblem ?? undefined,
     undefined,
@@ -143,8 +143,8 @@ export function CreateGrantWizard({
       case USER:
         return (
           <SectionHeading
-            title="User"
-            description="Choose the person this grant is for. Agent, trigger and token grants are managed by the agent, trigger or token they belong to."
+            title="Person"
+            description="Choose who gets this grant. Agents, triggers and API keys get theirs where they are set up."
           >
             <UserPicker
               value={userId}
@@ -157,7 +157,7 @@ export function CreateGrantWizard({
         );
       case SCOPES:
         return (
-          <SectionHeading title="Scopes" description="Choose what this user is allowed to do.">
+          <SectionHeading title="Scopes" description="Choose what this person may do.">
             <ScopePicker
               options={scopeOptions}
               scopes={availableScopes}
@@ -189,14 +189,14 @@ export function CreateGrantWizard({
             <Wizard.ReviewStep>
               <Wizard.ReviewCard
                 icon="user"
-                title="User"
+                title="Person"
                 onEdit={() => steps.goTo(USER)}
                 rows={[
                   { label: 'Name', value: userName || 'Not set' },
                   ...(user?.display_name && user.email
                     ? [{ label: 'Email', value: user.email }]
                     : []),
-                  { label: 'User ID', value: userId || 'Not set', mono: userId.length > 0 },
+                  { label: 'Principal ID', value: userId || 'Not set', mono: userId.length > 0 },
                 ]}
               />
               <Wizard.ReviewCard
@@ -255,7 +255,12 @@ export function CreateGrantWizard({
           title="Grant created"
           description={
             <>
-              <Text as="span" size="supporting" weight="strong">
+              <Text
+                as="span"
+                size="supporting"
+                weight="strong"
+                style={{ overflowWrap: 'anywhere' }}
+              >
                 {userName}
               </Text>{' '}
               now has {plural(scopes.length, 'scope', 'scopes')}.

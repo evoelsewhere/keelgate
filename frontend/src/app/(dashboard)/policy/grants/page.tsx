@@ -1,13 +1,15 @@
 import { getSession, isSessionValid } from '@keelgate/server/session';
-import { fetchGrants, fetchVocabulary } from '../_services/policy-server';
+import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { toScopeOption } from '@keelgate/components/scope-option';
+import { fetchGrants, fetchStats, fetchVocabulary } from '../_services/policy-server';
 import { loadGrantAttribution } from '../_services/grant-attribution';
 import { GrantsTab } from '../_components/grants-tab';
+import { TYPE_FILTERS } from '../_utils/grant-words';
 
 const PAGE_LIMIT = 50;
 
 interface Props {
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; type?: string }>;
 }
 
 export default async function GrantsPage({ searchParams }: Props) {
@@ -27,24 +29,19 @@ export default async function GrantsPage({ searchParams }: Props) {
     );
   }
 
-  const { page: pageParam } = await searchParams;
-  const page = Math.max(1, parseInt(pageParam ?? '1', 10) || 1);
+  const params = await searchParams;
+  const page = Math.max(1, parseInt(params.page ?? '1', 10) || 1);
+  const type = TYPE_FILTERS.find((f) => f.value === params.type)?.value;
 
-  const [grantsResult, vocabResult] = await Promise.all([
-    fetchGrants(session.accessToken, session.tenantId, page, PAGE_LIMIT),
+  const [grantsResult, vocabResult, statsResult] = await Promise.all([
+    fetchGrants(session.accessToken, session.tenantId, page, PAGE_LIMIT, type),
     fetchVocabulary(session.accessToken, session.tenantId),
+    fetchStats(session.accessToken, session.tenantId),
   ]);
 
   const grants = grantsResult.ok ? (grantsResult.data.grants ?? []) : [];
   const total = grantsResult.ok ? (grantsResult.data.total ?? 0) : 0;
   const vocabulary = vocabResult.ok ? (vocabResult.data.scopes ?? []) : [];
-  const scopes = vocabulary.map((s) => s.scope);
-  const scopeOptions = vocabulary.map(toScopeOption);
-  const error = !grantsResult.ok
-    ? grantsResult.message
-    : !vocabResult.ok
-      ? 'Failed to load available scopes. Grant creation may be unavailable.'
-      : null;
 
   // With PAGE_LIMIT=50, the ids are safely under the backend’s 100-ID cap.
   const { patAttribution, userAttribution, sourceAttribution } = await loadGrantAttribution(
@@ -55,15 +52,20 @@ export default async function GrantsPage({ searchParams }: Props) {
   return (
     <GrantsTab
       initialGrants={grants}
-      availableScopes={scopes}
-      scopeOptions={scopeOptions}
+      availableScopes={vocabulary.map((s) => s.scope)}
+      scopeOptions={vocabulary.map(toScopeOption)}
       patAttribution={patAttribution}
       userAttribution={userAttribution}
       sourceAttribution={sourceAttribution}
-      initialError={error}
+      initialError={grantsResult.ok ? null : loadErrorMessage(grantsResult.status, 'grants')}
+      scopesError={
+        vocabResult.ok ? null : loadErrorMessage(vocabResult.status, 'the scope vocabulary')
+      }
       page={page}
       limit={PAGE_LIMIT}
       total={total}
+      type={type}
+      counts={statsResult.ok ? statsResult.data.grants.by_principal_type : undefined}
     />
   );
 }

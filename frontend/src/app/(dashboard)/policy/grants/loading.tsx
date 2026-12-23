@@ -1,69 +1,19 @@
-import {
-  Card,
-  CardContent,
-  Skeleton,
-  Stack,
-  TableRoot,
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from '@keelgate/hades';
+import { Card, Skeleton, Stack } from '@keelgate/hades';
+import { PageHeader } from '@keelgate/components';
 
 export default function GrantsLoading() {
   return (
-    <Stack gap="comfortable">
-      <Stack direction="horizontal" align="center" justify="between">
-        <Skeleton shape="line" width="quarter" size="lg" />
-        <Skeleton shape="block" width="quarter" size="sm" />
-      </Stack>
-      <Card column>
-        <CardContent flush>
-          <TableRoot>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>
-                    <Skeleton shape="line" width="half" size="xs" />
-                  </TableHead>
-                  <TableHead>
-                    <Skeleton shape="line" width="half" size="xs" />
-                  </TableHead>
-                  <TableHead>
-                    <Skeleton shape="line" width="half" size="xs" />
-                  </TableHead>
-                  <TableHead>
-                    <Skeleton shape="line" width="half" size="xs" />
-                  </TableHead>
-                  <TableHead srOnly>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {Array.from({ length: 8 }).map((_, i) => (
-                  <TableRow key={i}>
-                    <TableCell>
-                      <Skeleton shape="line" width="three-quarters" size="sm" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton shape="line" width="half" size="sm" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton shape="line" width="full" size="sm" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton shape="line" width="half" size="sm" />
-                    </TableCell>
-                    <TableCell>
-                      <Skeleton shape="circle" size="xs" />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableRoot>
-        </CardContent>
+    <Stack gap="comfortable" role="status" aria-label="Loading grants" aria-busy="true">
+      <PageHeader
+        title="Grants"
+        description="Scopes given to one person, agent, API key or trigger."
+      />
+      <Card>
+        <Stack gap="cozy" padding="comfortable">
+          {Array.from({ length: 6 }, (_, i) => (
+            <Skeleton key={i} shape="block" width="full" size="md" />
+          ))}
+        </Stack>
       </Card>
     </Stack>
   );

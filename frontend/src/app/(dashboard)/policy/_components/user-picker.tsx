@@ -61,16 +61,17 @@ export function UserPicker({ value, onChange }: UserPickerProps) {
       ? null
       : users.length === 0
         ? search
-          ? 'No users match your search'
-          : 'No users found'
+          ? 'No people match your search'
+          : 'No people found'
         : null;
 
   return (
     <Stack gap="snug">
       <Input
-        type="text"
-        placeholder="Search users…"
-        aria-label="Search users"
+        type="search"
+        startAdornment={<Icon name="search" size="2xs" label="" />}
+        placeholder="Search people…"
+        aria-label="Search people"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
       />
@@ -79,7 +80,7 @@ export function UserPicker({ value, onChange }: UserPickerProps) {
           <CardContent padded compact>
             {!loading && failed ? (
               <Text size="caption" color="status-error">
-                Could not load users. Try searching again.
+                Could not load people. Try searching again.
               </Text>
             ) : (
               <Text size="caption" color="muted">
@@ -95,7 +96,7 @@ export function UserPicker({ value, onChange }: UserPickerProps) {
             const picked = users.find((u) => u.id === id);
             if (picked) onChange(id, picked);
           }}
-          aria-label="User"
+          aria-label="Person"
         >
           <Stack maxHeight="scroll-sm" overflowY="auto" gap="snug" paddingBlock="tight">
             {users.map((u) => {

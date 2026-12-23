@@ -36,7 +36,7 @@ describe('UserPicker', () => {
     render(<UserPicker value="" onChange={vi.fn()} />);
     await settle();
     searchUsersAction.mockClear();
-    const input = screen.getByPlaceholderText('Search users…');
+    const input = screen.getByPlaceholderText('Search people…');
     fireEvent.change(input, { target: { value: 'ma' } });
     await act(() => vi.advanceTimersByTimeAsync(100));
     fireEvent.change(input, { target: { value: 'may' } });
@@ -51,9 +51,9 @@ describe('UserPicker', () => {
     searchUsersAction.mockResolvedValue({ ok: true, data: [] });
     render(<UserPicker value="" onChange={vi.fn()} />);
     await settle();
-    fireEvent.change(screen.getByPlaceholderText('Search users…'), { target: { value: 'zz' } });
+    fireEvent.change(screen.getByPlaceholderText('Search people…'), { target: { value: 'zz' } });
     await settle();
-    expect(screen.getByText('No users match your search')).toBeInTheDocument();
+    expect(screen.getByText('No people match your search')).toBeInTheDocument();
   });
 
   it.each([
@@ -66,14 +66,14 @@ describe('UserPicker', () => {
     fail();
     render(<UserPicker value="" onChange={vi.fn()} />);
     await settle();
-    expect(screen.getByText('Could not load users. Try searching again.')).toBeInTheDocument();
+    expect(screen.getByText('Could not load people. Try searching again.')).toBeInTheDocument();
     expect(screen.queryByText('Loading…')).toBeNull();
 
     searchUsersAction.mockReset();
     searchUsersAction.mockResolvedValue({ ok: true, data: [MAYA] });
-    fireEvent.change(screen.getByPlaceholderText('Search users…'), { target: { value: 'maya' } });
+    fireEvent.change(screen.getByPlaceholderText('Search people…'), { target: { value: 'maya' } });
     await settle();
-    expect(screen.queryByText('Could not load users. Try searching again.')).toBeNull();
+    expect(screen.queryByText('Could not load people. Try searching again.')).toBeNull();
     expect(screen.getByRole('radio', { name: /Maya Chen/ })).toBeInTheDocument();
   });
 });

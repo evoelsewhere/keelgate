@@ -57,7 +57,7 @@ describe('CreateGrantWizard', () => {
     renderWizard();
     expect(screen.queryByRole('radio', { name: /agent|trigger|service|pat/i })).toBeNull();
     expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.getByText('Choose a user before you continue.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a person before you continue.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
     await pickUser();
     expect(screen.getByRole('button', { name: /continue/i })).toBeEnabled();
@@ -258,7 +258,7 @@ describe('CreateGrantWizard', () => {
     fireEvent.click(createButton());
     fireEvent.click(await screen.findByRole('button', { name: /create another/i }));
 
-    expect(screen.getByText('Choose a user before you continue.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a person before you continue.')).toBeInTheDocument();
     await pickUser();
     next();
     expect(screen.getByText('Choose at least one scope before you continue.')).toBeInTheDocument();
@@ -284,7 +284,7 @@ describe('CreateGrantWizard', () => {
     await toBudget();
     first.unmount();
     renderWizard();
-    expect(screen.getByText('Choose a user before you continue.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a person before you continue.')).toBeInTheDocument();
   });
 
   describe('hint banner', () => {
@@ -293,7 +293,7 @@ describe('CreateGrantWizard', () => {
 
     it('shows the user hint until a user is chosen', async () => {
       renderWizard();
-      expect(banner()).toHaveTextContent('Choose a user before you continue.');
+      expect(banner()).toHaveTextContent('Choose a person before you continue.');
       await pickUser();
       expect(banner()).toBeNull();
     });

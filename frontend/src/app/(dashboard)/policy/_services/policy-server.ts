@@ -17,6 +17,7 @@ import type {
   RoutesListResponse,
   CheckSimulateRequest,
   CheckResponse,
+  PrincipalType,
 } from '../_types/api';
 
 // ── Shared (promoted to src/server/services/) ─────────────────────────────────
@@ -115,10 +116,12 @@ export async function fetchGrants(
   tenantId: string,
   page = 1,
   limit = 50,
+  type?: PrincipalType,
 ): Promise<Result<GrantsListResponse>> {
   const offset = (page - 1) * limit;
+  const narrowed = type ? `&principal_type=${type}` : '';
   return policyServiceFetch(
-    `/grants?tenant_id=${encodeURIComponent(tenantId)}&limit=${limit}&offset=${offset}`,
+    `/grants?tenant_id=${encodeURIComponent(tenantId)}&limit=${limit}&offset=${offset}${narrowed}`,
     accessToken,
   );
 }
