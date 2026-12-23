@@ -149,3 +149,26 @@ An agent can use the hosts and connections of every environment attached to it, 
 An environment attached to an agent cannot be deleted. Detach it from every agent first.
 
 Environments can also be managed through the API at `/api/v1/environments` and the `agents.environments.*` tools in the keelgate MCP server. Sandbox images are written at `/api/v1/sandbox-images`.
+
+## Fill in an environment from a repository
+
+**Suggest from a repository** reads the files of a project and suggests an image, software and a size. Each suggestion says why and which file it comes from. Untick what you do not want, then apply the rest. Nothing is saved until you save the environment.
+
+- **A connected repository:** choose a GitHub connection, then one of its repositories. You see the repositories you may read through that connection: you need its `contents:read` scope for them.
+- **A public repository:** type `owner/name`.
+- **Files:** drop files such as `compose.yaml`, `package.json` or `go.mod` from your computer.
+
+A branch and a folder are optional. keelgate reads the root folder and that folder only, and only files that say what a project needs. It runs nothing and keeps nothing. A service in `compose.yaml` that the catalogue does not have is named, so that you can add it under [Your services](#add-a-service-of-your-own).
+
+## Add a service of your own
+
+**Environments > Sandbox images > Your services** adds a server the catalogue does not have. It needs the `platform:sandbox-images:write` scope. Give the image with a version tag, the port, the user as `uid:gid`, the memory, and how an agent uses it. **Check** reads the image from its registry. The image is pinned to its digest, and registry credentials are stored encrypted.
+
+Environments name the service as `custom/<name>`. It runs beside each sandbox like a catalogue service:
+
+- It must listen on `127.0.0.1` only. When it also answers on the sandbox's own network address, keelgate refuses it, because other containers could reach it. The sandbox still starts, and the agent is told why the service is missing. Most servers have a setting for this, such as `--bind-address=127.0.0.1`.
+- It is ready when its port answers on `localhost` within its start time.
+- It never runs as root. Its file system is read-only except for the writable folders and temporary folders you name.
+- A variable is not a secret. `{{password}}` in a value is replaced by a password made up for each sandbox.
+
+A service that an environment names cannot be deleted.
