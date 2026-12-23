@@ -299,7 +299,7 @@ describe('MentionField', () => {
     expect(last.text).toBe('hi @');
     expect(screen.getByRole('listbox')).toBeTruthy();
     key('Escape');
-    expect(last.text).toBe('hi ');
+    expect(last.text).toBe('hi');
   });
 });
 

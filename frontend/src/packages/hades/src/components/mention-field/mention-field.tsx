@@ -177,8 +177,8 @@ export const MentionField = React.forwardRef<MentionFieldHandle, MentionFieldPro
     });
     /** The "@" whose list the person closed, so typing on does not open it again. */
     const dismissedRef = React.useRef<number | null>(null);
-    /** The "@" the `openList` call typed, taken back if nothing is picked. */
-    const openedRef = React.useRef<number | null>(null);
+    /** What the `openList` call typed, an "@" and any space before it, taken back if nothing is picked. */
+    const openedRef = React.useRef<{ from: number; at: number } | null>(null);
     const pasteRef = React.useRef<AbortController | null>(null);
 
     const phone = usePhone();
@@ -392,9 +392,10 @@ export const MentionField = React.forwardRef<MentionFieldHandle, MentionFieldPro
     const dismiss = () => {
       if (!search) return;
       setSearch(null);
-      if (openedRef.current === search.at && !search.query) {
-        replace(search.at, search.at + 1, '');
-        if (phone) focusAt(search.at);
+      const opened = openedRef.current;
+      if (opened?.at === search.at && !search.query) {
+        replace(opened.from, search.at + 1, '');
+        if (phone) focusAt(opened.from);
       } else {
         dismissedRef.current = search.at;
         if (phone) focusAt(search.end);
@@ -428,7 +429,7 @@ export const MentionField = React.forwardRef<MentionFieldHandle, MentionFieldPro
         const before = modelRef.current.text[at - 1];
         const lead = before === undefined || /\s/.test(before) ? '' : ' ';
         replace(at, at, `${lead}@`);
-        openedRef.current = at + lead.length;
+        openedRef.current = { from: at, at: at + lead.length };
         dismissedRef.current = null;
         setSearch({ at: at + lead.length, query: '', end: at + lead.length + 1 });
       },
