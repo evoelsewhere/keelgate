@@ -86,6 +86,8 @@ For the theme, the mounted directory wins as a whole. The frontend knows whether
 
 `config-sync` writes `platform.json` with the product name, the event days and the sizes to the registry volume.
 
+`keelgate-mcp` answers agents, and the registry volume holds secret files. It gets the file from a volume of its own, `platform-settings`, which holds nothing else and which `config-sync` writes beside the registry copy.
+
 *   `brand.Load` returns a `Brand` that follows the file. Components already ask it for the name each time, so they do not change. A component that keeps the name from its start is changed to ask.
 *   A session manager gets the name when its container starts. A new name reaches it with the next container.
 *   keelgate-events reads the days at each run of its cleaner. A shorter time deletes events at the next run, so the console says how many days are lost before it saves.

@@ -33,14 +33,16 @@ type options struct {
 	command string
 	dir     string
 
-	out        string
-	secretsDir string
-	prune      bool
-	watch      bool
-	poll       time.Duration
-	resync     time.Duration
-	retries    int
-	retryDelay time.Duration
+	out string
+	// platformOut is a second directory for the platform settings file, for a service that does not mount the registry.
+	platformOut string
+	secretsDir  string
+	prune       bool
+	watch       bool
+	poll        time.Duration
+	resync      time.Duration
+	retries     int
+	retryDelay  time.Duration
 
 	agentsURL, triggersURL, policyURL, inferenceURL, skillsURL, identityURL string
 	token, tokenFile                                                        string
@@ -125,6 +127,7 @@ func parse(args []string, getenv func(string) string, stderr io.Writer) (*option
 	fs := flag.NewFlagSet("keelgate-config "+o.command, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&o.out, "out", env("KEELGATE_CONFIG_OUT", defaultOut), "directory the files services read are written to [KEELGATE_CONFIG_OUT]; empty writes none")
+	fs.StringVar(&o.platformOut, "platform-out", env("KEELGATE_CONFIG_PLATFORM_OUT", ""), "second directory sync-console writes the platform settings to, for a service that must not read the registry [KEELGATE_CONFIG_PLATFORM_OUT]")
 	fs.StringVar(&o.secretsDir, "secrets", env("KEELGATE_CONFIG_SECRETS_DIR", ""), "directory of Secrets no manifest declares: <namespace>/<name>/<key> files [KEELGATE_CONFIG_SECRETS_DIR]")
 	fs.BoolVar(&o.prune, "prune", env("KEELGATE_CONFIG_PRUNE", "true") != "false", "delete the items the directory no longer declares [KEELGATE_CONFIG_PRUNE]")
 	fs.BoolVar(&o.watch, "watch", env("KEELGATE_CONFIG_WATCH", "") == "true", "apply again when a file changes [KEELGATE_CONFIG_WATCH]")

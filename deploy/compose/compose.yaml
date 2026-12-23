@@ -87,6 +87,8 @@ services:
       - tenant-ca:/ca
       # `keelgate apply` writes the registry as the same user.
       - registry:/registry
+      # config-sync writes the platform settings file there as the same user.
+      - platform-settings:/platform
     command:
       - sh
       - -c
@@ -137,6 +139,7 @@ services:
         done
         [ -s /registry/tenants.yaml ] || printf 'version: "v1"\ntenants: []\n' > /registry/tenants.yaml
         chown -R 65532:65532 /registry
+        chown 65532:65532 /platform
         chmod 755 /nets
         chmod 750 /ca
 
@@ -419,6 +422,8 @@ services:
     environment:
       <<: *service-env
       KEELGATE_CONFIG_OUT: /var/lib/keelgate/registry
+      # A second copy of the platform settings, for keelgate-mcp, which must not read the registry.
+      KEELGATE_CONFIG_PLATFORM_OUT: /var/lib/keelgate/platform
       # The same address as in the config service below.
       KEELGATE_CONFIG_PLATFORM_MCP: slack=http://slack-mcp:8100/mcp
       KEELGATE_SECRETS_ENCRYPTION_KEY: ${KEELGATE_SECRETS_ENCRYPTION_KEY:?set KEELGATE_SECRETS_ENCRYPTION_KEY in .env}
@@ -427,6 +432,7 @@ services:
     secrets: [config_credential]
     volumes:
       - registry:/var/lib/keelgate/registry
+      - platform-settings:/var/lib/keelgate/platform
     depends_on:
       <<: *after-config
       identity: {condition: service_healthy}
@@ -485,8 +491,9 @@ services:
       <<: *service-env
     volumes:
       - config:/etc/keelgate/config:ro
-      # The product name saved in the console.
-      - registry:/etc/keelgate/registry:ro
+      # The product name saved in the console. This volume holds platform.json and nothing else: the server answers agents,
+      # and the registry holds secrets. It is mounted where the other services read the file.
+      - platform-settings:/etc/keelgate/registry:ro
     depends_on:
       <<: *after-config
 
@@ -602,6 +609,8 @@ volumes:
   postgres_18_data:
   redis_data:
   registry:
+  # platform.json alone, written by config-sync for keelgate-mcp.
+  platform-settings:
   config:
   config-publisher:
   # The table of tenant networks: written by keelgate-agents, read by the proxy.

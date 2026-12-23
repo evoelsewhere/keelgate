@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -19,7 +20,7 @@ const platformFailureLogEvery = time.Minute
 
 // watchPlatformSettings writes the settings of the install saved in the console into the registry until ctx ends. The
 // file is written when there are none too, so that a return to the defaults reaches the services. While identity
-// cannot be read, the file stays as it is.
+// cannot be read, the file stays as it is. With platformOut it is written there as well.
 func watchPlatformSettings(ctx context.Context, o *options, token declared.TokenSource, logger logging.Logger) {
 	if o.identityURL == "" {
 		return
@@ -33,7 +34,7 @@ func watchPlatformSettings(ctx context.Context, o *options, token declared.Token
 	defer tick.Stop()
 	var logged time.Time
 	for {
-		err := writePlatformSettings(ctx, identity, token, filepath.Join(o.out, filepath.Base(platformsettings.Path)))
+		err := writePlatformSettings(ctx, identity, token, o.out, o.platformOut)
 		switch {
 		case err == nil:
 			logged = time.Time{}
@@ -49,7 +50,8 @@ func watchPlatformSettings(ctx context.Context, o *options, token declared.Token
 	}
 }
 
-func writePlatformSettings(ctx context.Context, identity *identityclient.Client, token declared.TokenSource, path string) error {
+// writePlatformSettings writes the settings into each directory that is named. One that fails does not stop the others.
+func writePlatformSettings(ctx context.Context, identity *identityclient.Client, token declared.TokenSource, dirs ...string) error {
 	bearer, err := token(ctx)
 	if err != nil {
 		return fmt.Errorf("get platform token: %w", err)
@@ -62,6 +64,12 @@ func writePlatformSettings(ctx context.Context, identity *identityclient.Client,
 	if err != nil {
 		return fmt.Errorf("encode the platform settings: %w", err)
 	}
-	_, err = declarative.WriteFileAtomic(path, data, 0o644)
-	return err
+	var errs []error
+	for _, dir := range dirs {
+		if dir != "" {
+			_, err := declarative.WriteFileAtomic(filepath.Join(dir, filepath.Base(platformsettings.Path)), data, 0o644)
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }

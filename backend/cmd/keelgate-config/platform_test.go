@@ -26,14 +26,21 @@ func TestWritePlatformSettings(t *testing.T) {
 	defer server.Close()
 	client := identityclient.NewClient(server.URL, logging.NewLoggerWithOutput(io.Discard))
 	token := func(context.Context) (string, error) { return "tok", nil }
-	path := filepath.Join(t.TempDir(), "platform.json")
+	registry, own := t.TempDir(), t.TempDir()
 	write := func() (string, error) {
-		err := writePlatformSettings(t.Context(), client, token, path)
-		data, readErr := os.ReadFile(path)
-		if readErr != nil {
-			t.Fatal(readErr)
+		err := writePlatformSettings(t.Context(), client, token, registry, own)
+		var files []string
+		for _, dir := range []string{registry, own} {
+			data, readErr := os.ReadFile(filepath.Join(dir, "platform.json"))
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			files = append(files, string(data))
 		}
-		return string(data), err
+		if files[0] != files[1] {
+			t.Errorf("the two files differ: %s and %s", files[0], files[1])
+		}
+		return files[0], err
 	}
 
 	if got, err := write(); err != nil || got != `{"product_name":"Acme","event_retention_days":7}` {
