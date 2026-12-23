@@ -199,11 +199,11 @@ describe('toDraft', () => {
 
   it.each([
     ['event', 'routed'],
-    ['scheduled', 'agent'],
+    ['scheduled', 'routed'],
   ] as const)('routes a %s trigger set to let keelgate choose: %s', (kind, targetKind) => {
     const draft = toDraft(
       TRIGGER_KINDS[kind],
-      state({ routing: { ...DEFAULT_ROUTING, mode: 'choose', candidateIds: ['at-1'] } }),
+      state({ routing: { ...DEFAULT_ROUTING, mode: 'decision', candidateIds: ['at-1'] } }),
     );
     expect(draft.targetKind).toBe(targetKind);
   });

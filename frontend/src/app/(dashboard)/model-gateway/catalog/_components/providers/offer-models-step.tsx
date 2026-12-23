@@ -27,6 +27,7 @@ import { toVirtualModel, vmFullId, vmToApiPayload } from '../../_utils/catalog-a
 import type { Provider } from '../../_types/catalog';
 import {
   clisFor,
+  DECISION_MODEL_SENTENCE,
   familyFor,
   isConsoleProvider,
   parseModelIds,
@@ -64,6 +65,8 @@ interface Offer {
   state: 'saving' | 'created' | 'exists' | 'failed';
   message?: string;
 }
+
+const isDecision = (m: ApiProviderModel) => m.capabilities?.includes('decision') ?? false;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -263,6 +266,8 @@ export function OfferModelsStep({
   );
   const selected = models.filter((m) => chosen.includes(m.model_id));
   const unpriced = models.some((m) => !m.pricing);
+  const hasDecision = models.some(isDecision);
+  const noun = selected.length > 0 && selected.every(isDecision) ? 'decision model' : 'model';
 
   return (
     <>
@@ -323,6 +328,11 @@ export function OfferModelsStep({
               Each model you choose gets its own name in the catalog and can be called at once.
               {unpriced && ' The use of a model with no price does not count against budgets.'}
             </Text>
+            {hasDecision && (
+              <Text size="supporting" color="muted">
+                {DECISION_MODEL_SENTENCE}
+              </Text>
+            )}
             <Input
               type="search"
               aria-label="Search models"
@@ -360,7 +370,11 @@ export function OfferModelsStep({
                           </Text>
                           <Stack direction="horizontal" align="center" gap="snug" wrap>
                             <Text as="span" size="caption" color="muted">
-                              {clis.length > 0 ? 'Works with' : 'Works with no coding CLI'}
+                              {isDecision(m)
+                                ? 'Decision model'
+                                : clis.length > 0
+                                  ? 'Works with'
+                                  : 'Works with no coding CLI'}
                             </Text>
                             {clis.map((cli) => (
                               <Branded key={cli} name={cli.replace(' ', '-')}>
@@ -396,8 +410,10 @@ export function OfferModelsStep({
             onClick={() => void offer(selected)}
           >
             {selected.length === 0
-              ? 'Offer models'
-              : `Offer ${selected.length} ${selected.length === 1 ? 'model' : 'models'}`}
+              ? hasDecision && models.every(isDecision)
+                ? 'Offer a decision model'
+                : 'Offer models'
+              : `Offer ${selected.length} ${selected.length === 1 ? noun : `${noun}s`}`}
           </Button>
         )}
       </ModalFooter>

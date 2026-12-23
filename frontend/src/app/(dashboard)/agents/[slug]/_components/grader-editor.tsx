@@ -110,7 +110,9 @@ function ModelField({
           <Text size="caption" color="muted">
             Add a provider that offers a decision model in the{' '}
             <Anchor asChild size="sm">
-              <NextLink href={APP_ROUTES.modelGateway.catalog}>model catalog</NextLink>
+              <NextLink href={`${APP_ROUTES.modelGateway.catalog}?tab=providers`}>
+                model catalog
+              </NextLink>
             </Anchor>
             , or ask an administrator to let you use one.
           </Text>

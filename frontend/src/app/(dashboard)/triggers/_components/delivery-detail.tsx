@@ -207,9 +207,15 @@ export function DeliveryRoutings({
   /** Names the agents a decision mentions. An agent missing here shows as its id. */
   agents?: RoutingAgentName[];
 }) {
+  // Several runs of one trigger share one decision.
+  const decisions = routed.filter(
+    (r, i) =>
+      r.routing !== undefined &&
+      routed.findIndex((o) => o.triggerId === r.triggerId && o.routing !== undefined) === i,
+  );
   return (
     <>
-      {routed.map(
+      {decisions.map(
         (r) =>
           r.routing !== undefined && (
             <DeliveryRouting

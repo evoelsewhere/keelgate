@@ -1005,7 +1005,8 @@ export const ROUTED_TRIGGER: TriggerRow = toTriggerRow({
   updated_at: ago(6 * DAY),
 });
 
-export type RoutingCase = 'confident' | 'joined-by-key' | 'fallback' | 'no-run' | 'model-failed';
+export type RoutingCase =
+  'confident' | 'joined-by-key' | 'fallback' | 'no-run' | 'model-failed' | 'several';
 
 const scores = (pairs: [string, number][]) => ({
   agents: Object.fromEntries(pairs.map(([slug, p]) => [agent(slug).id, p])),
@@ -1034,11 +1035,44 @@ const UNSURE = scores([
   ['security-reviewer', 0.15],
 ]);
 
+/** A language model's decision to start two of three agents, or what it would do. */
+export function languageDecision(preview: boolean): TriggerRoutingDecision {
+  const started = (runId: string) => (preview ? {} : { status: 'started' as const, run_id: runId });
+  return {
+    ...CONFIDENT,
+    router: 'chat',
+    preset: 'balanced',
+    model: 'openai/gpt-5-mini',
+    join_key: null,
+    probability: null,
+    threshold: null,
+    scores: {},
+    candidates: [
+      {
+        agent_type_id: agent('code-reviewer').id,
+        chosen: true,
+        level: 'high',
+        reason: 'The comment asks for a review of a pull request.',
+        ...started('run_7c21e4b2'),
+      },
+      {
+        agent_type_id: agent('security-reviewer').id,
+        chosen: true,
+        level: 'medium',
+        reason: 'The change touches how people sign in.',
+        ...started('run_a90d33b2'),
+      },
+      { agent_type_id: agent('coder').id, chosen: false },
+    ],
+  };
+}
+
 const ROUTING_CASES: Record<
   RoutingCase,
   { status: string; runId?: string; error?: string; routing: TriggerRoutingDecision }
 > = {
   confident: { status: 'dispatched', runId: 'run_7c21e4b2', routing: CONFIDENT },
+  several: { status: 'dispatched', runId: 'run_7c21e4b2', routing: languageDecision(false) },
   'joined-by-key': {
     status: 'joined',
     runId: 'run_3f9c1ab04d',

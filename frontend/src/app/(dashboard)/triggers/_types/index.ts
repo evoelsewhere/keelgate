@@ -25,6 +25,8 @@ import type {
   TriggerKind,
   TriggerOverflow,
   TriggerRouteOutcome,
+  TriggerRouteLevel,
+  TriggerRouterKind,
   TriggerRouting,
   TriggerRoutingConfidence,
   TriggerRoutingDecision,
@@ -56,8 +58,12 @@ export type Senders = Required<SenderRestriction>;
 export interface TriggerRoutingRow {
   /** Agent type ids. */
   candidates: string[];
-  /** The decision model's catalog id. */
+  /** The router model's catalog id. */
   model: string;
+  /** Absent reads as a decision model. */
+  router?: TriggerRouterKind;
+  /** The router may start up to 3 agents. */
+  multiple?: boolean;
   confidence: TriggerRoutingConfidence;
   /** Null starts no run when routing is unsure. */
   fallbackAgentTypeId: string | null;
@@ -297,9 +303,25 @@ export interface DeliveryRunRow {
   createdAt: string | null;
 }
 
+/** A router's answer for one candidate and what came of it. */
+export interface RoutePickRow {
+  agentTypeId: string;
+  chosen: boolean;
+  probability: number | null;
+  level: TriggerRouteLevel | null;
+  reason: string | null;
+  status: 'started' | 'joined' | 'failed' | null;
+  runId: string | null;
+  error: string | null;
+}
+
 /** What a routed trigger decided for one delivery. */
 export interface DeliveryRoutingRow {
   outcome: TriggerRouteOutcome;
+  router?: TriggerRouterKind;
+  preset?: TriggerRoutingConfidence;
+  /** The router's answer for each candidate. Absent on an older decision. */
+  candidates?: RoutePickRow[];
   keyMatched: boolean;
   joinKey: string | null;
   /** Null when the join key decided without a model call. */
@@ -467,6 +489,8 @@ export function toRoutingRow(r: TriggerRouting): TriggerRoutingRow {
     candidates: r.candidates ?? [],
     model: r.model,
     confidence: r.confidence,
+    ...(r.router === 'chat' && { router: r.router }),
+    ...(r.multiple && { multiple: true }),
     fallbackAgentTypeId: r.fallback_agent_type_id ?? null,
     joinRuns: r.join_runs ?? true,
     joinKey: r.join_key ?? '',
@@ -476,6 +500,20 @@ export function toRoutingRow(r: TriggerRouting): TriggerRoutingRow {
 export function toDeliveryRoutingRow(d: TriggerRoutingDecision): DeliveryRoutingRow {
   return {
     outcome: d.outcome,
+    ...(d.router !== undefined && { router: d.router }),
+    ...(d.preset !== undefined && { preset: d.preset }),
+    ...(d.candidates !== undefined && {
+      candidates: d.candidates.map((c) => ({
+        agentTypeId: c.agent_type_id,
+        chosen: c.chosen,
+        probability: c.probability ?? null,
+        level: c.level ?? null,
+        reason: c.reason ?? null,
+        status: c.status ?? null,
+        runId: c.run_id ?? null,
+        error: c.error ?? null,
+      })),
+    }),
     keyMatched: d.key_matched,
     joinKey: d.join_key ?? null,
     model: d.model ?? null,
@@ -498,13 +536,17 @@ export function toDeliveryRoutingRow(d: TriggerRoutingDecision): DeliveryRouting
  */
 export function toRoutingRequest(r: TriggerRoutingRow): TriggerRouting {
   const joinKey = r.joinKey.trim();
+  // Several agents join no run.
+  const joins = r.joinRuns && !r.multiple;
   return {
+    ...(r.router !== undefined && { router: r.router }),
+    ...(r.multiple && { multiple: true }),
     candidates: r.candidates,
     model: r.model,
     confidence: r.confidence,
     fallback_agent_type_id: r.fallbackAgentTypeId,
-    join_runs: r.joinRuns,
-    ...(r.joinRuns && joinKey !== '' && { join_key: joinKey }),
+    join_runs: joins,
+    ...(joins && joinKey !== '' && { join_key: joinKey }),
   };
 }
 

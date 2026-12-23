@@ -20,7 +20,9 @@ import { AgentAvatar } from '@keelgate/components';
 import { StatusChip } from './status-chip';
 import { useBrand } from '@keelgate/theme/brand-provider';
 import { confidencePresetOf } from '../_types';
-import type { DeliveryRoutingRow, TriggerRoutingConfidence } from '../_types';
+import type { DeliveryRoutingRow } from '../_types';
+import { RouteCandidates } from './route-candidates';
+import { ACCEPTED_LEVELS, PRESET_LABEL, ROUTER_NAME } from './routing-words';
 
 /** An agent the panel can name; an id it cannot find is shown as the id. */
 export interface RoutingAgentName {
@@ -28,12 +30,6 @@ export interface RoutingAgentName {
   slug: string;
   name?: string;
 }
-
-const PRESET_LABEL: Record<TriggerRoutingConfidence, string> = {
-  strict: 'Strict',
-  balanced: 'Balanced',
-  loose: 'Loose',
-};
 
 const score = (p: number) => p.toFixed(2);
 
@@ -54,9 +50,11 @@ export function fallbackText(d: DeliveryRoutingRow): string {
   }
   const best = d.probability ?? d.agentScores[0]?.probability;
   const below =
-    best === undefined || d.threshold === null
-      ? 'No candidate scored'
-      : `Best score ${score(best)} is below ${thresholdLabel(d.threshold)}`;
+    d.router === 'chat'
+      ? 'The model was not sure enough'
+      : best === undefined || d.threshold === null
+        ? 'No candidate scored'
+        : `Best score ${score(best)} is below ${thresholdLabel(d.threshold)}`;
   if (d.outcome === 'fallback_run') return `Used. ${below}.`;
   if (d.outcome === 'no_run') return `Not set. ${below}.`;
   return 'Not used';
@@ -82,9 +80,16 @@ export interface DeliveryRoutingProps {
   /** The run the delivery started or joined, from its delivery run row. */
   runId: string | null;
   agents: RoutingAgentName[];
+  /** A try of the router: nothing was delivered or started. */
+  preview?: boolean;
 }
 
-export function DeliveryRouting({ routing: d, runId, agents }: DeliveryRoutingProps) {
+export function DeliveryRouting({
+  routing: d,
+  runId,
+  agents,
+  preview = false,
+}: DeliveryRoutingProps) {
   const { productName } = useBrand();
   const named = (id: string) => {
     const a = agents.find((x) => x.id === id);
@@ -93,16 +98,26 @@ export function DeliveryRouting({ routing: d, runId, agents }: DeliveryRoutingPr
   const agent = d.outcome === 'no_run' || d.agentTypeId === null ? null : named(d.agentTypeId);
   const fallback = d.outcome === 'fallback_run';
   const unrouted = d.outcome === 'no_run';
+  const picks = d.candidates ?? [];
+  const chosen = picks.filter((p) => p.chosen);
+  const several = chosen.length > 1;
   const confidence =
-    !fallback && agent !== null && !d.keyMatched && d.model !== null ? d.probability : null;
+    !several && !fallback && agent !== null && !d.keyMatched && d.model !== null
+      ? d.probability
+      : null;
+  const headline = () => {
+    if (agent === null) return preview ? 'No run would start' : 'No run started';
+    if (several) return `${chosen.length} agents ${preview ? 'would start' : 'chosen'}`;
+    return agent.name;
+  };
   return (
     <Stack gap="cozy">
-      <SectionLabel>Routing</SectionLabel>
+      <SectionLabel>{preview ? 'What the router would do' : 'Routing'}</SectionLabel>
       <Card transparent>
         <CardContent padded compact>
           <Stack direction="horizontal" align="center" gap="cozy">
             {/* An agent missing from the list shows as its id, which is not the slug its avatar comes from. */}
-            {!agent?.known ? (
+            {several || !agent?.known ? (
               <IconTile tone="muted">
                 <Icon name={agent === null ? 'x-circle' : 'route'} size="xs" label="" />
               </IconTile>
@@ -112,7 +127,7 @@ export function DeliveryRouting({ routing: d, runId, agents }: DeliveryRoutingPr
             <Stack gap="tight" grow minWidth="none">
               <Stack direction="horizontal" align="center" gap="snug">
                 <Text as="span" size="supporting" weight="emphasis">
-                  {agent === null ? 'No run started' : agent.name}
+                  {headline()}
                 </Text>
                 {fallback && <StatusChip status="degraded">fallback</StatusChip>}
                 {d.keyMatched && (
@@ -123,7 +138,9 @@ export function DeliveryRouting({ routing: d, runId, agents }: DeliveryRoutingPr
               </Stack>
               <Text as="span" size="micro" mono color="subtle">
                 {agent !== null
-                  ? agent.slug
+                  ? several
+                    ? chosen.map((p) => named(p.agentTypeId).name).join(', ')
+                    : agent.slug
                   : d.error !== null
                     ? 'the decision failed and no fallback is set'
                     : `${productName} was not sure enough to route`}
@@ -159,27 +176,36 @@ export function DeliveryRouting({ routing: d, runId, agents }: DeliveryRoutingPr
       )}
 
       <Stack gap="snug">
-        <Row label="Decision">
-          {runId === null ? (
-            <Text size="caption">No run started</Text>
-          ) : (
-            <Stack direction="horizontal" align="center" gap="snug">
-              <Text size="caption">{d.outcome === 'joined_run' ? 'Joined run' : 'New run'}</Text>
-              <Text mono size="caption" color="accent">
-                {runId}
-              </Text>
-            </Stack>
-          )}
-        </Row>
-        <Row label="Key match">
-          <Text size="caption" color={d.joinKey === null ? 'subtle' : undefined}>
-            {d.joinKey === null
-              ? 'Not set on this trigger'
-              : d.keyMatched
-                ? 'Matched an open run'
-                : 'No open run for this key'}
-          </Text>
-        </Row>
+        {d.router !== undefined && (
+          <Row label="Router">
+            <Text size="caption">{ROUTER_NAME[d.router]}</Text>
+          </Row>
+        )}
+        {!preview && (
+          <Row label="Decision">
+            {runId === null ? (
+              <Text size="caption">No run started</Text>
+            ) : (
+              <Stack direction="horizontal" align="center" gap="snug">
+                <Text size="caption">{d.outcome === 'joined_run' ? 'Joined run' : 'New run'}</Text>
+                <Text mono size="caption" color="accent">
+                  {runId}
+                </Text>
+              </Stack>
+            )}
+          </Row>
+        )}
+        {!preview && (
+          <Row label="Key match">
+            <Text size="caption" color={d.joinKey === null ? 'subtle' : undefined}>
+              {d.joinKey === null
+                ? 'Not set on this trigger'
+                : d.keyMatched
+                  ? 'Matched an open run'
+                  : 'No open run for this key'}
+            </Text>
+          </Row>
+        )}
         <Row label="Fallback">
           <Text size="caption">{fallbackText(d)}</Text>
         </Row>
@@ -196,7 +222,24 @@ export function DeliveryRouting({ routing: d, runId, agents }: DeliveryRoutingPr
         </Row>
       </Stack>
 
-      {d.agentScores.length > 0 && (
+      {picks.length > 0 && !d.keyMatched && (
+        <Stack gap="snug">
+          <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
+            <Text size="caption" color="muted">
+              Candidates
+            </Text>
+            <Text size="micro" color="subtle">
+              {d.threshold !== null
+                ? `Routes at ${thresholdLabel(d.threshold)} or above`
+                : d.preset !== undefined &&
+                  `${PRESET_LABEL[d.preset]} accepts ${ACCEPTED_LEVELS[d.preset]}`}
+            </Text>
+          </Stack>
+          <RouteCandidates picks={picks} nameOf={(id) => named(id).name} preview={preview} />
+        </Stack>
+      )}
+
+      {picks.length === 0 && d.agentScores.length > 0 && (
         <Stack gap="snug">
           <Stack direction="horizontal" align="center" justify="between">
             <Text size="caption" color="muted">

@@ -217,3 +217,64 @@ describe('DeliveryDetail with a routed delivery', () => {
     ).toBeTruthy();
   });
 });
+
+describe('DeliveryRouting with a language model and several agents', () => {
+  const several = decision({
+    router: 'chat',
+    preset: 'balanced',
+    model: 'openai/mini',
+    probability: null,
+    threshold: null,
+    scores: {},
+    join_key: null,
+    candidates: [
+      {
+        agent_type_id: 'at_rev',
+        chosen: true,
+        level: 'high',
+        reason: 'It asks for a review.',
+        status: 'started',
+        run_id: 'run_1',
+      },
+      {
+        agent_type_id: 'at_sec',
+        chosen: true,
+        level: 'medium',
+        status: 'failed',
+        error: 'start run: forbidden',
+      },
+      { agent_type_id: 'at_cod', chosen: false },
+    ],
+  });
+
+  it('shows the router, each candidate, its reason and what happened', () => {
+    render(<DeliveryRouting routing={several} runId="run_1" agents={AGENTS} />);
+    expect(screen.getByText('A language model chooses')).toBeTruthy();
+    expect(screen.getByText('2 agents chosen')).toBeTruthy();
+    expect(screen.getByText('Balanced accepts high or medium')).toBeTruthy();
+    expect(screen.getByText('It asks for a review.')).toBeTruthy();
+    expect(screen.getByText('high confidence')).toBeTruthy();
+    expect(screen.getByText('Started')).toBeTruthy();
+    expect(screen.getByText('Failed')).toBeTruthy();
+    expect(screen.getByText('start run: forbidden')).toBeTruthy();
+    expect(screen.getByText('Not chosen')).toBeTruthy();
+  });
+
+  it('says what would happen on a try, with no run or key', () => {
+    render(
+      <DeliveryRouting
+        routing={{
+          ...several,
+          candidates: several.candidates!.map((c) => ({ ...c, status: null, error: null })),
+        }}
+        runId={null}
+        agents={AGENTS}
+        preview
+      />,
+    );
+    expect(screen.getByText('2 agents would start')).toBeTruthy();
+    expect(screen.getAllByText('Would start')).toHaveLength(2);
+    expect(screen.queryByText('Decision')).toBeNull();
+    expect(screen.queryByText('Key match')).toBeNull();
+  });
+});
