@@ -25,7 +25,7 @@ The profile SHALL list the person's permissions by resource with the role or gra
 
 ### Requirement: My keys
 
-The profile SHALL show the person's active keys with their expiry, and lead to the page that manages them.
+The profile SHALL show the person's keys that are not revoked, with their state and expiry, and lead to the page that manages them.
 
 #### Scenario: Expired key
 
