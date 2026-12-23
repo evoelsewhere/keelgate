@@ -265,6 +265,15 @@ func (b *both) consoleStays(t *testing.T) {
 
 func (b *both) consoleGone(t *testing.T) {
 	t.Helper()
+	b.consoleWithdrawn(t)
+	if hasItem(b.triggers, "triggersources/example", consoleName) {
+		t.Error("the console source stays")
+	}
+}
+
+// consoleWithdrawn fails when the registry still holds the console item. Its source may stay.
+func (b *both) consoleWithdrawn(t *testing.T) {
+	t.Helper()
 	for _, rel := range []string{connectionsPath, serversPath, integrationsPath} {
 		if e := b.entries(t, rel)[consoleName]; e != nil {
 			t.Errorf("%s still holds the console item: %v", rel, e)
@@ -272,9 +281,6 @@ func (b *both) consoleGone(t *testing.T) {
 	}
 	if got := b.sealedFiles(t); len(got) != 0 {
 		t.Errorf("sealed files stay: %v", got)
-	}
-	if hasItem(b.triggers, "triggersources/example", consoleName) {
-		t.Error("the console source stays")
 	}
 }
 
@@ -416,7 +422,11 @@ func TestTwoWriters_AnEmptyDirectoryAndTheTenantsReturn(t *testing.T) {
 	if rep := b.sync(t, res); !rep.OK() {
 		t.Fatalf("%s", rep.Summary())
 	}
-	b.consoleGone(t)
+	b.consoleWithdrawn(t)
+	// The source stays, with the triggers made on it: keelgate-triggers refuses its deliveries meanwhile.
+	if !hasItem(b.triggers, "triggersources/example", consoleName) {
+		t.Error("the console source of the removed tenant was deleted")
+	}
 
 	b.apply(t, exampleDir)
 	b.sync(t, res)
@@ -440,7 +450,10 @@ func TestTwoWriters_SuspendedTenantAndBack(t *testing.T) {
 	b.sweeps = nil
 	b.sync(t, res)
 
-	b.consoleGone(t)
+	b.consoleWithdrawn(t)
+	if !hasItem(b.triggers, "triggersources/example", consoleName) {
+		t.Error("the console source of the suspended tenant was deleted")
+	}
 	// The links of a suspended tenant are not swept.
 	if len(b.sweeps) != 0 {
 		t.Errorf("sweeps = %+v", b.sweeps)

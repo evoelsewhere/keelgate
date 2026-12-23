@@ -35,7 +35,7 @@ Both work the same way once they run. Each is changed only where it was created:
 
 - `keelgate apply` never changes or prunes an integration added in the console, and the console shows a declared one read-only.
 - A name is used once in a tenant. `keelgate apply` refuses an `Integration`, `Connection` or `MCPServer` with the name of a console integration, and the console refuses a name that a file holds. The same applies to a second GitHub integration for one `owner`.
-- Tenants stay declared in files. When a tenant is suspended or leaves the files, its console integrations are withdrawn. They return with the tenant.
+- When a tenant is suspended or removed, its console integrations are withdrawn and their webhooks answer `404`. The triggers on them stay. All of it returns with the tenant.
 - A declared `Agent` or `Trigger` cannot refer to a console integration. Create the agents and triggers that use one in the console.
 
 The `config-sync` service of the bundle writes console integrations to the registry. If one stays in the connecting state, read its log with `docker compose logs config-sync`.

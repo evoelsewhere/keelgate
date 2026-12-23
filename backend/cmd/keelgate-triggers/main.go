@@ -197,6 +197,9 @@ func initController(
 		metrics,
 	)
 
+	// A suspended tenant keeps its sources and triggers, which start nothing.
+	svc.SetTenants(tenants)
+
 	// Creating a trigger reads the agent it binds, or each candidate of a
 	// routed trigger, from keelgate-agents as the caller, who must be able to run
 	// it, then provisions the trigger's principal and grants. The evaluator

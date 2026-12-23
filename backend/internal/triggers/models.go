@@ -213,6 +213,9 @@ var (
 	ErrValidation = errors.New("validation failed")
 	// ErrInvalidCursor is returned for a deliveries cursor the API did not issue.
 	ErrInvalidCursor = errors.New("invalid pagination cursor")
+	// ErrTenantInactive is returned when work is started for a tenant that is
+	// not in the tenant registry, such as a suspended one.
+	ErrTenantInactive = errors.New("the organization is not active")
 	// ErrTriggerDisabled is returned when trying to fire a disabled trigger.
 	// Reserved for the manual case: a person turned this trigger off, and the
 	// fix is a person turning it back on.

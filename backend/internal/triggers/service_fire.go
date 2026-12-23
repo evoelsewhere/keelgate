@@ -75,6 +75,9 @@ func (s *Service) admitOrDerive(ctx context.Context, t Trigger, deliveryID strin
 // still executes under the trigger's own principal, so the caller's own
 // permissions neither widen nor narrow what it can do.
 func (s *Service) FireTrigger(ctx context.Context, tenantID, id, callerPrincipalID string, req FireTriggerRequest) (*FireTriggerResponse, error) {
+	if s.inactive(tenantID) {
+		return nil, ErrTenantInactive
+	}
 	t, err := s.repo.GetTrigger(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
@@ -172,6 +175,9 @@ func (s *Service) FireTrigger(ctx context.Context, tenantID, id, callerPrincipal
 // its cron tick. It creates a delivery record (with dedup) and starts the run.
 func (s *Service) TickScheduled(ctx context.Context, tick ScheduledTick) {
 	t := tick.Trigger
+	if s.inactive(t.TenantID) {
+		return
+	}
 	// Roots a scheduled fire's trace; other fires have a request span.
 	ctx, span := triggersTracer.Start(observability.WithTenant(ctx, t.TenantID), "triggers.Service.TickScheduled",
 		trace.WithAttributes(
@@ -348,6 +354,9 @@ func validateDeliveryFilter(filter DeliveryFilter) error {
 // admission then refuses it. The recording is the guarantee; whether a trigger
 // ran is the new delivery's own fan-out, exactly as for a fresh arrival.
 func (s *Service) Redeliver(ctx context.Context, tenantID, deliveryID, callerPrincipalID string, canReadEvents bool) (*RedeliverResponse, error) {
+	if s.inactive(tenantID) {
+		return nil, ErrTenantInactive
+	}
 	original, err := s.repo.GetDelivery(ctx, tenantID, deliveryID)
 	if err != nil {
 		return nil, err

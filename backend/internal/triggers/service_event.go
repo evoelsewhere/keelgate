@@ -180,6 +180,9 @@ func (s *Service) HandleEvent(ctx context.Context, envelope []byte) error {
 	if err := s.feedback.HandleRunEvent(ctx, head, envelope); err != nil {
 		return fmt.Errorf("mark run feedback due: %w", err)
 	}
+	if s.inactive(head.Tenant) {
+		return nil
+	}
 	triggers, err := s.repo.ListMatchableEventTriggers(ctx, head.Tenant, head.Type)
 	if err != nil {
 		return fmt.Errorf("list event triggers: %w", err)

@@ -139,6 +139,22 @@ type Service struct {
 	// feedback records a delivery's origin and follows its runs. Nil writes
 	// no feedback.
 	feedback *Feedback
+	// tenants says which tenants may start work. Unset lets every tenant.
+	tenants activeTenants
+}
+
+// activeTenants is the part of the tenant registry that says which tenants are active.
+type activeTenants interface {
+	Active(tenantID string) bool
+}
+
+// SetTenants makes the service refuse work for a tenant that is not in the
+// registry: a suspended or removed one keeps its sources and triggers, and they
+// start nothing until it is back.
+func (s *Service) SetTenants(t activeTenants) { s.tenants = t }
+
+func (s *Service) inactive(tenantID string) bool {
+	return s.tenants != nil && !s.tenants.Active(tenantID)
 }
 
 // decisionModel asks the inference gateway's decision model which agent or run
@@ -747,6 +763,9 @@ func (s *Service) recordSourceRejection(ctx context.Context, sourceID, reason st
 // (trigger_id, scheduled_at) key that stops replicas double-firing also stops
 // this from racing a real fire for the same minute.
 func (s *Service) RecordMissedTick(ctx context.Context, t Trigger, scheduledAt time.Time) {
+	if s.inactive(t.TenantID) {
+		return
+	}
 	minute := scheduledAtMinute(scheduledAt)
 	triggerID := t.ID
 	reason := "platform was not running when this fire was due; catch-up is off for this trigger"

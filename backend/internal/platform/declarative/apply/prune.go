@@ -102,13 +102,14 @@ func (rn *run) holders() map[string]held {
 		}
 		out[d].add(res.Tenant, res.UID(), res.Name)
 	}
-	// A console resource that cannot be projected now still holds its source.
-	for _, p := range rn.in.problems {
+	// Every console resource holds its source, also one that cannot be projected now or whose tenant is not active:
+	// deleting a source detaches the triggers made on it, and keelgate-triggers refuses deliveries for such a tenant.
+	for _, res := range rn.in.resources {
 		d := rn.kindOf(v1.KindTriggerSource)
 		if out[d] == nil {
 			out[d] = held{}
 		}
-		out[d].add(p.Resource.TenantID, declarative.ConsoleUID(p.Resource.ID), p.Resource.Name)
+		out[d].add(res.TenantID, declarative.ConsoleUID(res.ID), res.Name)
 	}
 	return out
 }

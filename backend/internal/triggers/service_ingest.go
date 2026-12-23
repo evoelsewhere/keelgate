@@ -49,6 +49,10 @@ func (s *Service) Ingest(ctx context.Context, sourceID string, headers http.Head
 	if err != nil {
 		return IngestResult{}, err
 	}
+	// The answer of an unknown source, and nothing is stored or counted.
+	if s.inactive(src.TenantID) {
+		return IngestResult{}, ErrSourceNotFound
+	}
 	if !src.Enabled {
 		s.recordSourceRejection(ctx, src.ID, "source is disabled")
 		return IngestResult{}, ErrSourceDisabled
