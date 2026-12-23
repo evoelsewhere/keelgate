@@ -3,7 +3,7 @@
 **Status:** Approved  
 **Created:** 2026-11-22  
 **Last Updated:** 2026-12-09  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** Tenant Members, Agent Owners, Tenant Administrators, Platform Operations, Security Reviewers
 
 ## Executive Summary
@@ -248,10 +248,10 @@ None at this time.
 
 1.  **Missing skills at run start:** Should a run start without a skill its Marketplace no longer serves, or refuse to start?
     *   **Status:** Resolved. The skill drops out of its bundles, and the run starts without it.
-    *   **Owner:** Justin Wilkin
+    *   **Owner:** Platform Engineering
 2.  **Permission to manage bundles:** Which built-in roles may create, change and delete bundles?
     *   **Status:** Resolved. A new permission covers creating, changing and deleting bundles, and the builder role and the roles above it hold it. Reading bundles needs only the permission to read skills.
-    *   **Owner:** Justin Wilkin
+    *   **Owner:** Platform Engineering
 
 ## Timeline and Milestones
 

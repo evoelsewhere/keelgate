@@ -4,7 +4,7 @@
 
 **Status:** Accepted (Amended 2026-10-29: Amendment 1)
 **Date:** 2026-09-16
-**Deciders:** Justin Wilkin, Tom Morelly
+**Deciders:** Platform Engineering
 **Technical Story:** Give the customisations every enterprise deployment needs a supported values surface, instead of requiring kustomize patches for them. Amends [2026-09-15: Config-Driven Kustomize Manifest Patches](2026-09-15-manifest-patches-configmap.md). Motivated by evoelsewhere/keelgate#309, #308 and #311.
 
 ---

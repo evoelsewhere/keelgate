@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-10-07  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Bundled Sandbox Images PRD](../prd/bundled-sandbox-images.md)  
 
 ---

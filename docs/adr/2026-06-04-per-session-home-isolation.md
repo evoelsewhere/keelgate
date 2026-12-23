@@ -2,7 +2,7 @@
 
 **Status:** Accepted (Amended 2026-09-29, 2026-09-30, 2026-10-08)
 **Date:** 2026-06-04
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** Agent self-assessment revealed all runs on the same session-manager pod share `$HOME`, the full pod filesystem, and the host PID namespace — giving every run read/write access to `~/.claude/` (session transcripts, memories) and the ability to read sibling processes' `/proc/<pid>/cmdline`, leaking workspace UUIDs, system prompts, model selections, and tool grants.
 
 ---

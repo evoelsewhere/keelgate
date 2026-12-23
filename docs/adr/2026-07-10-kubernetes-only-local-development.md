@@ -2,7 +2,7 @@
 
 **Status:** Superseded by [docker-runtime](2026-12-15-docker-runtime.md)
 **Date:** 2026-07-10
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** Supersedes [local-development-environment](2026-03-10-local-development-environment.md). Collapses the two-tier local environment into one Kubernetes-native path and reduces the day-one command surface.
 
 ---

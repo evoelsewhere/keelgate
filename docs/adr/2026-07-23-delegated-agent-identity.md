@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-07-23
-**Deciders:** Justin Wilkin, Engineering Team
+**Deciders:** Engineering Team
 **Technical Story:** [Delegated Agent Identity PRD](../prd/delegated-agent-identity.md) — a second agent identity model in which the agent acts on behalf of the person who runs it, bounded by the intersection of the agent's grants and the person's own access.
 
 ---

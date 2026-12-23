@@ -4,7 +4,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-10-19  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Trigger Routing PRD](../prd/trigger-routing.md)
 
 ---

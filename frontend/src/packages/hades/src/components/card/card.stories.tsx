@@ -62,7 +62,7 @@ export const Overview: Story = {
             divider
           />
           <CardContent padded>
-            <Body>Acts for justin@example.com with read access to 3 tools.</Body>
+            <Body>Acts for dana@example.com with read access to 3 tools.</Body>
           </CardContent>
         </Card>
       </Example>

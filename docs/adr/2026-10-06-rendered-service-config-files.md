@@ -4,7 +4,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10-06
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** Amends [YAML File-Based Configuration with Typed Generic Loader](2026-02-18-yaml-file-based-configuration.md). Related: evoelsewhere/keelgate#402, evoelsewhere/keelgate#403.
 
 ---

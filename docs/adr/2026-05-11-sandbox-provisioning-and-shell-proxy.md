@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-05-11
-**Authors:** Justin Wilkin
+**Authors:** Platform Engineering
 
 ---
 

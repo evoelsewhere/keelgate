@@ -4,7 +4,7 @@
 
 **Status:** Accepted (Amended 2026-12-22)
 **Date:** 2026-09-18
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** Let agent pods export telemetry to the platform collector without an agent grant and without sending the agent's token. Required by [2026-09-18: Trace Propagation into the Claude Code Agent Runtime](2026-09-18-agent-runtime-trace-propagation.md).
 
 ---

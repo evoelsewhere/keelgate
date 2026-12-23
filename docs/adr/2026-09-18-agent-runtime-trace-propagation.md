@@ -4,7 +4,7 @@
 
 **Status:** Accepted (Amended 2026-10-31 by [One Trace per Agent Run](2026-10-31-one-trace-per-run.md) and 2026-12-08)
 **Date:** 2026-09-18
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** Show a run as one trace, from the run start in `keelgate-agents` through the Claude Code subprocess to the inference and tool gateway calls it makes. Builds on [2026-03-21: OpenTelemetry Observability Discipline](2026-03-21-opentelemetry-observability-discipline.md).
 
 ---

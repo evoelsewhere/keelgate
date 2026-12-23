@@ -3,7 +3,7 @@
 **Status:** In Review  
 **Created:** 2026-11-19  
 **Last Updated:** 2026-11-19  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** Platform Team  
 
 ---

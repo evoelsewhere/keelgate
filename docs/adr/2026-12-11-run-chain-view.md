@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-12-11  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Run Linking PRD](../prd/run-linking.md), US-004. The run page shows the runs of the open run's link chain.
 
 ---

@@ -248,7 +248,7 @@ export const PR_REVIEW_TRIGGER = trigger({
   matchContains: {
     'payload.pull_request.head.repo.full_name': ['acme/'],
   },
-  senderRestriction: { ids: ['dependabot[bot]', 'jwilkin'], roles: ['MEMBER', 'OWNER'] },
+  senderRestriction: { ids: ['dependabot[bot]', 'dana-lee'], roles: ['MEMBER', 'OWNER'] },
   coalesce: {
     key: '{{payload.repository.full_name}}#{{payload.pull_request.number}}',
     windowSeconds: 30,

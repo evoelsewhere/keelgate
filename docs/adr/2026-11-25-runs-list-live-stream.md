@@ -2,7 +2,7 @@
 
 **Status:** Accepted (Amended 2026-12-23)  
 **Date:** 2026-11-25  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Runs Tab PRD](../prd/runs-tab.md)
 
 ---

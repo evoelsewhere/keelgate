@@ -2,7 +2,7 @@
 
 **Status:** Accepted (Amended 2026-12-02, 2026-12-22)  
 **Date:** 2026-12-01  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Integrations PRD](../prd/integrations.md). A person links their GitHub or Slack account to their keelgate account, and a run started by that person's event records them.
 
 ---

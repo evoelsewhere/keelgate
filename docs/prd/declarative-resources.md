@@ -3,7 +3,7 @@
 **Status:** Implemented  
 **Created:** 2026-10-24  
 **Last Updated:** 2026-10-24  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** Platform teams, tenant administrators, agent developers
 
 ---

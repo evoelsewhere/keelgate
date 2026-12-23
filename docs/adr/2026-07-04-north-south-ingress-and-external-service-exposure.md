@@ -4,7 +4,7 @@
 
 **Status:** Accepted
 **Date:** 2026-07-04
-**Deciders:** Platform Engineering, Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** Exposing the MCP tool-gateway and the identity OAuth surface publicly surfaced that north-south ingress was built ad-hoc for a single service (the inference gateway). This ADR formalises how *any* backend service is exposed externally.
 
 ---

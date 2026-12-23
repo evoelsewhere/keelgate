@@ -2,7 +2,7 @@
 
 **Status:** Superseded by [docker-runtime](2026-12-15-docker-runtime.md)
 **Date:** 2026-09-04
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** Implements the [Install and Distribution PRD](../prd/install-and-distribution.md). Supersedes [keelgate Kubernetes Operator](2026-03-31-keelgate-kubernetes-operator.md) and amends [Helm Chart Distribution and GitOps Repository Structure](2026-03-31-helm-chart-distribution-and-gitops-repository-structure.md). The companion decision on how keelgate's sidecars reach pods in a mesh keelgate did not install is [Enforcement Sidecar Injection, Preflight and Restricted Pod Security](2026-09-04-enforcement-sidecar-injection-and-preflight.md).
 
 ---

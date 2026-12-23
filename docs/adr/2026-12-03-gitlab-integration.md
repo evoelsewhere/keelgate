@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-12-03  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Integration providers PRD](../prd/integration-providers.md), GitLab section. One declared `Integration` connects a tenant to one GitLab group and provides its trigger source, its connection and its MCP server.
 
 ---

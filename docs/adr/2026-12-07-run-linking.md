@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-12-07  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Run Linking PRD](../prd/run-linking.md). Runs that work on the same outside object join one chain in a tenant, every run in a chain carries the sources of the others, and triggers and runs emit their sources as telemetry.
 
 ---

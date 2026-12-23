@@ -4,7 +4,7 @@
 
 **Status:** Accepted (Amended 2026-11-02)
 **Date:** 2026-06-29
-**Deciders:** Justin Wilkin, keelgate Core Team
+**Deciders:** keelgate Core Team
 **Technical Story:** [MCP / Tool Gateway PRD](../prd/mcp-tool-gateway.md)
 
 ---

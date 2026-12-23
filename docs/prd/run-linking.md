@@ -3,7 +3,7 @@
 **Status:** Approved (Amended 2026-12-11)  
 **Created:** 2026-12-07  
 **Last Updated:** 2026-12-11  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** Platform Team, trigger authors, integration authors
 
 **Amended 2026-12-11:** The chain view non-goal is lifted. US-004 adds a chain view to the run page ([Run Chain View ADR](../adr/2026-12-11-run-chain-view.md)).

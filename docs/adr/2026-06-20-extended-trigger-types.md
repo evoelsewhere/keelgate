@@ -4,7 +4,7 @@
 
 **Status:** Accepted ("Prompt templating and the field map", the empty `event_type` rule in Decision 3, and Decision 7's declared event types superseded by [Trigger Payload Templating](2026-09-28-trigger-payload-templating.md) 2026-09-29; Amended 2026-12-22: Amendment 1)
 **Date:** 2026-07-27
-**Deciders:** Justin Wilkin, Platform Engineering
+**Deciders:** Platform Engineering
 **Technical Story:** [PRD: Extended Trigger Types](../prd/extended-trigger-types.md)
 
 ---

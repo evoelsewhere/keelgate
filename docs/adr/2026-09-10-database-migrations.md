@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-09-10
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** The migration mechanics deferred by [Install and Distribution Model](2026-09-04-install-and-distribution-model.md). Amends [Multi-Service Backend Deployment Structure](2026-03-19-multi-service-backend-deployment-structure.md) (the planned `cmd/migrate` Job) and [Database Infrastructure Layer](2026-03-03-database-infrastructure-layer.md) (embedded migrations).
 
 ---

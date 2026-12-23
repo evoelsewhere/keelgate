@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-07-28
-**Deciders:** Justin Wilkin, Engineering Team
+**Deciders:** Engineering Team
 **Technical Story:** [OAuth2 Web-Redirect Clients PRD](../prd/oauth2-web-redirect-clients.md) — let a hosted web application (e.g. a CRM) log its users in through keelgate's OAuth authorization server with a fixed HTTPS redirect URI, registered declaratively via GitOps.
 
 ---

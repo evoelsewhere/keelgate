@@ -2,7 +2,7 @@
 
 **Status:** Accepted, amended 2026-10-19, superseded in part by [Console: Platform Settings](2026-12-23-console-platform-settings.md)
 **Date:** 2026-10-12
-**Deciders:** Qj Stout-Spykers
+**Deciders:** Platform Engineering
 **Technical Story:** The six architectural decisions the [White-labelling PRD](../prd/white-labelling.md) defers to this ADR, numbered as that PRD numbers them so other documents can cite each one. Depends on [Hades Versioning and Theme Surface Manifest](2026-10-11-hades-versioning-and-theme-surface-manifest.md) for the manifest and the version, and on [Hades Delivery to External Consumers](2026-10-11-hades-delivery-to-external-consumers.md) for how a producer obtains Hades.
 
 > **Amendment, 2026-10-15.** The theme no longer records a Hades contract version. Hades is released with keelgate under one version, so a theme records the keelgate release it was written against, `keelgateVersion`, and an instance accepts a theme of the same major. The versioning ADR carries the reasoning. The `contractVersion` key, the `contractVersion` and `hadesVersion` health fields and the contract-minor handling in this ADR are replaced accordingly; nothing else in the decisions changes.

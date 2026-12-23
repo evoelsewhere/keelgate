@@ -2,7 +2,7 @@
 
 **Status:** Accepted, amended 2026-10-15
 **Date:** 2026-10-11
-**Deciders:** Qj Stout-Spykers
+**Deciders:** Platform Engineering
 **Technical Story:** The versioning story in the [Hades Design System PRD](../prd/design-system.md#version-the-design-system-so-a-theme-contract-can-be-defined-against-it) requires that Hades can be obtained outside the keelgate frontend as a buildable package, per release, so that consumers keelgate assumes will exist can render the product's own components.
 
 > **Amendment, 2026-10-15.** Hades no longer has releases of its own. The [versioning ADR](2026-10-11-hades-versioning-and-theme-surface-manifest.md) withdrew the `hades/v*` tag, the package Semantic Version and the contract version: Hades is released with keelgate, under the keelgate tag. This ADR keeps what it delivers and how, and changes when and under which version: the jobs that were a separate `hades-release.yml` workflow are now jobs of keelgate's `release.yml`, and the package version is the keelgate release version.

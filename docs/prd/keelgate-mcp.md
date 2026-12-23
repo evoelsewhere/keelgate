@@ -3,7 +3,7 @@
 **Status:** Approved  
 **Created:** 2026-06-30  
 **Last Updated:** 2026-06-30  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** keelgate Core Team, Platform Administrators, Agent Developers
 
 ---

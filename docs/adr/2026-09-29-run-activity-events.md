@@ -4,7 +4,7 @@
 
 **Status:** Accepted
 **Date:** 2026-09-29
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** Record what an agent is doing, whichever runtime runs it (Claude Code, Codex, OpenCode), in the run's event log and on the live stream, so the run chat can show progress, results, stops, and retries. Extends [2026-05-11: Agent Event Streaming Protocol](2026-05-11-agent-event-streaming-protocol.md) and [2026-05-11: Run & Session Lifecycle](2026-05-11-run-and-session-lifecycle.md).
 
 ---

@@ -3,7 +3,7 @@
 **Status:** Approved  
 **Created:** 2026-11-04  
 **Last Updated:** 2026-11-04  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** Platform Team, tenant admins, people who work across several teams
 
 ---

@@ -4,7 +4,7 @@
 
 **Status:** Accepted
 **Date:** 2026-11-03
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** [Issue #892](https://github.com/evoelsewhere/keelgate/issues/892). Extends [One Trace per Agent Run](2026-10-31-one-trace-per-run.md).
 
 ---
