@@ -1,6 +1,6 @@
 ## Context
 
-The architecture is in the [ADR](../../../docs/adr/2026-12-23-catalogs-skills-and-plugins.md). This file is about the screens. They follow `portal-page-patterns`.
+The architecture is in the [ADR](../../../../docs/adr/2026-12-23-catalogs-skills-and-plugins.md). This file is about the screens. They follow `portal-page-patterns`.
 
 ## Decisions
 

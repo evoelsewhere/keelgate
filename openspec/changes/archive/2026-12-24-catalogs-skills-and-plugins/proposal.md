@@ -10,7 +10,7 @@ The console shows a skill as one file, drops files on import, and leaves out eve
 
 It touches "What can it access?": a plugin can bring programs. They run only in the sandbox, once an admin accepted them. The other two questions are unchanged: the run keeps its identity, and credentials stay in the tool gateway and the proxy.
 
-The problem, the goals and the user stories are in the [Catalogs PRD](../../../docs/prd/catalogs.md), the decisions in the [ADR](../../../docs/adr/2026-12-23-catalogs-skills-and-plugins.md).
+The problem, the goals and the user stories are in the [Catalogs PRD](../../../../docs/prd/catalogs.md), the decisions in the [ADR](../../../../docs/adr/2026-12-23-catalogs-skills-and-plugins.md).
 
 ## What Changes
 
