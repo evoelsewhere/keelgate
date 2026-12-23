@@ -43,7 +43,10 @@ func TestPostgres_SkillSources(t *testing.T) {
 		state := testSourceState(tenant, "tools", blobs)
 		second := testSourceState(other, "tools", blobs)
 		save := func(s SourceState, limit int64) error {
-			return r.Write(ctx, s.TenantID, func(ctx context.Context) error { return r.SaveSource(ctx, s, blobs, limit) })
+			// A refused save must not end the transaction of the test.
+			return storage.WithSavepoint(ctx, func(ctx context.Context) error {
+				return r.Write(ctx, s.TenantID, func(ctx context.Context) error { return r.SaveSource(ctx, s, blobs, limit) })
+			})
 		}
 		if err := errors.Join(save(state, 1<<20), save(second, 0)); err != nil {
 			t.Fatal(err)

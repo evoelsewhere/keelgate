@@ -284,6 +284,7 @@ var platformEventVerbs = map[string]string{
 	"bundle.created":           "created skill bundle",
 	"bundle.updated":           "updated skill bundle",
 	"bundle.deleted":           "deleted skill bundle",
+	"source.update_available":  "found a newer version of source",
 	"provider.created":         "added model provider",
 	"provider.updated":         "updated model provider",
 	"provider.deleted":         "deleted model provider",

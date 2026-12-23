@@ -142,7 +142,7 @@ All routes are under `/v1` of skills-service:
 
 Reading a source needs `skills:read`. Everything else needs the new scope `skills:write`. A tenant that is locked to files refuses writes. Removing a source or skill that a bundle holds is refused with the names of the bundles.
 
-A private repository is read with the token of a connected GitHub integration of the tenant. skills-service gets the integration from the registry volume and mints a token for that repository alone with `contents: read`.
+A private repository is read with the token of a connected GitHub integration of the tenant. skills-service gets the integration from the registry volume and mints a token for that repository alone with `contents: read`. The private key of an integration made in the console is sealed, so skills-service holds `KEELGATE_SECRETS_ENCRYPTION_KEY` like the other services that open a stored credential.
 
 Events: `skills.source.created.v1`, `.updated.v1`, `.update_available.v1` and `.deleted.v1`, with the source, the commits and the names of the skills, and never their content.
 
