@@ -114,7 +114,7 @@ const PageLayout = ({
         )}
       >
         {sidebarHeader && (
-          <header className="h-14 shrink-0 shadow-[0_1px_0_0_var(--color-border-subtle)] md:h-16">
+          <header className="h-12 shrink-0 shadow-[0_1px_0_0_var(--color-border-subtle)]">
             {sidebarHeader}
           </header>
         )}
@@ -129,7 +129,7 @@ const PageLayout = ({
     )}
     <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
       {header && (
-        <header className="flex h-14 shrink-0 items-center bg-surface px-4 shadow-[0_1px_0_0_var(--color-border-subtle)] md:h-16 md:px-6">
+        <header className="flex h-12 shrink-0 items-center bg-surface px-4 shadow-[0_1px_0_0_var(--color-border-subtle)] md:px-6">
           {header}
         </header>
       )}

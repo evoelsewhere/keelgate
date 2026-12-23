@@ -65,7 +65,7 @@ export type ContainerHeight = 'screen' | 'full';
  *
  * - `'full'`   — `h-full` — fills the available height of the parent.
  * - `'screen'` — `h-screen` / `h-dvh` — fills the viewport height.
- * - `'header'` — `h-14` — matches the standard shell header bar height (56 px).
+ * - `'header'` — `h-12` — matches the standard shell header bar height (48 px).
  */
 export type StackHeight = 'full' | 'screen' | 'header';
 
@@ -73,7 +73,7 @@ export type StackHeight = 'full' | 'screen' | 'header';
 export const H: Record<StackHeight, string> = {
   full: 'h-full',
   screen: 'h-dvh',
-  header: 'h-14',
+  header: 'h-12',
 };
 
 /**

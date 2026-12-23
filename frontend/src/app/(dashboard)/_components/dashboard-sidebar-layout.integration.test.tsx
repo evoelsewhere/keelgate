@@ -421,8 +421,8 @@ function contentHeight(root: HTMLElement): number {
   return LIST_PADDING + items + labels + groups * GROUP_GAP;
 }
 
-/** The room the sidebar has in a window `viewport` px tall: below the 64 px header, above the 48 px footer. */
-const roomIn = (viewport: number) => viewport - 64 - 48;
+/** The room the sidebar has in a window `viewport` px tall: below the 48 px header, above the 48 px footer. */
+const roomIn = (viewport: number) => viewport - 48 - 48;
 
 describe('fit', () => {
   it.each([
