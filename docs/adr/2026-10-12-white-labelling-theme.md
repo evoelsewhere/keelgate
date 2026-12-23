@@ -1,6 +1,6 @@
 # White-labelling Theme
 
-**Status:** Accepted, amended 2026-10-19
+**Status:** Accepted, amended 2026-10-19, superseded in part by [Console: Platform Settings](2026-12-23-console-platform-settings.md)
 **Date:** 2026-10-12
 **Deciders:** Qj Stout-Spykers
 **Technical Story:** The six architectural decisions the [White-labelling PRD](../prd/white-labelling.md) defers to this ADR, numbered as that PRD numbers them so other documents can cite each one. Depends on [Hades Versioning and Theme Surface Manifest](2026-10-11-hades-versioning-and-theme-surface-manifest.md) for the manifest and the version, and on [Hades Delivery to External Consumers](2026-10-11-hades-delivery-to-external-consumers.md) for how a producer obtains Hades.

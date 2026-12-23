@@ -76,6 +76,17 @@ func (r *Registry) TenantIDs() []string {
 	return ids
 }
 
+// Active reports whether the tenant is in the registry as an active one. A
+// reader without a registry file configured knows no tenant states and reports
+// every tenant as active.
+func (r *Registry) Active(tenantID string) bool {
+	if r.path == "" {
+		return true
+	}
+	_, ok := r.load()[tenantID]
+	return ok
+}
+
 // TenantForNamespace returns the id of the active tenant whose resources are
 // declared in the namespace ns. It reports false for an unknown namespace, for
 // an unloaded registry, and when more than one tenant names the namespace.

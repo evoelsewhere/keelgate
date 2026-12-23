@@ -738,7 +738,7 @@ func (c *Controller) writeServiceError(w http.ResponseWriter, r *http.Request, e
 		// 400: the delivery exists and the caller may see it, but replaying this
 		// one is not a thing that can be done. The message says which reason.
 		api.ErrorResponse(ctx, w, c.logger, api.ValidationError(api.ErrCodeValidationFailed, err.Error(), nil), nil)
-	case errors.Is(err, ErrBindForbidden):
+	case errors.Is(err, ErrBindForbidden), errors.Is(err, ErrTenantInactive):
 		api.ErrorResponse(ctx, w, c.logger, api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil), nil)
 	case errors.Is(err, ErrWrongKind):
 		api.ErrorResponse(ctx, w, c.logger, api.BadRequestError(api.ErrCodeInvalidField, err.Error(), nil), nil)

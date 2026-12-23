@@ -57,6 +57,10 @@ export interface UserPreferences {
     /** `marketplace:path` keys of the skills the user has favourited on the /skills page. */
     favouriteSkills: string[];
   };
+  setup: {
+    /** The person closed the open steps of a new install on the home page. */
+    stepsDismissed: boolean;
+  };
 }
 
 // ── Defaults ──────────────────────────────────────────────────────────────────
@@ -84,6 +88,9 @@ export const PREFERENCE_DEFAULTS: UserPreferences = {
   },
   skills: {
     favouriteSkills: [],
+  },
+  setup: {
+    stepsDismissed: false,
   },
 };
 
@@ -142,6 +149,10 @@ export function mergeWithDefaults(stored: Record<string, unknown>): UserPreferen
       favouriteSkills: Array.isArray(skills.favouriteSkills)
         ? skills.favouriteSkills.filter((x): x is string => typeof x === 'string' && x !== '')
         : PREFERENCE_DEFAULTS.skills.favouriteSkills,
+    },
+    setup: {
+      stepsDismissed:
+        (stored.setup as Partial<UserPreferences['setup']> | undefined)?.stepsDismissed === true,
     },
   };
 }
@@ -219,6 +230,10 @@ export function serializeSparse(prefs: UserPreferences): Record<string, unknown>
 
   if (prefs.skills.favouriteSkills.length > 0) {
     doc.skills = { favouriteSkills: prefs.skills.favouriteSkills };
+  }
+
+  if (prefs.setup.stepsDismissed) {
+    doc.setup = { stepsDismissed: true };
   }
 
   return doc;

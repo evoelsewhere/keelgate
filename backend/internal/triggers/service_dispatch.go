@@ -102,6 +102,16 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 	}
 	// The worker's dispatch span only knows the id; the name comes with the read.
 	trace.SpanFromContext(ctx).SetAttributes(observability.TriggerNameKey.String(t.Name))
+	// A fire that was queued before the tenant was suspended starts no run.
+	if s.inactive(p.TenantID) {
+		s.outcomes.record(ctx, &DeliveryRun{
+			TenantID: p.TenantID, DeliveryID: p.DeliveryID,
+			TriggerID: p.TriggerID, TriggerName: t.Name,
+			Status: RunStatusDropped,
+			Error:  new("the organization was suspended while this fire was waiting"),
+		})
+		return false
+	}
 	if !t.Enabled {
 		s.outcomes.record(ctx, &DeliveryRun{
 			TenantID: p.TenantID, DeliveryID: p.DeliveryID,

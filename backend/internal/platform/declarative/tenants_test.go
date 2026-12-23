@@ -164,3 +164,20 @@ tenants:
 		t.Error("an unset registry mapped a namespace")
 	}
 }
+
+func TestRegistryActive(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tenants.yaml")
+	if !NewRegistry("").Active("acme") {
+		t.Error("without a registry configured every tenant is active")
+	}
+	r := NewRegistry(path)
+	if r.Active("acme") {
+		t.Error("a registry that was never written has no tenant")
+	}
+	if err := os.WriteFile(path, []byte("tenants: [{id: acme, state: active}, {id: idle, state: suspended}]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Active("acme") || r.Active("idle") || r.Active("other") {
+		t.Error("only the active tenants of the file are active")
+	}
+}
