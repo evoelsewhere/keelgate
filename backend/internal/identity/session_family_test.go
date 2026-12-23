@@ -71,3 +71,34 @@ func TestRevokeToken_SigningOutKeepsOtherSessions(t *testing.T) {
 		t.Errorf("the other session ended: %v", err)
 	}
 }
+
+// token_type_hint is only a hint (RFC 7009 section 2.1): a wrong one still revokes.
+func TestRevokeToken_AWrongHintStillRevokes(t *testing.T) {
+	t.Run("access token hinted as a refresh token", func(t *testing.T) {
+		blocklist := newMockBlocklistRepo()
+		svc := newTestService(t, newMockSessionRepo(), newMockRefreshTokenRepo(), blocklist, newMockPATRepo())
+		old, _ := signInAndRenew(t, svc)
+
+		if err := svc.RevokeToken(context.Background(), RevokeRequest{Token: old.AccessToken, TokenType: "refresh_token"}); err != nil {
+			t.Fatalf("RevokeToken: %v", err)
+		}
+		claims, err := svc.parseToken(old.AccessToken)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		if !blocklist.blocked[claims.ID] {
+			t.Error("the access token is not blocked")
+		}
+	})
+	t.Run("refresh token hinted as an access token", func(t *testing.T) {
+		svc := newTestService(t, newMockSessionRepo(), newMockRefreshTokenRepo(), newMockBlocklistRepo(), newMockPATRepo())
+		_, renewed := signInAndRenew(t, svc)
+
+		if err := svc.RevokeToken(context.Background(), RevokeRequest{Token: renewed.RefreshToken, TokenType: "access_token"}); err != nil {
+			t.Fatalf("RevokeToken: %v", err)
+		}
+		if _, _, err := svc.liveRefreshSession(context.Background(), renewed.RefreshToken); err == nil {
+			t.Error("the refresh token still renews")
+		}
+	})
+}

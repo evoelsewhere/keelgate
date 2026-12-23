@@ -782,7 +782,8 @@ func (s *Service) ExchangeInstance(ctx context.Context, r *http.Request) (*Sessi
 
 // ─── Revocation ───────────────────────────────────────────────────────────────
 
-// RevokeToken revokes an access token or refresh token.
+// RevokeToken revokes an access token or refresh token, whichever it is given.
+// The token type is a hint and must only be one of the two names.
 //
 //   - "access_token": the JTI is added to the Redis blocklist, and the session's
 //     family ends: every session renewed or switched from the same sign-in,
@@ -798,8 +799,15 @@ func (s *Service) RevokeToken(ctx context.Context, req RevokeRequest) error {
 	)
 	defer span.End()
 
-	switch req.TokenType {
-	case "access_token":
+	if req.TokenType != "access_token" && req.TokenType != "refresh_token" {
+		err := fmt.Errorf("unsupported token_type %q: %w", req.TokenType, ErrUnsupportedTokenType)
+		observability.RecordFailure(span, err, errSpanUnsupportedTokenType)
+		return err
+	}
+
+	// The hint does not decide (RFC 7009 §2.1), the token does: an access token
+	// and a PAT are JWTs this service signed, a refresh token is opaque.
+	if _, parseErr := s.parseToken(req.Token); parseErr == nil {
 		err := s.revokeAccessToken(ctx, req.Token)
 		if err != nil {
 			observability.RecordFailure(span, err, errSpanAccessTokenRevocationFailed)
@@ -807,19 +815,22 @@ func (s *Service) RevokeToken(ctx context.Context, req RevokeRequest) error {
 			span.SetStatus(codes.Ok, "access_token revoked")
 		}
 		return err
-	case "refresh_token":
-		err := s.revokeRefreshToken(ctx, req.Token)
-		if err != nil {
-			observability.RecordFailure(span, err, errSpanRefreshTokenParamRevocationFailed)
-		} else {
-			span.SetStatus(codes.Ok, "refresh_token revoked")
-		}
-		return err
-	default:
-		err := fmt.Errorf("unsupported token_type %q: %w", req.TokenType, ErrUnsupportedTokenType)
-		observability.RecordFailure(span, err, errSpanUnsupportedTokenType)
-		return err
 	}
+	// Hinted as an access token and known as neither: the caller is told so. A
+	// lookup that fails falls through, and revokeRefreshToken reports it.
+	if req.TokenType == "access_token" {
+		if _, err := s.refreshTokens.GetRefreshTokenByHash(ctx, hashToken(req.Token)); errors.Is(err, ErrRefreshTokenNotFound) {
+			observability.RecordFailure(span, ErrInvalidToken, errSpanAccessTokenRevocationFailed)
+			return ErrInvalidToken
+		}
+	}
+	err := s.revokeRefreshToken(ctx, req.Token)
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanRefreshTokenParamRevocationFailed)
+	} else {
+		span.SetStatus(codes.Ok, "refresh_token revoked")
+	}
+	return err
 }
 
 func (s *Service) revokeAccessToken(ctx context.Context, raw string) error {

@@ -314,3 +314,12 @@ func TestRevokeToken_OfAPersonalAccessTokenClosesIt(t *testing.T) {
 		t.Errorf("repeated RevokeToken: %v", err)
 	}
 }
+
+func TestRevokeToken_OfAPersonalAccessTokenHintedAsARefreshToken(t *testing.T) {
+	f := newPATFixture(t)
+
+	if err := f.svc.RevokeToken(context.Background(), RevokeRequest{Token: f.raw, TokenType: "refresh_token"}); err != nil {
+		t.Fatalf("RevokeToken: %v", err)
+	}
+	f.assertDead(t)
+}

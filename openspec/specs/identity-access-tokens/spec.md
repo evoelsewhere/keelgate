@@ -36,7 +36,11 @@ The identity service SHALL report a revocation as successful only when the token
 
 ### Requirement: Revoking the token itself revokes it
 
-`POST /identity/revoke` with a personal access token as an `access_token` SHALL do what the owner's revocation does, with the token's holder as the actor of the event.
+`POST /identity/revoke` SHALL revoke the access token, refresh token or personal access token it is given, whichever `token_type_hint` of the two says (RFC 7009). With a personal access token it SHALL do what the owner's revocation does, with the token's holder as the actor of the event.
+
+#### Scenario: The wrong hint
+- **WHEN** a personal access token is sent with `token_type_hint=refresh_token`
+- **THEN** it is revoked all the same
 
 #### Scenario: A leaked token is revoked by its value
 - **WHEN** a personal access token is sent to the revocation endpoint
