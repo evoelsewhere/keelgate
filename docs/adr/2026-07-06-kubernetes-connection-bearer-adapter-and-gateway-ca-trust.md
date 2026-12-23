@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-07-06-kubernetes-connection-bearer-adapter-and-gateway-ca-trust.md -->
 
-**Status:** Proposed
+**Status:** Superseded by [remove-kubernetes-connections](2026-12-23-remove-kubernetes-connections.md)
 **Date:** 2026-07-06
 **Deciders:** Platform Engineering
 **Technical Story:** [Kubernetes Connection PRD](../prd/kubernetes-connection.md) — implements the `kubernetes` adapter the credential-broker ADR already reserved a name for but never built.
