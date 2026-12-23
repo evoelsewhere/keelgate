@@ -27,11 +27,19 @@ import {
 } from '@keelgate/components';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { Integration, IntegrationLinkCounts, IntegrationSetup } from '@keelgate/shared/api';
+import type {
+  Integration,
+  IntegrationLinkCounts,
+  IntegrationProvider,
+  IntegrationSetup,
+} from '@keelgate/shared/api';
 import { useHasScope } from '../../_components/permissions-provider';
 import { useLoad } from '../_hooks/use-load';
+import { isFormProvider } from '../_providers';
 import { fetchIntegrations, fetchIntegrationSetups } from '../_services/integrations-api';
+import { ChooseProviderDialog } from './choose-provider-dialog';
 import { ConnectGithubDialog } from './connect-github-dialog';
+import { ConnectProviderDialog } from './connect-provider-dialog';
 import { IntegrationStatus } from './integration-status';
 import { UnfinishedSetups } from './unfinished-setups';
 
@@ -163,10 +171,10 @@ function peopleColumn(counts: IntegrationLinkCounts): DataTableColumn<Integratio
 /** Why an empty list is empty, and what the reader can do about it. */
 function emptyWords(canConnect: boolean, apiAuthoring: boolean): string {
   if (canConnect) {
-    return 'Connect GitHub so that events start agents and agents can work on your repositories. A button creates the GitHub App, and there is nothing to copy.';
+    return 'Connect GitHub, Slack, GitLab, Plane or Atlassian so that events start agents and agents can work there.';
   }
   return apiAuthoring
-    ? 'An admin can connect GitHub here, or declare integrations in files.'
+    ? 'An admin can connect integrations here, or declare them in files.'
     : 'Integrations in this organization are managed in files.';
 }
 
@@ -200,7 +208,8 @@ export function IntegrationsPage() {
   const apiAuthoring = load.status === 'ready' && load.data.apiAuthoring;
   const canConnect = canWrite && apiAuthoring;
   const unfinished = useSetups(canConnect);
-  const [connecting, setConnecting] = useState(false);
+  // `choose` asks which system; a provider opens its dialog.
+  const [connecting, setConnecting] = useState<'choose' | IntegrationProvider | null>(null);
   const linkCounts = load.status === 'ready' ? load.data.linkCounts : null;
   const integrations = useMemo(
     () => (load.status === 'ready' ? needsAttentionFirst(load.data.integrations) : []),
@@ -241,10 +250,15 @@ export function IntegrationsPage() {
       </Stack>
     );
   }
+  const closeConnect = () => {
+    setConnecting(null);
+    // A setup that reached the server stays when the dialog closes.
+    unfinished.reload();
+  };
   const connectButton = canConnect ? (
-    <Button size={isDesktop ? 'sm' : 'lg'} onClick={() => setConnecting(true)}>
+    <Button size={isDesktop ? 'sm' : 'lg'} onClick={() => setConnecting('choose')}>
       <Icon name="plus" size="2xs" />
-      Connect GitHub
+      Connect
     </Button>
   ) : undefined;
   const above = (
@@ -260,14 +274,12 @@ export function IntegrationsPage() {
         </Stack>
       )}
       <UnfinishedSetups setups={unfinished.setups} onChanged={unfinished.reload} />
-      {connecting && (
-        <ConnectGithubDialog
-          onClose={() => {
-            setConnecting(false);
-            // A setup that reached the server stays when the dialog closes.
-            unfinished.reload();
-          }}
-        />
+      {connecting === 'choose' && (
+        <ChooseProviderDialog onChoose={setConnecting} onClose={() => setConnecting(null)} />
+      )}
+      {connecting === 'github' && <ConnectGithubDialog onClose={closeConnect} />}
+      {connecting !== null && connecting !== 'choose' && isFormProvider(connecting) && (
+        <ConnectProviderDialog provider={connecting} onClose={closeConnect} />
       )}
     </>
   );
