@@ -31,6 +31,9 @@ const (
 	homeSubpath = "home"
 	// setupCopyTimeout bounds one copy of a home folder.
 	setupCopyTimeout = 10 * time.Minute
+	// setupVolumeRoom is what a setup volume holds above the limit of a home folder, so that the copy itself says that
+	// a folder is too large.
+	setupVolumeRoom = 64 << 20
 )
 
 // SetupRequest asks for a sandbox that belongs to the setup named by Key.
@@ -46,30 +49,44 @@ var ErrSetupTooLarge = errors.New("the home folder is larger than what is kept")
 // SetupVolume names the volume of a setup.
 func SetupVolume(key string) string { return setupVolumePrefix + key }
 
-// cp -a copies a symbolic link as a link and keeps modes, so nothing outside the folder is read or written. du does
-// not follow links either. A copy that fails leaves nothing behind.
+// The folder is what a script left, so nothing about it is trusted. cp -a copies a symbolic link as a link and keeps
+// modes, so nothing outside the folder is read or written, and du does not follow links either. A process that the
+// script left running can write while the folder is copied, so the size of the copy is watched until it ends. The names
+// of a million files that cannot be read would fill the log of the container, so cp ends after the first errors. The
+// copy is on the disk before it is marked complete, since a mark outlives a power cut that its files do not.
 const (
-	saveSetupScript = `set -e
-rm -f /workspaces/.complete
-if [ -e /workspaces/home ]; then chmod -R u+rwX /workspaces/home; rm -rf /workspaces/home; fi
-kib=$(du -sk /in | cut -f1)
-[ "$kib" -le "$0" ] || { echo "$((kib*1024))"; exit 4; }
-mkdir /workspaces/home
-cp -a /in/. /workspaces/home/
-kib=$(du -sk /workspaces/home | cut -f1)
-[ "$kib" -le "$0" ] || { echo "$((kib*1024))"; exit 4; }
-touch /workspaces/.complete
+	saveSetupScript = `set -o pipefail
+size() { du -sk "$1" 2>/dev/null | cut -f1; }
+fits() { [ -n "$1" ] || exit 1; [ "$1" -le "$limit" ] && return; echo "$(($1*1024))"; exit 4; }
+limit=$0
+rm -f /workspaces/.complete || exit 1
+if [ -e /workspaces/home ]; then chmod -R u+rwX /workspaces/home 2>/dev/null; rm -rf /workspaces/home 2>/dev/null; fi
+fits "$(size /in)"
+mkdir /workspaces/home || exit 1
+{ cp -a /in/. /workspaces/home/ 2>&1 | head -c 2000; } &
+copy=$! pause=0.1
+while kill -0 $copy 2>/dev/null; do
+  sleep $pause
+  pause=1
+  fits "$(size /workspaces/home)"
+done
+wait $copy || exit 1
+kib=$(size /workspaces/home)
+fits "$kib"
+sync -f /workspaces && touch /workspaces/.complete || exit 1
+echo
 echo "$((kib*1024))"`
-	restoreSetupScript = `[ -f /in/.complete ] || exit 3
-if ! cp -a /in/home/. /workspaces/; then
-  chmod -R u+rwX /workspaces; find /workspaces -mindepth 1 -delete; exit 4
+	restoreSetupScript = `set -o pipefail
+[ -f /in/.complete ] || exit 3
+if ! cp -a /in/home/. /workspaces/ 2>&1 | head -c 2000; then
+  chmod -R u+rwX /workspaces 2>/dev/null; find /workspaces -mindepth 1 -delete 2>/dev/null; exit 4
 fi`
 )
 
 // setupCopy is the throwaway container that copies a home folder. It has no network.
 func setupCopy(name, image, user, script, arg string, mounts []Mount, labels map[string]string) ContainerSpec {
 	return ContainerSpec{
-		Name: name, Image: image, User: user, Entrypoint: []string{"/bin/sh", "-c", script, arg}, Mounts: mounts,
+		Name: name, Image: image, User: user, Entrypoint: []string{"/bin/bash", "-c", script, arg}, Mounts: mounts,
 		Memory: 256 << 20, ReadOnlyRootfs: true, CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"},
 		Labels: labels, Remove: true,
 	}
@@ -116,7 +133,7 @@ func (d *Driver) SaveSetup(ctx context.Context, tenantID, runID, key string, max
 	defer d.lockRun(volume)()
 	ctx, cancel := context.WithTimeout(ctx, setupCopyTimeout)
 	defer cancel()
-	if err = d.engine.EnsureVolume(ctx, volume, map[string]string{LabelSetupVolume: "true", LabelTenant: tenantID}, 0); err != nil {
+	if err = d.ensureVolume(ctx, volume, map[string]string{LabelSetupVolume: "true", LabelTenant: tenantID}, maxBytes+setupVolumeRoom); err != nil {
 		return 0, fmt.Errorf("create volume %s: %w", volume, err)
 	}
 	suffix, err := newKey()

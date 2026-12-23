@@ -1,7 +1,6 @@
 package dockerruntime
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -414,12 +413,27 @@ func (m *Moby) RunOnce(ctx context.Context, spec ContainerSpec) (RunResult, erro
 		return RunResult{ExitCode: code}, nil
 	}
 	defer func() { _ = logs.Close() }()
-	var out bytes.Buffer
+	var out tail
 	if _, err = stdcopy.StdCopy(&out, &out, logs); err != nil && !errors.Is(err, context.Canceled) {
 		return RunResult{ExitCode: code, Output: out.String()}, nil
 	}
 	return RunResult{ExitCode: code, Output: out.String()}, nil
 }
+
+// tail keeps the last maxRunOutput bytes that are written to it.
+type tail struct{ b []byte }
+
+func (t *tail) Write(p []byte) (int, error) {
+	n := len(p)
+	p = p[max(0, n-maxRunOutput):]
+	if over := len(t.b) + len(p) - maxRunOutput; over > 0 {
+		t.b = append(t.b[:0], t.b[over:]...)
+	}
+	t.b = append(t.b, p...)
+	return n, nil
+}
+
+func (t *tail) String() string { return string(t.b) }
 
 var (
 	_ Engine          = (*Moby)(nil)

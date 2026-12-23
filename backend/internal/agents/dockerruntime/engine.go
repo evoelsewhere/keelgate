@@ -80,7 +80,7 @@ type Engine interface {
 	// UpdateContainer changes the resources of a running container in place.
 	UpdateContainer(ctx context.Context, id string, r Resources) error
 	// RunOnce creates, starts and waits for a throwaway container, then removes it. It returns the exit code
-	// and what the container wrote to its output.
+	// and the end of what the container wrote to its output, at most maxRunOutput bytes.
 	RunOnce(ctx context.Context, spec ContainerSpec) (RunResult, error)
 }
 
@@ -240,6 +240,9 @@ type ContainerInfo struct {
 	// User is the "uid:gid" the container runs as.
 	User string
 }
+
+// maxRunOutput bounds the output that is kept of a RunOnce container, which may work on files nobody here wrote.
+const maxRunOutput = 64 << 10
 
 // RunResult is the outcome of a RunOnce container.
 type RunResult struct {
