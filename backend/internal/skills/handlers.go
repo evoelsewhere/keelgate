@@ -21,6 +21,7 @@ import (
 const (
 	skillsReadScope    = "skills:read"
 	bundlesWriteScope  = "skills:bundles:write"
+	skillsWriteScope   = "skills:write"
 	bundleUseScope     = "skills:bundle:use"
 	apiPrefix          = "/v1"
 	marketplacesPrefix = apiPrefix + "/marketplaces"
@@ -100,6 +101,12 @@ func Scopes() []routescopes.ScopeDeclaration {
 			PathSegments: []string{"bundles"},
 			Action:       "write",
 			Description:  "Create, change and delete skill bundles",
+		},
+		{
+			Scope:        skillsWriteScope,
+			ResourceType: "skills",
+			Action:       "write",
+			Description:  "Import, upload, update and remove skills, and create, change and delete skill bundles",
 		},
 		{
 			Scope:        bundleUseScope,

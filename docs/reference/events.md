@@ -255,6 +255,17 @@ Category `skills.bundle`.
 | `skills.bundle.updated.v1` | A skill bundle was changed. |
 | `skills.bundle.deleted.v1` | A skill bundle was deleted. |
 
+### Skill sources
+
+Category `skills.source`. The payload names the source, its commits and its skills, and never holds their content.
+
+| Type | Recorded when |
+| --- | --- |
+| `skills.source.created.v1` | Skills were imported or uploaded as a new source. |
+| `skills.source.updated.v1` | A skill source was changed, or a version of it was accepted. |
+| `skills.source.update_available.v1` | A skill source has a newer version that nobody has accepted. |
+| `skills.source.deleted.v1` | A skill source was removed. |
+
 ### Declared resources
 
 Category `declarative.resource`.

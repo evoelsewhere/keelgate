@@ -83,6 +83,11 @@ const (
 	SkillBundleUpdated Type = "skills.bundle.updated.v1"
 	SkillBundleDeleted Type = "skills.bundle.deleted.v1"
 
+	SkillSourceCreated         Type = "skills.source.created.v1"
+	SkillSourceUpdated         Type = "skills.source.updated.v1"
+	SkillSourceUpdateAvailable Type = "skills.source.update_available.v1"
+	SkillSourceDeleted         Type = "skills.source.deleted.v1"
+
 	ProviderCreated Type = "inference.provider.created.v1"
 	ProviderUpdated Type = "inference.provider.updated.v1"
 	ProviderDeleted Type = "inference.provider.deleted.v1"
@@ -173,6 +178,11 @@ var catalog = map[Type]entry{
 	SkillBundleCreated: {kind[SkillBundlePayload](), "A skill bundle was created."},
 	SkillBundleUpdated: {kind[SkillBundlePayload](), "A skill bundle was changed."},
 	SkillBundleDeleted: {kind[SkillBundlePayload](), "A skill bundle was deleted."},
+
+	SkillSourceCreated:         {kind[SkillSourcePayload](), "Skills were imported or uploaded as a new source."},
+	SkillSourceUpdated:         {kind[SkillSourcePayload](), "A skill source was changed, or a version of it was accepted."},
+	SkillSourceUpdateAvailable: {kind[SkillSourcePayload](), "A skill source has a newer version that nobody has accepted."},
+	SkillSourceDeleted:         {kind[SkillSourcePayload](), "A skill source was removed."},
 
 	ProviderCreated: {kind[InferenceProviderPayload](), "A model provider was added in the console."},
 	ProviderUpdated: {kind[InferenceProviderPayload](), "A model provider or its API key was changed in the console."},
