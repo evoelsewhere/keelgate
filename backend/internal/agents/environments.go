@@ -10,11 +10,11 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/quantity"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	dv1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
 	si "github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages/v1alpha1"
 )
 

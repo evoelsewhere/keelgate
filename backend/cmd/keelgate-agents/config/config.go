@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/quantity"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/landlockmode"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/config"
 	platformmetrics "github.com/evoelsewhere/keelgate/backend/internal/platform/metrics"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
 )
 
 // Config holds keelgate-agents configuration values.

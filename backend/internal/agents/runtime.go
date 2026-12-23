@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/quantity"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/kubeconfig"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/mount"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
 )
 
 // SessionManagerPort is the port each session-manager container listens on. It must match

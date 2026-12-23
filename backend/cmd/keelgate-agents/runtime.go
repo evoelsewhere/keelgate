@@ -13,13 +13,13 @@ import (
 	agentsConfig "github.com/evoelsewhere/keelgate/backend/cmd/keelgate-agents/config"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
-	"github.com/evoelsewhere/keelgate/backend/internal/agents/quantity"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/landlockmode"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/ports"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
 )
 
 // initRuntime connects to the container engine, verifies it can run the driver's design, reconciles the registry with the
