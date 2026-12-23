@@ -7,19 +7,23 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// fakeIntegrationUsage answers by MCP server name and records the calls.
+// fakeIntegrationUsage answers by MCP server name and records the calls, which concurrent requests make too.
 type fakeIntegrationUsage struct {
 	byServer map[string]integrationUsage
+	mu       sync.Mutex
 	calls    []string
 }
 
 func (f *fakeIntegrationUsage) IntegrationUsage(_ context.Context, tenantID, triggerSource, connection, mcpServer string, _ time.Duration) (integrationUsage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, tenantID+"|"+triggerSource+"|"+connection+"|"+mcpServer)
 	return f.byServer[mcpServer], nil
 }
