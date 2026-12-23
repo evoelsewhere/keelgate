@@ -133,7 +133,7 @@ export const refusalText = ({ label, reason }: Refusal) =>
   `“${label}” cannot be tagged: ${reason.replace(/\.$/, '')}.`;
 
 /** The kinds whose whole list a search by name returns, so a missing name is a missing thing. */
-const BY_NAME = new Set<MentionKind>(['skill', 'tool']);
+const BY_NAME = new Set<MentionKind>(['skill', 'command', 'subagent', 'tool']);
 
 /**
  * The tags of a draft that another agent cannot use, by key, with the reason. The send checks again, so

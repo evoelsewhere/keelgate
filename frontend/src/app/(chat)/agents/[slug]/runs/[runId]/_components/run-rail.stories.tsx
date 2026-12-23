@@ -16,6 +16,8 @@ import { toRunView } from '../_lib/to-run-view';
 import { RunRail } from './run-rail';
 
 /** The run page's right rail: the Code Reviewer mid-run and finished, a long Slack session, and its grades. */
+import { RUN_SKILLS } from '../../../../../../(dashboard)/catalogs/_components/plugin-story-fixtures';
+
 const meta: Meta = {
   title: 'Pages/Agents/Run/Rail',
   parameters: { layout: 'fullscreen' },
@@ -234,6 +236,42 @@ export const Skills: StoryObj = {
     </Stack>
   ),
 };
+
+/** A run with catalog plugins, a bundle of skills and what its repository brought. */
+export const SkillsAndPlugins: StoryObj = (() => {
+  const base = runSkills([OFFICE]);
+  const run = withSkills('skills-plugins', {
+    bundles: [...base.bundles, ...RUN_SKILLS.bundles],
+    skills: [
+      ...base.skills,
+      {
+        marketplace: 'official',
+        path: 'plugins/code-review/skills/review',
+        name: 'review',
+        commit: COMMIT,
+        bundles: ['code-review'],
+        plugin: 'code-review',
+        pluginSource: 'official',
+      },
+    ],
+    plugins: RUN_SKILLS.plugins,
+  });
+  return {
+    decorators: runStory([run]),
+    render: () => (
+      <Stack padding="loose" minHeight="screen" style={{ background: 'var(--color-background)' }}>
+        <RunProvider slug="code-reviewer" runId={run.body.data.id}>
+          <Rail />
+        </RunProvider>
+      </Stack>
+    ),
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      await userEvent.click(await canvas.findByRole('button', { name: /Code Review/ }));
+      await userEvent.click(canvas.getByRole('button', { name: /acme\/web/ }));
+    },
+  };
+})();
 
 /** The Slack session's rail with People open, for the sender its starting delivery recorded. */
 const senderStory = (sender: RunSender): StoryObj => {

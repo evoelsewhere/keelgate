@@ -10,6 +10,7 @@ import type {
   RunSender,
   RunSource,
   TriggerKind,
+  RunPlugin,
 } from '@keelgate/shared/api';
 import { PROVIDER_NAME } from '@keelgate/components';
 import { FRAMEWORK_LABELS } from '@keelgate/shared/agent-frameworks';
@@ -242,6 +243,14 @@ interface RunRecord {
   bundles: RunBundleView[];
   /** The run's skills could not be loaded, so it started with none; the bundles carry no skills. */
   skillsUnavailable: boolean;
+  /** The plugins it started with, those of its repositories included; absent in older runs. */
+  plugins?: RunPluginView[];
+}
+
+/** A plugin of the run with the skills it brought. */
+export interface RunPluginView {
+  plugin: RunPlugin;
+  skills: RunSkillView[];
 }
 
 /** A skill delivered to the run, at the commit its Marketplace resolved to when the run started. */

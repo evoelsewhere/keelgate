@@ -48,6 +48,7 @@ import {
 } from '../_lib/run-view';
 import { branchName, EDGE } from '../_lib/run-styles';
 import type { ChainRun } from '../_lib/chain-runs';
+import { RunCatalog } from './run-plugins';
 import { useRunContext } from '../_context/run-context';
 import { useRunGrades } from '../_hooks/use-run-grades';
 import { RailGrades } from './run-grades';
@@ -541,6 +542,21 @@ export function deliveredLabel(bundles: RunBundleView[]): string {
 
 function Skills({ run }: { run: RunView }) {
   const bundles = run.record?.bundles ?? [];
+  const plugins = run.record?.plugins ?? [];
+  if (plugins.length > 0 && !run.record?.skillsUnavailable) {
+    return (
+      <Stack gap="cozy">
+        <Label>Skills and plugins</Label>
+        <RunCatalog
+          plugins={plugins}
+          bundles={bundles.map((b) => (
+            <BundleGroup key={b.slug} b={b} />
+          ))}
+          renderSkill={(skill) => <SkillRow key={`${skill.marketplace}:${skill.path}`} s={skill} />}
+        />
+      </Stack>
+    );
+  }
   if (!bundles.length) return null;
   // The run started with no skills: its bundles are listed by name, with nothing to open.
   if (run.record?.skillsUnavailable) {
