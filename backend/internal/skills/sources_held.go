@@ -51,7 +51,8 @@ func (s *SourceService) heldTree(ctx context.Context, tenantID, token string, da
 	}
 	// The integration is in the key, so a private repository is not given to a
 	// preview that was started without access to it.
-	key := strings.Join([]string{tenantID, data.Integration, data.Owner, data.Repo, data.Commit, data.Folder}, "\x00")
+	// So are the folders, which differ between the catalogs of one repository.
+	key := strings.Join(append([]string{tenantID, data.Integration, data.Owner, data.Repo, data.Commit, data.Folder}, data.Folders...), "\x00")
 	h := &s.held
 	if err := h.lock.Acquire(ctx, 1); err != nil {
 		return nil, false, err

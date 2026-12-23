@@ -442,7 +442,7 @@ func (s *SourceService) SetOptions(ctx context.Context, tenantID string, actor A
 		if err != nil || len(changed) == 0 {
 			return err
 		}
-		// A program that uses a changed value has to be accepted again.
+		// Every program gets the values, so each has to be accepted again.
 		endAcceptances(&state)
 		if err := s.store.SaveSettings(ctx, state); err != nil {
 			return err

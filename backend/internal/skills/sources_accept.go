@@ -185,6 +185,16 @@ func markRemoved(state *SourceState, plugin string) {
 	}
 }
 
+// keepAsAccepted pins a plugin to the commit it was accepted at, so that no
+// update is looked for.
+func keepAsAccepted(state *SourceState, plugin string) {
+	for i := range state.Plugins {
+		if p := &state.Plugins[i]; p.Name == plugin {
+			p.Pinned, p.LatestCommit = true, p.Commit
+		}
+	}
+}
+
 // merge adds the chosen units to state. An update, and a plugin taken whole
 // from a repository, also remove the skills the plugin no longer has; those
 // are marked and kept until no bundle holds them. It returns the content of
@@ -195,6 +205,7 @@ func merge(state *SourceState, data draftData, chosen []chosenUnit, held map[str
 	for _, u := range chosen {
 		if u.Dropped && held[u.Name] {
 			markRemoved(state, u.Name)
+			keepAsAccepted(state, u.Name)
 			continue
 		}
 		prevWhole := putPlugin(state, u, data.Update, actor, now)

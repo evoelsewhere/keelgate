@@ -33,9 +33,9 @@ type ProgramChoice struct {
 	Digest string `json:"digest"`
 }
 
-// programDigest names what a program can run: its definition, the option
-// values it uses, and every file of its plugin, as its command can run any of
-// them.
+// programDigest names what a program can run: its definition, the plugin's
+// option values, all of which are in its environment, and every file of its
+// plugin, as its command can run any of them.
 func programDigest(c source.Component, values map[string]string, files []manifestFile) string {
 	type entry struct {
 		Path, SHA, Mode string
@@ -49,15 +49,11 @@ func programDigest(c source.Component, values map[string]string, files []manifes
 		entries[i] = entry{Path: f.Path, SHA: f.SHA, Mode: mode}
 	}
 	slices.SortFunc(entries, func(a, b entry) int { return strings.Compare(a.Path, b.Path) })
-	used := map[string]string{}
-	for _, key := range usedOptions(c) {
-		used[key] = values[key]
-	}
 	data, _ := json.Marshal(struct {
 		Component source.Component
 		Files     []entry
 		Options   map[string]string `json:",omitempty"`
-	}{c, entries, used}) // strings, bools and ints only
+	}{c, entries, values}) // strings, bools and ints only
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }

@@ -5,6 +5,7 @@ package skills
 // accept stores.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -226,6 +227,9 @@ type SourceService struct {
 	tenantBytes int64
 	logger      logging.Logger
 	reads       *semaphore.Weighted
+	// runReads bounds the repositories read at once for runs, whose start must
+	// not wait for an import.
+	runReads *semaphore.Weighted
 	held        heldRepository
 }
 
@@ -234,7 +238,7 @@ type SourceService struct {
 func NewSourceService(store sourceStore, repos repositories, tokens repositoryTokens, declared declaredRegistry, tenants authoringSwitch, limits Limits, tenantBytes int64, logger logging.Logger) *SourceService {
 	return &SourceService{
 		store: store, repos: repos, tokens: tokens, declared: declared, tenants: tenants,
-		limits: limits, tenantBytes: tenantBytes, logger: logger, reads: semaphore.NewWeighted(sourceReads),
+		limits: limits, tenantBytes: tenantBytes, logger: logger, reads: semaphore.NewWeighted(sourceReads), runReads: semaphore.NewWeighted(sourceReads),
 		held: heldRepository{lock: semaphore.NewWeighted(1)},
 	}
 }
@@ -359,11 +363,55 @@ func readCatalogs(data *draftData, catalogs []source.Catalog, wanted string) err
 }
 
 func (s *SourceService) insertDraft(ctx context.Context, tenantID string, actor Actor, data draftData, blobs map[string][]byte) (DraftView, error) {
+	data, err := storable(data)
+	if err != nil {
+		return DraftView{}, err
+	}
 	d := draft{ID: uuid.NewString(), TenantID: tenantID, CreatedBy: actor.ID, Data: data, ExpiresAt: time.Now().UTC().Add(draftTTL)}
 	if err := s.store.InsertDraft(ctx, d, blobs); err != nil {
 		return DraftView{}, err
 	}
 	return s.draftView(d), nil
+}
+
+// storable is v without the NUL characters that an escape in a manifest or a
+// frontmatter can hold and Postgres refuses.
+func storable[T any](v T) (T, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return v, fmt.Errorf("encode skill draft: %w", err)
+	}
+	clean := withoutNUL(data)
+	if len(clean) == len(data) {
+		return v, nil
+	}
+	var out T
+	if err := json.Unmarshal(clean, &out); err != nil {
+		return v, fmt.Errorf("decode skill draft: %w", err)
+	}
+	return out, nil
+}
+
+// withoutNUL drops the escaped NUL characters of marshaled JSON.
+func withoutNUL(data []byte) []byte {
+	const nul = `\u0000`
+	if !bytes.Contains(data, []byte(nul)) {
+		return data
+	}
+	out := make([]byte, 0, len(data))
+	for i := 0; i < len(data); i++ {
+		switch {
+		case data[i] != '\\' || i+1 == len(data):
+			out = append(out, data[i])
+		case bytes.HasPrefix(data[i:], []byte(nul)):
+			i += len(nul) - 1
+		default:
+			// The escaped character is not the start of another escape.
+			out = append(out, data[i], data[i+1])
+			i++
+		}
+	}
+	return out
 }
 
 // draftView is the view of d with the address its repository links start at.
@@ -538,23 +586,23 @@ func comparePlugin(state SourceState, u *draftUnit) {
 		u.Status = statusNew
 		return
 	}
-	var held []manifestFile
+	// A file is told by its path. By its content a hook's script that becomes a
+	// copy of a skill's file would not show as changed.
+	before, after := map[string]bool{}, map[string]bool{}
 	for _, k := range state.Skills {
 		if slices.Contains(k.Plugins, u.Name) {
-			held = append(held, k.Files...)
+			skillPaths(before, k.Folder, k.Files)
 		}
 	}
 	for _, k := range u.Skills {
-		held = append(held, k.Files...)
+		if k.importable() {
+			skillPaths(after, k.Folder, k.Files)
+		}
 	}
-	inSkill := map[string]bool{}
-	for _, f := range held {
-		inSkill[f.SHA] = true
+	outside := func(files []manifestFile, inSkill map[string]bool) []manifestFile {
+		return slices.DeleteFunc(slices.Clone(files), func(f manifestFile) bool { return inSkill[f.Path] })
 	}
-	outside := func(files []manifestFile) []manifestFile {
-		return slices.DeleteFunc(slices.Clone(files), func(f manifestFile) bool { return inSkill[f.SHA] })
-	}
-	u.Changes = fileChanges(outside(old.Files), outside(u.Files))
+	u.Changes = fileChanges(outside(old.Files, before), outside(u.Files, after))
 	u.Status = statusUnchanged
 	skillChanged := slices.ContainsFunc(u.Skills, func(k draftSkill) bool {
 		prev, had := state.skill(k.Path)
@@ -562,6 +610,13 @@ func comparePlugin(state SourceState, u *draftUnit) {
 	})
 	if len(u.Changes) > 0 || skillChanged {
 		u.Status = statusChanged
+	}
+}
+
+// skillPaths adds to paths where the files of a skill in folder lie in its plugin.
+func skillPaths(paths map[string]bool, folder string, files []manifestFile) {
+	for _, f := range files {
+		paths[path.Join(folder, f.Path)] = true
 	}
 }
 
@@ -618,6 +673,9 @@ func (s *SourceService) GetDraftPlugin(ctx context.Context, tenantID string, act
 	}
 	blobs := map[string][]byte{}
 	read, err := s.readUnit(ctx, tenantID, d.Data, unit, nil, blobs)
+	if err == nil {
+		read, err = storable(read)
+	}
 	if err != nil {
 		return DraftPluginView{}, err
 	}

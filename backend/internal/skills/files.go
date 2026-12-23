@@ -38,9 +38,12 @@ var scriptExtensions = map[string]bool{
 // isBinary reports content that is not text.
 func isBinary(data []byte) bool { return !utf8.Valid(data) || slices.Contains(data, 0) }
 
+// fileType is what the file at p is shown as. A text under the name of a
+// picture is shown as text, since a command may run it. An SVG is both.
 func fileType(p string, binary bool) string {
+	ext := strings.ToLower(path.Ext(p))
 	switch {
-	case imageTypes[strings.ToLower(path.Ext(p))] != "":
+	case imageTypes[ext] != "" && (binary || ext == ".svg"):
 		return fileImage
 	case binary:
 		return fileBinary

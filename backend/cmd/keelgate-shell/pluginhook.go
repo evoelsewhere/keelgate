@@ -23,6 +23,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execclient"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/pluginfile"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/harnesses"
 )
 
 const (
@@ -86,8 +87,6 @@ func (e hookEvent) matchValue() (string, bool) {
 	return "", false
 }
 
-var exactMatcher = regexp.MustCompile(`^[A-Za-z0-9_\-, |]+$`)
-
 // matches is Claude Code's matcher: empty or * is all, names with | or , are
 // exact, and anything else is a regular expression. An event without a value to
 // match takes every hook. A pattern Go cannot read matches nothing.
@@ -96,7 +95,7 @@ func matches(matcher string, e hookEvent) bool {
 	if !matched || matcher == "" || matcher == "*" {
 		return true
 	}
-	if exactMatcher.MatchString(matcher) {
+	if harnesses.ExactHookMatcher(matcher) {
 		return slices.ContainsFunc(strings.FieldsFunc(matcher, func(r rune) bool { return r == '|' || r == ',' }),
 			func(name string) bool { return strings.TrimSpace(name) == value })
 	}

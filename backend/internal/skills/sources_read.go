@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/gitblob"
 	"github.com/evoelsewhere/keelgate/backend/internal/skills/source"
 )
@@ -32,14 +34,19 @@ func (s *SourceService) folderRules(folders []string) source.Rules {
 
 // tree reads the files below folder at commit sha.
 func (s *SourceService) tree(ctx context.Context, token, owner, repo, sha, folder string, rules source.Rules) (source.Tree, error) {
-	if err := s.reads.Acquire(ctx, 1); err != nil {
-		return nil, err
-	}
-	defer s.reads.Release(1)
 	kept := int64(sourceKeptBytes)
 	if s.limits.ArchiveBytes > 0 {
 		kept = min(kept, s.limits.ArchiveBytes)
 	}
+	return s.archive(ctx, s.reads, kept, token, owner, repo, sha, folder, rules)
+}
+
+// archive is tree within slots, holding up to kept bytes of files.
+func (s *SourceService) archive(ctx context.Context, slots *semaphore.Weighted, kept int64, token, owner, repo, sha, folder string, rules source.Rules) (source.Tree, error) {
+	if err := slots.Acquire(ctx, 1); err != nil {
+		return nil, err
+	}
+	defer slots.Release(1)
 	var out source.Tree
 	err := s.repos.GetArchive(ctx, token, owner, repo, sha, func(r io.Reader) error {
 		var err error

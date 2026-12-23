@@ -144,6 +144,8 @@ func hookUse(h *source.HookPart, harness, label string) (string, string) {
 		return useNo, `Hooks with an "if" condition do not run.`
 	case !slices.Contains(harnesses.ClaudeHookEvents, h.Event):
 		return useNo, "The event " + h.Event + " is not supported here."
+	case !harnesses.ReadableHookMatcher(h.Matcher):
+		return useNo, "Its matcher " + h.Matcher + " is a pattern that is not supported here, such as one with a lookahead."
 	}
 	return useAccept, ""
 }

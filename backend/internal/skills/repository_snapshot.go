@@ -42,11 +42,15 @@ const (
 	maxPackageDepth    = 4
 	maxRepositoryFiles = 500
 	maxRepositoryBytes = 4 << 20
+	// maxListedFiles bounds the files that are named and not delivered.
+	maxListedFiles = 100
 	// repositoryReadBudget bounds the reads of one request.
 	repositoryReadBudget = 14 * time.Second
 	// snapshotTTL is how long the files of a read commit are served to the
 	// tenant's runs.
 	snapshotTTL = 24 * time.Hour
+	// tooLargeTTL is how long a commit over the limits is not read again.
+	tooLargeTTL = time.Hour
 	// grantTTL is how long a run may fetch the files of the repositories that
 	// were read for it. It fetches them when it starts.
 	grantTTL = time.Hour
@@ -73,6 +77,8 @@ type repositorySnapshot struct {
 	Parts      []skillsclient.RunPart   `json:"parts"`
 	Skills     []RunSkill               `json:"skills"`
 	Contents   map[string][]byte        `json:"contents"`
+	// TooLarge marks a commit over the limits, which holds nothing else.
+	TooLarge bool `json:"too_large,omitempty"`
 }
 
 // snapshotStore keeps snapshots by tenant and commit. *Cache implements it.
@@ -167,6 +173,9 @@ func (r *Repositories) Resolve(ctx context.Context, req RunRepositoriesRequest) 
 		if names[name] {
 			name = safeName(ref.Owner + "-" + ref.Repo)
 		}
+		for base, n := name, 2; names[name]; n++ {
+			name = fmt.Sprintf("%s-%d", base, n)
+		}
 		names[name] = true
 		plugin := skillsclient.RunPlugin{
 			Source: repositorySlug, Name: name, Origin: "repository", Repository: ref.Owner + "/" + ref.Repo,
@@ -246,22 +255,47 @@ func (r *Repositories) snapshot(ctx context.Context, tenantID string, ref skills
 		return out, "", err
 	}
 	if !cached || json.Unmarshal(data, &out) != nil {
-		tree, err := r.sources.tree(ctx, token, ref.Owner, ref.Repo, commit, "", source.Rules{MaxFileBytes: maxSkillMDBytes, Keep: repositoryFile})
-		if err != nil {
-			return out, "", err
-		}
-		if out, err = readRepository(tree, safeName(ref.Repo)); err != nil {
-			return out, "", err
+		if out, err = r.read(ctx, token, ref, commit); err != nil {
+			return out, "", errors.Join(err, r.rememberTooLarge(ctx, tenantID, commit, err))
 		}
 		if data, err = json.Marshal(out); err != nil {
 			return out, "", fmt.Errorf("encode repository snapshot: %w", err)
 		}
+	}
+	if out.TooLarge {
+		return out, "", errRepositoryTooLarge
 	}
 	// Each read keeps the snapshot another day.
 	if err := r.store.SetSnapshot(ctx, tenantID, commit, data, snapshotTTL); err != nil {
 		return out, "", err
 	}
 	return out, commit, nil
+}
+
+// read downloads the repository at commit and reads what it holds.
+func (r *Repositories) read(ctx context.Context, token string, ref skillsclient.RepositoryRef, commit string) (repositorySnapshot, error) {
+	tree, err := r.sources.archive(ctx, r.sources.runReads, maxRepositoryBytes, token, ref.Owner, ref.Repo, commit, "",
+		source.Rules{MaxFileBytes: maxSkillMDBytes, Keep: repositoryFile})
+	if errors.Is(err, source.ErrTooLarge) {
+		return repositorySnapshot{}, fmt.Errorf("%w: %w", errRepositoryTooLarge, err)
+	}
+	if err != nil {
+		return repositorySnapshot{}, err
+	}
+	return readRepository(tree, safeName(ref.Repo))
+}
+
+// rememberTooLarge keeps, when err says so, that a commit is over the limits,
+// so that not every run downloads it to find out.
+func (r *Repositories) rememberTooLarge(ctx context.Context, tenantID, commit string, err error) error {
+	if !errors.Is(err, errRepositoryTooLarge) {
+		return nil
+	}
+	data, err := json.Marshal(repositorySnapshot{TooLarge: true})
+	if err != nil {
+		return fmt.Errorf("encode repository snapshot: %w", err)
+	}
+	return r.store.SetSnapshot(ctx, tenantID, commit, data, tooLargeTTL)
 }
 
 // toolDirs are the folders each tool keeps its files in, with what each
@@ -336,6 +370,19 @@ func listedFile(p string) (kind, note string, ok bool) {
 	return "", "", false
 }
 
+// listedParts names the listed files among paths, those nearest to the root
+// first and up to maxListedFiles.
+func listedParts(paths []string) []skillsclient.RunPart {
+	out := []skillsclient.RunPart{}
+	for _, p := range paths {
+		if kind, note, ok := listedFile(p); ok {
+			out = append(out, skillsclient.RunPart{ID: kind + ":" + p, Kind: kind, Name: p, File: p, Status: skillsclient.PartUnused, Note: note})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b skillsclient.RunPart) int { return strings.Count(a.File, "/") - strings.Count(b.File, "/") })
+	return out[:min(len(out), maxListedFiles)]
+}
+
 // repositoryFile is the files whose content is read.
 func repositoryFile(p string) bool {
 	_, _, ok := placeOf(p)
@@ -351,10 +398,9 @@ func readRepository(tree source.Tree, name string) (repositorySnapshot, error) {
 	}
 	places := map[place]source.Tree{}
 	origin := map[place]map[string]string{}
-	for _, p := range slices.Sorted(maps.Keys(tree)) {
-		if kind, note, ok := listedFile(p); ok {
-			out.Parts = append(out.Parts, skillsclient.RunPart{ID: kind + ":" + p, Kind: kind, Name: p, File: p, Status: skillsclient.PartUnused, Note: note})
-		}
+	paths := slices.Sorted(maps.Keys(tree))
+	out.Parts = listedParts(paths)
+	for _, p := range paths {
 		at, rel, ok := placeOf(p)
 		f := tree[p]
 		if !ok || f.Omitted == source.OmittedLink {
