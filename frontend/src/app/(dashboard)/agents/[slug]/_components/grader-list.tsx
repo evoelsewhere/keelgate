@@ -21,7 +21,7 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '@keelgate/lib/pagination';
 import type { GraderStatus, GraderSummary } from '@keelgate/shared/api';
 import { GRADER_STATUS_LABEL, WINDOW, graderName, passRate } from '../../_lib/grades';
 
-/** "52% passed · needs 90%"; the minimum only when the Grader sets one. */
+/** "52% passed, needs 90%"; the minimum only when the Grader sets one. */
 function RateText({ g }: { g: GraderSummary }) {
   const rate = passRate(g.passed, g.graded);
   if (rate === null) return null;
@@ -31,8 +31,7 @@ function RateText({ g }: { g: GraderSummary }) {
       {rate}% passed
       {g.min_pass_rate !== null && (
         <Text as="span" size="supporting" color="subtle">
-          {' '}
-          · needs {g.min_pass_rate}%
+          , needs {g.min_pass_rate}%
         </Text>
       )}
     </Text>
@@ -111,7 +110,7 @@ const COLUMNS: DataTableColumn<GraderSummary>[] = [
     cell: (g) => (
       <Text size="supporting" color="muted" tabular>
         {g.graded}
-        {g.too_large > 0 && ` · ${g.too_large} too large`}
+        {g.too_large > 0 && `, ${g.too_large} too large`}
       </Text>
     ),
   },
@@ -151,7 +150,7 @@ const STACKED_COLUMNS: DataTableColumn<GraderSummary>[] = [
               )}
               <Text size="caption" color="muted" tabular>
                 {g.graded} graded
-                {g.too_large > 0 && ` · ${g.too_large} too large`}
+                {g.too_large > 0 && `, ${g.too_large} too large`}
               </Text>
             </Stack>
           </Stack>

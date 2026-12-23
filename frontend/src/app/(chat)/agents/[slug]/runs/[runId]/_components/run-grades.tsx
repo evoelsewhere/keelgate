@@ -21,7 +21,7 @@ function distribution(a: GradeAnswer) {
   return Object.entries(a.probabilities ?? {})
     .sort((x, y) => y[1] - x[1])
     .map(([k, v]) => `${k} ${v.toFixed(2)}`)
-    .join(' · ');
+    .join(', ');
 }
 
 function VerdictBadge({ grade }: { grade: RunGrade }) {
@@ -65,8 +65,8 @@ function Footnote({ grades }: { grades: RunGrade[] }) {
     <Stack gap="tight">
       {called.length > 0 && (
         <Text size="caption" color="muted" tabular>
-          {models} · {tokens < 1000 ? tokens : `${Math.round(tokens / 1000)}k`} input tokens
-          {cost !== null && ` · $${cost.toFixed(3)}`}
+          {models}, {tokens < 1000 ? tokens : `${Math.round(tokens / 1000)}k`} input tokens
+          {cost !== null && `, $${cost.toFixed(3)}`}
         </Text>
       )}
       {caps.map((cap) => (

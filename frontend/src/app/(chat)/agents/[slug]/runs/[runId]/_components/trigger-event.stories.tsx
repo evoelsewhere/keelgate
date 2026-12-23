@@ -124,14 +124,14 @@ const firing = {
 
 const STARTS: { label: string; e: TriggerEvent }[] = [
   {
-    label: 'GitHub · pull_request opened',
+    label: 'GitHub, pull_request opened',
     e: start(
       { actor: PAT, verb: 'opened', object: pr12, preview: PR12 },
       { ...github, trigger: 'review-on-open', time: '08:20', prompt: PROMPT },
     ),
   },
   {
-    label: 'GitHub · a bot opens a pull request',
+    label: 'GitHub, a bot opens a pull request',
     e: start(
       {
         actor: { name: 'fix-bot[bot]', kind: 'bot', url: 'https://github.com/apps/fix-bot' },
@@ -143,7 +143,7 @@ const STARTS: { label: string; e: TriggerEvent }[] = [
     ),
   },
   {
-    label: 'GitHub · pull request closed: a neutral state has no tone',
+    label: 'GitHub, pull request closed: a neutral state has no tone',
     e: start(
       {
         actor: PAT,
@@ -155,7 +155,7 @@ const STARTS: { label: string; e: TriggerEvent }[] = [
     ),
   },
   {
-    label: 'GitHub · issue opened',
+    label: 'GitHub, issue opened',
     e: start(
       {
         actor: PAT,
@@ -177,7 +177,7 @@ const STARTS: { label: string; e: TriggerEvent }[] = [
     ),
   },
   {
-    label: 'Slack · message',
+    label: 'Slack, message',
     e: start(
       {
         actor: { name: 'U04ABCD12', kind: 'person' },
@@ -189,7 +189,7 @@ const STARTS: { label: string; e: TriggerEvent }[] = [
     ),
   },
   {
-    label: 'Alertmanager · firing',
+    label: 'Alertmanager, firing',
     e: start(
       {
         actor: { name: 'Alertmanager', kind: 'system' },
@@ -249,14 +249,14 @@ const STARTS: { label: string; e: TriggerEvent }[] = [
     ),
   },
   {
-    label: 'Platform event · run failed',
+    label: 'Platform event, run failed',
     e: start(
       {
         actor: { name: 'release-check', kind: 'bot' },
         verb: 'failed run',
         object: { label: '4c5d6e7f' },
         preview: {
-          title: 'release-check · run 4c5d6e7f',
+          title: 'release-check, run 4c5d6e7f',
           status: { label: 'Failed', tone: 'bad' },
         },
       },
@@ -264,7 +264,7 @@ const STARTS: { label: string; e: TriggerEvent }[] = [
     ),
   },
   {
-    label: 'Platform event · agent updated',
+    label: 'Platform event, agent updated',
     e: start(
       {
         actor: { name: 'Sam Lee', kind: 'person' },
@@ -275,7 +275,7 @@ const STARTS: { label: string; e: TriggerEvent }[] = [
     ),
   },
   {
-    label: 'Platform event · no summary, read from the prompt',
+    label: 'Platform event, no summary, read from the prompt',
     e: start(undefined, {
       via: 'event',
       trigger: 'verify-on-complete',
@@ -287,7 +287,7 @@ const STARTS: { label: string; e: TriggerEvent }[] = [
 
 const JOINS: { label: string; e: TriggerEvent }[] = [
   {
-    label: 'GitHub · comment on a pull request',
+    label: 'GitHub, comment on a pull request',
     e: join(MENTION_EVENT, {
       ...github,
       trigger: 'answer-comment',
@@ -296,7 +296,7 @@ const JOINS: { label: string; e: TriggerEvent }[] = [
     }),
   },
   {
-    label: 'GitHub · comment on a line',
+    label: 'GitHub, comment on a line',
     e: join(
       {
         actor: PAT,
@@ -309,7 +309,7 @@ const JOINS: { label: string; e: TriggerEvent }[] = [
     ),
   },
   {
-    label: 'GitHub · changes requested',
+    label: 'GitHub, changes requested',
     e: join(
       {
         actor: PAT,
@@ -322,14 +322,14 @@ const JOINS: { label: string; e: TriggerEvent }[] = [
     ),
   },
   {
-    label: 'GitHub · CI failed',
+    label: 'GitHub, CI failed',
     e: join(
       {
         actor: { name: 'GitHub Actions', kind: 'bot' },
         verb: 'failed test on',
         object: pr12,
         preview: {
-          title: 'test · run 42',
+          title: 'test, run 42',
           facts: ['example-org/geo-utils', 'fix/distance-units'],
           status: { label: 'Failed', tone: 'bad' },
         },
@@ -338,7 +338,7 @@ const JOINS: { label: string; e: TriggerEvent }[] = [
     ),
   },
   {
-    label: 'Slack · thread reply',
+    label: 'Slack, thread reply',
     e: join(
       {
         actor: { name: 'U04ABCD12', kind: 'person' },
@@ -350,7 +350,7 @@ const JOINS: { label: string; e: TriggerEvent }[] = [
     ),
   },
   {
-    label: 'Alertmanager · resolved',
+    label: 'Alertmanager, resolved',
     e: join(
       {
         actor: { name: 'Alertmanager', kind: 'system' },

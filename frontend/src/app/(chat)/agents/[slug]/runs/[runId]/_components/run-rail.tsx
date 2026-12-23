@@ -298,7 +298,7 @@ function Access({ actions }: { actions: string[] }) {
       {writes.length ? `Writes ${writes.join(', ')}` : 'Read only'}
       {reads > 0 && (
         <>
-          {' · '}
+          {', '}
           <Popover>
             <Anchor asChild size="inherit">
               <PopoverTrigger
@@ -364,7 +364,7 @@ function RunsOn({ run }: { run: RunView }) {
             <Text size="supporting">{harnessLabel(run.harness)}</Text>
             <Text size="caption" color="subtle" truncate>
               {model}
-              {provider && ` · ${provider}`}
+              {provider && `, ${provider}`}
             </Text>
           </Stack>
         </Stack>
@@ -378,7 +378,7 @@ function RunsOn({ run }: { run: RunView }) {
               {r.sandbox.environment} environment
               {digest && (
                 <>
-                  {' · '}
+                  {', '}
                   <Text as="span" size="caption" color="subtle" mono>
                     {digest.slice(0, 7)}
                   </Text>

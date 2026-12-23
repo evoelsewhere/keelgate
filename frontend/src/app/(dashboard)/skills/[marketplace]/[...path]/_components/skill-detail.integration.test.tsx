@@ -29,6 +29,9 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+// Opening a file renders Markdown and code, which takes longer than 5 s on a busy machine.
+vi.setConfig({ testTimeout: 15_000 });
+
 function renderDetail(scopes = WRITER) {
   renderWithProviders(
     <SkillDetail

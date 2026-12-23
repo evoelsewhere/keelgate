@@ -338,7 +338,7 @@ export function AgentsSpendCard({
                   size="caption"
                   color={change > SPEND_ALERT_PCT ? 'status-degraded' : 'foreground'}
                 >
-                  {changeText(change)} · {fmtUsd(previousTotal ?? 0)} before
+                  {changeText(change)}, {fmtUsd(previousTotal ?? 0)} before
                 </Text>
               </Stack>
             </>

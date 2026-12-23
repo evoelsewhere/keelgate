@@ -22,12 +22,12 @@ describe('RailGrades', () => {
   it('shows the distribution of an uncertain choice answer', () => {
     ended(RUN_GRADES.uncertain);
     expect(screen.getByText('Uncertain')).toBeInTheDocument();
-    expect(screen.getByText('none 0.49 · changes 0.27 · merge 0.24')).toBeInTheDocument();
+    expect(screen.getByText('none 0.49, changes 0.27, merge 0.24')).toBeInTheDocument();
   });
 
   it('sums tokens and cost over the Graders that called the model and names it from the API', () => {
     ended(RUN_GRADES.pass);
-    expect(screen.getByText('jev-1-14 · 48k input tokens · $0.002')).toBeInTheDocument();
+    expect(screen.getByText('jev-1-14, 48k input tokens, $0.002')).toBeInTheDocument();
   });
 
   it('names the state cap, and a cap of 0 as no bodies', () => {
@@ -41,7 +41,7 @@ describe('RailGrades', () => {
   it('leaves the cost out when a Grader model has no price', () => {
     const [first, second] = RUN_GRADES.pass;
     ended([{ ...first!, cost_usd: null }, second!]);
-    expect(screen.getByText('jev-1-14 · 48k input tokens')).toBeInTheDocument();
+    expect(screen.getByText('jev-1-14, 48k input tokens')).toBeInTheDocument();
   });
 
   it('labels the grades that have no verdict', () => {
@@ -54,7 +54,7 @@ describe('RailGrades', () => {
     const [outcome] = RUN_GRADES.notApplicable;
     const [, tooLarge] = RUN_GRADES.tooLarge;
     ended([outcome!, tooLarge!]);
-    expect(screen.getByText('jev-1-14 · 24k input tokens · $0.001')).toBeInTheDocument();
+    expect(screen.getByText('jev-1-14, 24k input tokens, $0.001')).toBeInTheDocument();
     expect(screen.queryByText(/Tool result/)).toBeNull();
   });
 

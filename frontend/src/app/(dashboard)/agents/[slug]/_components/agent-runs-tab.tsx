@@ -38,15 +38,15 @@ function filterCount(counts: RunStateCounts | null, filter: RunFilter): number |
   return RUN_FILTER_STATES[filter].reduce((n, state) => n + (counts.by_state[state] ?? 0), 0);
 }
 
-/** The grade filter's stored fields: "Grader review-outcome · Question read-callers · Fail". */
+/** The grade filter's stored fields: "Grader review-outcome, question read-callers, Fail". */
 function gradeFilterText(f: GradeFilter): string {
   return [
     `Grader ${f.grader}`,
-    f.question && `Question ${f.question}`,
+    f.question && `question ${f.question}`,
     f.verdict && VERDICT_LABEL[f.verdict],
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────

@@ -60,7 +60,7 @@ function DoneContent({ state }: DoneContentProps) {
                 {humanFor(state)}
               </Text>
               <Text as="span" size="caption" mono color="muted">
-                {`${cronFor(state)} · ${state.timezone}`}
+                {`${cronFor(state)}, ${state.timezone}`}
               </Text>
             </Stack>
           </Stack>
@@ -76,7 +76,7 @@ export const scheduledKind: TriggerKindDefinition = {
   icon: 'clock',
   title: 'Schedule',
   description: 'Run on a recurring cadence, in a timezone you choose.',
-  example: 'Every day at 02:00 · every 15m',
+  example: 'Every day at 02:00, every 15m',
   // A schedule that overlaps itself is nearly always a mistake, so it starts
   // serial and drops the stale tick rather than queueing a backlog.
   defaults: { maxParallel: 1, overflow: 'replace' },
