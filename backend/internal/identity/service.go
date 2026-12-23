@@ -856,10 +856,10 @@ func (s *Service) revokeAccessToken(ctx context.Context, raw string) error {
 	// its delegations and grant go, and the owner's list shows it. The claims
 	// make the token's holder the actor of the event.
 	if claims.Keelgate.PrincipalType == PrincipalTypePAT && claims.Keelgate.PatID != "" {
-		err := s.RevokePAT(token.WithClaims(ctx, claims), claims.Keelgate.TenantID, claims.Subject, claims.Keelgate.PatID)
-		if err != nil && !errors.Is(err, ErrPATNotFound) {
-			observability.RecordFailure(span, err, ErrPATRevokeFailed)
-			return err
+		patErr := s.RevokePAT(token.WithClaims(ctx, claims), claims.Keelgate.TenantID, claims.Subject, claims.Keelgate.PatID)
+		if patErr != nil && !errors.Is(patErr, ErrPATNotFound) {
+			observability.RecordFailure(span, patErr, ErrPATRevokeFailed)
+			return patErr
 		}
 		span.SetStatus(codes.Ok, "personal access token revoked")
 		return nil

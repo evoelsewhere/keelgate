@@ -179,7 +179,7 @@ func (r *postgresSessionRepository) RevokeFamily(ctx context.Context, sessionID 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
+		if _, err = tx.Exec(ctx, `
 			UPDATE identity_refresh_tokens
 			SET    revoked_at = $1
 			WHERE  revoked_at IS NULL
@@ -187,7 +187,7 @@ func (r *postgresSessionRepository) RevokeFamily(ctx context.Context, sessionID 
 		`, at, family); err != nil {
 			return fmt.Errorf("revoke refresh tokens of the family: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `
+		if _, err = tx.Exec(ctx, `
 			UPDATE identity_sessions
 			SET    revoked_at = $1
 			WHERE  revoked_at IS NULL
