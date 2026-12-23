@@ -71,6 +71,9 @@ func TestSupport(t *testing.T) {
 			t.Errorf("%s = %q %q", name, states, notes)
 		}
 	}
+	if spaced := pluginSupport("Review Kit", skillsclient.Component{Kind: skillsclient.KindAgent, Name: "pr"}); spaced[1].Note != "Its name here is Review-Kit-pr." {
+		t.Errorf("names = %+v", spaced)
+	}
 	named := pluginSupport("review", skillsclient.Component{Kind: skillsclient.KindCommand, Name: "pr"})
 	if named[0].Note != "Call it as /review:pr." || named[1].Note != "Call it as $review:pr." || named[2].Note != "Call it as /review/pr." {
 		t.Errorf("names = %+v", named)

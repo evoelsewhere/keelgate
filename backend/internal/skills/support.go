@@ -52,7 +52,7 @@ func pluginSupport(plugin string, c source.Component) []Use {
 		if u.State == useNo {
 			continue
 		}
-		name := sessionclient.PluginPartName(u.Harness, c.Kind, plugin, c.Name)
+		name := sessionclient.PluginPartName(u.Harness, c.Kind, sessionclient.PluginFolder(plugin), c.Name)
 		var call string
 		switch {
 		case c.Kind == skillsclient.KindAgent:
