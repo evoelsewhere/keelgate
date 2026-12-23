@@ -564,3 +564,21 @@ func TestPreviewRouting(t *testing.T) {
 		}
 	})
 }
+
+// A decision written before candidates were kept is still carried out after an upgrade.
+func TestRouter_ResumesADecisionFromBeforeTheUpgrade(t *testing.T) {
+	svc, deps, model, src := routedHarness(t)
+	tr := mustRouted(t, deps, src.ID, nil)
+	if _, err := deps.repo.InsertRoutingDecision(context.Background(), &RoutingDecision{
+		DeliveryID: "d1", TriggerID: tr.ID, TenantID: testTenant, Outcome: RouteOutcomeNewRun, AgentTypeID: new("at-b"),
+	}); err != nil {
+		t.Fatalf("seed decision: %v", err)
+	}
+	fireRouted(t, svc, deps, tr, "d1", nil)
+	if last, _ := deps.agents.lastCall(); model.callCount() != 0 || deps.agents.callCount() != 1 || last.agentTypeID != "at-b" {
+		t.Errorf("starts = %d (%+v), model calls = %d", deps.agents.callCount(), last, model.callCount())
+	}
+	if row := onlyRun(t, deps, "d1"); row.Status != RunStatusDispatched {
+		t.Errorf("outcome = %+v", row)
+	}
+}

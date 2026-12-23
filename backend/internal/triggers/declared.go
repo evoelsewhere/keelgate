@@ -318,6 +318,7 @@ func sameDeclared(stored, t *Trigger) bool {
 	if want.Routing != nil {
 		r := *want.Routing
 		r.Candidates = slices.Sorted(slices.Values(r.Candidates))
+		r.Router = r.routerKind()
 		want.Routing = &r
 	}
 	return reflect.DeepEqual(&want, stored)

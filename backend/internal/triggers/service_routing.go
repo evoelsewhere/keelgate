@@ -173,6 +173,7 @@ func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*Rou
 	if d != nil {
 		actCtx, cancel := context.WithTimeout(ctx, t.dispatchTimeout())
 		defer cancel()
+		adoptOldDecision(d)
 		return d, s.execute(actCtx, t, tok, prompt, p, d), nil
 	}
 	d = &RoutingDecision{
@@ -225,6 +226,19 @@ func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*Rou
 	actCtx, cancel := context.WithTimeout(ctx, t.dispatchTimeout())
 	defer cancel()
 	return d, s.execute(actCtx, t, tok, prompt, p, d), nil
+}
+
+// adoptOldDecision completes a decision written before candidates were kept,
+// which a dispatcher left behind across an upgrade.
+func adoptOldDecision(d *RoutingDecision) {
+	if len(d.Candidates) > 0 || d.Outcome == RouteOutcomeNoRun || d.AgentTypeID == nil {
+		return
+	}
+	pick := RoutePick{AgentTypeID: *d.AgentTypeID, Chosen: true}
+	if d.Outcome == RouteOutcomeJoinedRun {
+		pick.RunID = d.RunID
+	}
+	d.Candidates = []RoutePick{pick}
 }
 
 // saveDecision writes what came of a recorded decision. A failed write is

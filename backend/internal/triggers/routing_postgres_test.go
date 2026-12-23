@@ -352,3 +352,110 @@ func claimOwn(t *testing.T, r *postgresRepository, pendingID string) PendingDeli
 	t.Fatalf("pending %s was not claimable", pendingID)
 	return PendingDelivery{}
 }
+
+// A trigger stored before the routers upgrade reads as a decision router for one agent.
+func TestPostgres_RouterColumnsDefaultForOldRows(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	src := seedSource(t, r, tenant)
+	tr := seedRoutedTrigger(t, r, tenant, src.ID)
+	// What an old writer left out.
+	if _, err := r.pool.Exec(ctx, `DELETE FROM trigger_route_candidates WHERE trigger_id = $1`, tr.ID); err != nil {
+		t.Fatalf("clear candidates: %v", err)
+	}
+	if _, err := r.pool.Exec(ctx, `DELETE FROM trigger_routes WHERE trigger_id = $1`, tr.ID); err != nil {
+		t.Fatalf("clear route: %v", err)
+	}
+	if _, err := r.pool.Exec(ctx, `INSERT INTO trigger_routes (trigger_id, tenant_id, model, confidence) VALUES ($1, $2, 'liquid/d1', 'balanced')`,
+		tr.ID, tenant); err != nil {
+		t.Fatalf("old route: %v", err)
+	}
+	if _, err := r.pool.Exec(ctx, `INSERT INTO trigger_route_candidates (trigger_id, agent_type_id, agent_slug) VALUES ($1, 'at-a', 'coder')`, tr.ID); err != nil {
+		t.Fatalf("old candidate: %v", err)
+	}
+	got, err := r.GetTrigger(ctx, tenant, tr.ID)
+	if err != nil || got.Routing == nil || got.Routing.Router != RouterDecision || got.Routing.Multiple {
+		t.Fatalf("trigger = %+v, %v", got, err)
+	}
+}
+
+// The choice reads back as recorded, takes each result, and is written once.
+func TestPostgres_RoutingDecisionResume(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	src := seedSource(t, r, tenant)
+	tr := seedRoutedTrigger(t, r, tenant, src.ID)
+	deliveryID := seedRoutedDelivery(t, r, tenant, src.ID)
+
+	if got, err := r.GetRoutingDecision(ctx, deliveryID, tr.ID); got != nil || err != nil {
+		t.Fatalf("before = %+v, %v", got, err)
+	}
+	d := &RoutingDecision{
+		DeliveryID: deliveryID, TriggerID: tr.ID, TenantID: tenant, QuestionVersion: routingQuestionsVersion,
+		Outcome: RouteOutcomeNewRun, Router: RouterChat, Preset: ConfidenceStrict,
+		Candidates: []RoutePick{{AgentTypeID: "at-a", Chosen: true, Level: LevelHigh, Reason: "because"}, {AgentTypeID: "at-b"}},
+	}
+	for i, want := range []bool{true, false} {
+		if inserted, err := r.InsertRoutingDecision(ctx, d); err != nil || inserted != want {
+			t.Fatalf("insert #%d = %v, %v; want %v", i, inserted, err, want)
+		}
+	}
+	d.Candidates[0].Status, d.Candidates[0].RunID, d.RunID = PickStarted, new("run-1"), new("run-1")
+	if err := r.UpdateRoutingDecision(ctx, d); err != nil {
+		t.Fatalf("UpdateRoutingDecision: %v", err)
+	}
+	got, err := r.GetRoutingDecision(ctx, deliveryID, tr.ID)
+	if err != nil || got == nil || got.Router != RouterChat || got.Preset != ConfidenceStrict || len(got.Candidates) != 2 ||
+		got.Candidates[0].Status != PickStarted || deref(got.Candidates[0].RunID) != "run-1" || got.Candidates[0].Reason != "because" {
+		t.Fatalf("read back = %+v, %v", got, err)
+	}
+}
+
+// A trigger that may start several agents is claimed only when 3 runs fit, and
+// one delivery counts once in its stats however many runs it started.
+func TestPostgres_SeveralAgentsWidthAndStats(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	src := seedSource(t, r, tenant)
+	tr := seedRoutedTrigger(t, r, tenant, src.ID)
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_routes SET multiple_agents = true WHERE trigger_id = $1`, tr.ID); err != nil {
+		t.Fatalf("multiple: %v", err)
+	}
+	enqueue := func(limit int) bool {
+		t.Helper()
+		ok, err := r.EnqueueWithinCeiling(ctx, &PendingDelivery{
+			ID: uuid.NewString(), TenantID: tenant, TriggerID: tr.ID, DeliveryID: seedRoutedDelivery(t, r, tenant, src.ID),
+		}, limit)
+		if err != nil {
+			t.Fatalf("EnqueueWithinCeiling: %v", err)
+		}
+		return ok
+	}
+	if enqueue(2) {
+		t.Error("admitted with room for two of three")
+	}
+	if !enqueue(3) {
+		t.Fatal("refused with room for three")
+	}
+	if enqueue(3) {
+		t.Error("admitted beside a queued fire")
+	}
+
+	deliveryID := seedRoutedDelivery(t, r, tenant, src.ID)
+	for _, status := range []string{RunStatusDispatched, RunStatusDispatched, RunStatusFailed} {
+		dr := &DeliveryRun{ID: uuid.NewString(), TenantID: tenant, DeliveryID: deliveryID, TriggerID: tr.ID, Status: status}
+		if status == RunStatusDispatched {
+			dr.RunID = new(uuid.NewString())
+		}
+		if err := r.InsertDeliveryRun(ctx, dr); err != nil {
+			t.Fatalf("InsertDeliveryRun: %v", err)
+		}
+	}
+	stats, _, err := r.TriggerStats(ctx, tenant, []string{tr.ID}, time.Now().Add(time.Minute), StatsWindow24h)
+	if err != nil {
+		t.Fatalf("TriggerStats: %v", err)
+	}
+	if got := stats[tr.ID]; got.Deliveries != 1 || got.Started != 1 || got.Failed != 0 {
+		t.Errorf("stats = %+v, want one started delivery", got)
+	}
+}
