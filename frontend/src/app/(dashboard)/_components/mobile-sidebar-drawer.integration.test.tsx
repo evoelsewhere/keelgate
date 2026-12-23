@@ -25,7 +25,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('./permissions-provider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./permissions-provider')>()),
   useSession: vi.fn().mockReturnValue({
-    scopes: [],
+    scopes: ['agents:types:read'],
     user: { sub: 'user-test-123', email: 'dev@keelgate.test', name: 'Dev User' },
     loaded: true,
   }),
