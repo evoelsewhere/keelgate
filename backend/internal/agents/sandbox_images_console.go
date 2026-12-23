@@ -174,6 +174,15 @@ func (s *ConsoleImages) place(tenantID, name, host string) string {
 }
 
 func (s *ConsoleImages) seal(tenantID, name, host string, l registryLogin) (string, error) {
+	return sealLogin(s.box, s.place(tenantID, name, host), l)
+}
+
+func (s *ConsoleImages) open(rec sandboximages.Record) (registryLogin, error) {
+	return openLogin(s.box, s.place(rec.TenantID, rec.Name, rec.RegistryHost), rec.SealedCredentials)
+}
+
+// sealLogin seals credentials for their place, "" without any.
+func sealLogin(box *secretbox.Box, place string, l registryLogin) (string, error) {
 	if !l.set() {
 		return "", nil
 	}
@@ -181,15 +190,16 @@ func (s *ConsoleImages) seal(tenantID, name, host string, l registryLogin) (stri
 	if err != nil {
 		return "", fmt.Errorf("encode registry credentials: %w", err)
 	}
-	return s.box.Seal(s.place(tenantID, name, host), raw)
+	return box.Seal(place, raw)
 }
 
-func (s *ConsoleImages) open(rec sandboximages.Record) (registryLogin, error) {
+// openLogin opens the credentials sealed for place. Nothing sealed is no login.
+func openLogin(box *secretbox.Box, place, sealed string) (registryLogin, error) {
 	var l registryLogin
-	if rec.SealedCredentials == "" {
+	if sealed == "" {
 		return l, nil
 	}
-	raw, err := s.box.Open(s.place(rec.TenantID, rec.Name, rec.RegistryHost), rec.SealedCredentials)
+	raw, err := box.Open(place, sealed)
 	if err != nil {
 		return l, unprocessable(errCodeCredentialRequired, "The credential cannot be read. Enter it again.", nil)
 	}
@@ -218,6 +228,18 @@ func checkReference(ref string) (string, error) {
 	return host, nil
 }
 
+// registryRefusal is the answer to a form whose image the registry did not give.
+func registryRefusal(err error, l registryLogin) error {
+	switch {
+	case errors.Is(err, integrations.ErrAddressRefused):
+		return unprocessable(errCodeRegistryAddress, "The registry's address is not allowed.", map[string]any{"field": "image"})
+	case errors.Is(err, sandboximages.ErrPullAuth):
+		return unprocessable(errCodeRegistryAuth, "The registry refused the request: check the user name and password.",
+			map[string]any{"field": "password"})
+	}
+	return unprocessable(errCodeRegistryUnreachable, "The image cannot be read: "+l.redact(err.Error()), map[string]any{"field": "image"})
+}
+
 // read reads the image and accepts it only when it may run, for the answer to a form.
 func (s *ConsoleImages) read(ctx context.Context, ref, host string, l registryLogin) (sandboximages.ImageConfig, error) {
 	auth, err := l.pullAuth(host)
@@ -225,14 +247,8 @@ func (s *ConsoleImages) read(ctx context.Context, ref, host string, l registryLo
 		return sandboximages.ImageConfig{}, err
 	}
 	cfg, err := sandboximages.Check(ctx, s.registry, ref, auth)
-	switch {
-	case errors.Is(err, integrations.ErrAddressRefused):
-		return cfg, unprocessable(errCodeRegistryAddress, "The registry's address is not allowed.", map[string]any{"field": "image"})
-	case errors.Is(err, sandboximages.ErrPullAuth):
-		return cfg, unprocessable(errCodeRegistryAuth, "The registry refused the request: check the user name and password.",
-			map[string]any{"field": "password"})
-	case err != nil:
-		return cfg, unprocessable(errCodeRegistryUnreachable, "The image cannot be read: "+l.redact(err.Error()), map[string]any{"field": "image"})
+	if err != nil {
+		return cfg, registryRefusal(err, l)
 	}
 	if reason, message := sandboximages.Problem(cfg); reason != "" {
 		return cfg, unprocessable(errCodeImageNotUsable, message, map[string]any{"field": "image", "reason": reason})

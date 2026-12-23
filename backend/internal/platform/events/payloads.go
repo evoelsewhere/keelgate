@@ -210,6 +210,19 @@ type SandboxImagePayload struct {
 	HasCredentials bool   `json:"has_credentials" doc:"Whether registry credentials are stored for the image."`
 }
 
+// SandboxServicePayload is a service of the team's own after the change, or before it for a delete. It has no
+// credential and none of the variables.
+type SandboxServicePayload struct {
+	Name           string `json:"name" doc:"The service name, which an environment names as custom/<name>."`
+	Image          string `json:"image" doc:"The image reference."`
+	Digest         string `json:"digest" doc:"The digest the image is pinned to."`
+	Description    string `json:"description" doc:"What environment authors are told about the service."`
+	Port           int    `json:"port" doc:"The port the service listens on."`
+	User           string `json:"user" doc:"The uid:gid the service runs as."`
+	Memory         string `json:"memory" doc:"The memory limit of the service."`
+	HasCredentials bool   `json:"has_credentials" doc:"Whether registry credentials are stored for the image."`
+}
+
 // TriggerPayload is a trigger after the change, or before it for a delete.
 type TriggerPayload struct {
 	ID               string           `json:"id" doc:"The trigger id."`
