@@ -50,8 +50,19 @@ func (s *Set) checkUnique() []error {
 	clients := map[string]*Resource{}
 	repos := map[string]*Resource{}
 	conns := map[string][]*Resource{}
+	var manager *Resource
 	for _, r := range s.Resources {
 		switch t := r.Typed.(type) {
+		case *v1.KeelgateTenant:
+			if !t.Spec.ManagesPlatform {
+				continue
+			}
+			if manager != nil {
+				fail(r, "KeelgateTenant %q (%s) and KeelgateTenant %q (%s) both set spec.managesPlatform: true; only one tenant may manage the platform",
+					manager.Name, manager.File, r.Name, r.File)
+				continue
+			}
+			manager = r
 		case *v1.VirtualModel:
 			key := t.Spec.Family + "/" + t.Spec.Name
 			if prev, dup := models[key]; dup {

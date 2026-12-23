@@ -44,6 +44,8 @@ type tenant struct {
 	APIAuthoring string  `json:"apiAuthoring"`
 	Budget       *Budget `json:"budget"`
 	Events       *Events `json:"events"`
+	// ManagesPlatform is spec.managesPlatform of the tenant.
+	ManagesPlatform bool `json:"managesPlatform"`
 }
 
 // Registry reads the tenants registry the config command writes. It re-reads
@@ -116,6 +118,11 @@ func (r *Registry) APIAuthoringEnabled(tenantID string) bool {
 		return false
 	}
 	return tenants[tenantID].APIAuthoring != APIAuthoringDisabled
+}
+
+// ManagesPlatform reports whether the tenant's file says that it manages the platform.
+func (r *Registry) ManagesPlatform(tenantID string) bool {
+	return r.load()[tenantID].ManagesPlatform
 }
 
 // TenantBudget returns the budget declared on the tenant's KeelgateTenant.

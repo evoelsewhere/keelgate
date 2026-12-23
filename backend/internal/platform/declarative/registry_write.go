@@ -32,6 +32,8 @@ type RegistryEntry struct {
 	APIAuthoring string       `json:"apiAuthoring"`
 	Budget       *Budget      `json:"budget,omitempty"`
 	Events       *Events      `json:"events,omitempty"`
+	// ManagesPlatform marks the tenant whose admins change the settings of the install.
+	ManagesPlatform bool `json:"managesPlatform,omitempty"`
 }
 
 // RegistryOIDC is the identity provider of a registry entry. The client secret

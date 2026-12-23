@@ -231,3 +231,33 @@ func TestLoadDirSkipsDotDirectories(t *testing.T) {
 		t.Fatalf("LoadDir = %v, want an empty set", err)
 	}
 }
+
+// Only one tenant may manage the platform, and the refusal names both.
+func TestLoadRefusesTwoManagingTenants(t *testing.T) {
+	tenant := func(name, manages string) string {
+		return "apiVersion: keelgate.evoelsewhere.asia/v1alpha1\nkind: KeelgateTenant\nmetadata: {name: " + name + "}\n" +
+			"spec: {displayName: " + name + ", oidc: {issuerURL: \"https://i.test\", clientID: c}, managesPlatform: " + manages + "}\n"
+	}
+	load := func(second string) error {
+		dir := t.TempDir()
+		for file, content := range map[string]string{"one.yaml": tenant("one", "true"), "two.yaml": tenant("two", second)} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := manifest.LoadDir(dir, nil)
+		return err
+	}
+	if err := load("false"); err != nil {
+		t.Fatalf("one managing tenant: %v", err)
+	}
+	err := load("true")
+	if err == nil {
+		t.Fatal("two managing tenants were accepted")
+	}
+	for _, want := range []string{`"one"`, "one.yaml", `"two"`, "two.yaml", "spec.managesPlatform"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
+		}
+	}
+}

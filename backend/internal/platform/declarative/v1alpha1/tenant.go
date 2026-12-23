@@ -31,6 +31,9 @@ type KeelgateTenantSpec struct {
 	Budget *TenantBudget `json:"budget,omitempty"`
 	// Events configures the tenant's events.
 	Events *TenantEvents `json:"events,omitempty"`
+	// ManagesPlatform lets this tenant's admins change the settings that hold for every tenant, such as the product
+	// name and the theme. At most one tenant sets it. An install with one tenant needs none.
+	ManagesPlatform bool `json:"managesPlatform,omitempty"`
 }
 
 // IsActive reports whether the tenant is active.
