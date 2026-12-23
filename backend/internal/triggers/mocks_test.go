@@ -33,6 +33,12 @@ var (
 // testCipherKey is a fixed 32-byte AES key for deterministic tests.
 var testCipherKey = []byte("0123456789abcdef0123456789abcdef")
 
+// drainOnce runs one poll of the queue and waits for what it dispatched.
+func drainOnce(w *Worker, ctx context.Context) {
+	w.poll(ctx)
+	w.running.Wait()
+}
+
 func silentLogger() logging.Logger { return logging.NewLoggerWithOutput(io.Discard) }
 
 // ── mockRepository ──────────────────────────────────────────────────────────

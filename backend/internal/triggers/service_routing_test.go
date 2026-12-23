@@ -29,6 +29,9 @@ type fakeDecisions struct {
 	chats    []inferenceclient.ChatRequest
 	replies  []string
 	chatErrs []error
+	// block, when set, holds every call until it is closed, and asked gets one
+	// value for each call that waits.
+	block, asked chan struct{}
 	// deadline is when the last call had to end.
 	deadline time.Time
 }
@@ -52,6 +55,10 @@ func (f *fakeDecisions) Chat(ctx context.Context, _ string, req inferenceclient.
 }
 
 func (f *fakeDecisions) SystemOne(ctx context.Context, _ string, req inferenceclient.SystemOneRequest) (inferenceclient.SystemOneResponse, error) {
+	if f.block != nil {
+		f.asked <- struct{}{}
+		<-f.block
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deadline, _ = ctx.Deadline()
@@ -980,7 +987,7 @@ func TestWorker_KeepsAHeldFire(t *testing.T) {
 	if err := deps.repo.EnqueuePending(context.Background(), &PendingDelivery{ID: "p-2", TenantID: testTenant, TriggerID: tr.ID, DeliveryID: "d-2", Fields: routedFields}); err != nil {
 		t.Fatalf("EnqueuePending: %v", err)
 	}
-	NewWorker(svc, deps.repo, silentLogger()).drain(context.Background())
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), context.Background())
 
 	pending := deps.repo.pendingFor(tr.ID)
 	if len(pending) != 1 || pending[0].HoldCount != 1 {

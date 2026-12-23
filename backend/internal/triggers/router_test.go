@@ -798,3 +798,57 @@ func TestUpdateRoutedTrigger_NamedRouterIsReadAgain(t *testing.T) {
 		t.Errorf("trigger = %+v, %v", got, err)
 	}
 }
+
+// One slow router model holds up its own trigger only.
+func TestWorker_SlowRouterDoesNotHoldUpOtherTriggers(t *testing.T) {
+	svc, deps, model, src := routedHarness(t)
+	model.resp = decisionAnswers(0.9, "", 0)
+	model.block, model.asked = make(chan struct{}), make(chan struct{}, 8)
+	routed := mustRouted(t, deps, src.ID, nil)
+	other := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
+	slow := enqueue(t, svc, deps, *routed, 2)
+	quick := enqueue(t, svc, deps, other, 2)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	worker := NewWorker(svc, deps.repo, silentLogger())
+	worker.poll(ctx)
+	<-model.asked
+	waitFor(t, func() bool {
+		return len(deps.repo.deliveryRunsFor(quick[0])) == 1 && len(deps.repo.deliveryRunsFor(quick[1])) == 1
+	})
+	// A later poll goes on beside the slow one too.
+	late := enqueue(t, svc, deps, newAdmissionTrigger(t, deps, OverflowRefuse, 4, 32), 1)
+	worker.poll(ctx)
+	waitFor(t, func() bool { return len(deps.repo.deliveryRunsFor(late[0])) == 1 })
+	if len(model.asked) != 0 {
+		t.Error("the slow trigger's second fire did not wait for its first")
+	}
+
+	// Shutdown lets the dispatch in flight finish and starts no other.
+	cancel()
+	close(model.block)
+	worker.running.Wait()
+	if len(deps.repo.deliveryRunsFor(slow[0])) != 1 || len(deps.repo.deliveryRunsFor(slow[1])) != 0 {
+		t.Errorf("outcomes = %+v, %+v; want the first fire only", deps.repo.deliveryRunsFor(slow[0]), deps.repo.deliveryRunsFor(slow[1]))
+	}
+	if worker.held != 0 || len(worker.lanes) != 0 {
+		t.Errorf("held = %d, lanes = %d after the end", worker.held, len(worker.lanes))
+	}
+}
+
+func TestWorker_ClaimsNoMoreThanItMayHold(t *testing.T) {
+	svc, deps, model, src := routedHarness(t)
+	model.resp = decisionAnswers(0.9, "", 0)
+	model.block, model.asked = make(chan struct{}), make(chan struct{}, 8)
+	routed := mustRouted(t, deps, src.ID, nil)
+	enqueue(t, svc, deps, *routed, 4)
+	worker := NewWorker(svc, deps.repo, silentLogger())
+	worker.maxHeld = 3
+	worker.poll(context.Background())
+	worker.poll(context.Background())
+	if worker.held != 3 {
+		t.Errorf("held = %d, want 3", worker.held)
+	}
+	close(model.block)
+	worker.running.Wait()
+}
