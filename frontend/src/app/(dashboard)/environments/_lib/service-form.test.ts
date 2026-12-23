@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { advancedSummary, EMPTY_SERVICE, fromImage, withImage } from './service-form';
+import type { TeamService } from '@keelgate/shared/api';
+import {
+  advancedSummary,
+  changedSpec,
+  EMPTY_SERVICE,
+  fromImage,
+  serviceForm,
+  withImage,
+} from './service-form';
 
 const check = { image: 'r.example/q:1', digest: 'sha256:0' };
 
@@ -24,6 +32,32 @@ describe('the form of a service', () => {
     const next = withImage(filled, { ...check, ports: [6379] }, fromImage(first));
     expect(next.port).toBe('6379');
     expect(next.volumes).toBe('/mine');
+  });
+
+  it('sends only what was changed, so that nothing it cannot show is lost', () => {
+    const service: TeamService = {
+      name: 'cache',
+      software: 'custom/cache',
+      digest: 'sha256:0',
+      version: 3,
+      registry_host: 'r.example',
+      image: 'r.example/cache:1',
+      description: 'A cache',
+      usage: 'Use it.',
+      port: 6379,
+      user: '999:999',
+      command: ['sh', '-c', 'set -e\n  exec cache', '--save', ''],
+      env: { BANNER: ' two\nlines ' },
+      memory: '128Mi',
+      start_seconds: 30,
+    };
+    const form = serviceForm(service);
+    expect(changedSpec(form, service)).toEqual({});
+    expect(changedSpec({ ...form, description: 'Our cache', tmpfs: '/tmp' }, service)).toEqual({
+      description: 'Our cache',
+      tmpfs: ['/tmp'],
+    });
+    expect(changedSpec({ ...form, env: '' }, service)).toEqual({ env: {} });
   });
 
   it('says the advanced values in one line', () => {

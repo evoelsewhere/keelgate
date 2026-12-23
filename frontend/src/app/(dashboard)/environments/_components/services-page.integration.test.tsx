@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
@@ -110,13 +110,13 @@ describe('ServicesPage', () => {
     await act('billing-stub', 'Edit');
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.queryByLabelText('User (uid:gid)')).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText('Port'), { target: { value: '9099' } });
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
     // The refusal is of a folded field, so its part opens.
     expect(await dialog.findByText('Give the user as uid:gid')).toBeInTheDocument();
     expect(dialog.getByLabelText('User (uid:gid)')).toHaveValue('1000:1000');
-    expect(changed).toMatchObject({ version: 3, port: 8099, also_ports: [8100] });
-    expect(changed).not.toHaveProperty('password');
-    expect(changed).not.toHaveProperty('username');
+    // What was not changed is not sent, the sign-in included, and keeps its value.
+    expect(changed).toEqual({ version: 3, port: 9099 });
   });
 
   it('names the environments that keep a service from being deleted', async () => {

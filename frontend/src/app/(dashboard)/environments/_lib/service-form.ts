@@ -97,6 +97,39 @@ export function serviceSpec(form: ServiceForm): TeamServiceSpec {
   };
 }
 
+/** The field of a service that each field of the form makes. */
+const FIELD: Record<keyof ServiceForm, keyof TeamServiceSpec> = {
+  image: 'image',
+  description: 'description',
+  usage: 'usage',
+  port: 'port',
+  alsoPorts: 'also_ports',
+  user: 'user',
+  memory: 'memory',
+  startSeconds: 'start_seconds',
+  command: 'command',
+  env: 'env',
+  variables: 'variables',
+  volumes: 'volumes',
+  tmpfs: 'tmpfs',
+};
+
+/**
+ * What a change of a service sends: the fields the person changed. A field left out keeps its value,
+ * also one the form cannot hold as it is, such as an empty argument or a script of several lines.
+ */
+export function changedSpec(form: ServiceForm, service: TeamService): Partial<TeamServiceSpec> {
+  const before = serviceForm(service);
+  const changed = (Object.keys(FIELD) as (keyof ServiceForm)[])
+    .filter((key) => form[key] !== before[key])
+    .map((key) => FIELD[key]);
+  return Object.fromEntries(
+    Object.entries(serviceSpec(form)).filter(([field]) =>
+      changed.includes(field as keyof TeamServiceSpec),
+    ),
+  );
+}
+
 /** The repository's last part, without a tag or digest. */
 export const suggestedName = (reference: string) =>
   deriveSlug(reference.split('@')[0]!.split('/').pop()!.split(':')[0]!);

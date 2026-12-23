@@ -33,6 +33,7 @@ import { addService, changeService, checkService, serviceFailure } from '../_ser
 import { shortDigest } from '../_lib/image-words';
 import {
   advancedSummary,
+  changedSpec,
   EMPTY_SERVICE,
   fromImage,
   serviceForm,
@@ -143,10 +144,13 @@ export function ServiceDialog({
     if (!read) return check();
     setBusy('save');
     setProblem(null);
-    const body = { ...serviceSpec(form), ...credentials() };
     const res = service
-      ? await changeService(service.name, { ...body, version: service.version })
-      : await addService({ ...body, name });
+      ? await changeService(service.name, {
+          ...changedSpec(form, service),
+          ...credentials(),
+          version: service.version,
+        })
+      : await addService({ ...serviceSpec(form), ...credentials(), name });
     setBusy(null);
     if (!res.ok) return refuse(res);
     onSaved();
