@@ -33,7 +33,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
   {
     value: 'environments',
     label: 'Environments',
-    categories: ['agents.environment', 'platform.sandbox_image'],
+    categories: ['agents.environment', 'platform.sandbox_image', 'platform.sandbox_service'],
   },
   {
     value: 'triggers',
@@ -145,6 +145,7 @@ const ENTITY_NOUN: Record<string, string> = {
   'agents.environment': 'Environment',
   'agents.grader': 'Grader',
   'platform.sandbox_image': 'Sandbox image',
+  'platform.sandbox_service': 'Sandbox service',
   'platform.theme_asset': 'Theme file',
   'skills.bundle': 'Skill bundle',
   'triggers.trigger': 'Trigger',
@@ -171,6 +172,8 @@ const SETTING_WORDS: Record<string, string> = {
   theme: 'theme',
   event_retention_days: 'days events are kept',
   environment_sizes: 'environment sizes',
+  disabled_software: 'software turned off',
+  accepted_terms: 'software terms accepted',
 };
 
 /** ": theme" for a change of the theme, and nothing when the event names no known setting. */
@@ -186,6 +189,8 @@ export function eventSummary(e: KeelgateEvent): string {
   const error = str(entity.error) ?? str(entity.reason);
   const name = str(entity.name);
   switch (bare) {
+    case 'agents.environment.setup_cleared':
+      return `Setup results cleared${name ? `: ${name}` : ''}`;
     case 'agents.run.created':
       return 'Run queued';
     case 'agents.run.placed':
@@ -294,6 +299,7 @@ const RESOURCE_KIND: Record<string, string> = {
   agents: 'Agent',
   environments: 'Environment',
   'sandbox-images': 'Sandbox image',
+  'sandbox-services': 'Sandbox service',
   declared: 'Declared resource',
   'platform-settings': 'Platform setting',
   'theme-assets': 'Theme file',

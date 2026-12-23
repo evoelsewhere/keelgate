@@ -18,6 +18,7 @@ vi.mock('@keelgate/server/session', () => ({
 
 import { POST } from './route';
 import { PUT } from './[id]/route';
+import { DELETE as CLEAR, GET as RESULTS } from './[id]/setup/route';
 import { getSession } from '@keelgate/server/session';
 
 const session = {
@@ -61,6 +62,9 @@ describe('environments BFF routes', () => {
       size: { cpu: '4', memory: '8Gi', disk: '20Gi' },
       egress_hosts: [],
       connectors: [],
+      software: [],
+      variables: [],
+      setup_script: '',
     });
   });
 
@@ -81,5 +85,60 @@ describe('environments BFF routes', () => {
     );
     expect(res.status).toBe(200);
     expect(received).toMatchObject({ slug: 'go', name: 'Go services' });
+  });
+
+  it.each(['create', 'update'])(
+    'forwards the software, variables and setup script on %s',
+    async (action) => {
+      let received: Record<string, unknown> | undefined;
+      const record = async ({ request }: { request: Request }) => {
+        received = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: 'env-1' });
+      };
+      server.use(
+        http.post('http://test-agents/api/v1/environments', record),
+        http.put('http://test-agents/api/v1/environments/env-1', record),
+      );
+      const extras = {
+        software: [{ name: 'postgresql', version: '18', memory: '2Gi' }, { name: 'custom/search' }],
+        variables: [{ name: 'LOG_LEVEL', value: 'debug' }],
+        setup_script: 'npm ci\n',
+      };
+      const request = new NextRequest('http://localhost/api/agents/environments', {
+        method: action === 'create' ? 'POST' : 'PUT',
+        body: JSON.stringify({ name: 'Go services', ...extras }),
+      });
+      if (action === 'create') await POST(request);
+      else await PUT(request, { params: Promise.resolve({ id: 'env-1' }) });
+      expect(received).toMatchObject(extras);
+    },
+  );
+
+  it('reads and clears the setup results, and passes a refusal on', async () => {
+    const url = 'http://test-agents/api/v1/environments/env-1/setup';
+    let cleared = false;
+    server.use(
+      http.get(url, () => HttpResponse.json({ results: [{ run_id: 'r1', status: 'ready' }] })),
+      http.delete(url, () => {
+        cleared = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const request = () => new NextRequest('http://localhost/api/agents/environments/env-1/setup');
+    const context = { params: Promise.resolve({ id: 'env-1' }) };
+
+    const read = await RESULTS(request(), context);
+    expect(await read.json()).toEqual({ data: [{ run_id: 'r1', status: 'ready' }] });
+    expect((await CLEAR(request(), context)).status).toBe(204);
+    expect(cleared).toBe(true);
+
+    server.use(
+      http.delete(url, () =>
+        HttpResponse.json({ code: 'forbidden', message: 'missing scope' }, { status: 403 }),
+      ),
+    );
+    const refused = await CLEAR(request(), context);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ code: 'forbidden', message: 'missing scope' });
   });
 });

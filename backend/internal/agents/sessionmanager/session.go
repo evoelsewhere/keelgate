@@ -9,20 +9,23 @@ import (
 	"maps"
 	"net"
 	"os"
+	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/canary"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
@@ -52,16 +55,14 @@ const (
 	egressCanaryTimedOut egressCanaryResult = "timed_out"
 )
 
-// canaryHostPattern admits a hostname with an optional port, which is all the
-// canary command interpolates into a shell string.
-var canaryHostPattern = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
+// canaryHostPattern admits the hosts the canary command takes.
+var canaryHostPattern = canary.HostPattern
 
-// egressCanaryCommand is the shell command run inside the sandbox to check
-// outbound egress to host. Any answer but a gateway error (502 to 504) or no
-// answer at all passes: the path works, whatever the upstream says. host must
-// already match canaryHostPattern, since it is interpolated into a shell string.
+// egressCanaryCommand is the shell command run inside the sandbox to check outbound egress to host, which must
+// already match canaryHostPattern.
 func egressCanaryCommand(host string) string {
-	return `code=$(curl -s --max-time 8 -o /dev/null -w '%{http_code}' https://` + host + `/); case "$code" in 000|502|503|504) exit 1;; esac`
+	command, _ := canary.Command(host)
+	return command
 }
 
 // stopNote prefixes the first message after an interrupt. Without it the
@@ -702,6 +703,8 @@ type Sandbox struct {
 	// CanaryHost is a host the agent may reach, probed before the sandbox is
 	// handed over. Empty when the agent has none, which skips the probe.
 	CanaryHost string `json:"canary_host,omitempty"`
+	// Software is what the agent is told about the sandbox's tools and services, empty without any.
+	Software string `json:"software,omitempty"`
 }
 
 // ProvisionSandbox requests keelgate-agents to provision a sandbox container for the
@@ -737,8 +740,9 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 	s.provisionMu.Lock()
 	defer s.provisionMu.Unlock()
 
-	// A named environment or a replacement always asks keelgate-agents.
-	if environment == "" && !replace {
+	// A named environment or a replacement always asks keelgate-agents, and so does a sandbox with software: a service
+	// that stopped is started again there, and the agent is told of it.
+	if environment == "" && !replace && reg.softwareGuide(runID) == "" {
 		if endpoint, ok := reg.cachedSandbox(ctx, runID); ok {
 			return endpoint, nil
 		}
@@ -753,19 +757,8 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 	reg.sandboxStatus(ctx, runID, SandboxPhaseProvisioning, started, "")
 	sandbox, err := reg.provision(ctx, s, environment, replace)
 	if err != nil {
-		// The error names internal addresses, and anyone who can read the run reads the event.
-		// A refused environment choice keeps its message for the agent.
-		msg := "sandbox provisioning failed"
-		if errors.Is(err, ErrEnvironmentRejected) {
-			msg = err.Error()
-		}
-		if reason := unschedulableReason(err); reason != "" {
-			msg = reason
-		}
-		if detail := notReadyDetail(err); detail != "" {
-			msg = "sandbox container did not become ready: " + detail
-		}
-		reg.sandboxStatus(ctx, runID, SandboxPhaseFailed, started, msg)
+		phase, msg := provisionOutcome(err)
+		reg.sandboxStatus(ctx, runID, phase, started, msg)
 		return "", err
 	}
 
@@ -796,11 +789,36 @@ func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environ
 		reg.sandboxStatus(ctx, runID, SandboxPhaseFailed, started, "sandbox provisioning failed")
 		return "", err
 	}
+	if err := writeSoftwareGuide(runDir, sandbox.Software); err != nil {
+		// The provision's own answer still names the services.
+		reg.logger.Warn(ctx, "Writing the sandbox's software file failed",
+			logging.Field{Key: "run_id", Value: runID}, logging.Field{Key: "error", Value: err.Error()})
+	}
 	// Recorded only once the agent can use the sandbox, so the log never ends
 	// on a success phase for a provision that failed.
 	reg.sandboxStatus(ctx, runID, egressPhase, started, egressNote)
 	reg.rememberSandbox(runID, sandbox)
 	return sandbox.Endpoint, nil
+}
+
+// provisionOutcome is what the run records of a provision that gave no sandbox. The error names internal addresses, and
+// anyone who can read the run reads the event.
+func provisionOutcome(err error) (phase, message string) {
+	if errors.Is(err, ErrSandboxPreparing) {
+		return SandboxPhaseProvisioning, "the environment's software or setup script takes longer"
+	}
+	// A refused environment choice keeps its message for the agent.
+	message = "sandbox provisioning failed"
+	if errors.Is(err, ErrEnvironmentRejected) {
+		message = err.Error()
+	}
+	if reason := unschedulableReason(err); reason != "" {
+		message = reason
+	}
+	if detail := notReadyDetail(err); detail != "" {
+		message = "sandbox container did not become ready: " + detail
+	}
+	return SandboxPhaseFailed, message
 }
 
 // cachedSandbox returns the run's sandbox from its descriptor when that sandbox
@@ -896,8 +914,9 @@ func (reg *Registry) provision(ctx context.Context, s *session, environment stri
 		return sandbox, nil
 	}
 	// A closed or replaced session is not evidence the sandbox is gone. A
-	// refused environment choice leaves the sandbox as it was.
-	if runCtx.Err() != nil || errors.Is(err, ErrEnvironmentRejected) {
+	// refused environment choice leaves the sandbox as it was, and one that is
+	// still being prepared is there for the next request.
+	if runCtx.Err() != nil || errors.Is(err, ErrEnvironmentRejected) || errors.Is(err, ErrSandboxPreparing) {
 		return Sandbox{}, err
 	}
 	if !reg.markSandboxLost(context.WithoutCancel(ctx), s, attempts, sandboxLostCause(err), epoch) {
@@ -986,11 +1005,31 @@ func (reg *Registry) sandboxFromDisk(runID string) (Sandbox, bool) {
 // readTrimmedIn returns the trimmed contents of a file under root, or empty if it
 // cannot be read. A symlink out of root reads as empty.
 func readTrimmedIn(root *os.Root, name string) string {
-	data, err := root.ReadFile(name)
+	return strings.TrimSpace(readSmallIn(root, name))
+}
+
+// maxWorkspaceNote bounds the files the platform reads back from a run's workspace.
+const maxWorkspaceNote = 256 << 10
+
+// readSmallIn returns the contents of a small regular file under root, or empty
+// without one. The run can put anything at the name: a named pipe would hold the
+// caller for ever, and an endless file would take the memory of every run here.
+func readSmallIn(root *os.Root, name string) string {
+	// Without O_NONBLOCK the open of a pipe waits for its writer.
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(data))
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxWorkspaceNote {
+		return ""
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxWorkspaceNote))
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 // awaitEgressReady polls outbound connectivity from inside the sandbox by running
@@ -1626,4 +1665,43 @@ func isStatusEvent(t EventType) bool {
 		return true
 	}
 	return false
+}
+
+// softwareGuide returns what the run's workspace says about its sandbox's software, empty without any.
+func (reg *Registry) softwareGuide(runID string) string {
+	runDir, ok := reg.runDir(runID)
+	if !ok {
+		return ""
+	}
+	root, err := os.OpenRoot(runDir)
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	return readSmallIn(root, software.GuideFile)
+}
+
+// writeSoftwareGuide writes what the agent is told about the software into the run's workspace, where it, and a helper
+// it starts, read it again. An empty guide removes the file of an earlier sandbox. It is written through an os.Root,
+// as the descriptor is.
+func writeSoftwareGuide(runDir, guide string) error {
+	root, err := os.OpenRoot(runDir)
+	if err != nil {
+		return fmt.Errorf("open run workspace: %w", err)
+	}
+	defer root.Close()
+	// Removed first, so that a link planted at the name is replaced and not followed.
+	if err := root.Remove(software.GuideFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove the software file: %w", err)
+	}
+	if guide == "" {
+		return nil
+	}
+	if err := root.MkdirAll(path.Dir(software.GuideFile), 0o755); err != nil {
+		return fmt.Errorf("create the software folder: %w", err)
+	}
+	if err := root.WriteFile(software.GuideFile, []byte(guide), 0o644); err != nil {
+		return fmt.Errorf("write the software file: %w", err)
+	}
+	return nil
 }

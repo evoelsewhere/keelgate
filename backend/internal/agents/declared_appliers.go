@@ -12,6 +12,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
 // `keelgate apply` projects Environment, Agent and Grader resources through these Appliers, which write
@@ -124,7 +125,18 @@ func (a *EnvironmentApplier) List(ctx context.Context, tenantID string) ([]decla
 }
 
 func environmentRequest(name string, spec v1alpha1.EnvironmentSpec) EnvironmentRequest {
+	var selection []software.Selection
+	for _, s := range spec.Software {
+		selection = append(selection, software.Selection{Name: s.Name, Version: s.Version, Memory: s.Memory})
+	}
+	var variables []software.Variable
+	for _, v := range spec.Variables {
+		variables = append(variables, software.Variable{Name: v.Name, Value: v.Value})
+	}
 	return EnvironmentRequest{
+		Software:     selection,
+		Variables:    variables,
+		SetupScript:  spec.SetupScript,
 		Slug:         name,
 		Name:         spec.DisplayName,
 		Description:  spec.Description,

@@ -699,6 +699,11 @@ export const ENVIRONMENTS: Environment[] = [
     size: { cpu: '4', memory: '8Gi', disk: '20Gi' },
     egress_hosts: ['registry.npmjs.org', 'pkg.go.dev', 'docs.keelgate.example'],
     connectors: [{ connection: 'slack', actions: ['channels:read'] }],
+    software: [
+      { name: 'postgresql', version: '18' },
+      { name: 'redis', version: '8' },
+      { name: 'node', version: '24' },
+    ],
     created_at: ago(60 * DAY),
     updated_at: ago(20 * DAY),
   },

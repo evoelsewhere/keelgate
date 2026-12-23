@@ -24,6 +24,9 @@ type Values struct {
 	ProductName        string `json:"product_name,omitempty"`
 	EventRetentionDays int    `json:"event_retention_days,omitempty"`
 	EnvironmentSizes   *Sizes `json:"environment_sizes,omitempty"`
+	// DisabledSoftware and AcceptedTerms name catalog entries.
+	DisabledSoftware []string `json:"disabled_software,omitempty"`
+	AcceptedTerms    []string `json:"accepted_terms,omitempty"`
 }
 
 func (v Values) check() error {

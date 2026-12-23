@@ -18,6 +18,16 @@ on:
         required: false
         default: false
         type: boolean
+      software:
+        description: Also build the tool images of the software catalogue.
+        required: false
+        default: false
+        type: boolean
+      software_base:
+        description: Build only the tool images that changed since this commit. Empty builds all of them.
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -39,11 +49,22 @@ jobs:
       by_digest: ${{ inputs.push && contains(inputs.platforms, ',') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history, to compare with software_base.
+          fetch-depth: ${{ inputs.software_base != '' && '0' || '1' }}
       - id: list
         env:
           PLATFORMS: ${{ inputs.platforms }}
+          SOFTWARE: ${{ inputs.software }}
+          SOFTWARE_BASE: ${{ inputs.software_base }}
         run: |
-          TARGETS=$(docker buildx bake --print -f docker-bake.hcl -f versions.hcl 2>/dev/null \
+          tools=""
+          if [ "${SOFTWARE}" = true ]; then
+            tools=software
+            if [ -n "${SOFTWARE_BASE}" ]; then tools=$(bash scripts/software-targets.sh "${SOFTWARE_BASE}"); fi
+          fi
+          # shellcheck disable=SC2086 # one word a target, and none leaves the tools out
+          TARGETS=$(docker buildx bake --print -f docker-bake.hcl -f versions.hcl default ${tools} 2>/dev/null \
             | jq -c '[.target | keys[] | select(startswith("_") | not)]')
           echo "targets=${TARGETS}" >> "${GITHUB_OUTPUT}"
           echo "platforms=$(jq -cn --arg p "${PLATFORMS}" '$p | split(",")')" >> "${GITHUB_OUTPUT}"

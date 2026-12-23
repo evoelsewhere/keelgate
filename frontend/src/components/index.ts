@@ -187,3 +187,7 @@ export type { HeaderRow, HeaderRowsProps } from './header-rows';
 export { ItemStateWords } from './item-state-words';
 export { MoreSettings } from './more-settings';
 export { useRefreshWhileConnecting } from './use-refresh-while-connecting';
+
+/** An environment's software as short chips. */
+export { SoftwareChips, softwareName } from './software-chips';
+export type { SoftwareChipsProps } from './software-chips';

@@ -101,6 +101,26 @@ type EnvironmentSpec struct {
 	// EgressHosts are the hosts a sandbox may reach, exact or "*.suffix".
 	EgressHosts []string    `json:"egressHosts,omitempty"`
 	Connectors  []Connector `json:"connectors,omitempty"`
+	// Software is what every sandbox starts with, from the catalog.
+	Software []EnvironmentSoftware `json:"software,omitempty"`
+	// Variables are settings of the sandbox. They are not secrets.
+	Variables []EnvironmentVariable `json:"variables,omitempty"`
+	// SetupScript prepares the home folder before the agent's first command.
+	SetupScript string `json:"setupScript,omitempty"`
+}
+
+// EnvironmentSoftware names a tool or service of the catalog. An empty version
+// is the default one, and memory raises the limit of a service.
+type EnvironmentSoftware struct {
+	Name    string `json:"name"`
+	Version string `json:"version,omitempty"`
+	Memory  string `json:"memory,omitempty"`
+}
+
+// EnvironmentVariable is one variable of a sandbox.
+type EnvironmentVariable struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // EnvironmentSize holds quantities such as 500m and 4Gi. An empty one takes the

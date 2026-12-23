@@ -289,6 +289,70 @@ target "keelgate-frontend" {
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-frontend:${IMAGE_TAG}"]
 }
 
+// The tools of the software catalogue (docs/adr/2026-12-23-environment-software-and-sizes.md, D4), one image for
+// each folder software/<name>/<version>, built by the generic backend/Dockerfile.software. They are in the software
+// group, not in default: `make up` does not build them. Each has its own layer cache, so a build repeats only the tools
+// whose folder changed. A test of backend/internal/platform/software holds this list to tools.yaml.
+target "software-images" {
+  context    = "./software"
+  dockerfile = "../backend/Dockerfile.software"
+  name       = "keelgate-software-${item.name}-${replace(item.version, ".", "_")}"
+  matrix = {
+    item = [
+      { name = "awscli", version = "2" },
+      { name = "azure-cli", version = "2" },
+      { name = "chromium", version = "156" },
+      { name = "cpp", version = "23" },
+      { name = "dotnet", version = "10" },
+      { name = "ffmpeg", version = "8" },
+      { name = "firefox", version = "1.65" },
+      { name = "firefox", version = "1.66" },
+      { name = "gitleaks", version = "8" },
+      { name = "go", version = "1.25" },
+      { name = "go", version = "1.26" },
+      { name = "google-cloud-sdk", version = "596" },
+      { name = "graphviz", version = "14" },
+      { name = "imagemagick", version = "7" },
+      { name = "java", version = "21" },
+      { name = "java", version = "25" },
+      { name = "k6", version = "2" },
+      { name = "libreoffice", version = "26.2" },
+      { name = "mongosh", version = "2" },
+      { name = "mysql-client", version = "9.7" },
+      { name = "nats-cli", version = "0.5" },
+      { name = "node", version = "22" },
+      { name = "node", version = "24" },
+      { name = "opentofu", version = "1.13" },
+      { name = "pandoc", version = "3" },
+      { name = "php", version = "8.5" },
+      { name = "playwright", version = "1" },
+      { name = "postgresql-client", version = "18" },
+      { name = "python", version = "3.12" },
+      { name = "python", version = "3.14" },
+      { name = "redis-client", version = "8" },
+      { name = "ruby", version = "3.4" },
+      { name = "rust", version = "1.100" },
+      { name = "semgrep", version = "1" },
+      { name = "shellcheck", version = "0.11" },
+      { name = "sqlcmd", version = "1" },
+      { name = "trivy", version = "0.77" },
+      { name = "webkit", version = "1.65" },
+      { name = "webkit", version = "1.66" },
+    ]
+  }
+  args = {
+    NAME    = item.name
+    VERSION = item.version
+  }
+  labels = {
+    "org.opencontainers.image.title" = "keelgate-software-${item.name}-${item.version}"
+    "org.opencontainers.image.description" = "keelgate software catalogue: ${item.name} ${item.version}"
+    "org.opencontainers.image.source" = REPOSITORY_URL
+    "org.opencontainers.image.url" = REPOSITORY_URL
+  }
+  tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-software-${item.name}-${item.version}:${IMAGE_TAG}"]
+}
+
 // Default group — all images built by CI and `docker buildx bake`.
 // Adding a new image here automatically includes it in the CI matrix. List only images a
 // stack starts: keelgate-shell and keelgate-runtime-mcp, for example, are built into
@@ -309,4 +373,9 @@ group "default" {
     "keelgate-sandbox-node",
     "keelgate-frontend",
   ]
+}
+
+// Every tool of the software catalogue. The release builds it beside default.
+group "software" {
+  targets = ["software-images"]
 }

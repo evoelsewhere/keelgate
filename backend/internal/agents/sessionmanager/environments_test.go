@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
@@ -227,5 +230,70 @@ func TestHTTPNotifier_SandboxNotReady(t *testing.T) {
 	_, err := n.ProvisionSandbox(context.Background(), "run-1", "", false)
 	if !errors.Is(err, ErrSandboxNotReady) || !strings.Contains(notReadyDetail(err), "exit code 1") {
 		t.Fatalf("err = %v, detail %q, want ErrSandboxNotReady with the container's state", err, notReadyDetail(err))
+	}
+}
+
+// keelgate-agents is told how long the request waits, and answers before that when a setup script takes longer.
+func TestHTTPNotifier_SandboxPreparing(t *testing.T) {
+	var body struct {
+		Patience int `json:"patience_seconds"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"code":"sandbox_preparing","message":"the setup script is still running"}`))
+	}))
+	defer srv.Close()
+	n := NewHTTPNotifier(srv.URL, logging.NewLoggerWithOutput(io.Discard))
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Second)
+	defer cancel()
+	if _, err := n.ProvisionSandbox(ctx, "run-1", "", false); !errors.Is(err, ErrSandboxPreparing) {
+		t.Fatalf("err = %v", err)
+	}
+	if body.Patience < 190 || body.Patience > 195 {
+		t.Errorf("patience = %d s, want a little less than the request has", body.Patience)
+	}
+}
+
+// softwareNotifier provisions a sandbox at an address that answers, with the software text it is given.
+type softwareNotifier struct {
+	NoopNotifier
+	sandbox    Sandbox
+	provisions atomic.Int32
+}
+
+func (n *softwareNotifier) ProvisionSandbox(context.Context, string, string, bool) (Sandbox, error) {
+	n.provisions.Add(1)
+	return n.sandbox, nil
+}
+
+// A sandbox with software is asked for again even when it still answers: a service that stopped starts there, and the
+// agent is told of it. One without software is taken from the descriptor, as before.
+func TestProvisionSandbox_WithSoftwareAsksAgain(t *testing.T) {
+	var listen net.ListenConfig
+	listener, err := listen.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	for guide, want := range map[string]int32{"## PostgreSQL 18": 2, "": 1} {
+		n := &softwareNotifier{sandbox: Sandbox{Endpoint: listener.Addr().String(), ExecToken: "tok", Software: guide}}
+		reg, ws := newTestRegistry(t, n)
+		setGuardrails(reg, fastGuardrails())
+		hostSession(reg, "run-1")
+		if err := os.MkdirAll(filepath.Join(ws, "run-1"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if _, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := reg.softwareGuide("run-1"); got != guide {
+			t.Errorf("guide = %q, want %q", got, guide)
+		}
+		if got := n.provisions.Load(); got != want {
+			t.Errorf("software %q: keelgate-agents was asked %d times, want %d", guide, got, want)
+		}
 	}
 }

@@ -35,6 +35,7 @@ import { checkImageAgain, imageFailure, removeImage } from '../_services/images-
 import { imageState, ORIGIN_LABEL, readOnlyReason, shortDigest } from '../_lib/image-words';
 import { ImageAddDialog } from './image-add-dialog';
 import { ImageEditDialog } from './image-edit-dialog';
+import { ImagesNav } from './images-nav';
 
 const WRAP = { overflowWrap: 'anywhere' } as const;
 
@@ -267,6 +268,7 @@ export function ImagesPage({
           <NextLink href={APP_ROUTES.environments}>← Environments</NextLink>
         </Anchor>
       </Stack>
+      <ImagesNav current={APP_ROUTES.sandboxImages} />
       <PageHeader
         title="Sandbox images"
         description="The tools a sandbox starts with. An environment chooses one of these."

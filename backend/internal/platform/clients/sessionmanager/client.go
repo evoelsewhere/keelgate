@@ -39,6 +39,10 @@ const ErrCodeSandboxUnschedulable = "sandbox_unschedulable"
 // The error message is the instance's state: its phase and each container's waiting or terminated reason.
 const ErrCodeSandboxNotReady = "sandbox_not_ready"
 
+// ErrCodeSandboxPreparing marks keelgate-agents' 503 for a sandbox whose downloads, services or setup script take longer
+// than the request waits. The work goes on, and the next request waits for it.
+const ErrCodeSandboxPreparing = "sandbox_preparing"
+
 const (
 	tracerName         = "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	clientTimeout      = 30 * time.Second

@@ -31,3 +31,11 @@ func savedSizes(configured agents.EnvironmentSizes, saved *platformsettings.Foll
 		return agents.EnvironmentSizes{Default: size(sizes.Default), Max: size(sizes.Max)}
 	}
 }
+
+// followSoftwarePolicy returns what the console decided about the software catalog, as of the moment.
+func followSoftwarePolicy(saved *platformsettings.Follower) func() agents.SoftwarePolicy {
+	return func() agents.SoftwarePolicy {
+		v := saved.Values()
+		return agents.SoftwarePolicy{Disabled: v.DisabledSoftware, AcceptedTerms: v.AcceptedTerms}
+	}
+}

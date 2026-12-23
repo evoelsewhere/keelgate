@@ -80,7 +80,7 @@ type Engine interface {
 	// UpdateContainer changes the resources of a running container in place.
 	UpdateContainer(ctx context.Context, id string, r Resources) error
 	// RunOnce creates, starts and waits for a throwaway container, then removes it. It returns the exit code
-	// and what the container wrote to its output.
+	// and the end of what the container wrote to its output, at most maxRunOutput bytes.
 	RunOnce(ctx context.Context, spec ContainerSpec) (RunResult, error)
 }
 
@@ -99,6 +99,8 @@ type EngineInfo struct {
 	Name string
 	// MemTotal is the host memory in bytes, zero when unreported.
 	MemTotal int64
+	// NCPU is the number of CPUs the engine may use, zero when unreported.
+	NCPU int
 }
 
 // NetworkSpec describes one tenant network.
@@ -125,7 +127,8 @@ type Endpoint struct {
 	Aliases []string
 }
 
-// Mount is a volume or a tmpfs mounted into a container.
+// Mount is a volume or a tmpfs mounted into a container. A mount with neither a volume nor Tmpfs is an anonymous
+// volume, which goes with its container.
 type Mount struct {
 	// Volume names a named volume. Empty with Tmpfs set makes a tmpfs.
 	Volume string
@@ -138,6 +141,8 @@ type Mount struct {
 	TmpfsSize int64
 	// TmpfsMode is the permission of a tmpfs, such as 0o1777.
 	TmpfsMode uint32
+	// Size limits an anonymous volume in bytes. Only an engine that can limit a volume takes it. Zero is no limit.
+	Size int64
 }
 
 // Resources are the limits a container can change in place.
@@ -170,6 +175,9 @@ type ContainerSpec struct {
 	User       string
 	WorkingDir string
 
+	// NetworkOf is the id of a container whose network namespace the container joins. Network, Endpoint and DNS are
+	// then left empty.
+	NetworkOf string
 	// Network is the one network the container joins, at Endpoint.
 	Network  string
 	Endpoint Endpoint
@@ -192,9 +200,15 @@ type ContainerSpec struct {
 	// Init runs a minimal init as PID 1 to reap children.
 	Init bool
 
+	// LogBytes bounds the log the engine keeps of the container's output on the host. Zero leaves the engine's own setting.
+	LogBytes int64
+
 	Healthcheck *Healthcheck
 	// StopTimeout is how long the engine waits after SIGTERM before it kills the container.
 	StopTimeout time.Duration
+	// HostCgroups gives the container the host's cgroup namespace, so it sees, read-only, the figures of every
+	// container. Only the throwaway container that measures a sandbox sets it.
+	HostCgroups bool
 	// Remove asks the engine to remove the container when it exits. RunOnce sets it.
 	Remove bool
 }
@@ -223,7 +237,12 @@ type ContainerInfo struct {
 	Mounts []Mount
 	// Error is the engine's last start error, when it reports one.
 	Error string
+	// User is the "uid:gid" the container runs as.
+	User string
 }
+
+// maxRunOutput bounds the output that is kept of a RunOnce container, which may work on files nobody here wrote.
+const maxRunOutput = 64 << 10
 
 // RunResult is the outcome of a RunOnce container.
 type RunResult struct {

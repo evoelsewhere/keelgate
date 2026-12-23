@@ -1,0 +1,5 @@
+#!/bin/sh
+# A global install writes to the home folder, since the tool is read-only.
+export npm_config_prefix="${npm_config_prefix:-$HOME/.npm-global}"
+export npm_config_nodedir="${npm_config_nodedir:-/opt/keelgate/software/node/env}"
+exec /opt/keelgate/software/node/env/bin/npm "$@"

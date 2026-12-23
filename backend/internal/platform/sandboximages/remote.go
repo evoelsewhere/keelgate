@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -71,7 +73,10 @@ func (r RemoteRegistry) Read(ctx context.Context, ref string, pullAuth []byte) (
 	if err != nil {
 		return ImageConfig{}, fmt.Errorf("read image config: %w", err)
 	}
-	return ImageConfig{Digest: desc.Digest.String(), User: cfg.Config.User, Labels: cfg.Config.Labels}, nil
+	return ImageConfig{
+		Digest: desc.Digest.String(), User: cfg.Config.User, Labels: cfg.Config.Labels, Cmd: cfg.Config.Cmd,
+		ExposedPorts: slices.Sorted(maps.Keys(cfg.Config.ExposedPorts)), Volumes: slices.Sorted(maps.Keys(cfg.Config.Volumes)),
+	}, nil
 }
 
 // getManifest reads the manifest of the image of this machine's architecture,

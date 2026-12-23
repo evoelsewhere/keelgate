@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 	"io"
 	"slices"
 	"strings"
@@ -409,5 +410,18 @@ func TestAgentApplierGrantRefusal(t *testing.T) {
 	a.writer = failingAgentWriter{err: errors.New("policy service unavailable")}
 	if _, err := a.Apply(ctx, item(t, "code-reviewer", "uid-1", 1, agentSpec(), agentRefs)); err == nil {
 		t.Error("other refusal returned no error")
+	}
+}
+
+func TestEnvironmentRequestCarriesSoftware(t *testing.T) {
+	var spec v1alpha1.EnvironmentSpec
+	if err := json.Unmarshal([]byte(`{"displayName":"Web","software":[{"name":"postgresql","version":"17","memory":"1Gi"}],
+		"variables":[{"name":"LOG_LEVEL","value":"debug"}],"setupScript":"make deps"}`), &spec); err != nil {
+		t.Fatal(err)
+	}
+	got := environmentRequest("web", spec)
+	if !slices.Equal(got.Software, []software.Selection{{Name: "postgresql", Version: "17", Memory: "1Gi"}}) ||
+		!slices.Equal(got.Variables, []software.Variable{{Name: "LOG_LEVEL", Value: "debug"}}) || got.SetupScript != "make deps" {
+		t.Errorf("request = %+v", got)
 	}
 }

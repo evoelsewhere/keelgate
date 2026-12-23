@@ -17,6 +17,9 @@ const (
 	ExecTokenFile = "exec-token"
 )
 
+// HomeVariable names the sandbox variable that moves $HOME from LocalDir to one path every run has.
+const HomeVariable = "KEELGATE_SANDBOX_HOME"
+
 // SandboxDir is the run's working folder, in its workspace. The session-manager and the sandbox see it at the same path.
 const SandboxDir = "sandbox"
 

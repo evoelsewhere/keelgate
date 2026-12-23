@@ -90,6 +90,7 @@ Category `agents.environment`.
 | `agents.environment.created.v1` | An environment was created. |
 | `agents.environment.updated.v1` | An environment was changed. |
 | `agents.environment.deleted.v1` | An environment was deleted. |
+| `agents.environment.setup_cleared.v1` | What an environment's setup script kept was cleared. |
 
 ### Graders
 
@@ -112,6 +113,18 @@ These events record the sandbox images added in the console. The payload never h
 | `platform.sandbox_image.created.v1` | A sandbox image was added in the console. |
 | `platform.sandbox_image.updated.v1` | A sandbox image or its registry credentials were changed in the console. |
 | `platform.sandbox_image.deleted.v1` | A sandbox image was deleted in the console. |
+
+### Services of a team's own
+
+Category `platform.sandbox_service`.
+
+These events record the services added in the console. The payload has no credential and no variable.
+
+| Type | Recorded when |
+| --- | --- |
+| `platform.sandbox_service.created.v1` | A service of the team was added in the console. |
+| `platform.sandbox_service.updated.v1` | A service of the team or its registry credentials were changed in the console. |
+| `platform.sandbox_service.deleted.v1` | A service of the team was deleted in the console. |
 
 ### Trigger deliveries
 

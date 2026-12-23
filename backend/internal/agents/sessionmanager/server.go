@@ -779,7 +779,11 @@ func (c *Controller) serveSandbox(w http.ResponseWriter, r *http.Request, replac
 		c.writeSandboxError(ctx, w, runID, err, "failed to provision sandbox")
 		return
 	}
-	api.JSON(ctx, w, c.logger, http.StatusOK, map[string]any{"endpoint": endpoint})
+	answer := map[string]any{"endpoint": endpoint}
+	if guide := c.registry.softwareGuide(runID); guide != "" {
+		answer["software"] = guide
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, answer)
 }
 
 // handleListEnvironments lists the environments the run's agent may use.
@@ -809,6 +813,9 @@ func (c *Controller) writeSandboxError(ctx context.Context, w http.ResponseWrite
 	case errors.Is(err, ErrSandboxLost):
 		apiErr := api.ServiceUnavailableError(events.RunErrorSandboxLost, c.registry.sandboxLostMessage(runID), nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+	case errors.Is(err, ErrSandboxPreparing):
+		apiErr := api.ServiceUnavailableError(smclient.ErrCodeSandboxPreparing, ErrSandboxPreparing.Error(), nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 	case errors.Is(err, ErrEnvironmentRejected):
 		apiErr := api.ConflictError(api.ErrCodeConflict, strings.TrimPrefix(err.Error(), ErrEnvironmentRejected.Error()+": "), nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)

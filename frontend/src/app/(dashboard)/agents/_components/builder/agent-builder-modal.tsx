@@ -77,6 +77,8 @@ export function AgentBuilderModal({ onClose }: { onClose: () => void }) {
     <Wizard
       open
       onClose={onClose}
+      // Closing saves the draft, so only a draft that cannot be saved is lost.
+      dirty={!created && saveStatus === 'error'}
       icon="zap"
       title="New agent"
       actions={created ? undefined : saveIndicator}

@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /opt/keelgate/software/php/env/bin/php /opt/keelgate/software/php/env/composer.phar "$@"

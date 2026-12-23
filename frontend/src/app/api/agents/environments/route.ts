@@ -37,6 +37,9 @@ export const POST = withAuth(async (req: NextRequest, session) => {
       size: body.size ?? { cpu: '', memory: '', disk: '' },
       egress_hosts: body.egress_hosts ?? [],
       connectors: body.connectors ?? [],
+      software: body.software ?? [],
+      variables: body.variables ?? [],
+      setup_script: body.setup_script ?? '',
     });
     return NextResponse.json({ data: created }, { status: 201 });
   } catch (err) {

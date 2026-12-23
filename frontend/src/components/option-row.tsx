@@ -32,7 +32,7 @@ export interface OptionRowProps {
 
 /** A press anywhere on a row, leaving out one on its controls, which have done their own work. */
 export const rowPress = (onPress: () => void) => (event: MouseEvent<HTMLElement>) => {
-  if ((event.target as HTMLElement).closest('button, input, label, a')) return;
+  if ((event.target as HTMLElement).closest('button, input, label, a, select')) return;
   onPress();
 };
 
@@ -74,6 +74,8 @@ export function OptionRow({
         style={{
           // A target a finger can hit.
           minHeight: 44,
+          // Fills a row that a grid made taller than its words, so the chosen fill has no gap.
+          ...(!children && { flex: '1 0 auto' }),
           ...(selected && { background: 'var(--color-surface-overlay)' }),
           ...(pressable && { cursor: 'pointer' }),
         }}

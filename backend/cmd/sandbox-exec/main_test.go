@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/execauth"
 	execpb "github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/proto"
+	"github.com/evoelsewhere/keelgate/backend/internal/agents/sandbox/runfs"
 	"google.golang.org/grpc"
 )
 
@@ -96,6 +98,26 @@ func TestSetRunHome_PutsHomeOnLocalDisk(t *testing.T) {
 	}
 }
 
+// A sandbox with a setup script has its home folder at one path in every run.
+func TestSetRunHome_TakesTheHomeVariable(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	t.Setenv("WORKSPACE", filepath.Join(t.TempDir(), "run-1"))
+	for _, key := range []string{"HOME", "TMPDIR", "NPM_CONFIG_PREFIX", "NPM_CONFIG_CACHE", "PYTHONUSERBASE", "PIP_BREAK_SYSTEM_PACKAGES", "PIP_CACHE_DIR", "GOPATH", "GOMODCACHE", "GOCACHE", "CARGO_HOME", "PATH"} {
+		t.Setenv(key, os.Getenv(key))
+	}
+	t.Setenv(runfs.HomeVariable, home)
+
+	if err := setRunHome(); err != nil {
+		t.Fatalf("setRunHome: %v", err)
+	}
+	if got := os.Getenv("HOME"); got != home {
+		t.Errorf("HOME = %q, want %q", got, home)
+	}
+	if got := os.Getenv("GOPATH"); got != filepath.Join(home, "go") {
+		t.Errorf("GOPATH = %q", got)
+	}
+}
+
 // TestSetRunHome_NoWorkspaceIsNoop locks that a missing WORKSPACE env var
 // (e.g. local/dev invocation outside a sandbox container) leaves HOME untouched
 // instead of erroring.
@@ -174,5 +196,21 @@ func TestExecute_SerializesConcurrentSends(t *testing.T) {
 	}
 	if stream.raced.Load() {
 		t.Error("Send was called concurrently on one stream")
+	}
+}
+
+func TestSoftwarePathComesBeforePath(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env     []string
+		folders string
+		want    []string
+	}{
+		"no tools": {[]string{"PATH=/usr/bin"}, "", []string{"PATH=/usr/bin"}},
+		"tools":    {[]string{"A=1", "PATH=/usr/bin"}, "/opt/a/exports:/opt/b/exports", []string{"A=1", "PATH=/opt/a/exports:/opt/b/exports:/usr/bin"}},
+		"no PATH":  {[]string{"A=1"}, "/opt/a/exports", []string{"A=1", "PATH=/opt/a/exports"}},
+	} {
+		if got := softwarePath(tc.env, tc.folders); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", name, got, tc.want)
+		}
 	}
 }

@@ -13,6 +13,7 @@ import { ProductNameCard } from './product-name-setting';
 import { RetentionCard } from './retention-setting';
 import { SettingRegion } from './setting-card';
 import { SizesCard } from './sizes-setting';
+import { SoftwareCard } from './software-setting';
 import { ThemeCard, ThemeInUse } from './theme-setting';
 
 function find<K extends SettingKey>(view: PlatformSettingsView, key: K) {
@@ -95,6 +96,8 @@ export function PlatformSettingsPage({
     const theme = find(view, 'theme');
     const retention = find(view, 'event_retention_days');
     const sizes = find(view, 'environment_sizes');
+    const disabled = find(view, 'disabled_software');
+    const terms = find(view, 'accepted_terms');
     body = (
       // The room at the end lets the last buttons stand above the save bar.
       <Stack gap="none" style={{ paddingBottom: 56 }}>
@@ -129,6 +132,9 @@ export function PlatformSettingsPage({
         )}
         {retention && <RetentionCard setting={retention} editable={editable} onChanged={reload} />}
         {sizes && <SizesCard setting={sizes} editable={editable} onChanged={reload} />}
+        {disabled && terms && (
+          <SoftwareCard disabled={disabled} terms={terms} editable={editable} onChanged={reload} />
+        )}
       </Stack>
     );
   }

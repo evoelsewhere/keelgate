@@ -28,7 +28,7 @@ func loadTestConfig(t *testing.T) *agentsConfig.Config {
 
 func TestRuntimeConfigsFromTheBaseConfig(t *testing.T) {
 	cfg := loadTestConfig(t)
-	cfg.Agents.Scheduling.HostMemoryBudget = 6 << 30
+	cfg.Agents.Scheduling.HostMemoryBudget = agentsConfig.MemoryBudget{Bytes: 6 << 30}
 	b, err := brand.Load(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestRuntimeConfigsWithACollector(t *testing.T) {
 	} {
 		observability.DefaultConfig.TenantOTLPEndpoint = tc.collector
 		cfg := loadTestConfig(t)
-		cfg.Agents.Scheduling.HostMemoryBudget = 6 << 30
+		cfg.Agents.Scheduling.HostMemoryBudget = agentsConfig.MemoryBudget{Bytes: 6 << 30}
 		driver, _, err := runtimeConfigs(cfg, b)
 		if err != nil {
 			t.Fatal(err)

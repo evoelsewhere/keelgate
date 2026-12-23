@@ -78,7 +78,7 @@ func (d *Driver) spareHeldBack(ctx context.Context, tenantID string) (bool, erro
 // counts neither the containers already being removed nor the ready pool instances no waiting agent will bind, since a
 // waiting request takes those itself.
 func (d *Driver) MemoryShortage(ctx context.Context) (int64, error) {
-	if len(d.waiters()) == 0 || d.cfg.HostMemoryBudget <= 0 {
+	if len(d.waiters()) == 0 || d.budget() <= 0 {
 		return 0, nil
 	}
 	// No container is created while the usage and the requests are read.
@@ -124,5 +124,5 @@ func (d *Driver) MemoryShortage(ctx context.Context) (int64, error) {
 	if need == 0 {
 		return 0, nil
 	}
-	return max(0, total+need-d.cfg.HostMemoryBudget), nil
+	return max(0, total+need-d.budget()), nil
 }

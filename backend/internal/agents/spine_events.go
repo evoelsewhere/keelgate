@@ -6,6 +6,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
 // The event spine payloads of keelgate-agents (docs/adr/2026-11-06-event-spine.md,
@@ -37,6 +38,9 @@ type environmentFields struct {
 	EgressHosts []string    `json:"egress_hosts"`
 	Connectors  []Connector `json:"connectors"`
 	Repository  string      `json:"repository"`
+
+	Variables   []software.Variable `json:"variables"`
+	SetupScript string              `json:"setup_script"`
 }
 
 func newRunEntity(r Run) events.RunPayload {
@@ -131,13 +135,22 @@ func newEnvironmentEntity(env Environment) events.EnvironmentPayload {
 		ID: env.ID, Slug: env.Slug, Name: env.Name, SandboxImage: env.SandboxImage,
 		Size:        events.EnvironmentSize{CPU: env.Size.CPU, Memory: env.Size.Memory, Disk: env.Size.Disk},
 		Connections: connectionNames(env.Connectors),
+		Software:    softwareEntities(env.Software),
 	}
+}
+
+func softwareEntities(selection []software.Selection) []events.EnvironmentSoftware {
+	out := make([]events.EnvironmentSoftware, len(selection))
+	for i, s := range selection {
+		out[i] = events.EnvironmentSoftware{Name: s.Name, Version: s.Version, Memory: s.Memory}
+	}
+	return out
 }
 
 func newEnvironmentFields(env Environment) environmentFields {
 	return environmentFields{
 		EnvironmentPayload: newEnvironmentEntity(env), Description: env.Description, EgressHosts: env.EgressHosts,
-		Connectors: env.Connectors, Repository: env.Repository,
+		Connectors: env.Connectors, Repository: env.Repository, Variables: env.Variables, SetupScript: env.SetupScript,
 	}
 }
 

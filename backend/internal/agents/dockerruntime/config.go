@@ -34,6 +34,8 @@ type Config struct {
 	// HostMemoryBudget is the most memory, in bytes of hard limits, that the runtime's containers may hold at
 	// once. Zero means no budget.
 	HostMemoryBudget int64
+	// AutoHostMemoryBudget takes the budget from the engine's memory (AutoBudget) in place of HostMemoryBudget.
+	AutoHostMemoryBudget bool
 	// DrainGrace is how long a removed session-manager may take to end its runs before the engine kills it.
 	DrainGrace time.Duration
 	// DeleteGrace is the shorter grace of a container removed with its agent.

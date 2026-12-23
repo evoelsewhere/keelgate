@@ -237,6 +237,11 @@ export function CreateApiKeyWizard({
       // The key is shown once, on the success step. Only its buttons close it, so an
       // outside click cannot discard a key the user has not copied.
       onClose={submitting || created ? () => undefined : onClose}
+      dirty={
+        !submitting &&
+        !created &&
+        (name !== '' || expiresInDays !== DEFAULT_EXPIRY_DAYS || scopes.length > 0)
+      }
       icon="key"
       title="Create API key"
       hint={created ? undefined : steps.hint}

@@ -288,10 +288,19 @@ export function EffectiveAccessPanel({
                       No environments attached.
                     </Text>
                   ) : access.open ? (
-                    <Text size="supporting" color="muted">
-                      {access.environments.map((env) => env.name).join(', ')}. Open egress reaches
-                      any host.
-                    </Text>
+                    <Stack gap="tight">
+                      <Text size="supporting" color="muted">
+                        {access.environments.map((env) => env.name).join(', ')}. Open egress reaches
+                        any host.
+                      </Text>
+                      {access.environments
+                        .filter((env) => env.software)
+                        .map((env) => (
+                          <Text key={env.id} size="caption" color="muted">
+                            {env.name} starts with {env.software}.
+                          </Text>
+                        ))}
+                    </Stack>
                   ) : (
                     <Stack gap="snug">
                       {access.environments.map((env) => (
@@ -299,6 +308,11 @@ export function EffectiveAccessPanel({
                           <Text size="supporting" weight="emphasis">
                             {env.name}
                           </Text>
+                          {env.software && (
+                            <Text size="caption" color="muted">
+                              Starts with {env.software}
+                            </Text>
+                          )}
                           <PlainHostChips hosts={env.hosts} />
                         </Stack>
                       ))}
