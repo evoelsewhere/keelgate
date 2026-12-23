@@ -295,11 +295,18 @@ func (c *checker) triggerDelivery(s TriggerSpec) {
 		"source, integration and senderRestriction apply to webhook triggers only")
 	c.ok(webhook || event || !deliveryOnly, "spec",
 		"eventType, match, matchContains and coalesce apply to webhook and event triggers only")
-	if rt := s.Routing; rt != nil {
-		joinSet := rt.JoinKey != "" || (rt.JoinRuns != nil && *rt.JoinRuns)
-		c.ok(webhook || event || !joinSet, "spec.routing", "joinRuns and joinKey apply to webhook and event triggers only")
-		c.ok(!rt.Multiple || !joinSet, "spec.routing", "multiple excludes joinRuns and joinKey")
+	c.triggerJoins(s.Routing, webhook || event)
+}
+
+// triggerJoins checks that only a trigger with a subject, and one that starts a
+// single agent, asks to join runs.
+func (c *checker) triggerJoins(rt *Routing, hasSubject bool) {
+	if rt == nil {
+		return
 	}
+	joinSet := rt.JoinKey != "" || (rt.JoinRuns != nil && *rt.JoinRuns)
+	c.ok(hasSubject || !joinSet, "spec.routing", "joinRuns and joinKey apply to webhook and event triggers only")
+	c.ok(!rt.Multiple || !joinSet, "spec.routing", "multiple excludes joinRuns and joinKey")
 }
 
 // Validate checks the PolicyRole's fields.
