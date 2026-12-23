@@ -40,7 +40,7 @@ import type {
   TriggerWizardAgent,
   UnsureAction,
 } from './types';
-import { AgentAvatar, permissionHintText } from '@keelgate/components';
+import { AgentAvatar, OptionRow, permissionHintText } from '@keelgate/components';
 
 function agentLabel(agent: TriggerWizardAgent): string {
   return agent.name?.trim() || agent.slug;
@@ -181,38 +181,31 @@ function AgentPicker({ state, patch, context }: StepComponentProps) {
               const unrunnable = a.canRun === false;
               const blocked = delegated || unrunnable;
               return (
-                <Card
+                <OptionRow
                   key={a.id}
-                  interactive={!blocked}
-                  subtle={blocked}
-                  selected={state.agentTypeId === a.id}
-                  onClick={blocked ? undefined : () => patch({ agentTypeId: a.id })}
-                >
-                  <CardContent padded compact>
+                  control={
                     <Stack direction="horizontal" align="center" gap="cozy">
+                      <RadioGroupItem value={a.id} aria-label={agentLabel(a)} disabled={blocked} />
                       <AgentAvatar slug={a.slug} size={32} />
-                      <Stack gap="tight" grow minWidth="none">
-                        <Text as="span" size="supporting" weight="emphasis">
-                          {agentLabel(a)}
-                        </Text>
-                        <Text as="span" size="micro" mono color="subtle">
-                          {a.slug}
-                        </Text>
-                      </Stack>
-                      {delegated ? (
-                        <Text as="span" size="micro" color="subtle">
-                          delegated · started by people
-                        </Text>
-                      ) : unrunnable ? (
-                        <Text as="span" size="micro" color="subtle">
-                          {permissionHintText('run this agent')}
-                        </Text>
-                      ) : (
-                        <RadioGroupItem value={a.id} aria-label={agentLabel(a)} />
-                      )}
                     </Stack>
-                  </CardContent>
-                </Card>
+                  }
+                  title={agentLabel(a)}
+                  detail={
+                    <Text as="span" size="caption" mono color="muted">
+                      {a.slug}
+                    </Text>
+                  }
+                  selected={state.agentTypeId === a.id}
+                  disabled={blocked}
+                  onSelect={() => patch({ agentTypeId: a.id })}
+                  unavailable={
+                    delegated
+                      ? 'Delegated, started by people'
+                      : unrunnable
+                        ? permissionHintText('run this agent')
+                        : undefined
+                  }
+                />
               );
             })}
           </Stack>
@@ -562,52 +555,48 @@ function CandidateCard({
   const { productName } = useBrand();
   const enabled = a.runnable;
   return (
-    <Card
-      interactive={enabled}
-      subtle={!enabled}
-      selected={checked}
-      onClick={enabled ? () => onToggle(!checked) : undefined}
-    >
-      <CardContent padded compact>
-        <Stack direction="horizontal" align="start" gap="cozy">
+    <OptionRow
+      control={
+        <Stack direction="horizontal" align="center" gap="cozy">
+          <Checkbox
+            checked={checked}
+            onChange={onToggle}
+            disabled={!enabled}
+            aria-label={agentLabel(a)}
+          />
           <AgentAvatar slug={a.slug} size={32} />
-          <Stack gap="tight" grow minWidth="none">
-            <Stack direction="horizontal" align="center" gap="snug">
-              <Text as="span" size="supporting" weight="emphasis">
-                {agentLabel(a)}
-              </Text>
-              <Text as="span" size="micro" mono color="subtle">
-                {a.slug}
-              </Text>
-            </Stack>
-            {a.description.trim() !== '' && (
-              <Text size="caption" color="muted">
-                {a.description}
-              </Text>
-            )}
-            {!enabled && a.reason !== undefined && (
-              <Text size="caption" color="subtle">
-                Cannot be picked: {a.reason}.
-              </Text>
-            )}
-            {enabled && needsDescription(a) && (
-              <Stack direction="horizontal" align="center" gap="tight">
-                <StatusDot status="degraded" size="sm" />
-                <Text as="span" size="caption" color="muted">
-                  Add a description so {productName} can route to this agent.
-                </Text>
-              </Stack>
-            )}
-          </Stack>
-          {enabled && (
-            // The card toggles on click, so keep the checkbox's click from toggling it a second time.
-            <Text as="span" onClick={(e) => e.stopPropagation()}>
-              <Checkbox checked={checked} onChange={onToggle} aria-label={agentLabel(a)} />
+        </Stack>
+      }
+      title={agentLabel(a)}
+      detail={
+        <Stack gap="tight" minWidth="none">
+          <Text as="span" size="caption" mono color="muted">
+            {a.slug}
+          </Text>
+          {a.description.trim() !== '' && (
+            <Text size="caption" color="muted">
+              {a.description}
             </Text>
           )}
+          {!enabled && a.reason !== undefined && (
+            <Text size="caption" color="subtle">
+              Cannot be picked: {a.reason}.
+            </Text>
+          )}
+          {enabled && needsDescription(a) && (
+            <Stack direction="horizontal" align="center" gap="tight">
+              <StatusDot status="degraded" size="sm" />
+              <Text size="caption" color="muted">
+                Add a description so {productName} can route to this agent.
+              </Text>
+            </Stack>
+          )}
         </Stack>
-      </CardContent>
-    </Card>
+      }
+      selected={checked}
+      disabled={!enabled}
+      onSelect={() => onToggle(!checked)}
+    />
   );
 }
 

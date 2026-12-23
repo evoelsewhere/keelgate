@@ -20,15 +20,27 @@ export function imageProblem(sandboxImage: string, images: SandboxImage[] | null
   return null;
 }
 
-/** A compact size summary, e.g. "2 CPU · 4Gi memory · 10Gi disk". */
+const SIZE_UNITS: Record<string, string> = { Mi: 'MB', Gi: 'GB', Ti: 'TB' };
+
+/** "8Gi" reads as "8 GB"; a quantity in another unit stays as it was saved. */
+const amount = (quantity: string) =>
+  quantity.replace(
+    /^([0-9.]+)(Mi|Gi|Ti)$/,
+    (_, n: string, unit: string) => `${n} ${SIZE_UNITS[unit]}`,
+  );
+
+/** "500m" of CPU is half a CPU. */
+const cpus = (cpu: string) => (/^\d+m$/.test(cpu) ? String(Number(cpu.slice(0, -1)) / 1000) : cpu);
+
+/** An environment's size in words: "4 CPU, 8 GB, 20 GB disk". */
 export function sizeLabel(size: EnvironmentSize): string {
   return [
-    size.cpu && `${size.cpu} CPU`,
-    size.memory && `${size.memory} memory`,
-    size.disk && `${size.disk} disk`,
+    size.cpu && `${cpus(size.cpu)} CPU`,
+    size.memory && amount(size.memory),
+    size.disk && `${amount(size.disk)} disk`,
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 }
 
 /** The agents service accepts a new environment slug when it is a DNS-1123 label. */

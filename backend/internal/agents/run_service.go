@@ -1714,16 +1714,21 @@ func recordRunState(ctx context.Context, events runEventAppender, pubsub *PubSub
 	if err != nil {
 		return fmt.Errorf("encode run_state: %w", err)
 	}
+	return recordRunEvent(ctx, events, pubsub, runID, "run_state", payload)
+}
+
+// recordRunEvent persists an event of the run and publishes it to live subscribers, like recordRunState.
+func recordRunEvent(ctx context.Context, events runEventAppender, pubsub *PubSub, runID, eventType string, payload json.RawMessage) error {
 	at := eventTime()
 	if pubsub != nil {
 		defer pubsub.LockRun(runID)()
 	}
-	seqNo, err := events.AppendRunEvent(ctx, RunEvent{RunID: runID, EventType: "run_state", Payload: payload, CreatedAt: at})
+	seqNo, err := events.AppendRunEvent(ctx, RunEvent{RunID: runID, EventType: eventType, Payload: payload, CreatedAt: at})
 	if err != nil {
 		seqNo = 0
 	}
 	if pubsub != nil {
-		pubsub.Publish(runID, PushedEvent{Type: "run_state", Payload: payload, SequenceNo: seqNo, At: at})
+		pubsub.Publish(runID, PushedEvent{Type: eventType, Payload: payload, SequenceNo: seqNo, At: at})
 	}
 	return err
 }

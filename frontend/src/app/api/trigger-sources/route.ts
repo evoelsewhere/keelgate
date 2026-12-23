@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { listSources, createSource } from '@keelgate/server/triggers-client';
 import type { WebhookSourceCreateRequest } from '@keelgate/shared/api';
 
@@ -14,7 +14,7 @@ export const GET = withAuth(async (_req, session) => {
 // carries the webhook path and, unless the request supplied a secret its
 // sender issued, the one-time signing secret.
 export const POST = withAuth(async (req: NextRequest, session) => {
-  const body = (await req.json()) as WebhookSourceCreateRequest;
+  const body = await readJsonObject<WebhookSourceCreateRequest>(req);
   if (!body.name?.trim()) {
     return NextResponse.json(
       { code: 'validation_error', message: 'name is required' },

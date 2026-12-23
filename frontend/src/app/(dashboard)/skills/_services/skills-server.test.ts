@@ -22,10 +22,14 @@ import { loadBundleAgents, loadBundles, loadSkills } from './skills-server';
 describe('loadBundles', () => {
   const bundles = { bundles: [{ slug: 'a' }, { slug: 'b' }] };
 
-  it('counts the agents each bundle is assigned to', async () => {
+  it('names and counts the agents each bundle is assigned to', async () => {
     fetchBundles.mockResolvedValue(bundles);
     agentsGet.mockResolvedValue({
-      agent_types: [{ bundles: ['a', 'b'] }, { bundles: ['a'] }, {}],
+      agent_types: [
+        { slug: 'coder', name: 'Coder', bundles: ['a', 'b'] },
+        { slug: 'triage', name: 'Triage', bundles: ['a'] },
+        { slug: 'idle', name: 'Idle' },
+      ],
     });
 
     const result = await loadBundles('token');
@@ -33,8 +37,15 @@ describe('loadBundles', () => {
     expect(result).toEqual({
       ok: true,
       data: [
-        { slug: 'a', agentCount: 2 },
-        { slug: 'b', agentCount: 1 },
+        {
+          slug: 'a',
+          agentCount: 2,
+          agents: [
+            { slug: 'coder', name: 'Coder' },
+            { slug: 'triage', name: 'Triage' },
+          ],
+        },
+        { slug: 'b', agentCount: 1, agents: [{ slug: 'coder', name: 'Coder' }] },
       ],
     });
   });

@@ -34,8 +34,6 @@ export interface VirtualModelRoute {
   model_id: string;
   priority: number;
   weight: number;
-  input_cost_per_1m: number;
-  output_cost_per_1m: number;
   enabled: boolean;
 }
 

@@ -290,6 +290,18 @@ const builderStep = (
       'GET /api/agents/connectors': { data: CONNECTIONS },
       'GET /api/agents/mcp-tools': { servers: MCP_SERVERS, catalog: MCP_CATALOG },
       'GET /api/agents/environments': { data: ENVIRONMENTS },
+      // The tools step previews what the draft could reach.
+      'POST /api/agents/types/effective-access': {
+        data: {
+          open: false,
+          own_hosts: [],
+          environments: [],
+          environment_hosts: [],
+          connector_egress: [],
+          connectors: [],
+          hosts: [],
+        },
+      },
       'GET /api/skills/bundles': { data: BUNDLE_FIXTURES },
       ...routes,
     }),

@@ -1,9 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { userEvent, within } from 'storybook/test';
+import { fn } from 'storybook/test';
 import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
+import SetupLoading from '../setup/loading';
+import { CREATED_PAT, PATS } from './gateway-mock-data';
 import { SetupTab } from './setup-tab';
 
-/** Setup guide: provision a key, then point Claude Code, Codex, OpenCode or VS Code at the gateway. */
+const SCOPES = [...new Set(PATS.flatMap((pat) => pat.scopes))];
+
+/** Setup in three steps: make a key, point a coding tool at the gateway, check the logs. */
 const meta: Meta<typeof SetupTab> = {
   title: 'Pages/Models/Setup',
   component: SetupTab,
@@ -11,6 +15,7 @@ const meta: Meta<typeof SetupTab> = {
     layout: 'fullscreen',
     nextjs: { appDirectory: true, navigation: { pathname: '/model-gateway/setup' } },
   },
+  args: { scopes: SCOPES, create: fn(async () => ({ ok: true as const, pat: CREATED_PAT })) },
   decorators: [dashboardPage()],
 };
 
@@ -19,24 +24,15 @@ type Story = StoryObj<typeof SetupTab>;
 
 export const Default: Story = {};
 
-/** Opens the collapsed "Provision an API key" steps. */
-export const ProvisionKeyExpanded: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('button', { name: 'Expand section' }));
-  },
-};
+export const CodexCli: Story = { args: { initialTool: 'codex' } };
 
-export const CodexCli: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('tab', { name: 'Codex CLI' }));
-  },
-};
+export const OpenCode: Story = { args: { initialTool: 'opencode' } };
 
-export const VsCode: Story = {
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('tab', { name: 'VS Code' }));
-  },
-};
+export const VsCode: Story = { args: { initialTool: 'vscode' } };
+
+/** The person holds nothing they could give a key. */
+export const NoPermissions: Story = { args: { scopes: [] } };
+
+export const PermissionsNotLoaded: Story = { args: { scopes: null } };
+
+export const Loading: Story = { render: () => <SetupLoading /> };

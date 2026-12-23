@@ -1,12 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { AgentTypeRow } from '@keelgate/app/(dashboard)/agents/_types';
 import { fetchAgentTypes } from '@keelgate/app/(dashboard)/agents/_services/agents-api';
 
-/** The active agents the viewer can see, read once on mount. Null until they load. */
-export function useActiveAgents(): { list: AgentTypeRow[]; error: string | null } | null {
+/** The active agents the viewer can see, read on mount and again on `retry`. Null while loading. */
+export function useActiveAgents(): {
+  agents: { list: AgentTypeRow[]; error: string | null } | null;
+  retry: () => void;
+} {
   const [agents, setAgents] = useState<{ list: AgentTypeRow[]; error: string | null } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     // A response the page cannot read shows as an error, not a blank page.
@@ -18,6 +22,10 @@ export function useActiveAgents(): { list: AgentTypeRow[]; error: string | null 
     return () => {
       live = false;
     };
+  }, [attempt]);
+  const retry = useCallback(() => {
+    setAgents(null);
+    setAttempt((n) => n + 1);
   }, []);
-  return agents;
+  return { agents, retry };
 }

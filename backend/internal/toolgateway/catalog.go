@@ -38,10 +38,11 @@ type CatalogTool struct {
 // CatalogRepository is the storage contract for the mcp_tools catalog.
 type CatalogRepository interface {
 	// Replace rebuilds the entire catalog transactionally from the current
-	// introspection. The one tool-gateway publisher is the single writer. A
-	// server whose rows cannot be stored keeps its earlier ones: the others are
-	// still written, and the failure is returned.
-	Replace(ctx context.Context, tools []CatalogTool) error
+	// introspection. The one tool-gateway publisher is the single writer. The
+	// rows of the servers in keep stay as they are. A server whose rows cannot
+	// be stored keeps its earlier ones: the others are still written, and the
+	// failure is returned.
+	Replace(ctx context.Context, tools []CatalogTool, keep []Server) error
 	// ListByTenant returns the tenant's own tools plus all global ("") tools.
 	ListByTenant(ctx context.Context, tenantID string) ([]CatalogTool, error)
 }
@@ -57,16 +58,20 @@ func NewPostgresCatalog(pool *pgxpool.Pool) *PostgresCatalog {
 }
 
 // Replace rebuilds the catalog in one transaction, so a reader never sees it
-// half rebuilt: the rows of servers that are gone are deleted, and each other
-// server's rows are replaced in a savepoint of their own. One server's text
-// cannot stop the catalog of the rest, whosever it is.
-func (c *PostgresCatalog) Replace(ctx context.Context, tools []CatalogTool) error {
+// half rebuilt: the rows of servers that are in neither tools nor keep are
+// deleted, and the rows of each server in tools are replaced in a savepoint of
+// their own. One server's text cannot stop the catalog of the rest, whosever it
+// is.
+func (c *PostgresCatalog) Replace(ctx context.Context, tools []CatalogTool, keep []Server) error {
 	var refused []error
 	err := storage.WithTransaction(ctx, c.pool, func(ctx context.Context, tx pgx.Tx) error {
 		servers := byServer(tools)
 		tenants, slugs := make([]string, len(servers)), make([]string, len(servers))
 		for n, rows := range servers {
 			tenants[n], slugs[n] = rows[0].TenantID, rows[0].ServerSlug
+		}
+		for _, s := range keep {
+			tenants, slugs = append(tenants, s.TenantID), append(slugs, s.Name)
 		}
 		if _, err := tx.Exec(ctx,
 			`DELETE FROM mcp_tools WHERE (tenant_id, server_slug) NOT IN (SELECT * FROM unnest($1::text[], $2::text[]))`,
@@ -86,6 +91,39 @@ func (c *PostgresCatalog) Replace(ctx context.Context, tools []CatalogTool) erro
 		return fmt.Errorf("replace mcp_tools: %w", err)
 	}
 	return errors.Join(refused...)
+}
+
+// catalogWriter is the part of the catalog a rebuild uses.
+type catalogWriter interface {
+	Replace(ctx context.Context, tools []CatalogTool, keep []Server) error
+}
+
+// RebuildCatalog writes the catalog from the introspector's answers. It keeps
+// the rows of a listed server that has not answered since the gateway started,
+// and writes nothing before the list of servers was read.
+func RebuildCatalog(ctx context.Context, catalog catalogWriter, registry *Registry, introspector *Introspector) error {
+	// One read of the list: see Registry.ServersAndLoaded.
+	servers, loaded := registry.ServersAndLoaded()
+	if !loaded {
+		return nil
+	}
+	snapshots := introspector.Snapshot()
+	return catalog.Replace(ctx, CatalogToolsFromSnapshots(snapshots), unreached(servers, snapshots))
+}
+
+// unreached returns the listed servers that no introspection has reached.
+func unreached(servers []Server, snapshots []ServerSnapshot) []Server {
+	reached := make(map[string]bool, len(snapshots))
+	for i := range snapshots {
+		reached[serverKey(snapshots[i].Server.TenantID, snapshots[i].Server.Name)] = snapshots[i].Reached
+	}
+	var out []Server
+	for _, s := range servers {
+		if !reached[serverKey(s.TenantID, s.Name)] {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // byServer splits tools into the rows of each server, in the order given.

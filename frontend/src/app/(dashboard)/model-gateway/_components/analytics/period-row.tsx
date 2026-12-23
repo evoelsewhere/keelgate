@@ -1,0 +1,109 @@
+'use client';
+
+/**
+ * @tier 3 — model-gateway-scoped. The period of a usage page on one row: the dates shown on the
+ * left, then the caller's filter, the period and the point size. On a phone the filter has its own
+ * row and the two controls scroll sideways together. The chosen period is kept in the person's
+ * preferences, so it needs the dashboard's `<PreferencesProvider>`.
+ */
+import { SegmentedControl, Stack, Text } from '@keelgate/hades';
+import { ScrollRow, useNow } from '@keelgate/components';
+import { usePreferences } from '../../../_preferences/preferences-context';
+import { toPeriod } from '../../../_preferences/period';
+import type { PeriodPrefKey } from '../../../_preferences/period';
+import type { AnalyticsDays, AnalyticsGranularity } from '../../_types';
+import { granularityOptions } from '../../_utils/granularity';
+
+export interface PeriodRowProps {
+  days: AnalyticsDays;
+  onSetDays: (days: AnalyticsDays) => void;
+  /** The preference the chosen period is kept in. */
+  prefKey: PeriodPrefKey;
+  /** Left out where there is no chart, so no point size to choose. */
+  granularity?: AnalyticsGranularity;
+  onSetGranularity?: (granularity: AnalyticsGranularity) => void;
+  /** A model or API key filter. */
+  filter?: React.ReactNode;
+}
+
+const PERIODS = [
+  { value: '7', label: '7d' },
+  { value: '30', label: '30d' },
+  { value: '90', label: '90d' },
+];
+
+const SIZE_LABEL: Record<AnalyticsGranularity, string> = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+  monthly: 'Monthly',
+};
+
+const DAY_MS = 86_400_000;
+
+/** The days of the charts. The gateway cuts them in UTC, whatever the reader's time zone is. */
+function dateRange(days: number, now: number): string {
+  const day = (at: number) =>
+    new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return `${day(now - days * DAY_MS)} to ${day(now)}`;
+}
+
+export function PeriodRow({
+  days,
+  onSetDays,
+  prefKey,
+  granularity,
+  onSetGranularity,
+  filter,
+}: PeriodRowProps) {
+  const { updatePreferences } = usePreferences();
+  const range = dateRange(days, useNow());
+  const sizes = granularityOptions(days);
+
+  function choose(value: string) {
+    const next = Number(value) as AnalyticsDays;
+    onSetDays(next);
+    const section = prefKey === 'analytics.defaultPeriod' ? 'analytics' : 'myUsage';
+    updatePreferences((prev) => ({ ...prev, [section]: { defaultPeriod: toPeriod(next) } }));
+  }
+
+  return (
+    <Stack
+      direction={{ base: 'vertical', md: 'horizontal' }}
+      align="start"
+      justify="between"
+      gap="snug"
+      wrap
+    >
+      <Text size="supporting" weight="emphasis">
+        {range}
+      </Text>
+      <Stack
+        direction={{ base: 'vertical', md: 'horizontal' }}
+        align="start"
+        gap="snug"
+        maxWidth="full"
+        minWidth="none"
+      >
+        {filter}
+        <ScrollRow>
+          <Stack direction="horizontal" gap="snug">
+            <SegmentedControl
+              aria-label="Period"
+              value={String(days)}
+              onChange={choose}
+              options={PERIODS}
+            />
+            {granularity !== undefined && sizes.length > 1 && (
+              <SegmentedControl
+                aria-label="Granularity"
+                value={granularity}
+                onChange={(v) => onSetGranularity?.(v as AnalyticsGranularity)}
+                options={sizes.map((value) => ({ value, label: SIZE_LABEL[value] }))}
+              />
+            )}
+          </Stack>
+        </ScrollRow>
+      </Stack>
+    </Stack>
+  );
+}

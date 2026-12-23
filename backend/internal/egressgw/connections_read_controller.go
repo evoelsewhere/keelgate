@@ -36,6 +36,7 @@ type ConnectionsReadController struct {
 	registry     *AdapterRegistry
 	policy       connectionPolicyChecker
 	verifier     *platformtoken.Verifier
+	revoked      mw.RevocationChecker
 	logger       logging.Logger
 }
 
@@ -45,13 +46,18 @@ func NewConnectionsReadController(
 	registry *AdapterRegistry,
 	pol connectionPolicyChecker,
 	verifier *platformtoken.Verifier,
+	revoked mw.RevocationChecker,
 	logger logging.Logger,
 ) *ConnectionsReadController {
+	if revoked == nil {
+		panic("egressgw.NewConnectionsReadController requires the list of revoked tokens")
+	}
 	return &ConnectionsReadController{
 		connRegistry: connRegistry,
 		registry:     registry,
 		policy:       pol,
 		verifier:     verifier,
+		revoked:      revoked,
 		logger:       logger,
 	}
 }
@@ -62,10 +68,10 @@ func (c *ConnectionsReadController) GroupedBy() string { return "" }
 // Middleware enforces platform JWT auth on this controller's routes only.
 // GET /connections/{name}/resources also checks policy in its handler. The
 // server's health endpoint is wired outside the controller mux and stays open;
-// scoping AuthMiddleware here (rather than on the whole server) keeps that
+// scoping authentication here (rather than on the whole server) keeps that
 // invariant while requiring a token for GET /connections.
 func (c *ConnectionsReadController) Middleware() mw.MiddlewareHandler {
-	return mw.MiddlewareChain(mw.AuthMiddleware(c.verifier, c.logger))
+	return mw.MiddlewareChain(mw.AuthMiddlewareWithRevocation(c.verifier, c.revoked, c.logger))
 }
 
 // Boot registers the read-only routes.

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
 
 // testClaims returns a minimal *PlatformClaims for use in PAT tests.
@@ -287,6 +289,52 @@ func TestValidateScopesAgainstUser_ScopeOutsideGrantedHierarchyRejected(t *testi
 	}
 	if len(scopeErr.Scopes) != 1 || scopeErr.Scopes[0] != "connection:db:read" {
 		t.Errorf("forbidden scopes: got %v, want [connection:db:read]", scopeErr.Scopes)
+	}
+}
+
+// lateScopesEvaluator holds a new scope only in the current policy bundle.
+type lateScopesEvaluator struct {
+	mockPolicyEvaluator
+	current      []string
+	currentReads int
+}
+
+func (m *lateScopesEvaluator) Scopes(ctx context.Context, in policy.ScopesInput) ([]string, error) {
+	if !in.Current {
+		return m.mockPolicyEvaluator.Scopes(ctx, in)
+	}
+	m.currentReads++
+	return m.current, nil
+}
+
+// A scope granted since the last poll is in the person's access already, so the
+// scopes behind a refusal have to be current.
+func TestValidateScopesAgainstUser_ReadsCurrentScopesBeforeRefusing(t *testing.T) {
+	tests := []struct {
+		name             string
+		requested        string
+		wantForbidden    bool
+		wantCurrentReads int
+	}{
+		{name: "grant newer than the copy", requested: "connection:db:read", wantCurrentReads: 1},
+		{name: "scope nobody granted", requested: "admin:users:write", wantForbidden: true, wantCurrentReads: 1},
+		{name: "scope the copy already holds", requested: "inference:invoke"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, _, _, _, _ := newFullTestService(t)
+			eval := &lateScopesEvaluator{current: []string{"inference:invoke", "connection:db:read"}}
+			svc.policyEval = eval
+
+			err := svc.validateScopesAgainstUser(context.Background(), testClaims(), []string{tt.requested})
+			var scopeErr *ErrPATScopesForbiddenError
+			if got := errors.As(err, &scopeErr); got != tt.wantForbidden || (!got && err != nil) {
+				t.Errorf("error = %v, want forbidden %v", err, tt.wantForbidden)
+			}
+			if eval.currentReads != tt.wantCurrentReads {
+				t.Errorf("current reads = %d, want %d", eval.currentReads, tt.wantCurrentReads)
+			}
+		})
 	}
 }
 

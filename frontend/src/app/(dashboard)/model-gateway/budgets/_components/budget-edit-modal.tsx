@@ -2,7 +2,18 @@
 'use client';
 
 import { useCallback, useState } from 'react';
-import { Button, Modal, ModalBody, ModalFooter, ModalHeader, Stack, Text } from '@keelgate/hades';
+import Link from 'next/link';
+import {
+  Alert,
+  Anchor,
+  Button,
+  Modal,
+  ModalBody,
+  ModalFooter,
+  ModalHeader,
+  Stack,
+  Text,
+} from '@keelgate/hades';
 import {
   BudgetLimitFields,
   budgetFromLimitValues,
@@ -10,7 +21,6 @@ import {
   budgetLimitValuesFrom,
 } from '@keelgate/components';
 import type { BudgetAssignment } from '../../../policy/_types/api';
-import { StatusNotice } from '../../_components/analytics/status-notice';
 
 interface BudgetEditModalProps {
   open: boolean;
@@ -19,6 +29,8 @@ interface BudgetEditModalProps {
   /** Display name of the role or grant principal being edited. */
   subject: string;
   initialBudget: BudgetAssignment | null | undefined;
+  /** Where the role or grant is edited in full. */
+  policyHref?: string;
   onClose: () => void;
   /** Persist the new budget; null removes the assignment. */
   onSave: (
@@ -31,6 +43,7 @@ export function BudgetEditModal({
   kind,
   subject,
   initialBudget,
+  policyHref,
   onClose,
   onSave,
 }: BudgetEditModalProps) {
@@ -58,8 +71,8 @@ export function BudgetEditModal({
   const buildBudget = (): BudgetAssignment => budgetFromLimitValues(limits, kind)!;
 
   return (
-    <Modal open={open} onClose={onClose} size="md">
-      <ModalHeader title={`${initialBudget ? 'Edit' : 'Set'} Budget: ${subject}`} />
+    <Modal open={open} onClose={onClose} size="xl">
+      <ModalHeader title={`${initialBudget ? 'Edit' : 'Set'} the budget of ${subject}`} />
       <ModalBody flushY>
         <Stack gap="comfortable">
           <BudgetLimitFields
@@ -69,8 +82,8 @@ export function BudgetEditModal({
           />
 
           <Text size="supporting" color="subtle">
-            Requests are blocked once spend reaches any applicable ceiling. Weekly windows reset
-            Monday 00:00 UTC; monthly windows reset on the 1st.
+            Requests stop when spend reaches any limit that applies. A week starts on Monday at
+            00:00 UTC, a month on the 1st.
           </Text>
 
           {problem && (
@@ -79,7 +92,13 @@ export function BudgetEditModal({
             </Text>
           )}
 
-          {submitError && <StatusNotice tone="error">{submitError}</StatusNotice>}
+          {submitError && <Alert variant="error">{submitError}</Alert>}
+
+          {policyHref && (
+            <Anchor asChild>
+              <Link href={policyHref}>Open in Policy</Link>
+            </Anchor>
+          )}
         </Stack>
       </ModalBody>
       <ModalFooter>
@@ -91,7 +110,7 @@ export function BudgetEditModal({
             onClick={() => void submit(null)}
             disabled={submitting}
           >
-            Remove Budget
+            Remove
           </Button>
         )}
         <Button
@@ -109,7 +128,7 @@ export function BudgetEditModal({
           onClick={() => void submit(buildBudget())}
           disabled={submitting || !valid}
         >
-          {submitting ? 'Saving...' : 'Save Budget'}
+          {submitting ? 'Saving…' : 'Save'}
         </Button>
       </ModalFooter>
     </Modal>

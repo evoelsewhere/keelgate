@@ -12,6 +12,16 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
+const (
+	// volumeGrace is how long a managed volume stays after the sweep first saw no container mount it. A launch
+	// creates its volume before its container, and takes far less than this.
+	volumeGrace = 30 * time.Minute
+	// volumeSweepInterval is how often at most the sweep lists the volumes: Repair runs far more often.
+	volumeSweepInterval = 5 * time.Minute
+	// volumeSweepTimeout bounds one sweep: launches wait for it.
+	volumeSweepTimeout = time.Minute
+)
+
 // errRemovalRunning reports an instance whose removal another call of this process works on.
 var errRemovalRunning = errors.New("the instance is already being removed")
 
@@ -69,10 +79,10 @@ func (d *Driver) shortenDrain(ctx context.Context, id string, grace time.Duratio
 }
 
 // Repair finishes what an engine that failed for a while left undone. It removes every draining instance that no removal
-// works on, and attaches the control containers a tenant network misses, such as a recreated proxy. The scaler calls it
-// on each pass.
+// works on, attaches the control containers a tenant network misses, such as a recreated proxy, and removes leftover
+// volumes. The scaler calls it on each pass.
 func (d *Driver) Repair(ctx context.Context) error {
-	return errors.Join(d.retryRemovals(ctx), d.attachMissing(ctx))
+	return errors.Join(d.retryRemovals(ctx), d.attachMissing(ctx), d.sweepVolumes(ctx))
 }
 
 // retryRemovals starts the removal of every draining instance that no removal works on.
@@ -150,4 +160,74 @@ func (d *Driver) attachMissing(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// sweepVolumes removes the managed volumes that no container has mounted for volumeGrace: one the engine refused to
+// remove with its container, or one whose container was gone before its name was read. Reconcile does it at once at
+// the start. It removes nothing when a listing fails.
+//
+// A launch creates its volume before its container, and a sandbox takes up its run's volume name again, so a volume
+// unused for long can be about to be mounted. No sweep runs while a launch does, and launches wait for a sweep.
+func (d *Driver) sweepVolumes(ctx context.Context) error {
+	lister, ok := d.engine.(VolumeLister)
+	// With a launch running the sweep stays due, and the next pass tries again.
+	if !ok || !d.volumeUse.TryLock() {
+		return nil
+	}
+	defer d.volumeUse.Unlock()
+	if !d.volumeSweepDue() {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, volumeSweepTimeout)
+	defer cancel()
+	managed := map[string]string{LabelManaged: "true"}
+	vols, err := lister.ListVolumes(ctx, managed)
+	if err != nil {
+		return fmt.Errorf("list volumes: %w", err)
+	}
+	// After the volumes, so that a container created between the two listings counts. A stopped one does too.
+	infos, err := d.engine.ListContainers(ctx, managed)
+	if err != nil {
+		return fmt.Errorf("list containers for the volume sweep: %w", err)
+	}
+	for _, v := range d.unusedTooLong(vols, mountedVolumes(infos)) {
+		d.dropVolume(ctx, v)
+	}
+	return nil
+}
+
+func (d *Driver) volumeSweepDue() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.now()
+	if now.Sub(d.volumesListed) < volumeSweepInterval {
+		return false
+	}
+	d.volumesListed = now
+	return true
+}
+
+// unusedTooLong returns the volumes of vols that no container has mounted for volumeGrace. A volume that is mounted
+// or gone is forgotten.
+func (d *Driver) unusedTooLong(vols []string, mounted map[string]bool) []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.now()
+	since := make(map[string]time.Time, len(vols))
+	var expired []string
+	for _, v := range vols {
+		if mounted[v] {
+			continue
+		}
+		first, seen := d.unusedSince[v]
+		if !seen {
+			first = now
+		}
+		since[v] = first
+		if now.Sub(first) >= volumeGrace {
+			expired = append(expired, v)
+		}
+	}
+	d.unusedSince = since
+	return expired
 }

@@ -70,10 +70,9 @@ describe('BundleWizard', () => {
     await userEvent.type(screen.getByPlaceholderText('Report writing'), 'Reports');
     await next();
     // The skill the wizard started with leaves the catalog.
-    await userEvent.click(await screen.findByRole('button', { name: /^Add DOCX/ }));
-    expect(
-      screen.queryByRole('button', { name: 'Add PDF Processing Guide' }),
-    ).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('checkbox', { name: /^DOCX/ }));
+    // It is listed once, as part of the bundle.
+    expect(screen.getByRole('checkbox', { name: 'PDF Processing Guide' })).toBeChecked();
     await next();
     await userEvent.click(screen.getByRole('button', { name: /Create bundle/ }));
 
@@ -126,13 +125,13 @@ describe('BundleWizard', () => {
       );
       renderWizard({ editing: BUNDLE_FIXTURES[0] });
       await next();
-      expect(await screen.findByText('offline: Unavailable')).toBeVisible();
+      expect(await screen.findByText('offline did not load')).toBeVisible();
       if (state === 'empty')
         expect(screen.getByText('No other skills are available.')).toBeVisible();
-      else expect(screen.getByRole('button', { name: /^Add DOCX/ })).toBeVisible();
+      else expect(screen.getByRole('checkbox', { name: /^DOCX/ })).toBeVisible();
       await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-      await screen.findByRole('button', { name: /^Add DOCX/ });
-      expect(screen.queryByText('offline: Unavailable')).not.toBeInTheDocument();
+      await screen.findByRole('checkbox', { name: /^DOCX/ });
+      expect(screen.queryByText('offline did not load')).not.toBeInTheDocument();
     },
   );
 
@@ -146,8 +145,8 @@ describe('BundleWizard', () => {
     );
     renderWizard({ editing: BUNDLE_FIXTURES[0] });
     await next();
-    await userEvent.click(screen.getByRole('button', { name: 'Remove Code review' }));
-    await userEvent.click(await screen.findByRole('button', { name: /^Add DOCX/ }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Code review' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: /^DOCX/ }));
     await next();
     await userEvent.click(screen.getByRole('button', { name: /Save bundle/ }));
     expect(sent).toEqual({

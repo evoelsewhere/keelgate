@@ -30,5 +30,22 @@ export function useOwnLayout(initial: RunLayout = 'wide') {
   return [layout, ref] as const;
 }
 
+/** How far into the thread a phone's header folds, and the least left to scroll for it to. */
+const FOLD_AT = 48;
+const FOLD_ROOM = 96;
+
+/**
+ * Whether a phone's header is folded after a scroll. It opens again only near the top: folding
+ * gives the thread more room, which moves the position by itself.
+ */
+export function nextFolded(
+  folded: boolean,
+  el: { scrollTop: number; scrollHeight: number; clientHeight: number },
+): boolean {
+  if (el.scrollTop < 8) return false;
+  if (el.scrollTop > FOLD_AT && el.scrollHeight - el.clientHeight > FOLD_ROOM) return true;
+  return folded;
+}
+
 export const RunLayoutContext = createContext<RunLayout>('wide');
 export const useRunLayout = () => useContext(RunLayoutContext);

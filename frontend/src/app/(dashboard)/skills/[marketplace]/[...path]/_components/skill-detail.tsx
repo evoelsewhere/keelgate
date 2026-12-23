@@ -1,7 +1,7 @@
 'use client';
 
-/** @tier 3 — skills/[marketplace]/[...path]-scoped. The skill page, composed as the agent detail page is: the
- * header, then Overview and Files tabs with a main column beside a card column. */
+/** @tier 3 — skills/[marketplace]/[...path]-scoped. The skill page: the header, what the skill is for and who gets
+ * it, then its tabs, with a column of cards beside SKILL.md. */
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -35,7 +35,7 @@ import type { BundleSkill, Marketplace, Skill } from '@keelgate/shared/api';
 import { useHasScope } from '../../../../_components/permissions-provider';
 import { BundleWizard } from '../../../_components/bundle-wizard';
 import { LoadErrorAlert } from '../../../_components/load-error-alert';
-import { formatBytes } from '../../../_components/skill-format';
+import { formatBytes, plural } from '../../../_components/skill-format';
 import { SKILL_MD, useSkillFiles } from '../../../_hooks/use-skill-files';
 import { BUNDLES_WRITE_SCOPE, type BundleRow, type SkillsLoadError } from '../../../_types';
 import { skillUsage } from '../../../_services/skills-api';
@@ -43,7 +43,7 @@ import { SkillUsage } from './skill-usage';
 import { useSkillBundles } from '../_hooks/use-skill-bundles';
 import { AddToBundle } from './add-to-bundle';
 import { SkillBundlesCard } from './skill-bundles-card';
-import { SkillDetailsCard } from './skill-details-card';
+import { SkillDetailsCard, SkillToolsCard } from './skill-details-card';
 import { SkillFilesCard } from './skill-files-card';
 import { SkillHeader } from './skill-header';
 
@@ -71,6 +71,20 @@ interface SkillDetailProps {
   bundlesError?: string;
 }
 
+/**
+ * "In 2 bundles". The number of agents is said only for one bundle: an agent may hold two, and the
+ * counts of several would count it twice.
+ */
+function reachLine(bundles: BundleRow[]): string {
+  if (bundles.length === 0) return 'In no bundle, so no agent gets it yet.';
+  const line = `In ${plural(bundles.length, 'bundle')}`;
+  const agents = bundles.length === 1 ? bundles[0]!.agentCount : null;
+  if (agents === null) return `${line}.`;
+  return agents === 0
+    ? `${line}, used by no agent.`
+    : `${line}, used by ${plural(agents, 'agent')}.`;
+}
+
 /** The skill as a bundle holds it. */
 function asBundleSkill(skill: Skill): BundleSkill {
   const { marketplace, path, repository, ref, commit } = skill;
@@ -96,9 +110,25 @@ export function SkillDetail({
   const [creating, setCreating] = useState(false);
   const filesCard = <SkillFilesCard files={files} selectedPath={selected.path} onSelect={open} />;
 
+  // "Internal" says something only where third-party skills are listed beside this one.
+  const internal = skill.origin === 'internal' && marketplaces.some((m) => m.origin !== 'internal');
+
   return (
     <Stack gap="comfortable">
-      <SkillHeader skill={skill} />
+      <SkillHeader
+        skill={skill}
+        internal={internal}
+        {...(canWrite && {
+          addTo: (
+            <AddToBundle
+              candidates={candidates}
+              onAdd={(b) => void add(b)}
+              onNew={() => setCreating(true)}
+              disabled={pending}
+            />
+          ),
+        })}
+      />
       {error && (
         <Alert variant="error">
           <Text size="caption" color="status-error">
@@ -106,18 +136,26 @@ export function SkillDetail({
           </Text>
         </Alert>
       )}
+      <Stack gap="snug" style={{ maxWidth: '72ch' }}>
+        <Text
+          size="supporting"
+          color={skill.description ? 'foreground' : 'subtle'}
+          style={{ overflowWrap: 'anywhere' }}
+        >
+          {skill.description || 'No description in SKILL.md.'}
+        </Text>
+        {!bundlesError && (
+          <Text size="supporting" color="muted">
+            {reachLine(holding)}
+          </Text>
+        )}
+      </Stack>
 
       <Tabs defaultValue="overview">
         <TabsList>
-          <TabsTrigger value="overview" icon="activity">
-            Overview
-          </TabsTrigger>
-          <TabsTrigger value="files" icon="folder">
-            Files
-          </TabsTrigger>
-          <TabsTrigger value="usage" icon="bar-chart">
-            Usage
-          </TabsTrigger>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="files">Files</TabsTrigger>
+          <TabsTrigger value="usage">Usage</TabsTrigger>
         </TabsList>
         <TabsContent value="usage">
           <SkillUsage key={skill.marketplace + '/' + skill.path} load={loadUsage} />
@@ -145,20 +183,8 @@ export function SkillDetail({
               maxWidth={{ base: 'full', xl: 'detail-panel' }}
               shrink={false}
             >
-              <SkillBundlesCard
-                bundles={holding}
-                addTo={
-                  canWrite ? (
-                    <AddToBundle
-                      candidates={candidates}
-                      onAdd={(b) => void add(b)}
-                      onNew={() => setCreating(true)}
-                      disabled={pending}
-                    />
-                  ) : undefined
-                }
-                error={bundlesError}
-              />
+              <SkillBundlesCard bundles={holding} error={bundlesError} />
+              <SkillToolsCard tools={skill.tools} />
               <SkillDetailsCard skill={skill} marketplace={marketplace} />
             </Stack>
           </Stack>

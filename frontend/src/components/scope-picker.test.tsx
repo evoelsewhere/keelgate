@@ -19,8 +19,8 @@ describe('ScopePicker', () => {
     render(<ScopePicker scopes={SCOPES} selected={[]} onChange={vi.fn()} />);
     expect(screen.getByText('agents')).toBeInTheDocument();
     expect(screen.getByText('inference')).toBeInTheDocument();
-    expect(screen.getByText('0/2 scopes')).toBeInTheDocument();
-    expect(screen.getByText('0/1 scopes')).toBeInTheDocument();
+    expect(screen.getByText('2 scopes')).toBeInTheDocument();
+    expect(screen.getByText('1 scope')).toBeInTheDocument();
   });
 
   it('selects every scope in a group via the group checkbox', () => {
@@ -36,6 +36,29 @@ describe('ScopePicker', () => {
     expand('agents');
     fireEvent.click(box('Select agents:write'));
     expect(onChange).toHaveBeenCalledWith(['agents:write']);
+  });
+
+  it('toggles a scope from anywhere on its row, once', () => {
+    const onChange = vi.fn();
+    render(<ScopePicker scopes={SCOPES} selected={['agents:read']} onChange={onChange} />);
+    fireEvent.click(screen.getByText('agents:write'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(['agents:read', 'agents:write']);
+  });
+
+  it('calls them permissions where the screen does', () => {
+    render(
+      <ScopePicker
+        noun="permission"
+        scopes={SCOPES}
+        selected={['inference:chat']}
+        onChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('1 permission selected')).toBeInTheDocument();
+    expect(screen.getByText('2 permissions')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Filter permissions' })).toBeInTheDocument();
+    expect(screen.queryByText(/scopes?$/)).not.toBeInTheDocument();
   });
 
   it('starts groups that hold a selection open', () => {
@@ -118,7 +141,7 @@ describe('ScopePicker', () => {
   it('shows filtered counts as shown-of-total so they never read as the whole group', () => {
     render(<ScopePicker scopes={SCOPES} selected={['agents:write']} onChange={vi.fn()} />);
     search('write');
-    expect(screen.getByText('1 of 2 shown · 1 selected')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 shown, 1 selected')).toBeInTheDocument();
     expect(screen.queryByText(/All 1 selected/)).not.toBeInTheDocument();
   });
 
@@ -217,7 +240,7 @@ describe('ScopePicker search edge cases', () => {
 describe('ScopePicker hierarchy', () => {
   it('groups by resource type, then by server, and shows descriptions', () => {
     render(<ScopePicker options={OPTIONS} selected={[]} onChange={vi.fn()} />);
-    expect(screen.getByText('0/5 scopes')).toBeInTheDocument(); // mcp
+    expect(screen.getByText('5 scopes')).toBeInTheDocument(); // mcp
     // Sub-groups render only once their group is open.
     expect(screen.queryByText('github')).not.toBeInTheDocument();
     expand('mcp');
@@ -272,7 +295,7 @@ describe('ScopePicker hierarchy', () => {
     render(<ScopePicker options={OPTIONS} selected={[]} onChange={vi.fn()} />);
     search('pull requests');
     expect(screen.getByText('github')).toBeInTheDocument();
-    expect(screen.getByText('1 of 2 shown · 0 selected')).toBeInTheDocument();
+    expect(screen.getByText('1 of 2 shown, 0 selected')).toBeInTheDocument();
   });
 
   it('selects a whole group and a whole sub-group', () => {
@@ -359,7 +382,7 @@ describe('ScopePicker hierarchy', () => {
         onChange={vi.fn()}
       />,
     );
-    expect(screen.getByText('0/2 scopes')).toBeInTheDocument();
+    expect(screen.getByText('2 scopes')).toBeInTheDocument();
   });
 });
 
@@ -374,7 +397,7 @@ describe('ScopePicker selection summary', () => {
       />,
     );
     expect(screen.getByText('2 scopes selected')).toBeInTheDocument();
-    expect(screen.getByText('agents 1 · mcp 1')).toBeInTheDocument();
+    expect(screen.getByText('agents 1, mcp 1')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
     expect(onChange).toHaveBeenCalledWith([]);
   });
@@ -500,7 +523,7 @@ describe('ScopePicker header rows', () => {
     render(<ScopePicker options={OPTIONS} selected={[]} onChange={vi.fn()} />);
     fireEvent.click(screen.getByText('agents'));
     expect(expanded('agents')).toBe('true');
-    fireEvent.click(screen.getByText('0/1 scopes'));
+    fireEvent.click(screen.getByText('1 scope'));
     expect(expanded('agents')).toBe('false');
     fireEvent.click(rowOf('agents'));
     expect(expanded('agents')).toBe('true');

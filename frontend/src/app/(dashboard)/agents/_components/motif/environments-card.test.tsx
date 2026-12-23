@@ -23,8 +23,13 @@ describe('EnvironmentsCard', () => {
   it('says an agent with no environments runs on the keelgate base image', () => {
     render(<EnvironmentsCard environments={ENVIRONMENTS} value={[]} onChange={vi.fn()} />);
     expect(screen.getByText(/runs on the keelgate base image/)).toBeInTheDocument();
-    expect(screen.getByText('acme-go · 2 CPU · 4Gi memory · 10Gi disk')).toBeInTheDocument();
-    expect(screen.getByText('keelgate-base · 2 CPU · 4Gi memory · 10Gi disk')).toBeInTheDocument();
+    expect(screen.getByText('acme-go, 2 CPU, 4 GB, 10 GB disk')).toBeInTheDocument();
+    expect(screen.getByText('keelgate-base, 2 CPU, 4 GB, 10 GB disk')).toBeInTheDocument();
+  });
+
+  it('draws no heading of its own, so the form names the block once', () => {
+    render(<EnvironmentsCard environments={ENVIRONMENTS} value={[]} onChange={vi.fn()} />);
+    expect(screen.queryByText('Environments')).toBeNull();
   });
 
   it('attaches an environment as the default when none is attached', () => {
@@ -32,14 +37,6 @@ describe('EnvironmentsCard', () => {
     render(<EnvironmentsCard environments={ENVIRONMENTS} value={[]} onChange={onChange} />);
     fireEvent.click(screen.getByLabelText('Go services'));
     expect(onChange).toHaveBeenCalledWith([{ environment_id: 'go', is_default: true }]);
-  });
-
-  it('changes nothing when read only', () => {
-    const onChange = vi.fn();
-    render(
-      <EnvironmentsCard environments={ENVIRONMENTS} value={[]} onChange={onChange} disabled />,
-    );
-    for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled();
   });
 
   it('marks the default', () => {

@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { ALL_NAV_SCOPES, dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import type { BudgetPrincipalRow, BudgetPrincipalsView } from '../_types';
+import BudgetsLoading from '../budgets/loading';
 import { BudgetsShell } from '../budgets/_components/budgets-shell';
 import {
   BUDGET_GRANTS,
@@ -39,7 +41,7 @@ const populated = {
 
 export const Default: Story = { args: populated };
 
-/** The cap is reached: every principal is blocked, and the card says so. */
+/** The cap is reached: the page says first that the whole tenant is blocked. */
 export const TenantCapReached: Story = {
   args: {
     ...populated,
@@ -59,7 +61,7 @@ export const CapManagedInGit: Story = { args: { ...populated, capDeclared: true 
 
 const LONG_ID = 'agent:ten_8f3a21/nightly-dependency-audit-runner-v2';
 
-/** Twelve principals, some with long identifiers and many budget sources, to check truncation. */
+/** Twelve callers, some with long identifiers and many budget sources, to check truncation. */
 const manyRows: BudgetPrincipalRow[] = Array.from({ length: 12 }, (_, i) => {
   const base = BUDGET_PRINCIPAL_ROWS[i % BUDGET_PRINCIPAL_ROWS.length]!;
   return {
@@ -105,3 +107,63 @@ export const LoadFailed: Story = {
     initialError: 'Failed to reach inference gateway',
   },
 };
+
+type Canvas = { canvasElement: HTMLElement };
+
+/** Presses until the dialog is up: the page redraws once the person's permissions load. */
+const openDialog =
+  (press: (canvas: ReturnType<typeof within>) => Promise<HTMLElement>) =>
+  async ({ canvasElement }: Canvas) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await waitFor(async () => {
+      if (!body.queryByRole('dialog')) await userEvent.click(await press(canvas));
+      await expect(body.getByRole('dialog')).toBeVisible();
+    });
+  };
+
+export const CallerDialog: Story = {
+  args: populated,
+  play: openDialog(async (canvas) => (await canvas.findAllByLabelText(/^View /))[0]!),
+};
+
+export const TenantCapDialog: Story = {
+  args: populated,
+  play: openDialog((canvas) => canvas.findByRole('button', { name: 'Edit tenant cap' })),
+};
+
+const onTab =
+  (tab: string, edit: RegExp) =>
+  async ({ canvasElement }: Canvas) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('tab', { name: tab }));
+    await openDialog(async (c) => (await c.findAllByRole('button', { name: edit }))[0]!)({
+      canvasElement,
+    });
+  };
+
+export const RolesTab: Story = {
+  args: populated,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('tab', { name: 'Roles' }));
+  },
+};
+
+export const RoleBudgetDialog: Story = {
+  args: populated,
+  play: onTab('Roles', /^Edit budget for /),
+};
+
+export const GrantsTab: Story = {
+  args: populated,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('tab', { name: 'Grants' }));
+  },
+};
+
+export const GrantBudgetDialog: Story = {
+  args: populated,
+  play: onTab('Grants', /^Edit budget for /),
+};
+
+export const Loading: Story = { render: () => <BudgetsLoading /> };

@@ -1,26 +1,29 @@
 'use client';
 
-import { Card, CardContent, CardHeader, EmptyState, Grid, Skeleton, Stack } from '@keelgate/hades';
-import { PageHeader } from '@keelgate/components';
+/**
+ * @tier 3 — model-gateway-scoped. The usage of a tenant, a principal or the person: the period, one
+ * strip of figures and the charts, each answering one question.
+ */
+import { Button, Card, EmptyState, Grid, MetricStrip, Stack } from '@keelgate/hades';
+import { useNow } from '@keelgate/components';
+import type { Metric } from '@keelgate/hades';
 import type { AnalyticsDays, AnalyticsGranularity, AnalyticsResponse } from '../../_types';
 import type { AnalyticsLoadStatus } from '../../_hooks/use-analytics';
 import type { PeriodPrefKey } from '../../../_preferences/period';
-import { AnalyticsKPICards } from './analytics-kpi-cards';
+import { fillDays, utcDay } from '../../_utils/fill-days';
 import { AnalyticsSpendChart } from './analytics-spend-chart';
 import { AnalyticsTokensChart } from './analytics-tokens-chart';
 import { AnalyticsRequestsChart } from './analytics-requests-chart';
 import { AnalyticsCostByModelChart } from './analytics-cost-by-model-chart';
 import { AnalyticsLatencyChart } from './analytics-latency-chart';
-import { AnalyticsPeriodControls } from './analytics-period-controls';
 import { AnalyticsTokensByModelChart } from './analytics-tokens-by-model-chart';
-import { StatusNotice } from './status-notice';
+import { PeriodRow } from './period-row';
+import { usageMetrics } from './usage-figures';
+import { UsageSkeleton } from './usage-skeletons';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 export interface AnalyticsDashboardProps {
-  /** The page heading; leave it out when the page renders its own above tabs. */
-  title?: string;
-  description?: string;
   data: AnalyticsResponse | null;
   status: AnalyticsLoadStatus;
   error: string | null;
@@ -29,46 +32,104 @@ export interface AnalyticsDashboardProps {
   periodPrefKey: PeriodPrefKey;
   onSetDays: (d: AnalyticsDays) => void;
   onSetGranularity: (g: AnalyticsGranularity) => void;
-  /** Optional filter controls rendered beside the period controls (above them on a narrow screen). */
+  /** Loads the same period again after a failure. */
+  onRetry?: () => void;
+  /** A model or API key filter, beside the period controls (above them on a phone). */
   filterSlot?: React.ReactNode;
+  /** Changes which figures the strip holds, where a page has one of its own. */
+  figures?: (usage: Metric[]) => Metric[];
 }
 
-// ── Loading ───────────────────────────────────────────────────────────────────
+const DAY_MS = 86_400_000;
 
-/** The shape of the dashboard while its first data loads: four figures, then a chart. */
-function DashboardSkeleton() {
+/** The longest period there is, offered when a shorter one holds nothing. */
+const LONGEST: AnalyticsDays = 90;
+
+// ── States ────────────────────────────────────────────────────────────────────
+
+function LoadError({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <Stack gap="comfortable" role="status" aria-label="Loading usage">
-      <Grid cols={{ base: 1, sm: 2, lg: 4 }} gap="comfortable">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Card key={i} column inset>
-            <CardContent padded compact>
-              <Stack gap="snug">
-                <Skeleton shape="line" width="half" size="xs" />
-                <Skeleton shape="line" width="third" size="lg" />
-                <Skeleton shape="line" width="two-thirds" size="xs" />
-              </Stack>
-            </CardContent>
-          </Card>
-        ))}
+    <Card>
+      <Stack role="alert">
+        <EmptyState
+          bare
+          icon="triangle-alert"
+          title="Usage did not load"
+          description={message}
+          action={
+            onRetry === undefined ? undefined : (
+              <Button variant="outline" onClick={onRetry}>
+                Try again
+              </Button>
+            )
+          }
+        />
+      </Stack>
+    </Card>
+  );
+}
+
+function QuietPeriod({ days, onSetDays }: { days: number; onSetDays: (d: AnalyticsDays) => void }) {
+  return (
+    <Card>
+      <EmptyState
+        bare
+        icon="line-chart"
+        title={`No requests in the last ${days} days`}
+        description="Requests appear here once an agent or a person calls the gateway."
+        action={
+          days < LONGEST ? (
+            <Button variant="outline" onClick={() => onSetDays(LONGEST)}>
+              Show {LONGEST} days
+            </Button>
+          ) : undefined
+        }
+      />
+    </Card>
+  );
+}
+
+// ── Charts ────────────────────────────────────────────────────────────────────
+
+function UsageCharts({ data }: { data: AnalyticsResponse }) {
+  const { granularity, kpis, tokens_by_model: tokensByModel } = data;
+  const now = useNow();
+  // Every day of the period: the gateway sends none for a day without requests.
+  const buckets = fillDays(
+    data.buckets,
+    utcDay(now - data.period_days * DAY_MS),
+    utcDay(now),
+    granularity,
+  );
+  return (
+    <>
+      <AnalyticsSpendChart buckets={buckets} granularity={granularity} />
+      <Grid cols={{ base: 1, lg: 2 }} gap="comfortable">
+        <AnalyticsCostByModelChart costByModel={data.cost_by_model} />
+        {tokensByModel.length > 0 && (
+          <AnalyticsTokensByModelChart
+            tokensByModel={tokensByModel}
+            periods={buckets.map((b) => b.date)}
+          />
+        )}
       </Grid>
-      <Card column inset>
-        <CardHeader compact>
-          <Skeleton shape="line" width="third" size="xs" />
-        </CardHeader>
-        <CardContent>
-          <Skeleton shape="block" width="full" size="xl" />
-        </CardContent>
-      </Card>
-    </Stack>
+      <AnalyticsTokensChart buckets={buckets} granularity={granularity} kpis={kpis} />
+      <Grid cols={{ base: 1, lg: 2 }} gap="comfortable">
+        <AnalyticsRequestsChart buckets={buckets} granularity={granularity} />
+        <AnalyticsRequestsChart
+          buckets={buckets}
+          granularity={granularity}
+          count="failed_requests"
+        />
+      </Grid>
+      <AnalyticsLatencyChart buckets={buckets} kpis={kpis} />
+    </>
   );
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function AnalyticsDashboard({
-  title,
-  description,
   data,
   status,
   error,
@@ -77,73 +138,38 @@ export function AnalyticsDashboard({
   periodPrefKey,
   onSetDays,
   onSetGranularity,
+  onRetry,
   filterSlot,
+  figures = (usage) => usage,
 }: AnalyticsDashboardProps) {
-  const buckets = data?.buckets ?? [];
-  const costByModel = data?.cost_by_model ?? [];
-  const tokensByModel = data?.tokens_by_model ?? [];
   const loading = status === 'loading';
+  const quiet = data !== null && data.kpis.total_requests === 0;
 
   return (
     <Stack direction="vertical" gap="comfortable">
-      {title && <PageHeader title={title} description={description} />}
+      <PeriodRow
+        days={days}
+        onSetDays={onSetDays}
+        prefKey={periodPrefKey}
+        granularity={granularity}
+        onSetGranularity={onSetGranularity}
+        filter={filterSlot}
+      />
 
-      {/* Controls: the filter on the left, the period on the right; stacked on a narrow screen. */}
-      <Stack
-        direction={{ base: 'vertical', md: 'horizontal' }}
-        align="start"
-        justify="between"
-        gap="snug"
-        wrap
-      >
-        {filterSlot ?? <Stack />}
-        <AnalyticsPeriodControls
-          days={days}
-          granularity={granularity}
-          periodPrefKey={periodPrefKey}
-          onSetDays={onSetDays}
-          onSetGranularity={onSetGranularity}
-          loading={loading}
-        />
-      </Stack>
+      {error && <LoadError message={error} {...(onRetry !== undefined && { onRetry })} />}
 
-      {error && <StatusNotice tone="error">{error}</StatusNotice>}
-
-      {loading && !data && <DashboardSkeleton />}
+      {loading && !data && <UsageSkeleton />}
 
       {/* Data area: dims and stops taking clicks while it reloads. */}
       {data && (
         <Stack direction="vertical" gap="comfortable" disabled={loading}>
-          {/* A quiet period is one empty state, not four cards of zeros. */}
-          {(buckets.length > 0 || data.kpis.total_requests > 0) && (
-            <AnalyticsKPICards kpis={data.kpis} />
-          )}
-
-          {!error && buckets.length === 0 && (
-            <EmptyState
-              icon="line-chart"
-              title="No inference activity yet for this period"
-              description="Data will appear here once requests are made through the gateway."
-            />
-          )}
-
-          {buckets.length > 0 && (
+          {quiet ? (
+            // A quiet period is one empty state, not a strip of zeros.
+            !error && <QuietPeriod days={data.period_days} onSetDays={onSetDays} />
+          ) : (
             <>
-              <Grid cols={{ base: 1, lg: 2 }} gap="comfortable">
-                <AnalyticsSpendChart buckets={buckets} />
-                <AnalyticsTokensChart buckets={buckets} />
-              </Grid>
-
-              <AnalyticsRequestsChart buckets={buckets} />
-
-              {tokensByModel.length > 0 && (
-                <AnalyticsTokensByModelChart tokensByModel={tokensByModel} />
-              )}
-
-              <Grid cols={{ base: 1, lg: 2 }} gap="comfortable">
-                <AnalyticsCostByModelChart costByModel={costByModel} />
-                <AnalyticsLatencyChart buckets={buckets} />
-              </Grid>
+              <MetricStrip aria-label="Usage figures" metrics={figures(usageMetrics(data))} />
+              {data.buckets.length > 0 && <UsageCharts data={data} />}
             </>
           )}
         </Stack>

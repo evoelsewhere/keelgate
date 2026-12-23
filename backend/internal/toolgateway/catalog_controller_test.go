@@ -9,6 +9,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	platformtoken "github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
 )
 
 // A server an Integration projects carries the Integration's name, and a standalone server carries none.
@@ -17,7 +18,7 @@ func TestHandleListServers_Integration(t *testing.T) {
 		{TenantID: "t1", Name: "github-example-org", Endpoint: "https://api.example.org/mcp", Integration: "github-example-org"},
 		{TenantID: "t1", Name: "docs", Endpoint: "https://docs.example.org/mcp"},
 	}, loaded: true}
-	c := NewCatalogController(&memCatalog{}, reg, nil, logging.NewLogger())
+	c := NewCatalogController(&memCatalog{}, reg, nil, tokentest.Blocklist{}, logging.NewLogger())
 	claims := &platformtoken.PlatformClaims{}
 	claims.Keelgate.TenantID = "t1"
 	req := httptest.NewRequest(http.MethodGet, "/servers", nil).WithContext(platformtoken.WithClaims(context.Background(), claims))

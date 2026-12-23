@@ -93,7 +93,10 @@ export const Options: Story = {
             description="Runs on its own."
           />
         </Option>
-        <Option name="selected: true" use="Chosen. The card is tinted and the icon is coloured.">
+        <Option
+          name="selected: true"
+          use="Chosen. A neutral background and a stronger border; the radio is the accent."
+        >
           <Single
             name="Selected"
             start

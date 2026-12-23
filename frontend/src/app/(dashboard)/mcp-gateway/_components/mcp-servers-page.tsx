@@ -1,48 +1,52 @@
 'use client';
 
-/** @tier 3 — mcp-gateway-scoped, used by integrations-tabs. The Integrations page's MCP servers tab: cards or table, multi-select, config builder. */
+/**
+ * @tier 3 — mcp-gateway-scoped, used by integrations-tabs. The Integrations page's MCP servers
+ * tab: the servers as rows or cards, and the mode that builds one client config for several.
+ */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Alert,
-  Badge,
+  Anchor,
   Button,
   Card,
   CardContent,
-  CardFooter,
-  CardHeader,
   Checkbox,
   EmptyState,
   Grid,
-  Icon,
   Input,
-  SaveBar,
   SegmentedControl,
   Stack,
-  StatusDot,
   Text,
+  Icon,
 } from '@keelgate/hades';
-import type { IconName } from '@keelgate/hades';
 import {
-  ClampedList,
   IntegrationMark,
+  RecordCard,
+  RecordList,
   ScrollRow,
   SmartTable,
+  useFitsTable,
+  useNow,
   ViewToggle,
-  useIsDesktop,
 } from '@keelgate/components';
 import type { DataTableColumn, IntegrationSummary, ViewMode } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import { PLATFORM_MCP_SERVER } from '@keelgate/lib/mcp';
 import type { McpServer } from '../_types';
-import { relativeTime } from '@keelgate/lib/relative-time';
-import { serverRollupScope } from '../_types';
-import { ServerAvatar } from './server-avatar';
 import { BuildConfigWizard } from './build-config-wizard';
+import { HealthWords } from './health-words';
+import { actsAs, healthOf, needsAttention, toolCount, type Health } from './server-words';
 
-type Filter = 'all' | 'global' | 'tenant';
+type Filter = 'all' | 'global' | 'tenant' | 'attention';
+
+const FILTERS: { value: Filter; label: string; keeps: (s: McpServer) => boolean }[] = [
+  { value: 'all', label: 'All', keeps: () => true },
+  { value: 'global', label: 'Global', keeps: (s) => s.global },
+  { value: 'tenant', label: 'Tenant', keeps: (s) => !s.global },
+  { value: 'attention', label: 'Needs attention', keeps: needsAttention },
+];
 
 interface McpServersPageProps {
   servers: McpServer[];
@@ -53,123 +57,57 @@ interface McpServersPageProps {
 
 const NO_INTEGRATIONS: ReadonlyMap<string, IntegrationSummary> = new Map();
 
-const FILTER_LABELS: Record<Filter, string> = { all: 'All', global: 'Global', tenant: 'Tenant' };
-
 function matchesQuery(s: McpServer, q: string): boolean {
-  return (
-    s.display_name.toLowerCase().includes(q) ||
-    s.name.toLowerCase().includes(q) ||
-    (s.integration ?? '').toLowerCase().includes(q) ||
-    (s.description ?? '').toLowerCase().includes(q)
+  return [s.display_name, s.name, s.integration, s.description].some((v) =>
+    v?.toLowerCase().includes(q),
   );
 }
 
-/** What the marks on its servers show of each owning integration. */
-type OwnerOf = (integration: string) => IntegrationSummary | undefined;
+/** Two lines of a description; the rest is on the server's page. */
+const TWO_LINES = {
+  display: '-webkit-box',
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+} as const;
 
-/** A small link to the Integration that owns a server, if one does. */
-function OwnerMark({ server, ownerOf }: { server: McpServer; ownerOf: OwnerOf }) {
+/** The mark of the Integration that owns a server, a link of its own inside a pressable row. */
+function OwnerMark({
+  server,
+  integrations,
+}: {
+  server: McpServer;
+  integrations: ReadonlyMap<string, IntegrationSummary>;
+}) {
   if (!server.integration) return null;
-  const owner = ownerOf(server.integration);
+  const owner = integrations.get(server.integration);
   return (
-    <IntegrationMark
-      integration={server.integration}
-      provider={owner?.provider}
-      displayName={owner?.displayName}
-    />
-  );
-}
-
-const HEALTH_DOT = { healthy: 'healthy', stale: 'degraded' } as const;
-const HEALTH_LABEL: Record<string, string> = { healthy: 'Healthy', stale: 'Stale' };
-
-function healthDot(status: string): 'healthy' | 'degraded' | 'idle' {
-  return status === 'healthy' || status === 'stale' ? HEALTH_DOT[status] : 'idle';
-}
-
-function HealthDot({ status }: { status: string }) {
-  return (
-    <StatusDot status={healthDot(status)} size="sm" role="img" aria-label={`Status: ${status}`} />
-  );
-}
-
-/**
- * How many servers are in each health state. It leads the page: a stale or unreachable server is
- * what the reader came to find, so the figure sits above every filter and the count of tools
- * those servers offer is beside it.
- */
-function HealthSummary({ servers }: { servers: McpServer[] }) {
-  const tools = servers.reduce((sum, s) => sum + s.tool_count, 0);
-  const healthy = servers.filter((s) => s.status === 'healthy').length;
-  const stale = servers.filter((s) => s.status === 'stale').length;
-  const unknown = servers.length - healthy - stale;
-  const attention = [
-    { status: 'degraded', label: 'stale', count: stale },
-    { status: 'idle', label: 'unknown', count: unknown },
-  ] as const;
-  return (
-    <Stack
-      direction="horizontal"
-      align="center"
-      gap="comfortable"
-      wrap
-      data-slot="mcp-health-summary"
-    >
-      <Text size="supporting" color="muted" tabular>
-        {servers.length} server{servers.length === 1 ? '' : 's'}, {tools.toLocaleString()} tools
-      </Text>
-      <Stack direction="horizontal" align="center" gap="tight">
-        <StatusDot status="healthy" size="sm" />
-        <Text size="caption" color="muted" tabular>
-          {healthy} healthy
-        </Text>
-      </Stack>
-      {attention.map(({ status, label, count }) =>
-        count > 0 ? (
-          <Stack key={label} direction="horizontal" align="center" gap="tight">
-            <StatusDot status={status} size="sm" />
-            <Text size="caption" weight="emphasis" tabular>
-              {count} {label}
-            </Text>
-          </Stack>
-        ) : null,
-      )}
+    <Stack direction="horizontal" onClick={(e) => e.stopPropagation()} minWidth="none">
+      <IntegrationMark
+        integration={server.integration}
+        provider={owner?.provider}
+        displayName={owner?.displayName}
+      />
     </Stack>
   );
 }
 
-function MetaBadge({ icon, children }: { icon: IconName; children: React.ReactNode }) {
-  return (
-    <Badge variant="secondary" size="sm">
-      <Icon name={icon} size="2xs" />
-      {children}
-    </Badge>
-  );
+interface Choice {
+  /** Whether servers are being chosen for a config. */
+  building: boolean;
+  chosen: ReadonlySet<string>;
+  toggle: (name: string) => void;
 }
 
-function ScopeBadge({ global }: { global: boolean }) {
-  return <MetaBadge icon={global ? 'globe' : 'building'}>{global ? 'Global' : 'Tenant'}</MetaBadge>;
-}
-
-function IdentityBadge({ delegated }: { delegated: boolean }) {
+function Choose({ server, choice }: { server: McpServer; choice: Choice }) {
   return (
-    <MetaBadge icon={delegated ? 'user' : 'box'}>{delegated ? 'Delegated' : 'Service'}</MetaBadge>
-  );
-}
-
-function CapabilityList({ domains, maxRows }: { domains: string[]; maxRows?: number }) {
-  return (
-    <ClampedList
-      items={domains}
-      getKey={(d) => d}
-      noun="capabilities"
-      {...(maxRows === undefined ? { max: 3 } : { maxRows })}
-      renderItem={(d) => (
-        <Badge variant="elevated" size="sm" mono>
-          {d}
-        </Badge>
-      )}
-    />
+    <Stack onClick={(e) => e.stopPropagation()}>
+      <Checkbox
+        checked={choice.chosen.has(server.name)}
+        onChange={() => choice.toggle(server.name)}
+        aria-label={`Choose ${server.display_name}`}
+      />
+    </Stack>
   );
 }
 
@@ -179,401 +117,345 @@ export function McpServersPage({
   integrations = NO_INTEGRATIONS,
 }: McpServersPageProps) {
   const router = useRouter();
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [preferredView, setViewMode] = useState<ViewMode>('cards');
-  // The table needs room, so phones always get cards and no toggle.
-  const isDesktop = useIsDesktop();
-  const viewMode: ViewMode = isDesktop ? preferredView : 'cards';
+  const fitsTable = useFitsTable();
+  const now = useNow();
+  const [view, setView] = useState<ViewMode>('list');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
-  const [panelOpen, setPanelOpen] = useState(false);
-  const ownerOf = useCallback<OwnerOf>((name) => integrations.get(name), [integrations]);
+  const [building, setBuilding] = useState(false);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [showing, setShowing] = useState(false);
 
-  // The scope filter and the text query apply to both layouts. The table filters by the
-  // query itself, so it is passed down as controlled search.
-  const scoped = useMemo(
-    () =>
-      servers.filter((s) =>
-        filter === 'global' ? s.global : filter === 'tenant' ? !s.global : true,
-      ),
-    [servers, filter],
-  );
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return q ? scoped.filter((s) => matchesQuery(s, q)) : scoped;
-  }, [scoped, query]);
-
-  const open = useCallback(
-    (name: string) => router.push(APP_ROUTES.mcpGateway.server(name)),
-    [router],
-  );
   const toggle = useCallback(
     (name: string) =>
-      setSelected((prev) => {
-        const next = new Set(prev);
-        if (next.has(name)) next.delete(name);
-        else next.add(name);
+      setChosen((before) => {
+        const next = new Set(before);
+        if (!next.delete(name)) next.add(name);
         return next;
       }),
     [],
   );
-  const selectedList = servers.filter((s) => selected.has(s.name));
-
-  const filterCounts: Record<Filter, number> = {
-    all: servers.length,
-    global: servers.filter((s) => s.global).length,
-    tenant: servers.filter((s) => !s.global).length,
+  const choice: Choice = { building, chosen, toggle };
+  const stopBuilding = () => {
+    setBuilding(false);
+    setChosen(new Set());
   };
-  const filters = Object.keys(FILTER_LABELS) as Filter[];
-  const accessFilter = (
+  /** A press on a server opens it, or chooses it while a config is being built. */
+  const press = (name: string) =>
+    building ? toggle(name) : router.push(APP_ROUTES.mcpGateway.server(name));
+
+  const counted = FILTERS.map((f) => ({ ...f, count: servers.filter(f.keeps).length }))
+    // "Needs attention" is offered only when something does.
+    .filter((f) => f.value !== 'attention' || f.count > 0);
+  const active = counted.find((f) => f.value === filter) ?? counted[0]!;
+  const scoped = servers.filter(active.keeps);
+  // The cards search here; the table and the rows search the same text themselves.
+  const needle = query.trim().toLowerCase();
+  const found = needle ? scoped.filter((s) => matchesQuery(s, needle)) : scoped;
+
+  if (error) {
+    return (
+      <Stack role="alert">
+        <EmptyState
+          icon="triangle-alert"
+          title="MCP servers did not load"
+          description={error}
+          action={
+            <Button variant="outline" onClick={() => router.refresh()}>
+              Try again
+            </Button>
+          }
+        />
+      </Stack>
+    );
+  }
+  if (servers.length === 0) {
+    return (
+      <EmptyState
+        icon="server"
+        title="No MCP servers yet"
+        description="An admin declares MCP servers in the configuration."
+      />
+    );
+  }
+
+  const filters = (
     <SegmentedControl
-      aria-label="Filter by access"
-      value={filter}
+      aria-label="Filter servers"
+      value={active.value}
       onChange={(v) => setFilter(v as Filter)}
-      options={filters.map((f) => ({ value: f, label: FILTER_LABELS[f], count: filterCounts[f] }))}
+      options={counted.map(({ value, label, count }) => ({ value, label, count }))}
     />
   );
+  const buildButton = (
+    <Button
+      variant="outline"
+      aria-pressed={building}
+      onClick={() => (building ? stopBuilding() : setBuilding(true))}
+    >
+      <Icon name="terminal" size="2xs" />
+      Build client config
+    </Button>
+  );
+  const viewToggle = <ViewToggle viewMode={view} onToggle={setView} />;
+  const health = (s: McpServer): Health => healthOf(s, now);
+  const clear = () => setFilter('all');
+
+  const columns: DataTableColumn<McpServer>[] = [
+    ...(building
+      ? [
+          {
+            id: 'choose',
+            header: '',
+            gridWidth: '2.5rem',
+            locked: true,
+            cell: (s: McpServer) => <Choose server={s} choice={choice} />,
+          },
+        ]
+      : []),
+    {
+      id: 'server',
+      header: 'Server',
+      gridWidth: 'minmax(0, 1fr)',
+      minWidth: '18rem',
+      locked: true,
+      sortable: true,
+      sortAccessor: (s) => s.display_name.toLowerCase(),
+      cell: (s) => (
+        <Stack gap="none" minWidth="none">
+          <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+            <Text size="supporting" weight="emphasis" truncate title={s.display_name}>
+              {s.display_name}
+            </Text>
+            <OwnerMark server={s} integrations={integrations} />
+          </Stack>
+          <Text size="caption" color="muted" truncate title={s.description}>
+            {s.description || 'No description'}
+          </Text>
+        </Stack>
+      ),
+    },
+    {
+      id: 'health',
+      header: 'Health',
+      gridWidth: '10rem',
+      minWidth: '10rem',
+      sortable: true,
+      sortAccessor: (s) => health(s).label,
+      cell: (s) => (
+        <Stack gap="none" minWidth="none">
+          <HealthWords health={health(s)} />
+          <Text size="caption" color="subtle" truncate>
+            {health(s).detail}
+          </Text>
+        </Stack>
+      ),
+    },
+    {
+      id: 'actsAs',
+      header: 'Acts as',
+      gridWidth: '7rem',
+      minWidth: '6rem',
+      sortable: true,
+      sortAccessor: actsAs,
+      cell: (s) => <Text size="supporting">{actsAs(s)}</Text>,
+    },
+    {
+      id: 'tools',
+      header: 'Tools',
+      gridWidth: '6rem',
+      minWidth: '5rem',
+      align: 'right',
+      sortable: true,
+      sortAccessor: (s) => s.tool_count,
+      cell: (s) => (
+        <Text size="supporting" tabular align="end">
+          {s.tool_count.toLocaleString('en-US')}
+        </Text>
+      ),
+    },
+  ];
+
+  const asCards = fitsTable && view === 'cards';
 
   return (
     <Stack gap="comfortable">
-      {error ? (
-        <Alert variant="error">
-          <Icon name="triangle-alert" color="status-error" />
-          <Text size="caption" color="status-error">
-            {error}
-          </Text>
-        </Alert>
-      ) : servers.length === 0 ? (
-        <EmptyState
-          icon="server"
-          title="No MCP servers"
-          description="MCP servers are declared as MCPServer resources and read by the tool gateway. This tenant has none yet."
+      {asCards ? (
+        <Stack gap="cozy">
+          <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
+            <Stack direction="horizontal" align="center" gap="snug" wrap grow>
+              <Stack style={{ width: '18rem' }}>
+                <Input
+                  type="search"
+                  placeholder="Search servers…"
+                  aria-label="Search servers"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </Stack>
+              {filters}
+            </Stack>
+            <Stack direction="horizontal" align="center" gap="snug">
+              {buildButton}
+              {viewToggle}
+            </Stack>
+          </Stack>
+          {found.length === 0 ? (
+            <EmptyState
+              icon="search-x"
+              title="No servers match"
+              description="Try a different search or filter."
+            />
+          ) : (
+            <Grid cols={{ base: 1, lg: 3 }} gap="comfortable">
+              {found.map((s) => (
+                <Card
+                  key={s.name}
+                  column
+                  interactive
+                  selected={chosen.has(s.name)}
+                  selectedVariant="outline"
+                  onClick={() => press(s.name)}
+                >
+                  <CardContent padded grow>
+                    <Stack gap="snug" grow>
+                      <Stack direction="horizontal" align="center" justify="between" gap="snug">
+                        {building && <Choose server={s} choice={choice} />}
+                        <Stack grow minWidth="none">
+                          <Anchor asChild>
+                            <Link
+                              href={APP_ROUTES.mcpGateway.server(s.name)}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {s.display_name}
+                            </Link>
+                          </Anchor>
+                        </Stack>
+                        <HealthWords health={health(s)} />
+                      </Stack>
+                      <Text size="supporting" color="muted" style={TWO_LINES}>
+                        {s.description || 'No description'}
+                      </Text>
+                      <Stack direction="horizontal" align="center" gap="snug" wrap>
+                        <Text size="caption" color="muted">
+                          {toolCount(s.tool_count)}, acts as {actsAs(s).toLowerCase()}
+                        </Text>
+                        <OwnerMark server={s} integrations={integrations} />
+                      </Stack>
+                    </Stack>
+                  </CardContent>
+                </Card>
+              ))}
+            </Grid>
+          )}
+        </Stack>
+      ) : fitsTable ? (
+        <SmartTable
+          tableId="mcpServers"
+          data={scoped}
+          columns={columns}
+          getRowKey={(s) => s.name}
+          noun="servers"
+          columnToggle={false}
+          searchPlaceholder="Search servers…"
+          searchFn={matchesQuery}
+          searchQuery={query}
+          onSearchChange={setQuery}
+          defaultSortId="server"
+          defaultSortDir="asc"
+          onRowClick={(s) => press(s.name)}
+          rowLabel={(s) => `${building ? 'Choose' : 'Open'} ${s.display_name}`}
+          filtered={active.value !== 'all'}
+          onClearFilters={clear}
+          filteredEmptyMessage="No servers match"
+          quickFilters={filters}
+          toolbarActions={
+            <Stack direction="horizontal" align="center" gap="snug">
+              {buildButton}
+              {viewToggle}
+            </Stack>
+          }
         />
       ) : (
-        <>
-          <HealthSummary servers={servers} />
-          {viewMode === 'cards' ? (
-            <>
-              <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-                <Stack asChild grow maxWidth={{ base: 'full', md: 'card' }}>
-                  <Input
-                    type="search"
-                    placeholder="Search servers…"
-                    aria-label="Search servers"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                  />
+        <RecordList
+          data={scoped}
+          getRowKey={(s) => s.name}
+          sortBy={(s) => s.display_name}
+          noun="servers"
+          searchPlaceholder="Search servers…"
+          searchFn={matchesQuery}
+          filtered={active.value !== 'all'}
+          onClearFilters={clear}
+          filteredEmptyMessage="No servers match"
+          toolbar={
+            <Stack gap="snug" minWidth="none">
+              <ScrollRow>{filters}</ScrollRow>
+              <Stack direction="horizontal">{buildButton}</Stack>
+            </Stack>
+          }
+          renderItem={(s) => (
+            <RecordCard
+              title={s.display_name}
+              {...(building && { leading: <Choose server={s} choice={choice} /> })}
+              subtitle={
+                <Text size="caption" color="muted" style={TWO_LINES}>
+                  {s.description || 'No description'}
+                </Text>
+              }
+              trailing={<HealthWords health={health(s)} />}
+              footer={
+                <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
+                  <Text size="caption" color="muted">
+                    {toolCount(s.tool_count)}, acts as {actsAs(s).toLowerCase()}
+                  </Text>
+                  <OwnerMark server={s} integrations={integrations} />
                 </Stack>
-                {isDesktop ? <ViewToggle viewMode={viewMode} onToggle={setViewMode} /> : null}
-              </Stack>
-
-              <ScrollRow>{accessFilter}</ScrollRow>
-
-              {filtered.length === 0 ? (
-                <EmptyState
-                  icon="search"
-                  title="No matches"
-                  description="No servers match your search or filter. Try a different query."
-                />
-              ) : (
-                <Grid cols={{ base: 1, lg: 2 }} gap="comfortable">
-                  {filtered.map((s) => (
-                    <ServerCard
-                      key={s.name}
-                      server={s}
-                      ownerOf={ownerOf}
-                      selected={selected.has(s.name)}
-                      onToggle={() => toggle(s.name)}
-                    />
-                  ))}
-                </Grid>
-              )}
-            </>
-          ) : (
-            <ServerTable
-              servers={scoped}
-              ownerOf={ownerOf}
-              filtered={filter !== 'all'}
-              selected={selected}
-              onToggle={toggle}
-              onOpen={open}
-              query={query}
-              onQueryChange={setQuery}
-              quickFilters={accessFilter}
-              toolbarActions={<ViewToggle viewMode={viewMode} onToggle={setViewMode} />}
+              }
+              label={`${building ? 'Choose' : 'Open'} ${s.display_name}`}
+              onClick={() => press(s.name)}
+              chooses={building}
             />
           )}
-        </>
+        />
       )}
 
-      {/* Room for the floating bar below the last card or row. */}
-      {selected.size > 0 ? <Stack aria-hidden paddingBottom="spacious" /> : null}
+      {building && (
+        // Stays at the foot of the view while the list scrolls.
+        <Stack style={{ position: 'sticky', bottom: '1rem', zIndex: 10 }}>
+          <Card border="default" subtle>
+            <CardContent padded compact>
+              <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
+                <Text size="supporting" weight="emphasis" role="status">
+                  {chosen.size === 1 ? '1 server chosen' : `${chosen.size} servers chosen`}
+                </Text>
+                <Stack direction="horizontal" align="center" gap="snug">
+                  <Button
+                    variant="ghost"
+                    disabled={chosen.size === 0}
+                    onClick={() => setChosen(new Set())}
+                  >
+                    Clear
+                  </Button>
+                  <Button variant="outline" onClick={stopBuilding}>
+                    Cancel
+                  </Button>
+                  <Button disabled={chosen.size === 0} onClick={() => setShowing(true)}>
+                    Show config
+                  </Button>
+                </Stack>
+              </Stack>
+            </CardContent>
+          </Card>
+        </Stack>
+      )}
 
-      {/* Floating selection bar: the build-config step is in it once a server is selected. */}
-      <SaveBar
-        visible={selected.size > 0}
-        dirtyLabel={`${selected.size} selected`}
-        saveLabel="Build config"
-        discardLabel="Clear"
-        onSave={() => setPanelOpen(true)}
-        onDiscard={() => setSelected(new Set())}
-      />
-
-      {panelOpen && selectedList.length > 0 ? (
+      {showing && chosen.size > 0 ? (
         <BuildConfigWizard
           servers={servers}
-          selected={[...selected]}
-          onClose={() => setPanelOpen(false)}
+          selected={[...chosen]}
+          onClose={() => setShowing(false)}
         />
       ) : null}
     </Stack>
-  );
-}
-
-// ── Card view ────────────────────────────────────────────────────────────────
-
-function ServerCard({
-  server,
-  ownerOf,
-  selected,
-  onToggle,
-}: {
-  server: McpServer;
-  ownerOf: OwnerOf;
-  selected: boolean;
-  onToggle: () => void;
-}) {
-  const synced = relativeTime(server.last_synced);
-  const healthy = server.status === 'healthy';
-  return (
-    <Card column interactive selected={selected} selectedVariant="outline" onClick={onToggle}>
-      <CardHeader compact>
-        <Stack direction="horizontal" align="center" gap="cozy" minWidth="none">
-          <ServerAvatar name={server.display_name} accent={server.name === PLATFORM_MCP_SERVER} />
-          <Stack grow gap="none" minWidth="none">
-            <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
-              <Text weight="strong" truncate title={server.display_name}>
-                {server.display_name}
-              </Text>
-              <HealthDot status={server.status} />
-            </Stack>
-            <Text mono size="caption" color="muted" truncate title={serverRollupScope(server.name)}>
-              {serverRollupScope(server.name)}
-            </Text>
-          </Stack>
-          <Stack onClick={(e) => e.stopPropagation()} padding="snug">
-            <Checkbox
-              size="lg"
-              checked={selected}
-              onChange={onToggle}
-              aria-label={`Select ${server.display_name}`}
-            />
-          </Stack>
-        </Stack>
-      </CardHeader>
-
-      <CardContent grow>
-        <Stack gap="cozy">
-          <Text size="supporting" color="muted">
-            {server.description || 'No description provided.'}
-          </Text>
-          <Stack direction="horizontal" wrap align="center" gap="tight">
-            <ScopeBadge global={server.global} />
-            <IdentityBadge delegated={server.caller_identity === 'forward'} />
-            <CapabilityList domains={server.domains} />
-          </Stack>
-          <OwnerMark server={server} ownerOf={ownerOf} />
-        </Stack>
-      </CardContent>
-
-      <CardFooter compact justify="between">
-        <Stack direction="horizontal" align="center" gap="cozy" wrap minWidth="none">
-          <Text size="caption" color="muted">
-            <Text as="span" size="caption" weight="strong">
-              {server.tool_count}
-            </Text>{' '}
-            tools
-          </Text>
-          {healthy ? null : (
-            <Stack direction="horizontal" align="center" gap="tight">
-              <StatusDot status={healthDot(server.status)} size="sm" />
-              <Text size="caption" weight="emphasis">
-                {HEALTH_LABEL[server.status] ?? 'Unknown'}
-              </Text>
-            </Stack>
-          )}
-          <Text size="caption" color="muted">
-            {synced === 'never' ? 'Never synced' : `Synced ${synced}`}
-          </Text>
-        </Stack>
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          responsiveSize="lg"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Link href={APP_ROUTES.mcpGateway.server(server.name)}>
-            Details
-            <Icon name="chevron-right" size="2xs" />
-          </Link>
-        </Button>
-      </CardFooter>
-    </Card>
-  );
-}
-
-// ── Table view ───────────────────────────────────────────────────────────────
-
-function ServerTable({
-  filtered,
-  servers,
-  ownerOf,
-  selected,
-  onToggle,
-  onOpen,
-  query,
-  onQueryChange,
-  quickFilters,
-  toolbarActions,
-}: {
-  servers: McpServer[];
-  ownerOf: OwnerOf;
-  /** True when the access filter, not the data, may be why the table is empty. */
-  filtered: boolean;
-  selected: Set<string>;
-  onToggle: (name: string) => void;
-  onOpen: (name: string) => void;
-  query: string;
-  onQueryChange: (query: string) => void;
-  quickFilters: React.ReactNode;
-  toolbarActions: React.ReactNode;
-}) {
-  const columns = useMemo<DataTableColumn<McpServer>[]>(
-    () => [
-      {
-        id: 'select',
-        header: '',
-        gridWidth: '2.5rem',
-        locked: true,
-        cell: (s) => (
-          <Stack onClick={(e) => e.stopPropagation()}>
-            <Checkbox
-              size="md"
-              checked={selected.has(s.name)}
-              onChange={() => onToggle(s.name)}
-              aria-label={`Select ${s.display_name}`}
-            />
-          </Stack>
-        ),
-      },
-      {
-        id: 'server',
-        header: 'Server',
-        gridWidth: 'minmax(0, 2fr)',
-        minWidth: '14rem',
-        sortable: true,
-        sortAccessor: (s) => s.display_name.toLowerCase(),
-        cell: (s) => (
-          <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
-            <ServerAvatar name={s.display_name} accent={s.name === PLATFORM_MCP_SERVER} size="sm" />
-            <Stack gap="none" minWidth="none">
-              <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
-                <Text weight="strong" size="supporting" truncate title={s.display_name}>
-                  {s.display_name}
-                </Text>
-                <HealthDot status={s.status} />
-                <OwnerMark server={s} ownerOf={ownerOf} />
-              </Stack>
-              <Text mono size="caption" color="muted" truncate>
-                {serverRollupScope(s.name)}
-              </Text>
-            </Stack>
-          </Stack>
-        ),
-      },
-      {
-        id: 'access',
-        header: 'Access',
-        gridWidth: '7rem',
-        minWidth: '6rem',
-        sortable: true,
-        sortAccessor: (s) => (s.global ? 'global' : 'tenant'),
-        cell: (s) => <ScopeBadge global={s.global} />,
-      },
-      {
-        id: 'identity',
-        header: 'Identity',
-        gridWidth: '8rem',
-        minWidth: '7rem',
-        cell: (s) => <IdentityBadge delegated={s.caller_identity === 'forward'} />,
-      },
-      {
-        id: 'capabilities',
-        header: 'Capabilities',
-        gridWidth: 'minmax(0, 3fr)',
-        minWidth: '14rem',
-        wrap: true,
-        cell: (s) => <CapabilityList domains={s.domains} maxRows={2} />,
-      },
-      {
-        id: 'tools',
-        header: 'Tools',
-        gridWidth: '5rem',
-        minWidth: '4rem',
-        align: 'right',
-        sortable: true,
-        sortAccessor: (s) => s.tool_count,
-        cell: (s) => (
-          <Text weight="emphasis" size="supporting" tabular>
-            {s.tool_count}
-          </Text>
-        ),
-      },
-      {
-        id: 'actions',
-        header: '',
-        pinEnd: true,
-        locked: true,
-        gridWidth: '3rem',
-        cell: (s) => (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            responsiveSize="icon"
-            aria-label={`Open ${s.display_name}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpen(s.name);
-            }}
-          >
-            <Icon name="chevron-right" size="2xs" />
-          </Button>
-        ),
-      },
-    ],
-    [selected, onToggle, onOpen, ownerOf],
-  );
-
-  return (
-    <SmartTable
-      tableId="mcpServers"
-      data={servers}
-      columns={columns}
-      getRowKey={(s) => s.name}
-      noun="servers"
-      searchPlaceholder="Search servers…"
-      searchFn={matchesQuery}
-      searchQuery={query}
-      onSearchChange={onQueryChange}
-      defaultSortId="server"
-      defaultSortDir="asc"
-      onRowClick={(s) => onOpen(s.name)}
-      rowLabel={(s) => `Open ${s.display_name}`}
-      emptyMessage={filtered ? 'No servers match this access filter.' : 'No MCP servers.'}
-      filteredEmptyMessage="No servers match your search."
-      quickFilters={quickFilters}
-      toolbarActions={toolbarActions}
-    />
   );
 }

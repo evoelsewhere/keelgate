@@ -34,6 +34,13 @@ export interface RecordCardProps {
   footer?: ReactNode;
   /** Opens the record. Omit for a static card. */
   onClick?: () => void;
+  /** A press chooses the record instead of opening it: no chevron. */
+  chooses?: boolean;
+  /**
+   * For a row that opens in place, with its details in `footer`: whether it is open. The chevron
+   * then points down or up, the state is announced, and an open row shows its whole title.
+   */
+  expanded?: boolean;
   /** Accessible name when `onClick` is set, for example `View details for ${name}`. */
   label?: string;
 }
@@ -47,6 +54,8 @@ export function RecordCard({
   fields,
   footer,
   onClick,
+  chooses = false,
+  expanded,
   label,
 }: RecordCardProps) {
   const body = (
@@ -54,7 +63,14 @@ export function RecordCard({
       <Stack direction="horizontal" align="start" justify="between" gap="snug" minWidth="none">
         {leading}
         <Stack gap="tight" grow minWidth="none">
-          <Text size="supporting" weight="emphasis" mono={mono} truncate title={title}>
+          <Text
+            size="supporting"
+            weight="emphasis"
+            mono={mono}
+            truncate={!expanded}
+            title={title}
+            {...(expanded && { style: { overflowWrap: 'anywhere' } })}
+          >
             {title}
           </Text>
           {subtitle ? (
@@ -67,14 +83,29 @@ export function RecordCard({
             )
           ) : null}
         </Stack>
-        {trailing ? (
-          <Stack direction="horizontal" align="center">
-            {trailing}
-          </Stack>
-        ) : null}
-        {onClick ? (
-          <Stack direction="horizontal" align="center" data-slot="record-card-chevron">
-            <Icon name="chevron-right" size="sm" color="subtle" />
+        {/* One group, so the chevron is level with a button beside it, whatever its height. */}
+        {trailing || (onClick && !chooses) ? (
+          <Stack direction="horizontal" align="center" gap="snug">
+            {trailing ? (
+              <Stack direction="horizontal" align="center">
+                {trailing}
+              </Stack>
+            ) : null}
+            {onClick && !chooses ? (
+              <Stack direction="horizontal" align="center" data-slot="record-card-chevron">
+                <Icon
+                  name={
+                    expanded === undefined
+                      ? 'chevron-right'
+                      : expanded
+                        ? 'chevron-up'
+                        : 'chevron-down'
+                  }
+                  size="sm"
+                  color="subtle"
+                />
+              </Stack>
+            ) : null}
           </Stack>
         ) : null}
       </Stack>
@@ -112,6 +143,7 @@ export function RecordCard({
         role: 'button' as const,
         tabIndex: 0,
         'aria-label': label,
+        'aria-expanded': expanded,
         onClick,
         onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
           // Only the card itself: a key pressed on a control inside the footer is that control's.

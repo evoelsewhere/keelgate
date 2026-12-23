@@ -107,8 +107,7 @@ func TestRetryUnavailableProviders_RecoversWithoutAFileChange(t *testing.T) {
 	var up atomic.Bool
 	svc, tenants, _ := reloadingService(t)
 	writeFile(t, tenants, issuerRegistry("acme", discoveryServer(t, func(int) bool { return up.Load() })))
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	svc.reloadTenantOIDCProviders(ctx)
 	go svc.retryUnavailableProviders(ctx, 20*time.Millisecond)
 
@@ -175,7 +174,7 @@ func TestReload_TheNewestSecretWinsWhenTwoReloadsOverlap(t *testing.T) {
 
 func TestExchangeIDToken_LeavesOutNamesWithAComma(t *testing.T) {
 	issuer, _, key := newSigningOIDCTestServerWithKey(t)
-	var log strings.Builder
+	var log lockedBuffer
 	svc, err := newTestServiceWithRegistryLog(t, sharedRegistry(issuer, map[string]string{"plain": ""}), &log)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
@@ -204,7 +203,7 @@ func TestExchangeIDToken_LeavesOutNamesWithAComma(t *testing.T) {
 	if !strings.Contains(log.String(), "comma") {
 		t.Error("no warning about the names left out")
 	}
-	for _, line := range strings.Split(log.String(), "\n") {
+	for line := range strings.SplitSeq(log.String(), "\n") {
 		if strings.Contains(line, "comma") && strings.Contains(line, "alice") {
 			t.Errorf("the warning names the person: %s", line)
 		}

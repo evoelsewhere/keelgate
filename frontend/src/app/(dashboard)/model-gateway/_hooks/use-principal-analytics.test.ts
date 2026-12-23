@@ -179,3 +179,21 @@ describe('usePrincipalAnalytics — refresh', () => {
     expect(result.current.status).toBe('success');
   });
 });
+
+describe('usePrincipalAnalytics — point size per period', () => {
+  it('goes back to days when the new period does not offer the chosen size', async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get('/api/analytics/principals/:id', ({ request }) => {
+        asked.push(new URL(request.url).searchParams.get('granularity') ?? '');
+        return HttpResponse.json(analyticsResponse());
+      }),
+    );
+    const data = analyticsResponse({ period_days: 90, granularity: 'monthly' });
+    const { result } = renderHook(() => usePrincipalAnalytics('principal-1', data));
+
+    act(() => result.current.setDays(30));
+    await waitFor(() => expect(asked).toEqual(['daily']));
+    expect(result.current.granularity).toBe('daily');
+  });
+});

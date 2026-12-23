@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
+import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
+import { mockApi } from '@keelgate/storybook/mock-api';
+import EnvironmentsLoading from '../loading';
 import { EnvironmentsPage } from './environments-page';
 import { MANY_IMAGES_120 } from './sandbox-images-mock-data';
 import {
@@ -45,6 +47,49 @@ export const Empty: Story = {
   args: { rows: [] },
 };
 
+export const Loading: Story = { render: () => <EnvironmentsLoading /> };
+
+/** A wildcard, a long name and description, and an image that is not registered. */
+export const Wildcard: Story = {
+  args: {
+    rows: MOCK_ENVIRONMENTS.map((env, i) =>
+      i === 0
+        ? { ...env, egressHosts: ['*'] }
+        : i === 1
+          ? {
+              ...env,
+              name: 'Code review for the payments and billing repositories',
+              description:
+                'Reviews every pull request on the payments and billing services before a person does.',
+              sandboxImage: 'payments-toolchain-nightly',
+            }
+          : env,
+    ),
+  },
+};
+
+/** A person who may read environments and not change them. */
+const readOnlySession = mockApi(sessionRoutes(['agents:read']));
+
+export const ReadOnly: Story = { decorators: [readOnlySession] };
+
+/** A row opens the environment as text for a person who may not change it. */
+export const ReadOnlyOpened: Story = {
+  decorators: [readOnlySession],
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByLabelText('Open Code review'));
+    await expect(await within(document.body).findByRole('dialog')).toBeTruthy();
+  },
+};
+
+export const ManagedInGit: Story = {
+  args: {
+    rows: MOCK_ENVIRONMENTS.map((env, i) =>
+      i < 2 ? { ...env, declared: true, repository: 'example-org/platform-config' } : env,
+    ),
+  },
+};
+
 export const LoadError: Story = {
   args: {
     rows: [],
@@ -59,8 +104,9 @@ export const Many: Story = {
   args: { rows: MANY_ENVIRONMENTS },
 };
 
-/** Search narrowed to environments that mention Slack. */
+/** Search narrowed to environments that mention Slack; a long list has a search. */
 export const Filtered: Story = {
+  args: { rows: MANY_ENVIRONMENTS },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.type(await canvas.findByPlaceholderText('Search environments…'), 'slack');
@@ -74,6 +120,12 @@ const enabledButton = (canvasElement: HTMLElement, name: string | RegExp) =>
     await expect(button).toBeEnabled();
     return button;
   });
+
+/** Presses a row once the session may write, so it opens the form and not the text. */
+async function openRow(canvasElement: HTMLElement, name: string) {
+  await enabledButton(canvasElement, /New environment/);
+  await userEvent.click(await within(canvasElement).findByLabelText(`Open ${name}`));
+}
 
 /** Opens the create wizard and returns it. */
 async function openCreate(canvasElement: HTMLElement) {
@@ -91,7 +143,14 @@ async function customSize(canvasElement: HTMLElement, cpu: string) {
   await userEvent.type(input, cpu);
 }
 
-/** The create wizard on its Start step, from the base image. */
+/** Presses Continue `times` times. */
+async function onward(dialog: ReturnType<typeof within>, times: number) {
+  for (let i = 0; i < times; i += 1) {
+    await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
+  }
+}
+
+/** The create wizard on its Start step, from an image. */
 export const CreateWizard: Story = {
   args: { images: MANY_IMAGES_120 },
   play: async ({ canvasElement }) => {
@@ -99,20 +158,65 @@ export const CreateWizard: Story = {
   },
 };
 
-/** Copying code-review, renamed for a new team. */
+/** The environments that can be copied. */
 export const CreateWizardCopy: Story = {
   args: { images: MANY_IMAGES_120 },
   play: async ({ canvasElement }) => {
     const dialog = await openCreate(canvasElement);
     await userEvent.click(dialog.getByRole('radio', { name: 'Copy an environment' }));
     await userEvent.click(dialog.getByRole('radio', { name: 'Code review' }));
-    const name = dialog.getByLabelText(/^Name/);
-    await userEvent.clear(name);
-    await userEvent.type(name, 'Payments code review');
   },
 };
 
-/** The Sandbox step: the selected image, the image table and the size presets. */
+/** A host that opens everything, said as a warning. */
+export const CreateWizardAnyHost: Story = {
+  args: { images: MANY_IMAGES_120 },
+  play: async ({ canvasElement }) => {
+    const dialog = await openCreate(canvasElement);
+    await onward(dialog, 2);
+    await userEvent.type(dialog.getByLabelText(/^Add a host/), '*{Enter}');
+  },
+};
+
+/** The last step: the name, then what the environment opens. */
+export const CreateWizardReview: Story = {
+  args: { images: MANY_IMAGES_120 },
+  play: async ({ canvasElement }) => {
+    const dialog = await openCreate(canvasElement);
+    await userEvent.click(dialog.getByRole('radio', { name: 'Copy an environment' }));
+    await userEvent.click(dialog.getByRole('radio', { name: 'Code review' }));
+    await onward(dialog, 3);
+  },
+};
+
+/** A new environment that opens nothing. */
+export const CreateWizardReviewNothing: Story = {
+  play: async ({ canvasElement }) => {
+    await onward(await openCreate(canvasElement), 3);
+  },
+};
+
+/** The platform refuses the save: the reason shows on the step that owns it. */
+export const CreateWizardRefused: Story = {
+  decorators: [
+    mockApi({
+      ...sessionRoutes(),
+      'POST /api/agents/types/effective-access': previewHandler,
+      'POST /api/agents/environments': () =>
+        new Response(
+          JSON.stringify({ message: 'environment slug already taken for this tenant' }),
+          { status: 409 },
+        ),
+    }),
+  ],
+  play: async ({ canvasElement }) => {
+    const dialog = await openCreate(canvasElement);
+    await onward(dialog, 3);
+    await userEvent.click(dialog.getByRole('button', { name: 'Create environment' }));
+  },
+};
+
+/** The Sandbox step: the images, a few at a time, and the sizes. */
 export const CreateWizardSandbox: Story = {
   args: { images: MANY_IMAGES_120 },
   play: async ({ canvasElement }) => {
@@ -131,7 +235,7 @@ export const CreateWizardCustomSizeError: Story = {
   play: ({ canvasElement }) => customSize(canvasElement, '12'),
 };
 
-/** The Sandbox step when only keelgate-base is registered: a note replaces the image table. */
+/** The Sandbox step when only keelgate-base is registered: a note replaces the images. */
 export const CreateWizardOnlyBaseImage: Story = {
   args: { images: MOCK_IMAGES.filter((i) => i.name === 'keelgate-base') },
   play: async ({ canvasElement }) => {
@@ -144,32 +248,56 @@ export const CreateWizardOnlyBaseImage: Story = {
 export const EditWizard: Story = {
   args: { images: MANY_IMAGES_120 },
   play: async ({ canvasElement }) => {
-    await userEvent.click(await enabledButton(canvasElement, 'Edit Code review'));
+    await openRow(canvasElement, 'Code review');
     await expect(
       await within(document.body).findByRole('dialog', { name: 'Edit environment' }),
     ).toBeTruthy();
   },
 };
 
-/** The edit wizard on its access step, with the effective access resolved from the environment's hosts and connectors. */
+/** The edit wizard on its access step. */
 export const EditWizardAccess: Story = {
   play: async ({ canvasElement }) => {
-    await userEvent.click(await enabledButton(canvasElement, 'Edit Code review'));
+    await openRow(canvasElement, 'Code review');
     const dialog = within(
       await within(document.body).findByRole('dialog', { name: 'Edit environment' }),
     );
     await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
     await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
-    // The preview resolves after a short debounce.
-    await dialog.findAllByText('api.github.com', {}, { timeout: 3000 });
+    await expect(await dialog.findByRole('list', { name: 'Allowed hosts' })).toBeTruthy();
   },
 };
+
+/** Chooses Delete in a row's menu and returns the confirmation. */
+async function askToDelete(canvasElement: HTMLElement, name: string) {
+  await enabledButton(canvasElement, /New environment/);
+  await userEvent.click(
+    await within(canvasElement).findByRole('button', { name: `Actions for ${name}` }),
+  );
+  const body = within(document.body);
+  await userEvent.click(await body.findByRole('menuitem', { name: 'Delete' }));
+  return within(await body.findByRole('dialog'));
+}
 
 /** The delete confirmation. */
 export const DeleteConfirmOpen: Story = {
   play: async ({ canvasElement }) => {
-    await userEvent.click(await enabledButton(canvasElement, 'Delete Incident response'));
-    await expect(await within(document.body).findByRole('dialog')).toBeTruthy();
+    await askToDelete(canvasElement, 'Incident response');
+  },
+};
+
+/** The platform refuses because agents use the environment: the dialog stays and says so. */
+export const DeleteRefused: Story = {
+  decorators: [
+    mockApi({
+      ...sessionRoutes(),
+      'DELETE /api/agents/environments/:id': () =>
+        new Response(JSON.stringify({ message: 'environment is in use' }), { status: 409 }),
+    }),
+  ],
+  play: async ({ canvasElement }) => {
+    const dialog = await askToDelete(canvasElement, 'Incident response');
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete environment' }));
   },
 };
 

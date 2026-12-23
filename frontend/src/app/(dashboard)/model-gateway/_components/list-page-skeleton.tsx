@@ -2,7 +2,7 @@
  * @tier 3 — model-gateway-scoped. Promote to src/components/ if a second feature needs this.
  *
  * The loading state of a Model Gateway list page: header, optional stat tiles and tabs, a toolbar,
- * then a table from 768 px up and a stack of cards below it. It mirrors `GatewayPageHeader`,
+ * then a table on a wide screen and rows in one card below it. It mirrors `GatewayPageHeader`,
  * `NarrowRecordList` and the page tables so nothing moves when the data arrives. A server
  * component: the breakpoint switch is CSS (`Show`), so it renders the right layout on first paint.
  */
@@ -38,11 +38,11 @@ function Header({ action }: { action: boolean }) {
   return (
     <Stack
       direction={{ base: 'vertical', md: 'horizontal' }}
-      align="start"
+      align="stretch"
       justify="between"
       gap="comfortable"
     >
-      <Stack gap="tight">
+      <Stack gap="tight" grow>
         <Skeleton shape="line" width="quarter" size="lg" />
         <Skeleton shape="line" width="half" size="xs" />
       </Stack>
@@ -106,25 +106,23 @@ function TableSkeleton({ columns, rows }: { columns: number; rows: number }) {
 
 function CardsSkeleton({ rows }: { rows: number }) {
   return (
-    <Stack gap="snug">
+    <Card divide>
       {Array.from({ length: rows }).map((_, i) => (
-        <Card key={i}>
-          <CardContent padded>
-            <Stack gap="cozy">
-              <Stack direction="horizontal" align="center" justify="between" gap="snug">
-                <Skeleton shape="line" width="half" size="sm" />
-                <Skeleton shape="line" width="quarter" size="xs" />
-              </Stack>
-              <Skeleton shape="line" width="third" size="xs" />
-              <Stack direction="horizontal" gap="comfortable">
-                <Skeleton shape="line" width="third" size="sm" />
-                <Skeleton shape="line" width="third" size="sm" />
-              </Stack>
+        <Stack key={i} paddingInline="comfortable" paddingBlock="cozy">
+          <Stack gap="cozy">
+            <Stack direction="horizontal" align="center" justify="between" gap="snug">
+              <Skeleton shape="line" width="half" size="sm" />
+              <Skeleton shape="line" width="quarter" size="xs" />
             </Stack>
-          </CardContent>
-        </Card>
+            <Skeleton shape="line" width="third" size="xs" />
+            <Stack direction="horizontal" gap="comfortable">
+              <Skeleton shape="line" width="third" size="sm" />
+              <Skeleton shape="line" width="third" size="sm" />
+            </Stack>
+          </Stack>
+        </Stack>
       ))}
-    </Stack>
+    </Card>
   );
 }
 
@@ -154,10 +152,10 @@ export function ListPageSkeleton({
       ) : null}
       {tabs ? <Skeleton shape="block" width="half" size="md" /> : null}
       <Toolbar />
-      <Show above="md">
+      <Show above="lg">
         <TableSkeleton columns={columns} rows={rows} />
       </Show>
-      <Show below="md">
+      <Show below="lg">
         <CardsSkeleton rows={Math.min(rows, 6)} />
       </Show>
     </Stack>

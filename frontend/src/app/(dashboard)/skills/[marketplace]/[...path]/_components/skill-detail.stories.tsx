@@ -4,14 +4,16 @@
 import { skillUsageResponse } from './skill-usage-story-fixtures';
 import type { Meta, StoryObj } from '@storybook/react';
 import { userEvent, within } from 'storybook/test';
-import type { MockRequest } from '@keelgate/storybook/mock-api';
+import { mockApi, type MockRequest } from '@keelgate/storybook/mock-api';
 import { BUNDLE_FIXTURES, bundlesPage } from '../../../_components/bundle-story-fixtures';
 import {
   MARKETPLACE_FIXTURES,
   pdfFile,
   pdfSkill,
 } from '../../../_components/skills-story-fixtures';
+import SkillLoading from '../loading';
 import { SkillDetail } from './skill-detail';
+import { SkillLoadState } from './skill-load-state';
 
 const FAILING_FILE = 'scripts/fill_fillable_fields.py';
 
@@ -79,7 +81,24 @@ export const Default: Story = {};
 
 export const Default940: Story = { globals: at940 };
 
-export const InNoBundle: Story = { args: { bundles: BUNDLE_FIXTURES.slice(0, 2) } };
+export const InNoBundle: Story = { args: { bundles: [] } };
+
+/** The route's stand-in while the server reads the skill. */
+export const Loading: Story = { render: () => <SkillLoading /> };
+
+export const NotFound: Story = {
+  render: () => <SkillLoadState status={404} message="" overview="/skills" />,
+};
+
+export const DidNotLoad: Story = {
+  render: () => (
+    <SkillLoadState
+      status={502}
+      message="This marketplace could not be loaded. Try again later."
+      overview="/skills"
+    />
+  ),
+};
 
 export const InManyBundles: Story = { args: { bundles: MANY } };
 
@@ -120,11 +139,47 @@ export const SelectedMarkdownFile: Story = {
   },
 };
 
+export const FileLoading: Story = {
+  decorators: [mockApi({ 'GET /api/skills/file': () => new Promise<never>(() => {}) })],
+  play: async ({ canvasElement }) => {
+    await openFile(canvasElement, null, /^forms\.md/);
+  },
+};
+
 export const FileFailsToLoad: Story = {
   play: async ({ canvasElement }) => {
     await openFile(canvasElement, 'scripts', /fill_fillable_fields\.py/);
   },
 };
+
+/** Opens the Usage tab, with `usage` answering in place of the recorded figures. */
+const usageTab = (usage?: () => unknown): Story => ({
+  ...(usage && { decorators: [mockApi({ 'GET /api/agents/runs/skill-usage': usage })] }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('tab', { name: /Usage/ }));
+  },
+});
+
+export const UsageLoading = usageTab(() => new Promise<never>(() => {}));
+
+export const UsageFailed = usageTab(() => new Response(null, { status: 500 }));
+
+export const UsageRestricted = usageTab(() => new Response(null, { status: 403 }));
+
+/** A period in which no run had the skill. */
+export const UsageEmpty = usageTab(() => ({
+  data: {
+    total: { attached: 0, used: 0, calls: 0 },
+    agents: [],
+    bundles: [],
+    skills: [],
+    single: 0,
+    repeats: 0,
+    buckets: [],
+    runs: [],
+    matches: 0,
+  },
+}));
 
 export const Usage: Story = {
   play: async ({ canvasElement }) => {

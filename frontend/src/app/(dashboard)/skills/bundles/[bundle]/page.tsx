@@ -1,14 +1,14 @@
 // RSC: loads one bundle, the agents it is assigned to and the Marketplaces its wizard searches.
 
 import Link from 'next/link';
-import { Button, EmptyState, Icon, Stack } from '@keelgate/hades';
+import { Button, Icon, Stack } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { getSession, isSessionValid } from '@keelgate/server/session';
-import { LoadErrorAlert } from '../../_components/load-error-alert';
 import { loadBundle, loadBundleAgents, loadMarketplaces } from '../../_services/skills-server';
 import { decodeParam } from '../../_types';
 import { BundleDetail } from './_components/bundle-detail';
+import { BundleLoadState } from './_components/bundle-load-state';
 
 interface BundlePageProps {
   params: Promise<{ bundle: string }>;
@@ -42,19 +42,8 @@ export default async function BundlePage({ params }: BundlePageProps) {
           agents={agents?.ok ? agents.data : null}
           marketplaces={marketplaces?.ok ? marketplaces.data : []}
         />
-      ) : bundle.status === 404 ? (
-        <EmptyState
-          icon="library"
-          title="Bundle not found"
-          description="No bundle matches this address."
-          action={
-            <Button asChild>
-              <Link href={APP_ROUTES.skills.bundles}>Back to Bundles</Link>
-            </Button>
-          }
-        />
       ) : (
-        <LoadErrorAlert error={{ status: bundle.status, message: bundle.message }} />
+        <BundleLoadState status={bundle.status} message={bundle.message} />
       )}
     </Stack>
   );

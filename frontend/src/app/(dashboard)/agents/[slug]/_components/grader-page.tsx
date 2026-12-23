@@ -21,7 +21,7 @@ import {
   type DataTableColumn,
   type Fact,
 } from '@keelgate/hades';
-import { useIsWide } from '@keelgate/components';
+import { useIsWide, useNow } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import type {
   GraderAnswerCount,
@@ -83,14 +83,15 @@ function RunList({ runs, slug }: { runs: GraderFlaggedRun[]; slug: string }) {
   const [all, setAll] = useState(false);
   const shown = all ? runs : runs.slice(0, RUNS_SHOWN);
   const wide = useIsWide();
+  const now = useNow();
   const verdict = (r: GraderFlaggedRun) => (
     <Badge variant={VERDICT_BADGE[r.verdict]} size="sm">
       {VERDICT_LABEL[r.verdict]}
     </Badge>
   );
   const started = (r: GraderFlaggedRun) => (
-    <Text size="supporting" color="subtle" tabular title={formatRelativeTime(r.started_at)}>
-      {shortRelativeTime(r.started_at)}
+    <Text size="supporting" color="subtle" tabular title={formatRelativeTime(r.started_at, now)}>
+      {shortRelativeTime(r.started_at, now)}
     </Text>
   );
   // A phone has no room for the title beside the verdict and the time, so they stack.

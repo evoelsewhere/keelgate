@@ -32,7 +32,13 @@ import { triggerState } from '../_types/trigger-state';
 import type { TriggerState } from '../_types/trigger-state';
 import type { TriggerStatsWindow } from '@keelgate/shared/api';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
-import { AgentAvatar, ManagedInGitBadge, PermissionHint, RecordCard } from '@keelgate/components';
+import {
+  AgentAvatar,
+  ManagedInGitBadge,
+  PermissionHint,
+  RecordCard,
+  TimeAgo,
+} from '@keelgate/components';
 import { RecordCardView } from './record-card-view';
 import { useIsWide } from './use-is-wide';
 
@@ -249,7 +255,7 @@ function makeColumns(
       sortAccessor: (row) => row.lastFiredAt ?? '',
       cell: (row) => (
         <Text size="supporting" color="muted" title={row.lastFiredAt ?? undefined}>
-          {relativeTime(row.lastFiredAt)}
+          <TimeAgo at={row.lastFiredAt} format={relativeTime} />
         </Text>
       ),
     },

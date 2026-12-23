@@ -210,6 +210,33 @@ export const runningRun = (): MockRun => ({
   events: [...OPENING, JOIN],
 });
 
+/** The agent asked a question and waits: `canSteer` false is a person who may only read. */
+export const waitingRun = (canSteer = true): MockRun => ({
+  ...runningRun(),
+  body: { ...runningRun().body, data: reviewerRun({ state: 'idle' }), can_steer: canSteer },
+  events: [
+    ...OPENING,
+    t(111, 'message_complete', {
+      text: 'Route.Length divides by 1000 and would now be wrong. Should I change it too?',
+    }),
+    t(112, 'run_state', { state: 'idle' }),
+  ],
+});
+
+/** Stopped by an error partway through the review. */
+export const failedRun = (): MockRun => ({
+  ...runningRun(),
+  body: {
+    ...runningRun().body,
+    data: reviewerRun({ state: 'failed', completed_at: '2026-10-14T08:21:51Z' }),
+  },
+  events: [
+    ...OPENING,
+    t(111, 'run_error', { error: 'The model did not answer after 5 attempts.' }),
+    t(112, 'run_state', { state: 'failed' }),
+  ],
+});
+
 /** The comment that joined the run, from a person the GitHub Integration matched by email. */
 const JOIN_BY_PERSON: MockStreamEvent = t(110, 'trigger_message', {
   content: MENTION,
@@ -524,6 +551,16 @@ const EARLIER: RunWithAttribution[] = [
  * The decorators a run page story needs: a session that may change budgets, and the BFF and the
  * event stream answering for each of `runs` by its id.
  */
+/** The run page when the run's own read answers `read`, or never answers. */
+export function unreadRunStory(read: (() => Response) | 'never'): Decorator[] {
+  return [
+    mockApi({
+      'GET /api/agents/runs/:id': read === 'never' ? () => new Promise(() => {}) : read,
+    }),
+    mockEventSource(() => []),
+  ];
+}
+
 export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIER): Decorator[] {
   const byId = (path: string) => runs.find((r) => path.includes(r.body.data.id)) ?? runs[0];
   return [

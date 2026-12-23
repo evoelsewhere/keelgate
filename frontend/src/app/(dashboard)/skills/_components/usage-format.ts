@@ -9,10 +9,10 @@ export function usageRate(used: number, attached: number) {
 }
 
 export function formatRate(used: number, attached: number) {
-  return attached ? percent(usageRate(used, attached)) : '—';
+  return attached ? percent(usageRate(used, attached)) : 'None';
 }
 
 // Retain thousands separators on high-volume reports.
-export function usageCount(n: number, noun: 'run' | 'invocation') {
+export function usageCount(n: number, noun: 'run' | 'call') {
   return n < 1000 ? plural(n, noun, noun + 's') : fmtNum(n) + ' ' + noun + 's';
 }

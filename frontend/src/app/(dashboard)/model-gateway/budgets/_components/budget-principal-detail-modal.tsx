@@ -1,105 +1,31 @@
-/** @tier 3 — budgets-page-scoped. Promote to src/components/ if a second feature needs this. */
+/** @tier 3 — budgets-page-scoped. One caller: what they spent, what limits them and who they are. */
 'use client';
 
-import {
-  CopyField,
-  Badge,
-  Modal,
-  ModalBody,
-  ModalFooter,
-  ModalHeader,
-  Progress,
-  Separator,
-  Stack,
-  Text,
-} from '@keelgate/hades';
-import { StatusLabel } from '../../_components/analytics/status-label';
-import { fmtDate, fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
-import type { BudgetCategoryStatus, BudgetPrincipalRow } from '../../_types';
+import { FactList, Modal, ModalBody, ModalHeader, Stack, Text } from '@keelgate/hades';
+import type { Fact } from '@keelgate/hades';
+import { principalLabel, useTimeZone } from '@keelgate/components';
+import { fmtDate, fmtUsd } from '@keelgate/utils';
+import type { BudgetPrincipalRow } from '../../_types';
 import { principalDisplay } from './principal-display';
-import { principalStatus } from './budget-principal-format';
+import {
+  budgetState,
+  limitWords,
+  sourceDetail,
+  sourceName,
+  STATE_WORDS,
+  utilisation,
+} from './budget-principal-format';
 
-// ── SectionLabel ────────────────────────────────────────────────────────────
-
-function SectionLabel({ children }: { children: string }) {
+function Group({ title, facts }: { title: string; facts: Fact[] }) {
   return (
-    <Stack paddingTop="none" paddingInline="snug" paddingBottom="tight">
-      <Text size="caption" color="muted">
-        {children}
+    <Stack gap="snug">
+      <Text size="supporting" weight="strong">
+        {title}
       </Text>
+      <FactList facts={facts} />
     </Stack>
   );
 }
-
-// ── StatRow ──────────────────────────────────────────────────────────────────
-
-function StatRow({ label, value }: { label: string; value: React.ReactNode }) {
-  return (
-    <Stack
-      direction="horizontal"
-      align="center"
-      justify="between"
-      paddingBlock="tight"
-      paddingInline="cozy"
-    >
-      <Text size="caption" color="muted">
-        {label}
-      </Text>
-      {typeof value === 'string' ? (
-        <Text size="supporting" mono>
-          {value}
-        </Text>
-      ) : (
-        value
-      )}
-    </Stack>
-  );
-}
-
-// ── SourceRow — one budget source (role or grant), full untruncated id ──────
-
-function SourceRow({ cat }: { cat: BudgetCategoryStatus }) {
-  return (
-    <Stack gap="none">
-      <Stack paddingInline="cozy" paddingTop="tight" paddingBottom="none">
-        <Text size="caption" color="muted">
-          {cat.source === 'grant' ? 'Grant ID' : 'Role'}
-        </Text>
-      </Stack>
-      {/* Indented one step past the label above, as its child. */}
-      <Stack gap="none" paddingInline="comfortable">
-        <CopyField value={cat.id} mono wrap />
-        <Stack
-          direction="horizontal"
-          wrap
-          align="center"
-          gap="tight"
-          paddingInline="cozy"
-          paddingBlock="tight"
-        >
-          {cat.limit_usd > 0 && (
-            <Text size="caption" color="muted" mono>
-              {fmtUsd(cat.spend_usd)} / {fmtUsd(cat.limit_usd)}
-              {fmtWindowSuffix(cat.reset_cadence)}
-            </Text>
-          )}
-          {cat.per_run_limit_usd ? (
-            <Badge variant="outline" size="sm">
-              {fmtUsd(cat.per_run_limit_usd)}/run
-            </Badge>
-          ) : null}
-          {cat.pooled && (
-            <Badge variant="outline" size="sm">
-              pool
-            </Badge>
-          )}
-        </Stack>
-      </Stack>
-    </Stack>
-  );
-}
-
-// ── BudgetPrincipalDetailModal ────────────────────────────────────────────────
 
 interface BudgetPrincipalDetailModalProps {
   principal: BudgetPrincipalRow | null;
@@ -110,107 +36,75 @@ export function BudgetPrincipalDetailModal({
   principal,
   onClose,
 }: BudgetPrincipalDetailModalProps) {
-  const display = principal
-    ? principalDisplay(principal.principal_id, principal.principal_type, principal)
-    : null;
-  const status = principal ? principalStatus(principal) : null;
+  const timeZone = useTimeZone();
+  if (!principal) return null;
+  const name = principalDisplay(
+    principal.principal_id,
+    principal.principal_type,
+    principal,
+  ).primary;
+  const state = STATE_WORDS[budgetState(principal)].label;
 
   return (
-    <Modal open={!!principal} onClose={onClose} size="lg">
-      {principal && display && status && (
-        <>
-          <ModalHeader title={display.primary} description={display.secondary ?? undefined} />
-
-          {/* Status strip — lives between header and body intentionally */}
-          <Stack
-            direction="horizontal"
-            align="center"
-            gap="snug"
-            paddingBlock="snug"
-            paddingInline="comfortable"
-          >
-            <StatusLabel status={status.variant}>{status.label}</StatusLabel>
-            {principal.principal_type && (
-              <Badge variant="secondary" size="sm">
-                {principal.principal_type.toLowerCase()}
-              </Badge>
-            )}
-          </Stack>
-          <Separator />
-
-          <ModalBody flush gapless constrained>
-            {/* Identity */}
-            <Stack padding="snug">
-              <SectionLabel>Identity</SectionLabel>
-              <CopyField label="Principal ID" value={principal.principal_id} mono wrap />
-              {principal.email && <CopyField label="Email" value={principal.email} wrap />}
-              {principal.display_name && (
-                <CopyField label="Display Name" value={principal.display_name} wrap />
-              )}
-            </Stack>
-
-            <Separator />
-
-            {/* Budget */}
-            <Stack padding="snug" gap="none">
-              <SectionLabel>Budget</SectionLabel>
-              {principal.has_limit ? (
-                <>
-                  <StatRow
-                    label="Effective Limit"
-                    value={`${fmtUsd(principal.effective_limit_usd)}${fmtWindowSuffix(principal.effective_reset_cadence ?? 'monthly')}`}
-                  />
-                  <StatRow label="Effective Spend" value={fmtUsd(principal.effective_spend_usd)} />
-                  <StatRow
-                    label="Utilisation"
-                    value={
-                      <Stack minWidth="form-field-sm">
-                        <Progress
-                          value={principal.effective_spend_usd}
-                          max={principal.effective_limit_usd}
-                          label={`Budget utilisation for ${principal.principal_id}`}
-                          showValue
-                        />
-                      </Stack>
-                    }
-                  />
-                </>
-              ) : (
-                <StatRow label="Effective Limit" value="No budget" />
-              )}
-              <StatRow label="Spend (month-to-date)" value={fmtUsd(principal.current_spend_usd)} />
-              <StatRow
-                label="Last Active"
-                value={principal.last_active_at ? fmtDate(principal.last_active_at) : '—'}
-              />
-            </Stack>
-
-            <Separator />
-
-            {/* Budget Sources */}
-            <Stack padding="snug" gap="none">
-              <SectionLabel>Budget sources</SectionLabel>
-              {principal.categories.length > 0 ? (
-                principal.categories.map((cat) => (
-                  <SourceRow key={`${cat.source}:${cat.id}`} cat={cat} />
-                ))
-              ) : (
-                <Stack paddingBlock="tight" paddingInline="cozy">
-                  <Text size="supporting" color="subtle">
-                    No budget sources.
-                  </Text>
-                </Stack>
-              )}
-            </Stack>
-          </ModalBody>
-
-          <ModalFooter justify="start">
-            <Text size="caption" color="subtle">
-              Click any ID row to copy to clipboard.
-            </Text>
-          </ModalFooter>
-        </>
-      )}
+    <Modal open onClose={onClose} size="lg">
+      <ModalHeader
+        title={name}
+        description={
+          principal.principal_type ? `${principalLabel(principal.principal_type)}, ${state}` : state
+        }
+      />
+      <ModalBody>
+        <Stack gap="spacious">
+          <Group
+            title="Spend"
+            facts={[
+              ...(principal.has_limit
+                ? [
+                    {
+                      label: 'Limit',
+                      value: limitWords(
+                        principal.effective_limit_usd,
+                        principal.effective_reset_cadence,
+                      ),
+                    },
+                    { label: 'Spent', value: fmtUsd(principal.effective_spend_usd) },
+                    { label: 'Share used', value: `${Math.round(utilisation(principal) * 100)}%` },
+                  ]
+                : [{ label: 'Limit', value: 'No limit' }]),
+              { label: 'Spent this month', value: fmtUsd(principal.current_spend_usd) },
+              {
+                label: 'Last active',
+                value: principal.last_active_at
+                  ? fmtDate(principal.last_active_at, timeZone)
+                  : 'Never',
+              },
+            ]}
+          />
+          {principal.categories.length > 0 && (
+            <Group
+              title="Comes from"
+              facts={principal.categories.map((cat) => ({
+                label: sourceName(cat, name),
+                value: sourceDetail(cat) || 'No limit of its own',
+                ...(cat.source === 'grant' && { copy: cat.id }),
+              }))}
+            />
+          )}
+          <Group
+            title="Caller"
+            facts={[
+              {
+                label: 'Caller id',
+                value: principal.principal_id,
+                mono: true,
+                copy: principal.principal_id,
+              },
+              ...(principal.email ? [{ label: 'Email', value: principal.email }] : []),
+              ...(principal.display_name ? [{ label: 'Name', value: principal.display_name }] : []),
+            ]}
+          />
+        </Stack>
+      </ModalBody>
     </Modal>
   );
 }

@@ -5,9 +5,12 @@ import {
   chainedRun,
   doneRun,
   eventStartedRun,
+  failedRun,
   joinedByPersonRun,
   runStory,
   runningRun,
+  unreadRunStory,
+  waitingRun,
 } from '../_lib/run-page-mock-data';
 import { RunShell } from './run-shell';
 
@@ -61,6 +64,31 @@ export const FromRunsPage: Story = {
       },
     },
   },
+};
+
+/** The agent waits for an answer: the composer says so, and takes the focus on a wide screen. */
+export const Waiting: Story = { args: args(waitingRun()), decorators: runStory([waitingRun()]) };
+
+/** A person who may read the run but not message it. */
+export const WaitingWithoutPermission: Story = {
+  args: args(waitingRun(false)),
+  decorators: runStory([waitingRun(false)]),
+};
+
+/** Stopped by an error: the end line says so and offers a new run. */
+export const Failed: Story = { args: args(failedRun()), decorators: runStory([failedRun()]) };
+
+/** Before the run is read: its shape, and no text that looks like data. */
+export const Loading: Story = { args: args(runningRun()), decorators: unreadRunStory('never') };
+
+export const NotFound: Story = {
+  args: args(runningRun()),
+  decorators: unreadRunStory(() => new Response('{}', { status: 404 })),
+};
+
+export const LoadFailed: Story = {
+  args: args(runningRun()),
+  decorators: unreadRunStory(() => new Response('{}', { status: 502 })),
 };
 
 /** Finished: the composer gives way to the result line. */

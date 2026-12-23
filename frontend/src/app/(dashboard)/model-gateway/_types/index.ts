@@ -1,7 +1,7 @@
 // ── Feature-local types ───────────────────────────────────────────────────────
 //
 // Single import point for all types used across the model-gateway feature.
-// Components import from here, never directly from `_data/mock`.
+// Components import from here.
 
 import type {
   ModelObject,

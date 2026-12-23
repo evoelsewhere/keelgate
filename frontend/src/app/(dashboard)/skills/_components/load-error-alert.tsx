@@ -9,13 +9,15 @@ import type { SkillsOverview, SkillsLoadError } from '../_types';
 
 interface LoadErrorAlertProps {
   error: SkillsLoadError;
+  /** The heading, where "This marketplace is unavailable." is not it. */
+  title?: string;
   /** Defaults to re-rendering the page on the server. */
   onRetry?: () => void;
   /** A retry from `onRetry` is in flight. */
   retrying?: boolean;
 }
 
-export function LoadErrorAlert({ error, onRetry, retrying }: LoadErrorAlertProps) {
+export function LoadErrorAlert({ error, title, onRetry, retrying }: LoadErrorAlertProps) {
   const router = useRouter();
   const [pending, startRetry] = useTransition();
 
@@ -23,12 +25,13 @@ export function LoadErrorAlert({ error, onRetry, retrying }: LoadErrorAlertProps
     <Alert variant="error">
       <Icon name="triangle-alert" color="status-error" />
       <Stack grow>
-        {error.status === 502 && (
-          <Text size="caption" weight="heavy" color="status-error">
-            This Marketplace is unavailable.
+        {/* The icon says it is an error; the words read as words. */}
+        {(title !== undefined || error.status === 502) && (
+          <Text size="caption" weight="heavy" color="foreground">
+            {title ?? 'This marketplace is unavailable.'}
           </Text>
         )}
-        <Text size="caption" color="status-error">
+        <Text size="caption" color="foreground">
           {error.message}
         </Text>
       </Stack>
@@ -44,6 +47,16 @@ export function LoadErrorAlert({ error, onRetry, retrying }: LoadErrorAlertProps
   );
 }
 
+/** A reason that says no more than the heading does. */
+const SAYS_NOTHING =
+  /^(this marketplace )?(could not be loaded|is unavailable|unavailable)\.?( try again later\.?)?$/i;
+
+const MISSING = 'Its skills are missing from this list.';
+
+/** The reason, when it says something, before what it means for the list. */
+const whatIsMissing = (reason: string) =>
+  SAYS_NOTHING.test(reason.trim()) ? MISSING : `${reason.trim().replace(/\.?$/, '.')} ${MISSING}`;
+
 /** An all-Marketplaces page leaves out a Marketplace it could not read, and says so here. */
 export function MarketplaceFailures({
   failures,
@@ -55,10 +68,8 @@ export function MarketplaceFailures({
   return failures.map((failure) => (
     <LoadErrorAlert
       key={failure.marketplace}
-      error={{
-        status: 502,
-        message: `${repository(failure.marketplace) ?? failure.marketplace}: ${failure.message}`,
-      }}
+      title={`${repository(failure.marketplace) ?? failure.marketplace} did not load`}
+      error={{ status: 502, message: whatIsMissing(failure.message) }}
       onRetry={retry}
     />
   ));

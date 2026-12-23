@@ -60,3 +60,20 @@ export function resolveGrantIdentity(
   }
   return { primary: grant.principal_id };
 }
+
+/**
+ * What a list calls a grant's principal, and the line under it. A trigger the page cannot name reads
+ * "Trigger 5c0e9a14"; its whole id is for the tooltip.
+ */
+export function grantName(
+  grant: Pick<Grant, 'principal_type' | 'principal_id'>,
+  identity: GrantIdentity,
+): { name: string; detail?: string } {
+  const unnamed = identity.primary === grant.principal_id;
+  const trigger = /^trigger(?:-source)?:(.+)$/.exec(grant.principal_id);
+  if (grant.principal_type === 'SERVICE' && unnamed && trigger) {
+    return { name: `Trigger ${trigger[1]!.slice(0, 8)}` };
+  }
+  const detail = identity.email ?? identity.ownerName ?? (unnamed ? undefined : identity.rawId);
+  return { name: identity.primary, ...(detail !== undefined && { detail }) };
+}

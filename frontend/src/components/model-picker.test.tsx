@@ -31,8 +31,19 @@ describe('ModelPicker rows', () => {
     const onChange = vi.fn();
     render(<ModelPicker models={MODELS} value="m-1" onChange={onChange} />);
     expect(screen.getByText('Anthropic')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('bedrock · m-2'));
+    fireEvent.click(screen.getByText('m-2'));
     expect(onChange).toHaveBeenCalledWith('m-2');
+    expect(screen.getAllByText('bedrock')).toHaveLength(2);
+  });
+
+  it('writes the price in words under the name, with no dot to read', () => {
+    const priced = {
+      ...MODELS[0]!,
+      pricing: { effective_input_cost_per_1m: 3, effective_output_cost_per_1m: 15 },
+    } as ModelObject;
+    render(<ModelPicker models={[priced]} value="m-1" onChange={vi.fn()} />);
+    expect(screen.getByText('$3 / $15 per 1M tokens')).toBeInTheDocument();
+    expect(screen.queryByText(/·/)).toBeNull();
   });
 
   it('says that a model is not reachable', () => {
@@ -44,17 +55,5 @@ describe('ModelPicker rows', () => {
       />,
     );
     expect(screen.getByText('Not reachable')).toBeInTheDocument();
-  });
-});
-
-describe('ModelPicker read-only', () => {
-  it('disables the radios and ignores clicks on a model card', () => {
-    const onChange = vi.fn();
-    render(<ModelPicker models={MODELS} value="m-1" onChange={onChange} disabled />);
-    for (const radio of screen.getAllByRole('radio')) {
-      expect(radio).toBeDisabled();
-    }
-    fireEvent.click(screen.getByText('Two'));
-    expect(onChange).not.toHaveBeenCalled();
   });
 });

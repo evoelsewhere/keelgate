@@ -140,6 +140,12 @@ export interface UseRunReturn extends RunChatState {
   /** What the agent is doing while nothing visible streams; null when not busy. */
   liveActivity: LiveActivity | null;
   addHumanMessage: (content: string) => void;
+  /** A message the run refused because it had ended (409 `run_closed`); it was not sent. */
+  closedDraft: string | null;
+  /** The HTTP status behind `loadError`; null when the server could not be reached. */
+  loadStatus: number | null;
+  /** Reads the run again after a failed first read. */
+  retryLoad: () => void;
   interruptRun: () => void;
   /** Manually re-open the SSE stream after a terminal failure. */
   reconnect: () => void;
@@ -169,10 +175,12 @@ export function useRun(runId: string, slug: string): UseRunReturn {
   const [traceUrl, setTraceUrl] = useState<string | null>(null);
   const [canSteer, setCanSteer] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadStatus, setLoadStatus] = useState<number | null>(null);
   const [stopError, setStopError] = useState<string | null>(null);
   const [committedTurns, setCommittedTurns] = useState<Turn[]>([]);
   const [inProgressTurn, setInProgressTurn] = useState<AgentTurn | null>(null);
   const [isPending, setIsPending] = useState(false);
+  const [closedDraft, setClosedDraft] = useState<string | null>(null);
   // Live run spend; refreshes as turns complete.
   const [spentUsd, setSpentUsd] = useState(0);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting');
@@ -229,8 +237,10 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     if (!runId) return;
     const seq = ++loadSeq.current;
     // A failed re-read keeps the page it already drew; only a failed first read replaces it.
-    const fail = (message: string) => {
-      if (!loadedRef.current) setLoadError(message);
+    const fail = (message: string, status: number | null = null) => {
+      if (loadedRef.current) return;
+      setLoadError(message);
+      setLoadStatus(status);
     };
     void fetch(ApiRoute.runs.detail(runId))
       .then(async (r) => {
@@ -240,6 +250,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
           r.status === 404
             ? 'This run does not exist, or you do not have access to it.'
             : loadErrorMessage(r.status, 'this run'),
+          r.status,
         );
         return {};
       })
@@ -965,10 +976,22 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     })
       .then(async (res) => {
         if (res.ok) return;
-        const body = (await res.json().catch(() => ({}))) as { message?: string };
+        const body = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
+        if (res.status === 409 && body.code === 'run_closed') {
+          // Not a failed message: it goes back to the composer, which offers a new run.
+          fail('');
+          setCommittedTurns((prev) => prev.filter((t) => t.id !== id));
+          setClosedDraft(content);
+          return;
+        }
         fail(body.message ?? `The message was not sent (${res.status}).`);
       })
       .catch(() => fail('The message was not sent: the server could not be reached.'));
+  }
+
+  function retryLoad(): void {
+    setLoadError(null);
+    reconnect();
   }
 
   function interruptRun(): void {
@@ -1001,6 +1024,8 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     sandbox,
     canSteer,
     loadError,
+    loadStatus,
+    retryLoad,
     stopError,
     traceUrl,
     runState,
@@ -1015,6 +1040,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       : null,
     spentUsd,
     addHumanMessage,
+    closedDraft,
     interruptRun,
     reconnect,
   };

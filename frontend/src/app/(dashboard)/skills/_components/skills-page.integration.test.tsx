@@ -1,6 +1,6 @@
 /** Integration tests for the Skills overview states, rendered through SkillsShell with MSW. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ALL_TEST_SCOPES, renderWithProviders } from '@keelgate/test-utils';
 import { SkillsShell } from './skills-shell';
@@ -60,10 +60,10 @@ describe('Bundles tab', () => {
     expect(push).toHaveBeenCalledWith('/skills/bundles/code-review-kit');
   });
 
-  it('marks a bundle declared in git with its repository', () => {
+  it('marks a bundle declared in git, briefly: the repository is on its page', () => {
     renderBundles(ALL_TEST_SCOPES);
 
-    expect(screen.getByText('Managed by github.com/example-org/keelgate-config')).toBeVisible();
+    expect(screen.getByText('Managed in git')).toBeVisible();
   });
 
   it('offers New bundle only with skills:bundles:write', () => {
@@ -125,43 +125,65 @@ describe('SkillsPage', () => {
     expect(screen.getByText('Type at least 3 characters to search.')).toBeVisible();
   });
 
-  it('opens cards on a phone, ten a page, each linking to its skill with the way back', () => {
+  it('lists rows on a phone, without a view toggle, and opens one with the way back', async () => {
     renderPage(storyOverview({ search: 'ing' }));
 
     expect(screen.queryByRole('button', { name: 'List view' })).not.toBeInTheDocument();
-    expect(screen.getByText(/^1–\d+ of \d+$/)).toBeVisible();
-    const card = screen.getByText('PDF Processing Guide').closest('[data-interactive]');
-    expect(within(card as HTMLElement).getByText('External')).toBeVisible();
-    expect(within(card as HTMLElement).getByRole('link', { name: /View details/ })).toHaveAttribute(
-      'href',
-      '/skills/anthropic-skills/skills/pdf?search=ing',
-    );
+    expect(screen.getByText(/^1–\d+ of \d+$|^\d+ skills?$/)).toBeVisible();
+    const row = screen.getByRole('button', { name: 'Open PDF Processing Guide' });
+    expect(within(row).getByText('anthropics/skills')).toBeVisible();
+    expect(within(row).queryByText('External')).not.toBeInTheDocument();
+    await userEvent.click(row);
+    expect(push).toHaveBeenCalledWith('/skills/anthropic-skills/skills/pdf?search=ing');
   });
 
-  it("copies a card's skill address without opening the skill", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  it('keeps the favourite of a row from opening it', async () => {
     renderPage(storyOverview({ marketplace: 'anthropic-skills' }));
-    const card = screen.getByText('PDF Processing Guide').closest('[data-interactive]');
+    const row = screen.getByRole('button', { name: 'Open PDF Processing Guide' });
 
-    fireEvent.click(within(card as HTMLElement).getByRole('button', { name: 'Share' }));
+    await userEvent.click(within(row).getByRole('button', { name: /favourites/ }));
 
-    await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(
-        `${window.location.origin}/skills/anthropic-skills/skills/pdf`,
-      ),
-    );
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('opens a table row on a desktop after switching to the list view', async () => {
+  it('lists skills with their source and bundles by default on a desktop, and opens one', async () => {
     desktop();
-    renderPage(storyOverview());
+    renderPage(storyOverview({ search: 'ing' }));
 
-    await userEvent.click(screen.getByRole('button', { name: 'List view' }));
-    await userEvent.click(screen.getByRole('row', { name: 'Open Anthropic Brand Styling' }));
+    expect(screen.getByRole('columnheader', { name: 'Bundles' })).toBeInTheDocument();
+    const row = screen.getByRole('row', { name: 'Open PDF Processing Guide' });
+    expect(within(row).getByText('anthropics/skills')).toBeInTheDocument();
+    expect(within(row).getByText('+1')).toBeInTheDocument();
+    await userEvent.click(row);
+    expect(push).toHaveBeenCalledWith('/skills/anthropic-skills/skills/pdf?search=ing');
+  });
 
-    expect(push).toHaveBeenCalledWith('/skills/anthropic-skills/skills/brand-guidelines');
+  it('shows cards as the second view, each name a link to its skill', async () => {
+    desktop();
+    renderPage(storyOverview({ marketplace: 'anthropic-skills' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Card view' }));
+
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'PDF Processing Guide' })).toHaveAttribute(
+      'href',
+      '/skills/anthropic-skills/skills/pdf?marketplace=anthropic-skills',
+    );
+  });
+
+  it('offers New bundle on the Catalog to a person who may create one', () => {
+    window.history.replaceState(null, '', '/skills');
+    renderWithProviders(
+      <SkillsShell
+        initialOverview={storyOverview()}
+        initialError={null}
+        initialBundles={BUNDLE_FIXTURES}
+        initialBundlesError={null}
+      />,
+      { scopes: [...ALL_TEST_SCOPES, BUNDLES_WRITE_SCOPE] },
+    );
+
+    expect(screen.getByRole('button', { name: 'New bundle' })).toBeInTheDocument();
   });
 
   it('names a Marketplace the all-Marketplaces page left out', () => {
@@ -172,9 +194,9 @@ describe('SkillsPage', () => {
       ],
     });
 
-    expect(
-      screen.getByText('mattpocock/skills: This Marketplace could not be loaded.'),
-    ).toBeVisible();
+    expect(screen.getByText('mattpocock/skills did not load')).toBeVisible();
+    // The gateway's reason says no more than the heading, so only the consequence is left.
+    expect(screen.getByText('Its skills are missing from this list.')).toBeVisible();
   });
 
   it('offers no view toggle in an error state', () => {
@@ -203,6 +225,6 @@ describe('SkillsPage', () => {
   it('says so when the tenant has no Marketplaces', () => {
     renderPage({ ...storyOverview(), marketplaces: [], skills: [], total: 0 });
 
-    expect(screen.getByText('No Marketplaces available')).toBeVisible();
+    expect(screen.getByText('No marketplaces yet')).toBeVisible();
   });
 });

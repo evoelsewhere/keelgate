@@ -199,6 +199,9 @@ type RoleDetail struct {
 // ScopesInput is the input for collecting all scopes a principal holds.
 type ScopesInput struct {
 	Claims *token.PlatformClaims
+	// Current asks for scopes from a bundle the policy service confirmed within
+	// the last second, for a caller about to refuse because a scope is missing.
+	Current bool
 }
 
 // CheckInput is the input to a single allow/deny decision.

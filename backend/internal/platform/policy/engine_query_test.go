@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/open-policy-agent/opa/v1/rego"
@@ -64,7 +65,8 @@ func queryTestClaims() *token.PlatformClaims {
 
 // engineWithQuery returns an engine whose t1 bundle evaluates through q.
 func engineWithQuery(q preparedQuery) *engine {
-	return &engine{bundles: map[string]*tenantBundle{"t1": {query: q}}}
+	// Confirmed in the future, so a refusal does not ask a policy service.
+	return &engine{bundles: map[string]*tenantBundle{"t1": {query: q, confirmedAt: time.Now().Add(time.Hour)}}}
 }
 
 func TestQuery_EvaluatesOncePerDistinctResourcePath(t *testing.T) {

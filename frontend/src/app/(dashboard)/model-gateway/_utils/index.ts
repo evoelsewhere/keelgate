@@ -24,15 +24,6 @@ export function getInferenceStatusVariant(
   }
 }
 
-/**
- * Converts an InferenceUsageStatus snake_case value to a human-readable label,
- * e.g. "policy_denied" → "Policy Denied". Only used within the inference logs
- * table; other parts of the app should not import this.
- */
-export function fmtInferenceStatus(status: InferenceUsageStatus): string {
-  return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
 /** Shown before the browser can say what host it is on, e.g. during SSR. */
 export const GATEWAY_BASE_URL_FALLBACK = 'https://api.<your-keelgate-host>';
 

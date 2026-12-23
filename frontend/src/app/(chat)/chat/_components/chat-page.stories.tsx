@@ -3,7 +3,7 @@ import { userEvent, within } from 'storybook/test';
 import { Stack } from '@keelgate/hades';
 import { RunShell } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_components/run-shell';
 import { RunProvider } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_context/run-context';
-import { agentsOf, chatStory, startedRun } from '../_lib/chat-mock-data';
+import { agentsOf, chatStory, never, refused, startedRun } from '../_lib/chat-mock-data';
 import { useOwnRuns } from '../_hooks/use-own-runs';
 import { ChatPage } from './chat-page';
 import { ChatRun } from './chat-run';
@@ -62,6 +62,53 @@ export const AgentFromAddress: Story = {
   decorators: chatStory(),
 };
 
+/** Typed and sent, and the platform refused the run: the reason shows and the text stays. */
+export const FailedStart: Story = {
+  decorators: chatStory({
+    routes: {
+      'POST /api/agents/types/:id/runs': refused(402, "Coder's monthly budget of $50.00 is spent."),
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('button', { name: 'Agent: Coder' });
+    await userEvent.type(
+      await canvas.findByRole('textbox', { name: 'Describe the task' }),
+      'Add retries to the webhook relay{Enter}',
+    );
+  },
+};
+
+/** An agent with no description, and a long name. */
+export const NoDescription: Story = {
+  decorators: chatStory({
+    agents: agentsOf().map((a) =>
+      a.slug === 'coder'
+        ? { ...a, description: '', name: 'Coder for the billing export and reporting jobs' }
+        : a,
+    ),
+  }),
+};
+
+/** The agents and the runs still loading: the task can be typed already. */
+export const Loading: Story = {
+  decorators: chatStory({
+    routes: { 'GET /api/agents/types': never, 'GET /api/agents/runs': never },
+  }),
+};
+
+export const AgentsDidNotLoad: Story = {
+  decorators: chatStory({
+    routes: { 'GET /api/agents/types': refused(502, 'The agent service did not answer.') },
+  }),
+};
+
+export const HistoryDidNotLoad: Story = {
+  decorators: chatStory({
+    routes: { 'GET /api/agents/runs': refused(502, 'The agent service did not answer.') },
+  }),
+};
+
 /** Sent: the run is placed and titled by the first line of the message until its summary arrives. */
 export const Starting: Story = {
   render: () => started(startedRun('pending')),
@@ -74,8 +121,13 @@ export const Running: Story = {
   decorators: chatStory({ run: startedRun('active') }),
 };
 
-/** No agent is set up for the viewer. */
+/** No agent is set up for the viewer, who may not create one. */
 export const NoAgents: Story = { decorators: chatStory({ agents: [], history: [] }) };
+
+/** No agent yet, and the viewer may create the first. */
+export const NoAgentsMayCreate: Story = {
+  decorators: chatStory({ agents: [], history: [], scopes: ['agents:types:autonomous:write'] }),
+};
 
 /** The viewer may see the agents but start none of them. */
 export const CannotStart: Story = {

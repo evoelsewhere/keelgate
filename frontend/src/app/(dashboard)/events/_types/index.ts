@@ -137,9 +137,25 @@ const ENTITY_NOUN: Record<string, string> = {
   'policy.tenant_budget': 'Tenant budget',
   'agents.agent': 'Agent',
   'agents.environment': 'Environment',
+  'agents.grader': 'Grader',
+  'skills.bundle': 'Skill bundle',
   'triggers.trigger': 'Trigger',
   'triggers.source': 'Source',
   'identity.integration_link': 'Account link',
+};
+
+/**
+ * Why a delivery could not start its run, for each code the platform records, in the words the
+ * delivery's own error has. `dispatch_failed` is the platform having no better reason to give.
+ */
+const DELIVERY_REASONS: Record<string, string> = {
+  forbidden: 'token lacks the required run scope',
+  agent_not_found: 'agent type not found',
+  run_not_found: 'run not found',
+  run_not_accepting_messages: 'run is not accepting messages',
+  agents_unavailable: 'the agents service is unavailable',
+  timeout: 'timed out',
+  dispatch_failed: '',
 };
 
 /** One short sentence saying what happened, without the principal. */
@@ -193,10 +209,14 @@ export function eventSummary(e: KeelgateEvent): string {
       return error ? `Sandbox failed: ${error}` : 'Sandbox failed to provision';
     case 'agents.sandbox.deleted':
       return 'Sandbox removed';
-    case 'triggers.delivery.failed':
-      return error
-        ? `Delivery could not start its run: ${error}`
+    case 'triggers.delivery.failed': {
+      const reason = error === undefined ? '' : (DELIVERY_REASONS[error] ?? error);
+      return reason
+        ? `Delivery could not start its run: ${reason}`
         : 'Delivery could not start its run';
+    }
+    case 'triggers.feedback.write':
+      return 'Run state was not written back';
     case 'triggers.delivery.denied':
       return 'Delivery refused for lack of permission';
     case 'triggers.trigger.autopaused':

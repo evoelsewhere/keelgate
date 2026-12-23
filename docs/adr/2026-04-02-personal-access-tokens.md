@@ -444,4 +444,16 @@ This replaces the order of the Revocation Flow. A revocation takes these steps, 
 
 A failed attempt answers 503 and leaves the token in the list as active, so it can be repeated. A success means that the token and its delegations are blocked and the grant is gone. The steps do not stop when the client leaves, and have 15 seconds.
 
-**Last Updated:** 2026-12-22 (Amendment 1: revocation closes access before it records it)
+---
+
+## Amendment 2 (2026-12-23): Every route that takes a person's token checks the blocklist
+
+The Revocation Flow said that the model gateway refused a revoked token through `AuthMiddleware`. It did not: `AuthMiddleware` does not read the blocklist, and a revoked token stayed usable until the policy bundle lost its grant, or for a signed-out person until the token expired.
+
+- **The check** is `mw.AuthMiddlewareWithRevocation`. The agents, model gateway, tool gateway, policy, trigger, event and skill services use it on every route that a person's token or a personal access token can reach, and the identity service has the same check of its own. The two routes of the policy authorization API that take a token in the body check it too.
+- **`AuthMiddleware`** stays for routes that platform components and agent containers alone call, whose tokens are never put on the blocklist. An architecture test lists them.
+- **A failed lookup** lets the request pass and is logged, as before: Redis being away must not stop the platform.
+
+The agents, run list and event streams already close when their token is revoked.
+
+**Last Updated:** 2026-12-23 (Amendment 2: every route that takes a person's token checks the blocklist)

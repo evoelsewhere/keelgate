@@ -19,11 +19,15 @@ import {
   Textarea,
   TooltipProvider,
 } from '@keelgate/hades';
-import { AgentAvatar } from '@keelgate/components';
+import { AgentAvatar, useMediaQuery } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { AgentTypeRow as Agent } from '@keelgate/app/(dashboard)/agents/_types';
 import { fetchStartRun } from '@keelgate/app/(dashboard)/agents/_services/agents-api';
-import { useSession } from '@keelgate/app/(dashboard)/_components/permissions-provider';
+import {
+  useHasScope,
+  useSession,
+  useTenantLocked,
+} from '@keelgate/app/(dashboard)/_components/permissions-provider';
 import {
   RunLayoutContext,
   useOwnLayout,
@@ -41,6 +45,7 @@ import { useActiveAgents } from '../_hooks/use-active-agents';
 import { useOwnRuns } from '../_hooks/use-own-runs';
 import { handOver } from '../_lib/hand-over';
 import { selectAgent } from '../_lib/select-agent';
+import { AgentNote } from './agent-note';
 import { AgentPicker } from './agent-picker';
 import { HeadingReveal } from './heading-reveal';
 import { HistoryPane } from './history-pane';
@@ -49,13 +54,19 @@ import { HistoryPane } from './history-pane';
 function NewRunComposer({
   agents,
   agent,
+  text,
+  onText,
   onAgent,
   onStart,
   frameRef,
   phone,
 }: {
-  agents: Agent[];
+  /** Null while the agents load. */
+  agents: Agent[] | null;
   agent: Agent | null;
+  /** The task, which the page keeps so that a second read of the agents does not lose it. */
+  text: string;
+  onText: (text: string) => void;
   onAgent: (a: Agent) => void;
   /** Starts the run. Resolves to an error to show, or null once it started. */
   onStart: (task: string) => Promise<string | null>;
@@ -63,11 +74,13 @@ function NewRunComposer({
   /** A phone's field is 16px so iOS does not zoom the page on focus. */
   phone: boolean;
 }) {
-  const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const allowed = !!agent?.canRun;
-  const ready = allowed && !!text.trim() && !sending;
+  // The field takes the task before the agent is known; only sending waits for it.
+  const locked = !!agent && !agent.canRun;
+  const ready = !!agent?.canRun && !!text.trim() && !sending;
+  // A touch keyboard sends from its own button, and has no Shift+Enter to tell apart.
+  const keys = useMediaQuery('(min-width: 768px) and (pointer: fine)');
   // A started run leaves the page, so the composer stays sending until then.
   const send = async () => {
     if (!ready) return;
@@ -87,36 +100,36 @@ function NewRunComposer({
             maxRows={14}
             autoFocus
             value={text}
-            disabled={!allowed}
-            aria-label="Describe the work"
-            onChange={(e) => setText(e.target.value)}
+            disabled={locked}
+            aria-label="Describe the task"
+            onChange={(e) => onText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void send();
               }
             }}
-            placeholder={
-              !agent
-                ? 'Choose an agent to start'
-                : allowed
-                  ? `What should ${agent.name} work on?`
-                  : `You cannot start runs of ${agent.name}`
-            }
+            placeholder={locked ? `You cannot start ${agent.name}` : 'Describe the task'}
             style={fieldStyle(phone)}
           />
           <Stack direction="horizontal" align="center" gap="tight">
             <AgentPicker agents={agents} value={agent} onChange={onAgent} />
             <Stack grow />
+            {keys && !!text && !locked && (
+              <Text as="span" size="caption" color="subtle">
+                Enter to send
+              </Text>
+            )}
             <SendButton ready={ready} onClick={() => void send()} />
           </Stack>
         </Stack>
       </Stack>
       {error && (
-        <Text size="caption" color="status-error" role="alert">
+        <Text size="caption" color="status-error" role="alert" style={{ padding: '0 14px' }}>
           {error}
         </Text>
       )}
+      <AgentNote agent={agent} phone={phone} />
     </Stack>
   );
 }
@@ -132,7 +145,12 @@ export function ChatPage({
   const { user, loaded: sessionLoaded } = useSession();
   const firstName = user?.name.trim().split(/\s+/)[0] || undefined;
   const own = useOwnRuns();
-  const agents = useActiveAgents();
+  const { agents, retry } = useActiveAgents();
+  const locked = useTenantLocked();
+  const canCreateDelegated = useHasScope('agents:types:delegated:write');
+  const canCreateAutonomous = useHasScope('agents:types:autonomous:write');
+  const canCreate = (canCreateDelegated || canCreateAutonomous) && !locked;
+  const [task, setTask] = useState('');
   const [picked, setPicked] = useState<Agent | null>(null);
   const [drawer, setDrawer] = useState(false);
   const router = useRouter();
@@ -150,9 +168,11 @@ export function ChatPage({
     };
   }, []);
 
-  // The heading plays once, so it waits for the viewer's name as well as the lists.
-  const loaded = agents !== null && own.loaded && sessionLoaded;
-  const agent = picked ?? (loaded ? selectAgent(agents.list, own.runs, agentSlug) : null);
+  // Which agent to start with depends on the runs too.
+  const agent =
+    picked ?? (agents && own.loaded ? selectAgent(agents.list, own.runs, agentSlug) : null);
+  const failed = agents?.error;
+  const none = !!agents && !failed && agents.list.length === 0;
 
   // The run's page replaces this one in history. The composer's box goes with it, so it moves.
   const start = async (task: string) => {
@@ -203,40 +223,55 @@ export function ChatPage({
                 gap="relaxed"
                 style={{ maxWidth: READING_WIDTH, width: '100%', margin: '0 auto' }}
               >
-                {loaded && agents.list.length === 0 ? (
+                {none ? (
                   <EmptyState
+                    bare
                     icon="bot"
-                    title="No agents to start"
+                    title="No agents to start yet"
                     description={
-                      agents.error ??
-                      'No agent is set up for you yet. Create one, or ask an admin for access to one.'
+                      canCreate ? 'Create one to give it work.' : 'Ask an admin for access to one.'
                     }
                     action={
                       <Button variant="outline" size="sm" asChild>
-                        <Link href={APP_ROUTES.agents.list}>Go to agents</Link>
+                        <Link href={canCreate ? APP_ROUTES.agents.new : APP_ROUTES.agents.list}>
+                          {canCreate ? 'New agent' : 'View agents'}
+                        </Link>
                       </Button>
                     }
                   />
                 ) : (
-                  loaded && (
-                    <>
-                      {/* Whoever the composer below would start, changing with the pick. */}
-                      {agent && (
-                        <Stack align="center">
-                          <AgentAvatar slug={agent.slug} size={72} live />
-                        </Stack>
-                      )}
-                      <HeadingReveal name={firstName} />
+                  <>
+                    {/* Whoever the composer below would start; its room is kept until it is known. */}
+                    <Stack align="center" style={{ minHeight: 72 }}>
+                      {agent && <AgentAvatar slug={agent.slug} size={72} live />}
+                    </Stack>
+                    {/* A late session adds the name; the words already shown do not play again. */}
+                    <HeadingReveal name={sessionLoaded ? firstName : undefined} />
+                    {failed ? (
+                      <EmptyState
+                        bare
+                        icon="triangle-alert"
+                        title="Agents did not load"
+                        description={failed}
+                        action={
+                          <Button variant="outline" size="sm" onClick={retry}>
+                            Try again
+                          </Button>
+                        }
+                      />
+                    ) : (
                       <NewRunComposer
-                        agents={agents.list}
+                        agents={agents?.list ?? null}
                         agent={agent}
+                        text={task}
+                        onText={setTask}
                         onAgent={setPicked}
                         onStart={start}
                         frameRef={frameRef}
                         phone={phone}
                       />
-                    </>
-                  )
+                    )}
+                  </>
                 )}
               </Stack>
             </Stack>

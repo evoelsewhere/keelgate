@@ -2,7 +2,7 @@
 
 /** @tier 3 — skills-scoped. The Skills page: the Catalog tab's chips, search and results, and the Bundles tab. */
 
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -18,7 +18,7 @@ import {
   TabsTrigger,
   Text,
 } from '@keelgate/hades';
-import { PageHeader, ScrollRow, ViewToggle, type ViewMode } from '@keelgate/components';
+import { PageHeader, ScrollRow, ViewToggle, useIsWide, type ViewMode } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useHasScope } from '../../_components/permissions-provider';
 import { useBundlesContext } from '../_context/bundles-context';
@@ -38,25 +38,13 @@ import { SkillList } from './skill-list';
 import { SkillsPagination } from './skills-pagination';
 import { SkillsResultsSkeleton } from './skills-results-skeleton';
 import { LoadErrorAlert, MarketplaceFailures } from './load-error-alert';
-import { plural } from './skill-format';
-
-// As on the MCP servers page: phones always get cards and no toggle. The first paint, from the
-// server snapshot, is the card view.
-const DESKTOP_QUERY = '(min-width: 768px)';
-const subscribeDesktop = (onChange: () => void) => {
-  const mq = window.matchMedia(DESKTOP_QUERY);
-  mq.addEventListener('change', onChange);
-  return () => mq.removeEventListener('change', onChange);
-};
-const getDesktop = () => window.matchMedia(DESKTOP_QUERY).matches;
-const getServerDesktop = () => false;
 
 export function SkillsPage() {
   const { marketplaces, browse } = useSkillsContext();
   const { bundles } = useBundlesContext();
   const canWrite = useHasScope(BUNDLES_WRITE_SCOPE);
   const router = useRouter();
-  const isDesktop = useSyncExternalStore(subscribeDesktop, getDesktop, getServerDesktop);
+  const isDesktop = useIsWide();
   // The URL holds the tab; Next syncs replaceState into useSearchParams without a server request.
   const tab = toTab(useSearchParams()?.get('tab'));
   const [creating, setCreating] = useState(false);
@@ -82,8 +70,11 @@ export function SkillsPage() {
     <Stack gap="comfortable">
       <PageHeader
         title="Skills"
-        description="Browse the skills your Marketplaces offer, and group them into bundles for your agents."
-        actions={tab === 'bundles' && canWrite && bundles.length > 0 ? newBundle : undefined}
+        description="Instructions and files your agents can load for a task."
+        // With no bundle the Bundles tab's empty state offers it, so it shows once.
+        {...(canWrite &&
+          marketplaces.length > 0 &&
+          !(tab === 'bundles' && bundles.length === 0) && { primaryAction: newBundle })}
       />
       <Tabs value={tab} onValueChange={(v) => selectTab(toTab(v))}>
         <TabsList>
@@ -98,7 +89,7 @@ export function SkillsPage() {
               <EmptyState
                 icon="box"
                 title="Marketplace not found"
-                description="No Marketplace matches this address."
+                description="No marketplace matches this address."
                 action={
                   <Button asChild variant="outline" size="sm">
                     <Link href={APP_ROUTES.skills.root}>Show all skills</Link>
@@ -137,11 +128,13 @@ function Browse({ allSkills }: { allSkills: number | null }) {
     favourites,
     selectChip,
     retry,
+    searchText,
+    setSearchText,
   } = useSkillsContext();
-  const [preferredView, setView] = useState<ViewMode>('cards');
-  const isDesktop = useSyncExternalStore(subscribeDesktop, getDesktop, getServerDesktop);
-  const view: ViewMode = isDesktop ? preferredView : 'cards';
-  const toggle = <ViewToggle viewMode={view} onToggle={setView} />;
+  const [preferredView, setView] = useState<ViewMode>('list');
+  // A phone has one view, so it has no toggle.
+  const isDesktop = useIsWide();
+  const view: ViewMode = isDesktop ? preferredView : 'list';
   // One choice among all skills, one Marketplace's and the favourites.
   const chips = [
     { value: 'all', label: 'All', count: allSkills },
@@ -151,31 +144,53 @@ function Browse({ allSkills }: { allSkills: number | null }) {
   const chip = browse.favourites ? 'favourites' : browse.marketplace || 'all';
   const selectValue = (value: string) =>
     selectChip(value === 'favourites' ? null : value === 'all' ? '' : value);
-  // The search row and the table stay while a search matches nothing, to let it change.
+  // The search stays while it matches nothing, to let it change.
   const searchable = total > 0 || !!browse.search;
+  const typed = searchLength(searchText);
 
   return (
     <>
-      <Stack
-        direction={{ base: 'vertical', md: 'horizontal' }}
-        {...(isDesktop && { align: 'center' as const })}
-        justify="between"
-        gap="snug"
-      >
-        {/* One row that scrolls in its own box, however many Marketplaces there are. */}
-        <ScrollRow>
-          <SegmentedControl
-            aria-label="Filter by Marketplace"
-            value={chip}
-            onChange={selectValue}
-            options={chips}
-          />
-        </ScrollRow>
-        <Stack shrink noWrap>
-          <Text size="caption" color="subtle">
-            {plural(total, 'skill')}
-          </Text>
+      <Stack gap="tight">
+        <Stack
+          direction={{ base: 'vertical', md: 'horizontal' }}
+          {...(isDesktop && { align: 'center' as const })}
+          justify="between"
+          gap="snug"
+        >
+          <Stack
+            direction={{ base: 'vertical', md: 'horizontal' }}
+            {...(isDesktop && { align: 'center' as const })}
+            gap="snug"
+            minWidth="none"
+          >
+            {searchable && (
+              <Stack style={isDesktop ? { width: '16rem', flexShrink: 0 } : undefined}>
+                <Input
+                  placeholder="Search skills…"
+                  aria-label="Search skills"
+                  value={searchText}
+                  onChange={(event) => setSearchText(event.target.value)}
+                  startAdornment={<Icon name="search" size="2xs" label="" />}
+                />
+              </Stack>
+            )}
+            {/* One row that scrolls in its own box, however many Marketplaces there are. */}
+            <ScrollRow>
+              <SegmentedControl
+                aria-label="Filter by marketplace"
+                value={chip}
+                onChange={selectValue}
+                options={chips}
+              />
+            </ScrollRow>
+          </Stack>
+          {isDesktop && searchable && <ViewToggle viewMode={view} onToggle={setView} />}
         </Stack>
+        {typed > 0 && typed < MIN_SEARCH_LENGTH && (
+          <Text size="caption" color="subtle">
+            Type at least {MIN_SEARCH_LENGTH} characters to search.
+          </Text>
+        )}
       </Stack>
 
       <MarketplaceFailures failures={failures} marketplaces={marketplaces} retry={retry} />
@@ -186,51 +201,15 @@ function Browse({ allSkills }: { allSkills: number | null }) {
         <SkillsResultsSkeleton />
       ) : !searchable ? (
         <NoSkills />
-      ) : view === 'list' ? (
-        <Stack gap="comfortable">
-          <SkillList toolbarActions={toggle} />
-          {total > 0 && <SkillsPagination />}
-        </Stack>
+      ) : total === 0 ? (
+        <NoMatches />
       ) : (
-        <>
-          <SearchRow toggle={isDesktop && toggle} />
-          {total === 0 ? (
-            <NoMatches />
-          ) : (
-            <Stack gap="comfortable">
-              <SkillGrid />
-              <SkillsPagination />
-            </Stack>
-          )}
-        </>
+        <Stack gap="comfortable">
+          {view === 'cards' ? <SkillGrid /> : <SkillList />}
+          <SkillsPagination />
+        </Stack>
       )}
     </>
-  );
-}
-
-function SearchRow({ toggle }: { toggle: React.ReactNode }) {
-  const { searchText, setSearchText } = useSkillsContext();
-  const typed = searchLength(searchText);
-
-  return (
-    <Stack gap="tight">
-      <Stack direction="horizontal" align="center" justify="between" gap="snug">
-        <Stack asChild grow maxWidth="compact">
-          <Input
-            placeholder="Search skills…"
-            aria-label="Search skills"
-            value={searchText}
-            onChange={(event) => setSearchText(event.target.value)}
-          />
-        </Stack>
-        {toggle}
-      </Stack>
-      {typed > 0 && typed < MIN_SEARCH_LENGTH && (
-        <Text size="caption" color="subtle">
-          Type at least {MIN_SEARCH_LENGTH} characters to search.
-        </Text>
-      )}
-    </Stack>
   );
 }
 
@@ -242,8 +221,8 @@ function NoMarketplaces() {
   return (
     <EmptyState
       icon="box"
-      title="No Marketplaces available"
-      description="No Marketplace sources are configured."
+      title="No marketplaces yet"
+      description="An admin connects a GitHub repository with skills in the configuration."
     />
   );
 }
@@ -259,11 +238,11 @@ function NoSkills() {
   ) : (
     <EmptyState
       icon="box"
-      title={browse.marketplace ? 'No skills in this Marketplace' : 'No skills yet'}
+      title={browse.marketplace ? 'No skills in this marketplace' : 'No skills yet'}
       description={
         browse.marketplace
-          ? 'This Marketplace has no skills that you can view.'
-          : 'Your Marketplaces have no skills that you can view.'
+          ? 'This marketplace has no skills that you can view.'
+          : 'Your marketplaces have no skills that you can view.'
       }
     />
   );

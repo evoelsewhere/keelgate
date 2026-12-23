@@ -10,7 +10,7 @@ const server = (
   partial: Partial<McpServer> & Pick<McpServer, 'name' | 'display_name' | 'description'>,
 ): McpServer => ({
   transport: 'streamable-http',
-  caller_identity: 'forward',
+  caller_identity: 'none',
   endpoint: `https://mcp.internal/${partial.name}`,
   global: true,
   tool_count: 0,
@@ -43,10 +43,9 @@ export const SLACK = server({
   name: 'slack',
   display_name: 'Slack',
   description: 'Post to channels, read threads and look up people in the connected workspace.',
-  caller_identity: 'static',
   tool_count: 9,
   domains: ['chat', 'channels', 'users'],
-  last_synced: hoursAgo(3),
+  last_synced: hoursAgo(0.15),
 });
 
 export const LINEAR = server({
@@ -55,15 +54,13 @@ export const LINEAR = server({
   description: 'Create and triage issues, move work between cycles and read project status.',
   tool_count: 11,
   domains: ['issues', 'projects', 'cycles'],
-  last_synced: hoursAgo(5),
+  last_synced: hoursAgo(0.05),
 });
 
 export const POSTGRES = server({
   name: 'postgres-analytics',
   display_name: 'Postgres (analytics)',
   description: 'Read-only SQL against the analytics replica. Writes are rejected by the upstream.',
-  transport: 'sse',
-  caller_identity: 'static',
   global: false,
   tool_count: 3,
   domains: ['query', 'schema'],
@@ -71,21 +68,21 @@ export const POSTGRES = server({
   status: 'stale',
 });
 
-export const FILESYSTEM = server({
-  name: 'filesystem',
-  display_name: 'Filesystem',
-  description: 'Browse and edit files inside the agent workspace volume.',
-  transport: 'stdio',
-  caller_identity: 'static',
+export const DOCS_SEARCH = server({
+  name: 'docs-search',
+  display_name: 'Docs search',
+  description: 'Search the internal documentation and read a page.',
   global: false,
   tool_count: 6,
-  domains: ['files', 'directories'],
-  last_synced: hoursAgo(2),
+  domains: ['pages', 'search'],
+  last_synced: hoursAgo(0.1),
 });
 
 export const KEELGATE = server({
   name: 'keelgate',
   display_name: 'keelgate Platform',
+  // Only a global, first-party server is given the caller's token.
+  caller_identity: 'forward',
   description:
     'Manage agents, runs, policy grants and models through the keelgate control plane. Every call is checked against your own grants.',
   endpoint: 'http://keelgate-mcp-gateway.keelgate-system.svc:8095/keelgate',
@@ -98,7 +95,6 @@ export const CUSTOM = server({
   name: 'billing-internal',
   display_name: 'Billing (internal)',
   description: '',
-  caller_identity: 'static',
   global: false,
   tool_count: 0,
   domains: [],
@@ -112,7 +108,7 @@ export const MOCK_SERVERS: McpServer[] = [
   SLACK,
   LINEAR,
   POSTGRES,
-  FILESYSTEM,
+  DOCS_SEARCH,
   CUSTOM,
 ];
 
@@ -197,7 +193,6 @@ export const LONG_NAMED_SERVERS: McpServer[] = [
     display_name: 'Engineering productivity metrics warehouse (EU West, production replica)',
     description:
       'Read-only access to the engineering productivity warehouse: deployment frequency, lead time, change failure rate and the per-team dashboards behind them, refreshed hourly from the replica in the EU West region.',
-    caller_identity: 'forward',
     global: false,
     tool_count: 63,
     domains: [

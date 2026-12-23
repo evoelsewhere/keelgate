@@ -27,6 +27,7 @@ import type { McpServer } from '../_types';
 import { serverRollupScope } from '../_types';
 import { ServerAvatar } from './server-avatar';
 import { ConfigBlock } from './config-block';
+import { actsAs } from './server-words';
 
 interface BuildConfigWizardProps {
   servers: McpServer[];
@@ -63,11 +64,11 @@ export function BuildConfigWizard({ servers, selected, onClose }: BuildConfigWiz
       open
       onClose={onClose}
       icon="terminal"
-      title="Build config"
-      subtitle={`${chosen.length} server${chosen.length === 1 ? '' : 's'} through one gateway endpoint`}
+      title="Client config"
+      subtitle={`${chosen.length} server${chosen.length === 1 ? '' : 's'}`}
       rail={
         <Wizard.Rail
-          label="Build config"
+          label="Client config"
           steps={STEPS}
           current={step}
           maxVisited={maxVisited}
@@ -115,7 +116,7 @@ export function BuildConfigWizard({ servers, selected, onClose }: BuildConfigWiz
                         </Text>
                       </Stack>
                       <Text as="span" size="micro" color="subtle">
-                        {s.caller_identity === 'forward' ? 'Delegated' : 'Service'}
+                        Acts as {actsAs(s).toLowerCase()}
                       </Text>
                     </Stack>
                   </CardContent>

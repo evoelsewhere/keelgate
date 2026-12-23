@@ -130,6 +130,12 @@ export const Default: Story = {};
 /** An admin edit open: the grant's changed fields and its state after the change. */
 export const DetailChangedFields: Story = { args: { open: 'changed-fields' } };
 
+/** The changed values on a phone, each under its label. */
+export const DetailChangedFieldsPhone: Story = {
+  ...PHONE,
+  args: { open: 'changed-fields' },
+};
+
 /** A failed run open: its trigger, run and trace links, and the event trigger it set off. */
 export const DetailRunFailed: Story = { args: { open: 'run-failed' } };
 
@@ -152,14 +158,26 @@ export const ColumnFilters: Story = {
   args: { filters: { ...NO_FILTERS, principals: ['usr_8c1f20'], agents: ['pr-reviewer'] } },
 };
 
+/** An area from behind "More", which takes its place. */
+export const AreaFromMore: Story = {
+  args: { filters: { ...NO_FILTERS, tab: 'budgets' } },
+};
+
+/** The filters behind their button, as a phone and a tablet have them. */
+export const PhoneFiltersOpen: Story = {
+  ...PHONE,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Filters' }));
+  },
+};
+
 /** The Principal header filter open: a searchable, multi-select list with one principal picked. */
 export const PrincipalFilterOpen: Story = {
   args: { filters: { ...NO_FILTERS, principals: ['usr_8c1f20'] } },
   play: async ({ canvasElement }) => {
-    const buttons = await within(canvasElement).findAllByRole('button', { name: 'Filter' });
-    const principal = buttons[1];
-    if (principal === undefined) throw new Error('no principal filter button');
-    await userEvent.click(principal);
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'Filter the By column' }),
+    );
   },
 };
 
@@ -177,7 +195,7 @@ export const NewEventsWaiting: Story = { args: { feed: { stream: 'paused', pendi
 /** "Load older" fetching the next page back. */
 export const LoadingOlder: Story = { args: { feed: { loadingMore: true } } };
 
-/** Every event loaded: the footer says the history starts here. */
+/** Every event loaded: the footer says there are none older. */
 export const HistoryEnd: Story = { args: { feed: { hasMore: false } } };
 
 /** The live stream dropped. History still shows. */

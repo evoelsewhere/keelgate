@@ -1,64 +1,86 @@
 'use client';
 
 /**
- * @tier 3 — integrations-scoped. One integration: the account it connects, a
- * fault if it has one, the way to its triggers, the agents that use it, its
- * connection and MCP server, and the people who have linked an account. Read-only.
+ * @tier 3 — integrations-scoped. One integration: whether it works and what to do if not, what
+ * uses it, and the people who have linked an account. Read-only.
  */
 
+import { useState } from 'react';
 import Link from 'next/link';
-import {
-  Alert,
-  Button,
-  EmptyState,
-  Grid,
-  Heading,
-  Icon,
-  Skeleton,
-  Stack,
-  Text,
-} from '@keelgate/hades';
-import type { IconName } from '@keelgate/hades';
-import { ACCOUNT_KIND, ProviderLogo } from '@keelgate/components';
+import { Alert, Anchor, Button, EmptyState, Skeleton, Stack, Text } from '@keelgate/hades';
+import { ACCOUNT_KIND, PageHeader, ProviderLogo } from '@keelgate/components';
+import type { PageFact } from '@keelgate/components';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { APP_ROUTES, CONNECTION_PARAM } from '@keelgate/lib/routing';
+import type { Integration } from '@keelgate/shared/api';
 import { useLoad } from '../_hooks/use-load';
 import { fetchIntegration } from '../_services/integrations-api';
 import { faultVariant } from '../_types';
+import { faultWords } from './fault-words';
 import { IntegrationPeopleTab } from './integration-people-tab';
+import { IntegrationStatus } from './integration-status';
 
-const plural = (n: number, noun: string) => `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`;
+const plural = (n: number, noun: string) =>
+  `${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`;
 
-/**
- * A link in the header's meta line, with a button's hit area (40px tall below `lg`). The one-column
- * `Grid` lets the link shrink below its text, so a long name ends in an ellipsis on a phone.
- */
-function MetaLink({ icon, href, children }: { icon: IconName; href: string; children: string }) {
-  return (
-    <Grid>
-      <Button asChild variant="ghost" size="sm" responsiveSize="lg">
-        <Link href={href} title={children}>
-          <Icon name={icon} size="xs" color="subtle" label="" />
-          <Text as="span" size="supporting" weight="emphasis" truncate>
-            {children}
-          </Text>
-        </Link>
-      </Button>
-    </Grid>
-  );
+function factLink(label: string, icon: PageFact['icon'], href: string, words: string): PageFact {
+  return {
+    label,
+    ...(icon !== undefined && { icon }),
+    value: (
+      <Anchor asChild>
+        <Link href={href}>{words}</Link>
+      </Anchor>
+    ),
+  };
+}
+
+/** What the integration feeds, each a link to it. */
+function factsOf(integration: Integration): PageFact[] {
+  const { connection, mcp_server: server, trigger_source: source } = integration;
+  return [
+    ...(connection
+      ? [
+          factLink(
+            'Connection',
+            'key',
+            APP_ROUTES.integrations.tab('connections', { [CONNECTION_PARAM]: connection }),
+            `Connection ${connection}`,
+          ),
+        ]
+      : []),
+    ...(server
+      ? [
+          factLink(
+            'MCP server',
+            'server',
+            APP_ROUTES.mcpGateway.server(server),
+            `MCP server ${server}`,
+          ),
+        ]
+      : []),
+    factLink(
+      'Triggers',
+      'zap',
+      source ? APP_ROUTES.triggersOnSource(source) : APP_ROUTES.triggers,
+      plural(integration.triggers, 'trigger'),
+    ),
+    factLink('Agents', 'bot', APP_ROUTES.agents.list, plural(integration.agents, 'agent')),
+  ];
 }
 
 export function IntegrationDetailPage({ name }: { name: string }) {
-  const load = useLoad(name, fetchIntegration);
+  const [attempt, setAttempt] = useState(0);
+  const load = useLoad(name, fetchIntegration, attempt);
 
   if (load.status === 'loading') {
     return (
-      <Stack gap="comfortable">
+      <Stack gap="comfortable" aria-busy="true">
         <Stack direction="horizontal" align="center" gap="cozy">
           <Skeleton shape="circle" size="lg" />
           <Stack gap="tight" grow>
             <Skeleton shape="line" width="quarter" size="lg" />
-            <Skeleton shape="line" width="third" size="xs" />
+            <Skeleton shape="line" width="half" size="xs" />
           </Stack>
         </Stack>
         <Skeleton shape="block" width="full" size="xl" />
@@ -67,70 +89,57 @@ export function IntegrationDetailPage({ name }: { name: string }) {
   }
 
   if (load.status === 'error') {
-    const notFound = load.error.status === 404;
+    const { status } = load.error;
+    if (status === 404) {
+      return (
+        <EmptyState
+          icon="triangle-alert"
+          title="Integration not found"
+          description={`${name} is not an integration in this tenant.`}
+        />
+      );
+    }
     return (
-      <EmptyState
-        icon="triangle-alert"
-        title={notFound ? 'Integration not found' : `Could not load ${name}`}
-        description={
-          notFound
-            ? `${name} is not an integration in this workspace.`
-            : load.error.status === 401 || load.error.status === 403
-              ? loadErrorMessage(load.error.status, name)
-              : 'Try again.'
-        }
-      />
+      <Stack role="alert">
+        <EmptyState
+          icon="triangle-alert"
+          title="This integration did not load"
+          description={loadErrorMessage(status, 'this integration')}
+          action={
+            <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </Button>
+          }
+        />
+      </Stack>
     );
   }
 
   const integration = load.data;
-  const { fault } = integration;
+  const words = faultWords(integration);
 
   return (
     <Stack gap="comfortable">
-      {/* The provider is the mark and the kind line, so the title is the account alone. The id is the breadcrumb. */}
-      <Stack direction="horizontal" align="start" gap="cozy" minWidth="none">
-        <ProviderLogo provider={integration.provider} size="lg" />
-        <Stack gap="tight" minWidth="none">
-          <Heading variant="title">{integration.display_name}</Heading>
-          <Text size="supporting" color="subtle">
-            {ACCOUNT_KIND[integration.provider]}
-          </Text>
-          {/* Each fact has its own mark and the gap between them does the separating. */}
-          <Stack direction="horizontal" align="center" gap="tight" wrap>
-            <MetaLink
-              icon="zap"
-              href={
-                integration.trigger_source
-                  ? APP_ROUTES.triggersOnSource(integration.trigger_source)
-                  : APP_ROUTES.triggers
-              }
-            >
-              {plural(integration.triggers, 'trigger')}
-            </MetaLink>
-            <MetaLink icon="bot" href={APP_ROUTES.agents.list}>
-              {plural(integration.agents, 'agent')}
-            </MetaLink>
-            {integration.connection && (
-              <MetaLink
-                icon="key"
-                href={APP_ROUTES.integrations.tab('connections', {
-                  [CONNECTION_PARAM]: integration.connection,
-                })}
-              >
-                {`Connection ${integration.connection}`}
-              </MetaLink>
-            )}
-            {integration.mcp_server && (
-              <MetaLink icon="server" href={APP_ROUTES.mcpGateway.server(integration.mcp_server)}>
-                {`MCP server ${integration.mcp_server}`}
-              </MetaLink>
-            )}
-          </Stack>
-        </Stack>
-      </Stack>
+      <PageHeader
+        title={integration.display_name}
+        leading={<ProviderLogo provider={integration.provider} size="lg" />}
+        status={<IntegrationStatus integration={integration} />}
+        description={ACCOUNT_KIND[integration.provider]}
+        facts={factsOf(integration)}
+      />
 
-      {fault !== undefined && <Alert variant={faultVariant(fault)}>{fault.message}</Alert>}
+      {words && integration.fault && (
+        <Alert variant={faultVariant(integration.fault)}>
+          <Stack gap="tight" minWidth="none">
+            <Text size="supporting" weight="strong">
+              {words.title}
+            </Text>
+            <Text size="supporting" style={{ overflowWrap: 'anywhere' }}>
+              {words.body}
+            </Text>
+          </Stack>
+        </Alert>
+      )}
 
       {integration.account_linking.enabled && (
         <IntegrationPeopleTab name={integration.name} provider={integration.provider} />

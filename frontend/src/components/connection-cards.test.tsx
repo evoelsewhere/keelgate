@@ -5,26 +5,38 @@ import type { ConnectionCatalogEntry } from '@keelgate/shared/api';
 import { ConnectionCards, ownedFirst } from './connection-cards';
 
 const AVAILABLE = [
-  { name: 'github', adapter: 'github', actions: ['issues:read'], baseline: [] },
+  { name: 'github', adapter: 'github_app', actions: ['issues:read'], baseline: [] },
 ] as unknown as ConnectionCatalogEntry[];
-
-describe('ConnectionCards read-only', () => {
-  it('disables the grant checkboxes and keeps the expand control', () => {
-    render(<ConnectionCards available={AVAILABLE} value={[]} onChange={vi.fn()} disabled />);
-    expect(screen.getByRole('checkbox', { name: 'Grant all github actions' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Expand github actions' })).toBeEnabled();
-  });
-});
 
 describe('ConnectionCards rows', () => {
   it('grants every action from anywhere on the row, and opens from the chevron', () => {
     const onChange = vi.fn();
     render(<ConnectionCards available={AVAILABLE} value={[]} onChange={onChange} />);
-    fireEvent.click(screen.getByText('connection:github'));
+    fireEvent.click(screen.getByText('GitHub App'));
     expect(onChange).toHaveBeenCalledWith([{ connection: 'github', actions: ['issues:read'] }]);
     onChange.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Expand github actions' }));
     expect(screen.getByRole('checkbox', { name: 'Grant github issues:read' })).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('ConnectionCards opened card', () => {
+  const granted = [{ connection: 'github', actions: ['issues:read'] }];
+
+  it('toggles an action from anywhere on its row', () => {
+    const onChange = vi.fn();
+    render(<ConnectionCards available={AVAILABLE} value={[]} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Expand github actions' }));
+    fireEvent.click(screen.getByText('issues:read'));
+    expect(onChange).toHaveBeenCalledWith(granted);
+  });
+
+  it('neither grants nor removes from a press on the chevron', () => {
+    const onChange = vi.fn();
+    render(<ConnectionCards available={AVAILABLE} value={granted} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Expand github actions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse github actions' }));
     expect(onChange).not.toHaveBeenCalled();
   });
 });

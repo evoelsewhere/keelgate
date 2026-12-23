@@ -4,6 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
+import { setViewportWidth, VIEWPORT } from '@keelgate/test-utils/viewport';
 import type { SkillUsageResponse } from '@keelgate/shared/api';
 import { bundleUsage, skillUsage } from '../_services/skills-api';
 import { BundleDetail } from '../bundles/[bundle]/_components/bundle-detail';
@@ -66,7 +67,9 @@ function respond() {
   return requests;
 }
 
+// The tables are the wide form; the narrow rows have their own tests below.
 beforeEach(() => {
+  setViewportWidth(VIEWPORT.desktop);
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal(
     'ResizeObserver',
@@ -77,7 +80,10 @@ beforeEach(() => {
     },
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('Usage query parameters', () => {
   it('sends bundle paging, order and repeated history filters', async () => {
@@ -91,7 +97,7 @@ describe('Usage query parameters', () => {
         query: '  run-12  ',
         agents: ['a', 'b'],
         skills: ['team/skills/pdf', 'team/skills/docx'],
-        invocations: ['No invocations', 'Repeated skill'],
+        invocations: ['No calls', 'Repeated skill'],
       },
       new AbortController().signal,
     );
@@ -133,7 +139,7 @@ describe('Usage', () => {
     renderBundle();
     expect(requests).toHaveLength(0);
     await open();
-    await userEvent.click(await screen.findByRole('button', { name: 'View runs for PDF' }));
+    await userEvent.click(await screen.findByRole('row', { name: 'View runs for PDF' }));
     await waitFor(() => expect(requests.at(-1)?.get('skill')).toBe(key));
     expect(requests[0]?.get('bundle')).toBe(bundle.slug);
     expect(requests[0]?.get('period')).toBe('30d');
@@ -142,7 +148,7 @@ describe('Usage', () => {
       'href',
       '/agents/review/runs/run-12',
     );
-    await userEvent.click(screen.getByRole('button', { name: /Runs with multiple calls/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Runs with several calls/ }));
     await waitFor(() => expect(requests.at(-1)?.get('calls')).toBe('multiple'));
     expect(requests.at(-1)?.has('skill')).toBe(false);
     await userEvent.click(screen.getByText('7d'));
@@ -155,12 +161,12 @@ describe('Usage', () => {
     renderSkill();
     expect(requests).toHaveLength(0);
     await open();
-    const breakdown = within(await screen.findByRole('table', { name: 'Usage breakdown' }));
+    const reviewer = await screen.findByRole('row', { name: 'Show the runs of Contract Reviewer' });
     expect(requests[0]?.get('marketplace')).toBe(pdf.marketplace);
     expect(requests[0]?.get('path')).toBe(pdf.path);
-    await userEvent.click(breakdown.getByRole('button', { name: 'Contract Reviewer' }));
+    await userEvent.click(reviewer);
     await waitFor(() => expect(requests.at(-1)?.get('agent')).toBe('agent-42'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Review the contract' }));
+    await userEvent.click(await screen.findByRole('row', { name: 'Review the contract' }));
     expect(screen.getByText(/1234abc/)).toBeVisible();
     expect(screen.getByRole('link', { name: /Open run/ })).toHaveAttribute(
       'href',
@@ -179,11 +185,20 @@ describe('Usage', () => {
     expect(screen.queryByRole('table', { name: 'Run history' })).toBeNull();
   });
 
+  it('covers a period of the reader\u2019s choice for a skill too', async () => {
+    const requests = respond();
+    renderSkill();
+    await open();
+    await userEvent.click(await screen.findByText('7d'));
+    await waitFor(() => expect(requests.at(-1)?.get('period')).toBe('7d'));
+    expect(screen.getByText('Dec 1')).toBeVisible();
+  });
+
   it('retries a failed request and distinguishes an empty period', async () => {
     server.use(http.get(url, () => HttpResponse.json({ message: 'unavailable' }, { status: 500 })));
     renderBundle();
     await open();
-    const retry = await screen.findByRole('button', { name: 'Retry' });
+    const retry = await screen.findByRole('button', { name: 'Try again' });
     server.use(
       http.get(url, () =>
         HttpResponse.json({
@@ -214,15 +229,15 @@ describe('Usage history refresh', () => {
     {
       name: 'skill',
       render: renderSkill,
-      next: 'Next page',
+      next: 'Next',
       row: 'Review the contract',
       updated: 'Review amendments',
     },
   ])(
     'hides stale $name rows and ranges until the next page arrives',
-    async ({ render, next, row, updated, name }) => {
+    async ({ render, next, row, updated }) => {
       const secondPage = Promise.withResolvers<void>();
-      const role = name === 'bundle' ? 'row' : 'button';
+      const role = 'row';
       server.use(
         http.get(url, async ({ request }) => {
           const page = new URL(request.url).searchParams.get('page');
@@ -264,15 +279,15 @@ describe('Usage history refresh', () => {
     const requests = respond();
     renderBundle();
     await open();
-    const input = await screen.findByRole('searchbox', { name: 'Find runs' });
+    const input = await screen.findByRole('searchbox', { name: 'Search by run ID' });
     await userEvent.type(input, 'run-12');
     await waitFor(() => expect(requests.at(-1)?.get('q')).toBe('run-12'));
     expect(requests).toHaveLength(2);
   });
 
   it.each([
-    { end: Date.UTC(2026, 11, 1, 23), caption: '1 Dec' },
-    { end: Date.UTC(2026, 11, 2, 1), caption: '1 Dec – 2 Dec' },
+    { end: Date.UTC(2026, 11, 1, 23), caption: 'Dec 1' },
+    { end: Date.UTC(2026, 11, 2, 1), caption: 'Dec 1 – Dec 2' },
   ])('shows the UTC dates in a 24-hour window ending at $end', async ({ end, caption }) => {
     server.use(
       http.get(url, () =>
@@ -298,36 +313,38 @@ describe.each([
   {
     name: 'Bundle',
     render: renderBundle,
-    metric: 'Bundle usage rate',
+    metric: 'Usage rate',
     row: 'Run run-12',
     role: 'row',
+    search: 'Search by run ID',
   },
   {
     name: 'Skill',
     render: renderSkill,
     metric: 'Usage rate',
     row: 'Review the contract',
-    role: 'button',
+    role: 'row',
+    search: 'Search runs or agents',
   },
-])('$name history failures', ({ render, metric, row, role, name }) => {
+])('$name history failures', ({ render, metric, row, role, name, search }) => {
   async function searchWithFailure(status: number) {
     respond();
     render();
     await open();
     expect(await screen.findByRole(role, { name: row })).toBeVisible();
     server.use(http.get(url, () => HttpResponse.json({ message: 'Failed' }, { status })));
-    const input = screen.getByRole('searchbox', { name: 'Find runs' });
+    const input = screen.getByRole('searchbox', { name: search });
     await userEvent.type(input, 'run-12');
   }
 
   it('keeps the summary and filters while retrying a failed search without stale links', async () => {
     await searchWithFailure(502);
-    expect(await screen.findByText('Couldn’t load run history.')).toBeVisible();
+    expect(await screen.findByText('Run history did not load.')).toBeVisible();
     expect(screen.getAllByText(metric)[0]).toBeVisible();
-    expect(screen.getByRole('searchbox', { name: 'Find runs' })).toHaveValue('run-12');
+    expect(screen.getByRole('searchbox', { name: search })).toHaveValue('run-12');
     expect(screen.queryByRole(role, { name: row })).toBeNull();
     const requests = respond();
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole(role, { name: row })).toBeVisible();
     expect(requests[0]?.get('q')).toBe('run-12');
   });
@@ -336,12 +353,12 @@ describe.each([
     await searchWithFailure(status);
     expect(
       await screen.findByText(
-        status === 403 ? name + ' usage is restricted' : 'Couldn’t load usage',
+        status === 403 ? name + ' usage is restricted' : 'Usage did not load',
       ),
     ).toBeVisible();
     expect(screen.queryByText(metric)).toBeNull();
     expect(screen.queryByRole(role, { name: row })).toBeNull();
-    expect(screen.queryByRole('searchbox', { name: 'Find runs' })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: search })).toBeNull();
   });
 });
 
@@ -361,7 +378,40 @@ it('shows zero for a tracked skill with no loads and distinguishes failed delive
   );
   renderSkill();
   await open();
-  const history = within(await screen.findByRole('table', { name: 'Run history' }));
-  expect(history.getByText('No use recorded')).toBeVisible();
-  expect(history.getByText('Not delivered')).toBeVisible();
+  const unused = await screen.findByRole('row', { name: 'Review the contract' });
+  expect(within(unused).getByText('No use recorded')).toBeVisible();
+  const failed = screen.getByRole('row', { name: 'Check terms' });
+  expect(within(failed).getByText('Not delivered')).toBeVisible();
+});
+
+describe('Usage on a narrow screen', () => {
+  beforeEach(() => setViewportWidth(VIEWPORT.phone));
+
+  it('lists bundle skills and runs as rows, and shows the skills of a run on a press', async () => {
+    const requests = respond();
+    renderBundle();
+    await open();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'View runs for PDF' }));
+    await waitFor(() => expect(requests.at(-1)?.get('skill')).toBe(key));
+    expect(screen.queryByRole('table')).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Run run-12' }));
+    expect(screen.getByRole('link', { name: /Open run/ })).toHaveAttribute(
+      'href',
+      '/agents/review/runs/run-12',
+    );
+  });
+
+  it('narrows the skill runs from a breakdown row', async () => {
+    const requests = respond();
+    renderSkill();
+    await open();
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Show the runs of Contract Reviewer' }),
+    );
+    await waitFor(() => expect(requests.at(-1)?.get('agent')).toBe('agent-42'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Review the contract' }));
+    expect(screen.getByRole('link', { name: /Open run/ })).toBeVisible();
+  });
 });

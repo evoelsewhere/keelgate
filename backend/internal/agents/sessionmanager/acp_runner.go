@@ -876,6 +876,14 @@ func (r *acpRunner) SessionID() string {
 	return string(r.sessionID)
 }
 
+// TurnPending reports whether a prompt runs or waits to run. It is false once the last turn's message_stop is
+// emitted.
+func (r *acpRunner) TurnPending() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.inFlight || len(r.queue) > 0
+}
+
 // RecordText emits the text streamed so far; see Runner.
 func (r *acpRunner) RecordText() <-chan struct{} {
 	var pushed chan struct{}
@@ -910,6 +918,7 @@ func (r *acpRunner) WorkChanged() <-chan struct{} { return r.workChanged }
 var (
 	_ Runner       = (*acpRunner)(nil)
 	_ workReporter = (*acpRunner)(nil)
+	_ turnReporter = (*acpRunner)(nil)
 )
 
 // acpOutbox hands events to the Events channel without blocking the sender, so

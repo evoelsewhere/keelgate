@@ -33,7 +33,7 @@ function renderPanel(model: VirtualModel, apiAuthoring = true) {
 describe('EditorPanel managed in git', () => {
   it('offers save and delete on an API model', () => {
     renderPanel(MODEL);
-    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /delete/i })).toBeInTheDocument();
   });
 
@@ -41,7 +41,7 @@ describe('EditorPanel managed in git', () => {
     renderPanel({ ...MODEL, declared: true });
     expect(screen.getByText('Managed in git')).toBeInTheDocument();
     expect(screen.getByText(/item is managed in git/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /delete/i })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('e.g. claude-sonnet-4-6')).toBeDisabled();
     expect(screen.getByRole('button', { name: /add route/i })).toBeDisabled();
@@ -52,7 +52,7 @@ describe('EditorPanel managed in git', () => {
     expect(
       screen.getByText(/Virtual models on this platform are managed in git/),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
 
   it('names the enabled toggle after the model', () => {

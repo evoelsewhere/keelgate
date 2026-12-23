@@ -1,35 +1,25 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { Button, Icon, SegmentedControl, Stack, StatusDot, Text } from '@keelgate/hades';
+import { SegmentedControl, Stack, Text } from '@keelgate/hades';
 import {
   ManagedInGitBadge,
-  PermissionHint,
   RecordCard,
+  RecordList,
   SmartTable,
-  useIsDesktop,
+  useFitsTable,
 } from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
-import { NarrowRecordList } from '../../_components/narrow-record-list';
-import {
-  NonTokenPriceHint,
-  PriceSummary,
-  UnknownPrice,
-  priceLine,
-} from '../../_components/price-summary';
+import { priceLine } from '../../_components/price-format';
+import { PriceCell } from '../../_components/price-summary';
 import { StatusLabel } from '../../_components/status-label';
-import type { VirtualModel } from '../_types/catalog';
+import type { RouteTarget, VirtualModel } from '../_types/catalog';
 import { providerTitle, STRATEGY_LABELS } from '../_utils/catalog-constants';
 import { vmFullId } from '../_utils/catalog-api';
-import { StrategyBadge } from './strategy-badge';
-import { useHasScope } from '../../../_components/permissions-provider';
-import { useWideLayout } from '../../_components/use-wide-layout';
 
 interface VirtualModelsSectionProps {
   models: VirtualModel[];
   onSelect: (m: VirtualModel) => void;
-  /** False when the platform takes virtual models from the configuration repository only. */
-  apiAuthoring?: boolean;
 }
 
 function virtualModelMatchesSearch(m: VirtualModel, q: string): boolean {
@@ -40,50 +30,53 @@ function virtualModelMatchesSearch(m: VirtualModel, q: string): boolean {
   );
 }
 
-function VmEffectivePriceCell({ model }: { model: VirtualModel }) {
-  if (!model.pricing) return <UnknownPrice />;
-  if (model.pricing.non_token_only) {
+/** How many of a model's routes are named before the rest are counted. */
+const NAMED_ROUTES = 2;
+
+/** The provider models a virtual model routes to, in the order they are tried. */
+function RoutesTo({ routes }: { routes: RouteTarget[] }) {
+  if (routes.length === 0) {
     return (
-      <NonTokenPriceHint label="Non-token pricing — priced by image, request, second, or audio dimensions, not tokens" />
+      <Text size="supporting" color="subtle">
+        No route
+      </Text>
     );
   }
+  const ordered = [...routes].sort((a, b) => a.priority - b.priority);
+  const more = ordered.length - NAMED_ROUTES;
   return (
-    <PriceSummary
-      input={model.pricing.effective_input_cost_per_1m ?? 0}
-      output={model.pricing.effective_output_cost_per_1m ?? 0}
-    />
-  );
-}
-
-function vmPriceLine(model: VirtualModel): string {
-  const p = model.pricing;
-  if (!p) return 'Unknown';
-  return priceLine(
-    {
-      input: p.effective_input_cost_per_1m ?? 0,
-      output: p.effective_output_cost_per_1m ?? 0,
-    },
-    Boolean(p.non_token_only),
-  );
-}
-
-/** One dot per route, filled when the route takes traffic. The title names provider and state. */
-function RouteDots({ model }: { model: VirtualModel }) {
-  return (
-    <Stack direction="horizontal" align="center" gap="tight">
-      {model.routes.map((r, ri) => (
-        <StatusDot
-          key={r.id || ri}
-          status={r.enabled ? 'healthy' : 'muted'}
-          size="sm"
-          title={`${providerTitle(r.provider)} (${r.enabled ? 'active' : 'disabled'})`}
-        />
-      ))}
+    <Stack gap="tight" minWidth="none">
+      {ordered.slice(0, NAMED_ROUTES).map((r, i) => {
+        const text = `${providerTitle(r.provider)}, ${r.modelId}${r.enabled ? '' : ' (off)'}`;
+        return (
+          <Text
+            key={r.id || i}
+            size="caption"
+            color={r.enabled ? 'muted' : 'subtle'}
+            truncate
+            title={text}
+          >
+            {text}
+          </Text>
+        );
+      })}
+      {more > 0 && (
+        <Text size="caption" color="subtle">
+          +{more} more
+        </Text>
+      )}
     </Stack>
   );
 }
 
-const NEW_VIRTUAL_MODEL: VirtualModel = {
+const Disabled = () => (
+  <StatusLabel status="muted" size="caption" muted>
+    Disabled
+  </StatusLabel>
+);
+
+/** What the editor opens with for a model that does not exist yet. */
+export const NEW_VIRTUAL_MODEL: VirtualModel = {
   id: '__new__',
   family: '',
   name: '',
@@ -95,24 +88,10 @@ const NEW_VIRTUAL_MODEL: VirtualModel = {
   declared: false,
 };
 
-export function VirtualModelsSection({
-  models,
-  onSelect,
-  apiAuthoring = true,
-}: VirtualModelsSectionProps) {
-  const canWrite = useHasScope('platform:catalog:write');
-  const isDesktop = useIsDesktop();
-  const wide = useWideLayout();
+export function VirtualModelsSection({ models, onSelect }: VirtualModelsSectionProps) {
+  const fitsTable = useFitsTable();
   const [statusFilter, setStatusFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
-
-  const statusCounts = useMemo(
-    () => ({
-      all: models.length,
-      enabled: models.filter((m) => m.enabled).length,
-      disabled: models.filter((m) => !m.enabled).length,
-    }),
-    [models],
-  );
+  const disabled = models.filter((m) => !m.enabled).length;
 
   const filteredModels = useMemo(() => {
     if (statusFilter === 'all') return models;
@@ -123,154 +102,115 @@ export function VirtualModelsSection({
     () => [
       {
         id: 'name',
-        header: 'Virtual Model',
+        header: 'Model',
         gridWidth: 'minmax(0, 2fr)',
-        minWidth: '11rem',
+        minWidth: '12rem',
         locked: true,
         sortable: true,
-        sortAccessor: (m) => m.name,
+        sortAccessor: (m) => m.displayName || m.name,
         cell: (m) => (
-          <Stack gap="tight">
-            <Text size="caption" color="subtle">
-              {m.family}
-            </Text>
+          <Stack gap="none" minWidth="none">
             <Stack direction="horizontal" align="center" gap="snug" wrap>
-              <Text size="supporting" weight="emphasis" mono>
-                {m.name}
+              <Text size="supporting" weight="emphasis">
+                {m.displayName || vmFullId(m)}
               </Text>
               {m.declared && <ManagedInGitBadge repository={m.repository} />}
             </Stack>
-            <Text size="caption" color="muted">
-              {m.displayName}
+            <Text size="caption" color="subtle" mono truncate title={vmFullId(m)}>
+              {vmFullId(m)}
             </Text>
           </Stack>
         ),
+      },
+      {
+        id: 'routes',
+        header: 'Routes to',
+        gridWidth: 'minmax(0, 2fr)',
+        minWidth: '12rem',
+        cell: (m) => <RoutesTo routes={m.routes} />,
       },
       {
         id: 'strategy',
         header: 'Strategy',
-        gridWidth: '10rem',
-        minWidth: '9rem',
-        cell: (m) => <StrategyBadge strategy={m.strategy} />,
-      },
-      {
-        id: 'effectivePrice',
-        header: 'Effective Price',
         gridWidth: '9rem',
         minWidth: '8rem',
+        cell: (m) => (
+          <Text size="supporting" color="muted">
+            {STRATEGY_LABELS[m.strategy]}
+          </Text>
+        ),
+      },
+      {
+        id: 'price',
+        header: 'Price per 1M tokens',
+        gridWidth: '13rem',
+        minWidth: '12rem',
+        align: 'right',
         headerTooltip:
-          'The lowest per-1M token price across all token-priced enabled routes, after overrides. Routes without token pricing are excluded.',
+          'The lowest price across the enabled routes billed by tokens, after prices set here.',
         sortable: true,
         sortAccessor: (m) =>
-          m.pricing
+          m.pricing && !m.pricing.non_token_only
             ? (m.pricing.effective_input_cost_per_1m ?? 0) +
               (m.pricing.effective_output_cost_per_1m ?? 0)
             : -1,
-        cell: (m) => <VmEffectivePriceCell model={m} />,
-      },
-      {
-        id: 'routes',
-        header: 'Routes',
-        gridWidth: '6rem',
-        minWidth: '5rem',
-        sortable: true,
-        sortAccessor: (m) => m.routes.length,
-        cell: (m) => (
-          <Stack direction="horizontal" align="center" gap="tight">
-            <Text size="supporting">{m.routes.length}</Text>
-            <RouteDots model={m} />
-          </Stack>
-        ),
+        cell: (m) => <PriceCell pricing={m.pricing} />,
       },
       {
         id: 'status',
         header: 'Status',
-        gridWidth: '7rem',
+        gridWidth: '6rem',
         minWidth: '6rem',
-        cell: (m) => (
-          <StatusLabel status={m.enabled ? 'healthy' : 'muted'} muted={!m.enabled}>
-            {m.enabled ? 'Enabled' : 'Disabled'}
-          </StatusLabel>
-        ),
-      },
-      {
-        id: 'chevron',
-        header: '',
-        pinEnd: true,
-        locked: true,
-        gridWidth: '2.5rem',
-        cell: () => <Icon name="chevron-right" color="muted" />,
+        // Words only where it is not the usual.
+        cell: (m) => (m.enabled ? null : <Disabled />),
       },
     ],
     [],
   );
 
-  const quickFilters = (
-    <SegmentedControl
-      aria-label="Filter virtual models by status"
-      value={statusFilter}
-      onChange={(v) => setStatusFilter(v as typeof statusFilter)}
-      options={[
-        { value: 'all', label: 'All', count: statusCounts.all },
-        { value: 'enabled', label: 'Enabled', count: statusCounts.enabled },
-        { value: 'disabled', label: 'Disabled', count: statusCounts.disabled },
-      ]}
-    />
-  );
+  const shared = {
+    noun: 'virtual models',
+    searchPlaceholder: 'Search virtual models…',
+    searchFn: virtualModelMatchesSearch,
+    filtered: statusFilter !== 'all',
+    onClearFilters: () => setStatusFilter('all'),
+    filteredEmptyMessage: 'No virtual models match',
+    emptyMessage: 'No virtual models yet',
+  };
+  const quickFilters =
+    disabled > 0 ? (
+      <SegmentedControl
+        aria-label="Filter virtual models by status"
+        value={statusFilter}
+        onChange={(v) => setStatusFilter(v as typeof statusFilter)}
+        options={[
+          { value: 'all', label: 'All', count: models.length },
+          { value: 'enabled', label: 'Enabled', count: models.length - disabled },
+          { value: 'disabled', label: 'Disabled', count: disabled },
+        ]}
+      />
+    ) : undefined;
 
-  const newModelAction = apiAuthoring ? (
-    <PermissionHint allowed={canWrite} action="change the model catalog">
-      <Button
-        size={isDesktop ? 'sm' : 'lg'}
-        disabled={!canWrite}
-        onClick={() => onSelect(NEW_VIRTUAL_MODEL)}
-      >
-        <Icon name="plus" size="2xs" />
-        New Virtual Model
-      </Button>
-    </PermissionHint>
-  ) : undefined;
-
-  if (!wide) {
+  if (!fitsTable) {
     return (
-      <NarrowRecordList
-        items={filteredModels}
-        getKey={(m) => m.id}
-        noun="virtual models"
-        searchPlaceholder="Search virtual models…"
-        searchFn={virtualModelMatchesSearch}
-        quickFilters={quickFilters}
-        toolbarActions={newModelAction}
-        emptyMessage="No virtual models configured."
-        filteredEmptyMessage="No virtual models match your filters."
-        renderCard={(m) => (
+      <RecordList
+        {...shared}
+        data={filteredModels}
+        getRowKey={(m) => m.id}
+        sortBy={(m) => m.displayName || m.name}
+        toolbar={quickFilters}
+        renderItem={(m) => (
           <RecordCard
-            title={vmFullId(m)}
-            mono
-            subtitle={m.displayName || undefined}
+            title={m.displayName || vmFullId(m)}
+            mono={!m.displayName}
+            subtitle={m.displayName ? vmFullId(m) : undefined}
             label={`Open virtual model ${vmFullId(m)}`}
             onClick={() => onSelect(m)}
-            trailing={
-              <StatusLabel
-                status={m.enabled ? 'healthy' : 'muted'}
-                size="caption"
-                muted={!m.enabled}
-              >
-                {m.enabled ? 'Enabled' : 'Disabled'}
-              </StatusLabel>
-            }
+            trailing={m.enabled ? undefined : <Disabled />}
             fields={[
+              { label: 'Price', value: priceLine(m.pricing) },
               { label: 'Strategy', value: STRATEGY_LABELS[m.strategy] },
-              { label: 'Price', value: vmPriceLine(m) },
-              {
-                label: 'Routes',
-                value: (
-                  <Stack direction="horizontal" align="center" gap="snug">
-                    <Text size="caption">{m.routes.length}</Text>
-                    <RouteDots model={m} />
-                  </Stack>
-                ),
-              },
+              { label: 'Routes', value: String(m.routes.length) },
             ]}
             footer={
               m.declared ? (
@@ -287,21 +227,16 @@ export function VirtualModelsSection({
 
   return (
     <SmartTable
+      {...shared}
       tableId="catalogVirtualModels"
       data={filteredModels}
       columns={columns}
       getRowKey={(m) => m.id}
-      noun="virtual models"
-      searchPlaceholder="Search virtual models…"
-      searchFn={virtualModelMatchesSearch}
       defaultSortId="name"
       defaultSortDir="asc"
-      emptyMessage="No virtual models configured."
-      filteredEmptyMessage="No virtual models match your filters."
       onRowClick={onSelect}
       rowLabel={(m) => `Open virtual model ${vmFullId(m)}`}
       quickFilters={quickFilters}
-      toolbarActions={newModelAction}
     />
   );
 }

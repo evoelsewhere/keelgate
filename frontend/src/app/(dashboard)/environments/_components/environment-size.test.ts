@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EnvironmentSizes } from '@keelgate/shared/api';
-import {
-  customError,
-  presetsFor,
-  sizeChoiceFor,
-  sizeRequest,
-  sizeSummary,
-  toAmount,
-} from './environment-size';
+import { customError, presetsFor, sizeChoiceFor, sizeRequest, toAmount } from './environment-size';
 
 const SIZES: EnvironmentSizes = {
   default: { cpu: '2', memory: '4Gi', disk: '10Gi' },
@@ -96,7 +89,7 @@ describe('sizeRequest', () => {
     expect(sizeRequest({ ...choice, preset: 'large' }, SIZES)).toEqual(SIZES.max);
   });
 
-  it('sends Small and Custom in GiB, and leaves an empty Custom field to the default', () => {
+  it('sends Small and Custom in Gi, and leaves an empty Custom field to the default', () => {
     expect(sizeRequest({ ...choice, preset: 'small' }, SIZES)).toEqual({
       cpu: '1',
       memory: '2Gi',
@@ -126,7 +119,7 @@ describe('saved sizes', () => {
     expect(customError(choice, sizes, 'memory')).toBeUndefined();
     expect(
       customError({ ...choice, custom: { ...choice.custom, memory: '1' } }, sizes, 'memory'),
-    ).toBe('Memory can be at most 0.98 GiB.');
+    ).toBe('Memory can be at most 0.98 GB.');
   });
 });
 
@@ -157,13 +150,5 @@ describe('precision', () => {
     expect(choice.custom.memory).toBe('');
     expect(customError(choice, SIZES, 'memory')).toBeUndefined();
     expect(sizeRequest(choice, SIZES)).toEqual(saved);
-  });
-
-  it('summarises an empty Custom field as the default', () => {
-    const choice = {
-      preset: 'custom' as const,
-      custom: { cpu: '3', memory: '', disk: '20' },
-    };
-    expect(sizeSummary(choice, SIZES)).toBe('Custom: 3 cores · 4 GiB · 20 GiB');
   });
 });

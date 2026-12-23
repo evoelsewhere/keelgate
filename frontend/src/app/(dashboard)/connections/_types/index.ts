@@ -57,12 +57,4 @@ export function buildConnectionRows(
 
 // ── Display helpers ───────────────────────────────────────────────────────────
 
-const ADAPTER_LABELS: Record<string, string> = {
-  github_app: 'GitHub App',
-  kubernetes: 'Kubernetes',
-};
-
-/** Maps a raw adapter identifier to a human-readable label, falling back to the raw value. */
-export function adapterLabel(adapter: string): string {
-  return ADAPTER_LABELS[adapter] ?? adapter;
-}
+export { adapterLabel } from '@keelgate/components/adapter-label';

@@ -31,7 +31,8 @@ export interface CodeBlockProps {
    * - `'compact'` — 11px on the base surface with tight padding and a subtle
    *   border; an inset data excerpt inside a row or panel (a webhook payload,
    *   a captured request), where the code is evidence rather than subject.
-   *   The copy button appears on hover so the excerpt reads as data at rest.
+   *   The copy button appears on hover so the excerpt reads as data at rest;
+   *   under a finger it always shows.
    */
   density?: 'default' | 'compact';
   /**
@@ -188,8 +189,8 @@ function highlightJson(src: string): React.ReactNode[] {
  * CodeBlock
  *
  * A multi-line code surface with a one-click copy button. Accepts an optional
- * `filename` prop that renders a labelled header bar above the block, visually
- * merged via shared border and split corner radii.
+ * `filename` prop that renders a labelled header bar above the code. The copy
+ * button sits in that bar, or in a column of its own beside the code.
  *
  * ```tsx
  * <CodeBlock text={`export KEELGATE_API_KEY="sk-keelgate-xxx"`} filename="~/.zshrc" />
@@ -215,50 +216,62 @@ export const CodeBlock = React.forwardRef<HTMLElement, CodeBlockProps>(
       });
     }, [text]);
 
+    const compact = density === 'compact';
+    const copyButton = (
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        onClick={handleCopy}
+        aria-label="Copy code"
+        className={cn(
+          'shrink-0',
+          // A finger has no hover, so there the button always shows.
+          compact &&
+            'opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100',
+        )}
+      >
+        {copied ? (
+          <Icon name="check" size="2xs" color="status-healthy" />
+        ) : (
+          <Icon name="copy" size="2xs" />
+        )}
+      </Button>
+    );
+
     return (
-      <figure ref={ref as React.Ref<HTMLElement>} className={cn('group relative m-0', className)}>
+      <figure
+        ref={ref as React.Ref<HTMLElement>}
+        className={cn(
+          'group m-0 overflow-hidden border',
+          compact ? 'rounded-sm border-border-subtle' : 'rounded-lg border-border',
+          className,
+        )}
+      >
         {filename ? (
-          <figcaption className="flex items-center gap-1.5 rounded-t-lg border border-b-0 border-border bg-surface-overlay px-4 py-2">
+          <figcaption className="flex items-center gap-1.5 border-b border-border bg-surface-overlay py-1 pl-4 pr-2">
             <Icon name="file-text" size="2xs" color="muted" />
-            <Text as="span" size="caption" color="subtle">
+            <Text as="span" size="caption" color="subtle" className="min-w-0 flex-1 truncate">
               {filename}
             </Text>
+            {copyButton}
           </figcaption>
         ) : null}
-        <div className="relative">
+        {/* The button has its own column, so it never lies over the code. */}
+        <div className={cn('flex items-start', compact ? 'bg-surface' : 'bg-surface-elevated')}>
           <pre
             className={cn(
-              'overflow-x-auto border',
-              density === 'compact'
-                ? 'border-border-subtle bg-surface px-3 py-[11px] leading-normal'
-                : 'border-border bg-surface-elevated px-4 py-3 leading-relaxed',
+              'min-w-0 flex-1 overflow-x-auto',
+              compact ? 'px-3 py-[11px] leading-normal' : 'px-4 py-3 leading-relaxed',
               // Wrap mode: preserve newlines but soft-wrap long lines and break
               // overlong tokens so the block stays within its column width.
               wrap && 'whitespace-pre-wrap break-words',
-              filename ? 'rounded-b-lg' : density === 'compact' ? 'rounded-sm' : 'rounded-lg',
             )}
           >
-            <Code variant="bare" className={density === 'compact' ? 'text-[11px]' : undefined}>
+            <Code variant="bare" className={compact ? 'text-[11px]' : undefined}>
               {language === 'json' ? highlightJson(text) : text}
             </Code>
           </pre>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={handleCopy}
-            aria-label="Copy code"
-            className={cn(
-              'absolute right-2 top-2',
-              density === 'compact' &&
-                'opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100',
-            )}
-          >
-            {copied ? (
-              <Icon name="check" size="2xs" color="status-healthy" />
-            ) : (
-              <Icon name="copy" size="2xs" />
-            )}
-          </Button>
+          {filename ? null : <div className={compact ? 'p-1' : 'p-2'}>{copyButton}</div>}
         </div>
       </figure>
     );

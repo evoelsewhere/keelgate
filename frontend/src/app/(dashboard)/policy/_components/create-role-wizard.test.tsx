@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { TooltipProvider } from '@keelgate/hades';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderWithProviders } from '@keelgate/test-utils';
 
 const createRoleAction = vi.fn();
 
@@ -12,19 +12,20 @@ import { CreateRoleWizard } from './create-role-wizard';
 
 const SCOPES = ['agents:read', 'agents:write'];
 
-function renderWizard(props: { scopesError?: string; existing?: string[] } = {}) {
+function renderWizard(
+  props: { scopesError?: string; existing?: string[]; scopes?: string[] } = {},
+) {
   const onClose = vi.fn();
   const onCreated = vi.fn();
-  render(
-    <TooltipProvider>
-      <CreateRoleWizard
-        availableScopes={SCOPES}
-        scopesError={props.scopesError ?? null}
-        existingRoleNames={props.existing ?? ['engineer']}
-        onClose={onClose}
-        onCreated={onCreated}
-      />
-    </TooltipProvider>,
+  renderWithProviders(
+    <CreateRoleWizard
+      availableScopes={SCOPES}
+      scopesError={props.scopesError ?? null}
+      existingRoleNames={props.existing ?? ['engineer']}
+      onClose={onClose}
+      onCreated={onCreated}
+    />,
+    { scopes: props.scopes ?? ['platform:budgets:write'] },
   );
   return { onClose, onCreated };
 }
@@ -126,6 +127,19 @@ describe('CreateRoleWizard', () => {
     const budget = createRoleAction.mock.calls[0]![0].budget;
     expect(budget.limit_usd).toBe(25);
     expect(Boolean(budget.pooled)).toBe(pooled);
+  });
+
+  it('sets no budget without the budget permission, and says why', async () => {
+    createRoleAction.mockResolvedValue({ ok: true, data: {} });
+    renderWizard({ scopes: ['platform:roles:write'] });
+    toBudget();
+    expect(spendSwitch()).toBeDisabled();
+    expect(screen.getByText(/platform:budgets:write/)).toBeInTheDocument();
+    next();
+    fireEvent.click(createButton());
+    await waitFor(() =>
+      expect(createRoleAction).toHaveBeenCalledWith(expect.objectContaining({ budget: null })),
+    );
   });
 
   it('cannot choose scopes when the vocabulary failed to load', () => {

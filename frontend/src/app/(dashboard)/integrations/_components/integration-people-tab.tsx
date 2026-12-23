@@ -15,18 +15,24 @@ import {
   Text,
 } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
-import { PROVIDER_LABEL, RecordCard, RecordCardList, useIsDesktop } from '@keelgate/components';
+import {
+  PROVIDER_LABEL,
+  RecordCard,
+  RecordCardList,
+  ScrollRow,
+  TimeAgo,
+  useFitsTable,
+} from '@keelgate/components';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
-import { relativeTime } from '@keelgate/lib/relative-time';
 import type { IntegrationMember, IntegrationProvider } from '@keelgate/shared/api';
 import { useIntegrationPeople } from '../_hooks/use-integration-people';
 import type { IntegrationPeopleState } from '../_hooks/use-integration-people';
 import { PEOPLE_PAGE_SIZES } from '../_types';
 
-function memberColumns(
-  label: string,
-  people: Pick<IntegrationPeopleState, 'filter' | 'setFilter'>,
-): DataTableColumn<IntegrationMember>[] {
+/** A GitHub login is a code to copy; a Slack account shows a person's name. */
+const isLogin = (provider: IntegrationProvider) => provider === 'github';
+
+function memberColumns(provider: IntegrationProvider): DataTableColumn<IntegrationMember>[] {
   return [
     {
       id: 'person',
@@ -42,29 +48,17 @@ function memberColumns(
     },
     {
       id: 'account',
-      header: `${label} account`,
+      header: `${PROVIDER_LABEL[provider]} account`,
       locked: true,
       gridWidth: 'minmax(0, 1fr)',
       minWidth: '9rem',
-      // Identity filters by one state: choosing the other option replaces the first.
-      filter: {
-        mode: 'server',
-        options: [
-          { value: 'linked', label: 'Linked' },
-          { value: 'not_linked', label: 'Not linked' },
-        ],
-        selected: new Set(people.filter ? [people.filter] : []),
-        onToggle: (value) =>
-          people.setFilter(value === people.filter ? '' : (value as 'linked' | 'not_linked')),
-        onClear: () => people.setFilter(''),
-      },
       cell: (m) =>
         m.method === null ? (
           <Text size="supporting" color="subtle">
             Not linked
           </Text>
         ) : (
-          <Text size="supporting" mono truncate title={m.external_display_name}>
+          <Text size="supporting" mono={isLogin(provider)} truncate title={m.external_display_name}>
             {m.external_display_name}
           </Text>
         ),
@@ -79,12 +73,28 @@ function memberColumns(
       cell: (m) =>
         m.method === null || !m.linked_at ? null : (
           <Text size="supporting" color="muted">
-            {relativeTime(m.linked_at)}
+            <TimeAgo at={m.linked_at} />
             {m.method === 'email' ? ' by email' : ''}
           </Text>
         ),
     },
   ];
+}
+
+/** Identity filters by one link state, or none. */
+function LinkFilterControl({ people }: { people: IntegrationPeopleState }) {
+  return (
+    <SegmentedControl
+      aria-label="Filter by link state"
+      value={people.filter}
+      onChange={(v) => people.setFilter(v as IntegrationPeopleState['filter'])}
+      options={[
+        { value: '', label: 'All' },
+        { value: 'linked', label: 'Linked' },
+        { value: 'not_linked', label: 'Not linked' },
+      ]}
+    />
+  );
 }
 
 interface IntegrationPeopleTabProps {
@@ -94,26 +104,21 @@ interface IntegrationPeopleTabProps {
 
 /** Reads the members itself: a page that does not show the table asks for none. */
 export function IntegrationPeopleTab({ name, provider }: IntegrationPeopleTabProps) {
-  const isDesktop = useIsDesktop();
+  const fitsTable = useFitsTable();
   const people = useIntegrationPeople(name);
-  const { filter, setFilter, counts, error } = people;
-  const columns = useMemo(
-    () => memberColumns(PROVIDER_LABEL[provider], { filter, setFilter }),
-    [provider, filter, setFilter],
-  );
+  const { counts, error } = people;
+  const columns = useMemo(() => memberColumns(provider), [provider]);
 
   if (error?.status === 403) {
     return (
-      <EmptyState
-        icon="lock"
-        title="No access"
-        description="You need permission to read people to see who linked an account."
-      />
+      <Text size="supporting" color="muted">
+        You cannot see who is linked. Ask an admin for access.
+      </Text>
     );
   }
 
-  if (!isDesktop) {
-    return <PeopleCards people={people} />;
+  if (!fitsTable) {
+    return <PeopleCards people={people} provider={provider} />;
   }
 
   return (
@@ -142,11 +147,14 @@ export function IntegrationPeopleTab({ name, provider }: IntegrationPeopleTabPro
           )}
         </Stack>
       }
+      quickFilters={<LinkFilterControl people={people} />}
       searchPlaceholder="Search people…"
       searchQuery={people.search}
       onSearchChange={people.setSearch}
       emptyMessage="No people."
-      filteredEmptyMessage="No people match your search."
+      filtered={people.filter !== ''}
+      onClearFilters={() => people.setFilter('')}
+      filteredEmptyMessage="No people match"
       error={
         error && (
           <Text size="supporting" color="status-error" align="center">
@@ -160,7 +168,13 @@ export function IntegrationPeopleTab({ name, provider }: IntegrationPeopleTabPro
 }
 
 /** The People table's narrow form: server-side search and filter above one card per person. */
-function PeopleCards({ people }: { people: IntegrationPeopleState }) {
+function PeopleCards({
+  people,
+  provider,
+}: {
+  people: IntegrationPeopleState;
+  provider: IntegrationProvider;
+}) {
   const { counts, error, members } = people;
   return (
     <Stack gap="cozy" data-slot="people-cards">
@@ -182,16 +196,9 @@ function PeopleCards({ people }: { people: IntegrationPeopleState }) {
         aria-label="Search people"
         startAdornment={<Icon name="search" size="2xs" label="" />}
       />
-      <SegmentedControl
-        aria-label="Filter by link state"
-        value={people.filter}
-        onChange={(v) => people.setFilter(v as IntegrationPeopleState['filter'])}
-        options={[
-          { value: '', label: 'All' },
-          { value: 'linked', label: 'Linked' },
-          { value: 'not_linked', label: 'Not linked' },
-        ]}
-      />
+      <ScrollRow>
+        <LinkFilterControl people={people} />
+      </ScrollRow>
       {error ? (
         <Text size="supporting" color="status-error" align="center">
           {loadErrorMessage(error.status, 'people')}
@@ -205,7 +212,7 @@ function PeopleCards({ people }: { people: IntegrationPeopleState }) {
           description={
             people.search || people.filter
               ? 'No people match your search or filter.'
-              : 'Nobody is in this workspace yet.'
+              : 'Nobody is in this tenant yet.'
           }
         />
       ) : (
@@ -224,7 +231,7 @@ function PeopleCards({ people }: { people: IntegrationPeopleState }) {
                     <Text
                       size="caption"
                       color="muted"
-                      mono
+                      mono={isLogin(provider)}
                       truncate
                       title={m.external_display_name}
                     >
@@ -235,7 +242,7 @@ function PeopleCards({ people }: { people: IntegrationPeopleState }) {
                 trailing={
                   m.method === null || !m.linked_at ? undefined : (
                     <Text size="caption" color="muted">
-                      {relativeTime(m.linked_at)}
+                      <TimeAgo at={m.linked_at} />
                       {m.method === 'email' ? ' by email' : ''}
                     </Text>
                   )

@@ -21,8 +21,7 @@ import {
   Text,
 } from '@keelgate/hades';
 import type { DataTableColumn, Fact } from '@keelgate/hades';
-import { useIsWide } from '@keelgate/components';
-import { fmtDate } from '@keelgate/utils';
+import { LocalTime, useIsWide } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { AgentRunStats } from '@keelgate/shared/api';
 import { useAgentDetailContext } from '../_context/agent-detail-context';
@@ -212,8 +211,8 @@ export function DurationCard({
 /** What the header does not already say about the agent. */
 export function AboutCard({ agent }: { agent: AgentTypeRow }) {
   const facts: Fact[] = [
-    { label: 'Created', value: fmtDate(agent.createdAt) },
-    { label: 'Last updated', value: fmtDate(agent.updatedAt) },
+    { label: 'Created', value: <LocalTime at={agent.createdAt} /> },
+    { label: 'Last updated', value: <LocalTime at={agent.updatedAt} /> },
     { label: 'Max concurrent runs', value: agent.maxConcurrentRuns },
     ...(agent.declared && agent.repository
       ? [{ label: 'Repository', value: agent.repository, mono: true }]

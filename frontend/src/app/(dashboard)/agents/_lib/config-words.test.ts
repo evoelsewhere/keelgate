@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   budgetWords,
   connectionWords,
+  grantedWords,
   loopWords,
   networkWords,
   runBudgetWords,
@@ -22,6 +23,12 @@ describe('configuration in words', () => {
     expect(toolWords([])).toBe('None');
     expect(toolWords(['mcp:github:issues.get:use'])).toBe('1 tool on 1 server');
     expect(toolWords(['mcp:github:a:use', 'mcp:slack:b:use'])).toBe('2 tools on 2 servers');
+  });
+
+  it('counts the servers and the tools granted, or says that there are none', () => {
+    expect(grantedWords(0, 0)).toBe('No tools granted yet');
+    expect(grantedWords(1, 1)).toBe('1 server, 1 tool granted');
+    expect(grantedWords(2, 14)).toBe('2 servers, 14 tools granted');
   });
 
   it('names a budget by what it caps', () => {

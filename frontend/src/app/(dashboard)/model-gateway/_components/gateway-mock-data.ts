@@ -437,7 +437,8 @@ function isoDay(daysBack: number): string {
 }
 
 function buckets(days: number, requestsPerDay: number): AnalyticsBucket[] {
-  return Array.from({ length: days }, (_, i) => {
+  // A period of N days reaches back N days from now, so it has a bucket for N days and for today.
+  return Array.from({ length: days + 1 }, (_, i) => {
     const back = days - i;
     const dow = new Date(Date.now() - back * DAY).getUTCDay();
     const weekend = dow === 0 || dow === 6;
@@ -564,50 +565,50 @@ export const PRINCIPAL_ROWS: PrincipalUsageRow[] = [
   principalRow(
     {
       principal_id: AGENT_CODE_REVIEWER.id,
-      principal_type: 'agent',
+      principal_type: 'AGENT',
       email: null,
       display_name: null,
     },
     186_400,
-    1_284.4,
+    256.88,
     0.009,
     3,
   ),
   principalRow(
-    { principal_id: AGENT_CODER.id, principal_type: 'agent', email: null, display_name: null },
+    { principal_id: AGENT_CODER.id, principal_type: 'AGENT', email: null, display_name: null },
     94_210,
-    902.15,
+    180.43,
     0.021,
     7,
   ),
   principalRow(
-    { principal_id: AGENT_SECURITY.id, principal_type: 'agent', email: null, display_name: null },
+    { principal_id: AGENT_SECURITY.id, principal_type: 'AGENT', email: null, display_name: null },
     21_880,
-    611.9,
+    122.38,
     0.034,
     22,
   ),
   principalRow(
     {
       principal_id: HUMAN.id,
-      principal_type: 'human',
+      principal_type: 'HUMAN',
       email: 'dev@keelgate.example',
       display_name: 'Dev Operator',
     },
     3_120,
-    74.3,
+    14.86,
     0.004,
     38,
   ),
   principalRow(
     {
       principal_id: 'usr_9c41d2',
-      principal_type: 'human',
+      principal_type: 'HUMAN',
       email: 'priya.nair@keelgate.example',
       display_name: 'Priya Nair',
     },
     1_740,
-    41.85,
+    8.37,
     0.012,
     190,
   ),

@@ -12,12 +12,9 @@ export { FRAMEWORK_LABELS };
 export function FrameworkCards({
   value,
   onChange,
-  disabled = false,
 }: {
   value: AgentFramework;
   onChange: (v: AgentFramework) => void;
-  /** Read-only, for callers who may not change the agent. */
-  disabled?: boolean;
 }) {
   return (
     <RadioGroup
@@ -32,9 +29,8 @@ export function FrameworkCards({
             title={f.label}
             detail={f.description}
             selected={value === f.id}
-            disabled={disabled}
             onSelect={() => onChange(f.id)}
-            control={<RadioGroupItem value={f.id} aria-label={f.label} disabled={disabled} />}
+            control={<RadioGroupItem value={f.id} aria-label={f.label} />}
           />
         ))}
       </Stack>

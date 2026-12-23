@@ -3,129 +3,129 @@
 /** @tier 3 — skills-scoped. The Bundles tab: one row per bundle with its skills, agents and last change. */
 
 import { useRouter } from 'next/navigation';
-import { Button, DataTable, EmptyState, Icon, Stack, Text, TruncatingBadge } from '@keelgate/hades';
+import { DataTable, EmptyState, Stack, Text } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
 import {
-  ClampedList,
   ManagedInGitBadge,
   RecordCard,
   RecordList,
+  TimeAgo,
   useFitsTable,
 } from '@keelgate/components';
-import { relativeTime } from '@keelgate/lib/relative-time';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import type { BundleSkill } from '@keelgate/shared/api';
+import { plural } from '@keelgate/utils';
 import { useBundlesContext } from '../_context/bundles-context';
-import { bundleSkillTitle, isDeclared, skillKey, type BundleRow } from '../_types';
+import { bundleSkillTitle, isDeclared, type BundleRow } from '../_types';
 import { LoadErrorAlert } from './load-error-alert';
 
-/** As many skills as fit on one line, whole, then "+N more", as the Connections table lists its agents. */
-function SkillChipList({ skills }: { skills: BundleSkill[] }) {
-  if (!skills.length) {
-    return (
-      <Text as="span" size="caption" color="subtle">
-        No skills
-      </Text>
-    );
-  }
+/** Skills named before "and more" says there are others. */
+const NAMED_SKILLS = 2;
+
+/** "4 skills" over the first two names. */
+function Skills({ bundle }: { bundle: BundleRow }) {
+  const { skills } = bundle;
+  const names = skills.slice(0, NAMED_SKILLS).map(bundleSkillTitle).join(', ');
   return (
-    <ClampedList
-      items={skills}
-      getKey={skillKey}
-      renderItem={(s) => (
-        <TruncatingBadge label={bundleSkillTitle(s)} variant="outline" textColor="foreground" />
+    <Stack gap="tight" minWidth="none">
+      <Text size="supporting" tabular>
+        {skills.length === 0 ? 'No skills' : plural(skills.length, 'skill', 'skills')}
+      </Text>
+      {names && (
+        <Text size="caption" color="muted" truncate title={skills.map(bundleSkillTitle).join(', ')}>
+          {names}
+        </Text>
       )}
-      noun="skills"
-      maxRows={1}
-    />
+    </Stack>
   );
 }
 
-function columns(open: (b: BundleRow) => void): DataTableColumn<BundleRow>[] {
-  return [
-    {
-      id: 'name',
-      header: 'Bundle',
-      gridWidth: 'minmax(0, 1fr)',
-      minWidth: '10rem',
-      locked: true,
-      sortable: true,
-      sortAccessor: (b) => b.name,
-      cell: (b) => (
-        <Stack gap="tight" minWidth="none">
-          <Text as="span" size="supporting" weight="emphasis" truncate>
-            {b.name}
-          </Text>
-          {/* The badge leads the second line, so the name keeps the row's full width. */}
-          {(isDeclared(b) || b.description) && (
-            <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
-              {isDeclared(b) && <ManagedInGitBadge repository={b.repository} />}
-              {b.description && (
-                <Text as="span" size="caption" color="muted" truncate>
-                  {b.description}
-                </Text>
-              )}
-            </Stack>
-          )}
-        </Stack>
-      ),
-    },
-    {
-      id: 'skills',
-      header: 'Skills',
-      // The skills take the larger share so whole chips fit; the description truncates first.
-      gridWidth: 'minmax(0, 1.6fr)',
-      minWidth: '16rem',
-      locked: true,
-      cell: (b) => <SkillChipList skills={b.skills} />,
-    },
-    {
-      id: 'agents',
-      header: 'Agents',
-      gridWidth: '6rem',
-      align: 'right',
-      sortable: true,
-      // An unknown count, when the agents could not be read, sorts below every known one.
-      sortAccessor: (b) => b.agentCount ?? -1,
-      cell: (b) => (
-        <Text as="span" size="supporting" tabular color={b.agentCount ? 'foreground' : 'subtle'}>
-          {b.agentCount ?? 'Unknown'}
+/** "2 agents" over their names. */
+function Agents({ bundle }: { bundle: BundleRow }) {
+  const { agentCount, agents } = bundle;
+  if (agentCount === null || agentCount === 0) {
+    return (
+      <Text size="caption" color="subtle">
+        {agentCount === null ? 'Unknown' : 'Not used yet'}
+      </Text>
+    );
+  }
+  const names = agents?.map((a) => a.name).join(', ');
+  return (
+    <Stack gap="tight" minWidth="none">
+      <Text size="supporting" tabular>
+        {plural(agentCount, 'agent', 'agents')}
+      </Text>
+      {names && (
+        <Text size="caption" color="muted" truncate title={names}>
+          {names}
         </Text>
-      ),
-    },
-    {
-      id: 'updated',
-      header: 'Updated',
-      gridWidth: '7rem',
-      align: 'right',
-      cell: (b) => (
-        <Text as="span" size="caption" color="muted" tabular>
-          {relativeTime(b.updatedAt)}
-        </Text>
-      ),
-    },
-    {
-      id: 'open',
-      header: '',
-      pinEnd: true,
-      locked: true,
-      gridWidth: '3rem',
-      cell: (b) => (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Open ${b.name}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            open(b);
-          }}
-        >
-          <Icon name="chevron-right" size="2xs" />
-        </Button>
-      ),
-    },
-  ];
+      )}
+    </Stack>
+  );
 }
+
+const columns: DataTableColumn<BundleRow>[] = [
+  {
+    id: 'name',
+    header: 'Bundle',
+    gridWidth: 'minmax(0, 1.4fr)',
+    minWidth: '12rem',
+    locked: true,
+    sortable: true,
+    sortAccessor: (b) => b.name,
+    cell: (b) => (
+      <Stack gap="tight" minWidth="none">
+        <Text as="span" size="supporting" weight="emphasis" truncate title={b.name}>
+          {b.name}
+        </Text>
+        {/* The badge leads the second line, so the name keeps the row's full width. */}
+        {(isDeclared(b) || b.description) && (
+          <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
+            {isDeclared(b) && (
+              <Stack style={{ flexShrink: 0 }}>
+                <ManagedInGitBadge />
+              </Stack>
+            )}
+            {b.description && (
+              <Text as="span" size="caption" color="muted" truncate title={b.description}>
+                {b.description}
+              </Text>
+            )}
+          </Stack>
+        )}
+      </Stack>
+    ),
+  },
+  {
+    id: 'skills',
+    header: 'Skills',
+    gridWidth: 'minmax(0, 1fr)',
+    minWidth: '12rem',
+    locked: true,
+    cell: (b) => <Skills bundle={b} />,
+  },
+  {
+    id: 'agents',
+    header: 'Agents',
+    gridWidth: 'minmax(0, 1fr)',
+    minWidth: '10rem',
+    sortable: true,
+    // An unknown count, when the agents could not be read, sorts below every known one.
+    sortAccessor: (b) => b.agentCount ?? -1,
+    cell: (b) => <Agents bundle={b} />,
+  },
+  {
+    id: 'updated',
+    header: 'Updated',
+    gridWidth: '7rem',
+    align: 'right',
+    cell: (b) => (
+      <Text as="span" size="caption" color="muted" tabular>
+        <TimeAgo at={b.updatedAt} />
+      </Text>
+    ),
+  },
+];
 
 const matches = (b: BundleRow, query: string) => {
   const q = query.toLowerCase();
@@ -148,14 +148,13 @@ export function BundleTable({ newBundle }: { newBundle?: React.ReactNode }) {
     return (
       <EmptyState
         icon="library"
-        title="No bundles"
-        description="Group skills into a bundle, then assign it to agents."
+        title="No bundles yet"
+        description="Group skills into a bundle, then give the bundle to an agent."
         action={newBundle}
       />
     );
   }
   if (!wide) {
-    // The columns do not fit a phone: a card per bundle, its skills as the last line.
     return (
       <RecordList
         data={bundles}
@@ -169,31 +168,23 @@ export function BundleTable({ newBundle }: { newBundle?: React.ReactNode }) {
           <RecordCard
             title={b.name}
             subtitle={
-              <Stack gap="tight" minWidth="none">
-                {isDeclared(b) && <ManagedInGitBadge repository={b.repository} />}
+              <Stack gap="snug" minWidth="none">
+                {isDeclared(b) && (
+                  // In its own row, so the badge is as wide as its words.
+                  <Stack direction="horizontal">
+                    <ManagedInGitBadge />
+                  </Stack>
+                )}
                 {b.description && (
                   <Text size="caption" color="muted" truncate title={b.description}>
                     {b.description}
                   </Text>
                 )}
-              </Stack>
-            }
-            trailing={
-              <Text
-                size="caption"
-                color={b.agentCount ? 'foreground' : 'subtle'}
-                tabular
-                style={{ whiteSpace: 'nowrap' }}
-              >
-                {b.agentCount === null || b.agentCount === undefined
-                  ? 'Agents unknown'
-                  : `${b.agentCount} ${b.agentCount === 1 ? 'agent' : 'agents'}`}
-              </Text>
-            }
-            fields={[{ label: 'Updated', value: relativeTime(b.updatedAt) }]}
-            footer={
-              <Stack minWidth="none" onClick={(e) => e.stopPropagation()}>
-                <SkillChipList skills={b.skills} />
+                {/* Two pairs of lines that look alike, so they stand a little apart. */}
+                <Stack gap="cozy" minWidth="none">
+                  <Skills bundle={b} />
+                  <Agents bundle={b} />
+                </Stack>
               </Stack>
             }
             onClick={() => open(b)}
@@ -206,7 +197,7 @@ export function BundleTable({ newBundle }: { newBundle?: React.ReactNode }) {
   return (
     <DataTable
       data={bundles}
-      columns={columns(open)}
+      columns={columns}
       getRowKey={(b) => b.slug}
       onRowClick={open}
       rowLabel={(b) => `Open ${b.name}`}

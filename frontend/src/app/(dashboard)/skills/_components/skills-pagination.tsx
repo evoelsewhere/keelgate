@@ -1,10 +1,11 @@
 'use client';
 
-/** @tier 3 — skills-scoped. The result range with previous and next, under both views. */
+/** @tier 3 — skills-scoped. How many skills there are, with previous and next past one page. */
 
 import { Button, Icon, Stack, Text } from '@keelgate/hades';
 import { useSkillsContext } from '../_context/skills-context';
 import { PAGE_SIZE } from '../_types';
+import { plural } from './skill-format';
 
 export function SkillsPagination() {
   const { skills, offset, total, status, goToPage } = useSkillsContext();
@@ -14,6 +15,14 @@ export function SkillsPagination() {
   const from = skills.length === 0 ? 0 : offset + 1;
   const to = skills.length === 0 ? 0 : Math.min(total, from + skills.length - 1);
   const loading = status === 'loading';
+
+  if (pageCount === 1) {
+    return (
+      <Text size="caption" color="subtle" tabular>
+        {plural(total, 'skill')}
+      </Text>
+    );
+  }
 
   return (
     <Stack direction="horizontal" align="center" justify="between" gap="cozy">

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -76,5 +77,24 @@ func TestStream_RefusedStatus(t *testing.T) {
 			t.Errorf("status %d: Stream = %v, want %v", status, err, want)
 		}
 		srv.Close()
+	}
+}
+
+// An id without data is the stream's position. The id of an event, and a comment, are not.
+func TestStream_ReportsAnIDThatComesWithoutAnEvent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "id: 0\n\n"+": keepalive\n\n"+
+			"id: 8\ndata: {\"seq\":8,\"event\":{\"id\":\"e-8\"}}\n\n"+
+			"id: 12\n\n"+"id: nonsense\n\n")
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, func(context.Context) (string, error) { return "tok", nil }, logging.NewLoggerWithOutput(io.Discard))
+	var positions, seqs []int64
+
+	err := c.Stream(context.Background(), Query{Live: true, OnPosition: func(seq int64) { positions = append(positions, seq) }},
+		func(rec Record) error { seqs = append(seqs, rec.Seq); return nil })
+
+	if err != nil || !slices.Equal(positions, []int64{0, 12}) || !slices.Equal(seqs, []int64{8}) {
+		t.Errorf("positions %v, events %v, err %v, want positions [0 12] and event 8", positions, seqs, err)
 	}
 }

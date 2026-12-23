@@ -4,10 +4,6 @@ import { TooltipProvider } from '@keelgate/hades';
 
 const createToken = vi.fn();
 
-vi.mock('../_actions/tokens', () => ({
-  createToken: (...args: unknown[]) => createToken(...args),
-}));
-
 import { CreateApiKeyWizard } from './create-api-key-wizard';
 
 const SCOPES = ['agents:read', 'agents:write'];
@@ -29,6 +25,7 @@ function renderWizard(availableScopes = SCOPES) {
         availableScopes={availableScopes}
         onClose={onClose}
         onCreated={onCreated}
+        create={(request) => createToken(request)}
       />
     </TooltipProvider>,
   );
@@ -157,7 +154,7 @@ describe('CreateApiKeyWizard', () => {
     renderWizard([]);
     fillName();
     next();
-    expect(screen.getByText(/No scopes available/)).toBeInTheDocument();
+    expect(screen.getByText(/has no permissions to give/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue/i })).toBeDisabled();
   });
 });

@@ -24,8 +24,9 @@ import type {
   ConnectionQualifierEntry,
   Connector,
 } from '@keelgate/shared/api';
+import { adapterLabel } from './adapter-label';
 import { useIntegrationSummaries } from './integration-mark';
-import { OptionRow } from './option-row';
+import { OptionRow, rowPress } from './option-row';
 
 /** Pluralizes a qualifier dimension name — deliberately dumb ("y" → "ies", else
  * append "s"), which covers the dimensions in play: repository, namespace. */
@@ -73,13 +74,11 @@ function ResourceScopeBlock({
   qualifier,
   resources,
   onResourcesChange,
-  disabled,
 }: {
   connection: string;
   qualifier: ConnectionQualifierEntry;
   resources: string[];
   onResourcesChange: (resources: string[]) => void;
-  disabled: boolean;
 }) {
   // "Selected" chosen explicitly while the chip list is still empty. An empty
   // selection compiles identically to "All", so this is pure UI state.
@@ -116,28 +115,16 @@ function ResourceScopeBlock({
             title={`All ${plural(qualifier.name)}`}
             detail={`Everything the connection reaches, including ${plural(qualifier.name)} added later`}
             selected={mode === 'all'}
-            disabled={disabled}
             onSelect={allResources}
-            control={
-              <RadioGroupItem
-                value="all"
-                aria-label={`All ${plural(qualifier.name)}`}
-                disabled={disabled}
-              />
-            }
+            control={<RadioGroupItem value="all" aria-label={`All ${plural(qualifier.name)}`} />}
           />
           <OptionRow
             title={`Selected ${plural(qualifier.name)}`}
             detail={`Only the ${plural(qualifier.name)} you pick below`}
             selected={mode === 'selected'}
-            disabled={disabled}
             onSelect={() => setSelectedMode(true)}
             control={
-              <RadioGroupItem
-                value="selected"
-                aria-label={`Selected ${plural(qualifier.name)}`}
-                disabled={disabled}
-              />
+              <RadioGroupItem value="selected" aria-label={`Selected ${plural(qualifier.name)}`} />
             }
           />
         </Grid>
@@ -152,7 +139,6 @@ function ResourceScopeBlock({
                   variant="outline"
                   size="xs"
                   onClick={() => onResourcesChange(resources.filter((x) => x !== r))}
-                  disabled={disabled}
                   aria-label={`Remove ${qualifier.name} ${r}`}
                 >
                   <Text as="span" size="micro" mono>
@@ -166,7 +152,6 @@ function ResourceScopeBlock({
           <Stack direction="horizontal" align="center" gap="snug">
             <Stack maxWidth="card" grow>
               <Input
-                disabled={disabled}
                 compact
                 mono
                 value={draft}
@@ -196,13 +181,10 @@ export function ConnectionCards({
   available,
   value,
   onChange,
-  disabled = false,
 }: {
   available: ConnectionCatalogEntry[];
   value: Connector[];
   onChange: (connectors: Connector[]) => void;
-  /** Read-only, for callers who may not change the grants. Cards still expand. */
-  disabled?: boolean;
 }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   // Resource picks made before any action is selected. A connector with zero
@@ -273,8 +255,7 @@ export function ConnectionCards({
               detail={
                 <Stack direction="horizontal" gap="snug" wrap>
                   {[
-                    conn.adapter,
-                    `connection:${conn.name}`,
+                    adapterLabel(conn.adapter),
                     conn.integration &&
                       `from ${integrations.get(conn.integration)?.displayName ?? conn.integration}`,
                   ]
@@ -288,11 +269,9 @@ export function ConnectionCards({
               }
               meta={summary || undefined}
               selected={on}
-              disabled={disabled}
               onSelect={() => setConnectorActions(conn.name, whole ? [] : [...conn.actions])}
               control={
                 <Checkbox
-                  disabled={disabled}
                   size="md"
                   checked={whole}
                   indeterminate={on && !whole}
@@ -323,12 +302,16 @@ export function ConnectionCards({
                       qualifier={qualifier}
                       resources={resources}
                       onResourcesChange={(next) => setConnectorResources(conn.name, next)}
-                      disabled={disabled}
                     />
                   </Stack>
                 )}
                 {conn.actions.map((action) => {
                   const actionOn = current.includes(action);
+                  const toggleAction = (checked: boolean) =>
+                    setConnectorActions(
+                      conn.name,
+                      checked ? [...current, action] : current.filter((a) => a !== action),
+                    );
                   return (
                     <Stack key={action} gap="none">
                       <Separator />
@@ -338,16 +321,12 @@ export function ConnectionCards({
                         gap="cozy"
                         padding="cozy"
                         paddingInline="relaxed"
+                        onClick={rowPress(() => toggleAction(!actionOn))}
+                        style={{ minHeight: 44, cursor: 'pointer' }}
                       >
                         <Checkbox
-                          disabled={disabled}
                           checked={actionOn}
-                          onChange={(checked) =>
-                            setConnectorActions(
-                              conn.name,
-                              checked ? [...current, action] : current.filter((a) => a !== action),
-                            )
-                          }
+                          onChange={toggleAction}
                           aria-label={`Grant ${conn.name} ${action}`}
                         />
                         <Stack gap="tight" grow minWidth="none">

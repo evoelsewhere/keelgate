@@ -26,7 +26,7 @@ Each replica listens for new events and fans them out to its open streams.
 | Any authenticated caller | `GET /v1/events/types`, the type catalog and each type's JSON Schema |
 | `keelgate-triggers`, `keelgate-agents` | `GET /internal/v1/events/stream`, every tenant's events in `seq` order |
 
-The public stream resumes from `Last-Event-ID`. The internal stream is open only to the `keelgate-triggers` and `keelgate-agents` identities, and `keelgate-agents` reads only the `agents.run` category for the live runs list.
+The public stream resumes from `Last-Event-ID`. A stream that starts at the end of the log, public or internal, first sends that position as an id with no data, so a reader can resume before its first event. The internal stream is open only to the `keelgate-triggers` and `keelgate-agents` identities, and `keelgate-agents` reads only the `agents.run` category for the live runs list.
 
 ## Event triggers
 

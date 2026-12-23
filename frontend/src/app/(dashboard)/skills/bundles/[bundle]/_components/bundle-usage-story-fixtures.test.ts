@@ -43,8 +43,8 @@ describe('bundle usage windows', () => {
 
 it('keeps the two invocation shortcuts disjoint and limits repeated skills to multi-call runs', () => {
   const all = workload('30d');
-  const single = workload('30d', 'regular', { invocations: ['One invocation'] });
-  const multiple = workload('30d', 'regular', { invocations: ['Multiple invocations'] });
+  const single = workload('30d', 'regular', { invocations: ['One call'] });
+  const multiple = workload('30d', 'regular', { invocations: ['Several calls'] });
   const repeated = workload('30d', 'regular', { invocations: ['Repeated skill'] });
   expect(single.matches).toBe(all.single);
   expect(single.matches + multiple.matches).toBe(all.total.used);
@@ -68,7 +68,7 @@ it('combines filters across columns without changing the summary', () => {
   const selection = {
     agents: ['story-writer', 'product-analyst'],
     skills: all.skills.slice(0, 2).map((s) => s.key),
-    invocations: ['Multiple invocations'],
+    invocations: ['Several calls'],
   };
   const filtered = workload('7d', 'regular', selection);
   expect(filtered.total).toEqual(all.total);
@@ -86,12 +86,10 @@ it('combines filters across columns without changing the summary', () => {
       0,
     ),
   );
-  expect(workload('7d', 'regular', { ...selection, invocations: ['No invocations'] }).matches).toBe(
-    0,
+  expect(workload('7d', 'regular', { ...selection, invocations: ['No calls'] }).matches).toBe(0);
+  expect(workload('7d', 'regular', { invocations: ['One call', 'Several calls'] }).matches).toBe(
+    all.total.used,
   );
-  expect(
-    workload('7d', 'regular', { invocations: ['One invocation', 'Multiple invocations'] }).matches,
-  ).toBe(all.total.used);
 });
 
 it('orders all matching runs before paging and keeps the newest run first on ties', () => {

@@ -27,9 +27,9 @@ describe('providerTitle', () => {
 describe('STRATEGY_LABELS', () => {
   it('names every routing strategy', () => {
     expect(STRATEGY_LABELS).toEqual({
-      priority: 'Priority / Failover',
-      weighted: 'Weighted Split',
-      lowest_cost: 'Lowest Cost',
+      priority: 'Priority with failover',
+      weighted: 'Weighted split',
+      lowest_cost: 'Lowest cost',
     });
   });
 });

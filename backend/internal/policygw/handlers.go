@@ -7,6 +7,7 @@ import (
 	platformapi "github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
 func (c *Controller) handleCheck(w http.ResponseWriter, r *http.Request) {
@@ -17,10 +18,8 @@ func (c *Controller) handleCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	claims, err := c.verifier.Verify(ctx, req.Token)
-	if err != nil {
-		platformapi.ErrorResponse(ctx, w, c.logger,
-			platformapi.UnauthorizedError(platformapi.ErrCodeUnauthorized, "invalid token", nil), err)
+	claims, ok := c.verifyToken(ctx, w, req.Token)
+	if !ok {
 		return
 	}
 
@@ -47,10 +46,8 @@ func (c *Controller) handleQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	claims, err := c.verifier.Verify(ctx, req.Token)
-	if err != nil {
-		platformapi.ErrorResponse(ctx, w, c.logger,
-			platformapi.UnauthorizedError(platformapi.ErrCodeUnauthorized, "invalid token", nil), err)
+	claims, ok := c.verifyToken(ctx, w, req.Token)
+	if !ok {
 		return
 	}
 
@@ -66,6 +63,23 @@ func (c *Controller) handleQuery(w http.ResponseWriter, r *http.Request) {
 	}
 
 	platformapi.JSON(ctx, w, c.logger, http.StatusOK, QueryResponse{Allowed: allowed})
+}
+
+// verifyToken verifies the token a request carries in its body and refuses a revoked one. It writes the error
+// response when it returns false.
+func (c *Controller) verifyToken(ctx context.Context, w http.ResponseWriter, raw string) (*token.PlatformClaims, bool) {
+	claims, err := c.verifier.Verify(ctx, raw)
+	if err != nil {
+		platformapi.ErrorResponse(ctx, w, c.logger,
+			platformapi.UnauthorizedError(platformapi.ErrCodeUnauthorized, "invalid token", nil), err)
+		return nil, false
+	}
+	if mw.TokenRevoked(ctx, c.logger, c.blocklist, claims) {
+		platformapi.ErrorResponse(ctx, w, c.logger,
+			platformapi.UnauthorizedError(platformapi.ErrCodeUnauthorized, "token has been revoked", nil), nil)
+		return nil, false
+	}
+	return claims, true
 }
 
 // parseDelegation verifies the optional delegation token with the shared delegation check.

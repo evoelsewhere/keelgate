@@ -13,6 +13,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	platformtoken "github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
 )
 
 type rcConnector struct{ calls *int }
@@ -69,7 +70,7 @@ func newRC(adapterType credentials.AdapterType, plain bool, pol *stubEvaluator, 
 	reg := NewAdapterRegistry()
 	reg.Register(rcAdapter{typ: adapterType, calls: calls, plain: plain})
 	lister := rcLister{conns: []*credentials.Connection{{Name: "gh", Adapter: adapterType}}}
-	return NewConnectionsReadController(lister, reg, pol, nil, logging.NewLoggerWithOutput(io.Discard))
+	return NewConnectionsReadController(lister, reg, pol, nil, tokentest.Blocklist{}, logging.NewLoggerWithOutput(io.Discard))
 }
 
 func TestListConnectionResources_PolicyDenied(t *testing.T) {
@@ -148,7 +149,7 @@ func TestListConnectionResources_ExistingBehaviour(t *testing.T) {
 	}
 	unreg := NewConnectionsReadController(
 		rcLister{conns: []*credentials.Connection{{Name: "gh", Adapter: credentials.AdapterGitHubApp}}},
-		NewAdapterRegistry(), pol, nil, logging.NewLoggerWithOutput(io.Discard))
+		NewAdapterRegistry(), pol, nil, tokentest.Blocklist{}, logging.NewLoggerWithOutput(io.Discard))
 	if rec := rcRequest(t, unreg, "gh", true); rec.Code != http.StatusNotFound {
 		t.Errorf("unregistered adapter: status = %d, want 404", rec.Code)
 	}

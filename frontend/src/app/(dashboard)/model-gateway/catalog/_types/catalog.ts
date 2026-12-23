@@ -13,8 +13,6 @@ export interface RouteTarget {
   modelId: string;
   priority: number;
   weight: number;
-  inputCostPer1M: number;
-  outputCostPer1M: number;
   enabled: boolean;
 }
 

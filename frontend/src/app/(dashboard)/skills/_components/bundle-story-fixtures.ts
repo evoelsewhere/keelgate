@@ -22,6 +22,8 @@ export const bundleSkills = (names: string[]) =>
     toBundleSkill(s, MARKETPLACE_FIXTURES),
   );
 
+const AGENT_NAMES = ['Code Reviewer', 'Release Bot', 'Contract Summariser', 'Triage Bot', 'Coder'];
+
 function bundle(
   name: string,
   description: string,
@@ -40,6 +42,10 @@ function bundle(
     createdAt: at,
     updatedAt: at,
     agentCount,
+    agents: AGENT_NAMES.slice(0, agentCount).map((name) => ({
+      slug: name.toLowerCase().replace(/ /g, '-'),
+      name,
+    })),
     ...extras,
   };
 }

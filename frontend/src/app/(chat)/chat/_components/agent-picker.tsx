@@ -17,20 +17,31 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Skeleton,
   Stack,
   Text,
 } from '@keelgate/hades';
 import { AgentAvatar } from '@keelgate/components';
+import { useRunLayout } from '@keelgate/app/(chat)/agents/[slug]/runs/[runId]/_lib/run-layout';
 import type { AgentTypeRow as Agent } from '@keelgate/app/(dashboard)/agents/_types';
 
 /** A list this long gets a search field. */
 const SEARCH_FROM = 8;
+
+/** On a phone a description takes two lines; elsewhere its first line and the rest in its title. */
+const TWO_LINES = {
+  display: '-webkit-box',
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+} as const;
 
 /** Who a run of the agent acts as, in a few words. */
 const actsAs = (agent: Agent) =>
   agent.identityMode === 'delegated' ? 'Acts as you' : 'Acts as itself';
 
 function AgentOption({ agent, selected }: { agent: Agent; selected: boolean }) {
+  const phone = useRunLayout() === 'phone';
   return (
     <Stack
       direction="horizontal"
@@ -50,7 +61,12 @@ function AgentOption({ agent, selected }: { agent: Agent; selected: boolean }) {
             {agent.canRun ? actsAs(agent) : 'No access'}
           </Text>
         </Stack>
-        <Text size="caption" color="muted" truncate title={agent.description}>
+        <Text
+          size="caption"
+          color="muted"
+          title={agent.description}
+          {...(phone ? { style: TWO_LINES } : { truncate: true })}
+        >
           {agent.description}
         </Text>
       </Stack>
@@ -67,15 +83,26 @@ export function AgentPicker({
   value,
   onChange,
 }: {
-  agents: Agent[];
+  /** Null while the agents load. */
+  agents: Agent[] | null;
   value: Agent | null;
   onChange: (agent: Agent) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const list = useRef<HTMLDivElement>(null);
-  const search = agents.length >= SEARCH_FROM;
+  const search = (agents?.length ?? 0) >= SEARCH_FROM;
   const label = value?.name ?? 'Choose an agent';
+  if (!agents) {
+    return (
+      <Button variant="ghost" size="sm" disabled aria-label="Agent: loading">
+        <Icon name="bot" size="2xs" label="" />
+        <Stack style={{ width: 72 }}>
+          <Skeleton size="sm" />
+        </Stack>
+      </Button>
+    );
+  }
   return (
     <Popover
       open={open}

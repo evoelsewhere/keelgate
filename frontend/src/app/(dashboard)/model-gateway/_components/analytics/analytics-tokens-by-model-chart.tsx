@@ -25,12 +25,19 @@ function rankModels(data: AnalyticsModelTokenBucket[]): string[] {
 
 /**
  * One row per date: a column for each of the top models and, when there are more models than the
- * chart can tell apart, one "Other" column summing the rest, so no usage is left out.
+ * chart can tell apart, one "Other" column summing the rest, so no usage is left out. A date in
+ * `periods` without usage, and a model without usage on a date, read zero.
  */
-function pivot(data: AnalyticsModelTokenBucket[], named: Set<string>): LineChartRow[] {
-  const byDate = new Map<string, Record<string, number>>();
+function pivot(
+  data: AnalyticsModelTokenBucket[],
+  named: Set<string>,
+  keys: string[],
+  periods: string[],
+): LineChartRow[] {
+  const zeros = () => Object.fromEntries(keys.map((key) => [key, 0]));
+  const byDate = new Map<string, Record<string, number>>(periods.map((date) => [date, zeros()]));
   data.forEach((b) => {
-    const row = byDate.get(b.date) ?? {};
+    const row = byDate.get(b.date) ?? zeros();
     const key = named.has(b.model_id) ? safeKey(b.model_id) : OTHER_KEY;
     row[key] = (row[key] ?? 0) + b.total_tokens;
     byDate.set(b.date, row);
@@ -42,8 +49,11 @@ function pivot(data: AnalyticsModelTokenBucket[], named: Set<string>): LineChart
 
 export function AnalyticsTokensByModelChart({
   tokensByModel,
+  periods = [],
 }: {
   tokensByModel: AnalyticsModelTokenBucket[];
+  /** Every date of the period, so that one without usage is drawn too. */
+  periods?: string[];
 }) {
   const { series, rows } = useMemo(() => {
     const ranked = rankModels(tokensByModel);
@@ -61,16 +71,24 @@ export function AnalyticsTokensByModelChart({
         style: seriesStyle(MAX_NAMED_SERIES),
       });
     }
-    return { series: named, rows: pivot(tokensByModel, new Set(top)) };
-  }, [tokensByModel]);
+    return {
+      series: named,
+      rows: pivot(
+        tokensByModel,
+        new Set(top),
+        named.map((n) => n.key),
+        periods,
+      ),
+    };
+  }, [tokensByModel, periods]);
 
   return (
     <AnalyticsLineChart
-      title="Token usage by model"
-      description="Total tokens per model over time; models beyond the top four are summed as Other"
+      title="Tokens by model"
       data={rows}
       series={series}
       formatValue={fmtCompact}
+      allowDecimals={false}
       axisWidth={44}
     />
   );

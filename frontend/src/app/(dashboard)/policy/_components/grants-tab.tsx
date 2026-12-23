@@ -18,7 +18,7 @@ import {
   EmptyState,
   ConfirmDialog,
 } from '@keelgate/hades';
-import { PageHeader, ScrollRow, SmartTable, useIsDesktop } from '@keelgate/components';
+import { LocalTime, PageHeader, ScrollRow, SmartTable, useIsDesktop } from '@keelgate/components';
 import type { DataTableColumn, ScopeOption } from '@keelgate/components';
 import type {
   PATAttributionEntry,
@@ -42,7 +42,7 @@ function budgetSummary(budget: BudgetAssignment): string {
 }
 import { deleteGrantAction } from '../_actions/grants';
 import { useHasScope } from '../../_components/permissions-provider';
-import { fmtDate, fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
+import { fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
 import {
   PrincipalBadge,
   principalLabel,
@@ -492,7 +492,7 @@ function GrantCardGrid({
               </Stack>
               <Stack direction="horizontal" align="center" gap="snug" wrap>
                 <Text size="caption" color="subtle">
-                  Created {fmtDate(grant.created_at)}
+                  Created <LocalTime at={grant.created_at} />
                 </Text>
                 {isGrantEditable(grant) ? (
                   <PermissionHint allowed={canWrite} action="delete grants">
@@ -647,7 +647,7 @@ function GrantTable({
         cell: (g) => (
           <Stack noWrap>
             <Text size="caption" color="subtle">
-              {fmtDate(g.created_at)}
+              <LocalTime at={g.created_at} />
             </Text>
           </Stack>
         ),

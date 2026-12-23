@@ -1,14 +1,13 @@
 // loading.tsx — Suspense fallback for the tenant-wide analytics page.
 //
-// Mirrors the AnalyticsTab layout (page header, tab strip, period controls, figures, charts) so
+// Mirrors the AnalyticsTab layout (page header, tab strip, period row, figures, first chart) so
 // there is no layout shift when data arrives.
 
-import { Grid, Stack } from '@keelgate/hades';
+import { Skeleton, Stack } from '@keelgate/hades';
 import {
-  ChartCardSkeleton,
   HeaderSkeleton,
-  KpiStripSkeleton,
   TabsSkeleton,
+  UsageSkeleton,
 } from '../_components/analytics/usage-skeletons';
 
 export default function AnalyticsLoading() {
@@ -16,12 +15,8 @@ export default function AnalyticsLoading() {
     <Stack gap="comfortable">
       <HeaderSkeleton />
       <TabsSkeleton />
-      <KpiStripSkeleton />
-      <Grid cols={{ base: 1, lg: 2 }} gap="comfortable">
-        <ChartCardSkeleton />
-        <ChartCardSkeleton />
-      </Grid>
-      <ChartCardSkeleton />
+      <Skeleton shape="block" width="half" size="md" />
+      <UsageSkeleton />
     </Stack>
   );
 }

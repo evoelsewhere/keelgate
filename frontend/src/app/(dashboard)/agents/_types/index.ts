@@ -319,8 +319,8 @@ export function runTitle(r: Pick<RunRow, 'summary' | 'state'>): { text: string; 
  * Returns a human-readable relative time string for a given ISO timestamp.
  * Examples: "just now", "2 minutes ago", "3 hours ago", "4 days ago".
  */
-export function formatRelativeTime(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
+export function formatRelativeTime(iso: string, now = Date.now()): string {
+  const diffMs = now - new Date(iso).getTime();
   const diffS = Math.floor(diffMs / 1000);
   if (diffS < 60) return 'just now';
   const diffM = Math.floor(diffS / 60);

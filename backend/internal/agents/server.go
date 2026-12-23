@@ -60,6 +60,9 @@ func NewController(
 	basePath string,
 	logger logging.Logger,
 ) *Controller {
+	if blocklist == nil {
+		panic("agents.NewController requires the list of revoked tokens")
+	}
 	return &Controller{
 		agentTypes:   agentTypes,
 		runs:         runs,
@@ -92,7 +95,7 @@ func (c *Controller) GroupedBy() string { return "" }
 //     internal handler via runs.AuthorizeAgentCallback. See docs/adr/2026-06-04-keelgate-agents-authorization-model.md + docs/adr/2026-06-04-platform-scope-enforcement-middleware.md.
 func (c *Controller) Middleware() mw.MiddlewareHandler {
 	publicChain := mw.MiddlewareChain(
-		mw.AuthMiddleware(c.verifier, c.logger),
+		mw.AuthMiddlewareWithRevocation(c.verifier, c.blocklist, c.logger),
 		mw.DelegationMiddlewareWithBlocklist(c.logger, c.verifier, c.blocklist),
 		mw.ScopeEnforcementMiddleware(c.eval, c.routes, c.basePath, c.logger),
 	)

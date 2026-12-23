@@ -87,6 +87,6 @@ describe('GrantDetailModal', () => {
       />,
     );
     expect(screen.getByText('dev@example.com')).toBeInTheDocument();
-    expect(screen.getByText('Human')).toBeInTheDocument();
+    expect(screen.getByText('Person')).toBeInTheDocument();
   });
 });

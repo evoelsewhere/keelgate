@@ -77,7 +77,7 @@ export const ApiRoute = {
    * `/api/auth/logout`
    *
    * Revokes the keelgate tokens server-side (best-effort) and destroys the
-   * iron-session cookie, then redirects to `/login`.
+   * iron-session cookie. The caller then opens `/login`.
    */
   logout: {
     POST: (): `${typeof AUTH_BASE}/logout` => `${AUTH_BASE}/logout`,

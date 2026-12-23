@@ -123,6 +123,27 @@ export async function fetchGrants(
   );
 }
 
+/** The most grants the API returns at once. */
+const GRANTS_AT_ONCE = 1000;
+
+/**
+ * Every grant of the tenant. The API orders them by principal, not by age, so whatever asks for the
+ * newest ones has to read them all.
+ */
+export async function fetchAllGrants(
+  accessToken: string,
+  tenantId: string,
+): Promise<Result<Grant[]>> {
+  const grants: Grant[] = [];
+  for (let page = 1; ; page++) {
+    const result = await fetchGrants(accessToken, tenantId, page, GRANTS_AT_ONCE);
+    if (!result.ok) return result;
+    const read = result.data.grants ?? [];
+    grants.push(...read);
+    if (read.length === 0 || grants.length >= result.data.total) return { ok: true, data: grants };
+  }
+}
+
 export async function createGrant(
   accessToken: string,
   body: CreateGrantRequest,

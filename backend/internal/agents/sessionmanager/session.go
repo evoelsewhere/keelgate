@@ -564,22 +564,28 @@ func (reg *Registry) SendToolResult(ctx context.Context, runID, toolUseID, conte
 // If the subprocess exits despite the signal, completeDrain treats it as an
 // intentional idle transition rather than a failure.
 func (reg *Registry) Interrupt(ctx context.Context, runID string) error {
+	_, err := reg.interrupt(ctx, runID)
+	return err
+}
+
+// interrupt is Interrupt, and reports whether a turn was in flight to stop.
+func (reg *Registry) interrupt(ctx context.Context, runID string) (bool, error) {
 	s, err := reg.lookupReady(ctx, runID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	s.interruptClose.Store(true)
 	if err := s.runner.Interrupt(); err != nil {
 		s.interruptClose.Store(false)
 		if errors.Is(err, ErrNoPromptInFlight) {
-			return nil
+			return false, nil
 		}
-		return fmt.Errorf("interrupt runner: %w", err)
+		return false, fmt.Errorf("interrupt runner: %w", err)
 	}
 	reg.logger.Info(ctx, "Session interrupted",
 		logging.Field{Key: "run_id", Value: runID},
 	)
-	return nil
+	return true, nil
 }
 
 // Close terminates a session and cleans up its resources. A session still starting
@@ -1188,7 +1194,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 			reg.applyLoopGuard(ctx, s, ev)
 
 		case <-s.messaged:
-			disarmIdle()
+			messageTaken(s, disarmIdle)
 
 		case seen := <-s.rearm:
 			handleRearm(s, seen, armIdle)
@@ -1222,13 +1228,30 @@ func (reg *Registry) newTurn(ctx context.Context, s *session, runID string) {
 	reg.logger.Info(ctx, "Session new turn started", logging.Field{Key: "run_id", Value: runID})
 }
 
+// cannotContinueMessage is what a person reads when a stopped agent could not go on. The cause goes to the log.
+const cannotContinueMessage = "The agent could not continue after the stop. Start a new run to go on."
+
 // takeMessaged handles the signal of a taken message, if one is queued.
 func takeMessaged(s *session, disarmIdle func()) {
 	select {
 	case <-s.messaged:
-		disarmIdle()
+		messageTaken(s, disarmIdle)
 	default:
 	}
+}
+
+// turnReporter is a runner that can tell whether a turn runs or waits to run. One that cannot is taken to have one.
+type turnReporter interface {
+	TurnPending() bool
+}
+
+// messageTaken stops the idle timer for a taken message. The signal can come after the message's turn has ended,
+// as when the message went into a running turn that ended before Send returned. The timer that end armed then stays.
+func messageTaken(s *session, disarmIdle func()) {
+	if r, ok := s.runner.(turnReporter); ok && !r.TurnPending() {
+		return
+	}
+	disarmIdle()
 }
 
 // handleRearm arms the idle timer once the work that held the session active has ended. seen counts the messages
@@ -1298,7 +1321,7 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 		resumed := false
 		sessionID := s.runner.SessionID()
 		if sessionID == "" {
-			reg.logger.Info(bgCtx, "Session interrupted before init — falling back to idle",
+			reg.logger.Info(bgCtx, "Session interrupted before init — it cannot continue",
 				logging.Field{Key: "run_id", Value: cfg.RunID},
 			)
 		} else {
@@ -1308,7 +1331,7 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 			workDir := filepath.Join(reg.workspaces, s.runID)
 			if startErr := reg.startRunner(newS, newRunner, workDir); startErr != nil {
 				newCancel()
-				reg.logger.Error(bgCtx, "Failed to restart session after interrupt — falling back to idle",
+				reg.logger.Error(bgCtx, "Failed to restart session after interrupt",
 					logging.Field{Key: "run_id", Value: cfg.RunID},
 					logging.Field{Key: "error", Value: startErr.Error()},
 				)
@@ -1344,24 +1367,12 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 				}
 			}
 		}
-		// If we did not hand off to a resumed session, remove s ourselves (no-op if a
-		// concurrent Close already removed it).
-		closed := false
-		if !resumed {
-			reg.mu.Lock()
-			if reg.sessions[s.runID] == s {
-				delete(reg.sessions, s.runID)
-			}
-			// A close that landed during the resume ends the run, which the run's idle state does not.
-			closed = s.intentionalClose.Load() || s.cutByShutdown.Load()
-			reg.mu.Unlock()
+		if resumed {
+			close(s.reported)
+		} else {
+			reg.endStopped(s, cfg.RunID)
 		}
 		close(handoff)
-		if closed {
-			reg.reportEnd(s, cfg.RunID, "idle")
-		} else {
-			close(s.reported)
-		}
 		close(s.done)
 		return
 	}
@@ -1379,6 +1390,32 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 	}
 	reg.reportEnd(s, cfg.RunID, fromState)
 	close(s.done)
+}
+
+// endStopped ends the run of a stopped session that no session takes over: as closed when a close or a shutdown
+// landed meanwhile, as failed otherwise. A session that failed stays registered until its end is reported, so that
+// a message meanwhile waits: told there is no session, keelgate-agents would end the run as completed.
+func (reg *Registry) endStopped(s *session, runID string) {
+	reg.mu.Lock()
+	// A close that landed during the resume ends the run, which the run's idle state does not.
+	closed := s.intentionalClose.Load() || s.cutByShutdown.Load()
+	if closed && reg.sessions[s.runID] == s {
+		delete(reg.sessions, s.runID)
+	}
+	reg.mu.Unlock()
+	if !closed {
+		s.failure.Store(&RunErrorPayload{Code: events.RunErrorStartFailed, Message: cannotContinueMessage})
+	}
+	reg.reportEnd(s, runID, "idle")
+	if closed {
+		return
+	}
+	<-s.reported
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if reg.sessions[s.runID] == s {
+		delete(reg.sessions, s.runID)
+	}
 }
 
 // reportEnd reports how the run of a session that is not resumed ended. It goes on in the background, since it can

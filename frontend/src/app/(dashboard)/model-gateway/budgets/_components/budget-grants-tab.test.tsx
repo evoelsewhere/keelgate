@@ -7,6 +7,8 @@ vi.mock('../../../policy/_actions/grants', () => ({ updateGrantBudgetAction: vi.
 
 import { BudgetGrantsTab } from './budget-grants-tab';
 import { stubViewport } from '../../_components/analytics/viewport-stub';
+import { PreferencesProvider } from '../../../_preferences/preferences-context';
+import { PREFERENCE_DEFAULTS } from '../../../_preferences/preferences.schema';
 import type { Grant } from '../../../policy/_types/api';
 
 const grant = (id: string, principal_type: Grant['principal_type']): Grant => ({
@@ -28,11 +30,17 @@ const GRANTS = [
 
 afterEach(() => vi.restoreAllMocks());
 
+const render = (ui: React.ReactElement, options: Parameters<typeof renderWithProviders>[1]) =>
+  renderWithProviders(
+    <PreferencesProvider initialPreferences={PREFERENCE_DEFAULTS}>{ui}</PreferencesProvider>,
+    options,
+  );
+
 describe('BudgetGrantsTab', () => {
   beforeEach(() => stubViewport(true));
 
   it('offers the budget edit on a person grant only', () => {
-    renderWithProviders(<BudgetGrantsTab grants={GRANTS} identities={{}} />, {
+    render(<BudgetGrantsTab grants={GRANTS} identities={{}} />, {
       scopes: ['platform:budgets:read', 'platform:budgets:write'],
     });
     expect(screen.getByRole('button', { name: 'Edit budget for human-1' })).toBeEnabled();
@@ -43,13 +51,10 @@ describe('BudgetGrantsTab', () => {
 
   it('finds a SERVICE grant by searching "trigger"', () => {
     const service = { ...grant('g3', 'SERVICE'), principal_id: 'svc-1' };
-    renderWithProviders(
-      <BudgetGrantsTab grants={[grant('g1', 'HUMAN'), service]} identities={{}} />,
-      {
-        scopes: ['platform:budgets:read'],
-      },
-    );
-    fireEvent.change(screen.getByPlaceholderText('Search principals…'), {
+    render(<BudgetGrantsTab grants={[grant('g1', 'HUMAN'), service]} identities={{}} />, {
+      scopes: ['platform:budgets:read'],
+    });
+    fireEvent.change(screen.getByPlaceholderText('Search callers…'), {
       target: { value: 'trigger' },
     });
     expect(screen.getByText('svc-1')).toBeInTheDocument();
@@ -57,7 +62,7 @@ describe('BudgetGrantsTab', () => {
   });
 
   it('still shows the budget on a grant it cannot edit', () => {
-    renderWithProviders(<BudgetGrantsTab grants={[grant('g2', 'AGENT')]} identities={{}} />, {
+    render(<BudgetGrantsTab grants={[grant('g2', 'AGENT')]} identities={{}} />, {
       scopes: ['platform:budgets:read', 'platform:budgets:write'],
     });
     expect(screen.getByText(/\$10/)).toBeInTheDocument();
@@ -70,9 +75,9 @@ describe('BudgetGrantsTab narrow screen', () => {
   const WRITER = ['platform:budgets:read', 'platform:budgets:write'];
 
   it('shows a card per grant with its budget, and the edit on a person grant only', () => {
-    renderWithProviders(<BudgetGrantsTab grants={GRANTS} identities={{}} />, { scopes: WRITER });
+    render(<BudgetGrantsTab grants={GRANTS} identities={{}} />, { scopes: WRITER });
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.getAllByText('$10.00/mo')).toHaveLength(4);
+    expect(screen.getAllByText('$10 a month')).toHaveLength(4);
     expect(screen.getByRole('button', { name: 'Edit budget for human-1' })).toBeEnabled();
     expect(
       screen.queryByRole('button', { name: /Edit budget for (agent|service|pat)-1/ }),
@@ -80,8 +85,8 @@ describe('BudgetGrantsTab narrow screen', () => {
   });
 
   it('searches the cards like the table', () => {
-    renderWithProviders(<BudgetGrantsTab grants={GRANTS} identities={{}} />, { scopes: WRITER });
-    fireEvent.change(screen.getByPlaceholderText('Search principals…'), {
+    render(<BudgetGrantsTab grants={GRANTS} identities={{}} />, { scopes: WRITER });
+    fireEvent.change(screen.getByPlaceholderText('Search callers…'), {
       target: { value: 'agent' },
     });
     expect(screen.getByText('agent-1')).toBeInTheDocument();

@@ -1,92 +1,52 @@
 'use client';
 
+/** @tier 3 — logs-scoped. The request log: one line per request, the rest one press away. */
 import { useCallback, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   Alert,
+  Anchor,
   Button,
   Callout,
+  EmptyState,
   Icon,
   NativeSelect,
   SegmentedControl,
   Stack,
   Text,
 } from '@keelgate/hades';
-import { RecordCard, SmartTable, useIsDesktop } from '@keelgate/components';
+import {
+  PageHeader,
+  RecordCard,
+  RecordList,
+  ScrollRow,
+  SmartTable,
+  useFitsTable,
+  useIsWide,
+  useNow,
+  useTimeZone,
+} from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
 import type { PAT } from '@keelgate/shared/api';
+import { APP_ROUTES } from '@keelgate/lib/routing';
+import { fmtCost, fmtDate, fmtNum } from '@keelgate/utils';
+import { keyStatus } from '../keys/_components/key-words';
 import { useLogsContext } from '../_context/logs-context';
 import type { InferenceUsageRecord } from '../_types';
-import { fmtCost, fmtDate, fmtTime, fmtNum, isExpired } from '@keelgate/utils';
-import { getInferenceStatusVariant, fmtInferenceStatus } from '../_utils';
-import { GatewayPageHeader } from './gateway-page-header';
+import { getInferenceStatusVariant } from '../_utils';
 import { InferenceLogDetailModal } from './inference-log-detail-modal';
-import { NarrowRecordList } from './narrow-record-list';
+import {
+  clockTime,
+  durationWords,
+  RESULT_OPTIONS,
+  resultWords,
+  shortDay,
+  tokenSplit,
+} from './log-words';
 import { StatusLabel } from './status-label';
-import { useWideLayout } from './use-wide-layout';
 
-// ── Status filter options ─────────────────────────────────────────────────────
-
-const STATUS_OPTIONS: { value: string; label: string }[] = [
-  { value: 'success', label: 'Success' },
-  { value: 'provider_error', label: 'Provider error' },
-  { value: 'policy_denied', label: 'Policy denied' },
-  { value: 'auth_error', label: 'Auth error' },
-  { value: 'timeout', label: 'Timeout' },
-  { value: 'routing_failed', label: 'Routing failed' },
-  { value: 'canceled', label: 'Canceled' },
-];
-
-// ── Shared cells ──────────────────────────────────────────────────────────────
-
-type DotStatus = 'healthy' | 'degraded' | 'error';
-
-/** The request's outcome as a dot and a name. Policy and auth refusals are amber, faults red. */
-function RequestStatus({ record, size }: { record: InferenceUsageRecord; size?: 'caption' }) {
-  const variant: DotStatus = getInferenceStatusVariant(record.status);
-  return (
-    <StatusLabel status={variant} size={size}>
-      {fmtInferenceStatus(record.status)}
-    </StatusLabel>
-  );
-}
-
-type KeyStatus = 'active' | 'revoked' | 'expired' | 'unknown';
-
-function keyStatusOf(record: InferenceUsageRecord, patMap: Map<string, PAT>): KeyStatus | null {
-  if (!record.token_id) return null;
-  const pat = patMap.get(record.token_id);
-  if (!pat) return 'unknown';
-  if (pat.revoked_at) return 'revoked';
-  return isExpired(pat.expires_at) ? 'expired' : 'active';
-}
-
-function KeyStatusLabel({ status }: { status: KeyStatus | null }) {
-  switch (status) {
-    case 'active':
-      return <StatusLabel status="healthy">Active</StatusLabel>;
-    case 'expired':
-      return <StatusLabel status="error">Expired</StatusLabel>;
-    case 'revoked':
-      return (
-        <StatusLabel status="muted" muted>
-          Revoked
-        </StatusLabel>
-      );
-    case 'unknown':
-      return (
-        <StatusLabel status="muted" muted>
-          Unknown
-        </StatusLabel>
-      );
-    default:
-      return (
-        <Text size="caption" color="subtle">
-          —
-        </Text>
-      );
-  }
-}
+type Outcome = 'all' | 'success' | 'error';
 
 const modelOf = (r: InferenceUsageRecord) => r.virtual_model_id ?? r.model_id;
 
@@ -99,7 +59,49 @@ function matchesSearch(row: InferenceUsageRecord, q: string): boolean {
   );
 }
 
-// ── LogsTab ───────────────────────────────────────────────────────────────────
+/** The result as a dot and a word; the error code is in the tooltip and in the dialog. */
+function Result({ record, size }: { record: InferenceUsageRecord; size?: 'caption' }) {
+  return (
+    <Stack minWidth="none" title={record.error_code ?? undefined}>
+      <StatusLabel status={getInferenceStatusVariant(record.status)} size={size}>
+        {resultWords(record.status)}
+      </StatusLabel>
+    </Stack>
+  );
+}
+
+function Figure({ children, title }: { children: string; title?: string }) {
+  return (
+    <Text size="supporting" color="muted" mono tabular align="end" title={title}>
+      {children}
+    </Text>
+  );
+}
+
+/** A column of figures: right-aligned and sortable. */
+function figures(
+  id: string,
+  header: string,
+  gridWidth: string,
+  value: (row: InferenceUsageRecord) => number,
+  write: (row: InferenceUsageRecord) => string,
+  more: Partial<DataTableColumn<InferenceUsageRecord>> & {
+    title?: (row: InferenceUsageRecord) => string;
+  } = {},
+): DataTableColumn<InferenceUsageRecord> {
+  const { title, ...column } = more;
+  return {
+    id,
+    header,
+    gridWidth,
+    minWidth: gridWidth,
+    align: 'right',
+    sortable: true,
+    sortAccessor: value,
+    cell: (row) => <Figure title={title?.(row)}>{write(row)}</Figure>,
+    ...column,
+  };
+}
 
 export interface LogsTabProps {
   /** Pre-selected PAT UUID from the URL `?key=` param; passed by the shell. */
@@ -109,384 +111,382 @@ export interface LogsTabProps {
 export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
   const { records, hasNextPage, hasPrevPage, pats, error, status, refresh, goNext, goPrev } =
     useLogsContext();
-  const isDesktop = useIsDesktop();
-  const wide = useWideLayout();
-  const buttonSize = isDesktop ? 'sm' : 'lg';
-
+  const fitsTable = useFitsTable();
+  const wide = useIsWide();
+  const timeZone = useTimeZone();
+  const now = useNow();
   const searchParams = useSearchParams();
 
-  // Local state so the key filter's `selected` set stays in sync after changes.
-  // `replaceState` doesn't trigger Next.js router updates, so we can't derive
-  // this from searchParams; we own it here.
+  // Local state so the key select stays in step after a change: `replaceState` does not update the
+  // router, so it cannot be read back from `searchParams`.
   const [activeKeyId, setActiveKeyId] = useState(selectedKeyId);
-  const [selectedRecord, setSelectedRecord] = useState<InferenceUsageRecord | null>(null);
-  const [outcomeFilter, setOutcomeFilter] = useState<'all' | 'success' | 'error'>('all');
+  const [selected, setSelected] = useState<InferenceUsageRecord | null>(null);
+  const [outcome, setOutcome] = useState<Outcome>('all');
 
-  // Key filter changes update the URL for shareability (deep-links) and call
-  // refresh() to re-fetch client-side via the BFF — no RSC navigation, no
-  // loading skeleton flash on every dropdown selection.
-  const handleKeyChange = useCallback(
+  // The address is updated for sharing, and the records are fetched from the client, so choosing a
+  // key does not flash the loading screen.
+  const chooseKey = useCallback(
     (keyId: string) => {
       const params = new URLSearchParams(searchParams.toString());
-      if (keyId) {
-        params.set('key', keyId);
-      } else {
-        params.delete('key');
-      }
+      if (keyId) params.set('key', keyId);
+      else params.delete('key');
       window.history.replaceState(null, '', `?${params.toString()}`);
       setActiveKeyId(keyId);
-      refresh(keyId || undefined);
+      void refresh(keyId || undefined);
     },
     [searchParams, refresh],
   );
 
-  // PAT ID → name lookup for the Key column cell.
-  const patNameMap = useMemo(() => {
-    const m = new Map<string, string>();
-    pats.forEach((p) => m.set(p.id, p.name));
-    return m;
-  }, [pats]);
+  const patById = useMemo(() => new Map<string, PAT>(pats.map((p) => [p.id, p])), [pats]);
+  const keyName = (r: InferenceUsageRecord) =>
+    r.token_id ? (patById.get(r.token_id)?.name ?? 'Unknown key') : 'None';
+  const keyState = (r: InferenceUsageRecord) => {
+    const pat = r.token_id ? patById.get(r.token_id) : undefined;
+    if (!pat) return r.token_id ? 'Unknown' : 'None';
+    return keyStatus(pat, now).label;
+  };
 
-  // PAT ID → full PAT record lookup for the Key status column cell.
-  const patMap = useMemo(() => new Map(pats.map((p) => [p.id, p])), [pats]);
-
-  const outcomeCounts = useMemo(
-    () => ({
-      all: records.length,
-      success: records.filter((r) => r.status === 'success').length,
-      error: records.filter((r) => r.status !== 'success').length,
-    }),
-    [records],
-  );
-
-  const outcomeFilteredRecords = useMemo(() => {
-    if (outcomeFilter === 'all') return records;
-    if (outcomeFilter === 'success') return records.filter((r) => r.status === 'success');
-    return records.filter((r) => r.status !== 'success');
-  }, [records, outcomeFilter]);
-
-  const keyOptions = useMemo(
+  const counts = useMemo(() => {
+    const success = records.filter((r) => r.status === 'success').length;
+    return { all: records.length, success, error: records.length - success };
+  }, [records]);
+  const shown = useMemo(
     () =>
-      pats.map((p) => ({
-        value: p.id,
-        label: p.revoked_at ? `${p.name} (Revoked)` : p.name,
-      })),
-    [pats],
+      outcome === 'all'
+        ? records
+        : records.filter((r) => (r.status === 'success') === (outcome === 'success')),
+    [records, outcome],
   );
+
+  const today = shortDay(new Date(now).toISOString(), timeZone);
 
   const columns: DataTableColumn<InferenceUsageRecord>[] = [
-    // Request ID — always visible, locked.
     {
-      id: 'requestId',
-      header: 'Request ID',
-      gridWidth: '15rem',
-      minWidth: '8.5rem',
+      id: 'time',
+      header: 'Time',
+      gridWidth: '6rem',
+      minWidth: '6rem',
       locked: true,
-      cell: (row) => (
-        <Text size="supporting" color="accent" mono>
-          {row.id}
-        </Text>
-      ),
-    },
-
-    // Date — sortable by timestamp; displays date + time stacked.
-    {
-      id: 'date',
-      header: 'Date',
-      gridWidth: '8rem',
-      minWidth: '6.5rem',
       sortable: true,
-      sortAccessor: (row) => new Date(row.created_at).getTime(),
-      cell: (row) => (
+      sortAccessor: (r) => Date.parse(r.created_at),
+      cell: (r) => (
         <Stack gap="none">
-          <Text size="supporting" color="muted" mono>
-            {fmtDate(row.created_at)}
+          <Text size="supporting" color="muted" mono tabular>
+            {clockTime(r.created_at, timeZone)}
           </Text>
-          <Text size="caption" color="subtle" mono>
-            {fmtTime(row.created_at)}
-          </Text>
+          {shortDay(r.created_at, timeZone) !== today && (
+            <Text size="caption" color="subtle">
+              {shortDay(r.created_at, timeZone)}
+            </Text>
+          )}
         </Stack>
       ),
     },
-
-    // Model — shows the virtual model ID (consumer-facing) with provider as subtitle.
-    // Sortable alphabetically by virtual model ID.
+    {
+      id: 'result',
+      header: 'Result',
+      gridWidth: '8rem',
+      minWidth: '8rem',
+      filter: {
+        mode: 'client',
+        options: RESULT_OPTIONS,
+        filterFn: (r, chosen) => chosen.has(r.status),
+      },
+      cell: (r) => <Result record={r} />,
+    },
     {
       id: 'model',
       header: 'Model',
       gridWidth: 'minmax(0, 1.5fr)',
-      minWidth: '7.5rem',
+      minWidth: '14rem',
       sortable: true,
-      sortAccessor: (row) => modelOf(row),
-      cell: (row) => (
-        <Stack gap="none">
-          <Text size="supporting" mono>
-            {modelOf(row)}
+      sortAccessor: modelOf,
+      cell: (r) => (
+        <Stack gap="none" minWidth="none">
+          <Text size="caption" mono truncate title={modelOf(r)}>
+            {modelOf(r)}
           </Text>
-          {row.provider && (
-            <Text size="caption" color="subtle" mono>
-              {row.provider}
+          {r.provider && (
+            <Text size="caption" color="subtle" truncate>
+              {r.provider}
             </Text>
           )}
         </Stack>
       ),
     },
-
-    // Provider model — raw provider-side model ID; hidden by default.
     {
       id: 'providerModel',
       header: 'Provider model',
       gridWidth: 'minmax(0, 1.5fr)',
-      minWidth: '8rem',
+      minWidth: '13rem',
       defaultVisible: false,
       sortable: true,
-      sortAccessor: (row) => row.model_id,
-      cell: (row) => (
-        <Text size="supporting" color="muted" mono>
-          {row.model_id}
+      sortAccessor: (r) => r.model_id,
+      cell: (r) => (
+        <Text size="supporting" color="muted" mono truncate title={r.model_id}>
+          {r.model_id}
         </Text>
       ),
     },
-
-    // Status — client-side filter (no navigation required).
     {
-      id: 'status',
-      header: 'Status',
-      gridWidth: '9rem',
-      minWidth: '7rem',
-      filter: {
-        mode: 'client',
-        options: STATUS_OPTIONS,
-        filterFn: (row, selected) => selected.has(row.status),
-      },
-      cell: (row) => (
-        <Stack gap="tight">
-          <RequestStatus record={row} />
-          {row.error_code && (
-            <Text size="caption" color="muted" mono>
-              {row.error_code}
-            </Text>
-          )}
-        </Stack>
+      id: 'requestId',
+      header: 'Request id',
+      gridWidth: '13rem',
+      minWidth: '13rem',
+      defaultVisible: false,
+      cell: (r) => (
+        <Text size="supporting" color="muted" mono truncate title={r.id}>
+          {r.id}
+        </Text>
       ),
     },
-
-    // Key — server-side filter: selecting a key calls refresh() for a
-    // client-side BFF fetch; the URL is updated via replaceState for shareability.
     {
       id: 'key',
       header: 'Key',
-      gridWidth: 'minmax(0, 1fr)',
-      minWidth: '3.5rem',
-      filter: {
-        mode: 'server',
-        options: keyOptions,
-        selected: new Set(activeKeyId ? [activeKeyId] : []),
-        // Single-select radio behaviour: clicking the active key deselects it.
-        onToggle: (val) => handleKeyChange(val === activeKeyId ? '' : val),
-        onClear: () => handleKeyChange(''),
-      },
-      cell: (row) => {
-        const keyName = row.token_id ? (patNameMap.get(row.token_id) ?? 'Unknown key') : '—';
-        return (
-          <Stack gap="none">
-            <Text size="supporting">{keyName}</Text>
-            {row.token_id && (
-              <Text size="caption" color="subtle" mono>
-                {row.token_id}
-              </Text>
-            )}
-          </Stack>
-        );
-      },
+      gridWidth: '12.25rem',
+      minWidth: '12.25rem',
+      sortable: true,
+      sortAccessor: keyName,
+      cell: (r) => (
+        <Text
+          size="supporting"
+          color={r.token_id ? 'foreground' : 'subtle'}
+          truncate
+          title={keyName(r)}
+        >
+          {keyName(r)}
+        </Text>
+      ),
     },
-
-    // Key status — derived from the PAT list; not sortable or filterable.
     {
       id: 'keyStatus',
       header: 'Key status',
-      gridWidth: '7rem',
-      minWidth: '5.5rem',
-      cell: (row) => <KeyStatusLabel status={keyStatusOf(row, patMap)} />,
-    },
-
-    // Latency — right-aligned, sortable.
-    {
-      id: 'latency',
-      header: 'Latency',
-      gridWidth: '6rem',
-      minWidth: '4.5rem',
-      align: 'right',
-      sortable: true,
-      sortAccessor: (row) => row.latency_ms,
-      cell: (row) => (
-        <Text size="supporting" color="muted" mono tabular align="end">
-          {row.latency_ms}ms
+      gridWidth: '9rem',
+      minWidth: '9rem',
+      defaultVisible: false,
+      cell: (r) => (
+        <Text size="supporting" color="muted">
+          {keyState(r)}
         </Text>
       ),
     },
-
-    // Tokens — right-aligned, sortable by effective total (including cache).
-    {
-      id: 'tokens',
-      header: 'Tokens',
-      gridWidth: '7rem',
-      minWidth: '4.5rem',
-      align: 'right',
-      sortable: true,
-      sortAccessor: (row) => row.total_tokens,
-      cell: (row) => (
-        <Stack gap="none" align="end">
-          <Text size="supporting" color="muted" mono tabular align="end">
-            {fmtNum(row.prompt_tokens)} in
-          </Text>
-          <Text size="supporting" color="muted" mono tabular align="end">
-            {fmtNum(row.completion_tokens)} out
-          </Text>
-          {row.cache_read_input_tokens > 0 && (
-            <Text size="caption" color="subtle" mono tabular align="end">
-              +{fmtNum(row.cache_read_input_tokens)} cached
-            </Text>
-          )}
-          {row.cache_creation_input_tokens > 0 && (
-            <Text size="caption" color="subtle" mono tabular align="end">
-              +{fmtNum(row.cache_creation_input_tokens)} written
-            </Text>
-          )}
-        </Stack>
-      ),
-    },
-
-    // Cost — right-aligned, sortable.
-    {
-      id: 'cost',
-      header: 'Cost',
-      gridWidth: '6rem',
-      minWidth: '4.5rem',
-      align: 'right',
-      sortable: true,
-      sortAccessor: (row) => row.estimated_cost_usd ?? 0,
-      cell: (row) => (
-        <Text size="supporting" mono tabular align="end">
-          {fmtCost(row.estimated_cost_usd)}
-        </Text>
-      ),
-    },
+    figures(
+      'tokens',
+      'Tokens',
+      '5.25rem',
+      (r) => r.total_tokens,
+      (r) => fmtNum(r.total_tokens),
+      {
+        title: tokenSplit,
+      },
+    ),
+    figures(
+      'input',
+      'Input',
+      '6rem',
+      (r) => r.prompt_tokens,
+      (r) => fmtNum(r.prompt_tokens),
+      {
+        defaultVisible: false,
+      },
+    ),
+    figures(
+      'output',
+      'Output',
+      '6rem',
+      (r) => r.completion_tokens,
+      (r) => fmtNum(r.completion_tokens),
+      { defaultVisible: false },
+    ),
+    figures(
+      'cache',
+      'Cache',
+      '6rem',
+      (r) => r.cache_read_input_tokens,
+      (r) => fmtNum(r.cache_read_input_tokens),
+      {
+        defaultVisible: false,
+        title: (r) =>
+          `${fmtNum(r.cache_read_input_tokens)} read, ${fmtNum(r.cache_creation_input_tokens)} written`,
+      },
+    ),
+    figures(
+      'latency',
+      'Latency',
+      '4.5rem',
+      (r) => r.latency_ms,
+      (r) => durationWords(r.latency_ms),
+    ),
+    figures(
+      'cost',
+      'Cost',
+      '4.5rem',
+      (r) => r.estimated_cost_usd ?? 0,
+      (r) => fmtCost(r.estimated_cost_usd),
+    ),
   ];
 
-  const deletedKeySelected = !!activeKeyId && status !== 'loading' && !patMap.has(activeKeyId);
+  const loading = status === 'loading';
+  const keyGone = !!activeKeyId && !loading && !patById.has(activeKeyId);
+  const filtered = outcome !== 'all' || activeKeyId !== '';
+  const clearFilters = () => {
+    setOutcome('all');
+    if (activeKeyId) chooseKey('');
+  };
 
-  const outcomeFilterControl = (
-    <SegmentedControl
-      aria-label="Filter logs by outcome"
-      value={outcomeFilter}
-      onChange={(v) => setOutcomeFilter(v as typeof outcomeFilter)}
-      options={[
-        { value: 'all', label: 'All', count: outcomeCounts.all },
-        { value: 'success', label: 'Success', count: outcomeCounts.success },
-        { value: 'error', label: 'Error', count: outcomeCounts.error },
-      ]}
-    />
-  );
-
-  // The table filters by key from its Key column. Cards have no columns, so they get a select.
-  const narrowFilters = (
-    <Stack gap="snug">
-      {outcomeFilterControl}
-      <NativeSelect
-        aria-label="Filter logs by API key"
-        value={activeKeyId}
-        onChange={(e) => handleKeyChange(e.target.value)}
-      >
-        <option value="">All keys</option>
-        {keyOptions.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </NativeSelect>
+  const filters = (
+    <Stack direction="horizontal" align="center" gap="snug" wrap minWidth="none">
+      <ScrollRow>
+        <SegmentedControl
+          aria-label="Filter logs by result"
+          value={outcome}
+          onChange={(v) => setOutcome(v as Outcome)}
+          options={[
+            { value: 'all', label: 'All', count: counts.all },
+            { value: 'success', label: 'Succeeded', count: counts.success },
+            { value: 'error', label: 'Failed', count: counts.error },
+          ]}
+        />
+      </ScrollRow>
+      <Stack style={{ width: fitsTable ? '14rem' : '100%' }}>
+        <NativeSelect
+          aria-label="Filter logs by API key"
+          value={activeKeyId}
+          onChange={(e) => chooseKey(e.target.value)}
+        >
+          <option value="">All keys</option>
+          {pats.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.revoked_at ? `${p.name} (revoked)` : p.name}
+            </option>
+          ))}
+          {keyGone && <option value={activeKeyId}>Unknown key</option>}
+        </NativeSelect>
+      </Stack>
+      {activeKeyId !== '' && (
+        <Button variant="ghost" size="sm" onClick={clearFilters}>
+          Clear filters
+        </Button>
+      )}
     </Stack>
   );
 
+  // In place of the rows: the load failed and there is nothing to keep, or nothing was ever sent.
+  const nothing =
+    records.length > 0 ? undefined : error ? (
+      <Stack role="alert">
+        <EmptyState
+          bare
+          icon="triangle-alert"
+          title="Logs did not load"
+          description={error}
+          action={
+            <Button variant="outline" onClick={() => void refresh(activeKeyId || undefined)}>
+              Try again
+            </Button>
+          }
+        />
+      </Stack>
+    ) : !activeKeyId ? (
+      <Stack gap="snug" align="center">
+        <EmptyState
+          bare
+          icon="scroll-text"
+          title="No requests yet"
+          description="Requests show here once a tool or a script calls the gateway."
+        />
+        <Anchor asChild>
+          <Link href={APP_ROUTES.modelGateway.setup}>How to set up a tool</Link>
+        </Anchor>
+      </Stack>
+    ) : undefined;
+
+  const shared = {
+    noun: 'requests',
+    searchPlaceholder: 'Search request id or model…',
+    searchFn: matchesSearch,
+    filtered,
+    onClearFilters: clearFilters,
+    emptyMessage: 'No requests yet',
+    filteredEmptyMessage: 'No requests match',
+    bodyState: nothing,
+  };
+
   return (
     <Stack gap="comfortable">
-      <GatewayPageHeader
+      <PageHeader
         title="Inference logs"
         description="Every request that went through the gateway. Open one for its tokens, cost and routing."
         actions={
           <Button
             variant="outline"
-            size={buttonSize}
-            onClick={() => refresh(activeKeyId || undefined)}
-            disabled={status === 'loading'}
+            {...(wide && { size: 'icon' as const, 'aria-label': 'Refresh', title: 'Refresh' })}
+            onClick={() => void refresh(activeKeyId || undefined)}
+            disabled={loading}
           >
-            <Icon name="refresh-cw" size="2xs" />
-            {status === 'loading' ? 'Refreshing…' : 'Refresh'}
+            <Icon name="refresh-cw" size="2xs" spin={loading} label="" />
+            {!wide && 'Refresh'}
           </Button>
         }
       />
 
-      {error && (
+      {error && records.length > 0 && (
         <Alert variant="error">
-          <Icon name="alert-circle" size="2xs" color="status-error" />
-          <Text size="caption" color="muted">
-            {error}
-          </Text>
+          <Text size="supporting">Logs did not load. {error}</Text>
         </Alert>
       )}
-
-      {deletedKeySelected && (
+      {keyGone && (
         <Callout variant="warning">
           <Text size="caption">
-            The selected API key was not found. It may have been deleted or expired. Logs are still
-            filtered to that key. Clear the key filter to see all logs.
+            The selected API key was not found. It may have been deleted. Logs are still filtered to
+            it.
           </Text>
         </Callout>
       )}
 
-      {wide ? (
+      {fitsTable ? (
         <SmartTable
+          {...shared}
           tableId="inferenceLogs"
-          data={outcomeFilteredRecords}
+          data={shown}
           columns={columns}
-          getRowKey={(row) => row.id}
-          noun="requests"
-          searchPlaceholder="Search request ID or model…"
-          searchFn={matchesSearch}
-          defaultSortId="date"
+          getRowKey={(r) => r.id}
+          defaultSortId="time"
           defaultSortDir="desc"
-          emptyMessage="No inference requests yet."
-          filteredEmptyMessage="No logs match your filters."
-          onRowClick={setSelectedRecord}
-          rowLabel={(row) => `View request ${row.id}`}
-          quickFilters={outcomeFilterControl}
+          onRowClick={setSelected}
+          rowLabel={(r) => `View request ${r.id}`}
+          quickFilters={filters}
         />
       ) : (
-        <NarrowRecordList
-          items={outcomeFilteredRecords}
-          getKey={(row) => row.id}
-          noun="requests"
-          searchPlaceholder="Search request ID or model…"
-          searchFn={matchesSearch}
-          quickFilters={narrowFilters}
-          emptyMessage="No inference requests yet."
-          filteredEmptyMessage="No logs match your filters."
-          renderCard={(row) => (
+        <RecordList
+          {...shared}
+          data={shown}
+          getRowKey={(r) => r.id}
+          toolbar={filters}
+          renderItem={(r) => (
             <RecordCard
-              title={modelOf(row)}
+              title={modelOf(r)}
               mono
-              subtitle={`${fmtDate(row.created_at)} ${fmtTime(row.created_at)} · ${row.id}`}
-              label={`View request ${row.id}`}
-              onClick={() => setSelectedRecord(row)}
-              trailing={<RequestStatus record={row} size="caption" />}
-              fields={[
-                { label: 'Latency', value: `${row.latency_ms}ms` },
-                { label: 'Tokens', value: fmtNum(row.total_tokens) },
-                { label: 'Cost', value: fmtCost(row.estimated_cost_usd) },
-                ...(row.token_id
-                  ? [{ label: 'Key', value: patNameMap.get(row.token_id) ?? 'Unknown key' }]
-                  : []),
-              ]}
+              subtitle={
+                <Stack gap="tight" minWidth="none">
+                  <Result record={r} size="caption" />
+                  <Text size="caption" color="muted">
+                    {[
+                      shortDay(r.created_at, timeZone) === today
+                        ? clockTime(r.created_at, timeZone)
+                        : fmtDate(r.created_at, timeZone),
+                      r.token_id ? keyName(r) : null,
+                      `${fmtNum(r.total_tokens)} tokens`,
+                      durationWords(r.latency_ms),
+                      fmtCost(r.estimated_cost_usd),
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </Text>
+                </Stack>
+              }
+              label={`View request ${r.id}`}
+              onClick={() => setSelected(r)}
             />
           )}
         />
@@ -494,19 +494,19 @@ export function LogsTab({ selectedKeyId = '' }: LogsTabProps) {
 
       {(hasPrevPage || hasNextPage) && (
         <Stack direction="horizontal" gap="snug" justify="end">
-          <Button variant="outline" size={buttonSize} onClick={goPrev} disabled={!hasPrevPage}>
+          <Button variant="outline" onClick={() => void goPrev()} disabled={!hasPrevPage}>
             Previous
           </Button>
-          <Button variant="outline" size={buttonSize} onClick={goNext} disabled={!hasNextPage}>
+          <Button variant="outline" onClick={() => void goNext()} disabled={!hasNextPage}>
             Next
           </Button>
         </Stack>
       )}
 
       <InferenceLogDetailModal
-        record={selectedRecord}
-        keyName={selectedRecord?.token_id ? patNameMap.get(selectedRecord.token_id) : undefined}
-        onClose={() => setSelectedRecord(null)}
+        record={selected}
+        keyName={selected?.token_id ? patById.get(selected.token_id)?.name : undefined}
+        onClose={() => setSelected(null)}
       />
     </Stack>
   );

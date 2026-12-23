@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { Avatar, DataTable, Skeleton, Stack, Text } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
-import { RecordCard, RecordList, useIsDesktop } from '@keelgate/components';
+import { RecordCard, RecordList, useFitsTable } from '@keelgate/components';
 import { ApiRoute } from '@keelgate/lib/routing';
 import { fmtNum } from '@keelgate/utils';
 import { fmtSpend } from './chart-format';
@@ -66,7 +66,7 @@ const COLUMNS: DataTableColumn<StartedByUsage>[] = [
   },
   {
     id: 'tokens',
-    header: 'Total tokens',
+    header: 'Tokens',
     gridWidth: '7rem',
     minWidth: '5rem',
     align: 'right',
@@ -76,7 +76,7 @@ const COLUMNS: DataTableColumn<StartedByUsage>[] = [
   },
   {
     id: 'cost',
-    header: 'Cost',
+    header: 'Spend',
     gridWidth: '6rem',
     minWidth: '4.5rem',
     align: 'right',
@@ -124,7 +124,7 @@ export function AnalyticsStartedByTable({ days }: { days: AnalyticsDays }) {
   }, [days]);
 
   const current = load?.days === days ? load : null;
-  const isDesktop = useIsDesktop();
+  const fitsTable = useFitsTable();
   const people = current?.people ?? [];
   const matches = (row: StartedByUsage, q: string) =>
     startedByName(row).toLowerCase().includes(q.toLowerCase());
@@ -136,7 +136,7 @@ export function AnalyticsStartedByTable({ days }: { days: AnalyticsDays }) {
         Runs started from an integration, by the linked person.
       </Text>
       {current?.error && <StatusNotice tone="error">{current.error}</StatusNotice>}
-      {isDesktop ? (
+      {fitsTable ? (
         <DataTable
           data={people}
           columns={COLUMNS}

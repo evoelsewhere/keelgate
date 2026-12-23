@@ -147,20 +147,6 @@ export const Options: Story = {
             </CardContent>
           </Card>
         </Option>
-        <Option
-          name="toggleable"
-          use="Shows a bar that opens and closes the body. Add defaultOpen to start open."
-        >
-          <Card toggleable>
-            <CardHeader>
-              <CardTitle>Setup</CardTitle>
-              <CardDescription>Three steps to connect a tool</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Body>Add the tool, grant access, then test the connection.</Body>
-            </CardContent>
-          </Card>
-        </Option>
         <Option name="column" use="Stack children so the footer sits at the bottom of a tall card.">
           <Card column className="h-48">
             <CardHeader>

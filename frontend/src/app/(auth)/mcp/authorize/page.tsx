@@ -1,7 +1,7 @@
 import 'server-only';
 import { redirect } from 'next/navigation';
 
-import { Alert, Card, CardContent, CardHeader, Heading, Stack } from '@keelgate/hades';
+import { ConsentError } from './_components/consent-error';
 
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { getBrand } from '@keelgate/server/theme';
@@ -61,21 +61,6 @@ function publicEndpoint(resource: string): string {
   } catch {
     return resource;
   }
-}
-
-function ConsentError({ title, message }: { title: string; message: string }) {
-  return (
-    <Stack maxWidth="card">
-      <Card>
-        <CardHeader>
-          <Heading variant="section">{title}</Heading>
-        </CardHeader>
-        <CardContent>
-          <Alert variant="error">{message}</Alert>
-        </CardContent>
-      </Card>
-    </Stack>
-  );
 }
 
 export default async function ConsentPage({ searchParams }: ConsentPageProps) {
@@ -152,8 +137,6 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
   const serverSlug = serverFromResource(resource);
   let server: ConsentServer | null = null;
   let domains: ConsentDomain[] = [];
-  let grantedCount = 0;
-  let totalCount = 0;
   if (serverSlug) {
     const [servers, tools, granted] = await Promise.all([
       listMcpServers(session.accessToken).catch(() => []),
@@ -172,25 +155,28 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
     for (const t of tools.filter((x) => x.server_slug === serverSlug)) {
       const domain = t.tool_name.split('.')[0] || t.tool_name;
       const isGranted = grantedSet.has(t.tool_name);
-      totalCount += 1;
-      if (isGranted) grantedCount += 1;
       const group = byDomain.get(domain) ?? {
         name: domain,
         scope: `mcp:${serverSlug}:${domain}:use`,
         tools: [],
       };
-      group.tools.push({ name: t.tool_name, scope: t.scope, granted: isGranted });
+      group.tools.push({
+        name: t.tool_name,
+        description: t.description,
+        scope: t.scope,
+        granted: isGranted,
+      });
       byDomain.set(domain, group);
     }
     domains = [...byDomain.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
   const techRows = [
-    { k: 'response_type', v: 'code' },
-    { k: 'client_id', v: clientId },
-    { k: 'redirect_uri', v: redirectUri, accent: true },
-    { k: 'code_challenge', v: `${codeChallenge.slice(0, 16)}… · S256` },
-    { k: 'scope', v: scope || 'mcp:invoke' },
+    ...(server === null ? [] : [{ label: 'Server address', value: server.endpoint }]),
+    { label: 'Client ID', value: clientId },
+    { label: 'Redirect address', value: redirectUri },
+    { label: 'Requested scope', value: scope || 'mcp:invoke' },
+    { label: 'Protocol', value: 'OAuth 2.1 with PKCE' },
   ];
 
   const action = `/api/mcp/authorize?${new URLSearchParams({
@@ -221,9 +207,8 @@ export default async function ConsentPage({ searchParams }: ConsentPageProps) {
       consentPath={consentPath}
       server={server}
       domains={domains}
-      grantedCount={grantedCount}
-      totalCount={totalCount}
       techRows={techRows}
+      externalRedirect={isLoopbackRedirect(redirectUri) ? null : redirectUri}
       actionUrl={action}
       csrfToken={csrfToken}
     />

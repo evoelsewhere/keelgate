@@ -8,7 +8,6 @@ import {
   Grid,
   Input,
   NativeSelect,
-  Output,
   RadioCard,
   RadioGroup,
   Stack,
@@ -17,9 +16,16 @@ import {
   Toggle,
 } from '@keelgate/hades';
 import { useIsDesktop } from '@keelgate/components';
-import { fmtCost } from '@keelgate/utils';
+import { nonTokenUnit, priceLine } from '../../_components/price-format';
 import { StatusLabel } from '../../_components/status-label';
-import type { VirtualModel, ProviderModel, Provider, RouteTarget } from '../_types/catalog';
+import type {
+  VirtualModel,
+  ProviderModel,
+  Provider,
+  RouteTarget,
+  PricingEntry,
+} from '../_types/catalog';
+import { cellPricing } from '../_utils/entry-pricing';
 import { providerTitle } from '../_utils/catalog-constants';
 
 interface RoutesTabProps {
@@ -35,23 +41,31 @@ interface RoutesTabProps {
 const STRATEGIES = [
   {
     value: 'priority' as const,
-    label: 'Priority / Failover',
+    label: 'Priority with failover',
     desc: 'Try routes in order. Move to next on failure.',
     iconName: 'arrow-up-down' as const,
   },
   {
     value: 'weighted' as const,
-    label: 'Weighted Split',
+    label: 'Weighted split',
     desc: 'Distribute traffic by percentage across routes.',
     iconName: 'route' as const,
   },
   {
     value: 'lowest_cost' as const,
-    label: 'Lowest Cost',
+    label: 'Lowest cost',
     desc: 'Always route to the cheapest available provider.',
     iconName: 'dollar-sign' as const,
   },
 ];
+
+/** What a route costs, on one line under its model. */
+function routePrice(pricing: PricingEntry | undefined): string {
+  const price = cellPricing(pricing);
+  if (!price) return 'No price known';
+  if (price.non_token_only) return nonTokenUnit(price);
+  return `${priceLine(price)} per 1M tokens`;
+}
 
 export function RoutesTab({
   model,
@@ -192,7 +206,7 @@ export function RoutesTab({
     <Stack gap="relaxed">
       <Stack gap="snug">
         <Text size="supporting" weight="emphasis">
-          Routing Strategy
+          Routing strategy
         </Text>
         <RadioGroup
           value={model.strategy}
@@ -240,8 +254,6 @@ export function RoutesTab({
                     modelId: '',
                     priority: model.routes.length + 1,
                     weight: 0,
-                    inputCostPer1M: 0,
-                    outputCostPer1M: 0,
                     enabled: true,
                   },
                 ],
@@ -249,7 +261,7 @@ export function RoutesTab({
             }}
           >
             <Icon name="plus" size="2xs" />
-            Add Route
+            Add route
           </Button>
         </Stack>
 
@@ -320,17 +332,7 @@ export function RoutesTab({
                       value={route.modelId}
                       aria-label={`Model of route ${idx + 1}`}
                       onChange={(e) => {
-                        const modelId = e.target.value;
-                        const chosen = providerModels.find(
-                          (m) => m.provider === route.provider && m.modelId === modelId,
-                        );
-                        updateRoute(idx, {
-                          modelId,
-                          inputCostPer1M:
-                            chosen?.pricing?.effective_input_cost_per_1m ?? route.inputCostPer1M,
-                          outputCostPer1M:
-                            chosen?.pricing?.effective_output_cost_per_1m ?? route.outputCostPer1M,
-                        });
+                        updateRoute(idx, { modelId: e.target.value });
                       }}
                       mono
                     >
@@ -360,29 +362,9 @@ export function RoutesTab({
                     />
                   )}
 
-                  {/* Synced pricing display */}
-                  <Grid cols={2} gap="snug">
-                    <Stack gap="tight">
-                      <Text size="caption" color="muted">
-                        Input /1M
-                      </Text>
-                      <Output field>
-                        <Text size="caption" mono color={pricing ? 'foreground' : 'subtle'}>
-                          {pricing ? fmtCost(pricing.effective_input_cost_per_1m) : '–'}
-                        </Text>
-                      </Output>
-                    </Stack>
-                    <Stack gap="tight">
-                      <Text size="caption" color="muted">
-                        Output /1M
-                      </Text>
-                      <Output field>
-                        <Text size="caption" mono color={pricing ? 'foreground' : 'subtle'}>
-                          {pricing ? fmtCost(pricing.effective_output_cost_per_1m) : '–'}
-                        </Text>
-                      </Output>
-                    </Stack>
-                  </Grid>
+                  <Text size="supporting" color="muted">
+                    {routePrice(pricing)}
+                  </Text>
 
                   {/* On a narrow panel the controls sit under the fields, not in a column of their own. */}
                   {isDesktop ? null : routeControls(route, idx)}

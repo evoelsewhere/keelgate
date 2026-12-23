@@ -1,21 +1,19 @@
 import { Card, CardContent, Skeleton, Stack } from '@keelgate/hades';
 
-/** Stands in for the heading, the live control and the events table while the first page loads. */
+/** Stands in for the heading, the toolbar and ten rows while the first page loads. */
 export default function EventsLoading() {
   return (
-    <Stack gap="comfortable">
+    <Stack gap="comfortable" role="status" aria-label="Loading events" aria-busy="true">
       <Stack gap="tight">
         <Skeleton shape="line" width="quarter" size="lg" />
         <Skeleton shape="line" width="half" size="xs" />
       </Stack>
-      <Stack direction="horizontal" justify="end">
-        <Skeleton shape="block" width="quarter" size="sm" />
-      </Stack>
       <Card column>
         <CardContent padded>
           <Stack gap="cozy">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <Skeleton key={i} shape="block" width="full" size="lg" />
+            <Skeleton shape="block" width="half" size="md" />
+            {Array.from({ length: 10 }, (_, i) => (
+              <Skeleton key={i} shape="block" width="full" size="md" />
             ))}
           </Stack>
         </CardContent>

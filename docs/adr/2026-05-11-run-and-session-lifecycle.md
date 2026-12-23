@@ -1,8 +1,8 @@
 # Run & Session Lifecycle
 
-**Status:** Accepted (Amended 2026-10-12; the Amendment 1 start budget rule superseded in part by [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) 2026-11-10; Amended 2026-12-22)
+**Status:** Accepted (Amended 2026-10-12; the Amendment 1 start budget rule superseded in part by [Demand-Driven Agent Scaling](2026-11-09-demand-driven-agent-scaling.md) 2026-11-10; Amended 2026-12-23)
 **Date:** 2026-05-11
-**Updated:** 2026-12-22
+**Updated:** 2026-12-23
 **Deciders:** Platform Engineering
 **Technical Story:** Agent interactions need a durable execution model that survives browser disconnects, enables context replay on reconnect, and provides a clean basis for future resume and orchestration features.
 
@@ -286,7 +286,19 @@ The 2 minute limit holds for the outage and for each report. Once `keelgate-agen
 
 **Starts.** A session starts outside the instance's lock. Messages, stops and closes for its run wait for the start, and a close cancels it. A message, a tool result or a stop that waits 30 s for a start or a resume is answered with 503. A start that takes more than 5 minutes ends the agent process and fails.
 
-**Idle timer.** A session does not close as idle once it has taken a message. A message sent to a session that is already closing is refused as one for a session that does not exist, and the run ends.
+**Idle timer.** A session does not close as idle between taking a message and the end of its turn. A turn can end before the session-manager learns that the message was taken, for example when the message went into the running turn. The runner then says that no turn is pending, and the idle timer of that end stays. A message sent to a session that is already closing is refused as one for a session that does not exist, and the run ends.
+
+---
+
+## Amendment 4 (2026-12-23): A stop the session cannot continue after
+
+**Status:** Accepted
+
+A stop of a harness that exits on it reports the run `idle` and starts the session again. When that start failed, or the harness had opened no session to resume, the session was removed and nothing was reported: the run looked `idle` for up to 24 hours, and ended as `completed` at the next message.
+
+The session now ends the run as `failed` from `idle`, with `run_error` `start_failed` and a message that says a new run is needed. The cause goes to the log. The session stays registered until that end is reported, so a message sent meanwhile waits and is then refused for a run that has ended. A message that was told of no session before the report would end the run as `completed`. A message that waits more than 30 s is answered with 503, as for any resume.
+
+A fresh session under the same run was rejected: the agent would have lost the conversation, and the page would show it as if it had not.
 
 ---
 

@@ -28,7 +28,7 @@ describe('SessionsPane back link', () => {
 
   it('returns to the agent when the run was not opened from the Runs page', () => {
     renderPane('');
-    expect(screen.getByRole('link', { name: 'Code reviewer' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Back to Code reviewer' })).toHaveAttribute(
       'href',
       '/agents/code-reviewer',
     );
@@ -40,7 +40,7 @@ describe('SessionsPane back link', () => {
 
   it('returns to the Runs page and keeps the origin on other runs when opened from it', () => {
     renderPane('from=runs');
-    expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs');
+    expect(screen.getByRole('link', { name: 'All runs' })).toHaveAttribute('href', '/runs');
     expect(screen.getByRole('link', { name: /An earlier run/ })).toHaveAttribute(
       'href',
       '/agents/code-reviewer/runs/run-0?from=runs',
@@ -49,7 +49,7 @@ describe('SessionsPane back link', () => {
 
   it('returns to the Runs page with the filters it was opened under', () => {
     renderPane('from=runs&runs=quick%3Dmine%26q%3Dretry');
-    expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'All runs' })).toHaveAttribute(
       'href',
       '/runs?quick=mine&q=retry',
     );
@@ -61,7 +61,7 @@ describe('SessionsPane back link', () => {
 
   it('ignores any other origin', () => {
     renderPane('from=https://example.com');
-    expect(screen.getByRole('link', { name: 'Code reviewer' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Back to Code reviewer' })).toHaveAttribute(
       'href',
       '/agents/code-reviewer',
     );

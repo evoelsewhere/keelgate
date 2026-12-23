@@ -168,7 +168,7 @@ function ChartTooltipContent({
               ? formatter(value as number | string, key)
               : value != null
                 ? typeof value === 'number'
-                  ? value.toLocaleString()
+                  ? value.toLocaleString('en-US')
                   : String(value)
                 : '—';
 

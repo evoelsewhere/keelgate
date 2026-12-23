@@ -587,7 +587,7 @@ export const MODELS_CATALOGUE: ModelObject[] = [
 export const CONNECTIONS: ConnectionCatalogEntry[] = [
   {
     name: 'github',
-    adapter: 'github',
+    adapter: 'github_app',
     actions: [
       'contents:read',
       'contents:write',
@@ -601,7 +601,7 @@ export const CONNECTIONS: ConnectionCatalogEntry[] = [
   },
   {
     name: 'slack',
-    adapter: 'slack',
+    adapter: 'slack_bot',
     actions: ['chat:write', 'channels:read', 'users:read'],
     baseline: [],
     qualifier: null,

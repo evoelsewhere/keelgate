@@ -1,128 +1,95 @@
 'use client';
 
-/** @tier 3 — agents/environments-shared. Add/remove chip editor for an egress
- * host list, with an optional one-click "common package registries" quick-add.
- * Used by the Environments wizard and the agent Connectivity tab. */
+/**
+ * @tier 3 — environments-scoped. The hosts of an environment: a field that adds one, the hosts as
+ * rows that can be removed, and the common package registries in one press.
+ */
 
 import { useState } from 'react';
-import { Button, Card, Icon, Input, Stack, Text } from '@keelgate/hades';
+import { Button, Icon, Input, Stack, Text } from '@keelgate/hades';
 import { COMMON_PACKAGE_REGISTRIES } from '../_types';
 
 interface EgressHostsEditorProps {
   value: string[];
   onChange: (hosts: string[]) => void;
-  /**
-   * DOM id for the host input. Defaults to the Environments id; pass a distinct
-   * value when more than one editor can appear on a page (e.g. the agent
-   * Connectivity tab) to avoid duplicate ids.
-   */
-  inputId?: string;
-  /**
-   * When false, hides the "Add common package registries" quick-add. Defaults to
-   * true (the Environments use case). The agent Connectivity tab opts out.
-   */
-  showCommonRegistries?: boolean;
 }
 
-export function EgressHostsEditor({
-  value,
-  onChange,
-  inputId = 'environment-host-input',
-  showCommonRegistries = true,
-}: EgressHostsEditorProps) {
+export function EgressHostsEditor({ value, onChange }: EgressHostsEditorProps) {
   const [draft, setDraft] = useState('');
 
-  const addHost = (raw: string) => {
-    const host = raw.trim();
+  const add = () => {
+    const host = draft.trim();
     if (!host) return;
-    if (value.includes(host)) {
-      setDraft('');
-      return;
-    }
-    onChange([...value, host]);
+    if (!value.includes(host)) onChange([...value, host]);
     setDraft('');
   };
 
-  const removeHost = (host: string) => {
-    onChange(value.filter((h) => h !== host));
-  };
-
-  // Append the curated registry list, deduped against the current hosts.
-  const addCommonRegistries = () => {
-    const next = [...value];
-    for (const host of COMMON_PACKAGE_REGISTRIES) {
-      if (!next.includes(host)) next.push(host);
-    }
-    onChange(next);
-  };
+  const addCommonRegistries = () =>
+    onChange([...value, ...COMMON_PACKAGE_REGISTRIES.filter((host) => !value.includes(host))]);
 
   return (
     <Stack gap="snug">
-      <Stack direction="horizontal" gap="snug" align="center">
-        <Stack grow>
-          <Input
-            id={inputId}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                addHost(draft);
-              }
-            }}
-            placeholder="e.g. api.github.com or *.internal.acme.com"
-          />
-        </Stack>
-        <Button type="button" variant="outline" size="sm" onClick={() => addHost(draft)}>
-          <Icon name="plus" size="xs" />
-          Add host
-        </Button>
-      </Stack>
-
-      <Stack direction="horizontal" justify="between" align="center" wrap gap="snug">
-        <Text size="caption" color="muted">
-          Exact (api.github.com), subdomain wildcard (*.github.com), or * for any host.
-        </Text>
-        {showCommonRegistries && (
-          <Button type="button" variant="ghost" size="sm" onClick={addCommonRegistries}>
-            <Icon name="library" size="xs" />
-            Add common package registries
+      <Stack gap="tight">
+        <Stack direction="horizontal" gap="snug" align="center">
+          <Stack grow minWidth="none">
+            <Input
+              aria-label="Add a host"
+              mono
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  add();
+                }
+              }}
+              placeholder="api.github.com"
+            />
+          </Stack>
+          <Button type="button" variant="outline" onClick={add}>
+            Add
           </Button>
-        )}
+        </Stack>
+        <Text size="caption" color="muted">
+          A name (api.github.com), every subdomain (*.github.com), or * for any host.
+        </Text>
       </Stack>
 
-      {value.length === 0 ? (
-        <Text size="supporting" color="muted">
-          No hosts added yet.
-        </Text>
-      ) : (
-        <Card border="default" divide>
+      {value.length > 0 && (
+        <Stack gap="none" role="list" aria-label="Allowed hosts">
           {value.map((host) => (
             <Stack
               key={host}
+              role="listitem"
               direction="horizontal"
               align="center"
               justify="between"
               gap="snug"
-              paddingBlock="tight"
-              paddingInline="snug"
+              style={{ minHeight: 40, borderBottom: '1px solid var(--color-border-subtle)' }}
             >
-              <Text size="caption" mono>
+              <Text size="supporting" mono style={{ overflowWrap: 'anywhere' }}>
                 {host}
               </Text>
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                onClick={() => removeHost(host)}
+                onClick={() => onChange(value.filter((h) => h !== host))}
                 aria-label={`Remove ${host}`}
               >
-                <Icon name="trash" size="2xs" color="subtle" />
+                <Icon name="trash" size="2xs" color="subtle" label="" />
               </Button>
             </Stack>
           ))}
-        </Card>
+        </Stack>
       )}
+
+      <Stack align="start">
+        <Button type="button" variant="ghost" size="sm" onClick={addCommonRegistries}>
+          <Icon name="plus" size="2xs" label="" />
+          Add common package registries
+        </Button>
+      </Stack>
     </Stack>
   );
 }

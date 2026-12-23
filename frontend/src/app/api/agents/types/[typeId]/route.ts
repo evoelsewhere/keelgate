@@ -1,6 +1,6 @@
 import 'server-only';
 import { type NextRequest, NextResponse } from 'next/server';
-import { withAuth } from '@keelgate/server/route-helpers';
+import { readJsonObject, withAuth } from '@keelgate/server/route-helpers';
 import { agentsClient } from '@keelgate/server/agents-client';
 import { ApiError } from '@keelgate/server/client';
 import type { AgentType, UpdateAgentTypeRequest } from '@keelgate/shared/api';
@@ -52,6 +52,7 @@ export const GET = withAuth(
 export const PATCH = withAuth(
   async (req: NextRequest, session, context?: { params: Promise<Params> }) => {
     const { typeId } = await (context?.params ?? Promise.resolve({ typeId: '' }));
+    const body = await readJsonObject<UpdateAgentTypeRequest>(req);
     try {
       const at = await resolveAgentType(session.accessToken, session.tenantId, typeId);
       if (!at) {
@@ -60,7 +61,6 @@ export const PATCH = withAuth(
           { status: 404 },
         );
       }
-      const body = (await req.json()) as UpdateAgentTypeRequest;
       const client = agentsClient(session.accessToken);
       const updated = await client.patch<AgentType>(`/api/v1/agent-types/${segment(at.id)}`, body);
       return NextResponse.json({ data: updated });

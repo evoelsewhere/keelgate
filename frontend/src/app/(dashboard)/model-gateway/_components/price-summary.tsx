@@ -1,89 +1,51 @@
-/** @tier 3 — model-gateway-scoped. The price cells of the model, virtual model and provider tables. */
-import {
-  Badge,
-  Button,
-  Icon,
-  Stack,
-  Text,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@keelgate/hades';
-import { fmtCost } from '@keelgate/utils';
+/** @tier 3 — model-gateway-scoped. The price cell of the model tables. */
+import { Badge, Stack, Text } from '@keelgate/hades';
+import type { ModelObjectPricing } from '../_types';
+import { formatPrice, nonTokenUnit } from './price-format';
 
-/** Nothing is known about the price, which is not the same as free. */
-export function UnknownPrice() {
+function Amount({ usd, side }: { usd: number; side: 'in' | 'out' }) {
   return (
-    <Stack direction="horizontal" align="center" gap="tight">
-      <Icon name="alert-circle" size="2xs" color="muted" />
-      <Text size="caption" color="muted">
-        Unknown
+    <Stack direction="horizontal" align="baseline" justify="end" gap="tight" grow>
+      <Text as="span" size="supporting" mono tabular>
+        {formatPrice(usd)}
+      </Text>
+      <Text as="span" size="caption" color="subtle">
+        {side}
       </Text>
     </Stack>
   );
 }
 
-/** A model billed by image, request, second or audio has no token price to show. */
-export function NonTokenPriceHint({ label }: { label: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button variant="muted" size="icon-sm" aria-label={label}>
-          <Icon name="info" size="2xs" color="muted" />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-export interface PriceSummaryProps {
-  /** Input and output price per 1M tokens, in USD. */
-  input: number;
-  output: number;
-  /** The model also bills in a dimension other than tokens. */
-  otherDims?: boolean;
-  /** The price is a platform override, not the synced one. */
-  override?: boolean;
-}
-
-/** The input price first, as the figure to compare, and the output price under it. */
-export function PriceSummary({
-  input,
-  output,
-  otherDims = false,
+/**
+ * Input then output price per 1M tokens, right-aligned so that a column of them compares. The unit
+ * is named once, in the column header.
+ */
+export function PriceCell({
+  pricing,
   override = false,
-}: PriceSummaryProps) {
-  return (
-    <Stack gap="none">
-      <Stack direction="horizontal" align="center" gap="tight">
-        <Text size="supporting" mono tabular>
-          {fmtCost(input)}/1M
-        </Text>
-        {override ? (
-          <Badge variant="outline" size="sm">
-            override
-          </Badge>
-        ) : null}
-      </Stack>
-      <Text size="caption" color="muted" mono tabular>
-        out: {fmtCost(output)}/1M
+}: {
+  pricing: ModelObjectPricing | undefined;
+  /** The price was set here, in place of the synced one. */
+  override?: boolean;
+}) {
+  if (!pricing || pricing.non_token_only) {
+    return (
+      <Text as="span" size="supporting" color="subtle" align="end">
+        {pricing ? nonTokenUnit(pricing) : 'Unknown'}
       </Text>
-      {otherDims ? (
-        <Text size="caption" color="muted">
-          + other dims
-        </Text>
-      ) : null}
+    );
+  }
+  return (
+    <Stack gap="none" align="end">
+      <Stack direction="horizontal" gap="snug">
+        <Amount usd={pricing.effective_input_cost_per_1m ?? 0} side="in" />
+        <Amount usd={pricing.effective_output_cost_per_1m ?? 0} side="out" />
+      </Stack>
+      {override && (
+        <Badge variant="outline" size="sm">
+          Set by admin
+        </Badge>
+      )}
     </Stack>
   );
-}
-
-/** One line for a card: "$3.00 in · $15.00 out /1M", or why there is no such line. */
-export function priceLine(
-  prices: { input: number; output: number } | null,
-  nonTokenOnly: boolean,
-): string {
-  if (nonTokenOnly) return 'Non-token pricing';
-  if (!prices) return 'Unknown';
-  return `${fmtCost(prices.input)} in · ${fmtCost(prices.output)} out /1M`;
 }

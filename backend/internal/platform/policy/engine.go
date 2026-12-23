@@ -59,6 +59,9 @@ type tenantBundle struct {
 	loadedAt          time.Time
 	revision          string
 	digest            [sha256.Size]byte
+	// confirmedAt is when the engine last asked for the bundle and the policy
+	// service answered that this is it. Guarded by engine.mu.
+	confirmedAt time.Time
 	// denied is the grants document's denied flag: the tenant has failed closed.
 	denied bool
 }
@@ -75,6 +78,8 @@ type engine struct {
 	// tokens supplies the component token the bundle download presents. Nil sends none, which the
 	// policy service accepts only from its own loopback.
 	tokens func(context.Context) (string, error)
+	// refusals limits the refreshes asked for before a refusal.
+	refusals RefusalRefresh
 }
 
 func (e *engine) withTokens(tokens func(context.Context) (string, error)) *engine {
@@ -116,28 +121,69 @@ func (e *engine) refreshAll(ctx context.Context) {
 	e.mu.RUnlock()
 
 	for _, tenantID := range tenants {
-		e.refresh(ctx, tenantID)
+		e.refresh(ctx, tenantID, "bundle poll failed")
 	}
 }
 
-// refresh records a summary span only for a changed bundle or a failed poll.
-func (e *engine) refresh(ctx context.Context, tenantID string) {
+// refresh records a summary span only for a changed bundle or a failed load,
+// which it logs under failure.
+func (e *engine) refresh(ctx context.Context, tenantID, failure string) error {
 	start := time.Now()
 	changed, err := e.loadBundle(ctx, tenantID)
 	if !changed && err == nil {
-		return
+		return nil
 	}
 	e.SpanSince(ctx, loadBundleSpan, start, err, errBundleRefresh)
 	if err != nil {
-		e.Logger().Error(ctx, "bundle poll failed",
+		e.Logger().Error(ctx, failure,
 			logging.Field{Key: "tenant_id", Value: tenantID},
 			logging.Field{Key: "error", Value: err.Error()},
 		)
 	}
+	return err
 }
 
-// loadBundle fetches and compiles a tenant's bundle. It reports whether the
-// cached bundle changed: an identical bundle is not recompiled.
+// cachedBundle returns the tenant's compiled bundle, or nil.
+func (e *engine) cachedBundle(tenantID string) *tenantBundle {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.bundles[tenantID]
+}
+
+// current returns the tenant's bundle for a caller that holds seen and is about
+// to refuse a request, after RefusalRefresh has had the policy service confirm it.
+func (e *engine) current(ctx context.Context, tenantID string, seen *tenantBundle) *tenantBundle {
+	if held := e.cachedBundle(tenantID); held != seen {
+		return held
+	}
+	e.refusals.Run(ctx, tenantID, func() time.Time { return e.confirmedAt(tenantID) }, func(ctx context.Context) error {
+		return e.refresh(ctx, tenantID, "bundle refresh before a refusal failed")
+	})
+	return e.cachedBundle(tenantID)
+}
+
+// confirmedAt is when the tenant's bundle was last confirmed, zero without one.
+func (e *engine) confirmedAt(tenantID string) time.Time {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if tb := e.bundles[tenantID]; tb != nil {
+		return tb.confirmedAt
+	}
+	return time.Time{}
+}
+
+// confirm records that the policy service named tb current when asked at the given time.
+func (e *engine) confirm(tb *tenantBundle, asked time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if asked.After(tb.confirmedAt) {
+		tb.confirmedAt = asked
+	}
+}
+
+// loadBundle fetches and compiles a tenant's bundle. It sends the revision it
+// holds, so an unchanged bundle is neither downloaded nor recompiled, and it
+// reports whether the cached bundle changed.
 func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) {
 	var header http.Header
 	if e.tokens != nil {
@@ -147,6 +193,14 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 		}
 		header = httpclient.BearerHeader(tok)
 	}
+	cached := e.cachedBundle(tenantID)
+	if cached != nil && cached.revision != "" {
+		if header == nil {
+			header = http.Header{}
+		}
+		header.Set("If-None-Match", cached.revision)
+	}
+	asked := time.Now()
 	_, span, resp, err := e.Do(ctx, httpclient.Request{
 		Method: http.MethodGet, BaseURL: e.bundleEndpoint, Path: "/{tenant_id}", Params: []string{tenantID}, Header: header,
 	})
@@ -166,6 +220,11 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 		return true, nil
 	}
 
+	if resp.StatusCode == http.StatusNotModified && cached != nil {
+		e.confirm(cached, asked)
+		return false, nil
+	}
+
 	if resp.StatusCode != http.StatusOK {
 		return false, e.HandleErrorResponse(span, resp, ErrBundleUnexpectedStatus)
 	}
@@ -175,16 +234,14 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 		return false, fmt.Errorf("read bundle for tenant %s: %w", tenantID, err)
 	}
 
-	e.mu.RLock()
-	cached := e.bundles[tenantID]
-	e.mu.RUnlock()
-	if cached != nil && cached.digest == sha256.Sum256(bundleBytes) {
+	if held := e.cachedBundle(tenantID); held != nil && held.digest == sha256.Sum256(bundleBytes) {
+		e.confirm(held, asked)
 		return false, nil
 	}
 
 	revision := resp.Header.Get("ETag")
 
-	if err := e.compileBundle(ctx, tenantID, bundleBytes, revision); err != nil {
+	if err := e.compileBundle(ctx, tenantID, bundleBytes, revision, asked); err != nil {
 		return false, fmt.Errorf("compile bundle for tenant %s: %w", tenantID, err)
 	}
 
@@ -195,7 +252,7 @@ func (e *engine) loadBundle(ctx context.Context, tenantID string) (bool, error) 
 	return true, nil
 }
 
-func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes []byte, revision string) error {
+func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes []byte, revision string, asked time.Time) error {
 	b, err := bundle.NewReader(bytes.NewReader(bundleBytes)).Read()
 	if err != nil {
 		return fmt.Errorf("parse bundle: %w", err)
@@ -287,8 +344,7 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 		return fmt.Errorf("prepare tenant budget rego eval: %w", err)
 	}
 
-	e.mu.Lock()
-	e.bundles[tenantID] = &tenantBundle{
+	compiled := &tenantBundle{
 		query:             pq,
 		scopesQuery:       sq,
 		grantDetailQuery:  gdq,
@@ -301,7 +357,13 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 		loadedAt:          time.Now().UTC(),
 		revision:          revision,
 		digest:            sha256.Sum256(bundleBytes),
+		confirmedAt:       asked,
 		denied:            denied,
+	}
+	e.mu.Lock()
+	// A slower load that asked earlier must not replace a newer answer.
+	if held := e.bundles[tenantID]; held == nil || !held.confirmedAt.After(asked) {
+		e.bundles[tenantID] = compiled
 	}
 	e.mu.Unlock()
 
@@ -370,17 +432,29 @@ func (e *engine) Check(ctx context.Context, input CheckInput) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+
+	in := buildOPAInput(input.Claims, input.Delegation, input.ResourceType, input.PathSegments, input.Action, input.Attributes)
+
+	result, err := decide(ctx, tb, in)
+	if err != nil || result.Allow || tb == nil {
+		return result, err
+	}
+	// The grant that allows this may be newer than the copy.
+	if next := e.current(ctx, tenantID, tb); next != tb {
+		return decide(ctx, next, in)
+	}
+	return result, nil
+}
+
+// decide evaluates one input against a tenant's bundle, which may be nil.
+func decide(ctx context.Context, tb *tenantBundle, input opaInput) (Result, error) {
 	if tb == nil {
 		return Result{Reason: "no policy configured for tenant"}, nil
 	}
-
-	opaInput := buildOPAInput(input.Claims, input.Delegation, input.ResourceType, input.PathSegments, input.Action, input.Attributes)
-
-	rs, err := tb.query.Eval(ctx, rego.EvalInput(opaInput))
+	rs, err := tb.query.Eval(ctx, rego.EvalInput(input))
 	if err != nil {
 		return Result{}, fmt.Errorf("rego eval: %w", err)
 	}
-
 	return evalResult(rs), nil
 }
 
@@ -395,6 +469,20 @@ func (e *engine) Query(ctx context.Context, input QueryInput) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
+
+	allowed, err := filter(ctx, tb, input)
+	if err != nil || len(allowed) == len(input.Candidates) || tb == nil {
+		return allowed, err
+	}
+	// A grant newer than the copy may allow a candidate that was left out.
+	if next := e.current(ctx, tenantID, tb); next != tb {
+		return filter(ctx, next, input)
+	}
+	return allowed, nil
+}
+
+// filter returns the candidates a tenant's bundle, which may be nil, allows.
+func filter(ctx context.Context, tb *tenantBundle, input QueryInput) ([]string, error) {
 	if tb == nil {
 		return nil, nil
 	}
@@ -406,14 +494,14 @@ func (e *engine) Query(ctx context.Context, input QueryInput) ([]string, error) 
 	// so any field buildOPAInput adds is covered without a second edit here.
 	decided := make(map[string]bool, len(input.Candidates))
 	for _, c := range input.Candidates {
-		opaInput := buildOPAInput(input.Claims, input.Delegation, input.ResourceType, c.PathSegments, input.Action, c.Attributes)
-		key, err := decisionKey(opaInput)
+		in := buildOPAInput(input.Claims, input.Delegation, input.ResourceType, c.PathSegments, input.Action, c.Attributes)
+		key, err := decisionKey(in)
 		if err != nil {
 			return nil, fmt.Errorf("decision key for candidate %s: %w", c.ID, err)
 		}
 		allow, seen := decided[key]
 		if !seen {
-			rs, evalErr := tb.query.Eval(ctx, rego.EvalInput(opaInput))
+			rs, evalErr := tb.query.Eval(ctx, rego.EvalInput(in))
 			if evalErr != nil {
 				return nil, fmt.Errorf("rego eval for candidate %s: %w", c.ID, evalErr)
 			}
@@ -447,6 +535,9 @@ func (e *engine) Scopes(ctx context.Context, input ScopesInput) ([]string, error
 	tb, err := e.bundleForTenant(ctx, tenantID)
 	if err != nil {
 		return nil, err
+	}
+	if tb != nil && input.Current {
+		tb = e.current(ctx, tenantID, tb)
 	}
 	if tb == nil {
 		return nil, nil

@@ -1,6 +1,6 @@
 # Runs List Live Stream
 
-**Status:** Accepted (Amended 2026-11-26)  
+**Status:** Accepted (Amended 2026-12-23)  
 **Date:** 2026-11-25  
 **Deciders:** Justin Wilkin  
 **Technical Story:** [Runs Tab PRD](../prd/runs-tab.md)
@@ -130,7 +130,7 @@ The Go predicate lives in `backend/internal/agents/run_page.go` next to `appendS
 
 ## Decision 4: Resume and Stream End
 
-*   A replica opens its feed at the hub position. It reopens a dropped feed from the last seq it handled.
+*   A replica opens its feed at the hub position. It reopens a dropped feed from the last seq it handled, or from where the feed started when it has handled none (Amendment 2).
 *   A client reconnects with `Last-Event-ID`. The handler registers with the replica's feed and notes the feed's seq. It then reads the internal stream for the caller's tenant and the `agents.run` category from `Last-Event-ID` up to that seq, and it skips feed events at or below that seq.
 *   The catch-up reads up to the feed's last seq for the caller's tenant.
 *   The stream sends `event: reset`, and the console reloads the first page, when:
@@ -139,7 +139,7 @@ The Go predicate lives in `backend/internal/agents/run_page.go` next to `appendS
     *   `keelgate-events` ends the catch-up before that seq.
     *   `Last-Event-ID` is 0.
     *   The replica's feed holds no position for the tenant.
-*   A reconnect without `Last-Event-ID` starts at the feed's position.
+*   A reconnect without `Last-Event-ID` starts at the feed's position, and the stream sends that position (Amendment 2).
 *   Each stream buffers 256 messages. The feed closes a stream whose buffer is full, and its client reconnects with `Last-Event-ID`.
 *   The stream closes at 60 minutes or at the caller's token expiry, whichever comes first. It also closes when the token is revoked, checked on each heartbeat as `keelgate-events` does.
 *   A run that fails to load closes that tenant's streams on the replica. The feed moves on to the next event.
@@ -253,6 +253,18 @@ The console draws a provisional first page before the page it reads after `: ope
 ### Consequences
 
 *   **Negative:** Each Runs load reads the first page twice.
+
+---
+
+## Amendment 2 (2026-12-23): A stream can be resumed before its first change
+
+**Status:** Accepted
+
+A dropped stream that had received no event opened again at the current end of the log, and what happened in between was lost without a sign. This was so for the replica's feed, whose open run lists then missed changes, and for a client of `GET /api/v1/runs/stream`.
+
+*   `keelgate-events` sends the position of a stream that names none as an SSE message with only an `id`. A reader that follows the standard keeps it and hands no event to the page.
+*   The feed keeps this position and opens live only while it has none. Position 0 is an empty log, and a resume from 0 reads everything.
+*   `GET /api/v1/runs/stream` sends `id: <position>` when the request has no `Last-Event-ID`, with the feed's position for the tenant. A tenant the feed has handled no event of gets 0, and a resume from 0 is answered with `reset`. This costs one reload on a quiet tenant and loses nothing.
 
 ---
 

@@ -41,19 +41,19 @@ export const MOCK_CONNECTIONS: ConnectionRow[] = [
   },
   {
     name: 'linear-product',
-    adapter: 'linear',
+    adapter: 'apikey',
     actions: ['issue:read', 'issue:write', 'project:read', 'comment:write'],
     usedBy: [{ slug: 'issue-triager', name: 'Issue Triager' }],
   },
   {
     name: 'google-workspace',
-    adapter: 'google',
+    adapter: 'apikey',
     actions: ['drive:read', 'docs:read', 'docs:write', 'calendar:read', 'gmail:read'],
     usedBy: [{ slug: 'research-assistant', name: 'Research Assistant' }],
   },
   {
     name: 'pagerduty-oncall',
-    adapter: 'oauth2_generic',
+    adapter: 'apikey',
     actions: ['incident:read', 'incident:write', 'oncall:read'],
     usedBy: [],
   },
@@ -65,7 +65,7 @@ export const MOCK_CONNECTIONS: ConnectionRow[] = [
   },
   {
     name: 'legacy-webhook',
-    adapter: 'oauth2_generic',
+    adapter: 'apikey',
     actions: [],
     usedBy: [],
   },

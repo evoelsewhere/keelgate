@@ -25,10 +25,10 @@ func testCatalog(t *testing.T) *PostgresCatalog {
 	}
 	catalog := NewPostgresCatalog(pool)
 	t.Cleanup(func() {
-		_ = catalog.Replace(context.Background(), nil)
+		_ = catalog.Replace(context.Background(), nil, nil)
 		pool.Close()
 	})
-	if err := catalog.Replace(context.Background(), nil); err != nil {
+	if err := catalog.Replace(context.Background(), nil, nil); err != nil {
 		t.Fatalf("empty the catalog: %v", err)
 	}
 	return catalog
@@ -70,11 +70,11 @@ func TestPostgres_Replace_AServerThatCannotBeStoredStopsNoOther(t *testing.T) {
 			ctx := context.Background()
 			if err := catalog.Replace(ctx, []CatalogTool{
 				catalogTool("acme", "s", "old"), catalogTool("evil", "x", "earlier"), catalogTool("gone", "y", "t"),
-			}); err != nil {
+			}, nil); err != nil {
 				t.Fatalf("first Replace: %v", err)
 			}
 
-			err := catalog.Replace(ctx, append([]CatalogTool{catalogTool("acme", "s", "new")}, refused...))
+			err := catalog.Replace(ctx, append([]CatalogTool{catalogTool("acme", "s", "new")}, refused...), nil)
 
 			if err == nil {
 				t.Error("Replace reported no error for the rows it could not store")
@@ -101,7 +101,7 @@ func TestPostgres_Replace_KeepsTheTimeOfAFailingServersLastAnswer(t *testing.T) 
 		{Server: Server{TenantID: "acme", Name: "up"}, State: StateDegraded, Reached: true, AnsweredAt: answered, Tools: []Tool{{Name: "t"}}},
 	})
 
-	if err := catalog.Replace(ctx, tools); err != nil {
+	if err := catalog.Replace(ctx, tools, nil); err != nil {
 		t.Fatalf("Replace: %v", err)
 	}
 

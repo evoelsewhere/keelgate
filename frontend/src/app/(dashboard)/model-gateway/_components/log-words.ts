@@ -1,0 +1,44 @@
+/** @tier 3 — logs-scoped. What the request log says about a request. */
+import { fmtNum } from '@keelgate/utils';
+import type { InferenceUsageRecord, InferenceUsageStatus } from '../_types';
+
+const RESULTS: Record<InferenceUsageStatus, string> = {
+  success: 'Succeeded',
+  provider_error: 'Provider error',
+  policy_denied: 'Denied by policy',
+  auth_error: 'Not signed in',
+  timeout: 'Timed out',
+  routing_failed: 'No route',
+  canceled: 'Canceled',
+};
+
+export const resultWords = (status: InferenceUsageStatus): string => RESULTS[status] ?? status;
+
+export const RESULT_OPTIONS = Object.entries(RESULTS).map(([value, label]) => ({ value, label }));
+
+export const durationWords = (ms: number): string =>
+  ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
+
+export const clockTime = (at: string, timeZone: string): string =>
+  new Date(at).toLocaleTimeString('en-GB', { hourCycle: 'h23', timeZone });
+
+export const shortDay = (at: string, timeZone: string): string =>
+  new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone });
+
+type Tokens = Pick<
+  InferenceUsageRecord,
+  'prompt_tokens' | 'completion_tokens' | 'cache_read_input_tokens' | 'cache_creation_input_tokens'
+>;
+
+export function tokenSplit(r: Tokens): string {
+  return [
+    `${fmtNum(r.prompt_tokens)} input`,
+    `${fmtNum(r.completion_tokens)} output`,
+    r.cache_read_input_tokens > 0 ? `${fmtNum(r.cache_read_input_tokens)} cache read` : null,
+    r.cache_creation_input_tokens > 0
+      ? `${fmtNum(r.cache_creation_input_tokens)} cache write`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+}

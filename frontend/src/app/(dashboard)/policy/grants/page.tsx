@@ -1,44 +1,10 @@
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { fetchGrants, fetchVocabulary } from '../_services/policy-server';
 import { toScopeOption } from '@keelgate/components/scope-option';
-import { fetchPATAttribution } from '../../model-gateway/_services/tokens-server';
-import { resolveUserDisplayNames } from '@keelgate/server/services/identity-server';
-import type {
-  PATAttributionEntry,
-  PATGrantAttribution,
-} from '../../model-gateway/_services/tokens-server';
-import { listSources } from '@keelgate/server/triggers-client';
+import { loadGrantAttribution } from '../_services/grant-attribution';
 import { GrantsTab } from '../_components/grants-tab';
-import type { Grant } from '../_types';
-import { SOURCE_PRINCIPAL_PREFIX } from '../_utils/grant-identity';
-import type { GrantSource } from '../_utils/grant-identity';
 
 const PAGE_LIMIT = 50;
-
-/**
- * The trigger source behind each `trigger-source:<id>` principal on the page. Reading sources
- * needs triggers:read; without it, or on a failure, those grants show their principal id.
- */
-async function loadSourceAttribution(
-  accessToken: string,
-  grants: Grant[],
-): Promise<Record<string, GrantSource>> {
-  const wanted = grants.some(
-    (g) => g.principal_type === 'SERVICE' && g.principal_id.startsWith(SOURCE_PRINCIPAL_PREFIX),
-  );
-  if (!wanted) return {};
-  try {
-    const sources = await listSources(accessToken);
-    return Object.fromEntries(
-      sources.map((s) => [
-        `${SOURCE_PRINCIPAL_PREFIX}${s.id}`,
-        { name: s.name, ...(s.integration && { integration: s.integration }) },
-      ]),
-    );
-  } catch {
-    return {};
-  }
-}
 
 interface Props {
   searchParams: Promise<{ page?: string }>;
@@ -80,26 +46,11 @@ export default async function GrantsPage({ searchParams }: Props) {
       ? 'Failed to load available scopes. Grant creation may be unavailable.'
       : null;
 
-  // Resolve PAT and HUMAN principal IDs to user profiles in parallel.
-  // With PAGE_LIMIT=50, IDs are safely under the backend's 100-ID cap.
-  const patIds = grants.filter((g) => g.principal_type === 'PAT').map((g) => g.principal_id);
-  const humanIds = grants.filter((g) => g.principal_type === 'HUMAN').map((g) => g.principal_id);
-
-  // Names come from the by-id lookup, which needs no directory scope (identity:users:read).
-  const [attributionResult, userNames, sourceAttribution] = await Promise.all([
-    fetchPATAttribution(session.accessToken, patIds),
-    resolveUserDisplayNames(session.accessToken, humanIds),
-    loadSourceAttribution(session.accessToken, grants),
-  ]);
-
-  const patAttribution: Record<string, PATGrantAttribution> = attributionResult.ok
-    ? attributionResult.attribution
-    : {};
-
-  const userAttribution: Record<string, PATAttributionEntry> = {};
-  for (const [id, displayName] of userNames) {
-    userAttribution[id] = { id, email: '', display_name: displayName };
-  }
+  // With PAGE_LIMIT=50, the ids are safely under the backend’s 100-ID cap.
+  const { patAttribution, userAttribution, sourceAttribution } = await loadGrantAttribution(
+    session.accessToken,
+    grants,
+  );
 
   return (
     <GrantsTab

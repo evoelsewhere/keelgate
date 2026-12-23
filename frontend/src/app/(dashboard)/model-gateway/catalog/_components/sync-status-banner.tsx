@@ -2,7 +2,8 @@
 
 /** @tier 3 — catalog-scoped. Promote to src/components/ if a second feature needs this. */
 
-import { Badge, Stack, StatusDot, Text } from '@keelgate/hades';
+import { Stack, StatusDot, Text } from '@keelgate/hades';
+import { useTimeZone } from '@keelgate/components';
 import { fmtDate } from '@keelgate/utils';
 
 export interface SyncSummary {
@@ -12,63 +13,42 @@ export interface SyncSummary {
   isStale: boolean; // computed server-side: last sync > 25 h ago
 }
 
-interface SyncStatusBannerProps {
-  sync: SyncSummary;
-}
-
-/** One quiet line about the pricing sync: a status dot, what is true, and how many models it covers. */
-function SyncLine({
-  status,
-  children,
-  models,
+/**
+ * One line about the price sync. A sync runs daily, so prices older than a day are out of date;
+ * nothing says why, so the line says only that and how old they are.
+ */
+export function SyncStatusBanner({
+  sync,
+  priced,
+  total,
 }: {
-  status: 'healthy' | 'degraded';
-  children: string;
-  models?: number;
+  sync: SyncSummary;
+  /** How many of the provider models have a price. */
+  priced: number;
+  total: number;
 }) {
+  const timeZone = useTimeZone();
+  const [status, text] = ((): ['healthy' | 'degraded' | 'error', string] => {
+    if (sync.pricingFetchFailed) return ['error', 'Prices did not load.'];
+    if (!sync.lastSyncedAt || sync.modelsWithPricing === 0) {
+      return ['degraded', 'No prices synced yet. They appear after the first daily sync.'];
+    }
+    const date = fmtDate(sync.lastSyncedAt, timeZone);
+    if (sync.isStale) return ['degraded', `Prices are out of date. Last synced ${date}.`];
+    return ['healthy', `Prices synced ${date}, ${priced} of ${total} models have a price`];
+  })();
+
   return (
-    <Stack direction="horizontal" align="center" gap="snug" wrap>
-      <StatusDot status={status} size="sm" aria-hidden />
-      <Text size="caption" color="muted">
-        {children}
-      </Text>
-      {models !== undefined ? (
-        <Badge variant="outline" size="sm">
-          {models} model{models !== 1 ? 's' : ''} with pricing
-        </Badge>
-      ) : null}
+    <Stack direction="horizontal" align="start" gap="snug">
+      {/* The dot stays with the first line when the words wrap. */}
+      <Stack paddingTop="tight" shrink>
+        <StatusDot status={status} size="sm" aria-hidden />
+      </Stack>
+      <Stack minWidth="none">
+        <Text size="supporting" color="muted">
+          {text}
+        </Text>
+      </Stack>
     </Stack>
-  );
-}
-
-export function SyncStatusBanner({ sync }: SyncStatusBannerProps) {
-  if (sync.pricingFetchFailed) {
-    return (
-      <SyncLine status="degraded">
-        Pricing data unavailable. Effective prices cannot be displayed.
-      </SyncLine>
-    );
-  }
-
-  if (!sync.lastSyncedAt || sync.modelsWithPricing === 0) {
-    return (
-      <SyncLine status="degraded">
-        No pricing data synced yet. Prices will appear after the first scheduled sync.
-      </SyncLine>
-    );
-  }
-
-  if (sync.isStale) {
-    return (
-      <SyncLine status="degraded" models={sync.modelsWithPricing}>
-        {`Pricing data may be stale. Last synced ${fmtDate(sync.lastSyncedAt)}`}
-      </SyncLine>
-    );
-  }
-
-  return (
-    <SyncLine status="healthy" models={sync.modelsWithPricing}>
-      {`Pricing in sync. Last synced ${fmtDate(sync.lastSyncedAt)}`}
-    </SyncLine>
   );
 }

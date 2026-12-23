@@ -371,7 +371,7 @@ const ModalFooter = React.forwardRef<HTMLElement, ModalFooterProps>(
       ref={ref}
       data-slot="modal-footer"
       className={cn(
-        'flex shrink-0 items-center gap-2.5 p-5',
+        'flex shrink-0 flex-wrap items-center gap-2.5 p-5',
         !borderless && 'border-t border-border',
         FOOTER_JUSTIFY[justify],
         className,

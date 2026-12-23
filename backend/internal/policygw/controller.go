@@ -19,6 +19,9 @@ type Controller struct {
 
 // NewController creates a ready-to-boot authorization API Controller.
 func NewController(svc *Service, verifier *token.Verifier, blocklist mw.JTIBlocklist, logger logging.Logger) *Controller {
+	if blocklist == nil {
+		panic("policygw.NewController requires the list of revoked tokens")
+	}
 	return &Controller{
 		svc:       svc,
 		verifier:  verifier,
@@ -46,7 +49,7 @@ func (c *Controller) Boot(mux *platformapi.Mux) {
 	mux.Handle("POST /check", c.handleCheck)
 	mux.Handle("POST /query", c.handleQuery)
 
-	authChain := mw.MiddlewareChain(mw.AuthMiddleware(c.verifier, c.logger))
+	authChain := mw.MiddlewareChain(mw.AuthMiddlewareWithRevocation(c.verifier, c.blocklist, c.logger))
 
 	// The scopes endpoints use JWT auth middleware — the principal is extracted
 	// from the Authorization header, not from a request body token field.

@@ -1,14 +1,18 @@
 'use client';
 
 /**
- * @tier 3 — events-scoped. The pieces around the events table: the category tabs, the live
- * status with its pause control, the "N new events" button, the history footer, the principal
- * badge and the loading and empty states.
+ * @tier 3 — events-scoped. The pieces around the events list: the area filter, the live status
+ * with its pause control, the "N new events" button, the history footer, the principal badge and
+ * the loading and empty states.
  */
 
 import {
   Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   EmptyState,
   Icon,
   SegmentedControl,
@@ -17,10 +21,15 @@ import {
   StatusDot,
   Text,
 } from '@keelgate/hades';
-import { PrincipalBadge, ScrollRow } from '@keelgate/components';
+import { PrincipalBadge, ScrollRow, type PrincipalType } from '@keelgate/components';
 import { TABS, categoryOf, tabCategories } from '../_types';
 import type { EventFilters, EventPrincipalType, EventTab, KeelgateEvent } from '../_types';
 import type { EventFeed, StreamState } from '../_hooks/use-event-feed';
+
+const WIRE_TYPE: Partial<Record<EventPrincipalType, PrincipalType>> = {
+  TRIGGER: 'SERVICE',
+  USER: 'HUMAN',
+};
 
 /** The wire principal types drawn with the shared badge. The platform itself reads System. */
 export function EventPrincipalBadge({ type }: { type: EventPrincipalType }) {
@@ -30,9 +39,7 @@ export function EventPrincipalBadge({ type }: { type: EventPrincipalType }) {
         System
       </Badge>
     );
-  return (
-    <PrincipalBadge type={type === 'USER' ? 'HUMAN' : type === 'TRIGGER' ? 'SERVICE' : type} />
-  );
+  return <PrincipalBadge type={WIRE_TYPE[type] ?? type} />;
 }
 
 export function NewBadge() {
@@ -45,28 +52,54 @@ export function NewBadge() {
 
 type FilterProps = { filters: EventFilters; onChange: (next: EventFilters) => void };
 
-/** The category tabs. A tab drops any type filter from another category. */
-export function CategoryTabs({ filters, onChange }: FilterProps) {
+/** The areas people open most, offered as they are; the rest are behind "More". */
+const SHOWN_AREAS: EventTab[] = ['all', 'runs', 'triggers', 'policy', 'identity'];
+
+/** One area at a time, as the API takes it. An area drops any type filter from another one. */
+export function AreaFilter({ filters, onChange }: FilterProps) {
+  const choose = (tab: EventTab) => {
+    const categories = tabCategories(tab);
+    onChange({
+      ...filters,
+      tab,
+      types:
+        tab === 'all'
+          ? filters.types
+          : filters.types.filter((t) => categories.includes(categoryOf(t))),
+    });
+  };
+  const shown = SHOWN_AREAS.map((area) => TABS.find((t) => t.value === area)!);
+  const more = TABS.filter((t) => !SHOWN_AREAS.includes(t.value));
+  const chosen = more.find((t) => t.value === filters.tab);
   return (
-    // Nine tabs are wider than a phone, so they scroll inside their own row instead of the page.
     <ScrollRow>
-      <SegmentedControl
-        aria-label="Filter events by category"
-        value={filters.tab}
-        onChange={(v) => {
-          const tab = v as EventTab;
-          const categories = tabCategories(tab);
-          onChange({
-            ...filters,
-            tab,
-            types:
-              tab === 'all'
-                ? filters.types
-                : filters.types.filter((t) => categories.includes(categoryOf(t))),
-          });
-        }}
-        options={TABS.map(({ value, label }) => ({ value, label }))}
-      />
+      <Stack direction="horizontal" align="center" gap="tight">
+        <SegmentedControl
+          aria-label="Filter events by area"
+          value={filters.tab}
+          onChange={(v) => choose(v as EventTab)}
+          options={shown.map(({ value, label }) => ({ value, label }))}
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              size="sm"
+              variant={chosen ? 'outline' : 'ghost'}
+              aria-label={chosen ? `More areas, showing ${chosen.label}` : 'More areas'}
+            >
+              {chosen?.label ?? 'More'}
+              <Icon name="chevron-down" size="2xs" label="" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {more.map((t) => (
+              <DropdownMenuItem key={t.value} onSelect={() => choose(t.value)}>
+                {t.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </Stack>
     </ScrollRow>
   );
 }
@@ -151,17 +184,17 @@ export function HistoryFooter({
     );
   return (
     <Text size="caption" color="subtle" align="center">
-      That is the start of the history.
+      No older events.
     </Text>
   );
 }
 
 /** The first page has not landed. */
-export function FeedLoading({ rows = 6 }: { rows?: number }) {
+export function FeedLoading({ rows = 10 }: { rows?: number }) {
   return (
-    <Stack gap="cozy" role="status" aria-label="Loading events" aria-busy="true">
+    <Stack gap="cozy" padding="cozy" role="status" aria-label="Loading events" aria-busy="true">
       {Array.from({ length: rows }, (_, i) => (
-        <Skeleton key={i} shape="block" width="full" size="lg" />
+        <Skeleton key={i} shape="block" width="full" size="md" />
       ))}
     </Stack>
   );
@@ -172,16 +205,20 @@ export function FeedEmpty({
   feed,
   filtered,
   onClearFilters,
+  bare,
 }: {
   feed: Pick<EventFeed, 'error' | 'retry' | 'stream'>;
   filtered: boolean;
   onClearFilters: () => void;
+  /** Inside the table, which is a card already. */
+  bare: boolean;
 }) {
   if (feed.error !== null)
     return (
       <EmptyState
+        bare={bare}
         icon="triangle-alert"
-        title="Could not load events"
+        title="Events did not load"
         description={feed.error}
         action={
           <Button size="xs" variant="secondary" onClick={feed.retry}>
@@ -194,6 +231,7 @@ export function FeedEmpty({
   if (feed.stream === 'search')
     return (
       <EmptyState
+        bare={bare}
         icon="search-x"
         title="No events match this search"
         description="The feed is paused while you search. Clear the search to resume live updates."
@@ -207,6 +245,7 @@ export function FeedEmpty({
   if (filtered)
     return (
       <EmptyState
+        bare={bare}
         icon="search-x"
         title="No events match these filters"
         description="New events that match will appear here while the feed is live."
@@ -219,9 +258,10 @@ export function FeedEmpty({
     );
   return (
     <EmptyState
+      bare={bare}
       icon="activity"
       title="No events yet"
-      description="Runs, trigger deliveries, sign-ins and configuration changes appear here the moment they happen."
+      description="Runs, triggers and changes to agents or policy appear here."
     />
   );
 }

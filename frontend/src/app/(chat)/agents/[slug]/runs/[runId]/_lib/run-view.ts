@@ -706,13 +706,15 @@ export const ENDED: ReadonlySet<RunState> = new Set([
   'terminated',
 ]);
 
-/** "4m 05s", "18s", "820ms". */
+/** "4m 05s", "18s", "820ms"; from two days on "3d 4h". */
 export function formatSpan(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
   if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`;
+  const hours = Math.floor(m / 60);
+  if (hours >= 48) return `${Math.floor(hours / 24)}d ${hours % 24}h`;
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
 }
 

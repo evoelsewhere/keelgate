@@ -7,7 +7,8 @@
  * 2. Calls `POST /identity/revoke` for both the refresh token and access token
  *    (best-effort — we still destroy the local session even if revocation fails).
  * 3. Destroys the iron-session cookie.
- * 4. Redirects to /login.
+ * 4. Answers 204. The caller opens /login: in the container `request.url` holds
+ *    the bind address, so a redirect from here would lead away from the console.
  *
  * RFC 7009 §2.2: the revocation endpoint always returns HTTP 200, whether the
  * token was valid, already expired, or unknown. Both cases are treated as
@@ -15,13 +16,10 @@
  */
 import 'server-only';
 
-import { type NextRequest } from 'next/server';
-
 import { revokeToken } from '@keelgate/server/revoke';
 import { getSession } from '@keelgate/server/session';
-import { APP_ROUTES } from '@keelgate/lib/routing';
 
-export async function POST(request: NextRequest): Promise<Response> {
+export async function POST(): Promise<Response> {
   const session = await getSession();
 
   if (session.user) {
@@ -41,5 +39,5 @@ export async function POST(request: NextRequest): Promise<Response> {
   // Destroy the local session cookie unconditionally.
   await session.destroy();
 
-  return Response.redirect(new URL(APP_ROUTES.login, request.url));
+  return new Response(null, { status: 204 });
 }

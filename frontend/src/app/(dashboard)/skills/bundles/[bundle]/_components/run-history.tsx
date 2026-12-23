@@ -3,19 +3,20 @@
 /** @tier 3 — skills/bundles/[bundle]-scoped. Expand a run to inspect each attached skill. */
 import { useState } from 'react';
 import {
-  Anchor,
   Button,
   DataTable,
   type DataTableColumn,
   type DataTableServerFilter,
   Grid,
   Icon,
-  Input,
   Stack,
   Skeleton,
   Text,
 } from '@keelgate/hades';
 import { fmtNum as fmt } from '@keelgate/utils';
+import { LocalTime, RecordCard, RecordCardList, useFitsTable } from '@keelgate/components';
+import { fmtDateTime } from '@keelgate/utils';
+import { UsagePager, UsageSearch } from '../../../_components/usage-controls';
 import { usageCount } from '../../../_components/usage-format';
 import {
   type RunHref,
@@ -26,15 +27,17 @@ import {
   type HistoryQuery,
 } from '../../../_types/usage';
 import { HistoryError } from '../../../_components/history-error';
+import { UsageSection } from '../../../_components/usage-section';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 
-const started = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  timeZone: 'UTC',
-}).format;
+/** When a run started, in the reader\u2019s own time. */
+const Started = ({ at }: { at: number }) => (
+  <LocalTime at={new Date(at).toISOString()} format={fmtDateTime} />
+);
+/** The one skill a run used by name, several by their number. */
+const skillsUsed = ({ skills }: { skills: { name: string }[] }) =>
+  skills.length > 1 ? skills.length + ' skills' : (skills[0]?.name ?? 'None');
+
 type Run = UsageWindow['runs'][number];
 type Props = {
   data: UsageWindow;
@@ -66,7 +69,7 @@ function SkillCalls({ href, used }: { href: string; used: Run['skills'] }) {
                 </Text>
                 <Stack noWrap>
                   <Text tabular size="caption" color="muted">
-                    {usageCount(count, 'invocation')}
+                    {usageCount(count, 'call')}
                   </Text>
                 </Stack>
               </Stack>
@@ -74,13 +77,16 @@ function SkillCalls({ href, used }: { href: string; used: Run['skills'] }) {
           </Grid>
         ) : (
           <Text size="supporting" color="muted">
-            No skill invocations recorded.
+            No skill calls recorded.
           </Text>
         )}
       </Stack>
-      <Anchor href={href} target="_blank" rel="noopener noreferrer">
-        Open run ↗
-      </Anchor>
+      <Button asChild variant="ghost" size="xs">
+        <a href={href} target="_blank" rel="noopener noreferrer">
+          Open run
+          <Icon name="external-link" size="2xs" label="" />
+        </a>
+      </Button>
     </Stack>
   );
 }
@@ -96,6 +102,7 @@ export function RunHistory({
   runHref,
 }: Props) {
   const [open, setOpen] = useState('');
+  const wide = useFitsTable();
   const { page, query, sort, dir } = filters;
   function change(changes: Partial<HistoryQuery>) {
     setOpen('');
@@ -149,11 +156,15 @@ export function RunHistory({
     },
     {
       id: 'at',
-      header: 'Started (UTC)',
+      header: 'Started',
       gridWidth: '132px',
       sortable: true,
       sortAccessor: (run) => run.at,
-      cell: (run) => <Text size="supporting">{started(run.at)}</Text>,
+      cell: (run) => (
+        <Text size="supporting">
+          <Started at={run.at} />
+        </Text>
+      ),
     },
     {
       id: 'agent',
@@ -173,18 +184,15 @@ export function RunHistory({
       gridWidth: '1.25fr',
       minWidth: '132px',
       filter: filter('skills'),
-      cell: (run) => {
-        const used = run.skills;
-        return (
-          <Text size="supporting" truncate title={used.map((s) => s.name).join(', ')}>
-            {used.length > 1 ? used.length + ' skills' : (used[0]?.name ?? '—')}
-          </Text>
-        );
-      },
+      cell: (run) => (
+        <Text size="supporting" truncate title={run.skills.map((s) => s.name).join(', ')}>
+          {skillsUsed(run)}
+        </Text>
+      ),
     },
     {
       id: 'calls',
-      header: 'Invocations',
+      header: 'Calls',
       align: 'right',
       gridWidth: '147px',
       sortable: true,
@@ -198,120 +206,175 @@ export function RunHistory({
     },
   ];
 
+  const chips = active.map(({ field, value, label }) => (
+    <Button
+      key={field + value}
+      size="xs"
+      variant="accent-outline"
+      aria-label={'Remove ' + label}
+      onClick={() => toggle(field, value)}
+    >
+      <Text size="caption" truncate title={label} style={{ maxWidth: 180 }}>
+        {label}
+      </Text>
+      <Icon name="close" size="xs" />
+    </Button>
+  ));
+  const search = (
+    <Stack
+      direction={{ base: 'vertical', md: 'horizontal' }}
+      {...(wide && { align: 'center' as const })}
+      gap="snug"
+    >
+      <UsageSearch
+        label="Search by run ID"
+        value={query}
+        wide={wide}
+        onChange={(value) => change({ query: value })}
+      />
+      {(active.length > 0 || query) && (
+        <Stack direction="horizontal">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => change({ query: '', skills: [], agents: [], invocations: [] })}
+          >
+            Reset
+          </Button>
+        </Stack>
+      )}
+    </Stack>
+  );
+  const count = pending ? 'Loading…' : error ? null : usageCount(data.matches, 'run');
+
+  // Where the columns do not fit, a row per run; a press shows the skills it used.
+  const rows = (
+    <UsageSection
+      wide={false}
+      title="Run history"
+      {...(count !== null && { description: count })}
+      actions={
+        <Stack gap="snug">
+          {search}
+          {chips.length > 0 && (
+            <Stack direction="horizontal" gap="snug" wrap>
+              {chips}
+            </Stack>
+          )}
+        </Stack>
+      }
+    >
+      {error ? (
+        <HistoryError retry={retry} />
+      ) : pending ? (
+        <Stack role="status" aria-label="Loading run history" padding="comfortable">
+          <Skeleton shape="block" size="xl" />
+        </Stack>
+      ) : data.runs.length === 0 ? (
+        <Stack padding="comfortable">
+          <Text size="supporting" color="muted">
+            No runs match these filters.
+          </Text>
+        </Stack>
+      ) : (
+        <RecordCardList>
+          {data.runs.map((run) => (
+            <RecordCard
+              key={run.id}
+              title={run.agent}
+              subtitle={
+                <Text size="caption" color="muted">
+                  #{run.id.slice(0, 8)}, <Started at={run.at} />
+                </Text>
+              }
+              label={'Run ' + run.id}
+              expanded={open === run.id}
+              onClick={() => setOpen(open === run.id ? '' : run.id)}
+              fields={[
+                { label: 'Skills used', value: skillsUsed(run) },
+                { label: 'Calls', value: fmt(run.calls) },
+              ]}
+              footer={
+                open === run.id ? (
+                  <Stack onClick={(e) => e.stopPropagation()}>
+                    <SkillCalls
+                      href={runHref?.(run) ?? APP_ROUTES.agents.run(run.agent_slug, run.id)}
+                      used={run.skills}
+                    />
+                  </Stack>
+                ) : undefined
+              }
+            />
+          ))}
+        </RecordCardList>
+      )}
+    </UsageSection>
+  );
+
   return (
     <Stack gap="none">
-      <DataTable
-        noun="Run history"
-        data={pending || error ? [] : data.runs}
-        bodyState={
-          error ? (
-            <HistoryError retry={retry} />
-          ) : pending ? (
-            <Stack role="status" aria-label="Loading run history" padding="comfortable">
-              <Skeleton shape="block" size="xl" />
+      {!wide ? (
+        rows
+      ) : (
+        <DataTable
+          noun="Run history"
+          data={pending || error ? [] : data.runs}
+          bodyState={
+            error ? (
+              <HistoryError retry={retry} />
+            ) : pending ? (
+              <Stack role="status" aria-label="Loading run history" padding="comfortable">
+                <Skeleton shape="block" size="xl" />
+              </Stack>
+            ) : undefined
+          }
+          columns={columns}
+          columnToggle={false}
+          getRowKey={(run) => run.id}
+          rowLabel={(run) => 'Run ' + run.id}
+          expandedKeys={new Set([open])}
+          onExpandedChange={(id, expanded) => setOpen(expanded ? id : '')}
+          renderExpanded={(run) => (
+            <SkillCalls
+              href={runHref?.(run) ?? APP_ROUTES.agents.run(run.agent_slug, run.id)}
+              used={run.skills}
+            />
+          )}
+          defaultSortId={sort}
+          defaultSortDir={dir}
+          onSortChange={(id, dir) => change({ sort: id === 'calls' ? 'calls' : 'at', dir })}
+          emptyMessage="No runs match these filters."
+          filteredEmptyMessage="No runs match these filters."
+          toolbarTitle={
+            <Stack gap="none">
+              <Text weight="emphasis">Run history</Text>
+              <Text size="caption" color="muted">
+                {count}
+              </Text>
             </Stack>
-          ) : undefined
-        }
-        columns={columns}
-        columnToggle={false}
-        getRowKey={(run) => run.id}
-        rowLabel={(run) => 'Run ' + run.id}
-        expandedKeys={new Set([open])}
-        onExpandedChange={(id, expanded) => setOpen(expanded ? id : '')}
-        renderExpanded={(run) => (
-          <SkillCalls
-            href={runHref?.(run) ?? APP_ROUTES.agents.run(run.agent_slug, run.id)}
-            used={run.skills}
-          />
-        )}
-        defaultSortId={sort}
-        defaultSortDir={dir}
-        onSortChange={(id, dir) => change({ sort: id === 'calls' ? 'calls' : 'at', dir })}
-        emptyMessage="No runs match these filters."
-        filteredEmptyMessage="No runs match these filters."
-        toolbarTitle={
-          <Stack gap="none">
-            <Text weight="emphasis">Run history</Text>
-            <Text size="caption" color="muted">
-              {pending ? 'Loading…' : error ? null : usageCount(data.matches, 'run')}
-            </Text>
-          </Stack>
-        }
-        quickFilters={active.map(({ field, value, label }) => (
-          <Button
-            key={field + value}
-            size="xs"
-            variant="accent-outline"
-            aria-label={'Remove ' + label}
-            onClick={() => toggle(field, value)}
-          >
-            <Text size="caption" truncate title={label} style={{ maxWidth: 180 }}>
-              {label}
-            </Text>
-            <Icon name="close" size="xs" />
-          </Button>
-        ))}
-        toolbarActions={
-          <Stack direction="horizontal" gap="snug" align="center">
-            <Stack style={{ width: 165 }}>
-              <Input
-                compact
-                type="search"
-                aria-label="Find runs"
-                placeholder="Run ID"
-                value={query}
-                onChange={(e) => change({ query: e.target.value })}
-              />
-            </Stack>
-            {(active.length > 0 || query) && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => change({ query: '', skills: [], agents: [], invocations: [] })}
-              >
-                Reset
-              </Button>
-            )}
-          </Stack>
-        }
-      />
+          }
+          quickFilters={chips}
+          toolbarActions={search}
+        />
+      )}
       {!pending && !error && data.matches > 0 && (
-        <Stack
-          direction="horizontal"
-          justify="between"
-          align="center"
-          paddingInline="comfortable"
-          paddingBlock="cozy"
-        >
-          <Text size="caption" color="muted">
-            {fmt(page * pageSize + 1)}–{fmt(page * pageSize + data.runs.length)} of{' '}
-            {fmt(data.matches)}
-          </Text>
-          <Stack direction="horizontal" gap="snug">
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!page}
-              onClick={() => {
-                setOpen('');
-                onPage(page - 1);
-              }}
-            >
-              Previous
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={(page + 1) * pageSize >= data.matches}
-              onClick={() => {
-                setOpen('');
-                onPage(page + 1);
-              }}
-            >
-              Next
-            </Button>
-          </Stack>
-        </Stack>
+        <UsagePager
+          from={page * pageSize + 1}
+          to={page * pageSize + data.runs.length}
+          total={data.matches}
+          {...(page > 0 && {
+            onPrevious: () => {
+              setOpen('');
+              onPage(page - 1);
+            },
+          })}
+          {...((page + 1) * pageSize < data.matches && {
+            onNext: () => {
+              setOpen('');
+              onPage(page + 1);
+            },
+          })}
+        />
       )}
     </Stack>
   );

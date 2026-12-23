@@ -28,6 +28,12 @@ export interface OptionRowProps {
   children?: ReactNode;
 }
 
+/** A press anywhere on a row, leaving out one on its controls, which have done their own work. */
+export const rowPress = (onPress: () => void) => (event: MouseEvent<HTMLElement>) => {
+  if ((event.target as HTMLElement).closest('button, input, label, a')) return;
+  onPress();
+};
+
 export function OptionRow({
   control,
   title,
@@ -41,11 +47,6 @@ export function OptionRow({
   children,
 }: OptionRowProps) {
   const pressable = onSelect !== undefined && !disabled;
-  const press = (event: MouseEvent<HTMLElement>) => {
-    // A press on a control of the row has already done its own work.
-    if ((event.target as HTMLElement).closest('button, input, label, a')) return;
-    onSelect?.();
-  };
 
   return (
     <Stack
@@ -66,7 +67,7 @@ export function OptionRow({
         gap="cozy"
         paddingInline="cozy"
         paddingBlock="snug"
-        {...(pressable && { onClick: press })}
+        {...(pressable && { onClick: rowPress(onSelect) })}
         style={{
           // A target a finger can hit.
           minHeight: 44,
@@ -75,34 +76,47 @@ export function OptionRow({
         }}
       >
         {control}
-        <Stack grow gap="tight" minWidth="none">
-          <Text as="span" size="supporting" weight="emphasis" style={WRAP}>
-            {title}
-          </Text>
-          {typeof detail === 'string' ? (
-            <Text as="span" size="caption" color="muted" style={WRAP}>
-              {detail}
+        {/* A figure that would squeeze the name goes under it. */}
+        <Stack
+          direction="horizontal"
+          align="center"
+          wrap
+          grow
+          minWidth="none"
+          style={{ columnGap: 12, rowGap: 2 }}
+        >
+          <Stack gap="tight" minWidth="none" style={NAME}>
+            <Text as="span" size="supporting" weight="emphasis" style={WRAP}>
+              {title}
             </Text>
-          ) : (
-            detail
+            {typeof detail === 'string' ? (
+              <Text as="span" size="caption" color="muted" style={WRAP}>
+                {detail}
+              </Text>
+            ) : (
+              detail
+            )}
+          </Stack>
+          {unavailable && (
+            <Text as="span" size="caption" color="muted">
+              {unavailable}
+            </Text>
+          )}
+          {meta !== undefined && (
+            <Text as="span" size="caption" color="muted" tabular align="end">
+              {meta}
+            </Text>
           )}
         </Stack>
-        {unavailable && (
-          <Text as="span" size="caption" color="muted">
-            {unavailable}
-          </Text>
-        )}
-        {meta !== undefined && (
-          <Text as="span" size="caption" color="muted" tabular align="end">
-            {meta}
-          </Text>
-        )}
         {trailing}
       </Stack>
       {children}
     </Stack>
   );
 }
+
+/** The name takes the room there is, and at least this much. */
+const NAME = { flex: '1 1 8rem' } as const;
 
 /** A long name or id takes the lines it needs, breaking where it must. */
 const WRAP = { overflowWrap: 'anywhere' } as const;

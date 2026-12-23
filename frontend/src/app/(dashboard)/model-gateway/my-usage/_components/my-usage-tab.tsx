@@ -1,138 +1,54 @@
 'use client';
 
 import Link from 'next/link';
-import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Icon,
-  NativeSelect,
-  Progress,
-  Separator,
-  Stack,
-  Text,
-} from '@keelgate/hades';
+import { Anchor, Button, Icon, NativeSelect, Stack } from '@keelgate/hades';
+import type { Metric } from '@keelgate/hades';
 import { PageHeader } from '@keelgate/components';
 import type { PAT } from '@keelgate/shared/api';
-import { fmtUsd } from '@keelgate/utils';
+import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useAnalyticsMeContext } from '../../_context/analytics-context';
 import { AnalyticsDashboard } from '../../_components/analytics/analytics-dashboard';
-import { StatusLabel } from '../../_components/analytics/status-label';
-import { StatusNotice } from '../../_components/analytics/status-notice';
-import type { BudgetCeilingStatus, BudgetStatus } from '../../_types';
-import { StartedForMe } from './started-for-me';
+import type { BudgetStatus } from '../../_types';
+import { BlockedNotice, BudgetCard } from './budget-section';
+import { useStartedRuns } from './use-started-runs';
 
 interface MyUsageTabProps {
   pats: PAT[];
   initialBudget: BudgetStatus | null;
 }
 
-// ceilingLabel names one spending ceiling for the banner.
-function ceilingLabel(c: BudgetCeilingStatus): string {
-  switch (c.scope) {
-    case 'role_pool':
-      return `Team pool (${c.id}), ${c.window}`;
-    case 'tenant':
-      return `Tenant cap, ${c.window}`;
-    case 'run':
-      return 'Current run';
-    default:
-      return c.window === 'weekly' ? 'Weekly budget' : 'Monthly budget';
-  }
-}
-
-/** Spend as a share of the limit at which a ceiling counts as near. */
-const NEAR_LIMIT = 80;
-
-function CeilingBar({ ceiling }: { ceiling: BudgetCeilingStatus }) {
-  const pct = ceiling.limit_usd > 0 ? (ceiling.spend_usd / ceiling.limit_usd) * 100 : 0;
-  const label = ceilingLabel(ceiling);
-
-  return (
-    <Stack gap="snug" minWidth="none">
-      <Stack
-        direction={{ base: 'vertical', sm: 'horizontal' }}
-        align="start"
-        justify="between"
-        gap="tight"
-      >
-        <Stack minWidth="none">
-          <Text size="supporting" color="muted" truncate title={label}>
-            {label}
-          </Text>
-        </Stack>
-        <Stack shrink>
-          <Text size="supporting" color="foreground" mono tabular>
-            {fmtUsd(ceiling.spend_usd)} / {fmtUsd(ceiling.limit_usd)}
-          </Text>
-        </Stack>
-      </Stack>
-      <Progress
-        value={ceiling.spend_usd}
-        max={ceiling.limit_usd}
-        label={`${label} utilisation`}
-        showValue
-      />
-      {ceiling.reached ? (
-        <StatusLabel status="error">Limit reached</StatusLabel>
-      ) : pct >= NEAR_LIMIT ? (
-        <StatusLabel status="degraded">Near the limit</StatusLabel>
-      ) : null}
-    </Stack>
-  );
-}
-
-function BudgetBanner({ budget }: { budget: BudgetStatus }) {
-  if (!budget.has_limit) return null;
-
-  // One bar per applicable ceiling; fall back to the legacy monthly fields
-  // when the ceilings list is absent.
-  const ceilings: BudgetCeilingStatus[] =
-    budget.ceilings && budget.ceilings.length > 0
-      ? budget.ceilings
-      : [
-          {
-            scope: 'principal',
-            id: '',
-            window: 'monthly',
-            limit_usd: budget.monthly_budget_usd,
-            spend_usd: budget.current_spend_usd,
-            reached: budget.spend_limit_reached,
-          },
-        ];
-
-  return (
-    <Stack gap="snug">
-      {budget.spend_limit_reached && (
-        <StatusNotice tone="error">
-          A budget ceiling has been reached. Inference requests are blocked until the period resets
-          or the limit is raised.
-        </StatusNotice>
-      )}
-      <Card column>
-        <CardHeader compact icon={<Icon name="dollar-sign" />}>
-          <CardTitle>Budget</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Stack gap="cozy" minWidth="none">
-            {ceilings.map((c, i) => (
-              <Stack key={`${c.scope}:${c.id}:${c.window}`} gap="cozy">
-                {i > 0 && <Separator />}
-                <CeilingBar ceiling={c} />
-              </Stack>
-            ))}
-          </Stack>
-        </CardContent>
-      </Card>
-    </Stack>
-  );
-}
+/** The runs the figure counts, without its period. */
+const MY_RUNS = `${APP_ROUTES.runs}?mine=true`;
 
 export function MyUsageTab({ pats, initialBudget }: MyUsageTabProps) {
-  const { data, status, error, days, granularity, tokenId, setDays, setGranularity, setTokenId } =
-    useAnalyticsMeContext();
+  const {
+    data,
+    status,
+    error,
+    days,
+    granularity,
+    tokenId,
+    setDays,
+    setGranularity,
+    setTokenId,
+    refresh,
+  } = useAnalyticsMeContext();
+  const runs = useStartedRuns(days);
+
+  // The person's own strip: the runs they started take the place of latency.
+  const figures = (usage: Metric[]): Metric[] => [
+    ...usage.filter((m) => m.id !== 'latency'),
+    {
+      id: 'runs',
+      label: 'Runs you started',
+      value: runs,
+      hint: (
+        <Anchor asChild>
+          <Link href={MY_RUNS}>Open runs</Link>
+        </Anchor>
+      ),
+    },
+  ];
 
   const filterSlot =
     pats.length > 0 ? (
@@ -152,7 +68,7 @@ export function MyUsageTab({ pats, initialBudget }: MyUsageTabProps) {
       </Stack>
     ) : (
       <Button asChild variant="outline" size="sm" responsiveSize="lg">
-        <Link href="/model-gateway/keys">
+        <Link href={APP_ROUTES.modelGateway.keys}>
           <Icon name="key" size="2xs" />
           No API keys yet
         </Link>
@@ -162,11 +78,11 @@ export function MyUsageTab({ pats, initialBudget }: MyUsageTabProps) {
   return (
     <Stack gap="comfortable">
       <PageHeader
-        title="My Usage"
-        description="Your personal inference activity: spend against budget, tokens, and request volume."
+        title="My usage"
+        description="What you and the agents you start use, and how much of your budget is left."
       />
-      {initialBudget && <BudgetBanner budget={initialBudget} />}
-      <StartedForMe days={days} />
+      {initialBudget && <BlockedNotice budget={initialBudget} />}
+      {initialBudget && <BudgetCard budget={initialBudget} />}
       <AnalyticsDashboard
         data={data}
         status={status}
@@ -176,7 +92,9 @@ export function MyUsageTab({ pats, initialBudget }: MyUsageTabProps) {
         periodPrefKey="myUsage.defaultPeriod"
         onSetDays={setDays}
         onSetGranularity={setGranularity}
+        onRetry={() => void refresh()}
         filterSlot={filterSlot}
+        figures={figures}
       />
     </Stack>
   );

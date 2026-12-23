@@ -55,8 +55,11 @@ type MCPController struct {
 
 // NewMCPController constructs the request-path controller. basePath forms the
 // per-server resource in the 401 challenge (host derived per request).
-// blocklist holds revoked delegation JTIs.
+// blocklist holds revoked platform and delegation JTIs, and is required.
 func NewMCPController(verifier *platformtoken.Verifier, eval policy.Evaluator, catalog CatalogRepository, registry *Registry, proxy *Proxy, blocklist mw.JTIBlocklist, basePath string, logger logging.Logger) *MCPController {
+	if blocklist == nil {
+		panic("toolgateway.NewMCPController requires the list of revoked tokens")
+	}
 	return &MCPController{
 		verifier:  verifier,
 		blocklist: blocklist,
@@ -84,7 +87,7 @@ func (c *MCPController) Middleware() mw.MiddlewareHandler {
 	// for every tool decision below and refuses a revoked delegation.
 	return mw.MiddlewareChain(
 		challengeMiddleware(c.basePath),
-		mw.AuthMiddleware(c.verifier, c.logger),
+		mw.AuthMiddlewareWithRevocation(c.verifier, c.blocklist, c.logger),
 		mw.DelegationMiddlewareWithBlocklist(c.logger, c.verifier, c.blocklist),
 	)
 }

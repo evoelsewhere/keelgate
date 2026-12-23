@@ -13,6 +13,16 @@ describe('CodeBlock', () => {
     expect(getByText('~/.zshrc')).toBeInTheDocument();
   });
 
+  it('keeps the copy button out of the code: in the header, or in its own column', () => {
+    const { container, getByRole, rerender } = render(<CodeBlock text="x" filename="~/.zshrc" />);
+    const button = () => getByRole('button', { name: 'Copy code' });
+    expect(container.querySelector('figcaption')).toContainElement(button());
+    rerender(<CodeBlock text="x" />);
+    expect(container.querySelector('figcaption')).toBeNull();
+    expect(container.querySelector('pre')).not.toContainElement(button());
+    expect(button()).not.toHaveClass('absolute');
+  });
+
   it('scrolls horizontally by default (no wrap)', () => {
     const { container } = render(<CodeBlock text="x" />);
     const pre = container.querySelector('pre');

@@ -2,22 +2,17 @@
 
 import { useState, useCallback, useMemo } from 'react';
 import { SegmentedControl, Stack, Text, Toggle } from '@keelgate/hades';
-import { PermissionHint, RecordCard, SmartTable } from '@keelgate/components';
+import { PermissionHint, RecordCard, SmartTable, useFitsTable } from '@keelgate/components';
 import type { DataTableColumn } from '@keelgate/components';
 import { BadgeList } from '../../_components/badge-list';
 import { NarrowRecordList } from '../../_components/narrow-record-list';
-import {
-  NonTokenPriceHint,
-  PriceSummary,
-  UnknownPrice,
-  priceLine,
-} from '../../_components/price-summary';
-import type { ProviderModel, PricingEntry } from '../_types/catalog';
+import { priceLine } from '../../_components/price-format';
+import { PriceCell } from '../../_components/price-summary';
+import type { ProviderModel } from '../_types/catalog';
 import { providerTitle } from '../_utils/catalog-constants';
 import { useHasScope } from '../../../_components/permissions-provider';
-import { ProviderBadge } from './provider-badge';
-import { PricingOverlay, hasNonTokenPricing, hasTokenPricing } from './pricing-overlay';
-import { useWideLayout } from '../../_components/use-wide-layout';
+import { PricingOverlay } from './pricing-overlay';
+import { cellPricing } from '../_utils/entry-pricing';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -32,38 +27,6 @@ function providerModelMatchesSearch(m: ProviderModel, q: string): boolean {
     m.modelId.toLowerCase().includes(q) ||
     m.displayName.toLowerCase().includes(q) ||
     m.family.toLowerCase().includes(q)
-  );
-}
-
-function EffectivePriceCell({ pricing }: { pricing?: PricingEntry }) {
-  if (!pricing) return <UnknownPrice />;
-
-  const tokenPricing = hasTokenPricing(pricing);
-  const nonTokenPricing = hasNonTokenPricing(pricing);
-
-  if (!tokenPricing && nonTokenPricing) {
-    return <NonTokenPriceHint label="Non-token pricing — see model details" />;
-  }
-
-  return (
-    <PriceSummary
-      input={pricing.effective_input_cost_per_1m}
-      output={pricing.effective_output_cost_per_1m}
-      otherDims={nonTokenPricing}
-      override={pricing.has_override}
-    />
-  );
-}
-
-function modelPriceLine(pricing?: PricingEntry): string {
-  if (!pricing) return 'Unknown';
-  const nonToken = !hasTokenPricing(pricing) && hasNonTokenPricing(pricing);
-  return priceLine(
-    {
-      input: pricing.effective_input_cost_per_1m,
-      output: pricing.effective_output_cost_per_1m,
-    },
-    nonToken,
   );
 }
 
@@ -92,7 +55,7 @@ function distinctOptions(
 
 export function ProviderCatalogSection({ models: initialModels }: ProviderCatalogSectionProps) {
   const canWrite = useHasScope('platform:catalog:write');
-  const wide = useWideLayout();
+  const fitsTable = useFitsTable();
   const [localModels, setLocalModels] = useState(initialModels);
   const [detailModel, setDetailModel] = useState<ProviderModel | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -177,7 +140,7 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
     () => [
       {
         id: 'modelId',
-        header: 'Model ID',
+        header: 'Model',
         gridWidth: 'minmax(0, 2fr)',
         minWidth: '10rem',
         locked: true,
@@ -185,15 +148,15 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
         // off, so they wrap (at the hyphens and colons) and are readable in full.
         wrap: true,
         sortable: true,
-        sortAccessor: (m) => m.modelId,
+        sortAccessor: (m) => m.displayName || m.modelId,
         cell: (m) => (
           <Stack gap="none">
-            <Text size="supporting" weight={m.enabled ? 'emphasis' : 'regular'} mono>
-              {m.modelId}
+            <Text size="supporting" weight={m.enabled ? 'emphasis' : 'regular'}>
+              {m.displayName || m.modelId}
             </Text>
             {m.displayName && (
-              <Text size="caption" color="muted">
-                {m.displayName}
+              <Text size="caption" color="subtle" mono>
+                {m.modelId}
               </Text>
             )}
           </Stack>
@@ -212,7 +175,11 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
           options: providerOptions,
           filterFn: (m, selected) => selected.has(m.provider),
         },
-        cell: (m) => <ProviderBadge provider={m.provider} />,
+        cell: (m) => (
+          <Text size="supporting" color="muted">
+            {providerTitle(m.provider)}
+          </Text>
+        ),
       },
       {
         id: 'family',
@@ -227,31 +194,34 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
           filterFn: (m, selected) => selected.has(m.family),
         },
         cell: (m) => (
-          <Text size="supporting" color="muted" mono>
-            {m.family || '—'}
+          <Text size="supporting" color="muted">
+            {m.family || 'None'}
           </Text>
         ),
       },
       {
-        id: 'effectivePrice',
-        header: 'Effective Price',
-        gridWidth: '9rem',
-        minWidth: '7.5rem',
-        headerTooltip:
-          'The per-1M token price for a standard text request, after any platform overrides are applied.',
+        id: 'price',
+        header: 'Price per 1M tokens',
+        gridWidth: '13rem',
+        minWidth: '12rem',
+        align: 'right',
+        headerTooltip: 'The price of a standard text request, after any price set here.',
         sortable: true,
         sortAccessor: (m) =>
           m.pricing
             ? (m.pricing.effective_input_cost_per_1m ?? 0) +
               (m.pricing.effective_output_cost_per_1m ?? 0)
             : -1,
-        cell: (m) => <EffectivePriceCell pricing={m.pricing} />,
+        cell: (m) => (
+          <PriceCell pricing={cellPricing(m.pricing)} override={m.pricing?.has_override ?? false} />
+        ),
       },
       {
         id: 'capabilities',
         header: 'Capabilities',
         gridWidth: 'minmax(0, 1.5fr)',
         minWidth: '6rem',
+        defaultVisible: false,
         filter: {
           mode: 'client',
           options: capabilityOptions,
@@ -277,7 +247,7 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
       },
       {
         id: 'dialects',
-        header: 'Dialects',
+        header: 'API',
         gridWidth: 'minmax(0, 1fr)',
         minWidth: '4.5rem',
         defaultVisible: false,
@@ -310,7 +280,7 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
 
   return (
     <>
-      {wide ? (
+      {fitsTable ? (
         <SmartTable
           tableId="catalogProviders"
           data={filteredModels}
@@ -321,8 +291,8 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
           searchFn={providerModelMatchesSearch}
           defaultSortId="modelId"
           defaultSortDir="asc"
-          emptyMessage="No provider models discovered yet."
-          filteredEmptyMessage="No provider models match your filters."
+          emptyMessage="No provider models yet"
+          filteredEmptyMessage="No provider models match"
           onRowClick={setDetailModel}
           rowLabel={(m) => `View pricing for ${m.modelId}`}
           quickFilters={quickFilters}
@@ -350,9 +320,9 @@ export function ProviderCatalogSection({ models: initialModels }: ProviderCatalo
               label={`View pricing for ${m.modelId}`}
               onClick={() => setDetailModel(m)}
               fields={[
-                { label: 'Price', value: modelPriceLine(m.pricing) },
-                { label: 'Family', value: m.family || '—' },
-                { label: 'Provider', value: <ProviderBadge provider={m.provider} /> },
+                { label: 'Price', value: priceLine(cellPricing(m.pricing)) },
+                { label: 'Family', value: m.family || 'None' },
+                { label: 'Provider', value: providerTitle(m.provider) },
               ]}
               footer={
                 <Stack direction="horizontal" align="center" justify="between" gap="snug">

@@ -28,8 +28,11 @@ import (
 //	    return mw.MiddlewareChain(mw.AuthMiddleware(c.verifier, c.logger))
 //	}
 //
-// It is AuthMiddlewareWithRevocation without a blocklist: a token revoked ahead
-// of its expiry stays usable here until it expires.
+// It is AuthMiddlewareWithRevocation without the list of revoked tokens: a revoked
+// token stays usable here until it expires. Only routes that platform components
+// and agent containers alone call may use it, since their tokens are never put on
+// the list. A route that a person's token or a personal access token can reach
+// takes AuthMiddlewareWithRevocation. An architecture test lists who may use this.
 func AuthMiddleware(verifier *token.Verifier, logger logging.Logger) Middleware {
 	return AuthMiddlewareWithRevocation(verifier, nil, logger)
 }
@@ -74,13 +77,33 @@ func RevokedSince(ctx context.Context, revoked RevocationChecker) bool {
 	return false
 }
 
+// TokenRevoked reports whether the verified token was revoked ahead of its expiry. A nil list or a failed lookup
+// reads as not revoked, and the failure is logged. AuthMiddlewareWithRevocation calls it, and so does a handler that
+// verifies a token itself.
+func TokenRevoked(ctx context.Context, logger logging.Logger, revoked RevocationChecker, claims *token.PlatformClaims) bool {
+	if revoked == nil || claims.ID == "" {
+		return false
+	}
+	blocked, err := revoked.IsBlocked(ctx, claims.ID)
+	if err != nil {
+		logger.Error(ctx, "JTI blocklist check failed — allowing request",
+			logging.Field{Key: "jti", Value: claims.ID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		return false
+	}
+	if blocked {
+		logger.Warn(ctx, "rejected revoked token", logging.Field{Key: "jti", Value: claims.ID})
+	}
+	return blocked
+}
+
 // AuthMiddlewareWithRevocation is AuthMiddleware plus an immediate revocation
 // check against the JTI blocklist, so a revoked token is rejected at once
 // rather than remaining usable until it expires.
 //
-// Services that hold tenant-facing state and can act on a caller's behalf should
-// prefer this over AuthMiddleware. Services whose only exposure is a read path
-// may use the plain variant.
+// Every route that a person's token or a personal access token can reach uses it,
+// a read path included.
 //
 // On a blocklist failure this fails OPEN: the request proceeds and the error is
 // logged. A Redis outage must not take authentication down platform-wide, and
@@ -108,20 +131,9 @@ func AuthMiddlewareWithRevocation(verifier *token.Verifier, revoked RevocationCh
 				return
 			}
 
-			if revoked != nil && claims.ID != "" {
-				blocked, blErr := revoked.IsBlocked(ctx, claims.ID)
-				switch {
-				case blErr != nil:
-					logger.Error(ctx, "JTI blocklist check failed — allowing request",
-						logging.Field{Key: "jti", Value: claims.ID},
-						logging.Field{Key: "error", Value: blErr.Error()},
-					)
-				case blocked:
-					logger.Warn(ctx, "rejected revoked token",
-						logging.Field{Key: "jti", Value: claims.ID})
-					writeError(w, http.StatusUnauthorized, "unauthorized", "token has been revoked")
-					return
-				}
+			if TokenRevoked(ctx, logger, revoked, claims) {
+				writeError(w, http.StatusUnauthorized, "unauthorized", "token has been revoked")
+				return
 			}
 
 			next.ServeHTTP(w, r.WithContext(token.WithClaims(ctx, claims)))

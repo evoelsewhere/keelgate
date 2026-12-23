@@ -54,7 +54,16 @@ export const DetailOpen: Story = {
   },
 };
 
-/** At a phone's width (360 px): cards, stacked sections, full-width controls. */
+/** A connection that declares no actions: the dialog says nothing can be granted on it. */
+export const DetailNoActions: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      await within(canvasElement).findByLabelText('View details for legacy-webhook'),
+    );
+  },
+};
+
+/** At a phone's width (360 px): rows, stacked sections, full-width controls. */
 export const Phone: Story = { ...PHONE };
 
 /** At a tablet's width (768 px): the narrowest width with the sidebar rail and tables. */

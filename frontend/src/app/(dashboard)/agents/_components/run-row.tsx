@@ -14,6 +14,7 @@ import {
   RunStateIcon,
   StarterMark,
   useIsWide,
+  useNow,
 } from '@keelgate/components';
 import { fmtUsd } from '@keelgate/utils';
 import {
@@ -26,13 +27,20 @@ import {
 import type { RunRow } from '../_types';
 
 /** The right-edge time, short, with the full value for its tooltip; a dash before the run starts. */
-function rowTime(row: RunRow, time: 'started' | 'elapsed'): { text: string; title?: string } {
+function rowTime(
+  row: RunRow,
+  time: 'started' | 'elapsed',
+  now: number,
+): { text: string; title?: string } {
   if (time === 'elapsed') {
     if (row.durationMs === null) return { text: '—' };
     return { text: shortElapsed(row.durationMs), title: formatDuration(row.durationMs) };
   }
   if (!row.startedAt) return { text: '—' };
-  return { text: shortRelativeTime(row.startedAt), title: formatRelativeTime(row.startedAt) };
+  return {
+    text: shortRelativeTime(row.startedAt, now),
+    title: formatRelativeTime(row.startedAt, now),
+  };
 }
 
 /** What started a run, in words: the first source, and how many more there are. */
@@ -80,7 +88,7 @@ export function RunListRow({
     formatDuration(row.durationMs),
     ...(row.costUsd != null ? [fmtUsd(row.costUsd)] : []),
   ];
-  const when = rowTime(row, time);
+  const when = rowTime(row, time, useNow());
   return (
     // The end padding keeps a trailing control's focus ring inside the cell, which clips overflow.
     <Stack

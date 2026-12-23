@@ -1,16 +1,13 @@
-/** @tier 3 — budgets-page-scoped. Promote to src/components/ if a second feature needs this. */
+/** @tier 3 — budgets-page-scoped. The tenant's cap: one row of the figures block, and its dialog. */
 'use client';
 
 import { useCallback, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import {
+  Alert,
   Button,
   ButtonGroup,
   Card,
   CardContent,
-  CardHeader,
-  CardTitle,
-  Icon,
   Input,
   Modal,
   ModalBody,
@@ -20,106 +17,84 @@ import {
   Stack,
   Text,
 } from '@keelgate/hades';
-import { useHasScope } from '../../../_components/permissions-provider';
-import { fmtUsd, fmtWindowSuffix } from '@keelgate/utils';
+import { ManagedInGitBadge, PermissionHint, useNow } from '@keelgate/components';
+import { fmtUsd } from '@keelgate/utils';
 import {
   upsertTenantBudgetAction,
   deleteTenantBudgetAction,
 } from '../../../policy/_actions/tenant-budget';
 import type { TenantCapStatus } from '../../_types';
-import { ManagedInGitBadge, PermissionHint } from '@keelgate/components';
-import { StatusLabel } from '../../_components/analytics/status-label';
-import { StatusNotice } from '../../_components/analytics/status-notice';
-import { NEAR_LIMIT_THRESHOLD } from './budget-principal-format';
+import { limitWords, NEAR_LIMIT_THRESHOLD } from './budget-principal-format';
+import { StateWords } from './state-words';
 
 interface TenantCapCardProps {
   cap: TenantCapStatus | null;
   /** The budget is declared on the tenant's resource: read-only here. */
   declared?: boolean;
+  canWrite: boolean;
+  onEdit: () => void;
 }
 
-export function TenantCapCard({ cap, declared = false }: TenantCapCardProps) {
-  const router = useRouter();
-  const canWrite = useHasScope('platform:budgets:write');
-  const [editing, setEditing] = useState(false);
-
-  const nearLimit =
-    cap !== null && cap.limit_usd > 0 && cap.spend_usd / cap.limit_usd >= NEAR_LIMIT_THRESHOLD;
+export function TenantCapCard({ cap, declared = false, canWrite, onEdit }: TenantCapCardProps) {
+  const now = useNow();
+  // Budget windows run in UTC.
+  const month = new Date(now).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+  const share = cap && cap.limit_usd > 0 ? cap.spend_usd / cap.limit_usd : 0;
 
   return (
-    <Card column>
-      <CardHeader compact icon={<Icon name="dollar-sign" />}>
-        <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
-          <CardTitle>Tenant Cap</CardTitle>
-          {declared ? (
-            <ManagedInGitBadge />
-          ) : (
-            <PermissionHint allowed={canWrite} action="change the tenant cap">
-              <Button
-                variant="ghost"
-                size="sm"
-                responsiveSize="lg"
-                disabled={!canWrite}
-                onClick={() => setEditing(true)}
-              >
-                {cap ? 'Edit' : 'Set cap'}
-              </Button>
-            </PermissionHint>
-          )}
-        </Stack>
-      </CardHeader>
-      <CardContent>
+    <Card>
+      <CardContent padded>
         {cap ? (
-          <Stack gap="snug">
-            {cap.reached && (
-              <StatusNotice tone="error">
-                Tenant cap reached. All inference is blocked, for every principal type, until the
-                next period or a raised cap.
-              </StatusNotice>
-            )}
-            <Stack direction="horizontal" align="baseline" justify="between" gap="snug" wrap>
-              <Text size="supporting" color="muted">
-                All principals&apos; spend, {cap.reset_cadence} window
-              </Text>
-              <Text size="supporting" color="foreground" mono tabular>
-                {fmtUsd(cap.spend_usd)} / {fmtUsd(cap.limit_usd)}
-                {fmtWindowSuffix(cap.reset_cadence)}
-              </Text>
-            </Stack>
-            <Progress
-              value={cap.spend_usd}
-              max={cap.limit_usd}
-              label="Tenant cap utilisation"
-              showValue
-            />
-            {!cap.reached && nearLimit && <StatusLabel status="degraded">Near the cap</StatusLabel>}
-            <Text size="supporting" color="subtle">
-              Blocks all inference at the limit, for every principal type, until the period resets.
+          <Stack
+            direction={{ base: 'vertical', md: 'horizontal' }}
+            gap="cozy"
+            style={{ alignItems: 'stretch' }}
+          >
+            <Text size="supporting" weight="strong">
+              Tenant cap, {cap.reset_cadence === 'weekly' ? 'this week' : month}
             </Text>
+            <Stack grow minWidth="none" justify="center">
+              <Progress
+                value={cap.spend_usd}
+                max={cap.limit_usd}
+                size="sm"
+                showValue
+                label="Share of the tenant cap used"
+              />
+            </Stack>
+            <Text size="supporting" tabular>
+              {fmtUsd(cap.spend_usd)} of {limitWords(cap.limit_usd, cap.reset_cadence)}
+            </Text>
+            {!cap.reached && share >= NEAR_LIMIT_THRESHOLD && <StateWords state="near" />}
+            {declared && <ManagedInGitBadge />}
           </Stack>
         ) : (
-          <Text size="supporting" color="muted">
-            No tenant cap configured. All spend in the tenant rolls up against the cap; every
-            principal type is blocked when it is reached.
-          </Text>
+          <Stack direction="horizontal" align="center" justify="between" gap="cozy" wrap>
+            <Stack gap="tight">
+              <Text size="supporting" weight="strong">
+                No tenant cap
+              </Text>
+              <Text size="supporting" color="muted">
+                Nothing limits what the tenant as a whole can spend.
+              </Text>
+            </Stack>
+            {declared ? (
+              <ManagedInGitBadge />
+            ) : (
+              <PermissionHint allowed={canWrite} action="change the tenant cap">
+                <Button variant="outline" disabled={!canWrite} onClick={onEdit}>
+                  Set a tenant cap
+                </Button>
+              </PermissionHint>
+            )}
+          </Stack>
         )}
       </CardContent>
-
-      {editing && (
-        <TenantCapModal
-          cap={cap}
-          onClose={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            router.refresh();
-          }}
-        />
-      )}
     </Card>
   );
 }
 
-function TenantCapModal({
+export function TenantCapModal({
   cap,
   onClose,
   onSaved,
@@ -162,18 +137,18 @@ function TenantCapModal({
 
   return (
     <Modal open onClose={onClose} size="md">
-      <ModalHeader title={cap ? 'Edit Tenant Cap' : 'Set Tenant Cap'} />
+      <ModalHeader
+        title={cap ? 'Edit the tenant cap' : 'Set a tenant cap'}
+        description="At the cap, every request of the tenant is blocked until the next period."
+      />
       <ModalBody flushY>
         <Stack gap="comfortable">
           <Stack gap="tight">
             <Text size="caption" weight="emphasis">
-              Limit
+              Limit, US dollars
             </Text>
             <Stack direction={{ base: 'vertical', sm: 'horizontal' }} gap="snug">
-              <Stack direction="horizontal" align="center" gap="snug" grow>
-                <Text size="caption" color="muted">
-                  $
-                </Text>
+              <Stack grow>
                 <Input
                   type="number"
                   placeholder="e.g. 2000"
@@ -182,7 +157,7 @@ function TenantCapModal({
                   onChange={(e) => setLimitUSD(e.target.value)}
                 />
               </Stack>
-              <ButtonGroup role="group" aria-label="Reset window">
+              <ButtonGroup role="group" aria-label="Period">
                 <Button
                   variant="outline-muted"
                   size="sm"
@@ -204,7 +179,7 @@ function TenantCapModal({
               </ButtonGroup>
             </Stack>
           </Stack>
-          {submitError && <StatusNotice tone="error">{submitError}</StatusNotice>}
+          {submitError && <Alert variant="error">{submitError}</Alert>}
         </Stack>
       </ModalBody>
       <ModalFooter>
@@ -216,7 +191,7 @@ function TenantCapModal({
             onClick={() => void remove()}
             disabled={submitting}
           >
-            Remove Cap
+            Remove
           </Button>
         )}
         <Button
@@ -234,7 +209,7 @@ function TenantCapModal({
           onClick={() => void save()}
           disabled={submitting || !valid}
         >
-          {submitting ? 'Saving...' : 'Save Cap'}
+          {submitting ? 'Saving…' : 'Save'}
         </Button>
       </ModalFooter>
     </Modal>

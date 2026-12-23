@@ -41,9 +41,12 @@ type Controller struct {
 // http.StripPrefix removes the prefix.
 //
 // blocklist is the shared revoked-JTI set (storage.NewJTIBlocklist) used to
-// reject revoked delegation tokens before natural expiry
-// (docs/adr/2026-07-23-delegated-agent-identity.md). May be nil in tests.
+// reject revoked platform and delegation tokens before natural expiry
+// (docs/adr/2026-07-23-delegated-agent-identity.md). It is required.
 func NewController(ctx context.Context, svc *Service, eval policy.Evaluator, routes []routescopes.RouteScope, basePath string, blocklist mw.JTIBlocklist, runs runReader, logger logging.Logger) *Controller {
+	if blocklist == nil {
+		panic("inferencegw.NewController requires the list of revoked tokens")
+	}
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	return &Controller{svc: svc, verifier: verifier, eval: eval, routes: routes, basePath: basePath, blocklist: blocklist, runs: runs, logger: logger}
 }
@@ -67,13 +70,13 @@ func (c *Controller) GroupedBy() string { return "" }
 //
 //	xAPIKeyMiddleware                 — promotes x-api-key to Authorization: Bearer
 //	keelgateCredentialMiddleware           — strips keelgate_ prefix from bearer value
-//	AuthMiddleware                    — verifies JWT, stores claims in context
+//	AuthMiddlewareWithRevocation      — verifies JWT, refuses a revoked one, stores claims in context
 //	DelegationMiddlewareWithBlocklist — extracts X-Keelgate-Delegation-Token, stores in context
 func (c *Controller) Middleware() mw.MiddlewareHandler {
 	return mw.MiddlewareChain(
 		xAPIKeyMiddleware(),
 		keelgateCredentialMiddleware(),
-		mw.AuthMiddleware(c.verifier, c.logger),
+		mw.AuthMiddlewareWithRevocation(c.verifier, c.blocklist, c.logger),
 		mw.DelegationMiddlewareWithBlocklist(c.logger, c.verifier, c.blocklist),
 		mw.ScopeEnforcementMiddleware(c.eval, c.routes, c.basePath, c.logger),
 	)

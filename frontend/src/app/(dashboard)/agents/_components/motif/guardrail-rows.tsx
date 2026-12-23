@@ -35,7 +35,6 @@ export function GuardrailRow({
   title,
   desc,
   error,
-  disabled = false,
   children,
 }: {
   on: boolean;
@@ -44,17 +43,13 @@ export function GuardrailRow({
   title: string;
   desc: string;
   error?: string | undefined;
-  /** Read-only, for callers who may not change the agent. */
-  disabled?: boolean;
   children?: React.ReactNode;
 }) {
   return (
     <Stack direction="horizontal" align="start" gap="cozy" paddingBlock="cozy">
       {/* The switch's width, so a row without one lines up with the rest. */}
       <Stack shrink={false} style={{ width: '2.25rem' }}>
-        {onToggle && (
-          <Toggle checked={on} onChange={onToggle} aria-label={title} disabled={disabled} />
-        )}
+        {onToggle && <Toggle checked={on} onChange={onToggle} aria-label={title} />}
       </Stack>
       <Stack grow gap="snug" minWidth="none" disabled={!on}>
         <Stack direction={{ base: 'vertical', md: 'horizontal' }} gap="snug">
@@ -81,12 +76,9 @@ export function GuardrailRow({
 export function GuardrailsFields({
   values,
   onChange,
-  disabled = false,
 }: {
   values: GuardrailValues;
   onChange: <K extends keyof GuardrailValues>(key: K, value: GuardrailValues[K]) => void;
-  /** Read-only, for callers who may not change the agent. */
-  disabled?: boolean;
 }) {
   const loopErrors = loopGuardrailErrors(values);
   return (
@@ -97,7 +89,6 @@ export function GuardrailsFields({
       <Card>
         <CardContent padded compact>
           <GuardrailRow
-            disabled={disabled}
             on={values.agentBudgetOn}
             onToggle={(on) => onChange('agentBudgetOn', on)}
             title="Agent budget"
@@ -106,7 +97,6 @@ export function GuardrailsFields({
             <Stack direction="horizontal" align="center" gap="snug" shrink={false} wrap>
               <Stack maxWidth="form-field-sm">
                 <Input
-                  disabled={disabled}
                   mono
                   compact
                   inputMode="decimal"
@@ -118,7 +108,6 @@ export function GuardrailsFields({
               </Stack>
               <ButtonGroup>
                 <Button
-                  disabled={disabled}
                   variant="outline-muted"
                   size="sm"
                   selected={values.agentBudgetCadence === 'weekly'}
@@ -127,7 +116,6 @@ export function GuardrailsFields({
                   Weekly
                 </Button>
                 <Button
-                  disabled={disabled}
                   variant="outline-muted"
                   size="sm"
                   selected={values.agentBudgetCadence === 'monthly'}
@@ -141,7 +129,6 @@ export function GuardrailsFields({
           <Separator />
 
           <GuardrailRow
-            disabled={disabled}
             on={values.runBudgetOn}
             onToggle={(on) => onChange('runBudgetOn', on)}
             title="Run budget"
@@ -150,7 +137,6 @@ export function GuardrailsFields({
             <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
               <Stack maxWidth="form-field-sm">
                 <Input
-                  disabled={disabled}
                   mono
                   compact
                   inputMode="decimal"
@@ -168,7 +154,6 @@ export function GuardrailsFields({
             <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
               <Stack maxWidth="form-field-sm">
                 <Input
-                  disabled={disabled}
                   mono
                   compact
                   inputMode="numeric"
@@ -185,7 +170,6 @@ export function GuardrailsFields({
           <Separator />
 
           <LoopThresholdRow
-            disabled={disabled}
             title="Repeated calls"
             desc="Same tool call, same input and result, in a row."
             toggle="repeatedCallOn"
@@ -197,7 +181,6 @@ export function GuardrailsFields({
           />
           <Separator />
           <LoopThresholdRow
-            disabled={disabled}
             title="Wait loops"
             desc="Waits re-armed with no progress in between."
             toggle="waitRearmOn"
@@ -216,7 +199,7 @@ export function GuardrailsFields({
 /**
  * One loop-guard threshold pair: keelgate warns the agent at the first number and
  * pauses the run at the second. The guard always runs; switched off, the agent
- * type takes the platform defaults, which the disabled inputs show.
+ * type takes the platform defaults, which the dimmed inputs show.
  */
 function LoopThresholdRow({
   title,
@@ -227,7 +210,6 @@ function LoopThresholdRow({
   error,
   values,
   onChange,
-  disabled,
 }: {
   title: string;
   desc: string;
@@ -237,7 +219,6 @@ function LoopThresholdRow({
   error?: string;
   values: GuardrailValues;
   onChange: <K extends keyof GuardrailValues>(key: K, value: GuardrailValues[K]) => void;
-  disabled: boolean;
 }) {
   const setOn = (on: boolean) => {
     onChange(toggle, on);
@@ -253,7 +234,6 @@ function LoopThresholdRow({
       </Text>
       <Stack maxWidth="form-field-sm">
         <Input
-          disabled={disabled}
           mono
           compact
           inputMode="numeric"
@@ -266,14 +246,7 @@ function LoopThresholdRow({
     </Stack>
   );
   return (
-    <GuardrailRow
-      disabled={disabled}
-      on={values[toggle]}
-      onToggle={setOn}
-      title={title}
-      desc={desc}
-      error={error}
-    >
+    <GuardrailRow on={values[toggle]} onToggle={setOn} title={title} desc={desc} error={error}>
       {/* Sized to its content, so the inputs start where the other rows' do when they wrap below. */}
       <Stack direction="horizontal" shrink={false}>
         <Stack gap="snug">

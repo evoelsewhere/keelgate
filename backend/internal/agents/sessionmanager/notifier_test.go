@@ -459,6 +459,30 @@ func TestHTTPNotifier_StopsRepeatingInALongOutage(t *testing.T) {
 	}
 }
 
+// An outage counts from the start of the first try that failed. A slow try must not give later reports more time.
+func TestHTTPNotifier_ASlowTryCountsForTheOutage(t *testing.T) {
+	tries := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if tries++; tries == 1 {
+			time.Sleep(60 * time.Millisecond)
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	n := quickNotifier(srv.URL)
+	n.outageLimit = 40 * time.Millisecond
+
+	for range 2 {
+		if err := reports["state"](n); err == nil {
+			t.Fatal("want an error while keelgate-agents is away")
+		}
+	}
+
+	if tries != 2 {
+		t.Errorf("tries = %d, want one for each report", tries)
+	}
+}
+
 // A close during an outage returns, and the report of the run's end still goes out.
 func TestClose_DuringAnOutageReturnsAndReportsTheEnd(t *testing.T) {
 	var down atomic.Bool

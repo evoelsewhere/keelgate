@@ -1,9 +1,6 @@
 /**
- * Integration tests for the Models tab: the Effective Price column and the
- * capability filter.
- *
- * EffectivePriceCell is private, so the tests drive it through the exported
- * ModelsTab and assert on what the table renders.
+ * Integration tests for the Models tab: prices, copying an id, status, the filters, the phone rows
+ * and the model dialog.
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
@@ -48,84 +45,125 @@ function renderTab(rows: ModelRow[]) {
   );
 }
 
-describe('EffectivePriceCell', () => {
-  it('renders Unknown when the model has no pricing at all', () => {
-    renderTab([row('no-pricing')]);
-    expect(screen.getByText('Unknown')).toBeInTheDocument();
+/** Replaces the clipboard userEvent installs, and records what was written. */
+function clipboard() {
+  const written: string[] = [];
+  vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(async (text) => {
+    written.push(text);
+  });
+  return written;
+}
+
+const priced = (input: number, output: number) => ({
+  effective_input_cost_per_1m: input,
+  effective_output_cost_per_1m: output,
+});
+
+describe('price column', () => {
+  it('writes input then output, with enough decimals to tell cheap models apart', () => {
+    renderTab([row('cheap', priced(0.0375, 0.15)), row('dear', priced(15, 75))]);
+    for (const price of ['$0.0375', '$0.15', '$15.00', '$75.00']) {
+      expect(screen.getByText(price)).toBeInTheDocument();
+    }
+    expect(screen.getByRole('columnheader', { name: /Price per 1M tokens/ })).toBeInTheDocument();
   });
 
-  it('renders the per-1M price for a token-priced model', () => {
+  it('says Unknown, never zero, and names the unit of a model not billed by tokens', () => {
     renderTab([
-      row('token-priced', {
-        effective_input_cost_per_1m: 3,
-        effective_output_cost_per_1m: 15,
-      }),
+      row('no-pricing'),
+      row('image', { non_token_only: true, image_input_cost: 0.0001 }),
     ]);
-    const priced = screen.getAllByText((_, el) => el?.textContent?.includes('/1M') ?? false);
-    expect(priced.length).toBeGreaterThan(0);
-    expect(screen.queryByText('$0.00/1M')).not.toBeInTheDocument();
-  });
-
-  // The whole point of non_token_only: these models have real costs, just not
-  // in a token unit, and rendering them as $0.00 reads as "free".
-  it('renders an indicator rather than a zero price for a non-token-only model', () => {
-    renderTab([row('non-token', { non_token_only: true, image_input_cost: 0.0001 })]);
-    expect(screen.queryByText((_, el) => el?.textContent?.includes('/1M') ?? false)).toBeNull();
+    expect(screen.getByText('Unknown')).toBeInTheDocument();
+    expect(screen.getByText('By image')).toBeInTheDocument();
     expect(screen.queryByText('$0.00')).not.toBeInTheDocument();
   });
 
-  it('flags a token-priced model that also carries non-token dimensions', () => {
-    renderTab([
-      row('mixed', {
-        effective_input_cost_per_1m: 3,
-        effective_output_cost_per_1m: 15,
-        audio_input_cost_per_1m: 100,
-      }),
-    ]);
-    expect(screen.getByText('+ other dims')).toBeInTheDocument();
-  });
-});
-
-describe('Effective Price sorting', () => {
-  // Non-token-only models have no comparable price. They must land together
-  // rather than scattered through the token-priced models.
-  it('groups the non-token-only models when sorting by price', async () => {
+  it('keeps the models without a token price together when sorting by price', async () => {
     const user = userEvent.setup();
     renderTab([
-      row('cheap', { effective_input_cost_per_1m: 1, effective_output_cost_per_1m: 1 }),
+      row('cheap', priced(1, 1)),
       row('nontoken-a', { non_token_only: true, image_input_cost: 0.0001 }),
-      row('dear', { effective_input_cost_per_1m: 50, effective_output_cost_per_1m: 100 }),
+      row('dear', priced(50, 100)),
       row('nontoken-b', { non_token_only: true, second_input_cost: 0.002 }),
-      row('unknown', undefined),
     ]);
-
-    await user.click(screen.getByRole('button', { name: 'Sort by Effective Price' }));
-
+    await user.click(screen.getByRole('button', { name: 'Sort by Price per 1M tokens' }));
     const order = screen
       .getAllByRole('row')
       .slice(1)
       .map((r) => r.textContent ?? '');
-
     const a = order.findIndex((t) => t.includes('nontoken-a'));
     const b = order.findIndex((t) => t.includes('nontoken-b'));
-    expect(a).toBeGreaterThanOrEqual(0);
-    expect(b).toBeGreaterThanOrEqual(0);
     expect(Math.abs(a - b)).toBe(1);
   });
 });
 
-describe('EffectivePriceCell tooltip', () => {
-  // TooltipTrigger asChild clones its child with pointer/focus handlers. Icon
-  // does not forward unknown props to its underlying span, so those handlers
-  // never reach the DOM and the tooltip cannot open.
-  it('opens the tooltip on hover for a non-token-only model', async () => {
+describe('a row', () => {
+  it('copies the full id without opening the dialog', async () => {
     const user = userEvent.setup();
-    renderTab([row('non-token', { non_token_only: true, image_input_cost: 0.0001 })]);
+    const written = clipboard();
+    renderTab([row('anthropic/claude-a')]);
+    await user.click(screen.getByRole('button', { name: 'Copy anthropic/claude-a' }));
+    expect(written).toEqual(['anthropic/claude-a']);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 
-    await user.hover(screen.getByRole('button', { name: /non-token pricing/i }));
-    expect(
-      (await screen.findAllByText('Non-token pricing — see model details')).length,
-    ).toBeGreaterThan(0);
+  it('names a status only for a model that cannot be called', () => {
+    renderTab([row('up'), row('down', undefined, { status: 'unavailable' })]);
+    const rows = screen.getAllByRole('row').slice(1);
+    const rowOf = (id: string) => rows.find((r) => r.textContent?.includes(id))!;
+    expect(within(rowOf('down')).getByText('Unavailable')).toBeInTheDocument();
+    expect(rowOf('up').textContent).not.toMatch(/available/i);
+  });
+
+  it('offers the Unavailable filter only when a model is unavailable', () => {
+    renderTab([row('up')]);
+    expect(screen.queryByRole('button', { name: /^Unavailable/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^All/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Favourites/ })).toBeInTheDocument();
+  });
+
+  it('keeps only the favourites under that filter', async () => {
+    const user = userEvent.setup();
+    renderTab([row('alpha'), row('beta')]);
+    await user.click(screen.getAllByRole('button', { name: 'Add to favourites' })[0]!);
+    await user.click(screen.getByRole('button', { name: /^Favourites/ }));
+    expect(screen.getAllByRole('row')).toHaveLength(2);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
+describe('the model dialog', () => {
+  it('shows the facts, copies the id and leads to Setup', async () => {
+    const user = userEvent.setup();
+    const written = clipboard();
+    renderTab([row('alpha', priced(3, 15), { capabilities: ['chat', 'embedding'] })]);
+    await user.click(screen.getByRole('row', { name: 'View details for alpha' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('chat, embedding')).toBeInTheDocument();
+    expect(within(dialog).getByText('Available')).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Set up a tool' })).toHaveAttribute(
+      'href',
+      '/model-gateway/setup',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Copy Model ID' }));
+    expect(written).toEqual(['alpha']);
+  });
+});
+
+describe('states', () => {
+  it('says there are no models yet', () => {
+    renderTab([]);
+    expect(screen.getByText('No models yet')).toBeInTheDocument();
+  });
+
+  it('says the models did not load, and offers to try again', () => {
+    renderWithProviders(
+      <ModelsProvider initialData={[]} initialError="503">
+        <ModelsTab />
+      </ModelsProvider>,
+    );
+    expect(screen.getByText('Models did not load')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });
 
@@ -146,10 +184,8 @@ describe('Capability filter', () => {
       .sort();
   }
 
-  // Header filter buttons are all named "Filter"; Availability precedes Capabilities.
   async function openCapabilityFilter(user: ReturnType<typeof userEvent.setup>) {
-    const buttons = screen.getAllByRole('button', { name: 'Filter' });
-    await user.click(buttons[buttons.length - 1]);
+    await user.click(screen.getByRole('button', { name: 'Filter the Can do column' }));
     return within(screen.getByRole('group', { name: 'Filter options' }));
   }
 
@@ -191,7 +227,7 @@ describe('Capability filter', () => {
     expect(visibleIds()).toEqual(['chat-down', 'chat-up', 'embed-up', 'image-up', 'multi-up']);
   });
 
-  it('combines with the availability quick filter', async () => {
+  it('combines with the unavailable quick filter', async () => {
     const user = userEvent.setup();
     renderTab(rows);
     const options = await openCapabilityFilter(user);
@@ -207,50 +243,27 @@ describe('Capability filter', () => {
 describe('on a phone', () => {
   beforeEach(() => stubViewport(false));
 
-  it('lists the models as cards instead of a table', () => {
-    renderTab([row('anthropic/claude-a'), row('anthropic/claude-b')]);
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.queryAllByRole('row')).toHaveLength(0);
-    expect(
-      screen.getByRole('button', { name: 'View details for anthropic/claude-a' }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole('button', { name: 'View details for anthropic/claude-b' }),
-    ).toBeVisible();
-  });
-
-  it('puts the price on the card and says non-token models are not token priced', () => {
+  it('lists the models as rows, with the price and what each can do', () => {
     renderTab([
-      row('token', { effective_input_cost_per_1m: 3, effective_output_cost_per_1m: 15 }),
+      row('token', priced(3, 15), { capabilities: ['chat'] }),
       row('image', { non_token_only: true, image_input_cost: 0.0001 }),
-      row('unknown'),
     ]);
-    expect(screen.getByText('$3.0000 in · $15.0000 out /1M')).toBeInTheDocument();
-    expect(screen.getByText('Non-token pricing')).toBeInTheDocument();
-    expect(screen.getByText('Unknown')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByText('$3.00 in, $15.00 out')).toBeInTheDocument();
+    expect(screen.getByText('By image')).toBeInTheDocument();
+    expect(screen.getByText('chat')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View details for token' })).toBeInTheDocument();
   });
 
-  it('searches and filters the cards, keeping the count honest', async () => {
+  it('copies and pins from the row without opening it', async () => {
     const user = userEvent.setup();
-    renderTab([row('alpha'), row('beta', undefined, { status: 'unavailable' }), row('gamma')]);
-    expect(screen.getByText('3 models')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /^Unavailable/ }));
-    expect(screen.getByText('1 model')).toBeInTheDocument();
-    expect(screen.queryByText('alpha')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /^All/ }));
-    await user.type(screen.getByRole('searchbox'), 'gam');
-    expect(screen.getByText('1 model')).toBeInTheDocument();
-  });
-
-  it('opens the model detail from a card and keeps the favourite control separate', async () => {
-    const user = userEvent.setup();
+    const written = clipboard();
     renderTab([row('alpha')]);
+    await user.click(screen.getByRole('button', { name: 'Copy alpha' }));
     await user.click(screen.getByRole('button', { name: 'Add to favourites' }));
-    // The heart did not open the detail dialog.
+    expect(written).toEqual(['alpha']);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    // The favourite is now pinned above the list; the card under it is the last match.
-    const cards = screen.getAllByRole('button', { name: 'View details for alpha' });
-    await user.click(cards[cards.length - 1]!);
+    await user.click(screen.getByRole('button', { name: 'View details for alpha' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 });

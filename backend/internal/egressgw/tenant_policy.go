@@ -21,6 +21,7 @@ import (
 
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
 
 // The enforcement proxy decides every request itself
@@ -69,12 +70,16 @@ type tenantPolicy struct {
 	etag     string
 	digest   [sha256.Size]byte
 	loadedAt time.Time
+	// confirmedAt is when the proxy last asked for the bundle and the policy
+	// service answered that this is it. Guarded by TenantPolicies.mu.
+	confirmedAt time.Time
 }
 
 // TenantPolicies evaluates the authz policy of each tenant from its own bundle.
 // A tenant's bundle is fetched on first use, polled for change, and compiled
 // once into a prepared query that every decision of the tenant reuses. The last
 // good bundle stays in force when a poll fails. A tenant with no bundle is denied.
+// A denial is not made on a bundle older than policy.RefusalRefresh allows.
 type TenantPolicies struct {
 	fetcher bundleFetcher
 	logger  logging.Logger
@@ -91,6 +96,8 @@ type TenantPolicies struct {
 	mu      sync.RWMutex
 	tenants map[string]*tenantPolicy
 	flights singleflight.Group
+	// refusals limits the refreshes asked for before a denial.
+	refusals policy.RefusalRefresh
 
 	// compiles counts the bundles compiled, so a test can show a query is reused.
 	compiles atomic.Int64
@@ -159,6 +166,22 @@ func (p *TenantPolicies) Decide(ctx context.Context, tenant string, input any) (
 	if err != nil {
 		return PolicyVerdict{}, err
 	}
+	verdict, err := p.decide(ctx, tp, input)
+	if err != nil || verdict.Allow {
+		return verdict, err
+	}
+	// The grant that allows this may be newer than the copy.
+	next := p.current(ctx, tenant, tp)
+	switch next {
+	case tp:
+		return verdict, nil
+	case nil:
+		return PolicyVerdict{}, ErrNoTenantPolicy
+	}
+	return p.decide(ctx, next, input)
+}
+
+func (p *TenantPolicies) decide(ctx context.Context, tp *tenantPolicy, input any) (PolicyVerdict, error) {
 	rs, err := tp.query.Eval(ctx,
 		rego.EvalInput(input),
 		rego.EvalInterQueryBuiltinCache(p.httpCache),
@@ -168,6 +191,45 @@ func (p *TenantPolicies) Decide(ctx context.Context, tenant string, input any) (
 		return PolicyVerdict{}, fmt.Errorf("%w: evaluate: %w", ErrPolicyUnavailable, err)
 	}
 	return verdictOf(rs), nil
+}
+
+// current returns the tenant's policy for a caller that holds seen and is about
+// to deny a request, after RefusalRefresh has had the policy service confirm it.
+func (p *TenantPolicies) current(ctx context.Context, tenant string, seen *tenantPolicy) *tenantPolicy {
+	if held := p.held(tenant); held != seen {
+		return held
+	}
+	confirmedAt := func() time.Time {
+		p.mu.RLock()
+		defer p.mu.RUnlock()
+		if tp := p.tenants[tenant]; tp != nil {
+			return tp.confirmedAt
+		}
+		return time.Time{}
+	}
+	p.refusals.Run(ctx, tenant, confirmedAt, func(ctx context.Context) error {
+		if tp := p.held(tenant); tp != nil {
+			return p.refresh(ctx, tenant, tp)
+		}
+		return nil
+	})
+	return p.held(tenant)
+}
+
+// held returns the tenant's compiled policy, or nil.
+func (p *TenantPolicies) held(tenant string) *tenantPolicy {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.tenants[tenant]
+}
+
+// install puts tp in force, unless a load that asked later already did.
+func (p *TenantPolicies) install(tenant string, tp *tenantPolicy) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if held := p.tenants[tenant]; held == nil || !held.confirmedAt.After(tp.confirmedAt) {
+		p.tenants[tenant] = tp
+	}
 }
 
 // verdictOf reads the decision binding. An undefined or malformed result is a denial.
@@ -187,10 +249,7 @@ func verdictOf(rs rego.ResultSet) PolicyVerdict {
 // policyFor returns the tenant's compiled policy, loading it on first use.
 // Concurrent first requests of a tenant share one download.
 func (p *TenantPolicies) policyFor(ctx context.Context, tenant string) (*tenantPolicy, error) {
-	p.mu.RLock()
-	tp, ok := p.tenants[tenant]
-	p.mu.RUnlock()
-	if ok {
+	if tp := p.held(tenant); tp != nil {
 		return tp, nil
 	}
 	// The load outlives the request that started it: other requests wait on the flight.
@@ -205,6 +264,7 @@ func (p *TenantPolicies) policyFor(ctx context.Context, tenant string) (*tenantP
 
 // load downloads and compiles a tenant's bundle and installs it.
 func (p *TenantPolicies) load(ctx context.Context, tenant string) (*tenantPolicy, error) {
+	asked := time.Now()
 	b, err := p.fetcher.FetchTenantBundle(ctx, tenant, "")
 	switch {
 	case errors.Is(err, policyclient.ErrBundleNotFound):
@@ -218,9 +278,8 @@ func (p *TenantPolicies) load(ctx context.Context, tenant string) (*tenantPolicy
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrPolicyUnavailable, err)
 	}
-	p.mu.Lock()
-	p.tenants[tenant] = tp
-	p.mu.Unlock()
+	tp.confirmedAt = asked
+	p.install(tenant, tp)
 	return tp, nil
 }
 
@@ -253,33 +312,45 @@ func (p *TenantPolicies) Refresh(ctx context.Context) {
 	p.mu.RUnlock()
 
 	for tenant, current := range loaded {
-		b, err := p.fetcher.FetchTenantBundle(ctx, tenant, current.etag)
-		switch {
-		case errors.Is(err, policyclient.ErrBundleNotFound):
-			p.mu.Lock()
-			delete(p.tenants, tenant)
-			p.mu.Unlock()
-			p.logger.Info(ctx, "tenant policy removed: the policy service holds no bundle",
-				logging.Field{Key: "tenant_id", Value: tenant})
-		case err != nil:
-			p.logger.Warn(ctx, "tenant policy refresh failed, keeping the last good bundle",
-				logging.Field{Key: "tenant_id", Value: tenant}, logging.Field{Key: "error", Value: err.Error()})
-		case b == nil || sha256.Sum256(b.Data) == current.digest:
-			continue
-		default:
-			tp, compileErr := p.compile(ctx, tenant, b)
-			if compileErr != nil {
-				p.logger.Warn(ctx, "tenant policy did not compile, keeping the last good bundle",
-					logging.Field{Key: "tenant_id", Value: tenant}, logging.Field{Key: "error", Value: compileErr.Error()})
-				continue
-			}
-			p.mu.Lock()
-			p.tenants[tenant] = tp
-			p.mu.Unlock()
-			p.logger.Info(ctx, "tenant policy reloaded",
-				logging.Field{Key: "tenant_id", Value: tenant}, logging.Field{Key: "revision", Value: b.ETag})
-		}
+		// refresh logs its own failure, and the next round tries again.
+		_ = p.refresh(ctx, tenant, current)
 	}
+}
+
+// refresh polls one tenant's bundle, given the policy held for it.
+func (p *TenantPolicies) refresh(ctx context.Context, tenant string, current *tenantPolicy) error {
+	asked := time.Now()
+	b, err := p.fetcher.FetchTenantBundle(ctx, tenant, current.etag)
+	switch {
+	case errors.Is(err, policyclient.ErrBundleNotFound):
+		p.mu.Lock()
+		delete(p.tenants, tenant)
+		p.mu.Unlock()
+		p.logger.Info(ctx, "tenant policy removed: the policy service holds no bundle",
+			logging.Field{Key: "tenant_id", Value: tenant})
+	case err != nil:
+		p.logger.Warn(ctx, "tenant policy refresh failed, keeping the last good bundle",
+			logging.Field{Key: "tenant_id", Value: tenant}, logging.Field{Key: "error", Value: err.Error()})
+		return err
+	case b == nil || sha256.Sum256(b.Data) == current.digest:
+		p.mu.Lock()
+		if asked.After(current.confirmedAt) {
+			current.confirmedAt = asked
+		}
+		p.mu.Unlock()
+	default:
+		tp, err := p.compile(ctx, tenant, b)
+		if err != nil {
+			p.logger.Warn(ctx, "tenant policy did not compile, keeping the last good bundle",
+				logging.Field{Key: "tenant_id", Value: tenant}, logging.Field{Key: "error", Value: err.Error()})
+			return err
+		}
+		tp.confirmedAt = asked
+		p.install(tenant, tp)
+		p.logger.Info(ctx, "tenant policy reloaded",
+			logging.Field{Key: "tenant_id", Value: tenant}, logging.Field{Key: "revision", Value: b.ETag})
+	}
+	return nil
 }
 
 // Run refreshes the loaded bundles at a random delay between the poll bounds, until ctx ends.

@@ -232,10 +232,6 @@ func (s *Service) CreateGrant(ctx context.Context, tenantID string, principalTyp
 		return nil, ErrInvalidPrincipalType
 	}
 
-	if err := validateScopes(ctx, s.vocabRepo.Exists, scopes, true); err != nil {
-		return nil, err
-	}
-
 	g := &grants.Grant{
 		TenantID:           tenantID,
 		PrincipalType:      principalType,
@@ -244,8 +240,17 @@ func (s *Service) CreateGrant(ctx context.Context, tenantID string, principalTyp
 		Budget:             budget,
 		DelegationRequired: delegationRequired,
 	}
-	if err := s.grantRepo.Create(ctx, g); err != nil {
-		return nil, fmt.Errorf("create grant: %w", err)
+	err := s.vocabRepo.WhileScopesStay(ctx, func(ctx context.Context) error {
+		if err := validateScopes(ctx, s.vocabRepo.Exists, scopes, true); err != nil {
+			return err
+		}
+		if err := s.grantRepo.Create(ctx, g); err != nil {
+			return fmt.Errorf("create grant: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	s.rebuild.Kick()
@@ -565,12 +570,18 @@ func (s *Service) UpsertRole(ctx context.Context, tenantID, role string, scopes 
 	if bundle.IsReservedRole(role) {
 		return nil, &ReservedRoleError{Role: role}
 	}
-	if err := validateScopes(ctx, s.vocabRepo.Exists, scopes, false); err != nil {
-		return nil, err
-	}
 	entry := &roles.RoleEntry{TenantID: tenantID, Role: role, Scopes: scopes, Budget: budget}
-	if err := s.roleRepo.Upsert(ctx, entry); err != nil {
-		return nil, fmt.Errorf("upsert role: %w", err)
+	err := s.vocabRepo.WhileScopesStay(ctx, func(ctx context.Context) error {
+		if err := validateScopes(ctx, s.vocabRepo.Exists, scopes, false); err != nil {
+			return err
+		}
+		if err := s.roleRepo.Upsert(ctx, entry); err != nil {
+			return fmt.Errorf("upsert role: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	s.rebuild.Kick()
 	return entry, nil

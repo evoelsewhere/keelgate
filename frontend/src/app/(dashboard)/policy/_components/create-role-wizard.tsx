@@ -28,6 +28,8 @@ import {
 import type { BudgetLimitValues, ScopeOption } from '@keelgate/components';
 import { fmtUsd, plural } from '@keelgate/utils';
 import { createRoleAction } from '../_actions/roles';
+import { useHasScope } from '../../_components/permissions-provider';
+import { BUDGET_NEEDS } from './role-edit-modal';
 
 interface CreateRoleWizardProps {
   /** Every scope the role can carry. */
@@ -63,6 +65,7 @@ export function CreateRoleWizard({
   onClose,
   onCreated,
 }: CreateRoleWizardProps) {
+  const canBudget = useHasScope('platform:budgets:write');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [created, setCreated] = useState(false);
@@ -76,8 +79,11 @@ export function CreateRoleWizard({
   const nameTaken = existingRoleNames.includes(name);
 
   // A role budget is a spend limit, so the spend row off means no budget.
-  const budgetAsked = budgetLimitsAnyOn(limits, 'role');
-  const budget = useMemo(() => budgetFromLimitValues(limits, 'role'), [limits]);
+  const budgetAsked = canBudget && budgetLimitsAnyOn(limits, 'role');
+  const budget = useMemo(
+    () => (canBudget ? budgetFromLimitValues(limits, 'role') : null),
+    [canBudget, limits],
+  );
   const budgetProblem = budgetAsked ? budgetLimitProblem(limits, 'role') : null;
 
   const budgetRows = budget?.limit_usd
@@ -144,7 +150,7 @@ export function CreateRoleWizard({
         return (
           <SectionHeading
             title="Name"
-            description="The role name as it appears in the OIDC role claim. It cannot be changed after the role is created."
+            description="The role name as your identity provider sends it at sign-in. It cannot be changed later."
           >
             <FormField id="role-name" label="Role name" required>
               <Input
@@ -181,9 +187,15 @@ export function CreateRoleWizard({
             title="Budget"
             description="Optional. Turn on the spend limit to cap what this role can spend. With it off, the role has no budget."
           >
+            {!canBudget && (
+              <Text size="supporting" color="muted">
+                {BUDGET_NEEDS} You can create the role without one.
+              </Text>
+            )}
             <BudgetLimitFields
               mode="role"
               values={limits}
+              disabled={!canBudget}
               onChange={(patch) => setLimits((v) => ({ ...v, ...patch }))}
             />
           </SectionHeading>
@@ -258,7 +270,13 @@ export function CreateRoleWizard({
           title="Role created"
           description={
             <>
-              <Text as="span" size="supporting" weight="strong" mono>
+              <Text
+                as="span"
+                size="supporting"
+                weight="strong"
+                mono
+                style={{ overflowWrap: 'anywhere' }}
+              >
                 {name}
               </Text>{' '}
               now grants {plural(scopes.length, 'scope', 'scopes')}.

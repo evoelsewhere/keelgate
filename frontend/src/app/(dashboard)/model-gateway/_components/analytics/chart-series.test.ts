@@ -36,7 +36,7 @@ describe('chart formats', () => {
 
   it('compacts counts', () => {
     expect(fmtCompact(950)).toBe('950');
-    expect(fmtCompact(12_400)).toBe('12K');
+    expect(fmtCompact(12_400)).toBe('12.4K');
     expect(fmtCompact(3_200_000)).toBe('3.2M');
   });
 });

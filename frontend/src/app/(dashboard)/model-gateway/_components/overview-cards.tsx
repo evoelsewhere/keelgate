@@ -1,10 +1,9 @@
 'use client';
 
 /**
- * @tier 3 — model-gateway-scoped. Promote to src/components/ if a second feature needs this.
- *
- * The three cards under the overview chart: model availability, top models by spend, and the most
- * recent requests. Each ends with the link to the page that holds the full list.
+ * @tier 3 — model-gateway-scoped. The cards under the overview charts: the models that cost most,
+ * the latest requests, and one line on model availability. Each ends with the link to the page
+ * that holds the full list.
  */
 import Link from 'next/link';
 import {
@@ -14,7 +13,6 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
-  Heading,
   Icon,
   Progress,
   Show,
@@ -22,12 +20,11 @@ import {
   StatusDot,
   Text,
 } from '@keelgate/hades';
-import { useIsDesktop } from '@keelgate/components';
+import { LocalTime, useIsDesktop } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { fmtTime } from '@keelgate/utils';
-import { fmtSpend } from './analytics/chart-format';
+import { fmtDuration, fmtSpend } from './analytics/chart-format';
 import type { AnalyticsCostByModel, InferenceUsageRecord, ModelRow } from '../_types';
-import { StatusLabel } from './status-label';
 
 function CardLink({ href, children }: { href: string; children: string }) {
   const isDesktop = useIsDesktop();
@@ -41,121 +38,46 @@ function CardLink({ href, children }: { href: string; children: string }) {
   );
 }
 
-function countBy(values: string[]): [string, number][] {
-  const counts = new Map<string, number>();
-  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-}
+// ── Models by spend ───────────────────────────────────────────────────────────
 
-// ── Model availability ────────────────────────────────────────────────────────
-
-export function ModelHealthCard({ models }: { models: ModelRow[] }) {
-  const total = models.length;
-  const available = models.filter((m) => m.status === 'available').length;
-  const unavailable = total - available;
-  const providers = countBy(models.map((m) => m.owned_by));
-
-  return (
-    <Card column>
-      <CardHeader compact icon={<Icon name="server" />}>
-        <CardTitle>Models</CardTitle>
-      </CardHeader>
-      <CardContent grow>
-        {total === 0 ? (
-          <Text size="caption" color="subtle">
-            No model data available
-          </Text>
-        ) : (
-          <Stack gap="comfortable">
-            <Stack gap="snug">
-              <Stack direction="horizontal" align="baseline" gap="tight">
-                <Heading variant="metric">{available}</Heading>
-                <Text size="supporting" color="muted">
-                  / {total} available
-                </Text>
-              </Stack>
-              <Progress label="Models available" value={(available / total) * 100} size="sm" />
-              {unavailable > 0 ? (
-                <StatusLabel status="error" size="caption" muted>
-                  {`${unavailable} unavailable`}
-                </StatusLabel>
-              ) : null}
-            </Stack>
-            <Stack gap="snug">
-              <Text size="caption" color="subtle" weight="emphasis">
-                By provider
-              </Text>
-              <Stack gap="tight">
-                {providers.slice(0, 6).map(([provider, count]) => (
-                  <Stack
-                    key={provider}
-                    direction="horizontal"
-                    align="center"
-                    justify="between"
-                    gap="snug"
-                  >
-                    <Text size="caption" color="muted" truncate title={provider}>
-                      {provider}
-                    </Text>
-                    <Text size="caption" weight="emphasis" mono tabular>
-                      {count}
-                    </Text>
-                  </Stack>
-                ))}
-                {providers.length > 6 ? (
-                  <Text size="caption" color="subtle">
-                    +{providers.length - 6} more
-                  </Text>
-                ) : null}
-              </Stack>
-            </Stack>
-          </Stack>
-        )}
-      </CardContent>
-      <CardFooter compact justify="between">
-        <Text size="caption" color="subtle">
-          {total} registered
-        </Text>
-        <CardLink href={APP_ROUTES.modelGateway.models}>View all</CardLink>
-      </CardFooter>
-    </Card>
-  );
-}
-
-// ── Top models ────────────────────────────────────────────────────────────────
-
-export function TopModelsCard({ costByModel }: { costByModel: AnalyticsCostByModel[] }) {
-  const top = [...costByModel]
+export function TopModelsCard({
+  costByModel,
+}: {
+  /** Null when the spend did not load. */
+  costByModel: AnalyticsCostByModel[] | null;
+}) {
+  const top = [...(costByModel ?? [])]
     .sort((a, b) => b.estimated_cost_usd - a.estimated_cost_usd)
     .slice(0, 5);
-  const max = top.length > 0 ? top[0].estimated_cost_usd : 1;
+  const max = top[0]?.estimated_cost_usd ?? 0;
 
   return (
     <Card column>
-      <CardHeader compact icon={<Icon name="trending-up" />}>
-        <CardTitle>Top models</CardTitle>
+      <CardHeader compact>
+        <CardTitle>Models by spend, last 30 days</CardTitle>
       </CardHeader>
       <CardContent grow>
         {top.length === 0 ? (
-          <Text size="caption" color="subtle">
-            No model usage in this period
+          <Text size="supporting" color="muted">
+            {costByModel === null ? 'Not available' : 'No spend in the last 30 days.'}
           </Text>
         ) : (
           <Stack gap="cozy">
             {top.map((entry) => (
               <Stack key={entry.model_id} gap="tight">
                 <Stack direction="horizontal" align="center" justify="between" gap="snug">
-                  <Text size="caption" mono truncate title={entry.model_id}>
+                  <Text size="supporting" mono truncate title={entry.model_id}>
                     {entry.model_id}
                   </Text>
                   <Stack shrink>
-                    <Text size="caption" color="muted" mono tabular>
+                    <Text size="supporting" mono tabular>
                       {fmtSpend(entry.estimated_cost_usd)}
                     </Text>
                   </Stack>
                 </Stack>
                 <Progress
-                  value={max > 0 ? (entry.estimated_cost_usd / max) * 100 : 0}
+                  value={entry.estimated_cost_usd}
+                  max={max > 0 ? max : 1}
                   label={`${entry.model_id} spend`}
                   size="sm"
                 />
@@ -164,10 +86,7 @@ export function TopModelsCard({ costByModel }: { costByModel: AnalyticsCostByMod
           </Stack>
         )}
       </CardContent>
-      <CardFooter compact justify="between">
-        <Text size="caption" color="subtle">
-          By spend, last 30 days
-        </Text>
+      <CardFooter compact justify="end">
         <CardLink href={APP_ROUTES.modelGateway.analytics}>View analytics</CardLink>
       </CardFooter>
     </Card>
@@ -176,20 +95,16 @@ export function TopModelsCard({ costByModel }: { costByModel: AnalyticsCostByMod
 
 // ── Recent requests ───────────────────────────────────────────────────────────
 
-function latencyText(ms: number): string {
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
-}
-
 export function RecentRequestsCard({ records }: { records: InferenceUsageRecord[] }) {
   return (
     <Card column>
-      <CardHeader compact icon={<Icon name="scroll-text" />}>
+      <CardHeader compact>
         <CardTitle>Recent requests</CardTitle>
       </CardHeader>
       <CardContent grow>
         {records.length === 0 ? (
-          <Text size="caption" color="subtle">
-            No recent requests
+          <Text size="supporting" color="muted">
+            No requests yet.
           </Text>
         ) : (
           <Stack gap="cozy">
@@ -205,19 +120,19 @@ export function RecentRequestsCard({ records }: { records: InferenceUsageRecord[
                     aria-label={failed ? 'Failed' : 'Succeeded'}
                   />
                   <Stack grow minWidth="none">
-                    <Text size="caption" mono truncate title={model}>
+                    <Text size="supporting" mono truncate title={model}>
                       {model}
                     </Text>
                   </Stack>
                   <Stack shrink>
                     <Text size="caption" color="muted" mono tabular>
-                      {latencyText(record.latency_ms)}
+                      {fmtDuration(record.latency_ms)}
                     </Text>
                   </Stack>
                   {/* The time is secondary; below 640 px the model name gets the room. */}
                   <Show above="sm">
                     <Text size="caption" color="subtle" mono tabular>
-                      {fmtTime(record.created_at)}
+                      <LocalTime at={record.created_at} format={fmtTime} />
                     </Text>
                   </Show>
                 </Stack>
@@ -226,12 +141,51 @@ export function RecentRequestsCard({ records }: { records: InferenceUsageRecord[
           </Stack>
         )}
       </CardContent>
-      <CardFooter compact justify="between">
-        <Text size="caption" color="subtle">
-          Last {records.length} requests
-        </Text>
-        <CardLink href={APP_ROUTES.modelGateway.logs}>View all logs</CardLink>
+      <CardFooter compact justify="end">
+        <CardLink href={APP_ROUTES.modelGateway.logs}>View logs</CardLink>
       </CardFooter>
+    </Card>
+  );
+}
+
+// ── Model availability ────────────────────────────────────────────────────────
+
+/** How many unavailable models are named before the rest are counted. */
+const NAMED = 3;
+
+export function ModelAvailability({ models }: { models: ModelRow[] }) {
+  if (models.length === 0) return null;
+  const down = models.filter((m) => m.status !== 'available');
+  const more = down.length - NAMED;
+
+  return (
+    <Card>
+      <CardContent padded compact>
+        {/* On a phone the link takes its own row and lines up with the card footers above. */}
+        <Stack
+          direction={{ base: 'vertical', md: 'horizontal' }}
+          align="stretch"
+          justify="between"
+          gap="snug"
+        >
+          <Stack gap="tight" minWidth="none">
+            <Text size="supporting" weight="emphasis">
+              {models.length - down.length} of {models.length} models available
+            </Text>
+            {down.length > 0 && (
+              <Text size="supporting" color="muted">
+                {`Unavailable: ${down
+                  .slice(0, NAMED)
+                  .map((m) => m.name)
+                  .join(', ')}${more > 0 ? ` and ${more} more` : ''}`}
+              </Text>
+            )}
+          </Stack>
+          <Stack direction="horizontal" align="center" justify="end">
+            <CardLink href={APP_ROUTES.modelGateway.models}>View models</CardLink>
+          </Stack>
+        </Stack>
+      </CardContent>
     </Card>
   );
 }

@@ -198,7 +198,7 @@ func realMain() error {
 	// Middleware() enforces auth on its routes, and GET /connections/{name}/resources
 	// also checks policy before minting; the health endpoint is
 	// wired outside the controller mux and stays open.
-	connectionsReadController := egressgw.NewConnectionsReadController(connRegistry, registry, eval, verifier, logger)
+	connectionsReadController := egressgw.NewConnectionsReadController(connRegistry, registry, eval, verifier, storage.NewJTIBlocklist(redis), logger)
 	apiServer := platformapi.NewAPI(ctx, logger)
 	// Per-route, not in the global chain below: it must run after RoutePattern
 	// has set the route on the request context. See Mux.HandleWithMiddleware.

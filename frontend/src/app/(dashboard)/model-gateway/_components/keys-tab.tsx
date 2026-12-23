@@ -2,16 +2,15 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ConfirmDialog, Text } from '@keelgate/hades';
+
 import type { ScopeOption } from '@keelgate/components';
 import type { PAT } from '@keelgate/shared/api';
-import { fmtDate } from '@keelgate/utils';
-import { revokeToken } from '../_actions/tokens';
+import { createToken, revokeToken, updateTokenScopes } from '../_actions/tokens';
+import { RevokeKeyDialog } from '../keys/_components/revoke-key-dialog';
 import type { TokenUsageStat } from '../_services/usage-server';
 import { CreateApiKeyWizard } from './create-api-key-wizard';
 import { EditScopesModal } from './edit-scopes-modal';
-import { KeysView } from './keys-view';
-import type { PATViewModel } from './keys-view';
+import { KeysView, type KeyRow } from '../keys/_components/keys-view';
 
 // ── Keys Tab ──────────────────────────────────────────────────────────────────
 
@@ -21,7 +20,8 @@ interface KeysTabProps {
   effectiveScopes: string[];
   /** `effectiveScopes` with vocabulary descriptions and grouping, for the scope pickers. */
   scopeOptions?: ScopeOption[];
-  usageStats: TokenUsageStat[];
+  /** Null when the usage did not load: the keys still list, without their figures. */
+  usageStats: TokenUsageStat[] | null;
 }
 
 export function KeysTab({
@@ -31,24 +31,21 @@ export function KeysTab({
   scopeOptions,
   usageStats,
 }: KeysTabProps) {
-  const keys = useMemo<PATViewModel[]>(() => {
+  const keys = useMemo<KeyRow[]>(() => {
+    if (usageStats === null) return initialTokens.map((pat) => ({ ...pat, lastUsedAt: null }));
     const statsById = Object.fromEntries(usageStats.map((s) => [s.token_id, s]));
     return initialTokens.map((pat) => {
       const stat = statsById[pat.id];
-      return {
-        ...pat,
-        requests: stat?.request_count,
-        lastUsed: stat ? fmtDate(stat.last_used) : undefined,
-      };
+      return { ...pat, requests: stat?.request_count ?? 0, lastUsedAt: stat?.last_used };
     });
   }, [initialTokens, usageStats]);
   const router = useRouter();
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [revokeCandidate, setRevokeCandidate] = useState<PATViewModel | null>(null);
+  const [revokeCandidate, setRevokeCandidate] = useState<KeyRow | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [revokeError, setRevokeError] = useState<string | null>(null);
-  const [editScopesCandidate, setEditScopesCandidate] = useState<PATViewModel | null>(null);
+  const [editScopesCandidate, setEditScopesCandidate] = useState<KeyRow | null>(null);
 
   // The wizard stays open on its success step; this only refreshes the list behind it.
   const handleCreated = useCallback(() => router.refresh(), [router]);
@@ -82,6 +79,7 @@ export function KeysTab({
         onCreate={() => setCreateOpen(true)}
         onRevoke={setRevokeCandidate}
         onEditScopes={setEditScopesCandidate}
+        onRetry={() => router.refresh()}
       />
 
       {/* Modals */}
@@ -91,33 +89,26 @@ export function KeysTab({
           scopeOptions={scopeOptions}
           onClose={() => setCreateOpen(false)}
           onCreated={handleCreated}
+          create={createToken}
         />
       )}
-      <ConfirmDialog
-        open={!!revokeCandidate}
-        title="Revoke API key"
-        description="This key will be permanently revoked and any applications using it will lose access immediately. This cannot be undone."
-        confirmLabel="Revoke key"
-        confirming={revokingId === revokeCandidate?.id}
+      <RevokeKeyDialog
+        name={revokeCandidate?.name ?? null}
+        revoking={revokingId === revokeCandidate?.id}
         error={revokeError}
         onConfirm={() => revokeCandidate && void handleRevokeConfirm(revokeCandidate.id)}
         onClose={() => {
           setRevokeCandidate(null);
           setRevokeError(null);
         }}
-      >
-        {revokeCandidate && (
-          <Text size="caption" mono weight="emphasis">
-            {revokeCandidate.name}
-          </Text>
-        )}
-      </ConfirmDialog>
+      />
       <EditScopesModal
         pat={editScopesCandidate}
         availableScopes={effectiveScopes}
         scopeOptions={scopeOptions}
         onClose={() => setEditScopesCandidate(null)}
         onUpdated={handleScopesUpdated}
+        update={updateTokenScopes}
       />
     </>
   );

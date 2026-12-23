@@ -17,7 +17,6 @@ export function EnvironmentsCard({
   onChange,
   loading = false,
   error,
-  disabled = false,
 }: {
   /** Every environment in the tenant. */
   environments: Environment[];
@@ -28,8 +27,6 @@ export function EnvironmentsCard({
   loading?: boolean;
   /** Set when the tenant's environments failed to load. */
   error?: string | null;
-  /** Read-only, for callers who may not change the agent. */
-  disabled?: boolean;
 }) {
   const { productName } = useBrand();
   const attached = new Map(value.map((e) => [e.environment_id, e.is_default]));
@@ -44,14 +41,10 @@ export function EnvironmentsCard({
 
   return (
     <Stack gap="snug">
-      <Stack gap="tight">
-        <Text as="span" size="supporting" weight="emphasis">
-          Environments
-        </Text>
-        <Text as="span" size="caption" color="muted">
-          {summary}
-        </Text>
-      </Stack>
+      {/* Both forms head this block themselves. */}
+      <Text size="caption" color="muted">
+        {summary}
+      </Text>
 
       {loading ? (
         <Text size="supporting" color="muted">
@@ -73,26 +66,17 @@ export function EnvironmentsCard({
               <OptionRow
                 key={env.id}
                 title={env.name}
-                detail={[env.sandbox_image, sizeLabel(env.size)].filter(Boolean).join(' · ')}
+                detail={[env.sandbox_image, sizeLabel(env.size)].filter(Boolean).join(', ')}
                 meta={isDefault && value.length > 1 ? 'Default' : undefined}
                 selected={isAttached}
-                disabled={disabled}
                 onSelect={toggle}
-                control={
-                  <Checkbox
-                    checked={isAttached}
-                    disabled={disabled}
-                    onChange={toggle}
-                    aria-label={env.name}
-                  />
-                }
+                control={<Checkbox checked={isAttached} onChange={toggle} aria-label={env.name} />}
                 trailing={
                   isAttached &&
                   !isDefault && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={disabled}
                       onClick={() => onChange(setDefaultEnvironment(value, env.id))}
                       aria-label={`Make ${env.name} the default`}
                     >
@@ -111,16 +95,8 @@ export function EnvironmentsCard({
                 title="Deleted environment"
                 detail="It no longer exists. Clear it to save the agent."
                 selected
-                disabled={disabled}
                 onSelect={remove}
-                control={
-                  <Checkbox
-                    checked
-                    disabled={disabled}
-                    onChange={remove}
-                    aria-label="Deleted environment"
-                  />
-                }
+                control={<Checkbox checked onChange={remove} aria-label="Deleted environment" />}
               />
             );
           })}

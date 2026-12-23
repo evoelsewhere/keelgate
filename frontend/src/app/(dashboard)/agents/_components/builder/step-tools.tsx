@@ -2,7 +2,7 @@
 
 /** @tier 3 — agents-scoped. Builder step 4: MCP tool tree, connections, egress, environments. */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, SectionHeading, Separator, Stack, Text } from '@keelgate/hades';
 import type { EffectiveAccess } from '@keelgate/shared/api';
 import { previewEffectiveAccess } from '../../[slug]/_services/agent-detail-api';
@@ -10,7 +10,8 @@ import { ConnectionCards, EffectiveAccessPanel } from '@keelgate/components';
 import { useAgentBuilderContext } from '../../_context/agent-builder-context';
 import { EgressModeCards } from '../motif/egress-mode-cards';
 import { EnvironmentsCard } from '../motif/environments-card';
-import { countGrantedServers, McpToolTree } from '../motif/mcp-tool-tree';
+import { McpToolTree } from '../motif/mcp-tool-tree';
+import { GrantedSummary } from '../motif/granted-summary';
 
 /** Section heading shared by every block on this step. */
 function SectionLabel({ title, desc }: { title: string; desc: string }) {
@@ -28,11 +29,6 @@ function SectionLabel({ title, desc }: { title: string; desc: string }) {
 
 export function StepTools() {
   const { fields, setField, catalogues } = useAgentBuilderContext();
-
-  const grantedServers = useMemo(
-    () => countGrantedServers(catalogues.mcpServers, catalogues.mcpCatalog, fields.mcpTools),
-    [catalogues.mcpServers, catalogues.mcpCatalog, fields.mcpTools],
-  );
 
   // ── Effective access preview ─────────────────────────────────────────────
   // Resolved live as the user edits, so the scopes being assigned are visible
@@ -66,16 +62,12 @@ export function StepTools() {
         description="Grant access to MCP servers. Every tool call is checked against these scopes before it runs."
       />
 
-      <Text as="span" size="supporting" color="muted">
-        <Text as="span" size="supporting" weight="heavy" color="accent">
-          {grantedServers}
-        </Text>{' '}
-        servers ·{' '}
-        <Text as="span" size="supporting" weight="heavy">
-          {fields.mcpTools.length}
-        </Text>{' '}
-        tools granted
-      </Text>
+      <GrantedSummary
+        catalog={catalogues.mcpCatalog}
+        loaded={catalogues.status.mcp === 'success'}
+        granted={fields.mcpTools}
+        onChange={(scopes) => setField('mcpTools', scopes)}
+      />
 
       {catalogues.status.mcp === 'error' && (
         <Alert variant="error">MCP servers failed to load: {catalogues.errors.mcp}</Alert>

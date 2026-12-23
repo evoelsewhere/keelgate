@@ -69,6 +69,10 @@ func (r *writeRecordingGrants) List(context.Context, string, grants.PrincipalTyp
 // anyScopeVocab accepts every scope.
 type anyScopeVocab struct{ vocabulary.Repository }
 
+func (anyScopeVocab) WhileScopesStay(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
 func (anyScopeVocab) Exists(context.Context, string) (bool, error) { return true, nil }
 func (anyScopeVocab) List(context.Context, string) ([]*vocabulary.ScopeEntry, error) {
 	return nil, nil

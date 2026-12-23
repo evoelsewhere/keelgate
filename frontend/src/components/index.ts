@@ -1,4 +1,3 @@
-export { StatTile } from './stat-tile';
 export { PrincipalBadge, principalLabel } from './principal-badge';
 export type { PrincipalBadgeProps, PrincipalType } from './principal-badge';
 
@@ -37,7 +36,7 @@ export type {
 } from './smart-table';
 
 export { EffectiveAccessPanel } from './effective-access-panel';
-export { OptionRow } from './option-row';
+export { OptionRow, rowPress } from './option-row';
 export type { OptionRowProps } from './option-row';
 export { ModelPicker } from './model-picker';
 
@@ -131,6 +130,9 @@ export type { IntegrationSummary } from './integration-mark';
 export { RecordCard, RecordCardList } from './record-card';
 export type { RecordCardProps, RecordCardField } from './record-card';
 export { useIsDesktop } from './use-is-desktop';
+
+/** Dates and "4m ago" in the reader's time zone, without a difference between server and browser. */
+export { LocalTime, RenderedAtProvider, TimeAgo, useNow, useTimeZone } from './local-time';
 
 /** The title, description and wrapping actions every dashboard page opens with. */
 export { PageHeader } from './page-header';

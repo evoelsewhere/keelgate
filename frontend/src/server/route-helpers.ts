@@ -37,6 +37,34 @@ export type AuthedHandler<TParams = Record<string, string>> = (
   context?: { params: Promise<TParams> },
 ) => Promise<NextResponse>;
 
+// ── Request bodies ────────────────────────────────────────────────────────────
+
+/** Whether a parsed body is a JSON object. An array is not one here. */
+export function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Reads a request body that must be a JSON object. Anything else is the caller's
+ * fault and throws a 400 `bad_request`, which `withAuth` turns into the answer.
+ * With `optional`, an empty body reads as `{}`.
+ */
+export async function readJsonObject<T>(
+  req: Request,
+  { optional = false }: { optional?: boolean } = {},
+): Promise<T> {
+  const text = await req.text();
+  if (optional && text === '') return {} as T;
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = undefined;
+  }
+  if (!isJsonObject(body)) throw new ApiError(400, 'bad_request', 'Invalid JSON body');
+  return body as T;
+}
+
 // ── withAuth ──────────────────────────────────────────────────────────────────
 
 /**

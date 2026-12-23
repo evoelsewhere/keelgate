@@ -17,8 +17,6 @@ function route(overrides: Partial<RouteTarget> = {}): RouteTarget {
     modelId: 'openai/gpt-oss-20b',
     priority: 1,
     weight: 0,
-    inputCostPer1M: 0,
-    outputCostPer1M: 0,
     enabled: true,
     ...overrides,
   };
@@ -84,7 +82,7 @@ describe('RoutesTab', () => {
         providers={['compatible:openrouter']}
       />,
     );
-    await userEvent.click(screen.getByRole('button', { name: /Add Route/ }));
+    await userEvent.click(screen.getByRole('button', { name: /Add route/ }));
     expect(onChange.mock.calls[0][0].routes[0].provider).toBe('compatible:openrouter');
   });
 
@@ -93,7 +91,7 @@ describe('RoutesTab', () => {
       <RoutesTab model={virtualModel([])} onChange={vi.fn()} providerModels={[]} providers={[]} />,
     );
     expect(screen.getByText(/No providers are registered/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Add Route/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Add route/ })).toBeDisabled();
   });
 
   it('names each route toggle by its position', () => {
@@ -107,5 +105,31 @@ describe('RoutesTab', () => {
     );
     expect(screen.getByRole('switch', { name: 'Enable route 1' })).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Enable route 2' })).toBeInTheDocument();
+  });
+});
+
+describe('a route price', () => {
+  const view = (pricing?: ProviderModel['pricing']) =>
+    renderWithProviders(
+      <RoutesTab
+        model={virtualModel([route()])}
+        onChange={vi.fn()}
+        providerModels={[{ ...discovered[0]!, pricing }]}
+        providers={['compatible:openrouter']}
+      />,
+    );
+
+  it('is one line under the model, not a field', () => {
+    view({
+      effective_input_cost_per_1m: 1,
+      effective_output_cost_per_1m: 5,
+    } as ProviderModel['pricing']);
+    expect(screen.getByText('$1.00 in, $5.00 out per 1M tokens')).toBeInTheDocument();
+    expect(screen.queryByText('Input /1M')).not.toBeInTheDocument();
+  });
+
+  it('says when no price is known', () => {
+    view();
+    expect(screen.getByText('No price known')).toBeInTheDocument();
   });
 });

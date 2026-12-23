@@ -13,7 +13,7 @@ export const SIZE_FIELDS: { key: SizeKey; label: string; purpose: string }[] = [
   { key: 'disk', label: 'Local disk', purpose: 'Space for dependencies and build outputs.' },
 ];
 
-export const UNIT: Record<SizeKey, string> = { cpu: 'cores', memory: 'GiB', disk: 'GiB' };
+export const UNIT: Record<SizeKey, string> = { cpu: 'cores', memory: 'GB', disk: 'GB' };
 
 export type Preset = 'small' | 'medium' | 'large' | 'custom';
 
@@ -65,11 +65,11 @@ const round = (n: number) => Math.round(n * 100) / 100;
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 
 export const withUnit = (key: SizeKey, n: number) =>
-  key === 'cpu' ? `${round(n)} ${round(n) === 1 ? 'core' : 'cores'}` : `${round(n)} GiB`;
+  key === 'cpu' ? `${round(n)} ${round(n) === 1 ? 'core' : 'cores'}` : `${round(n)} GB`;
 
-/** A size as one line, e.g. "2 cores · 4 GiB · 10 GiB". */
-export const sizeLine = (values: Amounts) =>
-  `${withUnit('cpu', values.cpu)} · ${withUnit('memory', values.memory)} · ${withUnit('disk', values.disk)}`;
+/** A size as one line, e.g. "2 CPU, 4 GB, 10 GB disk". */
+export const sizeLine = ({ cpu, memory, disk }: Amounts) =>
+  `${round(cpu)} CPU, ${round(memory)} GB, ${round(disk)} GB disk`;
 
 function amounts(size: EnvironmentSize): Amounts {
   return {
@@ -139,24 +139,6 @@ export function customError(choice: SizeChoice, sizes: EnvironmentSizes, key: Si
 
 export function sizeInvalid(choice: SizeChoice, sizes: EnvironmentSizes) {
   return SIZE_FIELDS.some(({ key }) => customError(choice, sizes, key) !== undefined);
-}
-
-function chosenAmounts(choice: SizeChoice, sizes: EnvironmentSizes): Amounts {
-  if (choice.preset !== 'custom') return presetsFor(sizes)[choice.preset];
-  // A kept field is its saved quantity, and an empty one takes the platform default.
-  const amount = (key: SizeKey) => {
-    if (untouched(choice, key)) return toAmount(key, choice.saved!.size[key]);
-    const raw = choice.custom[key].trim();
-    return raw ? Number(raw) : toAmount(key, sizes.default[key]);
-  };
-  return { cpu: amount('cpu'), memory: amount('memory'), disk: amount('disk') };
-}
-
-/** A readable summary of the chosen size, e.g. "Medium: 2 cores · 4 GiB · 10 GiB". */
-export function sizeSummary(choice: SizeChoice, sizes: EnvironmentSizes) {
-  const values = chosenAmounts(choice, sizes);
-  const label = PRESET_OPTIONS.find((o) => o.value === choice.preset)?.label ?? 'Custom';
-  return `${label}: ${sizeLine(values)}`;
 }
 
 /** The size to send. Medium and Large send the platform's own quantities, and an empty Custom field takes the default. */

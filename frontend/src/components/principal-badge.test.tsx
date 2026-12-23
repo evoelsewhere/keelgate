@@ -5,7 +5,7 @@ import { PrincipalBadge, principalLabel } from './principal-badge';
 describe('PrincipalBadge', () => {
   it.each([
     ['AGENT', 'Agent'],
-    ['HUMAN', 'Human'],
+    ['HUMAN', 'Person'],
     ['PAT', 'PAT'],
   ])('shows the %s type as %s', (type, label) => {
     render(<PrincipalBadge type={type} />);

@@ -134,9 +134,11 @@ export const BuildConfigOpen: Story = {
   parameters: onTab('mcp-servers'),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByLabelText('Select GitHub example-org'));
-    await userEvent.click(await canvas.findByLabelText('Select Slack'));
-    await userEvent.click(await canvas.findByRole('button', { name: /Build config/ }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Build client config' }));
+    for (const name of ['GitHub example-org', 'Slack']) {
+      await userEvent.click(await canvas.findByRole('checkbox', { name: `Choose ${name}` }));
+    }
+    await userEvent.click(await canvas.findByRole('button', { name: 'Show config' }));
     await expect(await within(document.body).findByText('Selected servers')).toBeTruthy();
   },
 };

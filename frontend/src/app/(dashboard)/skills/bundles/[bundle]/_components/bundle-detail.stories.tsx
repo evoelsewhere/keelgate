@@ -11,6 +11,7 @@ import {
 } from '../../../_components/bundle-story-fixtures';
 import { MARKETPLACE_FIXTURES, skillsPage } from '../../../_components/skills-story-fixtures';
 import { BundleDetail } from './bundle-detail';
+import { BundleLoadState } from './bundle-load-state';
 
 import { isPeriod } from '../../../../agents/_lib/spend';
 import { invocationOptions } from '../../../_types/usage';
@@ -106,7 +107,19 @@ export const LastSkill: Story = {
   },
 };
 
-export const DeleteConfirm: Story = { play: click('Delete') };
+export const DeleteConfirm: Story = {
+  play: async (ctx) => {
+    await click(/^More actions for/)!(ctx);
+    const body = within(ctx.canvasElement.ownerDocument.body);
+    await userEvent.click(await body.findByRole('menuitem', { name: 'Delete' }));
+  },
+};
+
+export const NotFound: Story = { render: () => <BundleLoadState status={404} message="" /> };
+
+export const DidNotLoad: Story = {
+  render: () => <BundleLoadState status={500} message="Could not load this bundle. Try again." />,
+};
 
 /** Edit opens the bundle wizard with every step filled in. */
 export const Edit: Story = { play: click('Edit') };

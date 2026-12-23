@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { dashboardPage, sessionRoutes, ALL_NAV_SCOPES } from '@keelgate/storybook/dashboard-frame';
 import CatalogLayout from '../layout';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
@@ -9,6 +9,20 @@ import {
   PROVIDER_MODELS,
   VIRTUAL_MODELS,
 } from '../../_components/model-mock-data';
+
+/** Each provider model with its price, as the gateway lists them. */
+const PRICED_MODELS = PROVIDER_MODELS.map((model) => {
+  const pricing = PRICING_ENTRIES.find(
+    (p) => p.provider === model.provider && p.model_id === model.model_id,
+  );
+  return pricing === undefined ? model : { ...model, pricing };
+});
+
+/** Every route target under its provider instance, so that the editor shows each route's price. */
+const ROUTE_MODELS = VIRTUAL_MODELS.flatMap((vm) => vm.routes).flatMap((route) => {
+  const model = PRICED_MODELS.find((m) => m.model_id === route.model_id);
+  return model === undefined ? [] : [{ ...model, provider: route.provider }];
+});
 
 /** Two registered providers, one healthy and one failing discovery. */
 const PROVIDERS: ProviderStatusWire[] = [
@@ -76,7 +90,7 @@ export const Default: Story = {
   args: {
     initialProviders: PROVIDERS,
     initialVirtualModels: VIRTUAL_MODELS,
-    initialProviderModels: PROVIDER_MODELS,
+    initialProviderModels: PRICED_MODELS,
     initialError: null,
     syncSummary: {
       lastSyncedAt: '2026-10-01T02:00:00Z',
@@ -125,33 +139,37 @@ export const LoadError: Story = {
   },
 };
 
-/** The Provider Catalog tab: every discovered provider model with its effective price. */
+/** The Provider models tab: every discovered provider model with its price. */
 export const ProviderCatalogTab: Story = {
   ...Default,
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('tab', { name: /Catalog/ }));
+    await userEvent.click(
+      await within(canvasElement).findByRole('tab', { name: /Provider models/ }),
+    );
   },
 };
 
+/** Opens the first row under `name`: a table row on a wide screen, a card on a narrow one. */
+async function openFirst(canvasElement: HTMLElement, name: RegExp) {
+  const role = window.matchMedia('(min-width: 1100px)').matches ? 'row' : 'button';
+  const [first] = await within(canvasElement).findAllByRole(role, { name });
+  if (first !== undefined) await userEvent.click(first);
+}
+
 /** Opens the editor for the first virtual model: identity, strategy and routes. */
 export const EditorOpen: Story = {
-  ...Default,
-  play: async ({ canvasElement }) => {
-    const [first] = await within(canvasElement).findAllByRole('button', {
-      name: /^Open virtual model/,
-    });
-    if (first !== undefined) await userEvent.click(first);
-  },
+  args: { ...Default.args, initialProviderModels: [...PRICED_MODELS, ...ROUTE_MODELS] },
+  play: async ({ canvasElement }) => openFirst(canvasElement, /^Open virtual model/),
 };
 
 /** Opens the pricing dialog for the first provider model: synced price, overrides and the switch. */
 export const PricingDialog: Story = {
   ...Default,
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('tab', { name: /Catalog/ }));
-    const [first] = await canvas.findAllByRole('button', { name: /^View pricing for/ });
-    if (first !== undefined) await userEvent.click(first);
+    await userEvent.click(
+      await within(canvasElement).findByRole('tab', { name: /Provider models/ }),
+    );
+    await openFirst(canvasElement, /^View pricing for/);
   },
 };
 
@@ -174,5 +192,43 @@ export const LongIdentifiers: Story = {
       pricingFetchFailed: false,
       isStale: true,
     },
+  },
+};
+
+/** Virtual models come from the configuration repository only: no action to add one. */
+export const ReadOnly: Story = { args: { ...Default.args, apiAuthoring: false } };
+
+/** The daily price sync has not run for days. */
+export const SyncFailed: Story = {
+  args: {
+    ...Default.args,
+    syncSummary: {
+      lastSyncedAt: '2026-09-20T02:00:00Z',
+      modelsWithPricing: 19,
+      pricingFetchFailed: false,
+      isStale: true,
+    },
+  },
+};
+
+/** The editor for a model that does not exist yet. */
+export const NewVirtualModel: Story = {
+  ...Default,
+  play: async ({ canvasElement }) => {
+    // The page draws again once the person's scopes have loaded, which closes a panel opened
+    // before that, so the press is repeated until the panel is there.
+    await waitFor(
+      async () => {
+        await userEvent.click(
+          within(canvasElement).getByRole('button', { name: 'New virtual model' }),
+        );
+        await expect(
+          within(canvasElement.ownerDocument.body).getByRole('heading', {
+            name: 'New virtual model',
+          }),
+        ).toBeVisible();
+      },
+      { timeout: 10_000, interval: 500 },
+    );
   },
 };

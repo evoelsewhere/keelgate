@@ -12,12 +12,11 @@
  *   top of the route module does not throw in Node/jsdom.
  *
  * Key invariant (RFC 7009 §2.2): even when revocation fails, the local
- * session cookie must be destroyed and the browser must be redirected to
- * /login.  Every test therefore asserts `destroy` was called.
+ * session cookie must be destroyed. Every test therefore asserts `destroy` was
+ * called. The answer has no Location: the portal opens /login itself.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { NextRequest } from 'next/server';
 import { server } from '@keelgate/test-utils';
 import { createSessionPayload } from '@keelgate/test-utils/factories/session';
 
@@ -43,10 +42,6 @@ import { getSession } from '@keelgate/server/session';
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 const REVOKE_URL = 'http://test-keelgate-api/identity/revoke';
-
-function makePostRequest(): NextRequest {
-  return new NextRequest('http://localhost/api/auth/logout', { method: 'POST' });
-}
 
 /**
  * Returns a mock session with the given payload written to it.
@@ -78,14 +73,14 @@ describe('POST /api/auth/logout', () => {
   });
 
   describe('when the user is logged in', () => {
-    it('destroys the session cookie and redirects to /login', async () => {
+    it('destroys the session cookie and sends the browser nowhere', async () => {
       const { destroy } = makeMockSession(createSessionPayload());
 
-      const res = await POST(makePostRequest());
+      const res = await POST();
 
       expect(destroy).toHaveBeenCalledOnce();
-      expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toMatch(/\/login$/);
+      expect(res.status).toBe(204);
+      expect(res.headers.has('location')).toBe(false);
     });
 
     it('sends revocation requests for both access_token and refresh_token', async () => {
@@ -101,38 +96,38 @@ describe('POST /api/auth/logout', () => {
       );
 
       makeMockSession(createSessionPayload());
-      await POST(makePostRequest());
+      await POST();
 
       expect(revokedHints).toHaveLength(2);
       expect(revokedHints).toContain('access_token');
       expect(revokedHints).toContain('refresh_token');
     });
 
-    it('still destroys the session and redirects when revocation returns an error status', async () => {
+    it('still destroys the session when revocation returns an error status', async () => {
       server.use(http.post(REVOKE_URL, () => new HttpResponse(null, { status: 500 })));
 
       const { destroy } = makeMockSession(createSessionPayload());
-      const res = await POST(makePostRequest());
+      const res = await POST();
 
       expect(destroy).toHaveBeenCalledOnce();
-      expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toMatch(/\/login$/);
+      expect(res.status).toBe(204);
+      expect(res.headers.has('location')).toBe(false);
     });
 
-    it('still destroys the session and redirects when the revocation endpoint is unreachable', async () => {
+    it('still destroys the session when the revocation endpoint is unreachable', async () => {
       server.use(http.post(REVOKE_URL, () => HttpResponse.error()));
 
       const { destroy } = makeMockSession(createSessionPayload());
-      const res = await POST(makePostRequest());
+      const res = await POST();
 
       expect(destroy).toHaveBeenCalledOnce();
-      expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toMatch(/\/login$/);
+      expect(res.status).toBe(204);
+      expect(res.headers.has('location')).toBe(false);
     });
   });
 
   describe('when the user is already logged out (no session.user)', () => {
-    it('skips revocation, destroys the session, and redirects to /login', async () => {
+    it('skips revocation and destroys the session', async () => {
       const revokeCallCount = { n: 0 };
       server.use(
         http.post(REVOKE_URL, () => {
@@ -142,12 +137,12 @@ describe('POST /api/auth/logout', () => {
       );
 
       const { destroy } = makeMockSession(null);
-      const res = await POST(makePostRequest());
+      const res = await POST();
 
       expect(revokeCallCount.n).toBe(0);
       expect(destroy).toHaveBeenCalledOnce();
-      expect(res.status).toBe(302);
-      expect(res.headers.get('location')).toMatch(/\/login$/);
+      expect(res.status).toBe(204);
+      expect(res.headers.has('location')).toBe(false);
     });
   });
 });

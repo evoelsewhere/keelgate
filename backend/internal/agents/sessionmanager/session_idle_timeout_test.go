@@ -441,3 +441,56 @@ func TestIdleTimeout_AMessageReadAfterItsTurnStillIdles(t *testing.T) {
 		}
 	}
 }
+
+// steeredRunner takes a message while a turn runs, and that turn ends before Send returns, as when an adapter
+// answers a steer only after the turn it injected the message into. pending tells whether another turn waits.
+type steeredRunner struct {
+	*scriptRunner
+	endsTurn func()
+	pending  bool
+}
+
+func (r steeredRunner) Send(ctx context.Context, text string) error {
+	r.endsTurn()
+	return r.scriptRunner.Send(ctx, text)
+}
+
+func (r steeredRunner) TurnPending() bool { return r.pending }
+
+// The signal of a message comes after its turn ended. It must not stop the idle timer that end armed, unless a
+// further turn waits.
+func TestIdleTimeout_AMessageWhoseTurnEndedBeforeSendReturned(t *testing.T) {
+	for name, pending := range map[string]bool{"no turn waits": false, "a turn waits": true} {
+		t.Run(name, func(t *testing.T) {
+			n := newGatedNotifier()
+			n.idleGate = make(chan struct{})
+			close(n.idleGate) // each idle report only says that it was made
+			reg := NewRegistry(logging.NewLoggerWithOutput(io.Discard), t.TempDir(), n, 100*time.Millisecond, testBrand)
+			base := newScriptRunner()
+			r := steeredRunner{scriptRunner: base, pending: pending, endsTurn: func() {
+				endTurn(t, base)
+				<-n.entered // the drain has armed the idle timer
+			}}
+			if err := reg.Create(context.Background(), SessionConfig{RunID: "run-1", Runner: r}); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = reg.Close(context.Background(), "run-1") }()
+			pushEvent(t, base, EventTypeTextDelta)
+
+			if err := reg.Send(context.Background(), "run-1", "", "hello"); err != nil {
+				t.Fatal(err)
+			}
+
+			select {
+			case <-n.ends:
+				if pending {
+					t.Error("the session closed with a turn waiting")
+				}
+			case <-time.After(500 * time.Millisecond):
+				if !pending {
+					t.Error("the session never closes as idle")
+				}
+			}
+		})
+	}
+}

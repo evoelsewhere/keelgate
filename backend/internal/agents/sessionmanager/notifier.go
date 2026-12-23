@@ -149,6 +149,7 @@ const (
 func (n *HTTPNotifier) report(ctx context.Context, kind reportKind, attempt func() (int, error)) error {
 	wait, first := n.firstWait, time.Now()
 	for {
+		tried := time.Now()
 		status, err := attempt()
 		away := status == 0 && err != nil || status == http.StatusInternalServerError || status == http.StatusBadGateway ||
 			status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
@@ -160,7 +161,7 @@ func (n *HTTPNotifier) report(ctx context.Context, kind reportKind, attempt func
 		if ctx.Err() != nil {
 			return err
 		}
-		if !repeatable(kind, status, err) || !n.stillWaiting() || time.Since(first) >= n.outageLimit {
+		if !repeatable(kind, status, err) || !n.stillWaiting(tried) || time.Since(first) >= n.outageLimit {
 			return err
 		}
 		select {
@@ -200,12 +201,13 @@ func (n *HTTPNotifier) answered() {
 	n.outageSince = time.Time{}
 }
 
-// stillWaiting records an outage and reports whether it is young enough to repeat in.
-func (n *HTTPNotifier) stillWaiting() bool {
+// stillWaiting records an outage and reports whether it is young enough to repeat in. tried is when the attempt that
+// failed began: the outage is at least that old, however long the attempt took.
+func (n *HTTPNotifier) stillWaiting(tried time.Time) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.outageSince.IsZero() {
-		n.outageSince = time.Now()
+		n.outageSince = tried
 	}
 	return time.Since(n.outageSince) < n.outageLimit
 }

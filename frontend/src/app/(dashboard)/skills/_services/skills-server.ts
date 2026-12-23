@@ -40,16 +40,15 @@ export async function loadBundles(accessToken: string): Promise<Loaded<BundleRow
   if (bundles.status === 'rejected') {
     return failure('[loadBundles]', bundles.reason, 'the bundles');
   }
-  const assigned =
-    agents.status === 'fulfilled'
-      ? (agents.value?.agent_types ?? []).flatMap((a) => a.bundles ?? [])
-      : null;
+  const types = agents.status === 'fulfilled' ? (agents.value?.agent_types ?? []) : null;
   return {
     ok: true,
-    data: bundles.value.bundles.map((b) => ({
-      ...b,
-      agentCount: assigned && assigned.filter((slug) => slug === b.slug).length,
-    })),
+    data: bundles.value.bundles.map((b) => {
+      const assigned = types
+        ?.filter((a) => a.bundles?.includes(b.slug))
+        .map((a) => ({ slug: a.slug ?? a.id, name: a.name }));
+      return { ...b, agentCount: assigned?.length ?? null, agents: assigned ?? null };
+    }),
   };
 }
 

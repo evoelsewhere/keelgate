@@ -1,8 +1,16 @@
 'use client';
 
-import { Grid, Stack, StatusDot, Text } from '@keelgate/hades';
-import type { IconName } from '@keelgate/hades';
-import { fmtBudget, fmtNumCompact } from '@keelgate/utils';
+/**
+ * @tier 3 — model-gateway-scoped. The gateway's landing page: its health, the last seven days in
+ * one strip, requests and errors, and what costs most.
+ */
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { Button, Card, EmptyState, Grid, MetricStrip, Stack } from '@keelgate/hades';
+import type { Metric } from '@keelgate/hades';
+import { PageHeader, useNow } from '@keelgate/components';
+import { APP_ROUTES } from '@keelgate/lib/routing';
+import { fmtNumCompact } from '@keelgate/utils';
 import type {
   AnalyticsBucket,
   AnalyticsCostByModel,
@@ -10,77 +18,205 @@ import type {
   InferenceUsageRecord,
   ModelRow,
 } from '../_types';
-import { GatewayPageHeader } from './gateway-page-header';
-import { GatewayStatTile } from './gateway-stat-tile';
-import { ModelHealthCard, RecentRequestsCard, TopModelsCard } from './overview-cards';
-import { OverviewTrafficChart } from './overview-traffic-chart';
-import { StatusLabel } from './status-label';
+import { fillDays, utcDay } from '../_utils/fill-days';
+import type { FilledBucket } from '../_utils/fill-days';
+import { fmtDuration, fmtSpend } from './analytics/chart-format';
+import { StatusLabel } from './analytics/status-label';
+import { ModelAvailability, RecentRequestsCard, TopModelsCard } from './overview-cards';
+import { OverviewCharts } from './overview-charts';
 
 // ── Overview data shape ───────────────────────────────────────────────────────
 
 export interface OverviewData {
-  kpis: AnalyticsKPIs;
-  buckets: AnalyticsBucket[]; // 30 daily buckets (fetched with days=30)
-  costByModel: AnalyticsCostByModel[];
+  /** The last 30 days: the charts, the week before and the spend per model. */
+  month: { buckets: AnalyticsBucket[]; costByModel: AnalyticsCostByModel[] } | null;
+  /** The last 7 days, with what daily buckets cannot give: latency and the share from cache. */
+  week: { buckets: AnalyticsBucket[]; kpis: AnalyticsKPIs } | null;
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+const DAY_MS = 86_400_000;
+const NOT_AVAILABLE = 'Not available';
 
-function fmtPercent(n: number): string {
-  return `${n.toFixed(1)}%`;
+/** From this share of failed requests on, the gateway reads as degraded. */
+const DEGRADED_FROM = 0.1;
+
+// ── Figures ───────────────────────────────────────────────────────────────────
+
+/** Every UTC day from `back` days ago to today, the gateway's days without requests included. */
+function lastDays(buckets: AnalyticsBucket[], now: number, back: number): FilledBucket[] {
+  const from = utcDay(now - back * DAY_MS);
+  return fillDays(buckets, from, utcDay(now)).filter((b) => b.date >= from);
 }
 
-function bucketSum(buckets: AnalyticsBucket[], key: keyof AnalyticsBucket): number {
-  return buckets.reduce((s, b) => s + (b[key] as number), 0);
+interface Span {
+  requests: number;
+  failed: number;
+  spend: number;
+  tokens: number;
 }
 
-function pctDelta(curr: number, prev: number): number {
-  return prev > 0 ? ((curr - prev) / prev) * 100 : 0;
-}
-
-// ── KPI tile ──────────────────────────────────────────────────────────────────
-
-interface KpiTileProps {
-  icon: IconName;
-  label: string;
-  value: string;
-  /** Change against the prior period, in percent. Left out for a figure with no comparison. */
-  deltaPercent?: number;
-  /** Up is worse, as for spend and error rate. */
-  positiveIsBad?: boolean;
-}
-
-/**
- * One figure, the way it moved, and nothing else. The direction is a small dot and a sign; the
- * dot is green for a change that helps and amber for one that does not.
- */
-function KpiTile({ icon, label, value, deltaPercent, positiveIsBad = false }: KpiTileProps) {
-  const rising = (deltaPercent ?? 0) > 0;
-  const flat = deltaPercent === undefined || Math.abs(deltaPercent) < 0.05;
-  const good = rising !== positiveIsBad;
-
-  return (
-    <GatewayStatTile icon={icon} label={label} value={value}>
-      {deltaPercent === undefined ? null : (
-        <Stack direction="horizontal" align="center" gap="snug" wrap>
-          <StatusDot
-            status={flat ? 'muted' : good ? 'healthy' : 'degraded'}
-            size="sm"
-            aria-hidden
-          />
-          <Text size="caption" mono tabular>
-            {flat ? '0.0%' : `${rising ? '+' : '−'}${fmtPercent(Math.abs(deltaPercent))}`}
-          </Text>
-          <Text size="caption" color="subtle">
-            vs prior 7 days
-          </Text>
-        </Stack>
-      )}
-    </GatewayStatTile>
+function sum(buckets: FilledBucket[]): Span {
+  return buckets.reduce(
+    (span, b) => ({
+      requests: span.requests + b.requests,
+      failed: span.failed + b.failed_requests,
+      spend: span.spend + b.estimated_cost_usd,
+      tokens: span.tokens + b.prompt_tokens + b.completion_tokens,
+    }),
+    { requests: 0, failed: 0, spend: 0, tokens: 0 },
   );
 }
 
-// ── Main Component ────────────────────────────────────────────────────────────
+const rate = (span: Span) => (span.requests > 0 ? span.failed / span.requests : 0);
+
+interface Changes {
+  requests?: string;
+  errors?: string;
+  spend?: string;
+}
+
+const ON_THE_WEEK = ' on the week before';
+
+/** "up 4.0% on the week before", or nothing where that week had none. */
+function percentChange(now: number, before: number): string | undefined {
+  if (before <= 0) return undefined;
+  const percent = ((now - before) / before) * 100;
+  if (Math.abs(percent) < 0.05) return `no change${ON_THE_WEEK}`;
+  return `${percent > 0 ? 'up' : 'down'} ${Math.abs(percent).toFixed(1)}%${ON_THE_WEEK}`;
+}
+
+/** A share changes in points: a percentage of a percentage would mislead. */
+function pointChange(now: Span, before: Span): string | undefined {
+  if (now.requests === 0 || before.requests === 0) return undefined;
+  const points = (rate(now) - rate(before)) * 100;
+  if (Math.abs(points) < 0.05) return `no change${ON_THE_WEEK}`;
+  return `${points > 0 ? 'up' : 'down'} ${Math.abs(points).toFixed(1)} points${ON_THE_WEEK}`;
+}
+
+/**
+ * The last 7 complete UTC days against the 7 before them. Today is not over, so it is left out, and
+ * nothing is compared unless the data reaches back over all 14.
+ */
+function changes(month: AnalyticsBucket[], now: number): Changes {
+  const first = month.map((b) => b.date).sort()[0];
+  if (first === undefined || first > utcDay(now - 14 * DAY_MS)) return {};
+  const days = lastDays(month, now, 14);
+  const today = utcDay(now);
+  const split = utcDay(now - 7 * DAY_MS);
+  const recent = sum(days.filter((b) => b.date >= split && b.date < today));
+  const earlier = sum(days.filter((b) => b.date < split));
+  return {
+    requests: percentChange(recent.requests, earlier.requests),
+    errors: pointChange(recent, earlier),
+    spend: percentChange(recent.spend, earlier.spend),
+  };
+}
+
+interface Figures {
+  requests: number;
+  errorRate: number;
+  spend: number;
+  tokens: number;
+  /** Null when the week's own figures did not load. */
+  kpis: AnalyticsKPIs | null;
+}
+
+/** One window for all five: the seven-day call, or the last 7 days of the month without it. */
+function figuresOf(data: OverviewData, now: number): Figures {
+  const kpis = data.week?.kpis ?? null;
+  if (kpis !== null) {
+    return {
+      requests: kpis.total_requests,
+      errorRate: kpis.error_rate,
+      spend: kpis.estimated_cost_usd,
+      tokens: kpis.total_tokens,
+      kpis,
+    };
+  }
+  const span = sum(lastDays(data.month?.buckets ?? [], now, 6));
+  return {
+    requests: span.requests,
+    errorRate: rate(span),
+    spend: span.spend,
+    tokens: span.tokens,
+    kpis,
+  };
+}
+
+function metrics({ kpis, ...now }: Figures, changed: Changes): Metric[] {
+  return [
+    {
+      id: 'requests',
+      label: 'Requests',
+      value: fmtNumCompact(now.requests),
+      hint: changed.requests,
+    },
+    {
+      id: 'errors',
+      label: 'Error rate',
+      value: `${(now.errorRate * 100).toFixed(1)}%`,
+      hint: changed.errors,
+    },
+    kpis === null
+      ? { id: 'latency', label: 'Latency', value: NOT_AVAILABLE }
+      : {
+          id: 'latency',
+          label: 'Latency',
+          value: fmtDuration(kpis.avg_latency_ms),
+          hint: 'average',
+        },
+    { id: 'spend', label: 'Spend', value: fmtSpend(now.spend), hint: changed.spend },
+    {
+      id: 'tokens',
+      label: 'Tokens',
+      value: fmtNumCompact(now.tokens),
+      ...(kpis !== null && { hint: `${Math.round(kpis.cache_hit_rate * 100)}% from cache` }),
+    },
+  ];
+}
+
+// ── States ────────────────────────────────────────────────────────────────────
+
+function LoadError() {
+  const router = useRouter();
+  return (
+    <Card>
+      <Stack role="alert">
+        <EmptyState
+          bare
+          icon="triangle-alert"
+          title="Usage did not load"
+          description="The model gateway did not answer."
+          action={
+            <Button variant="outline" onClick={() => router.refresh()}>
+              Try again
+            </Button>
+          }
+        />
+      </Stack>
+    </Card>
+  );
+}
+
+function QuietWeek() {
+  return (
+    <Card>
+      <EmptyState
+        bare
+        icon="line-chart"
+        title="No requests in the last 7 days"
+        description="Requests appear here once an agent or a person calls the gateway."
+        action={
+          <Button asChild variant="outline">
+            <Link href={APP_ROUTES.modelGateway.analytics}>Open Analytics</Link>
+          </Button>
+        }
+      />
+    </Card>
+  );
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
 
 interface OverviewTabProps {
   models: ModelRow[];
@@ -89,85 +225,54 @@ interface OverviewTabProps {
 }
 
 export function OverviewTab({ models, data, recentRecords }: OverviewTabProps) {
-  const curr7 = data?.buckets.slice(-7) ?? [];
-  const prev7 = data?.buckets.slice(-14, -7) ?? [];
-
-  const currRequests = bucketSum(curr7, 'requests');
-  const prevRequests = bucketSum(prev7, 'requests');
-  const tokens = (buckets: AnalyticsBucket[]) =>
-    bucketSum(buckets, 'prompt_tokens') +
-    bucketSum(buckets, 'completion_tokens') +
-    bucketSum(buckets, 'cache_read_tokens');
-  const currTokens = tokens(curr7);
-  const prevTokens = tokens(prev7);
-  const currCost = bucketSum(curr7, 'estimated_cost_usd');
-  const prevCost = bucketSum(prev7, 'estimated_cost_usd');
-  const currErrors = bucketSum(curr7, 'failed_requests');
-  const prevErrors = bucketSum(prev7, 'failed_requests');
-  const currErrorRate = currRequests > 0 ? (currErrors / currRequests) * 100 : 0;
-  const prevErrorRate = prevRequests > 0 ? (prevErrors / prevRequests) * 100 : 0;
-
-  const isOperational = data === null || (data.kpis.error_rate ?? 0) < 0.1;
-  const delta = (curr: number, prev: number) => (data ? pctDelta(curr, prev) : undefined);
+  const today = useNow();
+  const month = data?.month ?? null;
+  const figures = data === null ? null : figuresOf(data, today);
+  // Without requests nothing shows that the gateway works, so no status is given.
+  const quiet = figures?.requests === 0;
+  const degraded = (figures?.errorRate ?? 0) >= DEGRADED_FROM;
+  // Without the month the charts draw the week they have.
+  const chartDays = month === null ? 7 : 14;
+  const charted = lastDays(month?.buckets ?? data?.week?.buckets ?? [], today, chartDays);
 
   return (
     <Stack gap="comfortable">
-      <GatewayPageHeader
+      <PageHeader
         title="Overview"
-        description="Traffic, spend and availability across the model gateway."
-        badge={
-          <StatusLabel status={isOperational ? 'healthy' : 'degraded'}>
-            {isOperational ? 'Operational' : 'Degraded'}
-          </StatusLabel>
-        }
+        description="Health, traffic and spend of the model gateway in the last 7 days."
+        {...(figures !== null &&
+          !quiet && {
+            status: (
+              <StatusLabel status={degraded ? 'degraded' : 'healthy'}>
+                {degraded
+                  ? `Degraded: ${Math.round(figures.errorRate * 100)}% of requests failed`
+                  : 'Operational'}
+              </StatusLabel>
+            ),
+          })}
       />
 
-      <Grid cols={{ base: 2, lg: 3 }} gap="snug">
-        <KpiTile
-          icon="activity"
-          label="Requests"
-          value={data ? fmtNumCompact(currRequests) : '—'}
-          deltaPercent={delta(currRequests, prevRequests)}
+      {figures === null ? (
+        <LoadError />
+      ) : quiet ? (
+        <QuietWeek />
+      ) : (
+        <MetricStrip
+          aria-label="Last 7 days"
+          metrics={metrics(figures, changes(month?.buckets ?? [], today))}
         />
-        <KpiTile
-          icon="dollar-sign"
-          label="Spend"
-          value={data ? fmtBudget(currCost) : '—'}
-          deltaPercent={delta(currCost, prevCost)}
-          positiveIsBad
-        />
-        <KpiTile
-          icon="alert-circle"
-          label="Error rate"
-          value={data ? fmtPercent(currErrorRate) : '—'}
-          deltaPercent={delta(currErrorRate, prevErrorRate)}
-          positiveIsBad
-        />
-        <KpiTile
-          icon="clock"
-          label="Avg latency"
-          value={data ? `${Math.round(data.kpis.avg_latency_ms)}ms` : '—'}
-        />
-        <KpiTile
-          icon="zap"
-          label="Tokens"
-          value={data ? fmtNumCompact(currTokens) : '—'}
-          deltaPercent={delta(currTokens, prevTokens)}
-        />
-        <KpiTile
-          icon="hard-drive"
-          label="Cache hit rate"
-          value={data ? fmtPercent((data.kpis.cache_hit_rate ?? 0) * 100) : '—'}
-        />
-      </Grid>
+      )}
 
-      <OverviewTrafficChart buckets={data?.buckets.slice(-14) ?? []} />
+      {sum(charted).requests > 0 && <OverviewCharts buckets={charted} days={chartDays} />}
 
-      <Grid cols={{ base: 1, xl: 3 }} gap="comfortable">
-        <ModelHealthCard models={models} />
-        <TopModelsCard costByModel={data?.costByModel ?? []} />
-        <RecentRequestsCard records={recentRecords} />
-      </Grid>
+      {data !== null && (
+        <Grid cols={{ base: 1, lg: 2 }} gap="comfortable">
+          <TopModelsCard costByModel={month?.costByModel ?? null} />
+          <RecentRequestsCard records={recentRecords} />
+        </Grid>
+      )}
+
+      <ModelAvailability models={models} />
     </Stack>
   );
 }

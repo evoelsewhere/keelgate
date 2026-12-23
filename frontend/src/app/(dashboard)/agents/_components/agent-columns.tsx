@@ -4,7 +4,7 @@
 
 import { Badge, Stack, Text } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
-import { AgentAvatar, ManagedInGitBadge, StatusBadge } from '@keelgate/components';
+import { AgentAvatar, ManagedInGitBadge, StatusBadge, TimeAgo } from '@keelgate/components';
 import { fmtUsd } from '@keelgate/utils';
 import { AGENT_STATE_LABEL, AGENT_STATE_STATUS, formatRelativeTime } from '../_types';
 import type { AgentListRow } from '../_types';
@@ -157,7 +157,7 @@ export function agentColumns({
       sortAccessor: (row) => row.createdAt,
       cell: (row) => (
         <Text size="supporting" color="muted">
-          {formatRelativeTime(row.createdAt)}
+          <TimeAgo at={row.createdAt} format={formatRelativeTime} />
         </Text>
       ),
     },

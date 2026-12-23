@@ -3,14 +3,19 @@ import { render, screen } from '@testing-library/react';
 import type { RunView } from '../_lib/run-view';
 import { Composer } from './run-composer';
 
+const context = vi.hoisted(() => ({
+  canSteer: true,
+  isStarting: false,
+  closedDraft: null as string | null,
+  addHumanMessage: vi.fn(),
+}));
+
 vi.mock('../_context/run-context', () => ({
   useRunContext: () => ({
-    addHumanMessage: vi.fn(),
     interruptRun: vi.fn(),
-    canSteer: true,
-    isStarting: false,
     isPending: false,
     stopError: null,
+    ...context,
   }),
 }));
 
@@ -34,6 +39,60 @@ beforeEach(() => {
   );
 });
 afterEach(() => vi.restoreAllMocks());
+
+describe('Composer states', () => {
+  beforeEach(() => {
+    context.canSteer = true;
+    context.isStarting = false;
+    context.closedDraft = null;
+    context.addHumanMessage.mockClear();
+  });
+
+  it('says that a waiting run waits for a reply, and takes the focus on a wide screen', () => {
+    render(<Composer run={{ ...run, state: 'idle' }} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Coder is waiting for your reply');
+    const field = screen.getByRole('textbox', { name: 'Message Coder' });
+    expect(field).toHaveAttribute('placeholder', 'Reply to Coder');
+    expect(field).toHaveFocus();
+  });
+
+  it('says what a message does while the agent works', () => {
+    render(<Composer run={{ ...run, state: 'active' }} />);
+    expect(screen.getByRole('textbox')).toHaveAttribute(
+      'placeholder',
+      'Message Coder. It reads this at its next step.',
+    );
+  });
+
+  it('says that the sandbox is starting', () => {
+    context.isStarting = true;
+    render(<Composer run={{ ...run, state: 'starting' }} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Starting the sandbox');
+    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Message Coder');
+  });
+
+  it('is off for a person who may not reply, and says why', () => {
+    context.canSteer = false;
+    render(<Composer run={{ ...run, state: 'idle' }} />);
+    expect(screen.getByRole('textbox')).toBeDisabled();
+    expect(screen.getByRole('textbox')).not.toHaveFocus();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'You do not have permission to message this run.',
+    );
+  });
+
+  it('keeps a message the ended run refused, and offers a new run', () => {
+    context.closedDraft = 'One more thing';
+    render(<Composer run={{ ...run, state: 'completed' }} />);
+    expect(screen.getByRole('textbox')).toHaveValue('One more thing');
+    expect(screen.getByRole('status')).toHaveTextContent('This run has ended.');
+    expect(screen.getByRole('link', { name: 'New run' })).toHaveAttribute(
+      'href',
+      '/chat?agent=coder',
+    );
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+  });
+});
 
 describe('Composer handed over from the chat page', () => {
   const from = new DOMRect(260, 300, 720, 130);

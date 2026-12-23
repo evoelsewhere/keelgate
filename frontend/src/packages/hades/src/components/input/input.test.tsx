@@ -27,6 +27,11 @@ describe('Input', () => {
     expect(input).toHaveClass('pl-7', 'pr-16');
   });
 
+  it('insets the text further beside an icon than beside a sign', () => {
+    render(<Input aria-label="Search" startAdornment={<svg />} />);
+    expect(screen.getByLabelText('Search')).toHaveClass('pl-9');
+  });
+
   it('does not inset when only one adornment is set', () => {
     render(<Input aria-label="Price" startAdornment="$" />);
     const input = screen.getByLabelText('Price');

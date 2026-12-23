@@ -7,6 +7,7 @@ import { BUNDLE_FIXTURES, bundlesPage } from './bundle-story-fixtures';
 import { PreferencesProvider } from '../../_preferences/preferences-context';
 import { PREFERENCE_DEFAULTS } from '../../_preferences/preferences.schema';
 import { toBrowse } from '../_types';
+import SkillsLoading from '../loading';
 import { SkillsShell } from './skills-shell';
 import { skillsPage, STORY_FAVOURITES, storyOverview } from './skills-story-fixtures';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
@@ -58,13 +59,11 @@ const BUNDLES_TAB = {
 
 export const AllMarketplaces: Story = {};
 
-/** Office documents is declared in git: its row carries the managed-in-git badge with its repository. */
+/** Office documents is declared in git: its row carries the managed-in-git badge. */
 export const Bundles: Story = {
   parameters: BUNDLES_TAB,
   play: async ({ canvasElement }) => {
-    await expect(
-      await within(canvasElement).findByText('Managed by github.com/example-org/keelgate-config'),
-    ).toBeVisible();
+    await expect(await within(canvasElement).findByText('Managed in git')).toBeVisible();
   },
 };
 
@@ -98,8 +97,8 @@ export const NewBundleSkills: Story = {
     const body = within(ctx.canvasElement.ownerDocument.body);
     await userEvent.click(body.getByRole('button', { name: /Continue/ }));
     await userEvent.type(await body.findByPlaceholderText('Search skills'), 'document');
-    await userEvent.click(await body.findByRole('button', { name: 'Add PDF Processing Guide' }));
-    await userEvent.click(await body.findByRole('button', { name: /^Add DOCX/ }));
+    await userEvent.click(await body.findByRole('checkbox', { name: 'PDF Processing Guide' }));
+    await userEvent.click(await body.findByRole('checkbox', { name: /^DOCX/ }));
   },
 };
 
@@ -116,12 +115,15 @@ export const OneMarketplace: Story = {
   args: { initialOverview: storyOverview({ marketplace: 'anthropic-skills' }) },
 };
 
-export const ListView: Story = {
-  args: { initialOverview: storyOverview({ marketplace: 'anthropic-skills' }) },
+/** The second view: smaller cards, each a link to its skill. */
+export const CardView: Story = {
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'List view' }));
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Card view' }));
   },
 };
+
+/** The route's stand-in while the server loads the Marketplaces and the first page. */
+export const Loading: Story = { render: () => <SkillsLoading /> };
 
 export const Favourites: Story = {
   args: { initialOverview: storyOverview({ favourites: true }, STORY_FAVOURITES) },

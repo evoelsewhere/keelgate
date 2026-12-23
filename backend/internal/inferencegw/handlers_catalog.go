@@ -36,6 +36,7 @@ import (
 //	PUT    /pricing/{provider}/{modelId}/override  set one or more pricing override columns
 //	DELETE /pricing/{provider}/{modelId}/override  clear all pricing overrides (revert to synced)
 type CatalogController struct {
+	revoked        mw.RevocationChecker
 	store          *CatalogStore
 	providers      providerStatuses
 	admin          providerAdmin
@@ -59,8 +60,11 @@ type CatalogController struct {
 // http.StripPrefix.
 //
 // apiAuthoring false refuses every virtual model and provider write with 403.
-func NewCatalogController(store *CatalogStore, providers providerStatuses, admin providerAdmin, pricingCatalog PricingCatalogRepository, verifier *token.Verifier, eval policy.Evaluator, routes []routescopes.RouteScope, basePath string, apiAuthoring bool, logger logging.Logger) *CatalogController {
-	return &CatalogController{store: store, providers: providers, admin: admin, pricingCatalog: pricingCatalog, verifier: verifier, eval: eval, routes: routes, basePath: basePath, apiAuthoring: apiAuthoring, logger: logger}
+func NewCatalogController(store *CatalogStore, providers providerStatuses, admin providerAdmin, pricingCatalog PricingCatalogRepository, verifier *token.Verifier, revoked mw.RevocationChecker, eval policy.Evaluator, routes []routescopes.RouteScope, basePath string, apiAuthoring bool, logger logging.Logger) *CatalogController {
+	if revoked == nil {
+		panic("inferencegw.NewCatalogController requires the list of revoked tokens")
+	}
+	return &CatalogController{store: store, providers: providers, admin: admin, pricingCatalog: pricingCatalog, verifier: verifier, revoked: revoked, eval: eval, routes: routes, basePath: basePath, apiAuthoring: apiAuthoring, logger: logger}
 }
 
 // providerStatuses is the admin view of the configured providers.
@@ -73,7 +77,7 @@ func (c *CatalogController) GroupedBy() string { return "/catalog" }
 
 func (c *CatalogController) Middleware() mw.MiddlewareHandler {
 	return mw.MiddlewareChain(
-		mw.AuthMiddleware(c.verifier, c.logger),
+		mw.AuthMiddlewareWithRevocation(c.verifier, c.revoked, c.logger),
 		mw.ScopeEnforcementMiddleware(c.eval, c.routes, c.basePath, c.logger),
 	)
 }

@@ -11,6 +11,8 @@ import { Heading, Reveal, Stack } from '@keelgate/hades';
 /** Milliseconds for one word, and for all of them from the first starting to the last landing. */
 const WORD = 280;
 const WORDS = 600;
+/** Fixed for seven words: a name that arrives late must not start the reveal again. */
+const STAGGER = (WORDS - WORD) / 6;
 
 /** "What should we work on next, <name>?", one item per word for the reveal. */
 function wordsOf(name?: string): string[] {
@@ -21,11 +23,10 @@ function wordsOf(name?: string): string[] {
 
 export function HeadingReveal({ name }: { name?: string }) {
   const words = wordsOf(name);
-  const count = (words.length + 1) / 2;
   return (
     <Stack align="center" textAlign="center">
       <Heading variant="section">
-        <Reveal duration={WORD} stagger={(WORDS - WORD) / (count - 1)}>
+        <Reveal duration={WORD} stagger={STAGGER}>
           {words}
         </Reveal>
       </Heading>

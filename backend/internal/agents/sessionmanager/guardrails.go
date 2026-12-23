@@ -436,8 +436,8 @@ func (g *loopGuard) countRepeat(id string, call toolCall, wait bool) {
 
 // applyLoopGuard acts on the guard's verdict for one event. A warning is
 // recorded as a guardrail_warning event and sent to the model as a user
-// message; a pause records a run error and interrupts the turn, which leaves
-// the run idle for the user.
+// message; a pause interrupts the turn, which leaves the run idle for the user,
+// and records a run error.
 func (reg *Registry) applyLoopGuard(ctx context.Context, s *session, ev Event) {
 	verdict, finding := s.guard.observe(ev, reg.limits(s), reg.brand.ProductName())
 	switch verdict {
@@ -460,16 +460,22 @@ func (reg *Registry) applyLoopGuard(ctx context.Context, s *session, ev Event) {
 			)
 		}
 	case loopPause:
-		reg.emitRunError(ctx, s.runID, events.RunErrorLoopDetected, finding.text)
 		s.guard.reset()
 		s.guardStopped.Store(true)
-		if err := reg.Interrupt(ctx, s.runID); err != nil {
-			s.guardStopped.Store(false)
+		// The turn can have ended while its last events waited here. Only a stopped turn is the guard's stop.
+		stopped, err := reg.interrupt(ctx, s.runID)
+		if err != nil {
 			reg.logger.Warn(ctx, "Failed to pause a looping run",
 				logging.Field{Key: "run_id", Value: s.runID},
 				logging.Field{Key: "error", Value: err.Error()},
 			)
 		}
+		if !stopped {
+			s.guardStopped.Store(false)
+			return
+		}
+		// Before the turn_stopped of this stop, which this goroutine pushes next.
+		reg.emitRunError(ctx, s.runID, events.RunErrorLoopDetected, finding.text)
 	}
 }
 

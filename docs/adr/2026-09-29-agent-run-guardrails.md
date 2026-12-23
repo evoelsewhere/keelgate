@@ -2,7 +2,7 @@
 
 <!-- Filename: 2026-09-29-agent-run-guardrails.md  (decision date + slug; no sequential number) -->
 
-**Status:** Accepted
+**Status:** Accepted (Amended 2026-12-23)
 **Date:** 2026-09-29
 **Deciders:** Justin Wilkin
 **Technical Story:** Stop runs that keep failing the same way, a lost sandbox, a repeated tool call or a wait loop, in every agent runtime (Claude Code, Codex, OpenCode).
@@ -156,6 +156,16 @@ None changes: the thresholds decide when the platform warns and pauses a run, no
 - An admin can loosen or tighten loop detection for one agent type without affecting others.
 - A run started before a threshold change keeps the thresholds it started with.
 - Whether an off switch should exist is left open; adding one later is an additive change to the validation.
+
+---
+
+## Amendment 2 (2026-12-23): A pause that stops nothing
+
+**Status:** Accepted
+
+The turn can end while its last events still wait to be handled, so the guard can reach the pause threshold for a turn that is over. It then stops nothing. It recorded `loop_detected` all the same, and the next stop by a person got the reason `guardrail`.
+
+The guard now records `loop_detected` only for a turn it stopped, after the stop request and before the `turn_stopped` of that stop. A pause that finds no turn in flight records nothing.
 
 ---
 

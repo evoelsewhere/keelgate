@@ -1,5 +1,6 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
+import { readJsonObject } from '@keelgate/server/route-helpers';
 import type { BundleSkillRef, UpdateBundleRequest } from '@keelgate/shared/api';
 
 const validRefs = (value: unknown): value is BundleSkillRef[] =>
@@ -9,15 +10,14 @@ const validRefs = (value: unknown): value is BundleSkillRef[] =>
 export async function readBundleBody(
   req: Request,
 ): Promise<(UpdateBundleRequest & { slug?: string }) | null> {
-  const body = await req.json().catch(() => null);
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const body = await readJsonObject<Record<string, unknown>>(req);
   for (const field of ['slug', 'name', 'description']) {
     if (field in body && typeof body[field] !== 'string') return null;
   }
   for (const field of ['skills', 'add_skills', 'remove_skills']) {
     if (field in body && !validRefs(body[field])) return null;
   }
-  return body;
+  return body as UpdateBundleRequest & { slug?: string };
 }
 
 export const invalidBody = () =>

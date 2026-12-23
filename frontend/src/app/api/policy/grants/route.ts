@@ -1,5 +1,6 @@
 import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
+import { readJsonObject } from '@keelgate/server/route-helpers';
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { fetchGrants, createGrant } from '../../../(dashboard)/policy/_services/policy-server';
 import type { CreateGrantRequest } from '../../../(dashboard)/policy/_types/api';
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   let body: CreateGrantRequest;
   try {
-    body = (await request.json()) as CreateGrantRequest;
+    body = await readJsonObject<CreateGrantRequest>(request);
   } catch {
     return NextResponse.json(
       { code: 'bad_request', message: 'Invalid JSON body' },

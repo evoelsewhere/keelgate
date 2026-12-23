@@ -36,7 +36,7 @@ interface Props {
   disabled?: boolean;
 }
 
-/** The Bundles card's Add action. */
+/** The skill page's primary action. */
 export function AddToBundle({ candidates, onAdd, onNew, disabled }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -48,9 +48,9 @@ export function AddToBundle({ candidates, onAdd, onNew, disabled }: Props) {
   return (
     <Popover open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" disabled={disabled} aria-label="Add to bundle">
-          <Icon name="plus" size="xs" />
-          Add
+        <Button size="sm" disabled={disabled}>
+          <Icon name="plus" size="xs" label="" />
+          Add to bundle
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end">

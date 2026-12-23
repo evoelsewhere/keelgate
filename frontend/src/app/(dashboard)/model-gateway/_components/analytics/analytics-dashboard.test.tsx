@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { PreferencesProvider } from '../../../_preferences/preferences-context';
 import { PREFERENCE_DEFAULTS } from '../../../_preferences/preferences.schema';
@@ -45,42 +46,50 @@ function renderDashboard(props: Partial<AnalyticsDashboardProps> = {}) {
 }
 
 describe('AnalyticsDashboard', () => {
-  it('shows the headline figures and every chart for a period with traffic', () => {
-    renderDashboard({
-      title: 'Analytics',
-      description: 'What the tenant spent.',
-      data: analyticsResponse('tenant', 7, 500),
-      status: 'success',
-    });
-    expect(screen.getByRole('heading', { name: 'Analytics' })).toBeInTheDocument();
-    for (const card of ['Cost', 'Requests', 'Tokens', 'Latency']) {
-      expect(screen.getByText(card)).toBeInTheDocument();
+  it('shows one strip of figures and every chart for a period with traffic', () => {
+    renderDashboard({ data: analyticsResponse('tenant', 7, 500), status: 'success' });
+    const strip = document.querySelector('[data-slot="metric-strip"]') as HTMLElement;
+    for (const label of ['Spend', 'Requests', 'Failed', 'Tokens', 'Latency']) {
+      expect(within(strip).getByText(label)).toBeInTheDocument();
     }
     for (const chart of [
-      'Spend over time',
-      'Token usage over time',
-      'Requests over time',
-      'Token usage by model',
-      'Cost by model',
-      'Latency distribution',
+      'Spend per day',
+      'Spend by model',
+      'Tokens by model',
+      'Tokens per day',
+      'Requests per day',
+      'Failed requests per day',
+      'Response time',
     ]) {
       expect(screen.getByText(chart)).toBeInTheDocument();
     }
   });
 
-  it('leaves the heading to the page when it is given no title', () => {
+  it('puts the figures of the old cards beside the chart they explain', () => {
     renderDashboard({ data: analyticsResponse('tenant', 7, 500), status: 'success' });
-    expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+    for (const fact of ['Input', 'Output', 'Cache read', 'Cache write', '95th percentile']) {
+      expect(screen.getAllByText(fact).length).toBeGreaterThan(0);
+    }
   });
 
-  it('names each series in its legend', () => {
+  it('names each series in its legend, and draws failed requests on their own', () => {
     renderDashboard({ data: analyticsResponse('tenant', 7, 500), status: 'success' });
     const legends = [...document.querySelectorAll('[data-slot="series-legend"]')].map(
       (el) => el.textContent,
     );
-    expect(legends).toContain('PromptCompletionCache readCache write');
-    expect(legends).toContain('TotalSuccessfulFailed');
-    expect(legends).toContain('P50P95P99');
+    expect(legends).toContain('InputOutputCache readCache write');
+    expect(legends).toContain('p50p95p99');
+    expect(legends.join()).not.toContain('Successful');
+  });
+
+  it('titles the charts by the size of their points', () => {
+    renderDashboard({
+      data: { ...analyticsResponse('tenant', 90, 500), granularity: 'monthly' },
+      status: 'success',
+      days: 90,
+      granularity: 'monthly',
+    });
+    expect(screen.getByText('Spend per month')).toBeInTheDocument();
   });
 
   it('shows a loading shape while the first data loads', () => {
@@ -88,20 +97,50 @@ describe('AnalyticsDashboard', () => {
     expect(screen.getByRole('status', { name: 'Loading usage' })).toBeInTheDocument();
   });
 
-  it('says there was no traffic instead of drawing zeroed figures', () => {
-    renderDashboard({ data: emptyAnalytics('tenant', 7), status: 'success' });
-    expect(screen.getByText('No inference activity yet for this period')).toBeInTheDocument();
-    expect(screen.queryByText('Spend over time')).not.toBeInTheDocument();
-    expect(screen.queryByText('Cache hit rate')).not.toBeInTheDocument();
+  it('shows one empty state for a quiet period, no zero figure, and offers 90 days', async () => {
+    const onSetDays = vi.fn();
+    const user = userEvent.setup();
+    renderDashboard({ data: emptyAnalytics('tenant', 7), status: 'success', onSetDays });
+    expect(screen.getByText('No requests in the last 7 days')).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="metric-strip"]')).toBeNull();
+    expect(screen.queryByText('Spend per day')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show 90 days' }));
+    expect(onSetDays).toHaveBeenCalledWith(90);
   });
 
-  it('announces why the data could not be loaded', () => {
-    renderDashboard({ status: 'error', error: 'Failed to reach inference gateway' });
+  it('offers no longer period than the longest', () => {
+    renderDashboard({ data: emptyAnalytics('tenant', 90), status: 'success', days: 90 });
+    expect(screen.queryByRole('button', { name: 'Show 90 days' })).not.toBeInTheDocument();
+  });
+
+  it('says why the data did not load, and tries again', async () => {
+    const onRetry = vi.fn();
+    const user = userEvent.setup();
+    renderDashboard({ status: 'error', error: 'Failed to reach inference gateway', onRetry });
+    expect(screen.getByRole('alert')).toHaveTextContent('Usage did not load');
     expect(screen.getByRole('alert')).toHaveTextContent('Failed to reach inference gateway');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalled();
   });
 
-  it('marks the chosen period and granularity as pressed', () => {
-    renderDashboard({ data: emptyAnalytics('tenant', 7), status: 'success', days: 30 });
+  it.each([
+    [7, []],
+    [30, ['Daily', 'Weekly']],
+    [90, ['Daily', 'Weekly', 'Monthly']],
+  ] as const)('offers the point sizes that suit %i days', (days, sizes) => {
+    renderDashboard({ data: emptyAnalytics('tenant', days), status: 'success', days });
+    const group = screen.queryByRole('group', { name: 'Granularity' });
+    expect(
+      group === null
+        ? []
+        : within(group)
+            .getAllByRole('button')
+            .map((b) => b.textContent),
+    ).toEqual(sizes);
+  });
+
+  it('marks the chosen period and point size as pressed', () => {
+    renderDashboard({ data: emptyAnalytics('tenant', 30), status: 'success', days: 30 });
     expect(screen.getByRole('button', { name: '30d' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: '7d' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: 'Daily' })).toHaveAttribute('aria-pressed', 'true');

@@ -3,17 +3,16 @@
 /** @tier 3 — connections-scoped, used by integrations-tabs. The read-only connections list on the Integrations page's Connections tab. */
 
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { Alert, DataTable, EmptyState, Stack, Text, TruncatingBadge } from '@keelgate/hades';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Alert, Button, DataTable, EmptyState, Stack, Text } from '@keelgate/hades';
 import type { DataTableColumn } from '@keelgate/hades';
 import {
   adapterProvider,
   IntegrationMark,
   RecordCard,
   RecordList,
-  ScopeChipList,
   scopeColumnFilter,
-  useIsDesktop,
+  useFitsTable,
 } from '@keelgate/components';
 import type { IntegrationSummary } from '@keelgate/components';
 import { CONNECTION_PARAM, INTEGRATIONS_TAB_PARAM } from '@keelgate/lib/routing';
@@ -21,10 +20,7 @@ import { adapterLabel } from '../_types';
 import type { ConnectionRow } from '../_types';
 import { ConnectionDetailModal } from './connection-detail-modal';
 import { UsedByList } from './used-by-list';
-
-// Rows commonly carry a dozen-plus actions. Show as many as fit in two lines;
-// the rest are one click away in the "+N more" overlay and the detail modal.
-const MAX_ACTION_ROWS = 2;
+import { actionCount } from './action-groups';
 
 interface ConnectionsPageProps {
   rows: ConnectionRow[];
@@ -51,43 +47,48 @@ function connectionMatchesSearch(row: ConnectionRow, q: string): boolean {
   );
 }
 
-/** One connection on a narrow screen: what it is, how many agents use it and how much it grants; the rest is in the detail. */
+/** "22 actions, used by 3 agents". */
+function usageLine(row: ConnectionRow, usedByError: string | null): string {
+  const agents = row.usedBy.length;
+  const used = usedByError
+    ? null
+    : agents === 0
+      ? 'not used'
+      : `used by ${agents} ${agents === 1 ? 'agent' : 'agents'}`;
+  return [actionCount(row.actions.length), used].filter(Boolean).join(', ');
+}
+
+/** One connection on a narrow screen: what it is and how much it grants to how many. */
 function ConnectionCard({
   row,
   integrations,
+  usedByError,
   onOpen,
 }: {
   row: ConnectionRow;
   integrations: ReadonlyMap<string, IntegrationSummary>;
+  usedByError: string | null;
   onOpen: () => void;
 }) {
-  const used = row.usedBy.length;
   return (
     <RecordCard
       title={row.name}
-      mono
       subtitle={adapterLabel(row.adapter)}
-      trailing={
-        <Text size="caption" color={used === 0 ? 'subtle' : 'muted'} tabular>
-          {used === 0 ? 'Not attached' : `${used} ${used === 1 ? 'agent' : 'agents'}`}
-        </Text>
-      }
-      fields={[
-        {
-          label: 'Grantable actions',
-          value: `${row.actions.length} ${row.actions.length === 1 ? 'action' : 'actions'}`,
-        },
-      ]}
       footer={
-        row.integration ? (
-          <Stack direction="horizontal" onClick={(e) => e.stopPropagation()} minWidth="none">
-            <IntegrationMark
-              integration={row.integration}
-              provider={adapterProvider(row.adapter)}
-              displayName={integrations.get(row.integration)?.displayName}
-            />
-          </Stack>
-        ) : undefined
+        <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
+          <Text size="caption" color="muted">
+            {usageLine(row, usedByError)}
+          </Text>
+          {row.integration && (
+            <Stack direction="horizontal" onClick={(e) => e.stopPropagation()} minWidth="none">
+              <IntegrationMark
+                integration={row.integration}
+                provider={adapterProvider(row.adapter)}
+                displayName={integrations.get(row.integration)?.displayName}
+              />
+            </Stack>
+          )}
+        </Stack>
       }
       onClick={onOpen}
       label={`View details for ${row.name}`}
@@ -103,8 +104,8 @@ export function ConnectionsPage({
   usedByError = null,
   integrations = NO_INTEGRATIONS,
 }: ConnectionsPageProps) {
-  // The table needs room; below `md` each connection is a card.
-  const isDesktop = useIsDesktop();
+  const fitsTable = useFitsTable();
+  const router = useRouter();
   // A link to the Connections tab with `?connection=<name>` opens that connection's detail.
   const params = useSearchParams();
   const linked =
@@ -137,13 +138,11 @@ export function ConnectionsPage({
         locked: true,
         sortable: true,
         sortAccessor: (row) => row.name,
-        // Room for `constellation-kubernetes` + 50% (about 300px of mono text); longer
-        // names truncate, with the full name on hover.
-        gridWidth: '19rem',
-        minWidth: '8rem', // shrinks toward this only when the viewport is too narrow
+        gridWidth: 'minmax(0, 1.5fr)',
+        minWidth: '14rem',
         cell: (row) => (
-          <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
-            <Text mono size="supporting" weight="emphasis" truncate title={row.name}>
+          <Stack gap="tight" align="start" minWidth="none">
+            <Text size="supporting" weight="emphasis" truncate title={row.name}>
               {row.name}
             </Text>
             {row.integration && (
@@ -158,34 +157,32 @@ export function ConnectionsPage({
       },
       {
         id: 'adapter',
-        header: 'Adapter',
+        header: 'System',
         locked: true,
         sortable: true,
         sortAccessor: (row) => adapterLabel(row.adapter),
-        // The `Kubernetes` badge + 50%; longer labels truncate.
-        gridWidth: '8.5rem',
-        minWidth: '6rem',
+        gridWidth: '9rem',
+        minWidth: '7rem',
         cell: (row) => (
-          // Horizontal row so the badge keeps its natural width instead of
-          // stretching to fill the cell.
-          <Stack direction="horizontal" minWidth="none">
-            <TruncatingBadge
-              label={adapterLabel(row.adapter)}
-              variant="secondary"
-              textColor="muted"
-            />
-          </Stack>
+          <Text size="supporting" truncate title={adapterLabel(row.adapter)}>
+            {adapterLabel(row.adapter)}
+          </Text>
         ),
       },
       {
         id: 'actions',
-        header: 'Grantable actions',
+        header: 'Actions',
         locked: true,
-        gridWidth: 'minmax(0, 2fr)',
-        minWidth: '16rem',
-        wrap: true,
+        sortable: true,
+        sortAccessor: (row) => row.actions.length,
+        gridWidth: '9rem',
+        minWidth: '8rem',
         filter: scopeColumnFilter(rows, (row) => row.actions),
-        cell: (row) => <ScopeChipList scopes={row.actions} maxRows={MAX_ACTION_ROWS} />,
+        cell: (row) => (
+          <Text size="supporting" color={row.actions.length === 0 ? 'subtle' : 'foreground'}>
+            {actionCount(row.actions.length)}
+          </Text>
+        ),
       },
       {
         id: 'usedBy',
@@ -207,10 +204,17 @@ export function ConnectionsPage({
             .map(([slug, name]) => ({ value: slug, label: name })),
           filterFn: (row, selected) => row.usedBy.some((u) => selected.has(u.slug)),
         },
-        cell: (row) => <UsedByList usages={row.usedBy} />,
+        cell: (row) =>
+          usedByError ? (
+            <Text size="supporting" color="subtle">
+              Not available
+            </Text>
+          ) : (
+            <UsedByList usages={row.usedBy} />
+          ),
       },
     ],
-    [rows, integrations],
+    [rows, integrations, usedByError],
   );
 
   return (
@@ -222,14 +226,25 @@ export function ConnectionsPage({
       )}
 
       {error ? (
-        <EmptyState icon="lock" title="Connections unavailable" description={error} />
+        <Stack role="alert">
+          <EmptyState
+            icon="triangle-alert"
+            title="Connections did not load"
+            description={error}
+            action={
+              <Button variant="outline" onClick={() => router.refresh()}>
+                Try again
+              </Button>
+            }
+          />
+        </Stack>
       ) : rows.length === 0 ? (
         <EmptyState
           icon="network"
-          title="No connections"
-          description="Declare a Connection resource, or add an integration, to add one."
+          title="No connections yet"
+          description="An admin declares connections in the configuration, or adds an integration."
         />
-      ) : isDesktop ? (
+      ) : fitsTable ? (
         <DataTable
           data={rows}
           columns={columns}
@@ -239,8 +254,8 @@ export function ConnectionsPage({
           searchFn={connectionMatchesSearch}
           defaultSortId="name"
           defaultSortDir="asc"
-          emptyMessage="No connections."
-          filteredEmptyMessage="No connections match your search."
+          columnToggle={false}
+          filteredEmptyMessage="No connections match"
           onRowClick={setSelectedConnection}
           rowLabel={(row) => `View details for ${row.name}`}
         />
@@ -251,12 +266,13 @@ export function ConnectionsPage({
           noun="connections"
           searchPlaceholder="Search connections…"
           searchFn={connectionMatchesSearch}
-          emptyMessage="No connections."
-          filteredEmptyMessage="No connections match your search."
+          sortBy={(row) => row.name}
+          filteredEmptyMessage="No connections match"
           renderItem={(row) => (
             <ConnectionCard
               row={row}
               integrations={integrations}
+              usedByError={usedByError}
               onOpen={() => setSelectedConnection(row)}
             />
           )}
@@ -270,6 +286,7 @@ export function ConnectionsPage({
             ? integrations.get(selectedConnection.integration)?.displayName
             : undefined
         }
+        usedByError={usedByError}
         onClose={closeDetail}
       />
     </Stack>

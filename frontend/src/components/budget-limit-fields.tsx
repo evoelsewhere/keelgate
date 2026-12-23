@@ -11,13 +11,12 @@ import {
   ButtonGroup,
   Card,
   CardContent,
-  Icon,
   Input,
+  Separator,
   Stack,
   Text,
   Toggle,
 } from '@keelgate/hades';
-import type { IconName } from '@keelgate/hades';
 
 /** The limits a budget carries. Structurally a `BudgetAssignment`, without the feature import. */
 export interface BudgetLimits {
@@ -103,7 +102,6 @@ export function budgetFromLimitValues(
 interface BudgetLimitRowProps {
   on: boolean;
   onToggle: (on: boolean) => void;
-  icon: IconName;
   title: string;
   desc: string;
   /** Dim the row's own content while it is off, leaving its controls rendered in place. */
@@ -113,12 +111,11 @@ interface BudgetLimitRowProps {
   children?: React.ReactNode;
 }
 
-// One rounded row: toggle, icon tile, title and description, then the controls. Everything stays
-// rendered when the row is off and is only dimmed, so switching a row never moves the layout.
+// One row: the switch, what the limit is, then its controls, which go under the text where the two do
+// not fit side by side. A row that is off is only dimmed, so switching it never moves the layout.
 function BudgetLimitRow({
   on,
   onToggle,
-  icon,
   title,
   desc,
   dimWhenOff = true,
@@ -127,41 +124,27 @@ function BudgetLimitRow({
   children,
 }: BudgetLimitRowProps) {
   return (
-    <Card>
-      <CardContent padded compact>
-        <Stack direction="horizontal" align="center" gap="cozy">
-          <Toggle checked={on} onChange={onToggle} aria-label={title} disabled={disabled} />
-          <Stack grow gap="snug" disabled={dimWhenOff && !on}>
-            <Stack direction={{ base: 'vertical', lg: 'horizontal' }} gap="cozy">
-              <Stack direction="horizontal" align="center" gap="cozy" grow>
-                <Icon
-                  name={icon}
-                  size="sm"
-                  color={on ? 'accent' : 'subtle'}
-                  container
-                  containerVariant={on ? 'accent' : 'surface-subtle'}
-                  label=""
-                />
-                <Stack grow gap="tight">
-                  <Text as="span" size="supporting" weight="heavy">
-                    {title}
-                  </Text>
-                  <Text size="caption" color="muted">
-                    {desc}
-                  </Text>
-                </Stack>
-              </Stack>
-              {children}
-            </Stack>
-            {error && (
-              <Text size="caption" color="status-error" role="alert">
-                {error}
-              </Text>
-            )}
+    <Stack direction="horizontal" align="start" gap="cozy" paddingBlock="cozy">
+      <Toggle checked={on} onChange={onToggle} aria-label={title} disabled={disabled} />
+      <Stack grow gap="snug" minWidth="none" disabled={dimWhenOff && !on}>
+        <Stack direction="horizontal" gap="snug" wrap>
+          <Stack gap="tight" minWidth="none" style={{ flex: '1 1 11rem' }}>
+            <Text as="span" size="supporting" weight="emphasis">
+              {title}
+            </Text>
+            <Text size="caption" color="muted">
+              {desc}
+            </Text>
           </Stack>
+          {children}
         </Stack>
-      </CardContent>
-    </Card>
+        {error && (
+          <Text size="caption" color="status-error" role="alert">
+            {error}
+          </Text>
+        )}
+      </Stack>
+    </Stack>
   );
 }
 
@@ -197,97 +180,102 @@ export function BudgetLimitFields({
       : undefined;
 
   return (
-    <Stack gap="cozy">
-      <BudgetLimitRow
-        on={values.spendOn}
-        onToggle={(on) => onChange({ spendOn: on })}
-        icon="dollar-sign"
-        title="Spend limit"
-        desc="Total spend cap per period"
-        error={spendError}
-        disabled={disabled}
-      >
-        <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
-          <Stack maxWidth="form-field-sm">
-            <Input
-              disabled={disabled}
-              mono
-              compact
-              inputMode="decimal"
-              placeholder="e.g. 50"
-              startAdornment="$"
-              hasError={Boolean(spendError)}
-              value={values.spendUsd}
-              onChange={(e) => onChange({ spendUsd: e.target.value })}
-              aria-label="Spend limit in USD"
-            />
-          </Stack>
-          <ButtonGroup role="group" aria-label="Reset window">
-            <Button
-              disabled={disabled}
-              variant="outline-muted"
-              size="sm"
-              selected={values.cadence === 'weekly'}
-              onClick={() => onChange({ cadence: 'weekly' })}
-            >
-              Weekly
-            </Button>
-            <Button
-              disabled={disabled}
-              variant="outline-muted"
-              size="sm"
-              selected={values.cadence === 'monthly'}
-              onClick={() => onChange({ cadence: 'monthly' })}
-            >
-              Monthly
-            </Button>
-          </ButtonGroup>
-        </Stack>
-      </BudgetLimitRow>
-
-      {mode === 'grant' && (
+    <Card>
+      <CardContent padded compact>
         <BudgetLimitRow
-          on={values.perRunOn}
-          onToggle={(on) => onChange({ perRunOn: on })}
-          icon="dollar-sign"
-          title="Per-run limit"
-          desc="Caps a single agent run started on this person's behalf"
-          error={perRunError}
+          on={values.spendOn}
+          onToggle={(on) => onChange({ spendOn: on })}
+          title="Spend limit"
+          desc="Total spend cap per period."
+          error={spendError}
           disabled={disabled}
         >
-          <Stack direction="horizontal" align="center" gap="snug" shrink={false}>
-            <Stack maxWidth="form-field-sm">
+          <Stack direction="horizontal" align="center" gap="snug" wrap>
+            <Stack style={{ width: '7.5rem' }}>
               <Input
                 disabled={disabled}
                 mono
                 compact
                 inputMode="decimal"
-                placeholder="e.g. 5"
+                placeholder="e.g. 50"
                 startAdornment="$"
-                hasError={Boolean(perRunError)}
-                value={values.perRunUsd}
-                onChange={(e) => onChange({ perRunUsd: e.target.value })}
-                aria-label="Per-run limit in USD"
+                hasError={Boolean(spendError)}
+                value={values.spendUsd}
+                onChange={(e) => onChange({ spendUsd: e.target.value })}
+                aria-label="Spend limit in USD"
               />
             </Stack>
-            <Text as="span" size="micro" color="subtle">
-              / run
-            </Text>
+            <ButtonGroup role="group" aria-label="Reset window">
+              <Button
+                disabled={disabled}
+                variant="outline-muted"
+                size="sm"
+                selected={values.cadence === 'weekly'}
+                onClick={() => onChange({ cadence: 'weekly' })}
+              >
+                Weekly
+              </Button>
+              <Button
+                disabled={disabled}
+                variant="outline-muted"
+                size="sm"
+                selected={values.cadence === 'monthly'}
+                onClick={() => onChange({ cadence: 'monthly' })}
+              >
+                Monthly
+              </Button>
+            </ButtonGroup>
           </Stack>
         </BudgetLimitRow>
-      )}
 
-      {mode === 'role' && (
-        <BudgetLimitRow
-          on={values.pooled}
-          onToggle={(on) => onChange({ pooled: on })}
-          icon="users"
-          title="Shared pool"
-          desc="One pot shared between all members"
-          dimWhenOff={false}
-          disabled={disabled}
-        />
-      )}
-    </Stack>
+        {mode === 'grant' && (
+          <>
+            <Separator />
+            <BudgetLimitRow
+              on={values.perRunOn}
+              onToggle={(on) => onChange({ perRunOn: on })}
+              title="Per-run limit"
+              desc="Caps a single agent run started on this person's behalf."
+              error={perRunError}
+              disabled={disabled}
+            >
+              <Stack direction="horizontal" align="center" gap="snug" wrap>
+                <Stack style={{ width: '7.5rem' }}>
+                  <Input
+                    disabled={disabled}
+                    mono
+                    compact
+                    inputMode="decimal"
+                    placeholder="e.g. 5"
+                    startAdornment="$"
+                    hasError={Boolean(perRunError)}
+                    value={values.perRunUsd}
+                    onChange={(e) => onChange({ perRunUsd: e.target.value })}
+                    aria-label="Per-run limit in USD"
+                  />
+                </Stack>
+                <Text as="span" size="micro" color="subtle">
+                  / run
+                </Text>
+              </Stack>
+            </BudgetLimitRow>
+          </>
+        )}
+
+        {mode === 'role' && (
+          <>
+            <Separator />
+            <BudgetLimitRow
+              on={values.pooled}
+              onToggle={(on) => onChange({ pooled: on })}
+              title="Shared pool"
+              desc="One pot shared between all members."
+              dimWhenOff={false}
+              disabled={disabled}
+            />
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }

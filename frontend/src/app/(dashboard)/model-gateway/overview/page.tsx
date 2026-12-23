@@ -16,8 +16,11 @@ export default async function OverviewPage() {
     );
   }
 
-  const [analyticsResult, modelsResult, usageResult] = await Promise.all([
+  // Thirty days for the charts and the spend per model; seven for the week the strip covers,
+  // with its latency and share from cache. One failing leaves the other on the page.
+  const [analyticsResult, weekResult, modelsResult, usageResult] = await Promise.all([
     fetchAnalyticsFromGateway(session.accessToken, { days: 30, granularity: 'daily' }),
+    fetchAnalyticsFromGateway(session.accessToken, { days: 7, granularity: 'daily' }),
     fetchModelsFromGateway(session.accessToken),
     fetchUsageFromGateway(session.accessToken, { limit: 8 }),
   ]);
@@ -27,11 +30,17 @@ export default async function OverviewPage() {
       <OverviewTab
         models={modelsResult.ok ? modelsResult.models : []}
         data={
-          analyticsResult.ok
+          analyticsResult.ok || weekResult.ok
             ? {
-                kpis: analyticsResult.data.kpis,
-                buckets: analyticsResult.data.buckets,
-                costByModel: analyticsResult.data.cost_by_model,
+                month: analyticsResult.ok
+                  ? {
+                      buckets: analyticsResult.data.buckets,
+                      costByModel: analyticsResult.data.cost_by_model,
+                    }
+                  : null,
+                week: weekResult.ok
+                  ? { buckets: weekResult.data.buckets, kpis: weekResult.data.kpis }
+                  : null,
               }
             : null
         }

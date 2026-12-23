@@ -9,7 +9,7 @@ import {
   Input,
   Label,
   NativeSelect,
-  Output,
+  SectionLabel,
   SidePanel,
   SidePanelBody,
   SidePanelFooter,
@@ -19,6 +19,8 @@ import {
   Toggle,
   Icon,
   ConfirmDialog,
+  FactList,
+  Textarea,
 } from '@keelgate/hades';
 import type { VirtualModel, ProviderModel, Provider } from '../_types/catalog';
 import type { VirtualModel as ApiVirtualModel } from '../../_services/catalog-server';
@@ -32,7 +34,6 @@ import {
   PermissionHint,
   useIsDesktop,
 } from '@keelgate/components';
-import { StatusLabel } from '../../_components/status-label';
 
 interface EditorPanelProps {
   model: VirtualModel | null;
@@ -140,19 +141,10 @@ export function EditorPanel({
   return (
     <SidePanel open size="md" width={isDesktop ? undefined : '100%'} onClose={onClose}>
       <SidePanelHeader
-        title={isNew ? 'New Virtual Model' : draft.displayName || draft.name}
+        title={isNew ? 'New virtual model' : draft.displayName || draft.name}
         description={fullId ?? undefined}
         actions={
           <Stack direction="horizontal" align="center" gap="snug">
-            {!isNew && isDesktop && (
-              <StatusLabel
-                status={draft.enabled ? 'healthy' : 'muted'}
-                size="caption"
-                muted={!draft.enabled}
-              >
-                {draft.enabled ? 'Enabled' : 'Disabled'}
-              </StatusLabel>
-            )}
             {draft.declared ? <ManagedInGitBadge repository={draft.repository} /> : null}
           </Stack>
         }
@@ -165,7 +157,7 @@ export function EditorPanel({
           )}
           {/* Identity fields */}
           <Stack gap="comfortable">
-            <Grid cols={{ base: 1, md: 2 }} gap="snug">
+            <Grid cols={{ base: 1, md: 2 }} gap="comfortable">
               <Field>
                 <Label>Family</Label>
                 {knownFamilies.length > 0 ? (
@@ -213,27 +205,30 @@ export function EditorPanel({
                   placeholder="e.g. Claude Sonnet 4.6"
                 />
               </Field>
-
-              <Field>
-                <Label>Scope (derived)</Label>
-                <Output field>
-                  <Text size="caption" color="muted" mono truncate>
-                    {fullId ? vmPolicyScope(draft) : '—'}
-                  </Text>
-                </Output>
-              </Field>
             </Grid>
 
             {/* Description spans full width — outside the 2-col grid */}
             <Field>
               <Label>Description</Label>
-              <Input
+              <Textarea
                 disabled={managedInGit}
                 value={draft.description}
                 onChange={(e) => setDraft({ ...draft, description: e.target.value })}
                 placeholder="Optional description"
+                rows={2}
               />
             </Field>
+
+            <FactList
+              stacked
+              facts={[
+                {
+                  label: 'Policy scope',
+                  value: fullId ? vmPolicyScope(draft) : 'Set a family and a name first',
+                  mono: fullId !== null,
+                },
+              ]}
+            />
           </Stack>
 
           {/* Routes content */}
@@ -244,6 +239,27 @@ export function EditorPanel({
             providers={providers}
             disabled={managedInGit}
           />
+
+          {/* Deleting stands apart from editing, at the end. */}
+          {!isNew && !managedInGit && (
+            <Stack gap="snug" align="start">
+              <SectionLabel>Delete</SectionLabel>
+              <Text size="supporting" color="muted">
+                Removes this virtual model and its routes. It cannot be undone.
+              </Text>
+              <PermissionHint allowed={canWrite} action="change the model catalog">
+                <Button
+                  variant="outline"
+                  size={buttonSize}
+                  onClick={() => setDeleteOpen(true)}
+                  disabled={!canWrite || saving || deleting}
+                >
+                  <Icon name="trash" size="2xs" color="subtle" />
+                  Delete virtual model
+                </Button>
+              </PermissionHint>
+            </Stack>
+          )}
         </Stack>
       </SidePanelBody>
 
@@ -261,19 +277,6 @@ export function EditorPanel({
       <SidePanelFooter justify="between">
         <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap grow>
           <Stack direction="horizontal" align="center" gap="snug">
-            {!isNew && !managedInGit && (
-              <PermissionHint allowed={canWrite} action="change the model catalog">
-                <Button
-                  variant="ghost"
-                  size={buttonSize}
-                  onClick={() => setDeleteOpen(true)}
-                  disabled={!canWrite || saving || deleting}
-                >
-                  <Icon name="trash" size="2xs" color="subtle" />
-                  Delete
-                </Button>
-              </PermissionHint>
-            )}
             <PermissionHint allowed={canWrite} action="change the model catalog">
               <Toggle
                 checked={draft.enabled}
@@ -297,7 +300,7 @@ export function EditorPanel({
                   onClick={() => void handleSave()}
                   disabled={!canWrite || saving}
                 >
-                  {saving ? 'Saving…' : 'Save Changes'}
+                  {saving ? 'Saving…' : 'Save'}
                 </Button>
               </PermissionHint>
             )}
@@ -307,7 +310,7 @@ export function EditorPanel({
 
       <ConfirmDialog
         open={deleteOpen}
-        title="Delete Virtual Model"
+        title="Delete virtual model"
         description={`Remove "${draft.displayName || draft.name}" and all its routes? This cannot be undone.`}
         confirmLabel="Delete"
         confirming={deleting}

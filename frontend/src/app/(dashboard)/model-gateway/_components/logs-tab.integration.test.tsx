@@ -1,92 +1,176 @@
 /**
- * Integration tests for the inference logs page: the table from 768 px, cards below it, and the
- * detail dialog both open.
+ * Integration tests for the request log: the table from 1100 px, rows below it, and the dialog both
+ * open.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
+import { PreferencesProvider } from '../../_preferences/preferences-context';
+import { PREFERENCE_DEFAULTS } from '../../_preferences/preferences.schema';
 import { LogsProvider } from '../_context/logs-context';
 import { LogsTab } from './logs-tab';
-import { FAILED_LOG_RECORD, LOG_RECORDS, PATS } from './gateway-mock-data';
+import { FAILED_LOG_RECORD, KEY_IDS, LOG_RECORDS, PATS } from './gateway-mock-data';
 import { stubViewport } from './set-viewport';
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-function renderTab(over: { error?: string | null; records?: typeof LOG_RECORDS } = {}) {
+interface Over {
+  error?: string | null;
+  records?: typeof LOG_RECORDS;
+  selectedKeyId?: string;
+  columns?: Record<string, boolean>;
+}
+
+function renderTab(over: Over = {}) {
   return renderWithProviders(
-    <LogsProvider
-      initialRecords={over.records ?? LOG_RECORDS}
-      initialHasNextPage={false}
-      initialNextCursor={null}
-      initialPats={PATS}
-      initialError={over.error ?? null}
+    <PreferencesProvider
+      initialPreferences={{
+        ...PREFERENCE_DEFAULTS,
+        tables: {
+          ...PREFERENCE_DEFAULTS.tables,
+          columns: over.columns ? { inferenceLogs: over.columns } : {},
+        },
+      }}
     >
-      <LogsTab />
-    </LogsProvider>,
+      <LogsProvider
+        initialRecords={over.records ?? LOG_RECORDS}
+        initialHasNextPage={false}
+        initialNextCursor={null}
+        initialPats={PATS}
+        initialError={over.error ?? null}
+      >
+        <LogsTab selectedKeyId={over.selectedKeyId} />
+      </LogsProvider>
+    </PreferencesProvider>,
   );
 }
 
+const headers = () => screen.getAllByRole('columnheader').map((h) => h.textContent?.trim());
+const openFailed = () =>
+  userEvent.click(screen.getByLabelText(`View request ${FAILED_LOG_RECORD.id}`));
+
 afterEach(() => vi.restoreAllMocks());
 
-describe('LogsTab on a wide screen', () => {
+describe('the log table', () => {
   beforeEach(() => stubViewport(true));
 
-  it('headed by the page title with Refresh as its action', () => {
+  it('shows seven columns and leaves the rest to the columns menu', () => {
     renderTab();
-    expect(screen.getByRole('heading', { level: 1, name: 'Inference logs' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Refresh/ })).toBeInTheDocument();
+    expect(headers().filter(Boolean)).toEqual([
+      'Time',
+      'Result',
+      'Model',
+      'Key',
+      'Tokens',
+      'Latency',
+      'Cost',
+    ]);
+    expect(screen.queryByText(FAILED_LOG_RECORD.id)).not.toBeInTheDocument();
   });
 
-  it('shows the requests in a table and opens one in the detail dialog', async () => {
+  it('shows the columns the person turned on before', () => {
+    renderTab({ columns: { providerModel: true, requestId: true } });
+    expect(headers()).toEqual(expect.arrayContaining(['Provider model', 'Request id']));
+    expect(screen.getByText(FAILED_LOG_RECORD.id)).toBeInTheDocument();
+  });
+
+  it('writes the result in words and counts each side of the filter', async () => {
     const user = userEvent.setup();
     renderTab();
-    expect(screen.getByRole('table')).toBeInTheDocument();
-    await user.click(screen.getByText(FAILED_LOG_RECORD.id));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Request detail')).toBeInTheDocument();
-    expect(within(dialog).getByText('Outcome')).toBeInTheDocument();
+    const failed = LOG_RECORDS.filter((r) => r.status !== 'success');
+    expect(screen.getAllByText('Succeeded').length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: /^Failed/ }));
+    expect(screen.getAllByRole('row')).toHaveLength(failed.length + 1);
   });
 
-  it('reports a load error above the table', () => {
-    renderTab({ error: 'Failed to reach inference gateway', records: [] });
-    expect(screen.getByText('Failed to reach inference gateway')).toBeInTheDocument();
+  it('finds a request by its id although the column is off', async () => {
+    const user = userEvent.setup();
+    renderTab();
+    await user.type(
+      screen.getByRole('textbox', { name: /Search request id/ }),
+      FAILED_LOG_RECORD.id,
+    );
+    expect(screen.getAllByRole('row')).toHaveLength(2);
+  });
+
+  it('shows the key it is filtered to and offers to clear it', () => {
+    renderTab({ selectedKeyId: KEY_IDS.codeReviewer });
+    expect(screen.getByRole('combobox', { name: 'Filter logs by API key' })).toHaveValue(
+      KEY_IDS.codeReviewer,
+    );
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+  });
+
+  it('has Refresh as an icon with a name', () => {
+    renderTab();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveTextContent('');
   });
 });
 
-describe('LogsTab on a phone', () => {
-  beforeEach(() => stubViewport(false));
+describe('the request dialog', () => {
+  beforeEach(() => stubViewport(true));
 
-  it('shows each request as a card led by its model and outcome', () => {
+  it('is headed by the model and leads a failed request with what failed', async () => {
     renderTab();
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    const cards = screen.getAllByRole('button', { name: /^View request / });
-    expect(cards).toHaveLength(LOG_RECORDS.length);
-    expect(within(cards[0]).getByText(/ms$/)).toBeInTheDocument();
+    await openFailed();
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByRole('heading', { name: FAILED_LOG_RECORD.virtual_model_id! }),
+    ).toBeInTheDocument();
+    const alert = within(dialog).getByRole('alert');
+    expect(alert).toHaveTextContent(FAILED_LOG_RECORD.error_code!);
+    expect(alert).toHaveTextContent(FAILED_LOG_RECORD.failure_details!.provider_error_message!);
+    const text = dialog.textContent!;
+    expect(text.indexOf(FAILED_LOG_RECORD.error_code!)).toBeLessThan(text.indexOf('Request id'));
+    for (const group of ['Request', 'Cost and tokens', 'Who and how']) {
+      expect(within(dialog).getByText(group)).toBeInTheDocument();
+    }
+  });
+});
+
+describe('empty and failed', () => {
+  beforeEach(() => stubViewport(true));
+
+  it('says the logs did not load and offers to try again', () => {
+    renderTab({ error: 'Failed to reach inference gateway', records: [] });
+    expect(screen.getByRole('alert')).toHaveTextContent('Logs did not load');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
-  it('opens the same detail dialog from a card', async () => {
-    const user = userEvent.setup();
+  it('keeps the rows and says so when a later load failed', () => {
+    renderTab({ error: 'Failed to reach inference gateway' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed to reach inference gateway');
+    expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
+  });
+
+  it('points to Setup when nothing was ever sent', () => {
+    renderTab({ records: [] });
+    expect(screen.getByRole('link', { name: 'How to set up a tool' })).toHaveAttribute(
+      'href',
+      '/model-gateway/setup',
+    );
+  });
+});
+
+describe('on a phone', () => {
+  beforeEach(() => stubViewport(false));
+
+  it('lists each request by model, result and figures, and opens the same dialog', async () => {
     renderTab();
-    await user.click(screen.getByRole('button', { name: `View request ${FAILED_LOG_RECORD.id}` }));
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    const rows = screen.getAllByRole('button', { name: /^View request / });
+    expect(rows).toHaveLength(LOG_RECORDS.length);
+    expect(rows[0]).toHaveTextContent(/tokens, [\d.]+m?s, /);
+    await openFailed();
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
-  it('narrows to failed requests with the outcome control', async () => {
-    const user = userEvent.setup();
-    renderTab();
-    await user.click(screen.getByRole('button', { name: /^Error/ }));
-    const failed = LOG_RECORDS.filter((r) => r.status !== 'success');
-    expect(screen.getAllByRole('button', { name: /^View request / })).toHaveLength(failed.length);
-  });
-
-  it('filters by API key with a select, as the table does from its Key column', () => {
+  it('filters by key with the same select', () => {
     renderTab();
     const select = screen.getByRole('combobox', { name: 'Filter logs by API key' });
-    const options = within(select).getAllByRole('option');
-    expect(options[0]).toHaveTextContent('All keys');
-    expect(options).toHaveLength(PATS.length + 1);
+    expect(within(select).getAllByRole('option')).toHaveLength(PATS.length + 1);
   });
 });

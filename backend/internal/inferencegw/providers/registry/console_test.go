@@ -24,6 +24,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
 )
 
 // memConsole keeps console rows as PostgresStore does, with its events.
@@ -163,7 +164,7 @@ func newConsoleAPI(t *testing.T, store interface {
 	a.registry = New(store, "", time.Second, logger).WithConsole(box, guard)
 	a.router = inferencegw.NewRoutingEngine(nil, nil, nil)
 	controller := inferencegw.NewCatalogController(nil, a.router, NewConsole(store, box, guard, a.registry, logger),
-		nil, nil, nil, nil, "/v1", apiAuthoring, logger)
+		nil, nil, tokentest.Blocklist{}, nil, nil, "/v1", apiAuthoring, logger)
 	mux := api.NewMux(context.Background(), logger)
 	controller.Boot(mux)
 	claims := personClaims("user-"+uuid.NewString()[:8], "tenant-"+uuid.NewString()[:8])

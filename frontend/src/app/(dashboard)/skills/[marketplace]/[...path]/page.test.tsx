@@ -58,7 +58,7 @@ describe('SkillPage', () => {
 
     await renderPage();
 
-    expect(screen.getByText('This Marketplace is unavailable.')).toBeVisible();
+    expect(screen.getByText('This marketplace is unavailable.')).toBeVisible();
     expect(screen.getByText('No credential.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
   });

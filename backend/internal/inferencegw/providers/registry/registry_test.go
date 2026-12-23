@@ -394,8 +394,7 @@ func TestRunKeepsTheProvidersWhenAPollFails(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	sink := recordingSink{sets: make(chan []inferencegw.ProviderInfo, 64)}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go func() { _ = w.Run(ctx, sink) }()
 	time.Sleep(50 * time.Millisecond)
 
@@ -428,8 +427,7 @@ func TestRunRepeatsAFailedFirstLoad(t *testing.T) {
 	}
 	store.down.Store(false) // the database answers before Run takes its first look
 	sink := recordingSink{sets: make(chan []inferencegw.ProviderInfo, 64)}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go func() { _ = w.Run(ctx, sink) }()
 
 	select {

@@ -1,9 +1,4 @@
-/**
- * Integration tests for pricing-related cells in the virtual-models table.
- *
- * VmEffectivePriceCell is private, so we drive it through the exported
- * VirtualModelsSection and assert on the rendered text / indicators.
- */
+/** Integration tests for the virtual models table and its phone rows. */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { renderWithProviders } from '@keelgate/test-utils';
@@ -32,148 +27,98 @@ function vm(overrides: Partial<VirtualModel> = {}): VirtualModel {
 
 const noop = vi.fn();
 
-describe('VmEffectivePriceCell', () => {
-  it('renders Unknown state when pricing is absent', () => {
-    renderWithProviders(
-      <VirtualModelsSection models={[vm({ pricing: undefined })]} onSelect={noop} />,
-    );
+describe('the price column', () => {
+  const view = (pricing: VirtualModel['pricing']) =>
+    renderWithProviders(<VirtualModelsSection models={[vm({ pricing })]} onSelect={noop} />);
+
+  it('says Unknown when the price is not known', () => {
+    view(undefined);
     expect(screen.getByText('Unknown')).toBeInTheDocument();
   });
 
-  it('renders token pricing when effective token costs are non-zero', () => {
-    renderWithProviders(
-      <VirtualModelsSection
-        models={[
-          vm({
-            pricing: {
-              effective_input_cost_per_1m: 3.0,
-              effective_output_cost_per_1m: 15.0,
-            },
-          }),
-        ]}
-        onSelect={noop}
-      />,
-    );
-    // fmtCost(3.0)/1M — the cell renders "X/1M" for the input price
-    const cells = screen.getAllByText((_, el) => el?.textContent?.includes('/1M') ?? false);
-    expect(cells.length).toBeGreaterThan(0);
+  it('writes input then output, under a header that names the unit', () => {
+    view({ effective_input_cost_per_1m: 3, effective_output_cost_per_1m: 15 });
+    expect(screen.getByText('$3.00')).toBeInTheDocument();
+    expect(screen.getByText('$15.00')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Price per 1M tokens/ })).toBeInTheDocument();
   });
 
-  it('renders info icon (no price text) when non_token_only is true', () => {
-    renderWithProviders(
-      <VirtualModelsSection
-        models={[
-          vm({
-            pricing: {
-              non_token_only: true,
-            },
-          }),
-        ]}
-        onSelect={noop}
-      />,
-    );
-    // No price text and no em-dash — the cell renders only a muted info icon.
-    expect(screen.queryByText('—')).not.toBeInTheDocument();
+  it('names the unit of a model that is not billed by tokens, and no price', () => {
+    view({ non_token_only: true, second_output_cost: 0.002 });
+    expect(screen.getByText('By second')).toBeInTheDocument();
     expect(screen.queryByText(/\$\d/)).not.toBeInTheDocument();
-    expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
   });
 });
 
-describe('VmEffectivePriceCell tooltip', () => {
-  it('opens on hover', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event');
-    renderWithProviders(
-      <VirtualModelsSection models={[vm({ pricing: { non_token_only: true } })]} onSelect={noop} />,
-    );
-    await userEvent.setup().hover(screen.getByRole('button', { name: /non-token pricing/i }));
-    expect((await screen.findAllByText(/non-token pricing/i)).length).toBeGreaterThan(0);
-  });
-
-  // The virtual model editor has no pricing detail view at all — "see model
-  // details" here points nowhere real, unlike the same copy on the provider
-  // catalog page, which does open a detail overlay with the actual dimensions.
-  it('does not promise a model-details view the VM editor does not have', async () => {
-    const { default: userEvent } = await import('@testing-library/user-event');
-    renderWithProviders(
-      <VirtualModelsSection models={[vm({ pricing: { non_token_only: true } })]} onSelect={noop} />,
-    );
-    await userEvent.setup().hover(screen.getByRole('button', { name: /non-token pricing/i }));
-    expect(screen.queryByText(/see model details/i)).not.toBeInTheDocument();
-  });
+const route = (priority: number, modelId: string, enabled = true) => ({
+  id: `r${priority}`,
+  provider: 'bedrock' as const,
+  modelId,
+  priority,
+  weight: 100,
+  enabled,
 });
 
-describe('managed in git', () => {
+describe('a row', () => {
+  it('names the first two provider models in the order they are tried', () => {
+    renderWithProviders(
+      <VirtualModelsSection
+        models={[vm({ routes: [route(3, 'third'), route(1, 'first'), route(2, 'second', false)] })]}
+        onSelect={noop}
+      />,
+    );
+    expect(screen.getByText('AWS Bedrock, first')).toBeInTheDocument();
+    expect(screen.getByText('AWS Bedrock, second (off)')).toBeInTheDocument();
+    expect(screen.queryByText(/third/)).not.toBeInTheDocument();
+    expect(screen.getByText('+1 more')).toBeInTheDocument();
+  });
+
+  it('says a status only for a disabled model', () => {
+    renderWithProviders(
+      <VirtualModelsSection
+        models={[vm(), vm({ id: 'vm-2', name: 'other', displayName: 'Other', enabled: false })]}
+        onSelect={noop}
+      />,
+    );
+    const rows = screen.getAllByRole('row').slice(1);
+    const rowOf = (name: string) => rows.find((r) => r.textContent?.includes(name))!;
+    expect(within(rowOf('Other')).getByText('Disabled')).toBeInTheDocument();
+    expect(rowOf('Claude Sonnet 4.6').textContent).not.toMatch(/Enabled|Disabled/);
+  });
+
   it('marks a declared virtual model', () => {
     renderWithProviders(<VirtualModelsSection models={[vm({ declared: true })]} onSelect={noop} />);
     expect(screen.getByText('Managed in git')).toBeInTheDocument();
-  });
-
-  it('offers no create control with the platform switch off', () => {
-    renderWithProviders(
-      <VirtualModelsSection models={[vm()]} onSelect={noop} apiAuthoring={false} />,
-    );
-    expect(screen.queryByRole('button', { name: /new virtual model/i })).not.toBeInTheDocument();
   });
 });
 
 describe('on a phone', () => {
   beforeEach(() => stubViewport(false));
 
-  it('lists virtual models as cards with strategy, price and routes', () => {
+  it('lists virtual models as rows with price, strategy and route count', async () => {
+    const onSelect = vi.fn();
+    const { default: userEvent } = await import('@testing-library/user-event');
     renderWithProviders(
       <VirtualModelsSection
         models={[
           vm({
             strategy: 'weighted',
             pricing: { effective_input_cost_per_1m: 3, effective_output_cost_per_1m: 15 },
-            routes: [
-              {
-                id: 'r1',
-                provider: 'bedrock:aus',
-                modelId: 'm',
-                priority: 1,
-                weight: 100,
-                inputCostPer1M: 0,
-                outputCostPer1M: 0,
-                enabled: true,
-              },
-            ],
+            routes: [route(1, 'm')],
           }),
         ]}
-        onSelect={noop}
+        onSelect={onSelect}
       />,
     );
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByText('anthropic/claude-sonnet-4-6')).toBeInTheDocument();
-    expect(screen.getByText('Weighted Split')).toBeInTheDocument();
-    expect(screen.getByText('$3.0000 in · $15.0000 out /1M')).toBeInTheDocument();
-    const card = screen.getByRole('button', {
-      name: 'Open virtual model anthropic/claude-sonnet-4-6',
-    });
-    expect(within(card).getByText('Enabled')).toBeInTheDocument();
-  });
-
-  it('opens the editor from a card and from the new-model button', async () => {
-    const onSelect = vi.fn();
-    renderWithProviders(<VirtualModelsSection models={[vm()]} onSelect={onSelect} />);
-    const { default: userEvent } = await import('@testing-library/user-event');
+    expect(screen.getByText('Weighted split')).toBeInTheDocument();
+    expect(screen.getByText('$3.00 in, $15.00 out')).toBeInTheDocument();
     await userEvent.click(
-      screen.getByRole('button', { name: 'Open virtual model anthropic/claude-sonnet-4-6' }),
+      screen.getByRole('button', {
+        name: 'Open virtual model anthropic/claude-sonnet-4-6',
+      }),
     );
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'vm-1' }));
-    await userEvent.click(screen.getByRole('button', { name: /new virtual model/i }));
-    expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ id: '__new__' }));
-  });
-
-  it('marks a declared model and still offers no create control with the switch off', () => {
-    renderWithProviders(
-      <VirtualModelsSection
-        models={[vm({ declared: true })]}
-        onSelect={noop}
-        apiAuthoring={false}
-      />,
-    );
-    expect(screen.getByText('Managed in git')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /new virtual model/i })).not.toBeInTheDocument();
   });
 });

@@ -51,6 +51,20 @@ describe('RecordCard', () => {
     expect(container.querySelector('[data-slot="record-card-chevron"]')).not.toBeNull();
   });
 
+  it('says whether a row that opens in place is open, and then shows its whole title', () => {
+    const { rerender } = render(
+      <RecordCard title="row" onClick={() => {}} label="Details of row" expanded={false} />,
+    );
+    const row = screen.getByRole('button', { name: 'Details of row' });
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('row')).toHaveClass('truncate');
+    rerender(<RecordCard title="row" onClick={() => {}} label="Details of row" expanded />);
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('row')).not.toHaveClass('truncate');
+    rerender(<RecordCard title="row" onClick={() => {}} label="Details of row" />);
+    expect(row).not.toHaveAttribute('aria-expanded');
+  });
+
   it('shares one card with the other rows of its list, divided by hairlines', () => {
     const { container } = render(
       <RecordCardList>

@@ -424,19 +424,24 @@ const WizardReviewCard = React.forwardRef<HTMLDivElement, WizardReviewCardProps>
           )
         }
       />
-      <CardContent padded compact>
+      {/* The sides of the header above, so the rows line up under its title. */}
+      <CardContent padded compact className="px-6">
         <Stack gap="none">
           {rows.map((row, i) => (
             <Stack key={row.label} gap="none">
               {i > 0 && <Separator />}
-              <Stack direction="horizontal" align="center" gap="comfortable" paddingBlock="snug">
-                <Text as="span" size="caption" color="subtle">
-                  {row.label}
-                </Text>
-                <Stack grow />
-                <Text as="span" size="caption" mono={row.mono ?? false} align="end">
-                  {row.value}
-                </Text>
+              <Stack direction="horizontal" align="start" gap="comfortable" paddingBlock="snug">
+                <Stack shrink={false}>
+                  <Text size="caption" color="subtle">
+                    {row.label}
+                  </Text>
+                </Stack>
+                {/* A long value wraps beside its label, broken where it has no spaces. */}
+                <Stack grow minWidth="none" style={{ overflowWrap: 'anywhere' }}>
+                  <Text size="caption" mono={row.mono ?? false} align="end">
+                    {row.value}
+                  </Text>
+                </Stack>
               </Stack>
             </Stack>
           ))}

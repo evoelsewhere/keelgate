@@ -3,5 +3,5 @@
 import { ListPageSkeleton } from '../_components/list-page-skeleton';
 
 export default function ModelsLoading() {
-  return <ListPageSkeleton columns={6} rows={10} />;
+  return <ListPageSkeleton columns={4} rows={10} />;
 }
