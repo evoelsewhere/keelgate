@@ -10,11 +10,13 @@ Each release's `compatibility.yaml` lists the container engines, Compose and Pos
 
 You can upgrade from any earlier release straight to the target. The migration applies every pending change in one pass.
 
-A release with model providers in the console needs `KEELGATE_SECRETS_ENCRYPTION_KEY` in `.env`. Set it once, before you start the new bundle, and back it up with the database. The bundle does not start without it. Add the line that this prints to `.env`:
+A release with model providers or GitHub in the console needs `KEELGATE_SECRETS_ENCRYPTION_KEY` in `.env`. Set it once, before you start the new bundle, and back it up with the database. The bundle does not start without it. Add the line that this prints to `.env`:
 
 ```bash
 echo "KEELGATE_SECRETS_ENCRYPTION_KEY=$(openssl rand -base64 32)"
 ```
+
+A release with GitHub in the console also adds the `config-sync` service, which `docker compose up` starts. It writes to the `registry` volume beside `keelgate apply`, and each waits for the other. Do not run an older `config` image against the upgraded volume: it would drop the integrations added in the console until `config-sync` writes them again.
 
 ## Upgrade the bundle
 

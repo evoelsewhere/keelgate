@@ -20,7 +20,7 @@ Set these in `.env`. The bundle does not start without them.
 | `REDIS_PASSWORD` | Redis and the services that use it | The Redis password |
 | `BFF_SESSION_SECRET` | `frontend` | Signs the console's session cookie. 32 characters or more. |
 | `KEELGATE_TRIGGERS_ENCRYPTION_KEY` | `triggers` | Encrypts stored webhook signing secrets. Base64 of exactly 32 bytes (`openssl rand -base64 32`). A new key cannot read the old values. |
-| `KEELGATE_SECRETS_ENCRYPTION_KEY` | `inference-gateway` | Seals the API keys of providers added in the console. Base64 of exactly 32 bytes (`openssl rand -base64 32`). A new key cannot read the old values: enter each key again. |
+| `KEELGATE_SECRETS_ENCRYPTION_KEY` | `inference-gateway`, `agents`, `config-sync`, `egress-gateway`, `identity` | Seals the credentials added in the console: provider API keys and integration credentials. Base64 of exactly 32 bytes (`openssl rand -base64 32`). A new key cannot read the old values: enter each one again. |
 
 ## Files
 
@@ -73,13 +73,20 @@ An [`Integration`](../guides/integrations.md) names these:
 - The signing secret of a trigger source is encrypted with `KEELGATE_TRIGGERS_ENCRYPTION_KEY` and stored in Postgres.
 - The registry credentials of a sandbox image are used to check and download the image and are not stored.
 
+The files of an integration added in the console are [sealed](#credentials-added-in-the-console). `keelgate apply` leaves them alone.
+
 Every platform service that mounts the `registry` volume can read all of it. Agent and sandbox containers never mount it.
 
 ## Credentials added in the console
 
 An API key added in the console is encrypted with AES-256-GCM under `KEELGATE_SECRETS_ENCRYPTION_KEY` and stored in Postgres with the provider. Each value is bound to its provider, so a value copied to another row does not open. The API can write and replace a key and never returns it. No event, log line or error carries it, and an upstream error that repeats it is removed.
 
-A provider whose key does not open shows "The credential cannot be read. Enter it again." Other providers keep working.
+The credentials of an integration added in the console are sealed the same way:
+
+- `keelgate-agents` stores them in Postgres, each bound to its tenant, integration and field.
+- `config-sync` sends the webhook secret to `triggers`, which encrypts it with its own key, and writes the private key and the client secret to the `registry` volume sealed, each bound to its file. `egress-gateway` and `identity` open them when they use them.
+
+A provider or integration whose credential does not open shows "The credential cannot be read. Enter it again." Others keep working.
 
 ## Local development
 

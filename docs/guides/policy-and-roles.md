@@ -126,11 +126,15 @@ Firing a manual trigger (`POST /api/v1/trigger-fires/{id}`) needs `trigger:<trig
 
 `identity:users:read` lists the tenant's users and reads any user's full profile. The analytics and policy pages use it. Any signed-in caller can read their own profile and resolve user names by id with no scope.
 
+## Integrations
+
+`platform:integrations:read` lists the tenant's integrations. `platform:integrations:write` [connects GitHub in the console](integrations.md#connect-github-in-the-console), changes an integration added there, replaces its credentials and disconnects it. Among the built-in roles only `platform-admin` holds it. A tenant whose `apiAuthoring` is `Disabled` refuses these writes whatever the caller holds.
+
 ## Scopes to Keep Out of Non-Admin Roles
 
 These scopes administer the tenant or confer authority beyond the holder. Keep them in `platform-admin` and in narrow, reviewed grants:
 
-*   `platform:grants:write`, `platform:roles:write`, and `platform:catalog:write`.
+*   `platform:grants:write`, `platform:roles:write`, `platform:catalog:write`, and `platform:integrations:write`.
 *   `agents:types:write`, `agents:runs:write`, and `agents:environments:write`.
 *   Any `connection:<name>:write` parent, GitHub `admin:write`, `members:write`, `secrets:write` and `workflows:write`, and Kubernetes `secrets` and `rbac:write`.
 *   `mcp:<server>:use` on a server with write tools.

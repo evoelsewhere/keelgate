@@ -22,7 +22,7 @@ The backend compiles to a set of small binaries under `backend/cmd/`, all sharin
 | `keelgate-slack-mcp` | Slack MCP server for Slack integrations: six Slack tools on the Slack Web API with the Slack token of each request, stores no token; backed by `internal/slackmcp` | `8100`; metrics `9464` | none |
 | `tool-gateway` | Governed MCP/tool gateway: server catalog, per-tool scope enforcement, OAuth + consent, introspection, credentials for an integration's MCP server minted by `egress-gateway`; backed by `internal/toolgateway` (the `tool-gateway-publisher` service runs the same image in `publisher` mode) | `8096` (`/v1`); metrics `9464` | ✅ |
 | `keelgate-agents` | Agent control plane: agent-type registry, run/session lifecycle, event streaming, Docker runtime | `8080`; metrics `9464` | ✅ |
-| `keelgate-config` | `keelgate apply`: reads declared resources from files, applies them through the services' `/internal/declared/{kind}` endpoints and writes the registry files the services read; backed by `internal/platform/declarative` | none (runs once, or with `--watch`) | none |
+| `keelgate-config` | `keelgate apply`: reads declared resources from files, applies them through the services' `/internal/declared/{kind}` endpoints and writes the registry files the services read. `keelgate sync-console`, the `config-sync` service, does the same for the integrations added in the console, which it reads from `keelgate-agents`; backed by `internal/platform/declarative` | none (`apply` runs once, or with `--watch`; `sync-console` runs until stopped) | none |
 | `keelgate-triggers` | Triggers: inbound webhook ingestion, trigger management API, cron scheduler, manual fire | `8097`; metrics `9464` | ✅ |
 | `keelgate-events` | Event spine: relays `event_outbox` into the event log, serves the event read API and streams, and deletes expired events, backed by `internal/keelgateevents` | `8099`; metrics `9464` | ✅ |
 | `skills-service` | Agent Skills: serves each tenant's skill Marketplaces from GitHub repositories with a Redis cache, and the tenant's skill bundles, backed by `internal/skills` | `8098` (`/v1`, `/internal`); metrics `9464` | ✅ |
@@ -79,7 +79,7 @@ keelgate/
 │   │   ├── keelgate-slack-mcp/           # Slack MCP server for Slack integrations (no DB)
 │   │   ├── tool-gateway/             # governed MCP/tool gateway; owns tables (migrations/)
 │   │   ├── keelgate-agents/              # ... owns tables (migrations/)
-│   │   ├── keelgate-config/              # `keelgate apply` (no config/, flags and env only)
+│   │   ├── keelgate-config/              # `keelgate apply` and `keelgate sync-console` (no config/, flags and env only)
 │   │   ├── keelgate-triggers/            # ... owns tables (migrations/)
 │   │   ├── keelgate-events/              # event log; owns tables (migrations/)
 │   │   ├── skills-service/           # Agent Skills with a Redis cache and service-owned tables (migrations/)
@@ -155,7 +155,7 @@ Infrastructure shared by all features. Platform packages **never import feature 
 | `brand` | The product name (`productName`, default `keelgate`) every speaking service reads for the text people or agents see; rendered by the bundle, `KEELGATE_PRODUCT_NAME` on session-manager containers |
 | `clients` | Typed service-to-service HTTP clients; `httpclient.Base` owns OTel spans + W3C trace propagation + structured logging |
 | `config` | Generic YAML loaders: `Load[T]` / `MustLoad[T]` and the service variants `LoadService[T]` / `MustLoadService[T]`, keyed by `APP_ENV`, with the file the bundle renders merged last |
-| `declarative` | Declared resources: the `v1alpha1` types and their validation, the manifest loader, reference resolution and pruning behind `keelgate apply`, and the `Applier` contract the owning services implement |
+| `declarative` | Declared resources: the `v1alpha1` types and their validation, the manifest loader, reference resolution and pruning behind `keelgate apply` and `keelgate sync-console`, and the `Applier` contract the owning services implement |
 | `integrations` | The integration contract and one package per integration (`atlassian`, `github`, `gitlab`, `plane`, `slack`): its definition, its webhook adapter and its account linking |
 | `logging` | `Logger` interface + implementation; injected via constructors, never global |
 | `middleware` | Request logging, OTel trace injection, platform scope enforcement |

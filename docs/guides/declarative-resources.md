@@ -522,6 +522,8 @@ Virtual models have one switch for the platform. Set `catalog.apiAuthoring` to `
 
 A declared resource references declared resources only. An item built in the console counts as missing, even when its name matches. Items built in the console or through the API are never deleted by `keelgate apply`.
 
+The [integrations added in the console](integrations.md#connect-github-in-the-console) share the registry files with the declared ones. `keelgate apply` copies them unchanged and refuses a declared resource with one of their names. It stops without applying when `connections.json`, `servers.json` or `integrations.json` of the `registry` volume cannot be read, because writing over such a file would drop them. Delete the file and apply again: `config-sync` restores its entries within five minutes.
+
 ## Who can apply
 
 Anyone who can change the declared directory, or run the `config` service, can give any agent and any role every scope. Protect the repository's main branch and the host accordingly.
