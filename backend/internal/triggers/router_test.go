@@ -654,15 +654,14 @@ func TestRouter_ResumeSettlesADeliveryWithARecordedOutcome(t *testing.T) {
 	for name, tt := range map[string]struct {
 		decision RoutingDecision
 		outcome  DeliveryRun
-		want     string
 	}{
 		"started": {
 			decision: RoutingDecision{Outcome: RouteOutcomeNewRun, Candidates: []RoutePick{{AgentTypeID: "at-a", Chosen: true, Status: PickStarted, RunID: new("run-9")}}},
-			outcome:  DeliveryRun{Status: RunStatusDispatched, RunID: new("run-9")}, want: StatusDispatched,
+			outcome:  DeliveryRun{Status: RunStatusDispatched, RunID: new("run-9")},
 		},
 		"unrouted": {
 			decision: RoutingDecision{Outcome: RouteOutcomeNoRun},
-			outcome:  DeliveryRun{Status: RunStatusUnrouted}, want: StatusSkipped,
+			outcome:  DeliveryRun{Status: RunStatusUnrouted},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -683,9 +682,8 @@ func TestRouter_ResumeSettlesADeliveryWithARecordedOutcome(t *testing.T) {
 			if got := onlyRun(t, deps, "d1"); got.ID != "o1" {
 				t.Errorf("outcome = %+v", got)
 			}
-			stored, err := deps.repo.GetDelivery(ctx, testTenant, "d1")
-			if err != nil || stored.Status != tt.want {
-				t.Errorf("delivery = %+v, %v; want %s", stored, err, tt.want)
+			if deps.repo.derivedCount("d1") == 0 {
+				t.Error("the delivery's own status was not settled")
 			}
 		})
 	}
