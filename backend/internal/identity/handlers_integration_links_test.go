@@ -262,6 +262,12 @@ func TestLinkRoutes_InternalCallers(t *testing.T) {
 	if status, _ = a.call(t, component("config"), http.MethodPost, sweep, `{"tenant_id":"t1","integrations":[]}`); status != http.StatusOK {
 		t.Errorf("sweep of a tenant with no integrations = %d, want 200", status)
 	}
+	if status, _ = a.call(t, component("config"), http.MethodPost, sweep, `{"tenant_id":"t1","origin":"console","integrations":[]}`); status != http.StatusOK || a.store.keptOrigin != "console" {
+		t.Errorf("sweep of the console integrations = %d with origin %q", status, a.store.keptOrigin)
+	}
+	if status, _ = a.call(t, component("config"), http.MethodPost, sweep, `{"tenant_id":"t1","origin":"file","integrations":[]}`); status != http.StatusBadRequest {
+		t.Errorf("sweep of an unknown origin = %d, want 400", status)
+	}
 }
 
 // Each link error maps to its status and code.

@@ -89,14 +89,14 @@ func TestSweepIntegrationLinks(t *testing.T) {
 	client := NewClient(server.URL, logging.NewLogger())
 
 	keep := []IntegrationRef{{Name: "github-example-org", UID: "5f0b1d2e"}}
-	if err := client.SweepIntegrationLinks(context.Background(), "system-token", "example", keep); err != nil {
+	if err := client.SweepIntegrationLinks(context.Background(), "system-token", "example", "", keep); err != nil {
 		t.Fatalf("SweepIntegrationLinks: %v", err)
 	}
 	if got.TenantID != "example" || len(got.Integrations) != 1 || got.Integrations[0] != keep[0] {
 		t.Errorf("body = %+v", got)
 	}
 	// A tenant with no integrations sends an empty list, never null.
-	if err := client.SweepIntegrationLinks(context.Background(), "system-token", "example", nil); err != nil {
+	if err := client.SweepIntegrationLinks(context.Background(), "system-token", "example", "", nil); err != nil {
 		t.Fatalf("SweepIntegrationLinks: %v", err)
 	}
 	if string(raw["integrations"]) != "[]" {

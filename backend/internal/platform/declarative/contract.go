@@ -40,6 +40,9 @@ const (
 	SourceDeclared = "declared"
 )
 
+// OriginConsole marks what belongs to an item created in the console, where the other origin is a file.
+const OriginConsole = "console"
+
 // AnnotationRepository names the repository that drives a resource, such as
 // github.com/acme/payments-agents. Services show it on the item. It is display
 // only and grants nothing.

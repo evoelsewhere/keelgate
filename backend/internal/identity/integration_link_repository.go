@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
@@ -263,18 +264,19 @@ func (r *PostgresIntegrationLinkRepository) Unlink(ctx context.Context, tenantID
 	})
 }
 
-// Sweep removes the tenant's rows whose integration name and UID are not in
-// keep. It returns how many it removed.
-func (r *PostgresIntegrationLinkRepository) Sweep(ctx context.Context, tenantID string, keep []IntegrationRef) (int, error) {
+// Sweep removes the tenant's rows of one origin whose integration name and UID
+// are not in keep: the console integrations for declarative.OriginConsole, the
+// declared ones for "". It returns how many it removed.
+func (r *PostgresIntegrationLinkRepository) Sweep(ctx context.Context, tenantID, origin string, keep []IntegrationRef) (int, error) {
 	names, uids := refColumns(keep)
 	var removed int
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		var err error
 		removed, err = r.remove(ctx, linkRemovedIntegrationRemoved, `
-			tenant_id = $1 AND NOT EXISTS (
+			tenant_id = $1 AND starts_with(integration_uid, $4) = $5 AND NOT EXISTS (
 				SELECT 1 FROM unnest($2::text[], $3::text[]) AS keep(name, uid)
 				WHERE  keep.name = integration AND keep.uid = integration_uid)`,
-			tenantID, names, uids)
+			tenantID, names, uids, declarative.ConsoleUIDPrefix, origin == declarative.OriginConsole)
 		return err
 	})
 	return removed, err

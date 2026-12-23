@@ -72,7 +72,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			Skills:    declared.NewClient(o.skillsURL, token, logger),
 		},
 		OutDir: o.out, Prune: o.prune, PlatformMCP: o.platformMCP, KeelgateMCP: o.keelgateMCP,
-		SweepLinks: sweepLinks(o, token, logger),
+		SweepLinks: sweepLinks(o, token, logger, ""),
 		Retries:    o.retries, RetryDelay: o.retryDelay, Logger: logger, Out: stdout,
 	})
 	if o.watch {
@@ -113,9 +113,9 @@ func tokenSource(o *options, logger logging.Logger) (declared.TokenSource, error
 	return nil, ErrNoToken
 }
 
-// sweepLinks returns the account link sweep identity serves, or nil without an
-// identity address.
-func sweepLinks(o *options, token declared.TokenSource, logger logging.Logger) func(context.Context, string, []apply.IntegrationRef) error {
+// sweepLinks returns the account link sweep identity serves for one origin, or
+// nil without an identity address.
+func sweepLinks(o *options, token declared.TokenSource, logger logging.Logger, origin string) func(context.Context, string, []apply.IntegrationRef) error {
 	if o.identityURL == "" {
 		return nil
 	}
@@ -129,6 +129,6 @@ func sweepLinks(o *options, token declared.TokenSource, logger logging.Logger) f
 		for _, k := range keep {
 			refs = append(refs, identityclient.IntegrationRef{Name: k.Name, UID: k.UID})
 		}
-		return identity.SweepIntegrationLinks(ctx, bearer, tenantID, refs)
+		return identity.SweepIntegrationLinks(ctx, bearer, tenantID, origin, refs)
 	}
 }

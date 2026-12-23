@@ -66,7 +66,7 @@ type linkStore interface {
 	Link(ctx context.Context, l IntegrationLink) (IntegrationLink, error)
 	MatchByEmail(ctx context.Context, l IntegrationLink, email string) (IntegrationLink, string, bool, error)
 	Unlink(ctx context.Context, tenantID string, in IntegrationRef, userID string) error
-	Sweep(ctx context.Context, tenantID string, keep []IntegrationRef) (int, error)
+	Sweep(ctx context.Context, tenantID, origin string, keep []IntegrationRef) (int, error)
 	ListForUser(ctx context.Context, tenantID, userID string) ([]IntegrationLink, error)
 	ByExternalID(ctx context.Context, tenantID string, in IntegrationRef, externalUserID string) (IntegrationLink, string, error)
 	Members(ctx context.Context, tenantID string, in IntegrationRef, f IntegrationMemberFilter) ([]IntegrationMember, int, error)
@@ -510,8 +510,9 @@ func displayName(name string) string {
 	return name
 }
 
-// Sweep removes the tenant's links whose integration is not in keep.
-// `keelgate apply` calls it with the integrations that exist.
-func (s *LinkService) Sweep(ctx context.Context, tenantID string, keep []IntegrationRef) (int, error) {
-	return s.links.Sweep(ctx, tenantID, keep)
+// Sweep removes the tenant's links of one origin whose integration is not in
+// keep. `keelgate apply` calls it with the declared integrations that exist,
+// and config-sync with the console ones.
+func (s *LinkService) Sweep(ctx context.Context, tenantID, origin string, keep []IntegrationRef) (int, error) {
+	return s.links.Sweep(ctx, tenantID, origin, keep)
 }

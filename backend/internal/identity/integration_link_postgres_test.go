@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
@@ -366,16 +367,32 @@ func TestPostgres_IntegrationLinks_Sweep(t *testing.T) {
 		}
 	})
 
+	// A link of a console integration is swept only by the console's list.
+	console := f.link(f.kim, "U9", "kim")
+	console.Integration, console.IntegrationUID = "github-console", declarative.ConsoleUID("11111111-1111-4111-8111-111111111111")
+	if _, err := f.repo.Link(ctx, console); err != nil {
+		t.Fatalf("Link in a console integration: %v", err)
+	}
+	if n, err := f.repo.Sweep(ctx, f.tenant, declarative.OriginConsole, []IntegrationRef{{Name: console.Integration, UID: console.IntegrationUID}}); err != nil || n != 0 {
+		t.Fatalf("console Sweep = %d, %v, want the declared links left alone", n, err)
+	}
+	if n, err := f.repo.Sweep(ctx, f.tenant, "", []IntegrationRef{f.in, {Name: "github-example-org", UID: "uid-gh"}}); err != nil || n != 0 {
+		t.Fatalf("declared Sweep = %d, %v, want the console link left alone", n, err)
+	}
+	if n, err := f.repo.Sweep(ctx, f.tenant, declarative.OriginConsole, nil); err != nil || n != 1 {
+		t.Fatalf("console Sweep with none = %d, %v, want 1", n, err)
+	}
+
 	// Every integration still exists: nothing goes.
-	if n, err := f.repo.Sweep(ctx, f.tenant, []IntegrationRef{f.in, {Name: "github-example-org", UID: "uid-gh"}}); err != nil || n != 0 {
+	if n, err := f.repo.Sweep(ctx, f.tenant, "", []IntegrationRef{f.in, {Name: "github-example-org", UID: "uid-gh"}}); err != nil || n != 0 {
 		t.Fatalf("Sweep with every integration kept = %d, %v", n, err)
 	}
 	// The GitHub integration was deleted and declared again under a new UID.
-	if n, err := f.repo.Sweep(ctx, f.tenant, []IntegrationRef{f.in, {Name: "github-example-org", UID: "uid-gh-2"}}); err != nil || n != 1 {
+	if n, err := f.repo.Sweep(ctx, f.tenant, "", []IntegrationRef{f.in, {Name: "github-example-org", UID: "uid-gh-2"}}); err != nil || n != 1 {
 		t.Fatalf("Sweep after a redeclare = %d, %v, want 1", n, err)
 	}
 	// The last integration was deleted.
-	if n, err := f.repo.Sweep(ctx, f.tenant, nil); err != nil || n != 1 {
+	if n, err := f.repo.Sweep(ctx, f.tenant, "", nil); err != nil || n != 1 {
 		t.Fatalf("Sweep with no integrations = %d, %v, want 1", n, err)
 	}
 	if got, _ := f.repo.ListForUser(ctx, f.tenant, f.dana); len(got) != 0 {

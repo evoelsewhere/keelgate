@@ -18,6 +18,8 @@ type fakeLinkStore struct {
 	// emails maps a member's email to their user id and display name.
 	emails map[string][2]string
 	kept   []IntegrationRef
+	// keptOrigin is the origin of the last sweep.
+	keptOrigin string
 	// linkErr fails every Link.
 	linkErr error
 	// lostMatchErr makes MatchByEmail lose to another event, and the read that follows fail with it.
@@ -57,8 +59,8 @@ func (f *fakeLinkStore) Unlink(_ context.Context, _ string, in IntegrationRef, u
 	return ErrLinkNotFound
 }
 
-func (f *fakeLinkStore) Sweep(_ context.Context, _ string, keep []IntegrationRef) (int, error) {
-	f.kept = keep
+func (f *fakeLinkStore) Sweep(_ context.Context, _, origin string, keep []IntegrationRef) (int, error) {
+	f.kept, f.keptOrigin = keep, origin
 	return 0, nil
 }
 
