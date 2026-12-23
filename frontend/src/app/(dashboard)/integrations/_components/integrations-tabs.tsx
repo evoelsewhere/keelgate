@@ -80,7 +80,14 @@ function McpServersTab({
   return <McpServersPage servers={servers} error={error} integrations={integrations} />;
 }
 
-const LOADING = <Skeleton shape="block" width="full" size="xl" />;
+/** Rows, as the lists of the tabs draw them. */
+const LOADING = (
+  <Stack gap="snug" aria-busy="true">
+    {[1, 2, 3, 4].map((row) => (
+      <Skeleton key={row} shape="block" width="full" size="md" />
+    ))}
+  </Stack>
+);
 
 export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsProps) {
   const { scopes, loaded } = usePermissions();

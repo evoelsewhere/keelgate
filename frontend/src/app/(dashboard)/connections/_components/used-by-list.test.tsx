@@ -35,9 +35,9 @@ function mockWrapping(perRow: number) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('UsedByList', () => {
-  it('shows "Not attached" when empty', () => {
+  it('shows "Not used" when empty', () => {
     render(<UsedByList usages={[]} />);
-    expect(screen.getByText('Not attached')).toBeInTheDocument();
+    expect(screen.getByText('Not used')).toBeInTheDocument();
   });
 
   it('shows every agent when they fit in the allowed rows', () => {
