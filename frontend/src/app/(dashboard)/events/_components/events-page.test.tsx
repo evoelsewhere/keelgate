@@ -238,7 +238,7 @@ describe('EventsPage', () => {
 
   it('offers the types the feed has shown until the catalog arrives', () => {
     renderPage(feed({ types: ['agents.run.failed.v1'] }), NO_FILTERS, vi.fn(), []);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Filter' })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Filter the Event column' }));
     const options = screen.getByLabelText('Filter options');
     expect(
       within(options)
@@ -251,7 +251,7 @@ describe('EventsPage', () => {
     renderPage(feed({ types: ['agents.run.failed.v1'] }), NO_FILTERS, vi.fn(), [
       'policy.grant.created.v1',
     ]);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Filter' })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Filter the Event column' }));
     const options = screen.getByLabelText('Filter options');
     expect(
       within(options)

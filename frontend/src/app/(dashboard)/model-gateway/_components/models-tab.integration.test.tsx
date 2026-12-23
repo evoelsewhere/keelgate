@@ -184,9 +184,8 @@ describe('Capability filter', () => {
       .sort();
   }
 
-  // Header filter buttons are all named "Filter"; "Can do" holds the first.
   async function openCapabilityFilter(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(screen.getAllByRole('button', { name: 'Filter' })[0]!);
+    await user.click(screen.getByRole('button', { name: 'Filter the Can do column' }));
     return within(screen.getByRole('group', { name: 'Filter options' }));
   }
 

@@ -1237,7 +1237,7 @@ function DataTableHeader<TData>({
             {!hasSort && <HeaderLabel label={col.header} tooltip={col.headerTooltip} />}
             {hasFilter && (
               <FilterButton
-                colId={col.id}
+                label={col.header}
                 options={
                   col.filter!.mode === 'client'
                     ? (col.filter as DataTableClientFilter<TData>).options
@@ -1292,7 +1292,8 @@ function SortIcon({ dir }: { dir: 'asc' | 'desc' | null }) {
 // ─── Internal: Filter button ───────────────────────────────────────────────────
 
 interface FilterButtonProps {
-  colId: string;
+  /** The column's heading, which names the button. */
+  label: string;
   options: DataTableFilterOption[];
   searchable?: boolean | undefined;
   mono?: boolean | undefined;
@@ -1303,6 +1304,7 @@ interface FilterButtonProps {
 }
 
 function FilterButton({
+  label,
   options,
   searchable,
   mono,
@@ -1324,7 +1326,7 @@ function FilterButton({
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label="Filter"
+          aria-label={`Filter the ${label} column`}
           className={cn(
             '-my-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent',
             TOUCH_MARGIN,

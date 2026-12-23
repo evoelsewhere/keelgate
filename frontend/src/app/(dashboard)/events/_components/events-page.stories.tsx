@@ -175,10 +175,9 @@ export const PhoneFiltersOpen: Story = {
 export const PrincipalFilterOpen: Story = {
   args: { filters: { ...NO_FILTERS, principals: ['usr_8c1f20'] } },
   play: async ({ canvasElement }) => {
-    const buttons = await within(canvasElement).findAllByRole('button', { name: 'Filter' });
-    const principal = buttons[1];
-    if (principal === undefined) throw new Error('no principal filter button');
-    await userEvent.click(principal);
+    await userEvent.click(
+      await within(canvasElement).findByRole('button', { name: 'Filter the By column' }),
+    );
   },
 };
 
