@@ -1,0 +1,10 @@
+@EXPLICIT
+https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda#sha256:1dd3fffd892081df9726d7eb7e0dea6198962ba775bd88842135a4ddb4deb3c9
+https://conda.anaconda.org/conda-forge/linux-64/dotnet-10.0.404-ha770c72_1.conda#sha256:d7fa633fc7dc815831732a921b22e376283f2099a55fabcd3eac4ab52a5b1a66
+https://conda.anaconda.org/conda-forge/linux-64/dotnet-aspnetcore-10.0.15-ha770c72_1.conda#sha256:6556d60e8f61063613a0cbb85ba0715c3685d2eba2266fecda17f030d49f2c60
+https://conda.anaconda.org/conda-forge/linux-64/dotnet-runtime-10.0.15-h4e4d5bb_1.conda#sha256:354c7e75ae5b672a9093d86d4ad9edbadda99d06b29ede337f90c981c64f4c31
+https://conda.anaconda.org/conda-forge/linux-64/dotnet-sdk-10.0.404-h4e4d5bb_1.conda#sha256:741f8b201e9c31e3a8a23d2662cee2ab4092c3a347ced2a8ac84d373dfad07d8
+https://conda.anaconda.org/conda-forge/linux-64/icu-79.1-py314hb486520_0.conda#sha256:9a339bedff62e63bb949383edc656956abef1f23663c879f7fcb66a004a18ef9
+https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_10.conda#sha256:33ebbb8512f7df4586553b20f8b3639cb7c317eff04f77157a24d5c5d9b7f108
+https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_10.conda#sha256:8f10809bcc745bca927dabc57eac358045e22aa1382a07af40253d2c55b9dfd8
+https://conda.anaconda.org/conda-forge/linux-64/libstdcxx-16.2.0-h934c35e_10.conda#sha256:e1f2d7ab4cbb175629a609b0386d20db4ef0b7da3dcf2775c130fd0a994ddb44

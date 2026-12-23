@@ -1,0 +1,1 @@
+https://packages.microsoft.com/repos/azure-cli/pool/main/a/azure-cli/azure-cli_2.88.0-1~bookworm_amd64.deb https://packages.microsoft.com/repos/azure-cli/pool/main/a/azure-cli/azure-cli_2.88.0-1~bookworm_arm64.deb -

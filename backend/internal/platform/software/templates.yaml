@@ -1,8 +1,57 @@
 # What fills the software step of an environment with one click: a label, a sandbox image, software and a preset size.
 
+- name: web-app
+  label: Web app
+  description: Node.js with a browser for Playwright, PostgreSQL and Redis.
+  image: node
+  software: [{name: postgresql}, {name: redis}, {name: chromium}]
+  size: large
+
 - name: go-service
   label: Go service
   description: Go with PostgreSQL and Redis.
   image: go
   software: [{name: postgresql}, {name: redis}]
+  size: medium
+
+- name: python-service
+  label: Python service
+  description: Python with PostgreSQL and Redis.
+  image: python
+  software: [{name: postgresql}, {name: redis}]
+  size: medium
+
+- name: java-service
+  label: Java service
+  description: Java with Maven, Gradle, PostgreSQL and Redis.
+  image: base
+  software: [{name: postgresql}, {name: redis}, {name: java}]
+  size: large
+
+- name: data-work
+  label: Data work
+  description: Python with PostgreSQL and tools for reports.
+  image: python
+  software: [{name: postgresql}, {name: graphviz}, {name: pandoc}]
+  size: large
+
+- name: dotnet-service
+  label: .NET service
+  description: .NET with PostgreSQL and Redis.
+  image: base
+  software: [{name: postgresql}, {name: redis}, {name: dotnet}]
+  size: large
+
+- name: documents
+  label: Documents and media
+  description: Converts documents, images and video.
+  image: base
+  software: [{name: libreoffice}, {name: pandoc}, {name: imagemagick}, {name: ffmpeg}, {name: graphviz}]
+  size: medium
+
+- name: code-review
+  label: Code review
+  description: Checks a repository for defects, secrets and risky settings.
+  image: base
+  software: [{name: semgrep}, {name: trivy}, {name: gitleaks}, {name: shellcheck}]
   size: medium
