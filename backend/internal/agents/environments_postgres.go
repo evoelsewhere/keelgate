@@ -13,13 +13,14 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
 // ── Environments ────────────────────────────────────────────────────────────
 
 // name holds the slug and display_name the name for people.
-const environmentColumns = `id, tenant_id, name, display_name, description, sandbox_image, cpu, memory, disk, egress_hosts, connectors, source, COALESCE(resource_uid, ''), resource_generation, COALESCE(repository, ''), created_at, updated_at`
+const environmentColumns = `id, tenant_id, name, display_name, description, sandbox_image, cpu, memory, disk, egress_hosts, connectors, software, variables, setup_script, source, COALESCE(resource_uid, ''), resource_generation, COALESCE(repository, ''), created_at, updated_at`
 
 func (r *PostgresRepository) CreateEnvironment(ctx context.Context, env Environment) error {
 	if env.ID == "" {
@@ -27,6 +28,10 @@ func (r *PostgresRepository) CreateEnvironment(ctx context.Context, env Environm
 	}
 	now := time.Now().UTC()
 	connectorsJSON, err := marshalConnectors(env.Connectors)
+	if err != nil {
+		return err
+	}
+	softwareJSON, variablesJSON, err := marshalSoftware(env)
 	if err != nil {
 		return err
 	}
@@ -44,10 +49,11 @@ func (r *PostgresRepository) CreateEnvironment(ctx context.Context, env Environm
 			return err
 		}
 		_, err := r.pool.Exec(ctx, `
-			INSERT INTO environments (id, tenant_id, name, display_name, description, sandbox_image, cpu, memory, disk, egress_hosts, connectors, source, resource_uid, resource_generation, repository, created_at, updated_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,NULLIF($13, ''),$14,NULLIF($15, ''),$16,$17)`,
+			INSERT INTO environments (id, tenant_id, name, display_name, description, sandbox_image, cpu, memory, disk, egress_hosts, connectors, source, resource_uid, resource_generation, repository, created_at, updated_at, software, variables, setup_script)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,NULLIF($13, ''),$14,NULLIF($15, ''),$16,$17,$18::jsonb,$19::jsonb,$20)`,
 			env.ID, env.TenantID, env.Slug, env.Name, env.Description, env.SandboxImage,
 			env.Size.CPU, env.Size.Memory, env.Size.Disk, env.EgressHosts, connectorsJSON, cmp.Or(env.Source, declarative.SourceAPI), env.ResourceUID, env.ResourceGeneration, env.Repository, now, now,
+			softwareJSON, variablesJSON, env.SetupScript,
 		)
 		if err != nil {
 			if isUniqueViolation(err) {
@@ -137,6 +143,10 @@ func (r *PostgresRepository) UpdateEnvironment(ctx context.Context, env Environm
 	if err != nil {
 		return err
 	}
+	softwareJSON, variablesJSON, err := marshalSoftware(env)
+	if err != nil {
+		return err
+	}
 	var attached attachments
 	attached.add(env.Connectors)
 	attachedBefore, err := r.consoleAttachments(ctx, env.TenantID, attached)
@@ -156,10 +166,11 @@ func (r *PostgresRepository) UpdateEnvironment(ctx context.Context, env Environm
 		}
 		if _, err = r.pool.Exec(ctx, `
 			UPDATE environments
-			SET display_name=$1, description=$2, sandbox_image=$3, cpu=$4, memory=$5, disk=$6, egress_hosts=$7, connectors=$8::jsonb, updated_at=$9, resource_uid=NULLIF($12, ''), resource_generation=$13, repository=NULLIF($14, '')
+			SET display_name=$1, description=$2, sandbox_image=$3, cpu=$4, memory=$5, disk=$6, egress_hosts=$7, connectors=$8::jsonb, updated_at=$9, resource_uid=NULLIF($12, ''), resource_generation=$13, repository=NULLIF($14, ''), software=$15::jsonb, variables=$16::jsonb, setup_script=$17
 			WHERE tenant_id=$10 AND id=$11`,
 			env.Name, env.Description, env.SandboxImage, env.Size.CPU, env.Size.Memory, env.Size.Disk,
 			env.EgressHosts, connectorsJSON, time.Now().UTC(), env.TenantID, env.ID, env.ResourceUID, env.ResourceGeneration, env.Repository,
+			softwareJSON, variablesJSON, env.SetupScript,
 		); err != nil {
 			return fmt.Errorf("update environment: %w", err)
 		}
@@ -247,11 +258,24 @@ func marshalConnectors(connectors []Connector) (string, error) {
 	return string(b), nil
 }
 
+// marshalSoftware serializes the software and variables of env to JSONB text, never a JSON null.
+func marshalSoftware(env Environment) (selection, variables string, err error) {
+	s, err := json.Marshal(append([]software.Selection{}, env.Software...))
+	if err != nil {
+		return "", "", fmt.Errorf("marshal software: %w", err)
+	}
+	v, err := json.Marshal(append([]software.Variable{}, env.Variables...))
+	if err != nil {
+		return "", "", fmt.Errorf("marshal variables: %w", err)
+	}
+	return string(s), string(v), nil
+}
+
 func scanEnvironment(s scanner) (*Environment, error) {
 	var e Environment
-	var connectorsJSON []byte
+	var connectorsJSON, softwareJSON, variablesJSON []byte
 	err := s.Scan(&e.ID, &e.TenantID, &e.Slug, &e.Name, &e.Description, &e.SandboxImage,
-		&e.Size.CPU, &e.Size.Memory, &e.Size.Disk, &e.EgressHosts, &connectorsJSON, &e.Source, &e.ResourceUID, &e.ResourceGeneration, &e.Repository, &e.CreatedAt, &e.UpdatedAt)
+		&e.Size.CPU, &e.Size.Memory, &e.Size.Disk, &e.EgressHosts, &connectorsJSON, &softwareJSON, &variablesJSON, &e.SetupScript, &e.Source, &e.ResourceUID, &e.ResourceGeneration, &e.Repository, &e.CreatedAt, &e.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -262,6 +286,12 @@ func scanEnvironment(s scanner) (*Environment, error) {
 		if uErr := json.Unmarshal(connectorsJSON, &e.Connectors); uErr != nil {
 			return nil, fmt.Errorf("unmarshal environment connectors: %w", uErr)
 		}
+	}
+	if err = json.Unmarshal(softwareJSON, &e.Software); err != nil {
+		return nil, fmt.Errorf("unmarshal environment software: %w", err)
+	}
+	if err = json.Unmarshal(variablesJSON, &e.Variables); err != nil {
+		return nil, fmt.Errorf("unmarshal environment variables: %w", err)
 	}
 	// A row the previous release wrote has no display name.
 	if e.Name == "" {

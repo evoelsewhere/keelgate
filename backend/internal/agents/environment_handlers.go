@@ -117,3 +117,8 @@ func (c *Controller) writeEnvironmentError(ctx context.Context, w http.ResponseW
 func (c *Controller) handleEnvironmentSizes(w http.ResponseWriter, r *http.Request) {
 	api.JSON(r.Context(), w, c.logger, http.StatusOK, c.environments.SizeReport())
 }
+
+// handleEnvironmentSoftware returns the software catalogue and its templates.
+func (c *Controller) handleEnvironmentSoftware(w http.ResponseWriter, r *http.Request) {
+	api.JSON(r.Context(), w, c.logger, http.StatusOK, c.environments.SoftwareCatalog(r.Context()))
+}

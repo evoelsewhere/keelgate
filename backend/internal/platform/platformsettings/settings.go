@@ -20,10 +20,15 @@ const (
 	KeyTheme              = "theme"
 	KeyEventRetentionDays = "event_retention_days"
 	KeyEnvironmentSizes   = "environment_sizes"
+	// KeyDisabledSoftware names the catalogue entries turned off, and KeyAcceptedTerms those whose terms were accepted.
+	KeyDisabledSoftware = "disabled_software"
+	KeyAcceptedTerms    = "accepted_terms"
 )
 
 // Keys lists every setting in the order the API returns them.
-var Keys = []string{KeyProductName, KeyTheme, KeyEventRetentionDays, KeyEnvironmentSizes}
+var Keys = []string{
+	KeyProductName, KeyTheme, KeyEventRetentionDays, KeyEnvironmentSizes, KeyDisabledSoftware, KeyAcceptedTerms,
+}
 
 // Bounds. Those of the product name are the ones of the theme contract, and MaxThemeBytes is what the theme loader of
 // the console reads.

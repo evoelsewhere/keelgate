@@ -23,6 +23,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
@@ -72,6 +73,11 @@ type RunServiceConfig struct {
 	DefaultEnvironmentSize EnvironmentSize
 	// CurrentEnvironmentSize returns the default size of the moment. Nil keeps DefaultEnvironmentSize.
 	CurrentEnvironmentSize func() EnvironmentSize
+	// Server returns what the server can give. An environment it cannot run is refused with the reason. Nil refuses
+	// none.
+	Server func() ServerFigures
+	// Catalog is the software an environment names. Nil is the catalogue of this release.
+	Catalog *software.Catalog
 	// SandboxMount tells the agent, in its brief, to work in the sandbox's local folder.
 	SandboxMount bool
 	// Brand supplies the product name for the capabilities brief and default environment.

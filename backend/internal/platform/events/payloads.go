@@ -169,6 +169,15 @@ type EnvironmentPayload struct {
 	SandboxImage string          `json:"sandbox_image" doc:"The sandbox image the environment runs."`
 	Size         EnvironmentSize `json:"size" doc:"The sandbox resources."`
 	Connections  []string        `json:"connections" doc:"The connections the environment grants."`
+	// Software is empty for an environment with an image and a size only.
+	Software []EnvironmentSoftware `json:"software" doc:"The software every sandbox of the environment starts with."`
+}
+
+// EnvironmentSoftware is one tool or service of an environment.
+type EnvironmentSoftware struct {
+	Name    string `json:"name" doc:"The catalogue entry."`
+	Version string `json:"version" doc:"Its version."`
+	Memory  string `json:"memory,omitempty" doc:"The memory limit of a service, when the environment raises it."`
 }
 
 // EnvironmentSize is a sandbox's resources.
@@ -311,7 +320,7 @@ type IntegrationLinkPayload struct {
 // PlatformSettingPayload is a change of one setting of the install. Before and After hold the field of the setting
 // that changed, the default included, and neither holds the theme itself.
 type PlatformSettingPayload struct {
-	Key    string                `json:"key" doc:"The setting: product_name, theme, event_retention_days or environment_sizes."`
+	Key    string                `json:"key" doc:"The setting: product_name, theme, event_retention_days, environment_sizes, disabled_software or accepted_terms."`
 	Before *PlatformSettingValue `json:"before,omitempty" doc:"The value before the change. Absent for the default theme."`
 	After  *PlatformSettingValue `json:"after,omitempty" doc:"The value after the change. Absent for the default theme."`
 }
@@ -323,6 +332,8 @@ type PlatformSettingValue struct {
 	EventRetentionDays int              `json:"event_retention_days,omitempty" doc:"The days events are kept."`
 	DefaultSize        *EnvironmentSize `json:"default_size,omitempty" doc:"The default environment size."`
 	MaxSize            *EnvironmentSize `json:"max_size,omitempty" doc:"The largest environment size."`
+	DisabledSoftware   []string         `json:"disabled_software,omitempty" doc:"The catalogue entries turned off."`
+	AcceptedTerms      []string         `json:"accepted_terms,omitempty" doc:"The catalogue entries whose terms were accepted."`
 }
 
 // PATPayload is a personal access token after the change.

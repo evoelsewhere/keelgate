@@ -26,6 +26,9 @@ var ErrEnvironmentRequired = errors.New("environment is required")
 // ErrSandboxImageUnavailable means the environment's SandboxImage is missing or rejected.
 var ErrSandboxImageUnavailable = errors.New("sandbox image unavailable")
 
+// ErrEnvironmentUnfit means the server cannot run the environment, or its software left the catalogue.
+var ErrEnvironmentUnfit = errors.New("environment cannot run here")
+
 // errSandboxImagePending means the current image has not been validated yet. A later attempt can succeed.
 var errSandboxImagePending = errors.New("sandbox image not validated yet")
 
@@ -62,6 +65,8 @@ type RunEnvironment struct {
 	Size        EnvironmentSize `json:"size"`
 	Default     bool            `json:"default"`
 	Current     bool            `json:"current"`
+	// Software names the environment's software with its versions, empty without any.
+	Software string `json:"software,omitempty"`
 }
 
 // agentEnvironments lists the environments the agent may use, default first.
@@ -143,6 +148,17 @@ func (s *RunService) sandboxSpec(ctx context.Context, tenantID string, env Envir
 		Environment:   env.Slug,
 		Image:         img.PinnedRef(),
 		Size:          env.Size,
+		Variables:     env.Variables,
+		SetupScript:   env.SetupScript,
+	}
+	if spec.Software, err = s.cfg.catalog().Resolve(env.Software); err != nil {
+		return SandboxSpec{}, fmt.Errorf("%w: %q: %w", ErrEnvironmentUnfit, env.Slug, err)
+	}
+	// Said here, so that a server that shrank is not reported as having no room.
+	if s.cfg.Server != nil {
+		if fit := serverFit(env.Size, spec.Software.Memory(), s.cfg.Server()); !fit.OK {
+			return SandboxSpec{}, fmt.Errorf("%w: %q: %s", ErrEnvironmentUnfit, env.Slug, fit.Reason)
+		}
 	}
 	return spec, nil
 }
@@ -198,6 +214,7 @@ func (s *RunService) ListRunEnvironments(ctx context.Context, runID string) ([]R
 			Size:        e.Size,
 			Default:     i == 0,
 			Current:     live && e.ID == current,
+			Software:    softwareSummary(s.cfg.catalog(), e.Software),
 		})
 	}
 	return out, nil

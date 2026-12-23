@@ -58,6 +58,8 @@ type SandboxSpec struct {
 	Software software.Resolved
 	// Variables are the environment's own variables. None is a secret.
 	Variables []software.Variable
+	// SetupScript prepares the home folder before the agent's first command. Empty runs none.
+	SetupScript string
 }
 
 // RuntimeConfig holds what the provisioner needs that the agent type and the run model do not decide.
