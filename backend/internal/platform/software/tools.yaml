@@ -82,7 +82,7 @@
   homepage: https://playwright.dev
   default: "1"
   versions:
-    - {version: "1"}
+    - {version: "1", download_mb: 7}
   variables: {PLAYWRIGHT_BROWSERS_PATH: "/opt/keelgate/software/playwright/browsers", PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS: "1", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"}
   usage: "Playwright finds the browsers through PLAYWRIGHT_BROWSERS_PATH. Never run playwright install: downloads are blocked."
 
@@ -94,7 +94,7 @@
   homepage: https://www.chromium.org
   default: "156"
   versions:
-    - {version: "156"}
+    - {version: "156", download_mb: 404}
   uses: [playwright]
   commands: [chromium]
   usage: "Chromium 156 stands in for Playwright 1.63 to 1.66: use one of those in the project. Never run playwright install. Outside localhost set proxy to HTTPS_PROXY and ignoreHTTPSErrors."
@@ -134,8 +134,8 @@
   homepage: https://nodejs.org
   default: "24"
   versions:
-    - {version: "24", download_mb: 68}
-    - {version: "22", download_mb: 71}
+    - {version: "24", download_mb: 69}
+    - {version: "22"}
   commands: [node, npm, npx, corepack, pnpm, yarn]
   usage: "yarn is 1.x: for a project whose packageManager is Yarn 2 or later, run corepack yarn. A global npm install goes to ~/.npm-global."
 
