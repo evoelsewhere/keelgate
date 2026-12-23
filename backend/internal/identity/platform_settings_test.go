@@ -248,7 +248,7 @@ func TestPlatformSettingsRoutes(t *testing.T) {
 		status    int
 		contains  string
 	}{
-		{"appearance without sign-in", false, nil, "GET", "/appearance", "", 200, `"product_name":"keelgate"`},
+		{"appearance without sign-in", false, nil, "GET", "/appearance", "", 200, `"product_name":"Keelgate"`},
 		{"list without a token", true, nil, "GET", "/platform-settings", "", 401, ""},
 		{"list without the scope", false, admin, "GET", "/platform-settings", "", 403, ""},
 		{"list from another tenant", true, other, "GET", "/platform-settings", "", 403, "not_platform_tenant"},

@@ -22,7 +22,7 @@ const Module = "internal/platform/brand"
 const EnvProductName = "KEELGATE_PRODUCT_NAME"
 
 // DefaultProductName is the name when nothing sets one, as in the module's base.yaml.
-const DefaultProductName = "keelgate"
+const DefaultProductName = "Keelgate"
 
 // Sentinel errors for an unusable product name.
 var (

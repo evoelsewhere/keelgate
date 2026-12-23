@@ -49,8 +49,8 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load() error: %v", err)
 	}
-	if b.ProductName() != "keelgate" {
-		t.Errorf("default ProductName() = %q, want keelgate", b.ProductName())
+	if b.ProductName() != "Keelgate" {
+		t.Errorf("default ProductName() = %q, want Keelgate", b.ProductName())
 	}
 
 	b, err = load(env(map[string]string{EnvProductName: "Acme Agents"}), none, nil)

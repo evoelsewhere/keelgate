@@ -154,7 +154,7 @@ Infrastructure shared by all features. Platform packages **never import feature 
 | Package | Purpose |
 |---------|---------|
 | `api` | HTTP `Mux`, `Controller` interface, `DecodeJSON`/`JSON`/`ErrorResponse` helpers, typed `APIError` |
-| `brand` | The product name (`productName`, default `keelgate`) every speaking service reads for the text people or agents see; rendered by the bundle, `KEELGATE_PRODUCT_NAME` on session-manager containers |
+| `brand` | The product name (`productName`, default `Keelgate`) every speaking service reads for the text people or agents see; rendered by the bundle, `KEELGATE_PRODUCT_NAME` on session-manager containers |
 | `clients` | Typed service-to-service HTTP clients; `httpclient.Base` owns OTel spans + W3C trace propagation + structured logging |
 | `config` | Generic YAML loaders: `Load[T]` / `MustLoad[T]` and the service variants `LoadService[T]` / `MustLoadService[T]`, keyed by `APP_ENV`, with the file the bundle renders merged last |
 | `declarative` | Declared resources: the `v1alpha1` types and their validation, the manifest loader, reference resolution and pruning behind `keelgate apply` and `keelgate sync-console`, and the `Applier` contract the owning services implement |
