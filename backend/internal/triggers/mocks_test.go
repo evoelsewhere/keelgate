@@ -78,6 +78,8 @@ type mockRepository struct {
 	statsWindow  StatsWindow
 
 	decisions []*RoutingDecision
+	// decisionErr fails InsertRoutingDecision.
+	decisionErr error
 	// holds records HoldPending calls; holdErr fails them.
 	holds   []holdCall
 	holdErr error
@@ -103,12 +105,48 @@ func (m *mockRepository) LatestJoinKeyRun(_ context.Context, tenantID, triggerID
 	return "", "", false, nil
 }
 
-func (m *mockRepository) InsertRoutingDecision(_ context.Context, d *RoutingDecision) error {
+func (m *mockRepository) InsertRoutingDecision(_ context.Context, d *RoutingDecision) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	cp := *d
-	m.decisions = append(m.decisions, &cp)
+	if m.decisionErr != nil {
+		return false, m.decisionErr
+	}
+	for _, e := range m.decisions {
+		if e.DeliveryID == d.DeliveryID && e.TriggerID == d.TriggerID {
+			return false, nil
+		}
+	}
+	m.decisions = append(m.decisions, cloneDecision(d))
+	return true, nil
+}
+
+func (m *mockRepository) GetRoutingDecision(_ context.Context, deliveryID, triggerID string) (*RoutingDecision, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, d := range m.decisions {
+		if d.DeliveryID == deliveryID && d.TriggerID == triggerID {
+			return cloneDecision(d), nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *mockRepository) UpdateRoutingDecision(_ context.Context, d *RoutingDecision) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, e := range m.decisions {
+		if e.DeliveryID == d.DeliveryID && e.TriggerID == d.TriggerID {
+			m.decisions[i] = cloneDecision(d)
+		}
+	}
 	return nil
+}
+
+// cloneDecision copies a decision as a database row would.
+func cloneDecision(d *RoutingDecision) *RoutingDecision {
+	cp := *d
+	cp.Candidates = slices.Clone(d.Candidates)
+	return &cp
 }
 
 func (m *mockRepository) StartFieldsByDelivery(_ context.Context, tenantID, triggerID string, deliveryIDs []string) (map[string]map[string]string, error) {
@@ -962,6 +1000,8 @@ type agentsStub struct {
 	// statusOnce, when set, applies to the next run-start only and is then
 	// cleared: a refusal that resolves on retry, as a young grant does.
 	statusOnce int
+	// statusFor answers the run start of one agent type with a status.
+	statusFor map[string]int
 
 	// agent-type resolution (GET /api/v1/agent-types/{id}).
 	atSlug         string // slug to return; "" → "code-reviewer"
@@ -1186,9 +1226,12 @@ func newAgentsStub() *agentsStub {
 			sources:        req.Sources,
 			event:          req.Event,
 		})
-		status, errBody := as.status, as.runErrBody
+		status, errBody, n := as.status, as.runErrBody, len(as.calls)
 		if as.statusOnce != 0 {
 			status, as.statusOnce = as.statusOnce, 0
+		}
+		if s, ok := as.statusFor[req.AgentTypeID]; ok {
+			status = s
 		}
 		as.mu.Unlock()
 		if status == 0 {
@@ -1197,7 +1240,7 @@ func newAgentsStub() *agentsStub {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		if status < 300 {
-			_, _ = w.Write([]byte(`{"id":"run-1","state":"active"}`))
+			fmt.Fprintf(w, `{"id":"run-%d","state":"active"}`, n)
 		} else if errBody != "" {
 			_, _ = w.Write([]byte(errBody))
 		}

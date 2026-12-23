@@ -24,6 +24,28 @@ type fakeDecisions struct {
 	calls []inferenceclient.SystemOneRequest
 	resp  inferenceclient.SystemOneResponse
 	err   error
+	// chats records each chat request. replies answer them in order, the last
+	// one repeating, and chatErrs fail the first calls.
+	chats    []inferenceclient.ChatRequest
+	replies  []string
+	chatErrs []error
+}
+
+func (f *fakeDecisions) Chat(_ context.Context, _ string, req inferenceclient.ChatRequest) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.chats = append(f.chats, req)
+	if n := len(f.chats) - 1; n < len(f.chatErrs) && f.chatErrs[n] != nil {
+		return "", f.chatErrs[n]
+	}
+	if len(f.replies) == 0 {
+		return "", f.err
+	}
+	reply := f.replies[0]
+	if len(f.replies) > 1 {
+		f.replies = f.replies[1:]
+	}
+	return reply, nil
 }
 
 func (f *fakeDecisions) SystemOne(_ context.Context, _ string, req inferenceclient.SystemOneRequest) (inferenceclient.SystemOneResponse, error) {
@@ -178,9 +200,9 @@ func TestCreateRoutedTrigger_Validation(t *testing.T) {
 			r.SourceID, r.Routing = src.ID, routingReq(nil)
 			return r
 		}(), wantErr: "routing applies only"},
-		{name: "routed scheduled trigger", req: func() CreateTriggerRequest {
+		{name: "join key on a scheduled trigger", req: func() CreateTriggerRequest {
 			r := validReq(KindScheduled)
-			r.AgentTypeID, r.TargetKind, r.Routing = "", TargetKindRouted, routingReq(nil)
+			r.AgentTypeID, r.TargetKind, r.Routing = "", TargetKindRouted, routingReq(func(c *RoutingConfig) { c.JoinKey = "k" })
 			return r
 		}(), wantErr: "webhook and event triggers only"},
 		{name: "unknown target kind", req: routedReq(src.ID, func(r *CreateTriggerRequest) { r.TargetKind = "workflow" }), wantErr: "target_kind must be"},
@@ -1033,7 +1055,7 @@ func TestDispatchRouted_RunOptionIgnoresOtherTriggersFields(t *testing.T) {
 	decisions.resp = decisionAnswers(0.9, "", 0)
 	tr := mustRouted(t, deps, src.ID, nil)
 	fireRouted(t, svc, deps, tr, "d-1", routedFields)
-	err := deps.repo.InsertRoutingDecision(context.Background(), &RoutingDecision{
+	_, err := deps.repo.InsertRoutingDecision(context.Background(), &RoutingDecision{
 		DeliveryID: "d-1", TriggerID: "other-trigger", TenantID: tr.TenantID,
 		StartFields: map[string]string{"comment.body": "from another trigger"},
 	})

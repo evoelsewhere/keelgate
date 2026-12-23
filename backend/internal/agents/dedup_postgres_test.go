@@ -30,7 +30,7 @@ func TestPostgres_StartRunDedupesOnDelivery(t *testing.T) {
 	if ins, _, err := r.CreateRun(ctx, dedupRun(tenant, at.ID, "trig-1", "deliv-1")); err != nil || ins {
 		t.Fatalf("duplicate CreateRun = %v, %v; want not inserted", ins, err)
 	}
-	got, err := r.GetRunByDelivery(ctx, tenant, "trig-1", "deliv-1")
+	got, err := r.GetRunByDelivery(ctx, tenant, "trig-1", "deliv-1", at.ID)
 	if err != nil || got.ID != first.ID {
 		t.Fatalf("GetRunByDelivery = %v, %v; want %s", got, err, first.ID)
 	}
@@ -43,6 +43,13 @@ func TestPostgres_StartRunDedupesOnDelivery(t *testing.T) {
 		t.Errorf("after release = %v, %v; want inserted", ins, err)
 	}
 
+	// Another agent of a router, same trigger and delivery: inserts once.
+	second := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	for i, want := range []bool{true, false} {
+		if ins, _, err := r.CreateRun(ctx, dedupRun(tenant, second.ID, "trig-1", "deliv-1")); err != nil || ins != want {
+			t.Errorf("second agent #%d = %v, %v; want %v", i, ins, err, want)
+		}
+	}
 	// Different trigger, same delivery: both insert.
 	if ins, _, err := r.CreateRun(ctx, dedupRun(tenant, at.ID, "trig-2", "deliv-1")); err != nil || !ins {
 		t.Errorf("other trigger = %v, %v; want inserted", ins, err)
@@ -78,7 +85,7 @@ func TestPostgres_RunsUniqueDeliveryMigrationCleansDuplicates(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		// Leave the schema as the migration defines it, whatever the test did.
-		_, _ = r.pool.Exec(ctx, `ALTER TABLE runs ADD CONSTRAINT runs_trigger_delivery_key UNIQUE (tenant_id, trigger_id, delivery_id)`)
+		_, _ = r.pool.Exec(ctx, `ALTER TABLE runs ADD CONSTRAINT runs_trigger_delivery_key UNIQUE (tenant_id, trigger_id, delivery_id, agent_type_id)`)
 	})
 
 	oldest, newer := uuid.NewString(), uuid.NewString()
@@ -113,7 +120,7 @@ func TestPostgres_RunsUniqueDeliveryMigrationCleansDuplicates(t *testing.T) {
 	if kept != 1 || total != 2 {
 		t.Fatalf("runs keeping delivery id = %d of %d, want 1 of 2", kept, total)
 	}
-	got, err := r.GetRunByDelivery(ctx, tenant, "trig-1", "deliv-1")
+	got, err := r.GetRunByDelivery(ctx, tenant, "trig-1", "deliv-1", at.ID)
 	if err != nil || got.ID != oldest {
 		t.Fatalf("GetRunByDelivery = %v, %v; want oldest %s", got, err, oldest)
 	}

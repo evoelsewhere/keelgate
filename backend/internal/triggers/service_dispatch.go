@@ -3,6 +3,7 @@ package triggers
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"go.opentelemetry.io/otel/trace"
 
@@ -131,14 +132,15 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 		return false
 	}
 
+	if t.TargetKind == TargetKindRouted {
+		return s.dispatchRouted(ctx, *t, p)
+	}
+
 	// The timeout bounds the start request, which returns once keelgate-agents has
 	// queued the run. A run that later fails to start does not reach this outcome.
 	dispatchCtx, cancel := context.WithTimeout(ctx, t.dispatchTimeout())
 	defer cancel()
 
-	if t.TargetKind == TargetKindRouted {
-		return s.dispatchRouted(ctx, dispatchCtx, *t, p)
-	}
 	runID, err := s.startRunForTriggerWithFields(dispatchCtx, *t, p.DeliveryID, p.Fields)
 	if err != nil {
 		s.recordDispatchFailure(ctx, *t, p.DeliveryID, err)
@@ -151,6 +153,12 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 // recordDispatchFailure records a start or join that failed, and counts it
 // toward auto-pause when the failure is the trigger's own.
 func (s *Service) recordDispatchFailure(ctx context.Context, t Trigger, deliveryID string, err error) {
+	s.recordFailedDispatch(ctx, t, deliveryID, err, true)
+}
+
+// recordFailedDispatch is recordDispatchFailure that counts the failure only
+// when count is set: a delivery that started another run is not a failed one.
+func (s *Service) recordFailedDispatch(ctx context.Context, t Trigger, deliveryID string, err error, count bool) {
 	span := trace.SpanFromContext(ctx)
 	observability.RecordFailure(span, err, errDispatchFailed)
 	s.logger.Error(ctx, "pending dispatch failed",
@@ -179,13 +187,32 @@ func (s *Service) recordDispatchFailure(ctx context.Context, t Trigger, delivery
 			TenantID: t.TenantID, TriggerID: t.ID, Status: runStatusForDispatchError(err),
 		})
 	}
-	s.noteFailure(ctx, t, err)
+	if count {
+		s.noteFailure(ctx, t, err)
+	}
+}
+
+// recordedOutcomes are the outcomes the delivery already holds for the trigger,
+// which a dispatcher that died left behind. A failed read reads as none.
+func (s *Service) recordedOutcomes(ctx context.Context, t Trigger, deliveryID string) []DeliveryRun {
+	all, err := s.repo.ListDeliveryRunsForDeliveries(ctx, t.TenantID, []string{deliveryID})
+	if err != nil {
+		s.logger.Warn(ctx, "reading recorded outcomes failed",
+			logging.Field{Key: "delivery_id", Value: deliveryID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+		return nil
+	}
+	return slices.DeleteFunc(all[deliveryID], func(r DeliveryRun) bool { return r.TriggerID != t.ID })
 }
 
 // recordStarted records a delivery that started or joined runID. status is
 // RunStatusDispatched for a new run and RunStatusJoined for a joined one.
 func (s *Service) recordStarted(ctx context.Context, t Trigger, deliveryID, status, runID string) {
 	ctx = observability.WithRun(ctx, runID)
+	if slices.ContainsFunc(s.recordedOutcomes(ctx, t, deliveryID), func(r DeliveryRun) bool { return deref(r.RunID) == runID }) {
+		return
+	}
 	s.outcomes.insert(ctx, &DeliveryRun{
 		TenantID: t.TenantID, DeliveryID: deliveryID,
 		TriggerID: t.ID, TriggerName: t.Name,

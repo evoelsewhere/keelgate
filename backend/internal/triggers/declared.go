@@ -440,6 +440,8 @@ func triggerRequest(name string, spec v1alpha1.TriggerSpec) CreateTriggerRequest
 		req.Routing = &RoutingConfig{
 			Candidates: slices.Clone(rt.Candidates),
 			Model:      rt.Model.Family + "/" + rt.Model.Name,
+			Router:     rt.Router,
+			Multiple:   rt.Multiple,
 			Confidence: rt.Confidence,
 			JoinRuns:   rt.JoinRuns,
 			JoinKey:    rt.JoinKey,

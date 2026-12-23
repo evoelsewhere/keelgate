@@ -107,7 +107,7 @@ func TestPostgres_JoinKeyLookup(t *testing.T) {
 		} else {
 			d.Outcome = RouteOutcomeNoRun
 		}
-		if err := r.InsertRoutingDecision(ctx, d); err != nil {
+		if _, err := r.InsertRoutingDecision(ctx, d); err != nil {
 			t.Fatalf("InsertRoutingDecision: %v", err)
 		}
 		if _, err := r.pool.Exec(ctx, `UPDATE trigger_routing_decisions SET created_at = now() - make_interval(mins => $1) WHERE delivery_id = $2`,
@@ -151,12 +151,12 @@ func TestPostgres_RoutingDecisionWrite(t *testing.T) {
 		Threshold: new(0.7), Probability: new(0.9137), Confidence: new(0.8),
 		Scores: RoutingScores{Agents: map[string]float64{"at-a": 0.2, "at-b": 0.8}, Runs: map[string]float64{"run-1": 0.9137, "new": 0.0863}},
 	}
-	if err := r.InsertRoutingDecision(ctx, d); err != nil {
+	if _, err := r.InsertRoutingDecision(ctx, d); err != nil {
 		t.Fatalf("InsertRoutingDecision: %v", err)
 	}
 	dup := *d
 	dup.Outcome = RouteOutcomeNoRun
-	if err := r.InsertRoutingDecision(ctx, &dup); err != nil {
+	if _, err := r.InsertRoutingDecision(ctx, &dup); err != nil {
 		t.Fatalf("duplicate InsertRoutingDecision: %v", err)
 	}
 	if err := r.InsertDeliveryRun(ctx, &DeliveryRun{

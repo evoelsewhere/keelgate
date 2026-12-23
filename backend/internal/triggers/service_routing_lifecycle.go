@@ -107,8 +107,18 @@ func (s *TriggerService) applyRoutingUpdate(ctx context.Context, t *Trigger, cla
 	if t.Routing == nil {
 		return false, nil, errNoRouting
 	}
+	stored := t.Routing
 	principal, err := s.applyRouting(ctx, t, raw)
 	if err != nil {
+		return false, nil, err
+	}
+	if raw != nil {
+		if err = s.resolveRouter(ctx, raw.Router, t.Routing, stored); err != nil {
+			return false, nil, err
+		}
+	}
+	// A change of the limits alone can leave too little room for several agents.
+	if err = restrictRouting(t); err != nil {
 		return false, nil, err
 	}
 	scopes, err := routedGrantScopes(t.Routing)

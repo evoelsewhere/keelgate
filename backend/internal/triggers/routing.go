@@ -22,6 +22,51 @@ var confidenceThresholds = map[string]float64{
 	ConfidenceLoose:    0.50,
 }
 
+// Router kinds: how the router model is asked (routers ADR, section 2).
+const (
+	RouterDecision = "decision"
+	RouterChat     = "chat"
+)
+
+// A router that may start several agents chooses at most maxChosenAgents, and
+// its trigger's max_parallel holds at least that many.
+const maxChosenAgents = 3
+
+// The confidence words a language model router answers with.
+const (
+	LevelHigh   = "high"
+	LevelMedium = "medium"
+	LevelLow    = "low"
+)
+
+// acceptedLevels are the words each preset acts on.
+var acceptedLevels = map[string][]string{
+	ConfidenceStrict:   {LevelHigh},
+	ConfidenceBalanced: {LevelHigh, LevelMedium},
+	ConfidenceLoose:    {LevelHigh, LevelMedium, LevelLow},
+}
+
+// The state of one chosen candidate. Empty means not started yet.
+const (
+	PickStarted = "started"
+	PickJoined  = "joined"
+	PickFailed  = "failed"
+)
+
+// RoutePick is the router's answer for one candidate and what came of it.
+type RoutePick struct {
+	AgentTypeID string `json:"agent_type_id"`
+	Chosen      bool   `json:"chosen"`
+	// Probability is a decision router's probability, nil for a language model.
+	Probability *float64 `json:"probability,omitempty"`
+	// Level is a language model router's confidence word, and Reason its own short words.
+	Level  string  `json:"level,omitempty"`
+	Reason string  `json:"reason,omitempty"`
+	Status string  `json:"status,omitempty"`
+	RunID  *string `json:"run_id,omitempty"`
+	Error  *string `json:"error,omitempty"`
+}
+
 // Routing bounds (ADR Decisions 6 and 7). maxJoinKeyBytes matches the length
 // checks on trigger_routes and trigger_routing_decisions.
 const (
@@ -52,8 +97,13 @@ const (
 type RoutingConfig struct {
 	// Candidates are the agent type ids a delivery may start or join.
 	Candidates []string `json:"candidates"`
-	// Model is the decision model's catalog name, e.g. "liquid/d1".
-	Model      string `json:"model"`
+	// Model is the router model's catalog name, e.g. "liquid/d1".
+	Model string `json:"model"`
+	// Router is RouterDecision or RouterChat. It is derived from the model's
+	// capability; a request that names it is only checked.
+	Router string `json:"router,omitempty"`
+	// Multiple lets the router start up to maxChosenAgents agents. Such a trigger joins no run.
+	Multiple   bool   `json:"multiple"`
 	Confidence string `json:"confidence"`
 	// FallbackAgentTypeID is the candidate that takes a delivery routing is
 	// unsure about. Nil starts no run.
@@ -71,7 +121,24 @@ type RoutingConfig struct {
 
 // joins reports whether deliveries may join open runs.
 func (r *RoutingConfig) joins() bool {
-	return r.JoinRuns == nil || *r.JoinRuns
+	return !r.Multiple && (r.JoinRuns == nil || *r.JoinRuns)
+}
+
+// routerKind is the router, a decision model when none is stored.
+func (r *RoutingConfig) routerKind() string {
+	if r.Router == RouterChat {
+		return RouterChat
+	}
+	return RouterDecision
+}
+
+// accepts reports whether the preset acts on a language model's confidence word.
+func (r *RoutingConfig) accepts(level string) bool {
+	accepted, ok := acceptedLevels[r.Confidence]
+	if !ok {
+		accepted = acceptedLevels[ConfidenceBalanced]
+	}
+	return slices.Contains(accepted, level)
 }
 
 // threshold is the probability the chosen option must reach.
@@ -104,7 +171,12 @@ type RoutingDecision struct {
 	// QuestionVersion is stored for audit and never returned (PRD PD6).
 	QuestionVersion string `json:"-"`
 
-	Outcome    string  `json:"outcome"`
+	Outcome string `json:"outcome"`
+	// Router, Preset and Candidates are the router's kind, the confidence preset
+	// it was held to and its answer for each candidate.
+	Router     string      `json:"router"`
+	Preset     string      `json:"preset,omitempty"`
+	Candidates []RoutePick `json:"candidates,omitempty"`
 	KeyMatched bool    `json:"key_matched"`
 	JoinKey    *string `json:"join_key"`
 	Model      *string `json:"model"`
@@ -144,7 +216,16 @@ func normalizeRouting(r *RoutingConfig) (*RoutingConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &RoutingConfig{Candidates: candidates, Model: strings.TrimSpace(r.Model), Confidence: r.Confidence, JoinKey: r.JoinKey}
+	out := &RoutingConfig{
+		Candidates: candidates, Model: strings.TrimSpace(r.Model), Router: r.Router,
+		Multiple: r.Multiple, Confidence: r.Confidence, JoinKey: r.JoinKey,
+	}
+	if out.Router != "" && out.Router != RouterDecision && out.Router != RouterChat {
+		return nil, fmt.Errorf("%w: routing.router must be %q or %q", ErrValidation, RouterDecision, RouterChat)
+	}
+	if out.Multiple && ((r.JoinRuns != nil && *r.JoinRuns) || r.JoinKey != "") {
+		return nil, fmt.Errorf("%w: a trigger that may start several agents joins no run, so routing.join_runs and routing.join_key must be unset", ErrValidation)
+	}
 
 	if _, err := modelUseScope(out.Model); err != nil {
 		return nil, err
@@ -165,7 +246,7 @@ func normalizeRouting(r *RoutingConfig) (*RoutingConfig, error) {
 		out.FallbackAgentTypeID = &fallback
 	}
 
-	joinRuns := r.JoinRuns == nil || *r.JoinRuns
+	joinRuns := !out.Multiple && (r.JoinRuns == nil || *r.JoinRuns)
 	out.JoinRuns = &joinRuns
 
 	if len(out.JoinKey) > maxJoinKeyBytes {
@@ -175,6 +256,26 @@ func normalizeRouting(r *RoutingConfig) (*RoutingConfig, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// restrictRouting applies what a trigger's kind and limits allow of a routing
+// object: a schedule and a manual fire have no subject to join, and a trigger
+// that may start several agents needs room for them.
+func restrictRouting(t *Trigger) error {
+	r := t.Routing
+	if r == nil {
+		return nil
+	}
+	if t.Kind == KindScheduled || t.Kind == KindManual {
+		if r.JoinKey != "" {
+			return fmt.Errorf("%w: routing.join_key applies to webhook and event triggers only", ErrValidation)
+		}
+		r.JoinRuns = new(false)
+	}
+	if r.Multiple && t.MaxParallel < maxChosenAgents {
+		return fmt.Errorf("%w: max_parallel must be %d or more for a trigger that may start several agents", ErrValidation, maxChosenAgents)
+	}
+	return nil
 }
 
 // normalizeCandidates trims the candidate ids and checks there are 1 to 20 distinct ones.

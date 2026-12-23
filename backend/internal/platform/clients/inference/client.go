@@ -94,6 +94,8 @@ const codeBudgetExceeded = "BUDGET_EXCEEDED"
 // Client calls the inference gateway.
 type Client struct {
 	*httpclient.Base
+	// chat carries chat completions, which take longer than a decision.
+	chat    *httpclient.Base
 	baseURL string
 }
 
@@ -109,6 +111,7 @@ func NewClient(baseURL string, logger logging.Logger) *Client {
 func NewClientWithTimeout(baseURL string, logger logging.Logger, timeout time.Duration) *Client {
 	return &Client{
 		Base:    httpclient.New(tracerName, logger, timeout),
+		chat:    httpclient.New(tracerName, logger, max(timeout, chatTimeout)),
 		baseURL: baseURL,
 	}
 }

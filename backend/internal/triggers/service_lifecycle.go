@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
+	inferenceclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -61,6 +62,8 @@ type TriggerService struct {
 	admission *Admission
 	tenants   authoringSwitch
 	logger    logging.Logger
+	// models tells which router a model is. Nil takes every model for a decision model.
+	models modelCatalog
 }
 
 // scopeChecker evaluates one scope against a caller's claims.
@@ -80,6 +83,62 @@ func NewTriggerService(
 	logger logging.Logger,
 ) *TriggerService {
 	return &TriggerService{repo: repo, registry: registry, policy: policy, agents: agents, eval: eval, admission: admission, tenants: tenants, logger: logger}
+}
+
+// modelCatalog lists the models of a capability that a caller may use.
+type modelCatalog interface {
+	ModelsByCapability(ctx context.Context, bearer, capability string) ([]inferenceclient.DecisionModel, error)
+}
+
+// WithModelCatalog sets where the router kind of a routed trigger is read from.
+func (s *TriggerService) WithModelCatalog(models modelCatalog) *TriggerService {
+	s.models = models
+	return s
+}
+
+// resolveRouter sets r.Router from the capability of its model, read as the
+// caller. requested is what the request named, which is only checked. An
+// unchanged model keeps the stored kind (routers ADR, section 2).
+func (s *TriggerService) resolveRouter(ctx context.Context, requested string, r, stored *RoutingConfig) error {
+	kind, err := s.routerKindOf(ctx, requested, r.Model, stored)
+	if err != nil {
+		return err
+	}
+	if requested != "" && requested != kind {
+		return fmt.Errorf("%w: routing.router is %q, but %q is a %s router model", ErrValidation, requested, r.Model, kind)
+	}
+	r.Router = kind
+	return nil
+}
+
+func (s *TriggerService) routerKindOf(ctx context.Context, requested, model string, stored *RoutingConfig) (string, error) {
+	if stored != nil && stored.Model == model {
+		return stored.routerKind(), nil
+	}
+	if s.models == nil {
+		return RouterDecision, nil
+	}
+	bearer := callerOf(ctx).Bearer
+	for _, c := range []struct{ capability, kind string }{
+		{inferenceclient.CapabilityDecision, RouterDecision},
+		{inferenceclient.CapabilityChat, RouterChat},
+	} {
+		listed, err := s.models.ModelsByCapability(ctx, bearer, c.capability)
+		if errors.Is(err, inferenceclient.ErrModelsForbidden) {
+			// A caller who may not list models can still name a decision model, as before.
+			if requested == RouterChat {
+				return "", &MissingScopesError{Scopes: []string{"inference:list"}}
+			}
+			return RouterDecision, nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("read the router model: %w", err)
+		}
+		if slices.ContainsFunc(listed, func(m inferenceclient.DecisionModel) bool { return m.ID == model }) {
+			return c.kind, nil
+		}
+	}
+	return "", fmt.Errorf("%w: routing.model %q is not a decision model or a chat model in this tenant's catalog", ErrValidation, model)
 }
 
 // ─── Triggers ─────────────────────────────────────────────────────────────────
@@ -114,6 +173,9 @@ func (s *TriggerService) CreateTrigger(ctx context.Context, tenantID string, cla
 	// Each candidate passed can_run as it resolved; the caller must also hold the decision model's scopes (ADR Decision 17).
 	if t.Routing != nil {
 		if err := s.authorizeCaller(ctx, claims, routedCallerScopes(t.Routing)); err != nil {
+			return nil, err
+		}
+		if err := s.resolveRouter(ctx, req.Routing.Router, t.Routing, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -330,6 +392,10 @@ func (s *TriggerService) buildTrigger(ctx context.Context, tenantID string, req 
 	}
 	t.TargetKind = TargetKindRouted
 	if t.Routing, err = resolveRouting(ctx, req.Routing, bind); err != nil {
+		return nil, "", nil, err
+	}
+	t.Routing.Router = t.Routing.routerKind()
+	if err = restrictRouting(t); err != nil {
 		return nil, "", nil, err
 	}
 	if scopes, err = routedGrantScopes(t.Routing); err != nil {
