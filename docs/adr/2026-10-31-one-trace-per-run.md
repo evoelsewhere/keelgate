@@ -4,7 +4,7 @@
 
 **Status:** Accepted (Amended 2026-11-01)
 **Date:** 2026-10-31
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** [Run Tracing PRD](../prd/run-tracing.md). Amends [2026-09-18: Trace Propagation into the Claude Code Agent Runtime](2026-09-18-agent-runtime-trace-propagation.md).
 
 ---

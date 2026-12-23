@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-06-15
-**Deciders:** Justin Wilkin, Platform Engineering
+**Deciders:** Platform Engineering
 **Technical Story:** Role/group budgets neither attribute nor enforce against the credentials that actually drive inference. PATs (Claude Code, scripts) and agent platform tokens carry no OIDC `roles` claim, so every `inference_usage` row records empty `principal_roles`. The budgets dashboard shows every principal as "No budget", the personal usage bar shows `0 / <limit>` for a real spender, and — more seriously — role ceilings silently fail to bind to the traffic they are meant to govern. Diagnosed against the deployed dev tenant (`keelgate-dev`): 33 principals, **0** with any role category, while the tenant cap ($236 / $2000) and per-principal spend are correct.
 
 ---
@@ -121,7 +121,7 @@ Option 1 matches the operator's stated mental model (membership captured at logi
 
 ## Decisions Required
 
-Ratified 2026-06-15 (decider: Justin Wilkin). Chosen option marked ✅.
+Ratified 2026-06-15 (decider: Platform Engineering). Chosen option marked ✅.
 
 **Decision 1 — Role resolution mechanism.**
 - ✅ **1a** Persisted snapshot + cached inference-time lookup (Option 1).

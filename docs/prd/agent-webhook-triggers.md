@@ -3,7 +3,7 @@
 **Status:** Draft
 **Created:** 2026-06-16
 **Last Updated:** 2026-06-16
-**Owner:** Justin Wilkin
+**Owner:** Platform Engineering
 **Stakeholders:** Platform Engineering, Agent Control Plane, Identity & Policy, Security
 
 ---

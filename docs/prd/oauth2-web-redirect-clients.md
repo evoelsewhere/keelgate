@@ -3,7 +3,7 @@
 **Status:** Approved
 **Created:** 2026-07-28
 **Last Updated:** 2026-07-28
-**Owner:** Justin Wilkin
+**Owner:** Platform Engineering
 **Related ADR:** [OAuth2 Web-Redirect Clients: GitOps Pre-Registration via an OAuthClient CRD](../adr/2026-07-28-oauth2-web-redirect-clients.md)
 
 ---

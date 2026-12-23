@@ -2,7 +2,7 @@
 
 **Status:** Superseded by [manifest-patches-configmap](2026-09-15-manifest-patches-configmap.md)
 **Date:** 2026-06-12
-**Deciders:** Tom Morelly
+**Deciders:** Platform Engineering
 **Technical Story:** Operators need a way to customise provisioned Kubernetes resource attributes (e.g. PVC storage class, StatefulSet replica count) without rebuilding the `keelgate-agents` image or modifying Go source.
 
 ---

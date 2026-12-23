@@ -4,7 +4,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10-13
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** [#500 triggers: coalesce fires about the same subject with an author-defined key](https://github.com/evoelsewhere/keelgate/issues/500)
 
 ---

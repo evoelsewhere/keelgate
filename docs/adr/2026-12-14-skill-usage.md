@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-12-14  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Skill and Bundle Usage](../prd/skill-usage.md)
 
 ## Context

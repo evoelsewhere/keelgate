@@ -2,7 +2,7 @@
 
 **Status:** Superseded by [docker-runtime](2026-12-15-docker-runtime.md)
 **Date:** 2026-10-08  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Sandbox Environments](2026-10-03-sandbox-environments.md)  
 
 ---

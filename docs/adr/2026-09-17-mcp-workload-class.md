@@ -4,7 +4,7 @@
 
 **Status:** Proposed
 **Date:** 2026-09-17
-**Deciders:** Justin Wilkin, Tom Morelly
+**Deciders:** Platform Engineering
 **Technical Story:** Make a tenant-namespaced MCP server run, and reach the tool-gateway, without the operator hand-writing policy or opting out of enforcement. Resolves evoelsewhere/keelgate#301 and #300.
 
 ---

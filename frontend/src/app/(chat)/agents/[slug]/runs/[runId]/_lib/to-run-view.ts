@@ -173,7 +173,7 @@ export function eventSummaryOf(e: RunEventSummary, origin: TriggerOrigin): Trigg
 }
 
 /**
- * An event by the run's matched sender names the person first: "Dev (justinwilkin)". An event
+ * An event by the run's matched sender names the person first: "Dev (dana-lee)". An event
  * with no outside id is the sender's only when it started the run.
  */
 function withMatchedPerson(

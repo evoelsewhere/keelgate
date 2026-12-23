@@ -3,7 +3,7 @@
 **Status:** Approved  
 **Created:** 2026-12-05  
 **Last Updated:** 2026-12-07  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** Platform Team, tenant admins, trigger authors, engineers who work in GitHub and Slack
 
 ---

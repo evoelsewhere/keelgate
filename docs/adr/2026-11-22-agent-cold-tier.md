@@ -2,7 +2,7 @@
 
 **Status:** Accepted (Amended 2026-11-24; disruption protection only while a run holds a pod. Amended 2026-11-29; pool pods at full size)  
 **Date:** 2026-11-22  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** An agent idle past a threshold holds no pod. A run wakes it by binding a pre-started per-tenant pool pod.  
 
 ---

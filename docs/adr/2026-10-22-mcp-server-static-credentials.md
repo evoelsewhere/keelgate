@@ -2,7 +2,7 @@
 
 **Status:** Accepted (Amended 2026-12-01, 2026-12-03)  
 **Date:** 2026-10-22  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** The tool-gateway presents a static service credential (an API key or a bearer token) to an MCP server that requires one, such as Exa's hosted server at `https://mcp.exa.ai/mcp`. Resolves evoelsewhere/keelgate#190.  
 **Amended by:** [Integrations: Contract and Projection](2026-12-01-integrations-contract-and-projection.md), section 8 (2026-12-01). `spec.auth` takes exactly one of `headers` and `connection`. `auth.connection` sends a token minted from a `Connection`, and the operator accepts it only on the MCP server an `Integration` projects beside that connection.
 

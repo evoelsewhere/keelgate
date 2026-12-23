@@ -4,7 +4,7 @@
 
 **Status:** Accepted
 **Date:** 2026-06-30
-**Deciders:** Justin Wilkin, keelgate Core Team
+**Deciders:** keelgate Core Team
 **Technical Story:** [keelgate MCP PRD](../prd/keelgate-mcp.md)
 
 ---

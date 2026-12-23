@@ -4,7 +4,7 @@
 
 **Status:** Accepted (Amended 2026-11-25: internal stream callers and filters, by [Runs List Live Stream](2026-11-25-runs-list-live-stream.md). Amended 2026-12-07: run sources and `agents.run.linked.v1`, by [Run Linking](2026-12-07-run-linking.md). Amended 2026-12-23: a stream that starts at the end of the log sends its position first)  
 **Date:** 2026-11-06  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Event Spine PRD](../prd/event-spine.md). Record tenant-scoped platform events durably, fire triggers on them, and serve them to the Events page and the keelgate MCP.
 
 ---

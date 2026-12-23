@@ -3,7 +3,7 @@
 **Status:** Approved  
 **Created:** 2026-10-01  
 **Last Updated:** 2026-10-01  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** Platform administrators, evaluators
 
 ---
@@ -262,11 +262,11 @@ Nothing changes. Agents call models through the gateway with their keelgate iden
 
 1. **Should tenants bring their own providers?**
    - **Status:** Open
-   - **Owner:** Justin Wilkin
+   - **Owner:** Platform Engineering
 
 2. **Should OpenRouter prices sync automatically?**
    - **Status:** Resolved. Prices a service publishes with its models apply on each refresh. Base rates only.
-   - **Owner:** Justin Wilkin
+   - **Owner:** Platform Engineering
 
 ---
 

@@ -3,7 +3,7 @@
 **Status:** Approved  
 **Created:** 2026-10-06  
 **Last Updated:** 2026-10-19  
-**Owner:** Qj Stout-Spykers  
+**Owner:** Platform Engineering  
 **Stakeholders:** Frontend Engineering, Platform Engineering, Identity/Backend Engineering
 
 > This PRD defines the theme as an artefact, the contract it conforms to, and how an instance loads, validates and renders it. It is written independently of whatever produces a theme. Anything that authors a theme does so against the contract defined here and is specified elsewhere, so that the instance side can be built without reference to any particular producer. The contract is versioned with keelgate, not separately, and this PRD depends on the versioning story in the [Hades Design System PRD](design-system.md#version-the-design-system-so-a-theme-contract-can-be-defined-against-it): no contract can exist until Hades is released under the keelgate version and the surface is described by a manifest. This PRD is canonical for the theme contract, the Theme Surface, the compatibility rules, and the glossary.

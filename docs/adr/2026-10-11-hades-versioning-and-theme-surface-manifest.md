@@ -2,7 +2,7 @@
 
 **Status:** Accepted, amended 2026-10-19
 **Date:** 2026-10-11
-**Deciders:** Qj Stout-Spykers
+**Deciders:** Platform Engineering
 **Technical Story:** The versioning story in the [Hades Design System PRD](../prd/design-system.md#version-the-design-system-so-a-theme-contract-can-be-defined-against-it), required by the [White-labelling PRD](../prd/white-labelling.md), whose theme contract is bounded by the keelgate release.
 
 > **Amendment, 2026-10-15.** The first version of this ADR gave Hades its own releases: a `hades/vX.Y.Z` tag, a package Semantic Version, and a separate `MAJOR.MINOR` contract version, each bumped in the pull request that made the change. That is withdrawn. Hades is versioned and released with keelgate: one version, the keelgate release tag, applies to the images, the charts and the `@keelgate/hades` package. Nothing checks that a release's version reflects its Hades changes: there is no change classifier and no contract boundary rules, and the version is chosen by whoever cuts the release. The manifest and the asset formats are unchanged. The delivery ADR, the white-labelling theme ADR and both PRDs are amended to match. The file name is kept, as the PRDs cite it.

@@ -3,7 +3,7 @@
 **Status:** Approved  
 **Created:** 2026-11-25  
 **Last Updated:** 2026-11-25  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** Platform Team, people who start and follow agent runs, tenant admins
 
 ---

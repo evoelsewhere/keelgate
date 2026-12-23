@@ -4,7 +4,7 @@
 
 **Status:** Accepted (Amended 2026-11-22: Amendment 1 Accepted)
 **Date:** 2026-09-30
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** The agent pod (session-manager, the agent CLI it spawns, and the injected identity-proxy and OPA sidecars) can reach any host. Implements, for agent pods, the "external egress via gateway only" constraint of [2026-03-05: Service Mesh and Network Enforcement Infrastructure](2026-03-05-service-mesh-and-network-enforcement-infrastructure.md), which was never built for them.
 
 ---

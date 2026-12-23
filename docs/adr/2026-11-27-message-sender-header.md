@@ -2,7 +2,7 @@
 
 **Status:** Accepted (Amended 2026-12-01)  
 **Date:** 2026-11-27  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [FAC-98](https://plane.keelgate.evoelsewhere.asia/keelgate/browse/FAC-98/)  
 **Amended by:** [Integration Account Links and Run Attribution](2026-12-01-integration-account-links-and-run-attribution.md), section 8 (2026-12-01). The trigger line adds the sender of the delivery after the delivery id.
 

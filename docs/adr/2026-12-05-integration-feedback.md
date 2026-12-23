@@ -2,7 +2,7 @@
 
 **Status:** Accepted (Amended 2026-12-11)  
 **Date:** 2026-12-05  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Integration Feedback PRD](../prd/integration-feedback.md). keelgate writes the state of the runs a delivery started back to the GitHub or Slack item the event came from.
 
 ---

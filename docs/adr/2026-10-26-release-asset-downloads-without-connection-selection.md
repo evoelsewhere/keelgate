@@ -4,7 +4,7 @@
 
 **Status:** Proposed (the anonymous fallback for `release-assets.githubusercontent.com` superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md))  
 **Date:** 2026-10-26  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [#790](https://github.com/evoelsewhere/keelgate/issues/790)
 
 ---

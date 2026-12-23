@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-11-26  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Skill Bundles PRD](../prd/skill-bundles.md). Group skills from any of a tenant's Marketplaces into bundles, assign bundles to agents, and start every run with the skills of its agent's bundles.
 
 ---

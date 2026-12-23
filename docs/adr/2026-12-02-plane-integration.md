@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-12-02  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Integration providers PRD](../prd/integration-providers.md), Plane section. One declared `Integration` connects a tenant to one Plane workspace and provides its trigger source, its connection and its MCP server.
 
 ---

@@ -4,7 +4,7 @@
 
 **Status:** Accepted
 **Date:** 2026-10-19
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** [#584](https://github.com/evoelsewhere/keelgate/issues/584): paginated REST follow-up pages denied with `connection_unresolved`.
 
 ---

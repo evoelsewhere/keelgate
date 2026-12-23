@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-11-23  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Generic Webhook Attribution PRD](../prd/generic-webhook-attribution.md)
 
 ---

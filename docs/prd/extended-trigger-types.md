@@ -3,7 +3,7 @@
 **Status:** Implemented
 **Created:** 2026-07-27
 **Last Updated:** 2026-07-30
-**Owner:** Justin Wilkin
+**Owner:** Platform Engineering
 **Stakeholders:** Platform Engineering, Agent Control Plane, Identity & Policy, Security
 
 ---
@@ -566,6 +566,6 @@ Technical decisions this PRD deliberately does not make, listed so they aren't l
 
 **Approval Signatures:**
 
-- [x] Product Owner: Justin Wilkin Date: 2026-07-30
-- [x] Technical Lead: Justin Wilkin Date: 2026-07-30
+- [x] Product Owner: Platform Engineering Date: 2026-07-30
+- [x] Technical Lead: Platform Engineering Date: 2026-07-30
 - [ ] Security Review: _________________ Date: _______

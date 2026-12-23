@@ -4,7 +4,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-11-15  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [#486](https://github.com/evoelsewhere/keelgate/issues/486), [#1026](https://github.com/evoelsewhere/keelgate/issues/1026)  
 
 ---

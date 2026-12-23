@@ -4,7 +4,7 @@
 
 **Status:** Accepted (Amended 2026-10-31: Amendment 1 Accepted, the sandbox is the only place a run executes commands)
 **Date:** 2026-09-18
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** Establish who may execute commands in a run's sandbox, and give every agent framework the same confinement. Resolves evoelsewhere/keelgate#202, #217 and #200.
 
 ---

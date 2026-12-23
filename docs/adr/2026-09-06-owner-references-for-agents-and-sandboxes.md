@@ -4,7 +4,7 @@
 
 **Status:** Proposed
 **Date:** 2026-09-06
-**Deciders:** Tom Morelly, keelgate control-plane engineers
+**Deciders:** keelgate control-plane engineers
 **Technical Story:** GitOps observability gap — the Kubernetes objects that `keelgate-agents` provisions on behalf of a tenant (agent StatefulSets, sandbox Pods, associated Services/HPAs/PDBs, and Istio policy objects) carry no owner references, so an ArgoCD `Application` that ships an `KeelgateTenant` CR cannot show them nested under it in the resource tree, and their lifecycle is not tied to the CR's lifecycle by Kubernetes garbage collection.
 
 ---

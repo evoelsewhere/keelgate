@@ -4,7 +4,7 @@
 
 **Status:** Accepted (Amended 2026-10-08, 2026-11-08)  
 **Date:** 2026-10-03  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [Sandbox Environments PRD](../prd/sandbox-environments.md)  
 
 ---

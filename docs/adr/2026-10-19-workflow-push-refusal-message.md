@@ -2,7 +2,7 @@
 
 **Status:** Accepted (the `repo:write` opt-in superseded by [GitHub connector route coverage](2026-11-15-github-connector-route-coverage.md))
 **Date:** 2026-10-19
-**Deciders:** justinwilkin
+**Deciders:** Platform Engineering
 **Technical Story:** [#565](https://github.com/evoelsewhere/keelgate/issues/565)
 
 ---

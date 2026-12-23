@@ -3,7 +3,7 @@
 **Status:** Approved  
 **Created:** 2026-12-14  
 **Last Updated:** 2026-12-14  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** Agent Owners, Skill Authors, Tenant Administrators
 
 ## Executive Summary

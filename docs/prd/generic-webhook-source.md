@@ -3,7 +3,7 @@
 **Status:** Implemented  
 **Created:** 2026-10-27  
 **Last Updated:** 2026-10-27  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** Platform Team, trigger authors, open source contributors
 
 ---

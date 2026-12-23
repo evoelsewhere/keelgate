@@ -2,7 +2,7 @@
 
 **Status:** Accepted  
 **Date:** 2026-12-02  
-**Deciders:** Justin Wilkin  
+**Deciders:** Platform Engineering  
 **Technical Story:** [FAC-165](https://plane.keelgate.evoelsewhere.asia/keelgate/browse/FAC-165/). Every keelgate MCP tool must return a bounded response by default.
 
 ---

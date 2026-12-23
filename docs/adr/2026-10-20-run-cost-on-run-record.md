@@ -2,7 +2,7 @@
 
 **Status:** Proposed
 **Date:** 2026-10-20
-**Deciders:** justinwilkin
+**Deciders:** Platform Engineering
 **Technical Story:** [#485](https://github.com/evoelsewhere/keelgate/issues/485)
 
 ---

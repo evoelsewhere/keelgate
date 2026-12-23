@@ -3,7 +3,7 @@
 **Status:** In Review
 **Created:** 2026-09-04
 **Last Updated:** 2026-09-04
-**Owner:** Justin Wilkin
+**Owner:** Platform Engineering
 **Stakeholders:** keelgate Core Team, Enterprise Platform Operators, Service Mesh and Workload Identity Owners, Security Reviewers, Evaluators
 
 ---

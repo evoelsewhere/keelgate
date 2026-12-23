@@ -3,7 +3,7 @@
 **Status:** Approved  
 **Created:** 2026-10-31  
 **Last Updated:** 2026-10-31  
-**Owner:** Justin Wilkin  
+**Owner:** Platform Engineering  
 **Stakeholders:** Platform Team, platform operators, agent developers
 
 ---

@@ -3,7 +3,7 @@
 **Status:** Approved  
 **Created:** 2026-08-06  
 **Last Updated:** 2026-11-05  
-**Owner:** Stoyan Grozdev  
+**Owner:** Platform Engineering  
 **Stakeholders:** Tenant Members, Tenant Administrators, Platform Operations, Security Reviewers
 
 ## Executive Summary

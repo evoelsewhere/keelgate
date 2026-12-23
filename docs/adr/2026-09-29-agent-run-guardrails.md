@@ -4,7 +4,7 @@
 
 **Status:** Accepted (Amended 2026-12-23)
 **Date:** 2026-09-29
-**Deciders:** Justin Wilkin
+**Deciders:** Platform Engineering
 **Technical Story:** Stop runs that keep failing the same way, a lost sandbox, a repeated tool call or a wait loop, in every agent runtime (Claude Code, Codex, OpenCode).
 
 ---
