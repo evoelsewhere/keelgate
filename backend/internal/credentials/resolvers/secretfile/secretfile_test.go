@@ -1,4 +1,4 @@
-package k8sfile
+package secretfile
 
 import (
 	"context"

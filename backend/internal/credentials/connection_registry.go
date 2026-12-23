@@ -31,7 +31,7 @@ import (
 
 // registryEntry is the wire shape of one element of connections.json, the
 // contract with `keelgate apply`. tenant_id equals claims.Keelgate.TenantID;
-// secret_ref is a flat file name the k8sfile resolver reads under the
+// secret_ref is a flat file name the secretfile resolver reads under the
 // connection-secret root.
 type registryEntry struct {
 	TenantID  string          `json:"tenant_id"`
