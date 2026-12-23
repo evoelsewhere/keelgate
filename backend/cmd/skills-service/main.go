@@ -13,6 +13,7 @@ import (
 
 	sc "github.com/evoelsewhere/keelgate/backend/cmd/skills-service/config"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/egressgateway"
 	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
 	identityclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/identity"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
@@ -73,9 +74,26 @@ func main() {
 	// stops with it.
 	backgroundCtx, stopBackground := context.WithCancel(ctx)
 
-	go registry.Watch(backgroundCtx)
+	pool := storage.NewPool(db.Pool())
+	identity := identityclient.NewClient(sc.Current.Identity.InternalURL, logger)
+	if err = registry.UseConsole(ctx, skills.ConsoleSources{
+		Store:            skills.NewMarketplacePostgres(pool),
+		IntegrationsPath: sc.Current.Registry.IntegrationsPath,
+		GitHubAPI:        sc.Current.GitHub.APIBaseURL,
+		Minter:           egressgateway.NewClient(sc.Current.EgressGateway.InternalURL, identity.SelfTokenSource(), logger),
+	}); err != nil {
+		logger.Error(ctx, "failed to initialize console marketplaces", logging.Field{Key: "error", Value: err.Error()})
+		stopBackground()
+		_ = redis.Close()
+		db.Close()
+		shutdownObservability()
+		os.Exit(1)
+	}
 
-	server, register := initServer(backgroundCtx, logger, storage.NewPool(db.Pool()), redis, registry, gh, metrics)
+	go registry.Watch(backgroundCtx)
+	go registry.RunConsole(backgroundCtx)
+
+	server, register := initServer(backgroundCtx, logger, pool, redis, registry, gh, metrics)
 
 	exitCode := run(ctx, logger, server, register, metrics)
 	stopBackground()
@@ -187,8 +205,11 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 		SkillBytes:  sc.Current.Skills.RunSkillBytes,
 		Resolutions: sc.Current.Skills.RunResolutions,
 	}, logger)
+	marketplaces := skills.NewMarketplaceWriter(skills.NewMarketplacePostgres(pool), registry, crawler, bundles,
+		declarative.NewRegistry(sc.Current.Registry.TenantsPath), skills.NewPolicyAccess(pol))
 	return []api.Controller{
 		skills.NewController(logger, svc, verifier, pol, jtiBlocklist),
+		skills.NewMarketplaceController(logger, marketplaces, verifier, pol, jtiBlocklist),
 		skills.NewBundleController(logger, bundleSvc, verifier, pol, jtiBlocklist),
 		skills.NewInternalController(bundles, bundleSvc, verifier, logger),
 		skills.NewBlobController(bundleSvc, verifier, pol, jtiBlocklist, logger),

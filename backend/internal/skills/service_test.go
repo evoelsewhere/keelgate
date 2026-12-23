@@ -188,7 +188,9 @@ func TestListSkills_FailureIsCached(t *testing.T) {
 	}{
 		{"missing repository", func(g *fakeGitHub, _ *Marketplace) { g.refErr = ghclient.ErrNotFound }, ErrRepositoryNotFound, 1},
 		{"GitHub outage", func(g *fakeGitHub, _ *Marketplace) { g.refErr = ghclient.ErrUnavailable }, ErrGitHubFailure, 1},
-		{"key rejected by GitHub", func(_ *fakeGitHub, m *Marketplace) { m.tokens.client = &fakeMinter{err: ghclient.ErrUnexpectedStatus} }, ErrCredentialUnavailable, 1},
+		{"key rejected by GitHub", func(_ *fakeGitHub, m *Marketplace) {
+			m.tokens.(*tokenProvider).client = &fakeMinter{err: ghclient.ErrUnexpectedStatus}
+		}, ErrCredentialUnavailable, 1},
 		{"no key", func(_ *fakeGitHub, m *Marketplace) { m.tokens = nil }, ErrCredentialUnavailable, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

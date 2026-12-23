@@ -1,6 +1,19 @@
 package skills
 
-import "errors"
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	ghclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/github"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+)
+
+// The write refusals every declarative item shares.
+var (
+	errDeclaredMarketplace = fmt.Errorf("marketplace: %w", declarative.ErrManagedByResource)
+	errAuthoringDisabled   = fmt.Errorf("marketplace: %w", declarative.ErrAPIAuthoringDisabled)
+)
 
 // Sentinel errors. The handlers map them to HTTP statuses with errors.Is.
 var (
@@ -44,4 +57,39 @@ var (
 
 	// ErrBundleExists means the tenant already has a bundle with this slug (409).
 	ErrBundleExists = errors.New("bundle already exists")
+
+	// ErrInvalidMarketplace means a Marketplace's fields fail validation (400).
+	ErrInvalidMarketplace = errors.New("invalid marketplace")
+
+	// ErrMarketplaceExists means the tenant already has a Marketplace with
+	// this slug or repository (409).
+	ErrMarketplaceExists = errors.New("marketplace already exists")
+
+	// ErrMarketplaceChanged means another write came first (409).
+	ErrMarketplaceChanged = errors.New("marketplace changed since it was read")
+
+	// ErrUnknownIntegration means the tenant has no GitHub integration of this
+	// name that can back a Marketplace (400).
+	ErrUnknownIntegration = errors.New("the tenant has no usable GitHub integration")
+
+	// ErrIntegrationForbidden means the caller may not read repositories
+	// through the integration (403).
+	ErrIntegrationForbidden = errors.New("the caller may not use the integration")
+
+	// ErrRepositoryUnreadable means the integration's App cannot read the
+	// repository at the ref (400).
+	ErrRepositoryUnreadable = errors.New("repository or ref cannot be read")
+
+	// ErrVerifyUnavailable means the repository could not be checked for now (502).
+	ErrVerifyUnavailable = errors.New("repository could not be checked")
 )
+
+// verifyError says why a Marketplace's repository could not be resolved.
+func verifyError(err error) error {
+	switch {
+	case errors.Is(err, ghclient.ErrUnavailable), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%w: %w", ErrVerifyUnavailable, err)
+	default:
+		return fmt.Errorf("%w: %w", ErrRepositoryUnreadable, err)
+	}
+}

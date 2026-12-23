@@ -1,5 +1,5 @@
 // Package egressgateway is the client for the egress gateway's internal mint
-// endpoint, which admits the tool-gateway and keelgate-triggers.
+// endpoint, which admits the tool-gateway, keelgate-triggers and skills-service.
 //
 // See docs/adr/2026-12-01-integrations-contract-and-projection.md, section 8.
 package egressgateway
@@ -28,6 +28,9 @@ var (
 	// ErrUnavailable is returned with a 5xx, a network failure or a timeout:
 	// the mint can succeed when tried again. A 4xx is a refusal and is not.
 	ErrUnavailable = errors.New("egress gateway mint endpoint is unavailable")
+	// ErrRefused is returned with a 409: the connection, or GitHub, does not
+	// issue a token that narrow. A narrower request can still succeed.
+	ErrRefused = errors.New("the connection does not issue this token")
 )
 
 // TokenSource returns the caller's own platform token.
@@ -57,6 +60,13 @@ func NewClient(baseURL string, token TokenSource, logger logging.Logger) *Client
 type mintRequest struct {
 	TenantID    string            `json:"tenant_id"`
 	Permissions map[string]string `json:"permissions,omitempty"`
+	Repository  *Repository       `json:"repository,omitempty"`
+}
+
+// Repository names the one repository a token is narrowed to.
+type Repository struct {
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
 }
 
 // MintConnectionToken asks for a token minted from the named connection of
@@ -68,11 +78,21 @@ func (c *Client) MintConnectionToken(ctx context.Context, tenantID, connection s
 // MintNarrowedToken asks for a token narrowed to permissions, refused above the
 // connection's ceiling. The token is never logged or put on a span.
 func (c *Client) MintNarrowedToken(ctx context.Context, tenantID, connection string, permissions map[string]string) (Token, error) {
+	return c.mint(ctx, connection, mintRequest{TenantID: tenantID, Permissions: permissions})
+}
+
+// MintRepositoryToken is MintNarrowedToken for one repository, or for every
+// repository when repo is nil.
+func (c *Client) MintRepositoryToken(ctx context.Context, tenantID, connection string, repo *Repository, permissions map[string]string) (Token, error) {
+	return c.mint(ctx, connection, mintRequest{TenantID: tenantID, Permissions: permissions, Repository: repo})
+}
+
+func (c *Client) mint(ctx context.Context, connection string, req mintRequest) (Token, error) {
 	self, err := c.token(ctx)
 	if err != nil {
 		return Token{}, fmt.Errorf("%w: get platform token: %w", ErrUnavailable, err)
 	}
-	body, err := c.EncodeJSON(mintRequest{TenantID: tenantID, Permissions: permissions})
+	body, err := c.EncodeJSON(req)
 	if err != nil {
 		return Token{}, fmt.Errorf("encode mint request: %w", err)
 	}
@@ -92,6 +112,9 @@ func (c *Client) MintNarrowedToken(ctx context.Context, tenantID, connection str
 		err := c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 		if resp.StatusCode >= http.StatusInternalServerError {
 			err = fmt.Errorf("%w: %w", ErrUnavailable, err)
+		}
+		if resp.StatusCode == http.StatusConflict {
+			err = fmt.Errorf("%w: %w", ErrRefused, err)
 		}
 		return Token{}, err
 	}

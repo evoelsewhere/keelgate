@@ -13,6 +13,12 @@ type MarketplaceSummary struct {
 	Commit     *string    `json:"commit"`
 	SyncedAt   *time.Time `json:"syncedAt"`
 	SkillCount *int       `json:"skillCount"`
+	// Source is "declared" for a Marketplace managed in git, else "api".
+	Source string `json:"source"`
+	// Integration names the integration a console Marketplace reads with.
+	Integration string `json:"integration,omitempty"`
+	// Conflict says why a console Marketplace is not served.
+	Conflict string `json:"conflict,omitempty"`
 }
 
 // ListMarketplacesResponse is the response of GET /marketplaces.

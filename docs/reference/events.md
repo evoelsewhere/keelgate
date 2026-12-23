@@ -231,6 +231,16 @@ Category `skills.bundle`.
 | `skills.bundle.updated.v1` | A skill bundle was changed. |
 | `skills.bundle.deleted.v1` | A skill bundle was deleted. |
 
+### Skill marketplaces
+
+Category `skills.marketplace`. A declared Marketplace records none of these.
+
+| Type | Recorded when |
+| --- | --- |
+| `skills.marketplace.created.v1` | A skill marketplace was added in the console. |
+| `skills.marketplace.updated.v1` | A skill marketplace added in the console was changed. |
+| `skills.marketplace.deleted.v1` | A skill marketplace added in the console was deleted. |
+
 ### Declared resources
 
 Category `declarative.resource`.

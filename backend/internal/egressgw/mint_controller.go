@@ -1,6 +1,7 @@
 package egressgw
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -16,17 +17,26 @@ import (
 const (
 	toolGatewayCaller      = "tool-gateway"
 	keelgateTriggersCaller = "keelgate-triggers"
+	skillsServiceCaller    = "skills-service"
 )
 
 // mintCallers are the only SYSTEM components the mint endpoint answers: the
-// tool-gateway for MCP servers and keelgate-triggers for feedback writes.
-var mintCallers = []string{toolGatewayCaller, keelgateTriggersCaller}
+// tool-gateway for MCP servers, keelgate-triggers for feedback writes and
+// skills-service for Marketplaces made in the console.
+var mintCallers = []string{toolGatewayCaller, keelgateTriggersCaller, skillsServiceCaller}
+
+// skillsPermissions is all skills-service may ask from: reading one repository,
+// or public repositories with metadata alone.
+var skillsPermissions = map[string]string{"contents": "read", "metadata": "read"}
 
 // mintGrant is what one caller may mint. narrowTo, when set, lists the GitHub App
 // permissions the caller must ask from, keeping it off the whole ceiling.
 type mintGrant struct {
 	adapters map[credentials.AdapterType]bool
 	narrowTo map[string]string
+	// oneRepository lets the caller name a repository, and requires it to
+	// for any permission beyond metadata.
+	oneRepository bool
 }
 
 // mintGrants binds each caller to the adapters and permissions it uses.
@@ -36,6 +46,24 @@ var mintGrants = map[string]mintGrant{
 		adapters: map[credentials.AdapterType]bool{credentials.AdapterGitHubApp: true, credentials.AdapterSlackBot: true},
 		narrowTo: github.FeedbackPermissions,
 	},
+	skillsServiceCaller: {
+		adapters:      map[credentials.AdapterType]bool{credentials.AdapterGitHubApp: true},
+		narrowTo:      skillsPermissions,
+		oneRepository: true,
+	},
+}
+
+// allowsRepository reports whether the grant admits a mint with permissions
+// for repo, or for every repository when repo is nil.
+func (g mintGrant) allowsRepository(repo *mintRepository, permissions map[string]string) bool {
+	if repo != nil {
+		return g.oneRepository && repo.Owner != "" && repo.Name != ""
+	}
+	if !g.oneRepository {
+		return true
+	}
+	_, metadata := permissions["metadata"]
+	return metadata && len(permissions) == 1
 }
 
 // callerOf names the verified SYSTEM component that sent r, or "".
@@ -107,6 +135,13 @@ type mintRequest struct {
 	// Permissions narrows a GitHub App token to these permissions, or is empty
 	// for the connection's whole ceiling.
 	Permissions map[string]string `json:"permissions,omitempty"`
+	// Repository narrows a GitHub App token to one repository.
+	Repository *mintRepository `json:"repository,omitempty"`
+}
+
+type mintRepository struct {
+	Owner string `json:"owner"`
+	Name  string `json:"name"`
 }
 
 type mintResponse struct {
@@ -154,7 +189,8 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	caller := callerOf(r)
-	if !mintGrants[caller].allows(conn.Adapter, req.Permissions) {
+	grant := mintGrants[caller]
+	if !grant.allows(conn.Adapter, req.Permissions) || !grant.allowsRepository(req.Repository, req.Permissions) {
 		api.ErrorResponse(ctx, w, c.logger,
 			api.ForbiddenError(api.ErrCodeForbidden, "the caller may not mint this token", nil), errMintNotGranted)
 		return
@@ -165,7 +201,7 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 			api.ConflictError(api.ErrCodeConflict, "connection cannot mint a standalone token", nil), err)
 		return
 	}
-	cred, err := minter.MintStandalone(ctx, req.Permissions)
+	cred, err := mint(ctx, minter, req)
 	if err != nil {
 		apiErr := api.InternalError(api.ErrCodeInternalError, "failed to mint the connection token", nil)
 		switch {
@@ -186,6 +222,18 @@ func (c *MintController) handleMint(w http.ResponseWriter, r *http.Request) {
 	)
 	w.Header().Set("Cache-Control", "no-store")
 	api.JSON(ctx, w, c.logger, http.StatusOK, mintResponse{Token: cred.Token, ExpiresAt: cred.ExpiresAt})
+}
+
+// mint mints what req asks for.
+func mint(ctx context.Context, minter credentials.StandaloneMinter, req mintRequest) (credentials.Credential, error) {
+	if req.Repository == nil {
+		return minter.MintStandalone(ctx, req.Permissions)
+	}
+	repoMinter, ok := minter.(credentials.RepositoryMinter)
+	if !ok {
+		return credentials.Credential{}, errNoStandaloneMint
+	}
+	return repoMinter.MintRepository(ctx, req.Repository.Owner, req.Repository.Name, req.Permissions)
 }
 
 // errNoStandaloneMint is returned for an adapter that mints only for a classified request.

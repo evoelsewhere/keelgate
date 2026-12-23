@@ -358,6 +358,9 @@ func TestRoutes(t *testing.T) {
 	}
 	want := []string{
 		"GET /v1/marketplaces skills:read",
+		"POST /v1/marketplaces skills:marketplaces:write",
+		"PATCH /v1/marketplaces skills:marketplaces:write",
+		"DELETE /v1/marketplaces skills:marketplaces:write",
 		"GET /v1/bundles skills:read",
 		"POST /v1/bundles skills:bundles:write",
 		"PATCH /v1/bundles skills:bundles:write",

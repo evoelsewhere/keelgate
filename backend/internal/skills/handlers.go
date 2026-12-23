@@ -19,13 +19,15 @@ import (
 
 // Scopes skills-service owns.
 const (
-	skillsReadScope    = "skills:read"
-	bundlesWriteScope  = "skills:bundles:write"
-	bundleUseScope     = "skills:bundle:use"
-	apiPrefix          = "/v1"
-	marketplacesPrefix = apiPrefix + "/marketplaces"
-	bundlesPrefix      = apiPrefix + "/bundles"
-	blobsPath          = "/internal/v1/blobs"
+	skillsReadScope   = "skills:read"
+	bundlesWriteScope = "skills:bundles:write"
+	// marketplacesWriteScope also needs the integration's contents:read scope.
+	marketplacesWriteScope = "skills:marketplaces:write"
+	bundleUseScope         = "skills:bundle:use"
+	apiPrefix              = "/v1"
+	marketplacesPrefix     = apiPrefix + "/marketplaces"
+	bundlesPrefix          = apiPrefix + "/bundles"
+	blobsPath              = "/internal/v1/blobs"
 )
 
 // Error codes in skills-service responses.
@@ -36,6 +38,8 @@ const (
 	codeUnavailable            = "unavailable"
 	codeTimeout                = "timeout"
 	codeMarketplaceTooLarge    = "marketplace_too_large"
+	codeMarketplaceInUse       = "marketplace_in_use"
+	codeRepositoryUnreadable   = "repository_unreadable"
 )
 
 // skillReader is the service surface the handlers use.
@@ -76,6 +80,9 @@ func publicMiddleware(logger logging.Logger, verifier *token.Verifier, eval poli
 func Routes() []routescopes.RouteScope {
 	return []routescopes.RouteScope{
 		{PathPrefix: marketplacesPrefix, Method: http.MethodGet, RequiredScope: skillsReadScope},
+		{PathPrefix: marketplacesPrefix, Method: http.MethodPost, RequiredScope: marketplacesWriteScope},
+		{PathPrefix: marketplacesPrefix, Method: http.MethodPatch, RequiredScope: marketplacesWriteScope},
+		{PathPrefix: marketplacesPrefix, Method: http.MethodDelete, RequiredScope: marketplacesWriteScope},
 		{PathPrefix: bundlesPrefix, Method: http.MethodGet, RequiredScope: skillsReadScope},
 		{PathPrefix: bundlesPrefix, Method: http.MethodPost, RequiredScope: bundlesWriteScope},
 		{PathPrefix: bundlesPrefix, Method: http.MethodPatch, RequiredScope: bundlesWriteScope},
@@ -100,6 +107,13 @@ func Scopes() []routescopes.ScopeDeclaration {
 			PathSegments: []string{"bundles"},
 			Action:       "write",
 			Description:  "Create, change and delete skill bundles",
+		},
+		{
+			Scope:        marketplacesWriteScope,
+			ResourceType: "skills",
+			PathSegments: []string{"marketplaces"},
+			Action:       "write",
+			Description:  "Add, change and delete skill Marketplaces",
 		},
 		{
 			Scope:        bundleUseScope,
@@ -254,7 +268,24 @@ func respondError(w http.ResponseWriter, r *http.Request, logger logging.Logger,
 
 // apiError maps an error to its status, code and product message.
 func apiError(err error) *api.APIError {
+	var inUse *MarketplaceInUseError
 	switch {
+	case errors.As(err, &inUse):
+		return api.ConflictError(codeMarketplaceInUse, "Bundles use this Marketplace.", map[string]any{"bundles": inUse.Bundles})
+	case errors.Is(err, ErrInvalidMarketplace):
+		return api.ValidationError(codeInvalidRequest, err.Error(), nil)
+	case errors.Is(err, ErrMarketplaceExists):
+		return api.ConflictError(api.ErrCodeResourceExists, err.Error(), nil)
+	case errors.Is(err, ErrMarketplaceChanged):
+		return api.ConflictError(api.ErrCodeConflict, "This Marketplace was changed meanwhile. Reload and try again.", nil)
+	case errors.Is(err, ErrUnknownIntegration):
+		return api.ValidationError(codeInvalidRequest, "The tenant has no GitHub integration of this name that can read the repository.", nil)
+	case errors.Is(err, ErrIntegrationForbidden):
+		return api.ForbiddenError(api.ErrCodeForbidden, "You may not read repositories through this integration. Ask for its contents read permission.", nil)
+	case errors.Is(err, ErrRepositoryUnreadable):
+		return api.ValidationError(codeRepositoryUnreadable, "The repository or ref was not found, or the integration's GitHub App cannot read it.", nil)
+	case errors.Is(err, ErrVerifyUnavailable):
+		return statusError(http.StatusBadGateway, codeMarketplaceUnavailable, "The repository could not be checked. Try again later.")
 	case errors.Is(err, ErrInvalidPage):
 		return api.ValidationError(codeInvalidRequest, "offset must be 0 or more and limit 1 or more.", nil)
 	case errors.Is(err, ErrInvalidBundle), errors.Is(err, ErrUnknownMarketplace), errors.Is(err, ErrBlobsTooLarge), errors.Is(err, ErrInvalidBlobsRequest):

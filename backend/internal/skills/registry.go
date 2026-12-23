@@ -9,12 +9,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/marketplace"
 )
@@ -35,6 +37,17 @@ const registryReloadDebounce = 200 * time.Millisecond
 // maxKeySize bounds one private key.
 const maxKeySize = 16 << 10
 
+// Where a Marketplace is managed.
+const (
+	sourceDeclared = declarative.SourceDeclared
+	sourceAPI      = declarative.SourceAPI
+)
+
+// tokenSource returns a token that reads one Marketplace's repository.
+type tokenSource interface {
+	Token(ctx context.Context) (string, error)
+}
+
 // Marketplace is one registered Marketplace and its credential.
 type Marketplace struct {
 	TenantID string
@@ -43,7 +56,11 @@ type Marketplace struct {
 	// key is the private key, compared on reload so a token provider
 	// and its cached token survive an unrelated change.
 	key    []byte
-	tokens *tokenProvider
+	tokens tokenSource
+
+	// integration and connection are set on a console Marketplace only.
+	integration string
+	connection  string
 }
 
 // Repository is owner/repo.
@@ -55,7 +72,11 @@ func (m *Marketplace) Repository() string {
 // which list shape, so a cache entry from another repository, ref, credential
 // or an older shape is ignored.
 func (m *Marketplace) source() string {
-	return fmt.Sprintf("%s %s/%s@%s app %s/%d", listShape, m.Owner, m.Repo, m.Ref, m.AppID, m.InstallationID)
+	source := fmt.Sprintf("%s %s/%s@%s app %s/%d", listShape, m.Owner, m.Repo, m.Ref, m.AppID, m.InstallationID)
+	if m.integration != "" {
+		source += " integration " + m.integration
+	}
+	return source
 }
 
 // listShape marks the cached head, summaries and manifest shape. Bump it on
@@ -71,7 +92,8 @@ func (m *Marketplace) Token(ctx context.Context) (string, error) {
 }
 
 // Registry holds the Marketplaces and keys `keelgate apply` writes and reloads
-// both on change. It is safe for concurrent use.
+// both on change, together with the console Marketplaces. It is safe for
+// concurrent use.
 type Registry struct {
 	path    string
 	keysDir string
@@ -82,6 +104,9 @@ type Registry struct {
 	reloadMu sync.Mutex
 	mu       sync.RWMutex
 	byTenant map[string][]*Marketplace
+	// added are the console Marketplaces, also guarded by mu.
+	added   map[string][]*Marketplace
+	console *consoleState
 }
 
 // NewRegistry reads the Marketplaces file at path and the keys in keysDir. An
@@ -94,14 +119,46 @@ func NewRegistry(ctx context.Context, path, keysDir string, minter installationT
 	return r, nil
 }
 
-// Marketplaces returns the tenant's Marketplaces, oldest first.
+// Marketplaces returns the Marketplaces served to the tenant: the declared
+// ones, then the console ones, each oldest first.
 func (r *Registry) Marketplaces(tenantID string) []*Marketplace {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	served, _ := merge(r.byTenant[tenantID], r.added[tenantID])
+	return served
+}
+
+// Declared returns the tenant's declared Marketplaces.
+func (r *Registry) Declared(tenantID string) []*Marketplace {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.byTenant[tenantID]
 }
 
-// All returns every tenant's Marketplaces.
+// Shadowed returns the tenant's console Marketplaces that are not served,
+// because a declared one holds their slug or repository.
+func (r *Registry) Shadowed(tenantID string) []*Marketplace {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, shadowed := merge(r.byTenant[tenantID], r.added[tenantID])
+	return shadowed
+}
+
+// merge adds the console Marketplaces to the declared ones, which win a slug or
+// repository both name.
+func merge(declared, console []*Marketplace) (served, shadowed []*Marketplace) {
+	served = slices.Clip(declared)
+	for _, m := range console {
+		if slices.ContainsFunc(declared, func(d *Marketplace) bool { return d.Slug == m.Slug || sameRepository(d, m.Owner, m.Repo) }) {
+			shadowed = append(shadowed, m)
+			continue
+		}
+		served = append(served, m)
+	}
+	return served, shadowed
+}
+
+// All returns every tenant's served Marketplaces.
 func (r *Registry) All() []*Marketplace {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -109,10 +166,14 @@ func (r *Registry) All() []*Marketplace {
 	for _, ms := range r.byTenant {
 		out = append(out, ms...)
 	}
+	for tenantID, ms := range r.added {
+		served, _ := merge(r.byTenant[tenantID], ms)
+		out = append(out, served[len(r.byTenant[tenantID]):]...)
+	}
 	return out
 }
 
-// Find returns the tenant's Marketplace with this slug.
+// Find returns the tenant's served Marketplace with this slug.
 func (r *Registry) Find(tenantID, slug string) (*Marketplace, bool) {
 	for _, m := range r.Marketplaces(tenantID) {
 		if m.Slug == slug {

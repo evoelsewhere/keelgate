@@ -101,6 +101,13 @@ type StandaloneMinter interface {
 	MintStandalone(ctx context.Context, permissions map[string]string) (Credential, error)
 }
 
+// RepositoryMinter is the optional Connector capability behind a mint the
+// internal endpoint narrows to one repository. owner must be the account the
+// connection is bound to, else ErrCredentialScopeRejected.
+type RepositoryMinter interface {
+	MintRepository(ctx context.Context, owner, repo string, permissions map[string]string) (Credential, error)
+}
+
 // RequestOwners is what a request names that can tie it to the upstream
 // account it addresses. See docs/adr/2026-10-15-same-host-connection-selection.md.
 type RequestOwners struct {

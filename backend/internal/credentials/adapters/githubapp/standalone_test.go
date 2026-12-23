@@ -213,3 +213,34 @@ func TestMintStandaloneNarrowedWithoutACeiling(t *testing.T) {
 		t.Errorf("token request = %+v, want the requested permissions", bodies)
 	}
 }
+
+// A repository mint names the one repository, only of the connection's account.
+func TestMintRepository(t *testing.T) {
+	var bodies []ghclient.InstallationTokenRequest
+	srv := tokenServer(t, "ghs_repo", &bodies)
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	a := New(ghclient.NewClient(srv.URL, logger), stubSecrets{pem: testKeyPEM(t)}, logger)
+	a.now = func() time.Time { return time.Date(2026, 6, 6, 12, 0, 0, 0, time.UTC) }
+	conn := credentials.Connection{
+		ID: "example|github", TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp, SecretRef: "ref",
+		Config: mustConfig(t, config{AppID: "1", InstallationID: 42, Owner: "Example-Org"}),
+	}
+	minter := open(t, a, conn).(credentials.RepositoryMinter)
+	ctx := context.Background()
+	read := map[string]string{"contents": "read"}
+
+	for _, repo := range []string{"skills", "other", "skills"} {
+		if _, err := minter.MintRepository(ctx, "example-org", repo, read); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(bodies) != 2 || len(bodies[0].Repositories) != 1 || bodies[0].Repositories[0] != "skills" || bodies[1].Repositories[0] != "other" {
+		t.Errorf("token requests = %+v, want one per repository", bodies)
+	}
+	if _, err := minter.MintRepository(ctx, "someone-else", "skills", read); !errors.Is(err, credentials.ErrCredentialScopeRejected) {
+		t.Errorf("another account's repository: err = %v", err)
+	}
+	if len(bodies) != 2 {
+		t.Errorf("a refused mint called GitHub: %d calls", len(bodies))
+	}
+}

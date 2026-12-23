@@ -357,6 +357,17 @@ type TenantBudgetPayload struct {
 	Source       string  `json:"source" doc:"Whether the budget was set through the API or declared." enum:"resource_source"`
 }
 
+// SkillMarketplacePayload is a console skill marketplace after the change, or
+// before it for a delete.
+type SkillMarketplacePayload struct {
+	ID          string `json:"id" doc:"The marketplace id."`
+	Slug        string `json:"slug" doc:"The marketplace slug."`
+	Origin      string `json:"origin" doc:"Whether the content is internal or external."`
+	Repository  string `json:"repository" doc:"The repository, as owner/name."`
+	Ref         string `json:"ref,omitempty" doc:"The branch or commit, empty for the default branch."`
+	Integration string `json:"integration" doc:"The integration whose GitHub App reads the repository."`
+}
+
 // SkillBundlePayload is a skill bundle after the change, or before it for a delete.
 type SkillBundlePayload struct {
 	ID          string             `json:"id" doc:"The bundle id."`

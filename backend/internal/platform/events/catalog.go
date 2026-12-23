@@ -83,6 +83,10 @@ const (
 	SkillBundleUpdated Type = "skills.bundle.updated.v1"
 	SkillBundleDeleted Type = "skills.bundle.deleted.v1"
 
+	SkillMarketplaceCreated Type = "skills.marketplace.created.v1"
+	SkillMarketplaceUpdated Type = "skills.marketplace.updated.v1"
+	SkillMarketplaceDeleted Type = "skills.marketplace.deleted.v1"
+
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
 
@@ -165,6 +169,10 @@ var catalog = map[Type]entry{
 	SkillBundleCreated: {kind[SkillBundlePayload](), "A skill bundle was created."},
 	SkillBundleUpdated: {kind[SkillBundlePayload](), "A skill bundle was changed."},
 	SkillBundleDeleted: {kind[SkillBundlePayload](), "A skill bundle was deleted."},
+
+	SkillMarketplaceCreated: {kind[SkillMarketplacePayload](), "A skill marketplace was added in the console."},
+	SkillMarketplaceUpdated: {kind[SkillMarketplacePayload](), "A skill marketplace added in the console was changed."},
+	SkillMarketplaceDeleted: {kind[SkillMarketplacePayload](), "A skill marketplace added in the console was deleted."},
 
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }

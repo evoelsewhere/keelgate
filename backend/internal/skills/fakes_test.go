@@ -55,6 +55,8 @@ func (f fakeRegistry) Find(tenantID, slug string) (*Marketplace, bool) {
 	return nil, false
 }
 
+func (f fakeRegistry) Shadowed(string) []*Marketplace { return nil }
+
 func (f fakeRegistry) All() []*Marketplace {
 	var tenants []string
 	for t := range f {

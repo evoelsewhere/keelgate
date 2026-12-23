@@ -56,6 +56,18 @@ type Config struct {
 
 	Metrics platformmetrics.Config `yaml:"metrics"`
 
+	EgressGateway struct {
+		// InternalURL is the base URL of the egress gateway's mint endpoint.
+		InternalURL string `yaml:"internalURL"`
+	} `yaml:"egressGateway"`
+
+	Registry struct {
+		// IntegrationsPath is the integrations.json file `keelgate apply` writes.
+		IntegrationsPath string `yaml:"integrationsPath"`
+		// TenantsPath is the tenants registry, which can lock a tenant's writes.
+		TenantsPath string `yaml:"tenantsPath"`
+	} `yaml:"registry"`
+
 	Marketplace struct {
 		// SourcesPath is the marketplaces.json file `keelgate apply` writes.
 		SourcesPath string `yaml:"sourcesPath"`

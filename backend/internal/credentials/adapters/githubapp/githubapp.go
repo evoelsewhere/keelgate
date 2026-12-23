@@ -1155,17 +1155,33 @@ func (c *connector) ListQualifierValues(ctx context.Context) ([]string, error) {
 // MintStandalone returns an installation token across all repositories, narrowed
 // to requested, or else carrying the ceiling or the installation's permissions.
 func (c *connector) MintStandalone(ctx context.Context, requested map[string]string) (credentials.Credential, error) {
-	a, conn, cfg := c.adapter, c.conn, c.cfg
-	perms := cfg.Permissions
+	perms := c.cfg.Permissions
 	if len(requested) > 0 {
-		if err := withinCeiling(requested, cfg.Permissions); err != nil {
+		if err := withinCeiling(requested, c.cfg.Permissions); err != nil {
 			return credentials.Credential{}, err
 		}
 		perms = requested
 	}
-
 	// Prefixed so the egress path never returns this token for a narrower request.
-	cacheKey := "standalone|" + c.cacheKey(nil, perms)
+	return c.mintInstallation(ctx, "standalone|"+c.cacheKey(nil, perms), ghclient.InstallationTokenRequest{Permissions: perms})
+}
+
+// MintRepository returns an installation token for one repository of the
+// account the connection is bound to, with the requested permissions.
+func (c *connector) MintRepository(ctx context.Context, owner, repo string, requested map[string]string) (credentials.Credential, error) {
+	if c.cfg.Owner == "" || normalizeName(owner) != normalizeName(c.cfg.Owner) {
+		return credentials.Credential{}, fmt.Errorf("%w: the repository owner is not the connection's account", credentials.ErrCredentialScopeRejected)
+	}
+	if err := withinCeiling(requested, c.cfg.Permissions); err != nil {
+		return credentials.Credential{}, err
+	}
+	repos := []string{repo}
+	return c.mintInstallation(ctx, "standalone|"+c.cacheKey(repos, requested), ghclient.InstallationTokenRequest{Repositories: repos, Permissions: requested})
+}
+
+// mintInstallation returns the cached token of cacheKey, or mints one for body.
+func (c *connector) mintInstallation(ctx context.Context, cacheKey string, body ghclient.InstallationTokenRequest) (credentials.Credential, error) {
+	a, conn, cfg := c.adapter, c.conn, c.cfg
 	if cred, ok := a.cached(cacheKey); ok {
 		return cred, nil
 	}
@@ -1177,7 +1193,7 @@ func (c *connector) MintStandalone(ctx context.Context, requested map[string]str
 	if err != nil {
 		return credentials.Credential{}, fmt.Errorf("sign github app jwt: %w", err)
 	}
-	tok, err := c.api.CreateInstallationToken(ctx, appJWT, cfg.InstallationID, ghclient.InstallationTokenRequest{Permissions: perms})
+	tok, err := c.api.CreateInstallationToken(ctx, appJWT, cfg.InstallationID, body)
 	if err != nil {
 		if errors.Is(err, ghclient.ErrInstallationPermissions) {
 			return credentials.Credential{}, fmt.Errorf("%w: the connection's permissions: %w", credentials.ErrCredentialScopeRejected, err)
@@ -1277,6 +1293,10 @@ func withinCeiling(requested, ceiling map[string]string) error {
 		return nil
 	}
 	for key, level := range requested {
+		// GitHub grants metadata read to every installation token.
+		if key == catMetadata && level == verbRead {
+			continue
+		}
 		ceilLevel, ok := ceiling[key]
 		if !ok || permissionLevels[ceilLevel] < permissionLevels[level] {
 			return fmt.Errorf("%w: %s:%s", credentials.ErrPermissionAboveCeiling, key, level)

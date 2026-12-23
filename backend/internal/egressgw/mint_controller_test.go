@@ -241,3 +241,41 @@ func TestKeelgateTriggersMintsTheFeedbackPermissions(t *testing.T) {
 		}
 	}
 }
+
+// MintRepository mints like MintStandalone, for the repository asked for.
+func (c mintConnector) MintRepository(ctx context.Context, _, _ string, permissions map[string]string) (credentials.Credential, error) {
+	return c.MintStandalone(ctx, permissions)
+}
+
+// skills-service reads one repository, or public ones with metadata alone, and
+// no other caller names a repository.
+func TestMintEndpointSkillsService(t *testing.T) {
+	conns := tenantLister{{TenantID: "example", Name: "github", Adapter: credentials.AdapterGitHubApp, Integration: "github"}}
+	const repo = `"repository":{"owner":"example-org","name":"skills"}`
+	skills, tools := systemClaims("skills-service"), systemClaims("tool-gateway")
+	for _, tc := range []struct {
+		name, body string
+		claims     *platformtoken.PlatformClaims
+		want       int
+	}{
+		{"one repository", `{"tenant_id":"example","permissions":{"contents":"read"},` + repo + `}`, skills, http.StatusOK},
+		{"metadata alone", `{"tenant_id":"example","permissions":{"metadata":"read"}}`, skills, http.StatusOK},
+		{"contents of every repository", `{"tenant_id":"example","permissions":{"contents":"read"}}`, skills, http.StatusForbidden},
+		{"the whole ceiling", `{"tenant_id":"example"}`, skills, http.StatusForbidden},
+		{"write access", `{"tenant_id":"example","permissions":{"contents":"write"},` + repo + `}`, skills, http.StatusForbidden},
+		{"an unnamed repository", `{"tenant_id":"example","permissions":{"contents":"read"},"repository":{}}`, skills, http.StatusForbidden},
+		{"another tenant", `{"tenant_id":"other","permissions":{"contents":"read"},` + repo + `}`, skills, http.StatusNotFound},
+		{"another caller naming a repository", `{"tenant_id":"example",` + repo + `}`, tools, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mints := 0
+			reg := NewAdapterRegistry()
+			reg.Register(mintAdapter{rcAdapter: rcAdapter{typ: credentials.AdapterGitHubApp}, mints: &mints})
+			c := NewMintController(conns, reg, nil, logging.NewLoggerWithOutput(&bytes.Buffer{}))
+			rec := mintRequestAs(c, "github", tc.body, tc.claims)
+			if rec.Code != tc.want || (mints == 1) != (tc.want == http.StatusOK) {
+				t.Errorf("status = %d, mints = %d, want %d: %s", rec.Code, mints, tc.want, rec.Body)
+			}
+		})
+	}
+}

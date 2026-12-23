@@ -21,6 +21,14 @@ policy:
   policyServiceURL: "http://policy-service:8083"
   registerRoutes: true
 
+# Console Marketplaces get their tokens from an integration's connection.
+egressGateway:
+  internalURL: "http://egress-gateway:8086/api/v1"
+
+registry:
+  integrationsPath: /etc/keelgate/integrations/integrations.json
+  tenantsPath: /etc/keelgate/tenants.yaml
+
 marketplace:
   sourcesPath: /etc/keelgate/skill-marketplaces/marketplaces.json
   keysDir: /etc/keelgate/skill-marketplace-secrets

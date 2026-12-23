@@ -39,6 +39,7 @@ type marketplaceFinder interface {
 	Marketplaces(tenantID string) []*Marketplace
 	Find(tenantID, slug string) (*Marketplace, bool)
 	All() []*Marketplace
+	Shadowed(tenantID string) []*Marketplace
 }
 
 // skillStore is the cache surface the service uses.
@@ -106,7 +107,7 @@ func (s *Service) ListMarketplaces(ctx context.Context, tenantID string) ([]Mark
 	ms := s.registry.Marketplaces(tenantID)
 	out := make([]MarketplaceSummary, 0, len(ms))
 	for _, m := range ms {
-		summary := MarketplaceSummary{Slug: m.Slug, Origin: m.Origin, Name: m.Repo, Repository: m.Repository(), Ref: m.Ref}
+		summary := m.summary()
 		head, ok, err := s.cache.GetHead(ctx, m)
 		if err != nil {
 			return nil, err
@@ -123,7 +124,24 @@ func (s *Service) ListMarketplaces(ctx context.Context, tenantID string) ([]Mark
 		}
 		out = append(out, summary)
 	}
+	for _, m := range s.registry.Shadowed(tenantID) {
+		summary := m.summary()
+		summary.Conflict = "A marketplace managed in git has the same slug or repository, so this one is not served."
+		out = append(out, summary)
+	}
 	return out, nil
+}
+
+// summary describes m without a crawl.
+func (m *Marketplace) summary() MarketplaceSummary {
+	source := sourceDeclared
+	if m.integration != "" {
+		source = sourceAPI
+	}
+	return MarketplaceSummary{
+		Slug: m.Slug, Origin: m.Origin, Name: m.Repo, Repository: m.Repository(), Ref: m.Ref,
+		Source: source, Integration: m.integration,
+	}
 }
 
 // SkillQuery selects a page of skills. An empty Marketplace means every

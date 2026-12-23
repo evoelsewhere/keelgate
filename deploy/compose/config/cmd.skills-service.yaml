@@ -9,7 +9,12 @@ identity:
   internalURL: http://identity:8080
 policy:
   policyServiceURL: http://policy-service:8083
+egressGateway:
+  internalURL: http://egress-gateway:8086/api/v1
 # Written by `keelgate apply` into the registry volume.
+registry:
+  integrationsPath: /etc/keelgate/registry/integrations/integrations.json
+  tenantsPath: /etc/keelgate/registry/tenants.yaml
 marketplace:
   sourcesPath: /etc/keelgate/registry/skill-marketplaces/marketplaces.json
   keysDir: /etc/keelgate/registry/skill-marketplace-secrets
