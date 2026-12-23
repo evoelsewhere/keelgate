@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -11,6 +12,17 @@ import (
 func TestPostgres_GrantLockMakesASecondCallerWait(t *testing.T) {
 	r, _ := testRunRepo(t)
 	ctx, id := context.Background(), uuid.NewString()
+	// The connections are opened first. Where that takes longer than the wait
+	// below, as on Windows, it looks like a lock that is held.
+	var open sync.WaitGroup
+	for range 3 {
+		open.Go(func() {
+			if _, err := r.pool.Exec(ctx, `SELECT pg_sleep(1)`); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	open.Wait()
 	// take runs take in the background and closes the channel when it got the lock.
 	take := func(lock func(context.Context, string, func(context.Context) error) error) <-chan struct{} {
 		got := make(chan struct{})
