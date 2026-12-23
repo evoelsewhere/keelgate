@@ -11,6 +11,7 @@ function serve({
   providers = [] as object[],
   integrations = [] as object[],
   agents = [] as object[],
+  roles = [] as object[],
 }) {
   server.use(
     http.get('/api/catalog/providers', () =>
@@ -20,6 +21,7 @@ function serve({
       HttpResponse.json({ data: { integrations, apiAuthoring: true } }),
     ),
     http.get('/api/agents/types', () => HttpResponse.json({ data: agents })),
+    http.get('/api/policy/roles', () => HttpResponse.json({ data: { roles } })),
     http.put('/api/preferences', () => new HttpResponse(null, { status: 204 })),
   );
 }
@@ -52,6 +54,35 @@ describe('SetupSteps', () => {
       renderWithProviders(<SetupSteps />, { scopes: [scope] });
 
       expect(await screen.findByRole('link', { name: 'Create your first agent' })).toBeVisible();
+    },
+  );
+
+  const ROLES_STEP = 'Give colleagues a role with a model scope';
+  const role = (scopes: string[], reserved = false) => ({ role: 'r', scopes, reserved });
+
+  it('ends with a role for colleagues while no role of their own has a model scope', async () => {
+    serve({
+      roles: [role(['inference:use'], true), role(['inference:invoke', 'agents:types:read'])],
+    });
+    renderWithProviders(<SetupSteps />);
+
+    expect(await screen.findByRole('link', { name: ROLES_STEP })).toHaveAttribute(
+      'href',
+      '/policy/roles',
+    );
+    expect(screen.getAllByRole('link').at(-1)).toHaveTextContent(ROLES_STEP);
+  });
+
+  it.each(['inference:use', 'inference:anthropic:use'])(
+    'takes the role step as done once a role holds %s',
+    async (scope) => {
+      serve({ roles: [role([scope])] });
+      renderWithProviders(<SetupSteps />);
+
+      expect(await screen.findByRole('link', { name: 'Create your first agent' })).toBeVisible();
+      await waitFor(() =>
+        expect(screen.queryByRole('link', { name: ROLES_STEP })).not.toBeInTheDocument(),
+      );
     },
   );
 

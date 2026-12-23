@@ -16,6 +16,7 @@ const meta: Meta<typeof SetupSteps> = {
       'GET /api/catalog/providers': { data: [], api_authoring: true },
       'GET /api/integrations': { data: { integrations: [], apiAuthoring: true } },
       'GET /api/agents/types': { data: [] },
+      'GET /api/policy/roles': { data: { roles: [] } },
     }),
   ],
 };
