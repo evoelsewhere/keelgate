@@ -47,6 +47,8 @@ const (
 	// DefaultServiceStartWait bounds the wait for a service that names none.
 	DefaultServiceStartWait = 90 * time.Second
 	serviceStopGrace        = 5 * time.Second
+	// serviceLogBytes bounds what the host keeps of a service's output, which the agent's own calls can fill.
+	serviceLogBytes = 10 << 20
 )
 
 // ServiceSpec is one service beside a sandbox.
@@ -273,9 +275,13 @@ func (d *Driver) createService(ctx context.Context, net sandboxNet, s ServiceSpe
 	if s.Env != nil {
 		env = s.Env(net.password)
 	}
+	var size int64
+	if d.quota.Load() && !d.noQuota.Load() {
+		size = net.disk
+	}
 	var mounts []Mount
 	for _, dir := range s.Volumes {
-		mounts = append(mounts, Mount{Target: dir})
+		mounts = append(mounts, Mount{Target: dir, Size: size})
 	}
 	for _, dir := range s.Tmpfs {
 		mounts = append(mounts, Mount{Target: dir, Tmpfs: true, TmpfsMode: 0o1777})
@@ -290,7 +296,7 @@ func (d *Driver) createService(ctx context.Context, net sandboxNet, s ServiceSpe
 		NetworkOf: net.sandbox.ID, Mounts: mounts,
 		Memory: s.Memory, MemoryReservation: s.Memory, NanoCPUs: net.nanoCPUs, PidsLimit: servicePidsLimit,
 		ReadOnlyRootfs: true, CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges"}, Init: true,
-		StopTimeout: serviceStopGrace,
+		StopTimeout: serviceStopGrace, LogBytes: serviceLogBytes,
 	})
 	if err != nil && !errors.Is(err, ErrExists) {
 		return fmt.Errorf("create container %s: %w", name, err)

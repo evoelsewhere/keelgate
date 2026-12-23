@@ -141,6 +141,8 @@ type Mount struct {
 	TmpfsSize int64
 	// TmpfsMode is the permission of a tmpfs, such as 0o1777.
 	TmpfsMode uint32
+	// Size limits an anonymous volume in bytes. Only an engine that can limit a volume takes it. Zero is no limit.
+	Size int64
 }
 
 // Resources are the limits a container can change in place.
@@ -197,6 +199,9 @@ type ContainerSpec struct {
 	SecurityOpt []string
 	// Init runs a minimal init as PID 1 to reap children.
 	Init bool
+
+	// LogBytes bounds the log the engine keeps of the container's output on the host. Zero leaves the engine's own setting.
+	LogBytes int64
 
 	Healthcheck *Healthcheck
 	// StopTimeout is how long the engine waits after SIGTERM before it kills the container.

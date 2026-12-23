@@ -215,6 +215,11 @@ func containerConfigs(spec ContainerSpec) (*container.Config, *container.HostCon
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled},
 		Resources:     container.Resources{Memory: spec.Memory, MemoryReservation: spec.MemoryReservation, NanoCPUs: spec.NanoCPUs},
 	}
+	if spec.LogBytes > 0 {
+		host.LogConfig = container.LogConfig{Type: "json-file", Config: map[string]string{
+			"max-size": strconv.FormatInt(spec.LogBytes, 10), "max-file": "1",
+		}}
+	}
 	switch {
 	case spec.NetworkOf != "":
 		host.NetworkMode = container.NetworkMode("container:" + spec.NetworkOf)
@@ -258,6 +263,9 @@ func toMount(m Mount) mount.Mount {
 	}
 	out := mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly}
 	out.VolumeOptions = &mount.VolumeOptions{NoCopy: false, Subpath: m.Subpath}
+	if m.Volume == "" && m.Size > 0 {
+		out.VolumeOptions.DriverConfig = &mount.Driver{Name: "local", Options: map[string]string{"size": strconv.FormatInt(m.Size, 10)}}
+	}
 	return out
 }
 

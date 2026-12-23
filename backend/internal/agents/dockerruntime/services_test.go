@@ -110,6 +110,28 @@ func TestServiceRunsBesideTheSandboxWithItsHardening(t *testing.T) {
 	}
 }
 
+// What a service writes, to its log or its volumes, is under the hand of the agent, and the host pays for it.
+func TestServiceCannotFillTheHost(t *testing.T) {
+	for name, quota := range map[string]error{"5368709120": nil, "": errors.New("no project quota")} {
+		d, eng, _ := softwareDriver(t, nil)
+		eng.quotaErr = quota
+		req := softwareRequest(boundHost(t, d).ID, database())
+		req.Disk = 5 << 30
+		provision(t, d, req)
+		_, host, _ := containerConfigs(containerNamed(eng, serviceName).spec)
+		if host.LogConfig.Config["max-size"] == "" {
+			t.Errorf("log = %+v", host.LogConfig)
+		}
+		got := ""
+		if driver := host.Mounts[0].VolumeOptions.DriverConfig; driver != nil {
+			got = driver.Options["size"]
+		}
+		if got != name {
+			t.Errorf("size of the volume = %q, want %q", got, name)
+		}
+	}
+}
+
 func TestServicesAreCountedInOneBudgetDecision(t *testing.T) {
 	// The pool and the sandbox fit, the sandbox with its database does not.
 	d, eng, _ := softwareDriver(t, func(c *Config) { c.PoolSize, c.HostMemoryBudget = 0, 1<<30+700<<20 })
