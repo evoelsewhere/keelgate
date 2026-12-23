@@ -188,7 +188,7 @@
   versions:
     - {version: "8.5"}
   commands: [php, composer]
-  usage: "php and composer are on the PATH. pecl and new extensions are not available. php -m lists what is built in."
+  usage: "php and composer are on the PATH. There is no MySQL or MariaDB driver (no pdo_mysql, no mysqli): use PostgreSQL or SQLite. pecl and new extensions are not available. php -m lists what is built in."
 
 - name: ruby
   # Licence: Ruby License or BSD-2-Clause

@@ -206,7 +206,7 @@ mkdir -p src && echo '<?php namespace A; class B { static function hi() { return
 echo '{"name":"t/app","autoload":{"psr-4":{"A\\":"src/"}}}' > composer.json
 composer dump-autoload -q
 test "$(php -r 'require "vendor/autoload.php"; echo A\B::hi();')" = hi
-php -r 'foreach (["curl","mbstring","openssl","pdo_pgsql","pdo_mysql","pdo_sqlite","zip","intl"] as $e) if (!extension_loaded($e)) { echo "missing $e\n"; exit(1); }'
+php -r 'foreach (["curl","mbstring","openssl","pdo_pgsql","pdo_sqlite","zip","intl"] as $e) if (!extension_loaded($e)) { echo "missing $e\n"; exit(1); }'
 SH
 }
 
