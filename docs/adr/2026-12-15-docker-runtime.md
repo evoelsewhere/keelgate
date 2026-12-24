@@ -1,6 +1,6 @@
 # Docker Runtime
 
-**Status:** Accepted (Amended 2026-12-23)
+**Status:** Accepted (Amended 2026-12-24)
 **Date:** 2026-12-15
 **Deciders:** evoelsewhere
 **Technical Story:** [Docker Runtime PRD](../prd/docker-runtime.md). Supersedes [kubernetes-only-local-development](2026-07-10-kubernetes-only-local-development.md), [service-mesh-and-network-enforcement-infrastructure](2026-03-05-service-mesh-and-network-enforcement-infrastructure.md), [spiffe-spire-workload-attestation](2026-03-05-spiffe-spire-workload-attestation.md), [dynamic-spiffe-identity-grants-and-tenant-isolation](2026-03-17-dynamic-spiffe-identity-grants-and-tenant-isolation.md), [envoy-ext-proc-sidecar-token-injection](2026-03-21-envoy-ext-proc-sidecar-token-injection.md), [helm-chart-distribution-and-gitops-repository-structure](2026-03-31-helm-chart-distribution-and-gitops-repository-structure.md), [install-and-distribution-model](2026-09-04-install-and-distribution-model.md) and [sandbox-workspace-mount](2026-10-08-sandbox-workspace-mount.md).
@@ -549,6 +549,29 @@ An agent container holds 1 GiB of the host budget until the agent goes cold, 30 
 4. **The waiting request wins.** While a request waits, the pool creates no warm spare, and the scaler binds no container that holds no run. An agent that went cold early stays cold until its next run.
 
 **Consequences.** A small host runs more agents than its budget holds at once. An agent that went cold early loses the files of its finished runs sooner than `coldAfterSecs`, as at any cold transition, and its next run takes a cold wake. The choice is made by the one `keelgate-agents` process of the bundle. It forgets which agents went cold early when it restarts, and binds their containers again while memory allows.
+
+---
+
+## Amendment 6 (2026-12-24): A finished trigger run gives its memory to one that waits
+
+A run that ended its turn stays `idle` until its idle timeout: 5 minutes for a trigger run. It holds its sandbox, 4 GiB of the budget by default, and its agent's container. Amendment 5 left such runs alone. A waiting run failed after its start budget of 3 minutes, and a waiting sandbox after 3 attempts in about 15 seconds. So on a host with room for one sandbox, a trigger that fired within 5 minutes of another failed. A test on a 5 GiB budget showed it: the second run failed after 180 seconds while the first was idle.
+
+**Options.**
+
+- **A shorter idle timeout for trigger runs.** It ends every run sooner, also with memory to spare, and a follow-up event finds no run to join. The waiting run still depends on two timers.
+- **Remove only the sandbox and keep the run.** The agent's container stays, and a later turn finds its installs and processes gone.
+- **End finished trigger runs only when a request waits (chosen).**
+
+**Decision.**
+
+1. **Finished runs.** When idle agents do not hold the missing memory, the scaler completes trigger runs that have been `idle` for 15 seconds, the longest idle first, and no more than cover the missing bytes. It completes none when all of them would not be enough. The sandbox goes at once, and the agent's container after the grace of Amendment 5 when the agent holds no other run.
+2. **Runs that stay.** A run a person wrote to, a run whose trigger sets its own idle timeout, and a run a person or an agent started keep their idle timeout.
+3. **Waiting runs.** A run that waits for host memory stays `pending` with no time limit, as one whose agent is full does. The runs that hold the memory end by themselves.
+4. **Waiting sandboxes.** A sandbox the budget refuses uses up no attempt. The session-manager asks again every 5 seconds within the provisioning budget of 10 minutes, and the run shows that it waits for memory.
+5. **Never fits.** A container that does not fit an empty host, a sandbox beside its agent's container, is refused as before, since waiting would not help.
+6. **A message to a run that ends.** The state decides: a run that took a message is no longer `idle` and goes on, and a message to a run that just completed is refused, so that its sender starts a new run.
+
+**Consequences.** Triggers that follow each other on a small host run one after the other. Under memory pressure a trigger run can be joined by a later event for 15 seconds instead of 5 minutes, and the event then starts a new run. A run can wait for as long as others hold the memory: an idle run of a person holds it for 20 minutes by default.
 
 ---
 

@@ -33,7 +33,7 @@ stateDiagram-v2
 
 | State | Meaning | Moves to |
 | --- | --- | --- |
-| `pending` | Waiting for the agent to have capacity | `starting` when capacity frees, `failed` after 180 seconds with no agent container ready or coming up, or `terminated` |
+| `pending` | Waiting for the agent to have capacity | `starting` when capacity frees, `failed` after 180 seconds with no agent container ready or coming up, or `terminated`. A run that waits for memory on the host stays `pending` until other runs end |
 | `starting` | Starting its session | `active`, `failed` if it never finishes starting, or `terminated` |
 | `active` | The agent is working | `idle` when the agent finishes its turn, `completed` when it exits cleanly, `failed` on an error, `budget_exhausted`, or `terminated` |
 | `idle` | The agent is waiting for the next message | `active` on a new message, `completed` after the idle timeout, `failed` if the agent exits unexpectedly, or `terminated` |

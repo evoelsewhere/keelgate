@@ -345,7 +345,7 @@ A model provider behind a private CA needs the two `identity` settings on `infer
 | `apply` ends with resources `refused` | The output gives the reason. Fix the file and apply again. |
 | Sign-in says no tenant matches | The email domain is not in the tenant's `emailDomains`, or the tenant is not applied. |
 | Sign-in cannot reach the provider | The host cannot reach `issuerURL`, or its CA is private. See [Trust a private certificate authority](#trust-a-private-certificate-authority). |
-| A run stays `pending` and the `agents` log says `host memory budget exhausted` | Raise `KEELGATE_HOST_MEMORY_BUDGET`, use smaller environments, or run fewer agents at once. |
+| A run stays `pending` and the `agents` log says `host memory budget exhausted` | It starts when other runs end. Trigger runs that finished their work end early for it; an idle run of a person holds its sandbox for 20 minutes by default. To start it sooner, end idle runs, use smaller environments, or raise `KEELGATE_HOST_MEMORY_BUDGET` on a host with memory to spare. |
 | Port 443 or 80 is taken | Set `KEELGATE_HTTPS_PORT` and `KEELGATE_HTTP_PORT`. |
 
 [Troubleshooting](../contributing/troubleshooting.md) covers the development stack.
