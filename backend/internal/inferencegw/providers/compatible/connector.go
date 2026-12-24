@@ -57,7 +57,8 @@ type Config struct {
 	// default of net/http.
 	CheckRedirect func(*http.Request, []*http.Request) error
 	// HideErrorBodies removes every error body of the model list, for an
-	// endpoint entered in the console.
+	// endpoint entered in the console. The SDKs then also read nothing from the
+	// environment, so that no credential of the server goes to that endpoint.
 	HideErrorBodies bool
 }
 
@@ -145,7 +146,7 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 	if cfg.APIKey == "" {
 		openaiOpts = append(openaiOpts, openaiopt.WithHeaderDel("Authorization"))
 	}
-	oc := openai.NewClient(openaiOpts...)
+	oc := convert.OpenAIClient(cfg.HideErrorBodies, openaiOpts...)
 	c.openai = &oc
 
 	if c.serves[ip.APIMessages] {
@@ -157,6 +158,10 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 			anthropicopt.WithBaseURL(root),
 			anthropicopt.WithAPIKey(cfg.APIKey),
 			anthropicopt.WithHTTPClient(sdkClient()),
+		}
+		if cfg.HideErrorBodies {
+			// Without this the SDK adds ANTHROPIC_AUTH_TOKEN and the like.
+			anthropicOpts = append([]anthropicopt.RequestOption{anthropicopt.WithoutEnvironmentDefaults()}, anthropicOpts...)
 		}
 		for _, k := range slices.Sorted(maps.Keys(cfg.Headers)) {
 			anthropicOpts = append(anthropicOpts, anthropicopt.WithHeader(k, cfg.Headers[k]))

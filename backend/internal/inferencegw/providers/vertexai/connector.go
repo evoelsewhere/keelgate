@@ -2,6 +2,7 @@ package vertexai
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/oauth2/google"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/convert"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
@@ -32,6 +34,42 @@ type Config struct {
 	// CredentialsJSON is a service account key. When empty, Application
 	// Default Credentials apply.
 	CredentialsJSON []byte
+
+	// Transport, when set, carries every request, the token requests included,
+	// and the connector then uses only what Config holds: CredentialsJSON is
+	// required, and no Application Default Credentials and no environment
+	// default of an SDK apply. It is for a provider made in the console.
+	Transport http.RoundTripper
+	// CheckRedirect decides which redirects are followed.
+	CheckRedirect func(*http.Request, []*http.Request) error
+}
+
+// The errors of a token request of a connector with a Transport. Google's own
+// text is not kept: it can quote the key.
+var (
+	ErrKeyRequired       = errors.New("vertexai: a service account key is required")
+	ErrCredentialRefused = errors.New("vertexai: Google refused the service account key")
+	ErrTokenUnavailable  = errors.New("vertexai: no access token was received")
+)
+
+// tokenTimeout bounds one token request.
+const tokenTimeout = 15 * time.Second
+
+// fixedTokenErrors replaces the errors of a token source with fixed ones.
+type fixedTokenErrors struct{ oauth2.TokenSource }
+
+func (f fixedTokenErrors) Token() (*oauth2.Token, error) {
+	token, err := f.TokenSource.Token()
+	if err == nil {
+		return token, nil
+	}
+	if refused, ok := errors.AsType[*oauth2.RetrieveError](err); ok && refused.Response != nil {
+		switch refused.Response.StatusCode {
+		case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
+			return nil, ErrCredentialRefused
+		}
+	}
+	return nil, ErrTokenUnavailable
 }
 
 // Connector implements inferencegw.ProviderConnector for Google Cloud Vertex AI.
@@ -53,6 +91,14 @@ type Connector struct {
 	listHTTPClient *http.Client
 	cfg            *Config
 	logger         logging.Logger
+	tokens         oauth2.TokenSource
+}
+
+// CheckCredential asks for an access token. ListModels swallows the error of
+// each publisher, so a test asks this first.
+func (c *Connector) CheckCredential() error {
+	_, err := c.tokens.Token()
+	return err
 }
 
 // New constructs a Vertex AI Connector from a validated Config.
@@ -62,11 +108,34 @@ func New(cfg *Config, name inferencegw.ProviderName, logger logging.Logger) (*Co
 	// A service account key when configured. Otherwise ADC: the metadata server
 	// on a Google Cloud host, or
 	// ~/.config/gcloud/application_default_credentials.json.
+	isolated := cfg.Transport != nil
+	if isolated {
+		if len(cfg.CredentialsJSON) == 0 {
+			return nil, ErrKeyRequired
+		}
+		ctx = context.WithValue(ctx, oauth2.HTTPClient,
+			&http.Client{Transport: cfg.Transport, CheckRedirect: cfg.CheckRedirect, Timeout: tokenTimeout})
+	}
 	creds, err := googleCredentials(ctx, cfg.CredentialsJSON)
 	if err != nil {
 		return nil, err
 	}
+	if isolated {
+		creds.TokenSource = fixedTokenErrors{creds.TokenSource}
+	}
 	tokenSource := creds.TokenSource
+	// authorized adds the token and the tracing to the transport.
+	authorized := func() http.RoundTripper {
+		return &oauth2.Transport{
+			Source: tokenSource,
+			Base:   httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/vertexai", "", cfg.Transport),
+		}
+	}
+	streaming := func() *http.Client {
+		client := httpclient.NewStreamingHTTPClient(authorized())
+		client.CheckRedirect = cfg.CheckRedirect
+		return client
+	}
 
 	// OpenAI-compatible endpoint for Gemini and Llama models on Vertex AI.
 	openaiEndpoint := fmt.Sprintf(
@@ -79,15 +148,10 @@ func New(cfg *Config, name inferencegw.ProviderName, logger logging.Logger) (*Co
 	// The oauth2.Transport wraps the tracing transport and injects
 	// "Authorization: Bearer <google-access-token>" on every request,
 	// overriding whatever the openai-go SDK would otherwise send.
-	openaiClient := openai.NewClient(
+	openaiClient := convert.OpenAIClient(isolated,
 		openaiopt.WithBaseURL(openaiEndpoint),
 		openaiopt.WithAPIKey("-"), // placeholder — oauth2.Transport overrides the header
-		openaiopt.WithHTTPClient(httpclient.NewStreamingHTTPClient(
-			&oauth2.Transport{
-				Source: tokenSource,
-				Base:   httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/vertexai", "", nil),
-			},
-		)),
+		openaiopt.WithHTTPClient(streaming()),
 	)
 
 	// Anthropic client for Claude-on-Vertex.
@@ -100,22 +164,13 @@ func New(cfg *Config, name inferencegw.ProviderName, logger logging.Logger) (*Co
 	// in certain regions (e.g. us-east5) while Gemini/Llama stay in Location.
 	anthropicClient := anthropic.NewClient(
 		anthropicvertex.WithCredentials(context.Background(), cfg.AnthropicLocation, cfg.ProjectID, creds),
-		anthropicopt.WithHTTPClient(httpclient.NewStreamingHTTPClient(
-			&oauth2.Transport{
-				Source: tokenSource,
-				Base:   httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/vertexai", "", nil),
-			},
-		)),
+		anthropicopt.WithHTTPClient(streaming()),
 	)
 
 	// HTTP client for Model Garden listing — shares the same ADC token source
 	// but uses a shorter timeout since list calls are expected to be fast.
-	listHTTPClient := httpclient.NewHTTPClient(10*time.Second,
-		&oauth2.Transport{
-			Source: tokenSource,
-			Base:   httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/vertexai", "", nil),
-		},
-	)
+	listHTTPClient := httpclient.NewHTTPClient(10*time.Second, authorized())
+	listHTTPClient.CheckRedirect = cfg.CheckRedirect
 
 	return &Connector{
 		name:            name,
@@ -124,6 +179,7 @@ func New(cfg *Config, name inferencegw.ProviderName, logger logging.Logger) (*Co
 		listHTTPClient:  listHTTPClient,
 		cfg:             cfg,
 		logger:          logger,
+		tokens:          tokenSource,
 	}, nil
 }
 

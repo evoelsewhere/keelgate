@@ -3,6 +3,7 @@ package azure
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -23,6 +24,13 @@ type Config struct {
 	APIKey            string
 	APIVersion        string
 	AnthropicEndpoint string // optional — defaults to Endpoint if unset
+
+	// Transport carries every request of both clients. Nil is
+	// http.DefaultTransport, which follows the proxy of the environment.
+	Transport http.RoundTripper
+	// CheckRedirect decides which redirects the clients follow. Nil is the
+	// default of net/http.
+	CheckRedirect func(*http.Request, []*http.Request) error
 }
 
 // Connector implements inferencegw.ProviderConnector for Azure AI Inference.
@@ -43,12 +51,18 @@ func New(cfg *Config, name inferencegw.ProviderName, logger logging.Logger) (*Co
 	// No client-level timeout — context deadline governs streaming lifetime.
 	// http.Client.Timeout covers the full body read; for SSE streams that
 	// means the generation is killed after 30 s regardless of progress.
+	sdkClient := func() *http.Client {
+		client := httpclient.NewStreamingHTTPClient(
+			httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/azure", "", cfg.Transport),
+		)
+		client.CheckRedirect = cfg.CheckRedirect
+		return client
+	}
+	// WithEndpoint also keeps the SDK from reading the environment.
 	openaiClient := openai.NewClient(
 		azureopenai.WithEndpoint(cfg.Endpoint, cfg.APIVersion),
 		azureopenai.WithAPIKey(cfg.APIKey),
-		openaiopt.WithHTTPClient(httpclient.NewStreamingHTTPClient(
-			httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/azure", "", nil),
-		)),
+		openaiopt.WithHTTPClient(sdkClient()),
 	)
 
 	anthropicClient := anthropic.NewClient(
@@ -60,9 +74,7 @@ func New(cfg *Config, name inferencegw.ProviderName, logger logging.Logger) (*Co
 		// Azure reads for Claude. api-key serves an Azure gateway in front of it.
 		anthropicopt.WithAPIKey(cfg.APIKey),
 		anthropicopt.WithHeader("api-key", cfg.APIKey),
-		anthropicopt.WithHTTPClient(httpclient.NewStreamingHTTPClient(
-			httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/azure", "", nil),
-		)),
+		anthropicopt.WithHTTPClient(sdkClient()),
 	)
 
 	return &Connector{

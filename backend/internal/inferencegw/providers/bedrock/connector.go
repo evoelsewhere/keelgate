@@ -2,7 +2,9 @@ package bedrock
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -23,6 +25,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bridge"
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/convert"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
@@ -41,6 +44,44 @@ type Config struct {
 	// RoleSessionName names the assumed sessions in CloudTrail. Empty uses
 	// defaultRoleSessionName.
 	RoleSessionName string
+
+	// Transport, when set, carries every request, and the connector then uses
+	// only what Config holds: the keys are required, and no environment
+	// variable, profile or machine identity is read. It is for a provider made
+	// in the console. Nil is the behaviour of the AWS default configuration.
+	Transport http.RoundTripper
+	// CheckRedirect decides which redirects are followed when Transport is set.
+	CheckRedirect func(*http.Request, []*http.Request) error
+}
+
+// ErrKeysRequired refuses a connector with a Transport and no key pair, which
+// would otherwise run as the server.
+var ErrKeysRequired = errors.New("bedrock: an access key id and a secret access key are required")
+
+// ErrRoleRefused replaces the error of AWS STS, whose text is not safe to keep.
+var ErrRoleRefused = errors.New("bedrock: the role could not be assumed")
+
+// fixedRoleError answers a failed AssumeRole with ErrRoleRefused.
+type fixedRoleError struct{ aws.CredentialsProvider }
+
+func (f fixedRoleError) Retrieve(ctx context.Context) (aws.Credentials, error) {
+	creds, err := f.CredentialsProvider.Retrieve(ctx)
+	if err != nil && ctx.Err() == nil {
+		err = ErrRoleRefused
+	}
+	return creds, err
+}
+
+// signedOnly signs again a request that carries a bearer token. The Anthropic
+// SDK sends AWS_BEARER_TOKEN_BEDROCK of the server, when set, instead of the
+// keys it was given.
+type signedOnly struct{ signed, plain http.RoundTripper }
+
+func (t signedOnly) RoundTrip(req *http.Request) (*http.Response, error) {
+	if strings.HasPrefix(req.Header.Get("Authorization"), "Bearer ") {
+		return t.signed.RoundTrip(req)
+	}
+	return t.plain.RoundTrip(req)
 }
 
 // Connector implements inferencegw.ProviderConnector for AWS Bedrock.
@@ -88,14 +129,27 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 	var awsCfg aws.Config
 	var err error
 
-	if cfg.AccessKeyID != "" && cfg.SecretAccessKey != "" {
+	isolated := cfg.Transport != nil
+	switch {
+	case isolated:
+		if cfg.AccessKeyID == "" || cfg.SecretAccessKey == "" {
+			return nil, ErrKeysRequired
+		}
+		// Built by hand: LoadDefaultConfig would read profiles, endpoints and
+		// tokens of the server.
+		awsCfg = aws.Config{
+			Region:      cfg.Region,
+			Credentials: credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.SecretAccessKey, cfg.SessionToken),
+			HTTPClient:  &http.Client{Transport: cfg.Transport, CheckRedirect: cfg.CheckRedirect},
+		}
+	case cfg.AccessKeyID != "" && cfg.SecretAccessKey != "":
 		awsCfg, err = awsconfig.LoadDefaultConfig(ctx,
 			awsconfig.WithRegion(cfg.Region),
 			awsconfig.WithCredentialsProvider(
 				credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.SecretAccessKey, cfg.SessionToken),
 			),
 		)
-	} else {
+	default:
 		// Fall back to the default AWS credential chain (IAM role, instance profile, etc.).
 		awsCfg, err = awsconfig.LoadDefaultConfig(ctx,
 			awsconfig.WithRegion(cfg.Region),
@@ -106,6 +160,17 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 	}
 	if cfg.AssumeRoleARN != "" {
 		awsCfg.Credentials = assumeRoleCredentials(awsCfg, cfg.AssumeRoleARN, cfg.ExternalID, cfg.RoleSessionName)
+		if isolated {
+			awsCfg.Credentials = fixedRoleError{awsCfg.Credentials}
+		}
+	}
+
+	signedClient := func() *http.Client {
+		client := httpclient.NewStreamingHTTPClient(
+			httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bedrock", "", newSigV4Transport(awsCfg)),
+		)
+		client.CheckRedirect = cfg.CheckRedirect
+		return client
 	}
 
 	// OpenAI-compatible Bedrock endpoint — requires SigV4 signing on every request.
@@ -115,21 +180,19 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 	// No client-level timeout — context deadline governs streaming lifetime.
 	// http.Client.Timeout covers the full body read; for SSE streams that
 	// means the generation is killed after 30 s regardless of progress.
-	openaiClient := openai.NewClient(
+	openaiClient := convert.OpenAIClient(isolated,
+
 		openaiopt.WithBaseURL(openaiEndpoint),
-		openaiopt.WithHTTPClient(httpclient.NewStreamingHTTPClient(
-			httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bedrock", "", newSigV4Transport(awsCfg)),
-		)),
+		openaiopt.WithHTTPClient(signedClient()),
 	)
 
 	// Bedrock Mantle endpoint — hosts OpenAI models (e.g. openai.gpt-oss-120b) under
 	// the same AWS credentials via SigV4. Uses the Responses API and ChatCompletions.
 	mantleEndpoint := fmt.Sprintf("https://bedrock-mantle.%s.api.aws/v1", cfg.Region)
-	mantleClient := openai.NewClient(
+	mantleClient := convert.OpenAIClient(isolated,
+
 		openaiopt.WithBaseURL(mantleEndpoint),
-		openaiopt.WithHTTPClient(httpclient.NewStreamingHTTPClient(
-			httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bedrock", "", newSigV4Transport(awsCfg)),
-		)),
+		openaiopt.WithHTTPClient(signedClient()),
 	)
 
 	// Bedrock Mantle /openai/v1 endpoint — GPT and xAI Grok models.
@@ -137,26 +200,41 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 	// /v1 path used by other models on the responses endpoint".  Chat Completions
 	// returns 400; only the Responses API works here.
 	mantleOpenAIV1Endpoint := fmt.Sprintf("https://bedrock-mantle.%s.api.aws/openai/v1", cfg.Region)
-	mantleOpenAIV1Client := openai.NewClient(
+	mantleOpenAIV1Client := convert.OpenAIClient(isolated,
+
 		openaiopt.WithBaseURL(mantleOpenAIV1Endpoint),
-		openaiopt.WithHTTPClient(httpclient.NewStreamingHTTPClient(
-			httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bedrock", "", newSigV4Transport(awsCfg)),
-		)),
+		openaiopt.WithHTTPClient(signedClient()),
 	)
 
 	// Anthropic Messages API on Bedrock — SigV4 is handled by the SDK's bedrockMiddleware
 	// (applied via WithConfig), so the tracing transport wraps http.DefaultTransport only.
 	// This gives us OTel client spans + W3C traceparent on every Anthropic call without
 	// interfering with the SDK's auth middleware chain.
+	var messagesTransport http.RoundTripper
+	if isolated {
+		messagesTransport = signedOnly{signed: newSigV4Transport(awsCfg), plain: cfg.Transport}
+	}
+	messagesClient := httpclient.NewStreamingHTTPClient(
+		httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bedrock", "", messagesTransport),
+	)
+	messagesClient.CheckRedirect = cfg.CheckRedirect
 	anthropicClient := anthropic.NewClient(
 		awsbedrock.WithConfig(awsCfg),
-		anthropicOption.WithHTTPClient(httpclient.NewStreamingHTTPClient(
-			httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bedrock", "", nil),
-		)),
+		anthropicOption.WithHTTPClient(messagesClient),
 	)
 
-	bedrockClient := bedrockSDK.NewFromConfig(awsCfg)
-	runtimeClient := bedrockruntimeSDK.NewFromConfig(awsCfg)
+	// The service clients take AWS_BEARER_TOKEN_BEDROCK of the server over the
+	// keys unless it is taken out again.
+	bedrockClient := bedrockSDK.NewFromConfig(awsCfg, func(o *bedrockSDK.Options) {
+		if isolated {
+			o.BearerAuthTokenProvider, o.AuthSchemePreference = nil, nil
+		}
+	})
+	runtimeClient := bedrockruntimeSDK.NewFromConfig(awsCfg, func(o *bedrockruntimeSDK.Options) {
+		if isolated {
+			o.BearerAuthTokenProvider, o.AuthSchemePreference = nil, nil
+		}
+	})
 
 	return &Connector{
 		providerName:         providerName,
