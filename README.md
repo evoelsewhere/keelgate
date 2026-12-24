@@ -7,6 +7,11 @@ keelgate is an open source control plane that runs AI agents on a host you own. 
 
 It is not an agent framework, a model router or an LLM wrapper.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/dashboard-dark.png">
+  <img src=".github/assets/dashboard-light.png" alt="The Dashboard: runs waiting and running, spend, what needs attention and what each agent spent." width="100%">
+</picture>
+
 ## Why
 
 An agent on a laptop acts with its developer's own access and leaves no record. That does not hold once agents work unattended, for a team, on real systems. keelgate answers three questions about every agent:
@@ -30,6 +35,11 @@ An agent on a laptop acts with its developer's own access and leaves no record. 
 - **Graders.** Score finished runs against questions you write.
 - **Audit.** Runs, trigger deliveries, sign-ins and every change to agents and policy are events you can search and follow live.
 - **Dashboard.** See what needs you, what is running and what it costs, in an arrangement of your own.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/runs-dark.png">
+  <img src=".github/assets/runs-light.png" alt="The Runs page: runs in progress as cards, and finished runs by day with their time, tool calls and cost." width="100%">
+</picture>
 
 Set all of this up in the console, or keep agents, triggers, models and roles in files and apply them.
 
@@ -65,19 +75,10 @@ The [Compose bundle](deploy/compose/README.md) explains the services and the set
 
 ## How it works
 
-```mermaid
-flowchart LR
-    people["People"] --> console["Console and API"]
-    systems["GitHub, Slack, schedules"] --> triggers["Triggers"]
-    console --> agents["Agent control plane"]
-    triggers --> agents
-    agents --> run["Agent and its sandbox"]
-    run -->|only way out| proxy["Egress gateway"]
-    policy["Policy"] -.->|decides| proxy
-    proxy --> models["Model gateway"]
-    proxy --> tools["Tool gateway"]
-    proxy --> outside["Allowed services"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/how-it-works-dark.svg">
+  <img src=".github/assets/how-it-works-light.svg" alt="People, and your systems through triggers, start work in the control plane. It starts an agent and its sandbox in the organization&#39;s network. The egress gateway is the only way out: it knows who is calling and what is allowed, and adds the credential before a request reaches models, MCP tools or other services." width="100%">
+</picture>
 
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the parts.
 
