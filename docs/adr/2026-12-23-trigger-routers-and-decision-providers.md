@@ -140,6 +140,35 @@ A crash between a join's message and its record sends the message again. Message
 
 ---
 
+## Amendment 1 (2026-12-24): Change the target
+
+### Context
+
+The target of a trigger was fixed at creation. A person who wanted a model to choose had to build a second trigger with the same filters, senders and prompt, turn the first one off and lose its history. The console could not even change the candidates of a routed trigger, though the API could.
+
+### Options
+
+*   **Keep the target fixed** and offer a copy of the trigger. The history and the join keys stay behind, and two triggers can fire on one event in between.
+*   **Change it in place.** Chosen.
+
+### Decision
+
+`PATCH /api/v1/triggers/{id}` changes the target. `agent_type_id` replaces the agent, `routing` replaces the routing object, and `target_kind` switches between them. A switch names the new target in the same request, so a trigger never has half a target. The kind of a trigger and its source stay fixed.
+
+*   The caller needs `can_run` on every agent the trigger has and every agent it gets, and the router model's scopes when it becomes routed.
+*   The trigger's grant is replaced by one of exactly the new target's scopes, and the old one is revoked once the row is stored, as for a change of candidates.
+*   The next delivery and the ones still waiting go to the new target. Runs that started are left alone.
+*   Decisions already recorded stay in the history. A trigger that is routed again can join a run by a key an earlier decision recorded.
+*   A trigger from a file takes its target from the file. The API refuses to change it.
+
+The Configuration tab has a **Target** section with the fields of the wizard's step.
+
+### Consequences
+
+*   A dispatcher that dies after it started some of a router's agents, just before the target becomes one agent, starts that agent too on the retry.
+
+---
+
 ## Related Decisions
 
 *   [Trigger Routing](2026-10-19-trigger-routing.md)

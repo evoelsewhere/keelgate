@@ -272,7 +272,7 @@ Trigger create and update accept a `routing` object on a webhook trigger with `t
 }
 ```
 
-`fallback_agent_type_id: null` selects the no-run fallback, `join_key` is optional and validated like `coalesce.key`, and an update with `routing` replaces the stored object. Changing `target_kind` after create is rejected.
+`fallback_agent_type_id: null` selects the no-run fallback, `join_key` is optional and validated like `coalesce.key`, and an update with `routing` replaces the stored object. An update can change `target_kind` when it names the new target in the same request ([Trigger Routers and Decision Providers](2026-12-23-trigger-routers-and-decision-providers.md#amendment-1-2026-12-24-change-the-target)).
 
 A delivery run row for a routed trigger carries the decision:
 

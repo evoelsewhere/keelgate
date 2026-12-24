@@ -117,6 +117,20 @@ The delivery page shows the router, its answer for each candidate, the threshold
 
 Through the API a routed trigger sends `"target_kind": "routed"` and a `routing` object with `candidates` and `model`, and optionally `confidence` (`strict`, `balanced`, `loose`), `fallback_agent_type_id`, `multiple`, `join_runs` and `join_key`. keelgate reads the router kind from the model and returns it as `router` (`decision` or `chat`). A `Trigger` resource has the same fields under `spec.routing`; it states `router: chat` for a language model, because a file has no caller to read the model with.
 
+### Change the target of a trigger
+
+Open the trigger, then **Configuration** and **Target**. You can pick another agent, let a model choose, or go back to one agent. The trigger keeps its name, endpoint, filters, prompt and history. The change applies to the next event and to events still waiting; runs that started already go on.
+
+You need `triggers:write`, the right to run the agents the trigger has now and the ones you pick, and for a router the right to use its model. Through the API, `PATCH /api/v1/triggers/{id}` takes the new target in full:
+
+```json
+{"target_kind": "routed", "routing": {"candidates": ["<agent type id>", "<agent type id>"], "model": "openai/gpt-5-mini"}}
+```
+
+```json
+{"target_kind": "agent", "agent_type_id": "<agent type id>"}
+```
+
 ## Set delivery limits
 
 | Setting                        | Default                                                       |

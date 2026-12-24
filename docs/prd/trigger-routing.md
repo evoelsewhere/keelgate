@@ -246,6 +246,12 @@ This amendment replaces the webhook-only scope, the decision-model-only router a
 
 **US-010: See what the router did.** The delivery page shows the router, its answer for every candidate, the probability or confidence, its reason, the threshold and what happened.
 
+**US-011: Change the target of a trigger.** Added 2026-12-24. The Configuration tab has a Target section with the choices of the wizard. A person moves a trigger from one agent to a router and back, picks other agents or changes the router's settings. The trigger keeps its endpoint, filters, prompt and history.
+
+- [ ] A save needs the right to run the agents the trigger has and the ones it gets.
+- [ ] Someone without that right sees the target and cannot change it.
+- [ ] A router that may start several agents raises the limit of parallel runs to 3, and the section says so.
+
 ### Out of scope
 
 - Joining open runs on scheduled and manual triggers.
