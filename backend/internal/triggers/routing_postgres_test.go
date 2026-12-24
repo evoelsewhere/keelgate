@@ -372,6 +372,27 @@ func TestPostgres_HoldPending(t *testing.T) {
 	if err := r.ClearDeliveryReason(ctx, p.DeliveryID); err != nil {
 		t.Fatalf("ClearDeliveryReason: %v", err)
 	}
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_pending_deliveries SET dispatch_after = NULL WHERE id = $1`, p.ID); err != nil {
+		t.Fatalf("end the hold: %v", err)
+	}
+	// A wait for a platform fault uses up none of the holds, and its reason alone is cleared.
+	claimOwn(t, r, p.ID)
+	if err := r.RetryPending(ctx, p.ID, p.DeliveryID, time.Minute, "a reason of another kind"); err != nil {
+		t.Fatalf("RetryPending: %v", err)
+	}
+	if err := r.pool.QueryRow(ctx, `SELECT hold_count FROM trigger_pending_deliveries WHERE id = $1 AND claimed_at IS NULL AND dispatch_after > now()`, p.ID).
+		Scan(&holdCount); err != nil || holdCount != 1 {
+		t.Errorf("retried row: hold_count %d (%v), want 1 and waiting", holdCount, err)
+	}
+	if err := r.ClearDeliveryReason(ctx, p.DeliveryID); err != nil {
+		t.Fatalf("ClearDeliveryReason: %v", err)
+	}
+	if del, _ := r.GetDelivery(ctx, tenant, p.DeliveryID); deref(del.Reason) != "a reason of another kind" {
+		t.Errorf("reason = %q, want it kept", deref(del.Reason))
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_deliveries SET reason = NULL WHERE id = $1`, p.DeliveryID); err != nil {
+		t.Fatalf("clear the reason: %v", err)
+	}
 	if del, _ := r.GetDelivery(ctx, tenant, p.DeliveryID); del.Reason != nil {
 		t.Errorf("cleared delivery reason = %q, want none", deref(del.Reason))
 	}

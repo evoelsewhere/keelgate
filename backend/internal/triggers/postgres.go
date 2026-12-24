@@ -2571,12 +2571,21 @@ func (r *postgresRepository) ReturnPending(ctx context.Context, ids []string, de
 // HoldPending returns a claimed fire to the queue until delay has passed and
 // counts the hold, and records reason on the delivery, in one transaction.
 func (r *postgresRepository) HoldPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error {
+	return r.waitPending(ctx, pendingID, deliveryID, delay, reason, 1)
+}
+
+// RetryPending is HoldPending without the count.
+func (r *postgresRepository) RetryPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error {
+	return r.waitPending(ctx, pendingID, deliveryID, delay, reason, 0)
+}
+
+func (r *postgresRepository) waitPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string, holds int16) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			UPDATE trigger_pending_deliveries
-			SET    claimed_at = NULL, dispatch_after = now() + make_interval(secs => $2), hold_count = hold_count + 1
+			SET    claimed_at = NULL, dispatch_after = now() + make_interval(secs => $2), hold_count = hold_count + $3
 			WHERE  id = $1 AND claimed_at IS NOT NULL
-		`, pendingID, delay.Seconds())
+		`, pendingID, delay.Seconds(), holds)
 		if err != nil {
 			return fmt.Errorf("hold pending delivery: %w", err)
 		}
@@ -2590,9 +2599,10 @@ func (r *postgresRepository) HoldPending(ctx context.Context, pendingID, deliver
 	})
 }
 
-// ClearDeliveryReason removes the reason HoldPending recorded on a delivery.
+// ClearDeliveryReason removes the reason HoldPending or RetryPending recorded on
+// a delivery. Any other reason stays.
 func (r *postgresRepository) ClearDeliveryReason(ctx context.Context, deliveryID string) error {
-	if _, err := r.pool.Exec(ctx, `UPDATE trigger_deliveries SET reason = NULL WHERE id = $1`, deliveryID); err != nil {
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_deliveries SET reason = NULL WHERE id = $1 AND starts_with(reason, $2)`, deliveryID, waitingReasonPrefix); err != nil {
 		return fmt.Errorf("clear delivery reason: %w", err)
 	}
 	return nil

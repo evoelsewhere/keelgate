@@ -1829,6 +1829,17 @@ func (m *mockRepository) pendingFor(triggerID string) []PendingDelivery {
 	return out
 }
 
+// agePending makes a trigger's fires as old as age.
+func (m *mockRepository) agePending(triggerID string, age time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, p := range m.pending {
+		if p.TriggerID == triggerID {
+			p.EnqueuedAt = time.Now().Add(-age)
+		}
+	}
+}
+
 // expireWindows ends every coalescing window a trigger has open, so a test can
 // cross the boundary without sleeping.
 func (m *mockRepository) expireWindows(triggerID string) {
@@ -1970,7 +1981,13 @@ func drainPending(t *testing.T, svc *Service, repo *mockRepository) {
 		t.Fatalf("claim pending: %v", err)
 	}
 	for _, p := range claimed {
-		svc.DispatchPending(context.Background(), p)
+		held, err := svc.DispatchPending(context.Background(), p)
+		if err != nil {
+			t.Fatalf("dispatch pending: %v", err)
+		}
+		if held {
+			continue
+		}
 		if err := repo.ReleasePending(context.Background(), p.ID); err != nil {
 			t.Fatalf("release pending: %v", err)
 		}
@@ -2003,6 +2020,14 @@ type holdCall struct {
 // HoldPending records the hold, sets the delivery's reason, and puts a known
 // pending row back with its dispatch delayed.
 func (m *mockRepository) HoldPending(_ context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error {
+	return m.waitPending(pendingID, deliveryID, delay, reason, 1)
+}
+
+func (m *mockRepository) RetryPending(_ context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error {
+	return m.waitPending(pendingID, deliveryID, delay, reason, 0)
+}
+
+func (m *mockRepository) waitPending(pendingID, deliveryID string, delay time.Duration, reason string, holds int16) error {
 	if m.holdErr != nil {
 		return m.holdErr
 	}
@@ -2012,7 +2037,7 @@ func (m *mockRepository) HoldPending(_ context.Context, pendingID, deliveryID st
 	for _, p := range m.pending {
 		if p.ID == pendingID {
 			p.claimed, p.dispatchAfter = false, time.Now().Add(delay)
-			p.HoldCount++
+			p.HoldCount += holds
 		}
 	}
 	for _, d := range m.deliveries {
@@ -2023,12 +2048,12 @@ func (m *mockRepository) HoldPending(_ context.Context, pendingID, deliveryID st
 	return nil
 }
 
-// ClearDeliveryReason removes a known delivery's reason.
+// ClearDeliveryReason removes a known delivery's reason for waiting.
 func (m *mockRepository) ClearDeliveryReason(_ context.Context, deliveryID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, d := range m.deliveries {
-		if d.ID == deliveryID {
+		if d.ID == deliveryID && strings.HasPrefix(deref(d.Reason), waitingReasonPrefix) {
 			d.Reason = nil
 		}
 	}

@@ -46,15 +46,26 @@ func (h *holdForStartingRun) Error() string { return "run " + h.runID + " is sta
 
 // dispatchRouted routes one fire of a routed trigger and records the outcomes
 // (ADR Decision 2). ctx records. held reports a fire returned to the queue to
-// wait for a starting run.
-func (s *Service) dispatchRouted(ctx context.Context, t Trigger, p PendingDelivery) (held bool) {
+// wait for a starting run or for a platform fault to pass. An error is one that
+// could not be returned.
+func (s *Service) dispatchRouted(ctx context.Context, t Trigger, p PendingDelivery) (held bool, err error) {
 	d, errs, err := s.route(ctx, t, p)
+	if again, ok := errors.AsType[*startAgainError](err); ok {
+		if mayWait(t, p, again.err) {
+			if d != nil {
+				// The agents that started, or failed for good, have their outcome already.
+				s.recordRouted(ctx, t, p.DeliveryID, d, errs)
+			}
+			return true, s.waitToStart(ctx, t, p, again.err)
+		}
+		err = again.err
+	}
 	var hold *holdForStartingRun
 	if errors.As(err, &hold) {
-		reason := fmt.Sprintf("waiting for run %s to start before joining it (hold %d of %d)", hold.runID, p.HoldCount+1, startingRunHolds)
+		reason := fmt.Sprintf(waitingReasonPrefix+"for run %s to start before joining it (hold %d of %d)", hold.runID, p.HoldCount+1, startingRunHolds)
 		holdErr := s.repo.HoldPending(ctx, p.ID, p.DeliveryID, startingRunHoldDelay, reason)
 		if holdErr == nil {
-			return true
+			return true, nil
 		}
 		s.logger.Error(ctx, "failed to hold a fire for a starting run",
 			logging.Field{Key: "trigger_id", Value: t.ID},
@@ -62,16 +73,19 @@ func (s *Service) dispatchRouted(ctx context.Context, t Trigger, p PendingDelive
 			logging.Field{Key: "error", Value: holdErr.Error()},
 		)
 		err = fmt.Errorf("hold for starting run: %w", holdErr)
+		if mayWait(t, p, holdErr) {
+			return true, err
+		}
 	}
 	if p.HoldCount > 0 {
 		s.clearHoldReason(ctx, t, p.DeliveryID)
 	}
 	if err != nil {
 		s.recordDispatchFailure(ctx, t, p.DeliveryID, err)
-		return false
+		return false, nil
 	}
 	s.recordRouted(ctx, t, p.DeliveryID, d, errs)
-	return false
+	return false, nil
 }
 
 // recordRouted records what came of each chosen agent. Failures go first, so
@@ -174,8 +188,10 @@ func decisionErrorCounts(err error) bool {
 
 // route decides where a delivery goes and starts or joins the runs. The choice
 // is recorded before any run starts, and a dispatch that finds one does not ask
-// again (routers ADR, section 6). errs holds why each failed agent failed. An
-// error means nothing was chosen, or a join by key failed.
+// again (routers ADR, section 6). errs holds why each failed agent failed. A
+// startAgainError means that the rest of the dispatch may be done later, and
+// comes with the decision once there is one. Any other error means nothing was
+// chosen, or a join by key failed.
 func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*RoutingDecision, map[string]error, error) {
 	r := t.Routing
 	if r == nil {
@@ -185,18 +201,19 @@ func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*Rou
 	defer cancelAll()
 	tok, err := s.triggerToken(ctx, t)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, &startAgainError{err}
 	}
 	prompt := renderPrompt(t, p.Fields)
 	d, err := s.repo.GetRoutingDecision(ctx, p.DeliveryID, t.ID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the routing decision: %w", err)
+		return nil, nil, &startAgainError{fmt.Errorf("read the routing decision: %w", err)}
 	}
 	if d != nil {
 		actCtx, cancel := context.WithTimeout(ctx, t.dispatchTimeout())
 		defer cancel()
 		adoptOldDecision(d)
-		return d, s.execute(actCtx, t, tok, prompt, p, d), nil
+		errs, execErr := s.execute(actCtx, t, tok, prompt, p, d)
+		return d, errs, execErr
 	}
 	d = &RoutingDecision{
 		DeliveryID: p.DeliveryID, TriggerID: t.ID, TenantID: t.TenantID, QuestionVersion: routingQuestionsVersion,
@@ -210,7 +227,8 @@ func (s *Service) route(ctx context.Context, t Trigger, p PendingDelivery) (*Rou
 	}
 	actCtx, cancel := context.WithTimeout(ctx, t.dispatchTimeout())
 	defer cancel()
-	return d, s.execute(actCtx, t, tok, prompt, p, d), nil
+	errs, err := s.execute(actCtx, t, tok, prompt, p, d)
+	return d, errs, err
 }
 
 // joinFirst renders the delivery's join key onto d and tries to join the run it
@@ -235,6 +253,9 @@ func (s *Service) joinFirst(ctx context.Context, t Trigger, tok, prompt string, 
 	if !joined && err == nil {
 		return false, nil
 	}
+	if err != nil && neverSent(err) && mayWait(t, p, err) {
+		return true, &startAgainError{err}
+	}
 	// The message is sent already, so a failed write is only logged.
 	if _, writeErr := s.repo.InsertRoutingDecision(context.WithoutCancel(ctx), d); writeErr != nil {
 		s.logDecisionWrite(ctx, d, writeErr)
@@ -248,6 +269,10 @@ func (s *Service) joinFirst(ctx context.Context, t Trigger, tok, prompt string, 
 func (s *Service) choose(ctx context.Context, t Trigger, tok, prompt string, p PendingDelivery, d *RoutingDecision) (*RoutingDecision, string, error) {
 	choice, decideErr := s.decide(ctx, t, tok, prompt)
 	if decideErr != nil {
+		if t.Routing.FallbackAgentTypeID == nil && mayWait(t, p, decideErr) {
+			// No agent takes what the router could not be asked about.
+			return nil, "", &startAgainError{decideErr}
+		}
 		choice = fallbackChoice(t.Routing.FallbackAgentTypeID, FallbackDecisionFailed)
 		d.Error, d.decideErr = new(decisionErrorText(decideErr)), decideErr
 	}
@@ -270,14 +295,14 @@ func (s *Service) choose(ctx context.Context, t Trigger, tok, prompt string, p P
 	// ask again, and could start other agents beside the first ones.
 	inserted, err := s.repo.InsertRoutingDecision(context.WithoutCancel(ctx), d)
 	if err != nil {
-		return nil, "", fmt.Errorf("record the router's choice: %w", err)
+		return nil, "", &startAgainError{fmt.Errorf("record the router's choice: %w", err)}
 	}
 	if inserted {
 		return d, tok, nil
 	}
 	// Another dispatch of this delivery chose first. Its choice stands.
 	if d, err = s.repo.GetRoutingDecision(ctx, p.DeliveryID, t.ID); err != nil || d == nil {
-		return nil, "", fmt.Errorf("read the routing decision: %w", cmp.Or(err, errNoDecisionRecord))
+		return nil, "", &startAgainError{fmt.Errorf("read the routing decision: %w", cmp.Or(err, errNoDecisionRecord))}
 	}
 	return d, tok, nil
 }
@@ -317,54 +342,66 @@ func (s *Service) logDecisionWrite(ctx context.Context, d *RoutingDecision, err 
 }
 
 // execute starts or joins the run of each chosen candidate that has not got
-// there yet, saving after each. It returns why the failed ones failed.
-func (s *Service) execute(ctx context.Context, t Trigger, tok, prompt string, p PendingDelivery, d *RoutingDecision) map[string]error {
-	chain, links := chainOf(p.Fields), linksFromFields(p.Fields)
-	event, sender := eventFromFields(p.Fields), senderFromFields(p.Fields)
-	errs := map[string]error{}
+// there yet, saving after each. It returns why the failed ones failed. One that
+// met a passing fault stays open, and the error is then a startAgainError.
+func (s *Service) execute(ctx context.Context, t Trigger, tok, prompt string, p PendingDelivery, d *RoutingDecision) (errs map[string]error, again error) {
+	errs = map[string]error{}
 	for i := range d.Candidates {
 		pick := &d.Candidates[i]
 		if !pick.Chosen || pick.Status != "" {
 			continue
 		}
-		// A recorded choice may be older than the trigger's candidate list.
-		if !t.Routing.isCandidate(pick.AgentTypeID) {
-			failPick(pick, errs, errNotCandidate)
-			pick.RunID = nil
-			s.saveDecision(ctx, d)
-			continue
-		}
-		if d.Outcome == RouteOutcomeJoinedRun && pick.RunID != nil {
-			joinErr := s.joinRun(ctx, t, tok, *pick.RunID, prompt, p.DeliveryID, chain, links, event, sender)
-			switch {
-			case joinErr == nil:
-				pick.Status, d.RunID = PickJoined, pick.RunID
-			case runClosed(joinErr):
-				// Lost race: the run closed between the decision and the message,
-				// so a new run of its agent takes the delivery (ADR Decision 15).
-				d.Outcome, d.FallbackReason, pick.RunID = RouteOutcomeNewRun, new(FallbackRunClosed), nil
-				d.StartFields = startFields(t.PromptTemplate, p.Fields)
-			default:
-				failPick(pick, errs, fmt.Errorf("join run: %w", joinErr))
-				pick.RunID = nil
-			}
-			if pick.Status != "" || d.Outcome == RouteOutcomeJoinedRun {
-				s.saveDecision(ctx, d)
-				continue
-			}
-		}
-		runID, err := s.startRunAs(ctx, t, tok, pick.AgentTypeID, prompt, p.DeliveryID, chain, links, event, sender)
-		if err != nil {
+		err := s.executePick(ctx, t, tok, prompt, p, d, pick)
+		if waits, ok := errors.AsType[*startAgainError](err); ok {
+			again = waits
+		} else if err != nil {
 			failPick(pick, errs, err)
-		} else {
-			pick.Status, pick.RunID = PickStarted, &runID
-			if d.RunID == nil {
-				d.RunID = &runID
-			}
+			pick.RunID = nil
 		}
 		s.saveDecision(ctx, d)
 	}
-	return errs
+	return errs, again
+}
+
+// executePick joins the run of one chosen candidate or starts a new one, and
+// notes what came of it on the pick and the decision.
+func (s *Service) executePick(ctx context.Context, t Trigger, tok, prompt string, p PendingDelivery, d *RoutingDecision, pick *RoutePick) error {
+	// A recorded choice may be older than the trigger's candidate list.
+	if !t.Routing.isCandidate(pick.AgentTypeID) {
+		return errNotCandidate
+	}
+	chain, links := chainOf(p.Fields), linksFromFields(p.Fields)
+	event, sender := eventFromFields(p.Fields), senderFromFields(p.Fields)
+	if d.Outcome == RouteOutcomeJoinedRun && pick.RunID != nil {
+		err := s.joinRun(ctx, t, tok, *pick.RunID, prompt, p.DeliveryID, chain, links, event, sender)
+		switch {
+		case err == nil:
+			pick.Status, d.RunID = PickJoined, pick.RunID
+			return nil
+		case runClosed(err):
+			// Lost race: the run closed between the decision and the message,
+			// so a new run of its agent takes the delivery (ADR Decision 15).
+			d.Outcome, d.FallbackReason, pick.RunID = RouteOutcomeNewRun, new(FallbackRunClosed), nil
+			d.StartFields = startFields(t.PromptTemplate, p.Fields)
+		case neverSent(err) && mayWait(t, p, err):
+			return &startAgainError{fmt.Errorf("join run: %w", err)}
+		default:
+			return fmt.Errorf("join run: %w", err)
+		}
+	}
+	runID, err := s.startRunAs(ctx, t, tok, pick.AgentTypeID, prompt, p.DeliveryID, chain, links, event, sender)
+	switch {
+	case err == nil:
+	case mayWait(t, p, err):
+		return &startAgainError{err}
+	default:
+		return err
+	}
+	pick.Status, pick.RunID = PickStarted, &runID
+	if d.RunID == nil {
+		d.RunID = &runID
+	}
+	return nil
 }
 
 // decisionErrorText is an error as the decision keeps it: a choice that

@@ -301,7 +301,10 @@ type PendingQueue interface {
 	// HoldPending returns a claimed fire to the queue, claimable again after
 	// delay, counts the hold and records reason on the delivery.
 	HoldPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error
-	// ClearDeliveryReason removes the reason a hold recorded on a delivery.
+	// RetryPending is HoldPending without the count, which only holds for a
+	// starting run use up.
+	RetryPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error
+	// ClearDeliveryReason removes the reason a wait recorded on a delivery.
 	ClearDeliveryReason(ctx context.Context, deliveryID string) error
 	// TrimPending evicts the oldest waiting rows beyond depth, returning them. It
 	// leaves the ones a free slot takes.

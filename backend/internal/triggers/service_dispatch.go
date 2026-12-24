@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"go.opentelemetry.io/otel/trace"
 
@@ -79,9 +80,9 @@ func admissionReason(r AdmissionResult) string {
 // stale configuration is exactly what an admin turning something off is trying
 // to prevent.
 //
-// held reports a fire that is back in the queue to wait for a starting run, which
-// the worker must not release. An error means the trigger could not be read:
-// nothing was started, and the worker puts the fire back.
+// held reports a fire that is back in the queue, to wait for a starting run or for
+// a platform fault to pass, which the worker must not release. An error means the
+// database could not be reached: the worker puts the fire back.
 func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held bool, err error) {
 	t, err := s.repo.GetTrigger(ctx, p.TenantID, p.TriggerID)
 	if err != nil {
@@ -104,6 +105,10 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 	}
 	// The worker's dispatch span only knows the id; the name comes with the read.
 	trace.SpanFromContext(ctx).SetAttributes(observability.TriggerNameKey.String(t.Name))
+	if time.Since(p.EnqueuedAt) >= minRetryDelay {
+		// It may have waited for a fault to pass, and says so.
+		s.clearHoldReason(ctx, *t, p.DeliveryID)
+	}
 	// A fire that was queued before the tenant was suspended starts no run.
 	if s.inactive(p.TenantID) {
 		s.outcomes.record(ctx, &DeliveryRun{
@@ -134,7 +139,7 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 	}
 
 	if t.TargetKind == TargetKindRouted {
-		return s.dispatchRouted(ctx, *t, p), nil
+		return s.dispatchRouted(ctx, *t, p)
 	}
 
 	// The timeout bounds the start request, which returns once keelgate-agents has
@@ -144,6 +149,10 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 
 	runID, err := s.startRunForTriggerWithFields(dispatchCtx, *t, p.DeliveryID, p.Fields)
 	if err != nil {
+		// Safe to ask again: a delivery starts one run of an agent.
+		if mayWait(*t, p, err) {
+			return true, s.waitToStart(ctx, *t, p, err)
+		}
 		s.recordDispatchFailure(ctx, *t, p.DeliveryID, err)
 		return false, nil
 	}

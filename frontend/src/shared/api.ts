@@ -1640,7 +1640,7 @@ export interface Trigger {
   overflow?: TriggerOverflow;
   max_queue_depth?: number;
 
-  /** Delivery safety. Bounds the start request, which returns once the run is queued. Dispatch is abandoned after this window. */
+  /** Delivery safety. Bounds the start request, which returns once the run is queued. A start that gets no answer is tried again, for up to a day after the arrival. */
   timeout_seconds?: number;
   dedupe_enabled?: boolean;
   autopause_enabled?: boolean;
@@ -1845,7 +1845,7 @@ export interface TriggerCreateRequest {
   overflow?: 'wait' | 'replace' | 'refuse';
   /** Queue bound when overflow is 'wait', 1..500. */
   max_queue_depth?: number;
-  /** How long a queued delivery may wait before it is dropped, 5..600 seconds. */
+  /** How long one start request may take, 5..600 seconds. It does not limit how long a delivery waits. */
   timeout_seconds?: number;
   dedupe_enabled?: boolean;
   autopause_enabled?: boolean;
