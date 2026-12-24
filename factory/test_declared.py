@@ -49,6 +49,13 @@ class DeclaredTest(unittest.TestCase):
         for name, spec in AGENTS.items():
             self.assertIn(spec["environments"][0]["name"], names, name)
 
+    def test_a_write_comes_with_its_read(self):
+        """keelgate matches an action exactly: issues:write alone cannot read an issue."""
+        for name, spec in AGENTS.items():
+            for connector in spec["connectors"]:
+                for action in connector["actions"]:
+                    self.assertIn(action.replace(":write", ":read"), connector["actions"], name)
+
     def test_only_the_builder_writes_code_and_nobody_writes_workflows(self):
         for name, spec in AGENTS.items():
             for connector in spec["connectors"]:

@@ -16,7 +16,7 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   agent: scoper
   promptTemplate: "Issue {{ issue.number }} reached stage:spec. Do the work of your station."
-  maxParallel: 2
+  maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Trigger
@@ -33,7 +33,7 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   agent: spec-verifier
   promptTemplate: "Issue {{ issue.number }} reached stage:spec-check. Do the work of your station."
-  maxParallel: 2
+  maxParallel: 1
 ---
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: Trigger
@@ -172,7 +172,7 @@ spec:
     action: [created]
     repository.full_name: [evoelsewhere/keelgate]
   matchContains:
-    comment.body: ["@keelgate-bot"]
+    comment.body: ["@keelgate-evoelsewhere"]
   senderRestriction:
     roles: [OWNER, MEMBER, COLLABORATOR]
   agent: coordinator
