@@ -19,6 +19,7 @@ export function StepDelivery({ state, patch, definition }: StepComponentProps) {
     timeoutSeconds: state.timeoutSeconds,
     dedupeEnabled: state.dedupeEnabled,
     autopauseEnabled: state.autopauseEnabled,
+    idleTimeoutSecs: state.idleTimeoutSecs,
     coalesce: coalesceDraftOf(state),
   };
   return (

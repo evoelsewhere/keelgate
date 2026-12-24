@@ -33,6 +33,11 @@ import {
   Text,
 } from '@keelgate/hades';
 import { LIMITS } from '../_types';
+import {
+  DEFAULT_TRIGGER_IDLE_TIMEOUT_SECS,
+  idleTimeoutOf,
+  triggerIdleTimeoutError,
+} from './idle-timeout';
 import { CoalesceEditor, coalesceFieldErrors } from './coalesce-editor';
 import { DeliveryField, DeliveryRail } from './delivery-field';
 import { OverflowOptionCard } from './overflow-option-card';
@@ -50,6 +55,8 @@ export interface DeliveryValue {
   timeoutSeconds: number;
   dedupeEnabled: boolean;
   autopauseEnabled: boolean;
+  /** Null takes the install default. So does `NaN`: the switch is on and the field is empty. */
+  idleTimeoutSecs: number | null;
   coalesce: CoalesceDraft;
 }
 
@@ -59,13 +66,16 @@ export interface DeliveryErrors {
   key?: string;
   window?: string;
   timeout?: string;
+  idle?: string;
 }
 
 export function deliveryErrors(value: DeliveryValue): DeliveryErrors {
   const { queueDepth, timeout } = LIMITS;
   const coalesce = value.overflow === 'wait' ? coalesceFieldErrors(value.coalesce) : {};
   const outside = (n: number, min: number, max: number) => !(n >= min && n <= max);
+  const idle = triggerIdleTimeoutError(value.idleTimeoutSecs);
   return {
+    ...(idle && { idle }),
     ...(value.overflow === 'wait' &&
       outside(value.maxQueueDepth, queueDepth.min, queueDepth.max) && {
         queue: Number.isNaN(value.maxQueueDepth)
@@ -97,6 +107,7 @@ export function sameDelivery(a: DeliveryValue, b: DeliveryValue): boolean {
     Object.is(a.timeoutSeconds, b.timeoutSeconds) &&
     a.dedupeEnabled === b.dedupeEnabled &&
     a.autopauseEnabled === b.autopauseEnabled &&
+    idleTimeoutOf(a.idleTimeoutSecs) === idleTimeoutOf(b.idleTimeoutSecs) &&
     a.coalesce.enabled === b.coalesce.enabled &&
     (!a.coalesce.enabled ||
       (a.coalesce.key.trim() === b.coalesce.key.trim() &&
@@ -206,7 +217,13 @@ export function DeliverySection({
   const timeoutText = useWholeNumberText(value.timeoutSeconds, (n) =>
     onChange({ timeoutSeconds: n }),
   );
-  const invalid = Object.keys(errors).length > 0;
+  const idleId = useId();
+  const idleOn = value.idleTimeoutSecs !== null;
+  const idleText = useWholeNumberText(value.idleTimeoutSecs ?? Number.NaN, (n) =>
+    onChange({ idleTimeoutSecs: n }),
+  );
+  // The summary speaks of the queue, so a bad idle timeout does not hide it.
+  const invalid = Object.keys(errors).some((key) => key !== 'idle');
   const { parallel } = LIMITS;
   return (
     <Stack gap="relaxed">
@@ -366,6 +383,47 @@ export function DeliverySection({
             />
           </Stack>
         </DeliveryField>
+
+        <Stack gap="cozy">
+          <PlainToggleRow
+            label="Idle timeout"
+            description="How long an idle run this trigger starts stays open. Off takes the platform default."
+            checked={idleOn}
+            disabled={disabled}
+            onChange={(on) =>
+              onChange({ idleTimeoutSecs: on ? DEFAULT_TRIGGER_IDLE_TIMEOUT_SECS : null })
+            }
+          />
+          {idleOn && (
+            <DeliveryRail>
+              <DeliveryField
+                id={idleId}
+                label="Idle timeout in seconds"
+                hint="Left empty, it takes the platform default."
+                error={errors.idle}
+              >
+                <Stack maxWidth="form-field">
+                  <Input
+                    id={idleId}
+                    mono
+                    disabled={disabled}
+                    inputMode="numeric"
+                    value={idleText.text}
+                    filled={errors.idle ? 'danger' : undefined}
+                    aria-invalid={errors.idle ? true : undefined}
+                    aria-describedby={errors.idle ? `${idleId}-error` : undefined}
+                    onChange={(e) => idleText.onChange(e.target.value)}
+                    endAdornment={
+                      <Text as="span" size="caption" color="subtle">
+                        seconds
+                      </Text>
+                    }
+                  />
+                </Stack>
+              </DeliveryField>
+            </DeliveryRail>
+          )}
+        </Stack>
       </Stack>
 
       {/* All three bounds in one sentence, which is the only place they can be

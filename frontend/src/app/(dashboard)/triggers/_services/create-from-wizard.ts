@@ -91,6 +91,7 @@ export async function createFromWizardDraft(
     timeout_seconds: draft.timeoutSeconds,
     dedupe_enabled: draft.dedupeEnabled,
     autopause_enabled: draft.autopauseEnabled,
+    ...(draft.idleTimeoutSecs !== undefined && { idle_timeout_secs: draft.idleTimeoutSecs }),
   });
   if (made.error !== null || made.trigger === null) {
     const error = made.error ?? 'Failed to create the trigger.';

@@ -78,6 +78,7 @@ import { TryRouter } from './try-router';
 import { toRoutingRequest } from '../_types';
 import { DeliverySection, deliveryBlocker, sameDelivery } from './delivery-section';
 import type { DeliveryValue } from './delivery-section';
+import { idleTimeoutOf } from './idle-timeout';
 import { EventFiltersSection } from './event-filters-section';
 import { PlatformEventFields, useEventTypeFields } from './platform-event-fields';
 import { ScheduleBuilder, useScheduleDraft } from './schedule-builder';
@@ -146,6 +147,8 @@ export interface TriggerEditPatch {
   timeoutSeconds?: number;
   dedupeEnabled?: boolean;
   autopauseEnabled?: boolean;
+  /** 0 clears it, back to the install default. */
+  idleTimeoutSecs?: number;
 }
 
 interface TriggerDetailModalProps {
@@ -525,6 +528,7 @@ function TriggerDetailModalBody({
       timeoutSeconds: trigger?.timeoutSeconds ?? 30,
       dedupeEnabled: trigger?.dedupeEnabled ?? false,
       autopauseEnabled: trigger?.autopauseEnabled ?? false,
+      idleTimeoutSecs: trigger?.idleTimeoutSecs ?? null,
       coalesce: storedCoalesce,
     }),
     [trigger, storedCoalesce],
@@ -543,11 +547,15 @@ function TriggerDetailModalBody({
         timeoutSeconds: value.timeoutSeconds,
         dedupeEnabled: value.dedupeEnabled,
         autopauseEnabled: value.autopauseEnabled,
+        // Sent only when changed: 0 goes back to the install default.
+        ...((idleTimeoutOf(value.idleTimeoutSecs) ?? 0) !== (trigger?.idleTimeoutSecs ?? 0) && {
+          idleTimeoutSecs: idleTimeoutOf(value.idleTimeoutSecs) ?? 0,
+        }),
         ...(trigger?.kind === 'webhook' && {
           coalesce: (value.overflow === 'wait' ? coalesceFrom(value.coalesce) : undefined) ?? null,
         }),
       }),
-    [savePatch, trigger?.kind],
+    [savePatch, trigger?.kind, trigger?.idleTimeoutSecs],
   );
   const delivery = useEditableSection(storedDelivery, editKey, saveDelivery, {
     isEqual: sameDelivery,

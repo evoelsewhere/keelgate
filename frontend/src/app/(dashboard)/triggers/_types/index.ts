@@ -123,6 +123,8 @@ export const LIMITS = {
   parallel: { min: 1, max: 16 },
   queueDepth: { min: 1, max: 500 },
   timeout: { min: 5, max: 600 },
+  /** How long an idle run a trigger starts may stay open, in seconds. */
+  idleTimeout: { min: 1, max: 86400 },
   /** Coalescing: window in seconds, and the key template's size in bytes. */
   coalesce: { window: { min: 1, max: 300 }, keyBytes: 256 },
   /** A routed trigger's join key template, in bytes. */
@@ -209,6 +211,8 @@ export interface TriggerRow {
   timeoutSeconds: number;
   dedupeEnabled: boolean;
   autopauseEnabled: boolean;
+  /** How long an idle run stays open. Absent takes the install default. */
+  idleTimeoutSecs?: number;
   consecutiveFailures: number;
   /**
    * Set when the platform paused this trigger itself after sustained failure.
@@ -428,6 +432,7 @@ export function toTriggerRow(t: Trigger): TriggerRow {
     timeoutSeconds: t.timeout_seconds ?? 30,
     dedupeEnabled: t.dedupe_enabled ?? true,
     autopauseEnabled: t.autopause_enabled ?? true,
+    ...(t.idle_timeout_secs ? { idleTimeoutSecs: t.idle_timeout_secs } : {}),
     consecutiveFailures: t.consecutive_failures ?? 0,
     autoPausedAt: t.auto_paused_at ?? null,
     // Zero until the backend reports it, so a console deployed ahead of the
@@ -584,6 +589,8 @@ export interface TriggerPatch {
   overflow?: TriggerOverflow;
   maxQueueDepth?: number;
   timeoutSeconds?: number;
+  /** 0 clears it, back to the install default. */
+  idleTimeoutSecs?: number;
 }
 
 /** The wire form of a coalesce setting. Shared by create and update. */
@@ -632,6 +639,7 @@ export function toTriggerUpdateRequest(patch: TriggerPatch): TriggerUpdateReques
     ...(patch.overflow !== undefined && { overflow: patch.overflow }),
     ...(patch.maxQueueDepth !== undefined && { max_queue_depth: patch.maxQueueDepth }),
     ...(patch.timeoutSeconds !== undefined && { timeout_seconds: patch.timeoutSeconds }),
+    ...(patch.idleTimeoutSecs !== undefined && { idle_timeout_secs: patch.idleTimeoutSecs }),
   };
 }
 

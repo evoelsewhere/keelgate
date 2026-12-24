@@ -6,6 +6,7 @@
 import { Alert, Icon, Stack, Text, Wizard } from '@keelgate/hades';
 import { coalesceDraftOf, coalesceFrom, isRouted, joinable, parallelWord } from './wizard-state';
 import { PRESET_LABEL, ROUTER_NAME } from '../routing-words';
+import { idleTimeoutOf } from '../idle-timeout';
 import type { RoutingDraft, RoutingOptions, StepComponentProps, WizardState } from './types';
 
 /** The Target card's rows for a routed trigger: who keelgate chooses between, and how. */
@@ -48,6 +49,7 @@ function targetRows(state: WizardState, context: StepComponentProps['context'], 
 export function StepReview({ state, context, definition, error, onGoTo }: StepComponentProps) {
   const configStep = definition.steps[0];
 
+  const idle = idleTimeoutOf(state.idleTimeoutSecs);
   const coalesce = coalesceFrom(coalesceDraftOf(state));
   const coalesceRows =
     definition.apiKind === 'webhook' && state.overflow === 'wait'
@@ -108,6 +110,10 @@ export function StepReview({ state, context, definition, error, onGoTo }: StepCo
               value: `${parallelWord(state.maxParallel)}, then ${state.overflow}`,
             },
             { label: 'Timeout', value: `${state.timeoutSeconds}s`, mono: true },
+            {
+              label: 'Idle timeout',
+              value: idle === undefined ? 'Platform default' : `${idle} seconds`,
+            },
             ...coalesceRows,
             { label: 'Suppress duplicates', value: state.dedupeEnabled ? 'On' : 'Off' },
             { label: 'Auto-pause on failure', value: state.autopauseEnabled ? 'On' : 'Off' },

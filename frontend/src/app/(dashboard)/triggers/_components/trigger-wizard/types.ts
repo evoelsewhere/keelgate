@@ -173,6 +173,8 @@ export interface TriggerDraft {
   timeoutSeconds: number;
   dedupeEnabled: boolean;
   autopauseEnabled: boolean;
+  /** Absent takes the install default. */
+  idleTimeoutSecs?: number;
 }
 
 /** What the parent reports back once creation has been attempted. */
@@ -280,6 +282,8 @@ export interface WizardState {
   timeoutSeconds: number;
   dedupeEnabled: boolean;
   autopauseEnabled: boolean;
+  /** Null takes the install default, as `NaN` does. */
+  idleTimeoutSecs: number | null;
 
   // ── Coalescing (webhook, overflow `wait`) ──
   coalesceEnabled: boolean;

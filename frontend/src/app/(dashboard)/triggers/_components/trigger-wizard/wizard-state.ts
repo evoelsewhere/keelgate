@@ -7,6 +7,7 @@
 import type { ModelObject, TriggerRoutingCandidate } from '@keelgate/shared/api';
 import { resolveBrowserZone, timezoneOptions } from './cron';
 import { LIMITS } from '../../_types';
+import { idleTimeoutOf, triggerIdleTimeoutError } from '../idle-timeout';
 import { firstUnknownChatField, placeholderKeys } from '../../_lib/chat';
 import { EMPTY_GENERIC_DRAFT, fixedEventType } from '../../_lib/generic-source';
 import { FIELD_PATH } from '../../_lib/field-path';
@@ -116,6 +117,7 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
 
     timeoutSeconds: 30,
     dedupeEnabled: true,
+    idleTimeoutSecs: null,
     autopauseEnabled: true,
 
     coalesceEnabled: false,
@@ -431,6 +433,8 @@ export function validateDelivery(state: WizardState): StepValidation {
       valid: false,
       hint: `Timeout must be between ${LIMITS.timeout.min} and ${LIMITS.timeout.max} seconds.`,
     };
+  const idle = triggerIdleTimeoutError(state.idleTimeoutSecs);
+  if (idle !== undefined) return { valid: false, hint: idle };
   // Coalescing needs `wait`; under any other overflow the section is hidden and ignored.
   const coalesce = state.overflow === 'wait' ? validateCoalesce(coalesceDraftOf(state)) : undefined;
   if (coalesce !== undefined) return { valid: false, hint: coalesce };
@@ -501,6 +505,9 @@ export function toDraft(def: TriggerKindDefinition, state: WizardState): Trigger
     overflow: state.overflow,
     maxQueueDepth: state.maxQueueDepth,
     timeoutSeconds: state.timeoutSeconds,
+    ...(idleTimeoutOf(state.idleTimeoutSecs) !== undefined && {
+      idleTimeoutSecs: idleTimeoutOf(state.idleTimeoutSecs),
+    }),
     dedupeEnabled: state.dedupeEnabled,
     autopauseEnabled: state.autopauseEnabled,
     ...def.draftPatch(state),

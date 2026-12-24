@@ -1630,6 +1630,8 @@ export interface Trigger {
   timeout_seconds?: number;
   dedupe_enabled?: boolean;
   autopause_enabled?: boolean;
+  /** How long an idle run this trigger starts stays open. Absent takes the install default. */
+  idle_timeout_secs?: number;
   consecutive_failures?: number;
   /**
    * Set when the platform disabled this trigger itself after sustained
@@ -1833,6 +1835,8 @@ export interface TriggerCreateRequest {
   timeout_seconds?: number;
   dedupe_enabled?: boolean;
   autopause_enabled?: boolean;
+  /** 1 to 86400. Absent takes the install default. */
+  idle_timeout_secs?: number;
 }
 
 /** Request body for PATCH /api/triggers/:id. */
@@ -1866,6 +1870,8 @@ export interface TriggerUpdateRequest {
   overflow?: 'wait' | 'replace' | 'refuse';
   max_queue_depth?: number;
   timeout_seconds?: number;
+  /** 1 to 86400. 0 clears it, back to the install default. */
+  idle_timeout_secs?: number;
 }
 
 /** Request body for POST /api/triggers/:id/fire (manual triggers only). */
