@@ -206,7 +206,7 @@ func headerSpec(headers []inferencegw.HeaderSetting) ([]ip.Header, error) {
 			return nil, invalid("a header name is too long")
 		}
 		if len(value) > maxHeaderValueLength || strings.ContainsFunc(value, func(r rune) bool {
-			return r > unicode.MaxASCII || !unicode.IsPrint(r)
+			return !unicode.IsPrint(r)
 		}) {
 			return nil, invalid("a header value must be at most 1024 printable characters")
 		}
