@@ -338,6 +338,18 @@ func decodeFile(file string, data []byte) ([]*Resource, []error) {
 	return out, errs
 }
 
+// documentMarker reports whether the line starts or ends a YAML document, and returns what follows the marker. A document
+// that is not split off here is dropped without an error, since the decoder reads the first one only.
+func documentMarker(line []byte) (rest []byte, ok bool) {
+	for _, marker := range []string{"---", "..."} {
+		if rest, ok = bytes.CutPrefix(line, []byte(marker)); ok && (len(rest) == 0 || bytes.ContainsRune([]byte(" \t\n"), rune(rest[0]))) {
+			// A line cannot start with a tab.
+			return bytes.TrimLeft(rest, " \t"), true
+		}
+	}
+	return nil, false
+}
+
 // splitDocuments splits a YAML stream on its document separators.
 func splitDocuments(data []byte) [][]byte {
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
@@ -350,9 +362,10 @@ func splitDocuments(data []byte) [][]byte {
 		cur = nil
 	}
 	for _, line := range bytes.SplitAfter(data, []byte("\n")) {
-		if t := bytes.TrimRight(line, " \t\n"); bytes.Equal(t, []byte("---")) {
+		// What follows a marker on its line, such as a comment, belongs to the next document.
+		if rest, ok := documentMarker(line); ok {
 			flush()
-			continue
+			line = rest
 		}
 		cur = append(cur, line...)
 	}

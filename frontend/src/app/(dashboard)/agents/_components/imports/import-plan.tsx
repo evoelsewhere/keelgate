@@ -109,7 +109,7 @@ export function ImportPlan({ preview, branch, options, onChange, disabled }: Imp
           {existing.length > 0 && (
             <Option
               label={`Replace the ${existing.length === 1 ? 'item that exists' : `${existing.length} items that exist`} already`}
-              hint="History and runs stay. The settings become those of the repository, and from then on change there."
+              hint="History and runs stay, and so does a spending limit the repository does not name. The other settings become those of the repository, and from then on change there."
               checked={options.takeOver}
               onChange={(takeOver) => onChange({ ...options, takeOver })}
               disabled={disabled}
@@ -125,7 +125,7 @@ export function ImportPlan({ preview, branch, options, onChange, disabled }: Imp
           {newTriggers.length > 0 && (
             <Option
               label="Turn the new triggers on"
-              hint="Left off, no run starts until you turn a trigger on under Triggers. A sync keeps your choice."
+              hint="Left off, no run starts until you turn a trigger on under Triggers. A sync never turns one on, and the repository can turn one off."
               checked={options.startTriggers}
               onChange={(startTriggers) => onChange({ ...options, startTriggers })}
               disabled={disabled}

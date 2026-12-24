@@ -261,3 +261,27 @@ func TestLoadRefusesTwoManagingTenants(t *testing.T) {
 		}
 	}
 }
+
+// A marker may carry a comment or content, and a document may end with "...". No document is dropped.
+func TestEveryDocumentIsRead(t *testing.T) {
+	env := func(name string) string {
+		return "apiVersion: keelgate.evoelsewhere.asia/v1alpha1\nkind: Environment\nmetadata: {name: " + name + "}\nspec:\n  displayName: X\n  setupScript: |\n    --- not a marker\n    echo hi\n"
+	}
+	for name, doc := range map[string]string{
+		"bare":         env("a") + "---\n" + env("b"),
+		"spaces":       env("a") + "---  \n" + env("b"),
+		"comment":      "--- # first\n" + env("a") + "--- # second\n" + env("b"),
+		"tab":          env("a") + "---\t# second\n" + env("b"),
+		"end":          env("a") + "...\n" + env("b"),
+		"end and next": env("a") + "... # done\n---\n" + env("b"),
+		"content":      env("a") + "--- {apiVersion: keelgate.evoelsewhere.asia/v1alpha1, kind: Environment, metadata: {name: b}, spec: {displayName: X}}\n",
+		"windows":      strings.ReplaceAll(env("a")+"--- # second\n"+env("b"), "\n", "\r\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			set, err := manifest.LoadRepository(map[string][]byte{"x.yaml": []byte(doc)}, "acme", "Environment")
+			if err != nil || len(set.Resources) != 2 {
+				t.Errorf("read %d documents, %v; want 2", len(set.Resources), err)
+			}
+		})
+	}
+}

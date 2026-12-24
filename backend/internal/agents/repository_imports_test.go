@@ -731,3 +731,72 @@ func TestImportWaitsForAConnectionThatIsMissing(t *testing.T) {
 		t.Errorf("item = %+v", got)
 	}
 }
+
+// The archive of a commit is read once, however long the import waits for something else or its files stay invalid.
+func TestImportReadsACommitOnce(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup func(*importHarness)
+		files map[string]string
+	}{
+		"waits for a trigger's agent": {setup: func(h *importHarness) {
+			h.kinds[declarative.KindTriggers].answers["spec"] = declarative.Result{Outcome: declarative.OutcomePending, Message: "wait"}
+		}, files: map[string]string{"keelgate/t.yaml": strings.Replace(importTrigger, "promptTemplate: go", "promptTemplate: stop", 1)}},
+		"an invalid file": {files: map[string]string{"keelgate.yml": "version: 9\nresources: [keelgate]\n"}},
+		"no keelgate.yml": {files: map[string]string{"keelgate.yml": ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newImports(t)
+			h.create(t, true)
+			if tc.setup != nil {
+				tc.setup(h)
+			}
+			h.push(tc.files)
+			h.tick(context.Background())
+			problem, reads := h.only(t).Error, h.hub.reads
+			h.tick(context.Background())
+			h.tick(context.Background())
+			if h.hub.reads != reads || h.only(t).Error != problem {
+				t.Errorf("%d more reads of one commit, error %q then %q", h.hub.reads-reads, problem, h.only(t).Error)
+			}
+			// The next commit is read, and an import that is done keeps nothing.
+			clear(h.kinds[declarative.KindTriggers].answers)
+			h.push(map[string]string{"keelgate.yml": "version: 1\nname: Factory\nresources: [keelgate]\n"})
+			h.tick(context.Background())
+			if got := h.only(t); !got.Settled || got.Error != "" || len(h.read) != 0 {
+				t.Errorf("after a repair = %+v, %d reads kept", got, len(h.read))
+			}
+		})
+	}
+}
+
+func TestImportReadsAreLimited(t *testing.T) {
+	h := newImports(t)
+	for range cap(h.repos.busy) {
+		h.repos.busy <- struct{}{}
+	}
+	if _, err := h.Preview(personContext(), "t-1", h.request(false)); !errors.Is(err, errSuggestionsBusy) || h.hub.reads != 0 {
+		t.Errorf("a preview over the limit = %v, %d reads", err, h.hub.reads)
+	}
+	<-h.repos.busy
+	if _, err := h.Preview(personContext(), "t-1", h.request(false)); err != nil || len(h.repos.busy) != cap(h.repos.busy)-1 {
+		t.Errorf("a preview with room = %v, %d slots held", err, len(h.repos.busy))
+	}
+}
+
+// A person who may write nothing neither downloads a repository nor keeps the sync off.
+func TestImportRefusesAReaderFirst(t *testing.T) {
+	h := newImports(t)
+	imp := h.create(t, true)
+	h.callers = heldScopes{"agents:types:read"}
+	reads, version := h.hub.reads, h.store.rows[imp.ID].version
+	_, previewed := h.Preview(personContext(), "t-1", h.request(false))
+	_, applied := h.Apply(personContext(), "t-1", imp.ID, ImportApprover{}, nil)
+	for _, err := range []error{previewed, applied, h.Disconnect(personContext(), "t-1", imp.ID)} {
+		if !errors.Is(err, errImportScopes) {
+			t.Errorf("a reader = %v, want errImportScopes", err)
+		}
+	}
+	if h.hub.reads != reads || h.store.rows[imp.ID].version != version {
+		t.Errorf("a reader caused %d reads, and the import went from version %d to %d", h.hub.reads-reads, version, h.store.rows[imp.ID].version)
+	}
+}

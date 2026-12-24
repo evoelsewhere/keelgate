@@ -211,13 +211,28 @@ type RepositoryImportService struct {
 	callers   callerScopeSource
 	authoring importTenants
 	logger    logging.Logger
+
+	// read holds what the worker read last of each unfinished import, by its id.
+	readMu sync.Mutex
+	read   map[string]lastRead
 }
+
+// lastRead is what one commit of a repository held. The archive of a commit never changes, so an import that waits for
+// something else, or whose files are invalid, needs no second download.
+type lastRead struct {
+	sha    string
+	bundle *repoimport.Bundle
+	err    error
+}
+
+// maxLastReads bounds the reads that are kept. Without them the archives are read again.
+const maxLastReads = 50
 
 // NewRepositoryImportService returns the service. appliers holds one ImportApplier for each kind a repository can hold.
 func NewRepositoryImportService(store repositoryImportStore, repos *SuggestionService, appliers map[string]declarative.ImportApplier,
 	callers callerScopeSource, authoring importTenants, logger logging.Logger,
 ) *RepositoryImportService {
-	return &RepositoryImportService{store: store, repos: repos, appliers: appliers, callers: callers, authoring: authoring, logger: logger}
+	return &RepositoryImportService{store: store, repos: repos, appliers: appliers, callers: callers, authoring: authoring, logger: logger, read: map[string]lastRead{}}
 }
 
 // List returns the tenant's imports.
@@ -344,10 +359,15 @@ func (s *RepositoryImportService) applyAndSave(ctx context.Context, imp *Reposit
 	return s.store.SaveRepositoryImport(ctx, imp)
 }
 
-// lock returns the import for a write of its own, once a sync that is running is done.
+// lock returns the import for a write of its own, once a sync that is running is done. Only a caller who may write what
+// the import holds gets that far, since the lock keeps the sync off.
 func (s *RepositoryImportService) lock(ctx context.Context, tenantID, id string) (*RepositoryImport, error) {
-	if !s.authoring.APIAuthoringEnabled(tenantID) {
-		return nil, declarative.ErrAPIAuthoringDisabled
+	now, err := s.store.GetRepositoryImport(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = s.approve(ctx, tenantID, nil, now.Items); err != nil {
+		return nil, err
 	}
 	deadline := time.Now().Add(importBusyWait)
 	for {
@@ -410,6 +430,7 @@ func (s *RepositoryImportService) Disconnect(ctx context.Context, tenantID, id s
 			return fmt.Errorf("release the %s of an import: %w", kind, err)
 		}
 	}
+	s.forgetRead(id)
 	return s.store.DeleteRepositoryImport(ctx, tenantID, id)
 }
 
@@ -420,15 +441,9 @@ var importKinds = []string{declarative.KindEnvironments, declarative.KindAgents,
 // may write what b holds and what the import holds already. An import outlives the request, so an agent that acts for a
 // person cannot approve one.
 func (s *RepositoryImportService) approve(ctx context.Context, tenantID string, b *repoimport.Bundle, holds []ImportItem) ([]string, error) {
-	if !s.authoring.APIAuthoringEnabled(tenantID) {
-		return nil, declarative.ErrAPIAuthoringDisabled
-	}
-	if policy.DelegationFromContext(ctx) != nil {
-		return nil, fmt.Errorf("%w: %w", errImportScopes, errDelegatedCaller)
-	}
-	held, err := s.callers.CallerEffectiveScopes(ctx, callerBearerFromContext(ctx))
+	held, err := s.importerScopes(ctx, tenantID)
 	if err != nil {
-		return nil, fmt.Errorf("resolve caller scopes: %w", err)
+		return nil, err
 	}
 	var wanted []string
 	for _, item := range holds {
@@ -445,6 +460,28 @@ func (s *RepositoryImportService) approve(ctx context.Context, tenantID string, 
 	slices.Sort(wanted)
 	if missing := policy.Uncovered(held, slices.Compact(wanted)); len(missing) > 0 {
 		return nil, fmt.Errorf("%w: it needs %s", errImportScopes, strings.Join(missing, ", "))
+	}
+	return held, nil
+}
+
+// importWriteScopes are the scopes of which an import needs one at least.
+var importWriteScopes = []string{"agents:types:delegated:write", "agents:types:autonomous:write", environmentsWrite, "triggers:write"}
+
+// importerScopes returns the scopes of a caller who may import something. What a repository holds is not known yet, so it
+// refuses only a caller who may write none of the kinds.
+func (s *RepositoryImportService) importerScopes(ctx context.Context, tenantID string) ([]string, error) {
+	if !s.authoring.APIAuthoringEnabled(tenantID) {
+		return nil, declarative.ErrAPIAuthoringDisabled
+	}
+	if policy.DelegationFromContext(ctx) != nil {
+		return nil, fmt.Errorf("%w: %w", errImportScopes, errDelegatedCaller)
+	}
+	held, err := s.callers.CallerEffectiveScopes(ctx, callerBearerFromContext(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("resolve caller scopes: %w", err)
+	}
+	if len(policy.Uncovered(held, importWriteScopes)) == len(importWriteScopes) {
+		return nil, fmt.Errorf("%w: it needs the right to write agents, environments or triggers", errImportScopes)
 	}
 	return held, nil
 }
@@ -468,7 +505,8 @@ func importName(b *repoimport.Bundle, repository string) string {
 	return name
 }
 
-// readAsPerson reads the branch through the connection, after the checks that the caller may read that repository.
+// readAsPerson reads the branch through the connection, after the checks that the caller may import and may read that
+// repository. It shares the limit of the suggestions on repositories that are read at once.
 func (s *RepositoryImportService) readAsPerson(ctx context.Context, tenantID string, req RepositoryImportRequest) (b *repoimport.Bundle, sha, repository string, err error) {
 	if req.Connection == "" {
 		return nil, "", "", errImportConnection
@@ -476,6 +514,15 @@ func (s *RepositoryImportService) readAsPerson(ctx context.Context, tenantID str
 	owner, repo, _, branch, err := parseSuggestionSource(SuggestionRequest{Repository: req.Repository, Branch: req.Branch})
 	if err != nil {
 		return nil, "", "", err
+	}
+	if _, err = s.importerScopes(ctx, tenantID); err != nil {
+		return nil, "", "", err
+	}
+	select {
+	case s.repos.busy <- struct{}{}:
+		defer func() { <-s.repos.busy }()
+	default:
+		return nil, "", "", errSuggestionsBusy
 	}
 	ctx, cancel := context.WithTimeout(ctx, importTimeout)
 	defer cancel()
@@ -907,6 +954,9 @@ func (s *RepositoryImportService) sync(ctx context.Context, imp *RepositoryImpor
 		}
 		err = s.store.SaveRepositoryImport(context.WithoutCancel(ctx), imp)
 	}
+	if imp.Settled && imp.Error == "" {
+		s.forgetRead(imp.ID)
+	}
 	if err != nil {
 		s.logger.Error(ctx, "save a repository import failed", logging.Field{Key: "import_id", Value: imp.ID}, logging.Field{Key: "error", Value: err.Error()})
 	}
@@ -932,11 +982,39 @@ func (s *RepositoryImportService) changed(ctx context.Context, imp *RepositoryIm
 	if sha == imp.Commit && imp.Settled {
 		return nil, sha, nil
 	}
-	b, err := s.bundle(ctx, imp.TenantID, minted.Token, owner, repo, sha)
+	b, err := s.bundleOnce(ctx, imp, minted.Token, owner, repo, sha)
 	if err != nil || b.Fingerprint == imp.fingerprint && imp.Settled {
 		return nil, sha, err
 	}
 	return b, sha, nil
+}
+
+// bundleOnce reads a commit of an import, or returns what it held when it was read before.
+func (s *RepositoryImportService) bundleOnce(ctx context.Context, imp *RepositoryImport, token, owner, repo, sha string) (*repoimport.Bundle, error) {
+	s.readMu.Lock()
+	last, ok := s.read[imp.ID]
+	s.readMu.Unlock()
+	if ok && last.sha == sha {
+		return last.bundle, last.err
+	}
+	b, err := s.bundle(ctx, imp.TenantID, token, owner, repo, sha)
+	// Any other error may be gone the next time.
+	if err == nil || errors.Is(err, repoimport.ErrInvalid) || errors.Is(err, repoimport.ErrNoFile) {
+		s.readMu.Lock()
+		if len(s.read) >= maxLastReads {
+			clear(s.read)
+		}
+		s.read[imp.ID] = lastRead{sha: sha, bundle: b, err: err}
+		s.readMu.Unlock()
+	}
+	return b, err
+}
+
+// forgetRead drops what was read of an import that is finished or gone.
+func (s *RepositoryImportService) forgetRead(id string) {
+	s.readMu.Lock()
+	defer s.readMu.Unlock()
+	delete(s.read, id)
 }
 
 // importProblem says for people why a repository could not be imported. What it does not know stays in the log.

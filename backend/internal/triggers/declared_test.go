@@ -427,6 +427,18 @@ func TestImportedTrigger(t *testing.T) {
 		t.Errorf("after a sync = enabled %v, prompt %q", tr.Enabled, tr.PromptTemplate)
 	}
 
+	// The repository can turn it off as well. Turning it on stays with the console.
+	spec.Enabled = false
+	mustApply(t, deps.triggers, importedTrigger(t, spec, terms), declarative.OutcomeProjected)
+	if stored().Enabled {
+		t.Error("`enabled: false` in the repository left the trigger on")
+	}
+	spec.Enabled = true
+	mustApply(t, deps.triggers, importedTrigger(t, spec, terms), declarative.OutcomeProjected)
+	if stored().Enabled {
+		t.Error("a sync turned the trigger on")
+	}
+
 	// A change of the kind makes a new trigger, which stays off when the person turned the old one off.
 	if _, err := deps.triggers.UpdateTrigger(ctx, testTenant, res.ID, nil, UpdateTriggerRequest{Enabled: new(false)}); err != nil {
 		t.Fatalf("turn off: %v", err)

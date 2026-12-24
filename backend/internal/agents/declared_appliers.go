@@ -260,7 +260,7 @@ func (a *AgentApplier) Apply(ctx context.Context, item declarative.Item) (declar
 	if row == nil {
 		at, err = a.writer.CreateAgentType(ctx, create)
 	} else {
-		at, err = a.writer.UpdateAgentType(ctx, agentUpdateRequest(row.ID, create))
+		at, err = a.writer.UpdateAgentType(ctx, itemUpdateRequest(item, row.ID, create))
 	}
 	if err != nil && takenOver {
 		err = errors.Join(err, a.store.ReleaseRows(ctx, declarative.KindAgents, item.TenantID, item.UID))
@@ -441,6 +441,16 @@ func agentCreateRequest(name string, spec v1alpha1.AgentSpec, envs []AgentEnviro
 	}
 	if b := spec.Budget; b != nil {
 		req.Budget = &AgentBudget{LimitUSD: b.LimitUSD, ResetCadence: b.ResetCadence, PerRunLimitUSD: b.PerRunLimitUSD}
+	}
+	return req
+}
+
+// itemUpdateRequest is the update that makes the agent what the item says. An import never lifts a spending limit by
+// leaving it out, since it may have been set in the console.
+func itemUpdateRequest(item declarative.Item, id string, c CreateAgentTypeRequest) UpdateAgentTypeRequest {
+	req := agentUpdateRequest(id, c)
+	if item.Import != nil && c.Budget == nil {
+		req.Budget = nil
 	}
 	return req
 }

@@ -514,3 +514,47 @@ func TestImportedItemsNeedTheWriteScopeOfTheirKind(t *testing.T) {
 		t.Errorf("an environment = %+v, %v (%d writes)", res, err, store.writes)
 	}
 }
+
+// budgetWriter keeps the budget of the last update.
+type budgetWriter struct {
+	*countingWriter
+	budget *AgentBudget
+}
+
+func (b *budgetWriter) UpdateAgentType(ctx context.Context, req UpdateAgentTypeRequest) (*AgentType, error) {
+	b.budget = req.Budget
+	return b.countingWriter.UpdateAgentType(ctx, req)
+}
+
+// A nil budget leaves the one the agent has, and an empty one removes it.
+func TestImportKeepsABudgetItDoesNotName(t *testing.T) {
+	ctx := context.Background()
+	_, repo, counting := newAgentApplier()
+	writer := &budgetWriter{countingWriter: counting}
+	a := NewAgentApplier(slugStore{repo}, writer)
+	terms := declarative.ImportTerms{Ceiling: []string{"agents:types:autonomous:write", "inference:invoke", "inference:anthropic:sonnet:use", "mcp:invoke", "mcp:github:create_review:use", "mcp:github:list_prs:use"}}
+	apply := func(generation int64, spec v1alpha1.AgentSpec) {
+		t.Helper()
+		res, err := a.Apply(ctx, importedItem(t, declarative.KindAgents, "code-reviewer", generation, spec, agentRefs, terms))
+		if err != nil || res.Outcome != declarative.OutcomeProjected {
+			t.Fatalf("apply = %+v, %v", res, err)
+		}
+		waitActive(t, repo, res.ID)
+	}
+	apply(1, agentSpec())
+	writer.budget = &AgentBudget{}
+	apply(2, agentSpec())
+	if writer.budget != nil {
+		t.Errorf("an import without a budget sent %+v, want the budget left as it is", writer.budget)
+	}
+	spec := agentSpec()
+	spec.Budget = &v1alpha1.AgentBudget{LimitUSD: 5}
+	apply(3, spec)
+	if writer.budget == nil || writer.budget.LimitUSD != 5 {
+		t.Errorf("budget = %+v, want the one the repository names", writer.budget)
+	}
+	// The files of `keelgate apply` are the whole truth, as before.
+	if req := agentUpdateRequest("a", agentCreateRequest("a", agentSpec(), nil)); req.Budget == nil || *req.Budget != (AgentBudget{}) {
+		t.Errorf("a file without a budget = %+v, want it removed", req.Budget)
+	}
+}

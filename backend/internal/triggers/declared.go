@@ -293,11 +293,11 @@ func (s *TriggerService) applyDeclared(ctx context.Context, item declarative.Ite
 	return s.provisionTrigger(ctx, t, principal, scopes)
 }
 
-// keptEnabled is whether next is on in the place of stored. The console turns the triggers of an import on and off, and a
-// change of the repository keeps that.
+// keptEnabled is whether next is on in the place of stored. A trigger of an import is on when both the console and the
+// repository have it on: a sync never turns one on, and `enabled: false` in the repository turns it off.
 func keptEnabled(item declarative.Item, stored, next *Trigger) bool {
 	if item.Import != nil {
-		return stored.Enabled
+		return stored.Enabled && next.Enabled
 	}
 	return next.Enabled
 }
