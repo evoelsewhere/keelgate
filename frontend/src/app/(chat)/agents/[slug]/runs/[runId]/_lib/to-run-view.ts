@@ -388,7 +388,7 @@ function activityOf(a: UseRunReturn['liveActivity']): string | undefined {
     case 'waking':
       return 'Waking the agent';
     case 'sandbox':
-      return 'Starting the sandbox';
+      return a.waiting ? `The sandbox is ${a.waiting}` : 'Starting the sandbox';
     case 'tool': {
       const s = stepOf(acpCallOf(a.tool));
       return `${s.verb} ${commandParts(s)[0]}`.trim();

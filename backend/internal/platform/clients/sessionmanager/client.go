@@ -43,6 +43,10 @@ const ErrCodeSandboxNotReady = "sandbox_not_ready"
 // than the request waits. The work goes on, and the next request waits for it.
 const ErrCodeSandboxPreparing = "sandbox_preparing"
 
+// ErrCodeSandboxImagePending marks keelgate-agents' 503 for an image that is not validated yet. It is an answer, unlike the
+// 503 of a proxy that cannot reach keelgate-agents.
+const ErrCodeSandboxImagePending = "sandbox_image_pending"
+
 const (
 	tracerName         = "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	clientTimeout      = 30 * time.Second

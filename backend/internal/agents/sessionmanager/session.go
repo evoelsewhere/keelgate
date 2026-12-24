@@ -28,6 +28,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
@@ -184,6 +185,16 @@ type session struct {
 	sandboxEpoch atomic.Int64
 	lostMu       sync.Mutex // orders userReplied against markSandboxLost
 	provisionMu  sync.Mutex
+	// provisions joins equal sandbox requests. sandboxWait is what the provision under way waits for, nil while it waits
+	// for nothing. waitMu guards provisioning, the provisions under way, and turnWaits, which is set when the turn of a
+	// trigger's run ended before them.
+	provisions   singleflight.Group
+	sandboxWait  atomic.Pointer[sandboxWait]
+	waitMu       sync.Mutex
+	provisioning int
+	turnWaits    bool
+	// personStopped is set when a person stopped the latest turn, until the next message.
+	personStopped atomic.Bool
 	// guardStopped is set while a loop-guard pause is in flight, so the runner's
 	// turn_stopped is recorded as the guardrail's stop, not the user's.
 	guardStopped atomic.Bool
@@ -216,8 +227,9 @@ type Registry struct {
 	// startLimit bounds a session start. closeReportWait is how long a close waits for the report of the run's end,
 	// and finalReportWait how long CloseAll waits for the reports before the instance stops. Tests shorten them.
 	startLimit, closeReportWait, finalReportWait time.Duration
-	// endReportWait is the pause before the report of a run's end is made again. Tests shorten it.
-	endReportWait time.Duration
+	// endReportWait is the pause before the report of a run's end is made again. The holds and the limit bound the wait for
+	// a sandbox, see sandboxWaitLimit. Tests shorten them.
+	endReportWait, provisionHold, commandHold, sandboxWaitLimit time.Duration
 	// draining is set on SIGTERM. The instance then takes no new sessions and reports itself unhealthy.
 	draining atomic.Bool
 	mu       sync.RWMutex
@@ -250,9 +262,12 @@ func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier
 		sessions:      make(map[string]*session),
 		unreported:    make(map[string]*session),
 
-		closeReportWait: closeReportWait,
-		finalReportWait: finalReportWait,
-		endReportWait:   endReportWait,
+		closeReportWait:  closeReportWait,
+		finalReportWait:  finalReportWait,
+		endReportWait:    endReportWait,
+		provisionHold:    provisionHold,
+		commandHold:      commandHold,
+		sandboxWaitLimit: sandboxWaitLimit,
 	}
 }
 
@@ -537,6 +552,10 @@ func (reg *Registry) countMessage(s *session) bool {
 	}
 	s.sending.Add(1)
 	s.messages.Add(1)
+	s.personStopped.Store(false)
+	s.waitMu.Lock()
+	s.turnWaits = false
+	s.waitMu.Unlock()
 	return true
 }
 
@@ -583,7 +602,14 @@ func (reg *Registry) SendToolResult(ctx context.Context, runID, toolUseID, conte
 // If the subprocess exits despite the signal, completeDrain treats it as an
 // intentional idle transition rather than a failure.
 func (reg *Registry) Interrupt(ctx context.Context, runID string) error {
-	_, err := reg.interrupt(ctx, runID)
+	s, err := reg.lookupReady(ctx, runID)
+	if err != nil {
+		return err
+	}
+	if s.stopWaiting() {
+		return nil
+	}
+	_, err = reg.interrupt(ctx, runID)
 	return err
 }
 
@@ -736,14 +762,12 @@ type Sandbox struct {
 // answer or the wait runs out. An agent with no named host skips the probe. Without the gate
 // a git clone right after the provision could fail, and agents fell back to git-init.
 func (reg *Registry) ProvisionSandbox(ctx context.Context, runID string, environment string, replace bool) (string, error) {
-	// Only runs this instance hosts: loopback tells the /internal routes that the
-	// caller is in this container, not which run it belongs to.
-	reg.mu.RLock()
-	s, ok := reg.sessions[runID]
-	reg.mu.RUnlock()
-	if !ok {
-		return "", ErrSessionNotFound
-	}
+	return reg.awaitSandbox(ctx, runID, environment, replace, false)
+}
+
+// provisionSandbox is one provision of ProvisionSandbox.
+func (reg *Registry) provisionSandbox(ctx context.Context, s *session, environment string, replace bool) (string, error) {
+	runID := s.runID
 	// One provision per run at a time: parallel Bash calls that all find the
 	// sandbox dead then share one replacement instead of racing for several.
 	s.provisionMu.Lock()
@@ -827,6 +851,9 @@ func provisionOutcome(err error) (phase, message string) {
 	if detail := notReadyDetail(err); detail != "" {
 		message = "sandbox container did not become ready: " + detail
 	}
+	if errors.Is(err, errUnanswered) {
+		message = "the platform did not answer"
+	}
 	return SandboxPhaseFailed, message
 }
 
@@ -891,17 +918,18 @@ func writeSandboxDescriptor(runDir string, sandbox Sandbox) error {
 }
 
 // sandboxStatus reports a provisioning phase to keelgate-agents. Best-effort, and
-// detached from ctx so a caller that gave up still leaves the phase recorded.
-func (reg *Registry) sandboxStatus(ctx context.Context, runID, phase string, started time.Time, message string) {
+// detached from ctx so a caller that gave up still leaves the phase recorded. It
+// reports whether keelgate-agents took it.
+func (reg *Registry) sandboxStatus(ctx context.Context, runID, phase string, started time.Time, message string) bool {
 	ev, err := newEvent(EventTypeSandboxStatus, SandboxStatusPayload{
 		Phase:     phase,
 		ElapsedMs: time.Since(started).Milliseconds(),
 		Message:   message,
 	})
 	if err != nil {
-		return
+		return false
 	}
-	reg.pushEvent(context.WithoutCancel(ctx), runID, ev)
+	return reg.pushEvent(context.WithoutCancel(ctx), runID, ev)
 }
 
 // provision gets a sandbox from keelgate-agents. The request retries within the
@@ -1254,7 +1282,7 @@ func (reg *Registry) drain(ctx context.Context, s *session, cfg SessionConfig, s
 			messageTaken(s, disarmIdle)
 
 		case seen := <-s.rearm:
-			handleRearm(s, seen, armIdle)
+			reg.handleRearm(ctx, s, seen, armIdle)
 
 		case <-idleTimerC:
 			if !reg.closeIdle(s, armedAt) {
@@ -1311,10 +1339,10 @@ func messageTaken(s *session, disarmIdle func()) {
 	disarmIdle()
 }
 
-// handleRearm arms the idle timer once the work that held the session active has ended. seen counts the messages
+// handleRearm arms the idle timer once the work, or the wait for a sandbox, that held the session active has ended. seen counts the messages
 // taken at that moment: a later message has started a turn, and the session stays active.
-func handleRearm(s *session, seen int64, armIdle func()) {
-	if s.messages.Load() == seen {
+func (reg *Registry) handleRearm(ctx context.Context, s *session, seen int64, armIdle func()) {
+	if s.messages.Load() == seen && reg.mayIdle(ctx, s) {
 		armIdle()
 	}
 }
@@ -1560,9 +1588,10 @@ func (reg *Registry) beginResume(s *session) (chan struct{}, bool) {
 
 // pushEvent hands one event to keelgate-agents. Everything is pushed, including
 // events no subscriber sees: keelgate-agents decides what to record and what to
-// fan out.
-func (reg *Registry) pushEvent(ctx context.Context, runID string, ev Event) {
-	if err := reg.notifier.Notify(ctx, runID, ev); err != nil {
+// fan out. It reports whether keelgate-agents took the event.
+func (reg *Registry) pushEvent(ctx context.Context, runID string, ev Event) bool {
+	err := reg.notifier.Notify(ctx, runID, ev)
+	if err != nil {
 		reg.logger.Warn(ctx, "Failed to push event to keelgate-agents",
 			logging.Field{Key: "run_id", Value: runID},
 			logging.Field{Key: "event_type", Value: string(ev.Type)},
@@ -1572,6 +1601,7 @@ func (reg *Registry) pushEvent(ctx context.Context, runID string, ev Event) {
 	if ev.pushed != nil {
 		close(ev.pushed)
 	}
+	return err == nil
 }
 
 // emitRunError reports a run_error event to keelgate-agents, which persists it.
@@ -1603,6 +1633,7 @@ func (s *session) noteStop(t EventType) {
 	switch t {
 	case EventTypeTurnStopped:
 		s.stoppedByUser.Store(true)
+		s.personStopped.Store(!s.guardStopped.Load())
 	case EventTypeMessageStop:
 		s.interruptClose.Store(false)
 	}

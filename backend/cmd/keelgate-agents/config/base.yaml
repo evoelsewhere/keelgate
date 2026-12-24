@@ -100,7 +100,8 @@ agents:
       disk: 10Gi
   maxConcurrentRuns: 20
   # Sandbox provisioning guardrails, sent with every run: attempts per request,
-  # the first backoff (doubling), and the budget across attempts.
+  # the first backoff (doubling), and the budget across attempts. A run that a
+  # trigger started also waits up to a day for memory on the host.
   guardrails:
     sandboxProvisionAttempts: 3
     sandboxProvisionBackoffSecs: 5

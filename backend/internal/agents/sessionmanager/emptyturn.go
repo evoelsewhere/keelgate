@@ -291,7 +291,7 @@ func (reg *Registry) turnEnds(ctx context.Context, s *session, ev Event) bool {
 		s.held.Store(true)
 		return false
 	}
-	return true
+	return reg.mayIdle(ctx, s)
 }
 
 // retryTruncatedTurn asks the agent to retry the tool call whose input was lost.

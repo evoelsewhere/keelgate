@@ -106,7 +106,8 @@ export type Turn = HumanTurn | AgentTurn | ErrorTurn;
 /** What the agent is doing while nothing visible streams, for the composer's status strip. */
 export type LiveActivity =
   | { kind: 'waking' }
-  | { kind: 'sandbox' }
+  /** `waiting` is what a sandbox that cannot start yet waits for. */
+  | { kind: 'sandbox'; waiting?: string }
   | { kind: 'retry'; attempt: number; maxRetries: number; error: string }
   | { kind: 'tool'; tool: ToolCall }
   | { kind: 'writing' }

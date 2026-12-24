@@ -115,19 +115,24 @@ var ErrSandboxLost = errors.New("sandbox lost")
 // provisionWithRetry asks keelgate-agents for a sandbox, retrying with a doubling
 // backoff within the attempt count and the overall budget. Each attempt gets an
 // equal share of the budget, so one hung call cannot use up every retry. It
-// returns how many attempts it made.
+// returns how many attempts it made. A run that a trigger started waits for the
+// host and for keelgate-agents beyond the budget, up to sandboxWaitLimit.
 func (reg *Registry) provisionWithRetry(ctx context.Context, s *session, environment string, replace bool) (Sandbox, int, error) {
 	runID := s.runID
 	g := reg.limits(s)
-	ctx, cancel := context.WithTimeout(ctx, g.SandboxProvisionBudget)
-	defer cancel()
 	perAttempt := g.SandboxProvisionBudget / time.Duration(g.SandboxProvisionAttempts)
+	left := &provisionTime{budget: g.SandboxProvisionBudget, wait: reg.sandboxWaitLimit, long: s.triggered.Load(), mark: time.Now()}
+	if left.long {
+		alive, stop := context.WithCancel(ctx)
+		defer stop()
+		go reg.keepAlive(alive, runID, g.SandboxProvisionBackoff)
+	}
 
 	backoff := g.SandboxProvisionBackoff
 	preparing := false
 	var lastErr error
 	for attempt := 1; attempt <= g.SandboxProvisionAttempts; attempt++ {
-		sandbox, err := reg.askForSandbox(ctx, runID, environment, replace, perAttempt, g.SandboxProvisionBackoff)
+		sandbox, err := reg.askForSandbox(ctx, s, environment, replace, perAttempt, g.SandboxProvisionBackoff, left)
 		if err == nil {
 			return sandbox, attempt, nil
 		}
@@ -135,10 +140,11 @@ func (reg *Registry) provisionWithRetry(ctx context.Context, s *session, environ
 		if errors.Is(err, ErrEnvironmentRejected) {
 			return Sandbox{}, attempt, err
 		}
+		over := ctx.Err() != nil || left.over()
 		// A sandbox that is being prepared is no failed attempt. The wait ends with the budget, and the agent asks again.
-		preparing = errors.Is(err, ErrSandboxPreparing) || preparing && ctx.Err() != nil
+		preparing = errors.Is(err, ErrSandboxPreparing) || preparing && over
 		if preparing {
-			if ctx.Err() != nil {
+			if over {
 				return Sandbox{}, attempt, ErrSandboxPreparing
 			}
 			attempt--
@@ -153,42 +159,50 @@ func (reg *Registry) provisionWithRetry(ctx context.Context, s *session, environ
 		if attempt == g.SandboxProvisionAttempts {
 			break
 		}
-		select {
-		case <-ctx.Done():
+		if !over {
+			pause(ctx, min(backoff, left.budget))
+			left.spend(false)
+		}
+		if ctx.Err() != nil || left.over() {
 			return Sandbox{}, attempt, fmt.Errorf("provision sandbox after %d attempt(s): %w", attempt, lastErr)
-		case <-time.After(backoff):
 		}
 		backoff *= 2
 	}
 	return Sandbox{}, g.SandboxProvisionAttempts, fmt.Errorf("provision sandbox after %d attempt(s): %w", g.SandboxProvisionAttempts, lastErr)
 }
 
-// askForSandbox makes one attempt of at most limit. A host with no room yet is no failed attempt: other runs give their
-// memory back when they end, so it tells the run that it waits and asks again every interval. When ctx ends first it
-// returns the host's refusal.
-func (reg *Registry) askForSandbox(ctx context.Context, runID, environment string, replace bool, limit, interval time.Duration) (Sandbox, error) {
-	started := time.Now()
-	var noRoom error
-	for {
-		attemptCtx, cancel := context.WithTimeout(ctx, limit)
-		sandbox, err := reg.notifier.ProvisionSandbox(attemptCtx, runID, environment, replace)
-		cancel()
+// askForSandbox makes one attempt of at most limit. A host with no room yet is no failed attempt, since other runs give
+// their memory back when they end, and neither is a keelgate-agents that does not answer, as while it restarts: it tells the
+// run what it waits for and asks again every interval. When the time left ends first it returns what it waited on.
+func (reg *Registry) askForSandbox(ctx context.Context, s *session, environment string, replace bool, limit, interval time.Duration, left *provisionTime) (Sandbox, error) {
+	defer s.sandboxWait.Store(nil)
+	ask := func() (Sandbox, error) {
+		attemptCtx, cancel := context.WithTimeout(ctx, min(limit, left.budget))
+		defer cancel()
+		sandbox, err := reg.notifier.ProvisionSandbox(attemptCtx, s.runID, environment, replace)
 		if err == nil && (sandbox.Endpoint == "" || sandbox.ExecToken == "") {
 			err = ErrSandboxIncomplete
 		}
-		switch {
-		case unschedulableReason(err) != "":
-			if noRoom == nil {
-				reg.sandboxStatus(ctx, runID, SandboxPhaseProvisioning, started, "waiting for memory on the host")
-				reg.logger.Info(ctx, "The host has no room for the sandbox yet; waiting", logging.Field{Key: "run_id", Value: runID})
+		return sandbox, err
+	}
+	w := sandboxWait{since: time.Now(), long: left.long}
+	var waited error
+	for {
+		sandbox, err := ask()
+		reason := waitReason(err)
+		left.spend(reason != "")
+		if reason == "" {
+			if err == nil || waited == nil || ctx.Err() == nil && !left.over() {
+				return sandbox, err
 			}
-			noRoom = err
-			pause(ctx, interval)
-		case err == nil, noRoom == nil, ctx.Err() == nil:
-			return sandbox, err
+		} else {
+			waited = err
+			w = reg.noteWait(ctx, s, w, reason, err)
+			pause(ctx, left.waitFor(interval))
+			left.spend(true)
 		}
-		if ctx.Err() != nil {
-			return Sandbox{}, fmt.Errorf("the host had no room for %s: %w", time.Since(started).Round(time.Second), noRoom)
+		if ctx.Err() != nil || left.over() {
+			return Sandbox{}, fmt.Errorf("gave up after %s: %w", time.Since(w.since).Round(time.Second), waited)
 		}
 	}
 }
@@ -297,6 +311,9 @@ func sandboxLostCause(err error) string {
 	}
 	if detail := notReadyDetail(err); detail != "" {
 		return "The sandbox container did not become ready: " + detail + "."
+	}
+	if errors.Is(err, errUnanswered) {
+		return "The platform did not answer."
 	}
 	return ""
 }

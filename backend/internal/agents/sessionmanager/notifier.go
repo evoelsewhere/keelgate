@@ -28,6 +28,10 @@ var errNotifierUnexpectedStatus = errors.New("keelgate-agents returned unexpecte
 // chose. Its message tells the agent why. Retrying does not help.
 var ErrEnvironmentRejected = errors.New("environment refused")
 
+// errUnanswered means keelgate-agents gave no answer to a sandbox request: it was not reached, went away during the request,
+// or the enforcement proxy answered in its place. It says nothing about the sandbox.
+var errUnanswered = errors.New("keelgate-agents did not answer")
+
 // errReportNotTaken marks a report given up on because keelgate-agents was away too long. It is safe to make again.
 var errReportNotTaken = errors.New("keelgate-agents did not take the report")
 
@@ -221,6 +225,12 @@ func neverSent(err error) bool {
 	return errors.As(err, &op) && op.Op == "dial"
 }
 
+// timedOut reports a request that got no response in its time.
+func timedOut(err error) bool {
+	timeout, ok := errors.AsType[net.Error](err)
+	return ok && timeout.Timeout()
+}
+
 // answered ends an outage.
 func (n *HTTPNotifier) answered() {
 	n.mu.Lock()
@@ -348,27 +358,21 @@ func (n *HTTPNotifier) ProvisionSandbox(ctx context.Context, runID string, envir
 	})
 	defer span.End()
 	if err != nil {
-		return Sandbox{}, fmt.Errorf("call keelgate-agents: %w", err)
+		err = fmt.Errorf("call keelgate-agents: %w", err)
+		// A call that hangs until its time is up is a failed attempt. A call the caller gave up says nothing.
+		if neverSent(err) || ctx.Err() == nil && !timedOut(err) {
+			err = fmt.Errorf("%w: %w", errUnanswered, err)
+		}
+		return Sandbox{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		// The body is read once. A 409 is a refused environment choice whose message the agent reads.
 		body := n.sandboxClient.ReadErrorBody(span, resp)
-		var apiErr api.APIError
-		if json.Unmarshal([]byte(body), &apiErr) == nil && apiErr.Message != "" {
-			switch {
-			case resp.StatusCode == http.StatusConflict:
-				return Sandbox{}, fmt.Errorf("%w: %s", ErrEnvironmentRejected, apiErr.Message)
-			case apiErr.Code == smclient.ErrCodeSandboxUnschedulable:
-				return Sandbox{}, &unschedulableError{reason: apiErr.Message}
-			case apiErr.Code == smclient.ErrCodeSandboxNotReady:
-				return Sandbox{}, &notReadyError{detail: apiErr.Message}
-			case apiErr.Code == smclient.ErrCodeSandboxPreparing:
-				return Sandbox{}, ErrSandboxPreparing
-			}
+		err, named := provisionRefusal(resp.StatusCode, body)
+		if !named {
+			_ = n.sandboxClient.RecordError(span, errNotifierUnexpectedStatus)
 		}
-		_ = n.sandboxClient.RecordError(span, errNotifierUnexpectedStatus)
-		return Sandbox{}, fmt.Errorf("%w: status %d: %s", errNotifierUnexpectedStatus, resp.StatusCode, body)
+		return Sandbox{}, err
 	}
 	var result Sandbox
 	if err := n.sandboxClient.DecodeJSON(span, resp, &result); err != nil {
@@ -378,6 +382,31 @@ func (n *HTTPNotifier) ProvisionSandbox(ctx context.Context, runID string, envir
 		return Sandbox{}, ErrSandboxIncomplete
 	}
 	return result, nil
+}
+
+// provisionRefusal is the error of a provision answered with status and body, and whether the answer names a cause the
+// caller knows. A 409 is a refused environment choice whose message the agent reads.
+func provisionRefusal(status int, body string) (err error, named bool) {
+	var apiErr api.APIError
+	decoded := json.Unmarshal([]byte(body), &apiErr) == nil
+	if decoded && apiErr.Message != "" {
+		switch {
+		case status == http.StatusConflict:
+			return fmt.Errorf("%w: %s", ErrEnvironmentRejected, apiErr.Message), true
+		case apiErr.Code == smclient.ErrCodeSandboxUnschedulable:
+			return &unschedulableError{reason: apiErr.Message}, true
+		case apiErr.Code == smclient.ErrCodeSandboxNotReady:
+			return &notReadyError{detail: apiErr.Message}, true
+		case apiErr.Code == smclient.ErrCodeSandboxPreparing:
+			return ErrSandboxPreparing, true
+		}
+	}
+	err = fmt.Errorf("%w: status %d: %s", errNotifierUnexpectedStatus, status, body)
+	// The enforcement proxy answers so for a service it cannot reach.
+	if gatewayStatus(status) && (!decoded || apiErr.Code == "" || apiErr.Code == api.ErrCodeServiceUnavailable) {
+		err = fmt.Errorf("%w: %w", errUnanswered, err)
+	}
+	return err, false
 }
 
 func (n *HTTPNotifier) ListEnvironments(ctx context.Context, runID string) (json.RawMessage, error) {

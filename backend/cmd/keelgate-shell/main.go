@@ -195,7 +195,7 @@ func reprovisionSandbox() (sandbox, error) {
 	url := fmt.Sprintf("%s/internal/session/%s/provision-sandbox", smURL, runID)
 	ctx, cancel := context.WithTimeout(context.Background(), provisionTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader([]byte("{}")))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader([]byte(`{"command":true}`)))
 	if err != nil {
 		return sandbox{}, fmt.Errorf("build provision request: %w", err)
 	}
