@@ -27,7 +27,7 @@ func answeringTools(t *testing.T, body string) (*[]string, func(tool string, arg
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(backend.Close)
-	srv := NewServer(Backends{Agents: backend.URL, Triggers: backend.URL, Skills: backend.URL}, keelgatejson.NewClient(logging.NewLogger()), testBrand)
+	srv := NewServer(Backends{Agents: backend.URL, Triggers: backend.URL, Skills: backend.URL, Identity: backend.URL, Authorizer: backend.URL}, keelgatejson.NewClient(logging.NewLogger()), testBrand)
 	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
 	t.Cleanup(gw.Close)
 	call := mcpCaller(t, gw.URL)
@@ -64,6 +64,15 @@ func TestNewToolsForwardMethodPathAndBody(t *testing.T) {
 		{"agents.environments.suggest", map[string]any{"repository": "acme/shop", "folder": "api"}, []string{"POST", "/api/v1/environment-suggestions", `{"folder":"api","repository":"acme/shop"}`}},
 		{"agents.environments.setup", map[string]any{"id": "env-1"}, []string{"GET", "/api/v1/environments/env-1/setup", "null"}},
 		{"triggers.routing.preview", map[string]any{"routing": routing, "text": "help"}, []string{"POST", "/api/v1/triggers/routing/preview", `{"routing":{"candidates":["at-1"],"model":"liquid/d1"},"text":"help"}`}},
+		{"platform.settings.set", map[string]any{"key": "product_name", "value": "Acme", "version": 3}, []string{"PUT", "/api/v1/identity/platform-settings/product_name", `{"value":"Acme","version":3}`}},
+		{"triggers.fire", map[string]any{"id": "tr-1", "variables": map[string]any{"env": "prod"}}, []string{"POST", "/api/v1/trigger-fires/tr-1", `{"variables":{"env":"prod"}}`}},
+		{"triggers.deliveries.list", map[string]any{"trigger_id": "tr-1", "status": "failed", "kind": "manual"}, []string{"GET", "/api/v1/trigger-deliveries?kind=manual&status=failed&trigger_id=tr-1", "null"}},
+		{"runs.list", map[string]any{"q": "fix", "trigger_kind": "none", "created_by": "me"}, []string{"GET", "/api/v1/runs?created_by=me&q=fix&trigger_kind=none", "null"}},
+		{"runs.start", map[string]any{"agent_type_id": "at-1", "model_id": "m", "reasoning_effort": "high"}, []string{"POST", "/api/v1/runs", `{"agent_type_id":"at-1","model_id":"m","reasoning_effort":"high"}`}},
+		{"catalogs.skills.get", map[string]any{"marketplace": "team", "path": "skills/triage"}, []string{"GET", "/v1/marketplaces/team/skills/skills%2Ftriage", "null"}},
+		{"catalogs.plugins.set_options", map[string]any{"source": "acme", "name": "kit", "values": map[string]any{"site": nil}}, []string{"PUT", "/v1/plugins/acme/kit/options", `{"values":{"site":null}}`}},
+		{"graders.replace", map[string]any{"agent_type_id": "at-1", "name": "g", "revision": 2, "model": "m", "questions": []any{}}, []string{"PUT", "/api/v1/agent-types/at-1/graders/g", `{"agent_type_id":"at-1","model":"m","name":"g","questions":[],"revision":2}`}},
+		{"policy.explain", map[string]any{"principal_type": "AGENT", "principal_id": "a"}, []string{"GET", "/v1/policy/scopes/explain?principal_id=a&principal_type=AGENT", "null"}},
 		{"agents.update", map[string]any{"agent_type_id": "at-1", "bundles": []any{}, "repository_content": false}, []string{"PATCH", "/api/v1/agent-types/at-1", `{"agent_type_id":"at-1","bundles":[],"repository_content":false}`}},
 	} {
 		*last = nil
@@ -127,5 +136,24 @@ func TestPluginsGet_LeavesOutTheLongTexts(t *testing.T) {
 	_, call := answeringTools(t, `{"name":"kit","readme":"long","manifest":"long","files":[1],"omitted":[],"options":[]}`)
 	if got := call("catalogs.plugins.get", map[string]any{"source": "acme", "name": "kit"}); got != `{"name":"kit","options":[]}` {
 		t.Errorf("plugin = %s", got)
+	}
+}
+
+// An empty value in a path would name the list or another route, so a delete could reach more than it was asked to.
+func TestForwardedTools_RefuseAnEmptyPathValue(t *testing.T) {
+	last, call := answeringTools(t, `{}`)
+	for tool, args := range map[string]map[string]any{
+		"mcp_servers.delete":       {"name": ""},
+		"platform.settings.reset":  {"key": ""},
+		"catalogs.sources.delete":  {"source": ""},
+		"analytics.principals.get": {"principal_id": ""},
+		"triggers.deliveries.get":  {"id": ""},
+		"graders.delete":           {"agent_type_id": "at-1", "name": ""},
+		"catalogs.plugins.file":    {"source": "acme", "name": "kit", "path": ""},
+	} {
+		if text := call(tool, args); len(*last) != 0 || !strings.Contains(text, "is required") {
+			t.Errorf("%s with %v sent %v and answered %q", tool, args, *last, text)
+		}
+		*last = nil
 	}
 }

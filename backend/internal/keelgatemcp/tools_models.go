@@ -2,6 +2,7 @@ package keelgatemcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/keelgatejson"
@@ -81,7 +82,8 @@ func registerProviderModelTools(srv *sdk.Server, catalog string, jc *keelgatejso
 	addTool(srv, "models.providers.status",
 		"List the registered inference providers: name, type, region or endpoint, credential mode, "+
 			"InferenceProvider resource, status, model count and last error. "+
-			"Providers are registered by applying an InferenceProvider resource; there is no create tool.",
+			"A provider is added in the console or with an InferenceProvider resource, since it needs a key; there is no "+
+			"create tool.",
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
 			return jsonResult(jc.Get(ctx, caller(ctx), catalog, "/providers", nil))
 		})
@@ -91,6 +93,34 @@ func registerProviderModelTools(srv *sdk.Server, catalog string, jc *keelgatejso
 			"with capabilities and pricing.",
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
 			return jsonResult(jc.Get(ctx, caller(ctx), catalog, "/provider-models", nil))
+		})
+
+	forward(srv, "models.providers.test",
+		"Connect to a saved provider with its stored key and say whether it answers.",
+		func(ctx context.Context, a providerNameArgs) (json.RawMessage, error) {
+			if err := given("provider", a.Provider); err != nil {
+				return nil, err
+			}
+			return jc.Post(ctx, caller(ctx), catalog, "/providers/{name}/test", nil, a.Provider)
+		})
+
+	forward(srv, "models.providers.update",
+		"Change a provider added in the console, in full: send every field models.providers.status shows, since a field you "+
+			"omit is cleared. Its key stays and cannot be sent here. A new address needs the key again, so change it in the console.",
+		func(ctx context.Context, a updateProviderArgs) (json.RawMessage, error) {
+			if err := given("provider", a.Provider); err != nil {
+				return nil, err
+			}
+			return jc.Put(ctx, caller(ctx), catalog, "/providers/{name}", a.providerSettings, a.Provider)
+		})
+
+	forward(srv, "models.providers.delete",
+		"Delete a provider added in the console, with its key. Refused while a virtual model routes to it.",
+		func(ctx context.Context, a providerNameArgs) (json.RawMessage, error) {
+			if err := given("provider", a.Provider); err != nil {
+				return nil, err
+			}
+			return jc.Delete(ctx, caller(ctx), catalog, "/providers/{name}", nil, a.Provider)
 		})
 
 	addTool(srv, "models.providers.refresh",
@@ -161,6 +191,25 @@ type virtualModelIDArgs struct {
 }
 
 // routeArg is one routing target of a virtual model (a provider model to route to).
+type providerNameArgs struct {
+	Provider string `json:"provider" jsonschema:"the provider's name, from models.providers.status"`
+}
+
+type updateProviderArgs struct {
+	providerNameArgs
+	providerSettings
+}
+
+type providerSettings struct {
+	Version        int64    `json:"version" jsonschema:"the provider's version"`
+	DisplayName    string   `json:"display_name,omitempty" jsonschema:"the provider's name for people"`
+	Enabled        *bool    `json:"enabled,omitempty" jsonschema:"whether models are served from it"`
+	Models         []string `json:"models,omitempty" jsonschema:"model ids to offer when the provider does not list its own"`
+	BaseURL        string   `json:"base_url,omitempty" jsonschema:"the address of a compatible provider"`
+	APIs           []string `json:"apis,omitempty" jsonschema:"the APIs a compatible provider serves"`
+	DecisionModels []string `json:"decision_models,omitempty" jsonschema:"the model ids that are decision models"`
+}
+
 type routeArg struct {
 	Provider string `json:"provider" jsonschema:"the provider (e.g. bedrock, vertexai, azure)"`
 	ModelID  string `json:"model_id" jsonschema:"the provider model id to route to"`

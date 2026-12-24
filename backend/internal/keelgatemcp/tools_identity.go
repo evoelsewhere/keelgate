@@ -2,6 +2,7 @@ package keelgatemcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"strconv"
@@ -41,12 +42,33 @@ func registerIdentityTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client)
 			}
 			return jsonResult(jc.Get(ctx, caller(ctx), base, "/{id}", nil, a.ID))
 		})
+
+	delegations := b.Identity + "/api/v1/identity/delegation"
+
+	forward(srv, "identity.delegations.list",
+		"List the caller's active delegations: which agents act with the caller's access now, and until when.",
+		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), delegations, "", nil)
+		})
+
+	forward(srv, "identity.delegations.revoke",
+		"Revoke one of the caller's delegations. The run that holds it loses the caller's access at once.",
+		func(ctx context.Context, a delegationArgs) (json.RawMessage, error) {
+			if err := given("jti", a.JTI); err != nil {
+				return nil, err
+			}
+			return jc.Delete(ctx, caller(ctx), delegations, "/{jti}", nil, a.JTI)
+		})
 }
 
 // ── tool argument types ───────────────────────────────────────────────────────
 
 type userIDArgs struct {
 	ID string `json:"id" jsonschema:"the user id"`
+}
+
+type delegationArgs struct {
+	JTI string `json:"jti" jsonschema:"the delegation's id, from identity.delegations.list"`
 }
 
 type listUsersArgs struct {

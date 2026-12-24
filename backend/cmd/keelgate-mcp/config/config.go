@@ -33,6 +33,8 @@ type Config struct {
 		ToolGateway string `yaml:"toolGateway"`
 		Events      string `yaml:"events"`
 		Skills      string `yaml:"skills"`
+		Egress      string `yaml:"egress"`
+		Authorizer  string `yaml:"authorizer"`
 	} `yaml:"backends"`
 
 	Observability struct {

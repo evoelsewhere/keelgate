@@ -73,6 +73,15 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, pr
 			return jsonResult(jc.Delete(ctx, caller(ctx), base, "/{agentTypeID}", nil, a.AgentTypeID))
 		})
 
+	forward(srv, "agents.effective_access",
+		"Get what an agent can reach once every environment, connection, tool and grant is counted.",
+		func(ctx context.Context, a getAgentArgs) (json.RawMessage, error) {
+			if err := given("agent_type_id", a.AgentTypeID); err != nil {
+				return nil, err
+			}
+			return jc.Get(ctx, caller(ctx), base, "/{agentTypeID}/effective-access", nil, a.AgentTypeID)
+		})
+
 	addTool(srv, "agents.connectors",
 		"List the credential connections available in the caller's tenant — each connection's name, adapter, and "+
 			"the actions it supports. Use this to fill the connectors field of agents.create / agents.update.",

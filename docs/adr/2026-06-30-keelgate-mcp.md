@@ -207,13 +207,20 @@ A `TestToolsDeclareNoRequires` invariant test lists the full surface and asserts
 
 ---
 
-## Amendment 2026-12-24: environments with software, Catalogs and routers
+## Amendment 2026-12-24: every API has a tool, or a reason not to
 
-- The environment tools carry `software`, `variables` and `setup_script`, and `agents.environments.software`, `.suggest` and `.setup` read the catalog, a repository and the script's results. A replace clears what it leaves out, so an architecture test holds the tool to every field of the API's request.
-- `catalogs.*` lists skills and plugins and manages bundles, through the skills service as an eighth backend. Agents take `bundles` and `repository_content`.
-- `triggers.routing.preview` tries a router without starting anything.
+The tools had fallen behind the APIs. `agents.environments.replace` could not name the software, variables and setup script of an environment, so each replace cleared them. Analytics, manual fires, redelivery, Grader writes, imports and the platform settings had no tool at all. The server now covers them, through three more backends: the skills service, the egress gateway for what a connection reaches, and the authorization API of the policy service, which explains and simulates a decision.
 
-**No import, no acceptance, no options.** A hook or a local server of a plugin is a program, and a person reads it before it runs. An agent that could import a plugin and accept its programs would skip that check. Providers, connections and platform settings stay out too, since their forms take credentials or change the whole install.
+**A test keeps the two together.** `backend/tests/architecture/mcp_test.go` reads the routes the services register and calls every tool. A route without a tool fails unless the test names the reason. A second test compares the fields of each write tool with the API's request, so a new field cannot be lost by a replace.
+
+These stay without a tool:
+
+- **What takes a credential**: making a connection, a provider or an integration, replacing a key, an MCP server's authentication headers and a registry's sign-in. The text of a tool call reaches a model and a transcript. The update tools leave a stored credential in place, and the APIs refuse a change that would send it to a new address.
+- **What a person decides after reading**: accepting the hooks and local servers of a plugin. An import through a tool leaves them off.
+- **Minting a Personal Access Token**, as before.
+- **Steps of a sign-in or a form in the browser**, bytes of files, streams, and routes only the console or a component of the platform calls.
+
+A tool still confers nothing. The platform settings need `platform:settings:write` and the organization that manages the platform, and the APIs check the caller for every other write too. Give an agent single tools: `mcp:keelgate:use` covers all of them, the later ones too.
 
 ---
 

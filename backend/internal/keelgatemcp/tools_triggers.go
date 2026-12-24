@@ -77,6 +77,15 @@ func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *keelgatejso
 			return jsonResult(jc.Get(ctx, caller(ctx), sources, "/{id}", nil, a.ID))
 		})
 
+	forward(srv, "triggers.sources.event_types",
+		"List the event types one source sends.",
+		func(ctx context.Context, a triggerIDArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Get(ctx, caller(ctx), sources, "/{id}/event-types", nil, a.ID)
+		})
+
 	addTool(srv, "triggers.sources.create",
 		"Create a webhook trigger source. Returns the source and, when the platform generates the signing secret, "+
 			"that secret (shown once). provider selects the payload format (alertmanager or generic); config holds "+
@@ -126,9 +135,32 @@ func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *keelgatejso
 // bindings) and the delivery history.
 func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes string, jc *keelgatejson.Client, product string) {
 	addTool(srv, "triggers.list",
-		"List the triggers in the caller's tenant — each binds a source event to an agent run.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), triggers, "", nil))
+		"List the triggers in the caller's tenant — each binds a source event to an agent run. stats counts what each did over window.",
+		func(ctx context.Context, a listTriggersArgs) (*sdk.CallToolResult, error) {
+			q := newQuery().str("agent_type_id", a.AgentTypeID).str("kind", a.Kind).str("window", a.Window).values()
+			return jsonResult(jc.Get(ctx, caller(ctx), triggers, "", q))
+		})
+
+	forward(srv, "triggers.fire",
+		"Fire a manual trigger now, with a value for each input it declares. The run starts moments later: follow the "+
+			"delivery_id with triggers.deliveries.get. Needs the trigger's fire scope.",
+		func(ctx context.Context, a fireTriggerArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Post(ctx, caller(ctx), base, "/trigger-fires/{id}", map[string]any{"variables": a.Variables}, a.ID)
+		})
+
+	forward(srv, "triggers.event_types",
+		"List the platform event types an event trigger can listen for.",
+		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), triggers, "/event-types", nil)
+		})
+
+	forward(srv, "triggers.routing.candidates",
+		"List the agent types a routed trigger may name, with whether the caller may make each a candidate.",
+		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), triggers, "/routing/candidates", nil)
 		})
 
 	addTool(srv, "triggers.get",
@@ -232,11 +264,17 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 			"each delivery; payload_excerpt, trigger outcomes and runs are kept. Use it for wide listings, since payloads "+
 			"dominate the response size. A coalescing trigger records the key it rendered in coalesce_keys, and a fire a newer "+
 			"one replaced has a superseded run whose superseded_by names the delivery that replaced it. "+
-			"sender_user keeps deliveries from that user id, or from the caller for me.",
+			"sender_user keeps deliveries from that user id, or from the caller for me. trigger_id, agent_type_id, kind and "+
+			"status narrow the list too.",
 		func(ctx context.Context, a listDeliveriesArgs) (*sdk.CallToolResult, error) {
 			q := url.Values{}
 			if a.SourceID != "" {
 				q.Set("source_id", a.SourceID)
+			}
+			for key, value := range map[string]string{"trigger_id": a.TriggerID, "agent_type_id": a.AgentTypeID, "kind": a.Kind, "status": a.Status} {
+				if value != "" {
+					q.Set(key, value)
+				}
 			}
 			if a.SenderUser != "" {
 				q.Set("sender_user", a.SenderUser)
@@ -254,6 +292,36 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 				q.Set("limit", strconv.Itoa(a.Limit))
 			}
 			return jsonResult(jc.Get(ctx, caller(ctx), base, "/trigger-deliveries", q))
+		})
+
+	forward(srv, "triggers.deliveries.get",
+		"Get one delivery with its payload, what each trigger made of it and the runs it started.",
+		func(ctx context.Context, a triggerIDArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Get(ctx, caller(ctx), base, "/trigger-deliveries/{id}", nil, a.ID)
+		})
+
+	forward(srv, "triggers.deliveries.redeliver",
+		"Send a stored delivery through its triggers again. It starts real runs, and needs the run scope of each agent.",
+		func(ctx context.Context, a triggerIDArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Post(ctx, caller(ctx), base, "/trigger-deliveries/{id}/redeliver", nil, a.ID)
+		})
+
+	forward(srv, "triggers.retention.get",
+		"Get how many days the tenant keeps the payloads of deliveries.",
+		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), base, "/trigger-retention", nil)
+		})
+
+	forward(srv, "triggers.retention.set",
+		"Set how many days the tenant keeps the payloads of deliveries, 1 to 30. A shorter time deletes older payloads.",
+		func(ctx context.Context, a retentionArgs) (json.RawMessage, error) {
+			return jc.Put(ctx, caller(ctx), base, "/trigger-retention", a)
 		})
 }
 
@@ -484,7 +552,26 @@ type providerFieldsArgs struct {
 	EventType string `json:"event_type" jsonschema:"the provider event type (e.g. issue_comment)"`
 }
 
+type listTriggersArgs struct {
+	AgentTypeID string `json:"agent_type_id,omitempty" jsonschema:"only triggers of this agent type"`
+	Kind        string `json:"kind,omitempty" jsonschema:"webhook, event, scheduled or manual"`
+	Window      string `json:"window,omitempty" jsonschema:"what stats count over: 24h or 7d"`
+}
+
+type fireTriggerArgs struct {
+	ID        string            `json:"id" jsonschema:"the manual trigger to fire"`
+	Variables map[string]string `json:"variables,omitempty" jsonschema:"a value for each input the trigger declares"`
+}
+
+type retentionArgs struct {
+	PayloadDays int `json:"payload_days" jsonschema:"days, 1 to 30"`
+}
+
 type listDeliveriesArgs struct {
+	TriggerID     string `json:"trigger_id,omitempty" jsonschema:"filter deliveries by trigger id"`
+	AgentTypeID   string `json:"agent_type_id,omitempty" jsonschema:"filter deliveries by agent type id"`
+	Kind          string `json:"kind,omitempty" jsonschema:"webhook, event, scheduled or manual"`
+	Status        string `json:"status,omitempty" jsonschema:"filter deliveries by status"`
 	SourceID      string `json:"source_id,omitempty" jsonschema:"filter deliveries by source id"`
 	SenderUser    string `json:"sender_user,omitempty" jsonschema:"only deliveries from this user id, or from the caller for me (optional)"`
 	Limit         int    `json:"limit,omitempty" jsonschema:"max number of deliveries to return"`

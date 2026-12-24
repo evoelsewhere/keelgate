@@ -63,7 +63,7 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 					return jsonResult(nil, err)
 				}
 			}
-			return jsonResult(jc.Post(ctx, caller(ctx), base, "", startRunBody{AgentTypeID: id, InitialMessage: a.InitialMessage}))
+			return jsonResult(jc.Post(ctx, caller(ctx), base, "", startRunBody{AgentTypeID: id, InitialMessage: a.InitialMessage, ModelID: a.ModelID, ReasoningEffort: a.ReasoningEffort}))
 		})
 
 	addTool(srv, "runs.send_message",
@@ -95,6 +95,7 @@ func registerRunTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 		})
 
 	registerRunEventTools(srv, base, jc)
+	registerRunReportTools(srv, b, jc)
 }
 
 // registerRunEventTools wires runs.events and runs.event_get.
@@ -158,6 +159,54 @@ func registerRunEventTools(srv *sdk.Server, base string, jc *keelgatejson.Client
 		})
 }
 
+// registerRunReportTools wires what is known of runs after the fact: grades, links and counts.
+func registerRunReportTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
+	base := b.Agents + "/api/v1"
+
+	forward(srv, "runs.grades",
+		"Get the grades of a run: each Grader's verdict and its answer to every question.",
+		func(ctx context.Context, a runIDArgs) (json.RawMessage, error) {
+			if err := given("run_id", a.RunID); err != nil {
+				return nil, err
+			}
+			return jc.Get(ctx, caller(ctx), base, "/runs/{runID}/grades", nil, a.RunID)
+		})
+
+	forward(srv, "runs.linked",
+		"List the runs linked to a run, oldest first: runs about the same pull request, issue or thread, and runs it caused.",
+		func(ctx context.Context, a runIDArgs) (json.RawMessage, error) {
+			if err := given("run_id", a.RunID); err != nil {
+				return nil, err
+			}
+			return jc.Get(ctx, caller(ctx), base, "/runs/{runID}/link-chain", nil, a.RunID)
+		})
+
+	forward(srv, "runs.stats",
+		"Count the runs of every agent the caller may read, or of one agent with agent_slug: how many, how they ended and "+
+			"how long they took, over a period.",
+		func(ctx context.Context, a agentPeriodArgs) (json.RawMessage, error) {
+			q := newQuery().str("period", a.Period).values()
+			if a.AgentSlug != "" {
+				return jc.Get(ctx, caller(ctx), base, "/run-stats/{slug}", q, a.AgentSlug)
+			}
+			return jc.Get(ctx, caller(ctx), base, "/runs/stats", q)
+		})
+
+	forward(srv, "runs.outcomes",
+		"Count how the tenant's runs ended over a period.",
+		func(ctx context.Context, a periodArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), base, "/run-outcomes", newQuery().str("period", a.Period).values())
+		})
+
+	forward(srv, "runs.skill_usage",
+		"Read how runs used one bundle, or one skill by marketplace and path: which runs had it, and how often each called it.",
+		func(ctx context.Context, a skillUsageArgs) (json.RawMessage, error) {
+			q := newQuery().str("bundle", a.Bundle).str("marketplace", a.Marketplace).str("path", a.Path).
+				str("agent", a.Agent).str("calls", a.Calls).str("period", a.Period).num("page", a.Page)
+			return jc.Get(ctx, caller(ctx), base, "/runs/skill-usage", q.values())
+		})
+}
+
 // shapedSeq reads an event's sequence_no.
 func shapedSeq(ev map[string]json.RawMessage) int64 {
 	var n int64
@@ -171,6 +220,20 @@ type runIDArgs struct {
 	RunID string `json:"run_id" jsonschema:"the run id"`
 }
 
+type periodArgs struct {
+	Period string `json:"period,omitempty" jsonschema:"24h, 7d, 30d or 90d"`
+}
+
+type skillUsageArgs struct {
+	Bundle      string `json:"bundle,omitempty" jsonschema:"a bundle's slug; pass this or marketplace and path"`
+	Marketplace string `json:"marketplace,omitempty" jsonschema:"a skill's marketplace"`
+	Path        string `json:"path,omitempty" jsonschema:"a skill's path"`
+	Agent       string `json:"agent,omitempty" jsonschema:"only runs of this agent, by slug"`
+	Calls       string `json:"calls,omitempty" jsonschema:"only runs that called it: none, one, multiple, repeated, used, unused or undelivered"`
+	Period      string `json:"period,omitempty" jsonschema:"24h, 7d, 30d (default) or 90d"`
+	Page        int    `json:"page,omitempty" jsonschema:"the page of runs, from 0"`
+}
+
 type listRunsArgs struct {
 	AgentTypeID   string `json:"agent_type_id,omitempty" jsonschema:"filter runs to this agent type id (optional) — call the agents.list tool for ids"`
 	State         string `json:"state,omitempty" jsonschema:"comma-separated run states to filter to (optional), e.g. pending,starting,active,completing"`
@@ -179,6 +242,10 @@ type listRunsArgs struct {
 	Grader        string `json:"grader,omitempty" jsonschema:"only runs graded by this Grader name (optional) — call graders.list for names"`
 	Question      string `json:"question,omitempty" jsonschema:"only runs where this Grader question matches verdict (optional, needs grader)"`
 	Verdict       string `json:"verdict,omitempty" jsonschema:"grade verdict to match: pass, fail or uncertain; skipped needs question (optional, needs grader)"`
+	Q             string `json:"q,omitempty" jsonschema:"text to look for in the run's summary, agent and people (optional)"`
+	TriggerKind   string `json:"trigger_kind,omitempty" jsonschema:"comma-separated kinds of the trigger that started the run: webhook, event, scheduled, manual, or none for no trigger (optional)"`
+	StartedBy     string `json:"started_by,omitempty" jsonschema:"trigger keeps runs a trigger started (optional)"`
+	CreatedBy     string `json:"created_by,omitempty" jsonschema:"me keeps runs the caller created (optional)"`
 	Mine          bool   `json:"mine,omitempty" jsonschema:"only runs the caller created or an integration started for the caller (optional)"`
 	StartedByUser string `json:"started_by_user,omitempty" jsonschema:"only runs started from an integration by this user id, or by the caller for me (optional)"`
 	Cursor        string `json:"cursor,omitempty" jsonschema:"the previous response's next_cursor, to fetch the next page"`
@@ -199,6 +266,10 @@ func listRunsQuery(a listRunsArgs) url.Values {
 		"verdict":         a.Verdict,
 		"started_by_user": a.StartedByUser,
 		"cursor":          a.Cursor,
+		"q":               a.Q,
+		"trigger_kind":    a.TriggerKind,
+		"started_by":      a.StartedBy,
+		"created_by":      a.CreatedBy,
 	} {
 		if value != "" {
 			q.Set(key, value)
@@ -214,15 +285,19 @@ func listRunsQuery(a listRunsArgs) url.Values {
 }
 
 type startRunArgs struct {
-	AgentSlug      string `json:"agent_slug,omitempty" jsonschema:"the agent's slug (exact match among active agents) — preferred; pass this or agent_type_id, not both"`
-	AgentTypeID    string `json:"agent_type_id,omitempty" jsonschema:"the agent type id, as an alternative to agent_slug — call the agents.list tool for ids"`
-	InitialMessage string `json:"initial_message,omitempty" jsonschema:"the first user message to send to the agent"`
+	AgentSlug       string `json:"agent_slug,omitempty" jsonschema:"the agent's slug (exact match among active agents) — preferred; pass this or agent_type_id, not both"`
+	AgentTypeID     string `json:"agent_type_id,omitempty" jsonschema:"the agent type id, as an alternative to agent_slug — call the agents.list tool for ids"`
+	InitialMessage  string `json:"initial_message,omitempty" jsonschema:"the first user message to send to the agent"`
+	ModelID         string `json:"model_id,omitempty" jsonschema:"another model for this run alone. Only a person may choose one, and only where the agent's run_model_choice allows it"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty" jsonschema:"another reasoning effort for this run alone, under the same rule as model_id"`
 }
 
 // startRunBody is what keelgate-agents receives: the resolved id, never the slug.
 type startRunBody struct {
-	AgentTypeID    string `json:"agent_type_id"`
-	InitialMessage string `json:"initial_message,omitempty"`
+	AgentTypeID     string `json:"agent_type_id"`
+	InitialMessage  string `json:"initial_message,omitempty"`
+	ModelID         string `json:"model_id,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 type sendMessageArgs struct {

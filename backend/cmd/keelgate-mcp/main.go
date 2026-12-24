@@ -76,6 +76,8 @@ func realMain() error {
 		ToolGateway: omc.Current.Backends.ToolGateway,
 		Events:      omc.Current.Backends.Events,
 		Skills:      omc.Current.Backends.Skills,
+		Egress:      omc.Current.Backends.Egress,
+		Authorizer:  omc.Current.Backends.Authorizer,
 	}, jc, b)
 
 	controller := mcpkit.NewFollowingController("/mcp", srv)

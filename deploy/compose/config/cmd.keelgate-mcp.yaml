@@ -14,3 +14,5 @@ backends:
   toolGateway: http://tool-gateway:8096
   events: http://events:8099
   skills: http://skills-service:8098
+  egress: http://egress-gateway:8086
+  authorizer: http://policy-service:8084

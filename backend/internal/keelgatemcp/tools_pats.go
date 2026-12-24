@@ -2,6 +2,7 @@ package keelgatemcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"strings"
@@ -57,6 +58,16 @@ func registerPATTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 				return toolError(errors.New("id is required")), nil
 			}
 			return jsonResult(jc.Delete(ctx, caller(ctx), base, "/{id}", nil, a.ID))
+		})
+
+	forward(srv, "pats.revoke_for_person",
+		"Revoke a Personal Access Token of anyone in the tenant, by id. For administrators; the token stops working "+
+			"immediately. pats.revoke is for the caller's own.",
+		func(ctx context.Context, a patIDArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Delete(ctx, caller(ctx), b.Identity, "/api/v1/identity/admin/tokens/{id}", nil, a.ID)
 		})
 }
 

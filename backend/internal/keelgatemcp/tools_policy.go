@@ -2,6 +2,7 @@ package keelgatemcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -149,6 +150,44 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
 			return jsonResult(jc.Get(ctx, caller(ctx), base, "/routes", nil))
 		})
+
+	forward(srv, "policy.stats",
+		"Count the grants, roles and scopes of the tenant.",
+		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
+			return jc.Get(ctx, caller(ctx), base, "/stats", nil)
+		})
+
+	forward(srv, "policy.explain",
+		"Say where a principal's scopes come from: which grant and which role gives each. Without a principal it explains "+
+			"the caller's own. The roles a person has from the sign-in provider are not known for another person.",
+		func(ctx context.Context, a explainArgs) (json.RawMessage, error) {
+			q := newQuery().str("principal_type", a.PrincipalType).str("principal_id", a.PrincipalID).values()
+			return jc.Get(ctx, caller(ctx), b.Authorizer, "/v1/policy/scopes/explain", q)
+		})
+
+	forward(srv, "policy.simulate",
+		"Ask whether a principal may do something, and why, without doing it. Use it before or after a change of grants.",
+		func(ctx context.Context, a simulateArgs) (json.RawMessage, error) {
+			return jc.Post(ctx, caller(ctx), b.Authorizer, "/v1/policy/check/simulate", a)
+		})
+}
+
+type explainArgs struct {
+	PrincipalType string `json:"principal_type,omitempty" jsonschema:"AGENT, HUMAN or SERVICE; with principal_id"`
+	PrincipalID   string `json:"principal_id,omitempty" jsonschema:"the principal to explain"`
+}
+
+type simulateArgs struct {
+	PrincipalType string         `json:"principal_type" jsonschema:"AGENT, HUMAN or SERVICE"`
+	PrincipalID   string         `json:"principal_id" jsonschema:"the principal to ask about"`
+	Roles         []string       `json:"roles,omitempty" jsonschema:"roles to give the principal for this question"`
+	Resource      policyResource `json:"resource" jsonschema:"what it would act on"`
+	Action        string         `json:"action" jsonschema:"the action, the last part of a scope (e.g. read)"`
+}
+
+type policyResource struct {
+	Type string   `json:"type" jsonschema:"the first part of a scope (e.g. agents)"`
+	Path []string `json:"path,omitempty" jsonschema:"the parts of a scope between the type and the action (e.g. runs)"`
 }
 
 // upsertRole saves a role, and first takes its budget away when asked to.

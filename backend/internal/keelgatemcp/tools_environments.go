@@ -99,6 +99,25 @@ func registerEnvironmentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Clie
 			return jsonResult(jc.Get(ctx, caller(ctx), base, "/{id}/setup", nil, a.ID))
 		})
 
+	forward(srv, "agents.environments.clear_setup",
+		"Forget the home folders an environment's setup script prepared, so the script runs again for each agent's next run.",
+		func(ctx context.Context, a environmentIDArgs) (json.RawMessage, error) {
+			if err := given("id", a.ID); err != nil {
+				return nil, err
+			}
+			return jc.Delete(ctx, caller(ctx), base, "/{id}/setup", nil, a.ID)
+		})
+
+	forward(srv, "agents.environments.suggest_repositories",
+		"List the repositories a GitHub connection can read, for agents.environments.suggest.",
+		func(ctx context.Context, a suggestRepositoriesArgs) (json.RawMessage, error) {
+			if err := given("connection", a.Connection); err != nil {
+				return nil, err
+			}
+			q := newQuery().str("connection", a.Connection).values()
+			return jc.Get(ctx, caller(ctx), b.Agents, "/api/v1/environment-suggestions/repositories", q)
+		})
+
 	addTool(srv, "agents.sandbox_images.list",
 		"List the sandbox images registered in the caller's tenant, with whether each is valid and why not. "+
 			"An environment names one by name; "+si.BaseName+" is the "+product+" base image.",
@@ -184,6 +203,10 @@ type variableArg struct {
 
 type softwareArgs struct {
 	Name string `json:"name,omitempty" jsonschema:"return this entry in full"`
+}
+
+type suggestRepositoriesArgs struct {
+	Connection string `json:"connection" jsonschema:"the GitHub connection, from agents.connectors"`
 }
 
 type suggestArgs struct {

@@ -10,7 +10,9 @@ import (
 func registerTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, product string) {
 	registerAgentTools(srv, b, jc, product)
 	registerEnvironmentTools(srv, b, jc, product)
+	registerSandboxCatalogTools(srv, b, jc)
 	registerCatalogTools(srv, b, jc)
+	registerCatalogSourceTools(srv, b, jc)
 	registerRunTools(srv, b, jc)
 	registerGraderTools(srv, b, jc)
 	registerModelTools(srv, b, jc, product)
@@ -21,5 +23,7 @@ func registerTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, product
 	registerTriggerTools(srv, b, jc, product)
 	registerEventTools(srv, b, jc)
 	registerIntegrationTools(srv, b, jc)
+	registerConnectTools(srv, b, jc)
 	registerAnalyticsTools(srv, b, jc)
+	registerPlatformTools(srv, b, jc)
 }

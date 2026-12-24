@@ -37,6 +37,9 @@ type Backends struct {
 	ToolGateway string
 	Events      string
 	Skills      string
+	Egress      string
+	// Authorizer is the in-app authorization API of the policy service, which explains and simulates decisions.
+	Authorizer string
 }
 
 // productNamer is the one brand method the server calls.
@@ -111,6 +114,12 @@ var accessNouns = map[string]string{
 	"agents.environments.":     "agent environments",
 	"agents.sandbox_images.":   "agent environments",
 	"agents.connectors":        "connections",
+	"agents.sandbox_services.": "agent environments",
+	"agents.defaults.":         "the defaults of agents",
+	"connections.":             "connections",
+	"mcp_servers.":             "MCP servers",
+	"oauth_clients.":           "OAuth clients",
+	"platform.settings.":       "the platform settings",
 	"agents.mcp_tools":         "the MCP tool catalog",
 	"catalogs.":                "skills and plugins",
 	"models.":                  "models",
