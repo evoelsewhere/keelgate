@@ -2,7 +2,7 @@
 
 /** @tier 3 — model-gateway-scoped. Promote to src/components/ if a second feature needs this. */
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, FactList, FormField, Input, Stack, Textarea } from '@keelgate/hades';
+import { Alert, Button, FactList, FormField, Input, Stack, Text, Textarea } from '@keelgate/hades';
 import {
   readServiceAccount,
   WRONG_KEY_FILE,
@@ -51,6 +51,9 @@ export function ServiceAccountField({ label, value, onChange, error }: ServiceAc
     <Stack gap="snug">
       {account ? (
         <Stack gap="snug" role="group" aria-label={label}>
+          <Text size="supporting" weight="emphasis">
+            {label}
+          </Text>
           <FactList
             stacked
             facts={[

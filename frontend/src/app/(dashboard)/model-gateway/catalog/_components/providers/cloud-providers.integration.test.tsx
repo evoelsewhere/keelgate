@@ -196,11 +196,11 @@ describe('adding a cloud provider', () => {
     await user.upload(file, new File([ACCOUNT], 'key.json', { type: 'application/json' }));
     expect(await screen.findByText(EMAIL)).toBeInTheDocument();
     expect(screen.queryByText(WRONG_KEY_FILE)).not.toBeInTheDocument();
-    expect(field(/^Project \(optional\)/)).toHaveValue('made-up-project');
     expect(document.body.innerHTML).not.toContain(PRIVATE);
 
     await press(user, 'us-central1');
     await press(user, 'More settings');
+    expect(field(/^Project \(optional\)/)).toHaveValue('made-up-project');
     await user.type(field(/Location of Claude models/), 'us-east5');
     const sent = await testAndSave(user, routes);
     const connection = {

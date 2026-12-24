@@ -367,3 +367,107 @@ export const DeleteRefused: Story = {
     await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
   },
 };
+
+// Made up, and plainly so: the page shows the two names and never the rest.
+const STORY_ACCOUNT = JSON.stringify({
+  type: 'service_account',
+  project_id: 'made-up-project',
+  client_email: 'gateway@made-up-project.example',
+  private_key: 'not a key',
+});
+
+const CLOUD: ProviderStatusWire = {
+  ...ANTHROPIC,
+  name: 'vertexai:vertexai',
+  resource: 'vertexai',
+  type: 'vertexai',
+  preset: 'vertexai',
+  display_name: 'Google Vertex AI',
+  location: 'us-central1',
+  vertexai: {
+    project_id: 'made-up-project',
+    location: 'us-central1',
+    anthropic_location: 'us-east5',
+  },
+};
+
+const WITH_HEADERS: ProviderStatusWire = {
+  ...ANTHROPIC,
+  headers: [{ name: 'anthropic-beta', value: 'context-1m-2025-08-07' }],
+};
+
+async function choose(context: Parameters<Play>[0], card: string) {
+  await openAdd(context);
+  await userEvent.click(await screenOf(context.canvasElement).findByRole('radio', { name: card }));
+}
+
+export const AddBedrock: Story = {
+  decorators: page(),
+  play: async (context) => {
+    await choose(context, 'AWS Bedrock');
+    await click(context.canvasElement, 'More settings');
+  },
+};
+
+export const AddBedrockWithProblems: Story = {
+  decorators: page(),
+  play: async (context) => {
+    await choose(context, 'AWS Bedrock');
+    await click(context.canvasElement, 'Save provider');
+  },
+};
+
+export const AddVertexWithKey: Story = {
+  decorators: page(),
+  play: async (context) => {
+    await choose(context, 'Google Vertex AI');
+    const body = screenOf(context.canvasElement);
+    fireEvent.change(await body.findByLabelText('Service account key'), {
+      target: { value: STORY_ACCOUNT },
+    });
+    (await body.findByText('Project of the key')).scrollIntoView({ block: 'center' });
+  },
+};
+
+export const AddAzure: Story = {
+  decorators: page(),
+  play: (context) => choose(context, 'Azure'),
+};
+
+export const AddHeadersWithProblems: Story = {
+  decorators: page(),
+  play: async (context) => {
+    await openAdd(context);
+    await click(context.canvasElement, 'More settings');
+    await click(context.canvasElement, 'Add header');
+    const body = screenOf(context.canvasElement);
+    fireEvent.change(await body.findByLabelText('Header 1 name'), {
+      target: { value: 'authorization' },
+    });
+    (await body.findByRole('alert')).scrollIntoView({ block: 'center' });
+  },
+};
+
+export const DetailCloud: Story = {
+  args: { initialProviders: [CLOUD] },
+  decorators: page({
+    'GET /api/catalog/providers': { data: [CLOUD], api_authoring: true },
+  }),
+  play: (context) => openProvider(context, /^Open provider .*vertexai/i),
+};
+
+export const DetailHeaders: Story = {
+  args: { initialProviders: [WITH_HEADERS] },
+  decorators: page({
+    'GET /api/catalog/providers': { data: [WITH_HEADERS], api_authoring: true },
+  }),
+  play: (context) => openProvider(context, /^Open provider .*anthropic/i),
+};
+
+export const ReplaceServiceAccountKey: Story = {
+  ...DetailCloud,
+  play: async (context) => {
+    await openProvider(context, /^Open provider .*vertexai/i);
+    await click(context.canvasElement, 'Replace service account key');
+  },
+};

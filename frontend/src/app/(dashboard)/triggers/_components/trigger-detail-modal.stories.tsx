@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { userEvent, within } from 'storybook/test';
+import { fireEvent, userEvent, within } from 'storybook/test';
 import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
 import { TriggersShell } from './triggers-shell';
 import { catalogRoutes, deliveryRoutes } from './triggers-story-routes';
@@ -313,4 +313,17 @@ export const ChatAgentConfigurationTrigger: Story = {
 /** No secret to manage: only delete. */
 export const ScheduledAgentConfigurationDangerZone: Story = {
   play: openTrigger('scheduled-agent', 'Configuration', 'Danger zone'),
+};
+
+/** The idle timeout switched on, with a value outside its limits. */
+export const WebhookAgentIdleTimeoutRefused: Story = {
+  play: async (context) => {
+    await openTrigger('webhook-agent', 'Configuration', 'Delivery')?.(context);
+    const toggle = await body().findByRole('switch', { name: /Idle timeout/ });
+    await userEvent.click(toggle);
+    const input = await body().findByLabelText('Idle timeout in seconds');
+    // A change event: typed keys do not reach React's state on a field in a dialog.
+    fireEvent.change(input, { target: { value: '90000' } });
+    input.scrollIntoView({ block: 'center' });
+  },
 };

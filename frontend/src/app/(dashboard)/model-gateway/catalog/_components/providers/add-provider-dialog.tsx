@@ -51,7 +51,7 @@ import { OfferModelsStep, type OfferModelsActions } from './offer-models-step';
 import { ProviderApisField } from './provider-apis-field';
 import { DecisionModelsField } from './decision-models-field';
 import { CredentialFields } from './credential-fields';
-import { CloudSettingsFields } from './cloud-settings-fields';
+import { CloudMoreFields, CloudSettingsFields, hasMoreProblems } from './cloud-settings-fields';
 import { MoreSettings } from './more-settings';
 import { HeaderRowsField } from './header-rows-field';
 
@@ -324,15 +324,28 @@ function ConnectionStep({
             keyOptional={keyOptional}
           />
 
-          {withHeaders && (
-            <MoreSettings key={`more-${choice}`} forceOpen={submitted && !headersValid(headers)}>
+          <MoreSettings
+            key={`more-${choice}`}
+            forceOpen={
+              submitted &&
+              (hasMoreProblems(settingsIssues) || (withHeaders && !headersValid(headers)))
+            }
+          >
+            {withHeaders ? (
               <HeaderRowsField
                 value={headers}
                 onChange={edited(setHeaders)}
                 submitted={submitted}
               />
-            </MoreSettings>
-          )}
+            ) : (
+              <CloudMoreFields
+                preset={preset}
+                value={settings}
+                onChange={changeSettings}
+                problems={submitted ? settingsIssues : {}}
+              />
+            )}
+          </MoreSettings>
 
           <Stack gap="snug" align="start">
             <Button

@@ -59,7 +59,7 @@ import { OfferModelsStep, type OfferModelsActions } from './offer-models-step';
 import { ProviderApisField } from './provider-apis-field';
 import { DecisionModelsField } from './decision-models-field';
 import { CredentialFields } from './credential-fields';
-import { CloudSettingsFields } from './cloud-settings-fields';
+import { CloudMoreFields, CloudSettingsFields, hasMoreProblems } from './cloud-settings-fields';
 import { MoreSettings } from './more-settings';
 import { HeaderRowsField } from './header-rows-field';
 
@@ -502,11 +502,20 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
           >
             <Textarea mono rows={3} value={models} onChange={(e) => setModels(e.target.value)} />
           </FormField>
-          {takesHeaders(preset) && (
-            <MoreSettings forceOpen={submitted && Boolean(problems.headers)}>
+          <MoreSettings
+            forceOpen={submitted && (hasMoreProblems(settingsIssues) || Boolean(problems.headers))}
+          >
+            {takesHeaders(preset) ? (
               <HeaderRowsField value={headers} onChange={setHeaders} submitted={submitted} />
-            </MoreSettings>
-          )}
+            ) : (
+              <CloudMoreFields
+                preset={preset}
+                value={settings}
+                onChange={(next) => setSettings((s) => ({ ...s, ...next }))}
+                problems={submitted ? settingsIssues : {}}
+              />
+            )}
+          </MoreSettings>
           {error && <Alert variant="error">{error}</Alert>}
         </Form>
       </ModalBody>
