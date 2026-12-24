@@ -264,6 +264,7 @@ func scanTrigger(row pgx.Row) (*Trigger, error) {
 		return nil, err
 	}
 	t.ResourceUID, t.Repository = deref(resourceUID), deref(repository)
+	t.Imported = declarative.IsRepositoryUID(t.ResourceUID)
 	t.SourceID = deref(sourceID)
 	t.SourceMissing = t.Kind == KindWebhook && sourceID == nil
 	t.PrincipalID = deref(principalID)
@@ -589,6 +590,28 @@ func (r *postgresRepository) TriggerNameTaken(ctx context.Context, tenantID, nam
 		return false, fmt.Errorf("check trigger name: %w", err)
 	}
 	return taken, nil
+}
+
+func (r *postgresRepository) TakeOverTrigger(ctx context.Context, tenantID, name, uid string) error {
+	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE triggers SET source = 'declared', resource_uid = $3, updated_at = now()
+			WHERE tenant_id = $1 AND name = $2 AND source = 'api'`, tenantID, name, uid)
+		if err != nil {
+			return fmt.Errorf("take over a trigger: %w", err)
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrTriggerConflict
+		}
+		return nil
+	})
+}
+
+func (r *postgresRepository) ReleaseTriggers(ctx context.Context, tenantID, uids string) error {
+	if _, err := r.pool.Exec(ctx, `UPDATE triggers SET source = 'api', resource_uid = NULL, repository = NULL, updated_at = now()
+		WHERE tenant_id = $1 AND source = 'declared' AND (resource_uid = $2 OR right($2, 1) = ':' AND starts_with(resource_uid, $2))`, tenantID, uids); err != nil {
+		return fmt.Errorf("release triggers: %w", err)
+	}
+	return nil
 }
 
 func (r *postgresRepository) ListDeclaredTriggers(ctx context.Context, tenantID string) ([]declarative.Declared, error) {

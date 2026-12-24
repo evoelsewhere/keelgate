@@ -10,6 +10,7 @@ import (
 func registerTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, product string) {
 	registerAgentTools(srv, b, jc, product)
 	registerEnvironmentTools(srv, b, jc, product)
+	registerRepositoryImportTools(srv, b, jc)
 	registerSandboxCatalogTools(srv, b, jc)
 	registerCatalogTools(srv, b, jc)
 	registerCatalogSourceTools(srv, b, jc)

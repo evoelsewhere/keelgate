@@ -380,3 +380,118 @@ func TestSourceApply_AnIDAnotherSourceHolds(t *testing.T) {
 	bad := consoleSourceItem(t, "not-a-uuid", "s3cret")
 	mustApply(t, deps.sources, bad, declarative.OutcomeInvalid)
 }
+
+// ── Triggers of an import from a repository ─────────────────────────────────
+
+func importedTrigger(t *testing.T, spec v1alpha1.TriggerSpec, terms declarative.ImportTerms) declarative.Item {
+	t.Helper()
+	i := triggerItem(t, declarative.RepositoryUID("imp-1", declarative.KindTriggers, "review-on-pr"), spec,
+		map[string]string{declarative.RefAgent("code-reviewer"): "at-1"})
+	i.Import = &terms
+	return i
+}
+
+func TestImportedTrigger(t *testing.T) {
+	_, deps := newTestService(t)
+	ctx := context.Background()
+	owned := sourceItem(t, "uid-1", ProviderGitHub, "s3cret")
+	owned.Integration = "github-example-org"
+	mustApply(t, deps.sources, owned, declarative.OutcomeProjected)
+	spec := webhookSpec("code-reviewer")
+	spec.Source, spec.Integration = "", "github-example-org"
+	terms := declarative.ImportTerms{Ceiling: []string{"triggers:write", "agents:runs:write"}, StartDisabled: true}
+
+	res := mustApply(t, deps.triggers, importedTrigger(t, spec, terms), declarative.OutcomeProjected)
+	stored := func() *Trigger {
+		t.Helper()
+		tr, err := deps.repo.GetTrigger(ctx, testTenant, res.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tr
+	}
+	if tr := stored(); tr.Enabled || tr.SourceID == "" {
+		t.Errorf("a new trigger = %+v, want it turned off and bound to the integration's source", tr)
+	}
+
+	// The console turns it on, changes nothing else, and a sync keeps that.
+	if _, err := deps.triggers.UpdateTrigger(ctx, testTenant, res.ID, nil, UpdateTriggerRequest{Enabled: new(true)}); err != nil {
+		t.Fatalf("turn on: %v", err)
+	}
+	if _, err := deps.triggers.UpdateTrigger(ctx, testTenant, res.ID, nil, UpdateTriggerRequest{Name: new("other")}); !errors.Is(err, declarative.ErrManagedByResource) {
+		t.Errorf("a rename = %v, want ErrManagedByResource", err)
+	}
+	spec.PromptTemplate = "Look at {{ payload.number }}"
+	mustApply(t, deps.triggers, importedTrigger(t, spec, terms), declarative.OutcomeProjected)
+	if tr := stored(); !tr.Enabled || tr.PromptTemplate != spec.PromptTemplate {
+		t.Errorf("after a sync = enabled %v, prompt %q", tr.Enabled, tr.PromptTemplate)
+	}
+
+	// The repository can turn it off as well. Turning it on stays with the console.
+	spec.Enabled = false
+	mustApply(t, deps.triggers, importedTrigger(t, spec, terms), declarative.OutcomeProjected)
+	if stored().Enabled {
+		t.Error("`enabled: false` in the repository left the trigger on")
+	}
+	spec.Enabled = true
+	mustApply(t, deps.triggers, importedTrigger(t, spec, terms), declarative.OutcomeProjected)
+	if stored().Enabled {
+		t.Error("a sync turned the trigger on")
+	}
+
+	// A change of the kind makes a new trigger, which stays off when the person turned the old one off.
+	if _, err := deps.triggers.UpdateTrigger(ctx, testTenant, res.ID, nil, UpdateTriggerRequest{Enabled: new(false)}); err != nil {
+		t.Fatalf("turn off: %v", err)
+	}
+	manual := v1alpha1.TriggerSpec{Kind: KindManual, Agent: "code-reviewer", PromptTemplate: "Review", Enabled: true}
+	res = mustApply(t, deps.triggers, importedTrigger(t, manual, terms), declarative.OutcomeProjected)
+	if tr := stored(); tr.Enabled || tr.Kind != KindManual {
+		t.Errorf("after a change of the kind = enabled %v, kind %s", tr.Enabled, tr.Kind)
+	}
+	res = mustApply(t, deps.triggers, importedTrigger(t, spec, terms), declarative.OutcomeProjected)
+
+	// keelgate apply does not take the name.
+	mustApply(t, deps.triggers, triggerItem(t, "file-uid", webhookSpec("code-reviewer"), agentRefs(stored().SourceID)), declarative.OutcomeNameConflict)
+
+	if err := deps.triggers.Release(ctx, testTenant, declarative.RepositoryUIDs("imp-1")); err != nil || stored().Source != declarative.SourceAPI {
+		t.Errorf("release: %v, source %q", err, stored().Source)
+	}
+}
+
+func TestImportedTriggerRefusals(t *testing.T) {
+	_, deps := newTestService(t)
+	projectedSource(t, deps, "uid-1")
+	noRuns := declarative.ImportTerms{Ceiling: []string{"triggers:write"}}
+	if res := mustApply(t, deps.triggers, importedTrigger(t, webhookSpec("code-reviewer"), noRuns), declarative.OutcomeInvalid); !strings.Contains(res.Message, "agents:runs:code-reviewer:write") {
+		t.Errorf("message = %q, want the missing scope", res.Message)
+	}
+	spec := webhookSpec("code-reviewer")
+	spec.Source, spec.Integration = "", "slack"
+	if res := mustApply(t, deps.triggers, importedTrigger(t, spec, declarative.ImportTerms{Ceiling: []string{"triggers:write", "agents:runs:write"}}), declarative.OutcomeInvalid); !strings.Contains(res.Message, `"slack"`) {
+		t.Errorf("message = %q, want the missing integration", res.Message)
+	}
+}
+
+// A trigger that starts in another way would lose its history, so it is not taken over.
+func TestImportedTriggerDoesNotReplaceAnotherKind(t *testing.T) {
+	_, deps := newTestService(t)
+	projectedSource(t, deps, "uid-1")
+	old := &Trigger{ID: "t-old", TenantID: testTenant, Name: "review-on-pr", Kind: KindManual, TargetKind: TargetKindAgent, AgentTypeID: "at-1", Source: declarative.SourceAPI, Enabled: true}
+	deps.repo.triggers[old.ID] = old
+	terms := declarative.ImportTerms{Ceiling: []string{"triggers:write", "agents:runs:write"}, TakeOver: true}
+	mustApply(t, deps.triggers, importedTrigger(t, webhookSpec("code-reviewer"), terms), declarative.OutcomeInvalid)
+	got, err := deps.repo.GetTrigger(context.Background(), testTenant, old.ID)
+	if err != nil || got.Source != declarative.SourceAPI || got.Kind != KindManual {
+		t.Errorf("the console's trigger = %+v, %v", got, err)
+	}
+	// Without a change nothing is written.
+	delete(deps.repo.triggers, old.ID)
+	res := mustApply(t, deps.triggers, importedTrigger(t, webhookSpec("code-reviewer"), terms), declarative.OutcomeProjected)
+	stored := deps.repo.triggers[res.ID]
+	stored.Imported = true // as a read from Postgres sets it
+	before := stored.UpdatedAt
+	mustApply(t, deps.triggers, importedTrigger(t, webhookSpec("code-reviewer"), terms), declarative.OutcomeProjected)
+	if !deps.repo.triggers[res.ID].UpdatedAt.Equal(before) {
+		t.Error("an unchanged trigger was written again")
+	}
+}

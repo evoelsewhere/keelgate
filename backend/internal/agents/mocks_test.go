@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	dv1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -1662,4 +1664,27 @@ func seedRun(t *testing.T, repo *mockRepository, r Run) Run {
 	cp := r
 	repo.runs[r.ID] = &cp
 	return r
+}
+
+func (m *mockRepository) TakeOverRow(_ context.Context, _, tenantID, slug, uid string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	at, ok := m.slugIndex[tenantID+":"+slug]
+	if !ok {
+		return ErrConflict
+	}
+	row := m.agentTypes[at.ID]
+	row.Source, row.ResourceUID, row.ResourceGeneration = declarative.SourceDeclared, uid, 0
+	return nil
+}
+
+func (m *mockRepository) ReleaseRows(_ context.Context, _, tenantID, uids string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, at := range m.agentTypes {
+		if at.TenantID == tenantID && strings.HasPrefix(at.ResourceUID, uids) {
+			at.Source, at.ResourceUID, at.ResourceGeneration, at.Repository = declarative.SourceAPI, "", 0, ""
+		}
+	}
+	return nil
 }

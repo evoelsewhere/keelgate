@@ -56,6 +56,9 @@ type Config struct {
 		// EventsURL is the base URL of keelgate-events, whose internal stream carries
 		// the run changes the run list stream serves.
 		EventsURL string `yaml:"eventsURL"`
+		// TriggersURL is the base URL of keelgate-triggers with its base path, which writes the triggers of an import
+		// from a repository. When empty, nothing can be imported.
+		TriggersURL string `yaml:"triggersURL"`
 		// SkillsServiceURL is the base URL of skills-service, which lists a
 		// tenant's skill bundles. When empty, bundle assignments are not checked.
 		SkillsServiceURL string `yaml:"skillsServiceURL"`

@@ -382,6 +382,13 @@ func TestPruneDeletesWhatTheDirectoryNoLongerDeclares(t *testing.T) {
 	e.triggers.items["triggers/example"]["old-trigger"] = declarative.Item{Name: "old-trigger", UID: "gone2"}
 	e.inference.items["virtualmodels/_platform"]["old-model"] = declarative.Item{Name: "old-model", UID: "gone3"}
 
+	// The items of an import from a repository are not the directory's to delete.
+	imported := func(kind, name string) declarative.Item {
+		return declarative.Item{Name: name, UID: declarative.RepositoryUID("imp-1", kind, name)}
+	}
+	e.agents.items["agents/example"]["imported"] = imported(declarative.KindAgents, "imported")
+	e.triggers.items["triggers/example"]["imported"] = imported(declarative.KindTriggers, "imported")
+
 	rep, err := e.reconciler(true).Run(t.Context(), set)
 	if err != nil {
 		t.Fatal(err)

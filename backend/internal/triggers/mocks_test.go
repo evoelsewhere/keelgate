@@ -1988,3 +1988,30 @@ func (m *mockRepository) ClearDeliveryReason(_ context.Context, deliveryID strin
 	}
 	return nil
 }
+
+func (m *mockRepository) TakeOverTrigger(_ context.Context, tenantID, name, uid string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var found []*Trigger
+	for _, t := range m.triggers {
+		if t.TenantID == tenantID && t.Name == name && cmp.Or(t.Source, declarative.SourceAPI) == declarative.SourceAPI {
+			found = append(found, t)
+		}
+	}
+	if len(found) != 1 {
+		return ErrTriggerConflict
+	}
+	found[0].Source, found[0].ResourceUID = declarative.SourceDeclared, uid
+	return nil
+}
+
+func (m *mockRepository) ReleaseTriggers(_ context.Context, tenantID, uids string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.triggers {
+		if t.TenantID == tenantID && strings.HasPrefix(t.ResourceUID, uids) {
+			t.Source, t.ResourceUID, t.Repository = declarative.SourceAPI, "", ""
+		}
+	}
+	return nil
+}

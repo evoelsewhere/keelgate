@@ -57,12 +57,13 @@ Do the steps in this order. Until step 5 nothing starts by itself.
     ```bash
     python3 factory/flow.py labels
     ```
-5.  **Declare the agents.** In `keelgate/agents.yaml`, set `model` to virtual models that your keelgate has, and the budgets to what you want to spend. The files need an `Integration` named `github-evoelsewhere` that is declared in a file too: they cannot name one that was added in the console. Copy the three files into the directory that you apply already, beside your tenant. `keelgate apply` deletes what its directory no longer declares, so do not apply this folder alone.
+5.  **Import the agents.** In `keelgate/agents.yaml`, set `model` to virtual models that your keelgate has, and the budgets to what you want to spend. Then, in the console, open **Agents**, choose **Import from repository** and pick this repository. It reads [`keelgate.yml`](../keelgate.yml), shows what would change and imports it. The triggers use the GitHub integration of the console with the name `github-evoelsewhere`. New triggers are turned off: turn them on under **Triggers**.
 
-    ```bash
-    docker compose run --rm --no-deps config validate /etc/keelgate/declared
-    docker compose run --rm config apply /etc/keelgate/declared
-    ```
+    With **Sync automatically**, a merge into the default branch changes the agents within about a minute, up to the rights of the person who turned it on. So do step 1 first.
+
+    To keep the factory apart from the code it works on, put `keelgate/` and a `keelgate.yml` that names it into a repository of their own and import that one. The agents still read the stations from here.
+
+    `keelgate apply` works too. The files then need an `Integration` named `github-evoelsewhere` that is declared in a file as well. Copy the three files into the directory that you apply already, beside your tenant: it deletes what its directory no longer declares. It leaves items that came from a repository alone.
 6.  **Try it** with a small issue, and read what each station wrote before you give it a second one.
 
 The sizes in `keelgate/environments.yaml` fit a host with 7.2 GiB for agents. A workshop run takes 5.6 GiB with its agent and its services, a desk run 1.5, so one of each fits. A run that finds no room waits, and a sandbox waits for 10 minutes. Give the factory one ticket at a time on such a host. On a larger one, raise `size`, let `risk-reviewer` use `factory-dev` too, and raise `maxConcurrentRuns`.

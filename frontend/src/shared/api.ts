@@ -1584,6 +1584,8 @@ export interface Trigger {
   source_missing?: boolean;
   /** "declared" when the trigger is declared in the configuration repository and read-only here. */
   source?: ResourceSource;
+  /** Set on a declared trigger of an import from a repository, which can be turned on and off here. */
+  imported?: boolean;
   /** The repository that drives a declared item, if its resource names one. */
   repository?: string;
   name: string;
@@ -3191,6 +3193,89 @@ export interface TeamServiceCheck {
   ports?: number[];
   command?: string[];
   volumes?: string[];
+}
+
+/** The kinds of item an import from a repository holds, as the API names them. */
+export type ImportKind = 'environments' | 'agents' | 'triggers';
+
+/** Mirrors Go: agents.ImportItem. What the last sync did with one item. */
+export interface RepositoryImportItem {
+  kind: ImportKind;
+  name: string;
+  id?: string;
+  /** "Projected" is applied. The others come with a message. */
+  outcome: 'Projected' | 'NameConflict' | 'Invalid' | 'Pending' | 'Failed';
+  message?: string;
+  ready: boolean;
+  /** An item built in the console has the name, so a person may agree to replace it. */
+  replaceable?: boolean;
+}
+
+/** Mirrors Go: agents.RepositoryImport. */
+export interface RepositoryImport {
+  id: string;
+  name: string;
+  connection: string;
+  /** "owner/name" */
+  repository: string;
+  /** Empty for the default branch. */
+  branch: string;
+  /** Each change on the branch is applied. */
+  follow: boolean;
+  start_disabled: boolean;
+  /** Whose rights the items may not exceed. */
+  approved_by: { id: string; name: string };
+  approved_at: string;
+  /** The commit that was applied last, or "". */
+  commit: string;
+  /** Nothing waits for another try. */
+  settled: boolean;
+  items: RepositoryImportItem[];
+  /** Why the repository could not be read. What it brought before stays as it is. */
+  error?: string;
+  checked_at?: string;
+  applied_at?: string;
+  created_at: string;
+}
+
+/** Mirrors Go: agents.RepositoryBranches. */
+export interface RepositoryBranches {
+  branches: string[];
+  /** Left out when GitHub's list does not tell which one it is. */
+  default?: string;
+}
+
+/** Mirrors Go: agents.PlannedItem. */
+export interface PlannedImportItem {
+  kind: ImportKind;
+  name: string;
+  label: string;
+  detail: string;
+  action: 'create' | 'update' | 'unchanged' | 'take_over' | 'conflict' | 'delete';
+  /** What it names that is not there yet. It is applied once that is. */
+  problem?: string;
+}
+
+/** Mirrors Go: agents.ImportPreview. */
+export interface RepositoryImportPreview {
+  name: string;
+  repository: string;
+  commit: string;
+  /** The import of this repository that exists already. */
+  import_id?: string;
+  items: PlannedImportItem[];
+}
+
+/** Body of a preview, and with the options of a new import. */
+export interface RepositoryImportRequest {
+  connection: string;
+  repository: string;
+  branch?: string;
+  commit?: string;
+  follow?: boolean;
+  /** The items the person agreed to replace, such as "agents/po". */
+  take_over?: string[];
+  start_triggers?: boolean;
 }
 
 /** Body of POST /api/v1/environment-suggestions: a repository or files. */

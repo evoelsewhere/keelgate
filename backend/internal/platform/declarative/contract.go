@@ -83,6 +83,8 @@ type Item struct {
 	Secret []byte `json:"secret,omitempty"`
 	// Integration names the Integration that owns the resource, or "" for a standalone one.
 	Integration string `json:"integration,omitempty"`
+	// Import holds the terms of an import from a repository, nil for an item of `keelgate apply`.
+	Import *ImportTerms `json:"import,omitempty"`
 }
 
 // Result is the service's outcome. The config command prints it and uses ID to resolve references.
@@ -105,6 +107,16 @@ type Applier interface {
 	Apply(ctx context.Context, item Item) (Result, error)
 	Delete(ctx context.Context, tenantID, name string) error
 	List(ctx context.Context, tenantID string) ([]Declared, error)
+}
+
+// ImportApplier is an Applier whose items an import from a repository can hold. keelgate-agents imports, and
+// `keelgate apply` never calls the two methods.
+type ImportApplier interface {
+	Applier
+	// Holder says who holds the name in the tenant.
+	Holder(ctx context.Context, tenantID, name string) (Holding, error)
+	// Release turns every item of an import into one built through the API. uids is what RepositoryUIDs returns.
+	Release(ctx context.Context, tenantID, uids string) error
 }
 
 // ErrInUse is wrapped by a Delete refused because another item still uses this one.

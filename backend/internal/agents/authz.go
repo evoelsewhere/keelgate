@@ -153,8 +153,13 @@ func (a *Authz) filterAgentTypes(ctx context.Context, ats []AgentType) ([]AgentT
 // an autonomous agent's grants is the same act as creating it with them
 // (delegated-agent-identity ADR, Decision 1).
 func (a *Authz) checkAgentTypeModeWrite(ctx context.Context, mode IdentityMode) error {
-	// A declared write has no caller. The resource's repository is the authority.
-	if _, ok := declaredFromContext(ctx); ok {
+	// A declared write has no caller. The files of `keelgate apply` are the authority, and an import has the scopes of the
+	// person who approved it.
+	if d, ok := declaredFromContext(ctx); ok {
+		scope := "agents:types:" + string(mode) + ":write"
+		if d.terms != nil && len(policy.Uncovered(d.terms.Ceiling, []string{scope})) > 0 {
+			return fmt.Errorf("%w: the person who approved the import does not hold %s", ErrScopeCeiling, scope)
+		}
 		return nil
 	}
 	r, err := a.eval.Check(ctx, policy.CheckInput{

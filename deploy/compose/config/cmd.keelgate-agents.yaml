@@ -25,6 +25,7 @@ platform:
   policyServiceURL: http://policy-service:8083
   inferenceGatewayURL: http://inference-gateway:8081
   eventsURL: http://events:8099
+  triggersURL: http://triggers:8097/api/v1
   skillsServiceURL: http://skills-service:8098
   egressGatewayURL: http://egress-gateway:8086/api/v1
 policy:

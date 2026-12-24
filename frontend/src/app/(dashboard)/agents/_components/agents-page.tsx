@@ -42,6 +42,9 @@ import { DraftsButton, DraftsList, useDrafts } from './drafts-section';
 import { agentColumns } from './agent-columns';
 import { AgentCard } from './agent-card';
 import { AgentRecordCard } from './agent-record-card';
+import { useRepositoryImports } from '../_hooks/use-repository-imports';
+import { ImportDialog } from './imports/import-dialog';
+import { RepositoriesButton, RepositoryImports } from './imports/repository-imports';
 import { AgentsFigures } from './agents-figures';
 import { AgentsSpendCard } from './agents-spend-card';
 import { DEFAULT_PERIOD, PERIOD_TEXT } from '../_lib/spend';
@@ -79,6 +82,9 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
   const [identity, setIdentity] = useState<IdentityFilter>('all');
   const [search, setSearch] = useState('');
   const [draftsOpen, setDraftsOpen] = useState(false);
+  const { imports, refresh: refreshImports, replace: replaceImport } = useRepositoryImports();
+  const [importsOpen, setImportsOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD);
 
   const canCreateDelegated = useHasScope('agents:types:delegated:write');
@@ -195,6 +201,20 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
   );
 
   const noAgents = !loadFailed && !loading && agentTypes.length === 0;
+  // The empty state offers the import itself.
+  const repositories =
+    imports.length > 0 ? (
+      <RepositoriesButton
+        imports={imports}
+        open={importsOpen}
+        onToggle={() => setImportsOpen((open) => !open)}
+      />
+    ) : canCreate && !locked && !noAgents ? (
+      <Button variant="ghost" onClick={() => setImporting(true)}>
+        <Icon name="git-branch" size="xs" />
+        Import from repository
+      </Button>
+    ) : null;
   // With no agent to count or filter there is no figure, toolbar or spend to show.
   const failure = loadFailed ? (
     <Stack role="alert">
@@ -322,6 +342,7 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
                 icon={wide}
               />
             )}
+            {wide && repositories}
             {/* With no agent there is nothing to start, whatever the person may do. */}
             {agentTypes.length > 0 && (
               <PermissionHint allowed={canRunAny} action="start runs of any agent">
@@ -339,11 +360,37 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
         }
       />
 
+      {/* The header's row has no room for it on a phone. */}
+      {!wide && repositories && <Stack direction="horizontal">{repositories}</Stack>}
+
       {locked && <ManagedInGitCallout subject="Agents in this tenant" />}
 
       {/* The caller's saved builder drafts: a draft has no status, runs or spend of its own. */}
       {!locked && draftsOpen && drafts.length > 0 && (
         <DraftsList drafts={drafts} onChanged={refreshDrafts} />
+      )}
+
+      {importsOpen && imports.length > 0 && (
+        <RepositoryImports
+          imports={imports}
+          canWrite={canCreate && !locked}
+          onAdd={() => setImporting(true)}
+          onChange={replaceImport}
+          onRefresh={() => {
+            refreshImports();
+            void refresh();
+          }}
+        />
+      )}
+      {importing && (
+        <ImportDialog
+          onClose={() => setImporting(false)}
+          onImported={(imported) => {
+            replaceImport(imported);
+            setImportsOpen(true);
+            void refresh();
+          }}
+        />
       )}
 
       {noAgents ? (
@@ -352,7 +399,14 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
             icon="bot"
             title="No agents yet"
             description="An agent has its own identity, access and budget. Create one to give it work."
-            action={<Button onClick={() => openBuilder()}>New agent</Button>}
+            action={
+              <Stack direction="horizontal" gap="snug" justify="center" wrap>
+                <Button onClick={() => openBuilder()}>New agent</Button>
+                <Button variant="outline" onClick={() => setImporting(true)}>
+                  Import from repository
+                </Button>
+              </Stack>
+            }
           />
         ) : (
           <EmptyState

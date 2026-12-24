@@ -868,8 +868,10 @@ function TriggerDetailModalBody({
         </Stack>
       )}
       <ManagedInGitNotice declared={trigger.declared} repository={trigger.repository}>
-        {trigger.autoPausedAt !== null &&
-          ' You can still re-enable this trigger after its auto-pause.'}
+        {trigger.imported && !tenantLocked
+          ? ' You can still turn this trigger on or off here.'
+          : trigger.autoPausedAt !== null &&
+            ' You can still re-enable this trigger after its auto-pause.'}
       </ManagedInGitNotice>
     </Stack>
   ) : !canWrite ? (

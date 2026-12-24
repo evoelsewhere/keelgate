@@ -12,6 +12,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/effort"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
@@ -22,6 +23,16 @@ import (
 type declaredEnvironmentStore interface {
 	GetEnvironmentBySlug(ctx context.Context, tenantID, slug string) (*Environment, error)
 	ListDeclaredEnvironments(ctx context.Context, tenantID string) ([]declarative.Declared, error)
+	importedRowStore
+}
+
+// importedRowStore hands rows between the API and an import from a repository. The service's own writes never change
+// the source of a row.
+type importedRowStore interface {
+	// TakeOverRow makes the API-built row of the kind and slug a declared one with the UID.
+	TakeOverRow(ctx context.Context, kind, tenantID, slug, uid string) error
+	// ReleaseRows makes the row with the UID API-built, or every row of an import when uids is its RepositoryUIDs.
+	ReleaseRows(ctx context.Context, kind, tenantID, uids string) error
 }
 
 // environmentWriter is the environment service's write path.
@@ -35,6 +46,7 @@ type environmentWriter interface {
 type declaredAgentStore interface {
 	GetAgentTypeBySlug(ctx context.Context, tenantID, slug string) (*AgentType, error)
 	ListDeclaredAgentTypes(ctx context.Context, tenantID string) ([]declarative.Declared, error)
+	importedRowStore
 	GetEnvironment(ctx context.Context, tenantID, id string) (*Environment, error)
 }
 
@@ -46,6 +58,9 @@ type agentWriter interface {
 }
 
 // ── Environment ─────────────────────────────────────────────────────────────
+
+// environmentsWrite is the scope that writes an environment through the API.
+const environmentsWrite = "agents:environments:write"
 
 // EnvironmentApplier applies declared environments.
 type EnvironmentApplier struct {
@@ -69,8 +84,14 @@ func (a *EnvironmentApplier) Apply(ctx context.Context, item declarative.Item) (
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return declarative.Result{}, fmt.Errorf("get environment %q: %w", item.Name, err)
 	}
-	if row != nil && row.Source != declarative.SourceDeclared {
-		return nameConflictResult("environment", item.Name), nil
+	if item.Import != nil && len(policy.Uncovered(item.Import.Ceiling, []string{environmentsWrite})) > 0 {
+		return invalidResult(fmt.Errorf("the person who approved the import does not hold %s", environmentsWrite)), nil
+	}
+	takenOver := false
+	if row != nil {
+		if takenOver, err = takeOver(ctx, a.store, declarative.KindEnvironments, item, row.Source, row.ResourceUID); err != nil {
+			return environmentResult(item.Name, nil, err)
+		}
 	}
 	if row != nil && row.ResourceUID == item.UID && row.ResourceGeneration == item.Generation && row.Repository == item.Repository {
 		return declarative.Result{Outcome: declarative.OutcomeProjected, ID: row.ID, Ready: true}, nil
@@ -85,13 +106,20 @@ func (a *EnvironmentApplier) Apply(ctx context.Context, item declarative.Item) (
 		req.ID = row.ID
 		env, err = a.writer.UpdateEnvironment(ctx, req)
 	}
+	if err != nil && takenOver {
+		err = errors.Join(err, a.store.ReleaseRows(ctx, declarative.KindEnvironments, item.TenantID, item.UID))
+	}
+	return environmentResult(item.Name, env, err)
+}
+
+func environmentResult(name string, env *Environment, err error) (declarative.Result, error) {
 	switch {
-	case errors.Is(err, ErrEnvironmentSlugTaken):
-		return nameConflictResult("environment", item.Name), nil
-	case errors.Is(err, ErrInvalidEnvironment):
+	case errors.Is(err, ErrEnvironmentSlugTaken), errors.Is(err, errHeldByAnother):
+		return nameConflictResult("environment", name), nil
+	case errors.Is(err, ErrInvalidEnvironment), errors.Is(err, ErrScopeCeiling):
 		return invalidResult(err), nil
 	case err != nil:
-		return declarative.Result{}, fmt.Errorf("apply environment %q: %w", item.Name, err)
+		return declarative.Result{}, fmt.Errorf("apply environment %q: %w", name, err)
 	}
 	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: env.ID, Ready: true}, nil
 }
@@ -122,6 +150,44 @@ func (a *EnvironmentApplier) Delete(ctx context.Context, tenantID, name string) 
 // List returns the tenant's declared environments.
 func (a *EnvironmentApplier) List(ctx context.Context, tenantID string) ([]declarative.Declared, error) {
 	return a.store.ListDeclaredEnvironments(ctx, tenantID)
+}
+
+// Holder says who holds the environment's name.
+func (a *EnvironmentApplier) Holder(ctx context.Context, tenantID, name string) (declarative.Holding, error) {
+	row, err := a.store.GetEnvironmentBySlug(ctx, tenantID, name)
+	if errors.Is(err, ErrNotFound) {
+		return declarative.Holding{}, nil
+	}
+	if err != nil {
+		return declarative.Holding{}, fmt.Errorf("get environment %q: %w", name, err)
+	}
+	return declarative.Holding{Exists: true, Source: row.Source, UID: row.ResourceUID}, nil
+}
+
+// Release makes the import's environments API-built.
+func (a *EnvironmentApplier) Release(ctx context.Context, tenantID, uids string) error {
+	return a.store.ReleaseRows(ctx, declarative.KindEnvironments, tenantID, uids)
+}
+
+// errHeldByAnother reports a name that an item of another writer holds.
+var errHeldByAnother = errors.New("another item has this name")
+
+// takeOver checks that item may write the row that has its name. It makes the row the item's when the row was built
+// through the API and the item's terms allow that, and reports that it did.
+func takeOver(ctx context.Context, store importedRowStore, kind string, item declarative.Item, source, uid string) (bool, error) {
+	if source == declarative.SourceDeclared {
+		if declarative.SameWriter(uid, item.UID) {
+			return false, nil
+		}
+		return false, errHeldByAnother
+	}
+	if item.Import == nil || !item.Import.TakeOver {
+		return false, errHeldByAnother
+	}
+	if err := store.TakeOverRow(ctx, kind, item.TenantID, item.Name, item.UID); err != nil {
+		return false, fmt.Errorf("take over %s %q: %w", kind, item.Name, err)
+	}
+	return true, nil
 }
 
 func environmentRequest(name string, spec v1alpha1.EnvironmentSpec) EnvironmentRequest {
@@ -178,12 +244,12 @@ func (a *AgentApplier) Apply(ctx context.Context, item declarative.Item) (declar
 		return declarative.Result{}, err
 	}
 	ctx = withDeclaredWrite(ctx, item)
-	row, conflict, err := a.currentRow(ctx, item)
+	row, takenOver, err := a.currentRow(ctx, item)
+	if errors.Is(err, errHeldByAnother) {
+		return nameConflictResult("agent", item.Name), nil
+	}
 	if err != nil {
 		return declarative.Result{}, err
-	}
-	if conflict {
-		return nameConflictResult("agent", item.Name), nil
 	}
 	if row != nil && row.ResourceGeneration == item.Generation && row.Repository == item.Repository && slices.Equal(row.Environments, envs) {
 		return agentResult(row), nil
@@ -194,7 +260,10 @@ func (a *AgentApplier) Apply(ctx context.Context, item declarative.Item) (declar
 	if row == nil {
 		at, err = a.writer.CreateAgentType(ctx, create)
 	} else {
-		at, err = a.writer.UpdateAgentType(ctx, agentUpdateRequest(row.ID, create))
+		at, err = a.writer.UpdateAgentType(ctx, itemUpdateRequest(item, row.ID, create))
+	}
+	if err != nil && takenOver {
+		err = errors.Join(err, a.store.ReleaseRows(ctx, declarative.KindAgents, item.TenantID, item.UID))
 	}
 	return agentWriteResult(item.Name, at, err)
 }
@@ -204,7 +273,7 @@ func agentWriteResult(name string, at *AgentType, err error) (declarative.Result
 	switch {
 	case errors.Is(err, ErrSlugTaken):
 		return nameConflictResult("agent", name), nil
-	case invalidAgentTypeField(err), errors.Is(err, ErrIdentityModeImmutable):
+	case invalidAgentTypeField(err), errors.Is(err, ErrIdentityModeImmutable), errors.Is(err, ErrScopeCeiling):
 		return invalidResult(err), nil
 	case errors.Is(err, policyclient.ErrScopeNotInVocabulary):
 		// Another resource may publish the scope later, so `keelgate apply` applies this one again.
@@ -215,25 +284,44 @@ func agentWriteResult(name string, at *AgentType, err error) (declarative.Result
 	return agentResult(at), nil
 }
 
-// currentRow returns the item's declared row, or nil when it has none. conflict reports a
-// dashboard-built agent with the slug. The row of a deleted and recreated resource is deleted
+// currentRow returns the item's declared row, or nil when it has none, and whether the item just took it over. An agent
+// of another writer with the slug is errHeldByAnother. The row of a deleted and recreated resource is deleted
 // first: a recreated agent is a new agent with a new id.
-func (a *AgentApplier) currentRow(ctx context.Context, item declarative.Item) (row *AgentType, conflict bool, err error) {
+func (a *AgentApplier) currentRow(ctx context.Context, item declarative.Item) (row *AgentType, takenOver bool, err error) {
 	row, err = a.store.GetAgentTypeBySlug(ctx, item.TenantID, item.Name)
 	switch {
 	case errors.Is(err, ErrNotFound):
 		return nil, false, nil
 	case err != nil:
 		return nil, false, fmt.Errorf("get agent type %q: %w", item.Name, err)
-	case row.Source != declarative.SourceDeclared:
-		return nil, true, nil
-	case row.ResourceUID != item.UID:
+	}
+	if takenOver, err = takeOver(ctx, a.store, declarative.KindAgents, item, row.Source, row.ResourceUID); err != nil {
+		return nil, false, err
+	}
+	if !takenOver && row.ResourceUID != item.UID {
 		if err = a.writer.DeleteAgentType(ctx, row.ID); err != nil {
 			return nil, false, fmt.Errorf("delete agent type of a replaced resource: %w", err)
 		}
 		return nil, false, nil
 	}
-	return row, false, nil
+	return row, takenOver, nil
+}
+
+// Holder says who holds the agent's name.
+func (a *AgentApplier) Holder(ctx context.Context, tenantID, name string) (declarative.Holding, error) {
+	row, err := a.store.GetAgentTypeBySlug(ctx, tenantID, name)
+	if errors.Is(err, ErrNotFound) {
+		return declarative.Holding{}, nil
+	}
+	if err != nil {
+		return declarative.Holding{}, fmt.Errorf("get agent type %q: %w", name, err)
+	}
+	return declarative.Holding{Exists: true, Source: row.Source, UID: row.ResourceUID}, nil
+}
+
+// Release makes the import's agents API-built.
+func (a *AgentApplier) Release(ctx context.Context, tenantID, uids string) error {
+	return a.store.ReleaseRows(ctx, declarative.KindAgents, tenantID, uids)
 }
 
 // Delete soft-deletes the declared agent.
@@ -353,6 +441,16 @@ func agentCreateRequest(name string, spec v1alpha1.AgentSpec, envs []AgentEnviro
 	}
 	if b := spec.Budget; b != nil {
 		req.Budget = &AgentBudget{LimitUSD: b.LimitUSD, ResetCadence: b.ResetCadence, PerRunLimitUSD: b.PerRunLimitUSD}
+	}
+	return req
+}
+
+// itemUpdateRequest is the update that makes the agent what the item says. An import never lifts a spending limit by
+// leaving it out, since it may have been set in the console.
+func itemUpdateRequest(item declarative.Item, id string, c CreateAgentTypeRequest) UpdateAgentTypeRequest {
+	req := agentUpdateRequest(id, c)
+	if item.Import != nil && c.Budget == nil {
+		req.Budget = nil
 	}
 	return req
 }
