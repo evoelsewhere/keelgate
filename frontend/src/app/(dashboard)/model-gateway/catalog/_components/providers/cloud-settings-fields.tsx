@@ -129,6 +129,7 @@ export function CloudSettingsFields({
 export const hasMoreProblems = (problems: SettingsProblems): boolean =>
   Boolean(
     problems.roleArn ||
+    problems.externalId ||
     problems.projectId ||
     problems.anthropicLocation ||
     problems.anthropicEndpoint,
@@ -153,6 +154,7 @@ export function CloudMoreFields({ preset, value, onChange, problems }: CloudSett
           placeholder="external-id"
           value={value.externalId}
           onChange={(externalId) => onChange({ externalId })}
+          error={problems.externalId}
         />
       </>
     );

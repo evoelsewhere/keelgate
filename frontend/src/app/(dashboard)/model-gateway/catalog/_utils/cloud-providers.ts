@@ -8,6 +8,7 @@ import type { ProviderPreset } from './providers';
 export const DEFAULT_AZURE_API_VERSION = '2024-10-21';
 
 export const MAX_HEADERS = 20;
+const MAX_HEADER_NAME = 256;
 const MAX_HEADER_VALUE = 1024;
 
 /** Every setting a cloud preset has, as typed. A form shows those of its preset. */
@@ -81,7 +82,8 @@ export function credentialNoun(preset: string | undefined): string {
 const REGION = /^[a-z]{2,4}(-[a-z]+)+-[0-9]{1,2}$/;
 const LOCATION = /^[a-z0-9-]{1,32}$/;
 const PROJECT = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
-const ROLE_ARN = /^arn:aws[a-z-]*:iam::[0-9]{12}:role\/.+$/;
+const ROLE_ARN = /^arn:aws[a-z-]*:iam::[0-9]{12}:role\/[\w+=,.@/-]{1,512}$/;
+const EXTERNAL_ID = /^[\w+=,.@:/-]{2,1224}$/;
 
 function endpointProblem(value: string): string | undefined {
   let url: URL;
@@ -122,6 +124,10 @@ export function settingsProblems(preset: ProviderPreset, s: CloudSettings): Sett
     );
     if (role && !ROLE_ARN.test(role)) {
       set('roleArn', 'Enter the ARN of a role, such as arn:aws:iam::123456789012:role/name.');
+    }
+    const external = s.externalId.trim();
+    if (external && !EXTERNAL_ID.test(external)) {
+      set('externalId', 'Use at least 2 characters: letters, digits and + = , . @ : / - _');
     }
   }
   if (preset === 'vertexai') {
@@ -298,6 +304,7 @@ export function headerProblems(rows: ProviderHeader[]): (string | undefined)[] {
     const repeated = seen.has(lower);
     seen.add(lower);
     if (!HEADER_NAME.test(trimmed)) return 'A header name has no spaces or colons.';
+    if (trimmed.length > MAX_HEADER_NAME) return 'This header name is too long.';
     if (RESERVED_HEADERS.includes(lower)) {
       return `The gateway sets ${trimmed} itself. Remove this row.`;
     }
