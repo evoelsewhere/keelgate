@@ -44,7 +44,7 @@ interface InProgress {
 /** Streamed text that its recorded text has not replaced yet, and where it is drawn. */
 interface Piece {
   turnId: string;
-  /** The place among the turn's elements. Unused for thinking, of which a turn has one. */
+  /** The place among the turn's elements. */
   index: number;
   content: string;
 }
@@ -169,6 +169,9 @@ export interface ReturnedMessage {
 /** The answers that refuse a tag of a message, not the run or the connection. */
 const TAG_REFUSED = new Set([400, 403, 404, 503]);
 
+/** How long after it opened a stream may still be replaying. */
+const REPLAY_MS = 2000;
+
 const SANDBOX_STARTING = new Set(['provisioning', 'container_ready']);
 
 // ── useRun ────────────────────────────────────────────────────────────────────
@@ -231,6 +234,8 @@ export function useRun(runId: string, slug: string): UseRunReturn {
   // Streamed pieces can be lost with a connection; the recorded text cannot. The pieces are kept
   // here until it arrives, across the turns that a message sent meanwhile splits them over.
   const unsettled = useRef<Unsettled>(NOTHING_UNSETTLED);
+  // When the stream opened: what it sends at once is the replay of what happened before.
+  const openedAt = useRef(Infinity);
   // Calls a mid-turn message moved into a committed part of their turn.
   const splitToolIds = useRef<Set<string>>(new Set());
 
@@ -385,6 +390,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     //   - CLOSED (2)     → browser gave up (4xx/5xx response on reconnect or
     //                       cors/network failure); user must manually retry.
     es.onopen = () => {
+      openedAt.current = Date.now();
       setConnectionStatus('open');
     };
     es.onerror = () => {
@@ -514,6 +520,27 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       );
     }
 
+    // Changes the words of one streamed piece, or takes it out when `content` is null.
+    function patchPiece(turnId: string, index: number, content: string | null): void {
+      patchTurn(turnId, (turn) => ({
+        ...turn,
+        elements: turn.elements.flatMap((el, at) => {
+          if (at !== index || (el.kind !== 'text' && el.kind !== 'thinking')) return [el];
+          return content === null ? [] : [{ ...el, content }];
+        }),
+      }));
+      if (content !== null) return;
+      // What stood after it moved up by one.
+      const moveUp = (p: Piece) =>
+        p.turnId === turnId && p.index > index ? { ...p, index: p.index - 1 } : p;
+      const { text, thinking } = unsettled.current;
+      unsettled.current = {
+        ...unsettled.current,
+        text: text.map(moveUp),
+        thinking: thinking.map(moveUp),
+      };
+    }
+
     // Recorded text replaces the pieces streamed for it.
     function settleText(recorded: string): void {
       const { text: pieces, textFrom } = unsettled.current;
@@ -532,13 +559,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         const { turnId, index, content } = pieces[i];
         const next = settled[i];
         if (next === content) continue;
-        patchTurn(turnId, (turn) => ({
-          ...turn,
-          elements: turn.elements.flatMap((el, at) => {
-            if (at !== index) return [el];
-            return next === null ? [] : [{ kind: 'text' as const, content: next }];
-          }),
-        }));
+        patchPiece(turnId, index, next);
       }
     }
 
@@ -551,18 +572,22 @@ export function useRun(runId: string, slug: string): UseRunReturn {
         recorded,
       );
       if (!settled) {
+        // Where it happened is not recorded: it stands at the start of what is left of the turn.
         ensureInProgress();
-        updateInProgress((turn) => ({ ...turn, thinking: { content: recorded } }), true);
+        updateInProgress(
+          (turn) => ({
+            ...turn,
+            elements: [{ kind: 'thinking', content: recorded }, ...turn.elements],
+          }),
+          true,
+        );
         return;
       }
-      pieces.forEach(({ turnId, content }, i) => {
-        const next = settled[i];
-        if (next === content) return;
-        patchTurn(turnId, (turn) => ({
-          ...turn,
-          thinking: next === null ? undefined : { content: next },
-        }));
-      });
+      // From the last to the first, as for text.
+      for (let i = pieces.length - 1; i >= 0; i--) {
+        const { turnId, index, content } = pieces[i];
+        if (settled[i] !== content) patchPiece(turnId, index, settled[i]);
+      }
     }
 
     // Apply a change to one tool call, wherever its turn is: a result can land
@@ -646,16 +671,27 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       const payload = read<ThinkingDeltaPayload>(e);
       if (!payload) return;
       agentActed();
-      const turnId = ensureInProgress().id;
+      const turn = ensureInProgress();
       const { thinking: pieces } = unsettled.current;
       const last = pieces.at(-1);
-      const grows = last?.turnId === turnId;
+      const open = turn.elements.at(-1);
+      // It goes on where it is until the agent writes or calls something.
+      const grows =
+        open?.kind === 'thinking' &&
+        last?.turnId === turn.id &&
+        last.index === turn.elements.length - 1;
+      const index = grows ? last.index : turn.elements.length;
       const content = (grows ? last.content : '') + payload.delta;
       unsettled.current = {
         ...unsettled.current,
-        thinking: [...(grows ? pieces.slice(0, -1) : pieces), { turnId, index: 0, content }],
+        thinking: [...(grows ? pieces.slice(0, -1) : pieces), { turnId: turn.id, index, content }],
       };
-      updateInProgress((turn) => ({ ...turn, thinking: { content } }));
+      const el: AgentElement = {
+        ...(grows ? open : { kind: 'thinking', startedAt: eventAt, since: Date.now() }),
+        content,
+        endedAt: eventAt,
+      };
+      updateInProgress((t) => ({ ...t, elements: [...t.elements.slice(0, index), el] }));
     });
 
     es.addEventListener('tool_use', (e: MessageEvent) => {
@@ -677,6 +713,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
           parentId: payload.parent_tool_use_id || undefined,
           startedAt: eventAt,
           receivedAt: Date.now(),
+          ...(Date.now() - openedAt.current > REPLAY_MS && { live: true }),
         },
       };
       // A subagent whose Agent call a mid-turn message moved into a committed
@@ -1091,7 +1128,13 @@ export function useRun(runId: string, slug: string): UseRunReturn {
     isBusy,
     connectionStatus,
     liveActivity: isBusy
-      ? deriveActivity(allTurns, retry, sandboxStarting, agentWaking && runState === 'starting')
+      ? deriveActivity(
+          allTurns,
+          retry,
+          sandboxStarting,
+          agentWaking && runState === 'starting',
+          inProgressTurn?.elements.at(-1)?.kind === 'text',
+        )
       : null,
     spentUsd,
     addHumanMessage,
@@ -1105,7 +1148,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function isEmptyTurn(turn: AgentTurn): boolean {
-  return turn.elements.length === 0 && !turn.thinking;
+  return turn.elements.length === 0;
 }
 
 function stopRunningTools(turn: AgentTurn): AgentTurn {
@@ -1144,13 +1187,15 @@ function guardrailMessage(p: GuardrailWarningPayload, productName: string): stri
 
 /**
  * What the status line shows, in order of what the user most needs to know: a
- * provider retry, the agent waking, a sandbox starting, the running main-thread tool, or thinking.
+ * provider retry, the agent waking, a sandbox starting, the running main-thread tool, its words, or
+ * thinking.
  */
 export function deriveActivity(
   turns: Turn[],
   retry: { attempt: number; maxRetries: number; error: string } | null,
   sandboxStarting: boolean,
   agentWaking = false,
+  writing = false,
 ): LiveActivity {
   if (retry) return { kind: 'retry', ...retry };
   if (agentWaking) return { kind: 'waking' };
@@ -1166,7 +1211,8 @@ export function deriveActivity(
       .filter((tool) => !tool.parentId)
       .at(-1);
   }
-  return current ? { kind: 'tool', tool: current } : { kind: 'thinking' };
+  if (current) return { kind: 'tool', tool: current };
+  return { kind: writing ? 'writing' : 'thinking' };
 }
 
 /**

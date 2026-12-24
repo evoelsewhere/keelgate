@@ -66,17 +66,14 @@ export interface ToolCall {
   endedAt?: number;
   /** Browser time (ms) the call arrived, for a call the server sent no time for. */
   receivedAt?: number;
-}
-
-export interface ThinkingBlock {
-  content: string;
+  /** The call arrived as it was made, not in the replay of a run that was opened later. */
+  live?: boolean;
 }
 
 export interface AgentTurn {
   type: 'agent';
   id: string;
   timestamp: string;
-  thinking?: ThinkingBlock;
   elements: AgentElement[];
 }
 
@@ -92,6 +89,11 @@ export interface ErrorTurn {
 
 export type AgentElement =
   | { kind: 'text'; content: string }
+  /**
+   * What the agent thought before its next words or call. `startedAt` and `endedAt` are server times
+   * (ms) and `since` is the browser's; a replay has none, as only the text is recorded.
+   */
+  | { kind: 'thinking'; content: string; startedAt?: number; endedAt?: number; since?: number }
   | { kind: 'tool'; tool: ToolCall }
   /** A stopped turn; byGuardrail when keelgate's loop guard paused it, not the user. */
   | { kind: 'stopped'; byGuardrail?: boolean }
@@ -107,6 +109,7 @@ export type LiveActivity =
   | { kind: 'sandbox' }
   | { kind: 'retry'; attempt: number; maxRetries: number; error: string }
   | { kind: 'tool'; tool: ToolCall }
+  | { kind: 'writing' }
   | { kind: 'thinking' };
 
 // ── Top-level run state ───────────────────────────────────────────────────────

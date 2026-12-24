@@ -16,7 +16,7 @@ import type {
 import { fmtDateTime, localTimeZone } from '@keelgate/utils';
 import { relativeTime } from '@keelgate/lib/relative-time';
 import { isSafeUrl } from '@keelgate/lib/safe-url';
-import type { HumanTurn, RunChatState, ToolCall } from '../_types';
+import type { AgentElement, HumanTurn, RunChatState, ToolCall } from '../_types';
 import type { UseRunReturn } from '../_hooks/use-run';
 import { describeTool, policyDenial, type ToolKind } from './tool-activity';
 import {
@@ -101,6 +101,10 @@ export function acpCallOf(tool: ToolCall): AcpToolCall {
     meta: { toolName, ...(tool.parentId ? { parentId: tool.parentId } : {}) },
     startedAt: tool.startedAt ?? tool.receivedAt,
     endedAt: tool.endedAt,
+    // The browser's clock counts a call it saw start: the server's may be off.
+    ...(tool.status === 'running' && {
+      since: tool.live ? tool.receivedAt : (tool.startedAt ?? tool.receivedAt),
+    }),
     ...(tool.truncated ? { truncated: { originalBytes: tool.originalBytes } } : {}),
     ...(denial
       ? {
@@ -272,6 +276,75 @@ function messageEntry(
   };
 }
 
+/**
+ * The entries of elements that no longer change. An element is replaced, never changed, so its entry
+ * can stay the same object, which lets the thread skip every row but the one being written.
+ */
+const settled = new WeakMap<AgentElement, Entry>();
+
+/** `open`: the agent is still at it, so more may come. */
+function elementEntry(el: AgentElement, id: string, open: boolean): Entry {
+  const known = open ? undefined : settled.get(el);
+  if (known && (known.id === id || el.kind === 'tool')) return known;
+  const entry = newEntry(el, id, open);
+  if (!open) settled.set(el, entry);
+  return entry;
+}
+
+function newEntry(el: AgentElement, id: string, open: boolean): Entry {
+  switch (el.kind) {
+    case 'text':
+      return { type: 'text', id, text: el.content, ...(open && { streaming: true }) };
+    case 'thinking':
+      return {
+        type: 'call',
+        id,
+        call: {
+          id,
+          kind: 'think',
+          title: '',
+          status: open ? 'in_progress' : 'completed',
+          output: el.content,
+          startedAt: el.startedAt,
+          endedAt: open ? undefined : el.endedAt,
+          ...(open && { since: el.since }),
+        },
+      };
+    case 'tool':
+      return PLAN_TOOLS.has(el.tool.name)
+        ? { type: 'plan', id, plan: planOf(el.tool) }
+        : { type: 'call', id: el.tool.id, call: acpCallOf(el.tool) };
+    case 'stopped':
+      return {
+        type: 'notice',
+        id,
+        text: el.byGuardrail ? 'Paused by the loop guard' : 'Stopped',
+      };
+    case 'notice':
+      return {
+        type: 'notice',
+        id,
+        text: el.message,
+        ...(el.tone ? { tone: el.tone } : {}),
+        ...(el.output ? { output: el.output } : {}),
+      };
+  }
+}
+
+const messages = new WeakMap<
+  HumanTurn,
+  { first: boolean; run: RunWithAttribution | null; entry: Entry }
+>();
+
+/** A message's entry, the same object until the run is read again. */
+function knownMessageEntry(t: HumanTurn, first: boolean, run: RunWithAttribution | null): Entry {
+  const known = messages.get(t);
+  if (known && known.first === first && known.run === run) return known.entry;
+  const entry = messageEntry(t, first, run);
+  messages.set(t, { first, run, entry });
+  return entry;
+}
+
 /** The thread in order, and the messages still waiting for the agent's next step. */
 export function entriesOf(
   turns: RunChatState['turns'],
@@ -284,7 +357,7 @@ export function entriesOf(
   turns.forEach((t, ti) => {
     if (t.type === 'human') {
       if (t.delivery === 'queued') queued.push({ id: t.id, text: t.content });
-      else entries.push(messageEntry(t, t === firstHuman, run));
+      else entries.push(knownMessageEntry(t, t === firstHuman, run));
       return;
     }
     if (t.type === 'error') {
@@ -297,55 +370,9 @@ export function entriesOf(
       });
       return;
     }
-    if (t.thinking?.content) {
-      entries.push({
-        type: 'call',
-        id: `${t.id}-think`,
-        call: {
-          id: `${t.id}-think`,
-          kind: 'think',
-          title: 'Thought',
-          status: 'completed',
-          output: t.thinking.content,
-        },
-      });
-    }
     const live = streaming && ti === turns.length - 1;
     t.elements.forEach((el, i) => {
-      const id = `${t.id}-${i}`;
-      switch (el.kind) {
-        case 'text':
-          entries.push({
-            type: 'text',
-            id,
-            text: el.content,
-            ...(live && i === t.elements.length - 1 ? { streaming: true } : {}),
-          });
-          break;
-        case 'tool':
-          entries.push(
-            PLAN_TOOLS.has(el.tool.name)
-              ? { type: 'plan', id, plan: planOf(el.tool) }
-              : { type: 'call', id: el.tool.id, call: acpCallOf(el.tool) },
-          );
-          break;
-        case 'stopped':
-          entries.push({
-            type: 'notice',
-            id,
-            text: el.byGuardrail ? 'Paused by the loop guard' : 'Stopped',
-          });
-          break;
-        case 'notice':
-          entries.push({
-            type: 'notice',
-            id,
-            text: el.message,
-            ...(el.tone ? { tone: el.tone } : {}),
-            ...(el.output ? { output: el.output } : {}),
-          });
-          break;
-      }
+      entries.push(elementEntry(el, `${t.id}-${i}`, live && i === t.elements.length - 1));
     });
   });
   return { entries, queued };
@@ -366,6 +393,8 @@ function activityOf(a: UseRunReturn['liveActivity']): string | undefined {
       const s = stepOf(acpCallOf(a.tool));
       return `${s.verb} ${commandParts(s)[0]}`.trim();
     }
+    case 'writing':
+      return 'Writing';
     case 'thinking':
       return 'Thinking';
     default:

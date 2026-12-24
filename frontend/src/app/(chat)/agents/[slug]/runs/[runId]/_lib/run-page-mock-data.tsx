@@ -613,3 +613,71 @@ export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIE
     mockEventSource((url) => byId(url)?.events ?? []),
   ];
 }
+
+const THOUGHT_ONE = `The change makes Distance return metres. The new test covers one pair of points, but every caller still expects kilometres, so I have to look for the callers before I say anything about the diff.
+
+Route.Length sums Distance over its points. If it still divides by 1000 the result is off by a factor of a thousand.`;
+
+const THOUGHT_TWO = `Two callers. The one on line 44 divides by 1000, which was right before and is wrong now. The tests do not cover it, so they pass.`;
+
+const LONG_ANSWER = `The change is right, and it breaks one caller.
+
+## What I checked
+
+1. \`Distance\` returns metres, and its new test compares against a known pair of points.
+2. Both callers of \`Distance\` in \`geo/route.go\`.
+
+## What breaks
+
+\`Route.Length\` still divides by 1000, so a route of 5 km is reported as 5 **metres**:
+
+\`\`\`go
+func (r Route) Length() float64 {
+	var total float64
+	for i, p := range r.points[1:] {
+		total += Distance(r.points[i], p)
+	}
+	return total / 1000
+}
+\`\`\`
+
+Take the division out and add a test for \`Length\`. I left this as a comment on the pull request, with the line it is about.`;
+
+/** Pieces the size a model streams them in, a few words each. */
+const pieces = (text: string) => text.match(/\S+\s*/g) ?? [];
+
+/** A run at work whose events arrive over time. `speed` is the milliseconds between two pieces. */
+export function streamingRun(speed = 35): MockRun {
+  const start = new Date(Date.now() - 42_000).toISOString();
+  const live = at(start);
+  let clock = 0;
+  const later = (type: string, payload: unknown, wait: number): MockStreamEvent => {
+    clock += wait;
+    return { ...live(42 + clock / 1000, type, payload), delayMs: clock };
+  };
+  const stream = (type: string, text: string) =>
+    pieces(text).map((delta) => later(type, { delta }, speed));
+  const call = (id: string, name: string, input: unknown, content: string, ms: number) => [
+    later('tool_use', { id, name, input }, 120),
+    later('tool_result', { tool_use_id: id, content }, ms),
+  ];
+  return {
+    ...runningRun(),
+    body: {
+      ...runningRun().body,
+      data: reviewerRun({ started_at: start, created_at: start }),
+    },
+    events: [
+      live(0, 'human_message', { content: PROMPT, event: FIRED }),
+      ...stream('thinking_delta', THOUGHT_ONE),
+      ...stream('text_delta', 'I will read the change first, then look for its callers.'),
+      ...call('s-1', 'Read', { file_path: 'geo/distance.go' }, 'package geo', 500),
+      ...call('s-2', 'Read', { file_path: 'geo/route.go' }, 'package geo', 500),
+      ...call('s-3', 'Bash', { command: CMD_CONTEXT }, OUT_CONTEXT, 2600),
+      ...stream('thinking_delta', THOUGHT_TWO),
+      ...stream('text_delta', LONG_ANSWER),
+      later('message_complete', { text: LONG_ANSWER, thinking: THOUGHT_ONE + THOUGHT_TWO }, 50),
+      later('run_state', { state: 'idle' }, 50),
+    ],
+  };
+}

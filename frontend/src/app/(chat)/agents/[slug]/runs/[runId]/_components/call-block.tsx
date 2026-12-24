@@ -18,6 +18,8 @@ import {
 } from '@keelgate/hades';
 import { commandParts, formatSpan, quietSummary, type Step, type StepKind } from '../_lib/run-view';
 import { HAIR, NOWRAP } from '../_lib/run-styles';
+import { Elapsed } from './elapsed';
+import { Thought } from './thinking-row';
 
 const KIND_ICON: Record<StepKind, IconName> = {
   read: 'file-text',
@@ -138,9 +140,15 @@ export function CallBlock({ step, nested }: { step: Step; nested?: Step[] }) {
             exit {step.exitCode}
           </Text>
         )}
-        <Text size="caption" color="subtle" tabular style={NOWRAP}>
-          {running ? 'now' : step.durationMs !== null ? formatSpan(step.durationMs) : ''}
-        </Text>
+        {running ? (
+          <Elapsed since={step.since} />
+        ) : (
+          step.durationMs !== null && (
+            <Text size="caption" color="subtle" tabular style={NOWRAP}>
+              {formatSpan(step.durationMs)}
+            </Text>
+          )
+        )}
         {full && (
           <Button
             size="icon-sm"
@@ -231,15 +239,28 @@ export function CallBlock({ step, nested }: { step: Step; nested?: Step[] }) {
   );
 }
 
-/** Reads and searches the reader skims past: one muted line that opens to the calls. */
+/** What the reader skims past, reads, searches and thoughts: one muted line that opens to them. */
 export function QuietLine({ steps }: { steps: Step[] }) {
   const [open, setOpen] = useState(false);
+  const running = steps.some((s) => s.status === 'running');
+  const icon = steps.every((s) => s.kind === 'think') ? 'sparkles' : 'file-text';
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger asChild>
-        <Button size="sm" variant="ghost" style={{ paddingInline: 2, height: 24 }}>
-          <Icon name="file-text" size="2xs" color="subtle" label="" />
-          <Text as="span" size="supporting" color="subtle">
+        <Button
+          size="sm"
+          variant="ghost"
+          // As wide as its words, and no wider than the thread.
+          style={{ paddingInline: 2, height: 24, maxWidth: '100%', alignSelf: 'flex-start' }}
+        >
+          <Icon
+            name={running ? 'loader' : icon}
+            spin={running}
+            size="2xs"
+            color={running ? 'accent' : 'subtle'}
+            label=""
+          />
+          <Text as="span" size="supporting" color="subtle" truncate>
             {quietSummary(steps)}
           </Text>
           <Icon name={open ? 'chevron-down' : 'chevron-right'} size="2xs" color="subtle" label="" />
@@ -247,9 +268,15 @@ export function QuietLine({ steps }: { steps: Step[] }) {
       </CollapsibleTrigger>
       <CollapsibleContent>
         <Stack gap="snug" style={{ paddingTop: 8 }}>
-          {steps.map((s) => (
-            <CallBlock key={s.id} step={s} />
-          ))}
+          {steps.map((s) =>
+            s.kind === 'think' ? (
+              <Stack key={s.id} style={{ paddingInlineStart: 24 }}>
+                <Thought text={s.output ?? ''} />
+              </Stack>
+            ) : (
+              <CallBlock key={s.id} step={s} />
+            ),
+          )}
         </Stack>
       </CollapsibleContent>
     </Collapsible>

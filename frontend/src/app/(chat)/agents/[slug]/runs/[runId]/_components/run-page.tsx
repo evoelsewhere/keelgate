@@ -9,6 +9,8 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BottomSheet,
+  Button,
+  Icon,
   SidePanel,
   SidePanelAccessibleTitle,
   SidePanelHeader,
@@ -17,6 +19,7 @@ import {
 } from '@keelgate/hades';
 import { useHasScope } from '@keelgate/app/(dashboard)/_components/permissions-provider';
 import { useRunContext } from '../_context/run-context';
+import { useFollow } from '../_hooks/use-follow';
 import { useNow } from '../_hooks/use-now';
 import { useChainRuns } from '../_hooks/use-chain-runs';
 import { nextFolded, RunLayoutContext, useOwnLayout, type RunLayout } from '../_lib/run-layout';
@@ -27,7 +30,7 @@ import { ConnectionBanner } from './connection-banner';
 import { RunRail } from './run-rail';
 import { RunLoadFailure, RunLoading } from './run-load-state';
 import { RunHeader } from './run-header';
-import { RowView, rowKey } from './run-thread';
+import { RunThread } from './run-thread';
 import { Composer } from './run-composer';
 import { EndLine } from './run-end-line';
 import { SessionsPane } from './sessions-pane';
@@ -57,7 +60,8 @@ export function RunPage({
   const composing = live || !!ctx.closedDraft;
   const now = useNow(live);
   const canRaiseBudget = useHasScope('platform:budgets:write');
-  // The view and its rows rebuild when the run changes, not on the clock's tick.
+  // The view and its rows rebuild when the run changes, not on the clock's tick or with each word
+  // the agent writes: those are the thread's own.
   const base = useMemo(() => toRunView(ctx), [ctx]);
   const rows = useMemo(() => rowsOf(base.entries), [base.entries]);
   const run = useMemo(() => ({ ...base, durationMs: elapsedMs(base, now) }), [base, now]);
@@ -85,26 +89,15 @@ export function RunPage({
     return () => observer.disconnect();
   }, [composing, drawn]);
 
-  // The thread follows new content while the reader is at its foot, and stays put once they scroll up.
-  const threadRef = useRef<HTMLDivElement>(null);
-  const followRef = useRef(true);
+  const { scroller: threadRef, away, toLatest } = useFollow(drawn);
   const [folded, setFolded] = useState(false);
   useLayoutEffect(() => {
     const el = threadRef.current;
     if (!el) return;
-    const onScroll = () => {
-      followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-      setFolded((now) => nextFolded(now, el));
-    };
+    const onScroll = () => setFolded((now) => nextFolded(now, el));
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
-  }, [drawn]);
-  const last = base.entries.at(-1);
-  const tail = `${base.entries.length}:${last?.type === 'text' ? last.text.length : ''}`;
-  useLayoutEffect(() => {
-    const el = threadRef.current;
-    if (el && followRef.current) el.scrollTop = el.scrollHeight;
-  }, [tail, composerHeight, drawn]);
+  }, [threadRef, drawn]);
 
   const sessions = (drawer?: boolean) =>
     pane ? (
@@ -165,17 +158,30 @@ export function RunPage({
                       padding: layout === 'phone' ? '20px 16px 0' : '28px 32px 0',
                     }}
                   >
-                    <Stack
-                      gap="relaxed"
-                      style={{ maxWidth: READING_WIDTH, width: '100%', margin: '0 auto' }}
-                    >
-                      {rows.map((row) => (
-                        <RowView key={rowKey(row)} row={row} agentSlug={run.agent.slug} />
-                      ))}
+                    {/* One child, whose height is all that the reader can scroll through. */}
+                    <Stack gap="none" shrink>
+                      <Stack
+                        gap="relaxed"
+                        style={{ maxWidth: READING_WIDTH, width: '100%', margin: '0 auto' }}
+                      >
+                        <RunThread agentSlug={run.agent.slug} />
+                      </Stack>
+                      {/* Room to scroll the last entry above the composer. Safari drops a scroller's bottom padding. */}
+                      <Stack shrink style={{ height: composing ? composerHeight : 28 }} />
                     </Stack>
-                    {/* Room to scroll the last entry above the composer. Safari drops a scroller's bottom padding. */}
-                    <Stack shrink style={{ height: composing ? composerHeight : 28 }} />
                   </Stack>
+                  {away && live && (
+                    <Stack
+                      position="absolute"
+                      align="center"
+                      style={{ left: 0, right: 0, bottom: composerHeight - 20, zIndex: 1 }}
+                    >
+                      <Button variant="secondary" size="xs" shape="pill" onClick={toLatest}>
+                        <Icon name="arrow-down" size="2xs" label="" />
+                        Latest
+                      </Button>
+                    </Stack>
+                  )}
                   {composing && (
                     <Stack
                       ref={composerRef}

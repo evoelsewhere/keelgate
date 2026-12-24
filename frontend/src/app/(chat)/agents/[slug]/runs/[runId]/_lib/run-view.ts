@@ -55,6 +55,8 @@ export interface AcpToolCall {
   diffs?: { path: string; oldText: string | null; newText: string }[];
   /** Codex sends a file change's path and kind without its text. */
   changes?: { path: string; kind: 'add' | 'update' | 'delete' }[];
+  /** Browser time (ms) from which a call still running is counted. */
+  since?: number;
   meta?: {
     /** The harness's own tool name, such as `Bash` or `mcp__github__get_pull_request`. */
     toolName?: string;
@@ -103,6 +105,8 @@ export interface Step {
   target: string;
   status: 'running' | 'done' | 'failed' | 'denied';
   durationMs: number | null;
+  /** Browser time (ms) from which a running step is counted. */
+  since?: number;
   command?: string;
   output?: string;
   exitCode?: number;
@@ -480,33 +484,54 @@ export function stepOf(call: AcpToolCall): Step {
       : {}),
     ...(call.policy ? { policy: call.policy } : {}),
     ...(call.truncated ? { truncated: call.truncated } : {}),
+    ...(running && call.since !== undefined ? { since: call.since } : {}),
     call,
   };
 }
 
 // ── Timeline rows ────────────────────────────────────────────────────────────
 
-/** Reads and searches that finished cleanly: the calls a reader skims past. */
+/** What a reader skims past: reads, searches and thoughts, unless they failed. */
 const QUIET: ReadonlySet<StepKind> = new Set(['read', 'search', 'think']);
 
 export type Row =
   | { type: 'entry'; entry: Exclude<Entry, { type: 'call' }> }
   | { type: 'step'; step: Step; children: Step[] }
-  | { type: 'quiet'; id: string; steps: Step[] };
+  /** One line that opens to its steps. A read or search joins it while it still runs. */
+  | { type: 'quiet'; id: string; steps: Step[] }
+  /** What the agent is thinking now. */
+  | { type: 'thinking'; step: Step };
 
-function isQuiet(step: Step): boolean {
-  return QUIET.has(step.kind) && step.status === 'done';
+/** Whether two rows draw the same, so that the first can stay: steps and entries keep their identity. */
+export function isSameRow(a: Row, b: Row): boolean {
+  const same = (x: Step[], y: Step[]) => x.length === y.length && x.every((s, i) => s === y[i]);
+  if (a.type === 'entry') return b.type === 'entry' && a.entry === b.entry;
+  if (a.type === 'step')
+    return b.type === 'step' && a.step === b.step && same(a.children, b.children);
+  if (a.type === 'quiet') return b.type === 'quiet' && a.id === b.id && same(a.steps, b.steps);
+  return b.type === 'thinking' && a.step === b.step;
 }
 
-/** Which fold a step can join: clean reads and searches, or clean edits. */
+/** The step of a call, made once: entries of calls that did not change are the same objects. */
+const steps = new WeakMap<AcpToolCall, Step>();
+function knownStepOf(call: AcpToolCall): Step {
+  const known = steps.get(call) ?? stepOf(call);
+  steps.set(call, known);
+  return known;
+}
+
+/** Which fold a step can join: reads and searches that did not fail, or clean edits. */
 function foldClass(step: Step): 'quiet' | 'edit' | null {
-  if (isQuiet(step)) return 'quiet';
+  if (QUIET.has(step.kind) && (step.status === 'done' || step.status === 'running')) return 'quiet';
   if (step.kind === 'edit' && step.status === 'done') return 'edit';
   return null;
 }
 
-/** Fewest steps in a row that fold: two reads, or three edits (fewer edits read better whole). */
-const FOLD_MIN = { quiet: 2, edit: 3 } as const;
+/**
+ * Fewest steps in a row that fold: one read, so that its row does not change when the next one
+ * comes, or three edits (fewer edits read better whole).
+ */
+const FOLD_MIN = { quiet: 1, edit: 3 } as const;
 
 /**
  * The timeline in time order. A subagent's calls nest under it, a read of the file the next step
@@ -521,7 +546,7 @@ export function rowsOf(entries: Entry[]): Row[] {
       items.push(e);
       continue;
     }
-    const step = stepOf(e.call);
+    const step = knownStepOf(e.call);
     const parent = e.call.meta?.parentId;
     if (parent) children.set(parent, [...(children.get(parent) ?? []), step]);
     else items.push(step);
@@ -550,6 +575,11 @@ export function rowsOf(entries: Entry[]): Row[] {
       continue;
     }
     if (absorbed.has(item.id)) continue;
+    if (item.kind === 'think' && item.status === 'running') {
+      flush();
+      rows.push({ type: 'thinking', step: item });
+      continue;
+    }
     const cls = foldClass(item);
     if (cls && (cls === foldKind || fold.length === 0)) {
       fold.push(item);
@@ -568,20 +598,38 @@ export function rowsOf(entries: Entry[]): Row[] {
   return rows;
 }
 
-/** "Read 3 files, searched 2 times": what a folded line stands for. */
-export function quietSummary(steps: Step[]): string {
+/** One quiet step in words: "Read geo/route.go", "Thought for 6s". */
+function quietStep(step: Step): string {
+  if (step.kind !== 'think') return `${step.verb} ${step.target}`.trim();
+  const ms = step.durationMs ?? 0;
+  return ms >= 1000 ? `${step.verb} for ${formatSpan(ms)}` : step.verb;
+}
+
+/** What a folded line stands for: "Read 3 files, searched 2 times", with what runs now at its end. */
+export function quietSummary(all: Step[]): string {
+  const running = all.filter((s) => s.status === 'running');
+  const steps = all.filter((s) => s.status !== 'running');
   const count = (k: StepKind) => steps.filter((s) => s.kind === k).length;
   const parts: string[] = [];
   const reads = count('read');
   const searches = count('search');
   const thoughts = count('think');
   const edits = count('edit');
-  if (edits) parts.push(`edited ${edits} ${edits === 1 ? 'file' : 'files'}`);
-  if (reads) parts.push(`read ${reads} ${reads === 1 ? 'file' : 'files'}`);
-  if (searches) parts.push(`searched ${searches} ${searches === 1 ? 'time' : 'times'}`);
-  if (thoughts) parts.push(`thought ${thoughts === 1 ? 'once' : `${thoughts} times`}`);
-  const text = parts.join(', ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  if (steps.length === 1) parts.push(quietStep(steps[0]!));
+  else {
+    if (edits) parts.push(`edited ${edits} ${edits === 1 ? 'file' : 'files'}`);
+    if (reads) parts.push(`read ${reads} ${reads === 1 ? 'file' : 'files'}`);
+    if (searches) parts.push(`searched ${searches} ${searches === 1 ? 'time' : 'times'}`);
+    if (thoughts) parts.push(`thought ${thoughts === 1 ? 'once' : `${thoughts} times`}`);
+  }
+  if (running.length === 1) parts.push(quietStep(running[0]!));
+  else if (running.length > 1) parts.push(`${running.length} more running`);
+  return parts
+    .map((part, i) => {
+      const first = part.charAt(0);
+      return (i === 0 ? first.toUpperCase() : first.toLowerCase()) + part.slice(1);
+    })
+    .join(', ');
 }
 
 // ── People ───────────────────────────────────────────────────────────────────

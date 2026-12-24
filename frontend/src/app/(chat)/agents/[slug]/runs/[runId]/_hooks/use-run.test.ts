@@ -2,6 +2,7 @@ import { renderHook, act, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@keelgate/test-utils/msw/server';
+import type { Turn } from '../_types';
 import { deriveActivity, useRun } from './use-run';
 
 // Minimal controllable EventSource stand-in. jsdom ships no EventSource, and we
@@ -317,6 +318,9 @@ describe('useRun — server event envelope', () => {
   });
 });
 
+const elementsOf = (turns: Turn[]) =>
+  turns.flatMap((turn) => (turn.type === 'agent' ? turn.elements : []));
+
 describe('useRun — activity, delivery and stops', () => {
   const at = '2026-09-29T01:02:03Z';
   let messagesStatus = 202;
@@ -518,8 +522,54 @@ describe('useRun — activity, delivery and stops', () => {
     emit('tool_use', { id: 't1', name: 'Bash', input: {} });
     drop();
     emit('message_complete', { text: 'Done.', thinking: 'First this, then that.' });
-    expect(result.current.turns).toMatchObject([
-      { thinking: { content: 'First this, then that.' } },
+    expect(elementsOf(result.current.turns)).toMatchObject([
+      { kind: 'thinking', content: 'First this, then that.' },
+      { kind: 'tool' },
+      { kind: 'text', content: 'Done.' },
+    ]);
+  });
+
+  it('keeps each thought where it happened, and its record changes nothing', async () => {
+    const { result, emit } = await start();
+    emit('thinking_delta', { delta: 'Look ' });
+    emit('thinking_delta', { delta: 'first. ' });
+    emit('tool_use', { id: 't1', name: 'Bash', input: {} });
+    emit('tool_result', { tool_use_id: 't1', content: 'ok' });
+    emit('thinking_delta', { delta: 'Now write.' });
+    emit('text_delta', { delta: 'Done.' });
+    emit('message_complete', { text: 'Done.', thinking: 'Look first. Now write.' });
+    expect(elementsOf(result.current.turns)).toMatchObject([
+      { kind: 'thinking', content: 'Look first. ' },
+      { kind: 'tool' },
+      { kind: 'thinking', content: 'Now write.' },
+      { kind: 'text', content: 'Done.' },
+    ]);
+  });
+
+  it('still finds a thought after the words before it were taken out', async () => {
+    const { result, emit } = await start();
+    emit('text_delta', { delta: 'Lost' });
+    emit('thinking_delta', { delta: 'Hm' });
+    emit('text_delta', { delta: ' and found' });
+    drop();
+    // The record holds the second piece alone, so the first one goes.
+    emit('text_block', { content: 'and found.' });
+    emit('message_complete', { text: '', thinking: 'Hmm.' });
+    const elements = elementsOf(result.current.turns);
+    expect(elements.filter((el) => el.kind === 'thinking')).toMatchObject([{ content: 'Hmm.' }]);
+    expect(elements.flatMap((el) => (el.kind === 'text' ? [el.content] : []))).toEqual([
+      'and found.',
+    ]);
+  });
+
+  it('puts the reasoning of a replayed turn at its start', async () => {
+    const { result, emit } = await start();
+    emit('tool_use', { id: 't1', name: 'Bash', input: {} });
+    emit('message_complete', { text: 'Done.', thinking: 'All of it.' });
+    expect(elementsOf(result.current.turns).map((el) => el.kind)).toEqual([
+      'thinking',
+      'tool',
+      'text',
     ]);
   });
 
@@ -623,6 +673,10 @@ describe('useRun — activity, delivery and stops', () => {
     });
     emit('tool_use', { id: 't1', name: 'Bash', input: { command: 'go test ./...' } });
     expect(result.current.liveActivity).toMatchObject({ kind: 'tool', tool: { id: 't1' } });
+    emit('tool_result', { tool_use_id: 't1', content: 'ok' });
+    expect(result.current.liveActivity?.kind).toBe('thinking');
+    emit('text_delta', { delta: 'All' });
+    expect(result.current.liveActivity?.kind).toBe('writing');
   });
 
   it('shows guardrail notices and a lost sandbox inside the turn', async () => {
