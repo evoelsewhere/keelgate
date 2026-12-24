@@ -383,9 +383,11 @@ func (s *RepositoryImportService) lock(ctx context.Context, tenantID, id string)
 	}
 }
 
+// unlock lets the next writer in. When it fails, the lease ends by itself. The import holds what the caller's token says of
+// them, so the log leaves it out.
 func (s *RepositoryImportService) unlock(ctx context.Context, imp *RepositoryImport) {
-	if err := s.store.UnlockRepositoryImport(context.WithoutCancel(ctx), imp); err != nil {
-		s.logger.Warn(ctx, "unlock a repository import failed", logging.Field{Key: "import_id", Value: imp.ID}, logging.Field{Key: "error", Value: err.Error()})
+	if s.store.UnlockRepositoryImport(context.WithoutCancel(ctx), imp) != nil {
+		s.logger.Warn(ctx, "unlock a repository import failed, so it stays locked until its lease ends")
 	}
 }
 

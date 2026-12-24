@@ -217,7 +217,7 @@ export function ImportDialog({ onClose, onImported }: ImportDialogProps) {
           {preview && (
             <ImportPlan
               preview={preview}
-              branch={branch || (preview && branches?.default) || ''}
+              branch={branch || branches?.default || ''}
               options={options}
               onChange={setOptions}
               disabled={busy}
