@@ -181,6 +181,13 @@ describe('a console integration', () => {
       'webhook_secret',
       'marker-secret-of-16-or-more',
     ],
+    [
+      'Set comment account',
+      'Token of the account',
+      'Save token',
+      'comment_token',
+      'github_pat_marker',
+    ],
   ])('%s sends it once and keeps nothing of it', async (action, label, save, field, value) => {
     serve();
     open();
@@ -200,6 +207,44 @@ describe('a console integration', () => {
     for (const input of document.querySelectorAll('input, textarea')) {
       expect((input as HTMLInputElement).value).not.toContain('marker');
     }
+  });
+
+  it('names the account that posts comments and removes its token', async () => {
+    const { integration } = CONSOLE_GITHUB;
+    serve({
+      ...CONSOLE_GITHUB,
+      integration: {
+        ...integration,
+        console: { ...integration.console!, comment_account: 'keelgate-bot' },
+      },
+    });
+    open();
+    expect(await screen.findByText('Posted by keelgate-bot')).toBeVisible();
+    await press('Comment account');
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove token' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      'The saved token of keelgate-bot is deleted',
+    );
+    await press('Remove token');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(writes).toMatchObject([{ body: { version: 3, remove_comment_token: true } }]);
+  });
+
+  it('says that the app posts comments without a token', async () => {
+    serve();
+    open();
+    expect(await screen.findByText('Posted by the app')).toBeVisible();
+  });
+
+  it('refuses a comment token with a space before sending it', async () => {
+    serve();
+    open();
+    await press('Set comment account');
+    await userEvent.type(screen.getByLabelText('Token of the account'), 'two parts');
+
+    expect(screen.getByText('Paste the value with no spaces.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save token' })).toBeDisabled();
   });
 
   it('saves an empty display name, which means the GitHub account', async () => {

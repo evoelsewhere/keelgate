@@ -33,10 +33,15 @@ class DeclaredTest(unittest.TestCase):
             if spec.get("kind") != "scheduled":
                 self.assertEqual(spec["match"]["repository.full_name"], [FLOW["repo"]], name)
 
-    def test_comment_trigger_names_the_bot_and_takes_members_only(self):
+    def test_comment_trigger_names_the_bot_and_takes_listed_people_only(self):
         spec = TRIGGERS["factory-comment"]
         self.assertEqual(spec["matchContains"]["comment.body"], ["@" + FLOW["mention"]])
-        self.assertEqual(spec["senderRestriction"]["roles"], ["OWNER", "MEMBER", "COLLABORATOR"])
+        # The bot is a member of the organization. A role would let its own comments start runs.
+        restriction = spec["senderRestriction"]
+        self.assertNotIn("roles", restriction)
+        self.assertTrue(restriction["ids"])
+        self.assertFalse({i.lower() for i in restriction["ids"]} & {b.lower() for b in FLOW["bots"]})
+        self.assertLessEqual({p.lower() for p in FLOW["people"]}, {i.lower() for i in restriction["ids"]})
 
     def test_every_agent_has_a_station_and_a_trigger(self):
         self.assertEqual({t["agent"] for t in TRIGGERS.values()}, set(AGENTS))

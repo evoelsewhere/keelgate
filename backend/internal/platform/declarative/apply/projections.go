@@ -103,18 +103,19 @@ func (rn *run) owned(kind string) []*manifest.Resource {
 // ─── Connections ─────────────────────────────────────────────────────────────
 
 type connectionEntry struct {
-	TenantID     string            `json:"tenant_id"`
-	Name         string            `json:"name"`
-	Adapter      string            `json:"adapter"`
-	BaseHost     string            `json:"base_host"`
-	SecretRef    string            `json:"secret_ref"`
-	Config       json.RawMessage   `json:"config,omitempty"`
-	CACert       string            `json:"ca_cert,omitempty"`
-	Integration  string            `json:"integration,omitempty"`
-	Provider     string            `json:"provider,omitempty"`
-	Namespace    string            `json:"namespace,omitempty"`
-	EndpointPins map[string]string `json:"endpoint_pins,omitempty"`
-	Origin       string            `json:"origin,omitempty"`
+	TenantID        string            `json:"tenant_id"`
+	Name            string            `json:"name"`
+	Adapter         string            `json:"adapter"`
+	BaseHost        string            `json:"base_host"`
+	SecretRef       string            `json:"secret_ref"`
+	CommentTokenRef string            `json:"comment_token_ref,omitempty"`
+	Config          json.RawMessage   `json:"config,omitempty"`
+	CACert          string            `json:"ca_cert,omitempty"`
+	Integration     string            `json:"integration,omitempty"`
+	Provider        string            `json:"provider,omitempty"`
+	Namespace       string            `json:"namespace,omitempty"`
+	EndpointPins    map[string]string `json:"endpoint_pins,omitempty"`
+	Origin          string            `json:"origin,omitempty"`
 }
 
 // connectionSecretRef is the flat file name a connection's secret material is
@@ -123,6 +124,12 @@ type connectionEntry struct {
 func connectionSecretRef(tenant, name string) string {
 	ref := secretRefSanitize.ReplaceAllString(tenant, "_") + "." + secretRefSanitize.ReplaceAllString(name, "_") + ".key"
 	return dotRun.ReplaceAllString(ref, ".")
+}
+
+// commentTokenSecretRef is the flat file name of a connection's comment token.
+// Its extra segment keeps it apart from every connectionSecretRef.
+func commentTokenSecretRef(tenant, name string) string {
+	return strings.TrimSuffix(connectionSecretRef(tenant, name), ".key") + ".comment.key"
 }
 
 // selectSecretKey picks the material from a Secret's data. With a key it must be
@@ -157,7 +164,7 @@ func (rn *run) projectConnections() error {
 		}
 		kept = append(kept, res)
 		if entry, material, ok := rn.serveConnection(res, last); ok {
-			secrets[entry.SecretRef] = material
+			maps.Copy(secrets, material)
 			entries = append(entries, entry)
 		}
 	}
@@ -189,13 +196,11 @@ func (rn *run) connectionProblem(res *manifest.Resource, kept []*manifest.Resour
 	return ""
 }
 
-// serveConnection renders the entry of a connection and its credential, and reports the outcome. A connection
-// without a usable Secret keeps the credential of the last apply while its entry is unchanged. ok is false when
-// it is refused.
-func (rn *run) serveConnection(res *manifest.Resource, last []connectionEntry) (entry connectionEntry, material []byte, ok bool) {
+// serveConnection renders the entry of a connection and its credentials by file name, and reports the outcome. A
+// connection without a usable Secret keeps the credential of the last apply while its entry is unchanged. ok is
+// false when it is refused.
+func (rn *run) serveConnection(res *manifest.Resource, last []connectionEntry) (entry connectionEntry, material map[string][]byte, ok bool) {
 	conn := res.Typed.(*v1.Connection)
-	data, labeled, exists := rn.set.SecretDataOf(res, conn.Spec.SecretRef)
-	material, found := selectSecretKey(data, conn.Spec.SecretKey)
 	ref := connectionSecretRef(res.Tenant, res.Name)
 	entry = connectionEntry{
 		TenantID: res.Tenant, Name: res.Name, Adapter: conn.Spec.Adapter, BaseHost: conn.Spec.BaseHost,
@@ -208,18 +213,33 @@ func (rn *run) serveConnection(res *manifest.Resource, last []connectionEntry) (
 			entry.Provider = ig.spec.Spec.Provider
 		}
 	}
-	withdrawn := exists && !labeled && res.Owner != ""
-	if !withdrawn && found {
+	sources := map[string]v1.SecretKeyRef{ref: {Name: conn.Spec.SecretRef, Key: conn.Spec.SecretKey}}
+	if token := conn.Spec.CommentTokenRef; token != nil {
+		entry.CommentTokenRef = commentTokenSecretRef(res.Tenant, res.Name)
+		sources[entry.CommentTokenRef] = *token
+	}
+	material = map[string][]byte{}
+	var problem string
+	for _, file := range slices.Sorted(maps.Keys(sources)) {
+		source := sources[file]
+		data, labeled, exists := rn.set.SecretDataOf(res, source.Name)
+		value, found := selectSecretKey(data, source.Key)
+		withdrawn := exists && !labeled && res.Owner != ""
+		if withdrawn || !found {
+			problem = fmt.Sprintf("Secret %q has no usable key %q.", source.Name, source.Key)
+			value = rn.lastSecret(ConnectionSecretsDir, file)
+			if withdrawn || len(value) == 0 || !holdsEntry(last, entry) {
+				rn.refuse(res, "%s", problem)
+				return connectionEntry{}, nil, false
+			}
+		}
+		material[file] = value
+	}
+	if problem != "" {
+		rn.keep(res, problem)
+	} else {
 		rn.accept(res, "")
-		return entry, material, true
 	}
-	problem := fmt.Sprintf("Secret %q has no usable key %q.", conn.Spec.SecretRef, conn.Spec.SecretKey)
-	material = rn.lastSecret(ConnectionSecretsDir, ref)
-	if withdrawn || len(material) == 0 || !holdsEntry(last, entry) {
-		rn.refuse(res, "%s", problem)
-		return connectionEntry{}, nil, false
-	}
-	rn.keep(res, problem)
 	return entry, material, true
 }
 

@@ -25,8 +25,9 @@ import type { Integration, IntegrationProvider } from '@keelgate/shared/api';
 import { isFormProvider, PROVIDER_GUIDES, refusalWords } from '../_providers';
 import { replaceIntegrationCredentials, type Refusal } from '../_services/integrations-api';
 
-/** `private_key` is GitHub's. `token` and `client` are of the providers with a form. */
-export type CredentialKind = 'private_key' | 'webhook_secret' | 'token' | 'client';
+/** `private_key` and `comment_token` are GitHub's. `token` and `client` are of the providers with a form. */
+export type CredentialKind =
+  'private_key' | 'webhook_secret' | 'comment_token' | 'token' | 'client';
 
 interface Words {
   title: string;
@@ -37,11 +38,24 @@ interface Words {
   problem: (value: string) => string | null;
 }
 
+const NEW_TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new';
+
 const githubSecretProblem = (value: string) =>
   /^[\x20-\x7e]{16,256}$/.test(value) ? null : 'Use 16 to 256 letters, digits or symbols.';
 
 function wordsFor(provider: IntegrationProvider, kind: CredentialKind): Words {
   if (!isFormProvider(provider)) {
+    if (kind === 'comment_token') {
+      return {
+        title: 'Set comment account',
+        label: 'Token of the account',
+        help: 'Agents post new issue and pull request comments as the account this token belongs to. Sign in to GitHub as that account and make a fine-grained token for the same repositories, with write access to Issues and Pull requests. It is checked before it is saved. When it expires, comments fail until you save a new one.',
+        save: 'Save token',
+        link: 'Make a fine-grained token on GitHub',
+        problem: (value) =>
+          /^[\x21-\x7e]+$/.test(value) ? null : 'Paste the value with no spaces.',
+      };
+    }
     return kind === 'private_key'
       ? {
           title: 'Replace private key',
@@ -127,6 +141,7 @@ export function ReplaceCredentialDialog({
   const [error, setError] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const words = wordsFor(provider, kind);
+  const linkUrl = kind === 'comment_token' ? NEW_TOKEN_URL : settingsUrl;
   const field = kind === 'client' ? 'client_secret' : kind;
   const refused = (at: string) =>
     refusal?.field === at && isFormProvider(provider)
@@ -185,7 +200,7 @@ export function ReplaceCredentialDialog({
           {words.help}
         </Text>
         <Text size="supporting">
-          <Anchor href={settingsUrl} target="_blank" rel="noopener noreferrer">
+          <Anchor href={linkUrl} target="_blank" rel="noopener noreferrer">
             {words.link}
           </Anchor>
         </Text>

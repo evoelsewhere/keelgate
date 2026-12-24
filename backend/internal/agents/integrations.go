@@ -69,6 +69,8 @@ type IntegrationConsole struct {
 	Feedback            bool      `json:"feedback"`
 	SettingsURL         string    `json:"settings_url"`
 	InstallationURL     string    `json:"installation_url"`
+	// CommentAccount is the GitHub account that posts comments. It is omitted when the App posts them.
+	CommentAccount string `json:"comment_account,omitempty"`
 	// The rest is of the providers of a form, not of GitHub.
 	Account  string                      `json:"account,omitempty"`
 	Address  string                      `json:"address,omitempty"`
@@ -310,6 +312,7 @@ func (s *IntegrationService) integration(ctx context.Context, tenantID string, m
 		out.Console.ClientID, out.Console.Warnings = m.row.Details.ClientID, m.row.Details.Warnings
 	} else {
 		out.Console.SettingsURL = appSettingsURL(s.gitHubWebURL, m.row.Details)
+		out.Console.CommentAccount = m.row.Details.CommentAccount
 	}
 	if spec.GitHub != nil {
 		out.Console.InstallationURL = installationSettingsURL(s.gitHubWebURL, m.row.Details, spec.GitHub.InstallationID)

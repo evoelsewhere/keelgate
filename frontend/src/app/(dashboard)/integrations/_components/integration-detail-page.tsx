@@ -40,6 +40,7 @@ import { faultWords } from './fault-words';
 import { FirstEvent } from './first-event';
 import { IntegrationPeopleTab } from './integration-people-tab';
 import { IntegrationStatus } from './integration-status';
+import { RemoveCommentTokenDialog } from './remove-comment-token-dialog';
 import { ReplaceCredentialDialog, type CredentialKind } from './replace-credential-dialog';
 
 const plural = (n: number, noun: string) =>
@@ -101,6 +102,10 @@ function originOf(integration: Integration): PageFact[] {
       : [
           externalFact('App', settings.settings_url, 'App settings on GitHub'),
           externalFact('Repositories', settings.installation_url, 'Choose repositories on GitHub'),
+          {
+            label: 'Comments',
+            value: `Posted by ${settings.comment_account ?? 'the app'}`,
+          },
         ]),
   ];
 }
@@ -190,7 +195,48 @@ function CredentialMenu({
   );
 }
 
-type Change = 'edit' | 'disconnect' | CredentialKind;
+/** The account that posts GitHub comments: set, replace or remove its token. */
+function CommentAccountMenu({
+  account,
+  onChoose,
+}: {
+  account: string | undefined;
+  onChoose: (change: 'comment_token' | 'remove_comment_token') => void;
+}) {
+  if (!account) {
+    return (
+      <Button variant="outline" size="sm" onClick={() => onChoose('comment_token')}>
+        Set comment account
+      </Button>
+    );
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" size="sm">
+          Comment account
+          <Icon name="chevron-down" size="2xs" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => onChoose('comment_token')}>
+          Replace token
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onChoose('remove_comment_token')}>
+          Remove token
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+type Change = 'edit' | 'disconnect' | 'remove_comment_token' | CredentialKind;
+
+const isCredential = (change: Change | null): change is CredentialKind =>
+  change !== null &&
+  change !== 'edit' &&
+  change !== 'disconnect' &&
+  change !== 'remove_comment_token';
 
 export function IntegrationDetailPage({ name }: { name: string }) {
   const router = useRouter();
@@ -277,6 +323,7 @@ export function IntegrationDetailPage({ name }: { name: string }) {
                   <Button variant="outline" size="sm" onClick={() => setChange('webhook_secret')}>
                     Replace webhook secret
                   </Button>
+                  <CommentAccountMenu account={settings.comment_account} onChoose={setChange} />
                 </>
               )}
               <Button variant="ghost" size="sm" onClick={() => setChange('disconnect')}>
@@ -331,7 +378,17 @@ export function IntegrationDetailPage({ name }: { name: string }) {
           onStale={stale}
         />
       )}
-      {changeable && change !== null && change !== 'edit' && change !== 'disconnect' && (
+      {changeable && change === 'remove_comment_token' && (
+        <RemoveCommentTokenDialog
+          name={integration.name}
+          account={settings.comment_account ?? ''}
+          version={settings.version}
+          onClose={close}
+          onSaved={saved}
+          onStale={stale}
+        />
+      )}
+      {changeable && isCredential(change) && (
         <ReplaceCredentialDialog
           kind={change}
           name={integration.name}

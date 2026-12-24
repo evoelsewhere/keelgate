@@ -2711,6 +2711,8 @@ export interface IntegrationConsole {
   settings_url: string;
   /** Where the App's repositories are chosen on GitHub. "" for the other providers. */
   installation_url: string;
+  /** The GitHub account that posts comments. Absent when the App posts them. */
+  comment_account?: string;
   /** The Slack team id, GitLab group, Plane workspace or Atlassian site. Not for GitHub. */
   account?: string;
   /** The origin of a self-hosted GitLab or Plane. */
@@ -2815,6 +2817,10 @@ export interface IntegrationCredentialsUpdate {
   version: number;
   private_key?: string;
   webhook_secret?: string;
+  /** The token of the GitHub account that posts comments. */
+  comment_token?: string;
+  /** Deletes that token, so the App posts comments again. */
+  remove_comment_token?: boolean;
   /** The providers of a form take these, and no private key. */
   token?: string;
   client_id?: string;

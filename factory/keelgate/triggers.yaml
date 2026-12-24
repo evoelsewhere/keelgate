@@ -173,8 +173,9 @@ spec:
     repository.full_name: [evoelsewhere/keelgate]
   matchContains:
     comment.body: ["@keelgate-bot"]
+  # Name people here, and no roles: keelgate-bot is a member too, and its own comments must start nothing.
   senderRestriction:
-    roles: [OWNER, MEMBER, COLLABORATOR]
+    ids: [khuonghung, manhnguyen24-dev, HungTabe, Phamlong7, ThanhNhan03]
   agent: coordinator
   promptTemplate: "Comment {{ comment.id }} on ticket {{ issue.number }} mentions the bot. Carry it out."
   maxParallel: 2

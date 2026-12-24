@@ -53,6 +53,8 @@ type consoleApp struct {
 	CloudID     string `json:"cloud_id,omitempty"`
 	// Address is the origin of a self-hosted system.
 	Address string `json:"address,omitempty"`
+	// CommentAccount is the login of the GitHub account whose token posts comments, or "".
+	CommentAccount string `json:"comment_account,omitempty"`
 	// Warnings are what the last check of the token found missing.
 	Warnings []integrations.CheckWarning `json:"warnings,omitempty"`
 }

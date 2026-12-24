@@ -27,6 +27,10 @@ func ContractSpec(name, namespace string, s v1.IntegrationSpec) integrations.Spe
 			PrivateKeyRef: ref(gh.PrivateKeyRef), WebhookSecretRef: ref(gh.WebhookSecretRef),
 			Permissions: gh.Permissions,
 		}
+		if gh.CommentTokenRef != nil {
+			token := ref(*gh.CommentTokenRef)
+			spec.GitHub.CommentTokenRef = &token
+		}
 	}
 	if sl := s.Slack; sl != nil {
 		spec.Slack = &integrations.SlackSpec{TeamID: sl.TeamID, SigningSecretRef: ref(sl.SigningSecretRef)}

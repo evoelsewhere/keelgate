@@ -84,7 +84,7 @@ const MESSAGES: Record<string, string> = {
 };
 
 /** The bodies' credential fields, which are removed from any error text before it is shown. */
-const SECRET_FIELDS = ['private_key', 'webhook_secret', 'token', 'client_secret'];
+const SECRET_FIELDS = ['private_key', 'webhook_secret', 'comment_token', 'token', 'client_secret'];
 
 /** The server writes its messages as Go errors, in lower case. A field name stays as it is. */
 function sentence(message: string): string {

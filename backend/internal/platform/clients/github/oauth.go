@@ -109,6 +109,11 @@ func (c *Client) GetAuthenticatedUser(ctx context.Context, apiURL, accessToken s
 	return user, nil
 }
 
+// GetTokenUser is GetAuthenticatedUser on the client's own API address.
+func (c *Client) GetTokenUser(ctx context.Context, token string) (User, error) {
+	return c.GetAuthenticatedUser(ctx, c.baseURL, token)
+}
+
 // splitURL splits an absolute URL into the base and path that Do takes.
 func splitURL(raw string) (base, path string, err error) {
 	u, err := url.Parse(raw)

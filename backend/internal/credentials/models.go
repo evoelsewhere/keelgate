@@ -42,13 +42,16 @@ const (
 // github_app adapter's token cache key stable. CreatedAt and UpdatedAt are zero
 // there; they exist for API shape.
 type Connection struct {
-	ID        string          `json:"id"`
-	TenantID  string          `json:"tenant_id"`
-	Name      string          `json:"name"` // agent-facing, e.g. "github"
-	Adapter   AdapterType     `json:"adapter"`
-	BaseHost  string          `json:"base_host"`  // e.g. "github.com"
-	SecretRef string          `json:"secret_ref"` // reference, never a raw value
-	Config    json.RawMessage `json:"config"`     // adapter-specific keys only
+	ID        string      `json:"id"`
+	TenantID  string      `json:"tenant_id"`
+	Name      string      `json:"name"` // agent-facing, e.g. "github"
+	Adapter   AdapterType `json:"adapter"`
+	BaseHost  string      `json:"base_host"`  // e.g. "github.com"
+	SecretRef string      `json:"secret_ref"` // reference, never a raw value
+	// CommentTokenRef references the token of the account that posts new
+	// comments, or "" when the connection's own credential posts them.
+	CommentTokenRef string          `json:"comment_token_ref,omitempty"`
+	Config          json.RawMessage `json:"config"` // adapter-specific keys only
 
 	// CACert is the PEM authority the gateway verifies this upstream against,
 	// for an upstream not signed by a public root. It is a property of the
@@ -89,6 +92,8 @@ type CallerIdentity struct {
 	Permissions map[string]map[string]string
 	// Git is the classification's git smart-HTTP mark.
 	Git bool
+	// Comment is the classification's new-comment mark.
+	Comment bool
 }
 
 // Sentinel errors. Callers may test for these with errors.Is.

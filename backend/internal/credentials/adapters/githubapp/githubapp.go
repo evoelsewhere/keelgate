@@ -3,7 +3,8 @@
 // authority); the egress gateway calls Mint to obtain a short-lived,
 // repository- and permission-scoped installation token, formatted as the git
 // smart-HTTP Basic credential. The long-lived App private key never leaves this
-// process.
+// process. A connection may name the token of a user account that posts its new
+// issue and pull request comments. No other request carries that token.
 //
 // Classify maps a request to category actions (categoryPermissions) plus the
 // repository qualifier when the path names one. REST endpoints classify by
@@ -74,6 +75,11 @@ type API interface {
 	NodeRepositories(ctx context.Context, installationToken string, ids []string) (map[string]ghclient.Node, bool, error)
 	Repositories(ctx context.Context, installationToken string, ids []string) (map[string]ghclient.Repository, error)
 }
+
+// newCommentRoute posts a comment on an issue or a pull request.
+const newCommentRoute = "/repos/{owner}/{repo}/issues/{issue_number}/comments"
+
+var errEmptyCommentToken = errors.New("comment token is empty")
 
 // instPermsCacheTTL is how long the installation's permission set is cached
 // before re-fetching from GitHub. The set changes only when an admin modifies
@@ -494,6 +500,7 @@ func classifyREST(method string, segs []string, owner string) (credentials.Class
 	if !ok {
 		return credentials.Classification{}, credentials.ErrUnsupportedAction
 	}
+	cls.Comment = route.Method == http.MethodPost && route.Path == newCommentRoute
 	if offersWorkflows(route) {
 		cls.Optional = []string{actionWorkflowsWrite}
 	}
@@ -1053,6 +1060,9 @@ func (c *connector) lookupToken(ctx context.Context, categories, repos []string)
 // git smart-HTTP Basic credential and narrowed to the authorized actions'
 // permissions and the request's repository.
 func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (credentials.Credential, error) {
+	if c.usesCommentToken(id) {
+		return c.commentCredential(ctx, id)
+	}
 	a, conn, cfg := c.adapter, c.conn, c.cfg
 
 	repos := reposFor(id.Qualifier)
@@ -1137,6 +1147,32 @@ func (c *connector) Mint(ctx context.Context, id credentials.CallerIdentity) (cr
 		logging.Field{Key: "expires_at", Value: tok.ExpiresAt.UTC().Format(time.RFC3339)},
 	)
 	return cred, nil
+}
+
+// usesCommentToken reports whether the account of the comment token makes the request.
+func (c *connector) usesCommentToken(id credentials.CallerIdentity) bool {
+	return id.Comment && c.conn.CommentTokenRef != ""
+}
+
+// commentCredential returns the token of the account that posts the
+// connection's comments. GitHub does not hold that token to the connection's
+// ceiling, so it is checked here. A token that cannot be read fails the request:
+// posting as the App in its place would hide that.
+func (c *connector) commentCredential(ctx context.Context, id credentials.CallerIdentity) (credentials.Credential, error) {
+	if !slices.ContainsFunc(append([]string{id.Action}, id.AlsoAuthorized...), func(action string) bool {
+		return withinCeiling(id.Permissions[action], c.cfg.Permissions) == nil
+	}) {
+		return credentials.Credential{}, fmt.Errorf("%w: the connection's permissions allow no comment", credentials.ErrCredentialScopeRejected)
+	}
+	raw, err := c.adapter.secrets.Resolve(ctx, c.conn.CommentTokenRef)
+	if err != nil {
+		return credentials.Credential{}, fmt.Errorf("resolve comment token: %w", err)
+	}
+	token := strings.TrimSpace(string(raw))
+	if token == "" {
+		return credentials.Credential{}, errEmptyCommentToken
+	}
+	return credentials.Credential{Token: token, Header: "Authorization", Value: "Bearer " + token, CommentToken: true}, nil
 }
 
 // ListQualifierValues enumerates the installation's repository names for the

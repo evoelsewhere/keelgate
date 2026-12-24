@@ -32,6 +32,10 @@ type Credential struct {
 	// ExpiresAt is when the credential stops being valid. Zero means
 	// non-expiring (e.g. a static API key).
 	ExpiresAt time.Time
+
+	// CommentToken is set when the credential is the token of the account that
+	// posts the connection's comments and not the connection's own.
+	CommentToken bool
 }
 
 // HeaderValue is one fully-formed header the gateway injects.
@@ -156,6 +160,9 @@ type Classification struct {
 	// Git marks a git smart-HTTP request. The broker passes it to Mint for an
 	// adapter whose upstream takes git credentials in another form.
 	Git bool
+	// Comment marks a request that posts a new comment. The broker passes it to
+	// Mint for a connection that posts comments as another account.
+	Comment bool
 }
 
 // ActionDeclaration describes one action an adapter can classify. The Action
