@@ -84,6 +84,7 @@ keelgate records every significant technical decision as an ADR. This index is t
 - [Non-Token Model Pricing: Full Cost Dimension Pipeline](2026-07-24-non-token-model-pricing.md) — `Accepted` · 2026-07-24
 - [CRD-Driven Inference Providers](2026-10-01-crd-inference-providers.md) — `Accepted (Amended 2026-10-02, superseded in part 2026-12-23)` · 2026-10-01
 - [Reasoning Effort](2026-12-23-reasoning-effort.md) — `Accepted` · 2026-12-23
+- [Cloud Model Providers and Extra Headers in the Console](2026-12-24-console-cloud-providers.md) — `Accepted` · 2026-12-24
 - [Decision Models and the System One API](2026-10-10-systemone-decision-models.md) — `Accepted` · 2026-10-10
 
 ### Agents Control Plane & Execution

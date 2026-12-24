@@ -1,6 +1,6 @@
 # Console Setup: Providers, GitHub and the API Address
 
-**Status:** Accepted (Amended 2026-12-23: one store for every kind the console creates, for [Console Administration](../prd/console-administration.md))  
+**Status:** Accepted (Amended 2026-12-23: one store for every kind the console creates, for [Console Administration](../prd/console-administration.md). Amended 2026-12-24: cloud providers, in [their own decision](2026-12-24-console-cloud-providers.md))  
 **Date:** 2026-12-23  
 **Deciders:** khuonghung  
 **Technical Story:** [Console Setup PRD](../prd/console-setup.md). An admin adds model providers and connects GitHub in the browser, and a person connects a coding CLI with one command.  
