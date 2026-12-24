@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/repoimport"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
@@ -383,11 +384,12 @@ func (s *RepositoryImportService) lock(ctx context.Context, tenantID, id string)
 	}
 }
 
-// unlock lets the next writer in. When it fails, the lease ends by itself. The import holds what the caller's token says of
-// them, so the log leaves it out.
+// unlock lets the next writer in. When it fails, the lease ends by itself.
 func (s *RepositoryImportService) unlock(ctx context.Context, imp *RepositoryImport) {
-	if s.store.UnlockRepositoryImport(context.WithoutCancel(ctx), imp) != nil {
-		s.logger.Warn(ctx, "unlock a repository import failed, so it stays locked until its lease ends")
+	if err := s.store.UnlockRepositoryImport(context.WithoutCancel(ctx), imp); err != nil {
+		// Only the trace goes to the log: a person's context carries their token.
+		logCtx := trace.ContextWithSpan(context.Background(), trace.SpanFromContext(ctx))
+		s.logger.Warn(logCtx, "unlock a repository import failed", logging.Field{Key: "import_id", Value: imp.ID}, logging.Field{Key: "error", Value: err.Error()})
 	}
 }
 
