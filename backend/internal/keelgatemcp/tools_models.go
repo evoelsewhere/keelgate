@@ -96,7 +96,7 @@ func registerProviderModelTools(srv *sdk.Server, catalog string, jc *keelgatejso
 		})
 
 	forward(srv, "models.providers.test",
-		"Connect to a saved provider with its stored key and say whether it answers.",
+		"Connect to a saved provider with its stored credential and say whether it answers.",
 		func(ctx context.Context, a providerNameArgs) (json.RawMessage, error) {
 			if err := given("provider", a.Provider); err != nil {
 				return nil, err
@@ -105,8 +105,11 @@ func registerProviderModelTools(srv *sdk.Server, catalog string, jc *keelgatejso
 		})
 
 	forward(srv, "models.providers.update",
-		"Change a provider added in the console, in full: send every field models.providers.status shows, since a field you "+
-			"omit is cleared. Its key stays and cannot be sent here. A new address needs the key again, so change it in the console.",
+		"Change a provider added in the console. enabled and version are required. display_name and models are cleared "+
+			"when you omit them, so send both as models.providers.status shows them. An absent base_url, apis, bedrock, "+
+			"vertexai, azure, headers or decision_models keeps its value; a block you send replaces the stored one in full, "+
+			"and an empty headers list clears the headers. The credential stays and cannot be sent here. A new base_url or "+
+			"Azure endpoint needs the credential again, so change it in the console.",
 		func(ctx context.Context, a updateProviderArgs) (json.RawMessage, error) {
 			if err := given("provider", a.Provider); err != nil {
 				return nil, err
@@ -208,6 +211,35 @@ type providerSettings struct {
 	BaseURL        string   `json:"base_url,omitempty" jsonschema:"the address of a compatible provider"`
 	APIs           []string `json:"apis,omitempty" jsonschema:"the APIs a compatible provider serves"`
 	DecisionModels []string `json:"decision_models,omitempty" jsonschema:"the model ids that are decision models"`
+
+	Bedrock  *bedrockArg  `json:"bedrock,omitempty" jsonschema:"the settings of a bedrock provider, sent in full"`
+	VertexAI *vertexAIArg `json:"vertexai,omitempty" jsonschema:"the settings of a vertexai provider, sent in full"`
+	Azure    *azureArg    `json:"azure,omitempty" jsonschema:"the settings of an azure provider, sent in full"`
+	// A pointer, so that an empty list is sent and clears the headers.
+	Headers *[]headerArg `json:"headers,omitempty" jsonschema:"extra request headers of an anthropic, openai or compatible provider; everyone who reads the catalog sees the values, so none may be a secret"`
+}
+
+type bedrockArg struct {
+	Region        string `json:"region" jsonschema:"the AWS region, such as us-east-1"`
+	AssumeRoleARN string `json:"assume_role_arn,omitempty" jsonschema:"an IAM role to assume"`
+	ExternalID    string `json:"external_id,omitempty" jsonschema:"the external id of the role"`
+}
+
+type vertexAIArg struct {
+	ProjectID         string `json:"project_id,omitempty" jsonschema:"the Google Cloud project; omit for the one of the service account key"`
+	Location          string `json:"location" jsonschema:"the location, such as us-central1"`
+	AnthropicLocation string `json:"anthropic_location,omitempty" jsonschema:"the location of Claude models when it differs"`
+}
+
+type azureArg struct {
+	Endpoint          string `json:"endpoint" jsonschema:"the https address of the Azure resource"`
+	APIVersion        string `json:"api_version,omitempty" jsonschema:"the Azure API version"`
+	AnthropicEndpoint string `json:"anthropic_endpoint,omitempty" jsonschema:"the address of Claude models when it differs"`
+}
+
+type headerArg struct {
+	Name  string `json:"name" jsonschema:"the header name"`
+	Value string `json:"value" jsonschema:"the header value"`
 }
 
 type routeArg struct {

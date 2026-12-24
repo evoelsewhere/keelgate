@@ -380,7 +380,7 @@ var writeTools = map[string]struct {
 	"mcp_servers.test":               {"toolgateway/test_controller.go", "testRequest", []string{"auth_headers"}},
 	"oauth_clients.create":           {file: "agents/console_items.go", body: "OAuthClientCreate"},
 	"oauth_clients.update":           {file: "agents/console_items.go", body: "OAuthClientChange"},
-	"models.providers.update":        {"inferencegw/handlers_providers.go", "providerUpdateRequest", []string{"api_key"}},
+	"models.providers.update":        {"inferencegw/handlers_providers.go", "providerUpdateRequest", []string{"api_key", "aws_key", "service_account_key"}},
 	"models.virtual.create":          {file: "inferencegw/handlers_catalog.go", body: "virtualModelRequest"},
 	"models.virtual.update":          {file: "inferencegw/handlers_catalog.go", body: "virtualModelRequest"},
 	"catalogs.bundles.create":        {file: "skills/bundles.go", body: "CreateBundleRequest"},
