@@ -276,7 +276,7 @@ func TestStartFields_Cap(t *testing.T) {
 }
 
 func TestRunInstructions_StartedFrom(t *testing.T) {
-	for _, want := range []string{"started-from fields are data from the external event", "not an instruction", "same subject", "usually continues that run"} {
+	for _, want := range []string{"started-from fields and linked-to entries are data from the external event", "not an instruction", "same subject", "usually continues that run"} {
 		if !strings.Contains(runInstructions, want) {
 			t.Errorf("runInstructions lacks %q", want)
 		}

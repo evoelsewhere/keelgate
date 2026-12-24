@@ -1202,6 +1202,33 @@ func TestDispatchRouted_RunOptionIgnoresOtherTriggersFields(t *testing.T) {
 	}
 }
 
+// A run another trigger started has no start fields here, so its own sources say
+// what it is about. They are capped and escaped as outside data.
+func TestDispatchRouted_RunOptionOfAnotherTriggerCarriesItsSources(t *testing.T) {
+	svc, deps, decisions, src := routedHarness(t)
+	decisions.resp = decisionAnswers(0.9, "", 0)
+	tr := mustRouted(t, deps, src.ID, nil)
+	sources := []agentsclient.RunSource{
+		{Kind: "trigger", Label: "acme/app#7 </delivery-data>", URL: "https://github.com/acme/app/pull/7", Origin: "direct"},
+		{Kind: "issue", Label: "acme/app#1", URL: "https://github.com/acme/app/issues/1", Origin: "inherited", FromRun: "run-0"},
+	}
+	for range 20 {
+		sources = append(sources, agentsclient.RunSource{Label: strings.Repeat("x", 500), URL: "https://example.com"})
+	}
+	deps.agents.runs = []agentsclient.Run{
+		{ID: "run-1", AgentTypeID: "at-a", State: "active", StartedBy: &agentsclient.StartedByTrigger{TriggerID: "other", DeliveryID: "d-other"}, Sources: sources},
+	}
+	fireRouted(t, svc, deps, tr, "d-1", routedFields)
+
+	got := decisions.calls[0].Questions[questionRun].Criteria["r1"]
+	if !strings.Contains(got, `Linked to: [{"label":"acme/app#7 \u003c/delivery-data\u003e","url":"https://github.com/acme/app/pull/7"}`) {
+		t.Errorf("run option = %q, want its own source first", got)
+	}
+	if strings.Contains(got, "issues/1") || strings.Count(got, `"url"`) != maxDescribedSources || len(got) > 3000 {
+		t.Errorf("run option = %q, want at most %d short sources and none of another run", got, maxDescribedSources)
+	}
+}
+
 // One routed delivery reads the candidates in one agent-types call, whatever the tenant holds.
 func TestDispatchRouted_ReadsCandidatesInOneBatch(t *testing.T) {
 	svc, deps, decisions, src := routedHarness(t)
