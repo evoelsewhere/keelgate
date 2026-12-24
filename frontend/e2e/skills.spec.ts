@@ -76,7 +76,7 @@ test('a favourited skill shows in the Favourites view', async ({ page, context }
 
   // The server render reads the stored favourites: a reload proves they were saved.
   await page.reload();
-  const catalog = page.getByRole('tabpanel', { name: 'Skills' });
+  const catalog = page.getByRole('main');
   await expect(catalog.getByText('1 skill', { exact: true })).toBeVisible();
   await expect(catalog.getByText('Linter', { exact: true })).toBeVisible();
 });
