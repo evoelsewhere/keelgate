@@ -44,21 +44,11 @@ func (c *Console) Probe(ctx context.Context, req inferencegw.ProviderProbe) (inf
 		return none, invalid(credentialField(req.Preset) + " is required")
 	}
 	blocks := presetBlocks{req.Bedrock, req.VertexAI, req.Azure}
-	if err := blocks.only(req.Preset); err != nil {
+	if err = blocks.only(req.Preset); err != nil {
 		return none, err
 	}
 	if isCloud(req.Preset) {
-		if req.BaseURL != "" || len(req.APIs) > 0 || len(req.Headers) > 0 {
-			return none, invalid("base_url, apis and headers cannot be set for this preset")
-		}
-		if !blocks.has(req.Preset) {
-			return none, invalid("the " + req.Preset + " block is required")
-		}
-		spec := ip.Spec{Type: ip.Type(req.Preset)}
-		if err := setBlock(&spec, req.Preset, blocks, keyProject(key)); err != nil {
-			return none, err
-		}
-		return c.probeCloud(ctx, req.Preset, spec, key)
+		return c.probeNewCloud(ctx, req, blocks, key)
 	}
 	baseURL, apis, err := c.probeEndpoint(req.Preset, req.BaseURL, req.APIs)
 	if err != nil {
@@ -68,7 +58,7 @@ func (c *Console) Probe(ctx context.Context, req inferencegw.ProviderProbe) (inf
 	if err != nil {
 		return none, err
 	}
-	if err := validate("test", ip.Spec{Type: ip.TypeCompatible, Compatible: &ip.Compatible{
+	if err = validate("test", ip.Spec{Type: ip.TypeCompatible, Compatible: &ip.Compatible{
 		BaseURL: "http://test/v1", APIs: []ip.API{ip.APIChatCompletions}, Headers: headers,
 	}}); err != nil {
 		return none, err
@@ -79,6 +69,22 @@ func (c *Console) Probe(ctx context.Context, req inferencegw.ProviderProbe) (inf
 		c.detect(ctx, baseURL, key, extra, &result)
 	}
 	return result, nil
+}
+
+// probeNewCloud tests a cloud provider that is not saved.
+func (c *Console) probeNewCloud(ctx context.Context, req inferencegw.ProviderProbe, blocks presetBlocks, key string) (inferencegw.ProbeResult, error) {
+	var none inferencegw.ProbeResult
+	if req.BaseURL != "" || len(req.APIs) > 0 || len(req.Headers) > 0 {
+		return none, invalid("base_url, apis and headers cannot be set for this preset")
+	}
+	if !blocks.has(req.Preset) {
+		return none, invalid("the " + req.Preset + " block is required")
+	}
+	spec := ip.Spec{Type: ip.Type(req.Preset)}
+	if err := setBlock(&spec, req.Preset, blocks, keyProject(key)); err != nil {
+		return none, err
+	}
+	return c.probeCloud(ctx, req.Preset, spec, key)
 }
 
 // probeEndpoint is endpoint for a test, where a compatible one may name no API.

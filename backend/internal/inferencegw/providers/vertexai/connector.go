@@ -113,8 +113,9 @@ func New(cfg *Config, name inferencegw.ProviderName, logger logging.Logger) (*Co
 		if len(cfg.CredentialsJSON) == 0 {
 			return nil, ErrKeyRequired
 		}
-		ctx = context.WithValue(ctx, oauth2.HTTPClient,
-			&http.Client{Transport: cfg.Transport, CheckRedirect: cfg.CheckRedirect, Timeout: tokenTimeout})
+		client := httpclient.NewHTTPClient(tokenTimeout, cfg.Transport)
+		client.CheckRedirect = cfg.CheckRedirect
+		ctx = context.WithValue(ctx, oauth2.HTTPClient, client)
 	}
 	creds, err := googleCredentials(ctx, cfg.CredentialsJSON)
 	if err != nil {

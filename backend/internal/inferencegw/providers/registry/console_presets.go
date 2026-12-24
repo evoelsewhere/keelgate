@@ -151,19 +151,11 @@ func cleanServiceAccount(raw string) (string, serviceAccount, error) {
 		serviceAccount
 		UniverseDomain string `json:"universe_domain"`
 	}
-	switch {
-	case len(raw) > maxServiceAccountLength || json.Unmarshal([]byte(raw), &in) != nil:
+	if len(raw) > maxServiceAccountLength || json.Unmarshal([]byte(raw), &in) != nil {
 		return "", none, invalid("service_account_key must be the JSON of a service account key")
-	case in.Type != "service_account":
-		return "", none, invalid("service_account_key must have the type service_account")
-	case len(in.ClientEmail) > 320 || !emailRE.MatchString(in.ClientEmail):
-		return "", none, invalid("service_account_key needs a client_email")
-	case in.TokenURI != "" && in.TokenURI != googleTokenURI:
-		return "", none, invalid("the token_uri of service_account_key must be " + googleTokenURI)
-	case in.UniverseDomain != "" && in.UniverseDomain != googleUniverse:
-		return "", none, invalid("the universe_domain of service_account_key must be " + googleUniverse)
-	case len(in.PrivateKeyID) > 128 || strings.ContainsFunc(in.PrivateKeyID, notGraphic):
-		return "", none, invalid("the private_key_id of service_account_key is not valid")
+	}
+	if err := checkServiceAccount(in.serviceAccount, in.UniverseDomain); err != nil {
+		return "", none, err
 	}
 	block, _ := pem.Decode([]byte(in.PrivateKey))
 	if block == nil || !isRSAKey(block.Bytes) {
@@ -175,11 +167,29 @@ func cleanServiceAccount(raw string) (string, serviceAccount, error) {
 	if !projectRE.MatchString(out.ProjectID) {
 		out.ProjectID = ""
 	}
-	clean, err := json.Marshal(out)
+	clean, err := json.Marshal(out) //nolint:gosec // the key is marshaled to be sealed
 	if err != nil {
 		return "", none, invalid("service_account_key cannot be stored")
 	}
 	return string(clean), out, nil
+}
+
+// checkServiceAccount checks the fields of a service account key that could
+// name another kind of credential or another address.
+func checkServiceAccount(key serviceAccount, universe string) error {
+	switch {
+	case key.Type != "service_account":
+		return invalid("service_account_key must have the type service_account")
+	case len(key.ClientEmail) > 320 || !emailRE.MatchString(key.ClientEmail):
+		return invalid("service_account_key needs a client_email")
+	case key.TokenURI != "" && key.TokenURI != googleTokenURI:
+		return invalid("the token_uri of service_account_key must be " + googleTokenURI)
+	case universe != "" && universe != googleUniverse:
+		return invalid("the universe_domain of service_account_key must be " + googleUniverse)
+	case len(key.PrivateKeyID) > 128 || strings.ContainsFunc(key.PrivateKeyID, notGraphic):
+		return invalid("the private_key_id of service_account_key is not valid")
+	}
+	return nil
 }
 
 func notGraphic(r rune) bool { return r <= ' ' || r > '~' }
@@ -318,41 +328,54 @@ func checkCloudSpec(preset string, spec ip.Spec) error {
 	if string(spec.Type) != preset {
 		return invalid("the provider type does not match the preset")
 	}
-	switch b, v, a := spec.Bedrock, spec.VertexAI, spec.Azure; {
-	case preset == inferencegw.PresetBedrock && b != nil:
-		switch {
-		case !regionRE.MatchString(b.Region):
-			return invalid("bedrock.region must be an AWS region such as us-east-1")
-		case b.AssumeRoleARN != "" && !roleRE.MatchString(b.AssumeRoleARN):
-			return invalid("bedrock.assume_role_arn must be the ARN of an IAM role")
-		case b.ExternalID != "" && (len(b.ExternalID) > 1224 || !externalIDRE.MatchString(b.ExternalID)):
-			return invalid("bedrock.external_id holds a character that AWS does not allow")
-		case b.Credentials != nil || b.RoleSessionName != "":
-			return invalid("the provider holds a setting that only a file may set")
-		}
-	case preset == inferencegw.PresetVertexAI && v != nil:
-		switch {
-		case !projectRE.MatchString(v.ProjectID):
-			return invalid("vertexai.project_id must be a Google Cloud project id")
-		case !locationRE.MatchString(v.Location):
-			return invalid("vertexai.location must be a location such as us-central1")
-		case v.AnthropicLocation != "" && !locationRE.MatchString(v.AnthropicLocation):
-			return invalid("vertexai.anthropic_location must be a location such as us-east5")
-		}
-	case preset == inferencegw.PresetAzure && a != nil:
-		if !apiVersionRE.MatchString(a.APIVersion) {
-			return invalid("azure.api_version is not a version")
-		}
-		if err := checkAzureURL("azure.endpoint", a.Endpoint); err != nil {
-			return err
-		}
-		if a.AnthropicEndpoint != "" {
-			return checkAzureURL("azure.anthropic_endpoint", a.AnthropicEndpoint)
-		}
-	default:
-		return invalid("the provider has no settings of its preset")
+	switch {
+	case preset == inferencegw.PresetBedrock && spec.Bedrock != nil:
+		return checkBedrock(spec.Bedrock)
+	case preset == inferencegw.PresetVertexAI && spec.VertexAI != nil:
+		return checkVertexAI(spec.VertexAI)
+	case preset == inferencegw.PresetAzure && spec.Azure != nil:
+		return checkAzure(spec.Azure)
+	}
+	return invalid("the provider has no settings of its preset")
+}
+
+func checkBedrock(b *ip.Bedrock) error {
+	switch {
+	case !regionRE.MatchString(b.Region):
+		return invalid("bedrock.region must be an AWS region such as us-east-1")
+	case b.AssumeRoleARN != "" && !roleRE.MatchString(b.AssumeRoleARN):
+		return invalid("bedrock.assume_role_arn must be the ARN of an IAM role")
+	case b.ExternalID != "" && (len(b.ExternalID) > 1224 || !externalIDRE.MatchString(b.ExternalID)):
+		return invalid("bedrock.external_id holds a character that AWS does not allow")
+	case b.Credentials != nil || b.RoleSessionName != "":
+		return invalid("the provider holds a setting that only a file may set")
 	}
 	return nil
+}
+
+func checkVertexAI(v *ip.VertexAI) error {
+	switch {
+	case !projectRE.MatchString(v.ProjectID):
+		return invalid("vertexai.project_id must be a Google Cloud project id")
+	case !locationRE.MatchString(v.Location):
+		return invalid("vertexai.location must be a location such as us-central1")
+	case v.AnthropicLocation != "" && !locationRE.MatchString(v.AnthropicLocation):
+		return invalid("vertexai.anthropic_location must be a location such as us-east5")
+	}
+	return nil
+}
+
+func checkAzure(a *ip.Azure) error {
+	if !apiVersionRE.MatchString(a.APIVersion) {
+		return invalid("azure.api_version is not a version")
+	}
+	if err := checkAzureURL("azure.endpoint", a.Endpoint); err != nil {
+		return err
+	}
+	if a.AnthropicEndpoint == "" {
+		return nil
+	}
+	return checkAzureURL("azure.anthropic_endpoint", a.AnthropicEndpoint)
 }
 
 // checkAzureURL wants https: the Azure SDK sends a key over nothing else.

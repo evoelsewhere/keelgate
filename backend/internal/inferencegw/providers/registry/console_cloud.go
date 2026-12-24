@@ -63,69 +63,79 @@ func newCloudConnector(preset string, spec ip.Spec, name inferencegw.ProviderNam
 	}
 	switch preset {
 	case inferencegw.PresetBedrock:
-		key, ok := parseAWSSecret(credential)
-		if !ok {
-			return none, errCredentialMissing
-		}
-		transport, err := net.transport(preset, key.AccessKeyID, key.SecretAccessKey)
-		if err != nil {
-			return none, err
-		}
-		b := spec.Bedrock
-		conn, err := bedrock.New(&bedrock.Config{
-			Region: b.Region, AssumeRoleARN: b.AssumeRoleARN, ExternalID: b.ExternalID,
-			AccessKeyID: key.AccessKeyID, SecretAccessKey: key.SecretAccessKey,
-			Transport: transport, CheckRedirect: net.checkRedirect,
-		}, name, logger)
-		if err != nil {
-			return none, err
-		}
-		return cloudConnector{ProviderConnector: conn}, nil
+		return newBedrock(spec.Bedrock, name, credential, net, logger)
 	case inferencegw.PresetVertexAI:
-		clean, key, err := cleanServiceAccount(credential)
-		if err != nil {
-			return none, errCredentialMissing
-		}
-		transport, err := net.transport(preset, key.PrivateKeyID, key.PrivateKey)
-		if err != nil {
-			return none, err
-		}
-		v := spec.VertexAI
-		cfg := &vertexai.Config{
-			ProjectID: v.ProjectID, Location: v.Location, AnthropicLocation: v.AnthropicLocation,
-			CredentialsJSON: []byte(clean), Transport: transport, CheckRedirect: net.checkRedirect,
-		}
-		if cfg.AnthropicLocation == "" {
-			cfg.AnthropicLocation = v.Location
-		}
-		conn, err := vertexai.New(cfg, name, logger)
-		if err != nil {
-			return none, err
-		}
-		return cloudConnector{ProviderConnector: conn, check: conn.CheckCredential}, nil
-	case inferencegw.PresetAzure:
-		if credential == "" {
-			return none, errCredentialMissing
-		}
-		transport, err := net.transport(preset, credential)
-		if err != nil {
-			return none, err
-		}
-		a := spec.Azure
-		cfg := &azure.Config{
-			Endpoint: a.Endpoint, APIKey: credential, APIVersion: a.APIVersion, AnthropicEndpoint: a.AnthropicEndpoint,
-			Transport: transport, CheckRedirect: net.checkRedirect,
-		}
-		if cfg.AnthropicEndpoint == "" {
-			cfg.AnthropicEndpoint = a.Endpoint
-		}
-		conn, err := azure.New(cfg, name, logger)
-		if err != nil {
-			return none, err
-		}
-		return cloudConnector{ProviderConnector: conn}, nil
+		return newVertexAI(spec.VertexAI, name, credential, net, logger)
 	}
-	return none, invalid("the provider type does not match the preset")
+	return newAzure(spec.Azure, name, credential, net, logger)
+}
+
+func newBedrock(b *ip.Bedrock, name inferencegw.ProviderName, credential string, net cloudNet, logger logging.Logger) (cloudConnector, error) {
+	var none cloudConnector
+	key, ok := parseAWSSecret(credential)
+	if !ok {
+		return none, errCredentialMissing
+	}
+	transport, err := net.transport(inferencegw.PresetBedrock, key.AccessKeyID, key.SecretAccessKey)
+	if err != nil {
+		return none, err
+	}
+	conn, err := bedrock.New(&bedrock.Config{
+		Region: b.Region, AssumeRoleARN: b.AssumeRoleARN, ExternalID: b.ExternalID,
+		AccessKeyID: key.AccessKeyID, SecretAccessKey: key.SecretAccessKey,
+		Transport: transport, CheckRedirect: net.checkRedirect,
+	}, name, logger)
+	if err != nil {
+		return none, err
+	}
+	return cloudConnector{ProviderConnector: conn}, nil
+}
+
+func newVertexAI(v *ip.VertexAI, name inferencegw.ProviderName, credential string, net cloudNet, logger logging.Logger) (cloudConnector, error) {
+	var none cloudConnector
+	clean, key, err := cleanServiceAccount(credential)
+	if err != nil {
+		return none, errCredentialMissing
+	}
+	transport, err := net.transport(inferencegw.PresetVertexAI, key.PrivateKeyID, key.PrivateKey)
+	if err != nil {
+		return none, err
+	}
+	cfg := &vertexai.Config{
+		ProjectID: v.ProjectID, Location: v.Location, AnthropicLocation: v.AnthropicLocation,
+		CredentialsJSON: []byte(clean), Transport: transport, CheckRedirect: net.checkRedirect,
+	}
+	if cfg.AnthropicLocation == "" {
+		cfg.AnthropicLocation = v.Location
+	}
+	conn, err := vertexai.New(cfg, name, logger)
+	if err != nil {
+		return none, err
+	}
+	return cloudConnector{ProviderConnector: conn, check: conn.CheckCredential}, nil
+}
+
+func newAzure(a *ip.Azure, name inferencegw.ProviderName, credential string, net cloudNet, logger logging.Logger) (cloudConnector, error) {
+	var none cloudConnector
+	if credential == "" {
+		return none, errCredentialMissing
+	}
+	transport, err := net.transport(inferencegw.PresetAzure, credential)
+	if err != nil {
+		return none, err
+	}
+	cfg := &azure.Config{
+		Endpoint: a.Endpoint, APIKey: credential, APIVersion: a.APIVersion, AnthropicEndpoint: a.AnthropicEndpoint,
+		Transport: transport, CheckRedirect: net.checkRedirect,
+	}
+	if cfg.AnthropicEndpoint == "" {
+		cfg.AnthropicEndpoint = a.Endpoint
+	}
+	conn, err := azure.New(cfg, name, logger)
+	if err != nil {
+		return none, err
+	}
+	return cloudConnector{ProviderConnector: conn}, nil
 }
 
 // outcome is what the transport saw of the requests of one model list.

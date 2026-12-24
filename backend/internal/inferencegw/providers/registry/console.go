@@ -203,23 +203,9 @@ func (c *Console) updatedSpec(before *Stored, req inferencegw.ProviderUpdate, cr
 	if old == nil {
 		return ip.Spec{}, invalid("the provider has no endpoint")
 	}
-	baseURL, apis := old.BaseURL, old.APIs
-	if before.Preset != inferencegw.PresetCompatible && (req.BaseURL != "" || len(req.APIs) > 0) {
-		return ip.Spec{}, invalid("base_url and apis cannot be set for this preset")
-	}
-	if req.BaseURL != "" {
-		parsed, err := parseBaseURL(req.BaseURL)
-		if err != nil {
-			return ip.Spec{}, err
-		}
-		baseURL = parsed
-	}
-	if len(req.APIs) > 0 {
-		parsed, err := parseAPIs(req.APIs)
-		if err != nil {
-			return ip.Spec{}, err
-		}
-		apis = parsed
+	baseURL, apis, err := updatedEndpoint(before.Preset, old, req)
+	if err != nil {
+		return ip.Spec{}, err
 	}
 	if baseURL != old.BaseURL {
 		if before.SealedAPIKey != "" && credential == "" {
@@ -245,6 +231,26 @@ func (c *Console) updatedSpec(before *Stored, req inferencegw.ProviderUpdate, cr
 		spec.Compatible.Headers = headers
 	}
 	return spec, validate(before.Provider.Name, spec)
+}
+
+// updatedEndpoint is the address and the APIs of old after req.
+func updatedEndpoint(preset string, old *ip.Compatible, req inferencegw.ProviderUpdate) (string, []ip.API, error) {
+	baseURL, apis := old.BaseURL, old.APIs
+	if preset != inferencegw.PresetCompatible && (req.BaseURL != "" || len(req.APIs) > 0) {
+		return "", nil, invalid("base_url and apis cannot be set for this preset")
+	}
+	var err error
+	if req.BaseURL != "" {
+		if baseURL, err = parseBaseURL(req.BaseURL); err != nil {
+			return "", nil, err
+		}
+	}
+	if len(req.APIs) > 0 {
+		if apis, err = parseAPIs(req.APIs); err != nil {
+			return "", nil, err
+		}
+	}
+	return baseURL, apis, nil
 }
 
 // updatedCloudSpec is updatedSpec for a cloud preset.

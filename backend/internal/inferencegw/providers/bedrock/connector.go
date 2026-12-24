@@ -48,7 +48,7 @@ type Config struct {
 	// Transport, when set, carries every request, and the connector then uses
 	// only what Config holds: the keys are required, and no environment
 	// variable, profile or machine identity is read. It is for a provider made
-	// in the console. Nil is the behaviour of the AWS default configuration.
+	// in the console. Nil is the behavior of the AWS default configuration.
 	Transport http.RoundTripper
 	// CheckRedirect decides which redirects are followed when Transport is set.
 	CheckRedirect func(*http.Request, []*http.Request) error
@@ -137,10 +137,12 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 		}
 		// Built by hand: LoadDefaultConfig would read profiles, endpoints and
 		// tokens of the server.
+		client := httpclient.NewStreamingHTTPClient(cfg.Transport)
+		client.CheckRedirect = cfg.CheckRedirect
 		awsCfg = aws.Config{
 			Region:      cfg.Region,
 			Credentials: credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.SecretAccessKey, cfg.SessionToken),
-			HTTPClient:  &http.Client{Transport: cfg.Transport, CheckRedirect: cfg.CheckRedirect},
+			HTTPClient:  client,
 		}
 	case cfg.AccessKeyID != "" && cfg.SecretAccessKey != "":
 		awsCfg, err = awsconfig.LoadDefaultConfig(ctx,

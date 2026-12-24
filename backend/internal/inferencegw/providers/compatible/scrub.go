@@ -125,6 +125,16 @@ func (s *scrubber) leaksOf(req *http.Request) func(string) bool {
 	return func(text string) bool { return s.leaks(text) || sent.leaks(text) }
 }
 
+// scrubHeaders removes a header that holds a secret: the address of a redirect,
+// and for a cloud provider, whose SDK reads errors from headers too, any.
+func (s *scrubber) scrubHeaders(header http.Header, leaks func(string) bool) {
+	for name, values := range header {
+		if (s.fromRequest || name == "Location") && slices.ContainsFunc(values, leaks) {
+			header.Del(name)
+		}
+	}
+}
+
 // RoundTrip implements http.RoundTripper.
 func (s *scrubber) RoundTrip(req *http.Request) (*http.Response, error) {
 	leaks := s.leaksOf(req)
@@ -135,11 +145,7 @@ func (s *scrubber) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		return nil, err
 	}
-	for name, values := range resp.Header {
-		if (s.fromRequest || name == "Location") && slices.ContainsFunc(values, leaks) {
-			resp.Header.Del(name)
-		}
-	}
+	s.scrubHeaders(resp.Header, leaks)
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		replaceBody(resp, refusedBody)
