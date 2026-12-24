@@ -51,6 +51,33 @@ func TestFigures(t *testing.T) {
 	}
 }
 
+// A server without a run says that nothing is in use, although its pool holds instances ready.
+func TestFiguresCountOnlyWhatAgentsHold(t *testing.T) {
+	d, _, _ := newTestDriver(t, nil)
+	ctx := context.Background()
+	used := func() int64 {
+		t.Helper()
+		if err := d.RefreshFigures(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return d.Figures().Used
+	}
+	if err := d.EnsureTenant(ctx, "acme"); err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+	if held, _, err := d.MemoryInUse(ctx); err != nil || held == 0 {
+		t.Fatalf("the pool holds %d bytes, %v; the test needs a filled pool", held, err)
+	}
+	if got := used(); got != 0 {
+		t.Errorf("used = %d with only the pool, want 0", got)
+	}
+	boundHost(t, d)
+	if got, want := used(), d.cfg.SessionManager.Memory; got != want {
+		t.Errorf("used = %d with one bound instance, want %d", got, want)
+	}
+}
+
 // The automatic budget is the one the driver enforces.
 func TestAutoBudgetIsEnforced(t *testing.T) {
 	d, eng, _ := newTestDriver(t, func(c *Config) { c.AutoHostMemoryBudget = true })
