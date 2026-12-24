@@ -51,7 +51,7 @@ Do the steps in this order. Until step 5 nothing starts by itself.
 
 1.  **Protect `main`.** A merge deploys to the live server, and the right to push branches is also the right to merge. Add a ruleset for `main` on GitHub: a pull request is required, with one approval, dismissed by new commits, from someone other than the last pusher, with the checks of CI, and without a bypass for the App.
 2.  **Give the GitHub App what it needs.** Repository permissions: contents, issues, pull requests and commit statuses to write, checks and actions to read. Organization permission: projects to write. Events: `issues`, `issue_comment` and `pull_request`. An App that the console made lacks the projects permission. Leave `workflows` out.
-3.  **Fill in `flow.json`:** `bot` is the App's login with `[bot]` at the end, `people` are the logins to ask. If the App is not named `keelgate-bot`, change the mention in `keelgate/triggers.yaml` too.
+3.  **Fill in `flow.json`:** `bot` is the App's login with `[bot]` at the end, which writes the comments. `mention` is the account that people name in a comment. GitHub does not suggest an App's name while you type, so it is a user account of its own. `keelgate/triggers.yaml` names it too. `people` are the logins to ask.
 4.  **Make the labels,** with `gh` signed in as someone who may write to the repository:
 
     ```bash
@@ -65,7 +65,7 @@ Do the steps in this order. Until step 5 nothing starts by itself.
     ```
 6.  **Try it** with a small issue, and read what each station wrote before you give it a second one.
 
-A workshop sandbox takes 8 GiB of the host's memory, and a pull request at `build-check` uses two. Runs that find no room wait. Make `size` in `keelgate/environments.yaml` smaller if your host is.
+The sizes in `keelgate/environments.yaml` fit a host with 7.2 GiB for agents. A workshop run takes 5.6 GiB with its agent and its services, a desk run 1.5, so one of each fits. A run that finds no room waits, and a sandbox waits for 10 minutes. Give the factory one ticket at a time on such a host. On a larger one, raise `size`, let `risk-reviewer` use `factory-dev` too, and raise `maxConcurrentRuns`.
 
 ## Show it on a project board
 

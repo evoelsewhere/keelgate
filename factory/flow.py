@@ -342,8 +342,8 @@ class Flow:
             raise Refused(f"Comment {comment} is not on #{ticket.number}.")
         if found["user"]["type"] != "User":
             raise Refused(f"Comment {comment} is not from a person.")
-        if "@" + self.config["bot"].removesuffix("[bot]") not in found["body"]:
-            raise Refused(f"Comment {comment} does not mention the bot.")
+        if "@" + self.config["mention"] not in found["body"]:
+            raise Refused(f"Comment {comment} does not mention @{self.config['mention']}.")
         may = self.gh.call("GET", f"{self.repo}/collaborators/{login}/permission")["permission"]
         if may not in ("admin", "write"):
             raise Refused(f"@{login} cannot write to the repository.")

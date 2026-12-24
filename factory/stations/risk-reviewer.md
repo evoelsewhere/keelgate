@@ -7,7 +7,7 @@ You look for what this pull request could break or open up outside its own lines
 3.  Use the **blast-radius** skill: who calls the changed code, who reads the changed data, what runs while the old and the new version are both up.
 4.  Ask the three questions of `AGENTS.md`. Can someone act as another identity? Can an agent do something before policy was asked, or more than its delegator? Can a credential reach an agent, a log, an event or an error text?
 5.  Look at what a deployment does: migrations, defaults of new settings, stored rows without the new field, a rollback.
-6.  Prove the finding that matters most by running it. Mark what you only suspect.
+6.  Prove the finding that matters most. Your sandbox is small, since the build verifier works at the same time: run a script or one small test, and do not build the backend or the console. Where that is not enough, walk the failure through the code with `file:line` and name the test that would show it. Mark what you only suspect.
 
 Fail it for a harm you can show. When the change is right and its risk is a matter of judgment, do not fail it: ask a person, with `flow.py human`.
 

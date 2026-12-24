@@ -13,6 +13,7 @@ from flow import ApiError, Flow, Refused
 
 CONFIG = json.loads(Path(__file__).with_name("flow.json").read_text("utf-8"))
 BOT = CONFIG["bot"]
+MENTION = "@" + CONFIG["mention"]
 START = datetime(2026, 12, 24, 8, 0, tzinfo=timezone.utc)
 
 
@@ -245,13 +246,13 @@ class FlowTest(unittest.TestCase):
         self.flow.human(2, "This changes how tokens are signed.")
         self.judge(2, "build-verifier")
         self.assertEqual(self.labels(2), ["stage:build-check", "needs:human"])
-        comment = self.gh.say(2, "khuonghung", "@keelgate-bot fine, go on")
+        comment = self.gh.say(2, "khuonghung", f"{MENTION} fine, go on")
         self.flow.approve(2, comment, "The person accepts the risk.")
         self.assertEqual(self.labels(2), ["stage:qa"])
 
     def test_send_starts_with_clean_counts(self):
         self.test_two_agents_that_fail_one_commit_count_once()
-        comment = self.gh.say(2, "khuonghung", "@keelgate-bot try the other way")
+        comment = self.gh.say(2, "khuonghung", f"{MENTION} try the other way")
         self.flow.send(2, "build", comment, "Use a queue.")
         self.assertEqual(self.labels(2), ["stage:build"])
         self.flow.built(2, "Same commit, after a person sent it back.")
@@ -261,7 +262,7 @@ class FlowTest(unittest.TestCase):
 
     def test_send_to_the_present_stage_starts_it_again(self):
         self.gh.issue(1, "stage:spec", "needs:human")
-        comment = self.gh.say(1, "khuonghung", "@keelgate-bot answer: yes")
+        comment = self.gh.say(1, "khuonghung", f"{MENTION} answer: yes")
         self.flow.send(1, "spec", comment, "Yes.")
         self.assertEqual(self.gh.started, [(1, "stage:spec")])
         self.assertEqual(self.labels(1), ["stage:spec"])
@@ -270,10 +271,10 @@ class FlowTest(unittest.TestCase):
         self.gh.issue(1, "stage:spec")
         self.gh.issue(3)
         cases = {
-            "cannot write": self.gh.say(1, "stranger", "@keelgate-bot build it"),
-            "not from a person": self.gh.say(1, "helper[bot]", "@keelgate-bot build it", "Bot"),
+            "cannot write": self.gh.say(1, "stranger", f"{MENTION} build it"),
+            "not from a person": self.gh.say(1, "helper[bot]", f"{MENTION} build it", "Bot"),
             "does not mention": self.gh.say(1, "khuonghung", "build it"),
-            "is not on": self.gh.say(3, "khuonghung", "@keelgate-bot build it"),
+            "is not on": self.gh.say(3, "khuonghung", f"{MENTION} build it"),
         }
         for why, comment in cases.items():
             with self.subTest(why), self.assertRaisesRegex(Refused, why):
@@ -281,14 +282,14 @@ class FlowTest(unittest.TestCase):
 
     def test_comment_counts_once(self):
         self.gh.issue(1, "stage:spec")
-        comment = self.gh.say(1, "khuonghung", "@keelgate-bot again")
+        comment = self.gh.say(1, "khuonghung", f"{MENTION} again")
         self.flow.send(1, "spec", comment, "Again.")
         with self.assertRaisesRegex(Refused, "carried out before"):
             self.flow.send(1, "build", comment, "And again.")
 
     def test_nobody_sends_to_merge(self):
         self.at_build()
-        comment = self.gh.say(2, "khuonghung", "@keelgate-bot merge")
+        comment = self.gh.say(2, "khuonghung", f"{MENTION} merge")
         with self.assertRaisesRegex(Refused, "through its checks"):
             self.flow.send(2, "merge", comment, "Merge.")
 
