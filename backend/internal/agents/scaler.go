@@ -40,7 +40,8 @@ type scalerStore interface {
 	// LastRunCompletedAt is the completion time of the agent's latest completed run, zero when it has none.
 	LastRunCompletedAt(ctx context.Context, agentTypeID string) (time.Time, error)
 	// FinishedTriggerRuns are the idle runs that may end before their idle timeout, the longest idle first.
-	FinishedTriggerRuns(ctx context.Context, idleBefore time.Time) ([]Run, error)
+	// A run whose trigger set its own timeout is among them once it was idle since before ownTimeoutBefore.
+	FinishedTriggerRuns(ctx context.Context, idleBefore, ownTimeoutBefore time.Time) ([]Run, error)
 }
 
 // finishedRunEnder ends a run that finished its work before its idle timeout. It reports false for a run that is no
@@ -66,8 +67,11 @@ type scalerRuntime interface {
 	SizePool(ctx context.Context, tenantID string, waits int32) error
 	// Repair retries failed removals and attaches missing control containers.
 	Repair(ctx context.Context) error
-	// MemoryShortage is how many bytes of the host memory budget the waiting runs and sandboxes miss.
-	MemoryShortage(ctx context.Context) (int64, error)
+	// MemoryShortage is how many bytes of the host memory budget must become free for the first waiting run or
+	// sandbox, for the first two, and so on.
+	MemoryShortage(ctx context.Context) ([]int64, error)
+	// NoteQueuedRun makes a run that waits for one more instance of its agent count as waiting for memory.
+	NoteQueuedRun(ctx context.Context, at AgentType) error
 	// SandboxMemory is the memory each run's sandbox holds of that budget, by run ID.
 	SandboxMemory(ctx context.Context) (map[string]int64, error)
 }
@@ -404,6 +408,9 @@ func (s *Scaler) bindInstances(ctx context.Context, at AgentType, n int, in scal
 	for range n {
 		id, err := s.runtime.BindInstance(ctx, at, false)
 		if id == "" {
+			if in.counts.Pending > 0 {
+				err = errors.Join(err, s.runtime.NoteQueuedRun(ctx, at))
+			}
 			return err
 		}
 		s.logger.Info(ctx, "bound agent instance",

@@ -143,7 +143,10 @@ type runtimeDriver interface {
 	RemoveSetup(ctx context.Context, key string) error
 	SetupKeys(ctx context.Context) ([]string, error)
 	MemoryInUse(ctx context.Context) (used, budget int64, err error)
-	MemoryShortage(ctx context.Context) (int64, error)
+	MemoryShortage(ctx context.Context) ([]int64, error)
+	ReserveSandbox(ctx context.Context, tenantID, agentTypeID, runID string, bytes int64) error
+	ReleaseSandbox(runID string)
+	NoteQueuedRun(ctx context.Context, tenantID, agentTypeID string) error
 	SandboxMemory(ctx context.Context) (map[string]int64, error)
 	Counts(ctx context.Context) (map[dockerruntime.Kind]int, error)
 	Figures() dockerruntime.Figures
@@ -329,9 +332,27 @@ func (p *RuntimeProvisioner) SandboxMemory(ctx context.Context) (map[string]int6
 	return p.driver.SandboxMemory(ctx)
 }
 
-// MemoryShortage is how many bytes of the host memory budget the waiting runs and sandboxes still miss.
-func (p *RuntimeProvisioner) MemoryShortage(ctx context.Context) (int64, error) {
+// MemoryShortage is how many bytes of the host memory budget must become free for the first waiting run or sandbox, for the
+// first two, and so on. It is empty when none misses memory.
+func (p *RuntimeProvisioner) MemoryShortage(ctx context.Context) ([]int64, error) {
 	return p.driver.MemoryShortage(ctx)
+}
+
+// ReserveSandbox keeps host memory for the sandbox the run will ask for. It fails with errHostFull while the host has none.
+func (p *RuntimeProvisioner) ReserveSandbox(ctx context.Context, at AgentType, runID string, bytes int64) error {
+	err := p.driver.ReserveSandbox(ctx, at.TenantID, at.ID, runID, bytes)
+	if errors.Is(err, dockerruntime.ErrHostBudget) {
+		return fmt.Errorf("%w: %w", errNoReadyInstance, errHostFull)
+	}
+	return err
+}
+
+// ReleaseSandbox gives back what ReserveSandbox keeps for a run that did not start.
+func (p *RuntimeProvisioner) ReleaseSandbox(runID string) { p.driver.ReleaseSandbox(runID) }
+
+// NoteQueuedRun records that a run of the agent waits for one more instance.
+func (p *RuntimeProvisioner) NoteQueuedRun(ctx context.Context, at AgentType) error {
+	return p.driver.NoteQueuedRun(ctx, at.TenantID, at.ID)
 }
 
 // Repair retries failed removals and attaches missing control containers.

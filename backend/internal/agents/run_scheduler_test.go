@@ -180,6 +180,33 @@ func TestStartClaimed(t *testing.T) {
 				e.repo.agentTypes["at-1"].ActivatedAt = time.Now().Add(-3 * time.Minute)
 			},
 			wantState: RunStateFailed, wantErr: "No agent instance could take the run within 1m0s."},
+		{name: "past the start budget a run that waited for a full host gets the budget again",
+			setup: func(e *startClaimedEnv) {
+				e.rt.noReady = true
+				e.f.run.cfg.StartBudget = time.Minute
+				e.repo.runs[e.run.ID].CreatedAt = time.Now().Add(-time.Hour)
+				e.f.run.hostFullAt.Store(time.Now().Add(-time.Second).UnixNano())
+			},
+			wantState: RunStatePending, wantReleased: 1, wantProvMiss: 1},
+		{name: "a run of a trigger waits a day for an instance",
+			setup: func(e *startClaimedEnv) {
+				e.rt.noReady = true
+				e.f.run.cfg.StartBudget = time.Minute
+				e.repo.runs[e.run.ID].StartedBy = &StartedByTrigger{TriggerID: "tr"}
+				e.repo.runs[e.run.ID].CreatedAt = time.Now().Add(-23 * time.Hour)
+			},
+			wantState: RunStatePending, wantReleased: 1, wantProvMiss: 1},
+		{name: "a run of a trigger waits for room for its sandbox",
+			setup: func(e *startClaimedEnv) {
+				e.rt.reserveErr = fmt.Errorf("%w: %w", errNoReadyInstance, errHostFull)
+				e.f.run.cfg.StartBudget = time.Minute
+				e.repo.runs[e.run.ID].StartedBy = &StartedByTrigger{TriggerID: "tr"}
+				e.repo.runs[e.run.ID].CreatedAt = time.Now().Add(-time.Hour)
+			},
+			wantState: RunStatePending, wantReleased: 1},
+		{name: "a run of a person starts without room for a sandbox",
+			setup:     func(e *startClaimedEnv) { e.rt.reserveErr = errHostFull },
+			wantState: RunStateActive, wantSessions: 1, wantMessages: 1},
 		{name: "past the start budget an instance that is not Ready yet keeps the run queued",
 			setup: func(e *startClaimedEnv) {
 				e.rt.unready = true

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -120,6 +121,8 @@ type RunService struct {
 	mentions     *MentionService // resolves what a message tags; nil = mentions are refused
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
+	// hostFullAt is when the host last had no memory for a queued run, in Unix nanoseconds.
+	hostFullAt atomic.Int64
 	// attempts and schedulerDone track the scheduler started by StartScheduler.
 	attempts sync.WaitGroup
 	// stopping closes when the scheduler is told to stop.
@@ -1961,7 +1964,21 @@ func (s *RunService) SetRunSummary(ctx context.Context, runID, summary string) e
 // credential placeholder, one per granted apikey connection that names one. A
 // failed lookup yields none: no placeholder beats no sandbox.
 func (s *RunService) sandboxPlaceholderEnvs(ctx context.Context, at AgentType) []string {
-	envs, err := s.resolver.PlaceholderEnvs(ctx, at.TenantID, at.Connectors)
+	connectors := slices.Clone(at.Connectors)
+	if len(at.Environments) > 0 {
+		// The agent's grant includes the connectors of its environments.
+		envs, err := s.agentEnvironments(ctx, at)
+		if err != nil {
+			s.logger.Warn(ctx, "read the environments for the placeholder env vars",
+				logging.Field{Key: "agent_type", Value: at.Slug},
+				logging.Field{Key: "error", Value: err.Error()},
+			)
+		}
+		for _, env := range envs {
+			connectors = append(connectors, env.Connectors...)
+		}
+	}
+	envs, err := s.resolver.PlaceholderEnvs(ctx, at.TenantID, connectors)
 	if err != nil {
 		s.logger.Warn(ctx, "resolve placeholder env vars for sandbox",
 			logging.Field{Key: "agent_type", Value: at.Slug},

@@ -190,6 +190,8 @@ func TestMemoryMax(t *testing.T) {
 
 // scalerFake records whether the agent lock is held at each call the scaler makes.
 type scalerFake struct {
+	// queued are the agents whose run waits for one more instance.
+	queued   []string
 	t        *testing.T
 	mu       sync.Mutex
 	locked   bool
@@ -444,6 +446,24 @@ func TestScalerBindsUnderTheAgentLock(t *testing.T) {
 		if locked {
 			t.Errorf("memory read %d ran under the agent lock", i)
 		}
+	}
+}
+
+// A run that waits because its agent's instances are full counts as waiting for memory, so idle agents give theirs.
+func TestScalerNotesARunThatWaitsForAnotherInstance(t *testing.T) {
+	hostFull := fmt.Errorf("%w: %w", errNoPoolInstance, errHostFull)
+	for name, tc := range map[string]struct {
+		pending int
+		want    []string
+	}{"a pending run": {1, []string{scaleTestAgent.ID}}, "no pending run": {0, nil}} {
+		t.Run(name, func(t *testing.T) {
+			f := &scalerFake{t: t, bindErr: hostFull, locked: true}
+			s := newTestScaler(f)
+			err := s.bindInstances(context.Background(), scaleTestAgent, 1, scaleInput{counts: AgentRunCounts{Pending: tc.pending}})
+			if !errors.Is(err, errHostFull) || !slices.Equal(f.queued, tc.want) {
+				t.Errorf("err = %v, noted %v, want %v", err, f.queued, tc.want)
+			}
+		})
 	}
 }
 
@@ -895,10 +915,16 @@ func TestScalerSkipsInstanceAfterRefusedShrink(t *testing.T) {
 	}
 }
 
-func (f *scalerFake) MemoryShortage(context.Context) (int64, error) { return 0, nil }
+func (f *scalerFake) MemoryShortage(context.Context) ([]int64, error) { return nil, nil }
+func (f *scalerFake) NoteQueuedRun(_ context.Context, at AgentType) error {
+	f.queued = append(f.queued, at.ID)
+	return nil
+}
 
 func (f *scalerFake) SandboxMemory(context.Context) (map[string]int64, error) { return nil, nil }
 
-func (f *scalerFake) FinishedTriggerRuns(context.Context, time.Time) ([]Run, error) { return nil, nil }
+func (f *scalerFake) FinishedTriggerRuns(context.Context, time.Time, time.Time) ([]Run, error) {
+	return nil, nil
+}
 
 func (f *scalerFake) EndFinishedRun(context.Context, Run) (bool, error) { return true, nil }

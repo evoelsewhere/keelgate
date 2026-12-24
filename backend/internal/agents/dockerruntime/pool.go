@@ -213,7 +213,7 @@ func (d *Driver) reclaimPool(ctx context.Context, p launchPlan) bool {
 	}
 	free := reclaimable(recs, p, held, waits)
 	take := 0
-	for left := total + p.memory() - d.budget(); left > 0; take++ {
+	for left := total + p.memory() + d.promised(p.kind, p.runID) - d.budget(); left > 0; take++ {
 		if take == len(free) {
 			return false
 		}
@@ -229,7 +229,7 @@ func (d *Driver) reclaimPool(ctx context.Context, p launchPlan) bool {
 		// A failed removal leaves the memory held, which the budget check sees.
 		_ = d.removeNow(ctx, r, 0)
 	}
-	return d.checkBudget(ctx, p.memory()) == nil
+	return d.checkBudget(ctx, p) == nil
 }
 
 // heldMemory is the hard memory limit of each container, by id, and their sum.
@@ -370,7 +370,7 @@ func (d *Driver) Bind(ctx context.Context, tenantID, agentTypeID, configHash str
 			// A pool the host has no memory for does not refill by itself.
 			budgetErr := d.checkEverFits(KindAgent, d.cfg.SessionManager.Memory)
 			if budgetErr == nil {
-				budgetErr = d.checkBudget(ctx, d.cfg.SessionManager.Memory)
+				budgetErr = d.checkBudget(ctx, launchPlan{kind: KindPool, spec: ContainerSpec{Memory: d.cfg.SessionManager.Memory}})
 			}
 			if errors.Is(budgetErr, ErrHostBudget) {
 				err = fmt.Errorf("%w: %w", err, budgetErr)
@@ -391,6 +391,7 @@ func (d *Driver) Bind(ctx context.Context, tenantID, agentTypeID, configHash str
 	}
 	d.mu.Unlock()
 	d.served(agentWaiter(agentTypeID))
+	d.containerBound(agentTypeID)
 	d.logger.Info(ctx, "bound pool instance to agent",
 		logging.Field{Key: "instance", Value: rec.ID}, logging.Field{Key: "agent_type_id", Value: agentTypeID})
 	d.fillPoolAsync(tenantID)

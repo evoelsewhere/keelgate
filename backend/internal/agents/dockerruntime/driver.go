@@ -71,8 +71,10 @@ type Driver struct {
 	waits    map[string]int32
 	// waiting holds the requests the host memory budget refused, by sandboxWaiter or agentWaiter.
 	waiting map[string]waiter
-	filling map[string]bool
-	readyAt map[string]time.Time
+	// reserved is the memory kept for the sandboxes of placed runs, by run id.
+	reserved map[string]reservation
+	filling  map[string]bool
+	readyAt  map[string]time.Time
 	// removals holds the instances this process decided to remove and has not removed, by id.
 	removals map[string]removal
 	// unusedSince is when the volume sweep first saw each managed volume that no container mounts, and
@@ -129,7 +131,7 @@ func New(engine Engine, reg Registry, cfg Config, logger logging.Logger) (*Drive
 	return &Driver{
 		engine: engine, reg: reg, cfg: cfg, logger: logger, probe: dialProbe,
 		nets: map[string]Network{}, locks: map[string]*sync.Mutex{}, busy: map[string]bool{},
-		waits: map[string]int32{}, waiting: map[string]waiter{}, filling: map[string]bool{}, readyAt: map[string]time.Time{},
+		waits: map[string]int32{}, waiting: map[string]waiter{}, reserved: map[string]reservation{}, filling: map[string]bool{}, readyAt: map[string]time.Time{},
 		runLocks: map[string]*runLock{}, usage: map[string]ContainerUsage{}, fills: map[string]*fill{}, toolFilled: map[string]bool{},
 		pulls: map[string]*pull{}, pullSlot: make(chan struct{}, 1), removals: map[string]removal{}, now: time.Now,
 	}, nil
@@ -302,6 +304,7 @@ func (d *Driver) createWithAddr(ctx context.Context, p launchPlan, net Network) 
 	}
 	if p.kind == KindSandbox {
 		d.served(sandboxWaiter(p.runID))
+		d.ReleaseSandbox(p.runID)
 	}
 	return id, addr, nil
 }
@@ -312,7 +315,7 @@ func (d *Driver) takeRoom(ctx context.Context, p launchPlan) error {
 	if err := d.checkEverFits(p.kind, p.memory()); err != nil {
 		return err
 	}
-	err := d.checkBudget(ctx, p.memory())
+	err := d.checkBudget(ctx, p)
 	if err == nil || errors.Is(err, ErrHostBudget) && d.reclaimPool(ctx, p) {
 		return nil
 	}
@@ -335,8 +338,9 @@ func (d *Driver) checkEverFits(kind Kind, want int64) error {
 	return fmt.Errorf("%w: %w: %d MiB needed, the agent's own included, of %d MiB in all", ErrHostBudget, ErrNeverFits, want>>20, budget>>20)
 }
 
-// checkBudget refuses a container that would take the sum of hard limits past the host memory budget.
-func (d *Driver) checkBudget(ctx context.Context, want int64) error {
+// checkBudget refuses a container that would take the sum of hard limits, with what is kept for other runs,
+// past the host memory budget.
+func (d *Driver) checkBudget(ctx context.Context, p launchPlan) error {
 	budget := d.budget()
 	if budget <= 0 {
 		return nil
@@ -345,9 +349,9 @@ func (d *Driver) checkBudget(ctx context.Context, want int64) error {
 	if err != nil {
 		return err
 	}
-	if used+want > budget {
-		return fmt.Errorf("%w: %d MiB held of %d MiB, %d MiB requested", ErrHostBudget,
-			used>>20, budget>>20, want>>20)
+	if want, promised := p.memory(), d.promised(p.kind, p.runID); used+promised+want > budget {
+		return fmt.Errorf("%w: %d MiB held and %d MiB promised of %d MiB, %d MiB requested", ErrHostBudget,
+			used>>20, promised>>20, budget>>20, want>>20)
 	}
 	return nil
 }

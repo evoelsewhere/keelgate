@@ -11,11 +11,14 @@ const gib = int64(1 << 30)
 
 func shortage(t *testing.T, d *Driver) int64 {
 	t.Helper()
-	n, err := d.MemoryShortage(context.Background())
+	short, err := d.MemoryShortage(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return n
+	if len(short) == 0 {
+		return 0
+	}
+	return short[len(short)-1]
 }
 
 func poolSize(t *testing.T, d *Driver, tenantID string) int {

@@ -85,10 +85,10 @@ func TestAutoBudgetIsEnforced(t *testing.T) {
 	if err := d.RefreshFigures(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.checkBudget(context.Background(), 6*gib); err != nil {
+	if err := d.checkBudget(context.Background(), launchPlan{spec: ContainerSpec{Memory: 6 * gib}}); err != nil {
 		t.Errorf("6 GiB of 6 GiB: %v", err)
 	}
-	if err := d.checkBudget(context.Background(), 6*gib+1); !errors.Is(err, ErrHostBudget) {
+	if err := d.checkBudget(context.Background(), launchPlan{spec: ContainerSpec{Memory: 6*gib + 1}}); !errors.Is(err, ErrHostBudget) {
 		t.Errorf("above the budget: %v, want ErrHostBudget", err)
 	}
 	if _, budget, err := d.MemoryInUse(context.Background()); err != nil || budget != 6*gib {

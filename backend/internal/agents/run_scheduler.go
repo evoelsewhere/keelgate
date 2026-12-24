@@ -345,6 +345,41 @@ func waitBound(ctx context.Context, sm boundChecker, target sessionmanager.Targe
 	return err
 }
 
+// triggeredStartBudget is the start budget of a run that a trigger started. Nobody waits in front of it or starts it again,
+// so it stays queued through an outage.
+const triggeredStartBudget = 24 * time.Hour
+
+func (s *RunService) startBudgetOf(run Run) time.Duration {
+	if run.StartedBy != nil {
+		return max(s.startBudget(), triggeredStartBudget)
+	}
+	return s.startBudget()
+}
+
+// reserveSandbox keeps host memory for the sandbox of a run that a trigger started, so that runs that start together do not
+// take the memory each of them needs next. A run of a person starts without it: its agent can answer before it has a
+// sandbox. An agent at its total is left to placement, which waits for a run of its own to end.
+func (s *RunService) reserveSandbox(ctx context.Context, run Run, at AgentType) error {
+	if run.StartedBy == nil {
+		return nil
+	}
+	counts, err := s.placement.AgentRunCounts(ctx, at.ID)
+	if err != nil {
+		return err
+	}
+	if counts.atTotal(at.MaxConcurrentRuns) {
+		return errAgentAtTotal
+	}
+	bytes, err := s.sandboxBytes(ctx, run, at)
+	if err != nil {
+		// The sandbox itself reports what is wrong with its environment.
+		s.logger.Warn(ctx, "read the size of the run's sandbox failed; it starts without a reservation",
+			logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
+		return nil
+	}
+	return s.runtime.ReserveSandbox(ctx, at, run.ID, bytes)
+}
+
 // placement is the instance placeRun assigned a run to. wokeAt is when the run's start bound the instance to its cold agent, zero when it did not.
 type placement struct {
 	at     *AgentType
@@ -377,9 +412,12 @@ func (s *RunService) placeRun(ctx context.Context, span trace.Span, run Run, cla
 		s.releaseStart(ctx, span, run.ID, claimedAt, errAgentProvisioning)
 		return placement{}, false
 	}
-	placed, err := s.assignOrWake(ctx, run, claimedAt, at)
-	if err == nil {
-		return placed, true
+	if err = s.reserveSandbox(ctx, run, *at); err == nil {
+		var placed placement
+		if placed, err = s.assignOrWake(ctx, run, claimedAt, at); err == nil {
+			return placed, true
+		}
+		s.runtime.ReleaseSandbox(run.ID)
 	}
 	s.unplaced(ctx, span, run, claimedAt, at, err)
 	return placement{}, false
@@ -407,22 +445,21 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 	if errors.Is(err, errHostFull) {
 		// Other runs hold the host's memory and give it back when they end, so the run waits its turn with no time
 		// limit, as for a full instance.
+		s.hostFullAt.Store(time.Now().UnixNano())
 		s.releaseStart(ctx, span, run.ID, claimedAt, err)
 		return
 	}
-	// Only a run with no Ready instance is charged the start budget. Provisioning time is not part of it.
-	budgetStart := run.CreatedAt
-	if at.ActivatedAt.After(budgetStart) {
-		budgetStart = at.ActivatedAt
-	}
-	if time.Since(budgetStart) > s.startBudget() {
+	// Only a run with no Ready instance is charged the start budget. Neither provisioning time nor time on a full host is
+	// part of it: the runs that waited for the host get their instances one after the other once it has room.
+	budgetStart := slices.MaxFunc([]time.Time{run.CreatedAt, at.ActivatedAt, time.Unix(0, s.hostFullAt.Load())}, time.Time.Compare)
+	if time.Since(budgetStart) > s.startBudgetOf(run) {
 		waits, waitErr := s.waitsPastBudget(ctx, at)
 		if waitErr != nil {
 			s.chargeStart(ctx, span, run, claimedAt, RunStatePending, waitErr, unplacedReason)
 			return
 		}
 		if !waits {
-			s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, fmt.Sprintf("No agent instance could take the run within %s.", s.startBudget()))
+			s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, fmt.Sprintf("No agent instance could take the run within %s.", s.startBudgetOf(run)))
 			return
 		}
 	}

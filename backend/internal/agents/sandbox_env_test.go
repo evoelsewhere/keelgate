@@ -212,3 +212,19 @@ func TestProvisionSandbox_SetsPlaceholderEnvs(t *testing.T) {
 		t.Errorf("PlaceholderEnvs = %v, want [NPM_TOKEN]", got)
 	}
 }
+
+// An agent's grant includes the connections of its environments, so the sandbox names their variables too.
+func TestProvisionSandbox_SetsPlaceholderEnvsOfTheEnvironments(t *testing.T) {
+	svc, repo, rt, _ := newTestService(t)
+	seedEnvironments(t, repo, rt)
+	svc.run.SetScopeResolver(NewScopeResolver(nil, placeholderConns{envs: map[string]string{"npm": "NPM_TOKEN"}}))
+	for _, env := range repo.envs {
+		env.Connectors = []Connector{{Connection: "npm", Actions: []string{"read"}}}
+	}
+	if _, err := svc.run.ProvisionSandbox(context.Background(), "run-1", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := rt.provisionSpec.PlaceholderEnvs; len(got) != 1 || got[0] != "NPM_TOKEN" {
+		t.Errorf("PlaceholderEnvs = %v, want [NPM_TOKEN]", got)
+	}
+}

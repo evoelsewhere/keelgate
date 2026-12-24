@@ -22,6 +22,9 @@ type provisioner interface {
 	Instances(ctx context.Context, at AgentType) (agentInstances, error)
 	// BindInstance binds a pool instance to the agent and returns its id, marked busy when busy is set.
 	BindInstance(ctx context.Context, at AgentType, busy bool) (string, error)
+	// ReserveSandbox keeps host memory for the sandbox the run will ask for, and ReleaseSandbox gives it back.
+	ReserveSandbox(ctx context.Context, at AgentType, runID string, bytes int64) error
+	ReleaseSandbox(runID string)
 	// InstanceAddr returns the address of the bound instance id, Ready or draining.
 	InstanceAddr(ctx context.Context, id string) (string, error)
 	// MarkBusy reports whether the instance id exists and is not draining, and marks a live instance busy.
