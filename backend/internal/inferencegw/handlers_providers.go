@@ -6,9 +6,11 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	dv1 "github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
 
@@ -225,12 +227,18 @@ func (c *CatalogController) writeProviderError(ctx context.Context, w http.Respo
 	case errors.Is(err, ErrCredentialUnreadable):
 		apiErr = api.BadRequestError(codeCredentialRequired, ErrCredentialUnreadable.Error(), nil)
 	case errors.Is(err, ErrProviderInvalid):
-		apiErr = api.BadRequestError("invalid_request", err.Error(), nil)
+		apiErr = api.BadRequestError("invalid_request", refusalText(err), nil)
 	default:
 		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "the provider request failed", nil), err)
 		return
 	}
 	api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
+}
+
+// refusalText is what a person reads for a refused provider. The names that sort the error are left out.
+func refusalText(err error) string {
+	text := strings.TrimPrefix(err.Error(), ErrProviderInvalid.Error()+": ")
+	return strings.TrimPrefix(text, dv1.ErrInvalid.Error()+": ")
 }
 
 func (c *CatalogController) handleCreateProvider(w http.ResponseWriter, r *http.Request) {
