@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -284,6 +285,31 @@ func LoadBytes(name string, data []byte) (*Set, error) {
 	errs = append(errs, set.index()...)
 	errs = append(errs, set.checkTenants()...)
 	errs = append(errs, set.assign()...)
+	errs = append(errs, set.checkUnique()...)
+	return set, errors.Join(errs...)
+}
+
+// LoadRepository decodes the files of an import from a repository, by path. Every resource belongs to tenant and is of
+// one of the kinds. It returns the Set and every problem it found. A non-nil error means the Set must not be applied.
+func LoadRepository(files map[string][]byte, tenant string, kinds ...string) (*Set, error) {
+	set := &Set{byKey: map[Key]*Resource{}, namespaces: map[string]string{tenant: tenant}}
+	var errs []error
+	for _, file := range slices.Sorted(maps.Keys(files)) {
+		rs, decodeErrs := decodeFile(file, files[file])
+		errs = append(errs, decodeErrs...)
+		for _, r := range rs {
+			switch {
+			case !slices.Contains(kinds, r.Kind):
+				errs = append(errs, &FileError{File: r.File, Err: fmt.Errorf("%w: a repository can hold %s, and this is a %s", ErrUnknownKind, strings.Join(kinds, ", "), r.Kind)})
+			case r.Namespace != "":
+				errs = append(errs, &FileError{File: r.File, Err: fmt.Errorf("%w: leave metadata.namespace out: %s %q goes to the organization that imports it", ErrNamespace, r.Kind, r.Name)})
+			default:
+				r.Namespace, r.Tenant = tenant, tenant
+				set.Resources = append(set.Resources, r)
+			}
+		}
+	}
+	errs = append(errs, set.index()...)
 	errs = append(errs, set.checkUnique()...)
 	return set, errors.Join(errs...)
 }

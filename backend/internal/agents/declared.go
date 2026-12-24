@@ -21,6 +21,8 @@ type declaredWrite struct {
 	resourceUID string
 	generation  int64
 	repository  string
+	// terms are those of an import from a repository, nil for an item of `keelgate apply`.
+	terms *declarative.ImportTerms
 }
 
 // withDeclaredWrite marks ctx as a declared write. The service skips the caller checks, takes the
@@ -34,6 +36,7 @@ func withDeclaredWrite(ctx context.Context, item declarative.Item) context.Conte
 		resourceUID: item.UID,
 		generation:  item.Generation,
 		repository:  item.Repository,
+		terms:       item.Import,
 	})
 }
 

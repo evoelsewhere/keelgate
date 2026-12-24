@@ -2,6 +2,7 @@ package policy
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -137,4 +138,19 @@ func AnyScopeCovers(granted []string, required string) bool {
 		}
 	}
 	return false
+}
+
+// Uncovered returns the wanted scopes that no held scope covers, in the order given.
+func Uncovered(held, wanted []string) []string {
+	heldSet := make(map[string]struct{}, len(held))
+	for _, h := range held {
+		heldSet[h] = struct{}{}
+	}
+	var missing []string
+	for _, s := range wanted {
+		if !slices.ContainsFunc(CoveringScopes(s), func(c string) bool { _, ok := heldSet[c]; return ok }) {
+			missing = append(missing, s)
+		}
+	}
+	return missing
 }

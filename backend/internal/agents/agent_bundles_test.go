@@ -227,3 +227,17 @@ func TestListAgentTypesByBundle_Unwired(t *testing.T) {
 		t.Errorf("unwired filter = %v, want errBundleFilterUnwired", err)
 	}
 }
+
+// An import from a repository brings no bundles, so one that is unknown is refused.
+func TestCreateAgentType_ImportChecksBundles(t *testing.T) {
+	src := &fakeBundleSource{slugs: []string{"docs"}}
+	svc, _ := newBundleTestService(t, src)
+	ctx := withDeclaredWrite(context.Background(), declarative.Item{TenantID: "t-1", Name: "bot", UID: declarative.RepositoryUID("imp-1", declarative.KindAgents, "bot"), Generation: 1,
+		Import: &declarative.ImportTerms{Ceiling: append(slices.Clone(broadScopes), "skills:bundle:use")}})
+	if _, err := svc.CreateAgentType(ctx, CreateAgentTypeRequest{Name: "Bot", Slug: "bot", Bundles: []string{"gone"}}); !errors.Is(err, ErrUnknownBundle) {
+		t.Errorf("unknown slug = %v, want ErrUnknownBundle", err)
+	}
+	if at, err := svc.CreateAgentType(ctx, CreateAgentTypeRequest{Name: "Bot", Slug: "bot", Bundles: []string{"docs"}}); err != nil || !slices.Equal(at.Bundles, []string{"docs"}) {
+		t.Errorf("known slug = %+v, %v", at, err)
+	}
+}

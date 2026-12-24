@@ -141,8 +141,8 @@ func (rn *run) undeclaredItems(ctx context.Context, tenants map[string]bool) (ou
 				continue
 			}
 			for _, d := range items {
-				// Each writer deletes what it created.
-				if declarative.IsConsoleUID(d.UID) == rn.console() && !holders[t.name].holds(tenantID, d) {
+				// Each writer deletes what it created. The items of an import go with their repository.
+				if !declarative.IsRepositoryUID(d.UID) && declarative.IsConsoleUID(d.UID) == rn.console() && !holders[t.name].holds(tenantID, d) {
 					out = append(out, pruneTarget{t.declaredKind, tenantID, d.Name})
 				}
 			}

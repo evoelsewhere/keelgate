@@ -183,3 +183,62 @@ func TestControllerDeleteInUseIsConflict(t *testing.T) {
 		t.Errorf("status %d: %s, want 409 conflict", status, body)
 	}
 }
+
+// importedKind is a kind that an import can hold.
+type importedKind struct {
+	fakeApplier
+	held     Holding
+	released string
+}
+
+func (f *importedKind) Holder(context.Context, string, string) (Holding, error) { return f.held, nil }
+
+func (f *importedKind) Release(_ context.Context, _, uids string) error {
+	f.released = uids
+	return nil
+}
+
+func TestImporterWritesOnlyItsItems(t *testing.T) {
+	const importer = "SYSTEM/keelgate-agents"
+	mine, sources := &importedKind{}, &fakeApplier{}
+	logger := logging.NewLoggerWithOutput(io.Discard)
+	c := NewController(nil, logger, map[string]Applier{KindTriggers: mine, KindTriggerSources: sources}).WithImporter("keelgate-agents")
+	c.auth = claimsFromHeader
+	srv := httptest.NewServer(api.NewAPI(context.Background(), logger).Server(context.Background(), 0, "/", nil, c).Handler)
+	t.Cleanup(srv.Close)
+
+	item := func(uid, terms string) string {
+		return `{"tenant_id":"a","namespace":"n","name":"t","uid":"` + uid + `","spec":{}` + terms + `}`
+	}
+	const terms = `,"import":{"ceiling":["triggers:write"]}`
+	for name, tc := range map[string]struct {
+		method, path, body string
+		held               Holding
+		want               int
+	}{
+		"its item":                 {http.MethodPost, "/internal/declared/triggers", item("repository:1:triggers/t", terms), Holding{}, http.StatusOK},
+		"an item without terms":    {http.MethodPost, "/internal/declared/triggers", item("repository:1:triggers/t", ""), Holding{}, http.StatusForbidden},
+		"an item of a file":        {http.MethodPost, "/internal/declared/triggers", item("file-uid", terms), Holding{}, http.StatusForbidden},
+		"a kind no import holds":   {http.MethodPost, "/internal/declared/triggersources", item("repository:1:triggersources/t", terms), Holding{}, http.StatusForbidden},
+		"delete its item":          {http.MethodDelete, "/internal/declared/triggers/a/t", "", Holding{Exists: true, Source: SourceDeclared, UID: "repository:1:triggers/t"}, http.StatusNoContent},
+		"delete an item of a file": {http.MethodDelete, "/internal/declared/triggers/a/t", "", Holding{Exists: true, Source: SourceDeclared, UID: "file-uid"}, http.StatusForbidden},
+		"delete a source":          {http.MethodDelete, "/internal/declared/triggersources/a/t", "", Holding{}, http.StatusForbidden},
+		"release an import":        {http.MethodPost, "/internal/declared/triggers/a/release", `{"uids":"repository:1:"}`, Holding{}, http.StatusNoContent},
+		"release everything":       {http.MethodPost, "/internal/declared/triggers/a/release", `{"uids":"repository:"}`, Holding{}, http.StatusBadRequest},
+		"release files":            {http.MethodPost, "/internal/declared/triggers/a/release", `{"uids":""}`, Holding{}, http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mine.held = tc.held
+			if status, body := call(t, srv, tc.method, tc.path, importer, tc.body); status != tc.want {
+				t.Errorf("status %d %s, want %d", status, body, tc.want)
+			}
+		})
+	}
+	if status, _ := call(t, srv, http.MethodGet, "/internal/declared/triggers/a/t", "SYSTEM/skills-service", ""); status != http.StatusForbidden {
+		t.Errorf("another service = %d, want 403", status)
+	}
+	// Without an importer the service admits the config command alone.
+	if status, _ := call(t, newTestServer(t, map[string]Applier{KindTriggers: mine}), http.MethodGet, "/internal/declared/triggers/a", importer, ""); status != http.StatusForbidden {
+		t.Errorf("a service without an importer = %d, want 403", status)
+	}
+}

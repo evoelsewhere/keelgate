@@ -174,6 +174,8 @@ export interface TriggerRow {
   sourceMissing: boolean;
   /** Declared in the configuration repository: read-only here. */
   declared: boolean;
+  /** Declared by an import from a repository: it can still be turned on and off here. */
+  imported?: boolean;
   /** The repository that drives a declared item, if its resource names one. */
   repository?: string;
   name: string;
@@ -385,11 +387,12 @@ export function toSourceRow(s: WebhookSource): SourceRow {
 /**
  * Whether the on or off control may change. A trigger whose source was deleted
  * can be turned off, never on. A trigger managed in git can only be re-enabled
- * after an auto-pause, which the API still accepts.
+ * after an auto-pause, which the API still accepts. One of an import from a
+ * repository keeps its control.
  */
 export function triggerToggleOpen(t: TriggerRow, tenantLocked: boolean): boolean {
   if (t.sourceMissing && !t.enabled) return false;
-  if (!managedInGit(t.declared, tenantLocked)) return true;
+  if (!managedInGit(t.declared && !t.imported, tenantLocked)) return true;
   return t.autoPausedAt !== null && !t.enabled;
 }
 
@@ -400,6 +403,7 @@ export function toTriggerRow(t: Trigger): TriggerRow {
     sourceId: t.source_id ?? '',
     sourceMissing: t.source_missing ?? false,
     declared: isDeclared(t),
+    imported: t.imported ?? false,
     repository: t.repository,
     name: t.name,
     targetKind: t.target_kind ?? 'agent',

@@ -449,6 +449,22 @@ export const ApiRoute = {
       `${API_BASE}/agents/sandbox-services/${encodeURIComponent(name)}/check`,
   },
 
+  repositoryImports: {
+    list: (): `${typeof API_BASE}/agents/repository-imports` =>
+      `${API_BASE}/agents/repository-imports`,
+    preview: (): `${typeof API_BASE}/agents/repository-import-preview` =>
+      `${API_BASE}/agents/repository-import-preview`,
+    branches: (
+      connection: string,
+      repository: string,
+    ): `${typeof API_BASE}/agents/repository-import-branches?${string}` =>
+      `${API_BASE}/agents/repository-import-branches?${new URLSearchParams({ connection, repository })}`,
+    detail: (id: string): `${typeof API_BASE}/agents/repository-imports/${string}` =>
+      `${API_BASE}/agents/repository-imports/${encodeURIComponent(id)}`,
+    apply: (id: string): `${typeof API_BASE}/agents/repository-imports/${string}/apply` =>
+      `${API_BASE}/agents/repository-imports/${encodeURIComponent(id)}/apply`,
+  },
+
   environmentSuggestions: {
     suggest: (): `${typeof API_BASE}/agents/environment-suggestions` =>
       `${API_BASE}/agents/environment-suggestions`,

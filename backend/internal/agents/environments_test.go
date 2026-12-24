@@ -451,3 +451,24 @@ func TestDefaultEnvironment_SlugAndName(t *testing.T) {
 		t.Errorf("slug, name = %q, %q", env.Slug, env.Name)
 	}
 }
+
+func (f *fakeEnvStore) TakeOverRow(_ context.Context, _, tenantID, slug, uid string) error {
+	for id, e := range f.envs {
+		if e.TenantID == tenantID && e.Slug == slug && e.Source != declarative.SourceDeclared {
+			e.Source, e.ResourceUID, e.ResourceGeneration = declarative.SourceDeclared, uid, 0
+			f.envs[id] = e
+			return nil
+		}
+	}
+	return ErrConflict
+}
+
+func (f *fakeEnvStore) ReleaseRows(_ context.Context, _, tenantID, uids string) error {
+	for id, e := range f.envs {
+		if e.TenantID == tenantID && strings.HasPrefix(e.ResourceUID, uids) {
+			e.Source, e.ResourceUID, e.ResourceGeneration, e.Repository = declarative.SourceAPI, "", 0, ""
+			f.envs[id] = e
+		}
+	}
+	return nil
+}

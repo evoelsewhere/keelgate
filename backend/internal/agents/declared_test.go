@@ -21,6 +21,8 @@ type lockedTenants map[string]bool
 
 func (l lockedTenants) APIAuthoringEnabled(tenantID string) bool { return !l[tenantID] }
 
+func (l lockedTenants) Active(tenantID string) bool { return tenantID != "suspended" }
+
 // newDenyingAgentTypeService grants the caller nothing and resolves no caller scopes, so every
 // caller check refuses.
 func newDenyingAgentTypeService(repo *mockRepository, locked lockedTenants) *AgentTypeService {

@@ -545,6 +545,9 @@ type Trigger struct {
 	// answer an operator most needs to trust, and an absent field reads as
 	// "unknown" rather than "none". Derived per read, not a stored column.
 	PendingCount int `json:"pending_count"`
+	// Imported marks a declared trigger of an import from a repository, set per read. The console may turn it on and off.
+	Imported bool `json:"imported,omitempty"`
+
 	// CanFire reports whether the caller may fire this trigger, set per read so
 	// the UI can disable Run now. Absent means no or not computed. Never stored.
 	CanFire bool `json:"can_fire,omitempty"`

@@ -1,6 +1,7 @@
 package declarative
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -22,12 +23,17 @@ const ConfigComponent = "config"
 //	POST   /internal/declared/{kind}
 //	DELETE /internal/declared/{kind}/{tenant}/{name}
 //	GET    /internal/declared/{kind}/{tenant}
+//	GET    /internal/declared/{kind}/{tenant}/{name}
+//	POST   /internal/declared/{kind}/{tenant}/release
 //
-// Paths sit under the service's base path. Only the config command may call them.
+// Paths sit under the service's base path. Only the config command may call them, and an importer the items of its
+// imports.
 type Controller struct {
 	appliers map[string]Applier
 	auth     mw.Middleware
 	logger   logging.Logger
+	// importer is the component that may write the items of imports from a repository, "" for none.
+	importer string
 	// events records an apply that was not projected. Nil records nothing.
 	events *storage.Pool
 }
@@ -45,12 +51,36 @@ func (c *Controller) WithEvents(pool *storage.Pool) *Controller {
 	return c
 }
 
+// WithImporter lets the component write items of the kinds that are ImportAppliers, as items of an import from a
+// repository only: nothing that a file or the console owns, and always with the import's terms.
+func (c *Controller) WithImporter(component string) *Controller {
+	c.importer = component
+	return c
+}
+
 // GroupedBy implements api.Controller.
 func (c *Controller) GroupedBy() string { return "" }
 
-// Middleware verifies the platform token and admits only the config command.
+// Middleware verifies the platform token and admits only the config command and the importer.
 func (c *Controller) Middleware() mw.MiddlewareHandler {
-	return mw.MiddlewareChain(c.auth, mw.RequireSystemCaller(c.logger, ConfigComponent))
+	callers := []string{ConfigComponent}
+	if c.importer != "" {
+		callers = append(callers, c.importer)
+	}
+	return mw.MiddlewareChain(c.auth, mw.RequireSystemCaller(c.logger, callers...))
+}
+
+func (c *Controller) importing(ctx context.Context) bool {
+	return c.importer != "" && mw.IsSystemCaller(ctx, c.importer)
+}
+
+// refuseImport writes a 403 when the importer may not make the call, and reports that it did.
+func (c *Controller) refuseImport(w http.ResponseWriter, r *http.Request, allowed bool) bool {
+	if !c.importing(r.Context()) || allowed {
+		return false
+	}
+	api.ErrorResponse(r.Context(), w, c.logger, api.ForbiddenError(api.ErrCodeForbidden, "an import writes the items of its repository only", nil), nil)
+	return true
 }
 
 // Boot implements api.Controller.
@@ -58,6 +88,8 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("POST /internal/declared/{kind}", c.handleApply)
 	mux.Handle("DELETE /internal/declared/{kind}/{tenant}/{name}", c.handleDelete)
 	mux.Handle("GET /internal/declared/{kind}/{tenant}", c.handleList)
+	mux.Handle("GET /internal/declared/{kind}/{tenant}/{name}", c.handleHolder)
+	mux.Handle("POST /internal/declared/{kind}/{tenant}/release", c.handleRelease)
 }
 
 // applier returns the Applier for the request's kind, or writes a 404.
@@ -81,6 +113,10 @@ func (c *Controller) handleApply(w http.ResponseWriter, r *http.Request) {
 	}
 	if item.TenantID == "" || item.Namespace == "" || item.Name == "" || item.UID == "" || len(item.Spec) == 0 || string(item.Spec) == "null" {
 		api.ErrorResponse(ctx, w, c.logger, api.ValidationError(api.ErrCodeMissingField, "tenant_id, namespace, name, uid and spec are required", nil), nil)
+		return
+	}
+	_, holds := a.(ImportApplier)
+	if c.refuseImport(w, r, holds && IsRepositoryUID(item.UID) && item.Import != nil) {
 		return
 	}
 	res, err := a.Apply(ctx, item)
@@ -123,6 +159,16 @@ func (c *Controller) handleDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if c.importing(ctx) {
+		held, err := holderOf(ctx, a, r.PathValue("tenant"), r.PathValue("name"))
+		if err != nil {
+			api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "look up declared item", nil), err)
+			return
+		}
+		if c.refuseImport(w, r, !held.Exists || IsRepositoryUID(held.UID)) {
+			return
+		}
+	}
 	err := a.Delete(ctx, r.PathValue("tenant"), r.PathValue("name"))
 	switch {
 	case errors.Is(err, ErrInUse):
@@ -130,6 +176,57 @@ func (c *Controller) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "delete declared item", nil), err)
+		return
+	}
+	api.NoBody(w, http.StatusNoContent)
+}
+
+// holderOf is who holds the name. A kind that no import can hold has no answer.
+func holderOf(ctx context.Context, a Applier, tenantID, name string) (Holding, error) {
+	ia, ok := a.(ImportApplier)
+	if !ok {
+		return Holding{Exists: true}, nil
+	}
+	return ia.Holder(ctx, tenantID, name)
+}
+
+func (c *Controller) handleHolder(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	a, ok := c.applier(w, r)
+	if !ok {
+		return
+	}
+	held, err := holderOf(ctx, a, r.PathValue("tenant"), r.PathValue("name"))
+	if err != nil {
+		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "look up declared item", nil), err)
+		return
+	}
+	api.JSON(ctx, w, c.logger, http.StatusOK, held)
+}
+
+// ReleaseRequest is the body of the release endpoint.
+type ReleaseRequest struct {
+	// UIDs is what the UIDs of the items start with, which RepositoryUIDs returns.
+	UIDs string `json:"uids"`
+}
+
+func (c *Controller) handleRelease(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	a, ok := c.applier(w, r)
+	if !ok {
+		return
+	}
+	var req ReleaseRequest
+	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
+		return
+	}
+	ia, holds := a.(ImportApplier)
+	if !holds || !NamesImport(req.UIDs) {
+		api.ErrorResponse(ctx, w, c.logger, api.ValidationError(api.ErrCodeInvalidField, "uids must name the items of one import", nil), nil)
+		return
+	}
+	if err := ia.Release(ctx, r.PathValue("tenant"), req.UIDs); err != nil {
+		api.ErrorResponse(ctx, w, c.logger, api.InternalError(api.ErrCodeInternalError, "release declared items", nil), err)
 		return
 	}
 	api.NoBody(w, http.StatusNoContent)

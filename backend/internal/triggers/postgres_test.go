@@ -3065,3 +3065,36 @@ func asRead(ctx context.Context, t *testing.T, r *postgresRepository, tr *Trigge
 	tr.UpdatedAt = stored.UpdatedAt
 	return tr
 }
+
+func TestPostgres_TakeOverAndReleaseTrigger(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	src := seedSource(t, r, tenant)
+	tr := seedPendingTrigger(t, r, tenant, src.ID, "nightly", 1)
+	uid := declarative.RepositoryUID("imp-1", declarative.KindTriggers, tr.Name)
+	if err := r.TakeOverTrigger(ctx, tenant, tr.Name, uid); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.TakeOverTrigger(ctx, tenant, tr.Name, "other"); !errors.Is(err, ErrTriggerConflict) {
+		t.Errorf("taken over twice = %v", err)
+	}
+	got, err := r.GetDeclaredTrigger(ctx, tenant, tr.Name)
+	if err != nil || got.ID != tr.ID || got.ResourceUID != uid {
+		t.Fatalf("taken over = %+v, %v", got, err)
+	}
+	if !got.Imported {
+		t.Error("the trigger does not say that an import holds it")
+	}
+	if err := r.ReleaseTriggers(ctx, tenant, strings.TrimSuffix(uid, "y")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.GetDeclaredTrigger(ctx, tenant, tr.Name); err != nil {
+		t.Errorf("the release of a shorter name reached the trigger: %v", err)
+	}
+	if err := r.ReleaseTriggers(ctx, tenant, declarative.RepositoryUIDs("imp-1")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.GetTrigger(ctx, tenant, tr.ID); err != nil || got.Source != declarative.SourceAPI || got.ResourceUID != "" {
+		t.Errorf("released = %+v, %v", got, err)
+	}
+}

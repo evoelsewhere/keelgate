@@ -425,3 +425,92 @@ func TestEnvironmentRequestCarriesSoftware(t *testing.T) {
 		t.Errorf("request = %+v", got)
 	}
 }
+
+// ── Items of an import from a repository ────────────────────────────────────
+
+func importedItem(t *testing.T, kind, name string, generation int64, spec any, refs map[string]string, terms declarative.ImportTerms) declarative.Item {
+	t.Helper()
+	i := item(t, name, declarative.RepositoryUID("imp-1", kind, name), generation, spec, refs)
+	i.Import = &terms
+	return i
+}
+
+func TestImportedAgentCeiling(t *testing.T) {
+	ctx := context.Background()
+	a, repo, _ := newAgentApplier()
+	enough := declarative.ImportTerms{Ceiling: []string{"agents:types:autonomous:write", "inference:invoke", "inference:anthropic:sonnet:use", "mcp:invoke", "mcp:github:create_review:use", "mcp:github:list_prs:use"}}
+	res, err := a.Apply(ctx, importedItem(t, declarative.KindAgents, "code-reviewer", 1, agentSpec(), agentRefs, enough))
+	if err != nil || res.Outcome != declarative.OutcomeProjected {
+		t.Fatalf("within the ceiling = %+v, %v", res, err)
+	}
+	waitActive(t, repo, res.ID)
+
+	wider := agentSpec()
+	wider.DisplayName, wider.MCPTools[0].Tools = "Wider", append(wider.MCPTools[0].Tools, "merge")
+	got, err := a.Apply(ctx, importedItem(t, declarative.KindAgents, "code-reviewer", 2, wider, agentRefs, enough))
+	if err != nil || got.Outcome != declarative.OutcomeInvalid || !strings.Contains(got.Message, "mcp:github:merge:use") {
+		t.Fatalf("above the ceiling = %+v, %v; want it refused by name", got, err)
+	}
+	if at, _ := repo.GetAgentType(ctx, res.ID); at.Name != "Code reviewer" || len(at.MCPTools) != 2 {
+		t.Errorf("a refused change reached the agent: %+v", at)
+	}
+}
+
+func TestImportedItemsAndOtherWriters(t *testing.T) {
+	ctx := context.Background()
+	a, store := newEnvironmentApplier()
+	store.envs["e-api"] = Environment{ID: "e-api", TenantID: applierTenant, Slug: "dash", Name: "Old", Source: declarative.SourceAPI}
+	store.envs["e-file"] = Environment{ID: "e-file", TenantID: applierTenant, Slug: "file", Source: declarative.SourceDeclared, ResourceUID: "file-uid"}
+
+	apply := func(name string, takeOver bool) declarative.Result {
+		t.Helper()
+		res, err := a.Apply(ctx, importedItem(t, declarative.KindEnvironments, name, 1, envSpec(), nil, declarative.ImportTerms{TakeOver: takeOver, Ceiling: []string{environmentsWrite}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if res := apply("dash", false); res.Outcome != declarative.OutcomeNameConflict {
+		t.Errorf("an item of the console without consent = %+v", res)
+	}
+	if res := apply("file", true); res.Outcome != declarative.OutcomeNameConflict || store.envs["e-file"].ResourceUID != "file-uid" {
+		t.Errorf("an item of a file = %+v", res)
+	}
+	if res := apply("dash", true); res.ID != "e-api" || store.envs["e-api"].Name != "Go build" || store.envs["e-api"].Source != declarative.SourceDeclared {
+		t.Errorf("taken over = %+v, row %+v; want the same id", res, store.envs["e-api"])
+	}
+	if res, _ := a.Apply(ctx, item(t, "dash", "file-uid-2", 1, envSpec(), nil)); res.Outcome != declarative.OutcomeNameConflict {
+		t.Errorf("keelgate apply on an imported item = %+v", res)
+	}
+	if err := a.Release(ctx, applierTenant, declarative.RepositoryUIDs("imp-1")); err != nil || store.envs["e-api"].Source != declarative.SourceAPI || store.envs["e-file"].Source != declarative.SourceDeclared {
+		t.Errorf("after a release: %v, %+v", err, store.envs)
+	}
+}
+
+// A take over that is refused leaves the item with the console, as it was.
+func TestRefusedTakeOverIsUndone(t *testing.T) {
+	a, store := newEnvironmentApplier()
+	store.envs["e-api"] = Environment{ID: "e-api", TenantID: applierTenant, Slug: "dash", Name: "Old", Source: declarative.SourceAPI}
+	spec := envSpec()
+	spec.Size.Memory = "64Gi"
+	res, err := a.Apply(context.Background(), importedItem(t, declarative.KindEnvironments, "dash", 1, spec, nil, declarative.ImportTerms{TakeOver: true, Ceiling: []string{environmentsWrite}}))
+	if row := store.envs["e-api"]; err != nil || res.Outcome != declarative.OutcomeInvalid || row.Source != declarative.SourceAPI || row.Name != "Old" {
+		t.Errorf("result = %+v, %v, row %+v", res, err, row)
+	}
+}
+
+// A later commit cannot bring a kind of item that the person who approved the import may not write.
+func TestImportedItemsNeedTheWriteScopeOfTheirKind(t *testing.T) {
+	ctx := context.Background()
+	agents, _, writer := newAgentApplier()
+	terms := declarative.ImportTerms{Ceiling: []string{"agents:types:delegated:write", "inference:invoke", "inference:anthropic:sonnet:use", "mcp:invoke", "mcp:github:create_review:use", "mcp:github:list_prs:use"}}
+	res, err := agents.Apply(ctx, importedItem(t, declarative.KindAgents, "code-reviewer", 1, agentSpec(), agentRefs, terms))
+	if err != nil || res.Outcome != declarative.OutcomeInvalid || !strings.Contains(res.Message, "agents:types:autonomous:write") {
+		t.Errorf("an autonomous agent = %+v, %v (%d writes)", res, err, writer.writes)
+	}
+	envs, store := newEnvironmentApplier()
+	res, err = envs.Apply(ctx, importedItem(t, declarative.KindEnvironments, "dev", 1, envSpec(), nil, terms))
+	if err != nil || res.Outcome != declarative.OutcomeInvalid || !strings.Contains(res.Message, environmentsWrite) || store.writes != 0 {
+		t.Errorf("an environment = %+v, %v (%d writes)", res, err, store.writes)
+	}
+}

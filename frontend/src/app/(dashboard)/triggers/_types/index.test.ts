@@ -771,6 +771,8 @@ describe('triggerToggleOpen', () => {
     ['a sourceless trigger that is off', { sourceMissing: true, enabled: false }, false, false],
     ['a sourceless trigger that is on', { sourceMissing: true }, false, true],
     ['a declared trigger', { declared: true }, false, false],
+    ['a trigger of an import', { declared: true, imported: true }, false, true],
+    ['a trigger of an import in a locked tenant', { declared: true, imported: true }, true, false],
     ['an auto-paused declared trigger', { declared: true, ...paused }, false, true],
     ['a trigger in a locked tenant', {}, true, false],
     ['an auto-paused trigger in a locked tenant', paused, true, true],

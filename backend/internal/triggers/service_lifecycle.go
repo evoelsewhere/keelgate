@@ -38,6 +38,9 @@ type triggerStore interface {
 	TriggerNameTaken(ctx context.Context, tenantID, name, source string) (bool, error)
 	ListDeclaredTriggers(ctx context.Context, tenantID string) ([]declarative.Declared, error)
 	UpdateDeclaredTrigger(ctx context.Context, t *Trigger) error
+	TakeOverTrigger(ctx context.Context, tenantID, name, uid string) error
+	ReleaseTriggers(ctx context.Context, tenantID, uids string) error
+	ListSources(ctx context.Context, tenantID string) ([]WebhookSource, error)
 }
 
 // agentTypeReader reads an agent type as a given bearer. Asked with the caller's bearer, it answers can_run for the caller.
@@ -236,10 +239,16 @@ func (s *TriggerService) refuseAPIWrite(t *Trigger, req *UpdateTriggerRequest) e
 	if !s.tenants.APIAuthoringEnabled(t.TenantID) {
 		return declarative.ErrAPIAuthoringDisabled
 	}
-	if t.Source == declarative.SourceDeclared {
+	if t.Source == declarative.SourceDeclared && (!declarative.IsRepositoryUID(t.ResourceUID) || !onlyEnables(req)) {
 		return declarative.ErrManagedByResource
 	}
 	return nil
+}
+
+// onlyEnables reports whether an edit turns a trigger on or off and does nothing else. The console may do that to a
+// trigger that an import from a repository holds.
+func onlyEnables(req *UpdateTriggerRequest) bool {
+	return req != nil && req.Enabled != nil && reflect.DeepEqual(*req, UpdateTriggerRequest{Enabled: req.Enabled})
 }
 
 // refuseDelegatedBinding rejects an agent type that a trigger may not bind.

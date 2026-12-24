@@ -50,11 +50,7 @@ type archiveRead struct {
 }
 
 // entry keeps the content of a wanted regular file.
-func (a *archiveRead) entry(h *tar.Header, content io.Reader) error {
-	_, name, _ := strings.Cut(h.Name, "/")
-	if name == "" || path.Clean(name) != strings.TrimSuffix(name, "/") {
-		return nil
-	}
+func (a *archiveRead) entry(name string, h *tar.Header, content io.Reader) error {
 	into := a.root
 	if a.folder != "" {
 		if rest, ok := strings.CutPrefix(name, a.folder+"/"); ok {
@@ -74,30 +70,42 @@ func (a *archiveRead) entry(h *tar.Header, content io.Reader) error {
 	return nil
 }
 
+// Walk calls visit with each entry of the gzip archive of a commit, named without the one top folder the entries sit
+// below. An entry whose name is not clean is left out. It reads no more than limits allows.
+func Walk(r io.Reader, limits ArchiveLimits, visit func(name string, h *tar.Header, content io.Reader) error) error {
+	zr, err := gzip.NewReader(&capped{r: r, left: limits.Received})
+	if err != nil {
+		return fmt.Errorf("read archive: %w", err)
+	}
+	tr := tar.NewReader(&capped{r: zr, left: limits.Unpacked})
+	for entries := 1; ; entries++ {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read archive: %w", err)
+		}
+		if entries > limits.Entries {
+			return ErrTooLarge
+		}
+		_, name, _ := strings.Cut(h.Name, "/")
+		if name == "" || path.Clean(name) != strings.TrimSuffix(name, "/") {
+			continue
+		}
+		if err := visit(name, h, tr); err != nil {
+			return err
+		}
+	}
+}
+
 // ReadArchive reads the gzip archive of a commit, whose entries sit below one top folder, and returns the files that
 // are wanted of the root and of folder. A file of folder takes the place of the one of the same name of the root.
 // Only the content of a regular file is read: a link is skipped. Nothing is written anywhere.
 func ReadArchive(r io.Reader, folder string, limits ArchiveLimits) ([]File, error) {
-	zr, err := gzip.NewReader(&capped{r: r, left: limits.Received})
-	if err != nil {
-		return nil, fmt.Errorf("read archive: %w", err)
-	}
-	tr := tar.NewReader(&capped{r: zr, left: limits.Unpacked})
 	read := archiveRead{folder: folder, root: map[string][]byte{}, below: map[string][]byte{}, found: folder == ""}
-	for entries := 1; ; entries++ {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read archive: %w", err)
-		}
-		if entries > limits.Entries {
-			return nil, ErrTooLarge
-		}
-		if err := read.entry(h, tr); err != nil {
-			return nil, err
-		}
+	if err := Walk(r, limits, read.entry); err != nil {
+		return nil, err
 	}
 	root, below, found := read.root, read.below, read.found
 	if !found {

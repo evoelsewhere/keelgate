@@ -71,7 +71,8 @@ func (s *AgentTypeService) ListAgentTypesByBundle(ctx context.Context, slug stri
 
 // checkBundles returns slugs sorted and deduplicated. An API write fails with
 // ErrUnknownBundle on a slug the tenant does not have, unless the agent already
-// holds it in kept. A declared write is not checked: its bundles may be applied after it.
+// holds it in kept. So does an import from a repository, which brings no bundles. A write
+// of `keelgate apply` is not checked: its bundles may be applied after it.
 func (s *AgentTypeService) checkBundles(ctx context.Context, tenantID string, slugs, kept []string) ([]string, error) {
 	out := slices.Compact(slices.Sorted(slices.Values(slugs)))
 	if out == nil {
@@ -81,7 +82,8 @@ func (s *AgentTypeService) checkBundles(ctx context.Context, tenantID string, sl
 		return nil, fmt.Errorf("%w: %d bundles, at most %d", ErrTooManyBundles, len(out), maxAgentBundles)
 	}
 	added := slices.DeleteFunc(slices.Clone(out), func(slug string) bool { return slices.Contains(kept, slug) })
-	if _, declared := declaredFromContext(ctx); declared || s.bundles == nil || len(added) == 0 {
+	declared, ok := declaredFromContext(ctx)
+	if ok && declared.terms == nil || s.bundles == nil || len(added) == 0 {
 		return out, nil
 	}
 	known, err := s.bundles.BundleSlugs(ctx, tenantID)

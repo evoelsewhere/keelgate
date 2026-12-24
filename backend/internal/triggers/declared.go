@@ -1,12 +1,15 @@
 package triggers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -14,6 +17,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
@@ -194,6 +198,11 @@ func (s *TriggerService) Apply(ctx context.Context, item declarative.Item) (decl
 	if err := json.Unmarshal(item.Spec, &spec); err != nil {
 		return invalid(fmt.Errorf("%w: spec: %w", ErrValidation, err)), nil
 	}
+	if item.Import != nil {
+		if missing, err := s.importSource(ctx, &item, &spec); err != nil || missing != "" {
+			return declarative.Result{Outcome: declarative.OutcomeInvalid, Message: missing}, err
+		}
+	}
 	req := triggerRequest(item.Name, spec)
 	if err := validateTriggerCreate(req); err != nil {
 		return invalid(err), nil
@@ -202,18 +211,43 @@ func (s *TriggerService) Apply(ctx context.Context, item declarative.Item) (decl
 	if missing != "" {
 		return declarative.Result{Outcome: declarative.OutcomePending, Message: missing}, nil
 	}
-	taken, err := s.repo.TriggerNameTaken(ctx, item.TenantID, req.Name, declarative.SourceAPI)
-	if err != nil {
-		return declarative.Result{}, err
+	if refused := importCeiling(item.Import, req, slugs); refused != "" {
+		return declarative.Result{Outcome: declarative.OutcomeInvalid, Message: refused}, nil
 	}
-	if taken {
-		return nameConflict, nil
+	taken, conflict, err := s.takeName(ctx, item, req.Name)
+	if err != nil || conflict != "" {
+		return declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: conflict}, err
 	}
+	t, err := s.applyDeclared(ctx, item, req, spec.Enabled, taken, refsBinder(item.TenantID, slugs))
+	if err != nil && taken {
+		err = errors.Join(err, s.repo.ReleaseTriggers(ctx, item.TenantID, item.UID))
+	}
+	return appliedResult(t, spec.Source, err)
+}
 
-	t, err := s.applyDeclared(ctx, item, req, spec.Enabled, refsBinder(item.TenantID, slugs))
+// takeName makes a trigger of the console that has the item's name the item's, when its import may take it over. conflict
+// says why the name is not free.
+func (s *TriggerService) takeName(ctx context.Context, item declarative.Item, name string) (taken bool, conflict string, err error) {
+	held, err := s.repo.TriggerNameTaken(ctx, item.TenantID, name, declarative.SourceAPI)
+	if err != nil || !held {
+		return false, "", err
+	}
+	if item.Import == nil || !item.Import.TakeOver {
+		return false, nameConflict.Message, nil
+	}
+	err = s.repo.TakeOverTrigger(ctx, item.TenantID, name, item.UID)
+	if errors.Is(err, ErrTriggerConflict) {
+		return false, "more than one trigger has this name, so none was taken over", nil
+	}
+	return err == nil, "", err
+}
+
+func appliedResult(t *Trigger, source string, err error) (declarative.Result, error) {
 	switch {
+	case errors.Is(err, errOtherWriter):
+		return declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: errOtherWriter.Error()}, nil
 	case errors.Is(err, ErrSourceNotFound):
-		return declarative.Result{Outcome: declarative.OutcomePending, Message: fmt.Sprintf("TriggerSource %q is not projected", spec.Source)}, nil
+		return declarative.Result{Outcome: declarative.OutcomePending, Message: fmt.Sprintf("TriggerSource %q is not projected", source)}, nil
 	case errors.Is(err, ErrAgentProvisioning):
 		return declarative.Result{Outcome: declarative.OutcomePending, Message: err.Error()}, nil
 	case errors.Is(err, ErrValidation):
@@ -227,25 +261,96 @@ func (s *TriggerService) Apply(ctx context.Context, item declarative.Item) (decl
 	return declarative.Result{Outcome: declarative.OutcomeProjected, ID: t.ID, Ready: !t.SourceMissing}, nil
 }
 
-func (s *TriggerService) applyDeclared(ctx context.Context, item declarative.Item, req CreateTriggerRequest, enabled bool, bind binder) (*Trigger, error) {
+func (s *TriggerService) applyDeclared(ctx context.Context, item declarative.Item, req CreateTriggerRequest, enabled, taken bool, bind binder) (*Trigger, error) {
 	t, principal, scopes, err := s.buildTrigger(ctx, item.TenantID, req, bind)
 	if err != nil {
 		return nil, err
 	}
 	t.Enabled, t.Source, t.ResourceUID, t.Repository = enabled, declarative.SourceDeclared, item.UID, item.Repository
+	t.Imported = declarative.IsRepositoryUID(item.UID)
 	stored, err := s.repo.GetDeclaredTrigger(ctx, item.TenantID, t.Name)
 	switch {
 	case errors.Is(err, ErrTriggerNotFound):
+		if item.Import != nil && item.Import.StartDisabled {
+			t.Enabled = false
+		}
 	case err != nil:
 		return nil, err
+	case !declarative.SameWriter(stored.ResourceUID, item.UID):
+		return nil, errOtherWriter
+	case taken && (stored.Kind != t.Kind || stored.TargetKind != t.TargetKind):
+		// Its place would be taken by a new trigger, without the history that the person was promised.
+		return nil, fmt.Errorf("%w: the console has a trigger with this name that starts in another way (%s). Rename or delete one of them", ErrValidation, stored.Kind)
 	case stored.ResourceUID != item.UID || stored.Kind != t.Kind || stored.TargetKind != t.TargetKind:
 		if err = s.deleteTrigger(ctx, stored); err != nil {
 			return nil, err
 		}
+		t.Enabled = keptEnabled(item, stored, t)
 	default:
+		t.Enabled = keptEnabled(item, stored, t)
 		return s.updateDeclared(ctx, stored, t, principal, scopes)
 	}
 	return s.provisionTrigger(ctx, t, principal, scopes)
+}
+
+// keptEnabled is whether next is on in the place of stored. The console turns the triggers of an import on and off, and a
+// change of the repository keeps that.
+func keptEnabled(item declarative.Item, stored, next *Trigger) bool {
+	if item.Import != nil {
+		return stored.Enabled
+	}
+	return next.Enabled
+}
+
+// errOtherWriter reports a name that a declared trigger of another writer holds.
+var errOtherWriter = errors.New("another file or import already has a trigger with this name")
+
+// importSource names the trigger source of the integration that an imported trigger names. `keelgate apply` does it for
+// its own. missing says why there is none.
+func (s *TriggerService) importSource(ctx context.Context, item *declarative.Item, spec *v1alpha1.TriggerSpec) (missing string, err error) {
+	if spec.Integration == "" && spec.Source == "" {
+		return "", nil
+	}
+	sources, err := s.repo.ListSources(ctx, item.TenantID)
+	if err != nil {
+		return "", err
+	}
+	for _, src := range sources {
+		if spec.Integration != "" && src.Integration == spec.Integration || spec.Integration == "" && src.Name == spec.Source {
+			spec.Source, spec.Integration = src.Name, ""
+			refs := maps.Clone(item.Refs)
+			if refs == nil {
+				refs = map[string]string{}
+			}
+			refs[declarative.RefSource(src.Name)] = src.ID
+			item.Refs = refs
+			return "", nil
+		}
+	}
+	return fmt.Sprintf("there is no integration or trigger source %q", cmp.Or(spec.Integration, spec.Source)), nil
+}
+
+// importCeiling says which scopes a trigger would use that the person who approved the import did not hold. An item of
+// `keelgate apply` has no terms and no ceiling.
+func importCeiling(terms *declarative.ImportTerms, req CreateTriggerRequest, slugs map[string]string) string {
+	if terms == nil {
+		return ""
+	}
+	wanted := []string{"triggers:write"}
+	for _, slug := range slices.Sorted(maps.Values(slugs)) {
+		wanted = append(wanted, "agents:runs:"+slug+":write")
+	}
+	if req.Kind == KindEvent {
+		wanted = append(wanted, eventsReadScopes...)
+	}
+	if req.Routing != nil {
+		wanted = append(wanted, routedCallerScopes(req.Routing)...)
+	}
+	missing := policy.Uncovered(terms.Ceiling, wanted)
+	if len(missing) == 0 {
+		return ""
+	}
+	return "the person who approved the import does not hold: " + strings.Join(missing, ", ")
 }
 
 // refsBinder binds the agents named in a Trigger's refs. An Agent's name is its slug.
@@ -335,6 +440,27 @@ func (s *TriggerService) Delete(ctx context.Context, tenantID, name string) erro
 		return err
 	}
 	return s.deleteTrigger(ctx, stored)
+}
+
+// Holder says who holds the trigger's name.
+func (s *TriggerService) Holder(ctx context.Context, tenantID, name string) (declarative.Holding, error) {
+	stored, err := s.repo.GetDeclaredTrigger(ctx, tenantID, name)
+	if err == nil {
+		return declarative.Holding{Exists: true, Source: declarative.SourceDeclared, UID: stored.ResourceUID}, nil
+	}
+	if !errors.Is(err, ErrTriggerNotFound) {
+		return declarative.Holding{}, err
+	}
+	taken, err := s.repo.TriggerNameTaken(ctx, tenantID, name, declarative.SourceAPI)
+	if err != nil || !taken {
+		return declarative.Holding{}, err
+	}
+	return declarative.Holding{Exists: true, Source: declarative.SourceAPI}, nil
+}
+
+// Release makes the import's triggers API-built.
+func (s *TriggerService) Release(ctx context.Context, tenantID, uids string) error {
+	return s.repo.ReleaseTriggers(ctx, tenantID, uids)
 }
 
 // List lists the tenant's declared triggers.

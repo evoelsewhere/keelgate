@@ -40,7 +40,8 @@ func (s *AgentTypeService) checkCeilingWith(ctx context.Context, at AgentType, r
 	if claims := claimsFromContext(ctx); claims != nil && claims.Keelgate.PrincipalType == token.PrincipalTypeSystem {
 		return nil
 	}
-	if _, ok := declaredFromContext(ctx); ok {
+	declared, ok := declaredFromContext(ctx)
+	if ok && declared.terms == nil {
 		return nil
 	}
 	if err := refuseDelegatedAutonomousWrite(ctx, at); err != nil {
@@ -52,6 +53,13 @@ func (s *AgentTypeService) checkCeilingWith(ctx context.Context, at AgentType, r
 	}
 	required := ceilingScopes(at, resolved)
 	if len(required) == 0 {
+		return nil
+	}
+	if declared.terms != nil {
+		if missing := uncoveredAgentScopes(declared.terms.Ceiling, required); len(missing) > 0 {
+			return fmt.Errorf("%w: this agent would hold scopes the person who approved the import does not hold: %s",
+				ErrScopeCeiling, strings.Join(missing, ", "))
+		}
 		return nil
 	}
 	if policy.DelegationFromContext(ctx) != nil {
@@ -107,24 +115,7 @@ func ceilingScopes(at AgentType, resolved []string) []string {
 // requires-expanded by the policy service, so the agent scopes need no expansion.
 // A scope is covered when one of its covering scopes is held.
 func uncoveredAgentScopes(held, agentScopes []string) []string {
-	heldSet := make(map[string]struct{}, len(held))
-	for _, h := range held {
-		heldSet[h] = struct{}{}
-	}
-	var missing []string
-	for _, s := range agentScopes {
-		covered := false
-		for _, c := range policy.CoveringScopes(s) {
-			if _, ok := heldSet[c]; ok {
-				covered = true
-				break
-			}
-		}
-		if !covered {
-			missing = append(missing, s)
-		}
-	}
-	return missing
+	return policy.Uncovered(held, agentScopes)
 }
 
 // isConnectorEgress reports whether s is an egress:<host>:connector scope.

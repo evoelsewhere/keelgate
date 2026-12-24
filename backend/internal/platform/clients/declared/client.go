@@ -67,6 +67,22 @@ func (c *Client) List(ctx context.Context, kind, tenantID string) ([]declarative
 	return out.Items, err
 }
 
+// Holder says who holds the name of the kind in tenantID.
+func (c *Client) Holder(ctx context.Context, kind, tenantID, name string) (declarative.Holding, error) {
+	var out declarative.Holding
+	err := c.call(ctx, http.MethodGet, "/internal/declared/{kind}/{tenantID}/{name}", []string{kind, tenantID, name}, nil, http.StatusOK, &out)
+	return out, err
+}
+
+// Release makes the items of the kind whose UID starts with uids API-built.
+func (c *Client) Release(ctx context.Context, kind, tenantID, uids string) error {
+	body, err := c.EncodeJSON(declarative.ReleaseRequest{UIDs: uids})
+	if err != nil {
+		return fmt.Errorf("encode release: %w", err)
+	}
+	return c.call(ctx, http.MethodPost, "/internal/declared/{kind}/{tenantID}/release", []string{kind, tenantID}, body, http.StatusNoContent, nil)
+}
+
 // ConsoleResources returns the resources created in the console, which
 // keelgate-agents holds. version is the one of the last answer, or "": the
 // answer is Unchanged, without resources, while it is current.
@@ -112,4 +128,40 @@ func (c *Client) send(ctx context.Context, r httpclient.Request, want int, dest 
 		return nil
 	}
 	return c.DecodeJSON(span, resp, dest)
+}
+
+// KindClient is a Client of one kind. It lets keelgate-agents write the kind of another service as its own.
+type KindClient struct {
+	client *Client
+	kind   string
+}
+
+var _ declarative.ImportApplier = (*KindClient)(nil)
+
+// Kind returns a client of one kind.
+func (c *Client) Kind(kind string) *KindClient { return &KindClient{client: c, kind: kind} }
+
+// Apply implements declarative.Applier.
+func (k *KindClient) Apply(ctx context.Context, item declarative.Item) (declarative.Result, error) {
+	return k.client.Apply(ctx, k.kind, item)
+}
+
+// Delete implements declarative.Applier.
+func (k *KindClient) Delete(ctx context.Context, tenantID, name string) error {
+	return k.client.Delete(ctx, k.kind, tenantID, name)
+}
+
+// List implements declarative.Applier.
+func (k *KindClient) List(ctx context.Context, tenantID string) ([]declarative.Declared, error) {
+	return k.client.List(ctx, k.kind, tenantID)
+}
+
+// Holder implements declarative.ImportApplier.
+func (k *KindClient) Holder(ctx context.Context, tenantID, name string) (declarative.Holding, error) {
+	return k.client.Holder(ctx, k.kind, tenantID, name)
+}
+
+// Release implements declarative.ImportApplier.
+func (k *KindClient) Release(ctx context.Context, tenantID, uids string) error {
+	return k.client.Release(ctx, k.kind, tenantID, uids)
 }
