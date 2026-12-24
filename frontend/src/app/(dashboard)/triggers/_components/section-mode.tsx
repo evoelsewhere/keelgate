@@ -6,7 +6,7 @@
  *
  * The New trigger wizard and a stored trigger's Configuration tab show the same
  * sections. They differ in one way that matters: some properties are chosen once
- * and then fixed (the source a trigger listens on, the agent it starts). A
+ * and then fixed (the source a trigger listens on). A
  * section takes a `mode`, and a field that cannot change after creation renders
  * through `SectionField` so the edit surface shows it greyed out and labelled,
  * instead of leaving it out or letting it look editable.

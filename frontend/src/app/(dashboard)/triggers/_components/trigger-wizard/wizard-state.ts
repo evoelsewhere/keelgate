@@ -11,7 +11,7 @@ import { idleTimeoutOf, triggerIdleTimeoutError } from '../idle-timeout';
 import { firstUnknownChatField, placeholderKeys } from '../../_lib/chat';
 import { EMPTY_GENERIC_DRAFT, fixedEventType } from '../../_lib/generic-source';
 import { FIELD_PATH } from '../../_lib/field-path';
-import type { Senders, TriggerCoalesce, TriggerRoutingRow } from '../../_types';
+import type { Senders, TargetPatch, TriggerCoalesce, TriggerRoutingRow } from '../../_types';
 import type { SenderRestrictionDraft } from '../sender-restriction-editor';
 import type { FilterOperator, FilterRow } from '../filter-rows-editor';
 import type {
@@ -22,6 +22,7 @@ import type {
   RoutingMode,
   RoutingOptions,
   StepValidation,
+  TargetDraft,
   TriggerDraft,
   TriggerKind,
   TriggerKindDefinition,
@@ -328,7 +329,10 @@ export function validateRouting(draft: RoutingDraft, options: RoutingOptions): S
 }
 
 /** The Target step: one agent, or the routing settings when keelgate chooses. */
-export function validateTarget(state: WizardState, context?: WizardContext): StepValidation {
+export function validateTarget(
+  state: Pick<WizardState, 'agentTypeId' | 'routing' | 'eventFields'>,
+  context?: Pick<WizardContext, 'routing'>,
+): StepValidation {
   if (context?.routing !== undefined && state.routing.mode !== 'one') {
     const routing = validateRouting(state.routing, context.routing);
     const joins = state.routing.joinOpenRuns && !state.routing.multiple;
@@ -357,6 +361,45 @@ export function routingRowOf(draft: RoutingDraft, joinable = true): TriggerRouti
     joinRuns: joins,
     joinKey: joins ? draft.joinKey.trim() : '',
   };
+}
+
+/** Stored routing settings as the Target fields edit them. */
+export function routingDraftOf(row: TriggerRoutingRow | null): RoutingDraft {
+  if (row === null) return DEFAULT_ROUTING;
+  return {
+    mode: row.router === 'chat' ? 'chat' : 'decision',
+    candidateIds: row.candidates,
+    modelId: row.model,
+    multiple: row.multiple ?? false,
+    confidence: row.confidence,
+    unsure: row.fallbackAgentTypeId === null ? 'none' : 'fallback',
+    fallbackId: row.fallbackAgentTypeId ?? '',
+    joinOpenRuns: row.joinRuns,
+    joinKey: row.joinKey,
+  };
+}
+
+/** The target a draft would store. */
+export function targetPatchOf(
+  draft: Pick<TargetDraft, 'agentTypeId' | 'routing'>,
+  joins: boolean,
+): TargetPatch {
+  return draft.routing.mode === 'one'
+    ? { agentTypeId: draft.agentTypeId }
+    : { routing: routingRowOf(draft.routing, joins) };
+}
+
+/** Whether two drafts would store the same target. The API returns candidates in its own order. */
+export function sameTarget(a: TargetDraft, b: TargetDraft, joins: boolean): boolean {
+  const stored = (d: TargetDraft) => {
+    const patch = targetPatchOf(d, joins);
+    return JSON.stringify(
+      'routing' in patch
+        ? { ...patch.routing, candidates: [...patch.routing.candidates].sort() }
+        : patch,
+    );
+  };
+  return stored(a) === stored(b);
 }
 
 /** The fewest parallel runs a trigger that may start several agents takes. */

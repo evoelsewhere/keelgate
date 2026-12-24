@@ -24,6 +24,7 @@ import { TriggerWizard } from '../../../triggers/_components/trigger-wizard';
 import type {
   TriggerCreateResult,
   TriggerDraft,
+  TriggerWizardAgent,
 } from '../../../triggers/_components/trigger-wizard';
 import { TriggerList } from '../../../triggers/_components/trigger-list';
 import { TriggerDetailModal } from '../../../triggers/_components/trigger-detail-modal';
@@ -33,7 +34,6 @@ import {
   DeliveryDetailPanel,
   runHrefFor,
 } from '../../../triggers/_components/delivery-detail-panel';
-import type { RoutingAgentName } from '../../../triggers/_components/delivery-routing';
 import { useTriggerActions } from '../../../triggers/_components/use-trigger-actions';
 import { DeleteTriggerDialog } from '../../../triggers/_components/delete-trigger-dialog';
 import type { TriggerNotice } from '../../../triggers/_components/use-trigger-actions';
@@ -41,7 +41,7 @@ import { createFromWizardDraft } from '../../../triggers/_services/create-from-w
 import { listSources, listTriggers } from '../../../triggers/_services/triggers-api';
 import { useTriggerDeliveries } from '../../../triggers/_components/use-trigger-deliveries';
 import { runTargets, toSourceRow, toTriggerRow } from '../../../triggers/_types';
-import type { DeliveryRow, SourceRow, TriggerRow } from '../../../triggers/_types';
+import type { DeliveryRow, SourceRow, TargetPatch, TriggerRow } from '../../../triggers/_types';
 import { STATS_RANGE_OPTIONS, statsWindowOf } from '../../../triggers/_types/stats';
 import type { StatsRange } from '../../../triggers/_types/stats';
 import type { TriggerStatsWindow } from '@keelgate/shared/api';
@@ -60,6 +60,12 @@ const RANGE_TEXT: Record<StatsRange, string> = {
   '7d': 'Last 7 days',
   all: 'All time',
 };
+
+function startsAgent(target: TargetPatch, agentId: string): boolean {
+  return 'routing' in target
+    ? target.routing.candidates.includes(agentId)
+    : target.agentTypeId === agentId;
+}
 
 export function AgentTriggersTab() {
   const { agent } = useAgentDetailContext();
@@ -181,7 +187,7 @@ export function AgentTriggersTab() {
   if (!agent) return null;
 
   // This agent still names itself when the tenant list failed to load.
-  const agentNames: RoutingAgentName[] = tenantAgents.length > 0 ? tenantAgents : [agent];
+  const agentNames: TriggerWizardAgent[] = tenantAgents.length > 0 ? tenantAgents : [agent];
   // A routed trigger needs run authority on every candidate, not only this agent.
   const canRunAgent = (id: string) =>
     id === agent.id ? agent.canRun : tenantAgents.some((a) => a.id === id && a.canRun);
@@ -298,7 +304,19 @@ export function AgentTriggersTab() {
           setModalTrigger(null);
           setDeleteCandidate(t);
         }}
-        onEdit={saveTriggerEdit}
+        onEdit={async (t, patch) => {
+          const failure = await saveTriggerEdit(t, patch);
+          // A trigger that no longer starts this agent leaves this tab, so its panel closes.
+          if (
+            failure === null &&
+            patch.target !== undefined &&
+            !startsAgent(patch.target, agent.id)
+          ) {
+            setModalTrigger(null);
+            setNotice({ ok: true, message: `${t.name} no longer starts this agent.` });
+          }
+          return failure;
+        }}
         onRedeliver={redeliver}
         onRotateSecret={rotateSecret}
         onSaveAttribution={saveAttribution}

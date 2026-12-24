@@ -142,6 +142,29 @@ export const ChatAgentConfigurationSenders: Story = {
   play: openTrigger('chat-agent', 'Configuration', 'Senders'),
 };
 
+/** One agent, with the two routers beside it. */
+export const WebhookAgentConfigurationTarget: Story = {
+  play: openTrigger('webhook-agent', 'Configuration', 'Target'),
+};
+
+/** Switched to a language model: its model and candidates to pick, and what is still missing. */
+export const WebhookAgentConfigurationTargetLanguageModel: Story = {
+  play: async (ctx) => {
+    await openTrigger('webhook-agent', 'Configuration', 'Target')?.(ctx);
+    await userEvent.click(await body().findByRole('radio', { name: 'A language model chooses' }));
+  },
+};
+
+/** A stored router with its candidates, fallback and join key. */
+export const WebhookRoutedConfigurationTarget: Story = {
+  play: openTrigger('webhook-routed', 'Configuration', 'Target'),
+};
+
+/** Managed in git: what the trigger starts, with nothing to change. */
+export const WebhookAgentManagedInGitConfigurationTarget: Story = {
+  play: openTrigger('webhook-agent-managed-in-git', 'Configuration', 'Target'),
+};
+
 /** Capacity, overflow, timeout, coalescing and safety, saved together. */
 export const WebhookAgentConfigurationDelivery: Story = {
   play: openTrigger('webhook-agent', 'Configuration', 'Delivery'),

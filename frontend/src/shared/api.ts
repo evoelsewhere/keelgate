@@ -1854,6 +1854,10 @@ export interface TriggerUpdateRequest {
   sender_restriction?: SenderRestriction;
   /** Webhook only. Replaces the setting; `{}` removes it; omit to leave it alone. */
   coalesce?: TriggerCoalesce | Record<string, never>;
+  /** Switches between one agent and routing; the new target goes in the same request. */
+  target_kind?: TriggerTargetKind;
+  /** Replaces the agent of a trigger that starts one agent. */
+  agent_type_id?: string;
   /** Routed triggers only. Replaces the stored routing object. */
   routing?: TriggerRouting;
   /** Event triggers only. */

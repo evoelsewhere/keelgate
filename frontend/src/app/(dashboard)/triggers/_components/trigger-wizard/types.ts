@@ -99,6 +99,14 @@ export interface RoutingDraft {
   joinKey: string;
 }
 
+/** What a trigger starts, as the Target step and the Configuration tab edit it. */
+export interface TargetDraft {
+  agentTypeId: string;
+  routing: RoutingDraft;
+  /** Raised when the router may start several agents, which needs room for them. */
+  maxParallel: number;
+}
+
 export interface TriggerWizardSource {
   id: string;
   name: string;

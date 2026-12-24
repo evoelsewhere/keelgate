@@ -936,8 +936,18 @@ describe('the Configuration sections follow the wizard', () => {
     const titles = Array.from(rail?.querySelectorAll('button') ?? []).map(
       (b) => b.textContent ?? '',
     );
-    const order = ['Trigger', 'Event filters', 'Senders', 'Prompt', 'Delivery', 'Danger zone'];
-    expect(order.map((t) => titles.findIndex((x) => x.startsWith(t)))).toEqual([0, 1, 2, 3, 4, 5]);
+    const order = [
+      'Trigger',
+      'Event filters',
+      'Senders',
+      'Prompt',
+      'Target',
+      'Delivery',
+      'Danger zone',
+    ];
+    expect(order.map((t) => titles.findIndex((x) => x.startsWith(t)))).toEqual(
+      order.map((_, i) => i),
+    );
   });
 
   it('shows the source as immutable, since a trigger cannot move to another source', async () => {
@@ -947,12 +957,9 @@ describe('the Configuration sections follow the wizard', () => {
     expect(screen.getByLabelText('Source')).toBeDisabled();
   });
 
-  it('links the target agent from the Overview, not the Configuration sections', async () => {
+  it('links the target agent from the Overview', () => {
     renderDetailModal(trigger());
     expect(screen.getByRole('link', { name: /Open agent/ })).toBeTruthy();
-    openConfiguration();
-    await screen.findByRole('button', { name: /^Trigger/ });
-    expect(screen.queryByRole('button', { name: /^Target/ })).toBeNull();
   });
 });
 

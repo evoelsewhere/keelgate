@@ -51,6 +51,8 @@ import type {
   RoutingMode,
   RoutingOptions,
   StepComponentProps,
+  TargetDraft,
+  TriggerKindDefinition,
   TriggerWizardAgent,
   UnsureAction,
 } from './types';
@@ -104,21 +106,79 @@ const TARGETS: { mode: RoutingMode; icon: IconName; title: string; description: 
   },
 ];
 
-export function StepTarget(props: StepComponentProps) {
-  const { state, patch, context, definition } = props;
-  const options = context.routing;
-  if (options === undefined) return <AgentPicker {...props} />;
-  const routing = state.routing;
-  const onRouting = (next: Partial<RoutingDraft>) => patch({ routing: { ...routing, ...next } });
+export function StepTarget({ state, patch, context, definition }: StepComponentProps) {
+  return (
+    <TargetFields
+      value={state}
+      onChange={patch}
+      agents={context.agents}
+      agentsError={context.agentsError}
+      options={context.routing}
+      definition={definition}
+      eventType={state.eventType}
+      promptTemplate={state.promptTemplate}
+      {...(state.sourceChoice !== '' &&
+        state.sourceChoice !== NEW_SOURCE &&
+        definition.apiKind === 'webhook' && { sourceId: state.sourceChoice })}
+    />
+  );
+}
+
+export interface TargetFieldsProps {
+  value: TargetDraft;
+  onChange: (next: Partial<TargetDraft>) => void;
+  agents: TriggerWizardAgent[];
+  agentsError?: string | null;
+  /** Absent where only one agent can be the target. */
+  options?: RoutingOptions;
+  definition: TriggerKindDefinition;
+  eventType: string;
+  promptTemplate: string;
+  /** What "Try it" offers recent deliveries of: a stored trigger, or a source before one exists. */
+  triggerId?: string;
+  sourceId?: string;
+}
+
+/** The target of a trigger, shared by the wizard and a stored trigger's Configuration tab. */
+export function TargetFields({
+  value,
+  onChange,
+  agents,
+  agentsError,
+  options,
+  definition,
+  eventType,
+  promptTemplate,
+  triggerId,
+  sourceId,
+}: TargetFieldsProps) {
+  const picker = (
+    <AgentPicker
+      agents={agents}
+      agentsError={agentsError}
+      agentTypeId={value.agentTypeId}
+      onPick={(agentTypeId) => onChange({ agentTypeId })}
+    />
+  );
+  if (options === undefined) return picker;
+  const routing = value.routing;
+  const onRouting = (next: Partial<RoutingDraft>) => onChange({ routing: { ...routing, ...next } });
   // A model of one kind is not a model of the other.
   const choose = (mode: RoutingMode) => {
-    if (mode !== routing.mode) onRouting({ mode, modelId: '' });
+    if (mode === routing.mode) return;
+    // The agent picked so far is the first candidate, and takes what the model is unsure about.
+    const first = routing.mode === 'one' && routing.candidateIds.length === 0 && value.agentTypeId;
+    onRouting({
+      mode,
+      modelId: '',
+      ...(first && { candidateIds: [first], fallbackId: first }),
+    });
   };
   const candidates =
     options.candidates.status === 'ready'
       ? options.candidates.items.filter((a) => routing.candidateIds.includes(a.id))
       : [];
-  const picked = context.agents.filter((a) => a.id === state.agentTypeId);
+  const picked = agents.filter((a) => a.id === value.agentTypeId);
   return (
     <Stack gap="relaxed">
       <RadioGroup
@@ -152,7 +212,7 @@ export function StepTarget(props: StepComponentProps) {
         </CardContent>
       </Card>
       {routing.mode === 'one' ? (
-        <AgentPicker {...props} />
+        picker
       ) : (
         <ChooseSettings
           routing={routing}
@@ -160,24 +220,23 @@ export function StepTarget(props: StepComponentProps) {
           options={options}
           joins={joinable(definition)}
           onMultiple={(multiple) =>
-            patch({
+            onChange({
               routing: { ...routing, multiple },
               ...(multiple &&
-                state.maxParallel < SEVERAL_AGENTS && { maxParallel: SEVERAL_AGENTS }),
+                value.maxParallel < SEVERAL_AGENTS && { maxParallel: SEVERAL_AGENTS }),
             })
           }
-          joinKeyExample={definition.coalesceKeyExample?.(state.eventType)}
+          joinKeyExample={definition.coalesceKeyExample?.(eventType)}
         />
       )}
       {routing.mode !== 'one' && routing.modelId !== '' && candidates.length > 0 && (
         <TryRouter
           kind={definition.apiKind}
-          promptTemplate={state.promptTemplate}
+          promptTemplate={promptTemplate}
           routing={toRoutingRequest(routingRowOf(routing, joinable(definition)))}
           agents={candidates}
-          {...(state.sourceChoice !== '' &&
-            state.sourceChoice !== NEW_SOURCE &&
-            definition.apiKind === 'webhook' && { sourceId: state.sourceChoice })}
+          triggerId={triggerId}
+          sourceId={sourceId}
         />
       )}
     </Stack>
@@ -185,8 +244,17 @@ export function StepTarget(props: StepComponentProps) {
 }
 
 /** Route to one agent: the agent every delivery starts a run of. */
-function AgentPicker({ state, patch, context }: StepComponentProps) {
-  const { agents } = context;
+function AgentPicker({
+  agents,
+  agentsError,
+  agentTypeId,
+  onPick,
+}: {
+  agents: TriggerWizardAgent[];
+  agentsError?: string | null;
+  agentTypeId: string;
+  onPick: (agentTypeId: string) => void;
+}) {
   const [agentQuery, setAgentQuery] = useState('');
   const [agentPage, setAgentPage] = useState(0);
   const query = agentQuery.trim().toLowerCase();
@@ -211,8 +279,7 @@ function AgentPicker({ state, patch, context }: StepComponentProps) {
         <SectionLabel>Agent to run</SectionLabel>
         {agents.length === 0 && (
           <Callout variant="warning">
-            {context.agentsError ??
-              'No agents are available to bind. Create an autonomous agent first.'}
+            {agentsError ?? 'No agents are available to bind. Create an autonomous agent first.'}
           </Callout>
         )}
         {agents.length > AGENT_SEARCH_THRESHOLD && (
@@ -226,11 +293,7 @@ function AgentPicker({ state, patch, context }: StepComponentProps) {
             total={agents.length}
           />
         )}
-        <RadioGroup
-          value={state.agentTypeId}
-          onValueChange={(v) => patch({ agentTypeId: v })}
-          aria-label="Agent"
-        >
+        <RadioGroup value={agentTypeId} onValueChange={onPick} aria-label="Agent">
           <Stack gap="snug">
             {visibleAgents.length === 0 && (
               <Text size="caption" color="subtle">
@@ -256,9 +319,9 @@ function AgentPicker({ state, patch, context }: StepComponentProps) {
                       {a.slug}
                     </Text>
                   }
-                  selected={state.agentTypeId === a.id}
+                  selected={agentTypeId === a.id}
                   disabled={blocked}
-                  onSelect={() => patch({ agentTypeId: a.id })}
+                  onSelect={() => onPick(a.id)}
                   unavailable={
                     delegated
                       ? 'Delegated, started by people'
@@ -562,9 +625,9 @@ function CandidatePicker({ routing, onRouting, options }: ChooseProps) {
   const visible = matching.slice(current * AGENT_PAGE_SIZE, (current + 1) * AGENT_PAGE_SIZE);
 
   const toggle = (id: string, on: boolean) => {
-    const candidateIds = on
-      ? [...routing.candidateIds, id]
-      : routing.candidateIds.filter((c) => c !== id);
+    // A stored candidate whose agent is gone has no row to untick, so any change drops it.
+    const kept = routing.candidateIds.filter((c) => c !== id && agents.some((a) => a.id === c));
+    const candidateIds = on ? [...kept, id] : kept;
     onRouting({
       candidateIds,
       fallbackId: candidateIds.includes(routing.fallbackId) ? routing.fallbackId : '',

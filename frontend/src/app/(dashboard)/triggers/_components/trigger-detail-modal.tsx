@@ -48,7 +48,14 @@ import {
 import type { SectionNavSection } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { consoleKindOf, relativeTime, triggerToggleOpen } from '../_types';
-import type { DeliveryRow, Senders, SourceRow, TriggerCoalesce, TriggerRow } from '../_types';
+import type {
+  DeliveryRow,
+  Senders,
+  SourceRow,
+  TargetPatch,
+  TriggerCoalesce,
+  TriggerRow,
+} from '../_types';
 import { endpointFor } from '../_lib/endpoints';
 import { chatConversationKey, chatEventLabel } from '../_lib/chat';
 import { providerName, SENDER_ID_EXAMPLE } from '../_lib/providers';
@@ -71,7 +78,6 @@ import { DeliveryList, FAILED_OUTCOMES, outcomeOf, outcomeResult } from './deliv
 import { TriggerAttention } from './trigger-attention';
 import type { DeliveryFilter } from './delivery-list';
 import { useTriggerDeliveries } from './use-trigger-deliveries';
-import type { RoutingAgentName } from './delivery-routing';
 import { PlainRow } from './plain-row';
 import { RoutedTarget } from './routed-target';
 import { TryRouter } from './try-router';
@@ -93,10 +99,19 @@ import { schemaCatalog, scheduledCatalog, toTemplateCatalog } from './trigger-wi
 import {
   matchConditionFrom,
   coalesceFrom,
+  joinable,
   matchContainsFrom,
+  routingDraftOf,
+  sameTarget,
   splitIds,
+  targetPatchOf,
   validateFilters,
+  validateTarget,
 } from './trigger-wizard/wizard-state';
+import { TRIGGER_KINDS } from './trigger-wizard/kinds';
+import { TargetFields } from './trigger-wizard/step-target';
+import { useRoutingOptions } from './trigger-wizard/use-routing-options';
+import type { TargetDraft, TriggerWizardAgent } from './trigger-wizard/types';
 import {
   cronBreakdown,
   describeCron,
@@ -124,6 +139,7 @@ import {
   useIntegrationSummaries,
 } from '@keelgate/components';
 import { managedInGit } from '@keelgate/lib/declarative';
+import { useBrand } from '@keelgate/theme/brand-provider';
 
 /**
  * A correction to a stored trigger. Every field is optional: a section saves
@@ -139,6 +155,8 @@ export interface TriggerEditPatch {
   senderRestriction?: Senders;
   /** Replaces the setting; null removes it. */
   coalesce?: TriggerCoalesce | null;
+  /** Replaces what the trigger starts: one agent, or a router and its candidates. */
+  target?: TargetPatch;
   ignoreOwnRuns?: boolean;
   scheduleConfig?: { cronExpression: string; timezone: string; catchUp: boolean };
   maxParallel?: number;
@@ -195,8 +213,8 @@ interface TriggerDetailModalProps {
    * on top of triggers:write.
    */
   canRunAgent: boolean;
-  /** Names a routed trigger's candidates and the agents its decisions mention. */
-  agents?: RoutingAgentName[];
+  /** The tenant's agents: what the target can be, and names for the ones decisions mention. */
+  agents?: TriggerWizardAgent[];
   /** The page's range, which the stats, the filter counts and the delivery list cover. */
   window: StatsRange;
 }
@@ -391,6 +409,7 @@ function TriggerDetailModalBody({
   // Without triggers:write every write handler is dropped, which disables its
   // control. Run-shaping edits also need run authority on the bound agent.
   // Firing has its own per-trigger answer from the API.
+  const { productName } = useBrand();
   const actionSize = useControlSize('sm');
   const canWrite = useHasScope('triggers:write');
   const integrations = useIntegrationSummaries();
@@ -562,6 +581,41 @@ function TriggerDetailModalBody({
     validate: deliveryBlocker,
   });
 
+  // What the trigger starts. A chat command is a webhook trigger on a chat source.
+  const definition =
+    TRIGGER_KINDS[
+      trigger === null
+        ? 'webhook'
+        : consoleKindOf(trigger, (id) => sources.find((s) => s.id === id)?.category)
+    ];
+  const joins = joinable(definition);
+  const storedTarget = useMemo<TargetDraft>(
+    () => ({
+      agentTypeId: trigger?.agentTypeId ?? '',
+      routing: routingDraftOf(trigger?.routing ?? null),
+      maxParallel: trigger?.maxParallel ?? 1,
+    }),
+    [trigger?.agentTypeId, trigger?.routing, trigger?.maxParallel],
+  );
+  const saveTarget = useCallback(
+    (value: TargetDraft) =>
+      savePatch({
+        target: targetPatchOf(value, joins),
+        // Several agents need room, so the limit goes up in the same request.
+        ...(value.routing.mode !== 'one' &&
+          value.routing.multiple &&
+          value.maxParallel !== storedTarget.maxParallel && { maxParallel: value.maxParallel }),
+      }),
+    [savePatch, joins, storedTarget.maxParallel],
+  );
+  const target = useEditableSection(storedTarget, editKey, saveTarget, {
+    isEqual: (a, b) => sameTarget(a, b, joins),
+  });
+  const raisesLimit =
+    target.value.routing.mode !== 'one' &&
+    target.value.routing.multiple &&
+    target.value.maxParallel > storedTarget.maxParallel;
+
   // The catalogue follows the event being edited.
   const webhookSource = trigger?.kind === 'webhook' ? source : undefined;
   const sourceCatalog = useSourceCatalog(
@@ -627,7 +681,7 @@ function TriggerDetailModalBody({
   // Drafts are dropped explicitly as well, so a close never leaves unsaved edits behind
   // for anything that holds a section past the modal's own unmount.
   const discardAndClose = () => {
-    for (const section of [name, schedule, filters, senders, prompt, delivery, attribution])
+    for (const section of [name, schedule, filters, senders, prompt, target, delivery, attribution])
       section.discard();
     setConfirmingDiscard(false);
     onClose();
@@ -635,7 +689,7 @@ function TriggerDetailModalBody({
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   // Escape, the overlay and × all land here; an edit is never thrown away without asking.
   const handleClose = () => {
-    const dirty = [name, schedule, filters, senders, prompt, delivery, attribution].some(
+    const dirty = [name, schedule, filters, senders, prompt, target, delivery, attribution].some(
       (x) => x.dirty,
     );
     if (dirty) setConfirmingDiscard(true);
@@ -650,6 +704,10 @@ function TriggerDetailModalBody({
 
   const [tab, setTab] = useState('overview');
   const [section, setSection] = useState('');
+  // The agents and models are read once the target is open, and only for someone who may change it.
+  const routingOptions = useRoutingOptions(
+    runEditable && tab === 'configuration' && section === 'target',
+  );
 
   if (trigger === null) return null;
 
@@ -671,6 +729,21 @@ function TriggerDetailModalBody({
         : trigger.kind === 'event'
           ? eventFields.fields
           : toTemplateCatalog(manualInputsCatalog(trigger.manualInputs));
+
+  const targetCheck = validateTarget(
+    {
+      ...target.value,
+      // Only a chat source refuses a join key outside its fields.
+      eventFields:
+        kind === 'chat' && sourceCatalog.fields.length > 0
+          ? sourceCatalog.fields.map((f) => f.path)
+          : null,
+    },
+    { routing: routingOptions },
+  );
+  const targetBlocker = targetCheck.valid
+    ? undefined
+    : (targetCheck.hint ?? 'No model can choose yet. Pick another target.');
 
   const setFilterRows = (rows: FilterRow[]) =>
     filters.setValue({ ...filters.value, filters: rows });
@@ -876,6 +949,13 @@ function TriggerDetailModalBody({
       dirty: prompt.dirty,
       title: 'Prompt',
       description: 'What each run is asked to do. Fields from the delivery fill the template.',
+    },
+    {
+      id: 'target',
+      icon: 'bot' as const,
+      dirty: target.dirty,
+      title: 'Target',
+      description: `The agent this trigger runs, or the agents ${productName} chooses between.`,
     },
     {
       id: 'delivery',
@@ -1181,6 +1261,46 @@ function TriggerDetailModalBody({
                       />
                     </Stack>
                   </>
+                )}
+                {activeSection.id === 'target' && (
+                  <Stack gap="relaxed">
+                    {routingOptions !== undefined ? (
+                      <TargetFields
+                        value={target.value}
+                        onChange={(next) => target.setValue({ ...target.value, ...next })}
+                        agents={agents}
+                        options={routingOptions}
+                        definition={definition}
+                        eventType={trigger.eventType}
+                        promptTemplate={trigger.promptTemplate}
+                        triggerId={trigger.id}
+                      />
+                    ) : trigger.routing !== null ? (
+                      <RoutedTarget routing={trigger.routing} agents={agents} />
+                    ) : (
+                      <PlainRow leading={<AgentAvatar slug={trigger.agentSlug} size={32} />}>
+                        <Text mono size="supporting">
+                          {trigger.agentSlug}
+                        </Text>
+                      </PlainRow>
+                    )}
+                    {raisesLimit && (
+                      <Alert variant="info">
+                        Saving also raises Max parallel runs from {storedTarget.maxParallel} to{' '}
+                        {target.value.maxParallel}, the room several agents need.
+                      </Alert>
+                    )}
+                    <EditActions
+                      dirty={target.dirty}
+                      pending={target.pending}
+                      error={target.error}
+                      blocker={targetBlocker}
+                      notice="Applies to the next delivery, and to those still waiting."
+                      saveLabel="Save target"
+                      onSave={target.save}
+                      onDiscard={target.discard}
+                    />
+                  </Stack>
                 )}
                 {activeSection.id === 'delivery' && (
                   <DeliverySection

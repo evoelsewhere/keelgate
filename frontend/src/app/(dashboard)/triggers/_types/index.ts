@@ -562,6 +562,9 @@ export interface TriggerScheduleDraft {
   catchUp?: boolean;
 }
 
+/** A trigger's new target: one agent, or the settings a router chooses by. */
+export type TargetPatch = { agentTypeId: string } | { routing: TriggerRoutingRow };
+
 /**
  * A correction to a stored trigger, in the console's own vocabulary. Every
  * field is optional: a caller sends only what it owns, so adjusting a limit
@@ -579,6 +582,8 @@ export interface TriggerPatch {
   senderRestriction?: Senders;
   /** Webhook only. Replaces the setting; null removes it. */
   coalesce?: TriggerCoalesce | null;
+  /** Replaces what the trigger starts. */
+  target?: TargetPatch;
   /** Event only. */
   ignoreOwnRuns?: boolean;
   scheduleConfig?: TriggerScheduleDraft;
@@ -628,6 +633,11 @@ export function toTriggerUpdateRequest(patch: TriggerPatch): TriggerUpdateReques
     ...(patch.coalesce !== undefined && {
       coalesce: patch.coalesce === null ? {} : toCoalesceRequest(patch.coalesce),
     }),
+    // The kind goes with the target, so a save can switch between one agent and a router.
+    ...(patch.target !== undefined &&
+      ('routing' in patch.target
+        ? { target_kind: 'routed' as const, routing: toRoutingRequest(patch.target.routing) }
+        : { target_kind: 'agent' as const, agent_type_id: patch.target.agentTypeId })),
     ...(patch.ignoreOwnRuns !== undefined && { ignore_own_runs: patch.ignoreOwnRuns }),
     ...(patch.scheduleConfig !== undefined && {
       schedule_config: toScheduleConfigRequest(patch.scheduleConfig),
