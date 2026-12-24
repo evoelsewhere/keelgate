@@ -142,6 +142,26 @@ describe('imports from a repository', () => {
     expect(alert.closest('[data-slot=modal-body]')).toBeNull();
   });
 
+  it('reads the imports again when the platform gave no answer', async () => {
+    let landed = false;
+    server.use(
+      http.post('/api/agents/repository-imports', () => {
+        landed = true;
+        return new HttpResponse('<html></html>', { status: 503 });
+      }),
+      http.get('/api/agents/repository-imports', () =>
+        HttpResponse.json({ imports: landed ? [SYNCED_IMPORT] : [] }),
+      ),
+    );
+    renderPage();
+    const dialog = await preview();
+    await userEvent.click(await dialog.findByRole('checkbox', { name: /Replace the item/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Import' }));
+    await dialog.findByRole('alert');
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: /^Repositories/ })).toBeInTheDocument();
+  });
+
   it('offers the branches of the chosen repository', async () => {
     const asked: string[] = [];
     let sent: unknown;

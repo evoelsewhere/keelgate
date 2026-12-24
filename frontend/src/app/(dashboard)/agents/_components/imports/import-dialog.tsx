@@ -36,9 +36,11 @@ import { FIRST_OPTIONS, ImportPlan, replaceLabel, type ImportOptions } from './i
 export interface ImportDialogProps {
   onClose: () => void;
   onImported: (imported: RepositoryImport) => void;
+  /** The platform gave no answer, so what the page shows may be out of date. */
+  onUnanswered: () => void;
 }
 
-export function ImportDialog({ onClose, onImported }: ImportDialogProps) {
+export function ImportDialog({ onClose, onImported, onUnanswered }: ImportDialogProps) {
   const desktop = useIsDesktop();
   const size = desktop ? 'sm' : 'lg';
   const formId = useId();
@@ -133,6 +135,7 @@ export function ImportDialog({ onClose, onImported }: ImportDialogProps) {
     if (!res.ok) {
       // Without an answer of the platform nobody knows how far it came.
       const unknown = res.status === 0 || res.status >= 500;
+      if (unknown) onUnanswered();
       return setProblem(
         unknown
           ? `The server gave no answer${res.status ? ` (${res.status})` : ''}. Some items may be in place already, so go back and look at the changes again first.`

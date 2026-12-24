@@ -390,6 +390,10 @@ export function AgentsPage({ initialInsights }: AgentsPageProps) {
             setImportsOpen(true);
             void refresh();
           }}
+          onUnanswered={() => {
+            refreshImports();
+            void refresh();
+          }}
         />
       )}
 
