@@ -432,6 +432,9 @@ func jsonFields(t *testing.T, file, name string) []string {
 		if body, ok := spec.Type.(*ast.StructType); ok {
 			for _, f := range body.Fields.List {
 				if f.Tag == nil {
+					if embedded, ok := f.Type.(*ast.Ident); ok && len(f.Names) == 0 {
+						fields = append(fields, jsonFields(t, file, embedded.Name)...)
+					}
 					continue
 				}
 				tag, _ := strconv.Unquote(f.Tag.Value)

@@ -397,6 +397,7 @@ func updateTriggerBody(a updateTriggerArgs) map[string]any {
 	if a.IgnoreOwnRuns != nil {
 		body["ignore_own_runs"] = *a.IgnoreOwnRuns
 	}
+	a.addTo(body)
 	return body
 }
 
@@ -473,6 +474,7 @@ type createTriggerArgs struct {
 	ManualConfig      *manualConfig       `json:"manual_config,omitempty" jsonschema:"the inputs the caller supplies when firing (manual triggers only)"`
 	MaxParallel       *int                `json:"max_parallel,omitempty" jsonschema:"most runs of this trigger in flight at once; omitted, the platform default of 4"`
 	IgnoreOwnRuns     *bool               `json:"ignore_own_runs,omitempty" jsonschema:"skip events about runs this trigger started or messaged; on by default (event triggers only)"`
+	admissionArgs
 }
 
 type updateTriggerArgs struct {
@@ -490,6 +492,34 @@ type updateTriggerArgs struct {
 	Enabled           *bool               `json:"enabled,omitempty" jsonschema:"enable or disable the trigger"`
 	MaxParallel       *int                `json:"max_parallel,omitempty" jsonschema:"new cap on runs of this trigger in flight at once"`
 	IgnoreOwnRuns     *bool               `json:"ignore_own_runs,omitempty" jsonschema:"skip events about runs this trigger started or messaged (event triggers only)"`
+	admissionArgs
+}
+
+// admissionArgs is how many deliveries a trigger takes on at once, and what happens to the rest.
+type admissionArgs struct {
+	Overflow         *string `json:"overflow,omitempty" jsonschema:"what happens to a fire over max_parallel: wait queues it, replace ends the oldest run for it, refuse records it and starts nothing"`
+	MaxQueueDepth    *int    `json:"max_queue_depth,omitempty" jsonschema:"fires that may wait at once"`
+	TimeoutSeconds   *int    `json:"timeout_seconds,omitempty" jsonschema:"seconds the start of a run may take"`
+	DedupeEnabled    *bool   `json:"dedupe_enabled,omitempty" jsonschema:"whether a delivery that arrives again is left out"`
+	AutopauseEnabled *bool   `json:"autopause_enabled,omitempty" jsonschema:"whether the trigger pauses after failing again and again"`
+	IdleTimeoutSecs  *int    `json:"idle_timeout_secs,omitempty" jsonschema:"seconds a run the trigger starts may stay idle; 0 takes the install's"`
+}
+
+// addTo puts the settings the caller supplied into an update's body.
+func (a admissionArgs) addTo(body map[string]any) {
+	if a.Overflow != nil {
+		body["overflow"] = *a.Overflow
+	}
+	for key, value := range map[string]*int{"max_queue_depth": a.MaxQueueDepth, "timeout_seconds": a.TimeoutSeconds, "idle_timeout_secs": a.IdleTimeoutSecs} {
+		if value != nil {
+			body[key] = *value
+		}
+	}
+	for key, value := range map[string]*bool{"dedupe_enabled": a.DedupeEnabled, "autopause_enabled": a.AutopauseEnabled} {
+		if value != nil {
+			body[key] = *value
+		}
+	}
 }
 
 type coalesceConfig struct {
