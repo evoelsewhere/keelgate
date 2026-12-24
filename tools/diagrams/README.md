@@ -36,9 +36,9 @@ labels on opaque masks, at most two focal nodes.
   node tools/diagrams/preview.mjs docs/diagrams/<name>.html out.png
   ```
 
-## The README's diagram
+## The diagrams of the READMEs
 
-`readme.mjs` draws "How it works" in the root README, in the light and the dark theme. Edit it and
+`readme.mjs` draws "How it works" and the factory, in the light and the dark theme. Edit it and
 run `node tools/diagrams/readme.mjs`; do not edit the SVGs.
 
 ## Setup (once)

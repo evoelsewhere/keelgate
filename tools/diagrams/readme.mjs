@@ -1,6 +1,6 @@
-// Draws the README's diagram in the light and the dark theme:
+// Draws the diagrams of the READMEs in the light and the dark theme:
 //   node tools/diagrams/readme.mjs
-// writes .github/assets/how-it-works-{light,dark}.svg. Text is outlined, so both render the same on GitHub.
+// writes .github/assets/{how-it-works,factory}-{light,dark}.svg. Text is outlined, so both render the same on GitHub.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,9 +14,9 @@ const THEMES = {
 };
 
 const W = 1128;
-const H = 468;
 
-function draw(c) {
+/** The shapes both diagrams are made of, in one theme's colours. */
+function shapes(c) {
   const text = (x, y, s, { size = 12, weight = 400, fill = c.muted, anchor = "middle" } = {}) =>
     `<text x="${x}" y="${y}" font-family="Geist" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" fill="${fill}">${s}</text>`;
   const node = (x, y, w, h, name, subs) => {
@@ -39,6 +39,13 @@ function draw(c) {
     `<rect x="${x - w / 2}" y="${y - 10}" width="${w}" height="20" fill="${c.paper}"/>` + text(x, y + 4, s, { fill: c.accent, weight: 500 });
   const head = (id, fill) =>
     `<marker id="${id}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" fill="${fill}"/></marker>`;
+
+  return { text, node, zone, arrow, label, head };
+}
+
+function howItWorks(c) {
+  const H = 468;
+  const { text, node, zone, arrow, label, head } = shapes(c);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="t d">
 <title id="t">How keelgate works</title>
@@ -82,5 +89,74 @@ ${label(684, 392, "what is allowed", 108)}
 `;
 }
 
-for (const [name, colors] of Object.entries(THEMES))
-  fs.writeFileSync(path.join(out, `how-it-works-${name}.svg`), outlineText(draw(colors)));
+// The stages, agents and limits of factory/flow.json.
+function factory(c) {
+  const H = 572;
+  const { text, node, zone, arrow, label, head } = shapes(c);
+  const title = (x, y, s) => text(x, y, s, { size: 13, weight: 500, anchor: "start" });
+  const outside = (x, y, w, h, name, subs) =>
+    node(x, y, w, h, name, subs).replace(`fill="${c.node}" stroke="${c.nodeEdge}"`, `fill="${c.paper}" stroke="${c.line}" stroke-dasharray="4 4"`);
+  const person = (x, y, w, h, name, subs) =>
+    node(x, y, w, h, name, subs).replace(`fill="${c.node}" stroke="${c.nodeEdge}"`, `fill="${c.tint}" stroke="${c.accent}" stroke-width="1.5"`);
+  const back = (d, end = "") => `<path d="${d}" fill="none" stroke="${c.line}" stroke-width="1.5" stroke-dasharray="5 4"${end}/>`;
+  const returns = (x, y) =>
+    `<rect x="${x - 68}" y="${y - 10}" width="136" height="20" fill="${c.zone}"/>` + text(x, y + 4, "fails, twice at most");
+  const asked = (d) => `<path d="${d}" fill="none" stroke="${c.accent}" stroke-width="1.5" marker-end="url(#asked)"/>`;
+  const step = (x, w, s) =>
+    `<rect x="${x + 0.5}" y="504.5" width="${w - 1}" height="35" rx="8" fill="${c.node}" stroke="${c.nodeEdge}"/>` + text(x + w / 2, 526, s, { fill: c.ink });
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="t d">
+<title id="t">The factory: how keelgate develops keelgate</title>
+<desc id="d">An issue with the label stage:spec goes through spec, spec check and spec review on the issue, then through build, build check, QA and review on the pull request. A check that fails returns the ticket, twice at most. A person merges, and answers when an agent asks. The coordinator carries out the answer, and the watcher restarts a ticket that stands still. Between two stations the agent comments its verdict, flow.py sets the label, GitHub sends the event and a trigger starts the next agent.</desc>
+<defs>${head("line", c.line)}${head("asked", c.accent)}</defs>
+<rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="16" fill="${c.paper}" stroke="${c.edge}"/>
+${zone(188, 24, 668, 448, "On the issue")}
+${title(208, 200, "On the pull request")}
+${title(208, 376, "Around them")}
+${arrow("M156 102H206")}
+${arrow("M344 102H370")}
+${arrow("M508 102H534")}
+${arrow("M672 102H680Q688 102 688 110V208Q688 216 680 216H284Q276 216 276 224V234")}
+${back("M440 136V162M604 136V154Q604 162 596 162H284Q276 162 276 154V138", ' marker-end="url(#line)"')}
+${returns(358, 162)}
+${arrow("M344 270H370")}
+${arrow("M508 270H534")}
+${arrow("M672 270H698")}
+${back("M440 304V338M604 304V338M768 304V330Q768 338 760 338H284Q276 338 276 330V306", ' marker-end="url(#line)"')}
+${returns(358, 338)}
+${arrow("M188 270H158")}
+${asked("M836 270H966")}
+${asked("M856 408H966")}
+${asked("M968 432H838")}
+${outside(24, 68, 132, 68, "Ticket", ["an issue labeled", "stage:spec"])}
+${node(208, 68, 136, 68, "Spec", ["scoper", "writes it"])}
+${node(372, 68, 136, 68, "Spec check", ["spec-verifier", "tests its claims"])}
+${node(536, 68, 136, 68, "Spec review", ["po or a person", "approves it"])}
+${outside(24, 236, 132, 68, "Project board", ["shows the stage"])}
+${node(208, 236, 136, 68, "Build", ["builder", "opens the PR"])}
+${node(372, 236, 136, 68, "Build check", ["build-verifier", "and risk-reviewer"])}
+${node(536, 236, 136, 68, "QA", ["qa", "uses the change"])}
+${node(700, 236, 136, 68, "Review", ["po or a person", "accepts it"])}
+${person(968, 236, 136, 68, "Merge", ["a person", "on GitHub"])}
+${node(208, 392, 300, 56, "Watcher", ["hourly, restarts a stuck ticket once"])}
+${node(536, 392, 300, 56, "Coordinator", ["carries out what the person says"])}
+${person(968, 386, 136, 68, "A person", ["at needs:human", "answers or decides"])}
+${label(912, 270, "accepted", 68)}
+${label(912, 408, "asks", 48)}
+${label(912, 432, "comment", 64)}
+${title(24, 526, "From one station to the next")}
+${step(212, 196, "The agent comments its verdict")}
+${arrow("M408 522H434")}
+${step(436, 176, "flow.py sets the next label")}
+${arrow("M612 522H638")}
+${step(640, 180, "GitHub sends the event")}
+${arrow("M820 522H846")}
+${step(848, 256, "A trigger starts the next agent")}
+</svg>
+`;
+}
+
+for (const [name, colors] of Object.entries(THEMES)) {
+  fs.writeFileSync(path.join(out, `how-it-works-${name}.svg`), outlineText(howItWorks(colors)));
+  fs.writeFileSync(path.join(out, `factory-${name}.svg`), outlineText(factory(colors)));
+}

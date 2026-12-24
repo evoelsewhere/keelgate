@@ -115,6 +115,17 @@ You need Docker with Compose, `make`, `openssl` and a Unix shell: Linux, macOS, 
 
 One host with Docker Engine or rootless Podman is enough. Bring a host name for the console and one for the API, a TLS certificate for both, and an OpenID Connect provider for sign-in. The [Compose bundle](deploy/compose/README.md) takes it from there.
 
+## keelgate builds keelgate
+
+This repository is laid out as a factory of agents that run on keelgate. A label on a GitHub issue starts the first one, and each verdict sets the label that starts the next. Agents write the spec, build it, check it and use it. A person merges.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/factory-dark.svg">
+  <img src=".github/assets/factory-light.svg" alt="The factory. On the issue: spec, spec check and spec review. On the pull request: build, build check, QA and review. A failed check returns the ticket, twice at most. A person merges, and answers when an agent asks. A watcher restarts stuck tickets, a coordinator carries out comments, and a project board shows the stage." width="100%">
+</picture>
+
+[The factory](factory/README.md) describes the stages, the rules and how to turn it on.
+
 ## Contribute
 
 The services are in Go under [`backend/`](backend), the console is in Next.js under [`frontend/`](frontend/README.md). Start with the [contributing guide](CONTRIBUTING.md).

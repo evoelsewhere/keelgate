@@ -2,6 +2,11 @@
 
 keelgate develops keelgate. A label moves a ticket from station to station, and each label starts the next agent. A person merges.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/factory-dark.svg">
+  <img src="../.github/assets/factory-light.svg" alt="The factory. On the issue: spec, spec check and spec review. On the pull request: build, build check, QA and review. A failed check returns the ticket, twice at most. A person merges, and answers when an agent asks. A watcher restarts stuck tickets, a coordinator carries out comments, and a project board shows the stage." width="100%">
+</picture>
+
 | Stage | Where | Who | What happens |
 | --- | --- | --- | --- |
 | `stage:spec` | issue | `scoper` | writes the spec as a comment |
