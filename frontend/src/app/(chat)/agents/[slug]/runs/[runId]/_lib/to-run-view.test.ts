@@ -470,6 +470,14 @@ describe('activity', () => {
     );
     expect(view.activity).toBe('Retrying the model call (2 of 5): authentication_failed');
   });
+
+  it('says what a sandbox waits for', () => {
+    const waiting = 'waiting for memory on the host';
+    const view = toRunView(
+      hookState({ runState: 'active', liveActivity: { kind: 'sandbox', waiting } }),
+    );
+    expect(view.activity).toBe('The sandbox is waiting for memory on the host');
+  });
 });
 
 describe('people', () => {

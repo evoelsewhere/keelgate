@@ -103,6 +103,8 @@ interface MessageCompletePayload {
 interface RunErrorPayload {
   code: string;
   message: string;
+  /** Set on the lost sandbox that failed the run. */
+  ended?: boolean;
 }
 interface ApiRetryPayload {
   attempt: number;
@@ -112,6 +114,8 @@ interface ApiRetryPayload {
 interface SandboxStatusPayload {
   phase: string;
   elapsed_ms: number;
+  /** On a provisioning phase, what the sandbox waits for. */
+  message?: string;
 }
 interface GuardrailWarningPayload {
   kind: string;
@@ -210,6 +214,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
   const [reconnectKey, setReconnectKey] = useState(0);
   // Activity strip inputs: a sandbox being started and a provider retry.
   const [sandboxStarting, setSandboxStarting] = useState(false);
+  const [sandboxWaiting, setSandboxWaiting] = useState<string>();
   // Set by agent_waking: the run's start bound a container to its cold agent.
   const [agentWaking, setAgentWaking] = useState(false);
   const [retry, setRetry] = useState<{
@@ -769,6 +774,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       const payload = read<SandboxStatusPayload>(e);
       if (!payload) return;
       setSandboxStarting(SANDBOX_STARTING.has(payload.phase));
+      setSandboxWaiting(payload.message?.startsWith('waiting for') ? payload.message : undefined);
     });
 
     es.addEventListener('agent_waking', () => setAgentWaking(true));
@@ -947,10 +953,11 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       const payload = read<RunErrorPayload>(e);
       if (!payload) return;
       setRetry(null);
-      const friendly = runErrorMessage(payload.code, productName);
+      // The message of an error that ended the run is written for a person.
+      const friendly = payload.ended ? undefined : runErrorMessage(payload.code, productName);
       // A lost sandbox does not end the turn: the agent carries on, so the
       // error sits in the turn where it happened.
-      if (TURN_CONTINUES.has(payload.code) && inProgressRef.current) {
+      if (TURN_CONTINUES.has(payload.code) && !payload.ended && inProgressRef.current) {
         appendElement({ kind: 'notice', tone: 'error', message: friendly ?? payload.message });
         return;
       }
@@ -1134,6 +1141,7 @@ export function useRun(runId: string, slug: string): UseRunReturn {
           sandboxStarting,
           agentWaking && runState === 'starting',
           inProgressTurn?.elements.at(-1)?.kind === 'text',
+          sandboxWaiting,
         )
       : null,
     spentUsd,
@@ -1196,10 +1204,11 @@ export function deriveActivity(
   sandboxStarting: boolean,
   agentWaking = false,
   writing = false,
+  sandboxWaiting?: string,
 ): LiveActivity {
   if (retry) return { kind: 'retry', ...retry };
   if (agentWaking) return { kind: 'waking' };
-  if (sandboxStarting) return { kind: 'sandbox' };
+  if (sandboxStarting) return { kind: 'sandbox', waiting: sandboxWaiting };
   // Calls left running by an earlier turn are marked stopped when it settles,
   // so the latest running call is live, however many messages were sent since.
   let current: ToolCall | undefined;

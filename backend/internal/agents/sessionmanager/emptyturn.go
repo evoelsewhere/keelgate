@@ -291,7 +291,7 @@ func (reg *Registry) turnEnds(ctx context.Context, s *session, ev Event) bool {
 		s.held.Store(true)
 		return false
 	}
-	return true
+	return reg.mayIdle(ctx, s)
 }
 
 // retryTruncatedTurn asks the agent to retry the tool call whose input was lost.
@@ -365,5 +365,14 @@ func (reg *Registry) reportFailure(ctx context.Context, s *session) {
 	if p := s.failure.Load(); p != nil {
 		f = *p
 	}
-	reg.emitRunError(ctx, s.runID, f.Code, f.Message)
+	ev, err := newEvent(EventTypeRunError, f)
+	if err != nil {
+		return
+	}
+	if err := reg.untilTaken(func() error { return reg.notifier.Notify(ctx, s.runID, ev) }); err != nil {
+		reg.logger.Warn(ctx, "Failed to report why the run failed",
+			logging.Field{Key: "run_id", Value: s.runID},
+			logging.Field{Key: "error", Value: err.Error()},
+		)
+	}
 }

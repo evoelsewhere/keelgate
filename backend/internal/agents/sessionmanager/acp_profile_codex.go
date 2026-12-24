@@ -377,13 +377,15 @@ func codexRuntimeMCPTOML(cfg CodexRunnerConfig) string {
 command = "keelgate-runtime-mcp"
 args    = []
 default_tools_approval_mode = "approve"
+# provision_sandbox waits for the sandbox, past Codex's own default.
+tool_timeout_sec = %d
 # Codex starts MCP servers with a filtered env; the run token proves the run on /internal calls.
 env_vars = ["KEELGATE_RUN_TOKEN"]
 
 [mcp_servers.runtime.env]
 KEELGATE_SESSION_MANAGER_URL = %q
 KEELGATE_RUN_ID              = %q
-`, cfg.SessionManagerURL, cfg.RunID)
+`, codexToolTimeoutSecs, cfg.SessionManagerURL, cfg.RunID)
 }
 
 // codexPluginsTOML renders the roles of the plugins' agents and the plugins'
@@ -415,14 +417,15 @@ env_vars = ["KEELGATE_RUN_TOKEN"]
 KEELGATE_SESSION_MANAGER_URL = %s
 KEELGATE_RUN_ID              = %s
 WORKSPACE                    = %s
-`, tomlString(name), tomlString(name), codexPluginToolTimeoutSecs, tomlString(name),
+`, tomlString(name), tomlString(name), codexToolTimeoutSecs, tomlString(name),
 			tomlString(cfg.SessionManagerURL), tomlString(cfg.RunID), tomlString(workDir))
 	}
 	return b.String()
 }
 
-// codexPluginToolTimeoutSecs is above the stand-in's own limits to start and call.
-const codexPluginToolTimeoutSecs = 780
+// codexToolTimeoutSecs is above the stand-in's own limits to start and call, and above provisionTimeout in
+// cmd/keelgate-runtime-mcp.
+const codexToolTimeoutSecs = 780
 
 // codexItem holds the App Server ThreadItem fields the profile rebuilds from a
 // codex-acp call. The protocol's ThreadItem is a union keyed by type; unused

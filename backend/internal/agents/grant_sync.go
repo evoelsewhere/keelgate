@@ -87,7 +87,7 @@ func (s *AgentTypeService) finishCreation(ctx context.Context, agentID string) e
 		if at.State != AgentTypeStateProvisioning {
 			return nil
 		}
-		if err := s.runtime.ProvisionAgentType(ctx, *at); err != nil {
+		if err := s.runtime.ProvisionAgentType(ctx, s.withCreationBudget(ctx, *at, at.CreationBudget)); err != nil {
 			return fmt.Errorf("provision: %w", err)
 		}
 		if err := s.repo.SetAgentTypeState(ctx, agentID, AgentTypeStateProvisioning, AgentTypeStateActive); err != nil {

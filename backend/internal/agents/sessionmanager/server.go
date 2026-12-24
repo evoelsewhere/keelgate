@@ -190,6 +190,7 @@ func isLoopbackRequest(r *http.Request) bool {
 func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /health", c.handleHealth)
 	mux.Handle("GET /memory", c.handleMemory)
+	mux.Handle("GET /sessions", c.handleListSessions)
 	mux.Handle("GET /health/bound", c.handleBound)
 	mux.Handle("POST /session", c.handleCreateSession)
 	mux.Handle("POST /session/{runID}/messages", c.handleSendMessage)
@@ -238,6 +239,12 @@ func (c *Controller) handleMemory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, report)
+}
+
+// handleListSessions serves GET /sessions, the runs this instance still answers for. keelgate-agents ends an idle run of
+// this instance that is not among them.
+func (c *Controller) handleListSessions(w http.ResponseWriter, r *http.Request) {
+	api.JSON(r.Context(), w, c.logger, http.StatusOK, smclient.SessionList{RunIDs: c.registry.RunIDs()})
 }
 
 // handleBound serves GET /health/bound, which keelgate-agents calls on an instance it has just bound to an agent. The
@@ -761,6 +768,8 @@ func (c *Controller) handleCloseSession(w http.ResponseWriter, r *http.Request) 
 // or replace a sandbox. Environment is empty for the current or default one.
 type sandboxRequest struct {
 	Environment string `json:"environment"`
+	// Command marks a request of keelgate-shell, whose harness ends a command sooner than a tool call.
+	Command bool `json:"command"`
 }
 
 // handleProvisionSandbox is called by keelgate-runtime-mcp (running inside the agent)
@@ -787,7 +796,7 @@ func (c *Controller) serveSandbox(w http.ResponseWriter, r *http.Request, replac
 	if !api.DecodeJSON(ctx, r, w, c.logger, &req) {
 		return
 	}
-	endpoint, err := c.registry.ProvisionSandbox(ctx, runID, req.Environment, replace)
+	endpoint, err := c.registry.awaitSandbox(ctx, runID, req.Environment, replace, req.Command)
 	if err != nil {
 		c.writeSandboxError(ctx, w, runID, err, "failed to provision sandbox")
 		return
@@ -826,6 +835,9 @@ func (c *Controller) writeSandboxError(ctx context.Context, w http.ResponseWrite
 	case errors.Is(err, ErrSandboxLost):
 		apiErr := api.ServiceUnavailableError(events.RunErrorSandboxLost, c.registry.sandboxLostMessage(runID), nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, err)
+	case errors.Is(err, errSandboxPending):
+		apiErr := api.ServiceUnavailableError(smclient.ErrCodeSandboxPreparing, err.Error(), nil)
+		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)
 	case errors.Is(err, ErrSandboxPreparing):
 		apiErr := api.ServiceUnavailableError(smclient.ErrCodeSandboxPreparing, ErrSandboxPreparing.Error(), nil)
 		api.ErrorResponse(ctx, w, c.logger, apiErr, nil)

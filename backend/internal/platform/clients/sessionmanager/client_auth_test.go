@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -188,6 +189,39 @@ func TestClient_Bound(t *testing.T) {
 			}
 			if auth != "Bearer tok-123" || path != "/health/bound" {
 				t.Errorf("request = %s with Authorization %q, want /health/bound with the bearer", path, auth)
+			}
+		})
+	}
+}
+
+// An answer without a list must not read as an instance without sessions.
+func TestSessions(t *testing.T) {
+	tests := []struct {
+		name, body string
+		status     int
+		want       []string
+		wantErr    bool
+	}{
+		{"none", `{"run_ids":[]}`, http.StatusOK, []string{}, false},
+		{"some", `{"run_ids":["run-1"]}`, http.StatusOK, []string{"run-1"}, false},
+		{"another body", `{"status":"ok"}`, http.StatusOK, nil, true},
+		{"a release without the route", `404 page not found`, http.StatusNotFound, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/sessions" || r.Header.Get("Authorization") != "Bearer tok-123" {
+					t.Errorf("request %s with %q", r.URL.Path, r.Header.Get("Authorization"))
+				}
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer srv.Close()
+
+			got, err := NewClient(logging.NewLoggerWithOutput(io.Discard), staticToken("tok-123")).Sessions(context.Background(), Target{URL: srv.URL})
+
+			if (err != nil) != tt.wantErr || !slices.Equal(got, tt.want) {
+				t.Errorf("Sessions = %v, %v, want %v", got, err, tt.want)
 			}
 		})
 	}

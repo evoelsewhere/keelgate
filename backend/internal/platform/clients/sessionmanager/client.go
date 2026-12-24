@@ -43,6 +43,10 @@ const ErrCodeSandboxNotReady = "sandbox_not_ready"
 // than the request waits. The work goes on, and the next request waits for it.
 const ErrCodeSandboxPreparing = "sandbox_preparing"
 
+// ErrCodeSandboxImagePending marks keelgate-agents' 503 for an image that is not validated yet. It is an answer, unlike the
+// 503 of a proxy that cannot reach keelgate-agents.
+const ErrCodeSandboxImagePending = "sandbox_image_pending"
+
 const (
 	tracerName         = "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 	clientTimeout      = 30 * time.Second
@@ -435,6 +439,39 @@ func (c *Client) Memory(ctx context.Context, target Target) (Memory, error) {
 		return Memory{}, err
 	}
 	return m, nil
+}
+
+// SessionList is the answer of GET /sessions.
+type SessionList struct {
+	RunIDs []string `json:"run_ids"`
+}
+
+// Sessions returns the runs the target instance still answers for: those with a session, and those whose end it has not
+// reported yet. An answer without a list is an error, never an empty list.
+func (c *Client) Sessions(ctx context.Context, target Target) ([]string, error) {
+	header, err := c.authorize(ctx, http.Header{})
+	if err != nil {
+		return nil, err
+	}
+
+	_, span, resp, err := c.Do(ctx, httpclient.Request{Method: http.MethodGet, BaseURL: target.URL, Path: "/sessions", Header: header})
+	defer span.End()
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+	var list SessionList
+	if err := c.DecodeJSON(span, resp, &list); err != nil {
+		return nil, err
+	}
+	if list.RunIDs == nil {
+		return nil, c.RecordError(span, fmt.Errorf("%w: no list of runs", ErrUnexpectedStatus))
+	}
+	return list.RunIDs, nil
 }
 
 // Bound reports whether the target instance serves its agent: GET /health/bound

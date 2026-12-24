@@ -191,3 +191,32 @@ func TestSyncGrants_FinishesACreationThatARestartInterrupted(t *testing.T) {
 		})
 	}
 }
+
+// The budget of a creation that a restart cut off comes from the row, unless an edit has set one on the grant since.
+func TestSyncGrants_FinishesACreationWithItsBudget(t *testing.T) {
+	for name, tt := range map[string]struct {
+		onGrant *AgentBudget
+		want    float64
+	}{
+		"no grant yet":            {nil, 5},
+		"an edit set another one": {&AgentBudget{LimitUSD: 9}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := newMockRepository()
+			seedGrantAgent(repo)
+			row := repo.agentTypes["at-1"]
+			row.State, row.CreatedAt, row.CreationBudget = AgentTypeStateProvisioning, time.Now().Add(-time.Hour), &AgentBudget{LimitUSD: 5}
+			rt := &orderRuntime{mockRuntime: &mockRuntime{agentBudget: tt.onGrant}}
+
+			newGrantService(repo, rt).syncGrants(context.Background(), repo)
+
+			var got float64
+			if rt.budget != nil {
+				got = rt.budget.LimitUSD
+			}
+			if got != tt.want || storedAgent(t, repo).State != AgentTypeStateActive {
+				t.Errorf("provisioned with a budget of %v, state %s: want %v (0 leaves the grant's) and active", got, storedAgent(t, repo).State, tt.want)
+			}
+		})
+	}
+}

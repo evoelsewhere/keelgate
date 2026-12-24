@@ -126,6 +126,7 @@ func (m *mockRepository) CreateAgentType(_ context.Context, at AgentType) error 
 		return ErrSlugTaken
 	}
 	cp := at
+	cp.CreationBudget = at.Budget
 	m.agentTypes[at.ID] = &cp
 	m.slugIndex[key] = &cp
 	return nil
@@ -891,6 +892,18 @@ func (m *mockRepository) EndRunsWithoutInstance(_ context.Context, gone ...strin
 	return ended, nil
 }
 
+func (m *mockRepository) IdleRunsSince(_ context.Context, before time.Time) ([]Run, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Run
+	for _, r := range m.runs {
+		if r.State == RunStateIdle && r.InstanceID != "" && r.UpdatedAt.Before(before) {
+			out = append(out, *r)
+		}
+	}
+	return out, nil
+}
+
 func (m *mockRepository) AppendRunEvent(_ context.Context, e RunEvent) (int64, error) {
 	if m.appendRunEventErr != nil {
 		return 0, m.appendRunEventErr
@@ -1048,6 +1061,8 @@ type mockRuntime struct {
 	deleteSandboxErr    error
 	// sandboxes are the runs whose sandbox container exists.
 	sandboxes map[string]bool
+	// agentBudget is the budget the agent's grant carries.
+	agentBudget *AgentBudget
 }
 
 func (m *mockRuntime) ProvisionAgentType(_ context.Context, at AgentType) error {
@@ -1273,7 +1288,7 @@ func (m *mockRuntime) DeleteSandbox(_ context.Context, runID, _ string) (bool, e
 }
 
 func (m *mockRuntime) GetAgentBudget(_ context.Context, _ AgentType) (*AgentBudget, error) {
-	return nil, nil
+	return m.agentBudget, nil
 }
 
 func (m *mockRuntime) EnsureAgentGrant(_ context.Context, _ AgentType) error {
@@ -1283,6 +1298,10 @@ func (m *mockRuntime) EnsureAgentGrant(_ context.Context, _ AgentType) error {
 // ── mockSMClient ──────────────────────────────────────────────────────────────
 
 type mockSMClient struct {
+	// hosted is what Sessions answers. Without one the instance gives no list. onSessions runs before it.
+	hosted           []string
+	sessionsErr      error
+	onSessions       func()
 	mu               sync.Mutex
 	sessions         []sessionmanager.CreateSessionRequest
 	sentMessages     []string
@@ -1361,6 +1380,18 @@ func (m *mockSMClient) CloseSession(_ context.Context, _ sessionmanager.Target, 
 	m.closedSessions = append(m.closedSessions, runID)
 	m.mu.Unlock()
 	return nil
+}
+
+func (m *mockSMClient) Sessions(context.Context, sessionmanager.Target) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.onSessions != nil {
+		m.onSessions()
+	}
+	if m.hosted == nil && m.sessionsErr == nil {
+		return nil, sessionmanager.ErrUnexpectedStatus
+	}
+	return m.hosted, m.sessionsErr
 }
 
 func (m *mockSMClient) Bound(_ context.Context, _ sessionmanager.Target) (bool, error) {

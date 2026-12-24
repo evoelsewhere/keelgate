@@ -664,6 +664,11 @@ describe('useRun — activity, delivery and stops', () => {
     const { result, emit } = await start();
     emit('sandbox_status', { phase: 'provisioning', elapsed_ms: 0 });
     expect(result.current.liveActivity?.kind).toBe('sandbox');
+    const message = 'waiting for memory on the host';
+    emit('sandbox_status', { phase: 'provisioning', elapsed_ms: 5000, message });
+    expect(result.current.liveActivity).toEqual({ kind: 'sandbox', waiting: message });
+    emit('sandbox_status', { phase: 'container_ready', elapsed_ms: 9000 });
+    expect(result.current.liveActivity).toEqual({ kind: 'sandbox' });
     emit('sandbox_status', { phase: 'egress_ready', elapsed_ms: 20000 });
     emit('api_retry', { attempt: 3, max_retries: 10, error: 'server_error' });
     expect(result.current.liveActivity).toMatchObject({
@@ -700,6 +705,16 @@ describe('useRun — activity, delivery and stops', () => {
       type: 'error',
       message: expect.stringContaining('Reply to continue'),
       detail: 'paused',
+    });
+  });
+
+  it('shows why a lost sandbox ended the run', async () => {
+    const { result, emit } = await start();
+    emit('tool_use', { id: 't1', name: 'Bash', input: { command: 'make' } });
+    emit('run_error', { code: 'sandbox_lost', message: 'The host has no room.', ended: true });
+    expect(result.current.turns.at(-1)).toMatchObject({
+      type: 'error',
+      message: 'The host has no room.',
     });
   });
 

@@ -264,10 +264,13 @@ type AgentType struct {
 	RunModelChoice RunModelChoice `json:"run_model_choice"`
 	// ReasoningEffort is how much the model thinks. Empty is the model's default.
 	ReasoningEffort effort.Level `json:"reasoning_effort,omitempty"`
-	// Budget mirrors the budget on the agent's policy grant. Transient: never
-	// written to the agent_types table; populated on detail reads and carried
+	// Budget mirrors the budget on the agent's policy grant. Transient: only
+	// CreationBudget is written to the agent_types table; populated on detail reads and carried
 	// as the desired state during grant reconciliation.
 	Budget *AgentBudget `json:"budget,omitempty"`
+	// CreationBudget is the budget the agent was created with, stored until the agent is active and its grant holds the
+	// budget. A creation that a restart cut off is finished with it.
+	CreationBudget *AgentBudget `json:"-"`
 	// CanRun and CanEdit are the caller's own permissions on this agent, set per
 	// request on reads: CanRun by the run-start check, CanEdit by the mode write
 	// check. Triggers ask CanRun for a caller before binding. Absent means not

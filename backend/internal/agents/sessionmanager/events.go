@@ -158,6 +158,8 @@ type TurnStoppedPayload struct {
 type RunErrorPayload struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Ended marks a sandbox_lost that failed the run. Without it the agent goes on without its sandbox.
+	Ended bool `json:"ended,omitempty"`
 }
 
 // GuardrailWarningPayload records a loop guard warning: which loop, how many

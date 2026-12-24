@@ -1750,6 +1750,7 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			s.sweepSandboxes(ctx)
 			s.sweepSetups(ctx)
 			s.reapStale(ctx, staleDuration, silence, idleLimit)
+			s.endRunsWithoutSession(ctx)
 		}
 	}
 }
