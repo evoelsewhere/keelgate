@@ -1,7 +1,7 @@
 /**
  * The browser's calls to the provider routes of the BFF.
  *
- * Some bodies carry an API key. It goes only into the request body: never into
+ * Some bodies carry a credential. It goes only into the request body: never into
  * a URL, and it is removed from any error text before that text is shown.
  */
 import type {
@@ -10,6 +10,13 @@ import type {
   VirtualModel as ApiVirtualModel,
 } from '../../_services/catalog-server';
 import type { ProviderPreset, TestResult } from './providers';
+import { secretsOf } from './cloud-providers';
+import type {
+  AzureSettings,
+  BedrockSettings,
+  ProviderHeader,
+  VertexAISettings,
+} from '../../_services/catalog-server';
 
 export interface RequestFailure {
   ok: false;
@@ -59,8 +66,7 @@ async function send<T>(
 
   const code = payload?.code ?? '';
   let message = MESSAGES[code] ?? (payload?.message || `Request failed (${res.status})`);
-  const key = body?.api_key;
-  if (typeof key === 'string' && key) message = message.split(key).join('[redacted]');
+  for (const secret of secretsOf(body)) message = message.split(secret).join('[redacted]');
   return {
     ok: false,
     status: res.status,
@@ -72,17 +78,31 @@ async function send<T>(
 
 const named = (name: string) => `/api/catalog/providers/${encodeURIComponent(name)}`;
 
-export interface CreateProviderBody extends Record<string, unknown> {
+/** The credential of a preset: one of these is sent. */
+export interface CredentialBody {
+  api_key?: string;
+  aws_key?: { access_key_id: string; secret_access_key: string };
+  service_account_key?: string;
+}
+
+/** The settings of a preset: the block of its preset, or the extra headers. */
+export interface SettingsBody {
+  bedrock?: BedrockSettings;
+  vertexai?: VertexAISettings;
+  azure?: AzureSettings;
+  headers?: ProviderHeader[];
+}
+
+export interface CreateProviderBody extends Record<string, unknown>, CredentialBody, SettingsBody {
   name: string;
   preset: ProviderPreset;
   display_name?: string;
-  api_key?: string;
   base_url?: string;
   apis?: string[];
   decision_models?: string[];
 }
 
-export interface UpdateProviderBody extends Record<string, unknown> {
+export interface UpdateProviderBody extends Record<string, unknown>, CredentialBody, SettingsBody {
   version: number;
   display_name: string;
   enabled: boolean;
@@ -90,7 +110,6 @@ export interface UpdateProviderBody extends Record<string, unknown> {
   base_url?: string;
   apis?: string[];
   decision_models?: string[];
-  api_key?: string;
 }
 
 export const listProviders = () =>
@@ -105,21 +124,19 @@ export const createProvider = (body: CreateProviderBody) =>
 export const updateProvider = (resource: string, body: UpdateProviderBody) =>
   send<{ data: ProviderStatusWire }>('PUT', named(resource), body);
 
-export const replaceProviderKey = (resource: string, apiKey: string) =>
-  send<{ data: ProviderStatusWire }>('PUT', `${named(resource)}/credential`, { api_key: apiKey });
+export const replaceProviderCredential = (resource: string, credential: CredentialBody) =>
+  send<{ data: ProviderStatusWire }>('PUT', `${named(resource)}/credential`, { ...credential });
 
 export const deleteProvider = (resource: string) => send<undefined>('DELETE', named(resource));
 
-export const testNewProvider = (body: {
-  preset: ProviderPreset;
-  base_url?: string;
-  apis?: string[];
-  api_key?: string;
-}) => send<{ data: TestResult }>('POST', '/api/catalog/provider-test', body);
+export const testNewProvider = (
+  body: CredentialBody &
+    SettingsBody & { preset: ProviderPreset; base_url?: string; apis?: string[] },
+) => send<{ data: TestResult }>('POST', '/api/catalog/provider-test', { ...body });
 
-/** Tests a saved provider, with its stored key unless a new one is given. */
-export const testSavedProvider = (resource: string, apiKey?: string) =>
-  send<{ data: TestResult }>('POST', `${named(resource)}/test`, apiKey ? { api_key: apiKey } : {});
+/** Tests a saved provider, with its stored credential unless a new one is given. */
+export const testSavedProvider = (resource: string, credential: CredentialBody = {}) =>
+  send<{ data: TestResult }>('POST', `${named(resource)}/test`, { ...credential });
 
 export const createVirtualModel = (body: Record<string, unknown>) =>
   send<{ data: ApiVirtualModel }>('POST', '/api/catalog/virtual-models', body);

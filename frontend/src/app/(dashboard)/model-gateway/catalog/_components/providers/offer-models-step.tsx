@@ -181,7 +181,7 @@ export function OfferModelsStep({
     for (const model of models) {
       const virtual = {
         id: '',
-        family: familyFor(provider),
+        family: familyFor(provider, model.family),
         name: virtualNameFor(model.model_id),
         displayName: model.display_name || model.model_id,
         description: '',

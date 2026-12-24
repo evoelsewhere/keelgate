@@ -35,16 +35,33 @@ import {
 } from '../../_utils/providers';
 import {
   deleteProvider,
-  replaceProviderKey,
+  replaceProviderCredential,
   testSavedProvider,
   updateProvider,
   type UpdateProviderBody,
 } from '../../_utils/providers-api';
+import {
+  credentialBody,
+  credentialNoun,
+  credentialProblems,
+  EMPTY_CREDENTIAL,
+  filledHeaders,
+  headersValid,
+  settingsBlock,
+  settingsOf,
+  settingsProblems,
+  takesHeaders,
+  type CloudSettings,
+  type Credential,
+} from '../../_utils/cloud-providers';
 import { TestResultLine, useConnectionTest } from './connection-test';
 import { OfferModelsStep, type OfferModelsActions } from './offer-models-step';
 import { ProviderApisField } from './provider-apis-field';
 import { DecisionModelsField } from './decision-models-field';
-import { ProviderKeyField } from './provider-key-field';
+import { CredentialFields } from './credential-fields';
+import { CloudSettingsFields } from './cloud-settings-fields';
+import { MoreSettings } from './more-settings';
+import { HeaderRowsField } from './header-rows-field';
 
 interface ProviderDetailDialogProps extends OfferModelsActions {
   provider: ProviderStatusWire;
@@ -56,6 +73,36 @@ interface ProviderDetailDialogProps extends OfferModelsActions {
 }
 
 type View = 'facts' | 'edit' | 'key' | 'offer';
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Where a provider is reached: the settings of a cloud provider, else its one address or region. */
+function settingFacts(p: ProviderStatusWire): Fact[] {
+  const mono = (label: string, value: string | undefined): Fact[] =>
+    value ? [{ label, value, mono: true }] : [];
+  if (p.bedrock) {
+    return [
+      ...mono('Region', p.bedrock.region),
+      ...mono('Role to assume', p.bedrock.assume_role_arn),
+      ...mono('External id', p.bedrock.external_id),
+    ];
+  }
+  if (p.vertexai) {
+    return [
+      ...mono('Project', p.vertexai.project_id),
+      ...mono('Location', p.vertexai.location),
+      ...mono('Location of Claude models', p.vertexai.anthropic_location),
+    ];
+  }
+  if (p.azure) {
+    return [
+      ...mono('Endpoint', p.azure.endpoint),
+      ...mono('API version', p.azure.api_version),
+      ...mono('Endpoint of Claude models', p.azure.anthropic_endpoint),
+    ];
+  }
+  return [{ label: 'Region or endpoint', value: p.location || '—', mono: true }];
+}
 
 function facts(p: ProviderStatusWire): Fact[] {
   const status = providerStatus(p.status);
@@ -81,7 +128,23 @@ function facts(p: ProviderStatusWire): Fact[] {
     ...(isConsoleProvider(p)
       ? [{ label: 'Kind', value: presetTitle(p.preset) }]
       : [{ label: 'Resource', value: `InferenceProvider/${p.resource}`, mono: true }]),
-    { label: 'Region or endpoint', value: p.location || '—', mono: true },
+    ...settingFacts(p),
+    ...(p.headers?.length
+      ? [
+          {
+            label: 'Extra headers',
+            value: (
+              <Stack gap="tight">
+                {p.headers.map((h) => (
+                  <Text key={h.name} size="supporting" mono style={{ overflowWrap: 'anywhere' }}>
+                    {h.name}: {h.value}
+                  </Text>
+                ))}
+              </Stack>
+            ),
+          },
+        ]
+      : []),
     ...(apis?.length ? [{ label: 'APIs', value: apis.join(', ') }] : []),
     ...(p.decision_models?.length
       ? [{ label: 'Named decision models', value: p.decision_models.join(', '), mono: true }]
@@ -89,7 +152,7 @@ function facts(p: ProviderStatusWire): Fact[] {
     ...(isConsoleProvider(p)
       ? [
           {
-            label: 'API key',
+            label: capital(credentialNoun(p.preset)),
             value: p.credential_updated_at ? (
               <>
                 Last changed <LocalTime at={p.credential_updated_at} />
@@ -193,7 +256,7 @@ export function ProviderDetailDialog({
   const titles: Record<View, string> = {
     facts: provider.display_name || fullName,
     edit: 'Edit provider',
-    key: 'Replace key',
+    key: `Replace ${credentialNoun(provider.preset)}`,
     offer: 'Offer models',
   };
 
@@ -231,7 +294,7 @@ export function ProviderDetailDialog({
                         setView('key');
                       }}
                     >
-                      Replace key
+                      Replace {credentialNoun(provider.preset)}
                     </Button>
                     <Button
                       variant="outline"
@@ -316,6 +379,9 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
   const [apis, setApis] = useState(provider.apis ?? []);
   const [models, setModels] = useState((provider.models ?? []).join('\n'));
   const [decisionModels, setDecisionModels] = useState((provider.decision_models ?? []).join('\n'));
+  const preset = provider.preset || 'compatible';
+  const [settings, setSettings] = useState<CloudSettings>(() => settingsOf(provider));
+  const [headers, setHeaders] = useState(() => provider.headers ?? []);
   const [apiKey, setApiKey] = useState('');
   const [keyRequired, setKeyRequired] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -324,11 +390,27 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
   const formId = useId();
 
   const addressChanged = compatible && address.trim() !== (provider.location ?? '');
-  const needsKey = keyRequired || (addressChanged && Boolean(provider.credential_updated_at));
+  const stored = settingsOf(provider);
+  const endpointChanged =
+    preset === 'azure' &&
+    (settings.endpoint.trim() !== stored.endpoint ||
+      settings.anthropicEndpoint.trim() !== stored.anthropicEndpoint);
+  const needsKey =
+    keyRequired || endpointChanged || (addressChanged && Boolean(provider.credential_updated_at));
+  // A block and the headers go only when changed: absent keeps what is stored.
+  const block = settingsBlock(preset, settings);
+  const blockChanged = JSON.stringify(block) !== JSON.stringify(settingsBlock(preset, stored));
+  const headersChanged =
+    takesHeaders(preset) &&
+    JSON.stringify(filledHeaders(headers)) !==
+      JSON.stringify(filledHeaders(provider.headers ?? []));
+  const settingsIssues = settingsProblems(preset, settings);
   const problems = {
     address: compatible ? addressProblem(address.trim()) : null,
     apis: compatible && apis.length === 0 ? 'Choose at least one API.' : null,
     key: needsKey && !apiKey.trim() ? 'Enter the API key for the new address.' : null,
+    settings: Object.keys(settingsIssues).length > 0 ? 'Fix the settings.' : null,
+    headers: takesHeaders(preset) && !headersValid(headers) ? 'Fix the headers.' : null,
   };
 
   async function save() {
@@ -347,6 +429,8 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
       ...(compatible &&
         canMarkDecisionModels(apis) && { decision_models: parseModelIds(decisionModels) }),
       ...(needsKey && { api_key: apiKey.trim() }),
+      ...(blockChanged && block),
+      ...(headersChanged && { headers: filledHeaders(headers) }),
     };
     const res = await updateProvider(provider.resource, body);
     if (!res.ok) {
@@ -397,16 +481,20 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
               />
             </>
           )}
+          <CloudSettingsFields
+            preset={preset}
+            value={settings}
+            onChange={(next) => setSettings((s) => ({ ...s, ...next }))}
+            problems={submitted ? settingsIssues : {}}
+          />
           {needsKey && (
-            <>
-              <ProviderKeyField
-                label="API key"
-                hint="A new address needs the key again. A stored key is only sent to the address it was saved with."
-                value={apiKey}
-                onChange={setApiKey}
-              />
-              {submitted && problems.key && <Alert variant="error">{problems.key}</Alert>}
-            </>
+            <CredentialFields
+              preset={preset}
+              value={{ ...EMPTY_CREDENTIAL, apiKey }}
+              onChange={(next) => setApiKey(next.apiKey ?? '')}
+              problems={submitted && problems.key ? { apiKey: problems.key } : {}}
+              keyHint="A new address needs the key again. A stored key is only sent to the address it was saved with."
+            />
           )}
           <FormField
             label="Listed models, one id per line"
@@ -414,6 +502,11 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
           >
             <Textarea mono rows={3} value={models} onChange={(e) => setModels(e.target.value)} />
           </FormField>
+          {takesHeaders(preset) && (
+            <MoreSettings forceOpen={submitted && Boolean(problems.headers)}>
+              <HeaderRowsField value={headers} onChange={setHeaders} submitted={submitted} />
+            </MoreSettings>
+          )}
           {error && <Alert variant="error">{error}</Alert>}
         </Form>
       </ModalBody>
@@ -432,24 +525,28 @@ function EditProvider({ provider, onCancel, onSaved }: SubViewProps) {
 function ReplaceKey({ provider, onCancel, onSaved }: SubViewProps) {
   const isDesktop = useIsDesktop();
   const size = isDesktop ? 'sm' : 'lg';
-  const [apiKey, setApiKey] = useState('');
+  const preset = provider.preset || 'compatible';
+  const [credential, setCredential] = useState<Credential>(EMPTY_CREDENTIAL);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const test = useConnectionTest();
   const formId = useId();
-  const key = apiKey.trim();
+  const complete = Object.keys(credentialProblems(preset, credential)).length === 0;
 
   async function save() {
-    if (busy || !key) return;
+    if (busy || !complete) return;
     setBusy(true);
     setError(null);
-    const res = await replaceProviderKey(provider.resource, key);
+    const res = await replaceProviderCredential(
+      provider.resource,
+      credentialBody(preset, credential),
+    );
     if (!res.ok) {
       setBusy(false);
       setError(res.message);
       return;
     }
-    setApiKey('');
+    setCredential(EMPTY_CREDENTIAL);
     await onSaved();
   }
 
@@ -458,19 +555,20 @@ function ReplaceKey({ provider, onCancel, onSaved }: SubViewProps) {
       <ModalBody flushY>
         <Form
           id={formId}
-          aria-label="Replace key"
+          aria-label="New credential"
           gap="comfortable"
           onSubmit={(e) => {
             e.preventDefault();
             void save();
           }}
         >
-          <ProviderKeyField
-            label="New API key"
-            hint="The old key stays in use until you save."
-            value={apiKey}
-            onChange={(value) => {
-              setApiKey(value);
+          <CredentialFields
+            replacing
+            preset={preset}
+            value={credential}
+            keyHint="The old key stays in use until you save."
+            onChange={(next) => {
+              setCredential((c) => ({ ...c, ...next }));
               setError(null);
               test.reset();
             }}
@@ -480,8 +578,12 @@ function ReplaceKey({ provider, onCancel, onSaved }: SubViewProps) {
               type="button"
               variant="outline"
               size={size}
-              disabled={!key || test.running}
-              onClick={() => void test.run(() => testSavedProvider(provider.resource, key))}
+              disabled={!complete || test.running}
+              onClick={() =>
+                void test.run(() =>
+                  testSavedProvider(provider.resource, credentialBody(preset, credential)),
+                )
+              }
             >
               Test new key
             </Button>
@@ -494,7 +596,7 @@ function ReplaceKey({ provider, onCancel, onSaved }: SubViewProps) {
         <Button variant="ghost" size={size} onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-        <Button type="submit" form={formId} size={size} disabled={!key || busy}>
+        <Button type="submit" form={formId} size={size} disabled={!complete || busy}>
           {busy ? 'Saving…' : 'Save key'}
         </Button>
       </ModalFooter>

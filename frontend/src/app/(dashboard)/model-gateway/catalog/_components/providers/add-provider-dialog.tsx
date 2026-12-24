@@ -31,11 +31,29 @@ import {
   type ProviderChoice,
 } from '../../_utils/providers';
 import { createProvider, testNewProvider } from '../../_utils/providers-api';
+import {
+  credentialBody,
+  credentialProblems,
+  EMPTY_CREDENTIAL,
+  emptySettings,
+  filledHeaders,
+  headersValid,
+  settingsBlock,
+  settingsProblems,
+  takesHeaders,
+  type CloudSettings,
+  type Credential,
+  type ServiceAccount,
+} from '../../_utils/cloud-providers';
+import type { ProviderHeader } from '../../../_services/catalog-server';
 import { TestResultLine, useConnectionTest } from './connection-test';
 import { OfferModelsStep, type OfferModelsActions } from './offer-models-step';
 import { ProviderApisField } from './provider-apis-field';
 import { DecisionModelsField } from './decision-models-field';
-import { ProviderKeyField } from './provider-key-field';
+import { CredentialFields } from './credential-fields';
+import { CloudSettingsFields } from './cloud-settings-fields';
+import { MoreSettings } from './more-settings';
+import { HeaderRowsField } from './header-rows-field';
 
 interface AddProviderDialogProps extends OfferModelsActions {
   onClose: () => void;
@@ -44,7 +62,7 @@ interface AddProviderDialogProps extends OfferModelsActions {
 
 /**
  * Adds a provider in two steps: its connection, then the models to offer. Mount
- * it only while it is open: closing unmounts it, which drops the typed key.
+ * it only while it is open: closing unmounts it, which drops the typed credential.
  */
 export function AddProviderDialog({ onClose, onCreated, ...offer }: AddProviderDialogProps) {
   const [saved, setSaved] = useState<ProviderStatusWire | null>(null);
@@ -81,7 +99,11 @@ function ConnectionStep({
   const [choice, setChoice] = useState<ProviderChoice>('anthropic');
   /** Null until the person types a name; the choice names it until then. */
   const [typedName, setTypedName] = useState<string | null>(null);
-  const [apiKey, setApiKey] = useState('');
+  const [credential, setCredential] = useState<Credential>(EMPTY_CREDENTIAL);
+  const [settings, setSettings] = useState<CloudSettings>(emptySettings);
+  /** The project the key file filled in, so that another key may replace it. */
+  const [keyProject, setKeyProject] = useState('');
+  const [headers, setHeaders] = useState<ProviderHeader[]>([]);
   const [address, setAddress] = useState('');
   const [apis, setApis] = useState<string[]>([]);
   /** Set once the person ticks an API, so that a test no longer ticks them. */
@@ -101,12 +123,20 @@ function ConnectionStep({
   // A model server of your own may take no key.
   const keyOptional = choice === 'compatible';
   const title = PRESET_CHOICES.find((c) => c.value === choice)?.title ?? choice;
+  const withHeaders = takesHeaders(preset);
+  const credentialIssues = keyOptional ? {} : credentialProblems(preset, credential);
+  const settingsIssues = settingsProblems(preset, settings);
   const problems = {
     name: providerNameProblem(name),
-    key: !keyOptional && !apiKey.trim() ? 'Enter the API key.' : null,
     address: compatible ? addressProblem(address.trim()) : null,
     apis: compatible && apis.length === 0 ? 'Choose at least one API.' : null,
   };
+  /** What a test needs: everything that is sent to the provider. */
+  const connectable =
+    !problems.address &&
+    Object.keys(credentialIssues).length === 0 &&
+    Object.keys(settingsIssues).length === 0 &&
+    (!withHeaders || headersValid(headers));
 
   /** A change of what is sent makes an earlier test answer about something else. */
   function edited<T>(set: (value: T) => void) {
@@ -118,6 +148,18 @@ function ConnectionStep({
     };
   }
 
+  const changeSettings = edited((next: Partial<CloudSettings>) =>
+    setSettings((s) => ({ ...s, ...next })),
+  );
+  const changeCredential = edited((next: Partial<Credential>) =>
+    setCredential((c) => ({ ...c, ...next })),
+  );
+
+  function fillProject({ projectId }: ServiceAccount) {
+    setSettings((s) => (!s.projectId || s.projectId === keyProject ? { ...s, projectId } : s));
+    setKeyProject(projectId);
+  }
+
   function choose(next: ProviderChoice) {
     if (next === choice) return;
     setChoice(next);
@@ -127,8 +169,11 @@ function ConnectionStep({
     setApisTouched(Boolean(entry));
     setDecisionModels('');
     setMarked([]);
-    // A key belongs to one vendor, so another choice starts without it.
-    setApiKey('');
+    // A credential belongs to one vendor, so another choice starts without it.
+    setCredential(EMPTY_CREDENTIAL);
+    setSettings(emptySettings());
+    setKeyProject('');
+    setHeaders([]);
     setSubmitted(false);
     setError(null);
     test.reset();
@@ -136,13 +181,15 @@ function ConnectionStep({
 
   const connection = () => ({
     preset,
-    ...(apiKey.trim() && { api_key: apiKey.trim() }),
+    ...credentialBody(preset, credential),
+    ...settingsBlock(preset, settings),
     ...(compatible && { base_url: address.trim() }),
+    ...(withHeaders && filledHeaders(headers).length && { headers: filledHeaders(headers) }),
   });
 
   function handleTest() {
     setSubmitted(true);
-    if (problems.key || problems.address) return;
+    if (!connectable) return;
     void test.run(async () => {
       // A test that names no API also asks which the endpoint serves.
       const res = await testNewProvider(connection());
@@ -163,7 +210,7 @@ function ConnectionStep({
 
   async function handleSave() {
     setSubmitted(true);
-    if (saving || Object.values(problems).some(Boolean)) return;
+    if (saving || !connectable || Object.values(problems).some(Boolean)) return;
     setSaving(true);
     setError(null);
     const named = parseModelIds(decisionModels);
@@ -183,7 +230,7 @@ function ConnectionStep({
       );
       return;
     }
-    setApiKey('');
+    setCredential(EMPTY_CREDENTIAL);
     onSaved(res.data.data);
   }
 
@@ -199,7 +246,8 @@ function ConnectionStep({
           value={choice}
           onValueChange={(v) => choose(v as ProviderChoice)}
         >
-          <Grid cols={{ base: 1, sm: 2 }} gap="snug">
+          {/* Titles only, so that all eight are in sight; the chosen one is described below. */}
+          <Grid cols={{ base: 2, sm: 4 }} gap="snug">
             {PRESET_CHOICES.map((entry) => (
               <RadioCard
                 key={entry.value}
@@ -208,11 +256,13 @@ function ConnectionStep({
                 onSelect={(v) => choose(v as ProviderChoice)}
                 icon={brandIcon(entry.value) ?? 'server'}
                 title={entry.title}
-                description={entry.description}
               />
             ))}
           </Grid>
         </RadioGroup>
+        <Text size="supporting" color="muted">
+          {PRESET_CHOICES.find((c) => c.value === choice)?.description}
+        </Text>
 
         <Form
           id={formId}
@@ -257,13 +307,32 @@ function ConnectionStep({
             </>
           )}
 
-          <ProviderKeyField
-            label={keyOptional ? 'API key (optional)' : 'API key'}
-            hint="Stored encrypted. It is never shown again."
-            value={apiKey}
-            onChange={edited(setApiKey)}
+          <CloudSettingsFields
+            preset={preset}
+            value={settings}
+            onChange={changeSettings}
+            problems={submitted ? settingsIssues : {}}
           />
-          {submitted && problems.key && <Alert variant="error">{problems.key}</Alert>}
+
+          <CredentialFields
+            key={choice}
+            preset={preset}
+            value={credential}
+            onChange={changeCredential}
+            onServiceAccount={fillProject}
+            problems={submitted ? credentialIssues : {}}
+            keyOptional={keyOptional}
+          />
+
+          {withHeaders && (
+            <MoreSettings key={`more-${choice}`} forceOpen={submitted && !headersValid(headers)}>
+              <HeaderRowsField
+                value={headers}
+                onChange={edited(setHeaders)}
+                submitted={submitted}
+              />
+            </MoreSettings>
+          )}
 
           <Stack gap="snug" align="start">
             <Button

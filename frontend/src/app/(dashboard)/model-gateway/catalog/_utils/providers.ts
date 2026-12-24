@@ -4,7 +4,8 @@ import type { ProviderStatusWire } from '../../_services/catalog-server';
 import { providerLabel, providerTitle, providerTypeTitle } from './catalog-constants';
 
 /** The presets the gateway knows. */
-export type ProviderPreset = 'anthropic' | 'openai' | 'compatible';
+export type ProviderPreset =
+  'anthropic' | 'openai' | 'compatible' | 'bedrock' | 'vertexai' | 'azure';
 
 /** What the add dialog offers. TypeSafe and OpenRouter are filled-in compatible endpoints. */
 export type ProviderChoice = ProviderPreset | 'openrouter' | 'typesafe';
@@ -12,6 +13,13 @@ export type ProviderChoice = ProviderPreset | 'openrouter' | 'typesafe';
 export const PRESET_CHOICES: { value: ProviderChoice; title: string; description: string }[] = [
   { value: 'anthropic', title: 'Anthropic', description: 'Claude models, with your API key.' },
   { value: 'openai', title: 'OpenAI', description: 'OpenAI models, with your API key.' },
+  { value: 'bedrock', title: 'AWS Bedrock', description: 'Models in your AWS account.' },
+  {
+    value: 'vertexai',
+    title: 'Google Vertex AI',
+    description: 'Models in your Google Cloud project.',
+  },
+  { value: 'azure', title: 'Azure', description: 'Models deployed in your Azure resource.' },
   {
     value: 'openrouter',
     title: 'OpenRouter',
@@ -37,7 +45,7 @@ export const ENDPOINT_ENTRIES: Partial<
 };
 
 export function choicePreset(choice: ProviderChoice): ProviderPreset {
-  return choice === 'anthropic' || choice === 'openai' ? choice : 'compatible';
+  return choice === 'openrouter' || choice === 'typesafe' ? 'compatible' : choice;
 }
 
 export const PROVIDER_APIS = [
@@ -200,9 +208,19 @@ export function clisFor(dialects: readonly string[]): string[] {
   return clis;
 }
 
-/** The family of the virtual models made for a provider. */
-export function familyFor(p: ProviderStatusWire): string {
+/** Provider types that serve the models of many vendors. */
+const CLOUD_TYPES = ['bedrock', 'vertexai', 'azure'];
+
+/**
+ * The family of the virtual model made for a model of a provider. A cloud serves
+ * many vendors, so there the model's own family counts: a Claude model on
+ * Bedrock belongs with anthropic.
+ */
+export function familyFor(p: ProviderStatusWire, modelFamily?: string): string {
   if (p.preset === 'anthropic' || p.preset === 'openai') return p.preset;
+  if (CLOUD_TYPES.includes(p.type) && modelFamily && modelFamily !== 'unknown') {
+    return virtualNameFor(modelFamily);
+  }
   return virtualNameFor(p.resource);
 }
 

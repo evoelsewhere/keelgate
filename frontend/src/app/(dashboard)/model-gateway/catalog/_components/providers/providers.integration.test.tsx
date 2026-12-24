@@ -88,7 +88,7 @@ function discovered(providers: ProviderStatusWire[], models: ProviderModel[]) {
   answer('get', '/api/catalog/provider-models', () => HttpResponse.json({ data: models }));
 }
 
-const keyInput = () => screen.getByLabelText(/API key|New API key/) as HTMLInputElement;
+const keyInput = () => screen.getByLabelText(/^(API key|New API key)/) as HTMLInputElement;
 const openRow = (user: ReturnType<typeof userEvent.setup>) =>
   user.click(screen.getByRole('row', { name: /^Open provider/ }));
 
@@ -381,7 +381,7 @@ describe('a saved provider', () => {
     await openRow(user);
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Managed in files')).toBeInTheDocument();
-    for (const name of ['Test connection', 'Edit', 'Replace key', 'Disable', 'Delete']) {
+    for (const name of ['Test connection', 'Edit', 'Replace API key', 'Disable', 'Delete']) {
       expect(within(dialog).queryByRole('button', { name })).not.toBeInTheDocument();
     }
     expect(within(dialog).getByRole('button', { name: 'Offer models' })).toBeInTheDocument();
@@ -418,13 +418,13 @@ describe('a saved provider', () => {
     );
     render();
     await openRow(user);
-    await user.click(screen.getByRole('button', { name: 'Replace key' }));
+    await user.click(screen.getByRole('button', { name: 'Replace API key' }));
     await user.type(keyInput(), KEY);
     await user.click(screen.getByRole('button', { name: 'Test new key' }));
     expect(await screen.findByText('It works. Found 1 model.')).toBeInTheDocument();
     expect(tests).toEqual([{ api_key: KEY }]);
     await user.click(screen.getByRole('button', { name: 'Save key' }));
-    expect(await screen.findByRole('button', { name: 'Replace key' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Replace API key' })).toBeInTheDocument();
     expect(saves).toEqual([{ api_key: KEY }]);
     expect(document.body.innerHTML).not.toContain(KEY);
   });

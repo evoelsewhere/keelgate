@@ -147,6 +147,29 @@ export async function fetchVirtualModels(
   return catalogFetch('/virtual-models', accessToken);
 }
 
+export interface BedrockSettings {
+  region: string;
+  assume_role_arn?: string;
+  external_id?: string;
+}
+
+export interface VertexAISettings {
+  project_id?: string;
+  location: string;
+  anthropic_location?: string;
+}
+
+export interface AzureSettings {
+  endpoint: string;
+  api_version: string;
+  anthropic_endpoint?: string;
+}
+
+export interface ProviderHeader {
+  name: string;
+  value: string;
+}
+
 export interface ProviderStatusWire {
   name: string;
   type: string;
@@ -163,7 +186,12 @@ export interface ProviderStatusWire {
   last_discovered_at?: string;
   /** `api` for a provider added in the console; anything else is declared in files. */
   source?: 'declared' | 'api';
-  preset?: '' | 'anthropic' | 'openai' | 'compatible';
+  preset?: '' | 'anthropic' | 'openai' | 'compatible' | 'bedrock' | 'vertexai' | 'azure';
+  /** The settings and extra headers of a console provider, for its form. Never a credential. */
+  bedrock?: BedrockSettings;
+  vertexai?: VertexAISettings;
+  azure?: AzureSettings;
+  headers?: ProviderHeader[];
   enabled?: boolean;
   apis?: string[];
   /** Models named as decision models, for an endpoint that does not mark them. */
