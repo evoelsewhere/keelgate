@@ -27,7 +27,7 @@ func answeringTools(t *testing.T, body string) (*[]string, func(tool string, arg
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(backend.Close)
-	srv := NewServer(Backends{Agents: backend.URL, Triggers: backend.URL, Skills: backend.URL, Identity: backend.URL, Authorizer: backend.URL}, keelgatejson.NewClient(logging.NewLogger()), testBrand)
+	srv := NewServer(Backends{Agents: backend.URL, Triggers: backend.URL, Skills: backend.URL, Identity: backend.URL, Authorizer: backend.URL, Policy: backend.URL}, keelgatejson.NewClient(logging.NewLogger()), testBrand)
 	gw := httptest.NewServer(mcpkit.NewController("/mcp", srv).Handler())
 	t.Cleanup(gw.Close)
 	call := mcpCaller(t, gw.URL)

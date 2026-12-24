@@ -18,8 +18,8 @@ func registerEnvironmentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Clie
 
 	addTool(srv, "agents.environments.list",
 		"List the sandbox environments in the caller's tenant. Use the ids in environments for agents.create and agents.update.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), base, "", nil))
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "environments")(jc.Get(ctx, caller(ctx), base, "", nil))
 		})
 
 	addTool(srv, "agents.environments.get",

@@ -80,15 +80,6 @@ func registerAnalyticsTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 			return jc.Get(ctx, caller(ctx), base, "/usage/run/{runID}", nil, a.RunID)
 		})
 
-	forward(srv, "analytics.run_budget",
-		"Read the budgets that hold one run and what is left of each.",
-		func(ctx context.Context, a runIDArgs) (json.RawMessage, error) {
-			if err := given("run_id", a.RunID); err != nil {
-				return nil, err
-			}
-			return jc.Get(ctx, caller(ctx), base, "/budgets/runs/{runID}", nil, a.RunID)
-		})
-
 	forward(srv, "analytics.my_budget",
 		"Read the caller's own budget: the limits, what is spent and when each period starts again.",
 		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {

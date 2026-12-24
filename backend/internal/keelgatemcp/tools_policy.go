@@ -23,8 +23,8 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	addTool(srv, "policy.scopes",
 		"List the calling principal's full effective scope set (grants + roles). These are also the scopes "+
 			"you are allowed to assign in policy.grants.create / policy.roles.upsert — you cannot grant what you do not hold.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), base, "/effective-scopes", nil))
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "entries")(jc.Get(ctx, caller(ctx), base, "/effective-scopes", nil))
 		})
 
 	// ── grants ──────────────────────────────────────────────────────────────────
@@ -130,8 +130,8 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	addTool(srv, "policy.vocabulary.list",
 		"List the scope vocabulary — every scope the platform knows about, its resource type, action, and "+
 			"description. This is the catalog of what can be granted.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), base, "/vocabulary", nil))
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "scopes")(jc.Get(ctx, caller(ctx), base, "/vocabulary", nil))
 		})
 
 	addTool(srv, "policy.vocabulary.get",
@@ -147,8 +147,8 @@ func registerPolicyTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	addTool(srv, "policy.routes.list",
 		"List every registered route→scope mapping — which API route requires which scope. Use this to "+
 			"understand what a scope actually authorizes across the platform.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), base, "/routes", nil))
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "registrations")(jc.Get(ctx, caller(ctx), base, "/routes", nil))
 		})
 
 	forward(srv, "policy.stats",

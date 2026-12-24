@@ -85,16 +85,16 @@ func registerAgentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, pr
 	addTool(srv, "agents.connectors",
 		"List the credential connections available in the caller's tenant — each connection's name, adapter, and "+
 			"the actions it supports. Use this to fill the connectors field of agents.create / agents.update.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), b.Agents, "/api/v1/connections", nil))
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "connections")(jc.Get(ctx, caller(ctx), b.Agents, "/api/v1/connections", nil))
 		})
 
 	addTool(srv, "agents.mcp_tools",
 		"List the governed MCP tools that can be granted to an agent — each tool's mcp:<server>:<tool>:use scope, "+
 			"its server, and what it does, from the tool-gateway catalog. Use this to choose values for the "+
-			"mcp_tools field of agents.create / agents.update.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), b.ToolGateway, "/v1/catalog", nil))
+			"mcp_tools field of agents.create / agents.update. The list is long: search it with q (e.g. a server or a word).",
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "tools")(jc.Get(ctx, caller(ctx), b.ToolGateway, "/v1/catalog", nil))
 		})
 }
 

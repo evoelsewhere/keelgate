@@ -102,6 +102,7 @@ var routesWithoutTool = map[string]string{
 	"GET /v1/skill-sources/{slug}/archive/{path...}":              "it returns the bytes of a file",
 	"POST /api/v1/sandbox-services/check":                         covered,
 	"GET /v1/policy/scopes":                                       covered,
+	"GET /v1/budgets/runs/{runID}":                                platformOnly,
 	"POST /v1/policy/check":                                       platformOnly,
 	"POST /v1/policy/query":                                       platformOnly,
 	"POST /api/v1/policy/routes/register":                         platformOnly,

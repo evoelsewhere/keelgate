@@ -60,8 +60,8 @@ func registerCatalogTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) 
 
 	addTool(srv, "catalogs.bundles.list",
 		"List the bundles: named sets of skills and plugins. Use a bundle's slug in bundles of agents.create and agents.update.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), base, "/bundles", nil))
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "bundles")(jc.Get(ctx, caller(ctx), base, "/bundles", nil))
 		})
 
 	addTool(srv, "catalogs.bundles.get",

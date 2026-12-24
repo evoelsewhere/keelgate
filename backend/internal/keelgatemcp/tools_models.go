@@ -19,16 +19,16 @@ func registerModelTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, pr
 
 	addTool(srv, "models.list",
 		"List the inference models the caller can use through "+product+", with provider and capability metadata.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), base, "/models", nil))
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "data")(jc.Get(ctx, caller(ctx), base, "/models", nil))
 		})
 
 	// ── virtual models (tenant-facing model aliases with routing) ────────────────
 
 	addTool(srv, "models.virtual.list",
 		"List the virtual models (tenant-facing model aliases with routing + pricing) in the catalog.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), catalog, "/virtual-models", nil))
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "data")(jc.Get(ctx, caller(ctx), catalog, "/virtual-models", nil))
 		})
 
 	addTool(srv, "models.virtual.get",
@@ -91,8 +91,8 @@ func registerProviderModelTools(srv *sdk.Server, catalog string, jc *keelgatejso
 	addTool(srv, "models.providers.list",
 		"List the provider models (the upstream models each registered provider serves, which virtual models route to), "+
 			"with capabilities and pricing.",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), catalog, "/provider-models", nil))
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "data")(jc.Get(ctx, caller(ctx), catalog, "/provider-models", nil))
 		})
 
 	forward(srv, "models.providers.test",
@@ -144,8 +144,8 @@ func registerProviderModelTools(srv *sdk.Server, catalog string, jc *keelgatejso
 func registerPricingTools(srv *sdk.Server, catalog string, jc *keelgatejson.Client) {
 	addTool(srv, "models.pricing.list",
 		"List per-provider-model pricing (default rates plus any tenant overrides).",
-		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
-			return jsonResult(jc.Get(ctx, caller(ctx), catalog, "/pricing", nil))
+		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
+			return listResult(a, "data")(jc.Get(ctx, caller(ctx), catalog, "/pricing", nil))
 		})
 
 	addTool(srv, "models.pricing.set_override",
@@ -192,7 +192,7 @@ type virtualModelIDArgs struct {
 
 // routeArg is one routing target of a virtual model (a provider model to route to).
 type providerNameArgs struct {
-	Provider string `json:"provider" jsonschema:"the provider's name, from models.providers.status"`
+	Provider string `json:"provider" jsonschema:"the provider's resource, from models.providers.status (e.g. openrouter)"`
 }
 
 type updateProviderArgs struct {
