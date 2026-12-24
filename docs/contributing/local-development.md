@@ -123,7 +123,7 @@ A migration reaches the database when `migrate` runs, so after adding one run `m
 | `make redeploy SERVICE=<name>` | Build the image, then recreate its container. |
 | `make redeploy SERVICE=session-manager` | Build the image. `keelgate-agents` starts session-manager containers itself, so the next one uses the new image. |
 | `make redeploy-list` | List every service `make redeploy` knows. |
-| `make images` | Build every image the stack runs. The tool images of the software catalogue are not among them. |
+| `make images` | Build every image the stack runs. The tool images of the software catalogue are not among them. A deploy to the self-hosted server builds those its environments use (the bake group `default`). |
 | `make software-images` | Build the tool images of the software catalogue. `TOOLS=keelgate-software-node-24` builds one. |
 | `make software-test` | Try the built tool images as a sandbox runs them. `TOOLS='node java/21'` tries some. |
 | `make software-update` | Refresh the lock files under `software/` and the service image digests. Review the change before you commit it. |

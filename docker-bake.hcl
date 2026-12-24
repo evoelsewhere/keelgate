@@ -291,7 +291,7 @@ target "keelgate-frontend" {
 
 // The tools of the software catalogue (docs/adr/2026-12-23-environment-software-and-sizes.md, D4), one image for
 // each folder software/<name>/<version>, built by the generic backend/Dockerfile.software. They are in the software
-// group, not in default: `make up` does not build them. Each has its own layer cache, so a build repeats only the tools
+// group, not in stack: `make up` does not build them. Each has its own layer cache, so a build repeats only the tools
 // whose folder changed. A test of backend/internal/platform/software holds this list to tools.yaml.
 target "software-images" {
   context    = "./software"
@@ -353,11 +353,27 @@ target "software-images" {
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-software-${item.name}-${item.version}:${IMAGE_TAG}"]
 }
 
-// Default group — all images built by CI and `docker buildx bake`.
+// Default group — what the self-hosted server builds on each deploy (.github/workflows/hosting.yml): the stack and the
+// tools its environments use. It looks for a tool image under the tag of the running release, so a tool left out here
+// is missing after the next deploy and no sandbox that names it starts. PostgreSQL and Redis bring their clients, and
+// a browser brings playwright.
+group "default" {
+  targets = [
+    "stack",
+    "keelgate-software-chromium-156",
+    "keelgate-software-gitleaks-8",
+    "keelgate-software-node-24",
+    "keelgate-software-playwright-1",
+    "keelgate-software-postgresql-client-18",
+    "keelgate-software-redis-client-8",
+  ]
+}
+
+// Stack group — all images built by CI and `make images`.
 // Adding a new image here automatically includes it in the CI matrix. List only images a
 // stack starts: keelgate-shell and keelgate-runtime-mcp, for example, are built into
 // keelgate-session-manager and have no image of their own.
-group "default" {
+group "stack" {
   targets = [
     "backend-images",
     "keelgate-config",
@@ -375,7 +391,7 @@ group "default" {
   ]
 }
 
-// Every tool of the software catalogue. The release builds it beside default.
+// Every tool of the software catalogue. The release builds it beside stack.
 group "software" {
   targets = ["software-images"]
 }

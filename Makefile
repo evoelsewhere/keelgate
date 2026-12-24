@@ -414,7 +414,7 @@ RUNTIME_IMAGES := keelgate-session-manager keelgate-sandbox-base keelgate-sandbo
 images: ## Build every image the stack runs (services, session-manager and sandbox images) into the local Docker daemon
 	@echo "$(COLOR_YELLOW)Building images [$(DOCKER_BUILD_PLATFORMS)]...$(COLOR_RESET)"
 	@REGISTRY=$(IMAGE_REGISTRY) IMAGE_NAMESPACE=$(IMAGE_NAMESPACE) IMAGE_TAG=$(IMAGE_TAG) \
-		docker buildx bake -f $(DOCKER_BAKE_FILE) -f versions.hcl --set '*.platform=$(DOCKER_BUILD_PLATFORMS)' --load default
+		docker buildx bake -f $(DOCKER_BAKE_FILE) -f versions.hcl --set '*.platform=$(DOCKER_BUILD_PLATFORMS)' --load stack
 	@echo "$(COLOR_GREEN)✓ Images built: $(IMAGE_REPOSITORY_PREFIX)*:$(IMAGE_TAG)$(COLOR_RESET)"
 
 .PHONY: software-images
