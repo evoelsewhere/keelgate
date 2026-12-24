@@ -250,12 +250,21 @@ describe('the attention filter', () => {
     expect(window.location.search).toBe('?window=7d');
   });
 
-  it('switches from the Deliveries tab to the triggers it lists', async () => {
-    nav.search = 'tab=deliveries';
-    renderWithProviders(page({ triggers: FAILING }));
+  it('goes from the deliveries to the triggers it lists', () => {
+    window.history.replaceState(null, '', '/triggers?window=7d&tab=deliveries');
+    nav.search = 'window=7d&tab=deliveries';
+    renderWithProviders(page({ triggers: FAILING, range: '7d' }));
+    expect(screen.getByRole('heading', { name: 'Deliveries' })).toBeInTheDocument();
     press();
-    expect(await screen.findByText('nightly-sync')).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Triggers' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.search).toBe('?window=7d&attention=1');
+  });
+
+  it('closes a linked delivery to the deliveries, and forgets the link', async () => {
+    window.history.replaceState(null, '', '/triggers?delivery=dlv-1');
+    nav.search = 'delivery=dlv-1';
+    api.getDelivery.mockResolvedValue({ delivery: null, error: 'Not found.' });
+    renderWithProviders(page({ triggers: FAILING }));
+    await waitFor(() => expect(window.location.search).toBe('?tab=deliveries'));
   });
 
   it('is cleared with the other filters', () => {
@@ -428,10 +437,7 @@ describe('links from the Events page', () => {
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('Delivery dlv-old'));
     expect(api.getDelivery).toHaveBeenCalledWith('dlv-old');
     expect(api.listDeliveryPage).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('tab', { name: 'Deliveries', hidden: true })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    expect(screen.getByRole('heading', { name: 'Deliveries', hidden: true })).toBeInTheDocument();
   });
 
   it('says so when the linked delivery cannot be fetched', async () => {

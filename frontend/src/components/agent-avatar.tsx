@@ -47,7 +47,13 @@ function Still({ look, state }: { look: AgentAvatarLook; state: AgentAvatarState
   const poses: Record<string, StillPose> = stills[look.shape];
   const pose = poses[state] ?? poses.idle!;
   return (
-    <svg viewBox="0 0 100 100" width="100%" height="100%" overflow="visible" aria-hidden>
+    // The size is a style, as a nav item or a button sets the size of the icons in it by class.
+    <svg
+      viewBox="0 0 100 100"
+      style={{ width: '100%', height: '100%' }}
+      overflow="visible"
+      aria-hidden
+    >
       <g transform={pose.root} fill={`var(${look.color})`}>
         {pose.parts.map(({ m, d, evenOdd, eye }, i) =>
           eye ? (

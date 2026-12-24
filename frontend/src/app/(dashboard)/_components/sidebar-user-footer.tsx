@@ -6,6 +6,7 @@ import { useTheme } from 'next-themes';
 import {
   BottomSheet,
   Button,
+  CopyButton,
   Icon,
   NavItem,
   SectionLabel,
@@ -159,6 +160,23 @@ function MenuItem({
   );
 }
 
+/** A release tag as it is; a commit, which has no other name, by its first characters. */
+export function shortVersion(version: string): string {
+  return /^[0-9a-f]{12,}$/.test(version) ? version.slice(0, 7) : version;
+}
+
+/** The release of this instance, to copy into a report. */
+function VersionRow({ version }: { version: string }) {
+  return (
+    <Stack direction="horizontal" align="center" gap="tight" minWidth="none">
+      <Text as="span" size="caption" color="subtle" truncate title={version}>
+        Version {shortVersion(version)}
+      </Text>
+      <CopyButton value={version} label="Copy version" />
+    </Stack>
+  );
+}
+
 // ── Shared identity block ("Signed in as" / name / email, then the tenants) ──
 
 function IdentityBlock({
@@ -168,6 +186,7 @@ function IdentityBlock({
   tenants,
   tenantSwitch,
   onPickActive,
+  version,
 }: {
   name: string;
   email: string;
@@ -175,6 +194,7 @@ function IdentityBlock({
   tenants: TenantOption[];
   tenantSwitch: ReturnType<typeof useTenantSwitch>;
   onPickActive: () => void;
+  version: string;
 }) {
   return (
     <Stack gap="comfortable">
@@ -226,6 +246,7 @@ function IdentityBlock({
           </Stack>
         </>
       ) : null}
+      <VersionRow version={version} />
     </Stack>
   );
 }
@@ -273,8 +294,13 @@ function ConfirmLogoutBlock({ compact }: { compact: boolean }) {
  * separate dialog) in both contexts. Replaces the inline LogoutButton
  * (ADR-0061).
  */
-export function SidebarUserFooter({ compact = false }: { compact?: boolean } = {}) {
-  const { user, tenants = [] } = useSession();
+export function SidebarUserFooter({
+  compact = false,
+  version = 'dev',
+}: { compact?: boolean; version?: string } = {}) {
+  const { user, tenants = [], tenantId } = useSession();
+  // The session's tenant by its id, when a refused switch left it out of the eligible set.
+  const tenantName = tenants.find((t) => t.active)?.displayName ?? tenantId;
   const { logout } = useLogout();
   const router = useRouter();
   const isDesktop = useIsDesktop();
@@ -298,7 +324,7 @@ export function SidebarUserFooter({ compact = false }: { compact?: boolean } = {
   const menu = useAccountMenu(handleLogout);
   const { open, confirming } = menu;
 
-  // With two or more tenants the menu lists them all; the header names the active one.
+  // With two or more tenants the menu lists them all; the row names the active one.
   // A switch returns to the page it started on, now in the other tenant.
   const tenantSwitch = useTenantSwitch((tenantId) =>
     startTenantSwitch({
@@ -415,7 +441,7 @@ export function SidebarUserFooter({ compact = false }: { compact?: boolean } = {
       onClick={handleTriggerClick}
       onKeyDown={handleTriggerKeyDown}
       style={{
-        height: 40,
+        height: compact || !tenantName ? 40 : 48,
         padding: compact ? 0 : '0 8px',
         gap: 10,
         justifyContent: compact ? 'center' : 'flex-start',
@@ -427,11 +453,16 @@ export function SidebarUserFooter({ compact = false }: { compact?: boolean } = {
     >
       {avatar}
       {!compact && (
-        <Stack grow minWidth="none" style={{ overflow: 'hidden' }}>
-          {/* One line: who is signed in. The email and the tenant are in the menu and the header. */}
+        <Stack grow minWidth="none" gap="tight" style={{ overflow: 'hidden' }}>
+          {/* Who is signed in, and in which tenant. The email is in the menu. */}
           <Text as="span" size="supporting" weight="emphasis" truncate>
             {hasName ? name : email}
           </Text>
+          {tenantName && (
+            <Text as="span" size="micro" color="subtle" truncate>
+              {tenantName}
+            </Text>
+          )}
         </Stack>
       )}
       {!compact && (
@@ -476,6 +507,7 @@ export function SidebarUserFooter({ compact = false }: { compact?: boolean } = {
                   tenants={tenants}
                   tenantSwitch={tenantSwitch}
                   onPickActive={closeAndFocusTrigger}
+                  version={version}
                 />
               )}
             </Stack>
@@ -560,6 +592,7 @@ export function SidebarUserFooter({ compact = false }: { compact?: boolean } = {
                 tenants={tenants}
                 tenantSwitch={tenantSwitch}
                 onPickActive={menu.close}
+                version={version}
               />
             )}
           </Stack>

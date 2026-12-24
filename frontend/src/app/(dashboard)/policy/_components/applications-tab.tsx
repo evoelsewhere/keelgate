@@ -72,9 +72,6 @@ export function ApplicationsTab({ applications, apiAuthoring, error }: Applicati
 
   return (
     <Stack gap="comfortable">
-      <Text size="supporting" color="muted">
-        Applications that sign people in and act for them, with the access each person has.
-      </Text>
       {applications.length === 0 ? (
         <EmptyState
           icon="key"

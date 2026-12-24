@@ -1,79 +1,68 @@
 import { hasScopeCovering, hasScopeWithin } from '@keelgate/lib/permissions';
-import type { SidebarPreferences } from '../_preferences/preferences.schema';
-import type { NavChild, NavEntry, NavGroup } from './nav-entries';
+import type { NavGroup, NavPage, NavPlace } from './nav-entries';
 
 /**
- * The sidebar's layout: the navigation model (`NAV_GROUPS`, in the order it defines) filtered by
- * the viewer's scopes, and the rules that say which groups and branches are open. Pure, so the same
- * functions serve the server render, the client and the tests.
+ * The navigation for one viewer: `NAV_GROUPS` filtered by their scopes, and where they are in it.
+ * Pure, so the sidebar, the top bar, the search and the tests share it.
  */
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export interface ResolvedItem extends Omit<NavEntry, 'children'> {
-  /** The children the viewer may see. */
-  children: NavChild[];
+export interface ResolvedPlace extends Omit<NavPlace, 'pages'> {
+  /** The page the place leads to: the first that the viewer may open. */
+  href: string;
+  /** The pages the viewer may open, one at least. */
+  pages: NavPage[];
 }
 
-export interface ResolvedGroup extends Omit<NavGroup, 'items'> {
-  /** The items the viewer may see. */
-  items: ResolvedItem[];
+export interface ResolvedGroup extends Omit<NavGroup, 'places'> {
+  places: ResolvedPlace[];
 }
 
-/** Where the viewer is: the path, and the `tab` query when the page has tabs. */
+/** Where the viewer is: the path, and the `tab` query of a path that several pages share. */
 export interface NavHere {
   pathname: string;
   tab: string | null;
 }
 
 export interface ActiveNav {
-  groupId: string | null;
-  itemId: string | null;
-  childId: string | null;
+  place: ResolvedPlace;
+  page: NavPage;
+  /** The viewer is on the page itself, not on one beneath it. */
+  exact: boolean;
 }
 
 // ─── Scopes ───────────────────────────────────────────────────────────────────
 
 /** Whether the viewer's scopes admit the entry. An entry with no `requiredScope` is open to all. */
 export function isEntryVisible(
-  entry: { requiredScope?: string; allowNarrowerScope?: boolean },
+  entry: Pick<NavPage, 'requiredScope' | 'allowNarrowerScope'>,
   scopes: readonly string[],
 ): boolean {
-  if (!entry.requiredScope) return true;
   const holds = entry.allowNarrowerScope ? hasScopeWithin : hasScopeCovering;
-  return holds([...scopes], entry.requiredScope);
+  return [entry.requiredScope ?? []].flat().every((scope) => holds([...scopes], scope));
 }
 
 // ─── Resolve ──────────────────────────────────────────────────────────────────
 
 /**
- * The layout for one viewer: entries the scopes hide are left out, children are filtered on their
- * own scope, and a group with nothing left goes. An item whose own page the viewer may not open
- * stays while one of its children is open to them, and leads to the first of those, so a page is
- * never lost to a viewer who may open it because it moved under a parent.
+ * The places the viewer may open. A place stays while one of its pages is open to them and leads to
+ * the first of those. A group with nothing left goes.
  */
-export function resolveLayout(
-  model: readonly NavGroup[],
-  scopes: readonly string[],
-): ResolvedGroup[] {
+export function resolveNav(model: readonly NavGroup[], scopes: readonly string[]): ResolvedGroup[] {
   return model.flatMap((group): ResolvedGroup[] => {
-    const items = group.items.flatMap((entry): ResolvedItem[] => {
-      const { children: modelChildren = [], ...rest } = entry;
-      const children = modelChildren.filter((child) => isEntryVisible(child, scopes));
-      if (isEntryVisible(entry, scopes)) return [{ ...rest, children }];
-      const [first] = children;
-      return first ? [{ ...rest, href: first.href, children }] : [];
+    const places = group.places.flatMap((place): ResolvedPlace[] => {
+      const pages = place.pages.filter((page) => isEntryVisible(page, scopes));
+      const [first] = pages;
+      return first ? [{ ...place, pages, href: first.href }] : [];
     });
-    if (items.length === 0) return [];
-    const { items: _items, ...rest } = group;
-    void _items;
-    return [{ ...rest, items }];
+    return places.length > 0 ? [{ ...group, places }] : [];
   });
 }
 
-// ─── Active route ─────────────────────────────────────────────────────────────
+// ─── Where the viewer is ──────────────────────────────────────────────────────
 
-function splitHref(href: string): { path: string; tab: string | null } {
+export function splitHref(href: string): { path: string; tab: string | null } {
   const [path = '', query = ''] = href.split('?');
   return { path, tab: new URLSearchParams(query).get('tab') };
 }
@@ -83,64 +72,32 @@ function underPath(pathname: string, prefix: string): boolean {
   return pathname === base || pathname.startsWith(`${base}/`);
 }
 
-/**
- * Whether the page belongs to the entry: its own path or any page beneath it, or one of the
- * entry's `alsoActiveOn` prefixes. An entry that is one tab of a page also needs that tab open,
- * unless the page is one of its `alsoActiveOn` prefixes.
- */
-export function entryMatches(
-  entry: Pick<NavChild, 'href' | 'alsoActiveOn'>,
-  here: NavHere,
-): boolean {
-  const { path, tab } = splitHref(entry.href);
-  if (entry.alsoActiveOn?.some((prefix) => underPath(here.pathname, prefix))) return true;
-  if (tab !== null) return here.pathname === path && here.tab === tab;
-  return underPath(here.pathname, path);
+/** The address says which page it is only when a page has the `tab` that is open. */
+const OTHER_TAB = 0;
+
+/** How closely the page fits where the viewer is: longer is closer, null is not at all. */
+function fit(page: NavPage, here: NavHere): number | null {
+  const { path, tab } = splitHref(page.href);
+  const lengths = (page.alsoActiveOn ?? [])
+    .filter((prefix) => underPath(here.pathname, prefix))
+    .map((prefix) => prefix.length);
+  if (underPath(here.pathname, path)) {
+    if (tab === null) lengths.push(path.length);
+    else lengths.push(here.pathname === path && here.tab === tab ? path.length + 1 : OTHER_TAB);
+  }
+  return lengths.length > 0 ? Math.max(...lengths) : null;
 }
 
-/**
- * The group, item and child the viewer is on. A child that matches wins over its parent, so a tab
- * lights the tab and not the page it sits on; the parent is still reported so it can stay open.
- */
-export function findActive(groups: readonly ResolvedGroup[], here: NavHere): ActiveNav {
-  for (const group of groups) {
-    for (const item of group.items) {
-      const child = item.children.find((c) => entryMatches(c, here));
-      if (child) return { groupId: group.id, itemId: item.id, childId: child.id };
+/** The place and page the viewer is on, or null on a page the navigation does not hold. */
+export function findActive(groups: readonly ResolvedGroup[], here: NavHere): ActiveNav | null {
+  let best: { place: ResolvedPlace; page: NavPage; score: number } | null = null;
+  for (const place of groups.flatMap((group) => group.places)) {
+    for (const page of place.pages) {
+      const score = fit(page, here);
+      if (score !== null && (best === null || score > best.score)) best = { place, page, score };
     }
   }
-  for (const group of groups) {
-    const item = group.items.find((i) => entryMatches(i, here));
-    if (item) return { groupId: group.id, itemId: item.id, childId: null };
-  }
-  return { groupId: null, itemId: null, childId: null };
-}
-
-// ─── Open state ───────────────────────────────────────────────────────────────
-
-/**
- * Whether a group shows its items. What the person chose wins; with no choice a group is open when
- * it holds the page they are on, and, on a page no group holds, when it is the first group, so the
- * sidebar is never a column of closed labels.
- */
-export function isGroupOpen(
-  groups: readonly Pick<ResolvedGroup, 'id'>[],
-  groupId: string,
-  active: ActiveNav,
-  sidebar: Pick<SidebarPreferences, 'groupOpen'>,
-): boolean {
-  const chosen = sidebar.groupOpen[groupId];
-  if (chosen !== undefined) return chosen;
-  return active.groupId === null ? groups[0]?.id === groupId : active.groupId === groupId;
-}
-
-/** Whether an item shows its children: the person opened it, or one of its children is the page they are on. */
-export function isBranchOpen(
-  itemId: string,
-  active: ActiveNav,
-  sidebar: Pick<SidebarPreferences, 'openBranches'>,
-): boolean {
-  return (
-    sidebar.openBranches.includes(itemId) || (active.itemId === itemId && active.childId !== null)
-  );
+  if (best === null) return null;
+  const { place, page } = best;
+  return { place, page, exact: splitHref(page.href).path === here.pathname };
 }

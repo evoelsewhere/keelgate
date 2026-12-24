@@ -3,10 +3,9 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { hasScopeCovering } from '@keelgate/lib/permissions';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { usePermissions } from '../_components/permissions-provider';
-import { MODEL_GATEWAY_NAV } from '../_utils';
+import { isEntryVisible, MODEL_GATEWAY_PAGES } from '../_utils';
 
 // Sends the caller to the first Model Gateway page they can open. My Usage needs no scope.
 export default function ModelGatewayIndex() {
@@ -15,10 +14,7 @@ export default function ModelGatewayIndex() {
 
   useEffect(() => {
     if (!loaded) return;
-    const first = MODEL_GATEWAY_NAV.find(
-      (entry) =>
-        !entry.wip && (!entry.requiredScope || hasScopeCovering(scopes, entry.requiredScope)),
-    );
+    const first = MODEL_GATEWAY_PAGES.find((page) => isEntryVisible(page, scopes));
     router.replace(first?.href ?? APP_ROUTES.modelGateway.myUsage);
   }, [loaded, scopes, router]);
 

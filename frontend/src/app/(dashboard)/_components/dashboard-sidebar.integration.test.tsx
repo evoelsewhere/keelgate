@@ -1,44 +1,26 @@
 /**
- * Integration tests for DashboardSidebar.
+ * Integration tests for the sidebar: which places a viewer sees, which one is marked, the agents at
+ * work under Runs, and its forms: the icon rail, the drawer, loading and empty.
  *
- * Strategy:
- * - `next/navigation` is vi.mock'd so `usePathname` returns a controllable value.
- * - `./permissions-provider` is vi.mock'd so `useSession` returns controllable
- *   scopes without needing a live PermissionsProvider + MSW. The provider's own
- *   fetch behaviour is tested separately.
- * - `next/link` is vi.mock'd with a marker so the "client-side routing" test
- *   below can assert that nav items render through next/link rather than a
- *   plain `<a>` (regression coverage for #385). A raw `<a>` forces a full
- *   document navigation on click, which unmounts the dashboard layout and
- *   resets PermissionsProvider's RBAC state on every nav click. getByRole
- *   ('link', ...) alone can't tell the two apart since both render an <a> with
- *   the same href — this mock makes that distinction testable.
- *
- * Default state (empty scopes, session loaded) renders Control Plane and Model Gateway groups.
- * Platform group (Environments, Policy) needs scopes and is hidden by default.
- * Every group and branch is opened by the helper, so each test can reach any entry; the accordion
- * itself is in `dashboard-sidebar-layout.integration.test.tsx`.
- * Security and System groups have been removed (no built features behind them yet).
- *
- * Arrangement (order, folding, branches, drag and drop) is covered in
- * `dashboard-sidebar-layout.integration.test.tsx`.
+ * `next/navigation` and the session are mocked, so each test sets the address and the scopes. What is
+ * where in the navigation is tested in `_utils/nav-layout.test.ts`.
  */
-import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { renderWithProviders } from '@keelgate/test-utils';
-import { APP_ROUTES } from '@keelgate/lib/routing';
+import { VIEWPORT, setViewportWidth } from '@keelgate/test-utils/viewport';
 import { PreferencesProvider } from '../_preferences/preferences-context';
 import { mergeWithDefaults } from '../_preferences/preferences.schema';
 import { DashboardSidebar } from './dashboard-sidebar';
+import { StaticLiveWorkProvider, type LiveWork } from './live-work';
+import { openRun } from './shell-test-support';
+import { SidebarStateProvider } from './sidebar-state';
 
-// ── Module mocks ──────────────────────────────────────────────────────────────
-
-const router = vi.hoisted(() => ({ prefetch: vi.fn() }));
-const here = vi.hoisted(() => ({ search: '' }));
+const nav = vi.hoisted(() => ({ pathname: '/runs', search: '', prefetch: vi.fn() }));
 vi.mock('next/navigation', () => ({
-  usePathname: vi.fn().mockReturnValue('/'),
-  useSearchParams: () => new URLSearchParams(here.search),
-  useRouter: () => router,
+  usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(nav.search),
+  useRouter: () => ({ prefetch: nav.prefetch, push: vi.fn() }),
 }));
 
 vi.mock('./permissions-provider', async (importOriginal) => ({
@@ -46,336 +28,177 @@ vi.mock('./permissions-provider', async (importOriginal) => ({
   useSession: vi.fn(),
 }));
 
-vi.mock('next/link', () => ({
-  default: ({
-    href,
-    onClick,
-    children,
-    ...props
-  }: {
-    href: string;
-    onClick?: () => void;
-    children: React.ReactNode;
-  } & React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
-    <a href={href} onClick={onClick} data-testid="next-link" {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-import { usePathname } from 'next/navigation';
 import { useSession } from './permissions-provider';
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+const ALL = [
+  'agents:read',
+  'skills:read',
+  'triggers:read',
+  'events:read',
+  'platform:read',
+  'inference:list',
+];
+
+const as = (scopes: string[], over = {}) =>
+  vi.mocked(useSession).mockReturnValue({ scopes, user: null, loaded: true, ...over });
 
 beforeEach(() => {
-  here.search = '';
-  vi.mocked(usePathname).mockReturnValue('/');
-  vi.mocked(useSession).mockReturnValue({ scopes: [], user: null, loaded: true });
+  nav.pathname = '/runs';
+  nav.search = '';
+  nav.prefetch.mockClear();
+  setViewportWidth(VIEWPORT.desktop);
+  as(ALL);
 });
+afterEach(() => vi.restoreAllMocks());
 
-/** Every group and every branch open, so the tests can reach any entry. */
-const OPEN_EVERYTHING = mergeWithDefaults({
-  sidebar: {
-    groupOpen: { 'control-plane': true, 'model-gateway': true, platform: true },
-    openBranches: [
-      'triggers',
-      'skills',
-      'integrations',
-      'model-gateway.models',
-      'model-gateway.my-usage',
-      'model-gateway.keys',
-      'policy',
-    ],
-  },
-});
-
-function renderSidebar() {
+function renderSidebar({
+  collapsed = false,
+  variant = 'fixed',
+  work = {},
+}: { collapsed?: boolean; variant?: 'fixed' | 'drawer'; work?: Partial<LiveWork> } = {}) {
   return renderWithProviders(
-    <PreferencesProvider initialPreferences={OPEN_EVERYTHING}>
-      <DashboardSidebar />
+    <PreferencesProvider initialPreferences={mergeWithDefaults({ sidebar: { collapsed } })}>
+      <SidebarStateProvider>
+        <StaticLiveWorkProvider work={work}>
+          <DashboardSidebar variant={variant} />
+        </StaticLiveWorkProvider>
+      </SidebarStateProvider>
     </PreferencesProvider>,
   );
 }
 
-// ── Tests ─────────────────────────────────────────────────────────────────────
+const placesOf = (group: string) =>
+  within(screen.getByRole('group', { name: group }))
+    .getAllByRole('link')
+    .map((link) => link.textContent);
 
-describe('DashboardSidebar', () => {
-  describe('prefetch', () => {
-    it('prefetches a route on mouse hover or focus, and not on render', () => {
-      router.prefetch.mockClear();
-      renderSidebar();
-      expect(router.prefetch).not.toHaveBeenCalled();
-
-      const link = screen.getAllByTestId('next-link')[0]!;
-      const href = link.getAttribute('href');
-      fireEvent.pointerEnter(link, { pointerType: 'mouse' });
-      fireEvent.focus(link);
-
-      expect(router.prefetch).toHaveBeenCalledTimes(2);
-      for (const [arg] of router.prefetch.mock.calls) expect(arg).toBe(href);
-    });
-
-    it('does nothing on touch, so iOS Safari keeps the tap as a click', () => {
-      router.prefetch.mockClear();
-      renderSidebar();
-
-      const link = screen.getAllByTestId('next-link')[0]!;
-      fireEvent.pointerEnter(link, { pointerType: 'touch' });
-      fireEvent.mouseEnter(link);
-      fireEvent.touchStart(link);
-
-      expect(router.prefetch).not.toHaveBeenCalled();
-    });
+describe('places', () => {
+  it('lists them in groups, with nothing to unfold', () => {
+    renderSidebar();
+    expect(placesOf('Start')).toEqual(['Dashboard', 'Runs']);
+    expect(placesOf('Build')).toEqual([
+      'Agents',
+      'Triggers',
+      'Environments',
+      'Catalogs',
+      'Integrations',
+    ]);
+    expect(placesOf('Gateway')).toEqual(['Models', 'Usage', 'API keys']);
+    expect(placesOf('Govern')).toEqual(['Events', 'Policy', 'Settings']);
+    expect(document.querySelector('[aria-expanded]')).toBeNull();
   });
 
-  describe('navigation groups', () => {
-    it('renders Control Plane and Model Gateway group labels by default', () => {
-      renderSidebar();
-      expect(screen.getByText('Control Plane')).toBeInTheDocument();
-      expect(screen.getByText('Model Gateway')).toBeInTheDocument();
-    });
-
-    it('does not render Security or System group labels', () => {
-      renderSidebar();
-      expect(screen.queryByText('Security')).not.toBeInTheDocument();
-      expect(screen.queryByText('System')).not.toBeInTheDocument();
-    });
-
-    it('hides the Platform group when the user has no scopes', () => {
-      renderSidebar();
-      expect(screen.queryByText('Platform')).not.toBeInTheDocument();
-    });
-
-    it('shows the Platform group when the user holds platform:grants:read', () => {
-      vi.mocked(useSession).mockReturnValue({
-        scopes: ['platform:grants:read'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.getByText('Platform')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Policy' })).toHaveAttribute(
-        'href',
-        APP_ROUTES.policy.overview,
-      );
-    });
+  it('leaves out what the scopes do not admit, and leads to the page that is open', () => {
+    as(['platform:roles:read', 'agents:types:pr-summariser:read']);
+    renderSidebar();
+    expect(placesOf('Build')).toEqual(['Agents', 'Integrations']);
+    expect(screen.getByRole('link', { name: 'Policy' })).toHaveAttribute('href', '/policy/roles');
+    expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
+      'href',
+      '/integrations?tab=mcp-servers',
+    );
   });
 
-  describe('scoped nav entries', () => {
-    it('hides Environments and Models when the user has no scopes', () => {
-      renderSidebar();
-      expect(screen.queryByRole('link', { name: /environments/i })).not.toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: /^models$/i })).not.toBeInTheDocument();
-    });
+  it('marks the place the viewer is on, and as the page only where it is', () => {
+    nav.pathname = '/policy/overview';
+    const { unmount } = renderSidebar();
+    expect(screen.getByRole('link', { name: 'Policy' })).toHaveAttribute('aria-current', 'page');
+    expect(document.querySelectorAll('[aria-current]')).toHaveLength(1);
+    unmount();
 
-    it('shows Environments when the user holds agents:environments:read', () => {
-      vi.mocked(useSession).mockReturnValue({
-        scopes: ['agents:environments:read'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.getByRole('link', { name: /environments/i })).toHaveAttribute(
-        'href',
-        APP_ROUTES.environments,
-      );
-    });
-
-    it('hides Agents without agents:types:read', () => {
-      renderSidebar();
-      expect(screen.queryByRole('link', { name: /agents/i })).not.toBeInTheDocument();
-    });
-
-    it('shows Agents to a user holding only per-agent read scopes', () => {
-      vi.mocked(useSession).mockReturnValue({
-        scopes: ['agents:types:pr-summariser:read'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.getByRole('link', { name: /agents/i })).toBeInTheDocument();
-    });
-
-    it('shows Integrations to a reader with no scopes, who still sees the MCP servers tab', () => {
-      vi.mocked(useSession).mockReturnValue({ scopes: [], user: null, loaded: true });
-      renderSidebar();
-      expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
-        'href',
-        APP_ROUTES.integrations.list,
-      );
-    });
-
-    it.each([
-      ['the Integrations page', APP_ROUTES.integrations.list],
-      ['an integration page', APP_ROUTES.integrations.detail('github-example-org')],
-    ])('keeps Integrations active on %s', (_, pathname) => {
-      vi.mocked(usePathname).mockReturnValue(pathname);
-      renderSidebar();
-      expect(screen.getByRole('link', { name: 'Integrations' })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
-    });
-
-    it('lights the MCP servers page under Integrations on an MCP server page, and opens it', () => {
-      vi.mocked(usePathname).mockReturnValue(APP_ROUTES.mcpGateway.server('github-example-org'));
-      renderSidebar();
-      expect(screen.getByRole('link', { name: 'MCP servers' })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
-      expect(screen.getByRole('link', { name: 'Integrations' })).not.toHaveAttribute(
-        'aria-current',
-      );
-    });
-
-    it('hides Agents from a user holding only per-agent write scopes', () => {
-      vi.mocked(useSession).mockReturnValue({
-        scopes: ['agents:types:pr-summariser:write'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.queryByRole('link', { name: /agents/i })).not.toBeInTheDocument();
-    });
-
-    it('a broader scope covers a nav scope', () => {
-      vi.mocked(useSession).mockReturnValue({
-        scopes: ['agents:read'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.getByRole('link', { name: /agents/i })).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: /environments/i })).toBeInTheDocument();
-    });
-
-    it('shows Roles to a roles-only admin', () => {
-      vi.mocked(useSession).mockReturnValue({
-        scopes: ['platform:roles:read'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.getByRole('link', { name: /roles/i })).toHaveAttribute(
-        'href',
-        APP_ROUTES.policy.roles,
-      );
-    });
-
-    it('shows Models when the user holds inference:list', () => {
-      vi.mocked(useSession).mockReturnValue({
-        scopes: ['inference:list'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.getByRole('link', { name: /^models$/i })).toBeInTheDocument();
-    });
+    nav.pathname = '/policy/grants';
+    renderSidebar();
+    expect(screen.getByRole('link', { name: 'Policy' })).toHaveAttribute('aria-current', 'true');
   });
 
-  describe('nav link hrefs', () => {
-    it('Runs link points to APP_ROUTES.runs', () => {
-      renderSidebar();
-      expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute('href', APP_ROUTES.runs);
-    });
+  it('fetches a page ahead when a mouse or the focus reaches its link, never on touch', () => {
+    renderSidebar();
+    const link = screen.getByRole('link', { name: 'Agents' });
+    fireEvent.pointerEnter(link, { pointerType: 'touch' });
+    expect(nav.prefetch).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+    fireEvent.focus(link);
+    expect(nav.prefetch.mock.calls).toEqual([['/agents'], ['/agents']]);
+  });
+});
 
-    it('Models link points to the correct route', () => {
-      vi.mocked(useSession).mockReturnValue({
-        scopes: ['inference:list'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.getByRole('link', { name: /models/i })).toHaveAttribute(
-        'href',
-        APP_ROUTES.modelGateway.models,
-      );
-    });
+describe('agents at work', () => {
+  const work = (runs: LiveWork['runs'], counts: LiveWork['counts'] = null) => ({ runs, counts });
 
-    it('Agents link points to APP_ROUTES.agents.list', () => {
-      vi.mocked(useSession).mockReturnValue({
-        scopes: ['agents:types:read'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.getByRole('link', { name: /agents/i })).toHaveAttribute(
-        'href',
-        APP_ROUTES.agents.list,
-      );
-    });
-
-    it('non-scoped Model Gateway links point to the correct routes', () => {
-      renderSidebar();
-      expect(screen.getByRole('link', { name: 'Usage' })).toHaveAttribute(
-        'href',
-        APP_ROUTES.modelGateway.myUsage,
-      );
-      expect(screen.getByRole('link', { name: /logs/i })).toHaveAttribute(
-        'href',
-        APP_ROUTES.modelGateway.logs,
-      );
-      expect(screen.getByRole('link', { name: /api keys/i })).toHaveAttribute(
-        'href',
-        APP_ROUTES.modelGateway.keys,
-      );
-      expect(screen.getByRole('link', { name: /setup/i })).toHaveAttribute(
-        'href',
-        APP_ROUTES.modelGateway.setup,
-      );
-    });
+  it('lists the run that waits first, says so, and leads to each run', () => {
+    renderSidebar({ work: work([openRun('r-1', 'active'), openRun('r-2', 'idle')]) });
+    const rows = within(screen.getByRole('group', { name: 'Agents at work' })).getAllByRole('link');
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Task r-2Waits for you4m',
+      'Task r-1Builder11m',
+    ]);
+    expect(rows[1]).toHaveAttribute('href', '/agents/builder/runs/r-1');
   });
 
-  describe('active state', () => {
-    it('keeps Catalogs active on a skill page', () => {
-      vi.mocked(usePathname).mockReturnValue(
-        APP_ROUTES.catalogs.skill('team-skills', 'skills/pdf'),
-      );
-      // Both entries are scope-gated: grant them so the test can check which is active.
-      vi.mocked(useSession).mockReturnValue({
-        scopes: ['agents:read', 'skills:read'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
-      expect(screen.getByRole('link', { name: 'Catalogs' })).toHaveAttribute(
-        'aria-current',
-        'page',
-      );
-      expect(screen.getByRole('link', { name: 'Agents' })).not.toHaveAttribute('aria-current');
+  it('keeps a row for a run at work while others wait, and counts them all on Runs', () => {
+    renderSidebar({
+      work: work(
+        [
+          openRun('w-1', 'idle'),
+          openRun('w-2', 'idle'),
+          openRun('w-3', 'idle'),
+          openRun('a-1', 'active'),
+        ],
+        { running: 1, waiting: 6, failed: 0 },
+      ),
     });
-
-    it('marks Runs as the current page on /runs', () => {
-      vi.mocked(usePathname).mockReturnValue(APP_ROUTES.runs);
-      renderSidebar();
-      expect(screen.getByRole('link', { name: 'Runs' })).toHaveAttribute('aria-current', 'page');
-    });
+    const rows = within(screen.getByRole('group', { name: 'Agents at work' })).getAllByRole('link');
+    expect(rows.map((row) => row.getAttribute('title'))).toEqual([
+      'Task w-1, Builder',
+      'Task a-1, Builder',
+    ]);
+    expect(screen.getByLabelText('7 runs open')).toHaveTextContent('7');
   });
 
-  describe('client-side routing', () => {
-    // Regression test for #385: nav items must render through next/link, not
-    // a plain `<a>`. Both render an <a href="..."> with the same text, so
-    // getByRole('link', ...).toHaveAttribute('href', ...) alone can't tell
-    // them apart — a plain anchor would pass every other test in this file.
-    // Only next/link preserves the dashboard layout (and PermissionsProvider's
-    // RBAC state) across navigation instead of triggering a full page reload.
-    // The mock above tags next/link's output with data-testid="next-link" so
-    // this test can distinguish the two implementations.
-    it('renders every non-wip nav item through next/link', () => {
-      vi.mocked(useSession).mockReturnValue({
-        scopes: ['platform:grants:read', 'agents:environments:read', 'inference:list'],
-        user: null,
-        loaded: true,
-      });
-      renderSidebar();
+  it('says when none works, and nothing while that is not known', () => {
+    const { unmount } = renderSidebar({ work: work([]) });
+    expect(screen.getByText('No agent is working')).toBeVisible();
+    unmount();
+    renderSidebar();
+    expect(screen.queryByText('No agent is working')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Agents at work' })).toBeNull();
+  });
+});
 
-      const links = screen.getAllByRole('link');
-      expect(links.length).toBeGreaterThan(0);
-      for (const link of links) {
-        expect(link).toHaveAttribute('data-testid', 'next-link');
-      }
-    });
+describe('forms', () => {
+  it.each([
+    ['a tablet', VIEWPORT.tablet, false],
+    ['a desktop where the viewer folded it', VIEWPORT.desktop, true],
+  ])('is icons with names on %s', (_name, width, collapsed) => {
+    setViewportWidth(width);
+    renderSidebar({ collapsed, work: { runs: [openRun('r-1', 'idle')] } });
+    expect(screen.queryByText('Build')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Catalogs' })).toHaveAttribute('href', '/catalogs');
+    expect(screen.getByRole('link', { name: /Task r-1, Builder/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Jump to' })).toBeInTheDocument();
+  });
+
+  it('is full in the drawer of a tablet, without the search of the top bar', () => {
+    setViewportWidth(VIEWPORT.tablet);
+    renderSidebar({ variant: 'drawer' });
+    expect(screen.getByText('Build')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Jump to/ })).toBeNull();
+  });
+
+  it('is a placeholder until the session names the scopes', () => {
+    as([], { loaded: false });
+    renderSidebar();
+    expect(screen.getByRole('status', { name: 'Loading navigation' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('says so to someone without any role, though some places need no scope', () => {
+    as([], { user: { sub: 'u-1', name: 'Sam', email: 'sam@example.com' } });
+    renderSidebar();
+    expect(screen.getByText('No pages to open')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).toBeNull();
   });
 });

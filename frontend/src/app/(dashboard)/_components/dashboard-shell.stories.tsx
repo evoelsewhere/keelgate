@@ -5,13 +5,12 @@ import { dashboardPage, MOCK_USER } from '@keelgate/storybook/dashboard-frame';
 import { mergeWithDefaults } from '../_preferences/preferences.schema';
 
 /**
- * The dashboard shell: the sidebar with its groups, items and child pages, the header, and the
- * drawer. The session and the run figures come from the mock API, as on the real page.
+ * The dashboard shell: the sidebar with its places and the agents at work, the top bar with the
+ * pages of a place, and the drawer. The session and the runs come from the mock API, as on the real
+ * page.
  *
- * - From 1024 px the sidebar is full width: labels, counts and the user footer. Only the group
- *   that holds the current page is open; the others show their label. It can be folded to its
- *   icon rail.
- * - From 768 px to 1024 px it is the icon rail: tooltips, and a flyout for items with children.
+ * - From 1024 px the sidebar is full width. It can be folded to its icon rail.
+ * - From 768 px to 1024 px it is the icon rail, with tooltips.
  * - Below 768 px it is the drawer, opened by the hamburger in the header.
  *
  * Use the viewport toolbar to see each width, or the stories below.
@@ -28,7 +27,7 @@ const meta: Meta = {
         phone: { name: 'Phone 360', styles: { width: '360px', height: '740px' } },
         tablet: { name: 'Tablet 768', styles: { width: '768px', height: '1024px' } },
         desktop: { name: 'Desktop 1280', styles: { width: '1280px', height: '800px' } },
-        laptop: { name: 'Laptop 1366', styles: { width: '1366px', height: '650px' } },
+        laptop: { name: 'Laptop 1366', styles: { width: '1366px', height: '750px' } },
       },
     },
   },
@@ -42,7 +41,7 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-/** Full labels, counts, the child pages of the active item, and the user footer. */
+/** The search, the places, the agents at work and the account. */
 export const Desktop: Story = {
   decorators: [dashboardPage()],
   globals: { viewport: { value: 'desktop', isRotated: false } },
@@ -54,26 +53,15 @@ export const Folded: Story = {
   decorators: [dashboardPage({}, undefined, mergeWithDefaults({ sidebar: { collapsed: true } }))],
 };
 
-/** What the viewer left: Platform open beside Control Plane, and Integrations open. */
-export const SavedState: Story = {
+/** A place with several pages: they are in the top bar, and the sidebar marks the place. */
+export const PagesOfAPlace: Story = {
+  decorators: [dashboardPage()],
   globals: { viewport: { value: 'desktop', isRotated: false } },
-  parameters: { nextjs: { appDirectory: true, navigation: { pathname: '/integrations' } } },
-  decorators: [
-    dashboardPage(
-      {},
-      undefined,
-      mergeWithDefaults({
-        sidebar: {
-          groupOpen: { platform: true },
-          openBranches: ['integrations'],
-        },
-      }),
-    ),
-  ],
+  parameters: { nextjs: { appDirectory: true, navigation: { pathname: '/policy/grants' } } },
 };
 
-/** A page under a tab of an item: the tab is lit and its parent stays open. */
-export const ActiveChild: Story = {
+/** Pages that share an address differ in the query. */
+export const PageInTheQuery: Story = {
   decorators: [dashboardPage()],
   globals: { viewport: { value: 'desktop', isRotated: false } },
   parameters: {
@@ -84,41 +72,70 @@ export const ActiveChild: Story = {
   },
 };
 
-/** The icon rail of a tablet; the flyout opens beside it. */
+/** The search, open with something typed. */
+export const JumpTo: Story = {
+  decorators: [
+    dashboardPage({
+      'GET /api/agents/types': {
+        data: [
+          { id: 'at-1', slug: 'builder', name: 'Builder' },
+          { id: 'at-2', slug: 'build-verifier', name: 'Build verifier' },
+          { id: 'at-3', slug: 'scoper', name: 'Scoper' },
+        ],
+      },
+      'GET /api/triggers': {
+        data: { triggers: [{ id: 't-1', name: 'factory-build', enabled: false }], stats: null },
+      },
+    }),
+  ],
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click((await page.findAllByRole('button', { name: /Jump to/ }))[0]!);
+    await userEvent.type(await page.findByPlaceholderText(/Page, agent/), 'buil');
+    await page.findByText('factory-build');
+  },
+};
+
+/** What needs a person, from the figure in the top bar. */
+export const NeedsYou: Story = {
+  decorators: [dashboardPage()],
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await page.findByRole('button', { name: /wait.* for a reply/ }));
+  },
+};
+
+/** No run is open and none failed. */
+export const Quiet: Story = {
+  decorators: [
+    dashboardPage({
+      'GET /api/agents/runs': { data: [], next_cursor: null },
+      'GET /api/agents/runs/stats': { data: null },
+    }),
+  ],
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+};
+
+/** The icon rail of a tablet, with tooltips; the pages stay in the top bar. */
 export const Tablet: Story = {
   decorators: [dashboardPage()],
   globals: { viewport: { value: 'tablet', isRotated: false } },
-  play: async ({ canvasElement }) => {
-    const page = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await page.findByRole('button', { name: 'Integrations' }));
-  },
+  parameters: { nextjs: { appDirectory: true, navigation: { pathname: '/policy/grants' } } },
 };
 
-/** The drawer of a phone, with the hamburger, the breadcrumb and the live figures in the header. */
+/** On a phone the pages are a row under the top bar. */
+export const PhonePages: Story = {
+  decorators: [dashboardPage()],
+  globals: { viewport: { value: 'phone', isRotated: false } },
+  parameters: { nextjs: { appDirectory: true, navigation: { pathname: '/policy/evaluate' } } },
+};
+
+/** The drawer of a phone. */
 export const Phone: Story = {
   decorators: [dashboardPage()],
   globals: { viewport: { value: 'phone', isRotated: false } },
-  play: async ({ canvasElement }) => {
-    const page = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await page.findByRole('button', { name: 'Open navigation' }));
-  },
-};
-
-/** Every group and branch open on a phone: the drawer scrolls, with no scrollbar drawn. */
-export const PhoneEverythingOpen: Story = {
-  globals: { viewport: { value: 'phone', isRotated: false } },
-  decorators: [
-    dashboardPage(
-      {},
-      undefined,
-      mergeWithDefaults({
-        sidebar: {
-          groupOpen: { 'control-plane': true, 'model-gateway': true, platform: true },
-          openBranches: ['triggers', 'skills', 'integrations', 'policy'],
-        },
-      }),
-    ),
-  ],
   play: async ({ canvasElement }) => {
     const page = within(canvasElement.ownerDocument.body);
     await userEvent.click(await page.findByRole('button', { name: 'Open navigation' }));

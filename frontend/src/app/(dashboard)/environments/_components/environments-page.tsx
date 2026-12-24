@@ -3,7 +3,6 @@
 /** @tier 3 — environments-scoped. CRUD UI for the /environments list page. */
 
 import { useCallback, useMemo, useState } from 'react';
-import NextLink from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Button,
@@ -19,7 +18,6 @@ import {
   TooltipTrigger,
 } from '@keelgate/hades';
 import { useBrand } from '@keelgate/theme/brand-provider';
-import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import type { DataTableColumn } from '@keelgate/hades';
 import type {
   ConnectionCatalogEntry,
@@ -280,11 +278,6 @@ export function EnvironmentsPage({
         about={`Attach environments to an agent on its configuration page. An agent without one runs on the ${productName} base image.`}
         // With no environment the empty state offers it, so it shows once.
         {...(createButton && !empty && { primaryAction: createButton })}
-        actions={
-          <Button variant="ghost" size={wide ? 'sm' : 'lg'} asChild>
-            <NextLink href={APP_ROUTES.sandboxImages}>Sandbox images</NextLink>
-          </Button>
-        }
       />
 
       {locked && <ManagedInGitCallout subject="Environments in this tenant" />}

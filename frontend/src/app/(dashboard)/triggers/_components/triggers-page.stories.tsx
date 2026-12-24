@@ -48,6 +48,13 @@ type Story = StoryObj<typeof TriggersShell>;
 
 // Decorators stack across meta and story, so each story installs its own frame once.
 const frame = [dashboardPage(catalogRoutes)];
+/** The address of the deliveries. */
+const onDeliveries = {
+  nextjs: {
+    appDirectory: true,
+    navigation: { pathname: '/triggers', query: { tab: 'deliveries' } },
+  },
+};
 
 /** A frame whose Deliveries tab lists these deliveries. */
 const frameWith = (rows: typeof DELIVERIES) => [
@@ -148,17 +155,15 @@ export const Loading: Story = {
 /** The Deliveries tab, where the feed of arrivals and outcomes lives. */
 export const DeliveriesTab: Story = {
   decorators: frame,
-  play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('tab', { name: 'Deliveries' }));
-  },
+  parameters: onDeliveries,
 };
 
 /** The Deliveries tab narrowed to the deliveries whose sender was matched to the viewer. */
 export const DeliveriesFromMe: Story = {
   decorators: frame,
+  parameters: onDeliveries,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('tab', { name: 'Deliveries' }));
     await userEvent.selectOptions(
       await canvas.findByRole('combobox', { name: 'Filter deliveries by person' }),
       'me',
@@ -169,9 +174,9 @@ export const DeliveriesFromMe: Story = {
 /** A delivery from a person, open in the detail modal: the From fact names them. */
 export const DeliveryDetailFromPerson: Story = {
   decorators: frame,
+  parameters: onDeliveries,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('tab', { name: 'Deliveries' }));
     const row = (await canvas.findAllByText('Maya Chen'))[0];
     if (row === undefined) throw new Error('no delivery from Maya Chen');
     await userEvent.click(row);
@@ -181,10 +186,10 @@ export const DeliveryDetailFromPerson: Story = {
 /** A failed delivery open in the detail modal, with its wrapped error chain. */
 export const DeliveryDetailOpen: Story = {
   decorators: frame,
+  parameters: onDeliveries,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('tab', { name: 'Deliveries' }));
-    const rows = await canvas.findAllByText(/failed to start run/);
+    const rows = await canvas.findAllByText(/failed to start run/i);
     const row = rows[0];
     if (row === undefined) throw new Error(`no row for ${FAILED_DELIVERY.id}`);
     await userEvent.click(row);
@@ -194,9 +199,9 @@ export const DeliveryDetailOpen: Story = {
 /** A dispatched delivery in the detail modal: payload and the run it started, no error. */
 export const DeliveryDetailDispatched: Story = {
   decorators: frame,
+  parameters: onDeliveries,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(await canvas.findByRole('tab', { name: 'Deliveries' }));
     const row = (await canvas.findAllByText('dispatched'))[0];
     if (row === undefined) throw new Error('no dispatched delivery row');
     await userEvent.click(row);
@@ -511,10 +516,10 @@ export const WizardMissingScopes: Story = {
 function deliveryStory(c: RoutingCase): Story {
   return {
     decorators: frameWith([routedDelivery(c), ...DELIVERIES]),
+    parameters: onDeliveries,
     args: { triggers: [ROUTED_TRIGGER, ...TRIGGERS] },
     play: async ({ canvasElement }) => {
       const canvas = within(canvasElement);
-      await userEvent.click(await canvas.findByRole('tab', { name: 'Deliveries' }));
       const rows = await canvas.findAllByText('route-github-work');
       const row = rows[0];
       if (row === undefined) throw new Error('no routed delivery');
