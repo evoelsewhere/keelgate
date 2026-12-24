@@ -97,7 +97,7 @@ describe('SessionsPane chain', () => {
           { id: 'run-a', label: 'Same run', meta: '1h', running: false, failed: false },
         ]}
         earlierError={null}
-        chain={{ runs, linkedBy: 'CON-355', error: null }}
+        chain={{ runs, handedTo: [], linkedBy: 'CON-355', error: null }}
       />,
     );
     expect(screen.getByText('This chain')).toBeInTheDocument();
@@ -120,7 +120,12 @@ describe('SessionsPane chain', () => {
         rows={[]}
         earlier={earlier}
         earlierError={null}
-        chain={{ runs: [], linkedBy: null, error: 'The chain’s runs could not be loaded.' }}
+        chain={{
+          runs: [],
+          handedTo: [],
+          linkedBy: null,
+          error: 'The chain’s runs could not be loaded.',
+        }}
       />,
     );
     expect(screen.getByText('This run')).toBeInTheDocument();

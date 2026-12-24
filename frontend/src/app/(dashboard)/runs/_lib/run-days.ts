@@ -60,6 +60,8 @@ const took = (ms: number) => formatDuration(ms).replace(/ 0[ms]$/, '');
 export function stateWords(
   run: Pick<RunRow, 'state' | 'startedAt' | 'completedAt'>,
   now: number,
+  /** Other agents went on with its work, so it waits for nobody. */
+  handedOn = false,
 ): string {
   const start = run.startedAt ? Date.parse(run.startedAt) : null;
   const end = run.completedAt ? Date.parse(run.completedAt) : null;
@@ -75,7 +77,7 @@ export function stateWords(
     case 'completing':
       return 'Finishing';
     case 'idle':
-      return 'Waiting for a reply';
+      return handedOn ? 'Handed on' : 'Waiting for a reply';
     case 'completed':
       return ended('Completed', 'in');
     case 'failed':

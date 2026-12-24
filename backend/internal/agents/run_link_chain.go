@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"go.opentelemetry.io/otel/trace"
@@ -33,6 +34,8 @@ type LinkChain struct {
 type linkChainReader interface {
 	// linkChainRuns returns up to limit of the chain's runs in scope, oldest first, and the chain's label.
 	linkChainRuns(ctx context.Context, tenantID, chainID string, scope RunScope, limit int) ([]Run, string, error)
+	// linkChainsRuns returns up to limit of the chains' runs in scope that were created at since or later, oldest first.
+	linkChainsRuns(ctx context.Context, tenantID string, chainIDs []string, scope RunScope, since time.Time, limit int) ([]Run, error)
 }
 
 // SetLinkChainReader installs the storage the link chain read uses. When unset, the read is ErrNotFound.
@@ -92,6 +95,11 @@ func (s *RunService) readLinkChain(ctx context.Context, run *Run, scope RunScope
 			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
 		})
 	}
+	for i := range runs {
+		if runs[i].ID == run.ID {
+			runs[i].HandedTo = handoffsAfter(run, runs)
+		}
+	}
 	out := LinkChain{Runs: runs}
 	if label != "" {
 		out.LinkedBy = &label
@@ -107,19 +115,9 @@ func (r *PostgresRepository) linkChainRuns(ctx context.Context, tenantID, chainI
 		[]any{tenantID, chainID}, scope)
 	args = append(args, limit)
 	query += fmt.Sprintf(" ORDER BY r.created_at, r.id LIMIT $%d", len(args))
-	rows, err := r.pool.Query(ctx, query, args...)
+	runs, err := r.collectRunRows(ctx, query, args)
 	if err != nil {
-		return nil, "", fmt.Errorf("query link chain runs: %w", err)
-	}
-	runs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Run, error) {
-		run, scanErr := scanRunRow(row)
-		if scanErr != nil {
-			return Run{}, scanErr
-		}
-		return *run, nil
-	})
-	if err != nil {
-		return nil, "", fmt.Errorf("read link chain runs: %w", err)
+		return nil, "", err
 	}
 	var raw []byte
 	err = r.pool.QueryRow(ctx, `SELECT sources FROM runs WHERE tenant_id=$1 AND link_chain_id=$2::uuid AND deleted_at IS NULL ORDER BY created_at, id LIMIT 1`,
@@ -135,6 +133,25 @@ func (r *PostgresRepository) linkChainRuns(ctx context.Context, tenantID, chainI
 		return nil, "", fmt.Errorf("decode link chain start: %w", err)
 	}
 	return runs, chainLabel(sources), nil
+}
+
+// collectRunRows reads the list rows of a selectRunRow query on link chains.
+func (r *PostgresRepository) collectRunRows(ctx context.Context, query string, args []any) ([]Run, error) {
+	rows, err := r.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query link chain runs: %w", err)
+	}
+	runs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Run, error) {
+		run, scanErr := scanRunRow(row)
+		if scanErr != nil {
+			return Run{}, scanErr
+		}
+		return *run, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read link chain runs: %w", err)
+	}
+	return runs, nil
 }
 
 // chainLabel is the label of the first source that is direct and has a linkable object, "" for none.

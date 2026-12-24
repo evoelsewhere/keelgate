@@ -140,6 +140,12 @@ export const LongChain: Story = {
   decorators: runStory([chainedRun('long')]),
 };
 
+/** Four agents went on with a run that is still open: they stand under its last words. */
+export const HandedOn: Story = {
+  args: args(chainedRun('long', waitingRun())),
+  decorators: runStory([chainedRun('long', waitingRun())]),
+};
+
 /** The chain's read failed: the run's own sessions still show, with the error beneath them. */
 export const ChainError: Story = {
   args: args(chainedRun({ failed: 500 })),

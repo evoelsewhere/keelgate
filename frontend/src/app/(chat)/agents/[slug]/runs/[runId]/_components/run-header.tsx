@@ -49,7 +49,9 @@ export function stateLabel(run: RunView): {
     case 'active':
       return { label: 'Working', icon: 'loader', tone: 'accent' };
     case 'idle':
-      return { label: 'Waiting for a reply', icon: 'pause', tone: 'status-degraded' };
+      return run.handedTo
+        ? { label: 'Handed on', icon: 'arrow-right', tone: 'muted' }
+        : { label: 'Waiting for a reply', icon: 'pause', tone: 'status-degraded' };
     case 'pending':
     case 'starting':
       return { label: 'Starting', icon: 'loader', tone: 'muted' };

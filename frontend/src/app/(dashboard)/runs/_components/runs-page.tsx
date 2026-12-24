@@ -16,6 +16,7 @@ import type { RunWithAttribution } from '@keelgate/shared/api';
 import { fetchAgentTypes } from '../../agents/_services/agents-api';
 import { indexAgentTypes, toRunRow, type AgentTypeRow } from '../../agents/_types';
 import { useOpenRuns } from '../_hooks/use-open-runs';
+import { handoffsOf, trailOf } from '../_lib/handoffs';
 import { useRunCounts } from '../_hooks/use-run-counts';
 import { useRunsFeed, type InitialRunsPage } from '../_hooks/use-runs-feed';
 import {
@@ -180,8 +181,10 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
   const inProgress = useOpenRuns(filters, feed.runs, counts.stats, cards);
   const { open, rows } = useMemo(() => {
     const byId = indexAgentTypes(agentTypes);
+    const known = [...feed.runs, ...inProgress];
     const toRow = (r: RunWithAttribution): Row => ({
       ...toRunRow(r, byId),
+      trail: trailOf(handoffsOf(r, known)),
       fresh: feed.liveIds.has(r.id),
     });
     const carded = new Set(inProgress.map((r) => r.id));

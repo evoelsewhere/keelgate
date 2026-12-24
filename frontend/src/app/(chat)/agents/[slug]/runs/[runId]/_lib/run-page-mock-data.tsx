@@ -533,8 +533,10 @@ const AFTER = [
  * inherits the issue from the run that started the chain. `long` adds the runs after it, and
  * `failed` makes the chain's read fail.
  */
-export function chainedRun(chain: 'short' | 'long' | { failed: number }): MockRun {
-  const run = runningRun();
+export function chainedRun(
+  chain: 'short' | 'long' | { failed: number },
+  run: MockRun = runningRun(),
+): MockRun {
   const data: RunWithAttribution = {
     ...run.body.data,
     agent_name: 'Code Reviewer',
@@ -552,7 +554,15 @@ export function chainedRun(chain: 'short' | 'long' | { failed: number }): MockRu
       },
     ],
   };
-  const runs = [...FACTORY, data, ...(chain === 'long' ? AFTER : [])];
+  const after = chain === 'long' ? AFTER : [];
+  const handed_to = after.map((r) => ({
+    run_id: r.id,
+    agent_slug: r.agent_slug ?? '',
+    agent_name: r.agent_name ?? '',
+    state: r.state,
+    created_at: r.created_at,
+  }));
+  const runs = [...FACTORY, { ...data, handed_to }, ...after];
   return {
     ...run,
     body: { ...run.body, data },

@@ -1710,6 +1710,7 @@ func scanRun(s scanner, extra ...any) (*Run, error) {
 			}
 		}
 	}
+	r.HandedOver = r.StartedBy.handedOver()
 	return &r, nil
 }
 

@@ -314,13 +314,19 @@ function Strip({
               tone: 'accent' as const,
               text: run.activity ?? (isPending ? 'Sending' : 'Thinking'),
             }
-          : waiting
+          : waiting && run.handedTo
             ? {
-                icon: 'pause' as const,
-                tone: 'status-degraded' as const,
-                text: `${run.agent.name} is waiting for your reply`,
+                icon: 'arrow-right' as const,
+                tone: 'subtle' as const,
+                text: `Handed on to ${run.handedTo}. A reply goes to ${run.agent.name}.`,
               }
-            : null;
+            : waiting
+              ? {
+                  icon: 'pause' as const,
+                  tone: 'status-degraded' as const,
+                  text: `${run.agent.name} is waiting for your reply`,
+                }
+              : null;
   if (!state) return null;
   return (
     <Stack
