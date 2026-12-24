@@ -2,7 +2,9 @@ package keelgatemcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/keelgatejson"
 	si "github.com/evoelsewhere/keelgate/backend/internal/platform/sandboximages/v1alpha1"
@@ -21,7 +23,7 @@ func registerEnvironmentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Clie
 		})
 
 	addTool(srv, "agents.environments.get",
-		"Get a single environment by id: its sandbox image, size, egress hosts and connectors.",
+		"Get a single environment by id: its sandbox image, size, software, variables, setup script, egress hosts and connectors.",
 		func(ctx context.Context, a environmentIDArgs) (*sdk.CallToolResult, error) {
 			if a.ID == "" {
 				return toolError(errors.New("id is required")), nil
@@ -30,9 +32,10 @@ func registerEnvironmentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Clie
 		})
 
 	addTool(srv, "agents.environments.create",
-		"Create a sandbox environment: a sandbox image, a size, and the egress hosts and credential connections "+
-			"of the agents it is attached to. Call agents.sandbox_images.list for image names and agents.connectors "+
-			"for connection names and actions.",
+		"Create a sandbox environment: a sandbox image, a size, software such as a database or a language, and the egress "+
+			"hosts and credential connections of the agents it is attached to. Call agents.sandbox_images.list for image "+
+			"names, agents.environments.software for software names and agents.connectors for connection names and actions. "+
+			"agents.environments.suggest reads a repository and says what it needs.",
 		func(ctx context.Context, a environmentArgs) (*sdk.CallToolResult, error) {
 			if a.Name == "" {
 				return toolError(errors.New("name is required")), nil
@@ -41,8 +44,8 @@ func registerEnvironmentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Clie
 		})
 
 	addTool(srv, "agents.environments.replace",
-		"Replace an environment in full. Every field you omit is cleared except the slug, and an omitted size dimension takes the "+
-			"default. Fetch it first with agents.environments.get. Edits apply to every agent it is attached to.",
+		"Replace an environment in full. Every field you omit is cleared except the slug, also software, variables and the "+
+			"setup script, and an omitted size dimension takes the default. Fetch it first with agents.environments.get. Edits apply to every agent it is attached to.",
 		func(ctx context.Context, a replaceEnvironmentArgs) (*sdk.CallToolResult, error) {
 			if a.ID == "" {
 				return toolError(errors.New("id is required")), nil
@@ -65,12 +68,88 @@ func registerEnvironmentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Clie
 			return jsonResult(jc.Get(ctx, caller(ctx), b.Agents, "/api/v1/environment-sizes", nil))
 		})
 
+	addTool(srv, "agents.environments.software",
+		"List the software an environment may name: services such as databases, which run beside the sandbox, and tools on "+
+			"its PATH. Each has a name, kind, versions and the memory a service takes. Pass name for one entry in full: the "+
+			"variables it sets, its commands and how an agent uses it.",
+		func(ctx context.Context, a softwareArgs) (*sdk.CallToolResult, error) {
+			body, err := jc.Get(ctx, caller(ctx), b.Agents, "/api/v1/environment-software", nil)
+			if err != nil {
+				return jsonResult(nil, err)
+			}
+			return jsonResult(shapeSoftware(body, a.Name))
+		})
+
+	addTool(srv, "agents.environments.suggest",
+		"Read a GitHub repository and suggest the sandbox image, software and size its project needs, each with the reason "+
+			"and the file it comes from. Nothing is saved.",
+		func(ctx context.Context, a suggestArgs) (*sdk.CallToolResult, error) {
+			if a.Repository == "" {
+				return toolError(errors.New("repository is required")), nil
+			}
+			return jsonResult(jc.Post(ctx, caller(ctx), b.Agents, "/api/v1/environment-suggestions", a))
+		})
+
+	addTool(srv, "agents.environments.setup",
+		"Get the last results of an environment's setup script, one for each agent that ran it.",
+		func(ctx context.Context, a environmentIDArgs) (*sdk.CallToolResult, error) {
+			if a.ID == "" {
+				return toolError(errors.New("id is required")), nil
+			}
+			return jsonResult(jc.Get(ctx, caller(ctx), base, "/{id}/setup", nil, a.ID))
+		})
+
 	addTool(srv, "agents.sandbox_images.list",
 		"List the sandbox images registered in the caller's tenant, with whether each is valid and why not. "+
 			"An environment names one by name; "+si.BaseName+" is the "+product+" base image.",
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
 			return jsonResult(jc.Get(ctx, caller(ctx), b.Agents, "/api/v1/sandbox-images", nil))
 		})
+}
+
+// softwareListFields are the fields agents.environments.software returns for every entry. The whole catalog is larger
+// than one response may be.
+var softwareListFields = []string{"name", "label", "group", "kind", "enabled", "default_version", "versions", "memory_bytes"}
+
+// shapeSoftware makes the catalog fit a response: the entry called name in full, or a short line for each.
+func shapeSoftware(body json.RawMessage, name string) (json.RawMessage, error) {
+	var catalog struct {
+		Software  []map[string]json.RawMessage `json:"software"`
+		Templates json.RawMessage              `json:"templates"`
+	}
+	if err := json.Unmarshal(body, &catalog); err != nil {
+		return nil, fmt.Errorf("decode software catalog: %w", err)
+	}
+	short := make([]map[string]any, 0, len(catalog.Software))
+	for _, entry := range catalog.Software {
+		if name != "" {
+			var n string
+			if json.Unmarshal(entry["name"], &n) == nil && n == name {
+				return json.Marshal(entry)
+			}
+			continue
+		}
+		line := map[string]any{}
+		for _, f := range softwareListFields {
+			line[f] = entry[f]
+		}
+		var versions []struct {
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal(entry["versions"], &versions); err != nil {
+			return nil, fmt.Errorf("decode software versions: %w", err)
+		}
+		names := make([]string, len(versions))
+		for i, v := range versions {
+			names[i] = v.Version
+		}
+		line["versions"] = names
+		short = append(short, line)
+	}
+	if name != "" {
+		return nil, fmt.Errorf("the catalog has no software %q", name)
+	}
+	return json.Marshal(map[string]any{"software": short, "templates": catalog.Templates})
 }
 
 // ── tool argument types ───────────────────────────────────────────────────────
@@ -87,6 +166,31 @@ type environmentArgs struct {
 	Size         *sizeArg       `json:"size,omitempty" jsonschema:"CPU, memory and local disk; omitted values take the install default"`
 	EgressHosts  []string       `json:"egress_hosts,omitempty" jsonschema:"hosts agents in this environment may reach (e.g. api.github.com)"`
 	Connectors   []connectorArg `json:"connectors,omitempty" jsonschema:"credential connections and the actions allowed; call agents.connectors to list"`
+	Software     []softwareArg  `json:"software,omitempty" jsonschema:"databases, languages and other software of the sandbox; call agents.environments.software to list"`
+	Variables    []variableArg  `json:"variables,omitempty" jsonschema:"plain settings of the sandbox such as a log level. Never a secret: everyone who reads the environment sees them. A credential belongs to a connection"`
+	SetupScript  string         `json:"setup_script,omitempty" jsonschema:"shell script that prepares the home folder before an agent's first command; the folder is kept for the agent's next runs"`
+}
+
+type softwareArg struct {
+	Name    string `json:"name" jsonschema:"the entry's name (e.g. postgresql)"`
+	Version string `json:"version,omitempty" jsonschema:"one of the entry's versions; omit for the default"`
+	Memory  string `json:"memory,omitempty" jsonschema:"memory limit of a service as a quantity (e.g. 1Gi); omit for the default"`
+}
+
+type variableArg struct {
+	Name  string `json:"name" jsonschema:"the variable's name"`
+	Value string `json:"value" jsonschema:"the variable's value"`
+}
+
+type softwareArgs struct {
+	Name string `json:"name,omitempty" jsonschema:"return this entry in full"`
+}
+
+type suggestArgs struct {
+	Repository string `json:"repository" jsonschema:"owner/name, or the address on github.com"`
+	Branch     string `json:"branch,omitempty" jsonschema:"a branch or a tag; omit for the default branch"`
+	Folder     string `json:"folder,omitempty" jsonschema:"a folder to read besides the root"`
+	Connection string `json:"connection,omitempty" jsonschema:"the GitHub connection a private repository is read through"`
 }
 
 type sizeArg struct {

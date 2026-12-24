@@ -2,7 +2,7 @@
 
 A plugin is a set of parts that belong together: skills, commands, agents, rules, hooks and MCP servers, with a manifest and a version. Import one written for Claude Code, Codex, Cursor or Copilot, and agents on Claude Code, Codex and OpenCode use the parts that their harness has a place for.
 
-Importing works as for skills, see [add skills](add-skills.md). This guide is about what comes after. You need the `skills:write` scope to change a plugin, and `skills:read` to look at it. The routes are in the [plugins API](../reference/plugins.md).
+Importing works as for skills, see [add skills](add-skills.md). This guide is about what comes after. You need the `skills:write` scope to change a plugin, and `skills:read` to look at it. The routes are in the [plugins API](../reference/plugins.md). The `catalogs.*` tools of the keelgate MCP server list skills and plugins and manage bundles. Importing, accepting programs and filling in options stay with a person.
 
 ## What each harness uses
 

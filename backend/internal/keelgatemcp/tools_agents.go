@@ -161,6 +161,8 @@ type createAgentArgs struct {
 	Environments      []environmentRef `json:"environments,omitempty" jsonschema:"sandbox environments to attach; mark one is_default. Omit for the built-in default environment. Call agents.environments.list for ids"`
 	MaxConcurrentRuns int              `json:"max_concurrent_runs,omitempty" jsonschema:"concurrent runs of the agent across all its instances (0 = service default)"`
 	IdleTimeoutSecs   int              `json:"idle_timeout_secs,omitempty" jsonschema:"seconds a run of the agent may stay idle before its session closes, when a person or another agent starts it (not a trigger, which sets its own), 1 to 86400 (0 = install default)"`
+	Bundles           []string         `json:"bundles,omitempty" jsonschema:"slugs of the skill bundles the agent gets. Call catalogs.bundles.list"`
+	RepositoryContent *bool            `json:"repository_content,omitempty" jsonschema:"whether runs use the skills, commands, agents and rules their repositories hold; omit for the tenant's default"`
 	Guardrails        *guardrailsArg   `json:"guardrails,omitempty" jsonschema:"loop-guard thresholds for this agent's runs; omitted fields take the platform defaults"`
 }
 
@@ -221,6 +223,8 @@ type updateAgentArgs struct {
 	Connectors        []connectorArg    `json:"connectors,omitzero" jsonschema:"replacement set of connectors — call the agents.connectors tool to list available connections"`
 	MCPTools          []string          `json:"mcp_tools,omitzero" jsonschema:"replacement set of governed MCP tools the agent may call through the gateway, as mcp:<server>:<tool>:use scopes — call the agents.mcp_tools tool to list what is available. An empty array clears all MCP tool access; the coarse mcp:invoke gate is derived automatically"`
 	Environments      *[]environmentRef `json:"environments,omitempty" jsonschema:"replacement set of attached environments; mark one is_default. An empty array leaves the built-in default. Call agents.environments.list for ids"`
+	Bundles           *[]string         `json:"bundles,omitempty" jsonschema:"replacement set of skill bundles, by slug. An empty array clears them. Call catalogs.bundles.list"`
+	RepositoryContent *bool             `json:"repository_content,omitempty" jsonschema:"whether runs use the skills, commands, agents and rules their repositories hold"`
 }
 
 // agentSummaryFields are the fields agents.list returns for every agent.

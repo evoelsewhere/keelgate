@@ -10,6 +10,7 @@ import (
 func registerTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, product string) {
 	registerAgentTools(srv, b, jc, product)
 	registerEnvironmentTools(srv, b, jc, product)
+	registerCatalogTools(srv, b, jc)
 	registerRunTools(srv, b, jc)
 	registerGraderTools(srv, b, jc)
 	registerModelTools(srv, b, jc, product)

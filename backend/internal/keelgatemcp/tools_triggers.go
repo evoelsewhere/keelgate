@@ -190,6 +190,16 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 			return jsonResult(jc.Post(ctx, caller(ctx), triggers, "/schedule-preview", a))
 		})
 
+	addTool(srv, "triggers.routing.preview",
+		"Ask the router of a routed trigger which agents it would start for one stored delivery or for typed text. Give "+
+			"delivery_id or text, not both. Nothing is started; the model call is charged to the caller.",
+		func(ctx context.Context, a routingPreviewArgs) (*sdk.CallToolResult, error) {
+			if a.Routing == nil {
+				return toolError(errors.New("routing is required")), nil
+			}
+			return jsonResult(jc.Post(ctx, caller(ctx), triggers, "/routing/preview", a))
+		})
+
 	addTool(srv, "triggers.update",
 		"Update a trigger by id. Only the fields you supply are changed. schedule_config replaces a scheduled trigger's "+
 			"schedule and manual_config replaces a manual trigger's inputs; coalesce replaces a webhook trigger's coalescing "+
@@ -446,6 +456,14 @@ type manualInput struct {
 	Required    bool     `json:"required,omitempty" jsonschema:"the caller must supply a value"`
 	Default     string   `json:"default,omitempty" jsonschema:"value used when the caller supplies none"`
 	Choices     []string `json:"choices,omitempty" jsonschema:"the permitted values when type is choice"`
+}
+
+type routingPreviewArgs struct {
+	Routing        *routingConfig `json:"routing" jsonschema:"the candidates and settings to try"`
+	Kind           string         `json:"kind,omitempty" jsonschema:"the trigger's kind (default webhook)"`
+	PromptTemplate string         `json:"prompt_template,omitempty" jsonschema:"the trigger's prompt; the router reads it filled in"`
+	DeliveryID     string         `json:"delivery_id,omitempty" jsonschema:"a stored delivery, from triggers.deliveries.list"`
+	Text           string         `json:"text,omitempty" jsonschema:"a typed message, at most 8 KiB"`
 }
 
 type schedulePreviewArgs struct {

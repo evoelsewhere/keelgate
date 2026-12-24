@@ -13,3 +13,4 @@ backends:
   triggers: http://triggers:8097
   toolGateway: http://tool-gateway:8096
   events: http://events:8099
+  skills: http://skills-service:8098

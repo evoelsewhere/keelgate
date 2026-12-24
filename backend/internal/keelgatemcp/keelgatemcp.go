@@ -36,6 +36,7 @@ type Backends struct {
 	Triggers    string
 	ToolGateway string
 	Events      string
+	Skills      string
 }
 
 // productNamer is the one brand method the server calls.
@@ -111,6 +112,7 @@ var accessNouns = map[string]string{
 	"agents.sandbox_images.":   "agent environments",
 	"agents.connectors":        "connections",
 	"agents.mcp_tools":         "the MCP tool catalog",
+	"catalogs.":                "skills and plugins",
 	"models.":                  "models",
 	"models.virtual.":          "the model catalog",
 	"models.providers.":        "the model catalog",

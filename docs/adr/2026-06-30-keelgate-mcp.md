@@ -207,6 +207,16 @@ A `TestToolsDeclareNoRequires` invariant test lists the full surface and asserts
 
 ---
 
+## Amendment 2026-12-24: environments with software, Catalogs and routers
+
+- The environment tools carry `software`, `variables` and `setup_script`, and `agents.environments.software`, `.suggest` and `.setup` read the catalog, a repository and the script's results. A replace clears what it leaves out, so an architecture test holds the tool to every field of the API's request.
+- `catalogs.*` lists skills and plugins and manages bundles, through the skills service as an eighth backend. Agents take `bundles` and `repository_content`.
+- `triggers.routing.preview` tries a router without starting anything.
+
+**No import, no acceptance, no options.** A hook or a local server of a plugin is a program, and a person reads it before it runs. An agent that could import a plugin and accept its programs would skip that check. Providers, connections and platform settings stay out too, since their forms take credentials or change the whole install.
+
+---
+
 ## Consequences
 
 ### Positive

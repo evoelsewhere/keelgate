@@ -175,7 +175,7 @@ An agent can use the hosts and connections of every environment attached to it, 
 
 An environment attached to an agent cannot be deleted. Detach it from every agent first.
 
-Environments can also be managed through the API at `/api/v1/environments` and the `agents.environments.*` tools in the keelgate MCP server. Sandbox images are written at `/api/v1/sandbox-images`.
+Environments can also be managed through the API at `/api/v1/environments` and the `agents.environments.*` tools in the keelgate MCP server, software, variables and the setup script included. A replace clears what it leaves out. Sandbox images are written at `/api/v1/sandbox-images`.
 
 ## Fill in an environment from a repository
 
