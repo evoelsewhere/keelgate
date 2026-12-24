@@ -1,23 +1,14 @@
 'use client';
 
-/** @tier 3 — catalogs-scoped. The Catalogs page: the Skills tab's chips, search and results, and the other tabs. */
+/**
+ * @tier 3 — catalogs-scoped. The pages that share the Catalogs address: the skills with their chips,
+ * search and results, the plugins, the bundles and the sources. The top bar goes between them.
+ */
 
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import {
-  Button,
-  EmptyState,
-  Icon,
-  Input,
-  SegmentedControl,
-  Stack,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-  Text,
-} from '@keelgate/hades';
+import { Button, EmptyState, Icon, Input, SegmentedControl, Stack, Text } from '@keelgate/hades';
 import { PageHeader, ScrollRow, ViewToggle, useIsWide, type ViewMode } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { useHasScope, useTenantLocked } from '../../_components/permissions-provider';
@@ -47,9 +38,17 @@ import { SourcesTab } from './sources-tab';
 import { LoadErrorAlert, MarketplaceFailures } from './load-error-alert';
 import { PluginsTab } from './plugins-tab';
 
+/** What the page the address holds is called, and is for. */
+const HEADINGS: Record<SkillsTab, { title: string; description: string }> = {
+  catalog: { title: 'Skills', description: 'What your agents can learn to do.' },
+  plugins: { title: 'Plugins', description: 'Skills and tools that come as one package.' },
+  bundles: { title: 'Bundles', description: 'Sets of skills and plugins to give to an agent.' },
+  sources: { title: 'Sources', description: 'The repositories that skills and plugins come from.' },
+};
+
 export function SkillsPage() {
   const { marketplaces, browse } = useSkillsContext();
-  const { bundles, error: bundlesError } = useBundlesContext();
+  const { bundles } = useBundlesContext();
   const plugins = useLoaded(fetchPlugins);
   const sources = useLoaded(fetchSources);
   const canWrite = useHasScope(BUNDLES_WRITE_SCOPE);
@@ -72,13 +71,9 @@ export function SkillsPage() {
     ? counts.reduce<number>((sum, count) => sum + (count ?? 0), 0)
     : null;
 
-  // The address keeps the tab, and the Skills tab's browse values, so a reload or Back returns here.
-  const selectTab = (next: SkillsTab) => {
-    window.history.replaceState(
-      null,
-      '',
-      `${APP_ROUTES.catalogs.root}${browseQuery(browse, next)}`,
-    );
+  // Writes the address again without `add`, so a reload does not reopen the dialog.
+  const forgetAdd = () => {
+    window.history.replaceState(null, '', `${APP_ROUTES.catalogs.root}${browseQuery(browse, tab)}`);
   };
   const addSkills = (variant: 'default' | 'outline') => (
     <Button variant={variant} size={isDesktop ? 'sm' : 'lg'} onClick={() => setAdding(true)}>
@@ -105,8 +100,7 @@ export function SkillsPage() {
   return (
     <Stack gap="comfortable">
       <PageHeader
-        title="Catalogs"
-        description="Skills and plugins your agents can use."
+        {...HEADINGS[tab]}
         {...(bundlesFirst
           ? {
               ...(offersBundle && { primaryAction: newBundle }),
@@ -117,62 +111,39 @@ export function SkillsPage() {
               ...(offersBundle && { actions: newBundle }),
             })}
       />
-      <Tabs value={tab} onValueChange={(v) => selectTab(toTab(v))}>
-        <TabsList>
-          <TabsTrigger value="catalog">
-            Skills
-            <Count of={allSkills} />
-          </TabsTrigger>
-          <TabsTrigger value="plugins">
-            Plugins
-            <Count of={plugins.data?.length ?? null} />
-          </TabsTrigger>
-          <TabsTrigger value="bundles">
-            Bundles
-            <Count of={bundlesError ? null : bundles.length} />
-          </TabsTrigger>
-          <TabsTrigger value="sources">
-            Sources
-            <Count of={sources.data?.length ?? null} />
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="catalog">
-          <Stack gap="comfortable">
-            {marketplaces.length === 0 ? (
-              <NoMarketplaces canAdd={canAdd} />
-            ) : !known ? (
-              <EmptyState
-                icon="box"
-                title="Marketplace not found"
-                description="No marketplace matches this address."
-                action={
-                  <Button asChild variant="outline" size="sm">
-                    <Link href={APP_ROUTES.catalogs.root}>Show all skills</Link>
-                  </Button>
-                }
-              />
-            ) : (
-              <Browse allSkills={allSkills} />
-            )}
-          </Stack>
-        </TabsContent>
-        <TabsContent value="plugins">
-          <PluginsTab plugins={plugins} add={canAdd ? addSkills('outline') : undefined} />
-        </TabsContent>
-        <TabsContent value="bundles">
-          <BundleTable newBundle={canWrite ? newBundle : undefined} />
-        </TabsContent>
-        <TabsContent value="sources">
-          <SourcesTab sources={sources} add={canAdd ? addSkills('outline') : undefined} />
-        </TabsContent>
-      </Tabs>
+      {tab === 'catalog' && (
+        <Stack gap="comfortable">
+          {marketplaces.length === 0 ? (
+            <NoMarketplaces canAdd={canAdd} />
+          ) : !known ? (
+            <EmptyState
+              icon="box"
+              title="Marketplace not found"
+              description="No marketplace matches this address."
+              action={
+                <Button asChild variant="outline" size="sm">
+                  <Link href={APP_ROUTES.catalogs.root}>Show all skills</Link>
+                </Button>
+              }
+            />
+          ) : (
+            <Browse allSkills={allSkills} />
+          )}
+        </Stack>
+      )}
+      {tab === 'plugins' && (
+        <PluginsTab plugins={plugins} add={canAdd ? addSkills('outline') : undefined} />
+      )}
+      {tab === 'bundles' && <BundleTable newBundle={canWrite ? newBundle : undefined} />}
+      {tab === 'sources' && (
+        <SourcesTab sources={sources} add={canAdd ? addSkills('outline') : undefined} />
+      )}
       {(adding || (!!addAddress && canAdd)) && (
         <AddSkillsDialog
           {...(addAddress && { initialAddress: addAddress })}
           onClose={() => {
             setAdding(false);
-            // Writing the address again drops `add`, so a reload does not reopen the dialog.
-            if (addAddress) selectTab(tab);
+            if (addAddress) forgetAdd();
           }}
         />
       )}
@@ -184,16 +155,6 @@ export function SkillsPage() {
         />
       )}
     </Stack>
-  );
-}
-
-/** A tab's count, left out until it is known. */
-function Count({ of }: { of: number | null }) {
-  if (of === null) return null;
-  return (
-    <Text as="span" size="caption" color="subtle" tabular>
-      {of}
-    </Text>
   );
 }
 

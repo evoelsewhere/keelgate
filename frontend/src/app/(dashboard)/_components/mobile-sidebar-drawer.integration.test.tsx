@@ -57,7 +57,7 @@ describe('MobileSidebarDrawer', () => {
   it('renders no drawer content while closed', () => {
     renderDrawer();
     expect(screen.queryByRole('button', { name: 'Close navigation' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Control Plane')).not.toBeInTheDocument();
+    expect(screen.queryByText('Build')).not.toBeInTheDocument();
   });
 
   it('renders the sidebar nav, brand, and footer when opened', async () => {
@@ -66,8 +66,8 @@ describe('MobileSidebarDrawer', () => {
     await openDrawer(user);
 
     // Nav groups from the reused DashboardSidebar
-    expect(screen.getByText('Control Plane')).toBeInTheDocument();
-    // Reused SidebarBrandHeader (the version lives in the page header, not here)
+    expect(screen.getByText('Build')).toBeInTheDocument();
+    // Reused SidebarBrandHeader
     expect(screen.getByRole('img', { name: 'Keelgate' })).toBeInTheDocument();
     // Reused SidebarUserFooter
     expect(screen.getByText('Dev User')).toBeInTheDocument();
@@ -81,7 +81,7 @@ describe('MobileSidebarDrawer', () => {
     await openDrawer(user);
 
     await user.click(screen.getByRole('button', { name: 'Close navigation' }));
-    expect(screen.queryByText('Control Plane')).not.toBeInTheDocument();
+    expect(screen.queryByText('Build')).not.toBeInTheDocument();
   });
 
   it('closes when a nav link is clicked (onNavigate)', async () => {
@@ -90,6 +90,6 @@ describe('MobileSidebarDrawer', () => {
     await openDrawer(user);
 
     await user.click(screen.getByRole('link', { name: 'Runs' }));
-    expect(screen.queryByText('Control Plane')).not.toBeInTheDocument();
+    expect(screen.queryByText('Build')).not.toBeInTheDocument();
   });
 });

@@ -1,84 +1,173 @@
 /**
- * Integration tests for DashboardHeader's mobile hamburger.
- *
- * `next/navigation` is mocked so `usePathname` is controllable. The header is
- * wrapped in a real `SidebarStateProvider` so the hamburger's wiring to the
- * shared open/close state is exercised end to end (toggle, aria-expanded, and
- * the accessible-label swap).
+ * Integration tests for the top bar: where it says the viewer is, the pages of a place and how going
+ * between them changes the address, the navigation button, and the button that unfolds the sidebar.
+ * Which elements show at which width is decided by CSS (`Show`), so the tests check what is there.
  */
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { VIEWPORT, setViewportWidth } from '@keelgate/test-utils/viewport';
+import { APP_ROUTES } from '@keelgate/lib/routing';
 import { PreferencesProvider } from '../_preferences/preferences-context';
 import { mergeWithDefaults } from '../_preferences/preferences.schema';
-import { SidebarBrandHeader } from './sidebar-brand-header';
-import { SidebarFooter } from './sidebar-footer';
-import { SidebarStateProvider } from './sidebar-state';
 import { DashboardHeader } from './dashboard-header';
+import { SidebarBrandHeader } from './sidebar-brand-header';
+import { SidebarStateProvider } from './sidebar-state';
 
 vi.mock('next/navigation', () => ({
-  usePathname: vi.fn().mockReturnValue('/'),
-  useRouter: () => ({ push: vi.fn(), prefetch: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => window.location.pathname,
+  useSearchParams: () => new URLSearchParams(window.location.search),
+  useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }),
 }));
 
-import { usePathname } from 'next/navigation';
+const ALL = ['agents:read', 'skills:read', 'triggers:read', 'platform:read', 'inference:list'];
 
-beforeEach(() => {
-  vi.mocked(usePathname).mockReturnValue('/');
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.history.replaceState(null, '', '/');
 });
 
-function renderHeader(version?: string) {
+function renderAt(address: string, scopes = ALL) {
+  window.history.replaceState(null, '', address);
   return renderWithProviders(
     <SidebarStateProvider>
-      <DashboardHeader version={version} />
+      <DashboardHeader />
     </SidebarStateProvider>,
+    { scopes },
   );
 }
 
-describe('DashboardHeader version badge', () => {
-  it('shows the version the image was built for, at the right of the top bar', () => {
-    renderHeader('v0.5.0-rc.1');
-    expect(screen.getByText('v0.5.0-rc.1')).toBeInTheDocument();
+describe('the pages of a place', () => {
+  const pages = (place: string) => screen.getByRole('navigation', { name: `${place} pages` });
+  const labels = (place: string) =>
+    within(pages(place))
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+
+  it('names the place, lists its pages and marks the one that is open', () => {
+    renderAt('/policy/grants');
+    expect(screen.getByText('Policy')).toBeInTheDocument();
+    expect(labels('Policy')).toEqual([
+      'Overview',
+      'Grants',
+      'Roles',
+      'Vocabulary',
+      'Routes',
+      'Evaluate',
+      'Applications',
+    ]);
+    expect(screen.getByRole('link', { name: 'Grants' })).toHaveAttribute('aria-current', 'page');
+    expect(document.querySelectorAll('[aria-current]')).toHaveLength(1);
   });
 
-  it('shows dev without a version', () => {
-    renderHeader();
-    expect(screen.getByText('dev')).toBeInTheDocument();
+  it('marks a page that shares its address by the query', () => {
+    renderAt('/integrations?tab=connections');
+    expect(screen.getByRole('link', { name: 'Connections' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('lists only pages the viewer may open, and none where one is left', () => {
+    const { unmount } = renderAt('/integrations', ['platform:integrations:read']);
+    expect(labels('Integrations')).toEqual(['Integrations', 'MCP servers']);
+    unmount();
+    renderAt('/integrations', []);
+    expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
+  it('says nothing where the heading of the page says it', () => {
+    renderAt('/agents');
+    expect(screen.queryByText('Agents')).toBeNull();
+  });
+
+  it('changes the address in place between pages that share it, keeps the query, and Back returns', async () => {
+    renderAt('/triggers?window=7d');
+    const before = window.history.length;
+    // `false`: the browser and Next were told to leave the click alone.
+    expect(fireEvent.click(screen.getByRole('link', { name: 'Deliveries' }))).toBe(false);
+    expect(window.location.search).toBe('?window=7d&tab=deliveries');
+    expect(window.history.length).toBe(before + 1);
+    window.history.back();
+    await waitFor(() => expect(window.location.search).toBe('?window=7d'));
+  });
+
+  it('leaves a click that opens a new tab to the browser', () => {
+    renderAt('/triggers');
+    fireEvent.click(screen.getByRole('link', { name: 'Deliveries' }), { metaKey: true });
+    expect(window.location.search).toBe('');
   });
 });
 
-describe('DashboardHeader beside the icon rail', () => {
-  afterEach(() => vi.restoreAllMocks());
+describe('a page beneath another', () => {
+  it.each([
+    [APP_ROUTES.agents.detail('pr-summariser'), 'Agents', '/agents', 'pr-summariser'],
+    [APP_ROUTES.integrations.detail('github-acme'), 'Integrations', '/integrations', 'github-acme'],
+    [APP_ROUTES.mcpGateway.server('acme'), 'MCP servers', '/integrations?tab=mcp-servers', 'acme'],
+    [APP_ROUTES.catalogs.bundle('review kit'), 'Bundles', '/catalogs?tab=bundles', 'review kit'],
+    [
+      APP_ROUTES.catalogs.skill('team', 'skills/react-expert'),
+      'Catalogs',
+      '/catalogs',
+      'react-expert',
+    ],
+    [APP_ROUTES.catalogs.draft('d-1'), 'Catalogs', '/catalogs', 'Preview'],
+    [APP_ROUTES.integrations.githubCreated, 'Integrations', '/integrations', 'Connect GitHub'],
+  ])('leads from %s back to %s', (address, up, href, name) => {
+    renderAt(address);
+    expect(screen.getByRole('link', { name: up })).toHaveAttribute('href', href);
+    expect(screen.getByText(name)).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
+  it('says nothing on a page the navigation does not hold', () => {
+    renderAt(APP_ROUTES.profile);
+    expect(screen.queryByText(/profile/i)).toBeNull();
+  });
+});
+
+describe('the navigation button', () => {
+  it('opens and closes the drawer, and says which', async () => {
+    const user = userEvent.setup();
+    renderAt('/runs');
+    const button = screen.getByRole('button', { name: 'Open navigation' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    await user.click(button);
+    expect(button).toHaveAccessibleName('Close navigation');
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe('beside the icon rail', () => {
+  beforeEach(() => setViewportWidth(VIEWPORT.desktop));
 
   function renderShell(collapsed: boolean) {
+    window.history.replaceState(null, '', '/policy/grants');
     return renderWithProviders(
       <PreferencesProvider initialPreferences={mergeWithDefaults({ sidebar: { collapsed } })}>
         <SidebarStateProvider>
           <SidebarBrandHeader />
           <DashboardHeader />
-          <SidebarFooter />
         </SidebarStateProvider>
       </PreferencesProvider>,
+      { scopes: ALL },
     );
   }
 
-  it('starts with the button that unfolds the sidebar, and the footer has none', () => {
-    setViewportWidth(VIEWPORT.desktop);
+  it('starts with the button that unfolds the sidebar', () => {
     renderShell(true);
     const [unfold, ...others] = screen.getAllByRole('button', { name: 'Expand sidebar' });
     expect(others).toEqual([]);
-    // Right after the logo and before the page's name.
+    const follows = Node.DOCUMENT_POSITION_FOLLOWING;
     const logo = screen.getByRole('img', { name: 'Keelgate' });
-    expect(logo.compareDocumentPosition(unfold!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(unfold!.compareDocumentPosition(screen.getByText('Dashboard'))).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+    expect(logo.compareDocumentPosition(unfold!)).toBe(follows);
+    expect(unfold!.compareDocumentPosition(screen.getByText('Policy'))).toBe(follows);
   });
 
   it('keeps the focus on the button as the keyboard folds and unfolds the sidebar', async () => {
-    setViewportWidth(VIEWPORT.desktop);
     const user = userEvent.setup();
     renderShell(false);
     screen.getByRole('button', { name: 'Collapse sidebar' }).focus();
@@ -89,37 +178,6 @@ describe('DashboardHeader beside the icon rail', () => {
     await user.keyboard('{Enter}');
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveFocus(),
-    );
-  });
-});
-
-describe('DashboardHeader hamburger', () => {
-  it('renders the hamburger collapsed by default', () => {
-    renderHeader();
-    const button = screen.getByRole('button', { name: 'Open navigation' });
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('opens the drawer state on click and swaps the accessible label', async () => {
-    const user = userEvent.setup();
-    renderHeader();
-
-    await user.click(screen.getByRole('button', { name: 'Open navigation' }));
-
-    const button = screen.getByRole('button', { name: 'Close navigation' });
-    expect(button).toHaveAttribute('aria-expanded', 'true');
-  });
-
-  it('toggles back to closed on a second click', async () => {
-    const user = userEvent.setup();
-    renderHeader();
-
-    await user.click(screen.getByRole('button', { name: 'Open navigation' }));
-    await user.click(screen.getByRole('button', { name: 'Close navigation' }));
-
-    expect(screen.getByRole('button', { name: 'Open navigation' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
     );
   });
 });

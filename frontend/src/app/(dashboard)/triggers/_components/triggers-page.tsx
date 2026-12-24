@@ -13,10 +13,6 @@ import {
   NativeSelect,
   SegmentedControl,
   Stack,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
   Text,
 } from '@keelgate/hades';
 import { createFromWizardDraft } from '../_services/create-from-wizard';
@@ -109,12 +105,19 @@ function editAddress(changes: Record<string, string | null>) {
   );
 }
 
-/** A link's keys leave the address once what it opened is closed, so a reload does not reopen it. */
-const LINK_KEYS = {
-  [TRIGGER_LINK.trigger]: null,
-  [TRIGGER_LINK.tab]: null,
-  [TRIGGER_LINK.delivery]: null,
-};
+/**
+ * A link's keys leave the address once what it opened is closed, so a reload does not reopen it. The
+ * page under it stays: a linked delivery closes to the deliveries.
+ */
+function forgetLinkKeys() {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has(TRIGGER_LINK.trigger) && !params.has(TRIGGER_LINK.delivery)) return;
+  editAddress({
+    [TRIGGER_LINK.trigger]: null,
+    [TRIGGER_LINK.delivery]: null,
+    ...(params.has(TRIGGER_LINK.delivery) && { [TRIGGER_LINK.tab]: TRIGGER_LINK.deliveriesTab }),
+  });
+}
 
 export function TriggersPage({
   sources,
@@ -131,12 +134,10 @@ export function TriggersPage({
   const { setRange } = useStatsRange();
   // `?trigger=<id>` opens a trigger's modal, and `?tab=deliveries&delivery=<id>` a delivery's.
   const searchParams = useSearchParams();
-  const [tab, setTab] = useState(() =>
+  // The top bar goes between the two: the address holds which one is open.
+  const showDeliveries =
     searchParams.get(TRIGGER_LINK.tab) === TRIGGER_LINK.deliveriesTab ||
-    searchParams.has(TRIGGER_LINK.delivery)
-      ? 'deliveries'
-      : 'triggers',
-  );
+    searchParams.has(TRIGGER_LINK.delivery);
   const [linkedDelivery, setLinkedDelivery] = useState(() =>
     searchParams.get(TRIGGER_LINK.delivery),
   );
@@ -189,9 +190,8 @@ export function TriggersPage({
   };
   const toggleAttention = () => {
     setAttention(!attention);
-    editAddress({ [ATTENTION]: attention ? null : '1' });
-    // The figure is over both tabs; what it filters is the trigger list.
-    setTab('triggers');
+    // The figure is over both pages; what it filters is the trigger list.
+    editAddress({ [ATTENTION]: attention ? null : '1', [TRIGGER_LINK.tab]: null });
   };
   const clearFilters = () => {
     setKindFilter('all');
@@ -251,12 +251,12 @@ export function TriggersPage({
   // A link that failed leaves the address, so a reload does not try again.
   const linkedError = linked.error;
   useEffect(() => {
-    if (linkedError !== null) editAddress(LINK_KEYS);
+    if (linkedError !== null) forgetLinkKeys();
   }, [linkedError]);
 
   const forgetLink = useCallback(() => {
     setLinkedDelivery(null);
-    if (window.location.search !== '') editAddress(LINK_KEYS);
+    forgetLinkKeys();
   }, []);
 
   const [fireResult, setFireResult] = useState<TriggerNotice | null>(null);
@@ -347,8 +347,12 @@ export function TriggersPage({
   return (
     <Stack gap="comfortable">
       <PageHeader
-        title="Triggers"
-        description="What starts work: webhooks, chat commands, schedules and manual runs."
+        title={showDeliveries ? 'Deliveries' : 'Triggers'}
+        description={
+          showDeliveries
+            ? 'What arrived for your triggers, and what it started.'
+            : 'What starts work: webhooks, chat commands, schedules and manual runs.'
+        }
         // With no triggers the empty state offers it; after a failed load nothing does.
         primaryAction={none || error !== null ? undefined : newTrigger}
       />
@@ -377,15 +381,9 @@ export function TriggersPage({
         /* Sources are not a headline surface: a webhook source is created
            inside the New Trigger flow and managed from its trigger's modal,
            so the page stays about what starts work. */
-        <Tabs value={tab} onValueChange={setTab}>
-          <TabsList>
-            <TabsTrigger value="triggers">Triggers</TabsTrigger>
-            <TabsTrigger value="deliveries">Deliveries</TabsTrigger>
-          </TabsList>
-
-          {(!none || tab === 'deliveries') && (
-            // The tab panels start 16px down, so the rows above them are spaced to match.
-            <Stack gap="comfortable" paddingTop="comfortable">
+        <>
+          {(!none || showDeliveries) && (
+            <Stack gap="comfortable">
               <Stack direction="horizontal" align="center" justify="between" gap="snug" wrap>
                 <Text size="caption" color="muted">
                   {PERIOD[range].label}
@@ -409,8 +407,8 @@ export function TriggersPage({
             </Stack>
           )}
 
-          <TabsContent value="triggers">
-            {none ? (
+          {!showDeliveries &&
+            (none ? (
               <EmptyState
                 icon="zap"
                 title="No triggers yet"
@@ -466,69 +464,69 @@ export function TriggersPage({
                 canRunAgent={canRunAgent}
                 emptyMessage="No triggers yet"
               />
-            )}
-          </TabsContent>
+            ))}
 
-          {/* Deliveries */}
-          <TabsContent value="deliveries">
-            <DeliveryGrid
-              quickFilters={
-                <Stack
-                  direction={{ base: 'vertical', md: 'horizontal' }}
-                  align="stretch"
-                  gap="snug"
-                  maxWidth="full"
-                >
-                  <NativeSelect
-                    aria-label="Filter deliveries by status"
-                    value={deliveryStatus}
-                    onChange={(e) => setDeliveryStatus(e.target.value)}
+          {showDeliveries && (
+            <>
+              <DeliveryGrid
+                quickFilters={
+                  <Stack
+                    direction={{ base: 'vertical', md: 'horizontal' }}
+                    align="stretch"
+                    gap="snug"
+                    maxWidth="full"
                   >
-                    <option value="all">All statuses</option>
-                    {DELIVERY_STATUS_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </NativeSelect>
-                  <NativeSelect
-                    aria-label="Filter deliveries by person"
-                    value={deliverySender}
-                    onChange={(e) => setDeliverySender(e.target.value)}
-                  >
-                    <option value="">From anyone</option>
-                    <option value="me">From me</option>
-                    {people.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        From {p.name}
-                      </option>
-                    ))}
-                  </NativeSelect>
+                    <NativeSelect
+                      aria-label="Filter deliveries by status"
+                      value={deliveryStatus}
+                      onChange={(e) => setDeliveryStatus(e.target.value)}
+                    >
+                      <option value="all">All statuses</option>
+                      {DELIVERY_STATUS_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                    <NativeSelect
+                      aria-label="Filter deliveries by person"
+                      value={deliverySender}
+                      onChange={(e) => setDeliverySender(e.target.value)}
+                    >
+                      <option value="">From anyone</option>
+                      <option value="me">From me</option>
+                      {people.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          From {p.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Stack>
+                }
+                resetKey={`${deliveryStatus}/${deliverySender}/${range}`}
+                deliveries={feed.deliveries}
+                paging={feed}
+                sourceName={sourceName}
+                onOpen={setDetailDelivery}
+                runHref={deliveryRunHref}
+                filtered={deliveryStatus !== 'all' || deliverySender !== ''}
+                onClearFilters={clearDeliveryFilters}
+                emptyMessage={
+                  deliverySender !== ''
+                    ? `No deliveries from this person${PERIOD[range].suffix}.`
+                    : deliveryStatus === 'all'
+                      ? `No deliveries${PERIOD[range].suffix}.`
+                      : `No ${DELIVERY_STATUS_OPTIONS.find((o) => o.value === deliveryStatus)?.label.toLowerCase() ?? deliveryStatus} deliveries${PERIOD[range].suffix}.`
+                }
+              />
+              {canWrite && (
+                <Stack paddingTop="comfortable">
+                  <PayloadRetention />
                 </Stack>
-              }
-              resetKey={`${deliveryStatus}/${deliverySender}/${range}`}
-              deliveries={feed.deliveries}
-              paging={feed}
-              sourceName={sourceName}
-              onOpen={setDetailDelivery}
-              runHref={deliveryRunHref}
-              filtered={deliveryStatus !== 'all' || deliverySender !== ''}
-              onClearFilters={clearDeliveryFilters}
-              emptyMessage={
-                deliverySender !== ''
-                  ? `No deliveries from this person${PERIOD[range].suffix}.`
-                  : deliveryStatus === 'all'
-                    ? `No deliveries${PERIOD[range].suffix}.`
-                    : `No ${DELIVERY_STATUS_OPTIONS.find((o) => o.value === deliveryStatus)?.label.toLowerCase() ?? deliveryStatus} deliveries${PERIOD[range].suffix}.`
-              }
-            />
-            {canWrite && (
-              <Stack paddingTop="comfortable">
-                <PayloadRetention />
-              </Stack>
-            )}
-          </TabsContent>
-        </Tabs>
+              )}
+            </>
+          )}
+        </>
       )}
 
       {/* One delivery's payload and outcome. Opening the trigger swaps the

@@ -17,7 +17,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { APP_ROUTES } from '@keelgate/lib/routing/routes';
-import { SidebarUserFooter } from './sidebar-user-footer';
+import { shortVersion, SidebarUserFooter } from './sidebar-user-footer';
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
@@ -332,5 +332,40 @@ describe('SidebarUserFooter tenants', () => {
 
     expect(await screen.findByRole('button', { name: 'Example Data' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('SidebarUserFooter tenant and version', () => {
+  const user = { sub: 'u-1', email: 'dev@keelgate.test', name: 'Dev User' };
+  const session = (tenantId?: string, active = true) =>
+    vi.mocked(useSession).mockReturnValue({
+      scopes: [],
+      user,
+      loaded: true,
+      tenantId,
+      tenants: [{ id: 't-1', displayName: 'Acme Platform', active }] as never,
+    });
+
+  it('names the tenant under the person, by its id when the eligible set leaves it out', () => {
+    session('t-1');
+    const { unmount } = renderWithProviders(<SidebarUserFooter />);
+    expect(screen.getByText('Acme Platform')).toBeInTheDocument();
+    unmount();
+    session('tenant-old', false);
+    renderWithProviders(<SidebarUserFooter />);
+    expect(screen.getByText('tenant-old')).toBeInTheDocument();
+  });
+
+  it('shows the version in the menu, a commit by its first characters', async () => {
+    session('t-1');
+    const commit = 'bddeac7f00112233445566778899aabbccddeeff';
+    renderWithProviders(<SidebarUserFooter version={commit} />);
+    await userEvent.click(screen.getByRole('button', { name: /Dev User/ }));
+    expect(screen.getByText('Version bddeac7')).toHaveAttribute('title', commit);
+    expect(screen.getByRole('button', { name: 'Copy version' })).toBeInTheDocument();
+  });
+
+  it('leaves a release tag as it is', () => {
+    expect(shortVersion('v0.5.0-rc.1')).toBe('v0.5.0-rc.1');
   });
 });

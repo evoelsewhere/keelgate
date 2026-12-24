@@ -16,6 +16,7 @@ import {
   Text,
   type IconName,
 } from '@keelgate/hades';
+import { NewTabLink } from './links';
 import type { RunSource } from '@keelgate/shared/api';
 import { isSafeUrl } from '@keelgate/lib/safe-url';
 
@@ -79,10 +80,8 @@ function SourceChip({ source }: { source: RunSource }) {
   const name = labelWithOrigin(source, sourceOrigin(source));
   return (
     <Badge asChild interactive variant="secondary" size="sm" shape="pill">
-      <a
+      <NewTabLink
         href={source.url}
-        target="_blank"
-        rel="noopener noreferrer"
         aria-label={`${name} (opens in a new tab)`}
         title={name}
         style={{ maxWidth: '10rem', textDecoration: 'none' }}
@@ -96,7 +95,7 @@ function SourceChip({ source }: { source: RunSource }) {
             linked
           </Text>
         )}
-      </a>
+      </NewTabLink>
     </Badge>
   );
 }
@@ -126,10 +125,8 @@ function MoreChip({ sources }: { sources: RunSource[] }) {
 function MoreLink({ source }: { source: RunSource }) {
   const origin = sourceOrigin(source);
   return (
-    <a
+    <NewTabLink
       href={source.url}
-      target="_blank"
-      rel="noopener noreferrer"
       aria-label={`${labelWithOrigin(source, origin)} (opens in a new tab)`}
       className="min-w-0 rounded-sm no-underline hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-accent"
     >
@@ -154,7 +151,7 @@ function MoreLink({ source }: { source: RunSource }) {
         </Stack>
         <Icon name="external-link" size="xs" color="subtle" shrink />
       </Stack>
-    </a>
+    </NewTabLink>
   );
 }
 

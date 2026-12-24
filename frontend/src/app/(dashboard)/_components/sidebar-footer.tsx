@@ -9,12 +9,23 @@ import { Stack } from '@keelgate/hades';
 import { SidebarUserFooter } from './sidebar-user-footer';
 import { useSidebarState } from './sidebar-state';
 
-export function SidebarFooter({ variant = 'fixed' }: { variant?: 'fixed' | 'drawer' }) {
+export function SidebarFooter({
+  variant = 'fixed',
+  version,
+}: {
+  variant?: 'fixed' | 'drawer';
+  /** The release of this instance, for the account menu. */
+  version?: string;
+}) {
   const { mode } = useSidebarState();
   const rail = variant === 'fixed' && mode === 'rail';
   return (
-    <Stack gap="none" align={rail ? 'center' : undefined}>
-      <SidebarUserFooter compact={rail} />
+    <Stack
+      gap="none"
+      align={rail ? 'center' : undefined}
+      style={{ boxShadow: '0 -1px 0 0 var(--color-border-subtle)' }}
+    >
+      <SidebarUserFooter compact={rail} version={version} />
     </Stack>
   );
 }

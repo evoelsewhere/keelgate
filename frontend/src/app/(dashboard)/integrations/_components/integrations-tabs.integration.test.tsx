@@ -1,6 +1,6 @@
-/** Integration tests for the Integrations page's tabs, their URL and their scopes. */
+/** Integration tests for the lists that share the Integrations address, and their scopes. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderWithProviders, server } from '@keelgate/test-utils';
@@ -22,24 +22,24 @@ vi.mock('next/navigation', async () => {
     useSearchParams: () => new URLSearchParams(useSyncExternalStore(subscribe, () => nav.search)),
   };
 });
-let replaceState: ReturnType<typeof vi.spyOn>;
+
+/** What the top bar does: the address changes, and the page stays. */
+function go(search: string) {
+  act(() => {
+    nav.search = search;
+    nav.listeners.forEach((listener) => listener());
+  });
+}
 
 beforeEach(() => {
   nav.search = '';
   server.use(
     http.get('/api/integrations', () => HttpResponse.json({ data: listOf(DEFAULT_INTEGRATIONS) })),
   );
-  replaceState = vi
-    .spyOn(window.history, 'replaceState')
-    .mockImplementation((_data, _unused, url) => {
-      nav.search = new URL(String(url), window.location.href).search.slice(1);
-      nav.listeners.forEach((listener) => listener());
-    });
 });
 
 afterEach(() => {
-  replaceState.mockRestore();
-  window.history.pushState(null, '', '/');
+  vi.restoreAllMocks();
 });
 
 // An awaited act lets the streamed tabs resolve their data.
@@ -55,8 +55,7 @@ async function renderPage(scopes = ['platform:read']) {
   });
 }
 
-const tab = (name: string) => screen.getByRole('tab', { name });
-const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent);
+const title = () => screen.getByRole('heading', { level: 1 }).textContent;
 
 describe('IntegrationsTabs', () => {
   it('opens on Integrations with no tab in the URL', async () => {
@@ -65,8 +64,6 @@ describe('IntegrationsTabs', () => {
     expect(
       screen.getByText('GitHub, Slack and the other systems your agents work with.'),
     ).toBeVisible();
-    expect(tabNames()).toEqual(['Integrations', 'Connections', 'MCP servers']);
-    expect(tab('Integrations')).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('button', { name: /^Needs attention/ })).toBeVisible();
   });
 
@@ -76,21 +73,22 @@ describe('IntegrationsTabs', () => {
   ])('opens on the tab in ?tab=%s with its streamed rows', async (param, name, row) => {
     nav.search = `tab=${param}`;
     await renderPage();
-    expect(tab(name)).toHaveAttribute('aria-selected', 'true');
-    expect(await within(screen.getByRole('tabpanel')).findByText(row)).toBeVisible();
+    expect(title()).toBe(name);
+    expect(await screen.findByText(row)).toBeVisible();
   });
 
   it('keeps a search on one tab across a visit to another', async () => {
     nav.search = 'tab=mcp-servers';
     await renderPage();
-    const search = within(screen.getByRole('tabpanel')).getByPlaceholderText('Search servers…');
+    const search = screen.getByPlaceholderText('Search servers…');
     await userEvent.type(search, 'linear');
 
-    await userEvent.click(tab('Integrations'));
-    await userEvent.click(tab('MCP servers'));
-    expect(
-      within(screen.getByRole('tabpanel')).getByPlaceholderText('Search servers…'),
-    ).toHaveValue('linear');
+    go('');
+    expect(title()).toBe('Integrations');
+    expect(search).not.toBeVisible();
+    go('tab=mcp-servers');
+    expect(search).toBeVisible();
+    expect(search).toHaveValue('linear');
   });
 
   it.each([
@@ -108,11 +106,11 @@ describe('IntegrationsTabs', () => {
     );
     nav.search = 'tab=connections';
     await renderPage();
-    const panel = within(screen.getByRole('tabpanel'));
-    expect(await panel.findByText('billing-api')).toBeVisible();
-    if (desktop) expect(panel.getByRole('table')).toBeVisible();
-    else expect(panel.queryByRole('table')).toBeNull();
-    expect(panel.getByLabelText('View details for billing-api')).toBeVisible();
+    expect(await screen.findByText('billing-api')).toBeVisible();
+    // By role, only what shows counts: the other lists are there and hidden.
+    if (desktop) expect(screen.getByRole('table')).toBeVisible();
+    else expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByLabelText('View details for billing-api')).toBeVisible();
     matchMedia.mockRestore();
   });
 
@@ -129,40 +127,22 @@ describe('IntegrationsTabs', () => {
   });
 
   it('opens the linked connection when the Connections tab is chosen later', async () => {
-    window.history.pushState(null, '', '/integrations?tab=mcp-servers&connection=billing-api');
     nav.search = 'tab=mcp-servers&connection=billing-api';
     await renderPage();
 
-    await userEvent.click(tab('Connections'));
+    go('tab=connections&connection=billing-api');
     expect(await screen.findByRole('dialog', { name: 'billing-api' })).toBeVisible();
   });
 
   it('marks the connection an Integration owns with a link to it', async () => {
     nav.search = 'tab=connections';
     await renderPage();
-    const panel = within(screen.getByRole('tabpanel'));
-    const marks = panel.getAllByRole('link', { name: /^Open .*example-org$/ });
+    const marks = screen.getAllByRole('link', { name: /^Open .*example-org$/ });
     expect(marks).toHaveLength(1);
     expect(marks[0]).toHaveAttribute('href', '/integrations/github-example-org');
   });
 
-  it('writes the selected tab to the URL with a history replace, keeping other params', async () => {
-    window.history.pushState(null, '', '/integrations?from=docs');
-    await renderPage();
-
-    await userEvent.click(tab('MCP servers'));
-    expect(tab('MCP servers')).toHaveAttribute('aria-selected', 'true');
-    expect(replaceState).toHaveBeenLastCalledWith(
-      null,
-      '',
-      '/integrations?from=docs&tab=mcp-servers',
-    );
-
-    await userEvent.click(tab('Integrations'));
-    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/integrations?from=docs');
-  });
-
-  it('shows no tab before the session loads', async () => {
+  it('shows no list before the session loads', async () => {
     // No permissions provider: the session never loads.
     await act(async () => {
       render(
@@ -172,16 +152,16 @@ describe('IntegrationsTabs', () => {
         />,
       );
     });
-    expect(screen.queryAllByRole('tab')).toEqual([]);
+    expect(document.querySelector('[aria-busy=true]')).not.toBeNull();
+    expect(screen.queryByPlaceholderText('Search servers…')).toBeNull();
   });
 
   it.each([
-    [['platform:integrations:read'], ['Integrations', 'MCP servers'], 'Integrations'],
-    [[], ['MCP servers'], 'MCP servers'],
-  ])('shows a reader with scopes %j only the tabs %j', async (scopes, tabs, selected) => {
+    [['platform:integrations:read'], 'Integrations'],
+    [[], 'MCP servers'],
+  ])('shows a reader with scopes %j, who may not read connections, %s', async (scopes, shown) => {
     nav.search = 'tab=connections';
     await renderPage(scopes);
-    expect(tabNames()).toEqual(tabs);
-    expect(tab(selected)).toHaveAttribute('aria-selected', 'true');
+    expect(title()).toBe(shown);
   });
 });

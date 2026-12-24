@@ -69,15 +69,12 @@ describe('Plugins tab', () => {
     );
   };
 
-  it('says what each plugin holds and what of it waits, and counts them on the tab', async () => {
+  it('says what each plugin holds and what of it waits, under its own name', async () => {
     plugins();
 
     expect(await screen.findByText('2 programs to accept')).toBeVisible();
     expect(screen.getByText('1 server changed')).toBeVisible();
-    expect(screen.getByRole('tab', { name: /^Plugins ?5$/ })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    expect(screen.getByRole('heading', { name: 'Plugins' })).toBeVisible();
   });
 
   it('searches and filters by what a plugin holds, and clears both', async () => {
@@ -122,18 +119,14 @@ describe('Bundles tab', () => {
     expect(screen.getByRole('button', { name: 'New bundle' })).toBeVisible();
   });
 
-  it('reads the tab from the address and writes it back', async () => {
+  it('shows the page that the address names, the skills without one', () => {
     const { unmount } = renderBundles(ALL_TEST_SCOPES);
-    expect(screen.getByRole('tab', { name: /^Bundles/ })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('button', { name: 'Open Code review kit' })).toBeVisible();
-    await userEvent.click(screen.getByRole('tab', { name: /^Skills/ }));
-    expect(window.location.search).toBe('');
+    expect(screen.getByRole('heading', { name: 'Bundles' })).toBeVisible();
     unmount();
 
     renderPage(storyOverview());
-    expect(screen.getByRole('tab', { name: /^Skills/ })).toHaveAttribute('aria-selected', 'true');
-    await userEvent.click(screen.getByRole('tab', { name: /^Bundles/ }));
-    expect(window.location.search).toBe('?tab=bundles');
+    expect(screen.getByRole('heading', { name: 'Skills' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Open Code review kit' })).not.toBeInTheDocument();
   });
 });
 

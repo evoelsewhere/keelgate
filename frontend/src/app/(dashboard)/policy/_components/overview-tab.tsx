@@ -383,12 +383,24 @@ function Recent({ recent }: { recent: RecentGrants | null }) {
 
 function Sections({ applications, children }: { applications: ReactNode; children: ReactNode }) {
   if (!applications) return <>{children}</>;
-  return <OverviewSections overview={children} applications={applications} />;
+  return (
+    <OverviewSections
+      overview={children}
+      applications={
+        <Stack gap="comfortable">
+          <PageHeader title="Applications" description={APPLICATIONS_DESCRIPTION} />
+          {applications}
+        </Stack>
+      }
+    />
+  );
 }
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export const OVERVIEW_DESCRIPTION = 'Who may do what in this tenant.';
+const APPLICATIONS_DESCRIPTION =
+  'What signs people in and acts for them, with the access each person has.';
 
 const ABOUT =
   'Grants and roles are built into one policy, again after every change and every few seconds. If a build fails, the last one that worked stays in force for a while, and after that every request is refused until a build succeeds.';
@@ -400,7 +412,7 @@ export function OverviewTab({
   routes,
   applications,
 }: {
-  /** The Applications tab, beside the overview. */
+  /** The Applications page, which shares the overview's address. */
   applications?: ReactNode;
   /** Null when the figures could not be read. */
   stats: StatsResponse | null;
@@ -410,47 +422,45 @@ export function OverviewTab({
 }) {
   if (stats === null) {
     return (
-      <Stack gap="comfortable">
-        <PageHeader title="Policy" description={OVERVIEW_DESCRIPTION} about={ABOUT} />
-        <Sections applications={applications}>
+      <Sections applications={applications}>
+        <Stack gap="comfortable">
+          <PageHeader title="Policy" description={OVERVIEW_DESCRIPTION} about={ABOUT} />
           <DidNotLoad
             title="Policy did not load"
             description="The policy service did not answer."
           />
-        </Sections>
-      </Stack>
+        </Stack>
+      </Sections>
     );
   }
 
   const status = policyStatus(stats.bundles.tenants);
 
   return (
-    <Stack gap="comfortable">
-      <PageHeader
-        title="Policy"
-        description={OVERVIEW_DESCRIPTION}
-        about={ABOUT}
-        status={
-          <Stack direction="horizontal" align="center" gap="snug">
-            <StatusDot status={status.dot} size="sm" />
-            <Text as="span" size="supporting" color="muted">
-              {status.label}
-            </Text>
-          </Stack>
-        }
-        primaryAction={
-          <Button asChild>
-            <Link href={APP_ROUTES.policy.evaluate}>Check access</Link>
-          </Button>
-        }
-      />
-      <Sections applications={applications}>
-        <Stack gap="comfortable">
-          <NotLive status={status} lastBuilt={stats.bundles.tenants[0]?.last_compiled_at} />
-          <MetricStrip aria-label="Policy figures" metrics={metrics(stats, vocabulary, routes)} />
-          <Recent recent={recent} />
-        </Stack>
-      </Sections>
-    </Stack>
+    <Sections applications={applications}>
+      <Stack gap="comfortable">
+        <PageHeader
+          title="Policy"
+          description={OVERVIEW_DESCRIPTION}
+          about={ABOUT}
+          status={
+            <Stack direction="horizontal" align="center" gap="snug">
+              <StatusDot status={status.dot} size="sm" />
+              <Text as="span" size="supporting" color="muted">
+                {status.label}
+              </Text>
+            </Stack>
+          }
+          primaryAction={
+            <Button asChild>
+              <Link href={APP_ROUTES.policy.evaluate}>Check access</Link>
+            </Button>
+          }
+        />
+        <NotLive status={status} lastBuilt={stats.bundles.tenants[0]?.last_compiled_at} />
+        <MetricStrip aria-label="Policy figures" metrics={metrics(stats, vocabulary, routes)} />
+        <Recent recent={recent} />
+      </Stack>
+    </Sections>
   );
 }

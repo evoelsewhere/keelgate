@@ -1,49 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { MODEL_GATEWAY_NAV, NAV_GROUPS, type NavGroup } from './nav-entries';
-import {
-  entryMatches,
-  findActive,
-  isBranchOpen,
-  isEntryVisible,
-  isGroupOpen,
-  resolveLayout,
-} from './nav-layout';
+import { MODEL_GATEWAY_PAGES, NAV_GROUPS, type NavGroup } from './nav-entries';
+import { findActive, isEntryVisible, resolveNav } from './nav-layout';
 
 const MODEL: NavGroup[] = [
   {
     id: 'g1',
-    label: 'One',
-    items: [
-      { id: 'a', label: 'A', href: '/a', icon: 'bot' },
+    places: [
+      { id: 'a', label: 'A', icon: 'bot', pages: [{ id: 'a.page', label: 'A', href: '/a' }] },
       {
         id: 'b',
         label: 'B',
-        href: '/b',
         icon: 'bot',
-        children: [
+        pages: [
+          { id: 'b.list', label: 'B', href: '/b', requiredScope: 'b:read' },
           { id: 'b.x', label: 'X', href: '/b?tab=x' },
-          { id: 'b.y', label: 'Y', href: '/b?tab=y', requiredScope: 'y:read' },
+          { id: 'b.y', label: 'Y', href: '/b?tab=y', requiredScope: ['b:read', 'y:read'] },
         ],
       },
-      { id: 'c', label: 'C', href: '/c', icon: 'bot', requiredScope: 'c:read' },
     ],
   },
   {
     id: 'g2',
     label: 'Two',
-    items: [{ id: 'd', label: 'D', href: '/d', icon: 'bot', requiredScope: 'd:read' }],
-  },
-  {
-    id: 'g3',
-    label: 'Three',
-    items: [
+    places: [
       {
-        id: 'e',
-        label: 'E',
-        href: '/e',
+        id: 'c',
+        label: 'C',
         icon: 'bot',
-        requiredScope: 'e:read',
-        children: [{ id: 'e.f', label: 'F', href: '/e/f', requiredScope: 'f:read' }],
+        pages: [{ id: 'c.page', label: 'C', href: '/c', requiredScope: 'c:read' }],
       },
     ],
   },
@@ -55,238 +39,153 @@ describe('isEntryVisible', () => {
   });
 
   it('needs a covering scope, or a narrower one when allowNarrowerScope is set', () => {
-    expect(isEntryVisible({ requiredScope: 'agents:types:read' }, ['agents:types:read'])).toBe(
+    const entry = { requiredScope: 'agents:types:read' };
+    expect(isEntryVisible(entry, ['agents:types:read'])).toBe(true);
+    expect(isEntryVisible(entry, [])).toBe(false);
+    expect(isEntryVisible(entry, ['agents:types:abc:read'])).toBe(false);
+    expect(isEntryVisible({ ...entry, allowNarrowerScope: true }, ['agents:types:abc:read'])).toBe(
       true,
     );
-    expect(isEntryVisible({ requiredScope: 'agents:types:read' }, [])).toBe(false);
-    expect(
-      isEntryVisible({ requiredScope: 'agents:types:read', allowNarrowerScope: true }, [
-        'agents:types:abc:read',
-      ]),
-    ).toBe(true);
-    expect(isEntryVisible({ requiredScope: 'agents:types:read' }, ['agents:types:abc:read'])).toBe(
-      false,
+  });
+
+  it('needs every scope of an entry that names several', () => {
+    const entry = { requiredScope: ['platform:grants:read', 'platform:oauth-clients:read'] };
+    expect(isEntryVisible(entry, ['platform:oauth-clients:read'])).toBe(false);
+    expect(isEntryVisible(entry, ['platform:grants:read', 'platform:oauth-clients:read'])).toBe(
+      true,
     );
   });
 });
 
-describe('resolveLayout', () => {
-  it('keeps the order of the model', () => {
-    const groups = resolveLayout(MODEL, ['c:read', 'd:read']);
-    expect(groups.map((g) => g.id)).toEqual(['g1', 'g2']);
-    expect(groups[0]!.items.map((i) => i.id)).toEqual(['a', 'b', 'c']);
+describe('resolveNav', () => {
+  const b = (scopes: string[]) => resolveNav(MODEL, scopes)[0]!.places[1]!;
+
+  it('keeps the order, hides what the scopes do not admit, and drops a group left empty', () => {
+    expect(resolveNav(MODEL, ['c:read']).map((g) => g.id)).toEqual(['g1', 'g2']);
+    expect(resolveNav(MODEL, []).map((g) => g.id)).toEqual(['g1']);
+    expect(resolveNav(MODEL, [])[0]!.places.map((p) => p.id)).toEqual(['a', 'b']);
   });
 
-  it('hides entries the scopes do not admit and drops a group left empty', () => {
-    const groups = resolveLayout(MODEL, []);
-    expect(groups.map((g) => g.id)).toEqual(['g1']);
-    expect(groups[0]!.items.map((i) => i.id)).toEqual(['a', 'b']);
+  it('leads a place to the first of its pages that the viewer may open', () => {
+    expect(b(['b:read'])).toMatchObject({ href: '/b' });
+    expect(b(['b:read', 'y:read']).pages.map((p) => p.id)).toEqual(['b.list', 'b.x', 'b.y']);
+    expect(b([])).toMatchObject({ href: '/b?tab=x' });
+    expect(b([]).pages.map((p) => p.id)).toEqual(['b.x']);
   });
 
-  it('filters children on their own scope', () => {
-    expect(resolveLayout(MODEL, ['y:read'])[0]!.items[1]!.children.map((c) => c.id)).toEqual([
-      'b.x',
-      'b.y',
+  it('shows someone with no scopes what needs none', () => {
+    const places = resolveNav(NAV_GROUPS, []).flatMap((g) => g.places);
+    expect(places.map((p) => [p.label, p.href])).toEqual([
+      ['Dashboard', '/dashboard'],
+      ['Runs', '/runs'],
+      ['Integrations', '/integrations?tab=mcp-servers'],
+      ['Usage', '/model-gateway/my-usage'],
+      ['API keys', '/model-gateway/keys'],
     ]);
-    expect(resolveLayout(MODEL, [])[0]!.items[1]!.children.map((c) => c.id)).toEqual(['b.x']);
-  });
-
-  it('keeps an item whose own page is closed to the viewer while a child is open, and leads to the child', () => {
-    const groups = resolveLayout(MODEL, ['f:read']);
-    const e = groups.find((g) => g.id === 'g3')!.items[0]!;
-    expect(e.id).toBe('e');
-    expect(e.href).toBe('/e/f');
-    expect(e.children.map((c) => c.id)).toEqual(['e.f']);
-  });
-
-  it('shows an item at its own page when the viewer may open it', () => {
-    const e = resolveLayout(MODEL, ['e:read']).find((g) => g.id === 'g3')!.items[0]!;
-    expect(e.href).toBe('/e');
-    expect(e.children).toEqual([]);
-  });
-
-  it('resolves the real model with no scopes', () => {
-    const ids = resolveLayout(NAV_GROUPS, []).map((g) => g.id);
-    expect(ids).toEqual(['control-plane', 'model-gateway']);
   });
 });
 
 describe('NAV_GROUPS', () => {
-  it('uses every id once, across groups, items and children', () => {
-    const ids = NAV_GROUPS.flatMap((g) => [
-      g.id,
-      ...g.items.flatMap((i) => [i.id, ...(i.children ?? []).map((c) => c.id)]),
-    ]);
+  const places = NAV_GROUPS.flatMap((g) => g.places);
+  const pages = places.flatMap((p) => p.pages);
+
+  it('uses every id and every address once', () => {
+    const ids = [...NAV_GROUPS, ...places, ...pages].map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it('keeps every page reachable, each under one parent', () => {
-    const hrefs = NAV_GROUPS.flatMap((g) =>
-      g.items.flatMap((i) => [i.href, ...(i.children ?? []).map((c) => c.href)]),
-    );
+    const hrefs = pages.map((p) => p.href);
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    for (const page of [
-      '/dashboard',
-      '/runs',
-      '/agents',
-      '/triggers',
-      '/triggers?tab=deliveries',
-      '/events',
-      '/catalogs',
-      '/catalogs?tab=bundles',
-      '/integrations',
-      '/integrations?tab=connections',
-      '/integrations?tab=mcp-servers',
-      '/environments',
-      '/policy/overview',
-      '/policy/grants',
-      '/policy/roles',
-      '/policy/vocabulary',
-      '/policy/routes',
-      '/policy/evaluate',
-      '/model-gateway/overview',
-      '/model-gateway/models',
-      '/model-gateway/catalog',
-      '/model-gateway/my-usage',
-      '/model-gateway/analytics',
-      '/model-gateway/budgets',
-      '/model-gateway/logs',
-      '/model-gateway/keys',
-      '/model-gateway/setup',
-    ]) {
-      expect(hrefs).toContain(page);
-    }
   });
 
-  it('keeps the top level short enough to fit a laptop screen', () => {
-    expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(14);
+  it('leads to every page of the console', () => {
+    expect(pages.map((p) => p.href).sort()).toEqual(
+      [
+        '/dashboard',
+        '/runs',
+        '/agents',
+        '/triggers',
+        '/triggers?tab=deliveries',
+        '/environments',
+        '/environments/images',
+        '/environments/services',
+        '/catalogs',
+        '/catalogs?tab=plugins',
+        '/catalogs?tab=bundles',
+        '/catalogs?tab=sources',
+        '/integrations',
+        '/integrations?tab=connections',
+        '/integrations?tab=mcp-servers',
+        '/model-gateway/overview',
+        '/model-gateway/models',
+        '/model-gateway/catalog',
+        '/model-gateway/my-usage',
+        '/model-gateway/analytics',
+        '/model-gateway/budgets',
+        '/model-gateway/logs',
+        '/model-gateway/keys',
+        '/model-gateway/setup',
+        '/events',
+        '/policy/overview',
+        '/policy/overview?tab=applications',
+        '/policy/grants',
+        '/policy/roles',
+        '/policy/vocabulary',
+        '/policy/routes',
+        '/policy/evaluate',
+        '/settings/platform',
+      ].sort(),
+    );
   });
 
-  it('lists every Model Gateway page, parent and child, for the section index', () => {
-    expect(MODEL_GATEWAY_NAV.map((e) => e.href)).toContain('/model-gateway/catalog');
-    expect(MODEL_GATEWAY_NAV).toHaveLength(9);
+  it('keeps the sidebar short enough to fit a laptop screen', () => {
+    expect(places).toHaveLength(13);
+  });
+
+  it('opens the Model Gateway index on its overview', () => {
+    expect(MODEL_GATEWAY_PAGES).toHaveLength(9);
+    expect(MODEL_GATEWAY_PAGES[0]!.href).toBe('/model-gateway/overview');
   });
 });
 
-describe('active route', () => {
-  const here = (pathname: string, tab: string | null = null) => ({ pathname, tab });
+describe('findActive', () => {
+  const all = ['agents:read', 'platform:read', 'inference:list', 'skills:read', 'triggers:read'];
+  const at = (pathname: string, tab: string | null = null, scopes = all) => {
+    const active = findActive(resolveNav(NAV_GROUPS, scopes), { pathname, tab });
+    return active && [active.place.id, active.page.id, active.exact];
+  };
 
-  it('matches a page and the pages beneath it', () => {
-    expect(entryMatches({ href: '/agents' }, here('/agents'))).toBe(true);
-    expect(entryMatches({ href: '/agents' }, here('/agents/apollo'))).toBe(true);
-    expect(entryMatches({ href: '/agents' }, here('/agentsmith'))).toBe(false);
+  it.each([
+    ['/agents', null, ['agents', 'agents.page', true]],
+    ['/agents/apollo/runs/1', null, ['agents', 'agents.page', false]],
+    ['/triggers', null, ['triggers', 'triggers.list', true]],
+    ['/triggers', 'deliveries', ['triggers', 'triggers.deliveries', true]],
+    ['/environments/images', null, ['environments', 'environments.images', true]],
+    ['/catalogs/bundles/review', null, ['skills', 'skills.bundles', false]],
+    ['/catalogs/skills/team/pdf', null, ['skills', 'skills.list', false]],
+    ['/mcp-gateway/github', null, ['integrations', 'integrations.mcp-servers', false]],
+    ['/policy/overview', 'applications', ['policy', 'policy.applications', true]],
+    [
+      '/model-gateway/analytics/principals/p1',
+      null,
+      ['model-gateway.usage', 'model-gateway.analytics', false],
+    ],
+  ])('finds %s with tab %s', (pathname, tab, expected) => {
+    expect(at(pathname, tab)).toEqual(expected);
   });
 
-  it('needs the tab for an entry that is one tab of a page', () => {
-    expect(entryMatches({ href: '/catalogs?tab=bundles' }, here('/catalogs', 'bundles'))).toBe(
+  it('takes an unknown tab for the first page of the address', () => {
+    expect(at('/triggers', 'gone')).toEqual(['triggers', 'triggers.list', true]);
+  });
+
+  it('keeps the place for a viewer who may not open the page of the bare address', () => {
+    expect(at('/integrations', null, [])).toEqual([
+      'integrations',
+      'integrations.mcp-servers',
       true,
-    );
-    expect(entryMatches({ href: '/catalogs?tab=bundles' }, here('/catalogs'))).toBe(false);
+    ]);
   });
 
-  it('honours alsoActiveOn prefixes', () => {
-    expect(
-      entryMatches(
-        { href: '/integrations', alsoActiveOn: ['/mcp-gateway/'] },
-        here('/mcp-gateway/x'),
-      ),
-    ).toBe(true);
-  });
-
-  const layout = resolveLayout(NAV_GROUPS, [
-    'skills:read',
-    'agents:types:read',
-    'triggers:read',
-    'platform:grants:read',
-    'platform:roles:read',
-    'platform:analytics:read',
-  ]);
-
-  it('lights a tab and not the page under it, and reports the parent and group', () => {
-    expect(findActive(layout, here('/catalogs', 'bundles'))).toEqual({
-      groupId: 'control-plane',
-      itemId: 'skills',
-      childId: 'skills.bundles',
-    });
-    expect(findActive(layout, here('/catalogs'))).toEqual({
-      groupId: 'control-plane',
-      itemId: 'skills',
-      childId: null,
-    });
-  });
-
-  it('lights the Deliveries tab of Triggers', () => {
-    expect(findActive(layout, here('/triggers', 'deliveries')).childId).toBe('triggers.deliveries');
-    expect(findActive(layout, here('/triggers')).childId).toBeNull();
-  });
-
-  it('finds a page in a later group', () => {
-    expect(findActive(layout, here('/policy/roles'))).toEqual({
-      groupId: 'platform',
-      itemId: 'policy',
-      childId: 'policy.roles',
-    });
-    expect(findActive(layout, here('/policy/overview')).childId).toBeNull();
-    expect(findActive(layout, here('/model-gateway/analytics/principals/p1')).childId).toBe(
-      'model-gateway.analytics',
-    );
-  });
-
-  it('keeps Integrations open on an MCP server page', () => {
-    expect(findActive(layout, here('/mcp-gateway/github'))).toEqual({
-      groupId: 'control-plane',
-      itemId: 'integrations',
-      childId: 'integrations.mcp-servers',
-    });
-  });
-
-  it('reports nothing for a page with no entry', () => {
-    expect(findActive(layout, here('/profile'))).toEqual({
-      groupId: null,
-      itemId: null,
-      childId: null,
-    });
-  });
-});
-
-describe('open state', () => {
-  const groups = resolveLayout(NAV_GROUPS, ['platform:grants:read']);
-  const none = { groupId: null, itemId: null, childId: null };
-  const inPolicy = { groupId: 'platform', itemId: 'policy', childId: 'policy.roles' };
-
-  it('opens only the group that holds the page by default', () => {
-    const open = groups.map((g) => isGroupOpen(groups, g.id, inPolicy, { groupOpen: {} }));
-    expect(open).toEqual([false, false, true]);
-  });
-
-  it('opens the first group on a page no group holds', () => {
-    const open = groups.map((g) => isGroupOpen(groups, g.id, none, { groupOpen: {} }));
-    expect(open).toEqual([true, false, false]);
-  });
-
-  it('follows what the person chose, either way', () => {
-    const chosen = { groupOpen: { 'control-plane': true, platform: false } };
-    const open = groups.map((g) => isGroupOpen(groups, g.id, inPolicy, chosen));
-    expect(open).toEqual([true, false, false]);
-  });
-
-  it('ignores a choice about a group that is gone or hidden', () => {
-    expect(isGroupOpen(groups, 'control-plane', none, { groupOpen: { retired: true } })).toBe(true);
-  });
-
-  it('opens a branch the person opened, and the branch of the active child', () => {
-    expect(isBranchOpen('skills', none, { openBranches: ['skills'] })).toBe(true);
-    expect(isBranchOpen('skills', none, { openBranches: [] })).toBe(false);
-    expect(isBranchOpen('policy', inPolicy, { openBranches: ['retired-item'] })).toBe(true);
-    // On the parent's own page the branch stays as the person left it.
-    expect(
-      isBranchOpen(
-        'policy',
-        { groupId: 'platform', itemId: 'policy', childId: null },
-        {
-          openBranches: [],
-        },
-      ),
-    ).toBe(false);
+  it('finds nothing on a page the navigation does not hold, or that only starts alike', () => {
+    expect(at('/profile')).toBeNull();
+    expect(at('/agentsmith')).toBeNull();
   });
 });

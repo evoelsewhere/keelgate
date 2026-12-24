@@ -3,10 +3,8 @@
 /** @tier 3 — environments-scoped. The sandbox images at /environments/images. */
 
 import { useState } from 'react';
-import NextLink from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Anchor,
   Button,
   Callout,
   ConfirmDialog,
@@ -28,14 +26,12 @@ import {
   PermissionHint,
   useFitsTable,
 } from '@keelgate/components';
-import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import type { SandboxImage } from '@keelgate/shared/api';
 import { useHasScope } from '../../_components/permissions-provider';
 import { checkImageAgain, imageFailure, removeImage } from '../_services/images-api';
 import { imageState, ORIGIN_LABEL, readOnlyReason, shortDigest } from '../_lib/image-words';
 import { ImageAddDialog } from './image-add-dialog';
 import { ImageEditDialog } from './image-edit-dialog';
-import { ImagesNav } from './images-nav';
 
 const WRAP = { overflowWrap: 'anywhere' } as const;
 
@@ -263,12 +259,6 @@ export function ImagesPage({
 
   return (
     <Stack gap="comfortable">
-      <Stack direction="horizontal">
-        <Anchor asChild size="sm">
-          <NextLink href={APP_ROUTES.environments}>← Environments</NextLink>
-        </Anchor>
-      </Stack>
-      <ImagesNav current={APP_ROUTES.sandboxImages} />
       <PageHeader
         title="Sandbox images"
         description="The tools a sandbox starts with. An environment chooses one of these."

@@ -16,21 +16,10 @@
 export type PeriodValue = '7d' | '30d' | '90d';
 export type PageSize = 10 | 25 | 50 | 100;
 
-/**
- * How a person has left the console's sidebar. Ids are the stable ids of the navigation model
- * (`NAV_GROUPS`); an id the model no longer has, or one the viewer's scopes hide, is ignored when
- * the layout is drawn, and a group or item the document does not mention takes its default.
- */
+/** How a person has left the console's sidebar. */
 export interface SidebarPreferences {
   /** The sidebar is folded to its icon rail on wide screens. */
   collapsed: boolean;
-  /**
-   * What the person chose for a group: `true` open, `false` folded. A group with no choice is
-   * open only when it holds the page they are on.
-   */
-  groupOpen: Record<string, boolean>;
-  /** Ids of the items whose children the person has opened. */
-  openBranches: string[];
 }
 
 /** The periods the dashboard's figures over time can cover. */
@@ -82,11 +71,7 @@ export interface UserPreferences {
 
 // ── Defaults ──────────────────────────────────────────────────────────────────
 
-export const SIDEBAR_DEFAULTS: SidebarPreferences = {
-  collapsed: false,
-  groupOpen: {},
-  openBranches: [],
-};
+export const SIDEBAR_DEFAULTS: SidebarPreferences = { collapsed: false };
 
 export const DASHBOARD_DEFAULTS: DashboardPreferences = { period: '7d', widgets: null };
 
@@ -178,30 +163,13 @@ export function mergeWithDefaults(stored: Record<string, unknown>): UserPreferen
   };
 }
 
-function idList(v: unknown): string[] {
-  return Array.isArray(v)
-    ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x !== ''))]
-    : [];
-}
-
-/** Reads the stored sidebar section, dropping what is not the right shape. */
+/**
+ * Reads the stored sidebar section. Documents from before the sidebar had plain groups also hold
+ * what was open in it, which is left out and goes with the next save.
+ */
 function mergeSidebar(raw: unknown): SidebarPreferences {
   const stored = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
-  const openRaw =
-    typeof stored.groupOpen === 'object' &&
-    stored.groupOpen !== null &&
-    !Array.isArray(stored.groupOpen)
-      ? (stored.groupOpen as Record<string, unknown>)
-      : {};
-  const groupOpen: Record<string, boolean> = {};
-  for (const [id, open] of Object.entries(openRaw)) {
-    if (typeof open === 'boolean' && id !== '') groupOpen[id] = open;
-  }
-  return {
-    collapsed: stored.collapsed === true,
-    groupOpen,
-    openBranches: idList(stored.openBranches),
-  };
+  return { collapsed: stored.collapsed === true };
 }
 
 /** Reads the stored dashboard section, dropping what is not the right shape. */
@@ -223,15 +191,6 @@ function mergeDashboard(raw: unknown): DashboardPreferences {
   };
 }
 
-/** The sidebar section as it is saved: only what differs from the defaults, or nothing. */
-function serializeSidebar(sidebar: SidebarPreferences): Record<string, unknown> | undefined {
-  const doc: Record<string, unknown> = {};
-  if (sidebar.collapsed) doc.collapsed = true;
-  if (Object.keys(sidebar.groupOpen).length > 0) doc.groupOpen = sidebar.groupOpen;
-  if (sidebar.openBranches.length > 0) doc.openBranches = sidebar.openBranches;
-  return Object.keys(doc).length > 0 ? doc : undefined;
-}
-
 /**
  * Serialise preferences sparsely: only include keys that differ from defaults.
  * The returned object is sent as the PUT body so orphaned keys cannot accumulate.
@@ -239,8 +198,7 @@ function serializeSidebar(sidebar: SidebarPreferences): Record<string, unknown> 
 export function serializeSparse(prefs: UserPreferences): Record<string, unknown> {
   const doc: Record<string, unknown> = {};
 
-  const sidebar = serializeSidebar(prefs.sidebar);
-  if (sidebar) doc.sidebar = sidebar;
+  if (prefs.sidebar.collapsed) doc.sidebar = { collapsed: true };
 
   const dashboard: Record<string, unknown> = {};
   if (prefs.dashboard.period !== DASHBOARD_DEFAULTS.period) {

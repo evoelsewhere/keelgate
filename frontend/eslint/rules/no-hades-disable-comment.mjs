@@ -22,6 +22,7 @@ const rule = {
       'local/no-raw-html-text-tags',
       'local/no-hades-classname',
       'local/no-direct-lucide-import',
+      'local/no-raw-anchor',
       'local/no-raw-interactive-elements',
       'local/no-raw-list-elements',
       'local/no-raw-form-elements',

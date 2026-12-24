@@ -5,83 +5,78 @@ import { APP_ROUTES, TRIGGER_LINK } from '@keelgate/lib/routing';
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 /**
- * Which live figure an entry or a group shows as its badge. The sidebar reads the figures from
- * `NavBadgesProvider`; an entry with no figure, or a zero, shows no badge.
+ * One page of a place. A place with several shows them in the top bar.
  */
-export type NavBadgeKey = 'runs-running' | 'runs-attention' | 'agents-running';
-
-type NavEntryBase = {
-  /**
-   * Stable id, unique across every group, item and child. A person's saved order and folded
-   * groups are keyed by it, so changing one resets what was saved for it. Never reuse an id.
-   */
+export interface NavPage {
+  /** Stable id, unique across every place and page. Never reuse one. */
   id: string;
   label: string;
-  /** The page, with its query when the entry is one tab of a page, such as `/catalogs?tab=bundles`. */
+  /** The page, with its query when it shares an address, such as `/catalogs?tab=bundles`. */
   href: string;
-  wip?: boolean;
-  requiredScope?: string;
-  /** Show the entry when the user holds a scope below `requiredScope`, as the page lists per resource. */
+  /** The scope the page asks for, or several when it asks for each of them. */
+  requiredScope?: string | string[];
+  /** Show the page when the viewer holds a scope below `requiredScope`, as it lists per resource. */
   allowNarrowerScope?: boolean;
-  /** Extra path prefixes whose pages keep this entry active, such as a detail page that lives elsewhere. */
+  /** Path prefixes of pages that belong here and live elsewhere, such as a detail page. */
   alsoActiveOn?: string[];
-  badgeKey?: NavBadgeKey;
-};
+}
 
-/** A child of an item: a page of its own, shown under the item and moved only inside it. */
-export type NavChild = NavEntryBase & { icon?: IconName };
-
-export type NavEntry = NavEntryBase & {
-  icon: IconName;
-  children?: NavChild[];
-};
-
-export type NavGroup = {
-  /** Stable id of the group, with the same rules as an entry's. */
+/** An entry of the sidebar. It leads to the first of its pages that the viewer may open. */
+export interface NavPlace {
+  /** Stable id, with the same rules as a page's. */
   id: string;
   label: string;
-  items: NavEntry[];
-  /** The live figure the group shows beside its label. */
-  badgeKey?: NavBadgeKey;
-};
+  icon: IconName;
+  /** In the order the top bar shows them; the first is the place's own page. */
+  pages: [NavPage, ...NavPage[]];
+}
 
-// ─── Nav arrays ───────────────────────────────────────────────────────────────
+export interface NavGroup {
+  id: string;
+  /** The heading above the group; the first group has none. */
+  label?: string;
+  places: NavPlace[];
+}
+
+// ─── The navigation ───────────────────────────────────────────────────────────
 //
-// The sidebar must fit a laptop screen without a scrollbar, so the top level holds what a person
-// opens daily and related pages sit under one parent as child items. Every page is still one click
-// from its parent. The order here is the order shown.
+// The sidebar holds places and nothing below them, so that it fits a laptop screen. A new page goes
+// under the place it belongs to; a new place needs a reason to be one click away from everywhere.
+// The order here is the order shown.
 
-const CONTROL_PLANE_NAV: NavEntry[] = [
-  // Not at `/`: an entry is active on every page beneath its path.
-  {
-    id: 'dashboard',
-    label: 'Dashboard',
-    href: APP_ROUTES.dashboard,
-    icon: 'layout-dashboard',
-  },
-  {
-    id: 'runs',
-    label: 'Runs',
-    href: APP_ROUTES.runs,
-    icon: 'play-circle',
-    badgeKey: 'runs-running',
-  },
-  {
-    id: 'agents',
-    label: 'Agents',
-    href: APP_ROUTES.agents.list,
-    icon: 'bot',
+/** A place that is one page: the page takes the place's name. */
+function single(
+  id: string,
+  label: string,
+  icon: IconName,
+  href: string,
+  rest: Partial<NavPage> = {},
+): NavPlace {
+  return { id, label, icon, pages: [{ id: `${id}.page`, label, href, ...rest }] };
+}
+
+const HOME: NavPlace[] = [
+  // Not at `/`: a place is active on every page beneath its path.
+  single('dashboard', 'Dashboard', 'layout-dashboard', APP_ROUTES.dashboard),
+  single('runs', 'Runs', 'play-circle', APP_ROUTES.runs),
+];
+
+const BUILD: NavPlace[] = [
+  single('agents', 'Agents', 'bot', APP_ROUTES.agents.list, {
     requiredScope: 'agents:types:read',
     allowNarrowerScope: true,
-    badgeKey: 'agents-running',
-  },
+  }),
   {
     id: 'triggers',
     label: 'Triggers',
-    href: APP_ROUTES.triggers,
     icon: 'zap',
-    requiredScope: 'triggers:read',
-    children: [
+    pages: [
+      {
+        id: 'triggers.list',
+        label: 'Triggers',
+        href: APP_ROUTES.triggers,
+        requiredScope: 'triggers:read',
+      },
       {
         id: 'triggers.deliveries',
         label: 'Deliveries',
@@ -91,19 +86,41 @@ const CONTROL_PLANE_NAV: NavEntry[] = [
     ],
   },
   {
-    id: 'events',
-    label: 'Events',
-    href: APP_ROUTES.events,
-    icon: 'activity',
-    requiredScope: 'events:read',
+    id: 'environments',
+    label: 'Environments',
+    icon: 'layers',
+    pages: [
+      {
+        id: 'environments.list',
+        label: 'Environments',
+        href: APP_ROUTES.environments,
+        requiredScope: 'agents:environments:read',
+      },
+      {
+        id: 'environments.images',
+        label: 'Sandbox images',
+        href: APP_ROUTES.sandboxImages,
+        requiredScope: 'agents:environments:read',
+      },
+      {
+        id: 'environments.services',
+        label: 'Your services',
+        href: APP_ROUTES.teamServices,
+        requiredScope: 'agents:environments:read',
+      },
+    ],
   },
   {
     id: 'skills',
     label: 'Catalogs',
-    href: APP_ROUTES.catalogs.root,
     icon: 'box',
-    requiredScope: 'skills:read',
-    children: [
+    pages: [
+      {
+        id: 'skills.list',
+        label: 'Skills',
+        href: APP_ROUTES.catalogs.root,
+        requiredScope: 'skills:read',
+      },
       {
         id: 'skills.plugins',
         label: 'Plugins',
@@ -118,21 +135,33 @@ const CONTROL_PLANE_NAV: NavEntry[] = [
         requiredScope: 'skills:read',
         alsoActiveOn: ['/catalogs/bundles/'],
       },
+      {
+        id: 'skills.sources',
+        label: 'Sources',
+        href: APP_ROUTES.catalogs.sources,
+        requiredScope: 'skills:read',
+        alsoActiveOn: ['/catalogs/sources/'],
+      },
     ],
   },
-  // Every reader sees the page's MCP servers tab, so the entry needs no scope. A server's own
-  // page lives under /mcp-gateway and keeps its entry active.
   {
     id: 'integrations',
     label: 'Integrations',
-    href: APP_ROUTES.integrations.list,
     icon: 'webhook',
-    children: [
+    pages: [
+      {
+        id: 'integrations.list',
+        label: 'Integrations',
+        href: APP_ROUTES.integrations.list,
+        requiredScope: 'platform:integrations:read',
+      },
       {
         id: 'integrations.connections',
         label: 'Connections',
         href: APP_ROUTES.integrations.tab('connections'),
+        requiredScope: 'platform:connections:read',
       },
+      // Every reader sees the MCP servers. A server's own page lives under /mcp-gateway.
       {
         id: 'integrations.mcp-servers',
         label: 'MCP servers',
@@ -143,21 +172,18 @@ const CONTROL_PLANE_NAV: NavEntry[] = [
   },
 ];
 
-const MODEL_GATEWAY_ENTRIES: NavEntry[] = [
-  {
-    id: 'model-gateway.overview',
-    label: 'Overview',
-    href: APP_ROUTES.modelGateway.overview,
-    icon: 'bar-chart',
-    requiredScope: 'platform:analytics:read',
-  },
+const GATEWAY: NavPlace[] = [
   {
     id: 'model-gateway.models',
     label: 'Models',
-    href: APP_ROUTES.modelGateway.models,
     icon: 'sparkles',
-    requiredScope: 'inference:list',
-    children: [
+    pages: [
+      {
+        id: 'model-gateway.models.list',
+        label: 'Models',
+        href: APP_ROUTES.modelGateway.models,
+        requiredScope: 'inference:list',
+      },
       {
         id: 'model-gateway.catalog',
         label: 'Model catalog',
@@ -166,14 +192,19 @@ const MODEL_GATEWAY_ENTRIES: NavEntry[] = [
       },
     ],
   },
-  // My Usage needs no scope, so Usage is open to everyone, and its other pages show to those who
-  // may read them.
   {
-    id: 'model-gateway.my-usage',
+    id: 'model-gateway.usage',
     label: 'Usage',
-    href: APP_ROUTES.modelGateway.myUsage,
     icon: 'line-chart',
-    children: [
+    pages: [
+      {
+        id: 'model-gateway.overview',
+        label: 'Overview',
+        href: APP_ROUTES.modelGateway.overview,
+        requiredScope: 'platform:analytics:read',
+      },
+      // Everyone may see their own usage, and their own log.
+      { id: 'model-gateway.my-usage', label: 'My usage', href: APP_ROUTES.modelGateway.myUsage },
       {
         id: 'model-gateway.analytics',
         label: 'Analytics',
@@ -191,38 +222,28 @@ const MODEL_GATEWAY_ENTRIES: NavEntry[] = [
   },
   {
     id: 'model-gateway.keys',
-    label: 'API Keys',
-    href: APP_ROUTES.modelGateway.keys,
+    label: 'API keys',
     icon: 'key',
-    children: [{ id: 'model-gateway.setup', label: 'Setup', href: APP_ROUTES.modelGateway.setup }],
+    pages: [
+      { id: 'model-gateway.keys.list', label: 'API keys', href: APP_ROUTES.modelGateway.keys },
+      { id: 'model-gateway.setup', label: 'Setup', href: APP_ROUTES.modelGateway.setup },
+    ],
   },
 ];
 
-/**
- * Every Model Gateway page, parents and children, in nav order. The section's index page sends the
- * viewer to the first of these they may open.
- */
-export const MODEL_GATEWAY_NAV: (NavEntry | NavChild)[] = MODEL_GATEWAY_ENTRIES.flatMap((entry) => [
-  entry,
-  ...(entry.children ?? []),
-]);
-
-// Admin and rarely used pages, folded under one group.
-const PLATFORM_NAV: NavEntry[] = [
-  {
-    id: 'environments',
-    label: 'Environments',
-    href: APP_ROUTES.environments,
-    icon: 'layers',
-    requiredScope: 'agents:environments:read',
-  },
+const GOVERN: NavPlace[] = [
+  single('events', 'Events', 'activity', APP_ROUTES.events, { requiredScope: 'events:read' }),
   {
     id: 'policy',
     label: 'Policy',
-    href: APP_ROUTES.policy.overview,
     icon: 'shield-check',
-    requiredScope: 'platform:grants:read',
-    children: [
+    pages: [
+      {
+        id: 'policy.overview',
+        label: 'Overview',
+        href: APP_ROUTES.policy.overview,
+        requiredScope: 'platform:grants:read',
+      },
       {
         id: 'policy.grants',
         label: 'Grants',
@@ -253,26 +274,33 @@ const PLATFORM_NAV: NavEntry[] = [
         href: APP_ROUTES.policy.evaluate,
         requiredScope: 'platform:grants:read',
       },
+      // It shares the overview's address, which only a reader of grants may open.
+      {
+        id: 'policy.applications',
+        label: 'Applications',
+        href: `${APP_ROUTES.policy.overview}?tab=applications`,
+        requiredScope: ['platform:grants:read', 'platform:oauth-clients:read'],
+      },
     ],
   },
-  {
-    id: 'platform-settings',
-    label: 'Settings',
-    href: APP_ROUTES.platformSettings,
-    icon: 'settings',
+  single('platform-settings', 'Settings', 'settings', APP_ROUTES.platformSettings, {
     requiredScope: 'platform:settings:read',
-  },
+  }),
 ];
-
-// ─── Groups ───────────────────────────────────────────────────────────────────
 
 export const NAV_GROUPS: NavGroup[] = [
-  {
-    id: 'control-plane',
-    label: 'Control Plane',
-    items: CONTROL_PLANE_NAV,
-    badgeKey: 'runs-attention',
-  },
-  { id: 'model-gateway', label: 'Model Gateway', items: MODEL_GATEWAY_ENTRIES },
-  { id: 'platform', label: 'Platform', items: PLATFORM_NAV },
+  { id: 'home', places: HOME },
+  { id: 'build', label: 'Build', places: BUILD },
+  { id: 'gateway', label: 'Gateway', places: GATEWAY },
+  { id: 'govern', label: 'Govern', places: GOVERN },
 ];
+
+/**
+ * Every Model Gateway page. The section's index page sends the viewer to the first of these they
+ * may open: the overview, for those who may read it.
+ */
+export const MODEL_GATEWAY_PAGES: NavPage[] = GATEWAY.flatMap((place) => place.pages).sort(
+  (a, b) =>
+    Number(b.href === APP_ROUTES.modelGateway.overview) -
+    Number(a.href === APP_ROUTES.modelGateway.overview),
+);

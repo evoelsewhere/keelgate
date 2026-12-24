@@ -15,7 +15,8 @@ import {
   PREFERENCE_DEFAULTS,
   type UserPreferences,
 } from '../app/(dashboard)/_preferences/preferences.schema';
-import { mockApi, type MockRoutes } from './mock-api';
+import type { RunState, RunWithAttribution } from '@keelgate/shared/api';
+import { mockApi, type MockRequest, type MockRoutes } from './mock-api';
 
 /**
  * Enough scopes to show every navigation entry and control. Two-part scopes
@@ -35,7 +36,7 @@ export const ALL_NAV_SCOPES = [
   'events:read',
 ];
 
-/** Run stats with runs in flight and failures, so the sidebar and header show their live figures. */
+/** Run stats with runs in flight and failures, so the shell shows what is live. */
 export const MOCK_RUN_STATS = {
   total: 42,
   triggered: 30,
@@ -52,12 +53,48 @@ export const MOCK_RUN_STATS = {
   },
   current: {
     total: 12,
-    by_state: { completed: 8, failed: 2, active: 3 },
+    by_state: { completed: 7, failed: 2, active: 3, idle: 1 },
     live: 3,
     live_by_agent_type: { 'at-1': 2, 'at-2': 1 },
     longest_live_ms: 60_000,
   },
 };
+
+const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+function mockRun(
+  id: string,
+  state: RunState,
+  agent: [slug: string, name: string],
+  summary: string,
+  minutes: number,
+): RunWithAttribution {
+  return {
+    id,
+    tenant_id: 'tenant-1',
+    agent_type_id: `at-${agent[0]}`,
+    agent_slug: agent[0],
+    agent_name: agent[1],
+    state,
+    instance_id: '',
+    created_by: 'usr_42b7e9',
+    started_at: minutesAgo(minutes),
+    completed_at: state === 'failed' ? minutesAgo(minutes - 1) : null,
+    created_at: minutesAgo(minutes),
+    updated_at: minutesAgo(minutes),
+    summary,
+  };
+}
+
+/** The runs the shell reads: at work, waiting for a person, and failed today. */
+export const mockShellRuns = (): RunWithAttribution[] => [
+  mockRun('r-1', 'active', ['builder', 'Builder'], 'Build issue 30', 11),
+  mockRun('r-2', 'idle', ['scoper', 'Scoper'], 'Write the spec for issue 35', 4),
+  mockRun('r-3', 'active', ['pr-summariser', 'PR summariser'], 'Summarise pull request 41', 2),
+  mockRun('r-4', 'starting', ['watcher', 'Watcher'], 'Check the deploy', 1),
+  mockRun('r-5', 'failed', ['qa', 'QA'], 'Try the import dialog on a phone', 95),
+  mockRun('r-6', 'failed', ['builder', 'Builder'], 'Build issue 28', 240),
+];
 
 export const MOCK_USER = { sub: 'usr_42b7e9', email: 'dev@keelgate.example', name: 'Dev Operator' };
 
@@ -66,11 +103,18 @@ export function sessionRoutes(scopes: string[] = ALL_NAV_SCOPES): MockRoutes {
   return {
     'GET /api/auth/session': {
       user: MOCK_USER,
+      tenantId: 'tenant-1',
+      tenants: [{ id: 'tenant-1', displayName: 'Acme Platform', active: true }],
       permissions: { scopes },
       expiresAt: Math.floor(Date.now() / 1000) + 3600,
     },
-    // The sidebar and the header read the live figures from here; a page story may mock it itself.
+    // The shell reads what is live from these two; a page story may mock them itself.
     'GET /api/agents/runs/stats': { data: MOCK_RUN_STATS },
+    'GET /api/agents/runs': ({ url }: MockRequest) => {
+      const states = url.searchParams.get('state')?.split(',');
+      const data = mockShellRuns().filter((run) => !states || states.includes(run.state));
+      return { data, next_cursor: null };
+    },
   };
 }
 
@@ -84,7 +128,7 @@ export function DashboardFrame({
 }: {
   children: React.ReactNode;
   routeLayout?: RouteLayout;
-  /** What the viewer has saved: the sidebar's order, folding and collapsed state. */
+  /** What the viewer has saved: whether the sidebar is folded, and the rest. */
   preferences?: UserPreferences;
 }) {
   return (

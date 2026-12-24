@@ -24,6 +24,7 @@ import {
   TruncatingBadge,
 } from '@keelgate/hades';
 import { ClampedList, OptionRow, useIsWide } from '@keelgate/components';
+import { NewTabLink } from '@keelgate/components/links';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { AgentFramework, BundlePlugin, BundleSkill, SkillBundle } from '@keelgate/shared/api';
 import { plural } from '@keelgate/utils';
@@ -120,10 +121,10 @@ function BundlesLink({
 }) {
   return (
     <Button asChild variant={variant} size="xs">
-      <a href={APP_ROUTES.catalogs.bundles} target="_blank" rel="noopener noreferrer">
+      <NewTabLink href={APP_ROUTES.catalogs.bundles}>
         {label}
         <Icon name="external-link" size="2xs" label="" />
-      </a>
+      </NewTabLink>
     </Button>
   );
 }

@@ -6,12 +6,14 @@
  */
 
 import type { ReactNode } from 'react';
-import { PageLayout } from '@keelgate/hades';
+import { PageLayout, Show } from '@keelgate/hades';
 import { DashboardHeader } from './dashboard-header';
 import { DashboardSidebar } from './dashboard-sidebar';
+import { JumpToProvider } from './jump-to';
+import { LiveWorkProvider } from './live-work';
 import { MobileSidebarDrawer } from './mobile-sidebar-drawer';
-import { NavBadgesProvider } from './nav-badges';
 import { PageGutter } from './page-gutter';
+import { PlacePagesRow } from './place-pages';
 import { SidebarBrandHeader } from './sidebar-brand-header';
 import { SidebarFooter } from './sidebar-footer';
 import { SidebarStateProvider, useSidebarState } from './sidebar-state';
@@ -33,10 +35,13 @@ function Chrome({
       sidebarCollapsed={collapsed}
       sidebarHeader={<SidebarBrandHeader />}
       sidebar={<DashboardSidebar />}
-      sidebarFooter={<SidebarFooter />}
-      header={<DashboardHeader version={version} />}
-      mobileDrawer={<MobileSidebarDrawer />}
+      sidebarFooter={<SidebarFooter version={version} />}
+      header={<DashboardHeader />}
+      mobileDrawer={<MobileSidebarDrawer version={version} />}
     >
+      <Show below="md">
+        <PlacePagesRow />
+      </Show>
       <PageGutter>{children}</PageGutter>
       {after}
     </PageLayout>
@@ -45,28 +50,30 @@ function Chrome({
 
 /**
  * Wrap the page in the dashboard chrome. Must sit inside `PreferencesProvider` and
- * `PermissionsProvider`. `badges` leaves the live figures to the run stats endpoint; a story passes
- * `false` to show none without a network.
+ * `PermissionsProvider`. `live` reads what the agents are doing; a story passes `false` to show nothing
+ * live without a network.
  */
 export function DashboardShell({
   children,
   after,
-  badges = true,
+  live = true,
   version,
 }: {
   children: ReactNode;
   /** Rendered after the page, outside its gutter: the agent builder opens from here. */
   after?: ReactNode;
-  badges?: boolean;
-  /** The release of this instance, for the top bar. */
+  live?: boolean;
+  /** The release of this instance, for the account menu. */
   version?: string;
 }) {
   const chrome = (
     <SidebarStateProvider>
-      <Chrome after={after} version={version}>
-        {children}
-      </Chrome>
+      <JumpToProvider>
+        <Chrome after={after} version={version}>
+          {children}
+        </Chrome>
+      </JumpToProvider>
     </SidebarStateProvider>
   );
-  return badges ? <NavBadgesProvider>{chrome}</NavBadgesProvider> : chrome;
+  return live ? <LiveWorkProvider>{chrome}</LiveWorkProvider> : chrome;
 }

@@ -22,6 +22,7 @@ import {
   Text,
 } from '@keelgate/hades';
 import { PageHeader } from '@keelgate/components';
+import { NewTabLink } from '@keelgate/components/links';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { AcceptSkillDraftResponse, SkillDraft } from '@keelgate/shared/api';
 import { useHasScope } from '../../../../_components/permissions-provider';
@@ -261,14 +262,10 @@ function Preview({ draft, origin, errors, want, retry, onExpired }: PreviewProps
       {...(source.repository && {
         actions: (
           <Button asChild variant="outline" size="sm">
-            <a
-              href={githubUrl(draft.githubWebUrl, source.repository, source.commit)}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <NewTabLink href={githubUrl(draft.githubWebUrl, source.repository, source.commit)}>
               <Icon name="external-link" size="xs" label="" />
               View on GitHub
-            </a>
+            </NewTabLink>
           </Button>
         ),
       })}

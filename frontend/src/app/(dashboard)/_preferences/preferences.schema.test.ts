@@ -66,34 +66,18 @@ describe('sidebar', () => {
     expect(mergeWithDefaults({}).sidebar).toEqual(PREFERENCE_DEFAULTS.sidebar);
   });
 
-  it('keeps a well-formed section', () => {
-    const sidebar = {
+  it('keeps whether it is folded, and drops a value of the wrong shape', () => {
+    expect(mergeWithDefaults({ sidebar: { collapsed: true } }).sidebar).toEqual({
       collapsed: true,
-      groupOpen: { policy: true, 'control-plane': false },
-      openBranches: ['integrations'],
-    };
-    expect(mergeWithDefaults({ sidebar }).sidebar).toEqual(sidebar);
-  });
-
-  it('drops values of the wrong shape and repeated ids', () => {
-    expect(
-      mergeWithDefaults({
-        sidebar: {
-          collapsed: 'yes',
-          groupOpen: { a: true, b: 'yes', '': true, c: false },
-          openBranches: ['x', 'x', '', 4],
-        },
-      }).sidebar,
-    ).toEqual({ collapsed: false, groupOpen: { a: true, c: false }, openBranches: ['x'] });
-    expect(mergeWithDefaults({ sidebar: { groupOpen: ['a'], openBranches: 'x' } }).sidebar).toEqual(
+    });
+    expect(mergeWithDefaults({ sidebar: { collapsed: 'yes' } }).sidebar).toEqual(
       PREFERENCE_DEFAULTS.sidebar,
     );
   });
 
-  it('ignores the keys an earlier version saved', () => {
-    expect(
-      mergeWithDefaults({ sidebar: { groupOrder: ['a'], itemOrder: { a: ['b'] } } }).sidebar,
-    ).toEqual(PREFERENCE_DEFAULTS.sidebar);
+  it('reads a document of an earlier version, without what nothing uses any more', () => {
+    const sidebar = { collapsed: true, groupOpen: { policy: true }, openBranches: ['skills'] };
+    expect(mergeWithDefaults({ sidebar }).sidebar).toEqual({ collapsed: true });
   });
 
   it('is left out of the saved document while it holds the defaults', () => {
@@ -104,8 +88,8 @@ describe('sidebar', () => {
     expect(
       serializeSparse({
         ...PREFERENCE_DEFAULTS,
-        sidebar: { ...PREFERENCE_DEFAULTS.sidebar, collapsed: true, groupOpen: { policy: true } },
+        sidebar: { collapsed: true },
       }),
-    ).toEqual({ sidebar: { collapsed: true, groupOpen: { policy: true } } });
+    ).toEqual({ sidebar: { collapsed: true } });
   });
 });

@@ -9,12 +9,16 @@ import { OverviewSections } from './overview-sections';
 import { APPLICATIONS } from './policy-mock-data';
 
 const refresh = vi.fn();
+const asked = vi.hoisted(() => ({ search: '' }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh }),
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(asked.search),
 }));
 
-beforeEach(() => refresh.mockClear());
+beforeEach(() => {
+  refresh.mockClear();
+  asked.search = '';
+});
 
 const writes = ['platform:read', 'platform:write'];
 const renderTab = (scopes = writes) =>
@@ -22,21 +26,22 @@ const renderTab = (scopes = writes) =>
     scopes,
   });
 
-describe('Policy tabs', () => {
-  const tabs = <OverviewSections overview="figures" applications="apps" />;
+describe('the address of the Policy overview', () => {
+  const sections = <OverviewSections overview="figures" applications="apps" />;
 
-  it('has no tabs for a person who may not read applications', () => {
-    renderWithProviders(tabs, { scopes: ['platform:grants:read'] });
-    expect(screen.queryByRole('tab')).toBeNull();
+  it('shows the overview, and the applications when they are asked for', () => {
+    const { unmount } = renderWithProviders(sections, { scopes: ['platform:oauth-clients:read'] });
     expect(screen.getByText('figures')).toBeVisible();
+    unmount();
+    asked.search = 'tab=applications';
+    renderWithProviders(sections, { scopes: ['platform:oauth-clients:read'] });
+    expect(screen.getByText('apps')).toBeVisible();
   });
 
-  it('adds the Applications tab beside the overview', () => {
-    renderWithProviders(tabs, { scopes: ['platform:oauth-clients:read'] });
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
-      'Overview',
-      'Applications',
-    ]);
+  it('shows the overview to a person who may not read applications', () => {
+    asked.search = 'tab=applications';
+    renderWithProviders(sections, { scopes: ['platform:grants:read'] });
+    expect(screen.getByText('figures')).toBeVisible();
   });
 });
 

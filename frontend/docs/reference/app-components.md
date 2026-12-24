@@ -308,3 +308,33 @@ Add a mark to the Hades icon registry (`mark(...)`, with its source and licence)
   provider={summaries.get(row.integration)?.provider}
 />
 ```
+
+---
+
+## NewTabLink, AppLink and ExternalLink
+
+**Import:** `import { NewTabLink } from '@keelgate/components/links'`
+
+A raw `<a>` fails `pnpm lint`. Which link to use:
+
+| Where it leads                                                  | Use                                                                                                           |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| A page of the console, in the same tab                          | `Link` from `next/link` inside a Hades component: `<Button asChild>`, `<NavItem asChild>`. In text, `AppLink` |
+| An address that is only known while the page runs, in a new tab | `NewTabLink` inside a `Button asChild` or a `Badge asChild`                                                   |
+| A fixed external address                                        | `ExternalLink`, which takes only addresses of the registry in `external-urls.ts`                              |
+
+```tsx
+<Button asChild variant="ghost" size="xs">
+  <NewTabLink href={APP_ROUTES.agents.run(slug, id)}>Open run</NewTabLink>
+</Button>
+```
+
+---
+
+## The console's navigation
+
+`src/app/(dashboard)/_utils/nav-entries.ts` holds the whole navigation: groups of places, and the pages of each place. The sidebar shows the places, the top bar the pages of the place a person is on, and Jump to finds all of them. A page adds no tabs of its own for this.
+
+- **A new page** goes into the `pages` of the place it belongs to, with the scope that its layout asks for.
+- **Pages that share an address** differ in the `tab` query. The page reads it from `useSearchParams`; the top bar changes it without loading the page again.
+- **A new place** makes the sidebar longer. It has to fit a window 750 px high, so it needs a reason to be one click away from everywhere.

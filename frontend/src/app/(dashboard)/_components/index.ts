@@ -2,7 +2,7 @@ export { DashboardHeader } from './dashboard-header';
 export { DashboardShell } from './dashboard-shell';
 export { DashboardSidebar } from './dashboard-sidebar';
 export { MobileSidebarDrawer } from './mobile-sidebar-drawer';
-export { NavBadgesProvider, StaticNavBadgesProvider, useNavBadges } from './nav-badges';
+export { LiveWorkProvider, StaticLiveWorkProvider, useLiveWork } from './live-work';
 export { PageGutter } from './page-gutter';
 export { PermissionsProvider, useSession } from './permissions-provider';
 export { ScopeGuard } from './scope-guard';

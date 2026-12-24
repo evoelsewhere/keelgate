@@ -2,24 +2,15 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Button, Icon, Show, Stack, StatusDot, Text, TruncatingBadge } from '@keelgate/hades';
+import { Button, Icon, Show, Stack, Text } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
-import { NAV_GROUPS } from '../_utils';
-import { useNavBadges } from './nav-badges';
-import { useSession } from './permissions-provider';
+import { decodeParam } from '../catalogs/_types';
+import { JumpToButton } from './jump-to';
+import { NeedYou } from './need-you';
+import { PlacePages } from './place-pages';
 import { SidebarFoldButton } from './sidebar-fold-button';
 import { useSidebarState } from './sidebar-state';
-
-/**
- * Per-section header content: `title` renders on the left of the top bar.
- * Every section of the console is listed: one that is not falls back to a plain "Dashboard" title,
- * which names no page.
- */
-interface SectionHeader {
-  title: string;
-  /** Where the section title leads from one of its detail pages. */
-  href?: string;
-}
+import { useNav } from './use-nav';
 
 /**
  * Takes the bar's 24 px padding back, less the 4 px of the button's focus ring, so that the button
@@ -27,79 +18,77 @@ interface SectionHeader {
  */
 const BESIDE_RAIL = -20;
 
-const SECTIONS: Record<string, SectionHeader> = {
-  dashboard: { title: 'Dashboard' },
-  runs: { title: 'Runs' },
-  agents: { title: 'Agents' },
-  triggers: { title: 'Triggers' },
-  events: { title: 'Events' },
-  environments: { title: 'Environments' },
-  connections: { title: 'Connections' },
-  profile: { title: 'Profile' },
-  policy: { title: 'Policy' },
-  settings: { title: 'Platform' },
-  'model-gateway': { title: 'Model Gateway' },
-  // A server's detail page sits under the Integrations page's MCP servers tab.
-  'mcp-gateway': { title: 'MCP servers', href: APP_ROUTES.integrations.tab('mcp-servers') },
-  integrations: { title: 'Integrations', href: APP_ROUTES.integrations.list },
-  chat: { title: 'Chat' },
-  catalogs: { title: 'Catalogs', href: APP_ROUTES.catalogs.root },
-};
+/** The name of a page beneath another: what its heading says, where the address does not. */
+function detailName(pathname: string): { text: string; known: boolean } {
+  // GitHub's return pages end in `created` or a setup id, neither of which names the page.
+  if (pathname.startsWith(`${APP_ROUTES.integrations.list}/github/`))
+    return { text: 'Connect GitHub', known: true };
+  // A preview's id says nothing to a person.
+  if (pathname.startsWith(`${APP_ROUTES.catalogs.root}/drafts/`))
+    return { text: 'Preview', known: true };
+  return { text: decodeParam(pathname.split('/').at(-1) ?? ''), known: false };
+}
 
-/** Pages with no navigation entry, named as their headings are. */
-const HEADED: Record<string, string> = {
-  [APP_ROUTES.sandboxImages]: 'Sandbox images',
-  [APP_ROUTES.teamServices]: 'Your services',
-};
+/** Where the viewer is, as far as the page's own heading does not say it. */
+function Whereabouts() {
+  const pathname = usePathname();
+  const { active } = useNav();
+  if (active === null) return null;
+  const { place, page, exact } = active;
 
-/** The navigation label of a page that has an entry, such as Policy › Grants. */
-function navLabelFor(pathname: string): string | undefined {
-  for (const group of NAV_GROUPS) {
-    for (const item of group.items) {
-      if (item.href === pathname) return item.label;
-      const child = item.children?.find((c) => c.href === pathname);
-      if (child) return child.label;
-    }
+  if (!exact) {
+    // The first page of a place carries the place's name, as `Catalogs`; the others their own.
+    const up = page.id === place.pages[0]?.id ? place : page;
+    const name = detailName(pathname);
+    return (
+      <>
+        <Show above="sm">
+          <Stack direction="horizontal" align="center" gap="snug" shrink>
+            <Text asChild as="span" size="supporting" color="muted" truncate>
+              <Link href={up.href}>{up.label}</Link>
+            </Text>
+            <Icon name="chevron-right" size="xs" color="subtle" />
+          </Stack>
+        </Show>
+        <Text as="span" size="supporting" weight="emphasis" mono={!name.known} truncate>
+          {name.text}
+        </Text>
+      </>
+    );
   }
-  return undefined;
+
+  // A place that is one page says its name in the heading right below.
+  if (place.pages.length < 2) return null;
+  // Triggers, Environments and others are also what their first page is called; beside the pages the
+  // name would stand there twice. On a phone the pages are in a row of their own.
+  const sameName = place.pages[0]?.label === place.label;
+  const name = (
+    <Stack shrink>
+      <Text as="span" size="supporting" weight="emphasis">
+        {place.label}
+      </Text>
+    </Stack>
+  );
+  return (
+    <>
+      {sameName ? <Show below="md">{name}</Show> : name}
+      <Show above="md">
+        <Stack height="header" minWidth="none">
+          <PlacePages />
+        </Stack>
+      </Show>
+    </>
+  );
 }
 
 /**
  * The top bar. From the left: the navigation button (below `md`) or, beside the icon rail, the button
- * that unfolds the sidebar, the breadcrumb, and on the right
- * what is live in this tenant, the tenant and the version. The theme switch is in the account menu. The breadcrumb takes
- * the space that is left and ends in an ellipsis; the section crumb steps aside below `sm` so the
- * page's own name is what stays at 360 px.
+ * that unfolds the sidebar; the place with its pages, or the way back from a detail page; and on the
+ * right what needs the viewer, and on a phone the search. On a phone the pages are a row under the
+ * bar (`PlacePagesRow`).
  */
-export function DashboardHeader({ version = 'dev' }: { version?: string }) {
-  const pathname = usePathname();
+export function DashboardHeader() {
   const { toggle, isOpen, mode, hasFixedSidebar } = useSidebarState();
-  const { tenants = [], tenantId } = useSession();
-  const badges = useNavBadges();
-
-  const segments = pathname.split('/').filter(Boolean);
-  const section = segments[0] ?? '';
-  // A section with no SECTIONS entry falls back to a plain title; header.title is not optional-chained.
-  const header = SECTIONS[section] ?? { title: 'Dashboard' };
-  const isDetail = segments.length > 1;
-  const slug = segments[segments.length - 1];
-  const pageLabel = isDetail ? navLabelFor(pathname) : undefined;
-  // The Policy entry opens the section's overview page and carries the section's own name, which
-  // would read Policy › Policy.
-  const navLabel = pageLabel === header.title ? 'Overview' : pageLabel;
-  // GitHub's return pages end in `created` or a setup id, neither of which names the page.
-  const returning = section === 'integrations' && segments[1] === 'github' && segments.length > 2;
-  // A preview's id says nothing to a person.
-  const preview = section === 'catalogs' && segments[1] === 'drafts' && segments.length > 2;
-  const pageName = returning
-    ? 'Connect GitHub'
-    : preview
-      ? 'Preview'
-      : (HEADED[pathname] ?? navLabel);
-
-  const tenantName = tenants.find((t) => t.active)?.displayName ?? tenantId;
-  const failed = badges['runs-attention'];
-  const running = badges['runs-running'];
 
   return (
     <Stack
@@ -132,75 +121,13 @@ export function DashboardHeader({ version = 'dev' }: { version?: string }) {
             </Stack>
           </Show>
         )}
-
-        {isDetail ? (
-          // Detail: breadcrumb trail (section › item).
-          <Stack direction="horizontal" align="center" gap="snug" grow minWidth="none">
-            <Show above="sm">
-              <Stack direction="horizontal" align="center" gap="snug" shrink>
-                <Text asChild={!!header.href} as="span" size="supporting" color="muted" truncate>
-                  {header.href ? <Link href={header.href}>{header.title}</Link> : header.title}
-                </Text>
-                <Icon name="chevron-right" size="xs" color="subtle" />
-              </Stack>
-            </Show>
-            <Text as="span" size="supporting" weight="emphasis" mono={!pageName} truncate>
-              {pageName ?? slug}
-            </Text>
-          </Stack>
-        ) : (
-          // Section root: title.
-          <Text as="span" size="supporting" weight="emphasis" truncate>
-            {header.title}
-          </Text>
-        )}
+        <Whereabouts />
       </Stack>
 
-      <Stack direction="horizontal" align="center" gap="snug" shrink>
-        {(failed || running) && (
-          <Button variant="ghost" size="sm" asChild>
-            <Link
-              href={APP_ROUTES.runs}
-              aria-label={[failed?.label, running?.label].filter(Boolean).join(', ')}
-            >
-              {failed && (
-                <>
-                  <StatusDot status="error" size="sm" />
-                  <Text as="span" size="caption" color="muted">
-                    {failed.count}
-                    <Show above="sm" display="inline">
-                      {' '}
-                      failed
-                    </Show>
-                  </Text>
-                </>
-              )}
-              {running && (
-                <>
-                  <StatusDot status="pending" size="sm" pulse />
-                  <Text as="span" size="caption" color="muted">
-                    {running.count}
-                    <Show above="sm" display="inline">
-                      {' '}
-                      running
-                    </Show>
-                  </Text>
-                </>
-              )}
-            </Link>
-          </Button>
-        )}
-        {tenantName && (
-          <Show above="sm">
-            <Stack direction="horizontal" minWidth="none" style={{ maxWidth: 160 }}>
-              <TruncatingBadge label={tenantName} variant="outline" textColor="muted" />
-            </Stack>
-          </Show>
-        )}
-        <Show above="lg">
-          <Text as="span" size="caption" color="subtle" mono>
-            {version}
-          </Text>
+      <Stack direction="horizontal" align="center" gap="tight" shrink>
+        <NeedYou />
+        <Show below="md">
+          <JumpToButton form="icon" />
         </Show>
       </Stack>
     </Stack>

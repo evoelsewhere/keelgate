@@ -2,17 +2,16 @@
 
 /**
  * @tier 3 — integrations-scoped. The Integrations page: the integrations, connections and MCP
- * servers lists as tabs.
+ * servers lists, which share one address. The top bar goes between them.
  */
 
 import { Suspense, use } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Skeleton, Stack, Tabs, TabsContent, TabsList, TabsTrigger } from '@keelgate/hades';
+import { Skeleton, Stack } from '@keelgate/hades';
 import { PageHeader, useIntegrationSummaries } from '@keelgate/components';
 import type { IntegrationSummary } from '@keelgate/components';
 import { hasScopeCovering } from '@keelgate/lib/permissions';
 import {
-  APP_ROUTES,
   INTEGRATIONS_TAB_PARAM,
   INTEGRATIONS_TABS,
   type IntegrationsTab,
@@ -25,10 +24,18 @@ import type { McpServerRow } from '../../mcp-gateway/_types';
 import { ServerFormFromPlugin } from '../../mcp-gateway/_components/server-form-from-plugin';
 import { IntegrationsPage } from './integrations-page';
 
-const TABS: Record<IntegrationsTab, { label: string; scope?: string }> = {
-  integrations: { label: 'Integrations', scope: 'platform:integrations:read' },
-  connections: { label: 'Connections', scope: 'platform:connections:read' },
-  'mcp-servers': { label: 'MCP servers' },
+const TABS: Record<IntegrationsTab, { title: string; description: string; scope?: string }> = {
+  integrations: {
+    title: 'Integrations',
+    description: 'GitHub, Slack and the other systems your agents work with.',
+    scope: 'platform:integrations:read',
+  },
+  connections: {
+    title: 'Connections',
+    description: 'The accounts your agents act with in other systems.',
+    scope: 'platform:connections:read',
+  },
+  'mcp-servers': { title: 'MCP servers', description: 'The servers that give your agents tools.' },
 };
 
 export interface ConnectionsData {
@@ -111,7 +118,7 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
   const { scopes, loaded } = usePermissions();
   // Read on mount alongside the Integrations tab's own list, sharing its request.
   const integrations = useIntegrationSummaries();
-  // The page's own tab writes reach useSearchParams through Next's history.replaceState patch.
+  // The top bar's changes of the address reach useSearchParams through Next's history patch.
   const urlTab = useSearchParams().get(INTEGRATIONS_TAB_PARAM) ?? 'integrations';
 
   // A tab whose list the reader cannot read is not shown. Until the session loads, none is:
@@ -121,35 +128,22 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
     return !scope || hasScopeCovering(scopes, scope);
   });
   // MCP servers needs no scope and is always visible.
-  const selected = isTab(urlTab) && visible.includes(urlTab) ? urlTab : visible[0];
-
-  const select = (value: string) => {
-    if (!isTab(value)) return;
-    // Replace keeps tab changes out of the history and skips a server render of the page.
-    const href = APP_ROUTES.integrations.tab(value, new URLSearchParams(window.location.search));
-    window.history.replaceState(null, '', href);
-  };
+  const selected =
+    isTab(urlTab) && visible.includes(urlTab) ? urlTab : (visible[0] ?? 'mcp-servers');
 
   return (
     <Stack gap="comfortable">
       <PageHeader
-        title="Integrations"
+        title={TABS[selected].title}
         about="An integration brings events in as triggers, gives agents a connection to act with, and offers tools through an MCP server."
-        description="GitHub, Slack and the other systems your agents work with."
+        description={TABS[selected].description}
       />
       {loaded ? (
-        <Tabs value={selected} onValueChange={select}>
-          <TabsList>
-            {visible.map((tab) => (
-              <TabsTrigger key={tab} value={tab}>
-                {TABS[tab].label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+        <>
           {/* Every visible tab stays mounted and only the selected one shows, so a search
               or a selection on one tab survives a visit to another. */}
           {visible.map((tab) => (
-            <TabsContent key={tab} value={tab} forceMount hidden={selected !== tab}>
+            <Stack key={tab} style={selected === tab ? undefined : { display: 'none' }}>
               {tab === 'integrations' ? (
                 <IntegrationsPage />
               ) : (
@@ -161,9 +155,9 @@ export function IntegrationsTabs({ connections, mcpServers }: IntegrationsTabsPr
                   )}
                 </Suspense>
               )}
-            </TabsContent>
+            </Stack>
           ))}
-        </Tabs>
+        </>
       ) : (
         LOADING
       )}
