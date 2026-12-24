@@ -3,6 +3,7 @@ import requireUseClientForHooks from './rules/require-use-client-for-hooks.mjs';
 import noHadesClassname from './rules/no-hades-classname.mjs';
 import noRawHtmlTextTags from './rules/no-raw-html-text-tags.mjs';
 import noRawLayoutElements from './rules/no-raw-layout-elements.mjs';
+import noRawAnchor from './rules/no-raw-anchor.mjs';
 import noRawInteractiveElements from './rules/no-raw-interactive-elements.mjs';
 import noRawListElements from './rules/no-raw-list-elements.mjs';
 import noRawFormElements from './rules/no-raw-form-elements.mjs';
@@ -22,6 +23,7 @@ const localPlugin = {
     'no-hades-classname': noHadesClassname,
     'no-raw-html-text-tags': noRawHtmlTextTags,
     'no-raw-layout-elements': noRawLayoutElements,
+    'no-raw-anchor': noRawAnchor,
     'no-raw-interactive-elements': noRawInteractiveElements,
     'no-raw-list-elements': noRawListElements,
     'no-raw-form-elements': noRawFormElements,

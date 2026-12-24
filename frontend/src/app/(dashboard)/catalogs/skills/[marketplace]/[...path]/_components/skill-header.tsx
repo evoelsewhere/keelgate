@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { Anchor, Button, Icon } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { PageHeader } from '@keelgate/components';
+import { NewTabLink } from '@keelgate/components/links';
 import type { Skill } from '@keelgate/shared/api';
 import { usePreferences } from '../../../../../_preferences/preferences-context';
 import { FavouriteButton, OriginBadge, ShareButton } from '../../../../_components/skill-chips';
@@ -86,10 +87,10 @@ export function SkillHeader({
           <ShareButton skill={skill} />
           {!stored && (
             <Button asChild variant="outline" size="sm">
-              <a href={folderUrl(skill)} target="_blank" rel="noopener noreferrer">
+              <NewTabLink href={folderUrl(skill)}>
                 <Icon name="external-link" size="xs" label="" />
                 View source
-              </a>
+              </NewTabLink>
             </Button>
           )}
         </>

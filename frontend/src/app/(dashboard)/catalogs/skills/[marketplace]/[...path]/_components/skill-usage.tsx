@@ -19,6 +19,7 @@ import {
 } from '@keelgate/hades';
 import { fmtNum as format } from '@keelgate/utils';
 import { RecordCard, RecordCardList, TimeAgo, useFitsTable } from '@keelgate/components';
+import { NewTabLink } from '@keelgate/components/links';
 import type { SkillUsageTotals } from '@keelgate/shared/api';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { formatRate, usageCount } from '../../../../_components/usage-format';
@@ -71,14 +72,10 @@ function RunEvidence({ run }: { run: SkillUsageRun }) {
       <Text size="supporting">{run.calls ? usageCount(run.calls, 'call') : statusOf(run)}</Text>
       {run.agent_slug && (
         <Button asChild variant="ghost" size="xs">
-          <a
-            href={APP_ROUTES.agents.run(run.agent_slug, run.id)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
+          <NewTabLink href={APP_ROUTES.agents.run(run.agent_slug, run.id)}>
             Open run
             <Icon name="external-link" size="2xs" label="" />
-          </a>
+          </NewTabLink>
         </Button>
       )}
     </Stack>

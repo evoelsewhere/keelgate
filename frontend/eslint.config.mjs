@@ -176,6 +176,17 @@ const eslintConfig = defineConfig([
     },
   },
 
+  // ---- Raw anchor enforcement (Hades source exempted) ------------------------
+  // A raw <a> loads the whole page again inside the app, and leaves the safe `rel` of a new tab to
+  // memory. Tests are exempt: they stand in for next/link with one.
+  {
+    files: ['src/**/*.tsx'],
+    ignores: ['src/packages/hades/**', '**/*.test.tsx'],
+    rules: {
+      'local/no-raw-anchor': 'error',
+    },
+  },
+
   // ---- Raw list element enforcement (Hades source exempted) -----------------
   {
     files: ['src/**/*.tsx'],

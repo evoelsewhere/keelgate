@@ -11,8 +11,8 @@ import { Stack } from '@keelgate/hades';
  */
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <Stack asChild align="center">
-      <main className="min-h-dvh">{children}</main>
+    <Stack asChild align="center" minHeight="screen">
+      <main>{children}</main>
     </Stack>
   );
 }

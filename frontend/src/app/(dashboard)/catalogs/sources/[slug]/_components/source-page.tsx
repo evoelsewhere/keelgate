@@ -528,14 +528,14 @@ function SkillRow({
         <Stack direction="horizontal" align="center" gap="tight" shrink={false}>
           {download && (
             <Button asChild variant="ghost" size="sm">
-              <a
+              <Link
                 href={ApiRoute.skillSources.archive(slug, skill.path)}
                 download
                 aria-label={`Download ${title}`}
               >
                 <Icon name="arrow-down" size="xs" label="" />
                 Download
-              </a>
+              </Link>
             </Button>
           )}
           {onRemove && (

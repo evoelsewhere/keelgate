@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Alert, Anchor, Button, Icon, NativeSelect, NavItem, Stack, Text } from '@keelgate/hades';
 import { PageHeader, useMinWidth, type PageFact } from '@keelgate/components';
+import { NewTabLink } from '@keelgate/components/links';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import type { Marketplace, PluginDetail, PluginDetailComponent } from '@keelgate/shared/api';
 import { useHasScope } from '../../../../../_components/permissions-provider';
@@ -352,10 +353,10 @@ export function PluginDetailView({
         {...(plugin.repository && {
           actions: (
             <Button asChild variant="outline" size="sm">
-              <a href={sourceUrl(plugin)} target="_blank" rel="noopener noreferrer">
+              <NewTabLink href={sourceUrl(plugin)}>
                 <Icon name="external-link" size="xs" label="" />
                 View source
-              </a>
+              </NewTabLink>
             </Button>
           ),
         })}
@@ -416,7 +417,7 @@ export function PluginDetailView({
                 state={current === id ? 'active' : 'default'}
                 {...(count !== undefined && { badge: count })}
               >
-                <a
+                <Link
                   href={`#${sectionId(id)}`}
                   aria-current={current === id ? 'location' : undefined}
                   onClick={(event) => {
@@ -425,7 +426,7 @@ export function PluginDetailView({
                   }}
                 >
                   {short ?? title}
-                </a>
+                </Link>
               </NavItem>
             ))}
           </Stack>

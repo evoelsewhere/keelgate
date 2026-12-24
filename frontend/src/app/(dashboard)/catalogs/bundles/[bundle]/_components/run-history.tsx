@@ -15,6 +15,7 @@ import {
 } from '@keelgate/hades';
 import { fmtNum as fmt } from '@keelgate/utils';
 import { LocalTime, RecordCard, RecordCardList, useFitsTable } from '@keelgate/components';
+import { NewTabLink } from '@keelgate/components/links';
 import { fmtDateTime } from '@keelgate/utils';
 import { UsagePager, UsageSearch } from '../../../_components/usage-controls';
 import { usageCount } from '../../../_components/usage-format';
@@ -82,10 +83,10 @@ function SkillCalls({ href, used }: { href: string; used: Run['skills'] }) {
         )}
       </Stack>
       <Button asChild variant="ghost" size="xs">
-        <a href={href} target="_blank" rel="noopener noreferrer">
+        <NewTabLink href={href}>
           Open run
           <Icon name="external-link" size="2xs" label="" />
-        </a>
+        </NewTabLink>
       </Button>
     </Stack>
   );
