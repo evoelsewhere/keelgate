@@ -25,6 +25,7 @@ func registerTriggerTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client, 
 	registerTriggerSourceTools(srv, sources, jc)
 	registerTriggerProviderTools(srv, base+"/trigger-providers", jc)
 	registerTriggerBindingTools(srv, base, triggers, b.Agents+"/api/v1/agent-types", jc, product)
+	registerTriggerDeliveryTools(srv, base, jc)
 }
 
 // registerTriggerProviderTools wires each provider's schema catalog: the event
@@ -132,7 +133,7 @@ func registerTriggerSourceTools(srv *sdk.Server, sources string, jc *keelgatejso
 }
 
 // registerTriggerBindingTools wires the triggers themselves (source→agent-run
-// bindings) and the delivery history.
+// bindings).
 func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes string, jc *keelgatejson.Client, product string) {
 	addTool(srv, "triggers.list",
 		"List the triggers in the caller's tenant — each binds a source event to an agent run. stats counts what each did over window.",
@@ -253,9 +254,10 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 			}
 			return jsonResult(jc.Delete(ctx, caller(ctx), triggers, "/{id}", nil, a.ID))
 		})
+}
 
-	// ── deliveries (the recorded history of source events + resulting runs) ───────
-
+// registerTriggerDeliveryTools wires the recorded history of source events and the runs they started.
+func registerTriggerDeliveryTools(srv *sdk.Server, base string, jc *keelgatejson.Client) {
 	addTool(srv, "triggers.deliveries.list",
 		"List recorded trigger deliveries — the history of received source events and the runs they started. "+
 			"Newest first, one page at a time: pass the response's next_cursor as cursor for the next page; no next_cursor "+
