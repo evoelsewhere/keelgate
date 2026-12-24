@@ -126,6 +126,7 @@ func (m *mockRepository) CreateAgentType(_ context.Context, at AgentType) error 
 		return ErrSlugTaken
 	}
 	cp := at
+	cp.CreationBudget = at.Budget
 	m.agentTypes[at.ID] = &cp
 	m.slugIndex[key] = &cp
 	return nil
@@ -985,7 +986,9 @@ func (m *mockRepository) SetRunSummary(_ context.Context, runID, summary string)
 // ── mockRuntime ───────────────────────────────────────────────────────────────────
 
 type mockRuntime struct {
-	mu sync.Mutex
+	// agentBudget is the budget the agent's grant carries.
+	agentBudget *AgentBudget
+	mu          sync.Mutex
 	// addrErr makes InstanceAddr fail.
 	addrErr                 error
 	provisionedAgentTypes   []string
@@ -1251,7 +1254,7 @@ func (m *mockRuntime) DeleteSandbox(_ context.Context, runID, _ string) (bool, e
 }
 
 func (m *mockRuntime) GetAgentBudget(_ context.Context, _ AgentType) (*AgentBudget, error) {
-	return nil, nil
+	return m.agentBudget, nil
 }
 
 func (m *mockRuntime) EnsureAgentGrant(_ context.Context, _ AgentType) error {

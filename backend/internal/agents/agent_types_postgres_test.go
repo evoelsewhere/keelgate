@@ -152,3 +152,33 @@ func TestPostgres_MaxConcurrentRuns(t *testing.T) {
 		t.Errorf("after update max_concurrent_runs = %d, want 6", got)
 	}
 }
+
+// The budget of a creation is read back until the agent is active, whose budget is its grant's.
+func TestPostgres_CreationBudget(t *testing.T) {
+	r, tenant := testEnvironmentRepo(t)
+	ctx := context.Background()
+	for name, budget := range map[string]*AgentBudget{"with": {LimitUSD: 5, ResetCadence: "weekly", PerRunLimitUSD: 1.5}, "without": nil} {
+		t.Run(name, func(t *testing.T) {
+			at := AgentType{
+				ID: uuid.NewString(), TenantID: tenant, Name: "Budgeted", Slug: "budgeted-" + uuid.NewString()[:8], Framework: AgentFrameworkClaudeCode,
+				GrantScopes: []string{}, MCPTools: []string{}, State: AgentTypeStateProvisioning, Budget: budget,
+			}
+			if err := r.CreateAgentType(ctx, at); err != nil {
+				t.Fatal(err)
+			}
+			got, err := r.GetAgentType(ctx, at.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (got.CreationBudget == nil) != (budget == nil) || budget != nil && *got.CreationBudget != *budget {
+				t.Errorf("creation budget = %+v, want %+v", got.CreationBudget, budget)
+			}
+			if err = r.SetAgentTypeState(ctx, at.ID, AgentTypeStateProvisioning, AgentTypeStateActive); err != nil {
+				t.Fatal(err)
+			}
+			if got, err = r.GetAgentType(ctx, at.ID); err != nil || got.CreationBudget != nil {
+				t.Errorf("active agent: creation budget = %+v (%v), want none", got.CreationBudget, err)
+			}
+		})
+	}
+}
