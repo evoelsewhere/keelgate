@@ -35,7 +35,7 @@ class DeclaredTest(unittest.TestCase):
 
     def test_comment_trigger_names_the_bot_and_takes_members_only(self):
         spec = TRIGGERS["factory-comment"]
-        self.assertEqual(spec["matchContains"]["comment.body"], ["@" + FLOW["bot"].removesuffix("[bot]")])
+        self.assertEqual(spec["matchContains"]["comment.body"], ["@" + FLOW["mention"]])
         self.assertEqual(spec["senderRestriction"]["roles"], ["OWNER", "MEMBER", "COLLABORATOR"])
 
     def test_every_agent_has_a_station_and_a_trigger(self):

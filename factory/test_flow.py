@@ -13,7 +13,7 @@ from flow import ApiError, Flow, Refused
 
 CONFIG = json.loads(Path(__file__).with_name("flow.json").read_text("utf-8"))
 BOT = CONFIG["bot"]
-MENTION = "@" + BOT.removesuffix("[bot]")
+MENTION = "@" + CONFIG["mention"]
 START = datetime(2026, 12, 24, 8, 0, tzinfo=timezone.utc)
 
 

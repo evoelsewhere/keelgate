@@ -23,7 +23,7 @@ A fail returns the ticket to `spec` or `build`, twice at most. The third fail, o
 ## Use it
 
 *   **Begin:** put the label `stage:spec` on an issue. It takes triage rights on the repository, so an issue of an outsider starts nothing.
-*   **Answer or decide:** write a comment that mentions `@keelgate-evoelsewhere`, such as "@keelgate-evoelsewhere yes, go on" or "@keelgate-evoelsewhere send it back, the list needs a search". `coordinator` carries it out. It takes requests from people who can write to the repository.
+*   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". `coordinator` carries it out. It takes requests from people who can write to the repository.
 *   **Stop:** remove the stage label, and stop the run in keelgate.
 
 ## How it works
@@ -51,7 +51,7 @@ Do the steps in this order. Until step 5 nothing starts by itself.
 
 1.  **Protect `main`.** A merge deploys to the live server, and the right to push branches is also the right to merge. Add a ruleset for `main` on GitHub: a pull request is required, with one approval, dismissed by new commits, from someone other than the last pusher, with the checks of CI, and without a bypass for the App.
 2.  **Give the GitHub App what it needs.** Repository permissions: contents, issues, pull requests and commit statuses to write, checks and actions to read. Organization permission: projects to write. Events: `issues`, `issue_comment` and `pull_request`. An App that the console made lacks the projects permission. Leave `workflows` out.
-3.  **Fill in `flow.json`:** `bot` is the App's login with `[bot]` at the end, `people` are the logins to ask. If the App is not named `keelgate-evoelsewhere`, change the mention in `keelgate/triggers.yaml` too.
+3.  **Fill in `flow.json`:** `bot` is the App's login with `[bot]` at the end, which writes the comments. `mention` is the account that people name in a comment. GitHub does not suggest an App's name while you type, so it is a user account of its own. `keelgate/triggers.yaml` names it too. `people` are the logins to ask.
 4.  **Make the labels,** with `gh` signed in as someone who may write to the repository:
 
     ```bash

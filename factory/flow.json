@@ -1,6 +1,7 @@
 {
   "repo": "evoelsewhere/keelgate",
   "bot": "keelgate-evoelsewhere[bot]",
+  "mention": "keelgate-bot",
   "people": ["khuonghung"],
   "returns": 2,
   "restarts": 1,

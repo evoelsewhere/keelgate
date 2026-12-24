@@ -172,7 +172,7 @@ spec:
     action: [created]
     repository.full_name: [evoelsewhere/keelgate]
   matchContains:
-    comment.body: ["@keelgate-evoelsewhere"]
+    comment.body: ["@keelgate-bot"]
   senderRestriction:
     roles: [OWNER, MEMBER, COLLABORATOR]
   agent: coordinator
