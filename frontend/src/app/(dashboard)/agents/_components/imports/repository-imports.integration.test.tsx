@@ -15,6 +15,7 @@ import { AgentsShell } from '../agents-shell';
 import { AGENT_ROWS, RUN_ROWS, mockRunArgs } from '../agents-mock-data';
 import { mockInsightsResponse } from '../agents-insights-mock-data';
 import {
+  FULL_PREVIEW,
   IMPORT_PREVIEW,
   REFUSED_IMPORT,
   SYNCED_IMPORT,
@@ -83,7 +84,11 @@ describe('imports from a repository', () => {
     expect(dialog.getByText(/1 environment, 2 agents, 1 trigger in acme\/agents/)).toBeVisible();
     const button = dialog.getByRole('button', { name: 'Import' });
     expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(
+      'To import, agree to “Replace the item that exists already”.',
+    );
     await userEvent.click(dialog.getByRole('checkbox', { name: /Replace the item/ }));
+    expect(button).toHaveAccessibleDescription('');
     expect(dialog.getByRole('checkbox', { name: 'Sync automatically' })).toBeChecked();
     expect(dialog.getByRole('checkbox', { name: 'Turn the new triggers on' })).not.toBeChecked();
     await userEvent.click(button);
@@ -98,6 +103,43 @@ describe('imports from a repository', () => {
       start_triggers: false,
     });
     expect(screen.getByRole('link', { name: 'acme/agents' })).toBeInTheDocument();
+  });
+
+  it('folds many items by kind and says what happens to each kind', async () => {
+    server.use(
+      http.post('/api/agents/repository-import-preview', () => HttpResponse.json(FULL_PREVIEW)),
+    );
+    renderPage();
+    const dialog = await preview();
+    const triggers = await dialog.findByRole('button', { name: /^7 triggers/ });
+    expect(triggers).toHaveTextContent('7 triggersExists already 6New 1');
+    expect(dialog.getByRole('button', { name: /^7 agents/ })).toHaveTextContent(
+      '7 agentsExists already',
+    );
+    expect(dialog.queryByText('factory-comment')).not.toBeInTheDocument();
+    await userEvent.click(triggers);
+    expect(dialog.getByText('factory-comment')).toBeInTheDocument();
+  });
+
+  it.each([
+    [503, null, /gave no answer \(503\).*look at the changes again first/],
+    [409, 'the repository changed meanwhile', /^The repository changed meanwhile$/],
+  ])('says beside the button what went wrong with status %i', async (status, message, said) => {
+    server.use(
+      http.post('/api/agents/repository-imports', () =>
+        message
+          ? HttpResponse.json({ code: 'conflict', message }, { status })
+          : new HttpResponse('<html></html>', { status }),
+      ),
+    );
+    renderPage();
+    const dialog = await preview();
+    await userEvent.click(await dialog.findByRole('checkbox', { name: /Replace the item/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Import' }));
+    const alert = await dialog.findByRole('alert');
+    expect(alert.textContent).toMatch(said);
+    // Outside the part that scrolls, which a long list pushes it out of.
+    expect(alert.closest('[data-slot=modal-body]')).toBeNull();
   });
 
   it('offers the branches of the chosen repository', async () => {

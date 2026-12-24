@@ -14,6 +14,7 @@ import {
 } from '../agents-mock-data';
 import { mockInsightsResponse } from '../agents-insights-mock-data';
 import {
+  FULL_PREVIEW,
   IMPORT_PREVIEW,
   REFUSED_IMPORT,
   SYNCED_IMPORT,
@@ -92,6 +93,37 @@ export const Preview: Story = {
 };
 
 export const PreviewPhone: Story = { ...Preview, ...PHONE };
+
+/** Many items: they are folded by kind, and the choices need no scrolling. */
+export const PreviewMany: Story = {
+  decorators: [
+    dashboardPage(routes({ 'POST /api/agents/repository-import-preview': FULL_PREVIEW })),
+  ],
+  play: async ({ canvasElement }) => {
+    const dialog = await look(canvasElement);
+    await dialog.findByRole('checkbox', { name: /Replace the 15 items/ });
+  },
+};
+
+export const PreviewManyPhone: Story = { ...PreviewMany, ...PHONE };
+
+/** The server went away while it imported: the dialog says so beside the button. */
+export const ImportFailed: Story = {
+  decorators: [
+    dashboardPage(
+      routes({
+        'POST /api/agents/repository-import-preview': FULL_PREVIEW,
+        'POST /api/agents/repository-imports': () => new Response('<html></html>', { status: 503 }),
+      }),
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const dialog = await look(canvasElement);
+    await userEvent.click(await dialog.findByRole('checkbox', { name: /Replace the 15 items/ }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Import' }));
+    await dialog.findByRole('alert');
+  },
+};
 
 /** The repository has no keelgate.yml. */
 export const NotFound: Story = {
