@@ -269,13 +269,20 @@ export interface RedeliverResponse {
   redelivery_of: string;
 }
 
+/** Optional body of the replay: with `trigger_id`, only that trigger gets the delivery again. */
+export interface RedeliverRequest {
+  trigger_id?: string;
+}
+
 // POST /api/v1/trigger-deliveries/:id/redeliver — replay a delivery (202).
 export async function redeliverDelivery(
   accessToken: string,
   id: string,
+  body: RedeliverRequest = {},
 ): Promise<RedeliverResponse | undefined> {
   return request<RedeliverResponse>(`/trigger-deliveries/${segment(id)}/redeliver`, accessToken, {
     method: 'POST',
+    body,
   });
 }
 

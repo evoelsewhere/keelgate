@@ -311,16 +311,19 @@ export async function fireTrigger(
 // ── Deliveries ────────────────────────────────────────────────────────────────
 
 /**
- * Replays a delivery. Resolves with the NEW delivery's id: a replay is a fresh
- * arrival that names the one it replays, so the original is left alone and the
- * caller follows the new one to see what it did.
+ * Replays a delivery, for one trigger alone when `triggerId` names it. Resolves
+ * with the NEW delivery's id: a replay is a fresh arrival that names the one it
+ * replays, so the original is left alone and the caller follows the new one to
+ * see what it did.
  */
 export async function redeliverDelivery(
   id: string,
+  triggerId?: string,
 ): Promise<{ deliveryId: string; error: null } | { deliveryId: null; error: string }> {
-  const res = await send<{ delivery_id?: string }>(ApiRoute.triggerDeliveries.redeliver(id), {
-    method: 'POST',
-  });
+  const res = await send<{ delivery_id?: string }>(
+    ApiRoute.triggerDeliveries.redeliver(id),
+    json('POST', triggerId === undefined ? {} : { trigger_id: triggerId }),
+  );
   if (res.error !== null) return { deliveryId: null, error: res.error };
   return { deliveryId: res.data?.delivery_id ?? '', error: null };
 }

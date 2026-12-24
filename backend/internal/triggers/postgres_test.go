@@ -2980,7 +2980,7 @@ func TestPostgres_RepeatAndReplayKeepNothingOfAFailedFanOut(t *testing.T) {
 	if _, err := svc.Ingest(ctx, s.ID, h, body); err == nil {
 		t.Error("the repeat = nil, want the storage failure")
 	}
-	if _, err := svc.Redeliver(ctx, tenant, original, "user:1", true); err == nil {
+	if _, err := svc.Redeliver(ctx, tenant, original, RedeliverRequest{}, "user:1", true); err == nil {
 		t.Error("the replay = nil, want the storage failure")
 	}
 	if d, p := pgCount(t, r, countDeliveries, tenant), pgCount(t, r, countPending, tenant); d != 1 || p != 1 {

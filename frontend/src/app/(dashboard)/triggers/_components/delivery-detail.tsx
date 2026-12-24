@@ -105,8 +105,10 @@ export function deliveryOutcome(delivery: DeliveryRow, triggerId?: string): Deli
 
 // ── Redeliver ────────────────────────────────────────────────────────────────
 
+/** Replays a delivery, for `triggerId` alone when it is given. */
 export type RedeliverAction = (
   delivery: DeliveryRow,
+  triggerId?: string,
 ) => Promise<{ deliveryId: string | null; error: string | null }>;
 
 export interface Redeliver {
@@ -120,8 +122,15 @@ export interface Redeliver {
 /**
  * The state of replaying one delivery, shared by the button and the notices
  * that report how it went, wherever a surface puts each.
+ *
+ * On a surface scoped to `triggerId`, the replay goes to that trigger alone when
+ * the delivery has an outcome for it: the others may have done their work.
  */
-export function useRedeliver(delivery: DeliveryRow, onRedeliver?: RedeliverAction): Redeliver {
+export function useRedeliver(
+  delivery: DeliveryRow,
+  onRedeliver?: RedeliverAction,
+  triggerId?: string,
+): Redeliver {
   const [redelivering, setRedelivering] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [replayId, setReplayId] = useState<string | null>(null);
@@ -130,7 +139,8 @@ export function useRedeliver(delivery: DeliveryRow, onRedeliver?: RedeliverActio
     if (onRedeliver === undefined) return;
     setRedelivering(true);
     setError(null);
-    void onRedeliver(delivery).then((result) => {
+    const own = delivery.runs.some((r) => r.triggerId === triggerId) ? triggerId : undefined;
+    void onRedeliver(delivery, own).then((result) => {
       setRedelivering(false);
       if (result.error !== null) {
         setError(result.error);
@@ -434,7 +444,7 @@ export function DeliveryDetail({
   runHref,
 }: DeliveryDetailProps) {
   const outcome = deliveryOutcome(delivery, triggerId);
-  const redeliver = useRedeliver(delivery, onRedeliver);
+  const redeliver = useRedeliver(delivery, onRedeliver, triggerId);
   const canRedeliver = onRedeliver !== undefined && outcome.redeliverable;
 
   return (

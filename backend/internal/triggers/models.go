@@ -957,6 +957,13 @@ type storedSenderRestriction struct {
 	Roles []string `json:"associations,omitempty"`
 }
 
+// RedeliverRequest is the optional body of POST /api/v1/trigger-deliveries/{id}/redeliver.
+type RedeliverRequest struct {
+	// TriggerID replays the delivery for this trigger alone. Empty replays it for
+	// every trigger that takes it now.
+	TriggerID string `json:"trigger_id,omitempty"`
+}
+
 // RedeliverResponse is returned from POST /api/v1/trigger-deliveries/{id}/redeliver.
 //
 // A redelivery is a new delivery that names the one it replays, never an edit of

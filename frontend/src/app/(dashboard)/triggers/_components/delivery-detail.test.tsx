@@ -186,7 +186,7 @@ describe('redeliver is offered only where it recovers something', () => {
     expect(screen.getByRole('button', { name: 'Redeliver' })).toBeTruthy();
   });
 
-  it('judges each trigger in a fan-out on its own outcome', () => {
+  it('judges each trigger in a fan-out on its own outcome', async () => {
     const fanned = delivery({
       status: 'dispatched',
       runs: [
@@ -213,8 +213,12 @@ describe('redeliver is offered only where it recovers something', () => {
     expect(screen.queryByRole('button', { name: 'Redeliver' })).toBeNull();
     ok.unmount();
 
-    render(<DeliveryDetail delivery={fanned} triggerId="t2" onRedeliver={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'Redeliver' })).toBeTruthy();
+    const onRedeliver = vi.fn().mockResolvedValue({ deliveryId: 'd-2', error: null });
+    render(<DeliveryDetail delivery={fanned} triggerId="t2" onRedeliver={onRedeliver} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Redeliver' }));
+    // t1 did its work, so only t2 gets the delivery again.
+    expect(onRedeliver).toHaveBeenCalledWith(fanned, 't2');
+    expect(await screen.findByText('d-2')).toBeTruthy();
   });
 });
 

@@ -44,7 +44,7 @@ func TestFires_InactiveTenantStartsNothing(t *testing.T) {
 	if !errors.Is(err, ErrTenantInactive) {
 		t.Errorf("fire = %v, want ErrTenantInactive", err)
 	}
-	if _, err := svc.Redeliver(ctx, testTenant, "any", "user:1", true); !errors.Is(err, ErrTenantInactive) {
+	if _, err := svc.Redeliver(ctx, testTenant, "any", RedeliverRequest{}, "user:1", true); !errors.Is(err, ErrTenantInactive) {
 		t.Errorf("redeliver = %v, want ErrTenantInactive", err)
 	}
 	svc.TickScheduled(ctx, ScheduledTick{Trigger: scheduled, ScheduledAt: now})

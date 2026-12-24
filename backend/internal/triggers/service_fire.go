@@ -377,7 +377,10 @@ func validateDeliveryFilter(filter DeliveryFilter) error {
 // The response is 202 whenever the new delivery was recorded, including when
 // admission then refuses it. The recording is the guarantee; whether a trigger
 // ran is the new delivery's own fan-out, exactly as for a fresh arrival.
-func (s *Service) Redeliver(ctx context.Context, tenantID, deliveryID, callerPrincipalID string, canReadEvents bool) (*RedeliverResponse, error) {
+//
+// With a trigger in the request only that one is offered the replay, so the
+// others, which may have done their work, do not run again.
+func (s *Service) Redeliver(ctx context.Context, tenantID, deliveryID string, req RedeliverRequest, callerPrincipalID string, canReadEvents bool) (*RedeliverResponse, error) {
 	if s.inactive(tenantID) {
 		return nil, ErrTenantInactive
 	}
@@ -406,11 +409,11 @@ func (s *Service) Redeliver(ctx context.Context, tenantID, deliveryID, callerPri
 
 	switch original.Kind {
 	case KindWebhook:
-		return s.redeliverWebhook(ctx, tenantID, original, rootID, callerPrincipalID)
+		return s.redeliverWebhook(ctx, tenantID, original, req, rootID, callerPrincipalID)
 	case KindManual:
-		return s.redeliverManual(ctx, tenantID, original, rootID, callerPrincipalID)
+		return s.redeliverManual(ctx, tenantID, original, req, rootID, callerPrincipalID)
 	case KindEvent:
-		return s.redeliverEvent(ctx, tenantID, original, rootID, callerPrincipalID)
+		return s.redeliverEvent(ctx, tenantID, original, req, rootID, callerPrincipalID)
 	default:
 		// A scheduled tick is defined by the minute it was due. Replaying one
 		// would either collide with that minute's row or invent a fire that was
@@ -420,13 +423,42 @@ func (s *Service) Redeliver(ctx context.Context, tenantID, deliveryID, callerPri
 	}
 }
 
+// takes returns the trigger the request names among those that take the
+// delivery's event now, or all of them when it names none.
+func (req RedeliverRequest) takes(triggers []Trigger, eventType string) ([]Trigger, error) {
+	if req.TriggerID == "" {
+		return triggers, nil
+	}
+	i := slices.IndexFunc(triggers, func(t Trigger) bool { return t.ID == req.TriggerID && t.EventType == eventType })
+	if i < 0 {
+		return nil, errTriggerTakesNoReplay
+	}
+	return triggers[i : i+1], nil
+}
+
+// errTriggerTakesNoReplay refuses a replay for a trigger that is off, gone, or
+// has left the delivery's source or event.
+var errTriggerTakesNoReplay = fmt.Errorf("%w: this trigger does not take the delivery any more", ErrNotRedeliverable)
+
+// requireReplayAccess checks run access on what a replay on the source can start.
+func (s *Service) requireReplayAccess(ctx context.Context, sourceID, eventType string, req RedeliverRequest) error {
+	triggers, err := s.repo.ListMatchableTriggersForSource(ctx, sourceID)
+	if err != nil {
+		return fmt.Errorf("list triggers on source: %w", err)
+	}
+	if triggers, err = req.takes(triggers, eventType); err != nil {
+		return err
+	}
+	return requireRunAccessForTriggers(ctx, s.agents, triggers)
+}
+
 // redeliverWebhook replays an inbound webhook against the source's triggers as
 // they are configured NOW, not as they were when the original arrived.
 //
 // That is the point of the endpoint: the usual reason to replay is that the
 // cause was fixed, and replaying against the old configuration would replay the
 // failure with it.
-func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, original *Delivery, rootID, callerPrincipalID string) (*RedeliverResponse, error) {
+func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, original *Delivery, req RedeliverRequest, rootID, callerPrincipalID string) (*RedeliverResponse, error) {
 	if original.PayloadPurged || len(original.Payload) == 0 {
 		return nil, fmt.Errorf("%w: this delivery's payload is no longer stored, so there is nothing to replay", ErrNotRedeliverable)
 	}
@@ -456,7 +488,7 @@ func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, origina
 	if err != nil {
 		return nil, err
 	}
-	if err = requireRunAccessForSource(ctx, s.repo, s.agents, src.ID); err != nil {
+	if err = s.requireReplayAccess(ctx, src.ID, original.EventType, req); err != nil {
 		return nil, err
 	}
 
@@ -486,7 +518,7 @@ func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, origina
 	plan, err := s.prepareFanOut(storeCtx, *src, adapter, arrival{
 		deliveryID: dup.ID, providerDeliveryID: dup.ProviderDeliveryID, eventType: dup.EventType,
 		body: dup.Payload, truncated: dup.PayloadBytes > maxPayloadBytes, sender: dup.Sender,
-	}, nil)
+	}, func(t Trigger) bool { return req.TriggerID == "" || t.ID == req.TriggerID })
 	if err != nil {
 		return nil, err
 	}
@@ -512,9 +544,12 @@ func (s *Service) redeliverWebhook(ctx context.Context, tenantID string, origina
 // Revalidating is deliberate: a declaration that changed since the original fire
 // is the current contract, and quietly starting a run with values it no longer
 // accepts would be the same drift the declaration exists to prevent.
-func (s *Service) redeliverManual(ctx context.Context, tenantID string, original *Delivery, rootID, callerPrincipalID string) (*RedeliverResponse, error) {
+func (s *Service) redeliverManual(ctx context.Context, tenantID string, original *Delivery, req RedeliverRequest, rootID, callerPrincipalID string) (*RedeliverResponse, error) {
 	if original.TriggerID == nil {
 		return nil, fmt.Errorf("%w: this delivery records no trigger to re-run", ErrNotRedeliverable)
+	}
+	if req.TriggerID != "" && req.TriggerID != *original.TriggerID {
+		return nil, errTriggerTakesNoReplay
 	}
 	t, err := s.repo.GetTrigger(ctx, tenantID, *original.TriggerID)
 	if err != nil {

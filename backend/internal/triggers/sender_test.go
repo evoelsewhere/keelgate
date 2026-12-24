@@ -264,7 +264,7 @@ func TestSender_RepeatAndReplayKeepTheOriginalMatch(t *testing.T) {
 		t.Errorf("repeat = status %q sender %+v, want a duplicate naming usr-1 by link", dup.Status, dup.Sender)
 	}
 
-	if _, err := svc.Redeliver(context.Background(), testTenant, original.ID, "user:1", true); err != nil {
+	if _, err := svc.Redeliver(context.Background(), testTenant, original.ID, RedeliverRequest{}, "user:1", true); err != nil {
 		t.Fatalf("Redeliver: %v", err)
 	}
 	drainPending(t, svc, deps.repo)
@@ -287,7 +287,7 @@ func TestSender_ReplayAfterAFailedLookupAsksAgain(t *testing.T) {
 	}
 
 	links.err, links.answer = nil, identityclient.ResolvedSender{UserID: "usr-1", Method: identityclient.SenderMatchLink}
-	if _, err := svc.Redeliver(context.Background(), testTenant, original.ID, "user:1", true); err != nil {
+	if _, err := svc.Redeliver(context.Background(), testTenant, original.ID, RedeliverRequest{}, "user:1", true); err != nil {
 		t.Fatalf("Redeliver: %v", err)
 	}
 	drainPending(t, svc, deps.repo)

@@ -198,7 +198,7 @@ func TestPostgres_EventReplayRollsBackWithItsFanOut(t *testing.T) {
 	}
 	svc := pgService(t, &faultyRepo{postgresRepository: r, failOutcomes: true})
 
-	if _, err := svc.Redeliver(ctx, tenant, original.ID, "user:1", true); err == nil {
+	if _, err := svc.Redeliver(ctx, tenant, original.ID, RedeliverRequest{}, "user:1", true); err == nil {
 		t.Error("the replay = nil, want the storage failure")
 	}
 	if n := pgCount(t, r, countDeliveries, tenant); n != 1 {

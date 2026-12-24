@@ -48,14 +48,7 @@ import {
 import type { SectionNavSection } from '@keelgate/hades';
 import { APP_ROUTES } from '@keelgate/lib/routing';
 import { consoleKindOf, relativeTime, triggerToggleOpen } from '../_types';
-import type {
-  DeliveryRow,
-  Senders,
-  SourceRow,
-  TargetPatch,
-  TriggerCoalesce,
-  TriggerRow,
-} from '../_types';
+import type { Senders, SourceRow, TargetPatch, TriggerCoalesce, TriggerRow } from '../_types';
 import { endpointFor } from '../_lib/endpoints';
 import { chatConversationKey, chatEventLabel } from '../_lib/chat';
 import { providerName, SENDER_ID_EXAMPLE } from '../_lib/providers';
@@ -77,6 +70,7 @@ import { DataBlockPreview } from './data-block-preview';
 import { DeliveryList, FAILED_OUTCOMES, outcomeOf, outcomeResult } from './delivery-list';
 import { TriggerAttention } from './trigger-attention';
 import type { DeliveryFilter } from './delivery-list';
+import type { RedeliverAction } from './delivery-detail';
 import { useTriggerDeliveries } from './use-trigger-deliveries';
 import { PlainRow } from './plain-row';
 import { RoutedTarget } from './routed-target';
@@ -188,9 +182,7 @@ interface TriggerDetailModalProps {
    * Replays a delivery, resolving with the new delivery's id or an error.
    * Shown disabled with the reason when the caller may not replay.
    */
-  onRedeliver?: (
-    delivery: DeliveryRow,
-  ) => Promise<{ deliveryId: string | null; error: string | null }>;
+  onRedeliver?: RedeliverAction;
   /**
    * Rotates the webhook source's signing secret and resolves with the new one,
    * which is shown once here and never again, or null on failure. With

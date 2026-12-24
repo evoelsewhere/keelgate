@@ -634,10 +634,14 @@ func (c *Controller) deliveryScope(ctx context.Context, triggerID, agentTypeID s
 //
 // 202 with the NEW delivery id: a replay is a new arrival that names the one it
 // replays, and the caller follows the new id to see what it did. The original is
-// never touched.
+// never touched. The body is optional, and names one trigger to replay it for.
 func (c *Controller) handleRedeliver(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	resp, err := c.svc.Redeliver(ctx, tenantFromCtx(ctx), r.PathValue("id"), principalFromCtx(ctx), c.canReadEvents(ctx))
+	var req RedeliverRequest
+	if r.ContentLength != 0 && !api.DecodeJSON(ctx, r, w, c.logger, &req) {
+		return
+	}
+	resp, err := c.svc.Redeliver(ctx, tenantFromCtx(ctx), r.PathValue("id"), req, principalFromCtx(ctx), c.canReadEvents(ctx))
 	if err != nil {
 		c.writeServiceError(w, r, err)
 		return

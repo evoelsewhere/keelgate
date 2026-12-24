@@ -155,15 +155,18 @@ export function useTriggerActions({ refresh, notify }: TriggerActionsOptions) {
   );
 
   /**
-   * Replays a delivery.
+   * Replays a delivery, for one trigger alone when the button stood on its outcome.
    *
    * The refresh follows the call so the new arrival shows up in the list; the
    * result is handed back to the caller, which reports it beside the delivery
    * rather than as a page-level notice.
    */
   const redeliver = useCallback(
-    async (row: DeliveryRow): Promise<{ deliveryId: string | null; error: string | null }> => {
-      const result = await redeliverDelivery(row.id);
+    async (
+      row: DeliveryRow,
+      triggerId?: string,
+    ): Promise<{ deliveryId: string | null; error: string | null }> => {
+      const result = await redeliverDelivery(row.id, triggerId);
       if (result.error === null) refresh();
       return result;
     },

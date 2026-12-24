@@ -307,12 +307,12 @@ func registerTriggerDeliveryTools(srv *sdk.Server, base string, jc *keelgatejson
 		})
 
 	forward(srv, "triggers.deliveries.redeliver",
-		"Send a stored delivery through its triggers again. It starts real runs, and needs the run scope of each agent.",
-		func(ctx context.Context, a triggerIDArgs) (json.RawMessage, error) {
+		"Send a stored delivery through its triggers again, or through one of them with trigger_id. It starts real runs, and needs the run scope of each agent.",
+		func(ctx context.Context, a redeliverArgs) (json.RawMessage, error) {
 			if err := given("id", a.ID); err != nil {
 				return nil, err
 			}
-			return jc.Post(ctx, caller(ctx), base, "/trigger-deliveries/{id}/redeliver", nil, a.ID)
+			return jc.Post(ctx, caller(ctx), base, "/trigger-deliveries/{id}/redeliver", map[string]string{"trigger_id": a.TriggerID}, a.ID)
 		})
 
 	forward(srv, "triggers.retention.get",
@@ -440,6 +440,11 @@ var triggerKinds = []any{triggerKindWebhook, triggerKindScheduled, triggerKindMa
 
 type triggerIDArgs struct {
 	ID string `json:"id" jsonschema:"the id"`
+}
+
+type redeliverArgs struct {
+	ID        string `json:"id" jsonschema:"the delivery id"`
+	TriggerID string `json:"trigger_id,omitempty" jsonschema:"replay for this trigger alone, so the others do not run again; empty for every trigger that takes the delivery now"`
 }
 
 type createSourceArgs struct {

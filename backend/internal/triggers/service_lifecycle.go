@@ -327,8 +327,13 @@ func requireRunAccessForSource(ctx context.Context, repo matchableLister, agents
 	if err != nil {
 		return fmt.Errorf("list triggers on source: %w", err)
 	}
+	return requireRunAccessForTriggers(ctx, agents, matchable)
+}
+
+// requireRunAccessForTriggers checks run access on every agent the triggers can start, each once.
+func requireRunAccessForTriggers(ctx context.Context, agents agentTypeReader, triggers []Trigger) error {
 	checked := map[string]bool{}
-	for _, t := range matchable {
+	for _, t := range triggers {
 		for _, agentTypeID := range runTargets(t) {
 			if checked[agentTypeID] {
 				continue
