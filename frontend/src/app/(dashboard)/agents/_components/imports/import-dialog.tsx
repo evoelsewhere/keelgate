@@ -31,7 +31,7 @@ import {
 } from '../../../environments/_services/suggestions-api';
 import { createImport, previewImport, readBranches } from '../../_services/repository-imports-api';
 import { itemKey } from '../../_lib/repository-import';
-import { ImportPlan, FIRST_OPTIONS, type ImportOptions } from './import-plan';
+import { FIRST_OPTIONS, ImportPlan, replaceLabel, type ImportOptions } from './import-plan';
 
 export interface ImportDialogProps {
   onClose: () => void;
@@ -39,8 +39,10 @@ export interface ImportDialogProps {
 }
 
 export function ImportDialog({ onClose, onImported }: ImportDialogProps) {
-  const size = useIsDesktop() ? 'sm' : 'lg';
+  const desktop = useIsDesktop();
+  const size = desktop ? 'sm' : 'lg';
   const formId = useId();
+  const hintId = useId();
   /** null while the connections are read. */
   const [connections, setConnections] = useState<string[] | null>(null);
   const [connection, setConnection] = useState('');
@@ -128,19 +130,48 @@ export function ImportDialog({ onClose, onImported }: ImportDialogProps) {
       start_triggers: options.startTriggers,
     });
     setBusy(false);
-    if (!res.ok) return setProblem(res.message);
+    if (!res.ok) {
+      // Without an answer of the platform nobody knows how far it came.
+      const unknown = res.status === 0 || res.status >= 500;
+      return setProblem(
+        unknown
+          ? `The server gave no answer${res.status ? ` (${res.status})` : ''}. Some items may be in place already, so go back and look at the changes again first.`
+          : res.message,
+      );
+    }
     onImported(res.data);
     onClose();
   }
 
-  const needsConsent = preview?.items.some((i) => i.action === 'take_over') && !options.takeOver;
-  const blocked = preview !== null && (preview.import_id !== undefined || !!needsConsent);
+  const existing = preview?.items.filter((i) => i.action === 'take_over').length ?? 0;
+  /** Why the button does nothing yet. The dialog says the rest about a repository that is imported. */
+  const missing =
+    preview === null
+      ? connections?.length && !repository
+        ? 'Choose a repository.'
+        : null
+      : preview.import_id === undefined && existing > 0 && !options.takeOver
+        ? `To import, agree to “${replaceLabel(existing)}”.`
+        : null;
+  const blocked = preview ? preview.import_id !== undefined || missing !== null : !repository;
   const hint =
     repositories === null
       ? 'Reading the list…'
       : repositories.length === 0
         ? 'You may read no repository through this connection.'
         : 'It needs a keelgate.yml at its root, which names the folders to import.';
+
+  const status = (
+    <Stack role="status" id={hintId} grow minWidth="none">
+      <Text size="caption" color="muted" style={{ lineHeight: 1.4 }}>
+        {busy
+          ? preview
+            ? 'Importing. An agent takes a few seconds to set up…'
+            : 'Reading the repository…'
+          : missing}
+      </Text>
+    </Stack>
+  );
 
   return (
     <Modal open onClose={onClose} size="xl" dismissOnOutsideClick={false}>
@@ -223,19 +254,17 @@ export function ImportDialog({ onClose, onImported }: ImportDialogProps) {
               disabled={busy}
             />
           )}
-          {problem && <Alert variant="error">{problem}</Alert>}
-          <Stack role="status">
-            {busy && (
-              <Text size="caption" color="muted">
-                {preview
-                  ? 'Importing. An agent takes a few seconds to set up…'
-                  : 'Reading the repository…'}
-              </Text>
-            )}
-          </Stack>
         </Form>
       </ModalBody>
+      {/* Beside the buttons and not in the part that scrolls, where nobody would see it. */}
+      {(problem || !desktop) && (
+        <Stack paddingInline="comfortable" paddingTop="snug" gap="snug" shrink>
+          {problem && <Alert variant="error">{problem}</Alert>}
+          {!desktop && status}
+        </Stack>
+      )}
       <ModalFooter>
+        {desktop && status}
         <Button variant="ghost" size={size} onClick={onClose}>
           Cancel
         </Button>
@@ -257,7 +286,8 @@ export function ImportDialog({ onClose, onImported }: ImportDialogProps) {
           type="submit"
           form={formId}
           size={size}
-          disabled={busy || (preview ? blocked : !repository)}
+          disabled={busy || blocked}
+          aria-describedby={hintId}
         >
           {preview ? 'Import' : 'Look at the changes'}
         </Button>

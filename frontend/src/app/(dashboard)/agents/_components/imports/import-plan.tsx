@@ -2,10 +2,31 @@
 
 /** @tier 3 — agents-scoped. What an import would do with each item, and the choices it leaves. */
 
-import { useId } from 'react';
-import { Alert, Badge, Checkbox, List, ListItem, Stack, Text } from '@keelgate/hades';
+import { useId, useState } from 'react';
+import {
+  Alert,
+  Badge,
+  Button,
+  Checkbox,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Icon,
+  List,
+  ListItem,
+  Separator,
+  Stack,
+  Text,
+} from '@keelgate/hades';
 import type { PlannedImportItem, RepositoryImportPreview } from '@keelgate/shared/api';
-import { ACTION_WORDS, itemName, kindCounts, shortCommit } from '../../_lib/repository-import';
+import {
+  ACTION_WORDS,
+  IMPORT_KINDS,
+  itemKey,
+  itemName,
+  kindCounts,
+  shortCommit,
+} from '../../_lib/repository-import';
 
 export interface ImportOptions {
   follow: boolean;
@@ -14,6 +35,10 @@ export interface ImportOptions {
 }
 
 export const FIRST_OPTIONS: ImportOptions = { follow: true, takeOver: false, startTriggers: false };
+
+/** Also what the dialog asks for while nobody agreed to it. */
+export const replaceLabel = (n: number) =>
+  `Replace the ${n === 1 ? 'item that exists' : `${n} items that exist`} already`;
 
 const ACTION_BADGE = {
   create: 'secondary',
@@ -51,32 +76,6 @@ export function ImportPlan({ preview, branch, options, onChange, disabled }: Imp
         </Text>
       </Stack>
 
-      <List separator>
-        {items.map((item) => (
-          <ListItem key={`${item.kind}/${item.name}`}>
-            <Stack
-              direction="horizontal"
-              align="center"
-              justify="between"
-              gap="cozy"
-              paddingBlock="snug"
-            >
-              <Stack gap="none" minWidth="none">
-                <Text as="span" size="supporting" weight="strong">
-                  {item.label}
-                </Text>
-                <Text size="caption" color="muted">
-                  {[itemName(item), item.detail].filter(Boolean).join(' · ')}
-                </Text>
-              </Stack>
-              <Badge variant={ACTION_BADGE[item.action]} size="sm">
-                {ACTION_WORDS[item.action]}
-              </Badge>
-            </Stack>
-          </ListItem>
-        ))}
-      </List>
-
       {known && (
         <Alert variant="info">
           This repository is imported already. Sync it from the list of repositories.
@@ -108,7 +107,7 @@ export function ImportPlan({ preview, branch, options, onChange, disabled }: Imp
         <Stack gap="cozy">
           {existing.length > 0 && (
             <Option
-              label={`Replace the ${existing.length === 1 ? 'item that exists' : `${existing.length} items that exist`} already`}
+              label={replaceLabel(existing.length)}
               hint="History and runs stay, and so does a spending limit the repository does not name. The other settings become those of the repository, and from then on change there."
               checked={options.takeOver}
               onChange={(takeOver) => onChange({ ...options, takeOver })}
@@ -133,7 +132,86 @@ export function ImportPlan({ preview, branch, options, onChange, disabled }: Imp
           )}
         </Stack>
       )}
+
+      <Separator />
+      <Stack gap="tight">
+        {IMPORT_KINDS.map((kind) => {
+          const group = items.filter((i) => i.kind === kind);
+          return group.length > 0 && <Group key={kind} items={group} open={items.length <= FEW} />;
+        })}
+      </Stack>
     </Stack>
+  );
+}
+
+/** As many items show at once. More are folded by kind, so that the choices stay in sight. */
+const FEW = 6;
+
+/** The items of one kind behind a line that says how many there are and what happens to them. */
+function Group({ items, open: first }: { items: PlannedImportItem[]; open: boolean }) {
+  const [open, setOpen] = useState(first);
+  const actions = [...new Set(items.map((i) => i.action))];
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger asChild>
+        <Button type="button" variant="ghost" size="sm" fullWidth>
+          <Stack direction="horizontal" align="center" gap="snug" grow minWidth="none">
+            <Icon
+              name={open ? 'chevron-down' : 'chevron-right'}
+              size="2xs"
+              color="subtle"
+              label=""
+            />
+            <Text as="span" size="supporting" weight="emphasis">
+              {kindCounts(items)}
+            </Text>
+            <Stack grow />
+            {actions.map((action) => {
+              const n = items.filter((i) => i.action === action).length;
+              return (
+                <Badge key={action} variant={ACTION_BADGE[action]} size="sm">
+                  {actions.length > 1 ? `${ACTION_WORDS[action]} ${n}` : ACTION_WORDS[action]}
+                </Badge>
+              );
+            })}
+          </Stack>
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <Stack paddingInline="cozy">
+          <List separator>
+            {items.map((item) => (
+              <ListItem key={itemKey(item)}>
+                <Stack
+                  direction="horizontal"
+                  align="center"
+                  justify="between"
+                  gap="cozy"
+                  paddingBlock="snug"
+                >
+                  <Stack gap="tight" minWidth="none">
+                    <Text as="span" size="supporting">
+                      {item.label}
+                    </Text>
+                    <Text as="span" size="caption" color="muted">
+                      {[item.name !== item.label && item.name, item.detail]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </Text>
+                  </Stack>
+                  {/* Where all of them share it, the line above says it. */}
+                  {actions.length > 1 && (
+                    <Badge variant={ACTION_BADGE[item.action]} size="sm">
+                      {ACTION_WORDS[item.action]}
+                    </Badge>
+                  )}
+                </Stack>
+              </ListItem>
+            ))}
+          </List>
+        </Stack>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
