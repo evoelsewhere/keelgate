@@ -1,6 +1,7 @@
 name: Hosting
 
-# Deploys main to the self-hosted server at https://keelgate.fhmq9.cloud on every push.
+# Deploys main to the self-hosted server at https://keelgate.fhmq9.cloud on every push that changes more than
+# documentation.
 #
 # The server refuses jobs from any other branch, workflow file or person, so
 # changing this file does not give anyone else access to it.
@@ -8,6 +9,11 @@ name: Hosting
 on:
   push:
     branches: [main]
+    # No image and no file of the Compose bundle is made from these.
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'openspec/**'
 
 permissions:
   contents: read
