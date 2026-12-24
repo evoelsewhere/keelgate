@@ -369,9 +369,13 @@ func (d *Driver) Bind(ctx context.Context, tenantID, agentTypeID, configHash str
 		d.fillPoolAsync(tenantID)
 		if errors.Is(err, ErrNoPoolInstance) {
 			// A pool the host has no memory for does not refill by itself.
-			if budgetErr := d.checkBudget(ctx, d.cfg.SessionManager.Memory); errors.Is(budgetErr, ErrHostBudget) {
+			budgetErr := d.checkEverFits(KindAgent, d.cfg.SessionManager.Memory)
+			if budgetErr == nil {
+				budgetErr = d.checkBudget(ctx, d.cfg.SessionManager.Memory)
+			}
+			if errors.Is(budgetErr, ErrHostBudget) {
 				err = fmt.Errorf("%w: %w", err, budgetErr)
-				if busy {
+				if busy && !errors.Is(budgetErr, ErrNeverFits) {
 					d.noteWaiter(agentWaiter(agentTypeID),
 						waiter{kind: KindAgent, tenantID: tenantID, bytes: d.cfg.SessionManager.Memory})
 				}

@@ -404,6 +404,12 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 		s.chargeStart(ctx, span, run, claimedAt, RunStatePending, err, unplacedReason)
 		return
 	}
+	if errors.Is(err, errHostFull) {
+		// Other runs hold the host's memory and give it back when they end, so the run waits its turn with no time
+		// limit, as for a full instance (docs/adr/2026-12-15-docker-runtime.md, Amendment 6).
+		s.releaseStart(ctx, span, run.ID, claimedAt, err)
+		return
+	}
 	// Only a run with no Ready instance is charged the start budget. Provisioning time is not part of it.
 	budgetStart := run.CreatedAt
 	if at.ActivatedAt.After(budgetStart) {

@@ -446,7 +446,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 		declaredController(verifier, logger, repo, atSvc, envSvc, grader, imageStore, rt).WithEvents(pool),
 		agents.NewRuntimeInstancesController(instances, verifier, logger),
 	)
-	scaler := agents.NewScaler(repo, rt, sm, agents.ScalerConfig{
+	scaler := agents.NewScaler(repo, rt, sm, runSvc, agents.ScalerConfig{
 		MinReplicas:           cfg.Agents.Scheduling.MinReplicas,
 		MaxReplicas:           cfg.Agents.Scheduling.MaxReplicas,
 		PlacementWatermark:    cfg.Agents.Scheduling.PlacementWatermark,

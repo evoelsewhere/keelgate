@@ -96,6 +96,34 @@ func TestAWaitingRunGetsTheFreedMemory(t *testing.T) {
 	}
 }
 
+// A sandbox no empty host could hold beside its agent is refused for good and does not count as waiting.
+func TestASandboxThatNeverFitsDoesNotWait(t *testing.T) {
+	d, _, _ := newTestDriver(t, func(c *Config) { c.HostMemoryBudget = 4 * gib })
+	host := boundHost(t, d)
+	req := sandboxRequest(host.ID)
+	req.Memory = 4 * gib
+	if _, err := d.ProvisionSandbox(context.Background(), req); !errors.Is(err, ErrNeverFits) {
+		t.Fatalf("err = %v, want ErrNeverFits", err)
+	}
+	if len(d.waiters()) != 0 {
+		t.Errorf("waiters = %v, want none", d.waiters())
+	}
+}
+
+func TestSandboxMemoryIsWhatEachRunHolds(t *testing.T) {
+	d, _, _ := newTestDriver(t, func(c *Config) { c.HostMemoryBudget = 8 * gib })
+	host := boundHost(t, d)
+	req := sandboxRequest(host.ID)
+	req.Memory = 3 * gib
+	if _, err := d.ProvisionSandbox(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.SandboxMemory(context.Background())
+	if err != nil || len(got) != 1 || got[req.RunID] != 3*gib {
+		t.Errorf("SandboxMemory = %v, %v, want 3 GiB for %s", got, err, req.RunID)
+	}
+}
+
 func TestAWaitingSandboxGetsTheMemoryBeforeThePool(t *testing.T) {
 	d, _, _ := newTestDriver(t, func(c *Config) { c.HostMemoryBudget = 4 * gib })
 	host := boundHost(t, d)

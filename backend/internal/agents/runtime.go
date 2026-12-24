@@ -145,6 +145,7 @@ type runtimeDriver interface {
 	SetupKeys(ctx context.Context) ([]string, error)
 	MemoryInUse(ctx context.Context) (used, budget int64, err error)
 	MemoryShortage(ctx context.Context) (int64, error)
+	SandboxMemory(ctx context.Context) (map[string]int64, error)
 	Counts(ctx context.Context) (map[dockerruntime.Kind]int, error)
 	Figures() dockerruntime.Figures
 	SetUsageSink(sink func(context.Context, dockerruntime.SandboxUsage))
@@ -272,7 +273,7 @@ func (p *RuntimeProvisioner) BindInstance(ctx context.Context, at AgentType, bus
 		case !errors.Is(err, dockerruntime.ErrNoPoolInstance):
 			return "", err
 		}
-		if errors.Is(err, dockerruntime.ErrHostBudget) {
+		if errors.Is(err, dockerruntime.ErrHostBudget) && !errors.Is(err, dockerruntime.ErrNeverFits) {
 			return "", fmt.Errorf("%w for tenant %s: %w", empty, at.TenantID, errHostFull)
 		}
 		return "", fmt.Errorf("%w for tenant %s", empty, at.TenantID)
@@ -322,6 +323,11 @@ func (p *RuntimeProvisioner) Grow(ctx context.Context, id string) error {
 // SizePool sets the tenant pool to its configured size plus the cold waits.
 func (p *RuntimeProvisioner) SizePool(ctx context.Context, tenantID string, waits int32) error {
 	return p.driver.SizePool(ctx, tenantID, waits)
+}
+
+// SandboxMemory is the memory each run's sandbox holds of the host memory budget, by run id.
+func (p *RuntimeProvisioner) SandboxMemory(ctx context.Context) (map[string]int64, error) {
+	return p.driver.SandboxMemory(ctx)
 }
 
 // MemoryShortage is how many bytes of the host memory budget the waiting runs and sandboxes still miss.

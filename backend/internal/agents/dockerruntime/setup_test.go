@@ -64,7 +64,7 @@ func TestSandboxStartsFromTheKeptHomeFolder(t *testing.T) {
 
 // A sandbox that waits for memory is asked for again and again, and must not copy gigabytes each time.
 func TestSandboxWithoutRoomCopiesNothing(t *testing.T) {
-	d, eng, _ := softwareDriver(t, func(c *Config) { c.PoolSize, c.HostMemoryBudget = 0, 1<<30+100<<20 })
+	d, eng, _ := softwareDriver(t, func(c *Config) { c.PoolSize, c.HostMemoryBudget = 0, 2<<30+100<<20 })
 	c := &copies{}
 	eng.runOnce = c.run
 	ctx := context.Background()
@@ -79,6 +79,7 @@ func TestSandboxWithoutRoomCopiesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Wait()
+	otherAgent(t, d)
 	if err = eng.EnsureVolume(ctx, SetupVolume(setupKey), map[string]string{LabelSetupVolume: "true", LabelTenant: "acme"}, 0); err != nil {
 		t.Fatal(err)
 	}

@@ -413,7 +413,7 @@ func (f *scalerFake) Memory(ctx context.Context, inst sessionmanager.Target) (se
 
 func newTestScaler(f *scalerFake) *Scaler {
 	q := 180 * mi
-	return NewScaler(f, f, f, ScalerConfig{
+	return NewScaler(f, f, f, f, ScalerConfig{
 		MinReplicas:           2,
 		MaxReplicas:           10,
 		PlacementWatermark:    0.70,
@@ -896,3 +896,9 @@ func TestScalerSkipsInstanceAfterRefusedShrink(t *testing.T) {
 }
 
 func (f *scalerFake) MemoryShortage(context.Context) (int64, error) { return 0, nil }
+
+func (f *scalerFake) SandboxMemory(context.Context) (map[string]int64, error) { return nil, nil }
+
+func (f *scalerFake) FinishedTriggerRuns(context.Context, time.Time) ([]Run, error) { return nil, nil }
+
+func (f *scalerFake) EndFinishedRun(context.Context, Run) (bool, error) { return true, nil }

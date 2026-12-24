@@ -94,6 +94,10 @@ func TestStartClaimed_ColdWake(t *testing.T) {
 			wantState: RunStatePending, wantReleased: 1},
 		{name: "an empty pool keeps the run waiting", setup: func(rt *mockRuntime, _ *mockRepository, _ string) { rt.bindErr = errNoPoolInstance },
 			wantState: RunStatePending, wantReleased: 1},
+		{name: "a full host keeps the run waiting past its start budget", setup: func(rt *mockRuntime, repo *mockRepository, runID string) {
+			rt.bindErr = fmt.Errorf("%w: %w", errNoPoolInstance, errHostFull)
+			repo.runs[runID].CreatedAt = time.Now().Add(-time.Hour)
+		}, wantState: RunStatePending, wantReleased: 1},
 		{name: "a failed bind releases the run", setup: func(rt *mockRuntime, _ *mockRepository, _ string) { rt.bindErr = errors.New("connection reset") },
 			wantState: RunStatePending, wantReleased: 1},
 		{name: "an agent at its total binds nothing", setup: func(_ *mockRuntime, repo *mockRepository, _ string) {

@@ -36,6 +36,8 @@ var (
 var (
 	// ErrHostBudget refuses a container that would take the runtime past the host memory budget.
 	ErrHostBudget = errors.New("host memory budget exhausted")
+	// ErrNeverFits is the ErrHostBudget of a container that does not fit an empty host, so waiting does not help.
+	ErrNeverFits = errors.New("more memory than the host may give")
 	// ErrResizeRefused reports that the engine cannot change a running container's memory reservation, such as a
 	// rootless engine without the memory controller delegated. A retry fails the same way.
 	ErrResizeRefused = errors.New("the engine refused to resize the container")
@@ -307,6 +309,9 @@ func (d *Driver) createWithAddr(ctx context.Context, p launchPlan, net Network) 
 // takeRoom refuses the plan's container when it does not fit the host memory budget, also with the memory the pool can
 // spare. A sandbox that is refused counts as waiting. The caller holds budgetMu.
 func (d *Driver) takeRoom(ctx context.Context, p launchPlan) error {
+	if err := d.checkEverFits(p.kind, p.memory()); err != nil {
+		return err
+	}
 	err := d.checkBudget(ctx, p.memory())
 	if err == nil || errors.Is(err, ErrHostBudget) && d.reclaimPool(ctx, p) {
 		return nil
@@ -316,6 +321,18 @@ func (d *Driver) takeRoom(ctx context.Context, p launchPlan) error {
 		d.noteWaiter(sandboxWaiter(p.runID), waiter{kind: KindSandbox, tenantID: p.tenantID, bytes: p.memory()})
 	}
 	return err
+}
+
+// checkEverFits refuses a container that would not fit an empty host. A sandbox needs its run's agent container beside it.
+func (d *Driver) checkEverFits(kind Kind, want int64) error {
+	budget := d.budget()
+	if kind == KindSandbox {
+		want += d.cfg.SessionManager.Memory
+	}
+	if budget <= 0 || want <= budget {
+		return nil
+	}
+	return fmt.Errorf("%w: %w: %d MiB needed, the agent's own included, of %d MiB in all", ErrHostBudget, ErrNeverFits, want>>20, budget>>20)
 }
 
 // checkBudget refuses a container that would take the sum of hard limits past the host memory budget.

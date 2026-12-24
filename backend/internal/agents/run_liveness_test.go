@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -50,6 +51,46 @@ func TestReapStaleRuns_ClosesTheSessionOfAReapedRun(t *testing.T) {
 	}
 	if len(sm.closedSessions) != 1 || sm.closedSessions[0] != "r1" {
 		t.Errorf("closed sessions = %v, want r1", sm.closedSessions)
+	}
+}
+
+// A finished run ends early with its session and sandbox. One that took a message meanwhile goes on.
+func TestEndFinishedRun(t *testing.T) {
+	for _, tc := range []struct {
+		state RunState
+		want  bool
+	}{{RunStateIdle, true}, {RunStateActive, false}} {
+		t.Run(string(tc.state), func(t *testing.T) {
+			f, repo, rt, sm := schedulerService(t)
+			seedRun(t, repo, Run{ID: "r1", TenantID: "t1", AgentTypeID: "at-1", State: tc.state, InstanceID: testInstanceID(0)})
+
+			ended, err := f.run.EndFinishedRun(context.Background(), Run{ID: "r1", TenantID: "t1", InstanceID: testInstanceID(0)})
+			if err != nil || ended != tc.want {
+				t.Fatalf("EndFinishedRun = %v, %v, want %v", ended, err, tc.want)
+			}
+			wantState, wantCalls := tc.state, 0
+			if tc.want {
+				wantState, wantCalls = RunStateCompleted, 1
+			}
+			if repo.runs["r1"].State != wantState || len(sm.closedSessions) != wantCalls || len(rt.deletedSandboxes) != wantCalls {
+				t.Errorf("state %s, closed %v, sandboxes %v", repo.runs["r1"].State, sm.closedSessions, rt.deletedSandboxes)
+			}
+		})
+	}
+}
+
+// A message that arrives as the run ends is refused, so that no session takes it on its way out.
+func TestSendMessage_RunEndsMeanwhile(t *testing.T) {
+	svc, repo, _, sm := newTestService(t)
+	at := seedAgentType(t, repo, AgentType{ID: "at-1", TenantID: "t-1", Slug: "bot", MaxConcurrentRuns: 5})
+	seedRun(t, repo, Run{ID: "run-1", TenantID: "t-1", AgentTypeID: at.ID, State: RunStateIdle})
+	repo.onAppendMessage = func() { repo.runs["run-1"].State = RunStateCompleted }
+
+	if err := svc.SendMessage(context.Background(), "run-1", "follow up"); !errors.Is(err, ErrRunNotAcceptingMessages) {
+		t.Errorf("err = %v, want ErrRunNotAcceptingMessages", err)
+	}
+	if len(sm.sentMessages) != 0 {
+		t.Errorf("sent %v to a run that ended", sm.sentMessages)
 	}
 }
 

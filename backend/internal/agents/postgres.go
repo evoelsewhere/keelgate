@@ -1411,6 +1411,28 @@ func (r *PostgresRepository) EndedRunsWithSandbox(ctx context.Context) ([]Run, e
 	return out, rows.Err()
 }
 
+// FinishedTriggerRuns returns the idle runs that may end before their idle timeout, the longest idle first: runs a
+// trigger started, idle since before idleBefore, that no person wrote to and whose trigger set no idle timeout of its own.
+func (r *PostgresRepository) FinishedTriggerRuns(ctx context.Context, idleBefore time.Time) ([]Run, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+runColumns+`
+		FROM runs r JOIN agent_types at ON at.id = r.agent_type_id
+		WHERE r.state = 'idle' AND r.deleted_at IS NULL AND r.trigger_id IS NOT NULL
+		  AND r.trigger_idle_timeout_secs IS NULL AND r.updated_at < $1
+		  AND NOT EXISTS (SELECT 1 FROM run_messages m WHERE m.run_id = r.id AND m.sender_type = $2)
+		ORDER BY r.updated_at, r.id`, idleBefore, events.PrincipalUser)
+	if err != nil {
+		return nil, fmt.Errorf("query finished trigger runs: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Run, error) {
+		run, scanErr := scanRun(row)
+		if scanErr != nil {
+			return Run{}, scanErr
+		}
+		return *run, nil
+	})
+}
+
 // EndRunsWithoutInstance ends the runs of instances that no longer exist. An instance's row is deleted only once its
 // container has stopped, so no session-manager is left to end them. A starting run is the scheduler's.
 func (r *PostgresRepository) EndRunsWithoutInstance(ctx context.Context, gone ...string) ([]Run, error) {

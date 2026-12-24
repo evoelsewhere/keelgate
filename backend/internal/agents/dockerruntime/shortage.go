@@ -74,6 +74,22 @@ func (d *Driver) spareHeldBack(ctx context.Context, tenantID string) (bool, erro
 	return len(have) >= max(cold, waitingAgents(waiting)[tenantID]), nil
 }
 
+// SandboxMemory is the memory the budget counts for each run's sandbox and its services, by run id.
+func (d *Driver) SandboxMemory(ctx context.Context) (map[string]int64, error) {
+	infos, err := d.engine.ListContainers(ctx, map[string]string{LabelManaged: "true"})
+	if err != nil {
+		return nil, fmt.Errorf("list sandboxes for their memory: %w", err)
+	}
+	held, _ := heldMemory(infos)
+	out := map[string]int64{}
+	for _, c := range infos {
+		if kind := Kind(c.Labels[LabelKind]); kind == KindSandbox || kind == KindService {
+			out[c.Labels[LabelRun]] += held[c.ID]
+		}
+	}
+	return out, nil
+}
+
 // MemoryShortage is how many bytes of the host memory budget the waiting requests still miss, zero when none waits. It
 // counts neither the containers already being removed nor the ready pool instances no waiting agent will bind, since a
 // waiting request takes those itself.

@@ -965,20 +965,9 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	}
 	s.recordLinkFailure(ctx, span, runID, linkErr)
 
-	// When sending to an idle run (resumed after interrupt), proactively transition
-	// idle → active so the frontend sees isBusy=true and shows the stop button
-	// immediately. The session-manager's disarmIdle only fires when idleTimer != nil
-	// (i.e. after a full turn), so resumed sessions never get this transition otherwise.
-	activated := false
-	if run.State == RunStateIdle {
-		transErr := s.Transition(ctx, runID, RunStateIdle, RunStateActive)
-		activated = transErr == nil
-		if transErr != nil {
-			s.logger.Warn(ctx, "failed to activate run before message",
-				logging.Field{Key: "run_id", Value: runID},
-				logging.Field{Key: "error", Value: transErr.Error()},
-			)
-		}
+	activated, err := s.activateForMessage(ctx, run)
+	if err != nil {
+		return err
 	}
 
 	idleTimeout, fromPerson := s.messageIdleTimeout(run, at, from, sender)
@@ -996,6 +985,28 @@ func (s *RunService) SendMessage(ctx context.Context, runID string, req SendMess
 	}
 	s.emitHumanMessage(ctx, runID, humanMessagePayload{Content: content, Sender: sender, Event: req.Event, Mentions: mentions})
 	return nil
+}
+
+// activateForMessage moves an idle run (resumed after interrupt) to active before its message is sent, so the frontend
+// sees isBusy=true and shows the stop button immediately. The session-manager's disarmIdle only fires when
+// idleTimer != nil (i.e. after a full turn), so resumed sessions never get this transition otherwise. It reports
+// whether it moved the run, and refuses a run that ended since it was read: its session may take a message until it closes.
+func (s *RunService) activateForMessage(ctx context.Context, run *Run) (bool, error) {
+	if run.State != RunStateIdle {
+		return false, nil
+	}
+	err := s.Transition(ctx, run.ID, RunStateIdle, RunStateActive)
+	if err == nil {
+		return true, nil
+	}
+	s.logger.Warn(ctx, "failed to activate run before message",
+		logging.Field{Key: "run_id", Value: run.ID},
+		logging.Field{Key: "error", Value: err.Error()},
+	)
+	if now, getErr := s.repo.GetRun(ctx, run.ID); getErr == nil && now.State.Terminal() {
+		return false, fmt.Errorf("%w (it ended as the message arrived)", ErrRunNotAcceptingMessages)
+	}
+	return false, nil
 }
 
 // messageOrigin checks who a message to the run says it is from, and returns the trigger that sent it, nil for
@@ -1772,6 +1783,20 @@ func (s *RunService) closeReapedSession(ctx context.Context, run Run) {
 		s.logger.Warn(ctx, "close the session of a reaped run failed",
 			logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
 	}
+}
+
+// EndFinishedRun completes an idle run before its idle timeout and closes its session, which frees its sandbox. It
+// reports false when the run is no longer idle, such as after a message.
+func (s *RunService) EndFinishedRun(ctx context.Context, run Run) (bool, error) {
+	err := s.Transition(ctx, run.ID, RunStateIdle, RunStateCompleted)
+	if errors.Is(err, ErrConflict) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	s.closeReapedSession(ctx, run)
+	return true, nil
 }
 
 // sweepSandboxes removes the sandbox of every ended run that still has one: one created after its run ended, or one

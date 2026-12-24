@@ -81,6 +81,9 @@ func mapSandboxError(err error, workspace string) error {
 		return fmt.Errorf("%w at its %d MiB limit and was restarted. The sandbox's HOME, caches and installs were lost; "+
 			"files under %s are intact. Call replace_environment with a larger environment, or use less memory",
 			ErrSandboxOutOfMemory, oom.Limit>>20, workspace)
+	case errors.Is(err, dockerruntime.ErrNeverFits):
+		// Waiting does not help, so it is not the error the session-manager waits on.
+		return &notReadyError{detail: err.Error() + ". Choose a smaller environment", err: err}
 	case errors.Is(err, dockerruntime.ErrHostBudget):
 		return &unschedulableError{reason: err.Error(), err: err}
 	case errors.As(err, &notDone):

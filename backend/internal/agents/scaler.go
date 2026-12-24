@@ -39,6 +39,14 @@ type scalerStore interface {
 	ActiveRunsPerInstance(ctx context.Context, agentTypeID string) (map[string]int, error)
 	// LastRunCompletedAt is the completion time of the agent's latest completed run, zero when it has none.
 	LastRunCompletedAt(ctx context.Context, agentTypeID string) (time.Time, error)
+	// FinishedTriggerRuns are the idle runs that may end before their idle timeout, the longest idle first.
+	FinishedTriggerRuns(ctx context.Context, idleBefore time.Time) ([]Run, error)
+}
+
+// finishedRunEnder ends a run that finished its work before its idle timeout. It reports false for a run that is no
+// longer idle.
+type finishedRunEnder interface {
+	EndFinishedRun(ctx context.Context, run Run) (bool, error)
 }
 
 // scalerRuntime is the instance access the scaler needs.
@@ -60,6 +68,8 @@ type scalerRuntime interface {
 	Repair(ctx context.Context) error
 	// MemoryShortage is how many bytes of the host memory budget the waiting runs and sandboxes miss.
 	MemoryShortage(ctx context.Context) (int64, error)
+	// SandboxMemory is the memory each run's sandbox holds of that budget, by run ID.
+	SandboxMemory(ctx context.Context) (map[string]int64, error)
 }
 
 // ScalerConfig holds the scaler's settings.
@@ -82,11 +92,13 @@ type ScalerConfig struct {
 
 // Scaler binds and removes each agent's instances from its runs and instance memory, and rolls the instances a pool
 // template or agent config change left behind (docs/adr/2026-11-09-demand-driven-agent-scaling.md,
-// docs/adr/2026-11-22-agent-cold-tier.md). Under memory pressure it lets idle agents go cold early (reclaimIdle).
+// docs/adr/2026-11-22-agent-cold-tier.md). Under memory pressure it lets idle agents go cold early and ends the
+// trigger runs that finished their work (reclaimMemory).
 type Scaler struct {
 	store   scalerStore
 	runtime scalerRuntime
 	sm      scalerSessionManager
+	runs    finishedRunEnder
 	cfg     ScalerConfig
 	logger  logging.Logger
 	// refused holds the instances whose shrink the engine refused for good.
@@ -113,8 +125,8 @@ type scalerSessionManager interface {
 }
 
 // NewScaler builds a scaler. Start runs it.
-func NewScaler(store scalerStore, runtime scalerRuntime, sm scalerSessionManager, cfg ScalerConfig, logger logging.Logger) *Scaler {
-	return &Scaler{store: store, runtime: runtime, sm: sm, cfg: cfg, logger: logger}
+func NewScaler(store scalerStore, runtime scalerRuntime, sm scalerSessionManager, runs finishedRunEnder, cfg ScalerConfig, logger logging.Logger) *Scaler {
+	return &Scaler{store: store, runtime: runtime, sm: sm, runs: runs, cfg: cfg, logger: logger}
 }
 
 // Start checks every active agent each scalerInterval until ctx ends. The caller has reconciled the runtime with the
@@ -168,7 +180,7 @@ func (s *Scaler) pass(ctx context.Context) {
 		return true
 	})
 	// First, so that the checks below see the instances that went.
-	s.reclaimIdle(ctx, ats)
+	s.reclaimMemory(ctx, ats)
 	var g errgroup.Group
 	g.SetLimit(max(s.cfg.Concurrency, 1))
 	for _, at := range ats {

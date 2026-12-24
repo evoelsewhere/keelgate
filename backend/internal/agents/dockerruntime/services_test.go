@@ -30,6 +30,18 @@ func softwareDriver(t *testing.T, mutate func(*Config)) (*Driver, *fakeEngine, *
 	return d, eng, reg
 }
 
+// otherAgent binds an instance to a second agent, whose memory a refused sandbox waits for.
+func otherAgent(t *testing.T, d *Driver) {
+	t.Helper()
+	if _, err := d.launchPoolInstance(context.Background(), "acme"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Bind(context.Background(), "acme", "agent-2", "cfg", true); err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+}
+
 func database() ServiceSpec {
 	return ServiceSpec{
 		Name: "postgresql", Image: "pg@sha256:1", User: "999:999", Command: []string{"postgres"},
@@ -133,8 +145,8 @@ func TestServiceCannotFillTheHost(t *testing.T) {
 }
 
 func TestServicesAreCountedInOneBudgetDecision(t *testing.T) {
-	// The pool and the sandbox fit, the sandbox with its database does not.
-	d, eng, _ := softwareDriver(t, func(c *Config) { c.PoolSize, c.HostMemoryBudget = 0, 1<<30+700<<20 })
+	// Two agents and the sandbox fit, the sandbox with its database does not until the other agent goes.
+	d, eng, _ := softwareDriver(t, func(c *Config) { c.PoolSize, c.HostMemoryBudget = 0, 2<<30+700<<20 })
 	if err := d.EnsureTenant(context.Background(), "acme"); err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +159,7 @@ func TestServicesAreCountedInOneBudgetDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.Wait()
+	otherAgent(t, d)
 	_, err = d.ProvisionSandbox(context.Background(), softwareRequest(host.ID, database()))
 	if !errors.Is(err, ErrHostBudget) {
 		t.Fatalf("err = %v, want the budget", err)

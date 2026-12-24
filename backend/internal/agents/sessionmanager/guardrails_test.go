@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -651,12 +652,35 @@ func setGuardrails(reg *Registry, g Guardrails) {
 	reg.guardrails = g.withDefaults()
 }
 
-// A sandbox no node can place names the scheduler's reason to the user and the agent.
-func TestProvisionSandbox_LostUnschedulableCarriesReason(t *testing.T) {
-	reason := "0/3 nodes are available: 3 Insufficient cpu."
-	n := &failingNotifier{failures: 100, failWith: &unschedulableError{reason: reason}}
+// A host with no room yet uses up no attempt: the sandbox comes once other runs have given their memory back.
+func TestProvisionSandbox_WaitsForRoomOnTheHost(t *testing.T) {
+	n := &failingNotifier{failures: 20, failWith: &unschedulableError{reason: "host memory budget exhausted"}}
 	reg, _ := newTestRegistry(t, n)
 	setGuardrails(reg, fastGuardrails())
+	hostSession(reg, "run-1")
+
+	if _, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false); err != nil {
+		t.Fatalf("err = %v after %d calls, want a sandbox", err, n.calls)
+	}
+	waits := 0
+	for _, st := range n.statuses {
+		if st.Phase == SandboxPhaseProvisioning && strings.Contains(st.Message, "waiting for memory") {
+			waits++
+		}
+	}
+	if waits != 1 || len(n.runErrors) != 0 {
+		t.Errorf("%d waiting statuses and errors %v, want one and none", waits, n.runErrors)
+	}
+}
+
+// A sandbox no node can place names the scheduler's reason to the user and the agent, once the budget has passed.
+func TestProvisionSandbox_LostUnschedulableCarriesReason(t *testing.T) {
+	reason := "0/3 nodes are available: 3 Insufficient cpu."
+	n := &failingNotifier{failures: math.MaxInt, failWith: &unschedulableError{reason: reason}}
+	reg, _ := newTestRegistry(t, n)
+	g := fastGuardrails()
+	g.SandboxProvisionBudget = 50 * time.Millisecond
+	setGuardrails(reg, g)
 	hostSession(reg, "run-1")
 	reg.sessions["run-1"].runner = newStubRunner(nil)
 

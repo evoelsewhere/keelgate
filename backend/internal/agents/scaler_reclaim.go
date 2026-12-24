@@ -16,6 +16,10 @@ import (
 // runs that follow each other do not wake the agent each time.
 const earlyColdGrace = time.Minute
 
+// finishedRunGrace is how long a trigger run stays idle before it may give its memory to a request that waits. A
+// follow-up event that joins the run usually comes sooner.
+const finishedRunGrace = 15 * time.Second
+
 // idleAgent is an agent that holds instances and no run.
 type idleAgent struct {
 	at    AgentType
@@ -25,14 +29,21 @@ type idleAgent struct {
 	size      int64
 }
 
-// reclaimIdle lets idle agents go cold early while waiting runs or sandboxes miss host memory: the longest idle
-// first, across tenants, and no more instances than cover what is missing. It removes none when all of them would
-// not be enough. An operator who keeps instances, with no cold tier or a floor above 1, gets none removed
-// (docs/adr/2026-12-15-docker-runtime.md, Amendment 5).
-func (s *Scaler) reclaimIdle(ctx context.Context, ats []AgentType) {
-	if s.cfg.ColdAfter <= 0 || s.cfg.MinReplicas > 1 {
-		return
-	}
+// inGrace reports an agent whose last run ended too recently for it to go cold early.
+func (a idleAgent) inGrace() bool { return time.Since(a.since) < earlyColdGrace }
+
+// held is the memory the agent's instances hold of the budget.
+func (a idleAgent) held() int64 { return int64(len(a.instances)) * a.size }
+
+// goesColdEarly reports whether an agent with no run may lose its instances under memory pressure. An operator who
+// keeps instances, with no cold tier or a floor above 1, gets none removed.
+func (s *Scaler) goesColdEarly() bool { return s.cfg.ColdAfter > 0 && s.cfg.MinReplicas <= 1 }
+
+// reclaimMemory frees host memory while waiting runs or sandboxes miss some. Idle agents go cold early: the longest
+// idle first, across tenants, and no more instances than cover what is missing. When they do not hold enough, the
+// trigger runs that finished their work end before their idle timeout, which frees their sandboxes and in time their
+// agents. It frees nothing when all of it would not be enough (docs/adr/2026-12-15-docker-runtime.md, Amendments 5 and 6).
+func (s *Scaler) reclaimMemory(ctx context.Context, ats []AgentType) {
 	missing, err := s.runtime.MemoryShortage(ctx)
 	if err != nil {
 		s.logger.Warn(ctx, "read the host memory shortage failed", logging.Field{Key: "error", Value: err.Error()})
@@ -41,16 +52,24 @@ func (s *Scaler) reclaimIdle(ctx context.Context, ats []AgentType) {
 	if missing <= 0 {
 		return
 	}
-	idle := s.idleAgents(ctx, ats)
-	var free int64
+	var idle []idleAgent
+	if s.goesColdEarly() {
+		idle = s.idleAgents(ctx, ats)
+	}
+	// An agent in its grace gives its memory in a moment, so no run ends for it.
+	var free, soon int64
 	for _, a := range idle {
-		free += int64(len(a.instances)) * a.size
+		if a.inGrace() {
+			soon += a.held()
+		} else {
+			free += a.held()
+		}
 	}
 	if free < missing {
-		s.logger.Debug(ctx, "idle agents do not hold the missing host memory",
-			logging.Field{Key: "missing_bytes", Value: missing}, logging.Field{Key: "idle_bytes", Value: free})
+		s.endFinishedRuns(ctx, ats, missing-free-soon)
 		return
 	}
+	idle = slices.DeleteFunc(idle, idleAgent.inGrace)
 	slices.SortFunc(idle, func(a, b idleAgent) int { return a.since.Compare(b.since) })
 	for _, a := range idle {
 		if missing <= 0 {
@@ -65,7 +84,90 @@ func (s *Scaler) reclaimIdle(ctx context.Context, ats []AgentType) {
 	}
 }
 
-// idleAgents returns the agents that may go cold early. An agent whose check fails is left out.
+// endFinishedRuns ends idle trigger runs, the longest idle first, until what they hold covers missing. A run holds its
+// sandbox, and the last run of an agent also holds the agent's instances, which go once the agent is past
+// earlyColdGrace. It ends none when all of them would not be enough.
+func (s *Scaler) endFinishedRuns(ctx context.Context, ats []AgentType, missing int64) {
+	if missing <= 0 {
+		return
+	}
+	runs, err := s.store.FinishedTriggerRuns(ctx, time.Now().Add(-finishedRunGrace))
+	if err != nil || len(runs) == 0 {
+		if err != nil {
+			s.logger.Warn(ctx, "list the finished runs to reclaim memory from failed", logging.Field{Key: "error", Value: err.Error()})
+		}
+		return
+	}
+	sandboxes, err := s.runtime.SandboxMemory(ctx)
+	if err != nil {
+		s.logger.Warn(ctx, "read the memory of the sandboxes failed", logging.Field{Key: "error", Value: err.Error()})
+		return
+	}
+	holds := s.heldByRuns(ctx, ats, runs, sandboxes)
+	var free int64
+	last := 0
+	for ; last < len(runs) && free < missing; last++ {
+		free += holds[last]
+	}
+	if free < missing {
+		s.logger.Debug(ctx, "idle agents and finished runs do not hold the missing host memory",
+			logging.Field{Key: "missing_bytes", Value: missing}, logging.Field{Key: "finished_bytes", Value: free})
+		return
+	}
+	for i, run := range runs[:last] {
+		// A run that holds nothing alone ends only with a later run of its agent, whose instances they hold together.
+		sameAgent := func(r Run) bool { return r.AgentTypeID == run.AgentTypeID }
+		if holds[i] == 0 && !slices.ContainsFunc(runs[i+1:last], sameAgent) {
+			continue
+		}
+		ended, err := s.runs.EndFinishedRun(observability.WithTenant(ctx, run.TenantID), run)
+		if err != nil {
+			s.logger.Warn(ctx, "end a finished run to free host memory failed",
+				logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "error", Value: err.Error()})
+			continue
+		}
+		if ended {
+			s.logger.Info(ctx, "ended a finished trigger run early",
+				logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "agent_type_id", Value: run.AgentTypeID},
+				logging.Field{Key: "reason", Value: "a run or a sandbox waits for host memory"},
+				logging.Field{Key: "sandbox_bytes", Value: sandboxes[run.ID]})
+		}
+	}
+}
+
+// heldByRuns is the memory that ending each run frees, in order. An agent's instances count for the last of its runs,
+// when every run it has is among them.
+func (s *Scaler) heldByRuns(ctx context.Context, ats []AgentType, runs []Run, sandboxes map[string]int64) []int64 {
+	holds := make([]int64, len(runs))
+	last, count := map[string]int{}, map[string]int{}
+	for i, run := range runs {
+		holds[i] = sandboxes[run.ID]
+		last[run.AgentTypeID] = i
+		count[run.AgentTypeID]++
+	}
+	if !s.goesColdEarly() {
+		return holds
+	}
+	for _, at := range ats {
+		i, ok := last[at.ID]
+		if !ok {
+			continue
+		}
+		tenantCtx := observability.WithTenant(ctx, at.TenantID)
+		counts, err := s.store.AgentRunCounts(tenantCtx, at.ID)
+		if err != nil || counts.Pending+counts.Starting+counts.Active != count[at.ID] {
+			continue
+		}
+		insts, err := s.runtime.Instances(tenantCtx, at)
+		if err != nil {
+			continue
+		}
+		holds[i] += int64(len(insts.Live)) * insts.MemoryLimitBytes
+	}
+	return holds
+}
+
+// idleAgents returns the agents that may go cold early, now or after their grace. An agent whose check fails is left out.
 func (s *Scaler) idleAgents(ctx context.Context, ats []AgentType) []idleAgent {
 	var (
 		g    errgroup.Group
@@ -101,7 +203,7 @@ func (s *Scaler) idleAgents(ctx context.Context, ats []AgentType) []idleAgent {
 }
 
 // idleLocked runs under the agent lock, which placement takes to assign a run. It reports whether the agent is active,
-// holds instances and no pending, starting, active, idle or completing run, and is past earlyColdGrace.
+// and holds instances and no pending, starting, active, idle or completing run.
 func (s *Scaler) idleLocked(ctx context.Context, at AgentType) (idleAgent, bool, error) {
 	if active, err := s.stillActive(ctx, at.ID); !active || err != nil {
 		return idleAgent{}, false, err
@@ -122,7 +224,7 @@ func (s *Scaler) idleLocked(ctx context.Context, at AgentType) (idleAgent, bool,
 		return idleAgent{}, false, nil
 	}
 	since, err := s.idleSince(ctx, at)
-	if err != nil || time.Since(since) < earlyColdGrace {
+	if err != nil {
 		return idleAgent{}, false, err
 	}
 	return idleAgent{at: at, since: since, instances: insts.Live, size: insts.MemoryLimitBytes}, true, nil
@@ -133,7 +235,7 @@ func (s *Scaler) idleLocked(ctx context.Context, at AgentType) (idleAgent, bool,
 func (s *Scaler) coolEarly(ctx context.Context, at AgentType, missing int64) (freed int64, err error) {
 	_, err = s.store.WaitWithAgentLock(ctx, at.ID, scalerLockTimeout, func(ctx context.Context) error {
 		a, ok, checkErr := s.idleLocked(ctx, at)
-		if !ok {
+		if !ok || a.inGrace() {
 			return checkErr
 		}
 		left := len(a.instances)

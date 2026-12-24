@@ -127,12 +127,7 @@ func (reg *Registry) provisionWithRetry(ctx context.Context, s *session, environ
 	preparing := false
 	var lastErr error
 	for attempt := 1; attempt <= g.SandboxProvisionAttempts; attempt++ {
-		attemptCtx, attemptCancel := context.WithTimeout(ctx, perAttempt)
-		sandbox, err := reg.notifier.ProvisionSandbox(attemptCtx, runID, environment, replace)
-		attemptCancel()
-		if err == nil && (sandbox.Endpoint == "" || sandbox.ExecToken == "") {
-			err = ErrSandboxIncomplete
-		}
+		sandbox, err := reg.askForSandbox(ctx, runID, environment, replace, perAttempt, g.SandboxProvisionBackoff)
 		if err == nil {
 			return sandbox, attempt, nil
 		}
@@ -166,6 +161,44 @@ func (reg *Registry) provisionWithRetry(ctx context.Context, s *session, environ
 		backoff *= 2
 	}
 	return Sandbox{}, g.SandboxProvisionAttempts, fmt.Errorf("provision sandbox after %d attempt(s): %w", g.SandboxProvisionAttempts, lastErr)
+}
+
+// askForSandbox makes one attempt of at most limit. A host with no room yet is no failed attempt: other runs give their
+// memory back when they end, so it tells the run that it waits and asks again every interval. When ctx ends first it
+// returns the host's refusal.
+func (reg *Registry) askForSandbox(ctx context.Context, runID, environment string, replace bool, limit, interval time.Duration) (Sandbox, error) {
+	started := time.Now()
+	var noRoom error
+	for {
+		attemptCtx, cancel := context.WithTimeout(ctx, limit)
+		sandbox, err := reg.notifier.ProvisionSandbox(attemptCtx, runID, environment, replace)
+		cancel()
+		if err == nil && (sandbox.Endpoint == "" || sandbox.ExecToken == "") {
+			err = ErrSandboxIncomplete
+		}
+		switch {
+		case unschedulableReason(err) != "":
+			if noRoom == nil {
+				reg.sandboxStatus(ctx, runID, SandboxPhaseProvisioning, started, "waiting for memory on the host")
+				reg.logger.Info(ctx, "The host has no room for the sandbox yet; waiting", logging.Field{Key: "run_id", Value: runID})
+			}
+			noRoom = err
+			pause(ctx, interval)
+		case err == nil, noRoom == nil, ctx.Err() == nil:
+			return sandbox, err
+		}
+		if ctx.Err() != nil {
+			return Sandbox{}, fmt.Errorf("the host had no room for %s: %w", time.Since(started).Round(time.Second), noRoom)
+		}
+	}
+}
+
+// pause waits for d or for the end of ctx.
+func pause(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
 }
 
 // carrySandboxState copies the run's sandbox state to the session that resumes

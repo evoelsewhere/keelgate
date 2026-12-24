@@ -99,6 +99,7 @@ func (f *fakeDriver) PrefetchImage(context.Context, string, []string)           
 func (f *fakeDriver) ImageOnHost(context.Context, string) (bool, error)           { return true, nil }
 func (f *fakeDriver) MemoryInUse(context.Context) (int64, int64, error)           { return 0, 0, nil }
 func (f *fakeDriver) MemoryShortage(context.Context) (int64, error)               { return 0, nil }
+func (f *fakeDriver) SandboxMemory(context.Context) (map[string]int64, error)     { return nil, nil }
 func (f *fakeDriver) Figures() dockerruntime.Figures                              { return f.figures }
 func (f *fakeDriver) Counts(context.Context) (map[dockerruntime.Kind]int, error)  { return nil, nil }
 
@@ -154,6 +155,7 @@ func TestBindInstanceErrorsKeepTheSchedulersSentinels(t *testing.T) {
 	}{
 		"empty pool":     {dockerruntime.ErrNoPoolInstance, []error{errNoPoolInstance}, []error{errNoPoolTenant, errHostFull}},
 		"full host":      {fmt.Errorf("%w: %w", dockerruntime.ErrNoPoolInstance, dockerruntime.ErrHostBudget), []error{errNoPoolInstance, errHostFull}, []error{errNoPoolTenant}},
+		"never fits":     {fmt.Errorf("%w: %w: %w", dockerruntime.ErrNoPoolInstance, dockerruntime.ErrHostBudget, dockerruntime.ErrNeverFits), []error{errNoPoolInstance}, []error{errHostFull}},
 		"no pool at all": {fmt.Errorf("%w: %w", dockerruntime.ErrTenantNoPool, dockerruntime.ErrNoPoolInstance), []error{errNoPoolInstance, errNoPoolTenant}, nil},
 	} {
 		_, err := testProvisioner(t, &fakeDriver{bindErr: tc.err}).BindInstance(context.Background(), rtAgent, false)

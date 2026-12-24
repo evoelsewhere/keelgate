@@ -79,11 +79,13 @@ type mockRepository struct {
 	// reclaims counts stale-claim sweeps.
 	reclaims int
 	// agentLock stands in for the agent's advisory lock, and agentLockHeld reports whether it is held.
-	agentLock           sync.Mutex
-	agentLockHeld       atomic.Bool
-	agentLockCalls      atomic.Int32
-	appendRunEventErr   error
-	listRunEventsErr    error
+	agentLock         sync.Mutex
+	agentLockHeld     atomic.Bool
+	agentLockCalls    atomic.Int32
+	appendRunEventErr error
+	listRunEventsErr  error
+	// onAppendMessage runs once a message is recorded, with mu held.
+	onAppendMessage     func()
 	appendRunMessageErr error
 
 	outcomesScope RunScope
@@ -952,6 +954,9 @@ func (m *mockRepository) AppendRunMessage(_ context.Context, msg RunMessage) (er
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.messages = append(m.messages, msg)
+	if m.onAppendMessage != nil {
+		m.onAppendMessage()
+	}
 	if r, ok := m.runs[msg.RunID]; ok {
 		r.Sources = mergeRunSources(r.Sources, msg.Sources)
 	}

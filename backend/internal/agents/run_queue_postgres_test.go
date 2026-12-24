@@ -349,6 +349,49 @@ func ageRun(t *testing.T, r *PostgresRepository, id string, state RunState, age 
 	}
 }
 
+// Only a trigger run that finished and that nobody keeps open may end early, the longest idle first.
+func TestPostgres_FinishedTriggerRuns(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	mk := func(startedBy *StartedByTrigger, state RunState, idle time.Duration) string {
+		run := Run{ID: uuid.NewString(), TenantID: tenant, AgentTypeID: at.ID, InitialMessage: "go", StartedBy: startedBy}
+		if _, _, err := r.CreateRun(ctx, run); err != nil {
+			t.Fatalf("CreateRun: %v", err)
+		}
+		ageRun(t, r, run.ID, state, idle)
+		return run.ID
+	}
+	trigger := func(idleSecs int) *StartedByTrigger {
+		return &StartedByTrigger{TriggerID: uuid.NewString(), TriggerName: "nightly", TriggerKind: "manual", DeliveryID: uuid.NewString(), IdleTimeoutSecs: idleSecs}
+	}
+	message := func(runID string, sender *MessageSender) {
+		if _, err := r.AppendRunMessage(ctx, RunMessage{RunID: runID, TenantID: tenant, Content: "more", Sender: sender}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newer := mk(trigger(0), RunStateIdle, time.Minute)
+	older := mk(trigger(0), RunStateIdle, time.Hour)
+	mk(trigger(0), RunStateIdle, time.Second)
+	mk(trigger(0), RunStateActive, time.Hour)
+	mk(trigger(0), RunStateCompleted, time.Hour)
+	mk(trigger(900), RunStateIdle, time.Hour)
+	mk(nil, RunStateIdle, time.Hour)
+	message(mk(trigger(0), RunStateIdle, time.Hour), &MessageSender{ID: "ada", Type: "USER", Name: "Ada"})
+	byAgent := mk(trigger(0), RunStateIdle, time.Minute)
+	message(byAgent, &MessageSender{ID: "agent:1", Type: "AGENT", Name: "Helper"})
+	ageRun(t, r, byAgent, RunStateIdle, 30*time.Second)
+
+	runs, err := r.FinishedTriggerRuns(ctx, time.Now().Add(-finishedRunGrace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs = slices.DeleteFunc(runs, func(run Run) bool { return run.TenantID != tenant })
+	if got := runIDs(runs); !slices.Equal(got, []string{older, newer, byAgent}) {
+		t.Errorf("finished = %v, want %v", got, []string{older, newer, byAgent})
+	}
+}
+
 // The session owns an idle run's timeout. The reaper ends one only past the longest timeout an agent can set.
 func TestPostgres_ReapLeavesIdleRunsToTheirSession(t *testing.T) {
 	r, tenant := testRunRepo(t)
