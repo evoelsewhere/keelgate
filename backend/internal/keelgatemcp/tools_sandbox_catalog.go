@@ -15,7 +15,8 @@ func registerSandboxCatalogTools(srv *sdk.Server, b Backends, jc *keelgatejson.C
 	services := b.Agents + "/api/v1/sandbox-services"
 
 	forward(srv, "agents.sandbox_images.create",
-		"Add a sandbox image from a registry that needs no sign-in. The image is checked and pinned to its digest.",
+		"Add a sandbox image from a registry that needs no sign-in. It has to be made for a sandbox, such as one built on a "+
+			"bundled image. The image is checked and pinned to its digest.",
 		func(ctx context.Context, a createImageArgs) (json.RawMessage, error) {
 			return jc.Post(ctx, caller(ctx), images, "", a)
 		})
@@ -135,7 +136,7 @@ type serviceChange struct {
 type serviceFields struct {
 	Image        *string            `json:"image,omitempty" jsonschema:"the image reference; required for a new service"`
 	Description  *string            `json:"description,omitempty" jsonschema:"what the service is"`
-	Usage        *string            `json:"usage,omitempty" jsonschema:"what an agent is told about it"`
+	Usage        *string            `json:"usage,omitempty" jsonschema:"what an agent is told about using it, at most 300 characters; required for a new service"`
 	Port         *int               `json:"port,omitempty" jsonschema:"the port it listens on at 127.0.0.1; required for a new service"`
 	AlsoPorts    *[]int             `json:"also_ports,omitempty" jsonschema:"other ports it listens on"`
 	User         *string            `json:"user,omitempty" jsonschema:"the user it runs as, as uid:gid"`

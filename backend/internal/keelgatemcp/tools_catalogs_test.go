@@ -71,7 +71,7 @@ func TestNewToolsForwardMethodPathAndBody(t *testing.T) {
 		{"runs.start", map[string]any{"agent_type_id": "at-1", "model_id": "m", "reasoning_effort": "high"}, []string{"POST", "/api/v1/runs", `{"agent_type_id":"at-1","model_id":"m","reasoning_effort":"high"}`}},
 		{"catalogs.skills.get", map[string]any{"marketplace": "team", "path": "skills/triage"}, []string{"GET", "/v1/marketplaces/team/skills/skills%2Ftriage", "null"}},
 		{"catalogs.plugins.set_options", map[string]any{"source": "acme", "name": "kit", "values": map[string]any{"site": nil}}, []string{"PUT", "/v1/plugins/acme/kit/options", `{"values":{"site":null}}`}},
-		{"graders.replace", map[string]any{"agent_type_id": "at-1", "name": "g", "revision": 2, "model": "m", "questions": []any{}}, []string{"PUT", "/api/v1/agent-types/at-1/graders/g", `{"agent_type_id":"at-1","model":"m","name":"g","questions":[],"revision":2}`}},
+		{"graders.replace", map[string]any{"agent_type_id": "at-1", "name": "g", "revision": 2, "description": "d", "model": "m", "questions": []any{}}, []string{"PUT", "/api/v1/agent-types/at-1/graders/g", `{"agent_type_id":"at-1","description":"d","model":"m","name":"g","questions":[],"revision":2}`}},
 		{"policy.explain", map[string]any{"principal_type": "AGENT", "principal_id": "a"}, []string{"GET", "/v1/policy/scopes/explain?principal_id=a&principal_type=AGENT", "null"}},
 		{"agents.update", map[string]any{"agent_type_id": "at-1", "bundles": []any{}, "repository_content": false}, []string{"PATCH", "/api/v1/agent-types/at-1", `{"agent_type_id":"at-1","bundles":[],"repository_content":false}`}},
 	} {

@@ -82,7 +82,7 @@ type replaceGraderArgs struct {
 }
 
 type graderFields struct {
-	Description string           `json:"description,omitempty" jsonschema:"what the Grader checks"`
+	Description string           `json:"description" jsonschema:"what the Grader checks"`
 	Model       string           `json:"model" jsonschema:"the decision model, from graders.models"`
 	MinPassRate *int             `json:"min_pass_rate,omitempty" jsonschema:"percent of runs that should pass"`
 	Threshold   *graderThreshold `json:"threshold,omitempty" jsonschema:"how sure the model must be, for every question"`
