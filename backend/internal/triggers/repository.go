@@ -275,9 +275,9 @@ type PendingQueue interface {
 	// work that is still running.
 	ReclaimStalePending(ctx context.Context, olderThan time.Duration) ([]string, error)
 	// SupersedeAndEnqueue atomically replaces a trigger's waiting backlog with
-	// one new fire: it displaces every unclaimed row (returning them so the
-	// caller records each as superseded) and enqueues the replacement in one
-	// transaction, under a lock on the trigger.
+	// one new fire: it displaces the unclaimed rows no free slot takes (returning
+	// them so the caller records each as superseded) and enqueues the replacement
+	// in one transaction, under a lock on the trigger.
 	SupersedeAndEnqueue(ctx context.Context, p *PendingDelivery) ([]PendingDelivery, error)
 	// EnqueueCoalescing enqueues a fire under its coalescing key. The fire waits
 	// window before it can be claimed.
@@ -299,7 +299,8 @@ type PendingQueue interface {
 	HoldPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error
 	// ClearDeliveryReason removes the reason a hold recorded on a delivery.
 	ClearDeliveryReason(ctx context.Context, deliveryID string) error
-	// TrimPending evicts the oldest waiting rows beyond depth, returning them.
+	// TrimPending evicts the oldest waiting rows beyond depth, returning them. It
+	// leaves the ones a free slot takes.
 	TrimPending(ctx context.Context, triggerID string, depth int) ([]PendingDelivery, error)
 	// DrainPending removes everything still WAITING for a trigger, returning it.
 	// Claimed rows are left to the worker already dispatching them.

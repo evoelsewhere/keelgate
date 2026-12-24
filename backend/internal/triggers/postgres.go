@@ -1914,10 +1914,19 @@ const occupancySQL = inFlightSQL + `
 	    ` + fireWidthSQL + `
 `
 
+// startingNextSQL is the waiting fires of the trigger in $1 that its free slots
+// take: the worker claims them on its next poll, so they are not a backlog and an
+// overflow behavior leaves them alone. Same parameters as inFlightSQL.
+const startingNextSQL = `
+	SELECT id FROM trigger_pending_deliveries
+	WHERE  trigger_id = $1 AND claimed_at IS NULL AND (dispatch_after IS NULL OR dispatch_after <= now())
+	ORDER  BY enqueued_at
+	LIMIT  GREATEST(0, ((SELECT max_parallel FROM triggers WHERE id = $1) - (` + inFlightSQL + `)) / ` + fireWidthSQL + `)`
+
 // SupersedeAndEnqueue replaces a replace-overflow trigger's waiting backlog
-// with one new fire, atomically: it locks the trigger row, deletes every
-// unclaimed row (returning them so the caller records each as superseded), and
-// inserts the replacement, all in one transaction.
+// with one new fire, atomically: it locks the trigger row, deletes the unclaimed
+// rows no free slot takes (returning them so the caller records each as
+// superseded), and inserts the replacement, all in one transaction.
 //
 // The two guarantees are what a plain supersede-then-enqueue could not give.
 // The lock serializes concurrent replace fires on the same trigger, so two
@@ -1942,9 +1951,9 @@ func (r *postgresRepository) SupersedeAndEnqueue(ctx context.Context, p *Pending
 
 		rows, err := tx.Query(ctx, `
 			DELETE FROM trigger_pending_deliveries
-			WHERE  trigger_id = $1 AND claimed_at IS NULL
+			WHERE  trigger_id = $1 AND claimed_at IS NULL AND id NOT IN (`+startingNextSQL+`)
 			RETURNING id, tenant_id, trigger_id, delivery_id, fields, enqueued_at, hold_count, trace_parent
-		`, p.TriggerID)
+		`, p.TriggerID, StaleClaimWindow.Seconds())
 		if err != nil {
 			return fmt.Errorf("supersede pending deliveries: %w", err)
 		}
@@ -2037,7 +2046,8 @@ func (r *postgresRepository) EnqueueCoalescing(ctx context.Context, p *PendingDe
 // one row the caller is about to enqueue.
 //
 // Oldest rather than newest: when a trigger is behind, the freshest events are
-// the ones still worth acting on.
+// the ones still worth acting on. A fire that a free slot takes is no backlog and
+// is never evicted.
 //
 // depth is the ceiling INCLUDING the fire about to be added, so the offset is
 // depth-1. Trimming to depth and then inserting left the backlog one over its
@@ -2063,10 +2073,11 @@ func (r *postgresRepository) TrimPending(ctx context.Context, triggerID string, 
 		    SELECT id FROM trigger_pending_deliveries
 		    WHERE  trigger_id = $1 AND claimed_at IS NULL
 		    ORDER  BY enqueued_at DESC
-		    OFFSET $2
+		    OFFSET $3
 		)
+		  AND  id NOT IN (`+startingNextSQL+`)
 		RETURNING id, tenant_id, trigger_id, delivery_id, fields, enqueued_at, hold_count, trace_parent
-	`, triggerID, offset)
+	`, triggerID, StaleClaimWindow.Seconds(), offset)
 	if err != nil {
 		return nil, fmt.Errorf("trim pending deliveries: %w", err)
 	}

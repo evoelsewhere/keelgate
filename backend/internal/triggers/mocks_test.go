@@ -1646,9 +1646,9 @@ func (m *mockRepository) ReleasePending(_ context.Context, id string) error {
 }
 
 // SupersedeAndEnqueue displaces the waiting rows and enqueues the replacement
-// under one lock. The mock does both under its own mutex, which is enough for a
-// service test to see the newest fire as the only one left; the transactional
-// and concurrency guarantees are TestPostgres_SupersedeAndEnqueue's.
+// under one lock. The mock does both under its own mutex, as if no slot were free,
+// which is enough for a service test to see the newest fire as the only one left;
+// the free slots and the concurrency are TestPostgres_SupersedeAndEnqueue's.
 func (m *mockRepository) SupersedeAndEnqueue(_ context.Context, p *PendingDelivery) ([]PendingDelivery, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
@@ -914,6 +915,79 @@ func seedStarted(t *testing.T, r *postgresRepository, tenant, sourceID, triggerI
 	}
 }
 
+// fillSlots takes n of the trigger's slots with running runs and returns them.
+func fillSlots(t *testing.T, r *postgresRepository, tenant, sourceID, triggerID string, n int) []string {
+	t.Helper()
+	var runs []string
+	for range n {
+		runID := seedRun(t, r, tenant, "active")
+		seedStarted(t, r, tenant, sourceID, triggerID, runID, time.Minute)
+		runs = append(runs, runID)
+	}
+	return runs
+}
+
+// Replace and a full backlog drop a fire only when no slot is free for it: the
+// worker polls each second, so two fires in one second both find the first one
+// waiting although it starts next.
+func TestPostgres_OverflowLeavesWhatAFreeSlotTakes(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		maxParallel int16
+		taken       int
+		want        []int // the fires that wait at the end, of 1, 2 and 3
+	}{
+		{"one free slot", 1, 0, []int{1, 3}},
+		{"two free slots", 3, 1, []int{1, 2, 3}},
+		{"no free slot", 1, 1, []int{3}},
+	} {
+		for name, admit := range map[string]func(r *postgresRepository, p *PendingDelivery) error{
+			"replace": func(r *postgresRepository, p *PendingDelivery) error {
+				_, err := r.SupersedeAndEnqueue(context.Background(), p)
+				return err
+			},
+			"wait with a backlog of one": func(r *postgresRepository, p *PendingDelivery) error {
+				if _, err := r.TrimPending(context.Background(), p.TriggerID, 1); err != nil {
+					return err
+				}
+				return r.EnqueuePending(context.Background(), p)
+			},
+		} {
+			t.Run(tc.name+", "+name, func(t *testing.T) {
+				r, tenant := testRepo(t)
+				ctx := context.Background()
+				s := seedSource(t, r, tenant)
+				tr := seedPendingTrigger(t, r, tenant, s.ID, "pending", tc.maxParallel)
+				fillSlots(t, r, tenant, s.ID, tr.ID, tc.taken)
+				var fires []string
+				for range 3 {
+					p := newPending(tenant, tr.ID)
+					if err := admit(r, p); err != nil {
+						t.Fatalf("admit: %v", err)
+					}
+					fires = append(fires, p.ID)
+				}
+
+				rows, err := r.pool.Query(ctx, `SELECT id FROM trigger_pending_deliveries WHERE trigger_id = $1 ORDER BY enqueued_at`, tr.ID)
+				if err != nil {
+					t.Fatalf("read the queue: %v", err)
+				}
+				ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+				if err != nil {
+					t.Fatalf("read the queue: %v", err)
+				}
+				var got []int
+				for _, id := range ids {
+					got = append(got, slices.Index(fires, id)+1)
+				}
+				if !slices.Equal(got, tc.want) {
+					t.Errorf("waiting fires = %v, want %v", got, tc.want)
+				}
+			})
+		}
+	}
+}
+
 // A run that has not settled holds its slot however old it is. Only a start
 // whose run row is gone gives its slot back after an hour.
 func TestPostgres_LongRunKeepsItsSlot(t *testing.T) {
@@ -1267,7 +1341,8 @@ func TestPostgres_TrimPendingLeavesRoomForTheIncomingFire(t *testing.T) {
 	r, tenant := testRepo(t)
 	ctx := context.Background()
 	s := seedSource(t, r, tenant)
-	tr := seedPendingTrigger(t, r, tenant, s.ID, "pending", 4)
+	tr := seedPendingTrigger(t, r, tenant, s.ID, "pending", 1)
+	fillSlots(t, r, tenant, s.ID, tr.ID, 1)
 
 	for range 5 {
 		p := newPending(tenant, tr.ID)
@@ -1492,6 +1567,7 @@ func TestPostgres_SupersedePendingReturnsWhatItDisplaced(t *testing.T) {
 	ctx := context.Background()
 	s := seedSource(t, r, tenant)
 	tr := seedPendingTrigger(t, r, tenant, s.ID, "pending", 1)
+	fillSlots(t, r, tenant, s.ID, tr.ID, 1)
 
 	var enqueued []string
 	for range 3 {
@@ -1535,6 +1611,7 @@ func TestPostgres_SupersedeAndEnqueue_SerializesConcurrentReplaces(t *testing.T)
 	ctx := context.Background()
 	s := seedSource(t, r, tenant)
 	tr := seedPendingTrigger(t, r, tenant, s.ID, "pending", 1)
+	fillSlots(t, r, tenant, s.ID, tr.ID, 1)
 
 	const callers = 8
 	start := make(chan struct{})
@@ -1740,7 +1817,8 @@ func TestPostgres_TrimPending_LeavesAConcurrentlyClaimedRow(t *testing.T) {
 	r, tenant := testRepo(t)
 	ctx := context.Background()
 	s := seedSource(t, r, tenant)
-	tr := seedPendingTrigger(t, r, tenant, s.ID, "pending", 4)
+	tr := seedPendingTrigger(t, r, tenant, s.ID, "pending", 1)
+	fillSlots(t, r, tenant, s.ID, tr.ID, 1)
 
 	// Three waiting rows, inserted oldest-first. TrimPending(depth=2) orders by
 	// enqueued_at DESC and offsets depth-1=1, so it targets the two OLDEST
@@ -2656,7 +2734,8 @@ func TestPostgres_PendingTraceParent(t *testing.T) {
 	s := seedSource(t, r, tenant)
 	plain := seedPendingTrigger(t, r, tenant, s.ID, "plain", 4)
 	coalesced := seedPendingTrigger(t, r, tenant, s.ID, "coalesced", 4)
-	replaced := seedPendingTrigger(t, r, tenant, s.ID, "replaced", 4)
+	replaced := seedPendingTrigger(t, r, tenant, s.ID, "replaced", 1)
+	running := fillSlots(t, r, tenant, s.ID, replaced.ID, 1)[0]
 	const first = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 	const second = "00-5bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 
@@ -2688,6 +2767,9 @@ func TestPostgres_PendingTraceParent(t *testing.T) {
 	}
 	if len(displaced) != 1 || displaced[0].TraceParent != first {
 		t.Errorf("displaced %+v, want the superseded fire with its own traceparent", displaced)
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE runs SET state = 'completed' WHERE id = $1`, running); err != nil {
+		t.Fatalf("settle the run: %v", err)
 	}
 	time.Sleep(time.Second)
 

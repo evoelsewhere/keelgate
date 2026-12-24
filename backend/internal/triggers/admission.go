@@ -27,7 +27,7 @@ const (
 	OverflowWait = "wait"
 
 	// OverflowReplace keeps only the most recent waiting fire, marking the ones
-	// it displaces as superseded.
+	// it displaces as superseded. A fire that a free slot takes is not displaced.
 	OverflowReplace = "replace"
 
 	// OverflowRefuse rejects immediately rather than waiting.
