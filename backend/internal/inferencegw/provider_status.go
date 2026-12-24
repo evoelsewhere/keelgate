@@ -36,6 +36,11 @@ type ProviderInfo struct {
 	BuildError     string       `json:"-"`
 	// DecisionModels are model ids served on systemone that the endpoint does not mark.
 	DecisionModels []string `json:"decision_models,omitempty"`
+	// The block and the headers of a console provider, for its form.
+	Bedrock  *BedrockSettings  `json:"bedrock,omitempty"`
+	VertexAI *VertexAISettings `json:"vertexai,omitempty"`
+	Azure    *AzureSettings    `json:"azure,omitempty"`
+	Headers  []HeaderSetting   `json:"headers,omitempty"`
 
 	// Source is ProviderSourceDeclared or ProviderSourceAPI.
 	Source string `json:"source"`

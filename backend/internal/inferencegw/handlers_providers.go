@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"sort"
 
-	ip "github.com/evoelsewhere/keelgate/backend/internal/platform/inferenceproviders/v1alpha1"
-
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
@@ -18,23 +16,23 @@ import (
 //
 //	POST   /providers                     create a console provider
 //	PUT    /providers/{name}              change it
-//	PUT    /providers/{name}/credential   replace its API key
+//	PUT    /providers/{name}/credential   replace its credential
 //	DELETE /providers/{name}              delete it
 //	POST   /providers/test                test an endpoint that is not saved
 //	POST   /providers/{name}/test         test a saved provider
 //
 // Every one of them is a write: catalog.apiAuthoring false refuses it, the
-// tests included, and none returns or logs an API key.
+// tests included, and none returns or logs a credential.
 
 // providerAdmin manages the providers made in the console.
 type providerAdmin interface {
 	List(ctx context.Context) ([]ConsoleProvider, error)
 	Create(ctx context.Context, req ProviderCreate) (ConsoleProvider, error)
 	Update(ctx context.Context, name string, req ProviderUpdate) (ConsoleProvider, error)
-	SetCredential(ctx context.Context, name string, key secretbox.Secret) (ConsoleProvider, error)
+	SetCredential(ctx context.Context, name string, cred ProviderCredential) (ConsoleProvider, error)
 	Delete(ctx context.Context, name string) error
 	Probe(ctx context.Context, req ProviderProbe) (ProbeResult, error)
-	ProbeSaved(ctx context.Context, name string, key secretbox.Secret) (ProbeResult, error)
+	ProbeSaved(ctx context.Context, name string, cred ProviderCredential) (ProbeResult, error)
 }
 
 // Error codes of the provider routes.
@@ -58,6 +56,13 @@ type providerCreateRequest struct {
 	Models      []string         `json:"models"`
 	// DecisionModels names models served on systemone that the endpoint does not mark.
 	DecisionModels []string `json:"decision_models"`
+
+	Bedrock           *BedrockSettings  `json:"bedrock"`
+	VertexAI          *VertexAISettings `json:"vertexai"`
+	Azure             *AzureSettings    `json:"azure"`
+	Headers           []HeaderSetting   `json:"headers"`
+	AWSKey            *AWSKey           `json:"aws_key"`
+	ServiceAccountKey secretbox.Secret  `json:"service_account_key"`
 }
 
 type providerUpdateRequest struct {
@@ -70,10 +75,20 @@ type providerUpdateRequest struct {
 	APIKey      secretbox.Secret `json:"api_key"`
 	// DecisionModels is left as stored when absent.
 	DecisionModels []string `json:"decision_models"`
+
+	AWSKey            *AWSKey          `json:"aws_key"`
+	ServiceAccountKey secretbox.Secret `json:"service_account_key"`
+	// The blocks and the headers are left as stored when absent.
+	Bedrock  *BedrockSettings  `json:"bedrock"`
+	VertexAI *VertexAISettings `json:"vertexai"`
+	Azure    *AzureSettings    `json:"azure"`
+	Headers  []HeaderSetting   `json:"headers"`
 }
 
 type providerKeyRequest struct {
-	APIKey secretbox.Secret `json:"api_key"`
+	APIKey            secretbox.Secret `json:"api_key"`
+	AWSKey            *AWSKey          `json:"aws_key"`
+	ServiceAccountKey secretbox.Secret `json:"service_account_key"`
 }
 
 type providerTestRequest struct {
@@ -81,6 +96,13 @@ type providerTestRequest struct {
 	BaseURL string           `json:"base_url"`
 	APIs    []string         `json:"apis"`
 	APIKey  secretbox.Secret `json:"api_key"`
+
+	Bedrock           *BedrockSettings  `json:"bedrock"`
+	VertexAI          *VertexAISettings `json:"vertexai"`
+	Azure             *AzureSettings    `json:"azure"`
+	Headers           []HeaderSetting   `json:"headers"`
+	AWSKey            *AWSKey           `json:"aws_key"`
+	ServiceAccountKey secretbox.Secret  `json:"service_account_key"`
 }
 
 // handleListProviders returns every provider with its credential mode and
@@ -114,8 +136,9 @@ func (c *CatalogController) handleListProviders(w http.ResponseWriter, r *http.R
 func consoleStatus(p *ConsoleProvider, loaded map[ProviderName]ProviderStatus) ProviderStatus {
 	out := ProviderStatus{
 		ProviderInfo: ProviderInfo{
-			Name: p.ProviderName(), Type: string(ip.TypeCompatible), DisplayName: p.DisplayName, Resource: p.Name,
-			Location: p.BaseURL, CredentialMode: CredentialModeNone, Models: p.Models, DecisionModels: p.DecisionModels,
+			Name: p.ProviderName(), Type: string(p.Type()), DisplayName: p.DisplayName, Resource: p.Name,
+			Location: p.location(), CredentialMode: CredentialModeNone, Models: p.Models, DecisionModels: p.DecisionModels,
+			Bedrock: p.Bedrock, VertexAI: p.VertexAI, Azure: p.Azure, Headers: p.Headers,
 			Source: ProviderSourceAPI, Preset: p.Preset, Enabled: p.Enabled, APIs: p.APIs,
 			CredentialUpdatedAt: p.CredentialUpdatedAt, Version: p.Version,
 		},
@@ -140,6 +163,19 @@ func consoleStatus(p *ConsoleProvider, loaded map[ProviderName]ProviderStatus) P
 		out.Status = ProviderStatusReady
 	}
 	return out
+}
+
+// location is what a list shows as the place of the provider.
+func (p *ConsoleProvider) location() string {
+	switch {
+	case p.Bedrock != nil:
+		return p.Bedrock.Region
+	case p.VertexAI != nil:
+		return p.VertexAI.ProjectID + "/" + p.VertexAI.Location
+	case p.Azure != nil:
+		return p.Azure.Endpoint
+	}
+	return p.BaseURL
 }
 
 // writtenProvider answers a write with the provider as the list shows it.
@@ -224,6 +260,8 @@ func (c *CatalogController) handleUpdateProvider(w http.ResponseWriter, r *http.
 	updated, err := c.admin.Update(ctx, r.PathValue("name"), ProviderUpdate{
 		Version: req.Version, DisplayName: req.DisplayName, Enabled: *req.Enabled, Models: req.Models,
 		BaseURL: req.BaseURL, APIs: req.APIs, APIKey: req.APIKey, DecisionModels: req.DecisionModels,
+		AWSKey: req.AWSKey, ServiceAccountKey: req.ServiceAccountKey,
+		Bedrock: req.Bedrock, VertexAI: req.VertexAI, Azure: req.Azure, Headers: req.Headers,
 	})
 	if err != nil {
 		c.writeProviderError(ctx, w, err)
@@ -238,7 +276,7 @@ func (c *CatalogController) handleSetProviderCredential(w http.ResponseWriter, r
 	if c.refuseLocked(ctx, w) || !c.decodeSecretBody(ctx, w, r, &req, false) {
 		return
 	}
-	updated, err := c.admin.SetCredential(ctx, r.PathValue("name"), req.APIKey)
+	updated, err := c.admin.SetCredential(ctx, r.PathValue("name"), ProviderCredential(req))
 	if err != nil {
 		c.writeProviderError(ctx, w, err)
 		return
@@ -280,7 +318,7 @@ func (c *CatalogController) handleTestSavedProvider(w http.ResponseWriter, r *ht
 	if c.refuseLocked(ctx, w) || !c.decodeSecretBody(ctx, w, r, &req, true) {
 		return
 	}
-	result, err := c.admin.ProbeSaved(ctx, r.PathValue("name"), req.APIKey)
+	result, err := c.admin.ProbeSaved(ctx, r.PathValue("name"), ProviderCredential(req))
 	if err != nil {
 		c.writeProviderError(ctx, w, err)
 		return

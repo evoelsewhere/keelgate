@@ -3,6 +3,7 @@ package registry
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -55,6 +56,8 @@ type Console struct {
 	guard    *httpclient.EndpointGuard
 	registry interface{ Changed() }
 	logger   logging.Logger
+	// cloudTransport replaces the transport of a cloud test. Tests set it.
+	cloudTransport http.RoundTripper
 }
 
 // NewConsole returns a Console. registry is told of every change.
@@ -80,29 +83,23 @@ func (c *Console) List(ctx context.Context) ([]inferencegw.ConsoleProvider, erro
 // Create adds a provider.
 func (c *Console) Create(ctx context.Context, req inferencegw.ProviderCreate) (inferencegw.ConsoleProvider, error) {
 	var none inferencegw.ConsoleProvider
-	baseURL, apis, err := c.endpoint(req.Preset, req.BaseURL, req.APIs)
+	if err := knownPreset(req.Preset); err != nil {
+		return none, err
+	}
+	credential, err := credentialText(req.Preset, inferencegw.ProviderCredential{
+		APIKey: req.APIKey, AWSKey: req.AWSKey, ServiceAccountKey: req.ServiceAccountKey,
+	})
 	if err != nil {
 		return none, err
 	}
-	key, err := cleanKey(req.APIKey)
+	if credential == "" && req.Preset != inferencegw.PresetCompatible {
+		return none, invalid(credentialField(req.Preset) + " is required")
+	}
+	spec, err := c.newSpec(req, credential)
 	if err != nil {
 		return none, err
 	}
-	if key == "" && req.Preset != inferencegw.PresetCompatible {
-		return none, invalid("api_key is required")
-	}
-	if err = c.checkScheme(baseURL); err != nil {
-		return none, err
-	}
-	if req.Preset != inferencegw.PresetCompatible && len(req.DecisionModels) > 0 {
-		return none, invalid("decision_models cannot be set for this preset")
-	}
-	spec := consoleSpec(req.DisplayName, req.Models, baseURL, apis)
-	spec.Compatible.DecisionModels = cleanIDs(req.DecisionModels)
-	if err = validate(req.Name, spec); err != nil {
-		return none, err
-	}
-	sealed, err := c.seal(req.Name, key)
+	sealed, err := c.seal(req.Name, credential)
 	if err != nil {
 		return none, err
 	}
@@ -114,23 +111,79 @@ func (c *Console) Create(ctx context.Context, req inferencegw.ProviderCreate) (i
 	return c.written(&created, err)
 }
 
+// newSpec is the spec of a new provider.
+func (c *Console) newSpec(req inferencegw.ProviderCreate, credential string) (ip.Spec, error) {
+	var none ip.Spec
+	blocks := presetBlocks{req.Bedrock, req.VertexAI, req.Azure}
+	if err := blocks.only(req.Preset); err != nil {
+		return none, err
+	}
+	if req.Preset != inferencegw.PresetCompatible && len(req.DecisionModels) > 0 {
+		return none, invalid("decision_models cannot be set for this preset")
+	}
+	if isCloud(req.Preset) {
+		if req.BaseURL != "" || len(req.APIs) > 0 || len(req.Headers) > 0 {
+			return none, invalid("base_url, apis and headers cannot be set for this preset")
+		}
+		if !blocks.has(req.Preset) {
+			return none, invalid("the " + req.Preset + " block is required")
+		}
+		spec := ip.Spec{Type: ip.Type(req.Preset), DisplayName: strings.TrimSpace(req.DisplayName), Models: req.Models}
+		if err := setBlock(&spec, req.Preset, blocks, keyProject(credential)); err != nil {
+			return none, err
+		}
+		if err := checkCloudSpec(req.Preset, spec); err != nil {
+			return none, err
+		}
+		return spec, validate(req.Name, spec)
+	}
+	baseURL, apis, err := c.endpoint(req.Preset, req.BaseURL, req.APIs)
+	if err != nil {
+		return none, err
+	}
+	if err = c.checkScheme(baseURL); err != nil {
+		return none, err
+	}
+	spec := consoleSpec(req.DisplayName, req.Models, baseURL, apis)
+	spec.Compatible.DecisionModels = cleanIDs(req.DecisionModels)
+	if spec.Compatible.Headers, err = headerSpec(req.Headers); err != nil {
+		return none, err
+	}
+	return spec, validate(req.Name, spec)
+}
+
+// keyProject reads the project of a cleaned service account key.
+func keyProject(credential string) func() (string, error) {
+	return func() (string, error) {
+		_, key, err := cleanServiceAccount(credential)
+		if err != nil {
+			return "", err
+		}
+		if key.ProjectID == "" {
+			return "", invalid("vertexai.project_id is required: the service account key names none")
+		}
+		return key.ProjectID, nil
+	}
+}
+
 // Update replaces the editable fields of a provider. A new address needs the
 // key again, so that a stored key only ever goes to the address it was saved
 // with.
 func (c *Console) Update(ctx context.Context, name string, req inferencegw.ProviderUpdate) (inferencegw.ConsoleProvider, error) {
-	var none inferencegw.ConsoleProvider
-	key, err := cleanKey(req.APIKey)
-	if err != nil {
-		return none, err
-	}
-	sealed, err := c.seal(name, key)
-	if err != nil {
-		return none, err
-	}
 	updated, err := c.store.Update(ctx, actorOf(ctx), name, req.Version, func(before Stored) (Change, error) {
-		spec, specErr := c.updatedSpec(&before, req, key != "")
-		if specErr != nil {
-			return Change{}, specErr
+		credential, err := credentialText(before.Preset, inferencegw.ProviderCredential{
+			APIKey: req.APIKey, AWSKey: req.AWSKey, ServiceAccountKey: req.ServiceAccountKey,
+		})
+		if err != nil {
+			return Change{}, err
+		}
+		spec, err := c.updatedSpec(&before, req, credential)
+		if err != nil {
+			return Change{}, err
+		}
+		sealed, err := c.seal(name, credential)
+		if err != nil {
+			return Change{}, err
 		}
 		return Change{Spec: spec, Enabled: req.Enabled, SealedAPIKey: sealed}, nil
 	})
@@ -138,7 +191,14 @@ func (c *Console) Update(ctx context.Context, name string, req inferencegw.Provi
 }
 
 // updatedSpec is the spec of before after req.
-func (c *Console) updatedSpec(before *Stored, req inferencegw.ProviderUpdate, newKey bool) (ip.Spec, error) {
+func (c *Console) updatedSpec(before *Stored, req inferencegw.ProviderUpdate, credential string) (ip.Spec, error) {
+	blocks := presetBlocks{req.Bedrock, req.VertexAI, req.Azure}
+	if err := blocks.only(before.Preset); err != nil {
+		return ip.Spec{}, err
+	}
+	if isCloud(before.Preset) {
+		return c.updatedCloudSpec(before, req, blocks, credential)
+	}
 	old := before.Provider.Spec.Compatible
 	if old == nil {
 		return ip.Spec{}, invalid("the provider has no endpoint")
@@ -162,7 +222,7 @@ func (c *Console) updatedSpec(before *Stored, req inferencegw.ProviderUpdate, ne
 		apis = parsed
 	}
 	if baseURL != old.BaseURL {
-		if before.SealedAPIKey != "" && !newKey {
+		if before.SealedAPIKey != "" && credential == "" {
 			return ip.Spec{}, inferencegw.ErrCredentialRequired
 		}
 		if err := c.checkScheme(baseURL); err != nil {
@@ -175,6 +235,45 @@ func (c *Console) updatedSpec(before *Stored, req inferencegw.ProviderUpdate, ne
 		spec.Compatible.DecisionModels = cleanIDs(req.DecisionModels)
 	case slices.Contains(apis, ip.APISystemOne):
 		spec.Compatible.DecisionModels = old.DecisionModels
+	}
+	spec.Compatible.Headers = old.Headers
+	if req.Headers != nil {
+		headers, err := headerSpec(req.Headers)
+		if err != nil {
+			return ip.Spec{}, err
+		}
+		spec.Compatible.Headers = headers
+	}
+	return spec, validate(before.Provider.Name, spec)
+}
+
+// updatedCloudSpec is updatedSpec for a cloud preset.
+func (c *Console) updatedCloudSpec(before *Stored, req inferencegw.ProviderUpdate, blocks presetBlocks, credential string) (ip.Spec, error) {
+	var none ip.Spec
+	if req.BaseURL != "" || len(req.APIs) > 0 || len(req.Headers) > 0 || len(req.DecisionModels) > 0 {
+		return none, invalid("base_url, apis, headers and decision_models cannot be set for this preset")
+	}
+	old := before.Provider.Spec
+	spec := old
+	spec.DisplayName, spec.Models = strings.TrimSpace(req.DisplayName), req.Models
+	if !blocks.has(before.Preset) {
+		return spec, validate(before.Provider.Name, spec)
+	}
+	err := setBlock(&spec, before.Preset, blocks, func() (string, error) {
+		text, err := secretOf(c.box, before, credential)
+		if err != nil {
+			return "", err
+		}
+		return keyProject(text)()
+	})
+	if err != nil {
+		return none, err
+	}
+	if before.Preset == inferencegw.PresetAzure && credential == "" && movesAzureKey(old.Azure, spec.Azure) {
+		return none, inferencegw.ErrCredentialRequired
+	}
+	if err := checkCloudSpec(before.Preset, spec); err != nil {
+		return none, err
 	}
 	return spec, validate(before.Provider.Name, spec)
 }
@@ -190,21 +289,20 @@ func cleanIDs(ids []string) []string {
 	return out
 }
 
-// SetCredential replaces the API key of a provider.
-func (c *Console) SetCredential(ctx context.Context, name string, apiKey secretbox.Secret) (inferencegw.ConsoleProvider, error) {
-	var none inferencegw.ConsoleProvider
-	key, err := cleanKey(apiKey)
-	if err != nil {
-		return none, err
-	}
-	if key == "" {
-		return none, invalid("api_key is required")
-	}
-	sealed, err := c.seal(name, key)
-	if err != nil {
-		return none, err
-	}
+// SetCredential replaces the credential of a provider.
+func (c *Console) SetCredential(ctx context.Context, name string, cred inferencegw.ProviderCredential) (inferencegw.ConsoleProvider, error) {
 	updated, err := c.store.Update(ctx, actorOf(ctx), name, 0, func(before Stored) (Change, error) {
+		credential, err := credentialText(before.Preset, cred)
+		if err != nil {
+			return Change{}, err
+		}
+		if credential == "" {
+			return Change{}, invalid(credentialField(before.Preset) + " is required")
+		}
+		sealed, err := c.seal(name, credential)
+		if err != nil {
+			return Change{}, err
+		}
 		return Change{Spec: before.Provider.Spec, Enabled: before.Enabled, SealedAPIKey: sealed}, nil
 	})
 	return c.written(&updated, err)
@@ -275,19 +373,22 @@ func (c *Console) checkScheme(baseURL string) error {
 }
 
 // parseBaseURL checks the shape of an address and drops its trailing slashes.
-// No message carries the address, which can hold a password.
-func parseBaseURL(raw string) (string, error) {
+func parseBaseURL(raw string) (string, error) { return parseURL("base_url", raw) }
+
+// parseURL is parseBaseURL for the address in field. No message carries the
+// address, which can hold a password.
+func parseURL(field, raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)
 	switch {
 	case err != nil || len(raw) > maxURLLength || u.Host == "" || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https"):
-		return "", invalid("base_url must be an http or https URL")
+		return "", invalid(field + " must be an http or https URL")
 	case u.User != nil:
-		return "", invalid("base_url must not carry a user or a password")
+		return "", invalid(field + " must not carry a user or a password")
 	case u.RawQuery != "" || u.ForceQuery:
-		return "", invalid("base_url must not carry a query")
+		return "", invalid(field + " must not carry a query")
 	case strings.Contains(raw, "#"):
-		return "", invalid("base_url must not carry a fragment")
+		return "", invalid(field + " must not carry a fragment")
 	}
 	return strings.TrimRight(raw, "/"), nil
 }
@@ -334,6 +435,12 @@ func validate(name string, spec ip.Spec) error {
 	if c := spec.Compatible; c != nil && (len(c.DecisionModels) > maxModels || slices.ContainsFunc(c.DecisionModels, tooLong)) {
 		return invalid("decision_models holds too many or too long ids")
 	}
+	if a := spec.Azure; a != nil {
+		// A console row has its key in the row. The schema wants a Secret.
+		withRef := *a
+		withRef.APIKeySecretRef = ip.SecretKeyRef{Name: "console", Key: "console"}
+		spec.Azure = &withRef
+	}
 	p := ip.InferenceProvider{ObjectMeta: dv1.ObjectMeta{Name: name, Namespace: dv1.SystemNamespace}, Spec: spec}
 	if err := p.Validate(); err != nil {
 		return invalid(err.Error())
@@ -358,6 +465,11 @@ func consoleProvider(st *Stored) inferencegw.ConsoleProvider {
 		Name: st.Provider.Name, Preset: st.Preset, DisplayName: st.Provider.Spec.DisplayName, BaseURL: entity.BaseURL,
 		APIs: entity.APIs, Models: st.Provider.Spec.Models, DecisionModels: entity.DecisionModels, Enabled: st.Enabled, Version: st.Generation,
 		HasKey: st.SealedAPIKey != "",
+	}
+	blocks := cloudSettings(st.Provider.Spec)
+	p.Bedrock, p.VertexAI, p.Azure = blocks.bedrock, blocks.vertex, blocks.azure
+	if compatibleBlock := st.Provider.Spec.Compatible; compatibleBlock != nil {
+		p.Headers = headerSettings(compatibleBlock.Headers)
 	}
 	if p.HasKey {
 		p.CredentialUpdatedAt = st.CredentialUpdatedAt

@@ -17,7 +17,6 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	ip "github.com/evoelsewhere/keelgate/backend/internal/platform/inferenceproviders/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
-	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
 
 // A connection test asks for the model list, which costs nothing.
@@ -28,24 +27,56 @@ const (
 	maxProbePages = 10
 )
 
-// Probe tests an endpoint that is not saved. A compatible one that names no API
+// Probe tests a provider that is not saved. A compatible one that names no API
 // is also asked which it serves.
 func (c *Console) Probe(ctx context.Context, req inferencegw.ProviderProbe) (inferencegw.ProbeResult, error) {
 	var none inferencegw.ProbeResult
-	baseURL, apis, err := c.probeEndpoint(req.Preset, req.BaseURL, req.APIs)
-	if err != nil {
+	if err := knownPreset(req.Preset); err != nil {
 		return none, err
 	}
-	key, err := cleanKey(req.APIKey)
+	key, err := credentialText(req.Preset, inferencegw.ProviderCredential{
+		APIKey: req.APIKey, AWSKey: req.AWSKey, ServiceAccountKey: req.ServiceAccountKey,
+	})
 	if err != nil {
 		return none, err
 	}
 	if key == "" && req.Preset != inferencegw.PresetCompatible {
-		return none, invalid("api_key is required")
+		return none, invalid(credentialField(req.Preset) + " is required")
 	}
-	result := c.probe(ctx, baseURL, apis, key)
+	blocks := presetBlocks{req.Bedrock, req.VertexAI, req.Azure}
+	if err := blocks.only(req.Preset); err != nil {
+		return none, err
+	}
+	if isCloud(req.Preset) {
+		if req.BaseURL != "" || len(req.APIs) > 0 || len(req.Headers) > 0 {
+			return none, invalid("base_url, apis and headers cannot be set for this preset")
+		}
+		if !blocks.has(req.Preset) {
+			return none, invalid("the " + req.Preset + " block is required")
+		}
+		spec := ip.Spec{Type: ip.Type(req.Preset)}
+		if err := setBlock(&spec, req.Preset, blocks, keyProject(key)); err != nil {
+			return none, err
+		}
+		return c.probeCloud(ctx, req.Preset, spec, key)
+	}
+	baseURL, apis, err := c.probeEndpoint(req.Preset, req.BaseURL, req.APIs)
+	if err != nil {
+		return none, err
+	}
+	headers, err := headerSpec(req.Headers)
+	if err != nil {
+		return none, err
+	}
+	if err := validate("test", ip.Spec{Type: ip.TypeCompatible, Compatible: &ip.Compatible{
+		BaseURL: "http://test/v1", APIs: []ip.API{ip.APIChatCompletions}, Headers: headers,
+	}}); err != nil {
+		return none, err
+	}
+	extra := headerMap(headers)
+	result := c.probe(ctx, baseURL, apis, key, extra)
 	if req.Preset == inferencegw.PresetCompatible && len(req.APIs) == 0 {
-		c.detect(ctx, baseURL, key, &result)
+		c.detect(ctx, baseURL, key, extra, &result)
 	}
 	return result, nil
 }
@@ -76,7 +107,7 @@ const maxDetectedModels = 200
 
 // detect adds to result the APIs the endpoint serves and the models it marks as
 // decision models. A test that never reached the endpoint is left as it is.
-func (c *Console) detect(ctx context.Context, baseURL, key string, result *inferencegw.ProbeResult) {
+func (c *Console) detect(ctx context.Context, baseURL, key string, extra map[string]string, result *inferencegw.ProbeResult) {
 	switch result.Result {
 	case inferencegw.TestKeyRefused, inferencegw.TestUnreachable, inferencegw.TestAddressRefused:
 		return
@@ -88,6 +119,7 @@ func (c *Console) detect(ctx context.Context, baseURL, key string, result *infer
 	header := http.Header{}
 	header.Set("Accept", "application/json")
 	header.Set("Content-Type", "application/json")
+	addHeaders(header, extra)
 	if key != "" {
 		header.Set("Authorization", "Bearer "+key)
 	}
@@ -143,9 +175,42 @@ func (c *Console) probeClient(key string) (*httpclient.Base, func()) {
 	return client, transport.CloseIdleConnections
 }
 
-// ProbeSaved tests a saved provider at its saved address, with apiKey or, when
-// that is empty, with the stored key.
-func (c *Console) ProbeSaved(ctx context.Context, name string, apiKey secretbox.Secret) (inferencegw.ProbeResult, error) {
+// addHeaders adds the provider's extra headers. A reserved name never gets
+// here, so none replaces the credential.
+func addHeaders(h http.Header, extra map[string]string) {
+	for name, value := range extra {
+		h.Set(name, value)
+	}
+}
+
+// probeCloud builds the connector for this test alone and lists the models.
+func (c *Console) probeCloud(ctx context.Context, preset string, spec ip.Spec, credential string) (inferencegw.ProbeResult, error) {
+	var none inferencegw.ProbeResult
+	if c.guard == nil {
+		return none, invalid("providers made in the console are not configured")
+	}
+	transport := c.guard.Transport()
+	defer transport.CloseIdleConnections()
+	net := cloudNet{azure: transport, checkRedirect: c.guard.CheckRedirect, replaced: c.cloudTransport}
+	name := inferencegw.ProviderName(preset + ":test")
+	conn, err := newCloudConnector(preset, spec, name, credential, net, c.logger)
+	switch {
+	case errors.Is(err, errCredentialMissing):
+		return none, inferencegw.ErrCredentialUnreadable
+	case errors.Is(err, inferencegw.ErrProviderInvalid):
+		return none, err
+	case err != nil:
+		return none, invalid("the connector could not be built")
+	}
+	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	_, result := conn.list(ctx)
+	return result, nil
+}
+
+// ProbeSaved tests a saved provider at its saved address, with cred or, when
+// that is empty, with the stored credential.
+func (c *Console) ProbeSaved(ctx context.Context, name string, cred inferencegw.ProviderCredential) (inferencegw.ProbeResult, error) {
 	var none inferencegw.ProbeResult
 	st, err := c.store.Get(ctx, name)
 	if err != nil {
@@ -154,25 +219,31 @@ func (c *Console) ProbeSaved(ctx context.Context, name string, apiKey secretbox.
 	if !st.fromConsole() {
 		return none, declarative.ErrManagedByResource
 	}
+	key, err := credentialText(st.Preset, cred)
+	if err != nil {
+		return none, err
+	}
+	if isCloud(st.Preset) {
+		if key, err = secretOf(c.box, &st, key); err != nil {
+			return none, err
+		}
+		return c.probeCloud(ctx, st.Preset, st.Provider.Spec, key)
+	}
 	endpoint := st.Provider.Spec.Compatible
 	if endpoint == nil {
 		return none, invalid("the provider has no endpoint")
-	}
-	key, err := cleanKey(apiKey)
-	if err != nil {
-		return none, err
 	}
 	if key == "" {
 		if key, err = openKey(c.box, &st); err != nil {
 			return none, inferencegw.ErrCredentialUnreadable
 		}
 	}
-	return c.probe(ctx, endpoint.BaseURL, endpoint.APIs, key), nil
+	return c.probe(ctx, endpoint.BaseURL, endpoint.APIs, key, headerMap(endpoint.Headers)), nil
 }
 
 // probe asks the endpoint for its models. Nothing of an answer is returned or
 // logged beyond the result, the model count and the status code.
-func (c *Console) probe(ctx context.Context, baseURL string, apis []ip.API, key string) inferencegw.ProbeResult {
+func (c *Console) probe(ctx context.Context, baseURL string, apis []ip.API, key string, extra map[string]string) inferencegw.ProbeResult {
 	if c.checkScheme(baseURL) != nil {
 		return inferencegw.ProbeResult{Result: inferencegw.TestAddressRefused}
 	}
@@ -200,6 +271,8 @@ func (c *Console) probe(ctx context.Context, baseURL string, apis []ip.API, key 
 	case key != "":
 		header.Set("Authorization", "Bearer "+key)
 	}
+	// After the defaults: an extra header replaces one, as in the connector.
+	addHeaders(header, extra)
 
 	count := 0
 	for range maxProbePages {

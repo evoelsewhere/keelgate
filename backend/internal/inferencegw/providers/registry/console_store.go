@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -83,8 +84,7 @@ func (s *PostgresStore) Update(ctx context.Context, actor Actor, name string, ve
 		}
 		after := before
 		after.Provider.Spec, after.Enabled = change.Spec, change.Enabled
-		changed := events.Changed(providerEntity(before), providerEntity(after))
-		if change.SealedAPIKey == "" && len(changed) == 0 {
+		if change.SealedAPIKey == "" && unchanged(before, after) {
 			out = before
 			return nil
 		}
@@ -105,13 +105,39 @@ func (s *PostgresStore) Update(ctx context.Context, actor Actor, name string, ve
 		if err != nil {
 			return err
 		}
-		changed = events.Changed(providerEntity(before), providerEntity(out))
+		changed := changedFields(before, out)
 		return events.Publish(ctx, s.pool, providerEvent(events.ProviderUpdated, actor, out, changed))
 	})
 	if err != nil {
 		return Stored{}, err
 	}
 	return out, nil
+}
+
+// unchanged reports whether after says nothing before does not. It reads the
+// whole spec, since the event payload leaves out the header values.
+func unchanged(before, after Stored) bool {
+	a, errA := json.Marshal(before.Provider.Spec)
+	b, errB := json.Marshal(after.Provider.Spec)
+	return errA == nil && errB == nil && sameSpec(a, b) && before.Enabled == after.Enabled
+}
+
+// changedFields names the fields of the event payload a change touched. A new
+// header value shows as a change of header_names, which holds no value.
+func changedFields(before, after Stored) []string {
+	changed := events.Changed(providerEntity(before), providerEntity(after))
+	if !maps.Equal(headersOf(before), headersOf(after)) && !slices.Contains(changed, "header_names") {
+		changed = append(changed, "header_names")
+		slices.Sort(changed)
+	}
+	return changed
+}
+
+func headersOf(st Stored) map[string]string {
+	if c := st.Provider.Spec.Compatible; c != nil {
+		return headerMap(c.Headers)
+	}
+	return nil
 }
 
 // Remove deletes the console row of name, unless a virtual model routes to it,
@@ -196,6 +222,18 @@ func providerEntity(st Stored) events.InferenceProviderPayload {
 			p.APIs = append(p.APIs, string(a))
 		}
 		slices.Sort(p.APIs)
+		for _, h := range c.Headers {
+			p.HeaderNames = append(p.HeaderNames, h.Name)
+		}
+	}
+	if b := st.Provider.Spec.Bedrock; b != nil {
+		p.Region, p.AssumeRoleARN, p.ExternalID = b.Region, b.AssumeRoleARN, b.ExternalID
+	}
+	if v := st.Provider.Spec.VertexAI; v != nil {
+		p.ProjectID, p.Location, p.AnthropicLocation = v.ProjectID, v.Location, v.AnthropicLocation
+	}
+	if a := st.Provider.Spec.Azure; a != nil {
+		p.BaseURL, p.AnthropicEndpoint, p.APIVersion = a.Endpoint, a.AnthropicEndpoint, a.APIVersion
 	}
 	return p
 }

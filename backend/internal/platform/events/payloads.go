@@ -58,7 +58,7 @@ var enums = map[string][]string{
 	"token_principal_type":  {"HUMAN", "AGENT", "SERVICE", "SYSTEM", "PAT"},
 	"identity_source":       {"FEDERATED", "ATTESTED", "PLATFORM"},
 	"switch_direction":      {"in", "out"},
-	"provider_preset":       {"anthropic", "openai", "compatible"},
+	"provider_preset":       {"anthropic", "openai", "compatible", "bedrock", "vertexai", "azure"},
 	"link_method":           {"link", "email"},
 	"sender_match":          {"link", "email", "none"},
 	"link_removal":          {"unlinked", "replaced", "integration_removed"},
@@ -496,18 +496,28 @@ type SkillSourcePayload struct {
 }
 
 // InferenceProviderPayload is a model provider made in the console after the
-// change, or before it for a delete. It never carries the API key: a new key
-// shows as a change of credential_updated_at.
+// change, or before it for a delete. It never carries the credential: a new one
+// shows as a change of credential_updated_at. It names the extra headers and
+// never carries a value.
 type InferenceProviderPayload struct {
 	Name                string     `json:"name" doc:"The provider's resource name."`
 	DisplayName         string     `json:"display_name" doc:"The name shown in the console."`
 	Preset              string     `json:"preset" doc:"The kind of provider chosen." enum:"provider_preset"`
-	BaseURL             string     `json:"base_url" doc:"The address the gateway calls."`
+	BaseURL             string     `json:"base_url" doc:"The address the gateway calls, the endpoint for Azure. Empty for Bedrock and Vertex AI."`
 	APIs                []string   `json:"apis" doc:"The APIs the address serves."`
 	Models              []string   `json:"models" doc:"The model ids offered. Empty offers every discovered model."`
 	Enabled             bool       `json:"enabled" doc:"Whether the provider gets requests."`
-	CredentialUpdatedAt *time.Time `json:"credential_updated_at,omitempty" doc:"When the API key was last set."`
+	CredentialUpdatedAt *time.Time `json:"credential_updated_at,omitempty" doc:"When the credential was last set."`
 	DecisionModels      []string   `json:"decision_models,omitempty" doc:"Model ids served on systemone that the address does not mark."`
+	HeaderNames         []string   `json:"header_names,omitempty" doc:"The names of the extra request headers."`
+	Region              string     `json:"region,omitempty" doc:"The AWS region of a Bedrock provider."`
+	AssumeRoleARN       string     `json:"assume_role_arn,omitempty" doc:"The role a Bedrock provider assumes."`
+	ExternalID          string     `json:"external_id,omitempty" doc:"The external id sent when the role is assumed."`
+	ProjectID           string     `json:"project_id,omitempty" doc:"The Google Cloud project of a Vertex AI provider."`
+	Location            string     `json:"location,omitempty" doc:"The Vertex AI location."`
+	AnthropicLocation   string     `json:"anthropic_location,omitempty" doc:"The Vertex AI location of Claude models."`
+	AnthropicEndpoint   string     `json:"anthropic_endpoint,omitempty" doc:"The Azure address of Claude models."`
+	APIVersion          string     `json:"api_version,omitempty" doc:"The Azure API version."`
 }
 
 // IntegrationPayload is an integration made in the console after the change, or

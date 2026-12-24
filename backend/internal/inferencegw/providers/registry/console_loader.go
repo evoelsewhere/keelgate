@@ -1,6 +1,8 @@
 package registry
 
 import (
+	"errors"
+
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/compatible"
 	ip "github.com/evoelsewhere/keelgate/backend/internal/platform/inferenceproviders/v1alpha1"
@@ -15,9 +17,10 @@ func apiNames(apis []ip.API) []string {
 	return out
 }
 
-// buildConsole builds a provider made in the console: a compatible endpoint
-// whose key is sealed in the row, reached only through the guarded transport.
-// A disabled one is described and has no connector.
+// buildConsole builds a provider made in the console, whose credential is
+// sealed in the row: a compatible endpoint, reached only through the guarded
+// transport, or a cloud provider. A disabled one is described and has no
+// connector.
 func (r *Registry) buildConsole(st *Stored) (inferencegw.ProviderConnector, inferencegw.ProviderInfo, error) {
 	p := &st.Provider
 	info := inferencegw.ProviderInfo{
@@ -36,6 +39,14 @@ func (r *Registry) buildConsole(st *Stored) (inferencegw.ProviderConnector, infe
 	if c := p.Spec.Compatible; c != nil {
 		info.Location, info.APIs, info.DecisionModels = c.BaseURL, apiNames(c.APIs), c.DecisionModels
 	}
+	switch {
+	case p.Spec.Bedrock != nil:
+		info.Location, info.AssumeRoleARN = p.Spec.Bedrock.Region, p.Spec.Bedrock.AssumeRoleARN
+	case p.Spec.VertexAI != nil:
+		info.Location = p.Spec.VertexAI.ProjectID + "/" + p.Spec.VertexAI.Location
+	case p.Spec.Azure != nil:
+		info.Location = p.Spec.Azure.Endpoint
+	}
 	if st.SealedAPIKey != "" {
 		info.CredentialMode = inferencegw.CredentialModeSecret
 	}
@@ -51,6 +62,9 @@ func (r *Registry) buildConsole(st *Stored) (inferencegw.ProviderConnector, infe
 }
 
 func (r *Registry) connectConsole(st *Stored, name inferencegw.ProviderName) (inferencegw.ProviderConnector, error) {
+	if isCloud(st.Preset) {
+		return r.connectCloud(st, name)
+	}
 	c := st.Provider.Spec.Compatible
 	// Without the guard a console address would be called unchecked.
 	if c == nil || r.box == nil || r.guard == nil {
@@ -62,6 +76,7 @@ func (r *Registry) connectConsole(st *Stored, name inferencegw.ProviderName) (in
 	}
 	conn, err := compatible.New(compatible.Config{
 		BaseURL: c.BaseURL, APIs: c.APIs, DecisionModels: c.DecisionModels, APIKey: key, MaxDecisionTimeout: r.maxDecisionTimeout,
+		Headers:   headerMap(c.Headers),
 		Transport: r.guard, CheckRedirect: r.checkRedirect, HideErrorBodies: true,
 	}, name, r.logger)
 	if err != nil {
@@ -70,7 +85,30 @@ func (r *Registry) connectConsole(st *Stored, name inferencegw.ProviderName) (in
 	return consoleConnector{conn}, nil
 }
 
-// openKey returns the API key of a console row, "" when it has none.
+// connectCloud builds a cloud provider of the console. A credential that does
+// not open, or is not there, fails it: the server's own identity is never used.
+func (r *Registry) connectCloud(st *Stored, name inferencegw.ProviderName) (inferencegw.ProviderConnector, error) {
+	if r.box == nil || r.guard == nil {
+		return nil, buildErr(reasonBuildFailed, "providers made in the console are not configured")
+	}
+	credential, err := openKey(r.box, st)
+	if err != nil || credential == "" {
+		return nil, buildErr(reasonCredentialUnreadable, "%s", credentialUnreadable)
+	}
+	net := cloudNet{azure: r.guard, checkRedirect: r.checkRedirect, replaced: r.cloudTransport}
+	conn, err := newCloudConnector(st.Preset, st.Provider.Spec, name, credential, net, r.logger)
+	switch {
+	case errors.Is(err, errCredentialMissing):
+		return nil, buildErr(reasonCredentialUnreadable, "%s", credentialUnreadable)
+	case errors.Is(err, inferencegw.ErrProviderInvalid):
+		return nil, buildErr(reasonInvalidSpec, "%s", err.Error())
+	case err != nil:
+		return nil, buildErr(reasonBuildFailed, "the connector could not be built")
+	}
+	return conn, nil
+}
+
+// openKey returns the credential of a console row, "" when it has none.
 func openKey(box *secretbox.Box, st *Stored) (string, error) {
 	if st.SealedAPIKey == "" {
 		return "", nil

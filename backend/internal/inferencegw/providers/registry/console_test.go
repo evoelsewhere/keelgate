@@ -96,7 +96,7 @@ func (m *memConsole) Update(_ context.Context, _ Actor, name string, version int
 	}
 	after := before
 	after.Provider.Spec, after.Enabled = change.Spec, change.Enabled
-	if change.SealedAPIKey == "" && len(events.Changed(providerEntity(before), providerEntity(after))) == 0 {
+	if change.SealedAPIKey == "" && unchanged(before, after) {
 		return before, nil
 	}
 	if change.SealedAPIKey != "" {
@@ -147,6 +147,7 @@ type consoleAPI struct {
 	t        *testing.T
 	handler  http.Handler
 	registry *Registry
+	console  *Console
 	router   *inferencegw.RoutingEngine
 	log      *syncBuffer
 	// responses collects every body the API answered.
@@ -163,7 +164,8 @@ func newConsoleAPI(t *testing.T, store interface {
 	box := testBox(t)
 	a.registry = New(store, "", time.Second, logger).WithConsole(box, guard)
 	a.router = inferencegw.NewRoutingEngine(nil, nil, nil)
-	controller := inferencegw.NewCatalogController(nil, a.router, NewConsole(store, box, guard, a.registry, logger),
+	a.console = NewConsole(store, box, guard, a.registry, logger)
+	controller := inferencegw.NewCatalogController(nil, a.router, a.console,
 		nil, nil, tokentest.Blocklist{}, nil, nil, "/v1", apiAuthoring, logger)
 	mux := api.NewMux(context.Background(), logger)
 	controller.Boot(mux)

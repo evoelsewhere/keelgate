@@ -22,7 +22,55 @@ const (
 	PresetAnthropic  = "anthropic"
 	PresetOpenAI     = "openai"
 	PresetCompatible = "compatible"
+	// The cloud presets are each of the provider type of the same name.
+	PresetBedrock  = "bedrock"
+	PresetVertexAI = "vertexai"
+	PresetAzure    = "azure"
 )
+
+// BedrockSettings is the block of a console provider of AWS Bedrock.
+type BedrockSettings struct {
+	Region        string `json:"region"`
+	AssumeRoleARN string `json:"assume_role_arn,omitempty"`
+	ExternalID    string `json:"external_id,omitempty"`
+}
+
+// VertexAISettings is the block of a console provider of Google Vertex AI.
+type VertexAISettings struct {
+	// ProjectID, left out in a request, is the one in the service account key.
+	ProjectID         string `json:"project_id,omitempty"`
+	Location          string `json:"location"`
+	AnthropicLocation string `json:"anthropic_location,omitempty"`
+}
+
+// AzureSettings is the block of a console provider of Azure.
+type AzureSettings struct {
+	Endpoint          string `json:"endpoint"`
+	APIVersion        string `json:"api_version,omitempty"`
+	AnthropicEndpoint string `json:"anthropic_endpoint,omitempty"`
+}
+
+// HeaderSetting is an extra request header of a console provider. Everyone who
+// can read the catalog sees its value.
+type HeaderSetting struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// AWSKey is the credential of a Bedrock provider.
+type AWSKey struct {
+	AccessKeyID     secretbox.Secret `json:"access_key_id"`
+	SecretAccessKey secretbox.Secret `json:"secret_access_key"`
+}
+
+// ProviderCredential is the credential of a request. A preset takes one of its
+// fields: aws_key for bedrock, service_account_key for vertexai and api_key for
+// the others.
+type ProviderCredential struct {
+	APIKey            secretbox.Secret
+	AWSKey            *AWSKey
+	ServiceAccountKey secretbox.Secret
+}
 
 // Results of a connection test.
 const (
@@ -63,7 +111,8 @@ func (e *ProviderInUseError) Error() string {
 // ConsoleProvider is a provider made in the console, as it is stored. It
 // carries no credential.
 type ConsoleProvider struct {
-	// Name is the resource name: the provider is compatible:<Name>.
+	// Name is the resource name: the provider is <type>:<Name>, where the type
+	// is that of the preset.
 	Name        string
 	Preset      string
 	DisplayName string
@@ -72,16 +121,35 @@ type ConsoleProvider struct {
 	Models      []string
 	// DecisionModels are model ids served on systemone that the endpoint does not mark.
 	DecisionModels []string
-	Enabled        bool
-	HasKey         bool
+	// Bedrock, VertexAI and Azure are the block of the preset, nil for another.
+	Bedrock  *BedrockSettings
+	VertexAI *VertexAISettings
+	Azure    *AzureSettings
+	// Headers are those of an anthropic, openai or compatible provider.
+	Headers []HeaderSetting
+	Enabled bool
+	HasKey  bool
 	// CredentialUpdatedAt is when the key was set, nil without a key.
 	CredentialUpdatedAt *time.Time
 	Version             int64
 }
 
+// Type is the provider type of the preset.
+func (p *ConsoleProvider) Type() ProviderName {
+	switch p.Preset {
+	case PresetBedrock:
+		return ProviderBedrock
+	case PresetVertexAI:
+		return ProviderVertexAI
+	case PresetAzure:
+		return ProviderAzure
+	}
+	return ProviderCompatible
+}
+
 // ProviderName is the gateway name of the provider.
 func (p *ConsoleProvider) ProviderName() ProviderName {
-	return ProviderCompatible + ":" + ProviderName(p.Name)
+	return p.Type() + ":" + ProviderName(p.Name)
 }
 
 // ProviderCreate asks for a new provider.
@@ -95,6 +163,14 @@ type ProviderCreate struct {
 	APIs           []string
 	Models         []string
 	DecisionModels []string
+	// The block of the preset, and none of another.
+	Bedrock  *BedrockSettings
+	VertexAI *VertexAISettings
+	Azure    *AzureSettings
+	// Headers are for the anthropic, openai and compatible presets.
+	Headers           []HeaderSetting
+	AWSKey            *AWSKey
+	ServiceAccountKey secretbox.Secret
 }
 
 // ProviderUpdate replaces the editable fields of a provider.
@@ -109,8 +185,16 @@ type ProviderUpdate struct {
 	APIs    []string
 	// DecisionModels keeps the stored list when nil and clears it when empty.
 	DecisionModels []string
-	// APIKey keeps the stored key when empty.
-	APIKey secretbox.Secret
+	// APIKey, AWSKey and ServiceAccountKey keep the stored credential when empty.
+	APIKey            secretbox.Secret
+	AWSKey            *AWSKey
+	ServiceAccountKey secretbox.Secret
+	// A block that is nil stays. One that is set replaces the stored block.
+	Bedrock  *BedrockSettings
+	VertexAI *VertexAISettings
+	Azure    *AzureSettings
+	// Headers keeps the stored list when nil and clears it when empty.
+	Headers []HeaderSetting
 }
 
 // ProviderProbe asks to test an endpoint that is not saved.
@@ -119,6 +203,13 @@ type ProviderProbe struct {
 	BaseURL string
 	APIs    []string
 	APIKey  secretbox.Secret
+
+	Bedrock           *BedrockSettings
+	VertexAI          *VertexAISettings
+	Azure             *AzureSettings
+	Headers           []HeaderSetting
+	AWSKey            *AWSKey
+	ServiceAccountKey secretbox.Secret
 }
 
 // ProbeResult is the outcome of a connection test. It carries nothing of the

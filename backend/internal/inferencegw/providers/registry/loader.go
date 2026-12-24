@@ -59,6 +59,9 @@ type Registry struct {
 	box           *secretbox.Box
 	guard         http.RoundTripper
 	checkRedirect func(*http.Request, []*http.Request) error
+	// cloudTransport replaces the transport of the console's cloud
+	// connectors. Tests set it.
+	cloudTransport http.RoundTripper
 	// loaded is the fingerprint of the last load that worked. Load sets it,
 	// first at startup and then from Run.
 	loaded string
