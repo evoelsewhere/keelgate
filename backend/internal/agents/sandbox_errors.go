@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -71,6 +72,7 @@ func mapSandboxError(err error, workspace string) error {
 		oom     *dockerruntime.OutOfMemoryError
 		notDone *dockerruntime.NotReadyError
 		stopped *dockerruntime.StoppedError
+		noImage *dockerruntime.ToolImageError
 	)
 	switch {
 	case err == nil:
@@ -85,6 +87,8 @@ func mapSandboxError(err error, workspace string) error {
 		return &notReadyError{detail: scrubAddresses(notDone.Detail()), err: err}
 	case errors.As(err, &stopped):
 		return &notReadyError{detail: scrubAddresses(stopped.Error()), err: err}
+	case errors.As(err, &noImage) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled):
+		return &notReadyError{detail: noImage.Detail(), err: err}
 	case errors.Is(err, dockerruntime.ErrEnvironmentMismatch):
 		return fmt.Errorf("%w", ErrEnvironmentSwitch)
 	case errors.Is(err, dockerruntime.ErrSandboxUnusable):

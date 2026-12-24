@@ -322,6 +322,13 @@ func TestProvisionSandboxMapsDriverErrors(t *testing.T) {
 			var n *notReadyError
 			return errors.Is(e, errSandboxNotReady) && errors.As(e, &n) && !strings.Contains(n.detail, "172.30") && strings.Contains(n.detail, "<ip>")
 		}},
+		"no tool image": {&dockerruntime.ToolImageError{Name: "node", Version: "24", Err: errors.New("denied by 172.30.0.2")}, func(e error) bool {
+			var n *notReadyError
+			return errors.As(e, &n) && strings.Contains(n.detail, "node 24") && !strings.Contains(n.detail, "denied")
+		}},
+		"tool image still downloading": {&dockerruntime.ToolImageError{Name: "node", Version: "24", Err: context.DeadlineExceeded}, func(e error) bool {
+			return errors.Is(e, context.DeadlineExceeded) && !errors.Is(e, errSandboxNotReady)
+		}},
 		"environment": {dockerruntime.ErrEnvironmentMismatch, func(e error) bool { return errors.Is(e, ErrEnvironmentSwitch) }},
 		"unusable":    {dockerruntime.ErrSandboxUnusable, func(e error) bool { return errors.Is(e, errSandboxUnusable) }},
 	} {

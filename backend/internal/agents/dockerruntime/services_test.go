@@ -466,6 +466,19 @@ func TestToolFillFailureStopsTheSandboxAndIsTriedAgain(t *testing.T) {
 	}
 }
 
+func TestToolWithoutAnImageIsNamed(t *testing.T) {
+	d, eng, _ := softwareDriver(t, nil)
+	eng.imageErr = errors.New("denied by 172.30.0.2")
+	_, err := d.toolMounts(context.Background(), []ToolSpec{javaTool()})
+	missing, ok := errors.AsType[*ToolImageError](err)
+	if !ok || missing.Name != javaTool().Name || missing.Version != javaTool().Version || !errors.Is(err, eng.imageErr) {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(missing.Detail(), missing.Name) || strings.Contains(missing.Detail(), "denied") {
+		t.Errorf("detail = %q", missing.Detail())
+	}
+}
+
 func TestToolVolumeSweep(t *testing.T) {
 	d, eng, _ := softwareDriver(t, nil)
 	req := softwareRequest(boundHost(t, d).ID)

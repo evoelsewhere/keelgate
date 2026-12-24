@@ -64,7 +64,7 @@ jobs:
             if [ -n "${SOFTWARE_BASE}" ]; then tools=$(bash scripts/software-targets.sh "${SOFTWARE_BASE}"); fi
           fi
           # shellcheck disable=SC2086 # one word a target, and none leaves the tools out
-          TARGETS=$(docker buildx bake --print -f docker-bake.hcl -f versions.hcl default ${tools} 2>/dev/null \
+          TARGETS=$(docker buildx bake --print -f docker-bake.hcl -f versions.hcl stack ${tools} 2>/dev/null \
             | jq -c '[.target | keys[] | select(startswith("_") | not)]')
           echo "targets=${TARGETS}" >> "${GITHUB_OUTPUT}"
           echo "platforms=$(jq -cn --arg p "${PLATFORMS}" '$p | split(",")')" >> "${GITHUB_OUTPUT}"
