@@ -45,7 +45,7 @@ An admin adds Anthropic, OpenAI and compatible endpoints in the console. Three t
 
 The provider's page shows its settings, **Edit** and **Replace credential**. It names the credential as the vendor does: access key, service account key or API key. A stored credential is never shown.
 
-The **Delivery** step of a trigger and the trigger's page gain **Idle time**. Empty takes the default of the install.
+The **Delivery** step of a trigger and the trigger's page gain **Idle timeout**, in the words of an agent's setting. Empty takes the default of the install.
 
 ## 5. Success
 
