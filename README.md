@@ -3,58 +3,99 @@
   <img src=".github/assets/banner-light.svg" alt="keelgate: Put agents to work. Stay in control." width="100%">
 </picture>
 
-[![Release](https://img.shields.io/github/v/release/evoelsewhere/keelgate?include_prereleases&sort=semver&label=release&labelColor=17191C&color=0072F5)](https://github.com/evoelsewhere/keelgate/releases) [![CI](https://img.shields.io/github/actions/workflow/status/evoelsewhere/keelgate/ci.yml?branch=main&label=CI&labelColor=17191C)](https://github.com/evoelsewhere/keelgate/actions/workflows/ci.yml) [![CodeQL](https://img.shields.io/github/actions/workflow/status/evoelsewhere/keelgate/codeql.yml?branch=main&label=CodeQL&labelColor=17191C)](https://github.com/evoelsewhere/keelgate/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/evoelsewhere/keelgate?label=openssf%20scorecard&labelColor=17191C)](https://scorecard.dev/viewer/?uri=github.com/evoelsewhere/keelgate) [![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/keelgate&labelColor=17191C)](https://artifacthub.io/packages/search?repo=keelgate) [![License](https://img.shields.io/badge/license-Apache%202.0-0072F5?labelColor=17191C)](LICENSE) [![Discord](https://img.shields.io/discord/1544486672476016723?label=discord&labelColor=17191C&color=0072F5)](https://keelgate.evoelsewhere.asia/discord)
+keelgate is an open source control plane that runs AI agents on a host you own. You bring the agent, such as Claude Code, Codex or OpenCode. keelgate gives it a sandbox, an identity, permissions, credentials it never sees, and a budget, and records what it does.
 
-Run a software factory on a single host you own.
+It is not an agent framework, a model router or an LLM wrapper.
 
-keelgate is an open source control plane for running agent factories in production. An agent on a laptop runs with its developer's credentials and leaves no audit trail of what it did. keelgate makes those agents safe to run at scale.
+## Why
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/factory-dark.svg">
-  <img src=".github/assets/factory-light.svg" alt="The keelgate delivery factory: a ticket moves through spec, spec review by a person, build, QA and review by a person, and leaves as a merged pull request. keelgate gives every agent identity, policy, credentials, triggers, sandboxes and budgets." width="100%">
-</picture>
+An agent on a laptop acts with its developer's own access and leaves no record. That does not hold once agents work unattended, for a team, on real systems. keelgate answers three questions about every agent:
 
-keelgate is not an agent framework, a model router, or an LLM wrapper. It runs the agent harnesses you already use, such as Claude Code, Codex and OpenCode, on Docker, and governs everything they do.
+| Question | Answer |
+|---|---|
+| **Who is it?** | Each agent has its own identity. It acts with its own access, or for the person who started the run and never beyond what that person may do. |
+| **What can it access?** | Each request is checked against policy before it goes out. What is not allowed is refused and recorded. |
+| **How does it connect?** | A proxy is the only way out of the agent's network. It adds the credential to the request, so the agent never holds one. |
 
-- **Agent execution.** Every agent works in a durable run inside its own sandbox, started by a webhook, queue, schedule, the API or a person.
-- **Identity.** Every agent has its own identity. Autonomous agents act with their own access, and delegated agents act for the person who started the run and can never do more than that person can.
-- **Policy.** Every action by a person or an agent is evaluated against policy before it runs.
-- **Connectivity.** Agents never handle credentials. keelgate intercepts outbound calls and injects a scoped, just-in-time credential.
+## What you get
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/console-dark.png">
-  <img src=".github/assets/console-light.png" alt="The keelgate console Agents page: agent count, active and completed runs, token use, spend by agent, and the runs in progress." width="100%">
-</picture>
+- **Runs.** Each run works in its own sandbox container. Watch it live, reply when it waits for you, or stop it.
+- **Triggers.** Start a run from a webhook, a schedule, a platform event, the API or the console. A routed trigger lets a model choose which agent takes the work.
+- **Integrations.** GitHub, GitLab, Slack, Plane and Atlassian, as sources of work and as systems agents act on.
+- **Tools.** Connect MCP servers and choose, tool by tool, what each agent may call.
+- **Models.** One gateway for Anthropic, OpenAI, Amazon Bedrock, Google Vertex AI, Azure and any OpenAI-compatible provider, with routing, usage and spend.
+- **Budgets.** Limits per run, agent, person, role or organization. A request over a limit is refused.
+- **Environments.** Choose the languages, tools and services a sandbox starts with.
+- **Skills and plugins.** Import them from GitHub or upload them, and give them to agents in bundles.
+- **Graders.** Score finished runs against questions you write.
+- **Audit.** Runs, trigger deliveries, sign-ins and every change to agents and policy are events you can search and follow live.
+- **Dashboard.** See what needs you, what is running and what it costs, in an arrangement of your own.
 
-## Getting started
+Set all of this up in the console, or keep agents, triggers, models and roles in files and apply them.
 
-- **Try keelgate locally:** Run `make setup`, then `make up`.
-- **Run keelgate on a host:** Use the Compose bundle in [`deploy/compose`](deploy/compose/README.md).
-- **Work on keelgate:** Read the [contributing guide](CONTRIBUTING.md).
+## Try it on your machine
 
-## Agent factories
+You need Docker with Compose, `make`, `openssl` and a Unix shell: Linux, macOS, or Windows with WSL2.
 
-In keelgate, an agent factory is a group of agents that are connected, each with a different role, and work towards a goal. A factory can be wired through various triggers, and include human gates to observe and interact with the factory at any step.
+1. Point the local names at your machine, in `/etc/hosts` and, on Windows, also in `C:\Windows\System32\drivers\etc\hosts`:
 
-- **Autofix:** Hunts for bugs, verifies issues and fixes them as pull requests.
-- **SRE:** Triages alerts, proposes fixes as pull requests and sweeps your cloud costs.
-- **Feature:** Turns a feature request into an approved spec, splits it into tasks and builds each task as a pull request.
+   ```text
+   127.0.0.1 local.keelgate.evoelsewhere.asia api.local.keelgate.evoelsewhere.asia dex.local.keelgate.evoelsewhere.asia
+   ```
 
-## Documentation
+2. Build and start everything. The first run builds the images, so it takes a while.
 
-- [Website](https://keelgate.evoelsewhere.asia): What keelgate is and who it's for.
-- [Architecture](ARCHITECTURE.md): How keelgate works.
-- [Docs](https://docs.keelgate.evoelsewhere.asia): Comprehensive platform documentation.
-- [Contributing](CONTRIBUTING.md): Start here if you want to contribute.
+   ```bash
+   git clone https://github.com/evoelsewhere/keelgate.git
+   cd keelgate
+   make up
+   ```
 
-## Community
+3. Open <https://local.keelgate.evoelsewhere.asia> and sign in as `dev@local.keelgate.evoelsewhere.asia` with the password `password`. This account exists only in the local setup.
 
-Ask questions, get help and show what you've built on [Discord](https://keelgate.evoelsewhere.asia/discord). Report bugs and request features in [GitHub issues](https://github.com/evoelsewhere/keelgate/issues).
+4. The Dashboard lists what is left to set up, such as a model provider or GitHub. Add a provider first, because agents need a model to run.
 
-## Security
+`make down` stops keelgate and keeps your data. `make reset` deletes the data and starts again. `make help` lists the rest.
 
-Report vulnerabilities by following the [security policy](SECURITY.md). Do not open a public issue for a suspected vulnerability.
+## Run it on a server
+
+keelgate runs on one host with Docker Engine or rootless Podman. You need a host name for the console and one for the API, a TLS certificate that covers both, and an OpenID Connect provider for sign-in.
+
+The [Compose bundle](deploy/compose/README.md) explains the services and the settings, and [`deploy/compose/.env.example`](deploy/compose/.env.example) lists every value to fill in. Organizations and their sign-in are declared in a file, like [this example](deploy/local/tenants/example.yaml).
+
+## How it works
+
+```mermaid
+flowchart LR
+    people["People"] --> console["Console and API"]
+    systems["GitHub, Slack, schedules"] --> triggers["Triggers"]
+    console --> agents["Agent control plane"]
+    triggers --> agents
+    agents --> run["Agent and its sandbox"]
+    run -->|only way out| proxy["Egress gateway"]
+    policy["Policy"] -.->|decides| proxy
+    proxy --> models["Model gateway"]
+    proxy --> tools["Tool gateway"]
+    proxy --> outside["Allowed services"]
+```
+
+[ARCHITECTURE.md](ARCHITECTURE.md) describes the parts.
+
+## Find your way in the code
+
+| Folder | What it holds |
+|---|---|
+| [`backend/`](backend) | The Go services, one binary for each folder in `backend/cmd` |
+| [`frontend/`](frontend/README.md) | The console, in Next.js, and its design system, Hades |
+| [`deploy/`](deploy/compose/README.md) | The Compose bundle, and the resources of the local setup |
+| [`software/`](software) | The languages and tools an environment can include, each version pinned |
+
+To change the code, start with the [contributing guide](CONTRIBUTING.md). `make check` runs the checks for what you changed, and [AGENTS.md](AGENTS.md) holds the conventions for people and coding agents alike.
+
+## Help and security
+
+Report bugs and ask for features in [GitHub issues](https://github.com/evoelsewhere/keelgate/issues). Report a vulnerability privately, as the [security policy](SECURITY.md) describes.
 
 ## License
 
-Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE).
+[Apache License 2.0](LICENSE)
