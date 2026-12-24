@@ -1,0 +1,8 @@
+# Files no image is built from. Without this file a change to one of them rebuilds every service.
+# The build context is backend/, so the .dockerignore at the root of the repository does not apply.
+**/*_test.go
+**/testdata
+tests
+**/*.md
+Dockerfile*
+.dockerignore
