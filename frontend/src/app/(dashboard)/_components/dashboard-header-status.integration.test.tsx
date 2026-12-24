@@ -114,7 +114,9 @@ describe('DashboardHeader breadcrumb', () => {
     const hrefs = NAV_GROUPS.flatMap((g) =>
       g.items.flatMap((i) => [i.href, ...(i.children ?? []).map((c) => c.href)]),
     );
+    // An unknown section is called Dashboard, so only the Dashboard itself may be.
     for (const href of [...hrefs, APP_ROUTES.profile]) {
+      if (href === APP_ROUTES.dashboard) continue;
       vi.mocked(usePathname).mockReturnValue(href.split('?')[0]!);
       const { unmount } = renderHeader();
       expect(screen.queryByText('Dashboard'), href).not.toBeInTheDocument();

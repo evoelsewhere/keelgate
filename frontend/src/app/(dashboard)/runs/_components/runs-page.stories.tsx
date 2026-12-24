@@ -49,7 +49,7 @@ const at = (query: Record<string, string>) => ({
   nextjs: { appDirectory: true, navigation: { pathname: '/runs', query } },
 });
 
-/** The Waiting figure is picked. */
+/** Waiting is picked. */
 export const WaitingFilter: Story = {
   decorators: [dashboardPage(runsRoutes(buildRuns())), quiet],
   parameters: at({ quick: 'waiting' }),
@@ -64,7 +64,7 @@ export const MineAndFailed: Story = {
   parameters: at({ quick: 'failed', mine: 'true' }),
 };
 
-/** The run stats cannot be read: each figure shows a dash and still filters. */
+/** The run stats cannot be read: each count shows a dash and still filters. */
 export const CountsUnavailable: Story = {
   decorators: [
     dashboardPage({

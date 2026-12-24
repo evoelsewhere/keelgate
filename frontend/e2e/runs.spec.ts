@@ -1,5 +1,5 @@
 /**
- * E2E baseline: the Runs tab, which `/` redirects to.
+ * E2E baseline: the Runs page, and the Dashboard, which `/` redirects to.
  *
  * No live Go
  * backend is required. The list and its live stream load in the browser, so page.route() answers
@@ -35,11 +35,12 @@ test.describe('/runs: Runs', () => {
     await mockApi(page);
   });
 
-  test('/ redirects to the Runs heading', async ({ page }) => {
+  test('/ redirects to the Dashboard heading', async ({ page }) => {
     await page.goto('/');
 
-    await expect(page).toHaveURL(/\/runs$/);
-    await expect(page.getByRole('heading', { name: 'Runs' })).toBeVisible();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Recent runs' })).toContainText('No runs yet');
   });
 
   test('shows the empty state when no runs exist', async ({ page }) => {

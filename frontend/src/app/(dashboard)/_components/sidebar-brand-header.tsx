@@ -13,7 +13,8 @@ import { useSidebarState } from './sidebar-state';
  * The logo and product name come from the effective brand.
  *
  * One line: the lockup, and at the right the button that folds the sidebar (or the drawer's `action`).
- * In the icon rail the lockup gives way to the brand's mark.
+ * In the icon rail the lockup gives way to the brand's mark, which fills the rail; the button then
+ * stands right beside it, at the start of the top bar (`DashboardHeader`).
  */
 export function SidebarBrandHeader({
   action,

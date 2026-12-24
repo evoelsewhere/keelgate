@@ -183,6 +183,16 @@ function toRun(t: Template, i: number, now: number): RunWithAttribution {
     created_at: at(started),
     updated_at: at(ended ?? started),
     summary: t.summary,
+    ...(t.state !== 'starting' &&
+      t.state !== 'pending' && {
+        tool_calls: 4 + ((i * 7) % 31),
+        usage: {
+          cost_usd: 0.08 + ((i * 13) % 40) / 25,
+          input_tokens: 21_000,
+          output_tokens: 3_400,
+          request_count: 12,
+        },
+      }),
   };
 }
 

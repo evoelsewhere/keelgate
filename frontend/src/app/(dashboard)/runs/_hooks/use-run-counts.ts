@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * @tier 3 — runs-scoped. The run stats behind the figures above the list: read once the session is
+ * @tier 3 — runs-scoped. The run stats behind the counts of the state filter: read once the session is
  * known, again every half minute while the tab is visible, and shortly after the live feed shows a
  * new run or a changed state.
  */

@@ -1,0 +1,77 @@
+import type { Meta, StoryObj } from '@storybook/react';
+import { userEvent, within } from 'storybook/test';
+import { PHONE, TABLET } from '@keelgate/components/story-viewports';
+import { dashboardPage, sessionRoutes } from '@keelgate/storybook/dashboard-frame';
+import { PREFERENCE_DEFAULTS } from '../../_preferences/preferences.schema';
+import { WIDGETS } from '../_lib/widgets';
+import { dashboardRoutes, failingDashboardRoutes } from './dashboard-mock-data';
+import { DashboardPage } from './dashboard-page';
+
+/** The page the console opens on, made of the widgets a person chose. */
+const meta: Meta<typeof DashboardPage> = {
+  title: 'Pages/Dashboard',
+  component: DashboardPage,
+  parameters: {
+    layout: 'fullscreen',
+    nextjs: { appDirectory: true, navigation: { pathname: '/dashboard' } },
+  },
+};
+
+export default meta;
+type Story = StoryObj<typeof DashboardPage>;
+
+const withWidgets = (widgets: { id: string; size: 'half' | 'full' }[]) => ({
+  ...PREFERENCE_DEFAULTS,
+  dashboard: { period: '30d' as const, widgets },
+});
+
+const customize: NonNullable<Story['play']> = async ({ canvasElement }) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Customize' }));
+};
+
+const frame = [dashboardPage(dashboardRoutes())];
+
+export const Default: Story = { decorators: frame };
+
+/** The sidebar folded to its rail: the button that unfolds it stands beside the logo. */
+export const FoldedSidebar: Story = {
+  decorators: [
+    dashboardPage(dashboardRoutes(), undefined, {
+      ...PREFERENCE_DEFAULTS,
+      sidebar: { ...PREFERENCE_DEFAULTS.sidebar, collapsed: true },
+    }),
+  ],
+};
+
+/** The widgets can be moved, resized, removed and added. */
+export const Customizing: Story = { decorators: frame, play: customize };
+
+/** Every widget there is, over 30 days. */
+export const EveryWidget: Story = {
+  decorators: [
+    dashboardPage(
+      dashboardRoutes(),
+      undefined,
+      withWidgets(WIDGETS.map(({ id, size }) => ({ id, size }))),
+    ),
+  ],
+};
+
+/** A person who removed everything. */
+export const Empty: Story = {
+  decorators: [dashboardPage(dashboardRoutes(), undefined, withWidgets([]))],
+};
+
+/** A person who may read runs and nothing else. */
+export const FewScopes: Story = {
+  decorators: [dashboardPage({ ...dashboardRoutes(), ...sessionRoutes([]) })],
+};
+
+/** Nothing loads: each widget says so and offers to try again. */
+export const LoadError: Story = {
+  decorators: [dashboardPage(failingDashboardRoutes())],
+};
+
+export const Phone: Story = { ...PHONE, decorators: frame };
+export const Tablet: Story = { ...TABLET, decorators: frame };
+export const CustomizingPhone: Story = { ...PHONE, decorators: frame, play: customize };

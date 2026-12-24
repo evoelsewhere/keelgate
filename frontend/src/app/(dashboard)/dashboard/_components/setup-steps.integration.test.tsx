@@ -1,4 +1,4 @@
-/** Integration tests for the open steps of a new install on the home page. */
+/** Integration tests for the open steps of a new install on the dashboard. */
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';

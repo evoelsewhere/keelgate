@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@keelgate/test-utils';
+import { VIEWPORT, setViewportWidth } from '@keelgate/test-utils/viewport';
 import type { RunWithAttribution } from '@keelgate/shared/api';
 import type { RunsFeed } from '../_hooks/use-runs-feed';
 import type { RunCounts } from '../_hooks/use-run-counts';
 
-const nav = vi.hoisted(() => ({ push: vi.fn(), search: '' }));
+const nav = vi.hoisted(() => ({ search: '' }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: nav.push }),
   usePathname: () => '/runs',
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
@@ -18,6 +18,13 @@ const feed = vi.hoisted(() => ({ current: {} as RunsFeed }));
 vi.mock('../_hooks/use-runs-feed', () => ({ useRunsFeed: () => feed.current }));
 const counts = vi.hoisted(() => ({ current: {} as RunCounts }));
 vi.mock('../_hooks/use-run-counts', () => ({ useRunCounts: () => counts.current }));
+const openPage = vi.hoisted(() => ({ runs: [] as unknown[], query: '' }));
+vi.mock('../_services/runs-api', () => ({
+  fetchRunsPage: (query: URLSearchParams) => {
+    openPage.query = query.toString();
+    return Promise.resolve({ page: { runs: openPage.runs, nextCursor: null }, error: null });
+  },
+}));
 
 import { RunsPage } from './runs-page';
 
@@ -27,11 +34,11 @@ const run: RunWithAttribution = {
   agent_type_id: 'agt',
   agent_name: 'Coder',
   agent_slug: 'coder',
-  state: 'active',
+  state: 'completed',
   instance_id: '',
   created_by: 'usr',
   started_at: '2026-11-25T10:00:00Z',
-  completed_at: null,
+  completed_at: '2026-11-25T10:04:12Z',
   created_at: '2026-11-25T10:00:00Z',
   updated_at: '2026-11-25T10:00:00Z',
   summary: 'Fix the flaky test',
@@ -82,16 +89,17 @@ const STATS = {
   },
 };
 
-const figure = (name: RegExp) => screen.getByRole('button', { name });
+const choice = (name: RegExp) => screen.getByRole('button', { name });
 
 let replaceState: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-  nav.push.mockReset();
   // The page writes filter changes with the history API.
   replaceState = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {});
   replaceState.mockClear();
   nav.search = '';
+  openPage.runs = [];
+  openPage.query = '';
   withFeed();
   counts.current = { status: 'ready', stats: STATS };
 });
@@ -125,8 +133,10 @@ describe('RunsPage', () => {
   it('opens a run marked as coming from the Runs page', () => {
     withFeed({ runs: [run] });
     renderWithProviders(<RunsPage />);
-    fireEvent.click(screen.getByText('Fix the flaky test'));
-    expect(nav.push).toHaveBeenCalledWith('/agents/coder/runs/run-1?from=runs');
+    expect(screen.getByRole('link', { name: 'Fix the flaky test' })).toHaveAttribute(
+      'href',
+      '/agents/coder/runs/run-1?from=runs',
+    );
   });
 
   it('restores the filters from the URL and carries them to the run it opens', () => {
@@ -136,10 +146,10 @@ describe('RunsPage', () => {
     expect(screen.getByLabelText('Filter by source')).toHaveValue('webhook');
     expect(screen.getByPlaceholderText('Search runs…')).toHaveValue('flaky');
     // The unknown quick filter reads as All; the URL is left as it is until a filter changes.
-    expect(figure(/^All runs/)).toHaveAttribute('aria-pressed', 'true');
+    expect(choice(/^All/)).toHaveAttribute('aria-pressed', 'true');
     expect(replaceState).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('Fix the flaky test'));
-    expect(nav.push).toHaveBeenCalledWith(
+    expect(screen.getByRole('link', { name: 'Fix the flaky test' })).toHaveAttribute(
+      'href',
       '/agents/coder/runs/run-1?from=runs&runs=trigger_kind%3Dwebhook%26q%3Dflaky',
     );
   });
@@ -150,7 +160,6 @@ describe('RunsPage', () => {
     expect(replaceState).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Filter by source'), { target: { value: 'event' } });
     expect(replaceState).toHaveBeenCalledWith(null, '', '/runs?trigger_kind=event');
-    expect(nav.push).not.toHaveBeenCalled();
   });
 
   it('keeps query params it does not own', () => {
@@ -171,34 +180,33 @@ describe('RunsPage', () => {
     expect(replaceState).not.toHaveBeenCalled();
   });
 
-  it('shows each figure from the run stats and filters the list by the one picked', () => {
+  it('counts each state from the run stats and filters the list by the one picked', () => {
     withFeed({ runs: [run] });
     renderWithProviders(<RunsPage />);
-    expect(figure(/^Waiting/)).toHaveTextContent('3');
-    expect(figure(/^Running/)).toHaveTextContent('4');
-    expect(figure(/^Failed/)).toHaveTextContent('11');
-    expect(figure(/^All runs/)).toHaveTextContent('148');
-    fireEvent.click(figure(/^Waiting/));
-    expect(figure(/^Waiting/)).toHaveAttribute('aria-pressed', 'true');
+    expect(choice(/^Waiting/)).toHaveTextContent('3');
+    expect(choice(/^Running/)).toHaveTextContent('4');
+    expect(choice(/^Failed/)).toHaveTextContent('11');
+    expect(choice(/^All/)).toHaveTextContent('148');
+    fireEvent.click(choice(/^Waiting/));
+    expect(choice(/^Waiting/)).toHaveAttribute('aria-pressed', 'true');
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs?quick=waiting');
   });
 
-  it('removes the filter when the picked figure is activated again', () => {
+  it('shows runs of every state again with All', () => {
     nav.search = 'quick=waiting';
     withFeed({ runs: [run] });
     renderWithProviders(<RunsPage />);
-    fireEvent.click(figure(/^Waiting/));
-    expect(figure(/^All runs/)).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(choice(/^All/));
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs');
   });
 
-  it('shows a dash for each figure that cannot be read, and still filters', () => {
+  it('shows a dash for each count that cannot be read, and still filters', () => {
     counts.current = { status: 'unavailable', stats: null };
     withFeed({ runs: [run] });
     renderWithProviders(<RunsPage />);
-    expect(figure(/^Waiting/)).toHaveTextContent('–');
-    expect(figure(/^All runs/)).toHaveTextContent('–');
-    fireEvent.click(figure(/^Failed/));
+    expect(choice(/^Waiting/)).toHaveTextContent('–');
+    expect(choice(/^All/)).toHaveTextContent('–');
+    fireEvent.click(choice(/^Failed/));
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs?quick=failed');
   });
 
@@ -206,7 +214,7 @@ describe('RunsPage', () => {
     withFeed({ runs: [run] });
     renderWithProviders(<RunsPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Mine' }));
-    fireEvent.click(figure(/^Failed/));
+    fireEvent.click(choice(/^Failed/));
     expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs?quick=failed&mine=true');
   });
 
@@ -215,7 +223,7 @@ describe('RunsPage', () => {
     withFeed({ runs: [run] });
     renderWithProviders(<RunsPage />);
     expect(screen.getByRole('button', { name: 'Mine' })).toHaveAttribute('aria-pressed', 'true');
-    expect(figure(/^All runs/)).toHaveAttribute('aria-pressed', 'true');
+    expect(choice(/^All/)).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('clears every filter, the search too, when nothing matches', () => {
@@ -227,7 +235,7 @@ describe('RunsPage', () => {
     expect(screen.getByText('No runs yet')).toBeInTheDocument();
   });
 
-  it('offers Start work, with no figures or filters, when there is no run', () => {
+  it('offers Start work, with no filters, when there is no run', () => {
     renderWithProviders(<RunsPage />);
     expect(screen.getByText('Start work with an agent, or let a trigger start it.')).toBeVisible();
     expect(screen.getAllByRole('link', { name: 'Start work' })).toHaveLength(2);
@@ -238,7 +246,7 @@ describe('RunsPage', () => {
   it('names a run state in words and does not read the icon twice', () => {
     withFeed({ runs: [{ ...run, state: 'budget_exhausted' }] });
     renderWithProviders(<RunsPage />);
-    expect(screen.getByText('Stopped at budget')).toBeInTheDocument();
+    expect(screen.getByText('Stopped at budget after 4m 12s')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Budget exhausted' })).toBeNull();
   });
 
@@ -266,6 +274,65 @@ describe('RunsPage', () => {
     withFeed({ runs: [run], hasNewer: true, pageIndex: 1 });
     rerender(<RunsPage />);
     expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it('groups runs by day and says how each one went', () => {
+    const now = Date.now();
+    const at = (ms: number) => new Date(now - ms).toISOString();
+    withFeed({
+      runs: [
+        { ...run, created_at: at(0), tool_calls: 18, usage: { cost_usd: 0.32 } as never },
+        { ...run, id: 'run-2', summary: 'Older work', created_at: '2020-01-06T10:00:00Z' },
+      ],
+    });
+    renderWithProviders(<RunsPage />);
+    const today = within(screen.getByRole('region', { name: 'Today' }));
+    expect(today.getByText('Completed in 4m 12s')).toBeInTheDocument();
+    expect(today.getByText('Coder, 18 tool calls, $0.32')).toBeInTheDocument();
+    const older = within(screen.getByRole('region', { name: /Jan 6, 2020/ }));
+    expect(older.getByRole('link', { name: 'Older work' })).toBeInTheDocument();
+  });
+
+  it('shows runs in progress as cards, once, under the filters in use', async () => {
+    nav.search = 'mine=true';
+    const idle = { ...run, id: 'run-w', state: 'idle', completed_at: null, summary: 'Asks you' };
+    openPage.runs = [idle];
+    withFeed({ runs: [idle as RunWithAttribution, run] });
+    renderWithProviders(<RunsPage />);
+    const cards = within(await screen.findByRole('region', { name: 'In progress' }));
+    expect(cards.getByText('Waiting for a reply')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Asks you' })).toHaveLength(1);
+    expect(cards.queryByText('Fix the flaky test')).toBeNull();
+    const asked = new URLSearchParams(openPage.query);
+    expect(asked.get('mine')).toBe('true');
+    expect(asked.get('state')).toContain('idle');
+  });
+
+  it('shows no cards when nothing is in progress or a state is chosen', () => {
+    withFeed({ runs: [run] });
+    const { unmount } = renderWithProviders(<RunsPage />);
+    expect(screen.queryByRole('region', { name: 'In progress' })).toBeNull();
+    unmount();
+    nav.search = 'quick=waiting';
+    withFeed({ runs: [{ ...run, state: 'idle' }] });
+    renderWithProviders(<RunsPage />);
+    expect(screen.queryByRole('region', { name: 'In progress' })).toBeNull();
+    expect(screen.getByText('Waiting for a reply')).toBeInTheDocument();
+  });
+
+  it('lists the filters beside the timeline on a wide screen', () => {
+    setViewportWidth(VIEWPORT.desktop);
+    withFeed({ runs: [run] });
+    renderWithProviders(<RunsPage />);
+    expect(screen.queryByLabelText('Filter by source')).not.toBeInstanceOf(HTMLSelectElement);
+    const sources = within(screen.getByRole('group', { name: 'Filter by source' }));
+    fireEvent.click(sources.getByRole('button', { name: 'Schedules' }));
+    expect(sources.getByRole('button', { name: 'Schedules' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(replaceState).toHaveBeenLastCalledWith(null, '', '/runs?trigger_kind=scheduled');
+    vi.restoreAllMocks();
   });
 
   it('says when the live stream is reconnecting', () => {

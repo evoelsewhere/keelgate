@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * @tier 3 — runs-scoped. What a new install still lacks: a model provider, GitHub, a first agent
+ * @tier 3 — dashboard-scoped. What a new install still lacks: a model provider, GitHub, a first agent
  * and a role that lets colleagues use a model. Each step is for the people who may do it, and all of them go when dismissed.
  */
 import { useEffect, useState } from 'react';

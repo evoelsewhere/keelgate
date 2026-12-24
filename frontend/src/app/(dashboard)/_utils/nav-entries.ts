@@ -52,6 +52,13 @@ export type NavGroup = {
 // from its parent. The order here is the order shown.
 
 const CONTROL_PLANE_NAV: NavEntry[] = [
+  // Not at `/`: an entry is active on every page beneath its path.
+  {
+    id: 'dashboard',
+    label: 'Dashboard',
+    href: APP_ROUTES.dashboard,
+    icon: 'layout-dashboard',
+  },
   {
     id: 'runs',
     label: 'Runs',

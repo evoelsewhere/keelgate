@@ -33,8 +33,25 @@ export interface SidebarPreferences {
   openBranches: string[];
 }
 
+/** The periods the dashboard's figures over time can cover. */
+export type DashboardPeriod = '24h' | '7d' | '30d' | '90d';
+export type WidgetSize = 'half' | 'full';
+
+/** One widget a person placed, by its id in the dashboard's catalogue. */
+export interface PlacedWidget {
+  id: string;
+  size: WidgetSize;
+}
+
+export interface DashboardPreferences {
+  period: DashboardPeriod;
+  /** The widgets in order, or null while the person keeps the default. An empty list is a choice. */
+  widgets: PlacedWidget[] | null;
+}
+
 export interface UserPreferences {
   sidebar: SidebarPreferences;
+  dashboard: DashboardPreferences;
   tables: {
     /** Default rows-per-page applied to all paginated tables. */
     defaultPageSize: PageSize;
@@ -58,7 +75,7 @@ export interface UserPreferences {
     favouriteSkills: string[];
   };
   setup: {
-    /** The person closed the open steps of a new install on the home page. */
+    /** The person closed the open steps of a new install on the dashboard. */
     stepsDismissed: boolean;
   };
 }
@@ -71,8 +88,11 @@ export const SIDEBAR_DEFAULTS: SidebarPreferences = {
   openBranches: [],
 };
 
+export const DASHBOARD_DEFAULTS: DashboardPreferences = { period: '7d', widgets: null };
+
 export const PREFERENCE_DEFAULTS: UserPreferences = {
   sidebar: SIDEBAR_DEFAULTS,
+  dashboard: DASHBOARD_DEFAULTS,
   tables: {
     defaultPageSize: 25,
     columns: {},
@@ -110,6 +130,7 @@ export function mergeWithDefaults(stored: Record<string, unknown>): UserPreferen
 
   return {
     sidebar: mergeSidebar(stored.sidebar),
+    dashboard: mergeDashboard(stored.dashboard),
     tables: {
       defaultPageSize: isValidPageSize(tables.defaultPageSize)
         ? tables.defaultPageSize
@@ -183,6 +204,25 @@ function mergeSidebar(raw: unknown): SidebarPreferences {
   };
 }
 
+/** Reads the stored dashboard section, dropping what is not the right shape. */
+function mergeDashboard(raw: unknown): DashboardPreferences {
+  const stored = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const { period, widgets } = stored;
+  const seen = new Set<string>();
+  return {
+    period: isDashboardPeriod(period) ? period : DASHBOARD_DEFAULTS.period,
+    widgets: Array.isArray(widgets)
+      ? widgets.flatMap((entry: unknown): PlacedWidget[] => {
+          if (typeof entry !== 'object' || entry === null) return [];
+          const { id, size } = entry as Record<string, unknown>;
+          if (typeof id !== 'string' || id === '' || seen.has(id)) return [];
+          seen.add(id);
+          return [{ id, size: size === 'full' ? 'full' : 'half' }];
+        })
+      : null,
+  };
+}
+
 /** The sidebar section as it is saved: only what differs from the defaults, or nothing. */
 function serializeSidebar(sidebar: SidebarPreferences): Record<string, unknown> | undefined {
   const doc: Record<string, unknown> = {};
@@ -201,6 +241,13 @@ export function serializeSparse(prefs: UserPreferences): Record<string, unknown>
 
   const sidebar = serializeSidebar(prefs.sidebar);
   if (sidebar) doc.sidebar = sidebar;
+
+  const dashboard: Record<string, unknown> = {};
+  if (prefs.dashboard.period !== DASHBOARD_DEFAULTS.period) {
+    dashboard.period = prefs.dashboard.period;
+  }
+  if (prefs.dashboard.widgets !== null) dashboard.widgets = prefs.dashboard.widgets;
+  if (Object.keys(dashboard).length > 0) doc.dashboard = dashboard;
 
   const tables: Record<string, unknown> = {};
   if (prefs.tables.defaultPageSize !== PREFERENCE_DEFAULTS.tables.defaultPageSize) {
@@ -242,10 +289,15 @@ export function serializeSparse(prefs: UserPreferences): Record<string, unknown>
 // ── Type guards ───────────────────────────────────────────────────────────────
 
 const VALID_PERIODS = new Set<PeriodValue>(['7d', '30d', '90d']);
+const VALID_DASHBOARD_PERIODS = new Set<unknown>(['24h', '7d', '30d', '90d']);
 const VALID_PAGE_SIZES = new Set<PageSize>([10, 25, 50, 100]);
 
 function isValidPeriod(v: unknown): v is PeriodValue {
   return typeof v === 'string' && VALID_PERIODS.has(v as PeriodValue);
+}
+
+function isDashboardPeriod(v: unknown): v is DashboardPeriod {
+  return VALID_DASHBOARD_PERIODS.has(v);
 }
 
 function isValidPageSize(v: unknown): v is PageSize {

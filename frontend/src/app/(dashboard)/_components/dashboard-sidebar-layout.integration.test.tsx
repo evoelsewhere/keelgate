@@ -164,7 +164,15 @@ describe('groups', () => {
       'aria-expanded',
       'false',
     );
-    expect(links()).toEqual(['Runs', 'Agents', 'Triggers', 'Events', 'Catalogs', 'Integrations']);
+    expect(links()).toEqual([
+      'Dashboard',
+      'Runs',
+      'Agents',
+      'Triggers',
+      'Events',
+      'Catalogs',
+      'Integrations',
+    ]);
   });
 
   it('opens the group that holds the page the viewer is on', () => {
@@ -500,6 +508,6 @@ describe('fit', () => {
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Control Plane' }));
     await user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Runs' }));
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Dashboard' }));
   });
 });

@@ -4,7 +4,7 @@ import {
   runFilterParams,
   runFiltersFromUrl,
   runFiltersToUrl,
-  runFigures,
+  runCount,
   type RunFilters,
 } from '.';
 import type { AgentRunStats } from '@keelgate/shared/api';
@@ -66,27 +66,18 @@ const stats = (current: Partial<AgentRunStats['current']>): AgentRunStats => ({
   },
 });
 
-describe('runFigures', () => {
+describe('runCount', () => {
   it('counts what each filter shows', () => {
-    const figures = runFigures(
-      stats({
-        total: 148,
-        by_state: { idle: 3, failed: 9, budget_exhausted: 2, completed: 130 },
-        live: 4,
-        longest_live_ms: 29 * 60_000 + 12_000,
-      }),
-    );
-    expect(figures).toEqual({
-      waiting: { value: 3, hint: 'need a reply' },
-      active: { value: 4, hint: 'longest 29m' },
-      failed: { value: 11 },
-      all: { value: 148 },
+    const counted = stats({
+      total: 148,
+      by_state: { idle: 3, failed: 9, budget_exhausted: 2, completed: 130 },
+      live: 4,
     });
-  });
-
-  it('says when nothing is running', () => {
-    expect(runFigures(stats({})).active).toEqual({ value: 0, hint: 'nothing running' });
-    expect(runFigures(stats({})).waiting.value).toBe(0);
+    expect(runCount(counted, 'waiting')).toBe(3);
+    expect(runCount(counted, 'active')).toBe(4);
+    expect(runCount(counted, 'failed')).toBe(11);
+    expect(runCount(counted, 'all')).toBe(148);
+    expect(runCount(stats({}), 'waiting')).toBe(0);
   });
 });
 

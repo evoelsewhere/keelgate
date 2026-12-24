@@ -7,8 +7,8 @@ vi.mock('next/navigation', () => ({ redirect }));
 import HomeRoute from './page';
 
 describe('HomeRoute', () => {
-  it('sends / to the Runs tab', () => {
+  it('sends / to the Dashboard', () => {
     HomeRoute();
-    expect(redirect).toHaveBeenCalledWith(APP_ROUTES.runs);
+    expect(redirect).toHaveBeenCalledWith(APP_ROUTES.dashboard);
   });
 });

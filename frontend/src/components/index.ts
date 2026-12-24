@@ -191,3 +191,7 @@ export { useRefreshWhileConnecting } from './use-refresh-while-connecting';
 /** An environment's software as short chips. */
 export { SoftwareChips, softwareName } from './software-chips';
 export type { SoftwareChipsProps } from './software-chips';
+
+/** The link of a row that opens as a whole, and the controls that stand above it. */
+export { AboveRowLink, RowLink } from './row-link';
+export type { RowLinkProps } from './row-link';

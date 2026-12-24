@@ -75,7 +75,9 @@ export const APP_ROUTES = {
   authCallback: '/auth/callback',
 
   // ── Control Plane ────────────────────────────────────────────────────────
-  /** Every run the viewer can read; `home` redirects here. */
+  /** The page the console opens on; `home` redirects here. */
+  dashboard: '/dashboard',
+  /** Every run the viewer can read. */
   runs: '/runs',
   agents: {
     list: '/agents' as const,

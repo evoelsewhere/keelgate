@@ -1,289 +1,41 @@
 'use client';
 
 /**
- * @tier 3 — runs-scoped. The Runs tab: how many runs wait, run and failed, and every run the viewer
- * can see, newest first, filtered on the server and kept live by the run stream. A table from
- * 1100 px, one stacked row per run below it.
+ * @tier 3 — runs-scoped. The Runs page: the runs that wait or run as cards, then every run the
+ * viewer can see as a timeline by day, filtered on the server and kept live by the run stream. From
+ * 1100 px the person, agent and source filters stand beside the timeline.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
-import {
-  Alert,
-  Badge,
-  Button,
-  Callout,
-  DataTable,
-  EmptyState,
-  Icon,
-  MetricStrip,
-  NativeSelect,
-  SegmentedControl,
-  Skeleton,
-  Stack,
-  Text,
-  type DataTableColumn,
-} from '@keelgate/hades';
-import {
-  AgentAvatar,
-  PageHeader,
-  RUN_STATE_DISPLAY,
-  RunSourceChips,
-  RunStateIcon,
-  StarterMark,
-  useFitsTable,
-  useNow,
-  useTimeZone,
-} from '@keelgate/components';
+import { useSearchParams } from 'next/navigation';
+import { Alert, Button, Callout, EmptyState, Icon, Skeleton, Stack, Text } from '@keelgate/hades';
+import { PageHeader, useFitsTable } from '@keelgate/components';
 import { APP_ROUTES } from '@keelgate/lib/routing';
+import type { RunWithAttribution } from '@keelgate/shared/api';
 import { fetchAgentTypes } from '../../agents/_services/agents-api';
-import {
-  indexAgentTypes,
-  runTitle,
-  shortRelativeTime,
-  toRunRow,
-  type AgentTypeRow,
-  type RunRow,
-} from '../../agents/_types';
-import { fmtDate, fmtTime } from '@keelgate/utils';
-import { useRunCounts, type RunCounts } from '../_hooks/use-run-counts';
+import { indexAgentTypes, toRunRow, type AgentTypeRow } from '../../agents/_types';
+import { useOpenRuns } from '../_hooks/use-open-runs';
+import { useRunCounts } from '../_hooks/use-run-counts';
 import { useRunsFeed, type InitialRunsPage } from '../_hooks/use-runs-feed';
 import {
   DEFAULT_RUN_FILTERS,
-  QUICK_FILTERS,
-  RUN_SOURCES,
   RUN_URL_KEYS,
-  runFigures,
   runFiltersFromUrl,
   runFiltersToUrl,
-  type QuickFilter,
   type RunFilters,
-  type RunSourceFilter,
 } from '../_types';
+import { RunSearch, ScopeLists, ScopeSelects, StateFilter, Toolbar } from './run-filters';
+import { OpenRuns, Timeline, type Row } from './run-parts';
 
 /** How long typing pauses before the search goes to the server. */
 const SEARCH_DEBOUNCE_MS = 300;
-
-const titleOf = (r: RunRow) => runTitle(r).text;
-
-/** The state in words. A run its budget stopped says so. */
-const stateLabel = (state: string) =>
-  state === 'budget_exhausted' ? 'Stopped at budget' : (RUN_STATE_DISPLAY[state]?.label ?? state);
-
-/** A run row, marked fresh when it was created while the page was open. */
-type Row = RunRow & { fresh: boolean };
-
-/** The state's icon. The words beside it name the state, so assistive technology skips it. */
-function StateIcon({ state }: { state: string }) {
-  return (
-    <Stack aria-hidden shrink>
-      <RunStateIcon state={state} />
-    </Stack>
-  );
-}
-
-/** The title in the row's emphasis, or muted when the run has no summary to show. */
-function RunTitle({ run, lines }: { run: Row; lines: 1 | 2 }) {
-  const title = runTitle(run);
-  return (
-    <Text
-      size="supporting"
-      weight={title.known ? 'emphasis' : 'regular'}
-      color={title.known ? 'foreground' : 'subtle'}
-      title={title.text}
-      {...(lines === 1 ? { truncate: true } : { style: CLAMP_2 })}
-    >
-      {title.text}
-    </Text>
-  );
-}
-
-/** Ends text at its second line with an ellipsis. */
-const CLAMP_2 = {
-  display: '-webkit-box',
-  WebkitLineClamp: 2,
-  WebkitBoxOrient: 'vertical',
-  overflow: 'hidden',
-} as const;
-
-function NewBadge() {
-  return (
-    <Badge variant="default" size="sm">
-      New
-    </Badge>
-  );
-}
-
-/** The agent a run belongs to: its avatar and name. A long name ends in an ellipsis. */
-function AgentName({ run }: { run: Row }) {
-  return (
-    <Stack direction="horizontal" align="center" gap="tight" minWidth="none">
-      <AgentAvatar slug={run.agentTypeSlug} size={20} />
-      <Text as="span" size="caption" color="muted" truncate title={run.agentTypeName}>
-        {run.agentTypeName}
-      </Text>
-    </Stack>
-  );
-}
-
-/** How long ago the run started, with the date and time as its tooltip. */
-function Started({ run }: { run: Row }) {
-  const at = run.startedAt ?? run.createdAt;
-  const now = useNow();
-  const timeZone = useTimeZone();
-  return (
-    <Text
-      size="caption"
-      color="muted"
-      tabular
-      title={`${fmtDate(at, timeZone)}, ${fmtTime(at, timeZone)}`}
-    >
-      {shortRelativeTime(at, now)}
-    </Text>
-  );
-}
-
-/** The same run on a narrow screen: the title first, then its state, agent, source and starter. */
-function RunStack({ run }: { run: Row }) {
-  return (
-    <Stack direction="horizontal" align="start" gap="cozy" grow minWidth="none">
-      <StateIcon state={run.state} />
-      <Stack gap="snug" grow minWidth="none">
-        <Stack direction="horizontal" align="start" justify="between" gap="snug">
-          <Stack grow minWidth="none">
-            <RunTitle run={run} lines={2} />
-          </Stack>
-          <Stack shrink>
-            <Started run={run} />
-          </Stack>
-        </Stack>
-        <Stack direction="horizontal" align="center" gap="snug" minWidth="none" wrap>
-          <Text as="span" size="caption">
-            {stateLabel(run.state)}
-          </Text>
-          <AgentName run={run} />
-          {run.fresh && <NewBadge />}
-          <RunSourceChips sources={run.sources} max={1} />
-          <Stack grow />
-          <StarterMark row={run} />
-        </Stack>
-      </Stack>
-    </Stack>
-  );
-}
-
-/** From 1100 px: one column for each thing a person scans the list for. */
-const TABLE_COLUMNS: DataTableColumn<Row>[] = [
-  {
-    id: 'status',
-    header: 'Status',
-    gridWidth: '9.5rem',
-    // The longest state, "Stopped at budget", needs the whole column.
-    minWidth: '9.5rem',
-    cell: (r) => (
-      <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
-        <StateIcon state={r.state} />
-        <Text as="span" size="supporting" truncate>
-          {stateLabel(r.state)}
-        </Text>
-      </Stack>
-    ),
-  },
-  {
-    id: 'run',
-    header: 'Run',
-    gridWidth: 'minmax(0, 1fr)',
-    minWidth: '13rem',
-    cell: (r) => (
-      <Stack direction="horizontal" align="center" gap="snug" minWidth="none">
-        <Stack minWidth="none">
-          <RunTitle run={r} lines={1} />
-        </Stack>
-        {r.fresh && <NewBadge />}
-      </Stack>
-    ),
-  },
-  {
-    id: 'agent',
-    header: 'Agent',
-    gridWidth: '11rem',
-    minWidth: '8rem',
-    cell: (r) => <AgentName run={r} />,
-  },
-  {
-    id: 'source',
-    header: 'Source',
-    gridWidth: '9rem',
-    minWidth: '7rem',
-    cell: (r) => (
-      // The row keeps the chips as wide as their labels, at the left of the column.
-      <Stack direction="horizontal" minWidth="none">
-        <RunSourceChips sources={r.sources} max={1} />
-      </Stack>
-    ),
-  },
-  { id: 'by', header: 'By', gridWidth: '3rem', cell: (r) => <StarterMark row={r} /> },
-  {
-    id: 'when',
-    header: 'Started',
-    gridWidth: '4rem',
-    align: 'right',
-    cell: (r) => <Started run={r} />,
-  },
-];
-
-const STACKED_COLUMNS: DataTableColumn<Row>[] = [
-  {
-    id: 'run',
-    header: 'Run',
-    gridWidth: 'minmax(0, 1fr)',
-    minWidth: '12rem',
-    wrap: true,
-    cell: (r) => <RunStack run={r} />,
-  },
-];
-
-/** The figures that carry a hint once the counts are known. */
-const HINTED: ReadonlySet<QuickFilter> = new Set(['waiting', 'active']);
-
-/** The figures above the list. Each is a state filter; picking the selected one removes it. */
-function RunFigures({
-  counts,
-  selected,
-  onSelect,
-}: {
-  counts: RunCounts;
-  selected: QuickFilter;
-  onSelect: (quick: QuickFilter) => void;
-}) {
-  const loading = counts.status === 'loading';
-  const figures = counts.stats ? runFigures(counts.stats) : null;
-  return (
-    <MetricStrip
-      aria-label="Runs by state"
-      loading={loading}
-      metrics={QUICK_FILTERS.map(({ value, label }) => {
-        // While loading, an empty hint holds the line the hint will take.
-        const hint = loading && HINTED.has(value) ? ' ' : figures?.[value].hint;
-        return {
-          id: value,
-          label,
-          value: figures ? figures[value].value.toLocaleString('en-US') : '–',
-          ...(hint !== undefined && { hint }),
-          selected: selected === value,
-          onSelect: () => onSelect(selected === value ? 'all' : value),
-        };
-      })}
-    />
-  );
-}
 
 function RunsLoading() {
   return (
     <Stack gap="none" role="status" aria-label="Loading runs" aria-busy="true">
       {Array.from({ length: 8 }, (_, i) => (
-        <Stack key={i} justify="center" style={{ height: 44 }}>
+        <Stack key={i} justify="center" style={{ height: 60 }}>
           <Skeleton shape="block" width="full" size="md" />
         </Stack>
       ))}
@@ -329,7 +81,6 @@ function RunsEmpty({
     return (
       <Stack role="alert">
         <EmptyState
-          bare
           icon="triangle-alert"
           title="Runs did not load"
           description={error}
@@ -344,7 +95,6 @@ function RunsEmpty({
     );
   return (
     <EmptyState
-      bare
       icon="search-x"
       title="No runs match these filters"
       description="New runs that match appear here."
@@ -359,8 +109,7 @@ function RunsEmpty({
 
 /** `initialPage` is a first page the server read for the URL's filters, or null. */
 export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage | null }) {
-  const router = useRouter();
-  const table = useFitsTable();
+  const roomy = useFitsTable();
   const params = useSearchParams();
   const [filters, setFilters] = useState<RunFilters>(() => runFiltersFromUrl(params));
   const [search, setSearch] = useState(filters.query);
@@ -425,10 +174,22 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
     top.current?.scrollIntoView?.({ block: 'start' });
   }, [feed.pageIndex]);
 
-  const rows = useMemo(() => {
+  // The cards belong to the newest page of every state. Elsewhere the timeline holds all it lists.
+  const cards = filters.quick === 'all' && feed.pageIndex === 0;
+  const [expanded, setExpanded] = useState(false);
+  const inProgress = useOpenRuns(filters, feed.runs, counts.stats, cards);
+  const { open, rows } = useMemo(() => {
     const byId = indexAgentTypes(agentTypes);
-    return feed.runs.map((r) => ({ ...toRunRow(r, byId), fresh: feed.liveIds.has(r.id) }));
-  }, [feed.runs, feed.liveIds, agentTypes]);
+    const toRow = (r: RunWithAttribution): Row => ({
+      ...toRunRow(r, byId),
+      fresh: feed.liveIds.has(r.id),
+    });
+    const carded = new Set(inProgress.map((r) => r.id));
+    return {
+      open: inProgress.map(toRow),
+      rows: feed.runs.filter((r) => !carded.has(r.id)).map(toRow),
+    };
+  }, [feed.runs, feed.liveIds, inProgress, agentTypes]);
 
   const filtered =
     filters.quick !== 'all' ||
@@ -437,12 +198,15 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
     filters.source !== null ||
     filters.query !== '';
   const showPager = feed.hasNewer || feed.hasOlder;
-  const noRuns = !filtered && !feed.loading && feed.error === null && rows.length === 0;
+  const noRuns = !filtered && !feed.loading && feed.error === null && feed.runs.length === 0;
   const reconnecting = feed.reconnecting && (
     <Callout variant="warning">
       <Text size="caption">Live updates stopped. Reconnecting.</Text>
     </Callout>
   );
+
+  const change = (patch: Partial<RunFilters>) => setFilters((f) => ({ ...f, ...patch }));
+  const scope = { filters, onChange: change, agents: agentTypes, agentsError };
 
   return (
     <Stack gap="comfortable" ref={top}>
@@ -458,12 +222,7 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
         </>
       ) : (
         <>
-          <RunFigures
-            counts={counts}
-            selected={filters.quick}
-            onSelect={(quick) => setFilters((f) => ({ ...f, quick }))}
-          />
-          {feed.error !== null && rows.length > 0 && (
+          {feed.error !== null && feed.runs.length > 0 && (
             <Alert variant="error">
               <Icon name="triangle-alert" color="status-error" />
               <Stack grow>
@@ -477,123 +236,68 @@ export function RunsPage({ initialPage = null }: { initialPage?: InitialRunsPage
             </Alert>
           )}
           {reconnecting}
-          <Stack gap="cozy">
-            {feed.freshCount > 0 && (
-              <Stack direction="horizontal" justify="center">
-                <Button size="xs" variant="outline" shape="pill" onClick={feed.showFresh}>
-                  <Icon name="arrow-up" size="2xs" />
-                  {feed.freshCount} new {feed.freshCount === 1 ? 'run' : 'runs'}
-                </Button>
-              </Stack>
-            )}
-            <DataTable
-              data={rows}
-              columns={table ? TABLE_COLUMNS : STACKED_COLUMNS}
-              getRowKey={(r) => r.id}
-              onRowClick={(r) =>
-                router.push(APP_ROUTES.agents.run(r.agentTypeSlug, r.id, urlQuery))
-              }
-              rowLabel={(r) => `Open run ${titleOf(r)}`}
-              noun="runs"
-              hideHeader={!table}
-              columnToggle={false}
-              searchPlaceholder="Search runs…"
-              searchQuery={search}
-              onSearchChange={setSearch}
-              bodyState={
-                feed.loading ? (
-                  <RunsLoading />
-                ) : rows.length === 0 ? (
-                  <RunsEmpty
-                    error={feed.error}
-                    onRetry={feed.retry}
-                    onClearFilters={() => {
-                      setSearch('');
-                      setFilters(DEFAULT_RUN_FILTERS);
-                    }}
-                  />
-                ) : undefined
-              }
-              quickFilters={
-                <>
-                  <SegmentedControl
-                    aria-label="Whose runs"
-                    value={filters.mine ? 'mine' : 'everyone'}
-                    onChange={(whose) => setFilters((f) => ({ ...f, mine: whose === 'mine' }))}
-                    options={[
-                      { value: 'everyone', label: 'Everyone' },
-                      { value: 'mine', label: 'Mine' },
-                    ]}
-                  />
-                  {agentsError ? (
-                    <Text size="caption" color="muted">
-                      Could not load agents.
+          <OpenRuns
+            runs={open}
+            query={urlQuery}
+            expanded={expanded}
+            onExpand={() => setExpanded(true)}
+          />
+          <Stack direction="horizontal" align="start" gap="loose" minWidth="none">
+            <Stack gap="comfortable" grow minWidth="none" align="stretch">
+              <Toolbar
+                search={<RunSearch value={search} onChange={setSearch} />}
+                states={<StateFilter counts={counts} value={filters.quick} onChange={change} />}
+              />
+              {!roomy && <ScopeSelects {...scope} />}
+              {feed.freshCount > 0 && (
+                <Stack direction="horizontal" justify="center">
+                  <Button size="xs" variant="outline" shape="pill" onClick={feed.showFresh}>
+                    <Icon name="arrow-up" size="2xs" />
+                    {feed.freshCount} new {feed.freshCount === 1 ? 'run' : 'runs'}
+                  </Button>
+                </Stack>
+              )}
+              {feed.loading ? (
+                <RunsLoading />
+              ) : feed.runs.length === 0 && open.length === 0 ? (
+                <RunsEmpty
+                  error={feed.error}
+                  onRetry={feed.retry}
+                  onClearFilters={() => {
+                    setSearch('');
+                    setFilters(DEFAULT_RUN_FILTERS);
+                  }}
+                />
+              ) : (
+                <Timeline runs={rows} query={urlQuery} />
+              )}
+              {showPager && (
+                <Stack direction="horizontal" align="center" gap="tight" justify="end">
+                  {feed.pageError !== null && (
+                    <Text size="caption" color="status-error">
+                      {feed.pageError}
                     </Text>
-                  ) : (
-                    <Stack maxWidth="form-field-sm">
-                      <NativeSelect
-                        value={filters.agentTypeId ?? ''}
-                        onChange={(e) =>
-                          setFilters((f) => ({ ...f, agentTypeId: e.target.value || null }))
-                        }
-                        aria-label="Filter by agent"
-                      >
-                        <option value="">All agents</option>
-                        {agentTypes.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.name}
-                          </option>
-                        ))}
-                      </NativeSelect>
-                    </Stack>
                   )}
-                  <Stack maxWidth="form-field-sm">
-                    <NativeSelect
-                      value={filters.source ?? ''}
-                      onChange={(e) =>
-                        setFilters((f) => ({
-                          ...f,
-                          source: (e.target.value || null) as RunSourceFilter | null,
-                        }))
-                      }
-                      aria-label="Filter by source"
-                    >
-                      <option value="">All sources</option>
-                      {RUN_SOURCES.map((s) => (
-                        <option key={s.value} value={s.value}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </NativeSelect>
-                  </Stack>
-                </>
-              }
-            />
-            {showPager && (
-              <Stack direction="horizontal" align="center" gap="tight" justify="end">
-                {feed.pageError !== null && (
-                  <Text size="caption" color="status-error">
-                    {feed.pageError}
-                  </Text>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={feed.newer}
-                  disabled={!feed.hasNewer || feed.pageLoading}
-                >
-                  Newer
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={feed.older}
-                  disabled={!feed.hasOlder || feed.pageLoading || feed.provisional}
-                >
-                  Older
-                </Button>
-              </Stack>
-            )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={feed.newer}
+                    disabled={!feed.hasNewer || feed.pageLoading}
+                  >
+                    Newer
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={feed.older}
+                    disabled={!feed.hasOlder || feed.pageLoading || feed.provisional}
+                  >
+                    Older
+                  </Button>
+                </Stack>
+              )}
+            </Stack>
+            {roomy && <ScopeLists {...scope} />}
           </Stack>
         </>
       )}

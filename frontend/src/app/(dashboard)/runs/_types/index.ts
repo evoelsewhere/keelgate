@@ -1,47 +1,37 @@
 // The Runs page's filters and how they become the run list's query.
 
 import type { AgentRunStats, RunState } from '@keelgate/shared/api';
-import { formatDuration } from '../../agents/_types';
 
 /** Runs per page; keelgate-agents serves at most 200. */
 export const RUNS_PAGE_SIZE = 50;
 
 export type QuickFilter = 'all' | 'waiting' | 'active' | 'failed';
 
-/** The state filters, in the order of the figures above the list, with the run states each keeps. */
-export const QUICK_FILTERS: { value: QuickFilter; label: string; states?: RunState[] }[] = [
+/** The state filters, in the order the page offers them, with the run states each keeps. */
+export const STATE_FILTERS: { value: QuickFilter; label: string; states?: RunState[] }[] = [
+  { value: 'all', label: 'All' },
   { value: 'waiting', label: 'Waiting', states: ['idle'] },
   { value: 'active', label: 'Running', states: ['pending', 'starting', 'active', 'completing'] },
   { value: 'failed', label: 'Failed', states: ['failed', 'budget_exhausted'] },
-  { value: 'all', label: 'All runs' },
 ];
 
-export interface RunFigure {
-  value: number;
-  hint?: string;
-}
-
 /**
- * What each state filter counts, from the run stats. The counts are of every run the viewer may
- * read: the stats take no other filter.
+ * How many runs a state filter holds, from the run stats. The counts are of every run the viewer
+ * may read: the stats take no other filter.
  */
-export function runFigures(stats: AgentRunStats): Record<QuickFilter, RunFigure> {
-  const { current } = stats;
+export function runCount({ current }: AgentRunStats, quick: QuickFilter): number {
   const inState = (state: RunState) => current.by_state[state] ?? 0;
-  return {
-    waiting: { value: inState('idle'), hint: 'need a reply' },
-    active: {
-      value: current.live,
-      hint:
-        current.live > 0 ? `longest ${wholeMinutes(current.longest_live_ms)}` : 'nothing running',
-    },
-    failed: { value: inState('failed') + inState('budget_exhausted') },
-    all: { value: current.total },
-  };
+  switch (quick) {
+    case 'waiting':
+      return inState('idle');
+    case 'active':
+      return current.live;
+    case 'failed':
+      return inState('failed') + inState('budget_exhausted');
+    case 'all':
+      return current.total;
+  }
 }
-
-/** A duration without its seconds once it has minutes: the count is read every half minute. */
-const wholeMinutes = (ms: number) => formatDuration(ms).replace(/m \d+s$/, 'm');
 
 /** Run sources as `trigger_kind` values; `none` is a run no trigger started. */
 export const RUN_SOURCES = [
@@ -78,7 +68,7 @@ export const DEFAULT_RUN_FILTERS: RunFilters = {
 /** The run list and stream query for the filters, without page params. */
 export function runFilterParams(filters: RunFilters): URLSearchParams {
   const params = new URLSearchParams();
-  const states = QUICK_FILTERS.find((f) => f.value === filters.quick)?.states;
+  const states = STATE_FILTERS.find((f) => f.value === filters.quick)?.states;
   if (states) params.set('state', states.join(','));
   if (filters.mine) params.set('mine', 'true');
   if (filters.agentTypeId) params.set('agent_type_id', filters.agentTypeId);
@@ -104,7 +94,7 @@ export function runFiltersToUrl(filters: RunFilters): URLSearchParams {
 
 /** The filters a Runs page query holds; an unknown quick filter or source reads as the default. */
 export function runFiltersFromUrl(params: URLSearchParams): RunFilters {
-  const quick = QUICK_FILTERS.find((f) => f.value === params.get('quick'))?.value;
+  const quick = STATE_FILTERS.find((f) => f.value === params.get('quick'))?.value;
   const source = RUN_SOURCES.find((s) => s.value === params.get('trigger_kind'))?.value;
   return {
     quick: quick ?? DEFAULT_RUN_FILTERS.quick,

@@ -7,6 +7,7 @@ import { APP_ROUTES } from '@keelgate/lib/routing';
 import { NAV_GROUPS } from '../_utils';
 import { useNavBadges } from './nav-badges';
 import { useSession } from './permissions-provider';
+import { SidebarFoldButton } from './sidebar-fold-button';
 import { useSidebarState } from './sidebar-state';
 
 /**
@@ -20,7 +21,14 @@ interface SectionHeader {
   href?: string;
 }
 
+/**
+ * Takes the bar's 24 px padding back, less the 4 px of the button's focus ring, so that the button
+ * stands by the logo and not by the page's name.
+ */
+const BESIDE_RAIL = -20;
+
 const SECTIONS: Record<string, SectionHeader> = {
+  dashboard: { title: 'Dashboard' },
   runs: { title: 'Runs' },
   agents: { title: 'Agents' },
   triggers: { title: 'Triggers' },
@@ -57,14 +65,15 @@ function navLabelFor(pathname: string): string | undefined {
 }
 
 /**
- * The top bar. From the left: the navigation button (below `md`), the breadcrumb, and on the right
+ * The top bar. From the left: the navigation button (below `md`) or, beside the icon rail, the button
+ * that unfolds the sidebar, the breadcrumb, and on the right
  * what is live in this tenant, the tenant and the version. The theme switch is in the account menu. The breadcrumb takes
  * the space that is left and ends in an ellipsis; the section crumb steps aside below `sm` so the
  * page's own name is what stays at 360 px.
  */
 export function DashboardHeader({ version = 'dev' }: { version?: string }) {
   const pathname = usePathname();
-  const { toggle, isOpen } = useSidebarState();
+  const { toggle, isOpen, mode, hasFixedSidebar } = useSidebarState();
   const { tenants = [], tenantId } = useSession();
   const badges = useNavBadges();
 
@@ -115,6 +124,14 @@ export function DashboardHeader({ version = 'dev' }: { version?: string }) {
             <Icon name="menu" />
           </Button>
         </Show>
+        {/* The rail is as wide as the logo, so the button that unfolds it stands beside it, here. */}
+        {mode === 'rail' && hasFixedSidebar && (
+          <Show above="md">
+            <Stack style={{ marginLeft: BESIDE_RAIL }}>
+              <SidebarFoldButton />
+            </Stack>
+          </Show>
+        )}
 
         {isDetail ? (
           // Detail: breadcrumb trail (section › item).

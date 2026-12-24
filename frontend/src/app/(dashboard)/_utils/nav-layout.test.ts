@@ -126,6 +126,7 @@ describe('NAV_GROUPS', () => {
     );
     expect(new Set(hrefs).size).toBe(hrefs.length);
     for (const page of [
+      '/dashboard',
       '/runs',
       '/agents',
       '/triggers',
@@ -158,7 +159,7 @@ describe('NAV_GROUPS', () => {
   });
 
   it('keeps the top level short enough to fit a laptop screen', () => {
-    expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(13);
+    expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(14);
   });
 
   it('lists every Model Gateway page, parent and child, for the section index', () => {

@@ -3,13 +3,13 @@ import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
 import { PHONE } from '@keelgate/components/story-viewports';
 import { SetupSteps } from './setup-steps';
 
-/** The open steps of a new install, above the Runs page. */
+/** The open steps of a new install, above the dashboard. */
 const meta: Meta<typeof SetupSteps> = {
-  title: 'Pages/Runs/Setup steps',
+  title: 'Pages/Dashboard/Setup steps',
   component: SetupSteps,
   parameters: {
     layout: 'fullscreen',
-    nextjs: { appDirectory: true, navigation: { pathname: '/runs' } },
+    nextjs: { appDirectory: true, navigation: { pathname: '/dashboard' } },
   },
   decorators: [
     dashboardPage({

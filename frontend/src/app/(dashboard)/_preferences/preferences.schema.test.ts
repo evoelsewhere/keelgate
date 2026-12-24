@@ -19,6 +19,48 @@ describe('skills.favouriteSkills', () => {
   });
 });
 
+describe('dashboard', () => {
+  it('reads a missing section as the defaults, with no widgets chosen', () => {
+    expect(mergeWithDefaults({}).dashboard).toEqual({ period: '7d', widgets: null });
+  });
+
+  it('drops widgets of the wrong shape and repeated ids', () => {
+    expect(
+      mergeWithDefaults({
+        dashboard: {
+          period: '1y',
+          widgets: [
+            { id: 'events', size: 'full' },
+            { id: 'events' },
+            'x',
+            { id: 4 },
+            { id: 'live' },
+          ],
+        },
+      }).dashboard,
+    ).toEqual({
+      period: '7d',
+      widgets: [
+        { id: 'events', size: 'full' },
+        { id: 'live', size: 'half' },
+      ],
+    });
+  });
+
+  it('is left out of the saved document while it holds the defaults', () => {
+    expect(serializeSparse(PREFERENCE_DEFAULTS)).not.toHaveProperty('dashboard');
+  });
+
+  it('keeps an empty dashboard as a choice', () => {
+    const saved = serializeSparse({
+      ...PREFERENCE_DEFAULTS,
+      dashboard: { period: '30d', widgets: [] },
+    });
+    expect(saved).toEqual({ dashboard: { period: '30d', widgets: [] } });
+    expect(mergeWithDefaults(saved).dashboard).toEqual({ period: '30d', widgets: [] });
+  });
+});
+
 describe('sidebar', () => {
   it('reads a missing section as the defaults', () => {
     expect(mergeWithDefaults({}).sidebar).toEqual(PREFERENCE_DEFAULTS.sidebar);
