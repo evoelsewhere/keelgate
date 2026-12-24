@@ -34,7 +34,8 @@ type Figures struct {
 	MemoryBytes int64
 	// Budget is the host memory budget in bytes. Zero means there is none.
 	Budget int64
-	// Used is the sum of the hard limits of the runtime's containers.
+	// Used is the sum of the hard limits of the containers that agents and sandboxes hold. The pool's instances that no
+	// agent has yet are not among them: a new run binds one, and the runtime removes the others when it needs the room.
 	Used      int64
 	DiskLimit DiskLimit
 }
@@ -89,8 +90,28 @@ func (d *Driver) RefreshFigures(ctx context.Context) error {
 	}
 	d.noteEngine(info)
 	d.probeQuota(ctx)
-	_, err = d.memoryInUse(ctx)
-	return err
+	return d.noteUsed(ctx)
+}
+
+// noteUsed reads what Figures.Used reports.
+func (d *Driver) noteUsed(ctx context.Context) error {
+	// The rows are read first, so an instance that leaves the pool in between counts as spare and not as missing.
+	recs, err := d.reg.ListAll(ctx)
+	if err != nil {
+		return fmt.Errorf("list instances for the memory in use: %w", err)
+	}
+	infos, err := d.engine.ListContainers(ctx, map[string]string{LabelManaged: "true"})
+	if err != nil {
+		return fmt.Errorf("list containers for the memory in use: %w", err)
+	}
+	held, used := heldMemory(infos)
+	for _, r := range recs {
+		if inPool(r) {
+			used -= held[r.ID]
+		}
+	}
+	d.used.Store(used)
+	return nil
 }
 
 // probeQuota creates a small limited volume and removes it, which tells whether the engine limits one without a sandbox.

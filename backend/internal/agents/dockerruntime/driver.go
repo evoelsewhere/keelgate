@@ -93,7 +93,7 @@ type Driver struct {
 	noQuota atomic.Bool
 	quota   atomic.Bool
 
-	// engineCPUs and engineMemory are the engine's figures as last read, and used is the memory last counted.
+	// engineCPUs and engineMemory are the engine's figures as last read, and used is Figures.Used as last counted.
 	engineCPUs   atomic.Int64
 	engineMemory atomic.Int64
 	used         atomic.Int64
@@ -365,7 +365,6 @@ func (d *Driver) memoryInUse(ctx context.Context) (int64, error) {
 			used += n
 		}
 	}
-	d.used.Store(used)
 	return used, nil
 }
 
