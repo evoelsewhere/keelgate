@@ -118,13 +118,6 @@ func registerEnvironmentTools(srv *sdk.Server, b Backends, jc *keelgatejson.Clie
 			return jc.Get(ctx, caller(ctx), b.Agents, "/api/v1/environment-suggestions/repositories", q)
 		})
 
-	addTool(srv, "agents.imports.list",
-		"List the repositories the tenant imports environments, agents and triggers from: the branch, whether it is followed, "+
-			"the last commit applied and what happened to each item. A person starts, syncs and disconnects an import in the console.",
-		func(ctx context.Context, a listArgs) (*sdk.CallToolResult, error) {
-			return listResult(a, "imports")(jc.Get(ctx, caller(ctx), b.Agents, "/api/v1/repository-imports", nil))
-		})
-
 	addTool(srv, "agents.sandbox_images.list",
 		"List the sandbox images registered in the caller's tenant, with whether each is valid and why not. "+
 			"An environment names one by name; "+si.BaseName+" is the "+product+" base image.",

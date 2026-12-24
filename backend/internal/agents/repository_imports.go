@@ -153,6 +153,8 @@ type PlannedItem struct {
 	Label  string `json:"label"`
 	Detail string `json:"detail"`
 	Action string `json:"action"`
+	// Problem says what the item names that is not there yet. It is applied once that is.
+	Problem string `json:"problem,omitempty"`
 }
 
 // ImportPreview is what an import would do. It changes nothing.
@@ -570,6 +572,9 @@ func (s *RepositoryImportService) plan(ctx context.Context, tenantID string, kno
 		before, applied := last[item.Kind+"/"+item.Resource.Name]
 		label, detail := describeItem(item)
 		p := PlannedItem{Kind: item.Kind, Name: item.Resource.Name, Label: label, Detail: detail}
+		if p.Problem, err = s.missing(ctx, tenantID, item); err != nil {
+			return nil, err
+		}
 		switch {
 		case !held.Exists:
 			p.Action = importCreate
@@ -713,7 +718,11 @@ func (s *RepositoryImportService) applyOne(ctx context.Context, imp *RepositoryI
 	if item.Kind == declarative.KindAgents && before.Generation == out.Generation && s.wasRemoved(ctx, imp.TenantID, before, out) {
 		return
 	}
-	res, err := s.applyItem(ctx, imp, item, refs, out.TakeOver)
+	missing, err := s.missing(ctx, imp.TenantID, item)
+	res := declarative.Result{Outcome: declarative.OutcomePending, Message: missing}
+	if err == nil && missing == "" {
+		res, err = s.applyItem(ctx, imp, item, refs, out.TakeOver)
+	}
 	if err != nil {
 		s.logger.Error(ctx, "apply an imported item failed", logging.Field{Key: "import_id", Value: imp.ID},
 			logging.Field{Key: "kind", Value: item.Kind}, logging.Field{Key: "name", Value: out.Name}, logging.Field{Key: "error", Value: err.Error()})
@@ -734,6 +743,41 @@ func (s *RepositoryImportService) applyOne(ctx context.Context, imp *RepositoryI
 	}
 }
 
+// missing says which connections or sandbox image of the console the item names that do not exist, "" for none. The write
+// itself drops a connection it does not find, and the agent would then run without it.
+func (s *RepositoryImportService) missing(ctx context.Context, tenantID string, item repoimport.Item) (string, error) {
+	var connectors []v1.Connector
+	var image string
+	switch t := item.Resource.Typed.(type) {
+	case *v1.Environment:
+		connectors, image = t.Spec.Connectors, t.Spec.SandboxImage
+	case *v1.Agent:
+		connectors = t.Spec.Connectors
+	}
+	var out []string
+	for _, c := range connectors {
+		_, _, ok, err := s.repos.src.Connections.ResolveConnection(ctx, tenantID, c.Connection)
+		if err != nil {
+			return "", fmt.Errorf("resolve connection %q: %w", c.Connection, err)
+		}
+		if text := fmt.Sprintf("the connection %q", c.Connection); !ok && !slices.Contains(out, text) {
+			out = append(out, text)
+		}
+	}
+	if image != "" {
+		_, err := s.repos.envs.images.SandboxImage(ctx, tenantID, image)
+		if errors.Is(err, ErrNotFound) {
+			out = append(out, fmt.Sprintf("the sandbox image %q", image))
+		} else if err != nil {
+			return "", fmt.Errorf("look up sandbox image %q: %w", image, err)
+		}
+	}
+	if len(out) == 0 {
+		return "", nil
+	}
+	return "needs " + strings.Join(out, " and ") + ", which does not exist here", nil
+}
+
 // wasRemoved reports that keelgate removed the agent while it was set up, and notes in out whether it is tried again.
 func (s *RepositoryImportService) wasRemoved(ctx context.Context, tenantID string, before ImportItem, out *ImportItem) bool {
 	if before.tried {
@@ -752,7 +796,7 @@ func (s *RepositoryImportService) wasRemoved(ctx context.Context, tenantID strin
 	out.Outcome, out.Message = importFailed, "The agent was removed while it was set up. The next check tries again."
 	if out.Tries >= importTries {
 		out.Outcome = declarative.OutcomeInvalid
-		out.Message = fmt.Sprintf("The agent was removed while it was set up, %d times. A scope or a tool it names may not exist.", out.Tries)
+		out.Message = fmt.Sprintf("The agent was removed while it was set up, %d times. Its model, a scope or a tool it names may not exist.", out.Tries)
 	}
 	return true
 }

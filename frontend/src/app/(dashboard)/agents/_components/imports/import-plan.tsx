@@ -40,6 +40,7 @@ export function ImportPlan({ preview, branch, options, onChange, disabled }: Imp
   const taken = doing('conflict');
   const newTriggers = doing('create').filter((i) => i.kind === 'triggers');
   const known = preview.import_id !== undefined;
+  const waiting = items.filter((i) => i.problem);
 
   return (
     <Stack gap="comfortable">
@@ -79,6 +80,21 @@ export function ImportPlan({ preview, branch, options, onChange, disabled }: Imp
       {known && (
         <Alert variant="info">
           This repository is imported already. Sync it from the list of repositories.
+        </Alert>
+      )}
+      {waiting.length > 0 && (
+        <Alert variant="warning">
+          <Stack gap="tight">
+            {waiting.map((item) => (
+              <Text key={`${item.kind}/${item.name}`} size="supporting">
+                {itemName(item)} {item.problem}.
+              </Text>
+            ))}
+            <Text size="caption" color="muted">
+              Add what is missing, or change the name in the repository. The import applies{' '}
+              {waiting.length === 1 ? 'this item' : 'these items'} once it is there.
+            </Text>
+          </Stack>
         </Alert>
       )}
       {taken.length > 0 && (

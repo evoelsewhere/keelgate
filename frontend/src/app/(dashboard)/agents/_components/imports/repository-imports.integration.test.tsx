@@ -149,6 +149,21 @@ describe('imports from a repository', () => {
     expect(dialog.queryByRole('button', { name: 'Import' })).not.toBeInTheDocument();
   });
 
+  it('says what an item needs that is not there', async () => {
+    const [first, ...rest] = IMPORT_PREVIEW.items;
+    const problem = 'needs the connection "github-gone", which does not exist here';
+    server.use(
+      http.post('/api/agents/repository-import-preview', () =>
+        HttpResponse.json({ ...IMPORT_PREVIEW, items: [{ ...first, problem }, ...rest] }),
+      ),
+    );
+    renderPage();
+    const dialog = await preview();
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      'environment factory-dev needs the connection "github-gone"',
+    );
+  });
+
   it('does not import a repository twice', async () => {
     server.use(
       http.post('/api/agents/repository-import-preview', () =>

@@ -717,3 +717,17 @@ func TestImportOfASuspendedTenantRests(t *testing.T) {
 		t.Errorf("writes = %v, busy %v", h.log, h.store.busy)
 	}
 }
+
+// An agent whose connection is not there would be created without it. It waits instead, and the preview says so.
+func TestImportWaitsForAConnectionThatIsMissing(t *testing.T) {
+	h := newImports(t)
+	h.hub.files["keelgate/a.yaml"] = importEnv + "---\n" + strings.Replace(importAgent, "displayName: PO", "displayName: PO, connectors: [{connection: github-gone, actions: [\"contents:read\"]}]", 1)
+	preview, err := h.Preview(personContext(), "t-1", h.request(true))
+	if err != nil || !strings.Contains(preview.Items[1].Problem, `"github-gone"`) || preview.Items[0].Problem != "" {
+		t.Fatalf("preview = %+v, %v", preview, err)
+	}
+	imp := h.create(t, true)
+	if got := imp.Items[1]; got.Outcome != declarative.OutcomePending || !strings.Contains(got.Message, `"github-gone"`) || h.kinds[declarative.KindAgents].items["po"] != nil || imp.Settled {
+		t.Errorf("item = %+v", got)
+	}
+}

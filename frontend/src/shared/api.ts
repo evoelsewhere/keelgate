@@ -3252,6 +3252,8 @@ export interface PlannedImportItem {
   label: string;
   detail: string;
   action: 'create' | 'update' | 'unchanged' | 'take_over' | 'conflict' | 'delete';
+  /** What it names that is not there yet. It is applied once that is. */
+  problem?: string;
 }
 
 /** Mirrors Go: agents.ImportPreview. */
