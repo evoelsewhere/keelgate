@@ -32,6 +32,9 @@ func Connection(spec v1.ConnectionSpec, owned bool) string {
 	if integrationOnlyAdapter(spec.Adapter) && !owned {
 		return fmt.Sprintf("A %s connection is part of an Integration. Declare an Integration instead.", spec.Adapter)
 	}
+	if spec.CommentTokenRef != nil && spec.Adapter != platformconns.AdapterGitHubApp {
+		return fmt.Sprintf("A %s connection takes no commentTokenRef.", spec.Adapter)
+	}
 	if err := platformconns.ValidateBaseHost(spec.Adapter, spec.BaseHost); err != nil {
 		return fmt.Sprintf("invalid baseHost: %v", err)
 	}

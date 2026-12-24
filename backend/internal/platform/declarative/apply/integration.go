@@ -187,7 +187,8 @@ func (ig *integration) children(def integrations.Definition, spec integrations.S
 		out.connection = &v1.ConnectionSpec{
 			Adapter: c.Adapter, BaseHost: c.BaseHost,
 			SecretRef: c.Secret.Name, SecretKey: c.Secret.Key,
-			Config: config,
+			CommentTokenRef: optionalRef(c.CommentToken),
+			Config:          config,
 		}
 	}
 	tools := ig.spec.Spec.Tools
@@ -212,6 +213,13 @@ func (ig *integration) children(def integrations.Definition, spec integrations.S
 		out.mcpServer.Headers = staticHeaders(def.Tools.StaticHeaders(spec), out.mcpServer.Auth)
 	}
 	return out
+}
+
+func optionalRef(ref *integrations.SecretKeyRef) *v1.SecretKeyRef {
+	if ref == nil {
+		return nil
+	}
+	return &v1.SecretKeyRef{Name: ref.Name, Key: ref.Key}
 }
 
 func connectionOf(def integrations.Definition, spec integrations.Spec) integrations.ConnectionSpec {
@@ -268,6 +276,9 @@ func (ig *integration) secretRefs(def integrations.Definition, spec integrations
 	}
 	if c := connectionOf(def, spec); c.Adapter != "" {
 		refs = append(refs, secretRef{what: "Connection credential", name: c.Secret.Name, key: c.Secret.Key})
+		if t := c.CommentToken; t != nil {
+			refs = append(refs, secretRef{what: "Comment token", name: t.Name, key: t.Key})
+		}
 	}
 	if al := ig.spec.Spec.AccountLinking; al != nil {
 		refs = append(refs, secretRef{what: "Client secret", name: al.ClientSecretRef.Name, key: al.ClientSecretRef.Key})

@@ -46,11 +46,13 @@ const (
 	maxPrivateKey      = 16 << 10
 	minWebhookSecret   = 16
 	maxWebhookSecret   = 256
+	maxCommentToken    = 1 << 10
 
 	// The credential fields of a console GitHub integration.
 	fieldPrivateKey    = "private-key"
 	fieldWebhookSecret = "webhook-secret"
 	fieldClientSecret  = "client-secret"
+	fieldCommentToken  = "comment-token"
 	// consoleSecretName is the Secret name of every reference in a console spec.
 	consoleSecretName = "console"
 
@@ -161,6 +163,7 @@ type githubApps interface {
 	ConvertManifest(ctx context.Context, code string) (ghclient.AppConversion, error)
 	GetApp(ctx context.Context, appJWT string) (ghclient.App, error)
 	ListAppInstallations(ctx context.Context, appJWT string) ([]ghclient.AppInstallation, error)
+	GetTokenUser(ctx context.Context, token string) (ghclient.User, error)
 }
 
 // IntegrationAuthoringConfig is the addresses and files the authoring works with.
@@ -794,10 +797,47 @@ type CredentialUpdate struct {
 	Version       int64            `json:"version"`
 	PrivateKey    secretbox.Secret `json:"private_key"`
 	WebhookSecret secretbox.Secret `json:"webhook_secret"`
+	// CommentToken is the token of the user account that posts comments.
+	CommentToken secretbox.Secret `json:"comment_token"`
+	// RemoveCommentToken deletes that token, so the App posts comments again.
+	RemoveCommentToken bool `json:"remove_comment_token"`
 	// The providers of a form take these, and no private key.
 	Token        secretbox.Secret `json:"token"`
 	ClientID     string           `json:"client_id"`
 	ClientSecret secretbox.Secret `json:"client_secret"`
+}
+
+// githubCredentials is a checked CredentialUpdate of a GitHub integration.
+type githubCredentials struct {
+	// values are the new credentials by field.
+	values map[string]string
+	// commentAccount is the login the new comment token belongs to.
+	commentAccount     string
+	removeCommentToken bool
+}
+
+// commentTokenOf makes the row post comments with the token of c, or as the App.
+func (s *IntegrationAuthoring) commentTokenOf(row *consoleResource, c githubCredentials) error {
+	if c.commentAccount == "" && !c.removeCommentToken {
+		return nil
+	}
+	spec, err := specOf[v1.IntegrationSpec](*row)
+	if err != nil {
+		return err
+	}
+	if spec.GitHub == nil {
+		return fmt.Errorf("integration %q has no GitHub App", row.Name)
+	}
+	spec.GitHub.CommentTokenRef = nil
+	if c.removeCommentToken {
+		delete(row.Sealed, fieldCommentToken)
+	} else {
+		ref := consoleSecretRef(fieldCommentToken)
+		spec.GitHub.CommentTokenRef = &ref
+	}
+	row.Details.CommentAccount = c.commentAccount
+	row.Spec, err = s.encodeSpec(row.Name, spec)
+	return err
 }
 
 // SetCredentials replaces credentials. A new private key or token is checked
@@ -818,19 +858,22 @@ func (s *IntegrationAuthoring) SetCredentials(ctx context.Context, tenantID, pri
 	if form, ok := providerForms[spec.Provider]; ok {
 		return s.setFormCredentials(ctx, principalID, form, row, spec, req)
 	}
-	values, err := s.newCredentials(ctx, tenantID, name, req)
+	creds, err := s.newCredentials(ctx, tenantID, name, req)
 	if err != nil {
 		return none, err
 	}
 	_, err = s.store.UpdateIntegration(ctx, tenantID, name, req.Version, func(before consoleResource) (consoleResource, []string, error) {
 		after := before
 		after.Sealed = maps.Clone(before.Sealed)
-		for field, value := range values {
+		for field, value := range creds.values {
 			sealed, sealErr := s.seal(tenantID, name, field, []byte(value))
 			if sealErr != nil {
 				return before, nil, sealErr
 			}
 			after.Sealed[field] = sealed
+		}
+		if tokenErr := s.commentTokenOf(&after, creds); tokenErr != nil {
+			return before, nil, tokenErr
 		}
 		after.UpdatedBy = principalID
 		return after, []string{changedCredential}, nil
@@ -841,39 +884,84 @@ func (s *IntegrationAuthoring) SetCredentials(ctx context.Context, tenantID, pri
 	return s.reader.Get(ctx, tenantID, name)
 }
 
-// newCredentials checks the credentials of req and returns them by field.
-func (s *IntegrationAuthoring) newCredentials(ctx context.Context, tenantID, name string, req CredentialUpdate) (map[string]string, error) {
-	privateKey := strings.TrimSpace(req.PrivateKey.Reveal())
-	webhookSecret := strings.TrimSpace(req.WebhookSecret.Reveal())
+// githubValues are the trimmed credentials of a CredentialUpdate for GitHub.
+type githubValues struct{ privateKey, webhookSecret, commentToken string }
+
+// githubValuesOf checks the form of the credentials of req.
+func githubValuesOf(req CredentialUpdate) (githubValues, error) {
+	v := githubValues{
+		privateKey:    strings.TrimSpace(req.PrivateKey.Reveal()),
+		webhookSecret: strings.TrimSpace(req.WebhookSecret.Reveal()),
+		commentToken:  strings.TrimSpace(req.CommentToken.Reveal()),
+	}
 	switch {
 	case req.Token.Reveal() != "" || req.ClientID != "" || req.ClientSecret.Reveal() != "":
-		return nil, invalidf("a GitHub integration takes private_key and webhook_secret only")
-	case req.Version <= 0 || (privateKey == "" && webhookSecret == ""):
-		return nil, invalidf("version and private_key or webhook_secret are required")
-	case len(privateKey) > maxPrivateKey:
-		return nil, invalidf("private_key is too long")
-	case webhookSecret != "" && !validWebhookSecret(webhookSecret):
-		return nil, invalidf("webhook_secret must be %d to %d printable characters", minWebhookSecret, maxWebhookSecret)
+		return v, invalidf("a GitHub integration takes private_key, webhook_secret and comment_token only")
+	case req.Version <= 0 || (v == githubValues{} && !req.RemoveCommentToken):
+		return v, invalidf("version and private_key, webhook_secret, comment_token or remove_comment_token are required")
+	case v.commentToken != "" && req.RemoveCommentToken:
+		return v, invalidf("comment_token and remove_comment_token exclude each other")
+	case len(v.privateKey) > maxPrivateKey:
+		return v, invalidf("private_key is too long")
+	case !validCommentToken(v.commentToken):
+		return v, invalidf("comment_token must be at most %d printable characters with no space", maxCommentToken)
+	case v.webhookSecret != "" && !validWebhookSecret(v.webhookSecret):
+		return v, invalidf("webhook_secret must be %d to %d printable characters", minWebhookSecret, maxWebhookSecret)
+	}
+	return v, nil
+}
+
+// newCredentials checks the credentials of req, the private key and the comment token with GitHub.
+func (s *IntegrationAuthoring) newCredentials(ctx context.Context, tenantID, name string, req CredentialUpdate) (githubCredentials, error) {
+	none := githubCredentials{}
+	values, err := githubValuesOf(req)
+	if err != nil {
+		return none, err
 	}
 	row, err := s.store.GetIntegration(ctx, tenantID, name)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	// A stale change is refused before GitHub is asked.
 	if row.Version != req.Version {
-		return nil, ErrIntegrationVersion
+		return none, ErrIntegrationVersion
 	}
-	values := map[string]string{}
-	if privateKey != "" {
-		if err = s.checkPrivateKey(ctx, row.Details.AppID, []byte(privateKey)); err != nil {
-			return nil, err
+	creds := githubCredentials{values: map[string]string{}, removeCommentToken: req.RemoveCommentToken}
+	if values.privateKey != "" {
+		if err = s.checkPrivateKey(ctx, row.Details.AppID, []byte(values.privateKey)); err != nil {
+			return none, err
 		}
-		values[fieldPrivateKey] = privateKey + "\n"
+		creds.values[fieldPrivateKey] = values.privateKey + "\n"
 	}
-	if webhookSecret != "" {
-		values[fieldWebhookSecret] = webhookSecret
+	if values.webhookSecret != "" {
+		creds.values[fieldWebhookSecret] = values.webhookSecret
 	}
-	return values, nil
+	if values.commentToken != "" {
+		if creds.commentAccount, err = s.commentAccount(ctx, values.commentToken); err != nil {
+			return none, err
+		}
+		creds.values[fieldCommentToken] = values.commentToken
+	}
+	return creds, nil
+}
+
+func validCommentToken(v string) bool {
+	return len(v) <= maxCommentToken && strings.IndexFunc(v, func(r rune) bool { return r <= ' ' || r > '~' }) < 0
+}
+
+// commentAccount asks GitHub which account the token belongs to. No message carries the token.
+func (s *IntegrationAuthoring) commentAccount(ctx context.Context, token string) (string, error) {
+	user, err := s.github.GetTokenUser(ctx, token)
+	switch {
+	case errors.Is(err, ghclient.ErrUnauthorized):
+		return "", invalidf("GitHub refused this comment token")
+	case err != nil:
+		s.logger.Warn(ctx, "check of a comment token failed", logging.Field{Key: "error", Value: err.Error()})
+		return "", ErrGitHubUnreachable
+	case user.Login == "":
+		return "", invalidf("this comment token belongs to no user account")
+	}
+	return user.Login, nil
 }
 
 func validWebhookSecret(v string) bool {

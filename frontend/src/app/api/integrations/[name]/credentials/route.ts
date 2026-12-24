@@ -2,7 +2,7 @@
  * /api/integrations/{name}/credentials: replaces credentials of a console integration. The body
  * carries a key, so it is not logged and no answer repeats it.
  *
- * PUT { version, private_key?, webhook_secret? }
+ * PUT { version, private_key?, webhook_secret?, comment_token?, remove_comment_token? }
  *     200 { data: Integration }
  *     400 { code, message }  the key is refused
  *     401 { code: 'unauthorized', message }

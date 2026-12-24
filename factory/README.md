@@ -23,14 +23,14 @@ A fail returns the ticket to `spec` or `build`, twice at most. The third fail, o
 ## Use it
 
 *   **Begin:** put the label `stage:spec` on an issue. It takes triage rights on the repository, so an issue of an outsider starts nothing.
-*   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". `coordinator` carries it out. It takes requests from people who can write to the repository.
+*   **Answer or decide:** write a comment that mentions `@keelgate-bot`, such as "@keelgate-bot yes, go on" or "@keelgate-bot send it back, the list needs a search". `coordinator` carries it out. It takes requests from the people in `senderRestriction` of `factory-comment` in [`triggers.yaml`](keelgate/triggers.yaml) who can write to the repository.
 *   **Stop:** remove the stage label, and stop the run in keelgate.
 
 ## How it works
 
 `flow.py` is the only one that moves a label. An agent posts its verdict with it, `flow.py` sets the next label, GitHub sends the event, and a trigger starts the next agent.
 
-*   **The comments are the state.** The last line of each comment of the bot holds a record that GitHub does not show. Records in comments of anyone else do not count.
+*   **The comments are the state.** The last line of each comment of a bot holds a record that GitHub does not show. Records in comments of anyone else do not count.
 *   **A verdict is for one revision:** the spec comment, or the head commit. A new commit goes through every check again.
 *   **The rules come from `main`:** `flow.py`, [the stations](stations/README.md) and [keelstack](../.claude/rules/keelstack.md) are read from the default branch. A pull request cannot change the rules it is judged by.
 
@@ -38,7 +38,7 @@ All agents write as one bot, so a record says which agent wrote it and does not 
 
 | File | Holds |
 | --- | --- |
-| [`flow.json`](flow.json) | the stages, their agents and limits, the bot, the people to ask and the project |
+| [`flow.json`](flow.json) | the stages, their agents and limits, the bots, the people to ask and the project |
 | [`flow.py`](flow.py) | the moves. `python3 factory/flow.py --help` lists them |
 | [`stations/`](stations/README.md) | what each agent does |
 | [`keelgate/`](keelgate/agents.yaml) | the agents, their sandboxes and the triggers |
@@ -51,7 +51,11 @@ Do the steps in this order. Until step 5 nothing starts by itself.
 
 1.  **Protect `main`.** A merge deploys to the live server, and the right to push branches is also the right to merge. Add a ruleset for `main` on GitHub: a pull request is required, with one approval, dismissed by new commits, from someone other than the last pusher, with the checks of CI, and without a bypass for the App.
 2.  **Give the GitHub App what it needs.** Repository permissions: contents, issues, pull requests and commit statuses to write, checks and actions to read. Organization permission: projects to write. Events: `issues`, `issue_comment` and `pull_request`. An App that the console made lacks the projects permission. Leave `workflows` out.
-3.  **Fill in `flow.json`:** `bot` is the App's login with `[bot]` at the end, which writes the comments. `mention` is the account that people name in a comment. GitHub does not suggest an App's name while you type, so it is a user account of its own. `keelgate/triggers.yaml` names it too. `people` are the logins to ask.
+3.  **Fill in `flow.json`:** `bots` are the accounts whose comments count as records: the user account that writes them, and the App's login with `[bot]` at the end, which writes them without a comment token. `mention` is the account that people name in a comment. GitHub does not suggest an App's name while you type, so it is a user account of its own. `people` are the logins to ask.
+
+    In `keelgate/triggers.yaml`, `factory-comment` names the mention too, and lists in `senderRestriction.ids` everyone who may ask the bot. Add a person there when one joins. Do not use `roles`: the bot's account is a member as well, and its own comments would start runs.
+
+    To let that account write the comments, sign in to GitHub as it and make a fine-grained token: this repository only, issues and pull requests to read and write, 90 days. Then open the GitHub integration in the console and choose **Set comment account**. The App still does everything else. When the token expires, comments fail and tickets stand still, so put a reminder in a calendar and replace the token before that day. Without a token the App writes the comments.
 4.  **Make the labels,** with `gh` signed in as someone who may write to the repository:
 
     ```bash

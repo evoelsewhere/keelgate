@@ -31,13 +31,15 @@ import (
 // secret_ref is a flat file name the secretfile resolver reads under the
 // connection-secret root.
 type registryEntry struct {
-	TenantID  string          `json:"tenant_id"`
-	Name      string          `json:"name"`
-	Adapter   string          `json:"adapter"`
-	BaseHost  string          `json:"base_host"`
-	SecretRef string          `json:"secret_ref"`
-	Config    json.RawMessage `json:"config,omitempty"`
-	CACert    string          `json:"ca_cert,omitempty"`
+	TenantID  string `json:"tenant_id"`
+	Name      string `json:"name"`
+	Adapter   string `json:"adapter"`
+	BaseHost  string `json:"base_host"`
+	SecretRef string `json:"secret_ref"`
+	// CommentTokenRef is the flat file name of the token that posts new comments, or "".
+	CommentTokenRef string          `json:"comment_token_ref,omitempty"`
+	Config          json.RawMessage `json:"config,omitempty"`
+	CACert          string          `json:"ca_cert,omitempty"`
 	// Integration is the Integration that projects the connection, or "".
 	Integration string `json:"integration,omitempty"`
 	// Provider is that Integration's provider, or "".
@@ -279,17 +281,18 @@ func loadConnections(ctx context.Context, path string, logger logging.Logger) ([
 		conns = append(conns, &Connection{
 			// ID is derived (tenant|name) so the github_app adapter's token
 			// cache key, which is conn.ID, stays stable across reloads.
-			ID:          e.TenantID + "|" + e.Name,
-			TenantID:    e.TenantID,
-			Name:        e.Name,
-			Adapter:     AdapterType(e.Adapter),
-			BaseHost:    e.BaseHost,
-			SecretRef:   e.SecretRef,
-			Config:      e.Config,
-			CACert:      e.CACert,
-			Integration: e.Integration,
-			Provider:    e.Provider,
-			Origin:      e.Origin,
+			ID:              e.TenantID + "|" + e.Name,
+			TenantID:        e.TenantID,
+			Name:            e.Name,
+			Adapter:         AdapterType(e.Adapter),
+			BaseHost:        e.BaseHost,
+			SecretRef:       e.SecretRef,
+			CommentTokenRef: e.CommentTokenRef,
+			Config:          e.Config,
+			CACert:          e.CACert,
+			Integration:     e.Integration,
+			Provider:        e.Provider,
+			Origin:          e.Origin,
 		})
 	}
 	return conns, nil

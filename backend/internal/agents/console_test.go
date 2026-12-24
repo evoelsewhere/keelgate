@@ -40,6 +40,7 @@ const (
 	markerClientSecret  = "Wd3clientNh8Lq5Vb"
 	markerWebhookSecret = "Hs6hookTy2Pm9Gc4Jx"
 	markerNewWebhook    = "Fz1rotateBk7Rn3Qd8"
+	markerCommentToken  = "github_pat_Vx5commentLw2Rt9"
 )
 
 type syncBuffer struct {
@@ -140,6 +141,10 @@ func (f *githubFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"id": f.appID, "slug": "keelgate-acme", "owner": map[string]string{"login": f.owner, "type": f.ownerType},
 			"client_id": "Iv1.client", "client_secret": markerClientSecret, "webhook_secret": markerWebhookSecret, "pem": f.pem,
 		})
+		return
+	}
+	if r.URL.Path == "/user" && r.Header.Get("Authorization") == "Bearer "+markerCommentToken {
+		answer(http.StatusOK, map[string]any{"id": 12, "login": "keelgate-bot"})
 		return
 	}
 	if !f.signed(r) {
@@ -662,6 +667,68 @@ func TestConsoleCredentials(t *testing.T) {
 	}
 	if !strings.Contains(store.events[1], `"credential_updated_at"`) {
 		t.Errorf("event = %s", store.events[1])
+	}
+}
+
+func TestConsoleCommentToken(t *testing.T) {
+	store := &memConsoleStore{}
+	h := newConsoleHarness(t, store, "t1")
+	h.connect("github")
+	put := func(body map[string]any) httpAnswer {
+		raw, _ := json.Marshal(body)
+		return h.call("PUT", base+"/github/credentials", string(raw))
+	}
+	// commentRef is the reference in the stored spec.
+	commentRef := func() *v1.SecretKeyRef {
+		var spec v1.IntegrationSpec
+		if err := json.Unmarshal(store.resources[0].Spec, &spec); err != nil {
+			t.Fatal(err)
+		}
+		return spec.GitHub.CommentTokenRef
+	}
+	before := store.resources[0]
+	refused := "github_pat_refused"
+	h.want(put(map[string]any{"version": 1, "comment_token": refused}), 400, "validation_failed")
+	h.want(put(map[string]any{"version": 1, "comment_token": "has a space"}), 400, "validation_failed")
+	h.want(put(map[string]any{"version": 1, "comment_token": strings.Repeat("a", 1025)}), 400, "validation_failed")
+	h.want(put(map[string]any{"version": 1, "comment_token": markerCommentToken, "remove_comment_token": true}), 400, "validation_failed")
+	h.want(put(map[string]any{"version": 9, "comment_token": markerCommentToken}), 409, "conflict")
+	h.github.down = true
+	h.want(put(map[string]any{"version": 1, "comment_token": markerCommentToken}), 502, "github_unreachable")
+	h.github.down = false
+	if store.resources[0].Version != before.Version || commentRef() != nil {
+		t.Fatal("a refused token changed the integration")
+	}
+
+	got := h.want(put(map[string]any{"version": 1, "comment_token": " " + markerCommentToken + "\n"}), 200, "")
+	if !strings.Contains(got.raw, `"comment_account":"keelgate-bot"`) {
+		t.Errorf("the answer does not name the account: %s", got.raw)
+	}
+	after := store.resources[0]
+	if ref := commentRef(); ref == nil || ref.Key != "comment-token" {
+		t.Errorf("comment token reference = %v", ref)
+	}
+	plain, err := h.box.Open(secretbox.ConsoleCredentialPlace("Integration", "t1", "github", "comment-token"), after.Sealed["comment-token"])
+	if err != nil || string(plain) != markerCommentToken {
+		t.Errorf("the comment token was not stored: %v", err)
+	}
+	if after.Sealed["private-key"] != before.Sealed["private-key"] || after.Sealed["webhook-secret"] != before.Sealed["webhook-secret"] {
+		t.Error("another credential changed")
+	}
+	// Another change keeps the token.
+	h.want(h.call("PUT", base+"/github", `{"version":2,"display_name":"Mine","tools":true,"feedback":true,"account_linking":true}`), 200, "")
+	if commentRef() == nil || store.resources[0].Sealed["comment-token"] == "" {
+		t.Error("an edit removed the comment token")
+	}
+
+	got = h.want(put(map[string]any{"version": 3, "remove_comment_token": true}), 200, "")
+	if _, held := store.resources[0].Sealed["comment-token"]; held || commentRef() != nil || strings.Contains(got.raw, "comment_account") {
+		t.Errorf("the comment token stays: %s", got.raw)
+	}
+	for where, text := range map[string]string{"log": h.log.String(), "answers": h.responses.String(), "events": strings.Join(store.events, "")} {
+		if strings.Contains(text, markerCommentToken) || strings.Contains(text, refused) {
+			t.Errorf("the %s hold a comment token", where)
+		}
 	}
 }
 

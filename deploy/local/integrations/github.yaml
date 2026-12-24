@@ -28,3 +28,5 @@ spec:
     owner: evoelsewhere        # Restrict repository access to this owner.
     privateKeyRef: {name: github-app-key, key: key.pem}
     webhookSecretRef: {name: github-webhook, key: webhook-secret}
+    # The token of a user account that posts the new comments. Without it the App posts them.
+    # commentTokenRef: {name: github-comment-token, key: token}

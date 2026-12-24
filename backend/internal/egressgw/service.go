@@ -167,6 +167,7 @@ func (b *Broker) Authorize(ctx context.Context, claims *token.PlatformClaims, re
 		AlsoAuthorized: also,
 		Permissions:    cls.Permissions,
 		Git:            cls.Git,
+		Comment:        cls.Comment,
 	}
 	cred, err := connector.Mint(ctx, identity)
 	if err != nil {
@@ -199,6 +200,7 @@ func (b *Broker) Authorize(ctx context.Context, claims *token.PlatformClaims, re
 		logging.Field{Key: "also_authorized", Value: strings.Join(also, ",")},
 		logging.Field{Key: "qualifier", Value: cls.Qualifier},
 		logging.Field{Key: "registered", Value: registered},
+		logging.Field{Key: "comment_token", Value: cred.CommentToken},
 	)
 
 	return Decision{Connection: conn, Action: action, Qualifier: cls.Qualifier, Credential: cred}, nil

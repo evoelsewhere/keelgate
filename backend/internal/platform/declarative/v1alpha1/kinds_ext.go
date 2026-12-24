@@ -55,6 +55,9 @@ type IntegrationGitHub struct {
 	Owner            string       `json:"owner"`
 	PrivateKeyRef    SecretKeyRef `json:"privateKeyRef"`
 	WebhookSecretRef SecretKeyRef `json:"webhookSecretRef"`
+	// CommentTokenRef holds a user account's token. New issue and pull request
+	// comments are posted with it. Without it the App posts them.
+	CommentTokenRef *SecretKeyRef `json:"commentTokenRef,omitempty"`
 	// Permissions is the ceiling on the installation tokens the connection mints.
 	Permissions map[string]string `json:"permissions,omitempty"`
 }
@@ -366,6 +369,10 @@ type ConnectionSpec struct {
 	// material. Optional — when empty and the Secret has exactly one key, that
 	// key is used.
 	SecretKey string `json:"secretKey,omitempty"`
+
+	// CommentTokenRef holds the token of the account that posts new comments.
+	// Only a github_app connection takes one.
+	CommentTokenRef *SecretKeyRef `json:"commentTokenRef,omitempty"`
 
 	// CACert is the PEM certificate authority the gateway verifies this
 	// upstream against, for an upstream not signed by a public root. It

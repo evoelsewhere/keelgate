@@ -97,6 +97,8 @@ func (definition) Connection(spec integrations.Spec) integrations.ConnectionSpec
 		BaseHost: "github.com",
 		Config:   config,
 		Secret:   gh.PrivateKeyRef,
+
+		CommentToken: gh.CommentTokenRef,
 	}
 }
 

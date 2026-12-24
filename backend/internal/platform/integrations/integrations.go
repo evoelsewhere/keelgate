@@ -55,7 +55,9 @@ type GitHubSpec struct {
 	Owner            string
 	PrivateKeyRef    SecretKeyRef
 	WebhookSecretRef SecretKeyRef
-	Permissions      map[string]string
+	// CommentTokenRef is nil when the App posts the comments.
+	CommentTokenRef *SecretKeyRef
+	Permissions     map[string]string
 }
 
 // SlackSpec is the slack block of an Integration.
@@ -113,6 +115,8 @@ type ConnectionSpec struct {
 	// Config is the adapter config, encoded as JSON by `keelgate apply`.
 	Config map[string]any
 	Secret SecretKeyRef
+	// CommentToken is the token of the account that posts new comments, or nil.
+	CommentToken *SecretKeyRef
 }
 
 // Header is one request header whose value is not secret.

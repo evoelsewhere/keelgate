@@ -12,7 +12,7 @@ import flow as module
 from flow import ApiError, Flow, Refused
 
 CONFIG = json.loads(Path(__file__).with_name("flow.json").read_text("utf-8"))
-BOT = CONFIG["bot"]
+BOT, APP = CONFIG["bots"]
 MENTION = "@" + CONFIG["mention"]
 START = datetime(2026, 12, 24, 8, 0, tzinfo=timezone.utc)
 
@@ -22,7 +22,7 @@ class FakeGitHub:
 
     def __init__(self):
         self.items, self.comments, self.started, self.board = {}, {}, [], {}
-        self.next, self.now, self.permission = 100, START, {"khuonghung": "admin", "stranger": "read"}
+        self.next, self.now, self.permission = 100, START, {"khuonghung": "admin", "stranger": "read", BOT: "write"}
         self.bot = BOT
 
     def issue(self, number, *labels, body="", pull=None):
@@ -63,7 +63,7 @@ class FakeGitHub:
                 return [{"event": "labeled", "label": {"name": n}, "created_at": at.isoformat().replace("+00:00", "Z")}
                         for at, n in self.items[int(number)]["events"]]
             case "POST", ["issues", number, "comments"]:
-                ident = self.say(int(number), self.bot, body["body"], "Bot")
+                ident = self.say(int(number), self.bot, body["body"], "Bot" if self.bot.endswith("[bot]") else "User")
                 return next(c for c in self.comments[int(number)] if c["id"] == ident)
             case "POST", ["issues", number, "labels"]:
                 return self.set(int(number), [*self.items[int(number)]["labels"], *body["labels"]])
@@ -238,6 +238,20 @@ class FlowTest(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "Correct flow.json"):
             self.flow.give_spec(1, "The spec.")
 
+    def test_records_of_both_bots_count_and_of_nobody_else(self):
+        for bot in (BOT, APP):
+            with self.subTest(bot):
+                self.setUp()
+                self.gh.bot = bot
+                self.gh.issue(1, "stage:spec")
+                self.flow.give_spec(1, "The spec.")
+                self.assertEqual(self.labels(1), ["stage:spec-check"])
+                written = self.gh.comments[1][-1]["body"]
+                self.gh.bot = BOT
+                self.assertEqual(len(module.Ticket(self.flow, 1).records), 1)
+                self.gh.say(1, "stranger", written)
+                self.assertEqual(len(module.Ticket(self.flow, 1).records), 1)
+
     # ── people ──────────────────────────────────────────────────────────────
 
     def test_verdicts_are_kept_while_a_person_is_asked(self):
@@ -273,6 +287,7 @@ class FlowTest(unittest.TestCase):
         cases = {
             "cannot write": self.gh.say(1, "stranger", f"{MENTION} build it"),
             "not from a person": self.gh.say(1, "helper[bot]", f"{MENTION} build it", "Bot"),
+            "is not from a person": self.gh.say(1, BOT, f"{MENTION} build it"),
             "does not mention": self.gh.say(1, "khuonghung", "build it"),
             "is not on": self.gh.say(3, "khuonghung", f"{MENTION} build it"),
         }
