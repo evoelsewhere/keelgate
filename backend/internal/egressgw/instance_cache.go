@@ -34,8 +34,8 @@ type cachedInstance struct {
 	fetched time.Time
 }
 
-// InstanceCache caches the registry's answer for an address
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 3). An answer is kept for
+// InstanceCache caches the registry's answer for an address.
+// An answer is kept for
 // the instance's generation: a bind or remove event invalidates it, a miss
 // queries the controller, so a freshly bound container is usable at once. Only
 // an instance that may call platform services is cached. An unknown or

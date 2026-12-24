@@ -1,6 +1,6 @@
 # Compose bundle
 
-keelgate on one host: Docker Engine, Docker Desktop with the WSL2 backend, or rootless Podman, with Compose. The design is [the Docker runtime ADR](../../docs/adr/2026-12-15-docker-runtime.md). The guide for running it is [Deploy keelgate](../../docs/guides/deployment.md).
+keelgate on one host: Docker Engine, Docker Desktop with the WSL2 backend, or rootless Podman, with Compose.
 
 ## Layout
 

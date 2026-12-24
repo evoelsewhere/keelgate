@@ -17,8 +17,6 @@
 // Tokens are minted by identity, the sole token authority.
 // This binary holds no signing key: it asks identity for each trigger's
 // short-lived SERVICE token, authenticated by its own SYSTEM token.
-//
-// See docs/adr/2026-06-20-extended-trigger-types.md.
 package main
 
 import (
@@ -250,7 +248,7 @@ func initController(
 	// Identity reads the key a source link shows, such as a Plane project's identifier.
 	svc.SetObjectKeys(identityClient)
 	// Integration feedback, rendered by the consumer's lock holder with minted
-	// tokens (docs/adr/2026-12-05-integration-feedback.md).
+	// tokens.
 	feedback := triggers.NewFeedback(repo, triggers.NewIntegrationRegistry(tc.Current.Registry.IntegrationRegistryPath),
 		egressgateway.NewClient(tc.Current.EgressGateway.InternalURL, selfToken, logger), tc.Current.Feedback.ConsoleURL, b, logger)
 	svc.SetFeedback(feedback)

@@ -49,7 +49,7 @@ func TestStart_RunHomeDirCreated(t *testing.T) {
 
 func TestStart_PerRunTmpDirCreated(t *testing.T) {
 	// The per-run tmpdir is .tmp/{runID} beside the workspace, which keelgate-session-runner
-	// grants and the sandbox mounts at /tmp. See docs/adr/2026-06-04-per-session-home-isolation.md.
+	// grants and the sandbox mounts at /tmp.
 	_, workDir := startIsolated(t, ClaudeRunnerConfig{}, "")
 	tmpDir := runfs.TmpDir(workDir)
 	if info, err := os.Stat(tmpDir); err != nil || !info.IsDir() {

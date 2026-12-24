@@ -1,7 +1,7 @@
 package skills
 
-// What each harness uses of a plugin
-// (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, decision 2). The API
+// What each harness uses of a plugin.
+// The API
 // returns this table and run start delivers by it, so they cannot differ.
 
 import (

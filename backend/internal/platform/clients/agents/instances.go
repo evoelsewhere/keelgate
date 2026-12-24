@@ -11,8 +11,8 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 )
 
-// Instance kinds and states of the runtime registry
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 3). The values are the
+// Instance kinds and states of the runtime registry.
+// The values are the
 // wire values of the runtime_instances table.
 const (
 	InstanceKindPool    = "pool"

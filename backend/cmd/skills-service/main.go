@@ -199,7 +199,7 @@ func initControllers(ctx context.Context, logger logging.Logger, pool *storage.P
 	// revoked delegation tokens before natural expiry.
 	jtiBlocklist := storage.NewJTIBlocklist(redis)
 
-	// `keelgate apply` declares SkillBundle resources (docs/adr/2026-10-24-declarative-resources.md).
+	// `keelgate apply` declares SkillBundle resources.
 	declared := declarative.NewController(verifier, logger, map[string]declarative.Applier{
 		declarative.KindSkillBundles: skills.NewBundleApplier(bundles, catalog).WithPlugins(sourceStore),
 	}).WithEvents(pool)

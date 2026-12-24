@@ -28,8 +28,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
 
-// Connecting GitHub in the console with the App manifest flow. See
-// docs/adr/2026-12-23-console-setup.md, sections 5 and 6.
+// Connecting GitHub in the console with the App manifest flow.
 
 const (
 	// setupTTL is how long a person has to create the App on GitHub.

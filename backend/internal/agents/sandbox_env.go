@@ -13,8 +13,8 @@ import (
 // SANDBOX_EXEC_PORT is consumed by sandbox-exec itself.
 //
 // The sandbox sits on the tenant's internal network, which has no route out, and reaches an external host only through
-// the enforcement proxy, which authorizes the call, mints the credential and forwards it
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 2). HTTPS_PROXY names the proxy. A tool that ignores it finds no
+// the enforcement proxy, which authorizes the call, mints the credential and forwards it.
+// HTTPS_PROXY names the proxy. A tool that ignores it finds no
 // route, so the variable is a convenience and the network is the boundary.
 //
 // placeholderToken is the value of a token variable in a sandbox. It is not a credential: the proxy replaces the

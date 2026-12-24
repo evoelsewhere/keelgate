@@ -14,8 +14,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// Delegated-run transport support (docs/adr/2026-07-23-delegated-agent-identity.md,
-// Decision 3 + Decision 6): StartRun on a delegated agent type mints a
+// Delegated-run transport support : StartRun on a delegated agent type mints a
 // delegation issuance from the CALLER's own bearer token, and every terminal
 // run state revokes it — the delegation ends with the run.
 

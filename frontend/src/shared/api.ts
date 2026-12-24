@@ -33,7 +33,7 @@ export type APIDialect = 'openai' | 'anthropic' | 'responses';
  * Endpoint family a model belongs to.
  * Mirrors Go: inferencegw.ModelCapability
  *
- * Three-layer taxonomy (matches docs/adr/2026-03-31-tenant-registration-and-oidc-provider-binding.md):
+ * Three-layer taxonomy:
  *   ModelCapability — what endpoint family?    (chat, embedding, image, …)
  *   APIDialect      — which wire format?       (openai, anthropic) [chat only]
  *   Modality        — what physical I/O types? (text, image, embedding, …)
@@ -187,7 +187,7 @@ export type AgentTypeState = 'provisioning' | 'active' | 'deleting';
 
 /**
  * An agent type's identity model — who the agent acts as. Chosen at creation
- * and immutable afterwards (docs/adr/2026-07-23-delegated-agent-identity.md).
+ * and immutable afterwards.
  *   autonomous — acts as itself, on its own grants; automated sources may start it.
  *   delegated  — acts on behalf of the person who runs it, bounded by their
  *                access ∩ the agent's grants; startable by people only; runs
@@ -313,7 +313,7 @@ export interface McpServer {
 /**
  * An Environment is a prepackaged sandbox: a registered sandbox image, a size,
  * and the egress hosts and connectors of every agent it is attached to.
- * Mirrors Go: agents.Environment. See docs/adr/2026-10-03-sandbox-environments.md.
+ * Mirrors Go: agents.Environment.
  */
 export interface Environment {
   id: string;
@@ -727,7 +727,7 @@ export interface RunSender {
 
 /**
  * The event behind a trigger message, as the provider adapter summarized it at ingest.
- * Mirrors Go: agents.RunEventSummary (docs/adr/2026-11-11-run-page-record.md).
+ * Mirrors Go: agents.RunEventSummary.
  */
 export interface RunEventSummary {
   /** `external_id` is the account's id in the outside system, when the source reports one. Never shown. */
@@ -998,7 +998,7 @@ export interface RunStreamMessage {
   run: RunWithAttribution;
 }
 
-// ── Graders — docs/adr/2026-11-19-graders.md ─────────────────────────────────
+// ── Graders ──────────────────────────────────────────────────────────────────
 
 /** A run's or a question's verdict. */
 export type GradeVerdict = 'pass' | 'fail' | 'uncertain';
@@ -1284,7 +1284,7 @@ export interface StartRunRequest {
  * A saved agent-builder form. Not an agent type: it holds no grant, provisions
  * nothing, and is private to its creator. The payload is a partially-filled
  * CreateAgentTypeRequest with no invariants — the reader must tolerate
- * anything (docs/adr/2026-07-17-agent-builder.md §2). Mirrors Go:
+ * anything. Mirrors Go:
  * agents.AgentTypeDraft.
  */
 export interface AgentTypeDraft {
@@ -1386,7 +1386,6 @@ export interface UpdateAgentTypeRequest {
 // The Triggers feature starts agent runs automatically in response to external
 // events. Three trigger kinds are supported: webhook, scheduled, and manual.
 // Types mirror Go: internal/triggers.
-// See docs/adr/2026-06-20-extended-trigger-types.md.
 
 /**
  * A webhook source is a registered inbound origin of webhook deliveries, such as
@@ -2009,7 +2008,7 @@ export interface TriggerDeliveryRun {
 }
 
 /**
- * An agent type's loop-guard thresholds (docs/adr/2026-09-29-agent-run-guardrails.md).
+ * An agent type's loop-guard thresholds.
  * Each warn is at least 1 and each pause is greater than its warn.
  */
 export interface AgentTypeGuardrails {
@@ -2147,7 +2146,7 @@ export interface SkillFile {
 }
 
 // ── Plugins ─────────────────────────────────────────────────────────────
-// Mirrors skills-service (docs/adr/2026-12-23-catalogs-skills-and-plugins.md): /v1/plugins.
+// Mirrors skills-service: /v1/plugins.
 
 export type PluginComponentKind =
   | 'command'
@@ -2610,7 +2609,7 @@ export interface UpdateBundleRequest {
 }
 
 // ---------------------------------------------------------------------------
-// Events domain  (keelgate-events, docs/adr/2026-11-06-event-spine.md)
+// Events domain  (keelgate-events)
 // ---------------------------------------------------------------------------
 
 export type EventPrincipalType = 'USER' | 'AGENT' | 'TRIGGER' | 'SYSTEM';
@@ -2878,7 +2877,7 @@ export interface IntegrationLinkCallbackResponse extends IntegrationLink {
 }
 
 // ── Skill sources ───────────────────────────────────────────────────────
-// Mirrors skills-service (docs/reference/skill-sources.md): /v1/skill-sources, /v1/skill-drafts and
+// Mirrors skills-service: /v1/skill-sources, /v1/skill-drafts and
 // /v1/skill-uploads.
 
 export type SkillSourceKind = 'marketplace' | 'repository' | 'upload';

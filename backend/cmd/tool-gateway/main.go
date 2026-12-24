@@ -12,8 +12,7 @@
 // scopes from grants/roles), so two concurrent writers could race. The proxy is
 // stateless on the request path.
 //
-// The rendered config file of each service selects its mode. See
-// docs/adr/2026-06-29-mcp-server-registration-and-introspection.md.
+// The rendered config file of each service selects its mode.
 package main
 
 import (
@@ -118,7 +117,7 @@ func realMain() error {
 		eval := policy.NewEvaluatorWithToken(tgc.Current.Policy.BundleEndpoint, tgc.Current.BundlePollInterval(), selfToken, logger)
 		eval.Start(ctx)
 		// The shared revoked-JTI blocklist rejects a revoked delegation before
-		// its token expires (docs/adr/2026-07-23-delegated-agent-identity.md).
+		// its token expires.
 		redis, err := initRedis(ctx, logger)
 		if err != nil {
 			return fmt.Errorf("init redis: %w", err)
@@ -210,7 +209,6 @@ func realMain() error {
 			// Rewrites /run/{run_id}/v1/mcp/… → /v1/mcp/… with the run identity
 			// in context — the same mechanism the inference gateway mounts, so
 			// per-run MCP configs carry run identity for delegation binding.
-			// See docs/adr/2026-07-23-delegated-agent-identity.md, Decision 4.
 			mw.NewMiddleware(mw.StripRunPrefix),
 		),
 		controllers...,

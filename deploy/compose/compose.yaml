@@ -1,5 +1,5 @@
 # keelgate on one host: Docker Engine, Docker Desktop (WSL2) or rootless Podman with Compose.
-# Design: docs/adr/2026-12-15-docker-runtime.md. Copy .env.example to .env, fill the values in, then run
+# Copy .env.example to .env, fill the values in, then run
 # `docker compose up -d --wait` from this directory.
 #
 # Networks:

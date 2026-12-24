@@ -49,7 +49,7 @@ type consoleStore interface {
 }
 
 // Console creates, changes, deletes and tests the providers made in the
-// console. See docs/adr/2026-12-23-console-setup.md, section 3.
+// console.
 type Console struct {
 	store    consoleStore
 	box      *secretbox.Box

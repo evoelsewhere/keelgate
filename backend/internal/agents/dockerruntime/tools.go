@@ -12,7 +12,7 @@ import (
 )
 
 // A tool is a folder a sandbox mounts read-only. Its payload is filled once from the tool's image into a named
-// volume that every run shares (docs/adr/2026-12-23-environment-software-and-sizes.md, D4).
+// volume that every run shares.
 
 // Labels of a tool volume. It does not carry LabelManaged: the sweep of run volumes must leave it in place.
 const (

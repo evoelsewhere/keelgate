@@ -33,7 +33,7 @@ import (
 // ControllerConfig holds defaults that the controller applies to new sessions.
 type ControllerConfig struct {
 	// WrapperPath is the path to keelgate-session-runner. When set, every agent
-	// subprocess runs through it, applying Landlock (docs/adr/2026-06-04-per-session-home-isolation.md).
+	// subprocess runs through it, applying Landlock.
 	WrapperPath string
 	// ShellPath is the keelgate-shell proxy OpenCode is pointed at. Claude Code and
 	// Codex resolve it from the image.
@@ -243,8 +243,7 @@ func (c *Controller) handleMemory(w http.ResponseWriter, r *http.Request) {
 // handleBound serves GET /health/bound, which keelgate-agents calls on an instance it has just bound to an agent. The
 // instance needs nothing of its own for a bind: the enforcement proxy reads the registry and adds the agent's token. The
 // answer is still worth waiting for. The route authenticates its caller, so a 200 means the instance fetched the identity
-// service's keys through the proxy, the way every request of a run leaves it (docs/adr/2026-12-15-docker-runtime.md,
-// Decision 3).
+// service's keys through the proxy, the way every request of a run leaves it.
 func (c *Controller) handleBound(w http.ResponseWriter, r *http.Request) {
 	api.JSON(r.Context(), w, c.logger, http.StatusOK, map[string]string{"status": "bound"})
 }
@@ -269,7 +268,7 @@ type CreateSessionRequest struct {
 	// governed endpoint (/v1/mcp/<server>) is provisioned per entry.
 	MCPServers []string `json:"mcp_servers"`
 	// Guardrails are the run's thresholds from keelgate-agents; zero fields take
-	// this session-manager's defaults (docs/adr/2026-09-29-agent-run-guardrails.md).
+	// this session-manager's defaults.
 	Guardrails RunGuardrails `json:"guardrails"`
 	// IdleTimeoutSecs is how long the run may stay idle before its session
 	// closes, chosen by keelgate-agents from how the run started. Zero takes this
@@ -478,7 +477,7 @@ func (c *Controller) profileFor(ctx context.Context, req CreateSessionRequest, r
 		// Run identity travels as a base-URL path prefix: point this subprocess at
 		// {gateway}/run/{run_id} so the gateway can attribute and enforce per-run
 		// budgets. Transparent to the agent runtime; withRunEnv drops the
-		// inherited container-level value. See docs/adr/2026-06-10-hierarchical-budget-enforcement.md.
+		// inherited container-level value.
 		if base := os.Getenv("ANTHROPIC_BASE_URL"); base != "" {
 			inferenceURL = fmt.Sprintf("%s/run/%s", strings.TrimRight(base, "/"), req.RunID)
 			extraEnv = append(extraEnv, "ANTHROPIC_BASE_URL="+inferenceURL)
@@ -880,8 +879,7 @@ func inferenceURLForRun(gatewayURL, runID string) string {
 // toolGatewayURLForRun builds the per-run tool-gateway base URL written into
 // the per-run MCP config. Run identity travels as the same /run/{run_id} path
 // prefix the inference gateway uses, so MCP traffic carries run identity for
-// delegation binding and attribution (docs/adr/2026-07-23-delegated-agent-identity.md,
-// Decision 4). An empty gateway URL stays empty — no governed MCP entries.
+// delegation binding and attribution. An empty gateway URL stays empty — no governed MCP entries.
 func toolGatewayURLForRun(gatewayURL, runID string) string {
 	if gatewayURL == "" {
 		return ""
@@ -892,7 +890,7 @@ func toolGatewayURLForRun(gatewayURL, runID string) string {
 // claudeTelemetryEnv returns the environment that has Claude Code export its
 // traces, metrics and events to the platform collector, with every turn a child
 // of the span in ctx. Empty when no endpoint is configured, matching the
-// platform services. See docs/adr/2026-09-18-agent-runtime-trace-propagation.md.
+// platform services.
 func claudeTelemetryEnv(ctx context.Context, endpoint, protocol, runID, tenantID, agentID, agentSlug string) []string {
 	if endpoint == "" {
 		return nil

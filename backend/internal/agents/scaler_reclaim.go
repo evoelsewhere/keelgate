@@ -42,7 +42,7 @@ func (s *Scaler) goesColdEarly() bool { return s.cfg.ColdAfter > 0 && s.cfg.MinR
 // reclaimMemory frees host memory while waiting runs or sandboxes miss some. Idle agents go cold early: the longest
 // idle first, across tenants, and no more instances than cover what is missing. When they do not hold enough, the
 // trigger runs that finished their work end before their idle timeout, which frees their sandboxes and in time their
-// agents. It frees nothing when all of it would not be enough (docs/adr/2026-12-15-docker-runtime.md, Amendments 5 and 6).
+// agents. It frees nothing when all of it would not be enough.
 func (s *Scaler) reclaimMemory(ctx context.Context, ats []AgentType) {
 	missing, err := s.runtime.MemoryShortage(ctx)
 	if err != nil {

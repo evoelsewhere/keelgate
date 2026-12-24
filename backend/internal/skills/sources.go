@@ -1,7 +1,6 @@
 package skills
 
-// Imported and uploaded skills
-// (docs/adr/2026-12-23-skill-import-and-upload.md).
+// Imported and uploaded skills.
 
 import (
 	"crypto/sha1" // #nosec G505 -- the version names content, it is not a security check.

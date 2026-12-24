@@ -1,5 +1,5 @@
 // Package grading turns a run's events into a Grader state and a Grader's
-// answers into verdicts. It does no I/O (docs/adr/2026-11-19-graders.md).
+// answers into verdicts. It does no I/O.
 package grading
 
 import (

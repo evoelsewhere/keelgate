@@ -252,8 +252,7 @@ const anonymousReadAction = "anonymous_read"
 // anonymousReadOrDeny serves a GitHub read the connection's grant does not
 // authorize as an anonymous passthrough, when the caller's own egress posture
 // reaches the host. Anything else returns denial. Connector-derived egress
-// (egress:<host>:connector) never qualifies. See
-// docs/adr/2026-06-06-jit-credential-brokering-egress-gateway.md, Amendment 5.
+// (egress:<host>:connector) never qualifies.
 func (b *Broker) anonymousReadOrDeny(ctx context.Context, span trace.Span, claims *token.PlatformClaims, conn *credentials.Connection, req EgressRequest, denial *Denial) (Decision, error) {
 	if conn.Adapter != credentials.AdapterGitHubApp || !isRead(req) || !b.ownEgressAllows(ctx, claims, req.Host) {
 		observability.RecordFailure(span, denial, ErrForbidden)
@@ -379,15 +378,13 @@ func hostWithoutPort(host string) string {
 // classify asks the connector to map the request to its policy action and the
 // resource it names. Which resources an agent may reach is settled by its
 // grant: an attachment narrowed to a repository compiles to a qualified scope,
-// and policy evaluation below rejects anything the grant does not cover. See
-// docs/adr/2026-07-22-connection-scope-qualifiers.md.
+// and policy evaluation below rejects anything the grant does not cover.
 //
 // A connector that qualifies by id has the node or repository ids the request
 // names resolved first, with a lookup limited to the categories the caller holds
 // and, when every grant is qualified, to the granted repositories. A failed scope
 // read or lookup returns a policy_unavailable Denial, which the anonymous
-// fallback never serves, except a release asset's lookup. See
-// docs/adr/2026-11-15-github-connector-route-coverage.md.
+// fallback never serves, except a release asset's lookup.
 func (b *Broker) classify(ctx context.Context, claims *token.PlatformClaims, conn *credentials.Connection, connector credentials.Connector, req EgressRequest) (credentials.Classification, error) {
 	q, ok := connector.(idQualifier)
 	if !ok {

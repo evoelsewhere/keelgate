@@ -1,8 +1,6 @@
 // Package events records platform events in the event outbox. Producers call
 // Publish in the transaction of the state change the event describes, and the
 // keelgate-events relay copies outbox rows into the event log.
-//
-// See docs/adr/2026-11-06-event-spine.md.
 package events
 
 import (

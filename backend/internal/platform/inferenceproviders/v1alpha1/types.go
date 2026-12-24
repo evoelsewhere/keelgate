@@ -1,8 +1,6 @@
 // Package v1alpha1 holds the InferenceProvider API types. The inference
 // gateway keeps the providers a manifest declares in its database and builds
 // its connectors from them.
-//
-// See docs/adr/2026-10-01-crd-inference-providers.md.
 package v1alpha1
 
 import (

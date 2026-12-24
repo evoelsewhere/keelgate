@@ -20,7 +20,6 @@ import (
 // and the manual fire endpoint. It is deliberately separate from identity so
 // that unauthenticated, internet-reachable ingestion does not share a process
 // with the platform's token authority.
-// See docs/adr/2026-06-20-extended-trigger-types.md, Decision 1.
 type Config struct {
 	App struct {
 		Version string `yaml:"version"`

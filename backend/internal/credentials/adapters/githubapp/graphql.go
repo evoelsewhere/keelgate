@@ -17,8 +17,7 @@ import (
 )
 
 // A GraphQL query needs a read or write grant, or the metadata baseline, and a
-// mutation a write grant, on the repository the document targets. See
-// docs/adr/2026-11-15-github-connector-route-coverage.md, items 11 to 14.
+// mutation a write grant, on the repository the document targets.
 
 // graphqlBodySizeLimit caps how much of a GraphQL request body is read for
 // classification. A larger body is denied as unclassified.

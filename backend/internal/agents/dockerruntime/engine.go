@@ -1,5 +1,5 @@
 // Package dockerruntime runs keelgate's agent workloads as containers on one host
-// through the Docker Engine API (docs/adr/2026-12-15-docker-runtime.md). Docker Engine,
+// through the Docker Engine API. Docker Engine,
 // Docker Desktop and rootless Podman all serve that API, so one driver covers them.
 //
 // The package knows nothing about agent types or runs. The agents package describes a
@@ -191,7 +191,7 @@ type ContainerSpec struct {
 	NanoCPUs          int64
 	PidsLimit         int64
 
-	// Hardening baseline (docs/adr/2026-12-15-docker-runtime.md, Decision 1).
+	// Hardening baseline.
 	ReadOnlyRootfs bool
 	CapDrop        []string
 	CapAdd         []string

@@ -1,6 +1,6 @@
 // Package pluginfile is the file in which the session-manager lists the hooks
-// and local MCP servers of a run, for keelgate-shell and keelgate-runtime-mcp
-// (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, sections 7 and 8). Both
+// and local MCP servers of a run, for keelgate-shell and keelgate-runtime-mcp.
+// Both
 // run what it lists in the run's sandbox.
 package pluginfile
 

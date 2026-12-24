@@ -103,7 +103,7 @@ export const ApiRoute = {
   /**
    * `/api/auth/discover?email=user@example.com`
    *
-   * GET — Home Realm Discovery (docs/adr/2026-04-01-home-realm-discovery-and-email-based-tenant-routing.md). Resolves the OIDC tenant config
+   * GET — Home Realm Discovery. Resolves the OIDC tenant config
    *       for a given email address by matching the email domain against
    *       registered tenant email domains.
    *
@@ -414,8 +414,7 @@ export const ApiRoute = {
      * `/api/agents/types/drafts`
      *
      * Agent type drafts — the builder's persistence. A draft is a saved form,
-     * private to the caller; it holds no grant and provisions nothing
-     * (docs/adr/2026-07-17-agent-builder.md §2).
+     * private to the caller; it holds no grant and provisions nothing.
      */
     drafts: (): `${typeof API_BASE}/agents/types/drafts` => `${API_BASE}/agents/types/drafts`,
     draft: (id: string): `${typeof API_BASE}/agents/types/drafts/${string}` =>

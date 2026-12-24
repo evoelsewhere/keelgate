@@ -33,7 +33,7 @@ import (
 // RunServiceConfig holds runtime parameters for RunService.
 type RunServiceConfig struct {
 	// SandboxGuardrails are the install's sandbox provisioning settings, sent
-	// with every run (docs/adr/2026-09-29-agent-run-guardrails.md).
+	// with every run.
 	SandboxGuardrails SandboxGuardrails
 	// IdleTimeouts are the install's idle timeouts by how a run started; the
 	// run's own is sent with its session.
@@ -138,8 +138,8 @@ type missingProvisioner interface {
 func (s *RunService) SetScopeResolver(r *ScopeResolver) { s.resolver = r }
 
 // SetDelegationBroker installs the broker that mints a delegation issuance at
-// delegated-run start and revokes it on terminal state
-// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 3). When unset,
+// delegated-run start and revokes it on terminal state.
+// When unset,
 // starting a run of a delegated agent fails closed with ErrDelegationUnavailable.
 func (s *RunService) SetDelegationBroker(b *DelegationBroker) { s.delegation = b }
 
@@ -250,8 +250,7 @@ func (s *RunService) authorizeStart(ctx context.Context, span trace.Span, req St
 		return nil, err
 	}
 
-	// Delegated identity model (docs/adr/2026-07-23-delegated-agent-identity.md,
-	// Decision 6): only the person — a HUMAN or PAT principal — may start a run
+	// Delegated identity model: only the person — a HUMAN or PAT principal — may start a run
 	// of a delegated agent, because the run executes with THEIR authority.
 	if err = s.authorizeDelegatedStart(ctx, span, at.IsDelegated()); err != nil {
 		return nil, err
@@ -290,8 +289,8 @@ func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, req
 }
 
 // StartRun writes a pending run and returns it. A RunScheduler starts it on a
-// instance (docs/adr/2026-10-12-run-scheduling.md). A repeat call for the same trigger
-// delivery (docs/adr/2026-11-08-start-run-idempotent-on-delivery.md) starts nothing:
+// instance. A repeat call for the same trigger
+// delivery starts nothing:
 // it returns the first run with AlreadyStarted set, after the same authorization. Tenant and created_by are
 // derived from the verified platform claims in ctx; request-body values are
 // ignored.
@@ -1161,7 +1160,7 @@ func (s *RunService) linkRunOf(ctx context.Context, span trace.Span, from *Start
 	return linkRunID, nil
 }
 
-// recordLinkFailure logs a link that failed while its start or join committed (docs/adr/2026-12-07-run-linking.md).
+// recordLinkFailure logs a link that failed while its start or join committed.
 func (s *RunService) recordLinkFailure(ctx context.Context, span trace.Span, runID string, err error) {
 	if err == nil {
 		return
@@ -1388,8 +1387,8 @@ func (s *RunService) InterruptRun(ctx context.Context, runID string) error {
 // provisioning) is allowed to act on it.
 //
 // Internal endpoints are authenticated by the agent's platform JWT, which the
-// enforcement proxy adds to every platform call from the agent's instance
-// (docs/adr/2026-06-04-keelgate-agents-authorization-model.md). That token alone
+// enforcement proxy adds to every platform call from the agent's instance.
+// That token alone
 // proves "an agent of this install", not "the agent that owns this run" — so this method binds the verified identity
 // to the specific run: the caller must be an AGENT principal whose tenant
 // matches the run's tenant and whose agent-type slug matches the run's agent
@@ -1432,8 +1431,8 @@ func (s *RunService) AuthorizeAgentCallback(ctx context.Context, runID string) e
 var ErrRunObjectsInvalid = errors.New("invalid run objects")
 
 // RecordRunObjects records the objects the egress gateway saw a run of the
-// tenant create, as observed sources, and links the run
-// (docs/adr/2026-12-07-run-linking.md, T5). The caller is authorized by the
+// tenant create, as observed sources, and links the run.
+// The caller is authorized by the
 // handler. A run of another tenant is ErrNotFound.
 func (s *RunService) RecordRunObjects(ctx context.Context, runID, tenantID string, sources []RunSource) error {
 	ctx, span := agentsTracer.Start(ctx, "agents.RecordRunObjects", trace.WithAttributes(observability.RunIDKey.String(runID)))
@@ -1472,7 +1471,7 @@ func (s *RunService) TraceParent(ctx context.Context, runID string) (string, err
 }
 
 // RunChain is the chain of a run of agent in tenant, empty when the run is
-// not that agent's (docs/adr/2026-11-06-event-spine.md, section 7).
+// not that agent's.
 func (s *RunService) RunChain(ctx context.Context, runID, tenant, agent string) (runChain, error) {
 	return agentRunChain(ctx, s.repo, runID, tenant, agent)
 }

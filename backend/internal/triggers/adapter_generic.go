@@ -21,7 +21,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 )
 
-// Verification methods a generic source can use (docs/adr/2026-10-27-generic-webhook-source.md).
+// Verification methods a generic source can use.
 const (
 	genericBearer           = "bearer"
 	genericHMACSHA256       = "hmac_sha256"
@@ -51,7 +51,7 @@ type genericConfig struct {
 }
 
 // genericAttribution holds the templates a run's source links and event summary
-// are rendered from (docs/adr/2026-11-23-generic-webhook-attribution.md).
+// are rendered from.
 type genericAttribution struct {
 	Links  []genericLink     `json:"links"`
 	Actor  *genericActor     `json:"actor"`

@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// Payload structs are the public contract of data.entity, one per entity kind
-// (docs/adr/2026-11-06-event-spine.md, section 14). Producers map their models
+// Payload structs are the public contract of data.entity, one per entity kind.
+// Producers map their models
 // into them. The json, doc and enum tags drive the published schema, and an
 // enum tag names a value set in enums.
 

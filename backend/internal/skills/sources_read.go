@@ -2,8 +2,7 @@ package skills
 
 // Reading repositories and plugins into a preview. A repository is read as text
 // first, which is enough to find what it offers, and then again with the
-// content of only the folders that are wanted
-// (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, section 3).
+// content of only the folders that are wanted.
 
 import (
 	"context"

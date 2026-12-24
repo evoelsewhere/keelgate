@@ -40,7 +40,6 @@ const (
 const (
 	// GitHub actions are categories of GitHub App permissions, each with a
 	// read/write pair. connection:<name>:read and :write cover every category.
-	// See docs/adr/2026-11-15-github-connector-route-coverage.md.
 	ActionGitHubMetadataRead     = "metadata:read"
 	ActionGitHubContentsRead     = "contents:read"
 	ActionGitHubContentsWrite    = "contents:write"
@@ -64,8 +63,7 @@ const (
 	ActionGitHubOrgProjectsRead  = "org_projects:read"
 	ActionGitHubOrgProjectsWrite = "org_projects:write"
 
-	// API key actions are a coarse read/write pair chosen by HTTP method. See
-	// docs/adr/2026-11-11-apikey-connection-adapter.md.
+	// API key actions are a coarse read/write pair chosen by HTTP method.
 	ActionAPIKeyRead  = "read"
 	ActionAPIKeyWrite = "write"
 )
@@ -88,7 +86,7 @@ type ActionMeta struct {
 
 // QualifierMeta declares an adapter's optional grant-time resource dimension:
 // the connection-scope qualifier segment (connection:<name>:<category>:<qualifier>:<verb>).
-// See docs/adr/2026-07-22-connection-scope-qualifiers.md. Adapters without a
+// Adapters without a
 // qualifier dimension leave it nil.
 type QualifierMeta struct {
 	// Name is the singular, human-facing dimension name ("repository"),
@@ -209,8 +207,7 @@ func declaredHostOnly(baseHost string) []string {
 }
 
 // ErrBaseHostMustBeHostname is returned by ValidateBaseHost when adapter
-// requires a DNS hostname and baseHost is a bare IP literal. See
-// docs/adr/2026-11-11-apikey-connection-adapter.md.
+// requires a DNS hostname and baseHost is a bare IP literal.
 var ErrBaseHostMustBeHostname = errors.New("base_host must be a DNS hostname, not an IP address")
 
 // ValidateBaseHost checks baseHost against adapter's shape requirements.

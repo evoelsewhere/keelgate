@@ -1,7 +1,5 @@
 // Package skills is the typed client for skills-service's internal bundle
 // routes. keelgate-agents calls them as its SYSTEM identity.
-//
-// See docs/adr/2026-11-26-skill-bundles.md, Decisions 3 and 5.
 package skills
 
 import (

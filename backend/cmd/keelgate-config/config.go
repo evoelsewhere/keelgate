@@ -5,10 +5,8 @@
 // the items the directory no longer declares, and renders the files the
 // services read for the kinds that have no endpoint.
 //
-// See docs/adr/2026-12-15-docker-runtime.md (Decision 4).
-//
 // `keelgate sync-console` is config-sync: it projects the resources created in
-// the console (docs/adr/2026-12-23-console-setup.md, section 7).
+// the console.
 package main
 
 import (

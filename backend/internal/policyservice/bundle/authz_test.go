@@ -323,7 +323,7 @@ func scopeSetContains(scopes []string, expected string) bool {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Scope projection (principal_all_scopes rule — docs/adr/2026-04-14-frontend-policy-projection.md)
+// Scope projection (principal_all_scopes rule)
 // ═══════════════════════════════════════════════════════════════════════════
 
 func TestScopes_AgentWithGrants(t *testing.T) {
@@ -458,8 +458,8 @@ func TestAuthz_AgentAllowedWithGrant(t *testing.T) {
 }
 
 // TestAuthz_QualifiedConnectionScopes locks the coverage behavior of
-// resource-qualified connection scopes
-// (docs/adr/2026-07-22-connection-scope-qualifiers.md): an unqualified grant
+// resource-qualified connection scopes:
+// an unqualified grant
 // covers the qualified requirement by prefix, a qualified grant matches only
 // its own resource, and a qualified grant never satisfies a broader
 // (unqualified) requirement.

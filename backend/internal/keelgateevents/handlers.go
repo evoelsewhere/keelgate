@@ -66,7 +66,7 @@ type subscriber interface {
 }
 
 // Routes binds the event routes to events:read. The type catalog needs only an
-// authenticated caller (docs/adr/2026-11-06-event-spine.md, section 14).
+// authenticated caller.
 func Routes() []routescopes.RouteScope {
 	return []routescopes.RouteScope{
 		{PathPrefix: "/v1/events", Method: http.MethodGet, RequiredScope: eventsReadScope},
@@ -128,8 +128,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 // stream.
 var internalCallers = []string{"keelgate-triggers", agentsCaller}
 
-// agentsCaller reads only run events, for the live runs list
-// (docs/adr/2026-11-25-runs-list-live-stream.md, decision 4).
+// agentsCaller reads only run events, for the live runs list.
 const (
 	agentsCaller   = "keelgate-agents"
 	agentsCategory = "agents.run"

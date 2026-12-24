@@ -84,8 +84,7 @@ type Connector interface {
 	//
 	// Extraction is canonical: a request naming a resource outside the
 	// connection's authority returns ErrUnsupportedAction rather than an
-	// ambiguous qualifier. See
-	// docs/adr/2026-07-22-connection-scope-qualifiers.md.
+	// ambiguous qualifier.
 	Classify(req *http.Request) (Classification, error)
 
 	// Mint returns the credential to apply for this call.
@@ -102,7 +101,7 @@ type StandaloneMinter interface {
 }
 
 // RequestOwners is what a request names that can tie it to the upstream
-// account it addresses. See docs/adr/2026-10-15-same-host-connection-selection.md.
+// account it addresses.
 type RequestOwners struct {
 	// Owners are the normalized accounts the request names.
 	Owners []string

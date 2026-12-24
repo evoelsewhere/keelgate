@@ -20,7 +20,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// The run resolution API (docs/adr/2026-11-26-skill-bundles.md, Decision 5).
+// The run resolution API.
 
 // Why a skill is not delivered to a run: its Marketplace could not be read, its
 // own files could not be read, or it would take the run past runSkillBytes.

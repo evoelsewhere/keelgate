@@ -8,9 +8,6 @@ package credentials
 // Hot-reload watches the directory with fsnotify, since `keelgate apply`
 // replaces the file with a rename. Reload fires the OnReload hook, which
 // republishes the connection scope vocabulary.
-//
-// See docs/adr/2026-06-06-jit-credential-brokering-egress-gateway.md,
-// Amendment 3.
 
 import (
 	"context"

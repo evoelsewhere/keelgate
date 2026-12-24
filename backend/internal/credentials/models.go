@@ -3,8 +3,6 @@
 // one external service; an Adapter opens a Connector that mints a short-lived,
 // Credential the egress gateway injects on the outbound leg. The agent never
 // holds the secret.
-//
-// See docs/adr/2026-06-06-jit-credential-brokering-egress-gateway.md.
 package credentials
 
 import (

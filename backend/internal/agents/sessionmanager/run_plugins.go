@@ -1,7 +1,6 @@
 package sessionmanager
 
-// Plugin delivery (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, section
-// 6, and docs/adr/2026-12-23-repository-content-in-a-run.md). Each plugin of a
+// Plugin delivery. Each plugin of a
 // run becomes a folder below the skills root that the harness loads by itself.
 // It holds no hook, server or settings file and not the author's manifest: the
 // platform runs hooks and local servers, in the sandbox.

@@ -1,7 +1,5 @@
 // Package platformsettings holds what the platform settings of the console share between services: the keys, the
 // defaults, the bounds, the file config-sync writes and the values an operator set in a file.
-//
-// See docs/adr/2026-12-23-console-platform-settings.md.
 package platformsettings
 
 import (

@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- A terminated run keeps its row and its run_events (docs/adr/2026-11-06-event-spine.md, section 10).
+-- A terminated run keeps its row and its run_events.
 ALTER TABLE runs ADD COLUMN deleted_at TIMESTAMPTZ;
 ALTER TABLE runs DROP CONSTRAINT runs_state_check;
 ALTER TABLE runs ADD CONSTRAINT runs_state_check

@@ -9,8 +9,7 @@ import (
 	"strings"
 )
 
-// errMigrationContent reports a violation of the content rule in
-// docs/adr/2026-09-10-database-migrations.md, Decision 7.
+// errMigrationContent reports a violation of the content rule: DDL only, own tables only.
 var errMigrationContent = errors.New("migration content rule violated")
 
 // ident matches a table name with an optional schema prefix and captures the

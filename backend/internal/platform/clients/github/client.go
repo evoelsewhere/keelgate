@@ -50,8 +50,7 @@ var (
 	// request (HTTP 422) because the requested permission level exceeds what the
 	// App installation actually holds. This is an upstream authority decision —
 	// the App is the ceiling — not a keelgate-internal error, so callers map it to
-	// a client-facing forbidden rather than a 500. See
-	// docs/adr/2026-07-22-github-connection-category-scoped-actions.md.
+	// a client-facing forbidden rather than a 500.
 	ErrInstallationPermissions = errors.New("github installation lacks the requested permission level")
 
 	// ErrTreeTruncated is returned when GitHub marks a Trees API response

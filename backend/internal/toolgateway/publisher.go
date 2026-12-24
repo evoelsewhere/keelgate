@@ -12,8 +12,6 @@
 // has been seen-or-retained this lifetime; until then it publishes Upsert-only
 // (prune=false), so a cold/partial keep-list can add scopes but never revoke
 // live ones.
-//
-// See docs/adr/2026-06-29-mcp-server-registration-and-introspection.md.
 package toolgateway
 
 import (

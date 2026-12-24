@@ -13,7 +13,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// Run plugins (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, Decision 6).
+// Run plugins.
 // A plugin's servers reach the harness through session-manager only: they never
 // join the agent's MCP servers or its grant.
 

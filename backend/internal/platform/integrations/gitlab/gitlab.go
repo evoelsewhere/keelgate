@@ -1,8 +1,6 @@
 // Package gitlab is the GitLab integration: group webhook events and their
 // adapter, an apikey connection for the REST API and git, GitLab's MCP server
 // and account linking through a GitLab OAuth application.
-//
-// See docs/adr/2026-12-03-gitlab-integration.md.
 package gitlab
 
 import (

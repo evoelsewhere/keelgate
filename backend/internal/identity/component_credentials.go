@@ -23,8 +23,7 @@ const componentCredentialPollInterval = 15 * time.Second
 var componentName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // ComponentCredentials verifies the credential each control-plane component
-// presents to receive its SYSTEM token (docs/adr/2026-12-15-docker-runtime.md,
-// Decision 3). The file holds the SHA-256 digest of each component's secret,
+// presents to receive its SYSTEM token. The file holds the SHA-256 digest of each component's secret,
 // so reading it reveals no credential:
 //
 //	{"components": {"egress-gateway": "<hex sha256 of the secret>", ...}}

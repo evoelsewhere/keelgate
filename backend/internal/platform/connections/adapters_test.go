@@ -12,8 +12,7 @@ import (
 // change here must be a conscious vocabulary change, not an accident.
 func TestActionNames(t *testing.T) {
 	cases := map[string][]string{
-		// Categories of GitHub App permissions since
-		// docs/adr/2026-11-15-github-connector-route-coverage.md.
+		// Categories of GitHub App permissions.
 		AdapterGitHubApp: {
 			"metadata:read",
 			"contents:read", "contents:write",

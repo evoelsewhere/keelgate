@@ -239,8 +239,8 @@ _delegator_principal_type := _layer1_delegation_claims.delegator_principal_type 
 
 # ══ DELEGATION RUN BINDING (Layer 1) ═════════════════════════════════════════
 #
-# A delegation token is bound to one run via its run_id claim
-# (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 4). Where the
+# A delegation token is bound to one run via its run_id claim.
+# Where the
 # request independently carries run identity — the /run/{run_id} path prefix,
 # or the run_id claim in a sandbox instance's platform token — a delegation
 # bound to a DIFFERENT run is refused: a token lifted from one run is useless
@@ -343,8 +343,7 @@ _is_platform_internal_path if {
 # OTLP export calls from a tenant instance to the platform's telemetry collector.
 # Telemetry is platform infrastructure, not an agent action, so no grant
 # applies, and the proxy sends no token. Bound to the configured collector's
-# authority, which the proxy sets from the route it matched. See
-# docs/adr/2026-09-18-telemetry-collector-platform-destination.md.
+# authority, which the proxy sets from the route it matched.
 _is_platform_internal_path if {
 	_is_layer1
 	collector := data.config.telemetry_collector
@@ -367,8 +366,8 @@ _delegator_grants contains data.grants.grants[i] if {
 
 # ══ DELEGATION FAIL-CLOSED MARKER ════════════════════════════════════════════
 #
-# A grant carrying delegation_required marks its principal as a delegated agent
-# (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 2): the grant is
+# A grant carrying delegation_required marks its principal as a delegated agent:
+# the grant is
 # the ceiling half of the delegation intersection, never a standing
 # entitlement. Every autonomous allow path refuses such a principal, so a
 # missing/stripped/expired/revoked delegation token means NO access — not the

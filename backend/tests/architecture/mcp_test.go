@@ -25,8 +25,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The management MCP server offers what the APIs offer. A new route needs a tool, or a reason here not to have one
-// (docs/adr/2026-06-30-keelgate-mcp.md).
+// The management MCP server offers what the APIs offer. A new route needs a tool, or a reason here not to have one.
 
 // routedPackages are the packages whose routes people and agents call, with the path their routes are served under. A
 // file has its own entry where it differs from its package.

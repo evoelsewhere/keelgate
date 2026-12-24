@@ -9,8 +9,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// runChain is the event chain a run start or message carries onto its target run
-// (docs/adr/2026-11-06-event-spine.md, section 7).
+// runChain is the event chain a run start or message carries onto its target run.
 type runChain struct {
 	causedBy string
 	depth    int

@@ -622,8 +622,7 @@ func (s *Server) verifiedCaller(r *http.Request) (*token.PlatformClaims, bool) {
 }
 
 // authorizeTenantCaller reports whether the caller may read tenantID's bundle.
-// Every caller presents a platform token (docs/adr/2026-12-15-docker-runtime.md,
-// Decision 3): a SYSTEM component may read any tenant, an agent or service
+// Every caller presents a platform token: a SYSTEM component may read any tenant, an agent or service
 // principal only the bundle of its own tenant, and anything else is refused. The
 // one exception is the policy service's own evaluator, which polls this endpoint
 // over its loopback address: that request never leaves the container.

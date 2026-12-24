@@ -14,8 +14,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 )
 
-// What runs used of an environment's size, and the size that follows from it
-// (docs/adr/2026-12-23-environment-software-and-sizes.md, D9).
+// What runs used of an environment's size, and the size that follows from it.
 
 const (
 	usageKeptFor = 30 * 24 * time.Hour

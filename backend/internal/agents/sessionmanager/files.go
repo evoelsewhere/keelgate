@@ -11,7 +11,7 @@ import (
 	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 )
 
-// File search of a run's workspace (docs/adr/2026-12-23-chat-composer.md, Decision 3).
+// File search of a run's workspace.
 
 var fileSearchLimits = workspacesearch.Limits{Results: 8, Entries: 20000, Time: time.Second}
 

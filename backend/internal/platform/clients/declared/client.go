@@ -1,8 +1,6 @@
 // Package declared is the config command's client for the declared-item
 // endpoints every owning service serves through platform/declarative. The
 // config command holds one Client per service base URL.
-//
-// See docs/adr/2026-10-24-declarative-resources.md.
 package declared
 
 import (

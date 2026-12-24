@@ -15,7 +15,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// The skills store (docs/adr/2026-11-26-skill-bundles.md, Decision 6).
+// The skills store.
 
 // storeDir is the store under the workspaces volume. It is outside every run
 // folder, so no sandbox mounts it.

@@ -91,8 +91,7 @@ type ScalerConfig struct {
 }
 
 // Scaler binds and removes each agent's instances from its runs and instance memory, and rolls the instances a pool
-// template or agent config change left behind (docs/adr/2026-11-09-demand-driven-agent-scaling.md,
-// docs/adr/2026-11-22-agent-cold-tier.md). Under memory pressure it lets idle agents go cold early and ends the
+// template or agent config change left behind. Under memory pressure it lets idle agents go cold early and ends the
 // trigger runs that finished their work (reclaimMemory).
 type Scaler struct {
 	store   scalerStore
@@ -340,7 +339,7 @@ func (s *Scaler) scaleLocked(ctx context.Context, at AgentType, insts agentInsta
 }
 
 // moveToDemand binds the instances desiredInstances adds or removes the one it drops. A cold agent's pending run is left
-// to its start, which binds a pool instance and sends the "waking agent" event (docs/adr/2026-11-22-agent-cold-tier.md, D5).
+// to its start, which binds a pool instance and sends the "waking agent" event.
 func (s *Scaler) moveToDemand(ctx context.Context, at AgentType, in scaleInput) error {
 	want := desiredInstances(in)
 	switch {
@@ -365,8 +364,8 @@ func (s *Scaler) stillActive(ctx context.Context, id string) (bool, error) {
 }
 
 // occupiedInstances counts the runs on each of the agent's instances. It clears the busy mark of each instance that holds
-// no pending, starting, active, idle or completing run, and sets the mark on an instance that holds a run without it
-// (docs/adr/2026-11-22-agent-cold-tier.md, Amendment 1). Placement sets the mark under the same agent lock. A failed
+// no pending, starting, active, idle or completing run, and sets the mark on an instance that holds a run without it.
+// Placement sets the mark under the same agent lock. A failed
 // write is logged and does not stop the pass.
 func (s *Scaler) occupiedInstances(ctx context.Context, at AgentType, insts []agentInstance) (map[string]int, error) {
 	occupied, err := s.store.ActiveRunsPerInstance(ctx, at.ID)
@@ -452,7 +451,7 @@ func (s *Scaler) noteRoll(ctx context.Context, at AgentType, rolled bool) {
 }
 
 // roll takes one step of moving the agent's instances to the pool's current template and the agent's current
-// framework and model (docs/adr/2026-11-22-agent-cold-tier.md, O3). It binds a current instance while the
+// framework and model. It binds a current instance while the
 // current instances are fewer than the old ones. It removes one old instance with the drain, an empty one first,
 // once the current instances that are Ready and serve the agent are at least the old ones. At maxInstances it removes
 // an old instance once one current instance serves the agent. It reports whether it changed an instance.
@@ -501,7 +500,7 @@ func (s *Scaler) roll(ctx context.Context, at AgentType, insts agentInstances, c
 }
 
 // settleResidency grows a warm instance that holds a run, and shrinks the other Ready instances once the agent has
-// been idle for WarmAfter (docs/adr/2026-11-09-demand-driven-agent-scaling.md, Amendment 3). A run placed
+// been idle for WarmAfter. A run placed
 // with no grow gets its instance grown here. With the warm tier off, every warm instance grows.
 func (s *Scaler) settleResidency(ctx context.Context, at AgentType, insts []agentInstance,
 	counts AgentRunCounts, occupied map[string]int) error {
@@ -538,7 +537,7 @@ func (s *Scaler) idleSince(ctx context.Context, at AgentType) (time.Time, error)
 }
 
 // floor is the agent's floor of instances: MinReplicas, at least 1, while the agent is warm, and 0 once it has had
-// no pending, starting, active or idle run for ColdAfter (docs/adr/2026-11-22-agent-cold-tier.md, D6).
+// no pending, starting, active or idle run for ColdAfter.
 // An agent that went cold early has floor 0 until a run of it appears or ends. A cold agent's next run binds a pool
 // instance.
 func (s *Scaler) floor(ctx context.Context, at AgentType, counts AgentRunCounts) (int, error) {

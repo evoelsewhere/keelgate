@@ -1,7 +1,5 @@
 // Package integrations holds the contract an integration implements. Each
 // integration is one package under it that registers a Definition.
-//
-// See docs/adr/2026-12-01-integrations-contract-and-projection.md.
 package integrations
 
 import (
@@ -28,7 +26,7 @@ type Definition struct {
 	Accounts    Accounts
 	Feedback    Feedback
 	// Referencer finds references to the integration's objects in text, such
-	// as a Jira key in a branch name (docs/adr/2026-12-07-run-linking.md).
+	// as a Jira key in a branch name.
 	Referencer Referencer
 }
 

@@ -1,7 +1,7 @@
 -- +goose Up
 -- +goose StatementBegin
 -- A row projected from an Agent or Environment resource has source 'declared', the resource's UID
--- and the resource generation last applied (docs/adr/2026-10-24-declarative-resources.md).
+-- and the resource generation last applied.
 -- repository is the resource's keelgate.evoelsewhere.asia/repository annotation, shown on the row.
 ALTER TABLE agent_types
   ADD COLUMN source TEXT NOT NULL DEFAULT 'api' CHECK (source IN ('api', 'declared')),

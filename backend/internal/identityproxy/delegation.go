@@ -12,8 +12,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// Per-run delegation token attachment (docs/adr/2026-07-23-delegated-agent-identity.md,
-// Decision 4). The proxy, already the platform-token injection point, also
+// Per-run delegation token attachment. The proxy, already the platform-token injection point, also
 // attaches X-Keelgate-Delegation-Token, selecting the run by:
 //
 //   - Path mode (a shared agent instance): the /run/{run_id} base-URL path

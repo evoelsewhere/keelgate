@@ -14,7 +14,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// The grading worker (docs/adr/2026-11-19-graders.md, Decisions 3 to 6 and 9).
+// The grading worker.
 
 const (
 	// gradeDecisionTimeout is the gateway's per-attempt timeout on a grading call.

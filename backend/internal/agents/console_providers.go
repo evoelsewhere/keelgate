@@ -15,8 +15,7 @@ import (
 )
 
 // The providers that are connected with a form. What each does differently is
-// here, so that the setup code asks and never switches on the provider. See
-// docs/adr/2026-12-23-console-slack-gitlab-plane-atlassian.md.
+// here, so that the setup code asks and never switches on the provider.
 
 // providerForm is one provider's form and what it becomes.
 type providerForm struct {

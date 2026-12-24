@@ -81,8 +81,7 @@ func (g mintGrant) allows(adapter credentials.AdapterType, permissions map[strin
 
 // MintController serves POST /internal/connections/{name}/token. It returns a
 // credential minted from an integration's connection, and the connection's
-// secret stays in this process. See
-// docs/adr/2026-12-01-integrations-contract-and-projection.md, section 8.
+// secret stays in this process.
 type MintController struct {
 	connRegistry connLister
 	registry     *AdapterRegistry

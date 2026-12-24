@@ -121,8 +121,7 @@ _delegator_principal_type := _layer1_delegation_claims.delegator_principal_type 
 
 # ══ DELEGATION RUN BINDING ════════════════════════════════════════════════════
 #
-# Mirrors authz.rego (docs/adr/2026-07-23-delegated-agent-identity.md,
-# Decision 4): a delegation token is bound to one run via its run_id claim.
+# Mirrors authz.rego: a delegation token is bound to one run via its run_id claim.
 # Where the request independently carries run identity — the /run/{run_id}
 # path prefix or the platform token's run_id claim (sandbox instances) —
 # a delegation bound to a different run is refused.
@@ -192,8 +191,7 @@ _delegator_grants contains data.tenants[_tenant_id].grants.grants[i] if {
 
 # ══ DELEGATION FAIL-CLOSED MARKER ═════════════════════════════════════════════
 #
-# Mirrors authz.rego (docs/adr/2026-07-23-delegated-agent-identity.md,
-# Decision 2): a grant carrying delegation_required marks its principal as a
+# Mirrors authz.rego: a grant carrying delegation_required marks its principal as a
 # delegated agent whose grant is a ceiling, never a standing entitlement. Every
 # autonomous allow path refuses such a principal, so a missing delegation token
 # means NO access rather than the agent's standing access.
@@ -242,8 +240,8 @@ _is_frontend_request if {
 # endpoints carry no JWT. The gateway must allow them through without JWT
 # validation; bundle polling is authorized by policy-service from the platform token.
 #
-# /api/v1/webhooks/ is the Triggers feature's inbound delivery endpoint
-# (docs/adr/2026-06-17-agent-triggers-and-webhook-ingestion.md). External
+# /api/v1/webhooks/ is the Triggers feature's inbound delivery endpoint.
+# External
 # providers (e.g. GitHub) POST here with no platform token; the request is
 # authenticated by the source adapter's HMAC signature check in-process, so it
 # must bypass JWT validation at the gateway.

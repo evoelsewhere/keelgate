@@ -2,7 +2,6 @@
 
 **Audience:** Engineers (human and AI) creating or extracting any reusable UI component in the keelgate frontend.
 **Last updated:** 2026-12-22
-**Authoritative ADR:** [`docs/adr/2026-05-04-frontend-component-consolidation.md`](../../../docs/adr/2026-05-04-frontend-component-consolidation.md)
 
 > For the placement decision tree and `@tier` annotation rules, see `AGENTS.md` → **Frontend Development**.
 
@@ -51,7 +50,7 @@ The Hades sub-tier follows what a component is built from:
 
 ## Hades Authoring Conventions (Tier 1)
 
-New Tier 1 components must follow these patterns (per [terra-frontend-design-system](../../../docs/adr/2026-03-25-terra-frontend-design-system.md)):
+New Tier 1 components must follow these patterns:
 
 - `React.forwardRef` with `React.ComponentPropsWithoutRef<'div'>` (not `React.HTMLAttributes`)
 - `data-slot="component-name"` on every rendered element
@@ -285,10 +284,9 @@ Full documentation (import paths, usage guidance, JSX examples): `frontend/docs/
 
 ## Related Documents
 
-| Document                                                                                                                      | What it covers                                                               |
-| ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| [`frontend/docs/reference/hades-design-system.md`](./hades-design-system.md)                                                  | Full Hades component usage guide: props, examples, every lint rule explained |
-| [`frontend/docs/reference/app-components.md`](./app-components.md)                                                            | Tier 2 component API: StatusBadge                                            |
-| [`frontend/docs/golden-paths/frontend-state-pattern.md`](../golden-paths/frontend-state-pattern.md)                           | State management patterns (server actions, URL state, local state)           |
-| [`docs/adr/2026-05-04-frontend-component-consolidation.md`](../../../docs/adr/2026-05-04-frontend-component-consolidation.md) | Authoritative ADR for all placement decisions                                |
-| [`frontend/src/packages/hades/src/index.ts`](../../src/packages/hades/src/index.ts)                                           | Full Hades export list: source of truth for available component names        |
+| Document                                                                                            | What it covers                                                               |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [`frontend/docs/reference/hades-design-system.md`](./hades-design-system.md)                        | Full Hades component usage guide: props, examples, every lint rule explained |
+| [`frontend/docs/reference/app-components.md`](./app-components.md)                                  | Tier 2 component API: StatusBadge                                            |
+| [`frontend/docs/golden-paths/frontend-state-pattern.md`](../golden-paths/frontend-state-pattern.md) | State management patterns (server actions, URL state, local state)           |
+| [`frontend/src/packages/hades/src/index.ts`](../../src/packages/hades/src/index.ts)                 | Full Hades export list: source of truth for available component names        |

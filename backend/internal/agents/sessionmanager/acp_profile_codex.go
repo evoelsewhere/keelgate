@@ -639,13 +639,13 @@ model = %q
 # this image does not carry: without this it panics with "bubblewrap is
 # unavailable" and no command runs at all. The platform's boundary is the sandbox
 # container and the Landlock wrapper around this process, so a second sandbox nested
-# inside them would add nothing (docs/adr/2026-09-18-sandbox-exec-trust-boundary.md).
+# inside them would add nothing.
 # Stays above the first table header: a key after one belongs to that table.
 sandbox_mode = "danger-full-access"
 # Headless: no human can answer an approval, and the platform's gateways enforce policy.
 approval_policy = "never"
-# An agent instance reaches only platform services
-# (docs/adr/2026-09-30-agent-pod-egress-lockdown.md): no update check, and no
+# An agent instance reaches only platform services:
+# no update check, and no
 # hosted web search tool, as for Claude Code.
 check_for_update_on_startup = false
 web_search = "disabled"

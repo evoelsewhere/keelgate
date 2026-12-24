@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- The person or agent who sent a message. Null for a trigger's message. See docs/adr/2026-11-11-run-page-record.md.
+-- The person or agent who sent a message. Null for a trigger's message.
 ALTER TABLE run_messages
     ADD COLUMN sender_id TEXT,
     ADD COLUMN sender_type TEXT,

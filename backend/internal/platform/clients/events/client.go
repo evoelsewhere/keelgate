@@ -1,9 +1,6 @@
 // Package events is the typed client for the keelgate-events internal stream.
 // keelgate-triggers reads it to fire event triggers, and keelgate-agents reads it for
 // the live runs list.
-//
-// See docs/adr/2026-11-06-event-spine.md, section 7, and
-// docs/adr/2026-11-25-runs-list-live-stream.md, decision 4.
 package events
 
 import (

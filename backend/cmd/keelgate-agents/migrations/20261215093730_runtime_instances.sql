@@ -1,7 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- Every runtime container keelgate-agents runs and what it is bound to (docs/adr/2026-12-15-docker-runtime.md,
--- Decision 3). The enforcement proxy attributes a source address to a tenant, an agent type and a run by this table.
+-- Every runtime container keelgate-agents runs and what it is bound to. The enforcement proxy attributes a source address to a tenant, an agent type and a run by this table.
 CREATE TABLE runtime_instances (
     -- The engine's container id.
     id            TEXT PRIMARY KEY,

@@ -360,7 +360,7 @@ db-shell: ## Open a psql shell to the database
 	@$(COMPOSE) exec postgres psql -U $${DB_USER:-keelgate} -d $${DB_NAME:-keelgate}
 
 # cmd/migrate embeds every service's migrations and is what the Compose `migrate`
-# service runs before the other services start (docs/adr/2026-09-10-database-migrations.md). Locally it
+# service runs before the other services start. Locally it
 # runs through `go run` against the compose Postgres, whose address is in
 # backend/internal/platform/storage/config/local.yaml.
 MIGRATE_ENV = APP_ENV=local DB_PASSWORD=$(DB_PASSWORD)
@@ -387,7 +387,7 @@ migrate-create: ## Create a new migration (usage: make migrate-create service=id
 	@echo "$(COLOR_GREEN)✓ Migration created in backend/cmd/$(service)/migrations/$(COLOR_RESET)"
 
 # ===========================================
-# The local stack: Docker Compose (docs/adr/2026-12-15-docker-runtime.md)
+# The local stack: Docker Compose
 # ===========================================
 
 # One host, one Compose project. The development overlay adds Dex, glauth, the example tenant
@@ -623,10 +623,10 @@ test-coverage: test ## Run tests and generate HTML coverage report
 	@echo "$(COLOR_GREEN)✓ Coverage report: backend/coverage.html$(COLOR_RESET)"
 
 .PHONY: docs-check
-docs-check: ## Check docs for drift (broken links, missing index entries, dead make targets, stale binary table, hardcoded counts)
+docs-check: ## Check docs for drift (broken links, missing index entries, dead make targets, hardcoded counts)
 	@# Inputs: every Markdown file, the Makefile, the shell scripts, the diagrams, the name of every file (link targets)
 	@# and the backend/cmd folders, which may hold only ignored files.
-	@scripts/check-cache.sh docs-check "$$(node --version) $$(ls -d backend/cmd/*/ backend/cmd/*/migrations 2>/dev/null)" '*.md Makefile scripts/*.sh docs/diagrams tools/diagrams' '.' -- \
+	@scripts/check-cache.sh docs-check "$$(node --version)" '*.md Makefile scripts/*.sh docs/diagrams tools/diagrams' '.' -- \
 	  sh -c 'bash scripts/docs/check-docs.sh && node tools/diagrams/check.mjs'
 
 .PHONY: diagrams

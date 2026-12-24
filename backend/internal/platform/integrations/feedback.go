@@ -9,7 +9,7 @@ import (
 )
 
 // Feedback writes the state of a delivery's runs back to the item the event
-// came from (docs/adr/2026-12-05-integration-feedback.md).
+// came from.
 type Feedback interface {
 	// Origin reads the item an event came from. ok is false for an event
 	// that gets no feedback.

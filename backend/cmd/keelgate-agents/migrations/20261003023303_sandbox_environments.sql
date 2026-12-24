@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- Environments become prepackaged sandboxes (docs/adr/2026-10-03-sandbox-environments.md).
+-- Environments become prepackaged sandboxes.
 -- Expand only. agent_types.environment_id stays for the previous release.
 -- sandbox_image names a SandboxImage in the tenant namespace. keelgate-base is the base image.
 -- cpu, memory and disk are Kubernetes quantities. The defaults match the chart's default size.

@@ -47,8 +47,7 @@ func TestIsStructurallyValidEgressScope(t *testing.T) {
 
 // TestQualifiedConnectionScopeBase locks the grant-path recognition of
 // resource-qualified connection scopes (connection:<n>:<category>:<qualifier>:<verb>)
-// and the vocabulary base they validate against
-// (docs/adr/2026-07-22-connection-scope-qualifiers.md).
+// and the vocabulary base they validate against.
 func TestQualifiedConnectionScopeBase(t *testing.T) {
 	cases := []struct {
 		scope    string

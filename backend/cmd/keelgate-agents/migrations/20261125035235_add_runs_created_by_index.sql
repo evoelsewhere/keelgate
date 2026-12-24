@@ -1,7 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- The run list's created_by=me filter reads a person's runs newest first
--- (docs/adr/2026-11-25-runs-list-live-stream.md, Decision 5).
+-- The run list's created_by=me filter reads a person's runs newest first.
 CREATE INDEX idx_runs_tenant_created_by ON runs (tenant_id, created_by, created_at DESC);
 -- +goose StatementEnd
 

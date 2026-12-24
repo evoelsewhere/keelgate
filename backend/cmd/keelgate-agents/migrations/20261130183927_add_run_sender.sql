@@ -1,7 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- Who caused the delivery that started a run
--- (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md, section 8).
+-- Who caused the delivery that started a run.
 ALTER TABLE runs
     ADD COLUMN started_by_user_id TEXT,
     ADD COLUMN sender_external_id TEXT,

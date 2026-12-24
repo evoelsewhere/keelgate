@@ -229,7 +229,7 @@ export async function fetchAgentType(
 
 // ── Drafts ────────────────────────────────────────────────────────────────────
 // The builder's persistence. A draft is a saved form, private to the caller;
-// it holds no grant and provisions nothing (docs/adr/2026-07-17-agent-builder.md §2).
+// it holds no grant and provisions nothing.
 
 export async function fetchDrafts(): Promise<{ data: AgentTypeDraft[]; error: string | null }> {
   let res: Response;
@@ -333,7 +333,7 @@ export async function deleteDraft(id: string): Promise<{ error: string | null }>
 }
 
 // ── Builder catalogues ────────────────────────────────────────────────────────
-// The supporting data the builder loads once on open (docs/adr/2026-07-17-agent-builder.md §3).
+// The supporting data the builder loads once on open.
 // Same no-throw contract as everything above, so a failed catalogue surfaces
 // as an error on the step that needs it instead of an empty control.
 

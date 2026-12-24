@@ -11,7 +11,6 @@
 // against a per-tenant CA the sandbox trusts, then re-originates to the real
 // upstream. CONNECT to :443, and to any port a connection is registered on, is
 // intercepted this way; every other port is relayed as raw TCP.
-// See docs/adr/2026-06-06-jit-credential-brokering-egress-gateway.md.
 package egressgw
 
 import "errors"

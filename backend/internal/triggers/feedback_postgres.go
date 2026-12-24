@@ -11,7 +11,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
-// ─── Integration feedback (docs/adr/2026-12-05-integration-feedback.md) ──────
+// ─── Integration feedback ──────
 
 // SetDeliveryFeedback stores a delivery's origin, due at once, with the runs a fast worker already
 // recorded for it, and supersedes its group's older origins, or this one when a newer one replaced it.

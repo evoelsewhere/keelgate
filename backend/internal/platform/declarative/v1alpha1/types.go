@@ -4,9 +4,6 @@
 // kind into its owning service.
 //
 // ApplyDefaults fills a spec's defaults and Validate on each kind checks it.
-//
-// See docs/adr/2026-10-24-declarative-resources.md and
-// docs/adr/2026-12-15-docker-runtime.md (Decision 4).
 package v1alpha1
 
 // ModelRef names a VirtualModel by its family and name.
@@ -406,7 +403,7 @@ type RoleBudget struct {
 // ─── Grader ───────────────────────────────────────────────────────────────────
 
 // Grader scores an Agent's runs against fixed questions that a decision model
-// answers from the recorded trace. See docs/adr/2026-11-19-graders.md.
+// answers from the recorded trace.
 type Grader struct {
 	TypeMeta   `json:",inline"`
 	ObjectMeta `json:"metadata"`
@@ -468,7 +465,7 @@ type GraderAnswer struct {
 // ─── SkillBundle ──────────────────────────────────────────────────────────────
 
 // SkillBundle groups skills from the tenant's Marketplaces and imported plugins. metadata.name is
-// the bundle slug. See docs/adr/2026-11-26-skill-bundles.md.
+// the bundle slug.
 type SkillBundle struct {
 	TypeMeta   `json:",inline"`
 	ObjectMeta `json:"metadata"`

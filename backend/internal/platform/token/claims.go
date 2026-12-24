@@ -1,7 +1,7 @@
 // Package token provides shared JWT claim types for keelgate platform tokens.
 // These types are defined here — rather than in internal/identity — so that
 // any service binary can import and parse platform tokens without creating a
-// cross-feature dependency that violates docs/adr/2026-02-17-repository-pattern-and-code-organization.md.
+// cross-feature dependency.
 package token
 
 import (
@@ -27,7 +27,7 @@ const (
 // service issues, so that people and secret scanners recognize one.
 const PATPrefix = "keelgate_"
 
-// GraderPrincipalID is the id of a tenant's grading SERVICE principal (docs/adr/2026-11-19-graders.md).
+// GraderPrincipalID is the id of a tenant's grading SERVICE principal.
 func GraderPrincipalID(tenantID string) string {
 	return "grader:" + tenantID
 }
@@ -39,8 +39,7 @@ const (
 	// IdentitySourceFederated — OIDC/SAML via an external provider (Entra, Okta, …).
 	IdentitySourceFederated IdentitySource = "FEDERATED"
 	// IdentitySourceAttested — attributed by the instance registry from the
-	// address a runtime instance holds on its tenant network
-	// (docs/adr/2026-12-15-docker-runtime.md, Decision 3).
+	// address a runtime instance holds on its tenant network.
 	IdentitySourceAttested IdentitySource = "ATTESTED"
 	// IdentitySourcePlatform — internally issued (SYSTEM principals).
 	IdentitySourcePlatform IdentitySource = "PLATFORM"
@@ -96,7 +95,7 @@ type KeelgateClaims struct {
 }
 
 // Claim keys the instance exchange writes into KeelgateClaims.Claims for an
-// instance principal (docs/adr/2026-12-15-docker-runtime.md, Decision 3). They
+// instance principal. They
 // carry the registry fields of the instance the token was minted for.
 const (
 	ClaimAgentSlug    = "agent_slug"

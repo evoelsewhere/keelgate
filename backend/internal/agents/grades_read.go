@@ -16,7 +16,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 )
 
-// The Grader read API (docs/adr/2026-11-19-graders.md, Decision 10).
+// The Grader read API.
 
 // gradeReader is the storage the Grader reads use.
 type gradeReader interface {

@@ -10,8 +10,7 @@ import (
 
 // ── AnalyticsPrincipalByID ───────────────────────────────────────────────────
 //
-// Covers the admin drill-down endpoint added alongside
-// docs/adr/2026-04-27-inference-analytics.md (amended 2026-07-20): it must
+// Covers the admin drill-down endpoint: it must
 // return the same shape as AnalyticsMe, but for a caller-supplied principal
 // rather than the authenticated identity, and must always source TenantID
 // from the verified JWT — never from the caller-supplied principal.

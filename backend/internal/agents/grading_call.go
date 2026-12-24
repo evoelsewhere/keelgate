@@ -10,7 +10,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 )
 
-// The System One call of a Grader (docs/adr/2026-11-19-graders.md, Decision 6).
+// The System One call of a Grader.
 
 // appliesKey is appliesWhen's question id. A question name cannot hold an underscore, so it never collides.
 const appliesKey = "applies_when"

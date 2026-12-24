@@ -90,20 +90,14 @@ linters:
     #   Use the helper, which records the exception and sets the static status and error.type:
     #     observability.RecordFailure(span, err, errX)
     #
-    #   See docs/adr/0022-opentelemetry-observability-discipline.md
-    #
     # ADR-0005: HTTP handler discipline (controller-based HTTP routing)
     #   - json.NewDecoder(r.Body).Decode(...)   — must use api.DecodeJSON instead
     #     api.DecodeJSON writes a standard error response, records the span
     #     failure, and emits a structured log line in one call.
     #
-    #   See docs/adr/0005-controller-based-http-routing.md
-    #
     # ADR-0003: Error wrapping discipline (repository pattern and code organisation)
     #   - fmt.Errorf("...: %s", err)            — must use %w to preserve chain
     #     %s discards the error chain, breaking errors.Is / errors.As for callers.
-    #
-    #   See docs/adr/0003-repository-pattern-and-code-organization.md
     #
     # ADR-0020: HTTP client discipline (multi-service backend deployment structure)
     #   - http.Client{...}                      — must use httpclient.New(...)
@@ -111,8 +105,6 @@ linters:
     #     and structured logging. Legitimate exceptions (e.g. OIDC provider
     #     discovery, infrastructure health pollers) are suppressed via path
     #     exclusions in this file — not inline //nolint directives.
-    #
-    #   See docs/adr/0020-multi-service-backend-deployment-structure.md
     #
     # ADR-0005: HTTP handler discipline (controller-based HTTP routing)
     #   - http.Error(w, ...)                    — must use api.ErrorResponse instead
@@ -126,8 +118,6 @@ linters:
     #     records nothing on the OTel span, and emits no structured log line.
     #     Legitimate exceptions (platform/api/ and platform/middleware/) are
     #     excluded via path rules in this file.
-    #
-    #   See docs/adr/0005-controller-based-http-routing.md
     #
     # Product name: noProductNameLiteral bans a prose "keelgate" literal in the speaking packages.
     gocritic:
@@ -148,7 +138,6 @@ linters:
     #   structured logger is constructed. platform/logging/slog.go is excluded
     #   because it hands libraries that accept only *slog.Logger a logger that
     #   writes through logging.Logger.
-    #   See docs/adr/0004-dependency-injected-logging.md
     #
     # Rule: no-otel-span-mgmt-in-service-clients
     #   Scope: individual typed service clients (platform/clients/*/client.go)
@@ -159,7 +148,6 @@ linters:
     #   managing spans it does not own, duplicating work and risking
     #   inconsistency. The base client (httpclient/base.go) is excluded from
     #   this rule because it is the legitimate owner of span management.
-    #   See docs/adr/0022-opentelemetry-observability-discipline.md
     #
     # Rule: no-database-sql
     #   Scope: all packages except platform/storage/
@@ -168,7 +156,6 @@ linters:
     #   types (pgtype.UUID, pgtype.Timestamptz, arrays, JSONB) and bypasses
     #   pgxpool connection pooling. Only platform/storage/ is allowed to import
     #   pgx directly; feature packages receive *storage.DB which wraps the pool.
-    #   See docs/adr/0007-database-infrastructure-layer.md
     #
     # Rule: no-raw-viper
     #   Scope: all packages except platform/config/
@@ -177,7 +164,6 @@ linters:
     #   Importing viper directly in feature or service packages bypasses the
     #   layered YAML merge, exact-key validation, and the
     #   yaml:"-" secret field protection. All config must go through platform/config/.
-    #   See docs/adr/0006-yaml-file-based-configuration.md
     #
     # Rule: no-raw-yaml
     #   Scope: all packages except platform/config/
@@ -187,7 +173,6 @@ linters:
     #   gopkg.in/yaml.v3 directly in feature or service packages means raw YAML is
     #   parsed without those guarantees, and secret fields may be silently loaded
     #   from config files instead of environment variables.
-    #   See docs/adr/0006-yaml-file-based-configuration.md
     #
     # Rule: no-third-party-routers
     #   Scope: all packages
@@ -196,7 +181,6 @@ linters:
     #   OTel span creation, and structured logging. Third-party routers (gin, chi,
     #   echo, gorilla/mux) bypass this entirely, making it impossible to guarantee
     #   consistent observability and request lifecycle management.
-    #   See docs/adr/0005-controller-based-http-routing.md
     #
     depguard:
       rules:
@@ -241,7 +225,6 @@ linters:
                 Use httpclient.Base.HandleErrorResponse and Base.RecordError
                 instead — they set span status and call span.RecordError
                 centrally. Import otel/codes only in httpclient/base.go.
-                See docs/adr/0022-opentelemetry-observability-discipline.md
             - pkg: "go.opentelemetry.io/otel/trace"
               desc: >
                 ADR-0022: service clients must not own span lifecycle.
@@ -249,7 +232,6 @@ linters:
                 If you need to attach domain attributes on success, accept a
                 trace.Span argument or use the ctx returned by Base.Do.
                 Import otel/trace only in httpclient/base.go.
-                See docs/adr/0022-opentelemetry-observability-discipline.md
 
         no-database-sql:
           # Ban database/sql everywhere outside the storage platform layer.
@@ -265,7 +247,6 @@ linters:
                 database/sql loses pgx-specific types, pgxpool connection pooling,
                 and pipeline support. Feature repositories receive *storage.DB
                 injected at startup — never import pgx or pgxpool directly.
-                See docs/adr/0007-database-infrastructure-layer.md
 
         no-raw-viper:
           # Ban github.com/spf13/viper everywhere outside platform/config/.
@@ -282,7 +263,6 @@ linters:
                 of importing viper directly. Direct viper usage bypasses the
                 layered YAML merge, strict key validation, and yaml:"-"
                 secret field protection enforced by platform/config/.
-                See docs/adr/0006-yaml-file-based-configuration.md
 
         no-raw-yaml:
           # Ban gopkg.in/yaml.v2, gopkg.in/yaml.v3 and go.yaml.in/yaml/v3 everywhere outside
@@ -300,21 +280,18 @@ linters:
                 of importing yaml directly. Direct yaml usage bypasses the layered
                 YAML merge, strict key validation, and yaml:"-" secret field
                 protection enforced by platform/config/.
-                See docs/adr/0006-yaml-file-based-configuration.md
             - pkg: "gopkg.in/yaml.v3"
               desc: >
                 ADR-0006: use config.Load[T] or config.MustLoadService[T] instead
                 of importing yaml directly. Direct yaml usage bypasses the layered
                 YAML merge, strict key validation, and yaml:"-" secret field
                 protection enforced by platform/config/.
-                See docs/adr/0006-yaml-file-based-configuration.md
             - pkg: "go.yaml.in/yaml/v3"
               desc: >
                 ADR-0006: use config.Load[T] or config.MustLoadService[T] instead
                 of importing yaml directly. Direct yaml usage bypasses the layered
                 YAML merge, strict key validation, and yaml:"-" secret field
                 protection enforced by platform/config/.
-                See docs/adr/0006-yaml-file-based-configuration.md
 
         no-third-party-routers:
           # Ban third-party HTTP routers globally. All routing must go through the
@@ -328,37 +305,31 @@ linters:
                 ADR-0005: use the internal api.Mux / api.Controller pattern instead
                 of gin. Third-party routers bypass the platform middleware chain,
                 OTel span-per-request instrumentation, and structured logging.
-                See docs/adr/0005-controller-based-http-routing.md
             - pkg: "github.com/go-chi/chi"
               desc: >
                 ADR-0005: use the internal api.Mux / api.Controller pattern instead
                 of chi. Third-party routers bypass the platform middleware chain,
                 OTel span-per-request instrumentation, and structured logging.
-                See docs/adr/0005-controller-based-http-routing.md
             - pkg: "github.com/go-chi/chi/v5"
               desc: >
                 ADR-0005: use the internal api.Mux / api.Controller pattern instead
                 of chi. Third-party routers bypass the platform middleware chain,
                 OTel span-per-request instrumentation, and structured logging.
-                See docs/adr/0005-controller-based-http-routing.md
             - pkg: "github.com/labstack/echo"
               desc: >
                 ADR-0005: use the internal api.Mux / api.Controller pattern instead
                 of echo. Third-party routers bypass the platform middleware chain,
                 OTel span-per-request instrumentation, and structured logging.
-                See docs/adr/0005-controller-based-http-routing.md
             - pkg: "github.com/labstack/echo/v4"
               desc: >
                 ADR-0005: use the internal api.Mux / api.Controller pattern instead
                 of echo. Third-party routers bypass the platform middleware chain,
                 OTel span-per-request instrumentation, and structured logging.
-                See docs/adr/0005-controller-based-http-routing.md
             - pkg: "github.com/gorilla/mux"
               desc: >
                 ADR-0005: use the internal api.Mux / api.Controller pattern instead
                 of gorilla/mux. Third-party routers bypass the platform middleware
                 chain, OTel span-per-request instrumentation, and structured logging.
-                See docs/adr/0005-controller-based-http-routing.md
 
   exclusions:
     paths:

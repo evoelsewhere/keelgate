@@ -10,8 +10,7 @@ import (
 )
 
 // roleCacheTTL bounds how stale a resolved role set may be on the inference hot
-// path. Role membership itself only changes at login (see
-// docs/adr/2026-06-15-role-budget-attribution-for-non-interactive-credentials.md),
+// path. Role membership itself only changes at login,
 // so a short cache is purely a load shield on the role lookup — it never makes
 // membership any more stale than the login-cadence bound already does.
 const roleCacheTTL = 90 * time.Second

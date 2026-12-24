@@ -57,7 +57,6 @@ jobs:
               - 'scripts/check-brand-tags.go'
               # Backend tests read these files.
               - 'deploy/local/declarative/**'
-              - 'docs/guides/declarative-resources.md'
               - '.github/actions/go-toolchain/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/backend-ci.yml'

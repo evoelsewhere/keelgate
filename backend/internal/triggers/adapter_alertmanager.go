@@ -16,9 +16,7 @@ func (a *alertmanagerAdapter) Provider() string { return ProviderAlertmanager }
 
 // Verify authenticates an inbound Alertmanager delivery. Alertmanager's
 // webhook_config has no body-signature scheme; authentication is delegated to
-// http_config, which supports bearer tokens on Authorization. See
-// docs/adr/2026-07-21-alertmanager-webhook-adapter.md for the rationale and
-// alternatives considered.
+// http_config, which supports bearer tokens on Authorization.
 //
 // The comparison uses hmac.Equal for constant-time comparison of equal-length
 // slices. hmac.Equal returns false immediately on a length mismatch, which

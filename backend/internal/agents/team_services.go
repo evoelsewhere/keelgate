@@ -25,7 +25,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
-// The services of a team's own (docs/adr/2026-12-23-environment-software-and-sizes.md, D10). They are checked against
+// The services of a team's own. They are checked against
 // their registry and pinned as the sandbox images of the console are, and join the catalog as custom/<name>, so that
 // the runtime sees one kind of service.
 

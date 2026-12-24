@@ -11,7 +11,7 @@ import (
 
 // A GitHub connector action the adapter does not publish, such as a removed
 // one, is refused on create and update of agents and environments, naming the
-// action. See docs/adr/2026-11-15-github-connector-route-coverage.md, item 4.
+// action.
 func TestConnectorActions_RemovedActionRejected(t *testing.T) {
 	resolver := NewScopeResolver(nil, stubConnResolver{adapter: "github_app"})
 	removed := []Connector{{Connection: "github", Actions: []string{"contents:read", "repo:read"}}}

@@ -12,8 +12,7 @@ import (
 // usageMetrics exports the tokens and estimated cost of every persisted usage
 // record as Prometheus counters. Attributes are the resolved provider model and
 // the token type only: tenant, principal, agent, run and trigger identifiers
-// stay off metrics because the endpoint is unauthenticated; see
-// docs/adr/2026-10-06-prometheus-metrics-endpoints.md. A nil *usageMetrics
+// stay off metrics because the endpoint is unauthenticated. A nil *usageMetrics
 // records nothing.
 type usageMetrics struct {
 	tokens metric.Int64Counter

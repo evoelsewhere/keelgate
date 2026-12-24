@@ -43,8 +43,7 @@ func CollectorURL() *url.URL {
 
 // CollectorAuthority is the host:port an agent container's exporters call, which
 // is the proxy's. Empty when no collector is configured. The policy bundle
-// carries it so the policy can recognize telemetry export calls; see
-// docs/adr/2026-09-18-telemetry-collector-platform-destination.md.
+// carries it so the policy can recognize telemetry export calls.
 func CollectorAuthority() string {
 	if CollectorURL() == nil {
 		return ""
@@ -159,8 +158,7 @@ func mustLoadConfig() *ObservabilityConfig {
 }
 
 // applyInstanceEnv reads the sampling rate keelgate-agents sets on the
-// session-manager containers it creates, which have no rendered config file
-// (docs/adr/2026-10-06-rendered-service-config-files.md).
+// session-manager containers it creates, which have no rendered config file.
 func applyInstanceEnv(cfg *ObservabilityConfig, getenv func(string) string) error {
 	if v := getenv("KEELGATE_SAMPLING_RATE"); v != "" {
 		f, err := strconv.ParseFloat(v, 64)

@@ -5,13 +5,12 @@
 #   links     Every relative markdown link resolves to a file on disk.
 #   indexes   Every ADR/PRD on disk appears in its index, and vice versa.
 #   targets   Every `make <target>` named in a doc exists in the Makefile.
-#   binaries  The binary table and backend/cmd/ agree, in both directions.
 #   counts    No doc hardcodes "N binaries"/"N services".
 #   status    No build-status/roadmap claims in living docs (ADRs/PRDs exempt).
 #   prose     No em dashes in living docs. ADRs and PRDs are exempt: they are
 #             point-in-time records, not prose we keep rewriting.
 #
-# Usage: scripts/docs/check-docs.sh [links|indexes|targets|binaries|counts|status|prose]
+# Usage: scripts/docs/check-docs.sh [links|indexes|targets|counts|status|prose]
 #        (no argument runs every check)
 # =============================================================================
 
@@ -100,6 +99,7 @@ check_links() {
 check_index_dir() {
   local dir="$1" label="$2"
   local index="$dir/README.md"
+  [ -d "$dir" ] || { ok "no $dir folder"; return; }
   if [ ! -f "$index" ]; then fail "$label index missing: $index"; return; fi
 
   local missing=0
@@ -170,45 +170,6 @@ check_targets() {
   [ "$found" -eq 0 ] && ok "every referenced make target exists"
 }
 
-# ── binaries ─────────────────────────────────────────────────────────────────
-# docs/code-organization.md carries the authoritative binary table. Keep it
-# honest in both directions rather than trusting a human to remember.
-check_binaries() {
-  head_ "Checking the binary table matches backend/cmd/..."
-  local doc="docs/code-organization.md"
-  local found=0
-  if [ ! -f "$doc" ]; then fail "$doc missing"; return; fi
-
-  for dir in backend/cmd/*/; do
-    local bin; bin="$(basename "$dir")"
-    if ! grep -qE "\`$bin\`|\`cmd/$bin/\`" "$doc"; then
-      fail "$doc does not document binary: $bin"
-      found=1
-    fi
-  done
-
-  # Phantom entries: the doc names a cmd/<x>/ that no longer exists.
-  while IFS= read -r bin; do
-    [ -d "backend/cmd/$bin" ] || { fail "$doc documents a binary that does not exist: $bin"; found=1; }
-  done < <(grep -oE '`cmd/[a-z0-9-]+/`' "$doc" | sed -E 's|`cmd/||; s|/`||' | sort -u)
-
-  # The "Owns tables" column must agree with which binaries carry migrations/.
-  for dir in backend/cmd/*/; do
-    local bin row claims has
-    bin="$(basename "$dir")"
-    row="$(grep -E "^\| \`$bin\` \|" "$doc" | head -1)"
-    [ -z "$row" ] && continue
-    case "$row" in *"✅ |") claims=yes ;; *) claims=no ;; esac
-    [ -d "$dir/migrations" ] && has=yes || has=no
-    if [ "$claims" != "$has" ]; then
-      fail "$doc: '$bin' owns-tables column says '$claims' but migrations/ present = '$has'"
-      found=1
-    fi
-  done
-
-  [ "$found" -eq 0 ] && ok "binary table matches backend/cmd/ (rows present both ways, owns-tables column)"
-}
-
 # ── counts ───────────────────────────────────────────────────────────────────
 # "13 binaries" was true once. A count is a claim with a short shelf life and
 # nothing to pin it to; name the components or point at the generated table.
@@ -274,12 +235,11 @@ case "${1:-all}" in
   links)    check_links ;;
   indexes)  check_indexes ;;
   targets)  check_targets ;;
-  binaries) check_binaries ;;
   counts)   check_counts ;;
   status)   check_status ;;
   prose)    check_prose ;;
-  all)      check_links; check_indexes; check_targets; check_binaries; check_counts; check_status; check_prose ;;
-  *)        echo "usage: $0 [links|indexes|targets|binaries|counts|status|prose]" >&2; exit 2 ;;
+  all)      check_links; check_indexes; check_targets; check_counts; check_status; check_prose ;;
+  *)        echo "usage: $0 [links|indexes|targets|counts|status|prose]" >&2; exit 2 ;;
 esac
 
 echo

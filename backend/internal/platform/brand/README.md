@@ -1,6 +1,6 @@
 # Brand Package
 
-The product name for every string a client's people or agents read: guardrail messages, the capabilities brief, MCP tool descriptions, egress denial messages and sandbox image descriptions. See [White-labelling theme](../../../../docs/adr/2026-10-12-white-labelling-theme.md), Decision 5.
+The product name for every string a client's people or agents read: guardrail messages, the capabilities brief, MCP tool descriptions, egress denial messages and sandbox image descriptions.
 
 ## Configuration
 

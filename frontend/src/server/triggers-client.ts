@@ -37,7 +37,6 @@ const UPSTREAM_TIMEOUT_MS = 10_000;
  * internet-reachable webhook ingestion does not share a process with the token
  * authority; identity still mints each trigger's SERVICE token over the mesh.
  * We forward the session token; results are tenant-scoped from the token.
- * See docs/adr/2026-06-20-extended-trigger-types.md.
  */
 async function request<T>(
   path: string,

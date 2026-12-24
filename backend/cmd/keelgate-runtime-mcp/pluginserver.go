@@ -1,7 +1,7 @@
 package main
 
 // `keelgate-runtime-mcp plugin-server <name>` stands in for a plugin's local MCP
-// server (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, section 8). The
+// server. The
 // program runs in the run's sandbox, started on first use. Two fixed tools work
 // also in a harness that reads the tool list once, before there is a sandbox.
 // It never provisions a sandbox and runs nothing here.

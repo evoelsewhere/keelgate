@@ -11,7 +11,7 @@ import (
 )
 
 // RunEventSummary describes the event behind a trigger's message: who did what
-// to which object, and a preview of that object. See docs/adr/2026-11-11-run-page-record.md.
+// to which object, and a preview of that object.
 type RunEventSummary struct {
 	Actor   RunEventActor    `json:"actor"`
 	Verb    string           `json:"verb"`

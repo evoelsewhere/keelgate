@@ -8,8 +8,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// PlatformReserve is the memory an automatic budget leaves to the platform's own services
-// (docs/adr/2026-12-23-environment-software-and-sizes.md, D7).
+// PlatformReserve is the memory an automatic budget leaves to the platform's own services.
 const PlatformReserve = int64(2) << 30
 
 // FiguresInterval is how often the driver reads the engine's figures again.

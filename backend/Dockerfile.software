@@ -3,7 +3,7 @@
 # keelgate-software-<name>-<version>: one tool of the software catalogue, with its payload in /software. keelgate
 # copies /software into a volume and mounts it at /opt/keelgate/software/<name> in a sandbox, so every file is
 # built for that path. docker-bake.hcl builds one image for each folder software/<name>/<version>, with software/
-# as the context. See docs/adr/2026-12-23-environment-software-and-sizes.md, D4.
+# as the context.
 #
 # Every input is pinned: conda-forge packages in <platform>.lock, other downloads in files-<platform>.lock and
 # Python packages in requirements-<platform>.lock, each with its sha256. No stage runs a program of the target

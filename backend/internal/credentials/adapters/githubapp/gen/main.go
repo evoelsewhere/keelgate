@@ -1,5 +1,5 @@
 // Command gen builds the GitHub REST route table the github_app connector
-// classifies by. See docs/adr/2026-11-15-github-connector-route-coverage.md.
+// classifies by.
 //
 // Run from backend/:
 //

@@ -57,7 +57,7 @@ type tenantRegistry interface {
 
 // NewController creates a ready-to-boot policy Controller.
 //
-// eval and routes are passed to ScopeEnforcementMiddleware (docs/adr/2026-06-04-platform-scope-enforcement-middleware.md). The
+// eval and routes are passed to ScopeEnforcementMiddleware. The
 // route table should cover every authenticated route registered in Boot.
 // Routes intentionally omitted from the table (e.g. POST /effective-scopes,
 // POST /routes/register) fail-closed at the middleware with 403. basePath

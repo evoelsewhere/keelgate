@@ -183,8 +183,7 @@ type InferenceUsageRecord struct {
 	// DelegatorID is the person a delegated agent run acted on behalf of,
 	// stamped from the VERIFIED delegation context (never caller-asserted).
 	// nil for all non-delegated traffic. A row with DelegatorID set is a
-	// delegated row: PrincipalID names the agent, DelegatorID the person
-	// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 5).
+	// delegated row: PrincipalID names the agent, DelegatorID the person.
 	DelegatorID *string `json:"delegator_id,omitempty"`
 	// DelegatorPrincipalType is the delegator's principal type (HUMAN for v1
 	// delegations — PAT-minted delegations normalise to the person at issuance).
@@ -411,7 +410,7 @@ type RunPrincipal struct {
 // ceiling belongs to and OwnerName the name a person reads: a person's display
 // name, a role, or "tenant". An agent's name is left to keelgate-agents, and a
 // per-run ceiling has none. ResetsAt is nil for a per-run ceiling, which never
-// resets. See docs/adr/2026-11-11-run-page-record.md, Decision 6.
+// resets.
 type RunBudget struct {
 	Scope     string     `json:"scope"`
 	Owner     string     `json:"owner"`

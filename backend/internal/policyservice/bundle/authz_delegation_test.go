@@ -15,8 +15,7 @@ import (
 )
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Delegation fail-closed marker (docs/adr/2026-07-23-delegated-agent-identity.md,
-// Decision 2): a grant carrying delegation_required is a ceiling, never a
+// Delegation fail-closed marker: a grant carrying delegation_required is a ceiling, never a
 // standing entitlement. Autonomous allow paths refuse the principal; the
 // delegated path's token-scope leg is satisfied when the delegation carries no
 // scopes (v1 tokens carry none — authority is evaluated live).

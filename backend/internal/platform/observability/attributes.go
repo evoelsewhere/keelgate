@@ -83,7 +83,7 @@ const (
 	RelayBytesReceivedKey      attribute.Key = "keelgate.relay.bytes_received"
 	DBRowsAffectedKey          attribute.Key = "keelgate.db.rows_affected"
 
-	// Run linking keys (docs/adr/2026-12-07-run-linking.md). Their values are
+	// Run linking keys. Their values are
 	// unbounded and stay on spans. They must never become metric dimensions.
 	LinkChainIDKey     attribute.Key = "keelgate.run.link_chain.id"
 	SourceKeysKey      attribute.Key = "keelgate.source.keys"

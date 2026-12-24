@@ -2,8 +2,7 @@
 #
 # keelgate-sandbox-dev: the sandbox image for agents that work on keelgate itself. It
 # carries keelgate's development tools at the versions in versions.hcl and no
-# dependency caches. keelgate does not offer it to tenants. See
-# docs/adr/2026-10-07-bundled-sandbox-images.md.
+# dependency caches. keelgate does not offer it to tenants.
 #
 # It builds on keelgate-sandbox-node and copies golangci-lint and buf from
 # keelgate-sandbox-go, so each pin and digest lives in one Dockerfile. Both build

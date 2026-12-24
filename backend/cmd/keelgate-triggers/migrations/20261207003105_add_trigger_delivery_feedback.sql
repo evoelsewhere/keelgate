@@ -1,7 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- A delivery's origin, its runs' view and when the writer renders it next
--- (docs/adr/2026-12-05-integration-feedback.md).
+-- A delivery's origin, its runs' view and when the writer renders it next.
 ALTER TABLE trigger_deliveries ADD COLUMN feedback JSONB;
 ALTER TABLE trigger_deliveries ADD COLUMN feedback_due_at TIMESTAMPTZ;
 

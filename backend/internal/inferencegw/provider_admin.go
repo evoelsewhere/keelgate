@@ -9,7 +9,6 @@ import (
 
 // The contract between the Catalog API and the providers made in the console.
 // The registry implements it, because it owns the provider rows.
-// See docs/adr/2026-12-23-console-setup.md, sections 2 and 3.
 
 // Where a provider comes from.
 const (

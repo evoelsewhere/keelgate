@@ -4,7 +4,7 @@
  * POST — called by the OIDC callback page after `signinRedirectCallback()`.
  *        Forwards the ID token to the Go identity service with the
  *        `oidc_id_token` grant type and seals the resulting keelgate tokens into
- *        an HttpOnly iron-session cookie (docs/adr/2026-11-04-tenant-switching.md).
+ *        an HttpOnly iron-session cookie.
  *
  *        `tenant_id` is resolved upstream via Home Realm Discovery and threaded
  *        through the PKCE state param. `tenant_hint` picks among several
@@ -182,7 +182,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   // tenant_id is required — resolved via email-based Home Realm Discovery
-  // (docs/adr/2026-04-01-home-realm-discovery-and-email-based-tenant-routing.md) and threaded through the PKCE state param by the callback page.
+  // and threaded through the PKCE state param by the callback page.
   const tenantId = raw.tenant_id;
   if (typeof tenantId !== 'string' || !tenantId) {
     return Response.json(

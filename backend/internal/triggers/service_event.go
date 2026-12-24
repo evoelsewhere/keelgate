@@ -15,7 +15,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 )
 
-// ─── Event triggers (docs/adr/2026-11-06-event-spine.md, section 7) ─────────
+// ─── Event triggers ─────────
 
 // eventsReadScopes is what a caller holds to choose which events a trigger
 // reads, and to read the events stored on its deliveries.
@@ -115,7 +115,7 @@ func stampChain(envelope []byte, chain agentsclient.RunChain) ([]byte, error) {
 }
 
 // eventChain is the cause and depth a fire reports to keelgate-agents, and the run
-// that emitted the event, whose link chain the run joins (docs/adr/2026-12-07-run-linking.md).
+// that emitted the event, whose link chain the run joins.
 // linkAgent is the agent keelgate-agents must find on linkRun, "" for the run the event is about.
 type eventChain struct {
 	causedBy  string

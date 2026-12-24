@@ -53,7 +53,6 @@ type tenantEntry struct {
 	State       string          `json:"state"`
 	OIDC        tenantOIDCEntry `json:"oidc"`
 	// Admins is nil when the tenant names none.
-	// See docs/adr/2026-12-23-organization-admins.md
 	Admins *declarative.Admins `json:"admins,omitempty"`
 }
 
@@ -66,11 +65,9 @@ type tenantOIDCEntry struct {
 	Scopes    []string `json:"scopes"`
 	// EmailDomains is the list of email address domains routed to this tenant
 	// by the Home Realm Discovery endpoint. Example: ["acme.com", "acme.io"].
-	// See docs/adr/2026-04-01-home-realm-discovery-and-email-based-tenant-routing.md
 	EmailDomains []string `json:"emailDomains"`
 	// ClaimBinding binds membership to an ID token claim. Tenants that share an
 	// email domain must share issuerURL and clientID and each set it.
-	// See docs/adr/2026-10-26-tenant-claim-binding-and-shared-email-domains.md
 	ClaimBinding *claimbinding.Binding `json:"claimBinding,omitempty"`
 }
 
@@ -85,7 +82,7 @@ type TenantOIDCConfig struct {
 	ClientSecret string
 	Scopes       []string
 	// EmailDomains lists the email address domains that resolve to this tenant
-	// during Home Realm Discovery. See docs/adr/2026-04-01-home-realm-discovery-and-email-based-tenant-routing.md.
+	// during Home Realm Discovery.
 	EmailDomains []string
 	// ClaimBinding is nil when the issuer alone determines membership.
 	ClaimBinding *claimbinding.Binding

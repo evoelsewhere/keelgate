@@ -17,7 +17,7 @@ import (
 )
 
 // Account links relate a person's account in an outside system to their keelgate
-// user. See docs/adr/2026-12-01-integration-account-links-and-run-attribution.md.
+// user.
 
 var (
 	// ErrIntegrationNotFound is returned for an integration the tenant has not declared.

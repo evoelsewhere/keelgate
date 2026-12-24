@@ -9,8 +9,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
-// The event spine payloads of keelgate-agents (docs/adr/2026-11-06-event-spine.md,
-// section 14). Each is built field by field from its row, so a new column reaches an event only when it is added here.
+// The event spine payloads of keelgate-agents. Each is built field by field from its row, so a new column reaches an event only when it is added here.
 
 // agentFields are the agent's settings an update compares. An update lists each changed field,
 // the ones its entity leaves out included.

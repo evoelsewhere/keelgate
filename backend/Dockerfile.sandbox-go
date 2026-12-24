@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
 # keelgate-sandbox-go: keelgate-sandbox-base plus golangci-lint, buf and protoc. The base
-# already carries Go. See docs/adr/2026-10-07-bundled-sandbox-images.md.
+# already carries Go.
 
 # golangci-lint and buf build from the Go module proxy, not GitHub releases, so a
 # releases outage does not block the image. go install checks them against the Go

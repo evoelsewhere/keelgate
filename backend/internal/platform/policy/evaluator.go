@@ -215,8 +215,7 @@ type CheckInput struct {
 	// RunID is the request's independently-asserted run identity — the
 	// /run/{run_id} path prefix extracted by middleware.StripRunPrefix (AGENT
 	// principals only). When delegation is present, the engine denies a
-	// delegation token bound to a different run
-	// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 4).
+	// delegation token bound to a different run.
 	RunID string
 }
 
@@ -248,7 +247,7 @@ type DelegationClaims struct {
 	ActSub string
 	Scopes []string
 	// JTI identifies the delegation issuance — stable across re-signed tokens,
-	// and the key revocation blocklists (docs/adr/2026-07-23-delegated-agent-identity.md).
+	// and the key revocation blocklists.
 	JTI string
 	// RunID binds the delegation to a single run.
 	RunID string

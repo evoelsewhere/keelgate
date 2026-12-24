@@ -18,8 +18,7 @@ import (
 // instruments are built on, the per-route HTTP metrics middleware, and (when
 // OTEL_METRICS_EXPORTER names prometheus) the dedicated Prometheus-scrape
 // *http.Server. Every cmd/{service}/main.go wires these through Setup, Middleware, Start and
-// Shutdown instead of each re-deriving the OTel/Prometheus plumbing. See
-// docs/adr/2026-10-06-prometheus-metrics-endpoints.md.
+// Shutdown instead of each re-deriving the OTel/Prometheus plumbing.
 type Bootstrap struct {
 	meter      metric.Meter
 	middleware mw.MiddlewareHandler

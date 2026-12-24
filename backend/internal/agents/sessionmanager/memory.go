@@ -25,8 +25,7 @@ const outOfMemoryMessage = "The agent instance ran out of memory."
 // errNoInactiveFile means memory.stat has no inactive_file line, so no working set can be worked out.
 var errNoInactiveFile = errors.New("memory.stat has no inactive_file")
 
-// MemoryReport is the instance's memory as keelgate-agents places runs by it
-// (docs/adr/2026-11-09-demand-driven-agent-scaling.md).
+// MemoryReport is the instance's memory as keelgate-agents places runs by it.
 type MemoryReport struct {
 	// WorkingSetBytes is memory.current minus inactive_file, the memory the kernel cannot reclaim without swapping.
 	WorkingSetBytes int64 `json:"working_set_bytes"`

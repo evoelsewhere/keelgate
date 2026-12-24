@@ -4,8 +4,6 @@
 // validation of each kind, checks the rules that span
 // resources (a name held twice, a namespace two tenants name) and resolves the
 // tenant each resource belongs to.
-//
-// See docs/adr/2026-12-15-docker-runtime.md (Decision 4).
 package manifest
 
 import (

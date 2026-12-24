@@ -1,7 +1,7 @@
 package skills
 
 // Imported and uploaded sources are served as Marketplaces whose crawler reads
-// the database (docs/adr/2026-12-23-skill-import-and-upload.md, section 6), so
+// the database, so
 // the cache, search, bundles and run delivery treat both alike.
 
 import (

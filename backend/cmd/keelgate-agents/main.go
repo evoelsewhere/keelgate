@@ -147,7 +147,7 @@ func realMain() error {
 
 // initPolicyEvaluator constructs an in-process OPA evaluator and starts the
 // background bundle poll. The evaluator is consulted by the agents authz layer
-// on every public request — zero network hops on the eval hot path. See docs/adr/2026-06-04-keelgate-agents-authorization-model.md.
+// on every public request — zero network hops on the eval hot path.
 func initPolicyEvaluator(ctx context.Context, logger logging.Logger) policy.Evaluator {
 	cfg := agentsConfig.Current
 	bundleToken := identityclient.NewClient(cfg.Platform.IdentityServiceURL, logger).SelfTokenSource()
@@ -338,8 +338,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	// connections.json, which the egress gateway brokers from: the console's connections and the grant compiler read it.
 	catalog := agents.NewConnectionCatalog(cfg.Agents.ConnectionRegistryPath, logger)
 
-	// The integrations: those of the registry file `keelgate apply` renders, and the ones connected in the console
-	// (docs/adr/2026-12-23-console-setup.md).
+	// The integrations: those of the registry file `keelgate apply` renders, and the ones connected in the console.
 	consoleStore := agents.NewConsoleStore(pool)
 	integrationSvc := agents.NewIntegrationService(cfg.Agents.IntegrationRegistryPath, repo, logger).
 		WithConsole(consoleStore, tenants, cfg.GitHub.WebURL)
@@ -354,8 +353,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	integrationController := agents.NewIntegrationController(integrationSvc, verifier, blocklist, eval, agentRoutes(), cfg.Server.BasePath, logger).
 		WithAuthoring(authoring)
 
-	// Connections, MCP servers and OAuth clients: those of the registry files and the ones added in the console
-	// (docs/adr/2026-12-23-console-connections-tools-and-clients.md).
+	// Connections, MCP servers and OAuth clients: those of the registry files and the ones added in the console.
 	items := agents.NewConsoleItems(consoleStore, box, tenants, authz, catalog, agents.ConsoleItemsConfig{
 		IntegrationsPath: cfg.Agents.IntegrationRegistryPath, ConnectionsPath: cfg.Agents.ConnectionRegistryPath,
 		MCPServersPath: cfg.MCPServersPath(), OAuthClientsPath: cfg.OAuthClientsPath(),
@@ -383,8 +381,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	atSvc.SetCallerScopes(pc)
 	runSvc.SetScopeResolver(resolver)
 
-	// Delegated identity model (docs/adr/2026-07-23-delegated-agent-identity.md,
-	// Decision 3): StartRun on a delegated agent mints a delegation forwarding
+	// Delegated identity model: StartRun on a delegated agent mints a delegation forwarding
 	// the CALLER's bearer; terminal run states revoke it with keelgate-agents' own
 	// exchanged token (the same token source the policy client uses).
 	broker := agents.NewDelegationBroker(idClient, selfToken, logger)
@@ -417,11 +414,10 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	controller.SetConsoleGraders(consoleGraders)
 	go consoleGraders.StartReconcile(ctx, tenants)
 
-	// A budget stop records the ceiling the gateway says the run reached
-	// (docs/adr/2026-11-11-run-page-record.md, Decision 6).
+	// A budget stop records the ceiling the gateway says the run reached.
 	if url := cfg.Platform.InferenceGatewayURL; url != "" {
 		runSvc.SetBudgetReader(inferenceclient.NewClient(url, logger), selfToken)
-		// Ended runs are graded as the tenant's grading principal (docs/adr/2026-11-19-graders.md).
+		// Ended runs are graded as the tenant's grading principal.
 		decisions := inferenceclient.NewClientWithTimeout(url, logger, agents.GradeClientTimeout)
 		go agents.NewGradeWorker(repo, grader, decisions, agents.GradeWorkerConfig{
 			WindowTokens: cfg.Agents.Grading.WindowTokens,
@@ -472,8 +468,7 @@ func serverMiddleware(logger logging.Logger) mw.MiddlewareHandler {
 	)
 }
 
-// declaredController serves the declared-item endpoints for tenants, sandbox images, environments, agents and graders
-// (docs/adr/2026-10-24-declarative-resources.md).
+// declaredController serves the declared-item endpoints for tenants, sandbox images, environments, agents and graders.
 func declaredController(verifier *token.Verifier, logger logging.Logger, repo *agents.PostgresRepository, atSvc *agents.AgentTypeService, envSvc *agents.EnvironmentService, grader *agents.GraderPrincipal, images *agents.SandboxImageStore, rt *agents.RuntimeProvisioner) *declarative.Controller {
 	return declarative.NewController(verifier, logger, map[string]declarative.Applier{
 		declarative.KindTenants:       agents.NewTenantApplier(rt),
@@ -577,8 +572,8 @@ func consoleConnectors(logger logging.Logger, allowPrivate bool) map[string]inte
 
 // agentRoutes returns the static route→scope bindings for keelgate-agents.
 //
-// Registered with policy-service at startup (docs/adr/2026-05-11-keelgate-agents-route-scope-registration.md) and also consumed at
-// request time by ScopeEnforcementMiddleware (docs/adr/2026-06-04-platform-scope-enforcement-middleware.md). Exact-method
+// Registered with policy-service at startup and also consumed at
+// request time by ScopeEnforcementMiddleware. Exact-method
 // routes beat "*" and the longest prefix wins, so a method under a broader
 // prefix (e.g. PATCH on /agent-types/) needs its own explicit entry.
 func agentRoutes() []routescopes.RouteScope {

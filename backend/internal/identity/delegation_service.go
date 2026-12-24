@@ -17,7 +17,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// Delegation issuer (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 3).
+// Delegation issuer.
 //
 // The identity service persists a delegation ISSUANCE record, never a signed
 // token: retrieval re-signs a fresh JWT from the live record, so the JTI stays
@@ -123,8 +123,7 @@ func (s *Service) MintDelegation(ctx context.Context, claims *PlatformClaims, re
 	// delegator_principal_id = the user's subject, delegator_principal_type =
 	// HUMAN. Without this normalisation the rego delegator-grant lookup — which
 	// keys HUMAN grants by sub — could never match a PAT-minted delegation
-	// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 3: PATs count
-	// as the person). PAT lineage is preserved separately in DelegatorPATID for
+	// (PATs count as the person). PAT lineage is preserved separately in DelegatorPATID for
 	// audit and revocation.
 	issuance := &DelegationIssuance{
 		JTI:                    uuid.NewString(),

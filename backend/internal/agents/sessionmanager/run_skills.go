@@ -13,7 +13,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/gitblob"
 )
 
-// Bundle skill delivery (docs/adr/2026-11-26-skill-bundles.md, Decision 6).
+// Bundle skill delivery.
 
 // skillsClaudeDir holds one folder per skill under the skills root. .agents/skills
 // links to it, so Claude Code and Codex find the same skills.

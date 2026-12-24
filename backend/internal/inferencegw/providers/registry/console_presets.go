@@ -19,7 +19,6 @@ import (
 // refused. A form is filled in by a catalog admin, who does not control the
 // server, so nothing he enters may name a host, and nothing may fall back to
 // the identity of the server.
-// See docs/adr/2026-12-24-console-cloud-providers.md.
 
 // defaultAzureAPIVersion is used when the form leaves the version out.
 const defaultAzureAPIVersion = "2024-10-21"

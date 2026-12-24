@@ -1,7 +1,6 @@
 // Package slackmcp is the Slack MCP server: six Slack tools on the Slack Web
 // API for every tenant. It holds no token. Each call uses the Slack token the
 // tool gateway sends in Authorization, so the token selects the workspace.
-// See docs/adr/2026-12-01-integrations-contract-and-projection.md, section 12.
 package slackmcp
 
 import (

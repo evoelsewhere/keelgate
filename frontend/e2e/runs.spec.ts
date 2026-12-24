@@ -1,7 +1,7 @@
 /**
  * E2E baseline: the Runs tab, which `/` redirects to.
  *
- * docs/adr/2026-05-08-frontend-test-strategy-and-toolchain.md Category A constraint: no live Go
+ * No live Go
  * backend is required. The list and its live stream load in the browser, so page.route() answers
  * both BFF routes; the Next.js dev server is the only real process under test.
  *

@@ -9,7 +9,7 @@ import (
 // ── connectorClientErrorResponse ──────────────────────────────────────────────
 //
 // Covers the ConnectorError codes that map to a 4xx before falling through to
-// the generic ErrProviderError → 503 case (docs/adr/2026-06-19-provider-error-visibility.md).
+// the generic ErrProviderError → 503 case.
 
 func TestConnectorClientErrorResponse_ModelNotSupported(t *testing.T) {
 	t.Parallel()

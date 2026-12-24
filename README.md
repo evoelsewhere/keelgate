@@ -28,8 +28,8 @@ keelgate is not an agent framework, a model router, or an LLM wrapper. It runs t
 
 ## Getting started
 
-- **Try keelgate locally:** Run `make setup`, then `make up`. The [local development guide](docs/contributing/local-development.md) has the details.
-- **Run keelgate on a host:** Install it with the [deployment guide](docs/guides/deployment.md).
+- **Try keelgate locally:** Run `make setup`, then `make up`.
+- **Run keelgate on a host:** Use the Compose bundle in [`deploy/compose`](deploy/compose/README.md).
 - **Work on keelgate:** Read the [contributing guide](CONTRIBUTING.md).
 
 ## Agent factories
@@ -43,7 +43,6 @@ In keelgate, an agent factory is a group of agents that are connected, each with
 ## Documentation
 
 - [Website](https://keelgate.evoelsewhere.asia): What keelgate is and who it's for.
-- [Concepts](docs/concepts/runs-and-sessions.md): Runs, sandboxes, identity, connectivity, events and Graders.
 - [Architecture](ARCHITECTURE.md): How keelgate works.
 - [Docs](https://docs.keelgate.evoelsewhere.asia): Comprehensive platform documentation.
 - [Contributing](CONTRIBUTING.md): Start here if you want to contribute.

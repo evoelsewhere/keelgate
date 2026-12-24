@@ -17,8 +17,7 @@ import (
 // clock, in either direction, before the request is refused as a replay.
 const slackSignatureWindow = 5 * time.Minute
 
-// slackAdapter receives Slack's HTTP Events API. See
-// docs/adr/2026-10-20-chat-command-triggers.md.
+// slackAdapter receives Slack's HTTP Events API.
 type slackAdapter struct {
 	// now is the clock for the timestamp window; nil means time.Now.
 	now func() time.Time

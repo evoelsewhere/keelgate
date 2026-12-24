@@ -36,13 +36,13 @@ type Controller struct {
 // callers do not need to construct or inject a Verifier.
 //
 // routes and eval are passed to ScopeEnforcementMiddleware for in-process
-// route → scope enforcement (docs/adr/2026-06-04-platform-scope-enforcement-middleware.md). basePath must match the server's
+// route → scope enforcement. basePath must match the server's
 // BasePath so the middleware can reconstruct absolute paths after
 // http.StripPrefix removes the prefix.
 //
 // blocklist is the shared revoked-JTI set (storage.NewJTIBlocklist) used to
-// reject revoked platform and delegation tokens before natural expiry
-// (docs/adr/2026-07-23-delegated-agent-identity.md). It is required.
+// reject revoked platform and delegation tokens before natural expiry.
+// It is required.
 func NewController(ctx context.Context, svc *Service, eval policy.Evaluator, routes []routescopes.RouteScope, basePath string, blocklist mw.JTIBlocklist, runs runReader, logger logging.Logger) *Controller {
 	if blocklist == nil {
 		panic("inferencegw.NewController requires the list of revoked tokens")

@@ -66,8 +66,7 @@ func TestFilterEnv_AllowsSafeVariables(t *testing.T) {
 }
 
 // TestSetRunHome_PutsHomeOnLocalDisk locks that HOME, TMPDIR and the caches
-// sit on the sandbox's local disk, off the shared workspace volume
-// (docs/adr/2026-10-08-sandbox-workspace-mount.md).
+// sit on the sandbox's local disk, off the shared workspace volume.
 func TestSetRunHome_PutsHomeOnLocalDisk(t *testing.T) {
 	workspace := filepath.Join(t.TempDir(), "run-1")
 	t.Setenv("WORKSPACE", workspace)

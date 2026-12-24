@@ -4,8 +4,6 @@
 // endpoints as the SYSTEM principal config, deletes the items the directory no
 // longer declares, and renders the files the services read for the kinds they
 // do not own an Applier for.
-//
-// See docs/adr/2026-12-15-docker-runtime.md (Decision 4).
 package apply
 
 import (

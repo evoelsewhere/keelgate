@@ -11,8 +11,6 @@ import (
 // organization, one Slack workspace, one Plane workspace, one GitLab group or
 // one Atlassian Cloud site. The config command projects it into a
 // TriggerSource, a Connection and an MCPServer of the same name.
-//
-// See docs/adr/2026-12-01-integrations-contract-and-projection.md.
 type Integration struct {
 	TypeMeta   `json:",inline"`
 	ObjectMeta `json:"metadata"`
@@ -193,7 +191,6 @@ type MCPServerSpec struct {
 	CallerIdentity string `json:"callerIdentity,omitempty"`
 
 	// Auth declares static credentials the tool-gateway sends to the server.
-	// See docs/adr/2026-10-22-mcp-server-static-credentials.md.
 	Auth *MCPServerAuth `json:"auth,omitempty"`
 
 	// Headers are request headers with no secret value, sent on every request,

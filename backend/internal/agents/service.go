@@ -20,8 +20,7 @@ type provisioner interface {
 	GetAgentBudget(ctx context.Context, at AgentType) (*AgentBudget, error)
 	// Instances returns the agent's bound instances that are not draining, oldest first, with each Ready instance's address.
 	Instances(ctx context.Context, at AgentType) (agentInstances, error)
-	// BindInstance binds a pool instance to the agent and returns its id, marked busy when busy is set
-	// (docs/adr/2026-11-22-agent-cold-tier.md, D5).
+	// BindInstance binds a pool instance to the agent and returns its id, marked busy when busy is set.
 	BindInstance(ctx context.Context, at AgentType, busy bool) (string, error)
 	// InstanceAddr returns the address of the bound instance id, Ready or draining.
 	InstanceAddr(ctx context.Context, id string) (string, error)
@@ -56,7 +55,7 @@ type CreateAgentTypeRequest struct {
 	SystemPrompt string         `json:"system_prompt"`
 	Framework    AgentFramework `json:"framework"`
 	// IdentityMode selects the agent's identity model: autonomous (default) or
-	// delegated. Immutable after creation — see docs/adr/2026-07-23-delegated-agent-identity.md.
+	// delegated. Immutable after creation.
 	IdentityMode IdentityMode  `json:"identity_mode"`
 	GrantScopes  []string      `json:"grant_scopes"`
 	Connectivity *Connectivity `json:"connectivity"`
@@ -156,12 +155,12 @@ type StartRunRequest struct {
 	TriggerIdleTimeoutSecs int `json:"trigger_idle_timeout_secs,omitempty"`
 
 	// CausedBy is the event that led a trigger to send this, and ChainDepth that
-	// event's depth plus one. Only a trigger may set them (docs/adr/2026-11-06-event-spine.md, section 7).
+	// event's depth plus one. Only a trigger may set them.
 	CausedBy   string `json:"caused_by,omitempty"`
 	ChainDepth int    `json:"chain_depth,omitempty"`
 
 	// LinkRunID is the run that emitted the event behind CausedBy. Only a trigger
-	// that sets CausedBy may set it, and the run joins its link chain (docs/adr/2026-12-07-run-linking.md).
+	// that sets CausedBy may set it, and the run joins its link chain.
 	LinkRunID string `json:"link_run_id,omitempty"`
 	// LinkRunAgent, when set, is the agent LinkRunID must belong to, or the run joins no chain.
 	LinkRunAgent string `json:"link_run_agent,omitempty"`
@@ -189,7 +188,7 @@ type SendMessageRequest struct {
 	DeliveryID  string `json:"delivery_id,omitempty"`
 
 	// CausedBy is the event that led a trigger to send this, and ChainDepth that
-	// event's depth plus one. Only a trigger may set them (docs/adr/2026-11-06-event-spine.md, section 7).
+	// event's depth plus one. Only a trigger may set them.
 	CausedBy   string `json:"caused_by,omitempty"`
 	ChainDepth int    `json:"chain_depth,omitempty"`
 

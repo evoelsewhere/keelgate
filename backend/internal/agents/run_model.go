@@ -12,7 +12,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// The model and effort of one run (docs/adr/2026-12-23-chat-composer.md, Decision 4).
+// The model and effort of one run.
 
 // RunModelChoice says whether people may choose the model and effort of an agent's runs.
 type RunModelChoice string

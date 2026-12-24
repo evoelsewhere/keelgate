@@ -11,8 +11,7 @@ import (
 )
 
 // Values of the run metrics' started_by attribute. Every value comes from a closed
-// set, so the series count stays bounded; see
-// docs/adr/2026-11-03-run-outcome-and-duration-metrics.md.
+// set, so the series count stays bounded.
 const (
 	startedByLabelTrigger = "trigger"
 	startedByLabelPerson  = "person"
@@ -23,8 +22,7 @@ const (
 // SDK default boundaries top out far below the length of a run that idles.
 var runDurationBuckets = []float64{1, 5, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200, 14400, 28800, 86400}
 
-// wakeBuckets are seconds from a quarter second to 10s around the bind's 2s target
-// (docs/adr/2026-11-22-agent-cold-tier.md, B1).
+// wakeBuckets are seconds from a quarter second to 10s around the bind's 2s target.
 var wakeBuckets = []float64{0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 5, 10}
 
 // firstModelEventBuckets are seconds from half a second to 30s: the bind plus a model's first output.

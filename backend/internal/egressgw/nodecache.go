@@ -5,8 +5,7 @@ import (
 	"time"
 )
 
-// Node id owner cache bounds, from
-// docs/adr/2026-10-15-same-host-connection-selection.md.
+// Node id owner cache bounds.
 const (
 	nodeOwnerTTL     = 10 * time.Minute
 	nodeOwnerEntries = 10_000

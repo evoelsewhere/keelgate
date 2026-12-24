@@ -1,7 +1,7 @@
 -- +goose Up
 -- +goose StatementBegin
 -- The last outcome of each setup script, keyed by what may stand in for what, what each run's sandbox got of it, and
--- what removed sandboxes used (docs/adr/2026-12-23-environment-software-and-sizes.md, D8 and D9).
+-- what removed sandboxes used.
 CREATE TABLE environment_setups (
     tenant_id      TEXT        NOT NULL,
     key            TEXT        NOT NULL,

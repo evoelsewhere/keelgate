@@ -43,7 +43,6 @@ const maxDraftPayloadBytes = 64 * 1024
 // hold a grant or reach the runtime, because grant reconciliation reads
 // agent_types and a draft is not there. Payload is a partially-filled
 // CreateAgentTypeRequest stored opaquely; a draft has no invariants by design.
-// See docs/adr/2026-07-17-agent-builder.md §2.
 type AgentTypeDraft struct {
 	ID        string          `json:"id"`
 	TenantID  string          `json:"tenant_id"`

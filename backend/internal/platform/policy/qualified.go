@@ -10,8 +10,7 @@ import (
 // connection:<name>:<category>:<verb>, every
 // connection:<name>:<category>:<qualifier>:<verb>. It is nil for a scope that
 // has none. The vocabulary holds only the unqualified form, so removing that
-// has to find these by shape
-// (docs/adr/2026-07-22-connection-scope-qualifiers.md).
+// has to find these by shape.
 func QualifiedScopePattern(scope string) *string {
 	parts := strings.Split(scope, ":")
 	if len(parts) < 4 || parts[0] != "connection" {

@@ -251,8 +251,7 @@ func (s *TriggerService) refuseAPIWrite(t *Trigger, req *UpdateTriggerRequest) e
 // caller who names an agent type belonging to someone else learns nothing about
 // whether it exists.
 //
-// Delegated identity model (docs/adr/2026-07-23-delegated-agent-identity.md,
-// Decision 6): a delegated agent acts on behalf of the person who runs it, so a
+// Delegated identity model: a delegated agent acts on behalf of the person who runs it, so a
 // run with no person behind it is impossible — keelgate-agents refuses
 // SERVICE-principal starts at run time, and binding is refused here first (the
 // earlier, friendlier failure). identity_mode is immutable and the trigger's

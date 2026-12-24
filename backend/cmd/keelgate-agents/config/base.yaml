@@ -15,7 +15,7 @@ metrics:
   port: 9464
   shutdownTimeoutSecs: 5
 
-# The Docker runtime (docs/adr/2026-12-15-docker-runtime.md). Only keelgate-agents reaches the engine, and only through
+# The Docker runtime. Only keelgate-agents reaches the engine, and only through
 # the restricted socket proxy: see cmd/keelgate-agents/README.md.
 runtime:
   # The engine API address. The Compose bundle sets the socket proxy, tcp://docker-socket-proxy:2375.
@@ -100,8 +100,7 @@ agents:
       disk: 10Gi
   maxConcurrentRuns: 20
   # Sandbox provisioning guardrails, sent with every run: attempts per request,
-  # the first backoff (doubling), and the budget across attempts. See
-  # docs/adr/2026-09-29-agent-run-guardrails.md.
+  # the first backoff (doubling), and the budget across attempts.
   guardrails:
     sandboxProvisionAttempts: 3
     sandboxProvisionBackoffSecs: 5

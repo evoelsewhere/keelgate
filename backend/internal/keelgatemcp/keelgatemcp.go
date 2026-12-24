@@ -187,7 +187,7 @@ func jsonResult(body json.RawMessage, err error) (*sdk.CallToolResult, error) {
 // maxResponseBytes is the backstop cap on one tool response, marker included.
 // Tools that shape their own output stay well under it; it only stops an
 // unshaped or unexpectedly large body from overflowing the caller's tool-result
-// limit. See docs/adr/2026-12-02-mcp-response-cap-and-compact-defaults.md.
+// limit.
 const maxResponseBytes = 25_000
 
 // truncationMarkerRoom is the space reserved inside the cap for the marker that

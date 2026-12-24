@@ -1,7 +1,7 @@
 -- +goose Up
 -- +goose StatementBegin
 -- Whether people may choose the model and effort of an agent's runs, and what the
--- starter of a run chose (docs/adr/2026-12-23-chat-composer.md, Decision 4).
+-- starter of a run chose.
 -- model_choice is 'model' or 'effort'. NULL is a run on the agent's own settings,
 -- whose model_id the scheduler fills.
 ALTER TABLE agent_types ADD COLUMN run_model_choice TEXT NOT NULL DEFAULT 'allowed';

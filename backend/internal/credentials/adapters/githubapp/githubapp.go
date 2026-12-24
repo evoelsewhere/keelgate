@@ -9,14 +9,12 @@
 // repository qualifier when the path names one. REST endpoints classify by
 // GitHub's published permission data (routes_gen.go), and the token carries
 // exactly the permissions the endpoint needs. A GraphQL request needs any
-// category at its operation's level on its target repository (graphql.go). See
-// docs/adr/2026-11-15-github-connector-route-coverage.md and
-// docs/adr/2026-07-22-connection-scope-qualifiers.md.
+// category at its operation's level on its target repository (graphql.go).
 //
 // Each connection-type lives in its own subpackage so adding a new external
 // service (AWS STS, OAuth2 client-credentials, API-key SaaS) is a new directory
 // behind the same credentials.Adapter interface, never a change to
-// the parent package. See docs/adr/2026-06-06-jit-credential-brokering-egress-gateway.md.
+// the parent package.
 package githubapp
 
 import (
@@ -201,8 +199,7 @@ func (c *connector) Classify(req *http.Request) (credentials.Classification, err
 
 // ClassifyResolved is Classify with the node and repository ids the request
 // names resolved to "owner/name" by NodeRepositories and Repositories. An id
-// absent from repos is unresolved. See
-// docs/adr/2026-11-15-github-connector-route-coverage.md.
+// absent from repos is unresolved.
 func (c *connector) ClassifyResolved(req *http.Request, repos map[string]string) (credentials.Classification, error) {
 	if req == nil || req.URL == nil {
 		return credentials.Classification{}, credentials.ErrUnsupportedAction
@@ -265,7 +262,7 @@ const (
 // RequestOwners returns the accounts and ids a request names: the path owner,
 // else the owners and node ids of a GraphQL document, else the owners of a
 // search query, else the repository id of a /repositories/{id} path or release
-// asset. See docs/adr/2026-10-15-same-host-connection-selection.md.
+// asset.
 func (c *connector) RequestOwners(req *http.Request) credentials.RequestOwners {
 	if req == nil || req.URL == nil {
 		return credentials.RequestOwners{Subject: subjectPath}
@@ -968,7 +965,7 @@ var lookupPermissions = map[string][]string{
 // resolves to its "owner/name", and any other object to its type, such as
 // "User", which never contains a slash. Ids the token cannot see are absent.
 // complete is false when GitHub answered with errors, so absent ids may not be
-// unseen. See docs/adr/2026-10-15-same-host-connection-selection.md.
+// unseen.
 func (c *connector) NodeRepositories(ctx context.Context, ids, categories, repos []string) (map[string]string, bool, error) {
 	token, err := c.lookupToken(ctx, categories, repos)
 	if err != nil {

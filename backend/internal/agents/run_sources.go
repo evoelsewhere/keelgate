@@ -28,7 +28,6 @@ const (
 // RunSource is a link to something that started or joined a run: the event that
 // triggered it, the pull request, repository or branch the event names, or a
 // source another run in its link chain holds.
-// See docs/adr/2026-11-07-run-sources.md and docs/adr/2026-12-07-run-linking.md.
 type RunSource struct {
 	Kind  RunSourceKind `json:"kind"`
 	URL   string        `json:"url"`

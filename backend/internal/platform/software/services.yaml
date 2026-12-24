@@ -1,4 +1,4 @@
-# The services of the catalogue (docs/adr/2026-12-23-environment-software-and-sizes.md, D5). Each image is the
+# The services of the catalogue. Each image is the
 # publisher's own, pinned by the digest of its multi-arch index. Each binds 127.0.0.1 only. Each was run beside a
 # sandbox under the hardening of D2, with its default memory limit: memory and start_seconds come from that run.
 # Add to also_ports every port a service listens on, so that the driver checks it too.

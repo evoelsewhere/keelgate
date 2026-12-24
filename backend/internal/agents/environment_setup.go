@@ -18,7 +18,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
 )
 
-// The setup script of an environment (docs/adr/2026-12-23-environment-software-and-sizes.md, D8). It runs in the
+// The setup script of an environment. It runs in the
 // run's own sandbox, with that sandbox's network and credentials, before the session learns the sandbox's token. When
 // it ends with 0 the home folder is kept, and the next sandbox with the same key starts from a copy.
 

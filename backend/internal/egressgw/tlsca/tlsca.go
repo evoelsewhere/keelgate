@@ -4,8 +4,6 @@
 // private key, only the public root, which the sandbox adds to its trust
 // store so tools (git, gh, curl, SDKs) accept the leaf the gateway
 // presents during MITM termination.
-//
-// See docs/adr/2026-06-06-jit-credential-brokering-egress-gateway.md §TLS
 // interception & per-tenant CA.
 package tlsca
 

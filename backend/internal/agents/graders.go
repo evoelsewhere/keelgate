@@ -15,8 +15,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative/v1alpha1"
 )
 
-// Grader is a Grader of a file, projected from a resource by `keelgate apply`, or one of the console
-// (docs/adr/2026-11-19-graders.md, docs/adr/2026-12-23-console-sandbox-images-and-graders.md).
+// Grader is a Grader of a file, projected from a resource by `keelgate apply`, or one of the console.
 type Grader struct {
 	ID          string
 	TenantID    string

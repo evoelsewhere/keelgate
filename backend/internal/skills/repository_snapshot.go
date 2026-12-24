@@ -1,8 +1,8 @@
 package skills
 
 // What a repository of a run holds: its skills, commands, agents and rules as
-// a plugin of the run
-// (docs/adr/2026-12-23-repository-content-in-a-run.md). Nothing that runs or
+// a plugin of the run.
+// Nothing that runs or
 // configures is delivered. It is listed with the reason.
 
 import (

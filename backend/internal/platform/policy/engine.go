@@ -372,8 +372,7 @@ func (e *engine) compileBundle(ctx context.Context, tenantID string, bundleBytes
 
 // Delegation binding deny reasons. Static sentinels: they surface in span
 // status descriptions and structured logs at the enforcement points, so they
-// must never carry dynamic content (docs/adr/2026-07-23-delegated-agent-identity.md,
-// Decision 4).
+// must never carry dynamic content.
 const (
 	// ReasonDelegationActSubMismatch — the delegation's act.sub is not the
 	// platform-token subject: the token was minted for a different agent.

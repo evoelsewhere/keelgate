@@ -23,7 +23,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// Host mode (docs/adr/2026-12-15-docker-runtime.md, Decision 2) makes the
+// Host mode makes the
 // egress gateway the one enforcement proxy of a host. It takes four steps per
 // request:
 //

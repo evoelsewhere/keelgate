@@ -1,8 +1,6 @@
 // Package registry keeps the InferenceProviders a manifest declares in the
 // gateway's database, builds its provider connectors from them and reloads
 // them when they or their credential files change.
-//
-// See docs/adr/2026-10-01-crd-inference-providers.md.
 package registry
 
 import (

@@ -112,8 +112,7 @@ var agentFrameworks = func() []any {
 // agentIdentityModes is the closed set of agent identity models, surfaced as a
 // JSON-Schema enum on the identity_mode field of agents.create. Mirrors
 // internal/agents.IdentityMode — keep in sync if it changes. Deliberately not
-// offered on agents.update: the identity model is immutable after creation
-// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 1).
+// offered on agents.update: the identity model is immutable after creation.
 var agentIdentityModes = []any{"autonomous", "delegated"}
 
 // ── tool argument types (JSON schema is generated from these) ─────────────────

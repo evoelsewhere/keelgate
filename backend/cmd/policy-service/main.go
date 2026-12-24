@@ -101,7 +101,7 @@ func realMain() error {
 		bundle.Timing{Interval: psc.Current.RebuildInterval(), Timeout: psc.Current.RebuildTimeout(), FailClosedAfter: psc.Current.FailClosedAfter()}, logger)
 
 	// The shared revoked-JTI blocklist refuses a revoked delegation before its
-	// token expires (docs/adr/2026-07-23-delegated-agent-identity.md).
+	// token expires.
 	redis, err := storage.NewRedis(ctx, &storageCfg.Redis, logger)
 	if err != nil {
 		return fmt.Errorf("initialize redis: %w", err)
@@ -133,13 +133,13 @@ func realMain() error {
 
 	// In-process policy evaluator for scope enforcement. The bundle endpoint is
 	// served by this same process; the evaluator polls it via loopback HTTP.
-	// Slightly wasteful but keeps ScopeEnforcementMiddleware (docs/adr/2026-06-04-platform-scope-enforcement-middleware.md) uniform
+	// Slightly wasteful but keeps ScopeEnforcementMiddleware uniform
 	// across services with no special-cased in-process bundle wiring.
 	bundleEndpoint := fmt.Sprintf("http://localhost:%d/api/v1/policy/bundles", psc.Current.Server.Port)
 	policyEval := policy.NewEvaluator(bundleEndpoint, 30*time.Second, logger)
 	policyEval.Start(ctx)
 
-	// Declared tenant budgets follow the tenant registry (docs/adr/2026-10-24-declarative-resources.md).
+	// Declared tenant budgets follow the tenant registry.
 	go svc.RunTenantBudgets(ctx, tenantRegistry)
 
 	controller := api.NewController(svc, logger, verifier, storage.NewJTIBlocklist(redis), policyEval, policyServiceRoutes(), psc.Current.Server.BasePath, tenantRegistry)
@@ -150,8 +150,8 @@ func realMain() error {
 	server := initServer(ctx, logger, metrics, psc.Current.Server.Port, psc.Current.Server.BasePath, controller, declaredController, readiness{logger: logger, published: compiler.GatewayReady})
 
 	// The in-app authorization API (check, query, scopes, explain, simulate)
-	// listens on its own port
-	// (docs/adr/2026-12-09-merge-policy-gateway-into-policy-service.md). It
+	// listens on its own port.
+	// It
 	// shares the evaluator, token verifier and JTI blocklist with the API above.
 	gatewayServer := initGatewayServer(ctx, logger, metrics, psc.Current.Server.GatewayPort, psc.Current.Server.GatewayBasePath, policyEval, verifier, storage.NewJTIBlocklist(redis))
 
@@ -194,7 +194,7 @@ func selfRegisteredScopes() []routes.ScopeDeclaration {
 }
 
 // policyServiceRoutes returns the route → required-scope table consumed by
-// ScopeEnforcementMiddleware (docs/adr/2026-06-04-platform-scope-enforcement-middleware.md). Mirrors the table self-registered
+// ScopeEnforcementMiddleware. Mirrors the table self-registered
 // with the policy-service routestore above, plus entries for routes the
 // service hosts but does not currently register (effective-scopes, routes,
 // stats, vocabulary GETs). The /policy/bundles/ prefix is bypassed inside

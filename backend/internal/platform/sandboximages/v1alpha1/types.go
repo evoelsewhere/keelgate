@@ -1,7 +1,5 @@
 // Package v1alpha1 holds the SandboxImage API types. keelgate-agents validates each image, pins its digest
 // and reads the status when it starts a sandbox.
-//
-// See docs/adr/2026-10-03-sandbox-environments.md.
 package v1alpha1
 
 import (
@@ -25,7 +23,7 @@ func BaseDescription(product string) string {
 }
 
 // BundledImage is one sandbox image keelgate ships and keelgate-agents offers
-// in every tenant (docs/adr/2026-10-07-bundled-sandbox-images.md).
+// in every tenant.
 type BundledImage struct {
 	// Key is the image's key under agents.bundledSandboxImages in the keelgate-agents config.
 	Key  string

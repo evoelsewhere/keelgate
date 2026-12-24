@@ -44,7 +44,7 @@ type Attribution struct {
 }
 
 // Attributor resolves the source address of a request to the runtime instance
-// that holds it (docs/adr/2026-12-15-docker-runtime.md, Decision 3). The address
+// that holds it. The address
 // is the only factor: the agent presents no secret. It stays trustworthy
 // because the controller assigns each container its address before the
 // container starts, the tenant network is the only network the container has,

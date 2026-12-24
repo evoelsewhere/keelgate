@@ -7,8 +7,6 @@
 //
 // It lives with the tool-gateway (NOT keelgate-agents): the catalog is an MCP
 // governance concern, and the BFF reaches the tool-gateway directly over HTTP.
-// See the 2026-07-01 amendment to
-// docs/adr/2026-06-29-mcp-server-registration-and-introspection.md.
 package toolgateway
 
 import (

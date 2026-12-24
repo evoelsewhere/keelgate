@@ -8,7 +8,7 @@
 //
 // Every Resolve call reads the file fresh, so a rotated secret is used by the
 // next request. A file that config-sync wrote is sealed, and is opened for its
-// own place (docs/adr/2026-12-23-console-setup.md, section 7).
+// own place.
 package secretfile
 
 import (

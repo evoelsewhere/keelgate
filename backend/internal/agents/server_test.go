@@ -664,7 +664,7 @@ func TestHandleProvisionSandbox_NotFound(t *testing.T) {
 	}
 }
 
-// ── Internal callback authorization (docs/adr/2026-06-04-keelgate-agents-authorization-model.md) ─────────────────────────────────
+// ── Internal callback authorization ─────────────────────────────────
 
 // internalCallbackDenied asserts every internal callback handler rejects the
 // given request context with 403. ctxFn decorates the request context with the

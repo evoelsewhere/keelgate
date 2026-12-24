@@ -41,7 +41,7 @@ type Config struct {
 
 	Metrics platformmetrics.Config `yaml:"metrics"`
 
-	// Runtime configures the Docker runtime that runs the agents (docs/adr/2026-12-15-docker-runtime.md).
+	// Runtime configures the Docker runtime that runs the agents.
 	Runtime RuntimeConfig `yaml:"runtime"`
 
 	Platform struct {
@@ -107,7 +107,7 @@ type Config struct {
 		// MaxConcurrentRuns is the default ceiling applied to new agent types.
 		MaxConcurrentRuns int `yaml:"maxConcurrentRuns"`
 		// Guardrails are the install's sandbox provisioning settings, sent with
-		// every run (docs/adr/2026-09-29-agent-run-guardrails.md).
+		// every run.
 		Guardrails struct {
 			SandboxProvisionAttempts    int `yaml:"sandboxProvisionAttempts"`
 			SandboxProvisionBackoffSecs int `yaml:"sandboxProvisionBackoffSecs"`
@@ -124,13 +124,12 @@ type Config struct {
 		// SilenceTimeoutSecs is how long an active run may record no events before the
 		// reaper fails it. Zero takes the service default (15 minutes).
 		SilenceTimeoutSecs int `yaml:"silenceTimeoutSecs"`
-		// Pool is each tenant's unbound session-manager containers (docs/adr/2026-11-22-agent-cold-tier.md).
+		// Pool is each tenant's unbound session-manager containers.
 		Pool struct {
 			// Size is how many unbound containers each tenant keeps ready.
 			Size int32 `yaml:"size"`
 		} `yaml:"pool"`
-		// Scheduling configures the run scheduler that starts pending runs
-		// (docs/adr/2026-10-12-run-scheduling.md).
+		// Scheduling configures the run scheduler that starts pending runs.
 		Scheduling struct {
 			// WorkerConcurrency is how many runs one replica starts at once.
 			WorkerConcurrency int `yaml:"workerConcurrency"`
@@ -196,9 +195,9 @@ type Config struct {
 			Landlock string `yaml:"landlock"`
 		} `yaml:"sessionManager"`
 		// SandboxMount gives each sandbox a working folder at /workspaces/<run>/sandbox, a directory of the run's
-		// workspace volume that the session-manager and the sandbox both see (docs/adr/2026-12-15-docker-runtime.md, Decision 5).
+		// workspace volume that the session-manager and the sandbox both see.
 		SandboxMount bool `yaml:"sandboxMount"`
-		// Grading configures the grading worker (docs/adr/2026-11-19-graders.md).
+		// Grading configures the grading worker.
 		Grading struct {
 			// WindowTokens is the decision model's input window that a run's state is fitted to.
 			WindowTokens int `yaml:"windowTokens"`
@@ -330,7 +329,7 @@ type PolicyConfig struct {
 }
 
 // DraftsConfig configures the agent type draft reaper. Abandoned drafts are
-// swept after the retention window. See docs/adr/2026-07-17-agent-builder.md.
+// swept after the retention window.
 type DraftsConfig struct {
 	// ReaperIntervalSecs is how often the draft reaper sweeps. Defaults to
 	// hourly when <= 0.

@@ -8,8 +8,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// A delegated run belongs to its starter (docs/adr/2026-07-23-delegated-agent-identity.md,
-// Decision 6). Visibility and terminate are starter-only unless the caller holds
+// A delegated run belongs to its starter. Visibility and terminate are starter-only unless the caller holds
 // agents:delegated:read, and steering is starter-only for everyone. No role is read.
 
 // ErrDelegatedRunSteer is returned when anyone but the starter tries to steer a

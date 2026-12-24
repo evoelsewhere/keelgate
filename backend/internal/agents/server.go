@@ -52,7 +52,7 @@ type Controller struct {
 // at startup (see cmd/keelgate-agents/main.go agentRoutes). It is also used at
 // request time by ScopeEnforcementMiddleware to enforce route → required-scope
 // bindings in-process. basePath must match the server's BasePath so the
-// middleware can reconstruct full paths after http.StripPrefix. See docs/adr/2026-06-04-platform-scope-enforcement-middleware.md.
+// middleware can reconstruct full paths after http.StripPrefix.
 // blocklist refuses a revoked delegation token before it expires. feed serves GET /api/v1/runs/stream.
 func NewController(
 	agentTypes *AgentTypeService,
@@ -99,7 +99,7 @@ func (c *Controller) GroupedBy() string { return "" }
 //     surface, and agent principals hold no route scopes — running it would
 //     deny every callback with "no route match". Per-run authorization (binding
 //     the calling agent's tenant + slug to the target run) is enforced in each
-//     internal handler via runs.AuthorizeAgentCallback. See docs/adr/2026-06-04-keelgate-agents-authorization-model.md + docs/adr/2026-06-04-platform-scope-enforcement-middleware.md.
+//     internal handler via runs.AuthorizeAgentCallback.
 func (c *Controller) Middleware() mw.MiddlewareHandler {
 	publicChain := mw.MiddlewareChain(
 		mw.AuthMiddlewareWithRevocation(c.verifier, c.blocklist, c.logger),
@@ -213,7 +213,7 @@ func (c *Controller) handleCreateAgentType(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	// Tenant is derived from the verified platform claims by the service layer;
-	// any request-body tenant_id is ignored. See docs/adr/2026-06-04-keelgate-agents-authorization-model.md.
+	// any request-body tenant_id is ignored.
 	// The model is required: a session runs only the agent type's own model.
 	if req.Name == "" || req.Slug == "" || req.ModelID == nil || *req.ModelID == "" {
 		apiErr := api.ValidationError(api.ErrCodeMissingField, "name, slug, and model_id are required", nil)
@@ -836,7 +836,7 @@ type runStateCallbackRequest struct {
 // authorizeCallback binds the agent principal carried by the (already
 // JWT-authenticated) internal request to the target run before the handler
 // proceeds. It writes the appropriate error response and returns false on deny.
-// See RunService.AuthorizeAgentCallback and docs/adr/2026-06-04-keelgate-agents-authorization-model.md.
+// See RunService.AuthorizeAgentCallback.
 func (c *Controller) authorizeCallback(ctx context.Context, w http.ResponseWriter, id string) bool {
 	switch err := c.runs.AuthorizeAgentCallback(ctx, id); {
 	case err == nil:
@@ -1182,8 +1182,7 @@ func (c *Controller) handleGetRunSandbox(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// traceParentCaller is the SYSTEM principal allowed to read a run's trace context
-// (docs/adr/2026-10-31-one-trace-per-run.md).
+// traceParentCaller is the SYSTEM principal allowed to read a run's trace context.
 const traceParentCaller = "egress-gateway"
 
 // handleGetRunTraceParent returns the run's stored traceparent, empty when the run has none.

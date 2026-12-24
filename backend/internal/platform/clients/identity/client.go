@@ -1,6 +1,6 @@
 // Package identity provides a typed HTTP client for the keelgate identity service.
 //
-// This is the platform-layer client that satisfies the docs/adr/2026-03-19-multi-service-backend-deployment-structure.md mandate for
+// This is the platform-layer client that satisfies the typed-client mandate for
 // service-to-service HTTP calls. Any keelgate service that needs to
 // call the identity service must use this client rather than constructing a raw
 // http.Client inline.
@@ -10,7 +10,7 @@
 // service HTTP wire format. They are NOT imported from internal/identity —
 // that would couple this client to the identity service's internal domain types.
 // If the identity service refactors its internal structs but keeps the JSON
-// output identical, this client is unaffected. See docs/adr/2026-03-19-multi-service-backend-deployment-structure.md §Wire type ownership.
+// output identical, this client is unaffected. type ownership.
 package identity
 
 import (
@@ -83,8 +83,8 @@ type exchangeResponse struct {
 }
 
 // Environment variables that name the control-plane component a binary runs as
-// and the file that holds its credential. The Compose bundle sets both
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 3). The credential is a
+// and the file that holds its credential. The Compose bundle sets both.
+// The credential is a
 // secret read from a file, never from the environment itself.
 const (
 	EnvComponentName           = "KEELGATE_COMPONENT_NAME"
@@ -278,7 +278,7 @@ func (c *Client) SelfTokenSource() func(context.Context) (string, error) {
 	return c.selfFunc
 }
 
-// ── Delegation issuer endpoints (docs/adr/2026-07-23-delegated-agent-identity.md) ──
+// ── Delegation issuer endpoints ──
 
 // CreateDelegationRequest is the client's view of the POST
 // /api/v1/identity/delegation request body.
@@ -443,7 +443,7 @@ func (c *Client) GetDelegationForRun(ctx context.Context, bearer string, ref Ins
 	return &out, nil
 }
 
-// ── Service-token minting (docs/adr/2026-06-20-extended-trigger-types.md) ────
+// ── Service-token minting ────
 
 // ErrMintForbidden is returned when identity refuses to mint a service token
 // for this caller. It means the caller is not a component on identity's mint
@@ -520,7 +520,7 @@ func (c *Client) MintServiceToken(ctx context.Context, tenantID, principalID, di
 	return parsed.AccessToken, nil
 }
 
-// ── Integration account links (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md) ──
+// ── Integration account links ──
 
 // Sender match methods ResolveIntegrationSender reports.
 const (

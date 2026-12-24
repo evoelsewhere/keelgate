@@ -25,8 +25,8 @@ type runTraceParents interface {
 	RunTraceParent(ctx context.Context, bearer, runID string) (string, error)
 }
 
-// TraceLinker resolves the span link from a CONNECT span to its run's trace
-// (docs/adr/2026-10-31-one-trace-per-run.md, Amendment 2). A nil *TraceLinker links nothing.
+// TraceLinker resolves the span link from a CONNECT span to its run's trace.
+// A nil *TraceLinker links nothing.
 type TraceLinker struct {
 	src    runTraceParents
 	token  func(context.Context) (string, error)

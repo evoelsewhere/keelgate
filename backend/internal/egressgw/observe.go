@@ -34,7 +34,7 @@ type objectReport struct {
 }
 
 // ObjectReporter sends the objects runs create to keelgate-agents from a bounded
-// queue (docs/adr/2026-12-07-run-linking.md, T5). The agent's request never
+// queue. The agent's request never
 // waits on a report. A nil *ObjectReporter observes nothing.
 type ObjectReporter struct {
 	dst     runObjects

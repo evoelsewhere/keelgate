@@ -1,8 +1,6 @@
 // Package secretbox seals the credentials the platform stores, with
 // AES-256-GCM under the one key of the install. Each sealed value is bound to
 // the place it belongs to, so a value copied elsewhere does not open.
-//
-// See docs/adr/2026-12-23-console-setup.md, section 1.
 package secretbox
 
 import (

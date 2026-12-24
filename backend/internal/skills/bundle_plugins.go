@@ -1,7 +1,6 @@
 package skills
 
-// The plugins of bundles
-// (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, decision 5).
+// The plugins of bundles.
 
 import (
 	"context"

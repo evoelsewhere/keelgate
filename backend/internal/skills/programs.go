@@ -1,7 +1,6 @@
 package skills
 
-// Accepting the programs of a plugin
-// (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, decision 5).
+// Accepting the programs of a plugin.
 
 import (
 	"crypto/sha256"

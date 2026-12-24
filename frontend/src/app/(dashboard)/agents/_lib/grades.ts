@@ -1,6 +1,6 @@
 /**
  * Labels for Grader results and the URL of the Runs tab filtered by grade. Every label names a
- * stored field in the Grader spec's vocabulary (docs/adr/2026-11-19-graders.md).
+ * stored field in the Grader spec's vocabulary.
  */
 
 import { APP_ROUTES } from '@keelgate/lib/routing/routes';

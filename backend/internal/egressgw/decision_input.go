@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// decisionInput builds the input the authz bundle decides a request on
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 2): the HTTP attributes of the
+// decisionInput builds the input the authz bundle decides a request on:
+// the HTTP attributes of the
 // call, with lowercase header names and the pseudo-headers. The policy reads
 // attributes.request.http.{method, path, host, headers}.
 //

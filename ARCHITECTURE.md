@@ -22,17 +22,15 @@ injection. Identity and Policy govern both humans and agents.
 The skills service reads each tenant's skill Marketplaces and plugins from GitHub
 and serves them through the Backend API.
 
-![keelgate system context](docs/diagrams/system-context.svg)
+## Main parts
 
-## Deep dives
+- Runtime topology: control plane, data plane, egress brokers, and the shared substrate.
+- Identity: workload attestation, token exchange, delegation.
+- Policy: edge and in-service enforcement, before the action.
+- Connectivity: brokered egress and just-in-time credentials.
+- Inference gateway: model brokering, routing, budgets, and usage.
+- Agent execution: container topology, per-run sandboxing, identity, and egress.
+- Event spine: how events are recorded, relayed, streamed to readers and fired on by triggers.
 
-- [Runtime topology](docs/architecture/runtime-topology.md): control plane, data plane, egress brokers, and the shared substrate.
-- [Identity](docs/architecture/identity.md): workload attestation, token exchange, delegation.
-- [Policy](docs/architecture/policy.md): edge and in-service enforcement, before the action.
-- [Connectivity](docs/architecture/connectivity.md): brokered egress and just-in-time credentials.
-- [Inference gateway](docs/architecture/inference-gateway.md): model brokering, routing, budgets, and usage.
-- [Agent execution](docs/architecture/agent-execution.md): container topology, per-run sandboxing, identity, and egress.
-- [Event spine](docs/architecture/event-spine.md): how events are recorded, relayed, streamed to readers and fired on by triggers.
-
-Diagrams are diagram-design pages under [`docs/diagrams/`](docs/diagrams), each exported to a sibling SVG. See
+Diagrams are diagram-design pages under `docs/diagrams/`, each exported to a sibling SVG. See
 [`tools/diagrams/README.md`](tools/diagrams/README.md) for how they render.

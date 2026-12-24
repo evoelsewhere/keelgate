@@ -10,8 +10,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// Try it: what a router would choose, without starting anything
-// (docs/adr/2026-12-23-trigger-routers-and-decision-providers.md, section 7).
+// Try it: what a router would choose, without starting anything.
 
 // maxPreviewTextBytes bounds a typed message.
 const maxPreviewTextBytes = 8 << 10

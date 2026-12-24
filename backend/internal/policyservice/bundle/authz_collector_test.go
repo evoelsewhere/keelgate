@@ -5,8 +5,7 @@ import "testing"
 const testCollector = "telemetry:4317"
 
 // Export calls to the configured collector are allowed without a token; any
-// other path to it, or an export call to any other authority, is not. See
-// docs/adr/2026-09-18-telemetry-collector-platform-destination.md.
+// other path to it, or an export call to any other authority, is not.
 func TestAuthz_TelemetryCollector(t *testing.T) {
 	pq := compileAndPrepare(t, bundleOpts{telemetryCollector: testCollector})
 

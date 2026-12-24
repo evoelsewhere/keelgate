@@ -16,8 +16,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/agents/dockerruntime"
 )
 
-// The tools, services and variables of an environment as the Docker driver takes them
-// (docs/adr/2026-12-23-environment-software-and-sizes.md, D1 to D5 and D11).
+// The tools, services and variables of an environment as the Docker driver takes them.
 
 // softwarePasswordEnv holds the password made up for a sandbox, which its services share.
 const softwarePasswordEnv = "KEELGATE_SOFTWARE_PASSWORD"

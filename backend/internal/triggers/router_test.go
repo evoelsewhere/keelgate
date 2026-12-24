@@ -15,8 +15,7 @@ import (
 	inferenceclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/inference"
 )
 
-// Tests of the two routers and of a trigger that may start several agents
-// (docs/adr/2026-12-23-trigger-routers-and-decision-providers.md).
+// Tests of the two routers and of a trigger that may start several agents.
 
 type fakeModels struct {
 	byCapability map[string][]string

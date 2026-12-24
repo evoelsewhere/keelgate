@@ -1,6 +1,6 @@
 package skills
 
-// The plugin API (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, section 10).
+// The plugin API.
 
 import (
 	"cmp"

@@ -1,7 +1,7 @@
 -- +goose Up
 -- +goose StatementBegin
 -- An InferenceProvider is declared in a file and applied by `keelgate apply` through
--- /internal/declared/inferenceproviders (docs/adr/2026-12-15-docker-runtime.md, Decision 4).
+-- /internal/declared/inferenceproviders.
 -- Each row is one provider. name is the manifest's metadata.name; the gateway registers the
 -- provider as <type>:<name>. The spec names its credentials by Secret and key, never by value.
 -- resource_uid and generation come from the manifest; the status columns are written by the

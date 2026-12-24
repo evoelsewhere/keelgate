@@ -72,8 +72,8 @@ func DelegationRefusalMessage(err error) string {
 // that the delegation token is only accepted alongside a valid platform token.
 //
 // After verification the token's JTI is checked against the shared blocklist
-// and rejected with 401 when revoked
-// (docs/adr/2026-07-23-delegated-agent-identity.md). The JTI is stable across
+// and rejected with 401 when revoked.
+// The JTI is stable across
 // re-signed delegation tokens, so one blocklist entry kills every token minted
 // from a revoked issuance.
 //

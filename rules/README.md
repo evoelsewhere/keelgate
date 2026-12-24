@@ -17,25 +17,25 @@ The two lint tiers cover individual call sites and package bans.
 
 ## Tier 1: AST rules (`rules/keelgate_rules.go`)
 
-Each function in the file is one rule. The rule name is the function name. Violation messages include the governing ADR and a link to the decision document.
+Each function in the file is one rule. The rule name is the function name. Violation messages say what to use instead.
 
-| Rule | What it bans | ADR |
-|------|-------------|-----|
-| `spanSetStatusLocalErr` | `span.SetStatus(_, err.Error())`: dynamic local error string in span status | [[opentelemetry-observability-discipline](../docs/adr/2026-03-21-opentelemetry-observability-discipline.md)] |
-| `spanSetStatusCtxErr` | `span.SetStatus(_, ctx.Err().Error())`: dynamic context error in span status | [[opentelemetry-observability-discipline](../docs/adr/2026-03-21-opentelemetry-observability-discipline.md)] |
-| `spanSetStatusErrorDirect` | `span.SetStatus(<pkg>.Error, _)` under any import alias outside `internal/platform/observability`: use `observability.RecordFailure`, which also sets `error.type` | [[opentelemetry-observability-discipline](../docs/adr/2026-03-21-opentelemetry-observability-discipline.md)] |
-| `spanAttrStringLocalErr` | `attribute.String(_, err.Error())`: raw error string in a span attribute | [[opentelemetry-observability-discipline](../docs/adr/2026-03-21-opentelemetry-observability-discipline.md)] |
-| `spanAttrStringCtxErr` | `attribute.String(_, ctx.Err().Error())`: context error string in a span attribute | [ADD-0022] |
-| `spanAttrKeyVocabulary` | `attribute.String("run_id", ...)`: a string literal as an attribute key instead of a semconv or `internal/platform/observability` constant | [[opentelemetry-observability-discipline](../docs/adr/2026-03-21-opentelemetry-observability-discipline.md)] |
-| `noRawJsonDecodeRequest` | `json.NewDecoder(r.Body).Decode(...)`: raw body decode bypassing `api.DecodeJSON` | [[controller-based-http-routing](../docs/adr/2026-02-17-controller-based-http-routing.md)] |
-| `noFmtErrorfStringErr` | `fmt.Errorf("...: %s", err)`: `%s` formatting that discards the error chain | [[repository-pattern-and-code-organization](../docs/adr/2026-02-17-repository-pattern-and-code-organization.md)] |
-| `noRawHttpClientLiteral` | `http.Client{...}` composite literal outside the httpclient base package | [[multi-service-backend-deployment-structure](../docs/adr/2026-03-19-multi-service-backend-deployment-structure.md)] |
-| `noHttpErrorInHandler` | `http.Error(w, ...)`: plain-text error response bypassing `api.ErrorResponse` | [[controller-based-http-routing](../docs/adr/2026-02-17-controller-based-http-routing.md)] |
-| `noDirectWriteHeader` | `w.WriteHeader(code)`: bare status code bypassing `api.JSON` / `api.ErrorResponse` | [[controller-based-http-routing](../docs/adr/2026-02-17-controller-based-http-routing.md)] |
-| `noProductNameLiteral` | a prose `keelgate` / `keelgate` string literal in a speaking package: the product name must come from `internal/platform/brand` | [[white-labelling-theme](../docs/adr/2026-10-12-white-labelling-theme.md)] |
-| `noPgxpoolInEventProducers` | `*pgxpool.Pool` in an event producer package outside tests: a producer holds a `*storage.Pool` to join the context transaction | [[event-spine](../docs/adr/2026-11-06-event-spine.md)] |
+| Rule | What it bans |
+|------|-------------|
+| `spanSetStatusLocalErr` | `span.SetStatus(_, err.Error())`: dynamic local error string in span status |
+| `spanSetStatusCtxErr` | `span.SetStatus(_, ctx.Err().Error())`: dynamic context error in span status |
+| `spanSetStatusErrorDirect` | `span.SetStatus(<pkg>.Error, _)` under any import alias outside `internal/platform/observability`: use `observability.RecordFailure`, which also sets `error.type` |
+| `spanAttrStringLocalErr` | `attribute.String(_, err.Error())`: raw error string in a span attribute |
+| `spanAttrStringCtxErr` | `attribute.String(_, ctx.Err().Error())`: context error string in a span attribute |
+| `spanAttrKeyVocabulary` | `attribute.String("run_id", ...)`: a string literal as an attribute key instead of a semconv or `internal/platform/observability` constant |
+| `noRawJsonDecodeRequest` | `json.NewDecoder(r.Body).Decode(...)`: raw body decode bypassing `api.DecodeJSON` |
+| `noFmtErrorfStringErr` | `fmt.Errorf("...: %s", err)`: `%s` formatting that discards the error chain |
+| `noRawHttpClientLiteral` | `http.Client{...}` composite literal outside the httpclient base package |
+| `noHttpErrorInHandler` | `http.Error(w, ...)`: plain-text error response bypassing `api.ErrorResponse` |
+| `noDirectWriteHeader` | `w.WriteHeader(code)`: bare status code bypassing `api.JSON` / `api.ErrorResponse` |
+| `noProductNameLiteral` | a prose `keelgate` / `keelgate` string literal in a speaking package: the product name must come from `internal/platform/brand` |
+| `noPgxpoolInEventProducers` | `*pgxpool.Pool` in an event producer package outside tests: a producer holds a `*storage.Pool` to join the context transaction |
 
-### [opentelemetry-observability-discipline](../docs/adr/2026-03-21-opentelemetry-observability-discipline.md) rules (span telemetry)
+### Span telemetry rules
 
 Span status descriptions and span attributes are indexed by observability backends (Jaeger, Tempo, Datadog). A dynamic `err.Error()` string leaks internal hostnames, connection strings, and upstream messages into those indexes, a security and cardinality problem. The mandatory pattern is:
 
@@ -45,25 +45,25 @@ observability.RecordFailure(span, err, errSentinel) // err as an exception event
 
 The rules target the literal identifier `err` and the `ctx.Err()` chain, which covers all realistic violations without false-positives against correctly named package-level sentinels.
 
-### [controller-based-http-routing](../docs/adr/2026-02-17-controller-based-http-routing.md) rules (HTTP handler discipline)
+### HTTP handler rules
 
 `api.DecodeJSON`, `api.ErrorResponse`, and `api.JSON` each do three things in one call: write the standard `{code, message, details}` JSON envelope, record the outcome on the active OTel span, and emit a structured log line. Using raw stdlib equivalents silently drops all three signals.
 
-### [repository-pattern-and-code-organization](../docs/adr/2026-02-17-repository-pattern-and-code-organization.md) rule (error wrapping)
+### Error wrapping rule
 
 `%s` in `fmt.Errorf` discards the error chain. `errors.Is` and `errors.As` become useless against the resulting error. Always use `%w`.
 
-### [multi-service-backend-deployment-structure](../docs/adr/2026-03-19-multi-service-backend-deployment-structure.md) rule (service-to-service HTTP)
+### Service-to-service HTTP rule
 
 `httpclient.Base` is the sole legitimate owner of `*http.Client`. It injects W3C `traceparent`/`tracestate` headers, opens a `SpanKindClient` OTel span, and logs transport outcomes. A raw `http.Client{}` literal bypasses all of this.
 
-### [white-labelling-theme](../docs/adr/2026-10-12-white-labelling-theme.md) rule (product name)
+### Product name rule
 
 A white-labelled install must never show the keelgate name in text its people or agents read, so every such string takes the name from `internal/platform/brand`. The rule matches the whole word `keelgate`, case-insensitively, not adjacent to `-`, `_` or `/`, nor to a `.` followed by a letter or digit: `keelgate.evoelsewhere.asia`, `keelgate-base`, `keelgate-system` and `KEELGATE_RUN_ID` pass, prose fails, including a sentence ending `keelgate.`. It is scoped to `internal/agents`, `internal/keelgatemcp`, `internal/egressgw` and `internal/platform/sandboximages` through `m.File().PkgPath`, and skips a literal passed directly to a `logging.Logger` method, since log lines keep the keelgate name.
 
 Two limits of the bundled ruleguard shape the rule. A bare `$s` pattern never visits a literal, so the rule names each position a literal can occupy (call argument, composite-literal element, const or var initialiser, return, assignment, operand of `+`). And gogrep has no pattern for a struct field's tag, so the rule does not see a `jsonschema:"..."` description. `scripts/check-brand-tags.go`, run by `make brand-tags-check` as part of `make check`, parses the same packages and fails on a struct tag that matches the same word pattern. Keep tag text neutral and put the product-specific sentence in code, as `internal/keelgatemcp/tools_agents.go` does.
 
-### [event-spine](../docs/adr/2026-11-06-event-spine.md) rule (event producers)
+### Event producer rule
 
 An event producer package holds a `*storage.Pool`. The rule matches the `*pgxpool.Pool` type in any non-test file of a package in `eventProducerPackages`. The pattern lists `internal/agents`, `internal/triggers`, `internal/identity` and the policy-service repositories `internal/policyservice/grants`, `internal/policyservice/roles` and `internal/policyservice/tenantbudget`. The reference feature is included so new services copy transaction-aware storage. Add a package to that pattern when its repositories move to `storage.Pool`.
 
@@ -85,14 +85,14 @@ There is deliberately no exclusion for ruleguard's `used Run() with an empty rul
 
 ## Tier 2: Import bans (`depguard` in `.golangci.yml`)
 
-| Rule name | Banned package(s) | Allowed in | ADR |
-|-----------|------------------|------------|-----|
-| `no-stdlib-log` | `log`, `log/slog` | `cmd/` and `platform/logging/slog.go` only | [[dependency-injected-logging](../docs/adr/2026-02-17-dependency-injected-logging.md)] |
-| `no-otel-span-mgmt-in-service-clients` | `go.opentelemetry.io/otel/codes`, `.../otel/trace` | `httpclient/base.go` only | [[opentelemetry-observability-discipline](../docs/adr/2026-03-21-opentelemetry-observability-discipline.md)] |
-| `no-database-sql` | `database/sql` | `platform/storage/` only | [[database-infrastructure-layer](../docs/adr/2026-03-03-database-infrastructure-layer.md)] |
-| `no-raw-viper` | `github.com/spf13/viper` | `platform/config/` only | [[yaml-file-based-configuration](../docs/adr/2026-02-18-yaml-file-based-configuration.md)] |
-| `no-raw-yaml` | `gopkg.in/yaml.v2`, `gopkg.in/yaml.v3`, `go.yaml.in/yaml/v3` | `platform/config/` only | [[yaml-file-based-configuration](../docs/adr/2026-02-18-yaml-file-based-configuration.md)] |
-| `no-third-party-routers` | `gin`, `chi`, `echo`, `gorilla/mux` | nowhere | [[controller-based-http-routing](../docs/adr/2026-02-17-controller-based-http-routing.md)] |
+| Rule name | Banned package(s) | Allowed in |
+|-----------|------------------|------------|
+| `no-stdlib-log` | `log`, `log/slog` | `cmd/` and `platform/logging/slog.go` only |
+| `no-otel-span-mgmt-in-service-clients` | `go.opentelemetry.io/otel/codes`, `.../otel/trace` | `httpclient/base.go` only |
+| `no-database-sql` | `database/sql` | `platform/storage/` only |
+| `no-raw-viper` | `github.com/spf13/viper` | `platform/config/` only |
+| `no-raw-yaml` | `gopkg.in/yaml.v2`, `gopkg.in/yaml.v3`, `go.yaml.in/yaml/v3` | `platform/config/` only |
+| `no-third-party-routers` | `gin`, `chi`, `echo`, `gorilla/mux` | nowhere |
 
 ### Why depguard instead of ruleguard for these?
 
@@ -108,31 +108,22 @@ Stdlib `log` and `log/slog` produce unstructured output and have no access to th
 
 ### `no-database-sql`
 
-[database-infrastructure-layer](../docs/adr/2026-03-03-database-infrastructure-layer.md) mandates `pgx/v5` as the sole database driver. `database/sql` loses `pgx`-specific types (`pgtype.UUID`, `pgtype.Timestamptz`, JSONB arrays), bypasses `pgxpool` connection pooling, and cannot use `pgx` pipeline mode. Feature packages receive a `*storage.DB` (which wraps `pgxpool.Pool`) injected at startup.
+`pgx/v5` is the sole database driver. `database/sql` loses `pgx`-specific types (`pgtype.UUID`, `pgtype.Timestamptz`, JSONB arrays), bypasses `pgxpool` connection pooling, and cannot use `pgx` pipeline mode. Feature packages receive a `*storage.DB` (which wraps `pgxpool.Pool`) injected at startup.
 
 ### `no-raw-viper` and `no-raw-yaml`
 
-[yaml-file-based-configuration](../docs/adr/2026-02-18-yaml-file-based-configuration.md) requires all YAML loading to go through `config.Load[T]` or `config.MustLoadService[T]`. These loaders merge the base, environment and chart-rendered YAML layers, decode strictly (unknown keys fail fast), and enforce `yaml:"-"` secret field protection. Importing viper or yaml directly bypasses every one of those guarantees.
+All YAML loading goes through `config.Load[T]` or `config.MustLoadService[T]`. These loaders merge the base, environment and chart-rendered YAML layers, decode strictly (unknown keys fail fast), and enforce `yaml:"-"` secret field protection. Importing viper or yaml directly bypasses every one of those guarantees.
 
 ### `no-third-party-routers`
 
-[controller-based-http-routing](../docs/adr/2026-02-17-controller-based-http-routing.md) mandates the internal `api.Mux` / `api.Controller` pattern. Third-party routers are invisible to the platform middleware chain, so requests routed through them are never instrumented with OTel spans or structured logs.
+Routes use the internal `api.Mux` / `api.Controller` pattern. Third-party routers are invisible to the platform middleware chain, so requests routed through them are never instrumented with OTel spans or structured logs.
 
 ---
 
 ## Adding a new rule
 
-**Tier 1 (call-site pattern):** Add a new `func ruleName(m dsl.Matcher)` to `rules/keelgate_rules.go`. Follow the existing doc-comment convention: state what is banned, show a Bad/Good example, and cite the ADR. If the rule has legitimate exceptions, add a path-scoped entry to the `exclusions:` block in `.golangci.yml` rather than using an inline `//nolint` directive.
+**Tier 1 (call-site pattern):** Add a new `func ruleName(m dsl.Matcher)` to `rules/keelgate_rules.go`. Follow the existing doc-comment convention: state what is banned, and show a Bad/Good example. If the rule has legitimate exceptions, add a path-scoped entry to the `exclusions:` block in `.golangci.yml` rather than using an inline `//nolint` directive.
 
 **Tier 2 (import ban):** Add a new named rule under `linters-settings.depguard.rules` in `.golangci.yml`. Use the `files:` key to scope exceptions. Add a comment block above the `depguard:` key following the existing `# Rule: name` documentation format.
 
 Run `make check` to verify the rule compiles, fires correctly, and doesn't produce false positives against the existing codebase.
-
-[[repository-pattern-and-code-organization](../docs/adr/2026-02-17-repository-pattern-and-code-organization.md)]: docs/adr/2026-02-17-repository-pattern-and-code-organization.md
-[[dependency-injected-logging](../docs/adr/2026-02-17-dependency-injected-logging.md)]: docs/adr/2026-02-17-dependency-injected-logging.md
-[[controller-based-http-routing](../docs/adr/2026-02-17-controller-based-http-routing.md)]: docs/adr/2026-02-17-controller-based-http-routing.md
-[[yaml-file-based-configuration](../docs/adr/2026-02-18-yaml-file-based-configuration.md)]: docs/adr/2026-02-18-yaml-file-based-configuration.md
-[[database-infrastructure-layer](../docs/adr/2026-03-03-database-infrastructure-layer.md)]: docs/adr/2026-03-03-database-infrastructure-layer.md
-[[multi-service-backend-deployment-structure](../docs/adr/2026-03-19-multi-service-backend-deployment-structure.md)]: docs/adr/2026-03-19-multi-service-backend-deployment-structure.md
-[[opentelemetry-observability-discipline](../docs/adr/2026-03-21-opentelemetry-observability-discipline.md)]: docs/adr/2026-03-21-opentelemetry-observability-discipline.md
-[[white-labelling-theme](../docs/adr/2026-10-12-white-labelling-theme.md)]: docs/adr/2026-10-12-white-labelling-theme.md

@@ -17,8 +17,7 @@ import (
 )
 
 // `keelgate apply` and config-sync write the same registry files. Each owns the
-// entries of its origin, replaces them, and copies the other's as they are
-// (docs/adr/2026-12-23-console-setup.md, section 7).
+// entries of its origin, replaces them, and copies the other's as they are.
 
 // sharedFiles are the registry files both writers hold entries in.
 var sharedFiles = []string{

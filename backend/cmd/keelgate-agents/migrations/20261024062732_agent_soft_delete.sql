@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- A deleted agent keeps its row so its runs keep their history (docs/adr/2026-10-24-declarative-resources.md).
+-- A deleted agent keeps its row so its runs keep their history.
 -- The slug stays unique among live agents only. A new agent may reuse a deleted agent's slug.
 ALTER TABLE agent_types ADD COLUMN deleted_at TIMESTAMPTZ;
 ALTER TABLE agent_types DROP CONSTRAINT agent_types_state_check;

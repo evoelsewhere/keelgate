@@ -8,8 +8,6 @@
 // Static clients are read-only here — they are never written back. Dynamically
 // registered (RFC 7591 DCR) clients live in the Redis ClientRepository; the two
 // sources are layered by layeredClientRepository, static first.
-//
-// See docs/adr/2026-07-28-oauth2-web-redirect-clients.md.
 package identity
 
 import (

@@ -25,8 +25,7 @@ const SessionManagerPort = 8090
 // sandboxExecCommand is where the base image installs sandbox-exec.
 const sandboxExecCommand = "/usr/local/bin/sandbox-exec"
 
-// sandboxExecTokenEnv carries the per-run secret sandbox-exec requires on every Execute
-// (docs/adr/2026-09-18-sandbox-exec-trust-boundary.md).
+// sandboxExecTokenEnv carries the per-run secret sandbox-exec requires on every Execute.
 const sandboxExecTokenEnv = execauth.TokenEnv
 
 // errNoInstanceAddr is returned for an instance that has no address.
@@ -106,7 +105,7 @@ type RuntimeConfig struct {
 	// TenantCAVolume is the named volume that holds the tenant CA root (ca.crt). Empty mounts no CA.
 	TenantCAVolume string
 	// SandboxMount gives the sandbox a working folder, the directory of the run's workspace both containers see at
-	// /workspaces/<run>/sandbox (docs/adr/2026-10-08-sandbox-workspace-mount.md).
+	// /workspaces/<run>/sandbox.
 	SandboxMount bool
 	// HelperImage creates the directories a sandbox mounts by subpath. Empty uses the sandbox image.
 	HelperImage string
@@ -352,8 +351,7 @@ func resizeRefused(err error) bool { return errors.Is(err, dockerruntime.ErrResi
 
 // ProvisionSandbox creates the run's sandbox on the tenant network and waits until sandbox-exec serves. It returns where
 // to reach the exec server and the per-run token that server requires on every call; a caller holding only the endpoint
-// cannot execute anything. The caller (session-manager) writes both into the run's workspace
-// (docs/adr/2026-09-18-sandbox-exec-trust-boundary.md).
+// cannot execute anything. The caller (session-manager) writes both into the run's workspace.
 //
 // run.InstanceID is the session-manager instance that hosts the run. The sandbox mounts that instance's workspace volume
 // scoped to the run's directories, so a sandbox only ever sees its own run (https://github.com/evoelsewhere/keelgate/issues/134).

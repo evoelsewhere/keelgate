@@ -13,8 +13,7 @@ import (
 
 // ── GET /analytics/principals/{id} ────────────────────────────────────────────
 //
-// Admin drill-down added alongside docs/adr/2026-04-27-inference-analytics.md
-// (amended 2026-07-20). Scope enforcement (platform:analytics:read) is applied
+// Admin drill-down. Scope enforcement (platform:analytics:read) is applied
 // by ScopeEnforcementMiddleware ahead of this handler and is exercised by the
 // route-scope tests, not here; these tests cover path-value extraction, query
 // parsing, and error propagation.

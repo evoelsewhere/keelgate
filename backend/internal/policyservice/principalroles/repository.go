@@ -2,12 +2,11 @@
 // that the bundle compiler emits as principal_roles/data.json.
 //
 // Role membership is IDP-asserted and single-sourced in the user_profiles
-// snapshot, refreshed on every login (see
-// docs/adr/2026-06-15-role-budget-attribution-for-non-interactive-credentials.md).
+// snapshot, refreshed on every login.
 // Interactive callers carry roles in their JWT, but the DELEGATOR of a
 // delegated agent run is not the caller — the rego delegator leg must resolve
-// the person's role-derived access offline from bundle data
-// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 5). This package
+// the person's role-derived access offline from bundle data.
+// This package
 // is the compile-time counterpart of the request-time lookup the inference
 // gateway already performs for PATs (GetPrincipalRoles): same table, same
 // source of truth, same login-cadence freshness bound.

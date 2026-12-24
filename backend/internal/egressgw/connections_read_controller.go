@@ -84,8 +84,7 @@ func (c *ConnectionsReadController) Boot(mux *api.Mux) {
 // GET /connections/{name}/resources: listing the upstream's current qualifier
 // values (repository names) for the connector attachment picker,
 // through the connection's own credential. A connector without a qualifier
-// dimension simply does not implement it. See
-// docs/adr/2026-07-22-connection-scope-qualifiers.md (Decision D).
+// dimension simply does not implement it.
 type QualifierEnumerator interface {
 	ListQualifierValues(ctx context.Context) ([]string, error)
 }

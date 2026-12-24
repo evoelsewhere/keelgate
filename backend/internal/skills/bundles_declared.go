@@ -19,8 +19,7 @@ type declaredBundleStore interface {
 	ListDeclaredBundles(ctx context.Context, tenantID string) ([]declarative.Declared, error)
 }
 
-// BundleApplier projects SkillBundle resources into skill_bundles
-// (docs/adr/2026-10-24-declarative-resources.md).
+// BundleApplier projects SkillBundle resources into skill_bundles.
 type BundleApplier struct {
 	store    declaredBundleStore
 	registry marketplaceFinder

@@ -15,8 +15,8 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 )
 
-// A service runs beside a sandbox, in the sandbox's network namespace
-// (docs/adr/2026-12-23-environment-software-and-sizes.md, D2 and D3). It has no address of its own, no registry row
+// A service runs beside a sandbox, in the sandbox's network namespace.
+// It has no address of its own, no registry row
 // and no memory label: the sandbox's container holds the memory of both.
 
 // KindService labels a service container. It is not a registry kind.

@@ -15,7 +15,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// Run skills (docs/adr/2026-11-26-skill-bundles.md, Decisions 5, 6 and 8).
+// Run skills.
 
 // runSkillResolver resolves an agent's bundles to the skills a run starts with.
 // The skills-service client implements it.

@@ -16,8 +16,8 @@ type tenantRuntime interface {
 	Tenants(ctx context.Context) ([]string, error)
 }
 
-// TenantApplier serves declarative.KindTenants. An apply makes sure the tenant's network exists and a delete removes it
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 4). The tenant record itself is the registry file the config command
+// TenantApplier serves declarative.KindTenants. An apply makes sure the tenant's network exists and a delete removes it.
+// The tenant record itself is the registry file the config command
 // writes.
 type TenantApplier struct {
 	runtime tenantRuntime

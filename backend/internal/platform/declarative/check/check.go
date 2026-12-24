@@ -1,7 +1,6 @@
 // Package check holds the rules of connections, MCP servers and OAuth clients
 // that need no I/O. `keelgate apply`, config-sync and the console's forms call
 // the same functions, so that a form refuses what the projection would refuse.
-// See docs/adr/2026-12-23-console-connections-tools-and-clients.md.
 package check
 
 import (

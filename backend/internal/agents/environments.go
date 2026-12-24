@@ -63,7 +63,6 @@ func (s EnvironmentSizes) Validate() error {
 }
 
 // Environment is a prepackaged sandbox: a SandboxImage, a size, and the egress hosts and connectors its agents may use.
-// See docs/adr/2026-10-03-sandbox-environments.md.
 type Environment struct {
 	ID       string `json:"id"`
 	TenantID string `json:"tenant_id"`

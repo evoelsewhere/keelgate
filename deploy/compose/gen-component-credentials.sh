@@ -1,6 +1,6 @@
 #!/bin/sh
-# Writes the credentials the control-plane components present to the identity service
-# (docs/adr/2026-12-15-docker-runtime.md, Decision 3), and the verifier file identity reads.
+# Writes the credentials the control-plane components present to the identity service,
+# and the verifier file identity reads.
 #
 #   <dir>/components/<component>   one random secret per component, mounted into that component as a Compose secret
 #   <dir>/component-credentials.json  {"components": {"<component>": "<hex sha256 of its secret>"}}, mounted into identity

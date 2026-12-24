@@ -1,7 +1,5 @@
 // Package egressgateway is the client for the egress gateway's internal mint
 // endpoint, which admits the tool-gateway and keelgate-triggers.
-//
-// See docs/adr/2026-12-01-integrations-contract-and-projection.md, section 8.
 package egressgateway
 
 import (

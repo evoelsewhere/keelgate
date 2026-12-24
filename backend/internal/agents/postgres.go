@@ -53,8 +53,8 @@ var ErrInvalidIdentityMode = errors.New("invalid identity mode")
 var ErrInvalidFramework = errors.New("invalid framework")
 
 // ErrIdentityModeImmutable is returned when an update attempts to change an
-// agent type's identity mode — it is fixed at creation
-// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 1). Handlers map it to a 400.
+// agent type's identity mode — it is fixed at creation.
+// Handlers map it to a 400.
 var ErrIdentityModeImmutable = errors.New("identity_mode is immutable: it is set at creation and cannot be changed")
 
 // ErrRunNotAcceptingMessages is returned when a message is sent to a run that is not in a state that accepts messages.
@@ -412,7 +412,7 @@ func (r *PostgresRepository) SoftDeleteAgentType(ctx context.Context, id string)
 // CreateRun inserts a pending run. A run with a trigger and a delivery id is skipped when
 // runs_trigger_delivery_key already holds that (tenant, trigger, delivery, agent type); the caller
 // then reads the first run with GetRunByDelivery. Other runs take a plain insert.
-// A run with sources is linked in a savepoint (docs/adr/2026-12-07-run-linking.md).
+// A run with sources is linked in a savepoint.
 // A failed link is returned as linkErr, and the run is still created.
 func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted bool, linkErr, txErr error) {
 	if run.ID == "" {
@@ -514,8 +514,8 @@ func (r *PostgresRepository) linkAndPublish(ctx context.Context, tenantID, runID
 	return linkErr, r.publishLinked(ctx, *run, link)
 }
 
-// LinkRunSources adds sources to the run and links it, with no start or join
-// (docs/adr/2026-12-07-run-linking.md, T5). A failed link is returned as linkErr
+// LinkRunSources adds sources to the run and links it, with no start or join.
+// A failed link is returned as linkErr
 // with the sources still recorded.
 func (r *PostgresRepository) LinkRunSources(ctx context.Context, tenantID, runID string, sources []RunSource) (linkErr, txErr error) {
 	txErr = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
@@ -1534,7 +1534,7 @@ func (r *PostgresRepository) ListRunEvents(ctx context.Context, runID string, af
 // AppendRunMessage records a message and its agents.run.message_received event. A
 // message with a chain adds its triggers to the run and keeps the cause with the
 // highest chain depth. A message with sources adds them to the run and links it in a
-// savepoint (docs/adr/2026-12-07-run-linking.md). A failed link is returned as
+// savepoint. A failed link is returned as
 // linkErr, and the message is still recorded.
 func (r *PostgresRepository) AppendRunMessage(ctx context.Context, m RunMessage) (linkErr, txErr error) {
 	if m.ID == "" {

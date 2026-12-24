@@ -1,7 +1,7 @@
 'use client';
 
-/** @tier 3 · agents/[slug]-scoped. Detail page: identity header, the tabs and the Configure modal
- * (docs/adr/2026-07-17-agent-detail-configuration.md §1). The URL's `tab` picks the tab; on the
+/** @tier 3 · agents/[slug]-scoped. Detail page: identity header, the tabs and the Configure modal.
+ * The URL's `tab` picks the tab; on the
  * Runs tab `grader`, `question` and `verdict` filter runs by grade, and on the Grades tab
  * `grader` opens that Grader. */
 

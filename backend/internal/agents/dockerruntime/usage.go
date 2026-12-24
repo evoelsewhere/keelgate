@@ -12,8 +12,8 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
-// What a sandbox and its services used is read from their cgroups while they run
-// (docs/adr/2026-12-23-environment-software-and-sizes.md, D9). The engine's API reports no peak on cgroup v2 and
+// What a sandbox and its services used is read from their cgroups while they run.
+// The engine's API reports no peak on cgroup v2 and
 // keelgate has no exec in it, so a throwaway container that sees the host's cgroup tree, read-only, with no network and
 // no capability, reads the files. Starting a container takes a second or more, so no removal waits for it: Repair
 // reads every usageSampleEvery, and a removal records what was read last. The kernel's peak, CPU time and

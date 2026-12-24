@@ -9,7 +9,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
 )
 
-// The block the agent reads after a message that tags things (docs/adr/2026-12-23-chat-composer.md, Decision 2).
+// The block the agent reads after a message that tags things.
 // It is written here and nowhere else, from structs, and every value from outside goes through CleanField.
 
 // maxRunDataBytes bounds what a mentioned run puts into the block.

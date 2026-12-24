@@ -19,7 +19,7 @@ import (
 )
 
 // The router of a trigger that may start several agents, and the language model
-// router (docs/adr/2026-12-23-trigger-routers-and-decision-providers.md).
+// router.
 
 const (
 	// routerTimeout bounds asking the router, apart from the dispatch timeout.

@@ -1,7 +1,6 @@
 # syntax=docker/dockerfile:1
 #
 # keelgate-sandbox-node: keelgate-sandbox-base plus Node LTS and pnpm.
-# See docs/adr/2026-10-07-bundled-sandbox-images.md.
 
 # docker-bake.hcl maps keelgate-sandbox-base to the base target from the same commit.
 FROM keelgate-sandbox-base

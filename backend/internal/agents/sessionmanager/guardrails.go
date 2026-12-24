@@ -16,7 +16,7 @@ import (
 )
 
 // Guardrails bounds how long a run may keep failing the same way before the
-// platform steps in (docs/adr/2026-09-29-agent-run-guardrails.md).
+// platform steps in.
 type Guardrails struct {
 	// SandboxProvisionAttempts is how many times one provision request tries
 	// before the run's sandbox is declared lost.

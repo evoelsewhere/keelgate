@@ -26,8 +26,7 @@ type restRoute struct {
 type permissionSet map[string]string
 
 // categoryPermissions groups the GitHub App permissions into the connection's
-// categories. A permission outside every category is never minted. See
-// docs/adr/2026-11-15-github-connector-route-coverage.md.
+// categories. A permission outside every category is never minted.
 var categoryPermissions = map[string][]string{
 	catContents:    {"contents"},
 	catWorkflows:   {"workflows"},

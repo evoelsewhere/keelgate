@@ -10,6 +10,6 @@ model_catalog_json = "/etc/codex/models.json"
 # whose startup script names the resolved shell by path, which means nothing once
 # keelgate-shell forwards the command into the sandbox. With it off, Codex's
 # exec_command runs one self-contained command per call, the shape keelgate-shell
-# implements (docs/adr/2026-09-18-sandbox-exec-trust-boundary.md).
+# implements.
 [features]
 unified_exec = false

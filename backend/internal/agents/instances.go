@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Every agent instance is a pool instance bound to the agent (docs/adr/2026-11-22-agent-cold-tier.md, O3). The bind
+// Every agent instance is a pool instance bound to the agent. The bind
 // takes a ready pool instance out of the pool and gives it the agent's identity in the instance registry. A bound
 // instance serves its agent until it is removed.
 
@@ -88,6 +88,6 @@ func readable(instances []agentInstance) []agentInstance {
 	return readyOf(instances)
 }
 
-// poolName names the pool of unbound session-managers each tenant has (docs/adr/2026-11-22-agent-cold-tier.md). It is a
+// poolName names the pool of unbound session-managers each tenant has. It is a
 // reserved agent slug.
 const poolName = "session-manager-pool"

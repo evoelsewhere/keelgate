@@ -19,7 +19,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// The run list stream (docs/adr/2026-11-25-runs-list-live-stream.md, Decisions 1 to 4).
+// The run list stream.
 
 // runEventCategory is the only category keelgate-events serves keelgate-agents.
 const runEventCategory = "agents.run"

@@ -16,7 +16,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 )
 
-// The run chain view (docs/adr/2026-12-11-run-chain-view.md).
+// The run chain view.
 
 // maxLinkChainRuns caps the runs one link chain read returns.
 const maxLinkChainRuns = 100

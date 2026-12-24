@@ -1,6 +1,5 @@
 // Package metrics bridges a service's OpenTelemetry instruments to a
-// pull-based Prometheus /metrics endpoint. See
-// docs/adr/2026-10-06-prometheus-metrics-endpoints.md.
+// pull-based Prometheus /metrics endpoint.
 package metrics
 
 import "time"

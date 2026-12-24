@@ -41,8 +41,8 @@ type RegistryConfig struct {
 	// secrets and bot tokens.
 	IntegrationSecretsPath string `yaml:"integrationSecretsPath"`
 	// ComponentCredentialsPath is the verifier file of control-plane component
-	// credentials: the SHA-256 digest of each component's secret
-	// (docs/adr/2026-12-15-docker-runtime.md, Decision 3). The setup step writes it.
+	// credentials: the SHA-256 digest of each component's secret.
+	// The setup step writes it.
 	ComponentCredentialsPath string `yaml:"componentCredentialsPath"`
 }
 
@@ -73,8 +73,8 @@ type TokenConfig struct {
 	// Override per environment to scope tokens to a specific install.
 	Audience string `yaml:"audience"`
 
-	// DelegationTokenTTLMinutes is the lifetime of a delegation token
-	// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 3). Deliberately
+	// DelegationTokenTTLMinutes is the lifetime of a delegation token.
+	// Deliberately
 	// short and never load-bearing for long runs: GET /identity/delegation/run/{run_id}
 	// re-signs a fresh token from the live issuance record, so revocation bites
 	// via the issuance tombstone and the JTI blocklist, not token expiry.

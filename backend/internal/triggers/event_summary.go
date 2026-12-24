@@ -16,7 +16,7 @@ import (
 
 // metaEventSummary is the reserved meta key that carries a fire's event
 // summary, JSON-encoded, to the worker that starts or joins the run. Like
-// metaSourceLinks it is not a catalog field. See docs/adr/2026-11-11-run-page-record.md.
+// metaSourceLinks it is not a catalog field.
 const metaEventSummary = "meta.event_summary"
 
 // Actor kinds and status tones, as keelgate-agents stores them.

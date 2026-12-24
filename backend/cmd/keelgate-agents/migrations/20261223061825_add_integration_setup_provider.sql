@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- The provider of an unfinished setup (docs/adr/2026-12-23-console-slack-gitlab-plane-atlassian.md, section 1).
+-- The provider of an unfinished setup.
 -- The setups that exist are GitHub's.
 ALTER TABLE integration_setups ADD COLUMN provider TEXT NOT NULL DEFAULT 'github';
 -- +goose StatementEnd

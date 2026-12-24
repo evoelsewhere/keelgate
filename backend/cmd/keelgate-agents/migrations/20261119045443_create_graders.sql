@@ -1,7 +1,7 @@
 -- +goose Up
 -- +goose StatementBegin
 -- A Grader version is content-addressed: version is the sha256 of spec, the Grader's model,
--- threshold, appliesWhen and questions (docs/adr/2026-11-19-graders.md).
+-- threshold, appliesWhen and questions.
 CREATE TABLE grader_versions (
     version TEXT NOT NULL,
     spec JSONB NOT NULL,

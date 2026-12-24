@@ -9,7 +9,6 @@ import (
 )
 
 // MessageSender is the person or agent who sent a message to a run.
-// See docs/adr/2026-11-11-run-page-record.md, Decision 1.
 type MessageSender struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`

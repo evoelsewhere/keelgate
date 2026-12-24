@@ -59,8 +59,7 @@ const MaxNodeIDs = 100
 // selectConnection chooses among the connections serving one host: by the
 // owners the request names, else by the one candidate the caller holds, else by
 // the owners its node ids resolve to. A request it cannot resolve returns an
-// unresolved-connection Denial. See
-// docs/adr/2026-10-15-same-host-connection-selection.md.
+// unresolved-connection Denial.
 func (b *Broker) selectConnection(ctx context.Context, claims *token.PlatformClaims, req EgressRequest, candidates []*credentials.Connection) (*credentials.Connection, error) {
 	owners := make([]string, len(candidates))
 	scoped := map[*credentials.Connection]ownerScoped{}

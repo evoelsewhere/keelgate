@@ -47,8 +47,7 @@ func (c *Controller) handleListBudgetPrincipals(w http.ResponseWriter, r *http.R
 // handleGetRunBudget handles GET /v1/budgets/runs/{runID}?tenant_id=.
 //
 // Returns the spending ceiling that stopped the run. keelgate-agents calls it when
-// a run moves to budget_exhausted (docs/adr/2026-11-11-run-page-record.md,
-// Decision 6). The tenant comes from the query, so only keelgate-agents may call
+// a run moves to budget_exhausted. The tenant comes from the query, so only keelgate-agents may call
 // it. The usage lookup is scoped to that tenant: a run outside it is a 404, as
 // is a run with no reached ceiling.
 func (c *Controller) handleGetRunBudget(w http.ResponseWriter, r *http.Request) {

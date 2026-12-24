@@ -7,8 +7,7 @@ import (
 )
 
 // The reasons a value of the console's form is refused. The list is fixed: the
-// console words each one, and no text of a provider is passed on. See
-// docs/adr/2026-12-23-console-slack-gitlab-plane-atlassian.md, section 2.
+// console words each one, and no text of a provider is passed on.
 const (
 	ReasonInvalidCredential = "invalid_credential"
 	ReasonMissingScope      = "missing_scope"

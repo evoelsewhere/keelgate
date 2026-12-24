@@ -200,7 +200,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	// The instance extractor answers the egress gateway's questions about a
 	// runtime instance from the registry keelgate-agents owns. It calls the
 	// registry as identity itself, with identity's own SYSTEM token, so no
-	// exchange is involved (docs/adr/2026-12-15-docker-runtime.md, Decision 3).
+	// exchange is involved.
 	registry := agentsclient.NewClient(ic.Current.AgentsURL, logger).WithTokenSource(func(ctx context.Context) (string, error) {
 		return svc.SystemToken(ctx)
 	})
@@ -242,7 +242,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 	// the platform's only unauthenticated, internet-reachable surface and must
 	// not share a process with the token authority. identity mints each
 	// trigger's SERVICE token, over the internal service-token endpoint,
-	// authenticated by its SYSTEM token. See docs/adr/2026-06-20-extended-trigger-types.md, Decision 1.
+	// authenticated by its SYSTEM token.
 
 	// Publish identity's routes and scope vocabulary, and keep them
 	// registered. The enforcement proxy admits identity calls only on these routes.
@@ -365,7 +365,7 @@ func identityRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/identity/preferences", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/preferences", Method: "PUT", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/preferences", Method: "DELETE", RequiredScope: ""},
-		// Delegation issuer (docs/adr/2026-07-23-delegated-agent-identity.md).
+		// Delegation issuer.
 		// RequiredScope "" = any authenticated caller; the service layer
 		// enforces the HUMAN/PAT mint constraint and revoke authorization.
 		// GET /identity/delegation/run/{run_id} is intentionally absent — it is
@@ -374,7 +374,7 @@ func identityRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/identity/delegation", Method: "POST", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/delegation", Method: "GET", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/delegation", Method: "DELETE", RequiredScope: ""},
-		// Account links (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md).
+		// Account links.
 		// A person reads and changes only their own links. The member list and
 		// the counts read the tenant directory.
 		{PathPrefix: "/api/v1/identity/integration-links", Method: "GET", RequiredScope: ""},
@@ -382,7 +382,7 @@ func identityRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/identity/integration-links", Method: "DELETE", RequiredScope: ""},
 		{PathPrefix: "/api/v1/identity/integrations/", Method: "GET", RequiredScope: identity.UsersReadScope},
 		{PathPrefix: "/api/v1/identity/integration-link-counts", Method: "GET", RequiredScope: identity.UsersReadScope},
-		// Settings of the install (docs/adr/2026-12-23-console-platform-settings.md). The handlers also require the
+		// Settings of the install. The handlers also require the
 		// tenant that manages the platform.
 		{PathPrefix: "/api/v1/identity/platform-settings", Method: "GET", RequiredScope: identity.PlatformSettingsReadScope},
 		{PathPrefix: "/api/v1/identity/platform-settings/theme-assets", Method: "POST", RequiredScope: identity.PlatformSettingsWriteScope},

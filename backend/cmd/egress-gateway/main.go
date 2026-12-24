@@ -1,10 +1,10 @@
 // The egress-gateway binary is the enforcement proxy of a host: the only way
-// out of a tenant network (docs/adr/2026-12-15-docker-runtime.md, Decision 2).
+// out of a tenant network.
 // It attributes each request to a runtime instance by its source address,
 // injects the instance's platform token, evaluates the tenant's policy in-process and
 // forwards to a platform service, or terminates TLS for an external host,
 // evaluates policy on the call, mints just-in-time credentials and forwards to
-// the real upstream. See docs/adr/2026-06-06-jit-credential-brokering-egress-gateway.md.
+// the real upstream.
 //
 // Topology: one listener per platform service, the CONNECT port and the admin port.
 //
@@ -177,7 +177,7 @@ func realMain() error {
 	verifier := platformtoken.NewVerifierFromConfig(ctx, platformtoken.LoadConfig())
 
 	// The shared revoked-JTI blocklist rejects a revoked delegation before its
-	// token expires (docs/adr/2026-07-23-delegated-agent-identity.md).
+	// token expires.
 	redis, err := initRedis(ctx, logger)
 	if err != nil {
 		return fmt.Errorf("init redis: %w", err)

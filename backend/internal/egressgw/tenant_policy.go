@@ -24,8 +24,8 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
 
-// The enforcement proxy decides every request itself
-// (docs/adr/2026-12-15-docker-runtime.md, Amendment 1). It loads each tenant's
+// The enforcement proxy decides every request itself.
+// It loads each tenant's
 // policy bundle from the policy service and evaluates keelgate.authz in-process
 // with the OPA library. The platform request, the MCP and route checks and the
 // egress posture of a CONNECT are all rules of that one document, so a tenant is

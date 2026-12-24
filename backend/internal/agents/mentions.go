@@ -17,8 +17,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// Mentions are the things a message of the composer tags. See docs/adr/2026-12-23-chat-composer.md,
-// Decisions 1 to 3. A mention grants nothing: it is checked against what the agent and the caller already have.
+// Mentions are the things a message of the composer tags. A mention grants nothing: it is checked against what the agent and the caller already have.
 
 // MentionKind is what a mention names.
 type MentionKind string

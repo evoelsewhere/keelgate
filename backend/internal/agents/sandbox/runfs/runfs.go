@@ -1,6 +1,5 @@
 // Package runfs is where a run's files live. The session-manager and the sandbox see the
-// workspace and TmpDir at the same absolute paths on the shared workspace volume
-// (docs/adr/2026-06-04-per-session-home-isolation.md).
+// workspace and TmpDir at the same absolute paths on the shared workspace volume.
 package runfs
 
 import (
@@ -54,7 +53,7 @@ func ConfigDir(workspace string) string {
 }
 
 // SkillsDir is the run's skills root: bundle skills under .claude/skills, with
-// .agents/skills linked to them (docs/adr/2026-11-26-skill-bundles.md, Decision 6).
+// .agents/skills linked to them.
 func SkillsDir(workspace string) string {
 	return filepath.Join(ConfigDir(workspace), "skills")
 }

@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- Links to what started a run and to what later deliveries joined to it. See docs/adr/2026-11-07-run-sources.md.
+-- Links to what started a run and to what later deliveries joined to it.
 ALTER TABLE runs ADD COLUMN sources JSONB NOT NULL DEFAULT '[]';
 -- +goose StatementEnd
 

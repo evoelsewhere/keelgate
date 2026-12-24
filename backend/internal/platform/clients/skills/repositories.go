@@ -10,7 +10,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// Use what a repository brings (docs/adr/2026-12-23-repository-content-in-a-run.md).
+// Use what a repository brings.
 
 // repositoriesTimeout bounds the read of a run's repositories, which may wait for GitHub.
 const repositoriesTimeout = 15 * time.Second

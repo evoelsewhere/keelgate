@@ -1,5 +1,5 @@
 -- +goose Up
--- Whole plugins and binary files (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, section 3).
+-- Whole plugins and binary files.
 -- complete is false for a plugin imported before its files and parts were kept.
 ALTER TABLE skill_source_plugins
     ADD COLUMN title           TEXT NOT NULL DEFAULT '',

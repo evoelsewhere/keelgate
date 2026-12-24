@@ -7,9 +7,7 @@ import rego.v1
 # resolve with MAX. Fail-open throughout: no configuration = allow; missing
 # spend inputs leave the corresponding rules undefined = allow.
 #
-# Input shape (see docs/adr/2026-06-10-hierarchical-budget-enforcement.md and,
-# for the delegation extension, docs/adr/2026-07-23-delegated-agent-identity.md
-# Decision 5):
+# Input shape:
 #
 #   {
 #     "principal": { "id", "tenant_id", "type", "roles": [...], "run_id" },

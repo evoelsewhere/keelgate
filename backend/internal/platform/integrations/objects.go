@@ -21,8 +21,6 @@ const (
 
 // Object is an outside object that runs can share, such as a pull request or a
 // Jira issue. Each provider package owns the constructors that build its keys.
-//
-// See docs/adr/2026-12-07-run-linking.md.
 type Object struct {
 	// Provider is the integration provider, such as github or atlassian.
 	Provider string

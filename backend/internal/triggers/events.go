@@ -10,7 +10,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
-// The event spine payloads of keelgate-triggers (docs/adr/2026-11-06-event-spine.md, section 14).
+// The event spine payloads of keelgate-triggers.
 
 func newTriggerEntity(t *Trigger) events.TriggerPayload {
 	var schedule *events.TriggerSchedule

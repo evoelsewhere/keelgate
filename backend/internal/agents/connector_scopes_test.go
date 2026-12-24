@@ -7,8 +7,8 @@ import (
 )
 
 // TestConnectorScopes_ResourceQualifiers locks the grant compilation of
-// repository/resource-qualified connectors
-// (docs/adr/2026-07-22-connection-scope-qualifiers.md): an unrestricted
+// repository/resource-qualified connectors:
+// an unrestricted
 // connector compiles unqualified scopes (the covering form), a restricted one
 // compiles the qualifier into each category action, and single-word actions
 // take no qualifier.
@@ -112,8 +112,8 @@ func TestEffectiveScopes_BaselineActions(t *testing.T) {
 }
 
 // TestValidateConnectors_Resources locks the resource rule against the
-// qualifier grammar the policy service accepts: one segment, no separators
-// (docs/adr/2026-07-22-connection-scope-qualifiers.md). The rule applies to
+// qualifier grammar the policy service accepts: one segment, no separators.
+// The rule applies to
 // any adapter with a resource dimension, not just GitHub repositories — a
 // GitHub "owner/repo" value used to compile to
 // connection:<name>:<category>:<owner>/<repo>:<verb>, which the grant API

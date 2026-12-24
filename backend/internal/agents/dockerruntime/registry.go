@@ -64,7 +64,7 @@ var (
 // keelgate-agents to attribute a source address to a tenant, an agent type and a run.
 //
 // BindPool and Delete publish the change event in the transaction that writes the row, so a cache that
-// invalidates on the event never reads a row older than the event (docs/adr/2026-12-15-docker-runtime.md, Decision 3).
+// invalidates on the event never reads a row older than the event.
 type Registry interface {
 	// Insert records a new instance. It returns ErrAddrTaken when the address is held.
 	Insert(ctx context.Context, r Record) error

@@ -469,7 +469,6 @@ describe('EnvironmentWizard create', () => {
     expect(
       dialog.getByText(/Only the base image is available. Platform teams can register more./),
     ).toBeInTheDocument();
-    expect(dialog.getByRole('link', { name: 'Read the sandbox image guide' })).toBeInTheDocument();
     expect(dialog.queryByRole('radio', { name: 'keelgate-base' })).not.toBeInTheDocument();
   });
 

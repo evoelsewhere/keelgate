@@ -10,8 +10,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 )
 
-// Platform defaults for an agent type's loop thresholds
-// (docs/adr/2026-09-29-agent-run-guardrails.md, Amendment 1).
+// Platform defaults for an agent type's loop thresholds.
 const (
 	DefaultRepeatedCallWarn  = 4
 	DefaultRepeatedCallPause = 8

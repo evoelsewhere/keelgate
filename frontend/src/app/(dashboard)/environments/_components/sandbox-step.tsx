@@ -25,7 +25,6 @@ import {
 } from '@keelgate/hades';
 import type { SandboxImage } from '@keelgate/shared/api';
 import { OptionRow } from '@keelgate/components';
-import { ExternalLink } from '@keelgate/components/links';
 import { APP_ROUTES } from '@keelgate/lib/routing/routes';
 import { BASE_IMAGE_NAME, imageProblem } from '@keelgate/lib/environments';
 import { ImageWarning } from './image-warning';
@@ -125,11 +124,7 @@ export function ImageChoice({
       )}
       {onlyBase ? (
         <Text size="caption" color="muted">
-          Only the base image is available. Platform teams can register more.{' '}
-          <ExternalLink url="https://github.com/evoelsewhere/keelgate/blob/main/docs/guides/create-an-environment.md#register-a-sandbox-image">
-            Read the sandbox image guide
-          </ExternalLink>{' '}
-          {manage}
+          Only the base image is available. Platform teams can register more. {manage}
         </Text>
       ) : (
         <>

@@ -16,7 +16,6 @@
 
 export const EXTERNAL_URLS = [
   'https://github.com/evoelsewhere/keelgate',
-  'https://github.com/evoelsewhere/keelgate/blob/main/docs/guides/create-an-environment.md#register-a-sandbox-image',
 ] as const satisfies readonly (`https://${string}` | `http://${string}`)[];
 
 /**

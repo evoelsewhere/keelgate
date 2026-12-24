@@ -16,7 +16,7 @@ import (
 )
 
 // `keelgate apply` projects Environment, Agent and Grader resources through these Appliers, which write
-// through the services' declared write path (docs/adr/2026-10-24-declarative-resources.md).
+// through the services' declared write path.
 
 // declaredEnvironmentStore reads the rows the Environment applier projects into.
 type declaredEnvironmentStore interface {

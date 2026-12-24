@@ -13,8 +13,7 @@ import (
 )
 
 // A connection or MCP server added in the console cannot be deleted while a
-// live agent uses it (docs/adr/2026-12-23-console-connections-tools-and-clients.md,
-// section 6). A delete holds the tenant's console lock; a save of an agent or
+// live agent uses it. A delete holds the tenant's console lock; a save of an agent or
 // environment shares it, so that each sees the other.
 
 // ErrAttachmentDeleted refuses a save that refers to a connection or MCP server

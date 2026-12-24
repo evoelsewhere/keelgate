@@ -6,8 +6,7 @@
 // off the trusted `id` path param — not trusted from client-supplied query
 // params. Query params were spoofable (anyone could edit the URL to show an
 // arbitrary name/email for a given principal_id) and leaked PII (email) into
-// the URL, browser history, and server logs. See
-// docs/adr/2026-04-27-inference-analytics.md (amended 2026-07-20).
+// the URL, browser history, and server logs. (amended 2026-07-20).
 
 import { getSession, isSessionValid } from '@keelgate/server/session';
 import { fetchAnalyticsPrincipalByIdFromGateway } from '../../../_services/analytics-server';

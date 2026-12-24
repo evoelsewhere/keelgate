@@ -1,8 +1,6 @@
 // The keelgate-events binary owns the event log. It relays producer outbox rows
 // into the log, serves the read API and the event streams, and deletes
 // events past their tenant's retention.
-//
-// See docs/adr/2026-11-06-event-spine.md.
 package main
 
 import (

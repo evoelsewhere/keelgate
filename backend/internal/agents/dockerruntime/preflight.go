@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Check names one capability the preflight verifies (docs/adr/2026-12-15-docker-runtime.md, Decision 9).
+// Check names one capability the preflight verifies.
 type Check string
 
 // The preflight checks, in the order they run.
@@ -159,8 +159,7 @@ func (d *Driver) preflightNetworkAndUpdate(ctx context.Context, network string, 
 }
 
 // preflightDNS resolves a public name from a container on an internal network, which must fail. The embedded DNS
-// server of an internal network must not forward external lookups, or an agent could tunnel data through DNS
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 2).
+// server of an internal network must not forward external lookups, or an agent could tunnel data through DNS.
 func (d *Driver) preflightDNS(ctx context.Context, network string, subnet netip.Prefix, key string) error {
 	spec := d.preflightSpec(key+"-dns", network, Endpoint{Addr: hostAddr(subnet, InstanceBase+1)})
 	spec.Command = []string{"getent", "hosts", preflightHost}

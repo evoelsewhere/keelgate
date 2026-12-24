@@ -8,8 +8,7 @@
  * round-trip on the interaction hot path. router.push/replace would instead
  * fetch an RSC payload from the Next server on every open and close, which is
  * imperceptible locally but a visible stall on a remote deployment. The URL
- * stays deep-linkable (?agent=new | {draftId}); see
- * docs/adr/2026-07-17-agent-builder.md §1. */
+ * stays deep-linkable (?agent=new | {draftId}). */
 
 function withAgentParam(value: string | null): string {
   const params = new URLSearchParams(window.location.search);

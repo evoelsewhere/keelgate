@@ -1,6 +1,5 @@
 -- +goose Up
 -- The kind of router and whether it may start several agents.
--- See docs/adr/2026-12-23-trigger-routers-and-decision-providers.md.
 -- +goose StatementBegin
 ALTER TABLE trigger_routes ADD COLUMN router_kind TEXT DEFAULT 'decision' NOT NULL;
 ALTER TABLE trigger_routes ADD COLUMN multiple_agents BOOLEAN DEFAULT false NOT NULL;

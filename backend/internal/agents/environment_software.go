@@ -16,8 +16,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/software"
 )
 
-// The software, variables and setup script of an environment
-// (docs/adr/2026-12-23-environment-software-and-sizes.md, D6).
+// The software, variables and setup script of an environment.
 
 // The bounds of what an environment stores.
 const (

@@ -30,7 +30,7 @@ const (
 	// IdentitySourceFederated — OIDC/SAML via an external provider (Entra, Okta, …).
 	IdentitySourceFederated = token.IdentitySourceFederated
 	// IdentitySourceAttested — attributed by the instance registry from a runtime
-	// instance's network address (docs/adr/2026-12-15-docker-runtime.md, Decision 3).
+	// instance's network address.
 	IdentitySourceAttested = token.IdentitySourceAttested
 	// IdentitySourcePlatform — internally issued (SYSTEM principals).
 	IdentitySourcePlatform = token.IdentitySourcePlatform
@@ -122,7 +122,6 @@ type SessionRequest struct {
 	TenantHint string `json:"tenant_hint,omitempty"`
 	// ReplacesRefreshToken marks an oidc_id_token exchange as a tenant switch
 	// and names the session it replaces.
-	// See docs/adr/2026-11-04-tenant-switching.md
 	ReplacesRefreshToken string `json:"replaces_refresh_token,omitempty"`
 }
 
@@ -170,7 +169,6 @@ type SessionResponse struct {
 // TenantDiscovery is the response body for GET /identity/tenants/discover.
 // It contains the minimum OIDC configuration the browser needs to construct a
 // UserManager and initiate PKCE — deliberately excludes the client secret.
-// See docs/adr/2026-04-01-home-realm-discovery-and-email-based-tenant-routing.md
 type TenantDiscovery struct {
 	TenantID  string   `json:"tenant_id"`
 	IssuerURL string   `json:"issuer_url"`
@@ -331,8 +329,8 @@ type UserProfileFilter struct {
 
 // ─── Delegation types ─────────────────────────────────────────────────────────
 
-// DelegationIssuance is a delegation event record stored in delegation_issuances
-// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 3). The signed
+// DelegationIssuance is a delegation event record stored in delegation_issuances.
+// The signed
 // delegation JWT is never persisted — retrieval re-signs a fresh token from
 // this record, keyed by the stable JTI.
 type DelegationIssuance struct {

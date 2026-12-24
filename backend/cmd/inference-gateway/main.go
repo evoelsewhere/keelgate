@@ -211,7 +211,7 @@ func initControllers(ctx context.Context, logger logging.Logger, db *storage.DB,
 
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	// Shared revoked-JTI blocklist: rejects revoked delegation tokens at the
-	// PEP before natural expiry (docs/adr/2026-07-23-delegated-agent-identity.md).
+	// PEP before natural expiry.
 	jtiBlocklist := storage.NewJTIBlocklist(redis)
 	controllers := []api.Controller{
 		inferencegw.NewController(ctx, svc, pol, inferenceRoutes(), igc.Current.Server.BasePath, jtiBlocklist,
@@ -280,8 +280,8 @@ func initScopeRegistration(logger logging.Logger, selfToken routescopes.TokenSou
 
 // inferenceRoutes returns the static route->scope bindings for the inference gateway.
 //
-// Used at startup for policy-service route registration (docs/adr/2026-04-14-dynamic-route-scope-registration.md) and at
-// request time by ScopeEnforcementMiddleware (docs/adr/2026-06-04-platform-scope-enforcement-middleware.md). Entries with empty
+// Used at startup for policy-service route registration and at
+// request time by ScopeEnforcementMiddleware. Entries with empty
 // RequiredScope require authentication but no specific scope; the middleware
 // passes them through after AuthMiddleware. The policy service registers them
 // as authenticated-only routes.
@@ -382,8 +382,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, redi
 			mw.LoggingMiddleware(logger),
 			mw.URLTextMiddleware(),
 			// Rewrites /run/{run_id}/v1/... -> /v1/... with the run identity in
-			// context, ahead of all routing and enforcement. See
-			// docs/adr/2026-06-10-hierarchical-budget-enforcement.md.
+			// context, ahead of all routing and enforcement.
 			mw.NewMiddleware(mw.StripRunPrefix),
 		),
 		controllers...,

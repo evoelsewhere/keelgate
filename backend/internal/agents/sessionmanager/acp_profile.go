@@ -175,7 +175,7 @@ func acpRuntimeServer(sessionManagerURL, runID string) acp.McpServer {
 
 // acpGatewayServers declares one HTTP server per MCP server the agent holds
 // tool grants on. The enforcement proxy adds the platform token on the
-// way out (docs/adr/2026-06-29-mcp-tool-gateway.md).
+// way out.
 func acpGatewayServers(gatewayURL string, names []string) []acp.McpServer {
 	servers := []acp.McpServer{}
 	if url := strings.TrimRight(gatewayURL, "/"); url != "" {

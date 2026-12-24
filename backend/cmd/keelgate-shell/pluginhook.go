@@ -1,7 +1,7 @@
 package main
 
 // `keelgate-shell plugin-hook` is the one hook the managed settings declare for
-// every event (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, section 7).
+// every event.
 // It runs the run's accepted plugin hooks in the sandbox and hands Claude Code
 // only a block, a denial, changed input and added context. It runs nothing
 // here, never provisions a sandbox, and does nothing when it cannot work.

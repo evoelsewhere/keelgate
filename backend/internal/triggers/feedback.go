@@ -16,7 +16,7 @@ import (
 )
 
 // Integration feedback: a delivery keeps its origin and a view of its runs from
-// their events (docs/adr/2026-12-05-integration-feedback.md).
+// their events.
 
 const (
 	feedbackInterval     = 2 * time.Second

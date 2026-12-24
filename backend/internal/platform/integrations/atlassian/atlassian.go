@@ -1,8 +1,6 @@
 // Package atlassian is the Atlassian Cloud integration: Jira admin webhook
 // events and their adapter, an apikey connection to api.atlassian.com, the
 // Rovo MCP server and account linking through the tenant's 3LO app.
-//
-// See docs/adr/2026-12-03-atlassian-integration.md.
 package atlassian
 
 import (

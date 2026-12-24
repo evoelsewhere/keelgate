@@ -9,8 +9,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// Delegation issuer endpoints (docs/adr/2026-07-23-delegated-agent-identity.md,
-// Decision 3). POST / GET / DELETE authenticate with a platform bearer token
+// Delegation issuer endpoints. POST / GET / DELETE authenticate with a platform bearer token
 // (PATs allowed — a PAT counts as the person). GET /delegation/run/{run_id}
 // is the egress gateway's call: it authenticates with its SYSTEM token and names
 // the runtime instance the run belongs to in the X-Keelgate-Instance-* headers.

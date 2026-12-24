@@ -18,8 +18,6 @@ import (
 //
 // It authenticates the caller by its SYSTEM token, the one the component
 // receives for its credential file at POST /identity/exchange/component.
-//
-// See docs/adr/2026-06-20-extended-trigger-types.md, Decision 1.
 
 // mintServiceTokenCallers is the allowlist of system components permitted to
 // mint a SERVICE token, each with the rule for which principals it may name.
@@ -30,7 +28,7 @@ import (
 var mintServiceTokenCallers = map[string]func(MintServiceTokenRequest) error{
 	// keelgate-triggers mints any SERVICE principal in any tenant, bounded only by that principal's grants.
 	"keelgate-triggers": func(MintServiceTokenRequest) error { return nil },
-	// keelgate-agents mints only the request tenant's grading principal (docs/adr/2026-11-19-graders.md).
+	// keelgate-agents mints only the request tenant's grading principal.
 	"keelgate-agents": func(req MintServiceTokenRequest) error {
 		if req.PrincipalID != token.GraderPrincipalID(req.TenantID) {
 			return fmt.Errorf("%w: keelgate-agents may only mint grader:<tenant_id>, not %q", ErrCallerNotPermitted, req.PrincipalID)

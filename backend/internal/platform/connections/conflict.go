@@ -15,8 +15,7 @@ type Identity struct {
 }
 
 // Conflict reports whether the egress gateway cannot tell a and b apart: they
-// serve a common host and their owners do not distinguish them. See
-// docs/adr/2026-10-15-same-host-connection-selection.md.
+// serve a common host and their owners do not distinguish them.
 func Conflict(a, b Identity) bool {
 	if !hostsIntersect(servedHosts(a), servedHosts(b)) {
 		return false

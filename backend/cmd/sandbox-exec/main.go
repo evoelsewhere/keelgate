@@ -33,8 +33,7 @@ func main() {
 		port = "50051"
 	}
 
-	// HOME, TMPDIR and caches go to this sandbox's local disk, off the shared workspace volume
-	// (docs/adr/2026-10-08-sandbox-workspace-mount.md).
+	// HOME, TMPDIR and caches go to this sandbox's local disk, off the shared workspace volume.
 	if err := setRunHome(); err != nil {
 		// Not fatal: HOME stays at the image's home, in the container's own filesystem.
 		// The workspace subpath mount is the isolation boundary, and this fallback does not touch it.
@@ -135,7 +134,7 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 	if execauth.ByPlatform(stream.Context()) {
 		skills = nil
 	}
-	// Repository skills held back by a large output go first (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
+	// Repository skills held back by a large output go first.
 	if err := skills.sendHeld(out.sendText); err != nil {
 		return err
 	}
@@ -180,7 +179,7 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 		}
 	}
 
-	// Repository skills the command brought in follow its output (docs/adr/2026-11-26-skill-bundles.md, Decision 7).
+	// Repository skills the command brought in follow its output.
 	// An interrupted command announces nothing, so its skills follow the next command.
 	if stream.Context().Err() == nil {
 		if err := out.sendText(skills.announce(out.written)); err != nil {
@@ -230,8 +229,7 @@ func commandEnv(env []string) []string {
 	})
 }
 
-// softwarePath puts the folders of the sandbox's tools before PATH (docs/adr/2026-12-23-environment-software-and-sizes.md,
-// D4). Only the container's own variable counts, never one a caller sends.
+// softwarePath puts the folders of the sandbox's tools before PATH. Only the container's own variable counts, never one a caller sends.
 func softwarePath(env []string, folders string) []string {
 	if folders == "" {
 		return env

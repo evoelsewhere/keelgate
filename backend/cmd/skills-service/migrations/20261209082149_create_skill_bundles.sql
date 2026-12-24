@@ -1,5 +1,5 @@
 -- +goose Up
--- A tenant's skill bundles (docs/adr/2026-11-26-skill-bundles.md, Decision 1).
+-- A tenant's skill bundles.
 -- skills is an ordered list of {marketplace, path} keys. A declared row is projected
 -- from a SkillBundle resource and refuses API writes.
 CREATE TABLE skill_bundles (

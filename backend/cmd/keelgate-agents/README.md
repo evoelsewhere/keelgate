@@ -2,13 +2,12 @@
 
 The agent control plane: agent types, runs, sessions, the scheduler and the scaler. It runs every agent workload as a
 container on one host through the Docker Engine API (Docker Engine, Docker Desktop and rootless Podman all serve it).
-The design is [docs/adr/2026-12-15-docker-runtime.md](../../../docs/adr/2026-12-15-docker-runtime.md); the driver is
-`internal/agents/dockerruntime`.
+The driver is `internal/agents/dockerruntime`.
 
 ## Engine access: the socket proxy
 
 keelgate-agents holds the power to create containers, so it is the only service that reaches the engine, and it reaches it
-through a socket proxy that allows the calls the driver makes and nothing else (ADR Decision 1). No workload container,
+through a socket proxy that allows the calls the driver makes and nothing else. No workload container,
 and not the enforcement proxy, mounts the engine socket. Set `runtime.host` to the proxy's address
 (`tcp://docker-socket-proxy:2375`); the proxy alone mounts the engine socket, read-only where the engine allows it.
 
@@ -117,8 +116,7 @@ container that would go past it (a sandbox reports `sandbox_unschedulable`; a pe
 When the budget refuses a sandbox, or the instance of a run whose agent has none, and the idle pool cannot cover it, the
 scaler lets agents with no run go cold before `agents.scheduling.coldAfterSecs`: the longest idle first, only as many as
 needed, and none within 1 minute of their last run. While a request waits, the pool creates no spare instance. With
-`coldAfterSecs: 0` or `minReplicas` above 1 no agent goes cold early
-([ADR](../../../docs/adr/2026-12-15-docker-runtime.md), Amendment 5).
+`coldAfterSecs: 0` or `minReplicas` above 1 no agent goes cold early.
 
 ## The instance registry
 

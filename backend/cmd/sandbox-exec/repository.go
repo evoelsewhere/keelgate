@@ -1,7 +1,7 @@
 package main
 
-// What a checkout says to agents, wherever a tool keeps it
-// (docs/adr/2026-12-23-repository-content-in-a-run.md, section 2). Each part is
+// What a checkout says to agents, wherever a tool keeps it.
+// Each part is
 // announced by one line. Hooks, settings and MCP server files are only said to
 // exist. Nothing is read through a link that leaves the repository.
 

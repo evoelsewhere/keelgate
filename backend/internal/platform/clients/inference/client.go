@@ -1,11 +1,11 @@
 // Package inference provides an HTTP client for the inference gateway's
-// decision API, POST /v1/systemone (docs/adr/2026-10-10-systemone-decision-models.md),
-// and its run budget lookup, GET /v1/budgets/runs/{id} (docs/adr/2026-11-11-run-page-record.md).
+// decision API, POST /v1/systemone,
+// and its run budget lookup, GET /v1/budgets/runs/{id}.
 //
 // The caller supplies a platform bearer token per call. The gateway applies the
 // token's inference scopes, the tenant budget and the usage row, so a decision
 // call made through this client is attributed and governed like any other.
-// keelgate-triggers uses it to route a delivery (docs/adr/2026-10-19-trigger-routing.md).
+// keelgate-triggers uses it to route a delivery.
 // keelgate-agents uses it to record the ceiling that stopped a run.
 package inference
 

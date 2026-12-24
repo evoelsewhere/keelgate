@@ -1,9 +1,6 @@
 // Package triggers implements the keelgate Triggers feature: the front door for the
 // ways something can start in the platform. Four kinds ship today: an inbound
-// webhook, a cron schedule, a manual fire and a platform event. See
-// docs/adr/2026-06-20-extended-trigger-types.md, the original
-// docs/adr/2026-06-17-agent-triggers-and-webhook-ingestion.md and
-// docs/adr/2026-11-06-event-spine.md.
+// webhook, a cron schedule, a manual fire and a platform event.
 //
 // The package is hosted by the keelgate-triggers binary, deliberately separate from
 // identity: webhook ingestion is the one unauthenticated, internet-reachable
@@ -170,8 +167,8 @@ var TerminalRunStatuses = map[string]bool{
 
 // Target kinds: what a trigger starts. Triggers are the platform's front door
 // for starting work; what gets started is a separate concern. 'agent' starts
-// one agent, 'routed' chooses among candidate agents per delivery
-// (docs/adr/2026-10-19-trigger-routing.md), and 'workflow' becomes legal when
+// one agent, 'routed' chooses among candidate agents per delivery,
+// and 'workflow' becomes legal when
 // that pillar lands (ADR Decision 8).
 const (
 	TargetKindAgent  = "agent"
@@ -619,8 +616,7 @@ type Delivery struct {
 
 // DeliverySender is who caused a delivery, as the outside system names them,
 // and the person identity matched them to. It is attribution only: a run keeps
-// its source's principal and access whoever the sender is
-// (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md, section 7).
+// its source's principal and access whoever the sender is.
 type DeliverySender struct {
 	ExternalID string `json:"external_id"`
 	Name       string `json:"name,omitempty"`

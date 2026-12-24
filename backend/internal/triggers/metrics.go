@@ -207,9 +207,8 @@ func (m *Metrics) Close() error {
 // recordAutoPause counts a trigger the platform paused itself.
 //
 // Unattributed: the metrics endpoint is unauthenticated, and a trigger ID is
-// tenant-controlled data, not a bounded enum like a status or outcome — see
-// docs/adr/2026-10-06-prometheus-metrics-endpoints.md, Decision (no tenant,
-// principal, run or trigger ID ever becomes a label). Which trigger keeps
+// tenant-controlled data, not a bounded enum like a status or outcome: no tenant,
+// principal, run or trigger ID ever becomes a label. Which trigger keeps
 // pausing is a question for the trigger's own audit log, not this counter.
 func (m *Metrics) recordAutoPause(ctx context.Context) {
 	if m == nil {
@@ -266,8 +265,7 @@ func (m *Metrics) recordSchedulerTick(ctx context.Context, scanned int, took tim
 
 // Delivery metric outcome values. Fixed enums: the provider and outcome labels
 // are bounded, so they are safe on an unauthenticated endpoint. No tenant,
-// source name or trigger id is ever a label (see
-// docs/adr/2026-10-06-prometheus-metrics-endpoints.md, Decision).
+// source name or trigger id is ever a label.
 const (
 	metricOutcomeStarted = "started"
 	metricOutcomeJoined  = "joined"

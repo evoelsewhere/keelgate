@@ -12,7 +12,7 @@ import (
 )
 
 // ═══════════════════════════════════════════════════════════════════════════
-// Delegator leg (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 5):
+// Delegator leg:
 // the delegator's side of the intersection is the person's FULL held access —
 // direct grants ∪ role-derived scopes (membership from the bundled
 // user_profiles snapshot) — plus the vocabulary `requires` projection for

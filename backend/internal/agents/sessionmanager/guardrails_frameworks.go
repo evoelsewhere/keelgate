@@ -6,7 +6,7 @@ import (
 
 // The loop guard compares tool calls from Claude Code, Codex and OpenCode. Each
 // runner records a call as the tool's name and its own arguments; these tables
-// name each runtime's tools (docs/adr/2026-09-29-agent-run-guardrails.md).
+// name each runtime's tools.
 
 // shellTools run a shell command: Claude Code's Bash, Codex's commandExecution,
 // OpenCode's bash.

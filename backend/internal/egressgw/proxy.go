@@ -39,8 +39,7 @@ type productNamer interface {
 // the forward leg, cloned per connection that declares its own CA. Every
 // transport handed to the proxy is traced, so spans cover each forwarded call.
 // brand supplies the product name denial messages read. objects reports the
-// branches, pull requests and merge requests runs create, and nil reports none
-// (docs/adr/2026-12-07-run-linking.md, T5).
+// branches, pull requests and merge requests runs create, and nil reports none.
 func NewProxyHandler(broker *Broker, transport *http.Transport, brand productNamer, objects *ObjectReporter, logger logging.Logger) *ProxyHandler {
 	return &ProxyHandler{broker: broker, transports: NewTransportCache(transport), brand: brand, objects: objects, logger: logger}
 }
@@ -201,7 +200,6 @@ var errFallbackRefused = errors.New("upstream refused anonymous read")
 // fallbackRefused reports whether resp refuses an anonymous read the way
 // GitHub refuses a private resource, so the original denial explains it better.
 // A 403 for an exhausted rate limit is relayed: retrying later can succeed.
-// See docs/adr/2026-11-15-github-connector-route-coverage.md, item 21.
 func fallbackRefused(resp *http.Response) bool {
 	switch resp.StatusCode {
 	case http.StatusUnauthorized, http.StatusNotFound:

@@ -5,7 +5,7 @@
  * OIDC client. It runs entirely in the browser:
  *
  *   1. Reads the tenant OIDC config written to sessionStorage before
- *      `signinRedirect()` (docs/adr/2026-04-01-home-realm-discovery-and-email-based-tenant-routing.md sessionStorage handoff).
+ *      `signinRedirect()`.
  *
  *   2. Calls `signinRedirectCallback()`, which completes PKCE from the browser
  *      and returns the `id_token` and the original state.
@@ -15,7 +15,7 @@
  *
  *   4. Redirects to `state.next` (validated relative path) or `/`.
  *
- * Tenant switching (docs/adr/2026-11-04-tenant-switching.md): when several
+ * Tenant switching: when several
  * tenants match, the page shows a picker and re-posts the same ID token with
  * the chosen tenant. A switch carries its target in `state.switchTo`; a denied
  * switch keeps the current session, and a silent sign-in the provider cannot

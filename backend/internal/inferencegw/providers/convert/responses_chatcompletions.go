@@ -18,7 +18,7 @@ import (
 // route models through Chat Completions when the client is using the Responses
 // API wire format.
 //
-// Translation contract (see docs/adr/2026-05-03-embeddings-and-responses-api-endpoints.md "Bridge Limitations"):
+// Translation contract:
 //   - PreviousResponseID is rejected as INVALID_REQUEST.
 //   - system / developer role messages are emitted as system Chat Completions
 //     messages.

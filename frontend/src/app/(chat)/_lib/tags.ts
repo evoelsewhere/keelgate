@@ -1,6 +1,6 @@
 /**
  * What the console knows about the things a message tags: how they are asked for, drawn, sent and
- * refused. See docs/adr/2026-12-23-chat-composer.md.
+ * refused.
  */
 
 import type { IconName, MentionFieldValue, MentionGroup, MentionItem } from '@keelgate/hades';

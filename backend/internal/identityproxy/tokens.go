@@ -3,7 +3,7 @@
 // request to a runtime instance and asks this package for that instance's
 // platform JWT; the cache exchanges at the identity service when it holds none,
 // refreshes ahead of expiry and drops the token of an instance whose binding
-// changed (docs/adr/2026-12-15-docker-runtime.md, Decision 2).
+// changed.
 //
 // The agent never sees any token held here.
 package identityproxy
@@ -66,8 +66,7 @@ type Config struct {
 	// refused instance cannot make the proxy hammer identity.
 	RefusedTTL time.Duration
 	// DelegationNegativeTTL is how long "no delegation for this run"
-	// (autonomous) is cached before identity is asked again
-	// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 4).
+	// (autonomous) is cached before identity is asked again.
 	DelegationNegativeTTL time.Duration
 }
 

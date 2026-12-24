@@ -84,8 +84,7 @@ func isStructurallyValidEgressScope(scope string) bool {
 // grant data, not vocabulary (they name upstream resources — repositories,
 // namespaces — an open set), so the grant path validates them structurally: the
 // scope is grantable when its base exists in the vocabulary and the qualifier
-// segment is a well-formed, lowercase resource name. See
-// docs/adr/2026-07-22-connection-scope-qualifiers.md.
+// segment is a well-formed, lowercase resource name.
 func qualifiedConnectionScopeBase(scope string) (string, bool) {
 	parts := strings.Split(scope, ":")
 	if len(parts) < 5 || parts[0] != "connection" {

@@ -4,7 +4,7 @@
 
 // A draft is not an agent type, so it does not arrive with the agents list —
 // the caller's drafts are fetched separately and offer resume and delete,
-// nothing else (docs/adr/2026-07-17-agent-builder.md §2).
+// nothing else.
 
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';

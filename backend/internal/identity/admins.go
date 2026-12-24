@@ -9,7 +9,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// The admins a KeelgateTenant names. See docs/adr/2026-12-23-organization-admins.md
+// The admins a KeelgateTenant names.
 
 // platformAdminRole is the reserved role that the policy service gives every scope of its tenant.
 const platformAdminRole = "platform-admin"

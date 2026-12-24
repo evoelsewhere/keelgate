@@ -9,7 +9,7 @@ import (
 
 // wallClockSchedule fires a schedule at wall-clock times once for each, across the changes of daylight saving: a
 // time that a change repeats fires the first time only, and the times a change skips fire once, at the first moment
-// after it (docs/guides/create-a-trigger.md).
+// after it.
 type wallClockSchedule struct {
 	// fields is the parsed expression, which is read against a clock with no changes.
 	fields cron.Schedule

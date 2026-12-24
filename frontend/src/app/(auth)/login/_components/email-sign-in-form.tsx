@@ -14,8 +14,6 @@
  * The `next` destination and `tenantId` are encoded in the OIDC `state`
  * parameter so the callback page can restore them after the round-trip without
  * any server round-trip.
- *
- * See docs/adr/2026-04-01-home-realm-discovery-and-email-based-tenant-routing.md for the full design rationale.
  */
 'use client';
 

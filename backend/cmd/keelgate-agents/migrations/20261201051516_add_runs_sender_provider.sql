@@ -1,7 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- The provider of the integration whose sender started a run, for the message header
--- (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md, section 8).
+-- The provider of the integration whose sender started a run, for the message header.
 ALTER TABLE runs ADD COLUMN sender_provider TEXT;
 -- +goose StatementEnd
 

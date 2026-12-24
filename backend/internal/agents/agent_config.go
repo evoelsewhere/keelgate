@@ -41,7 +41,7 @@ type agentConfigBrief struct {
 	Software       []string            `json:"software,omitempty"`
 }
 
-// agentConfigDigest is the sha256 hex of the config a run of at starts with (docs/adr/2026-11-19-graders.md).
+// agentConfigDigest is the sha256 hex of the config a run of at starts with.
 // It hashes the brief's inputs and not the rendered brief, which names the run's workspace dir.
 // A nil access means the run starts without the brief. Guardrails are the ones the session request sends.
 // Skills are the marketplace:path@commit of each skill the run is delivered.

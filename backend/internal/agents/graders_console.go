@@ -24,7 +24,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
 
-// Graders written in the console (docs/adr/2026-12-23-console-sandbox-images-and-graders.md). The rules, the versions,
+// Graders written in the console. The rules, the versions,
 // the regrade and the grading grant are those of the applier.
 
 const (

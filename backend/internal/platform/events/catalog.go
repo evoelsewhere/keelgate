@@ -10,7 +10,7 @@ import (
 // Type is a versioned event type of the form <domain>.<entity>.<event>.v<N>.
 type Type string
 
-// The v1 catalog (docs/prd/event-spine.md).
+// The v1 catalog.
 const (
 	RunCreated         Type = "agents.run.created.v1"
 	RunPlaced          Type = "agents.run.placed.v1"

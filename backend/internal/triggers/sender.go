@@ -11,8 +11,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
-// Who caused a delivery, and the person identity matched them to
-// (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md, section 7).
+// Who caused a delivery, and the person identity matched them to.
 // The match is a record on the delivery and the run. The run's token, grant
 // and budget come from the source and never from the sender.
 

@@ -1,7 +1,6 @@
 // Package claimbinding holds the tenant membership rules shared by the config
 // command and the identity service: matching an ID token claim against a
 // tenant's binding, and the email domain overlap rule.
-// See docs/adr/2026-10-26-tenant-claim-binding-and-shared-email-domains.md.
 package claimbinding
 
 import (

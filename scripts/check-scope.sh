@@ -40,12 +40,9 @@ deleted=$(git diff --name-only --no-renames --diff-filter=D "$base")
 backend="" docs="" frontend="" uncached="" every="" allvitest="" alltests="" packages=""
 while IFS= read -r path; do
   case "$path" in
-    # A backend test reads this guide. The go test cache ignores files outside backend/: uncached marks the tests to rerun.
-    docs/guides/declarative-resources.md) backend=$path; uncached=$path ;;
-    # docs-check compares the binary table with backend/cmd.
-    backend/cmd/*) backend=$path; docs=$path ;;
     backend/* | rules/* | .golangci.yml) backend=$path ;;
-    # Backend tests load the declarative examples under deploy/.
+    # Backend tests load the declarative examples under deploy/. The go test cache ignores files outside backend/: uncached
+    # marks the tests to rerun.
     deploy/*) backend=$path; uncached=$path ;;
     frontend/*) frontend=$path ;;
     # A backend test holds tools.yaml to the tool images' folders and bake targets.

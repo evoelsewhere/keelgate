@@ -195,7 +195,7 @@ target "keelgate-sandbox-base" {
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-sandbox-base:${IMAGE_TAG}"]
 }
 
-// Bundled sandbox images (docs/adr/2026-10-07-bundled-sandbox-images.md). Each
+// Bundled sandbox images. Each
 // builds FROM keelgate-sandbox-base, which the named context resolves to the base
 // target in the same bake run. A matrix job never waits on a pushed base tag.
 target "_sandbox-image" {
@@ -289,7 +289,7 @@ target "keelgate-frontend" {
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-frontend:${IMAGE_TAG}"]
 }
 
-// The tools of the software catalogue (docs/adr/2026-12-23-environment-software-and-sizes.md, D4), one image for
+// The tools of the software catalogue, one image for
 // each folder software/<name>/<version>, built by the generic backend/Dockerfile.software. They are in the software
 // group, not in stack: `make up` does not build them. Each has its own layer cache, so a build repeats only the tools
 // whose folder changed. A test of backend/internal/platform/software holds this list to tools.yaml.

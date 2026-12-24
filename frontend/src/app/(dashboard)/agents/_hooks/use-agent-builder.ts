@@ -3,7 +3,7 @@
 // FeatureStateShape upgrade contract: when this feature graduates to Zustand,
 // the store's state + actions must satisfy the AgentBuilderStateShape interface.
 //
-// The agent builder's state machine (docs/adr/2026-07-17-agent-builder.md §3):
+// The agent builder's state machine:
 // owns the draft lifecycle, the step navigation, per-step validity,
 // per-catalogue load status, and submission. Step components consume this via
 // AgentBuilderProvider and never fetch.

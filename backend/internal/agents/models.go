@@ -44,7 +44,7 @@ const (
 // Autonomous agents act on their own provisioned grant; delegated agents act on
 // behalf of the person who runs them, bounded by the intersection of the agent's
 // grant and the delegator's live access. Set at creation and immutable
-// thereafter (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 1).
+// thereafter.
 type IdentityMode string
 
 const (
@@ -176,7 +176,7 @@ type Connector struct {
 	// resources (repositories, the adapter's qualifier
 	// dimension). Empty means all resources: the compiled scopes stay
 	// unqualified, which the covers hierarchy makes the parent of every
-	// qualified form. See docs/adr/2026-07-22-connection-scope-qualifiers.md.
+	// qualified form.
 	Resources []string `json:"resources,omitempty"`
 }
 
@@ -211,7 +211,7 @@ type AgentType struct {
 	SystemPrompt string         `json:"system_prompt"`
 	Framework    AgentFramework `json:"framework"`
 	// IdentityMode is the agent's identity model (autonomous or delegated).
-	// Immutable after creation — see docs/adr/2026-07-23-delegated-agent-identity.md.
+	// Immutable after creation.
 	IdentityMode IdentityMode `json:"identity_mode"`
 	GrantScopes  []string     `json:"grant_scopes"`
 	Connectivity Connectivity `json:"connectivity"`
@@ -322,8 +322,7 @@ func (at AgentType) ConnectorScopes() []string {
 // inference:invoke, plus the fine-grained inference:{family}:{name}:use when the id
 // is a two-segment family/name (e.g. anthropic/claude-sonnet-4-6). This is the
 // single source of truth for inference grant derivation — clients (keelgate-mcp, the
-// frontend BFF) declare model_id and do NOT derive. See the 2026-06-30 amendment to
-// docs/adr/2026-05-11-agent-identity-and-policy-provisioning.md.
+// frontend BFF) declare model_id and do NOT derive.
 func deriveInferenceScopes(modelID string) []string {
 	scopes := []string{"inference:invoke"}
 	if parts := strings.Split(modelID, "/"); len(parts) == 2 && parts[0] != "" && parts[1] != "" {
@@ -480,8 +479,8 @@ func ValidateConnectors(connectors []Connector) error {
 				return fmt.Errorf("connector %q has an empty resource", name)
 			}
 			// A resource becomes the qualifier segment of
-			// connection:<name>:<category>:<resource>:<verb>, one segment
-			// (docs/adr/2026-07-22-connection-scope-qualifiers.md). Case is not
+			// connection:<name>:<category>:<resource>:<verb>, one segment.
+			// Case is not
 			// checked: ConnectorScopes lowercases the qualifier before it
 			// reaches the grant.
 			if strings.ContainsAny(res, " \t:/*") {
@@ -543,10 +542,10 @@ const (
 	// RunStateBudgetExhausted is terminal: the run hit an applicable budget
 	// ceiling and the gateway started rejecting its LLM calls with
 	// BUDGET_EXCEEDED. Distinct from failed — the run did nothing wrong; its
-	// budget ended. See docs/adr/2026-06-10-hierarchical-budget-enforcement.md.
+	// budget ended.
 	RunStateBudgetExhausted RunState = "budget_exhausted"
 	// RunStateTerminated is terminal: a person or the platform terminated the run
-	// before it ended (docs/adr/2026-11-06-event-spine.md, Decision 6).
+	// before it ended.
 	RunStateTerminated RunState = "terminated"
 )
 
@@ -646,12 +645,11 @@ type Run struct {
 	// had no initial message or when generation failed (best-effort).
 	Summary *string `json:"summary"`
 	// DelegationJTI identifies the delegation issuance minted for this run at
-	// start when the agent type is delegated (docs/adr/2026-07-23-delegated-agent-identity.md,
-	// Decision 3). Nil for autonomous runs. keelgate-agents revokes the issuance
+	// start when the agent type is delegated. Nil for autonomous runs. keelgate-agents revokes the issuance
 	// by this JTI when the run reaches a terminal state.
 	DelegationJTI *string `json:"delegation_jti,omitempty"`
-	// AgentConfig is the sha256 hex digest of the agent's effective config when the run started
-	// (docs/adr/2026-11-19-graders.md). Nil for a run that never reached a session attempt.
+	// AgentConfig is the sha256 hex digest of the agent's effective config when the run started.
+	// Nil for a run that never reached a session attempt.
 	AgentConfig *string `json:"agent_config"`
 	// ModelID is the model the run started with: the one its starter chose, else the agent's, recorded when the run
 	// is placed.
@@ -664,7 +662,7 @@ type Run struct {
 	modelChoice runChoice
 	// Skills are the bundles and skills the run started with, each skill with its
 	// commit or why it was not delivered, without file content. Nil before the
-	// run's session is created (docs/adr/2026-11-26-skill-bundles.md, Decision 8).
+	// run's session is created.
 	Skills json.RawMessage `json:"skills,omitempty"`
 	// IdentityMode is the agent type's identity model, denormalized onto run
 	// reads (repository queries join agent_types) so every run surface can show
@@ -686,7 +684,7 @@ type Run struct {
 	// joined to it. Empty for a run with none recorded.
 	Sources []RunSource `json:"sources"`
 	// LinkChainID is the link chain the run belongs to, empty when it shares no
-	// object with another run (docs/adr/2026-12-07-run-linking.md).
+	// object with another run.
 	LinkChainID string `json:"link_chain_id,omitempty"`
 	// EnvironmentID is the environment of the run's current sandbox. It is nil
 	// for the built-in default and before the first sandbox.
@@ -757,8 +755,7 @@ type StartedByTrigger struct {
 
 // RunSender is who caused the delivery that started a run: the account in the
 // outside system, and the person it was matched to. It is a record. No
-// authorization, visibility or budget rule reads it
-// (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md, section 8).
+// authorization, visibility or budget rule reads it.
 type RunSender struct {
 	ExternalID string `json:"external_id"`
 	Name       string `json:"name,omitempty"`

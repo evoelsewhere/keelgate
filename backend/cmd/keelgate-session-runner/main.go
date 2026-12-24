@@ -15,8 +15,6 @@
 // KEELGATE_LANDLOCK selects the mode. In enforce, the default, the runner refuses to
 // start the agent on a kernel below Landlock ABI v2. In bestEffort a kernel
 // without Landlock runs the agent unrestricted.
-//
-// See docs/adr/2026-06-04-per-session-home-isolation.md.
 package main
 
 import (

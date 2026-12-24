@@ -82,7 +82,7 @@ func TestMetrics_NilIsSafe(t *testing.T) {
 
 // The auto-pause counter carries no trigger id: the metrics endpoint is
 // unauthenticated, and a trigger id is tenant-controlled data, not a bounded
-// enum (docs/adr/2026-10-06-prometheus-metrics-endpoints.md, Decision).
+// enum.
 func TestMetrics_AutoPauseCounterIsUnattributed(t *testing.T) {
 	m, reader := newTestMetrics(t, newMockRepository())
 	ctx := context.Background()

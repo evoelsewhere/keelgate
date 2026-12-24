@@ -1,6 +1,5 @@
 // Upstream credentials: the one place that decides which headers a request to
 // an MCP server carries, for both introspection and tools/call.
-// See docs/adr/2026-10-22-mcp-server-static-credentials.md.
 package toolgateway
 
 import (

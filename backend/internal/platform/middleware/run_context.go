@@ -17,7 +17,7 @@ import (
 // transparent to the agent process. Originally private to the inference
 // gateway (hierarchical-budget-enforcement ADR); extracted here so the MCP
 // tool-gateway mounts the identical mechanism and delegation run binding
-// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 4) reads one
+// reads one
 // canonical run identity.
 
 type runIDContextKey struct{}

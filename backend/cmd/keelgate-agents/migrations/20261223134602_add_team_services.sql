@@ -1,7 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- The services of a team's own, which an environment names as custom/<name>
--- (docs/adr/2026-12-23-environment-software-and-sizes.md, D10).
+-- The services of a team's own, which an environment names as custom/<name>.
 CREATE TABLE team_services (
     tenant_id          TEXT        NOT NULL,
     name               TEXT        NOT NULL,

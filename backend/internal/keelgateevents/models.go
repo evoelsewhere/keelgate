@@ -1,7 +1,5 @@
 // Package keelgateevents is the keelgate-events service: the relay from event_outbox
 // into the event log, the read API, the event streams and retention.
-//
-// See docs/adr/2026-11-06-event-spine.md.
 package keelgateevents
 
 import (

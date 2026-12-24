@@ -10,8 +10,7 @@ import (
 )
 
 // A request addressing objects by node id is qualified by their repository only
-// when every id resolves to one repository of the connection's owner. See
-// docs/adr/2026-11-15-github-connector-route-coverage.md, item 17.
+// when every id resolves to one repository of the connection's owner.
 func TestClassifyResolved_NodeIDs(t *testing.T) {
 	resolved := map[string]string{
 		"PR_w": "example-org/widgets", "I_w": "example-org/widgets", "LA_w": "example-org/widgets",

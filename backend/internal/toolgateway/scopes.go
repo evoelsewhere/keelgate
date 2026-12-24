@@ -12,9 +12,6 @@
 // granting the leaf would silently grant its siblings — so the colliding leaf is
 // NOT registered and the server is flagged. First-party servers avoid this by
 // naming convention.
-//
-// See docs/adr/2026-06-29-mcp-server-registration-and-introspection.md,
-// "Decision 5" + the 2026-06-30 multi-segment amendment.
 package toolgateway
 
 import (

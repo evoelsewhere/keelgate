@@ -1,7 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- The software, the plain variables and the setup script of an environment
--- (docs/adr/2026-12-23-environment-software-and-sizes.md, D6).
+-- The software, the plain variables and the setup script of an environment.
 ALTER TABLE environments ADD COLUMN software JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE environments ADD COLUMN variables JSONB NOT NULL DEFAULT '[]'::jsonb;
 ALTER TABLE environments ADD COLUMN setup_script TEXT NOT NULL DEFAULT '';

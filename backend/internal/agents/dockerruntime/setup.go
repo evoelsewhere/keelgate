@@ -11,7 +11,7 @@ import (
 )
 
 // The home folder a setup script prepared is kept in a volume of its own, and the next sandbox with the same key
-// starts from a copy of it (docs/adr/2026-12-23-environment-software-and-sizes.md, D8). The caller decides the key and
+// starts from a copy of it. The caller decides the key and
 // how long a volume lives.
 
 // Labels of setups.

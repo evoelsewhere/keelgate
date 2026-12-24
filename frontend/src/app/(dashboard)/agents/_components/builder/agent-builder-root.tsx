@@ -4,8 +4,7 @@
 
 // The builder opens over whatever the user was doing, addressed by search
 // param: `?agent=new` (fresh) or `?agent={draftId}` (resume). Mounted in the
-// dashboard layout because it must open over any dashboard route
-// (docs/adr/2026-07-17-agent-builder.md §1).
+// dashboard layout because it must open over any dashboard route.
 //
 // Reset comes from the mount boundary: the host renders only while the param
 // is present, so closing unmounts all builder state and reopening starts

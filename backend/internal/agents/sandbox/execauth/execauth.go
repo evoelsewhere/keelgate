@@ -1,7 +1,7 @@
 // Package execauth carries the per-run secret a caller presents to a sandbox
 // container's exec server. Every container on the tenant network can reach the
 // exec port, which leaves this token as the only thing distinguishing one run's sandbox from its
-// siblings (docs/adr/2026-09-18-sandbox-exec-trust-boundary.md).
+// siblings.
 //
 // Four binaries agree on the key and env var here: keelgate-agents sets the token
 // on the container, sandbox-exec reads it back, session-manager and keelgate-shell

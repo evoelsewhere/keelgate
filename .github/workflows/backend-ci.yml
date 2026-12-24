@@ -237,7 +237,7 @@ jobs:
       - name: Check struct tags for the product name
         run: make brand-tags-check
 
-      # These tests read deploy/ and docs/, which Go's test cache does not
+      # These tests read deploy/, which Go's test cache does not
       # track outside the module. Test can replay a pass after those files break.
       - name: Rerun tests that read files outside backend
         working-directory: backend

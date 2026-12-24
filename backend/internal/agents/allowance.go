@@ -9,7 +9,7 @@ import (
 var ErrNoStartingRunAllowance = errors.New("no starting-run allowance for the agent's framework")
 
 // StartingRunAllowances is the memory in bytes a run is assumed to take between its start
-// and the next memory reading, by framework (docs/adr/2026-11-09-demand-driven-agent-scaling.md).
+// and the next memory reading, by framework.
 type StartingRunAllowances map[AgentFramework]int64
 
 // NewStartingRunAllowances keys the claudeCode, codex and openCode values by the framework each names.

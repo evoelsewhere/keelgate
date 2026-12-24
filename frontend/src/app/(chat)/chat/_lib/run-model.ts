@@ -1,6 +1,6 @@
 /**
  * The model and effort of one run: who may choose them, which models are offered, and what a start
- * request says. See docs/adr/2026-12-23-chat-composer.md, Decision 4.
+ * request says.
  */
 
 import { hasScopeCovering } from '@keelgate/lib/permissions';

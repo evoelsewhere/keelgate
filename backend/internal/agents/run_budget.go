@@ -24,7 +24,6 @@ var errSpanRunBudget = errors.New("look up run budget")
 
 // reachedBudget is the ceiling that stopped the run, or nil when the lookup is
 // off or fails. A failure is logged: the state change is recorded without it.
-// See docs/adr/2026-11-11-run-page-record.md, Decision 6.
 func (s *RunService) reachedBudget(ctx context.Context, runID string) *inference.RunBudget {
 	if s.budgets == nil {
 		return nil

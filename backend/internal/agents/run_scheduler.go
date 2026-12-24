@@ -43,7 +43,7 @@ const (
 	// reclaimEvery is how many polls pass between stale-claim sweeps.
 	reclaimEvery = 10
 	// boundCheckInterval and boundCheckTimeout pace and bound the wait for an instance to serve its agent before
-	// the session is created (docs/adr/2026-11-22-agent-cold-tier.md, D5).
+	// the session is created.
 	boundCheckInterval = 100 * time.Millisecond
 	boundCheckTimeout  = 10 * time.Second
 )
@@ -70,8 +70,8 @@ type runQueue interface {
 	ReclaimStaleRunClaims(ctx context.Context, cutoff time.Time) ([]string, error)
 }
 
-// StartScheduler starts pending runs until ctx ends
-// (docs/adr/2026-10-12-run-scheduling.md). WaitScheduler waits for it to stop.
+// StartScheduler starts pending runs until ctx ends.
+// WaitScheduler waits for it to stop.
 func (s *RunService) StartScheduler(ctx context.Context) {
 	done := make(chan struct{})
 	s.schedulerDone = done
@@ -406,7 +406,7 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 	}
 	if errors.Is(err, errHostFull) {
 		// Other runs hold the host's memory and give it back when they end, so the run waits its turn with no time
-		// limit, as for a full instance (docs/adr/2026-12-15-docker-runtime.md, Amendment 6).
+		// limit, as for a full instance.
 		s.releaseStart(ctx, span, run.ID, claimedAt, err)
 		return
 	}
@@ -529,8 +529,7 @@ func (s *RunService) noteWake(runID string, wokeAt time.Time) {
 	s.wakes.Store(runID, wokeAt)
 }
 
-// noteFirstModelEvent records the time from the run's cold wake to ev when ev is the run's first model event
-// (docs/adr/2026-11-22-agent-cold-tier.md, B1).
+// noteFirstModelEvent records the time from the run's cold wake to ev when ev is the run's first model event.
 func (s *RunService) noteFirstModelEvent(ctx context.Context, runID string, ev PushedEvent) {
 	if !modelEventTypes[ev.Type] {
 		return
@@ -553,7 +552,7 @@ type liveInstances interface {
 }
 
 // waitsPastBudget reports whether a run with no Ready instance stays queued past the start budget:
-// an instance is coming up for it, or the agent is at its total (docs/adr/2026-11-09-demand-driven-agent-scaling.md).
+// an instance is coming up for it, or the agent is at its total.
 // An instance that turned Ready since placement looked also counts.
 func (s *RunService) waitsPastBudget(ctx context.Context, at *AgentType) (bool, error) {
 	up, err := s.live.LiveInstance(ctx, *at, s.startBudget())
@@ -618,8 +617,8 @@ type placementStore interface {
 // memoryReadTimeout bounds one instance memory read. An instance that does not answer in time takes no run.
 const memoryReadTimeout = 2 * time.Second
 
-// assignInstance places a claimed run on the oldest instance with memory to spare
-// (docs/adr/2026-11-22-agent-cold-tier.md, O3). Instance memory is read before
+// assignInstance places a claimed run on the oldest instance with memory to spare.
+// Instance memory is read before
 // the agent lock. A slow instance must never hold it, and the lock is taken only when an instance
 // has room by that reading.
 func (s *RunService) assignInstance(ctx context.Context, run Run, claimedAt time.Time, at *AgentType) (string, error) {
@@ -693,7 +692,7 @@ func (s *RunService) assignLocked(ctx context.Context, run Run, claimedAt time.T
 	return inst, s.placement.AssignInstance(ctx, run.ID, claimedAt, inst.ID)
 }
 
-// instanceGrower grows a warm agent instance before a run is sent to it (docs/adr/2026-11-09-demand-driven-agent-scaling.md, Amendment 3).
+// instanceGrower grows a warm agent instance before a run is sent to it.
 type instanceGrower interface {
 	Grow(ctx context.Context, id string) error
 }

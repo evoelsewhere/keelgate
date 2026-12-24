@@ -12,8 +12,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// Delegation binding checks (docs/adr/2026-07-23-delegated-agent-identity.md,
-// Decision 4): a delegation token presented outside the run or agent it was
+// Delegation binding checks: a delegation token presented outside the run or agent it was
 // minted for is denied before any bundle evaluation.
 
 func bindingAgentClaims(sub, tokenRunID string) *token.PlatformClaims {

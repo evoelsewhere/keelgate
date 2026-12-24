@@ -2,8 +2,6 @@
 // skills-service for SkillMarketplaces. `keelgate apply` writes every served
 // Marketplace to FileName and each GitHub App private key to its own file,
 // named by SecretKey. skills-service reads both.
-//
-// See docs/adr/2026-08-17-agent-skills.md.
 package marketplace
 
 // FileName is the registry file skills-service reads.

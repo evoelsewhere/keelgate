@@ -12,7 +12,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 )
 
-// Agent skill bundle assignment (docs/adr/2026-11-26-skill-bundles.md, Decision 3).
+// Agent skill bundle assignment.
 
 var (
 	// ErrUnknownBundle refuses an API write that names a skill bundle the tenant does not have (400).

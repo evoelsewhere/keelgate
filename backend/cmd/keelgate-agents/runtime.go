@@ -137,7 +137,7 @@ func sessionManagerEnv(cfg *agentsConfig.Config) []string {
 		"ANTHROPIC_BASE_URL="+rt.InferenceGatewayURL,
 		"OTEL_METRICS_EXPORTER="+os.Getenv("OTEL_METRICS_EXPORTER"),
 		"KEELGATE_SAMPLING_RATE="+observability.SamplingRateString(),
-		// keelgate-agents URL for live event push (docs/adr/2026-05-11-agent-event-streaming-protocol.md).
+		// keelgate-agents URL for live event push.
 		"KEELGATE_AGENTS_URL="+rt.AgentsURL,
 		// Codex, OpenCode and MCP URLs.
 		"KEELGATE_INFERENCE_GATEWAY_URL="+rt.InferenceGatewayURL,

@@ -16,8 +16,7 @@ import (
 // ─── Delegation repository interface ─────────────────────────────────────────
 
 // DelegationRepository defines the PostgreSQL-backed storage contract for
-// delegation issuance records (docs/adr/2026-07-23-delegated-agent-identity.md,
-// Decision 3). Records are the durable audit trail of delegation events; the
+// delegation issuance records. Records are the durable audit trail of delegation events; the
 // signed token itself is never stored.
 type DelegationRepository interface {
 	// CreateIssuance persists a new issuance record. Returns

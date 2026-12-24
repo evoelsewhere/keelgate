@@ -754,8 +754,7 @@ func (r *PostgresInferenceUsageRepository) ListPrincipalUsage(ctx context.Contex
 // GetSpendSince returns the principal's total estimated_cost_usd from the
 // given instant onward. Rows a delegated agent run attributed to the principal
 // as DELEGATOR count too: a person's window spend is their own usage plus
-// their delegated runs, so the delegator ceilings of
-// docs/adr/2026-07-23-delegated-agent-identity.md (Decision 5) enforce from
+// their delegated runs, so the delegator ceilings enforce from
 // the same records that report them. Agent principals are unaffected —
 // delegator_id never carries an agent.
 func (r *PostgresInferenceUsageRepository) GetSpendSince(ctx context.Context, tenantID, principalID string, since time.Time) (float64, error) {
@@ -792,8 +791,7 @@ func (r *PostgresInferenceUsageRepository) GetTenantSpendSince(ctx context.Conte
 // hold the given role, resolved from the user_profiles role snapshot. Summing
 // by current membership (rather than a roles value stamped on each usage row)
 // means the period's already-logged spend is attributed immediately and no role
-// data is duplicated onto inference_usage. See
-// docs/adr/2026-06-15-role-budget-attribution-for-non-interactive-credentials.md
+// data is duplicated onto inference_usage.
 func (r *PostgresInferenceUsageRepository) GetPoolSpendSince(ctx context.Context, tenantID, role string, since time.Time) (float64, error) {
 	const q = `
 		SELECT COALESCE(SUM(estimated_cost_usd), 0)

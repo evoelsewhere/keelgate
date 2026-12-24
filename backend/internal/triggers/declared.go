@@ -19,7 +19,7 @@ import (
 
 // SourceService and TriggerService are the declarative.Appliers for
 // TriggerSource and Trigger resources. They run the API's validation and
-// provisioning with no caller (docs/adr/2026-10-24-declarative-resources.md, section 4).
+// provisioning with no caller.
 
 var nameConflict = declarative.Result{Outcome: declarative.OutcomeNameConflict, Message: "an item created through the API already has this name"}
 

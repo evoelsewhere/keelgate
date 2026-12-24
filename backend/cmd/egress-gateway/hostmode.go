@@ -27,8 +27,7 @@ const platformReadHeaderTimeout = 10 * time.Second
 
 // hostMode is the wiring of the enforcement proxy's host mode: the gate every
 // request passes, the listener of each platform route and the background work
-// that keeps the instance, token and delegation caches current (the registry change feed arrives on Redis)
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 2).
+// that keeps the instance, token and delegation caches current (the registry change feed arrives on Redis).
 type hostMode struct {
 	gate        *egressgw.HostGate
 	policies    *egressgw.TenantPolicies

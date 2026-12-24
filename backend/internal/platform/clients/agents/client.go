@@ -5,7 +5,7 @@
 // platform bearer token per call — for trigger-initiated runs this is a
 // short-lived SERVICE JWT minted for the webhook source's mapped identity, so
 // keelgate-agents attributes and authorizes the run exactly as it would any
-// principal. See docs/adr/2026-06-17-agent-triggers-and-webhook-ingestion.md.
+// principal.
 package agents
 
 import (
@@ -96,8 +96,8 @@ type AgentType struct {
 	Slug        string `json:"slug"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	// IdentityMode is the agent's identity model — "autonomous" or "delegated"
-	// (docs/adr/2026-07-23-delegated-agent-identity.md). Empty (an older
+	// IdentityMode is the agent's identity model — "autonomous" or "delegated".
+	// Empty (an older
 	// server) reads as autonomous. Triggers refuse to bind delegated agents:
 	// only a person may start their runs.
 	IdentityMode string `json:"identity_mode"`
@@ -277,7 +277,7 @@ const MaxRunSenderFieldRunes = 255
 // pull_request, repository, branch, issue, thread or link. Provider is empty or
 // one of github, slack, alertmanager, plane, gitlab or atlassian. keelgate-agents
 // sets Origin and FromRun on the sources it returns, and refuses a request that
-// sets either (docs/adr/2026-12-07-run-linking.md).
+// sets either.
 type RunSource struct {
 	Kind     string     `json:"kind"`
 	URL      string     `json:"url"`
@@ -347,7 +347,7 @@ func ValidEventLink(s string) bool {
 // RunEventSummary describes the event behind a trigger's message: who did what
 // to which object, and a preview of that object. Actor kind is person, bot or
 // system; a status tone is ok, bad or empty. Strings, quotes and facts are bounded by
-// the MaxEventSummary limits. See docs/adr/2026-11-11-run-page-record.md.
+// the MaxEventSummary limits.
 type RunEventSummary struct {
 	Actor   RunEventActor    `json:"actor"`
 	Verb    string           `json:"verb"`
@@ -622,7 +622,7 @@ type RecordRunObjectsRequest struct {
 }
 
 // RecordRunObjects reports the objects a run created. Only the egress gateway's
-// SYSTEM token may call it (docs/adr/2026-12-07-run-linking.md, T5).
+// SYSTEM token may call it.
 func (c *Client) RecordRunObjects(ctx context.Context, bearer, runID string, req RecordRunObjectsRequest) error {
 	body, err := c.EncodeJSON(req)
 	if err != nil {

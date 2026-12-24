@@ -23,7 +23,7 @@ import { getSession, isSessionValid } from '@keelgate/server/session';
  * set no outer padding of their own.
  *
  * `PermissionsProvider` fetches the principal's scope set from the BFF session
- * and provides it to all client components via React context (docs/adr/2026-04-14-frontend-policy-projection.md).
+ * and provides it to all client components via React context.
  */
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
@@ -37,8 +37,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
         <DashboardShell
           version={process.env.KEELGATE_VERSION}
           after={
-            // The agent builder opens over any dashboard route via ?agent=
-            // (docs/adr/2026-07-17-agent-builder.md §1). useSearchParams
+            // The agent builder opens over any dashboard route via ?agent=.
+            // useSearchParams
             // requires the Suspense boundary.
             <Suspense fallback={null}>
               <AgentBuilderRoot />

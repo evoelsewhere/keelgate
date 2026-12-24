@@ -122,7 +122,7 @@ func (r *ScopeResolver) EffectiveScopes(ctx context.Context, at AgentType) ([]st
 	// baselines (e.g. GitHub metadata:read) are compiled as unqualified scopes
 	// on every attachment that grants at least one action. They must be added
 	// here — vocabulary requires edges cannot reach resource-qualified grant
-	// scopes. See docs/adr/2026-07-22-connection-scope-qualifiers.md.
+	// scopes.
 	if r.conns != nil {
 		for _, c := range connectors {
 			name := strings.TrimSpace(c.Connection)

@@ -1,7 +1,7 @@
 -- +goose Up
 -- +goose StatementBegin
 -- The resources created in the console, one row per resource of any kind, and the GitHub App setups that are not
--- finished (docs/adr/2026-12-23-console-setup.md, section 5). Credentials are sealed; the key is not in the database.
+-- finished. Credentials are sealed; the key is not in the database.
 CREATE TABLE console_resources (
     id                    UUID        PRIMARY KEY,
     tenant_id             TEXT        NOT NULL,

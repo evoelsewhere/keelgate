@@ -15,7 +15,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/storage"
 )
 
-// The grading pipeline's storage (docs/adr/2026-11-19-graders.md, Decisions 3, 8 and 9).
+// The grading pipeline's storage.
 
 // Grade job kinds. A grade is a run's first grade. A regrade calls the model again from the
 // stored snapshot. A recompute rescores stored answers under new thresholds.

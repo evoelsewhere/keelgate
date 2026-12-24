@@ -2,7 +2,6 @@
 // for the Policy Service. A tenant budget is a single rollup spending ceiling:
 // all principals' spend accumulates against it, and AGENT/SERVICE principals
 // are blocked at the limit (humans are not).
-// See docs/adr/2026-06-10-hierarchical-budget-enforcement.md.
 package tenantbudget
 
 import (

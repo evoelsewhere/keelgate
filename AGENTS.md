@@ -14,13 +14,11 @@ Underneath, keelgate is established platform engineering applied to a new domain
 
 **These three questions guide architectural decisions.** When you propose a change, be explicit about which one it touches and how it preserves the others.
 
-The architecture overview is in [ARCHITECTURE.md](ARCHITECTURE.md), the binary and port map in [docs/code-organization.md](docs/code-organization.md), and the decision history in the [ADR index](docs/adr/README.md). Check them before assuming a capability exists.
+The architecture overview is in [ARCHITECTURE.md](ARCHITECTURE.md), and the binary and port map under [Code Organization](#code-organization). Check them before assuming a capability exists.
 
 ## Development Workflow
 
-keelgate follows a **PRD → ADR → implementation** process for new features and significant changes: write a PRD (`docs/prd/`, from `docs/prd/template.md`) defining the problem and solution; then, once it's agreed, an ADR (`docs/adr/`, Context → Options → Decision → Consequences) capturing the technical approach and the "why"; then implement against the agreed docs, referencing them in commits and the PR. Bug fixes and minor changes skip the PRD/ADR. **An ADR before significant implementation is a hard rule**: architectural decisions are captured in an ADR the PR references, never inline in a PR.
-
-Changes to an existing feature are specified with [OpenSpec](https://github.com/Fission-AI/OpenSpec): `openspec/changes/<name>/` holds the proposal, the spec deltas, the design and the tasks, and `openspec/specs/` holds the agreed behavior once a change is archived. `openspec validate <name> --strict` must pass before the implementation starts. [`openspec/config.yaml`](openspec/config.yaml) holds this repository's rules for the artifacts.
+keelgate follows a **PRD → ADR → implementation** process for new features and significant changes: write a PRD (`docs/prd/`) defining the problem and solution; then, once it's agreed, an ADR (`docs/adr/`, Context → Options → Decision → Consequences) capturing the technical approach and the "why"; then implement against the agreed docs, referencing them in commits and the PR. Bug fixes and minor changes skip the PRD/ADR. **An ADR before significant implementation is a hard rule**: architectural decisions are captured in an ADR the PR references, never inline in a PR.
 
 Setup, conventions, and the quality gate: [CONTRIBUTING.md](CONTRIBUTING.md#2-development-workflow).
 
@@ -30,7 +28,7 @@ Setup, conventions, and the quality gate: [CONTRIBUTING.md](CONTRIBUTING.md#2-de
 
 **Language**: Go 1.27.4 (control plane)
 
-Local development runs the Docker Compose bundle on your machine (Linux, or Windows with WSL2). There is one environment. For the full walkthrough see **[docs/contributing/local-development.md](docs/contributing/local-development.md)**.
+Local development runs the Docker Compose bundle on your machine (Linux, or Windows with WSL2). There is one environment.
 
 **First run:**
 
@@ -75,7 +73,7 @@ TOKEN=$(jq -r '.access_token' /tmp/keelgate_credentials.json) && curl -sk -X POS
 | Skills Service        | `8098` |
 | Events                | `8099` |
 
-(`keelgate-agents` binds `8080`; `keelgate-config` and `sandbox-exec` are not host-facing HTTP. See [code-organization.md](docs/code-organization.md) for the full binary/port map.)
+(`keelgate-agents` binds `8080`; `keelgate-config` and `sandbox-exec` are not host-facing HTTP.)
 
 **If a call returns `{"code":"unauthorized","message":"invalid or expired platform token"}` (the token expired):**
 
@@ -97,7 +95,7 @@ make fmt frontend-fmt tidy fix   # rewrite files; the checks only verify formatt
 
 `make check` compares the branch with its merge base on `main`, including uncommitted and untracked files. `scripts/check-scope.sh` maps each path to the checks that read it. A change to the `Makefile`, `versions.hcl`, `.githooks/`, the check scripts, or a path the script does not know runs every group. So does a branch with no changes or no merge base. The Go test cache ignores files outside `backend/`. A change to `deploy/` or another file a backend test reads runs the Go tests uncached. `make check-all` always runs them uncached. The pre-commit hook runs `make check`. The checks run with `GOMAXPROCS` set to `CHECK_CPUS` (default 6). deadcode, docs-check, secrets, frontend-lint and frontend-type-check skip when their inputs match an earlier run on this machine, in any clone, that passed (secrets: that completed). `scripts/check-cache.sh` keeps the markers in `$XDG_CACHE_HOME/keelgate-check`, by default `~/.cache/keelgate-check`. vitest runs only the tests that import a changed module, and every test when a setup file, config, the lockfile or a non-module file changes. `make check-all` uses no markers.
 
-`docs-check` (`scripts/docs/check-docs.sh`) guards the docs against drift: broken links, missing ADR/PRD index entries, dead `make` targets, a stale binary table, and hardcoded counts. All PRs must pass CI with zero issues.
+`docs-check` (`scripts/docs/check-docs.sh`) guards the docs against drift: broken links, missing ADR/PRD index entries, dead `make` targets, and hardcoded counts. All PRs must pass CI with zero issues.
 
 ## Key Conventions
 
@@ -107,7 +105,7 @@ An agent **must** follow these conventions when modifying this codebase. Run `ma
 
 - **No ORMs**: All database access uses explicit SQL via `*storage.DB` (wraps `pgx/v5` pgxpool.Pool)
 - **No `database/sql`**: Use `pgx/v5` exclusively. `errors.Is(err, pgx.ErrNoRows)` for not-found checks.
-- **No hand-written migrations**: Generate with `make migrate-create service=X name=Y` (Goose format); migrations live per-binary under `backend/cmd/{service}/migrations/` and must pass `make migrate-lint` (DDL only, own tables only; see [database migrations](docs/adr/2026-09-10-database-migrations.md))
+- **No hand-written migrations**: Generate with `make migrate-create service=X name=Y` (Goose format); migrations live per-binary under `backend/cmd/{service}/migrations/` and must pass `make migrate-lint` (DDL only, own tables only)
 
 ### HTTP & Routing
 
@@ -174,11 +172,7 @@ See `rules/README.md` for full rationale and exception policy.
 
 ## Code Organization
 
-keelgate follows a **feature-based architecture** with the repository pattern for data access and a multi-binary deployment model. See the following documents for complete details:
-
-- **[docs/code-organization.md](docs/code-organization.md)** - Complete directory structure and package organization
-- **[docs/adr/2026-02-17-repository-pattern-and-code-organization.md](docs/adr/2026-02-17-repository-pattern-and-code-organization.md)** - Repository pattern and feature structure
-- **[docs/adr/2026-03-19-multi-service-backend-deployment-structure.md](docs/adr/2026-03-19-multi-service-backend-deployment-structure.md)** - Multi-binary deployment model
+keelgate follows a **feature-based architecture** with the repository pattern for data access and a multi-binary deployment model.
 
 ### Key Principles
 
@@ -200,7 +194,7 @@ keelgate follows a **feature-based architecture** with the repository pattern fo
 | `sandbox-exec`, `keelgate-runtime-mcp`, `keelgate-shell`, `keelgate-session-runner`    | `cmd/*/`                 | Agent sandbox/exec stack (gRPC exec, MCP provisioning, shell shim, isolation wrapper)                                          |
 | `example`                                                                                   | `cmd/example/`           | Reference implementation (not production)                                                                                     |
 
-> There is **no `cmd/keelgate`** binary; the main API is `cmd/identity`. See [docs/code-organization.md](docs/code-organization.md) for the complete map.
+> There is **no `cmd/keelgate`** binary; the main API is `cmd/identity`.
 
 **Feature Ownership**: Each feature package (`internal/identity/`, `internal/agents/`, etc.) owns its complete stack:
 
@@ -310,8 +304,6 @@ When implementing keelgate components:
 - **Feature Independence**: Features must not import each other; share only through `internal/platform/`
 - **Idiomatic Go**: Favor simplicity, flat packages, and explicit code over deep abstraction hierarchies
 - **Sentinel Errors**: Define package-level `var ErrXxx = errors.New("...")` rather than inline string errors; wrap with `%w`
-
-See [repository-pattern-and-code-organization](docs/adr/2026-02-17-repository-pattern-and-code-organization.md) for detailed architectural patterns and the rationale behind our code organization approach.
 
 ## Frontend Development
 

@@ -20,7 +20,7 @@
 //
 // Both loaders merge /etc/keelgate/config/{module}.yaml last when it exists. The
 // Compose bundle's render-config service renders it per install into a volume
-// mounted there; see docs/adr/2026-10-06-rendered-service-config-files.md. Decoding is strict:
+// mounted there. Decoding is strict:
 // an unknown key or a mistyped value fails the load.
 //
 // Platform-wide settings (observability tunables, log format) are loaded

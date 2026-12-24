@@ -1,7 +1,6 @@
 // keelgate-slack-mcp is the Slack MCP server: Slack tools for every tenant over
 // Streamable HTTP, behind the tool gateway. It holds no token. Each call
 // carries the Slack token the tool gateway sends for the integration.
-// See docs/adr/2026-12-01-integrations-contract-and-projection.md, section 12.
 package main
 
 import (

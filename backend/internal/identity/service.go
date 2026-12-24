@@ -716,7 +716,7 @@ type componentVerifier interface {
 }
 
 // ExchangeComponent issues the SYSTEM token of a control-plane component that
-// presents its credential (docs/adr/2026-12-15-docker-runtime.md, Decision 3).
+// presents its credential.
 // The principal is system:<component>: the SYSTEM model that service-to-service
 // calls already use. Signing key, JWKS and verification are unchanged.
 func (s *Service) ExchangeComponent(ctx context.Context, component, credential string) (*SessionResponse, error) {
@@ -1165,8 +1165,7 @@ func (s *Service) SystemToken(ctx context.Context) (string, error) {
 // SERVICE principal — e.g. a webhook trigger source. Unlike SystemToken, the
 // principal is caller-specified and tenant-scoped: its access is bounded by the
 // policy grants attached to principalID, so a trigger-initiated run is authorized
-// and attributed exactly like any principal. See
-// docs/adr/2026-06-17-agent-triggers-and-webhook-ingestion.md.
+// and attributed exactly like any principal.
 func (s *Service) MintServiceToken(ctx context.Context, tenantID, principalID, displayName string, ttl time.Duration) (string, error) {
 	principal := &Principal{
 		ID:             principalID,
@@ -1427,7 +1426,6 @@ func (s *Service) DiscoverTenantByEmail(ctx context.Context, email string) (*Ten
 // requested tenant when the token has no email claim. The hint chooses among
 // several matches and never adds one. No match is ErrClaimBindingMismatch and
 // several without the hint among them are ErrMultipleTenantsMatch.
-// See docs/adr/2026-11-04-tenant-switching.md
 func (s *Service) bindTenant(requested *tenantOIDCState, requestedID, hint string, idToken *gooidc.IDToken) (string, []EligibleTenant, error) {
 	if requested.cfg.ClaimBinding == nil {
 		return requestedID, []EligibleTenant{{ID: requestedID, DisplayName: requested.cfg.DisplayName}}, nil

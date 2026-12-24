@@ -9,8 +9,7 @@ import { ApiError } from '@keelgate/server/client';
  *
  * A draft is a saved form, not an agent type: it holds no grant, provisions
  * nothing, and is private to the caller (the backend filters every read and
- * write to `created_by` from the verified claims). See
- * docs/adr/2026-07-17-agent-builder.md §2.
+ * write to `created_by` from the verified claims).
  */
 
 export const GET = withAuth(async (_req, session) => {

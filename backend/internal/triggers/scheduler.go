@@ -26,8 +26,7 @@ type scheduleStore interface {
 // that queues its fire, so a replica that loses the insert race stops: a
 // schedule fires at most once per minute no matter how many replicas run it, and
 // the same index covers a restart within the minute. Leader election would be worse rather than
-// redundant here, because a lease handover window can miss a tick entirely
-// (docs/adr/2026-06-20-extended-trigger-types.md, Decision 2A).
+// redundant here, because a lease handover window can miss a tick entirely.
 //
 // A tick missed while the platform was down is not lost silently: each pass
 // reconciles the last hour, no further back than the trigger's last change,

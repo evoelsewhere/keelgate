@@ -25,8 +25,7 @@ import (
 )
 
 // The connections, MCP servers and OAuth clients that are added, changed and
-// deleted in the console. See
-// docs/adr/2026-12-23-console-connections-tools-and-clients.md.
+// deleted in the console.
 
 const (
 	// fieldCredential is the sealed field of a connection's credential.

@@ -19,7 +19,6 @@ keelgateAgents:
 # Settings shared by every agent framework.
 runner:
   # Applies Landlock before the agent execs, for every framework.
-  # See docs/adr/2026-06-04-per-session-home-isolation.md.
   wrapperPath: keelgate-session-runner
   # The keelgate-shell proxy. Exposed under a "bash" basename by
   # Dockerfile.session-manager, since shell detection keys on that.

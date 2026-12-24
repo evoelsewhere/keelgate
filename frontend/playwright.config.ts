@@ -8,7 +8,7 @@ const skillsURL = `http://127.0.0.1:${skillsPort}`;
 /**
  * Playwright E2E configuration.
  *
- * Category A constraint (docs/adr/2026-04-01-browser-auth-flow-and-bff-session-architecture.md): E2E tests in frontend/e2e/ must NEVER
+ * Category A constraint: E2E tests in frontend/e2e/ must NEVER
  * require a live Go backend, Postgres, or Redis instance.  All Go API calls
  * are intercepted at the network level using page.route() inside each test,
  * except skills-service, which a test-only HTTP fixture stands in for because

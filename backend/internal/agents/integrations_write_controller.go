@@ -12,7 +12,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// The write routes of the integrations, contract of docs/adr/2026-12-23-console-setup.md, section 5.
+// The write routes of the integrations.
 // No request body here is logged: several carry a credential, a code or a state.
 
 // maxIntegrationBody bounds a request body; a private key is under 4 KiB.

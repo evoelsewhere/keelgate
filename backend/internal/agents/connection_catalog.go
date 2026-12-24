@@ -17,7 +17,7 @@ import (
 // serializes as [] (never null) for any adapter without a declared vocabulary.
 // qualifier carries the adapter's grant-time resource dimension (nil when the
 // adapter has none) so the attachment picker can render the resource-scope
-// block; see docs/adr/2026-07-22-connection-scope-qualifiers.md.
+// block.
 type ConnectionCatalogEntry struct {
 	Name      string                    `json:"name"`
 	Adapter   string                    `json:"adapter"`

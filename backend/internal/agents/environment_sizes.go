@@ -8,7 +8,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
 )
 
-// Sizes from the engine (docs/adr/2026-12-23-environment-software-and-sizes.md, D7).
+// Sizes from the engine.
 
 // autoMaxDisk is the largest disk without one set. The engine does not say how much disk it has.
 const autoMaxDisk = "40Gi"

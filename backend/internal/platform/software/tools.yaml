@@ -1,4 +1,4 @@
-# The tools of the catalogue (docs/adr/2026-12-23-environment-software-and-sizes.md, D4 and D5). Each version has an
+# The tools of the catalogue. Each version has an
 # image <prefix>software-<name>-<version>:<tag> with its payload in /software, built from software/<name>/<version>.
 # download_mb is the compressed size of the amd64 image. A version without it has not been built and measured yet.
 

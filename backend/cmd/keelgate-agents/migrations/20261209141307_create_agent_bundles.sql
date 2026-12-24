@@ -1,6 +1,6 @@
 -- +goose Up
--- The skill bundles assigned to each agent, by bundle slug
--- (docs/adr/2026-11-26-skill-bundles.md, Decision 3). Bundles live in
+-- The skill bundles assigned to each agent, by bundle slug.
+-- Bundles live in
 -- skills-service, so the slug has no foreign key.
 CREATE TABLE agent_bundles (
     agent_type_id TEXT NOT NULL,

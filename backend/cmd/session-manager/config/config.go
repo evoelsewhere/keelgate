@@ -99,7 +99,7 @@ type Config struct {
 		IdleTimeoutSecs int `yaml:"idleTimeoutSecs"`
 	} `yaml:"session"`
 
-	// Memory configures the pressure monitor (docs/adr/2026-11-09-demand-driven-agent-scaling.md).
+	// Memory configures the pressure monitor.
 	Memory struct {
 		// PressureLimit is the fraction of memory.max at which the newest run is killed.
 		// keelgate-agents sets it through KEELGATE_PRESSURE_LIMIT from its agents.scheduling.pressureLimit.

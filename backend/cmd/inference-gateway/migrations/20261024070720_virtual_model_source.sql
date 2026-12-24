@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- A virtual model is authored through the API or projected from a VirtualModel resource (docs/adr/2026-10-24-declarative-resources.md).
+-- A virtual model is authored through the API or projected from a VirtualModel resource.
 -- A projected row records its resource's name and UID. One resource projects at most one row.
 -- repository is the resource's keelgate.evoelsewhere.asia/repository annotation, shown on the row.
 ALTER TABLE virtual_models

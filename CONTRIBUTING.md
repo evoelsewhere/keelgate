@@ -14,13 +14,13 @@ Have a look through [existing issues](https://github.com/evoelsewhere/keelgate/i
 
 ## Check the docs
 
-The [documentation](https://docs.keelgate.evoelsewhere.asia) is written against the code, and its pages live in [`docs/`](docs/). We'd especially love help with the guides. Follow one against a real install, and when a step is wrong, unclear or missing, open an issue with the page and the step. If you can see the fix, a pull request is just as welcome, and you don't need a running cluster to change the docs.
+The [documentation](https://docs.keelgate.evoelsewhere.asia) is written against the code. We'd especially love help with the guides. Follow one against a real install, and when a step is wrong, unclear or missing, open an issue with the page and the step. If you can see the fix, a pull request is just as welcome, and you don't need a running cluster to change the docs.
 
 ## Change the code
 
-Get keelgate running with the [local development guide](docs/contributing/local-development.md). [ARCHITECTURE.md](ARCHITECTURE.md) explains how the services fit together.
+Get keelgate running with `make setup`, then `make up`. [ARCHITECTURE.md](ARCHITECTURE.md) explains how the services fit together.
 
-Small fixes don't need any discussion first. Reference or open the issue, and include tests. For a new feature or a bigger change, talk it through with us in an issue before you write code. We may ask for a PRD from [docs/prd/template.md](docs/prd/template.md) and an ADR from [docs/adr/template.md](docs/adr/template.md).
+Small fixes don't need any discussion first. Reference or open the issue, and include tests. For a new feature or a bigger change, talk it through with us in an issue before you write code. We may ask for a PRD in `docs/prd/` and an ADR in `docs/adr/`.
 
 Issues labelled [good first issue](https://github.com/evoelsewhere/keelgate/issues?q=state%3Aopen%20label%3A%22good%20first%20issue%22) are a good place to start. If one isn't assigned yet, leave a comment and we'll hand it to you.
 

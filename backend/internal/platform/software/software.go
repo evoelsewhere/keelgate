@@ -1,6 +1,6 @@
 // Package software is the catalog of what an environment can hold besides its image: tools, which are folders
-// mounted read-only into a sandbox, and services, which are containers beside it
-// (docs/adr/2026-12-23-environment-software-and-sizes.md). The catalog is data: services.yaml, tools.yaml and
+// mounted read-only into a sandbox, and services, which are containers beside it.
+// The catalog is data: services.yaml, tools.yaml and
 // templates.yaml. The package resolves the choice of an environment and writes what the agent is told about it.
 package software
 

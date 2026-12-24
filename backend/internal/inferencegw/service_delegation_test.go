@@ -13,7 +13,7 @@ import (
 
 // ─── Delegated usage attribution and budget input assembly ───────────────────
 //
-// docs/adr/2026-07-23-delegated-agent-identity.md, Decision 5: usage records
+// Usage records
 // carry the delegator from the VERIFIED delegation context, the delegator's
 // window counters are read/written alongside the agent's, and CheckBudget
 // receives the delegator so budget.rego can apply their ceilings.

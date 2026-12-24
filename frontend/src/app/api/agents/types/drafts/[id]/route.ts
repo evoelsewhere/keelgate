@@ -9,7 +9,7 @@ import { segment } from '@keelgate/server/path-segment';
  * Single agent type draft — get, update (full payload replace), delete.
  *
  * The backend returns not-found for another caller's draft, so ownership
- * never surfaces here. See docs/adr/2026-07-17-agent-builder.md §2.
+ * never surfaces here.
  */
 
 type Params = { id: string };

@@ -9,8 +9,7 @@
 // Authorization is coarse: GET and HEAD are "read", POST, PUT, PATCH and
 // DELETE are "write". On a connection that sets gitBasicUser, a git smart-HTTP
 // fetch is "read" and a push is "write". There is no other path
-// categorization and no qualifier. See
-// docs/adr/2026-11-11-apikey-connection-adapter.md.
+// categorization and no qualifier.
 //
 // Rotation is a new secret file, picked up on the next resolve.
 package apikey

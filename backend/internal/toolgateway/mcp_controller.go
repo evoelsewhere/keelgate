@@ -8,8 +8,6 @@
 // server, and checks every tools/call against mcp:<server>:<tool>:use before
 // forwarding to the upstream. Default-deny is structural: Query omits ungranted
 // tools; Check rejects an ungranted call even if the client guessed the name.
-//
-// See docs/adr/2026-06-29-mcp-tool-gateway.md.
 package toolgateway
 
 import (

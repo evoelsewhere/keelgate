@@ -1,6 +1,6 @@
 // Package landlockmode is how strictly keelgate-session-runner confines an agent. The
 // install sets it as agents.sessionManager.landlock and the session-manager hands
-// it to the runner in KEELGATE_LANDLOCK (docs/adr/2026-09-18-sandbox-exec-trust-boundary.md).
+// it to the runner in KEELGATE_LANDLOCK.
 package landlockmode
 
 import (

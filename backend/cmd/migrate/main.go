@@ -1,7 +1,6 @@
 // migrate applies keelgate's database schema. It embeds every service's goose
 // migrations and runs them as one set, as the one-shot migrate service of the
-// Compose bundle and through `go run` in local development
-// (docs/adr/2026-09-10-database-migrations.md).
+// Compose bundle and through `go run` in local development.
 package main
 
 import (

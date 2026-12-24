@@ -334,8 +334,7 @@ func (h *ConnectHandler) serveTunneledRequest(ctx context.Context, tlsConn *tls.
 //     on :443 and caught above; this also covers connections registered with an
 //     explicit host:port base.)
 //   - everything else is a raw, authorized TCP relay. The host gate already
-//     checked the destination (docs/adr/2026-06-06-jit-credential-brokering-
-//     egress-gateway.md, Amendment 2), so it goes through uncredentialled.
+//     checked the destination, so it goes through uncredentialled.
 func (h *ConnectHandler) shouldIntercept(ctx context.Context, tenantID, authority, port string) bool {
 	if port == "443" {
 		return true

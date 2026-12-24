@@ -2,7 +2,7 @@
 #
 # keelgate sandbox base image (keelgate-sandbox-base): the sandbox-exec gRPC server, the
 # general command-line tools, Go and Python. Platform teams build their sandbox
-# images FROM it. See docs/adr/2026-10-03-sandbox-environments.md.
+# images FROM it.
 
 # =============================================================================
 # VERSION CONFIGURATION

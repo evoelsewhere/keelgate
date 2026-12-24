@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- Pending runs are a queue that keelgate-agents workers claim (docs/adr/2026-10-12-run-scheduling.md).
+-- Pending runs are a queue that keelgate-agents workers claim.
 -- initial_message is sent when the worker creates the session.
 ALTER TABLE runs ADD COLUMN initial_message TEXT DEFAULT '' NOT NULL;
 -- claimed_at is set while a worker holds the run. Any replica releases a stale claim.

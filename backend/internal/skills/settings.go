@@ -1,8 +1,7 @@
 package skills
 
 // What a tenant sets on a plugin: its option values and the MCP servers its
-// remote servers were connected as
-// (docs/adr/2026-12-23-catalogs-skills-and-plugins.md, sections 9 and 12).
+// remote servers were connected as.
 
 import (
 	"crypto/sha256"

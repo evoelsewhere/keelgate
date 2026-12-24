@@ -2,8 +2,7 @@
 
 /** @tier 3 — agents/[slug]-scoped. The Configure modal: the builder's rail +
  * section anatomy applied to editing, on the shared motif components. One
- * dirty state, one save, one re-provision
- * (docs/adr/2026-07-17-agent-detail-configuration.md). */
+ * dirty state, one save, one re-provision. */
 
 import { useState } from 'react';
 import {

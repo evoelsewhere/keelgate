@@ -17,7 +17,7 @@ server:
 policy:
   bundlePollIntervalSecs: 30
 
-# Host mode: the one enforcement proxy of a host (docs/adr/2026-12-15-docker-runtime.md, Decision 2).
+# Host mode: the one enforcement proxy of a host.
 host:
   # Written by keelgate-agents when it creates a tenant network. The proxy denies
   # every connection whose source and listener address are not on one tenant's subnet.

@@ -23,7 +23,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/secretbox"
 )
 
-// Sandbox images added in the console (docs/adr/2026-12-23-console-sandbox-images-and-graders.md). They are rows of the
+// Sandbox images added in the console. They are rows of the
 // same table as the images of files, and are read and judged by the same functions.
 
 const (

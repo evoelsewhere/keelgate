@@ -120,8 +120,7 @@ type Target struct {
 	URL string
 }
 
-// TargetAt returns the target for the session-manager instance at addr, its address on the tenant network
-// (docs/adr/2026-12-15-docker-runtime.md).
+// TargetAt returns the target for the session-manager instance at addr, its address on the tenant network.
 func TargetAt(addr string) Target {
 	return Target{URL: "http://" + net.JoinHostPort(addr, strconv.Itoa(sessionManagerPort))}
 }
@@ -162,7 +161,7 @@ type CreateSessionRequest struct {
 	// runner provisions one governed endpoint (/v1/mcp/<server>) per entry.
 	MCPServers []string `json:"mcp_servers,omitempty"`
 	// Guardrails are the run's thresholds; a zero field takes the
-	// session-manager's default (docs/adr/2026-09-29-agent-run-guardrails.md).
+	// session-manager's default.
 	Guardrails RunGuardrails `json:"guardrails"`
 	// IdleTimeoutSecs is how long the run may stay idle before its session
 	// closes. Zero takes the session-manager's default.
@@ -440,7 +439,7 @@ func (c *Client) Memory(ctx context.Context, target Target) (Memory, error) {
 
 // Bound reports whether the target instance serves its agent: GET /health/bound
 // returns 200 once the instance serves its agent, and 503
-// before (docs/adr/2026-11-22-agent-cold-tier.md).
+// before.
 func (c *Client) Bound(ctx context.Context, target Target) (bool, error) {
 	header, err := c.authorize(ctx, http.Header{})
 	if err != nil {

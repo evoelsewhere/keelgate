@@ -2,8 +2,6 @@
 // addresses, the catalogs of plugin marketplaces, plugin folders and uploaded
 // archives. It does no I/O beyond the readers it is given, and everything it
 // reads is untrusted.
-//
-// See docs/adr/2026-12-23-skill-import-and-upload.md.
 package source
 
 import (

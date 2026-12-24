@@ -1,5 +1,4 @@
 // The test of an MCP server before it is saved, and of a saved one.
-// See docs/adr/2026-12-23-console-connections-tools-and-clients.md, section 5.
 package toolgateway
 
 import (

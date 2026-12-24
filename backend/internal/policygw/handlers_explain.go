@@ -11,7 +11,7 @@ import (
 )
 
 // inspectOthersScope gates reading a principal other than the caller.
-// docs/adr/2026-04-15-policy-administration-dashboard.md requires it on both
+// It is required on both
 // cross-principal routes: a caller's own scopes stay readable without it, a
 // second principal's do not.
 const inspectOthersScope = "platform:grants:read"

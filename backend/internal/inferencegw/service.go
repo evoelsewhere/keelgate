@@ -630,8 +630,7 @@ func (s *Service) checkModelPolicy(ctx context.Context, model string) error {
 		// Carry the OPA deny reason verbatim: it distinguishes which leg of the
 		// delegated intersection denied (deny:delegation_required,
 		// deny:no_delegator_grant, deny:no_agent_grant, …) and flows through
-		// the 403 body into the run's visible error
-		// (docs/adr/2026-07-23-delegated-agent-identity.md, Phase 5).
+		// the 403 body into the run's visible error.
 		return fmt.Errorf("%w: %s", ErrPolicyDenied, result.Reason)
 	}
 	return nil
@@ -720,8 +719,7 @@ func (s *Service) filterTargetsByPolicy(ctx context.Context, targets []RouteTarg
 
 // writeUsage stamps the run identity onto the record and persists it. Role
 // membership is NOT written here: it is single-sourced in the user_profiles
-// snapshot (see
-// docs/adr/2026-06-15-role-budget-attribution-for-non-interactive-credentials.md),
+// snapshot,
 // and role-period spend is computed by joining usage to current membership at
 // read time — so the principal_roles column is no longer populated and is
 // slated for removal in a follow-up migration.
@@ -755,8 +753,7 @@ func (s *Service) budgetScopesFor(ctx context.Context, p principal, delegatorID 
 	// Live JWT roles (interactive browser sessions) win. When the credential
 	// carries none — every PAT and agent token — fall back to the principal's
 	// current role snapshot from user_profiles, so role budgets attribute and
-	// enforce against non-interactive inference too. See
-	// docs/adr/2026-06-15-role-budget-attribution-for-non-interactive-credentials.md
+	// enforce against non-interactive inference too.
 	roles := rolesFromContext(ctx)
 	if len(roles) == 0 {
 		roles = s.resolveRolesCached(ctx, p.TenantID, p.PrincipalID)

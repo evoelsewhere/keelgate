@@ -3,7 +3,7 @@ name: new-feature
 description: >-
   Kick off a new keelgate feature the disciplined way — a guided, planning-only workflow that
   produces an approved PRD and an approved, indexed ADR, ready to hand off to implementation.
-  Runs an accessible interview (no jargon), drafts docs/prd/{slug}.md from the template, hard-stops
+  Runs an accessible interview (no jargon), drafts docs/prd/{slug}.md, hard-stops
   for approval, then drafts docs/adr/{date}-{slug}.md, registers it in the ADR index, and hard-stops
   again. Creates a feature branch if on main. Use when asked to "start a new feature", "kick off a
   feature", "begin the feature workflow", "write a PRD", "create an ADR", or to scope/plan a new
@@ -23,33 +23,31 @@ then ADR, then (separately) implementation**. This skill drives the two planning
 ## Match the doc to the feature's weight
 
 Before anything else, internalise the house style. **Read two or three recent docs of *comparable
-weight* first** (`ls docs/prd/`, `ls docs/adr/`) and mirror their shape. The templates
-(`docs/prd/template.md`, `docs/adr/template.md`) are a *menu, not a checklist*. Ceremony in keelgate
+weight* first** (`ls docs/prd/`, `ls docs/adr/`) and mirror their shape. The section
+lists below are a *menu, not a checklist*. Ceremony in keelgate
 scales with architectural impact — a doc should be exactly as heavy as its feature, no heavier and
 no lighter. There are two ends of the range; place the feature on it first, then pick a neighbour to
 mirror.
 
 **Lean end — an operational, UI, or reporting feature** (a card, a filter, a page, a column).
 ~100–200 lines.
-- PRD (e.g. `docs/prd/budgets-page.md`, ~100 lines): Executive Summary → Problem Statement → Goals /
+- PRD: Executive Summary → Problem Statement → Goals /
   Non-Goals → User Stories → Proposed Solution → Scope. **Drops** Requirements tables, Dependencies,
   Risks, Alternatives, Timeline, Appendix, Sign-offs.
-- ADR (e.g. `docs/adr/2026-06-23-agent-token-breakdown-and-spend-card.md`, ~180 lines): Context →
+- ADR: Context →
   Options Considered → Decision → Implementation → Consequences. Context is plain problem-framing;
   Decision Drivers / Validation / Related Decisions dropped.
 
 **Heavy end — a foundational or cross-cutting feature** (a new service, a new subsystem, a new
 data/auth model). 600–1100+ lines. These earn extra machinery; reach for it when the feature
 warrants it:
-- **Big PRD** (e.g. `docs/prd/inference-gateway.md` 863 lines, `docs/prd/agent-control-plane.md` 662
-  lines): many *numbered* user stories with acceptance criteria (`US-001 … US-013`); a Proposed
+- **Big PRD**: many *numbered* user stories with acceptance criteria (`US-001 … US-013`); a Proposed
   Solution broken into subsections **named after the real components** (e.g. "Provider Connector
   Design", "Routing Engine", "Usage Record Schema"); explicit `Non-Goals (MVP)` / `Out of Scope
   (MVP)`; Functional Requirements **tiered P0/P1/P2** plus Non-Functional; multiple numbered
   Alternatives Considered; **Implementation Phases** with week targets; Open Questions; Appendix +
   Glossary.
-- **Big ADR** (e.g. `docs/adr/2026-04-01-inference-gateway-architecture.md` 1166 lines,
-  `docs/adr/2026-04-14-policy-gateway-and-authorisation-model.md` 773 lines): the signature move is
+- **Big ADR**: the signature move is
   to **decompose the decision into numbered sub-decisions** ("Decision 1: Authentication Approach" …
   "Decision 6: Policy Evaluation Point"), each with its own options/rationale. Then an **invented
   domain or `## Architecture` section** carries the real weight with concrete artifacts. Treat
@@ -202,9 +200,7 @@ framing into docs that don't need it; real keelgate ADRs for ordinary features n
 access control (a new action that must be policy-checked before it runs), or outbound connectivity
 (credentials/egress), add a short paragraph in Context addressing the relevant one(s) — does a
 delegated agent stay within its delegator? is the new action default-deny and checked *before*
-execution? are credentials kept away from the agent? The handful of ADRs that do this
-(`2026-06-17-agent-triggers-and-webhook-ingestion.md`,
-`2026-06-06-jit-credential-brokering-egress-gateway.md`) are good models. If in doubt whether it
+execution? are credentials kept away from the agent? If in doubt whether it
 applies, ask the user one plain question rather than manufacturing a section.
 
 ### Draft

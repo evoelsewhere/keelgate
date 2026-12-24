@@ -1,5 +1,5 @@
-// Package mount decides which paths of a run a sandbox shares with the session-manager that hosts the run
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 5). Both containers run on one host, so the paths are shared
+// Package mount decides which paths of a run a sandbox shares with the session-manager that hosts the run.
+// Both containers run on one host, so the paths are shared
 // through named volumes.
 //
 // The session-manager container mounts one workspace volume that every run on it shares. A sandbox mounts that volume by subpath, scoped to its own run, so it never sees a sibling run's files

@@ -19,7 +19,7 @@ import (
 )
 
 // The rows of the resources created in the console and of the setups that are
-// not finished. See docs/adr/2026-12-23-console-setup.md, section 5.
+// not finished.
 
 // consoleResource is one row of console_resources.
 type consoleResource struct {

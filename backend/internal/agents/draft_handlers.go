@@ -17,7 +17,6 @@ import (
 // bindings in cmd/keelgate-agents/main.go (GET → agents:types:read;
 // POST/PATCH/DELETE are authenticated-only at the route layer, with the
 // DraftService requiring create authority for at least one identity mode).
-// See docs/adr/2026-07-17-agent-builder.md.
 
 func (c *Controller) handleCreateDraft(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()

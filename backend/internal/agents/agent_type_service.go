@@ -93,8 +93,7 @@ type AgentTypeService struct {
 }
 
 // SetDelegationBroker installs the broker used to revoke delegation issuances
-// of runs cancelled by agent-type deletion
-// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 3).
+// of runs cancelled by agent-type deletion.
 func (s *AgentTypeService) SetDelegationBroker(b *DelegationBroker) { s.delegation = b }
 
 // SetSetupRemover installs what removes the kept setup results of a deleted agent.
@@ -576,7 +575,7 @@ type activeAgentTypeLister interface {
 
 // ApplyAll provisions every active agent type again: its tenant's network and pool,
 // and its grant. keelgate-agents runs it at startup, so an upgrade reaches existing
-// agents (docs/adr/2026-10-12-run-scheduling.md). The scaler rolls the instances.
+// agents. The scaler rolls the instances.
 func (s *AgentTypeService) ApplyAll(ctx context.Context, lister activeAgentTypeLister) {
 	ats, err := lister.ListActiveAgentTypes(ctx)
 	if err != nil {

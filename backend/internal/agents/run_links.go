@@ -8,7 +8,6 @@ import (
 
 // Run linking joins runs that hold the same outside object into one link
 // chain, and copies each run's own sources to every other run in the chain.
-// See docs/adr/2026-12-07-run-linking.md.
 
 // runLink is the outcome of linking a run. A zero value means the run is in no chain.
 type runLink struct {

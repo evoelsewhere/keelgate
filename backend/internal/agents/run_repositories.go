@@ -16,7 +16,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// What the run's repositories bring (docs/adr/2026-12-23-repository-content-in-a-run.md).
+// What the run's repositories bring.
 // Only repositories known before the start are read, and only with what the
 // agent can already read, so a repository never widens the agent's access.
 

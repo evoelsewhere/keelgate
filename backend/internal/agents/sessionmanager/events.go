@@ -18,12 +18,11 @@ const (
 	EventTypeAPIRetry        EventType = "api_retry"
 	EventTypeSandboxStatus   EventType = "sandbox_status"
 	EventTypeTurnStopped     EventType = "turn_stopped"
-	// EventTypeGuardrailWarning records that the loop guard warned the agent
-	// (docs/adr/2026-09-29-agent-run-guardrails.md).
+	// EventTypeGuardrailWarning records that the loop guard warned the agent.
 	EventTypeGuardrailWarning EventType = "guardrail_warning"
 
 	// Streaming-only events — emitted via HTTPNotifier and fanned out over SSE.
-	// Not written to run_events (docs/adr/2026-05-11-agent-event-streaming-protocol.md); consumed by keelgate-agents SSE subscribers.
+	// Not written to run_events; consumed by keelgate-agents SSE subscribers.
 	EventTypeTextDelta     EventType = "text_delta"
 	EventTypeThinkingDelta EventType = "thinking_delta"
 	EventTypeMessageStop   EventType = "message_stop"
@@ -170,13 +169,13 @@ type GuardrailWarningPayload struct {
 }
 
 // TextDeltaPayload carries one chunk of streamed assistant text.
-// Push-only — never persisted to run_events (docs/adr/2026-05-11-agent-event-streaming-protocol.md).
+// Push-only — never persisted to run_events.
 type TextDeltaPayload struct {
 	Delta string `json:"delta"`
 }
 
 // ThinkingDeltaPayload carries one chunk of streamed assistant reasoning.
-// Push-only — never persisted to run_events (docs/adr/2026-05-11-agent-event-streaming-protocol.md).
+// Push-only — never persisted to run_events.
 type ThinkingDeltaPayload struct {
 	Delta string `json:"delta"`
 }

@@ -1,5 +1,5 @@
 -- +goose Up
--- Imported and uploaded skills (docs/adr/2026-12-23-skill-import-and-upload.md, section 1).
+-- Imported and uploaded skills.
 -- content_version is a hash over the skills, which names what the source serves.
 CREATE TABLE skill_sources (
     id              UUID PRIMARY KEY,

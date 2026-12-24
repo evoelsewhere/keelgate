@@ -18,7 +18,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// Size-budget harness. See docs/adr/2026-12-02-mcp-response-cap-and-compact-defaults.md.
+// Size-budget harness.
 // A fake backend serves production-sized fixtures; each tool's default call must
 // stay within its budget and below the response cap.
 

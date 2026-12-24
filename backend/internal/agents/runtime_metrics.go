@@ -10,7 +10,7 @@ import (
 )
 
 // RegisterRuntimeMetrics exports the host memory budget, the memory the runtime's containers hold against it, and the
-// number of instances by kind (docs/adr/2026-12-15-docker-runtime.md, Monitoring). The gauges read the engine and the
+// number of instances by kind. The gauges read the engine and the
 // registry when the exporter collects them.
 func (p *RuntimeProvisioner) RegisterRuntimeMetrics(meter metric.Meter) error {
 	budget, err := meter.Int64ObservableGauge("keelgate.agents.runtime.memory.budget",

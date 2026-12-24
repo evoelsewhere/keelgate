@@ -16,8 +16,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token"
 )
 
-// Trigger attribution: the run half of the trigger↔run backlink
-// (docs/adr/2026-06-20-extended-trigger-types.md, US-004).
+// Trigger attribution: the run half of the trigger↔run backlink.
 //
 // A trigger-started run executes under the trigger's own SERVICE principal, so
 // created_by names that principal and nothing else — an opaque id to a person

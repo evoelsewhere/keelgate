@@ -1,5 +1,5 @@
 // Package suggest reads the files of a repository and says which sandbox image, software and size its environment
-// needs (docs/adr/2026-12-23-environment-software-and-sizes.md, D9). Every file is hostile input: nothing is run,
+// needs. Every file is hostile input: nothing is run,
 // no alias is expanded, and only short cleaned names of a file are repeated.
 package suggest
 

@@ -3,8 +3,6 @@
 // tool surface (initialize + tools/list) and publishes the discovered tools as
 // mcp:<server>:<tool>:use scopes. In proxy mode it authorizes and forwards each
 // tool call.
-//
-// See docs/adr/2026-06-29-mcp-server-registration-and-introspection.md.
 package toolgateway
 
 import (

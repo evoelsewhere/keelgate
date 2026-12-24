@@ -149,8 +149,7 @@ type scopeEntry struct {
 	// Requires carries the vocabulary requires edges into the bundle so both
 	// rego layers can resolve the delegator-leg scope projection offline: a
 	// required scope a person cannot hold (an MCP tool scope) is satisfied on
-	// the delegator leg when the person covers its requires expansion
-	// (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 5).
+	// the delegator leg when the person covers its requires expansion.
 	Requires []string `json:"requires,omitempty"`
 }
 

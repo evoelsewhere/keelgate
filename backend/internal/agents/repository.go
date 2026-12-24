@@ -76,7 +76,7 @@ type RunRepository interface {
 	// of the same delivery can start a new run instead of resolving to the failed one.
 	ReleaseRunDelivery(ctx context.Context, id string) error
 	// SetRunDelegationJTI stamps the delegation issuance minted for a delegated
-	// run at start (docs/adr/2026-07-23-delegated-agent-identity.md, Decision 3),
+	// run at start,
 	// so terminal-state transitions can revoke it.
 	SetRunDelegationJTI(ctx context.Context, runID, jti string) error
 	// InitRunAgentConfig records the digest of the agent config and the model a start attempt sends, each when

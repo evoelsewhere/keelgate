@@ -1,5 +1,5 @@
 /**
- * Browser side of a tenant switch (docs/adr/2026-11-04-tenant-switching.md).
+ * Browser side of a tenant switch.
  *
  * A switch is a full-page `prompt=none` sign-in on the shared issuer and
  * client. The PKCE state carries the target tenant and the return path, and the

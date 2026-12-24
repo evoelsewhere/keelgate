@@ -16,7 +16,7 @@ import (
 //
 // Agents make plain HTTP calls and never handle identity material. The
 // enforcement proxy attributes each call to a runtime instance by its network
-// address (docs/adr/2026-12-15-docker-runtime.md, Decision 3) and asks the
+// address and asks the
 // identity service about that instance; InstancePrincipalExtractor turns the
 // question into the instance's Principal.
 type PrincipalExtractor interface {

@@ -50,8 +50,7 @@ type Grant struct {
 	Budget        *BudgetAssignment `json:"budget,omitempty"`
 	// DelegationRequired marks the grant as a ceiling, not an entitlement: the
 	// principal (a delegated agent) is denied every autonomous authorisation
-	// path and may act only with valid delegation context. Fail-closed marker
-	// from docs/adr/2026-07-23-delegated-agent-identity.md, Decision 2.
+	// path and may act only with valid delegation context. Fail-closed marker.
 	DelegationRequired bool      `json:"delegation_required"`
 	CreatedAt          time.Time `json:"created_at"`
 }

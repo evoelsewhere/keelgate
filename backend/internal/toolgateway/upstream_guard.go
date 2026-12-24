@@ -1,5 +1,4 @@
 // The dialer of the MCP servers made in the console.
-// See docs/adr/2026-12-23-console-connections-tools-and-clients.md, section 4.
 package toolgateway
 
 import (

@@ -1,6 +1,6 @@
 -- +goose Up
 -- Provider names are <type> or <type>:<name>, where name is an
--- InferenceProvider resource name. See docs/adr/2026-10-01-crd-inference-providers.md.
+-- InferenceProvider resource name.
 -- NOT VALID then VALIDATE avoids holding an exclusive lock while existing rows are checked.
 -- +goose StatementBegin
 ALTER TABLE virtual_model_routes DROP CONSTRAINT IF EXISTS virtual_model_routes_provider_check;

@@ -40,8 +40,7 @@ func SandboxContainerName(runID string) string { return sandboxPrefix + runID }
 func SandboxVolume(runID string) string { return sandboxVolume + runID }
 
 // sessionManagerSpec is the pooled container template: a hardened, non-root session-manager with a read-only
-// root, its workspace volume and the scratch tmpfs mounts a read-only root needs
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 1).
+// root, its workspace volume and the scratch tmpfs mounts a read-only root needs.
 func (d *Driver) sessionManagerSpec(key string) ContainerSpec {
 	w := d.cfg.SessionManager
 	mounts := []Mount{
@@ -271,7 +270,7 @@ func boolInt(b bool) int {
 }
 
 // SizePool sets the tenant pool to its configured size plus waits, the agents of the tenant with a pending run and no
-// bound instance (docs/adr/2026-11-22-agent-cold-tier.md, D5). It creates the missing instances in the background and
+// bound instance. It creates the missing instances in the background and
 // removes the newest ready ones when the pool is over its size.
 func (d *Driver) SizePool(ctx context.Context, tenantID string, waits int32) error {
 	d.mu.Lock()
@@ -561,7 +560,7 @@ func (d *Driver) comingUp(ctx context.Context, r Record, info ContainerInfo, lim
 }
 
 // Shrink sets the instance's memory reservation to the warm size. The hard limit is unchanged, so a shrink never
-// kills a process (docs/adr/2026-12-15-docker-runtime.md, Decision 6).
+// kills a process.
 func (d *Driver) Shrink(ctx context.Context, id string) error {
 	return d.setReservation(ctx, id, d.cfg.SessionManager.WarmReservation)
 }

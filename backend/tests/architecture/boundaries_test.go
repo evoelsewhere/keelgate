@@ -1,4 +1,4 @@
-// Package architecture checks the feature boundaries in docs/code-organization.md.
+// Package architecture checks the boundaries between feature packages.
 package architecture
 
 import (

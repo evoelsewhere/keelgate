@@ -1,7 +1,7 @@
 -- +goose Up
 -- +goose StatementBegin
--- A row projected from a TriggerSource or Trigger resource has source 'declared' and the resource's UID
--- (docs/adr/2026-10-24-declarative-resources.md). repository is the resource's keelgate.evoelsewhere.asia/repository
+-- A row projected from a TriggerSource or Trigger resource has source 'declared' and the resource's UID.
+-- repository is the resource's keelgate.evoelsewhere.asia/repository
 -- annotation, shown on the row.
 ALTER TABLE webhook_sources
   ADD COLUMN source TEXT NOT NULL DEFAULT 'api' CHECK (source IN ('api', 'declared')),

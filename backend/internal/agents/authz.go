@@ -62,8 +62,6 @@ var ErrIdentityModeWriteForbidden = errors.New("missing identity-mode write scop
 // All decisions are evaluated against the per-tenant OPA bundle resolved from
 // the principal's claims — cross-tenant isolation is provided by bundle
 // scoping in policy-service, not by encoding tenantID in path segments.
-//
-// See docs/adr/2026-06-04-keelgate-agents-authorization-model.md.
 type Authz struct {
 	eval policy.Evaluator
 }

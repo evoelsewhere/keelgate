@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- Contract step for #398 (docs/adr/2026-10-03-sandbox-environments.md). Agents
+-- Contract step for #398. Agents
 -- now attach environments through agent_environments; no code has read or
 -- written this column for a minor release.
 ALTER TABLE agent_types DROP COLUMN environment_id;

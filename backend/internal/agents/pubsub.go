@@ -24,8 +24,7 @@ type PushedEvent struct {
 }
 
 // durableEventTypes are written to run_events so a reconnecting client can
-// replay the run in order. Every other pushed type is streamed and then dropped
-// (docs/adr/2026-05-11-agent-event-streaming-protocol.md).
+// replay the run in order. Every other pushed type is streamed and then dropped.
 //
 // The session-manager keeps its own copy to choose a delivery timeout. Only this
 // one decides persistence, so drift costs a bad timeout, not a lost row.
@@ -47,7 +46,7 @@ func durableEventType(t string) bool { return durableEventTypes[t] }
 // PubSub is the in-memory fan-out hub for live run events.
 // Session-managers push events here; SSE clients subscribe per run.
 // Ephemeral events (text_delta, thinking_delta) are dropped when no subscriber
-// is present — they are never persisted (docs/adr/2026-05-11-agent-event-streaming-protocol.md).
+// is present — they are never persisted.
 type PubSub struct {
 	mu   sync.RWMutex
 	subs map[string][]chan PushedEvent

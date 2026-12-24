@@ -3,8 +3,6 @@
 // image from its registry, judges it (it runs as the sandbox uid and is built on
 // the base image), pins its digest and records the verdict. keelgate-agents
 // reads the record when it starts a sandbox.
-//
-// See docs/adr/2026-10-03-sandbox-environments.md.
 package sandboximages
 
 import (

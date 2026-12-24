@@ -26,7 +26,7 @@ type Controller struct {
 
 // NewController creates a ready-to-boot identity Controller.
 //
-// eval and routes are passed to ScopeEnforcementMiddleware (docs/adr/2026-06-04-platform-scope-enforcement-middleware.md). Identity
+// eval and routes are passed to ScopeEnforcementMiddleware. Identity
 // has unauthenticated routes (device, session, exchange, jwks, etc.) that the
 // middleware never sees because they are registered with mux.Handle directly
 // rather than mux.HandleWithMiddleware. Only the PAT and user routes — which
@@ -116,7 +116,7 @@ func (c *Controller) Boot(mux *api.Mux) {
 
 	// Routes on the caller's own account: tokens and preferences. No scope
 	// limits them, so rejectPATMiddleware refuses a PAT. ScopeEnforcementMiddleware
-	// (docs/adr/2026-06-04-platform-scope-enforcement-middleware.md) then checks
+	// then checks
 	// the tenant and any scope the route requires.
 	auth := c.authChain()
 	// OAuth authorization code creation: called by the BFF /authorize with the
@@ -150,11 +150,10 @@ func (c *Controller) Boot(mux *api.Mux) {
 	mux.HandleWithMiddleware("PUT /preferences", auth, c.handlePutPreferences)
 	mux.HandleWithMiddleware("DELETE /preferences", auth, c.handleDeletePreferences)
 
-	// Delegation issuer (docs/adr/2026-07-23-delegated-agent-identity.md,
-	// Decision 3). Minting is not behind rejectPATMiddleware: a PAT counts as
+	// Delegation issuer. Minting is not behind rejectPATMiddleware: a PAT counts as
 	// the person for delegation. Listing and revoking the person's delegations
-	// manage their account, so a PAT is refused there
-	// (openspec/specs/identity-access-tokens). The service layer refuses
+	// manage their account, so a PAT is refused there.
+	// The service layer refuses
 	// AGENT/SERVICE/SYSTEM minting and enforces revoke authorization.
 	delegationAuth := mw.MiddlewareChain(
 		c.svc.AuthMiddleware(c.logger),
@@ -202,8 +201,7 @@ func (c *Controller) directoryChain() mw.MiddlewareHandler {
 
 // rejectPATMiddleware refuses a PAT with 403 on the routes that manage its
 // owner's account. No scope limits those routes, and a leaked PAT must not be
-// able to mint its successor (docs/adr/2026-04-02-personal-access-tokens.md,
-// Amendment 3).
+// able to mint its successor.
 //
 // This middleware is a no-op when no claims are present in the context (i.e.
 // on unauthenticated routes where AuthMiddleware has not run).
@@ -376,8 +374,8 @@ type componentExchangeRequest struct {
 }
 
 // handleExchangeComponent issues the SYSTEM token of the control-plane
-// component whose credential the body carries
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 3). Every refusal answers
+// component whose credential the body carries.
+// Every refusal answers
 // the same 401, so a caller learns nothing about which components exist.
 func (c *Controller) handleExchangeComponent(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -403,8 +401,7 @@ func (c *Controller) handleExchangeComponent(w http.ResponseWriter, r *http.Requ
 // handleExchangeInstance issues a platform session token for the runtime
 // instance the egress gateway names in the X-Keelgate-Instance-* headers. The
 // agent workload is completely identity-unaware: it makes a plain HTTP call
-// and the proxy supplies its identity
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 3).
+// and the proxy supplies its identity.
 //
 // No request body is needed: tenant, agent and run come from the registry.
 func (c *Controller) handleExchangeInstance(w http.ResponseWriter, r *http.Request) {
@@ -527,7 +524,7 @@ func (c *Controller) handleJWKS(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleDiscoverTenant implements GET /identity/tenants/discover?email=user@example.com
-// It resolves the OIDC tenant for an email address via Home Realm Discovery (docs/adr/2026-04-01-home-realm-discovery-and-email-based-tenant-routing.md).
+// It resolves the OIDC tenant for an email address via Home Realm Discovery.
 // The response contains only public OIDC config — never the client secret.
 // Returns 404 if no tenant claims the email domain, 400 if the email is missing/malformed.
 func (c *Controller) handleDiscoverTenant(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- A link chain holds the runs that work on the same outside objects (docs/adr/2026-12-07-run-linking.md).
+-- A link chain holds the runs that work on the same outside objects.
 -- A chain merged into another keeps its row and points at the chain it joined.
 CREATE TABLE run_link_chains (
     id UUID PRIMARY KEY,

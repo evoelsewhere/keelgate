@@ -18,8 +18,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/tenantbudget"
 )
 
-// RoleApplier applies the PolicyRole items `keelgate apply` sends. See
-// docs/adr/2026-10-24-declarative-resources.md.
+// RoleApplier applies the PolicyRole items `keelgate apply` sends.
 type RoleApplier struct {
 	svc *Service
 }

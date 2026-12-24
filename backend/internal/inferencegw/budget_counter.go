@@ -99,7 +99,7 @@ return redis.call('INCRBYFLOAT', KEYS[1], ARGV[1])`
 // a cache of the usage log: it is filled from the log, incremented while it
 // lives and filled again after counterTTL.
 //
-// Key layout (see docs/adr/2026-06-10-hierarchical-budget-enforcement.md):
+// Key layout:
 //
 //	budget:principal:{tenant_id}:{principal_id}:{period}   canonical principal, per window
 //	budget:tenant:{tenant_id}:{period}                     tenant rollup (all principals)

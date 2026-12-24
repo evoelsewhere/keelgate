@@ -1,4 +1,4 @@
-# Template for the Compose bundle (docs/adr/2026-12-15-docker-runtime.md, Decision 7).
+# Template for the Compose bundle.
 # The module name is the file name: cmd.policy-service.yaml loads as module "cmd/policy-service".
 # Service URLs are Compose service names on the keelgate-control network.
 # The render-config service substitutes ${KEELGATE_HOST}, ${KEELGATE_IMAGE_PREFIX}, ${KEELGATE_TAG} and

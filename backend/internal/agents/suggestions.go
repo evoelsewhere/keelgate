@@ -22,7 +22,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
 
-// Suggestions from a repository (docs/adr/2026-12-23-environment-software-and-sizes.md, D9).
+// Suggestions from a repository.
 //
 // A repository is read in one of two ways. Without a connection it is read anonymously, so only a public one can be
 // read. Through a GitHub connection, the person who asks must hold the connection's read scope for the repository's

@@ -12,7 +12,7 @@ import (
 const shortageTTL = time.Minute
 
 // waiter is a request the host memory budget refused: a sandbox, or the container of a run whose agent has none. A warm
-// spare for a pool is never one (docs/adr/2026-12-15-docker-runtime.md, Amendment 5).
+// spare for a pool is never one.
 type waiter struct {
 	kind     Kind
 	tenantID string

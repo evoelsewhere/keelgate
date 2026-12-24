@@ -25,7 +25,7 @@ type UploadLimits struct {
 	Ratio int64
 }
 
-// DefaultUploadLimits are the limits of docs/adr/2026-12-23-skill-import-and-upload.md, section 5.
+// DefaultUploadLimits are the limits of an uploaded skill archive.
 var DefaultUploadLimits = UploadLimits{Received: 32 << 20, Unpacked: 64 << 20, Entries: 5000, Ratio: 100}
 
 // ratioFloor is the size below which a high ratio costs nothing: a small file

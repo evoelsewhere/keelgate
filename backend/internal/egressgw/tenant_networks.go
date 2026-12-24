@@ -17,8 +17,8 @@ import (
 // tenantNetworksPollInterval is how often the table file is checked for a change.
 const tenantNetworksPollInterval = 5 * time.Second
 
-// TenantNetworks maps the subnet of each tenant network to its tenant
-// (docs/adr/2026-12-15-docker-runtime.md, Decision 2). The proxy holds an
+// TenantNetworks maps the subnet of each tenant network to its tenant.
+// The proxy holds an
 // address on every tenant network, so the address a connection arrived on and
 // the address it came from must both lie in one tenant's subnet. That ties
 // the source to the network it can only have used, and gives the registry

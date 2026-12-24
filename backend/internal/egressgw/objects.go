@@ -25,7 +25,7 @@ import (
 )
 
 // The objects a run creates through the gateway: a branch a git push creates,
-// a GitHub pull request and a GitLab merge request (docs/adr/2026-12-07-run-linking.md, T5).
+// a GitHub pull request and a GitLab merge request.
 // The gateway reads them from copies of the request and response and never alters either.
 
 // Bounds on the copies an observation reads. A larger body is not observed.

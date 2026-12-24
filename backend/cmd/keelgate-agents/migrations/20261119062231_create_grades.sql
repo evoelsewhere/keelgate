@@ -1,6 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- The grading pipeline's tables (docs/adr/2026-11-19-graders.md, Decision 8).
+-- The grading pipeline's tables.
 
 -- One snapshot per run: its uncapped Grader state. It has no foreign key to runs, so a
 -- grade can be regraded after the run's events are gone.

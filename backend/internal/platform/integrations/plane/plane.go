@@ -1,8 +1,6 @@
 // Package plane is the Plane integration: workspace webhook events and their
 // adapter, an API key connection, Plane's MCP server and account linking
 // through a Plane OAuth app.
-//
-// See docs/adr/2026-12-02-plane-integration.md.
 package plane
 
 import (

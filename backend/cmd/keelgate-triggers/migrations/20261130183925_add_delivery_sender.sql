@@ -1,7 +1,6 @@
 -- +goose Up
 -- +goose StatementBegin
--- The Integration that owns a declared source, and who caused a delivery
--- (docs/adr/2026-12-01-integration-account-links-and-run-attribution.md, section 7).
+-- The Integration that owns a declared source, and who caused a delivery.
 ALTER TABLE webhook_sources ADD COLUMN integration TEXT;
 ALTER TABLE trigger_deliveries
     ADD COLUMN sender_external_id TEXT,

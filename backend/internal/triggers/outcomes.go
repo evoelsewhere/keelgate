@@ -18,8 +18,7 @@ type outcomeStore interface {
 // fan-out, and keeps the delivery's own status derived from them.
 //
 // It exists so that "record the outcome, then re-derive the delivery" is written
-// once. That pairing is the audit spine (docs/adr/2026-06-20-extended-trigger-types.md,
-// Decision 3): a delivery's status is never set directly, it is always a
+// once. That pairing is the audit spine: a delivery's status is never set directly, it is always a
 // function of the outcomes recorded against it, so an outcome written without a
 // derive leaves a delivery reading as still in progress forever. The service and
 // admission both record outcomes, and one type keeps that invariant for both.

@@ -2,8 +2,8 @@
 
 /** @tier 3 — agents/[slug]-scoped. State for the Configure modal: every
  * editable facet of the agent behind ONE dirty baseline and ONE save, so an
- * editing session becomes a single reviewable re-provision
- * (docs/adr/2026-07-17-agent-detail-configuration.md §4). Replaces the split
+ * editing session becomes a single reviewable re-provision.
+ * Replaces the split
  * use-agent-settings / use-agent-connectivity pair. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';

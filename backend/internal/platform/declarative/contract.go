@@ -18,9 +18,7 @@ const (
 	KindSkillBundles   = "skillbundles"
 )
 
-// More kinds with an owning service. See
-// docs/adr/2026-12-15-docker-runtime.md (Decision 4) and
-// docs/guides/declarative-resources.md.
+// More kinds with an owning service.
 const (
 	// KindInferenceProviders is served by inference-gateway, which keeps the
 	// providers in its database.
