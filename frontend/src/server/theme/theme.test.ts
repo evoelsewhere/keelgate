@@ -75,7 +75,7 @@ describe('loadThemeFrom', () => {
   });
 
   it('accepts a theme of the same major and compares it on a release build', async () => {
-    vi.stubEnv('NEXT_PUBLIC_KEELGATE_VERSION', 'v1.4.0');
+    vi.stubEnv('KEELGATE_VERSION', 'v1.4.0');
     const loaded = await loadThemeFrom(VALID);
     expect(loaded.keelgateVersion).toBe('1.4.0');
     expect(loaded.report.versionCheckSkipped).toBe(false);
@@ -86,7 +86,7 @@ describe('loadThemeFrom', () => {
   });
 
   it('refuses a theme written against another major, naming both releases', async () => {
-    vi.stubEnv('NEXT_PUBLIC_KEELGATE_VERSION', 'v2.0.0');
+    vi.stubEnv('KEELGATE_VERSION', 'v2.0.0');
     const failure = await loadThemeFrom(VALID).catch((e: unknown) => e);
     expect(failure).toBeInstanceOf(ThemeLoadError);
     expect(String((failure as Error).message)).toContain('keelgate 1.0.0 (major 1)');

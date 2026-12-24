@@ -6,7 +6,7 @@
  * shared open/close state is exercised end to end (toggle, aria-expanded, and
  * the accessible-label swap).
  */
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
@@ -23,27 +23,21 @@ beforeEach(() => {
   vi.mocked(usePathname).mockReturnValue('/');
 });
 
-function renderHeader() {
+function renderHeader(version?: string) {
   return renderWithProviders(
     <SidebarStateProvider>
-      <DashboardHeader />
+      <DashboardHeader version={version} />
     </SidebarStateProvider>,
   );
 }
 
 describe('DashboardHeader version badge', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it('shows the version the image was built for, at the right of the top bar', () => {
-    vi.stubEnv('NEXT_PUBLIC_KEELGATE_VERSION', 'v0.5.0-rc.1');
-    renderHeader();
+    renderHeader('v0.5.0-rc.1');
     expect(screen.getByText('v0.5.0-rc.1')).toBeInTheDocument();
   });
 
-  it('shows dev when no version was built in', () => {
-    vi.stubEnv('NEXT_PUBLIC_KEELGATE_VERSION', undefined);
+  it('shows dev without a version', () => {
     renderHeader();
     expect(screen.getByText('dev')).toBeInTheDocument();
   });

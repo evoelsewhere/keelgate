@@ -35,6 +35,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <PermissionsProvider>
       <PreferencesProvider initialPreferences={initialPreferences}>
         <DashboardShell
+          version={process.env.KEELGATE_VERSION}
           after={
             // The agent builder opens over any dashboard route via ?agent=
             // (docs/adr/2026-07-17-agent-builder.md §1). useSearchParams

@@ -50,10 +50,6 @@ COPY . .
 ARG NEXT_PUBLIC_APP_URL=https://local.keelgate.evoelsewhere.asia:8443
 ENV NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}
 
-# The release tag the image is built for, shown in the sidebar.
-ARG KEELGATE_VERSION=dev
-ENV NEXT_PUBLIC_KEELGATE_VERSION=${KEELGATE_VERSION}
-
 # KEELGATE_API_URL and BFF_SESSION_SECRET are server-side only, but Next.js
 # evaluates server modules during `next build` to collect page data, so they
 # must be present at build time to pass validation. These placeholder values
@@ -119,5 +115,11 @@ EXPOSE 3000
 ENV PORT=3000 \
     HOSTNAME=0.0.0.0 \
     NODE_ENV=production
+
+# The release tag the image is built for, shown in the top bar. The server reads it when it runs. It is
+# declared last because the tag changes on every commit, and a build argument is part of the cache key of
+# every later RUN step: in the builder stage it repeated the Next.js build for each new tag.
+ARG KEELGATE_VERSION=dev
+ENV KEELGATE_VERSION=${KEELGATE_VERSION}
 
 CMD ["node", "server.js"]

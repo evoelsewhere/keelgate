@@ -62,7 +62,7 @@ function navLabelFor(pathname: string): string | undefined {
  * the space that is left and ends in an ellipsis; the section crumb steps aside below `sm` so the
  * page's own name is what stays at 360 px.
  */
-export function DashboardHeader() {
+export function DashboardHeader({ version = 'dev' }: { version?: string }) {
   const pathname = usePathname();
   const { toggle, isOpen } = useSidebarState();
   const { tenants = [], tenantId } = useSession();
@@ -182,7 +182,7 @@ export function DashboardHeader() {
         )}
         <Show above="lg">
           <Text as="span" size="caption" color="subtle" mono>
-            {process.env.NEXT_PUBLIC_KEELGATE_VERSION ?? 'dev'}
+            {version}
           </Text>
         </Show>
       </Stack>
