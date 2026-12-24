@@ -139,7 +139,7 @@ type serviceFields struct {
 	Usage        *string            `json:"usage,omitempty" jsonschema:"what an agent is told about using it, at most 300 characters; required for a new service"`
 	Port         *int               `json:"port,omitempty" jsonschema:"the port it listens on at 127.0.0.1; required for a new service"`
 	AlsoPorts    *[]int             `json:"also_ports,omitempty" jsonschema:"other ports it listens on"`
-	User         *string            `json:"user,omitempty" jsonschema:"the user it runs as, as uid:gid"`
+	User         *string            `json:"user,omitempty" jsonschema:"the user it runs as, as uid:gid; needed when the image names none or root"`
 	Command      *[]string          `json:"command,omitempty" jsonschema:"the command instead of the image's"`
 	Env          *map[string]string `json:"env,omitempty" jsonschema:"variables of the service; never a secret, {{password}} stands for a random one"`
 	Variables    *map[string]string `json:"variables,omitempty" jsonschema:"variables set in the sandbox, such as its address"`
