@@ -123,7 +123,7 @@ jobs:
       packages: write
     uses: ./.github/workflows/images.yml
     with:
-      # A push to main publishes the images under its commit, and hosting.yml deploys them. A pull request only builds.
+      # A push to main publishes the images under its commit, for hosting.yml to deploy. A pull request only builds.
       push: ${{ github.event_name == 'push' }}
     secrets: inherit
 
