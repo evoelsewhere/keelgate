@@ -862,20 +862,22 @@ func (r *PostgresRepository) AssignInstance(ctx context.Context, runID string, c
 }
 
 // ClaimPendingRuns claims up to limit due pending runs with SKIP LOCKED, the longest due first, then the oldest.
+// The runs are picked in a CTE, which runs once: a subquery may run again for each row, and then locks runs past limit.
 // A released run has a later not_before, so runs that cannot start do not hold the others back.
 // A run of an agent at its total of live runs is left for a later claim.
 // The claim time now is the token that AssignInstance and ReleaseRunClaim check.
 func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, now time.Time) ([]Run, error) {
 	rows, err := r.pool.Query(ctx, `
-		WITH claimed AS (
+		WITH due AS MATERIALIZED (
+		    SELECT q.id FROM runs q JOIN agent_types qa ON qa.id = q.agent_type_id
+		    WHERE  q.state = 'pending' AND q.claimed_at IS NULL AND q.not_before <= $2 AND q.deleted_at IS NULL
+		    AND    (SELECT COUNT(*) FROM runs o WHERE o.agent_type_id = q.agent_type_id AND o.state IN (`+liveRunSQLList()+`)) < qa.max_concurrent_runs
+		    ORDER  BY q.not_before, q.created_at
+		    LIMIT  $1
+		    FOR UPDATE OF q SKIP LOCKED),
+		claimed AS (
 		    UPDATE runs SET claimed_at = $2, updated_at = $2
-		    WHERE id IN (
-		        SELECT q.id FROM runs q JOIN agent_types qa ON qa.id = q.agent_type_id
-		        WHERE  q.state = 'pending' AND q.claimed_at IS NULL AND q.not_before <= $2 AND q.deleted_at IS NULL
-		        AND    (SELECT COUNT(*) FROM runs o WHERE o.agent_type_id = q.agent_type_id AND o.state IN (`+liveRunSQLList()+`)) < qa.max_concurrent_runs
-		        ORDER  BY q.not_before, q.created_at
-		        LIMIT  $1
-		        FOR UPDATE OF q SKIP LOCKED)
+		    WHERE  id IN (SELECT id FROM due)
 		    RETURNING id, initial_message, initial_tagged, start_failures, start_instance)
 		SELECT `+runColumns+`, c.initial_message, c.initial_tagged, c.start_failures, c.start_instance
 		FROM runs r JOIN agent_types at ON at.id = r.agent_type_id JOIN claimed c ON c.id = r.id

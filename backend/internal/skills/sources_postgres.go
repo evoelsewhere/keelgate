@@ -628,11 +628,13 @@ func (r *SourcePostgres) DeleteExpiredDrafts(ctx context.Context) error {
 
 // ClaimDueSources returns up to limit sources of any tenant due a check, and
 // moves each one's next check by interval with a fifth of spread, so one
-// replica checks it.
+// replica checks it. The CTE picks the sources once.
 func (r *SourcePostgres) ClaimDueSources(ctx context.Context, interval time.Duration, limit int) ([]Source, error) {
-	rows, err := r.pool.Query(ctx, `UPDATE skill_sources SET next_check_at = now() + make_interval(secs => $1 * (0.8 + 0.4 * random()))
-		WHERE id IN (SELECT id FROM skill_sources WHERE kind <> 'upload' AND next_check_at <= now()
+	rows, err := r.pool.Query(ctx, `WITH due AS MATERIALIZED (
+			SELECT id FROM skill_sources WHERE kind <> 'upload' AND next_check_at <= now()
 			ORDER BY next_check_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+		UPDATE skill_sources SET next_check_at = now() + make_interval(secs => $1 * (0.8 + 0.4 * random()))
+		WHERE id IN (SELECT id FROM due)
 		RETURNING tenant_id, slug`, interval.Seconds(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("claim due skill sources: %w", err)

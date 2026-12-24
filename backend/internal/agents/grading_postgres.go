@@ -196,11 +196,13 @@ func regradeKind(fromSpec, toSpec []byte) (string, error) {
 }
 
 // claimGradeJobs claims up to limit due jobs with SKIP LOCKED. A claim counts an attempt and
-// holds the job for lease, so a job whose worker died is claimed again after it.
+// holds the job for lease, so a job whose worker died is claimed again after it. The CTE picks the jobs once.
 func (r *PostgresRepository) claimGradeJobs(ctx context.Context, limit int, now time.Time, lease time.Duration) ([]gradeJob, error) {
 	rows, err := r.pool.Query(ctx, `
+		WITH due AS MATERIALIZED (
+		    SELECT id FROM grade_jobs WHERE run_after <= $2 ORDER BY run_after LIMIT $1 FOR UPDATE SKIP LOCKED)
 		UPDATE grade_jobs SET attempts = attempts + 1, run_after = $3
-		WHERE id IN (SELECT id FROM grade_jobs WHERE run_after <= $2 ORDER BY run_after LIMIT $1 FOR UPDATE SKIP LOCKED)
+		WHERE id IN (SELECT id FROM due)
 		RETURNING id, tenant_id, grader_id, version, run_id, kind, COALESCE(source_version, ''), attempts, created_at`,
 		limit, now, now.Add(lease))
 	if err != nil {
