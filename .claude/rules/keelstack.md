@@ -1,6 +1,6 @@
 # keelstack: how agents work in this repository
 
-keelstack is the skills in `.claude/skills` except `architecture-diagrams`, `new-feature` and `ui-component`, and the agents `keel-agent` and `comment-sicko`. It is a changed copy of pstack by Lauren Tan (https://github.com/cursor/plugins/tree/main/pstack at b4dd223, MIT, license in `.claude/skills/KEELSTACK-LICENSE`). It was renamed. The parts that need Cursor, and `statechart`, which exceeds what keelgate reads from a repository, were left out. The text still uses Cursor's names. This rule applies only while you use one of its skills.
+keelstack is the skills in `.claude/skills` except `architecture-diagrams` and `ui-component`, and the agents `keel-agent` and `comment-sicko`. It is a changed copy of pstack by Lauren Tan (https://github.com/cursor/plugins/tree/main/pstack at b4dd223, MIT, license in `.claude/skills/KEELSTACK-LICENSE`). It was renamed. The parts that need Cursor, and `statechart`, which exceeds what keelgate reads from a repository, were left out. The text still uses Cursor's names. This rule applies only while you use one of its skills.
 
 - Read `.claude/skills/keel-mode/references/claude-code.md` once. It maps Cursor's names to Claude Code's. `<keelstack>/skills/<name>` is `.claude/skills/<name>`. Many of these skills cannot be started with the Skill tool, so read the file.
 - Every role runs on the model of the session: `inherit-parent`, also for panels. Do not pass a model.
