@@ -500,3 +500,9 @@ linters:
         linters:
           - gosec
         text: "G702"
+
+      # A service account key is one JSON text, which is marshaled to be sealed.
+      - path: "internal/inferencegw/providers/registry/console_presets.go"
+        linters:
+          - gosec
+        text: "G117"

@@ -167,7 +167,7 @@ func cleanServiceAccount(raw string) (string, serviceAccount, error) {
 	if !projectRE.MatchString(out.ProjectID) {
 		out.ProjectID = ""
 	}
-	clean, err := json.Marshal(out) //nolint:gosec // the key is marshaled to be sealed
+	clean, err := json.Marshal(out)
 	if err != nil {
 		return "", none, invalid("service_account_key cannot be stored")
 	}

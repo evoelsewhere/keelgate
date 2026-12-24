@@ -140,8 +140,8 @@ func New(cfg *Config, name inferencegw.ProviderName, logger logging.Logger) (*Co
 
 	// OpenAI-compatible endpoint for Gemini and Llama models on Vertex AI.
 	openaiEndpoint := fmt.Sprintf(
-		"https://%s-aiplatform.googleapis.com/v1/projects/%s/locations/%s/endpoints/openapi/",
-		cfg.Location, cfg.ProjectID, cfg.Location,
+		"https://%s/v1/projects/%s/locations/%s/endpoints/openapi/",
+		apiHost(cfg.Location), cfg.ProjectID, cfg.Location,
 	)
 	// No client-level timeout — context deadline governs streaming lifetime.
 	// http.Client.Timeout covers the full body read; for SSE streams that
@@ -186,6 +186,18 @@ func New(cfg *Config, name inferencegw.ProviderName, logger logging.Logger) (*Co
 
 func (c *Connector) Name() inferencegw.ProviderName {
 	return c.name
+}
+
+// apiHost is the host of a location. The global and the multi-region locations
+// have a host of their own, the ones the Anthropic SDK uses for Claude.
+func apiHost(location string) string {
+	switch location {
+	case "global":
+		return "aiplatform.googleapis.com"
+	case "us", "eu":
+		return "aiplatform." + location + ".rep.googleapis.com"
+	}
+	return location + "-aiplatform.googleapis.com"
 }
 
 // isClaudeModel reports whether the model ID refers to a Claude model.
