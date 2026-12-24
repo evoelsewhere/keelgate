@@ -894,6 +894,65 @@ func TestPostgres_IdleRunDoesNotHoldAParallelSlot(t *testing.T) {
 	}
 }
 
+// seedStarted records a dispatched outcome of the trigger for the run, age old.
+func seedStarted(t *testing.T, r *postgresRepository, tenant, sourceID, triggerID, runID string, age time.Duration) {
+	t.Helper()
+	ctx := context.Background()
+	d := &Delivery{ID: uuid.NewString(), TenantID: tenant, SourceID: sourceID, ProviderDeliveryID: uuid.NewString(), Status: StatusVerified}
+	if _, err := r.InsertDelivery(ctx, d); err != nil {
+		t.Fatalf("InsertDelivery: %v", err)
+	}
+	dr := &DeliveryRun{
+		ID: uuid.NewString(), TenantID: tenant, DeliveryID: d.ID,
+		TriggerID: triggerID, RunID: &runID, Status: RunStatusDispatched,
+	}
+	if err := r.InsertDeliveryRun(ctx, dr); err != nil {
+		t.Fatalf("InsertDeliveryRun: %v", err)
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_delivery_runs SET created_at = now() - make_interval(secs => $2) WHERE id = $1`, dr.ID, age.Seconds()); err != nil {
+		t.Fatalf("backdate outcome: %v", err)
+	}
+}
+
+// A run that has not settled holds its slot however old it is. Only a start
+// whose run row is gone gives its slot back after an hour.
+func TestPostgres_LongRunKeepsItsSlot(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		state string // "" for a run row that is gone
+		age   time.Duration
+		want  int
+	}{
+		{"active for a day", "active", 24 * time.Hour, 1},
+		{"waiting for a machine for hours", "pending", 5 * time.Hour, 1},
+		{"settled", "completed", 2 * time.Hour, 0},
+		{"gone, just started", "", time.Minute, 1},
+		{"gone, started long ago", "", 2 * time.Hour, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, tenant := testRepo(t)
+			ctx := context.Background()
+			s := seedSource(t, r, tenant)
+			tr := seedPendingTrigger(t, r, tenant, s.ID, "pending", 1)
+			runID := uuid.NewString()
+			if tc.state != "" {
+				runID = seedRun(t, r, tenant, tc.state)
+			}
+			seedStarted(t, r, tenant, s.ID, tr.ID, runID, tc.age)
+			if err := r.EnqueuePending(ctx, newPending(tenant, tr.ID)); err != nil {
+				t.Fatalf("EnqueuePending: %v", err)
+			}
+
+			if n, err := r.InFlightCount(ctx, tr.ID); err != nil || n != tc.want {
+				t.Errorf("in-flight = %d (%v), want %d", n, err, tc.want)
+			}
+			if claimed, err := r.ClaimPending(ctx, 10); err != nil || len(claimed) != 1-tc.want {
+				t.Errorf("claimed %d (%v), want %d", len(claimed), err, 1-tc.want)
+			}
+		})
+	}
+}
+
 // pending_count answers "how many fires are waiting", and waiting means
 // unclaimed: a claimed row is mid-dispatch.
 func TestPostgres_TriggerPendingCount(t *testing.T) {
