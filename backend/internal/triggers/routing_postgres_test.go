@@ -181,6 +181,13 @@ func TestPostgres_RoutingDecisionWrite(t *testing.T) {
 	if _, err := r.InsertRoutingDecision(ctx, &dup); err != nil {
 		t.Fatalf("duplicate InsertRoutingDecision: %v", err)
 	}
+	noWork := RoutingDecision{
+		DeliveryID: seedRoutedDelivery(t, r, tenant, src.ID), TriggerID: tr.ID, TenantID: tenant,
+		QuestionVersion: routingQuestionsVersion, Outcome: RouteOutcomeNoWork,
+	}
+	if inserted, err := r.InsertRoutingDecision(ctx, &noWork); err != nil || !inserted {
+		t.Fatalf("InsertRoutingDecision of no work = %v, %v", inserted, err)
+	}
 	if err := r.InsertDeliveryRun(ctx, &DeliveryRun{
 		ID: uuid.NewString(), TenantID: tenant, DeliveryID: deliveryID, TriggerID: tr.ID,
 		Status: RunStatusJoined, RunID: new("run-1"),

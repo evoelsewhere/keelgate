@@ -69,7 +69,7 @@ const (
 const (
 	RunStatusDispatched = "dispatched" // this trigger started a run
 	RunStatusJoined     = "joined"     // a routed trigger sent the delivery to a run already working
-	RunStatusUnrouted   = "unrouted"   // a routed trigger started nothing under the no-run fallback
+	RunStatusUnrouted   = "unrouted"   // a routed trigger started nothing: under the no-run fallback, or as the message asks for no work
 	RunStatusFailed     = "failed"     // tried and failed, including dispatch timeout
 	RunStatusFiltered   = "filtered"   // listening, but match_condition excluded this event
 	RunStatusDenied     = "denied"     // policy refused this trigger's run

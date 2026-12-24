@@ -166,6 +166,8 @@ func TestChatRouter_Outcomes(t *testing.T) {
 		{name: "medium under strict", preset: ConfidenceStrict, reply: agentReply("a2", LevelMedium), wantOutcome: RouteOutcomeNoRun},
 		{name: "low under balanced takes the fallback", reply: agentReply("a2", LevelLow), fallback: new("at-c"), wantOutcome: RouteOutcomeFallbackRun, want: []string{"at-c"}},
 		{name: "low under loose", preset: ConfidenceLoose, reply: agentReply("a2", LevelLow), wantOutcome: RouteOutcomeNewRun, want: []string{"at-b"}},
+		{name: "surely no work", preset: ConfidenceLoose, reply: agentReply(agentOptionNone, LevelHigh), fallback: new("at-c"), wantOutcome: RouteOutcomeNoWork},
+		{name: "maybe no work under loose", preset: ConfidenceLoose, reply: agentReply(agentOptionNone, LevelMedium), fallback: new("at-c"), wantOutcome: RouteOutcomeFallbackRun, want: []string{"at-c"}},
 		{name: "fenced answer", reply: "```json\n" + agentReply("a1", LevelHigh) + "\n```", wantOutcome: RouteOutcomeNewRun, want: []string{"at-a"}},
 	}
 	for _, tt := range tests {
@@ -188,6 +190,26 @@ func TestChatRouter_Outcomes(t *testing.T) {
 				t.Errorf("calls = %d decision, %d chat", model.callCount(), len(model.chats))
 			}
 		})
+	}
+}
+
+// A delivery that asks for no work is on record as that, and not as a failure.
+func TestDispatchRouted_NoWork(t *testing.T) {
+	svc, deps, decisions, src := routedHarness(t)
+	decisions.resp = decisionAnswersFor(agentOptionNone, 0.95, "", 0)
+	tr := mustRouted(t, deps, src.ID, func(r *CreateTriggerRequest) { r.Routing.FallbackAgentTypeID = new("at-c") })
+	fireRouted(t, svc, deps, tr, "d1", map[string]string{"comment.body": "thanks!"})
+
+	runs := deps.repo.deliveryRunsFor("d1")
+	if len(runs) != 1 || runs[0].Status != RunStatusUnrouted || !strings.Contains(deref(runs[0].Error), "asks for no work") {
+		t.Errorf("outcomes = %+v (%q), want one that says why nothing started", runs, deref(runs[0].Error))
+	}
+	d := deps.repo.decisionFor("d1")
+	if d.Outcome != RouteOutcomeNoWork || d.Error != nil || d.FallbackReason != nil || deref(d.Probability) != 0.95 {
+		t.Errorf("decision = %+v, want no work without an error or a fallback", d)
+	}
+	if deps.agents.callCount() != 0 || deps.repo.triggers[tr.ID].ConsecutiveFailures != 0 {
+		t.Errorf("starts = %d, failures = %d; want none", deps.agents.callCount(), deps.repo.triggers[tr.ID].ConsecutiveFailures)
 	}
 }
 

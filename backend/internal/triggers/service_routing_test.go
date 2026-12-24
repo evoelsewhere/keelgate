@@ -745,8 +745,8 @@ func TestDispatchRouted_AsksAboutCandidatesAndJoinableRuns(t *testing.T) {
 		t.Fatalf("decision calls = %d, want 1", decisions.callCount())
 	}
 	req := decisions.calls[0]
-	if len(req.Questions[questionAgent].Criteria) != 3 || len(req.Questions[questionRun].Criteria) != 2 {
-		t.Errorf("questions = %+v, want three agents and one run plus new", req.Questions)
+	if len(req.Questions[questionAgent].Criteria) != 4 || len(req.Questions[questionRun].Criteria) != 2 {
+		t.Errorf("questions = %+v, want three agents plus none and one run plus new", req.Questions)
 	}
 	if msg := req.State.(routingState).Message; !strings.Contains(msg, "<delivery-data>") || !strings.Contains(msg, "@keelgate fix it") {
 		t.Errorf("state message = %q, want the rendered prompt with its data block", msg)
@@ -1220,7 +1220,7 @@ func TestDispatchRouted_ReadsCandidatesInOneBatch(t *testing.T) {
 		t.Fatalf("agent-types queries = %q, want one batch read of the candidates", queries)
 	}
 	criteria := decisions.calls[0].Questions[questionAgent].Criteria
-	if len(criteria) != 3 || !strings.Contains(criteria["a1"], "Connector actions: github (contents:write)") {
+	if len(criteria) != 4 || !strings.Contains(criteria["a1"], "Connector actions: github (contents:write)") {
 		t.Errorf("criteria = %v", criteria)
 	}
 }

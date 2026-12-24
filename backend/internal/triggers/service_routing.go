@@ -93,7 +93,7 @@ func (s *Service) dispatchRouted(ctx context.Context, t Trigger, p PendingDelive
 // A resumed dispatch records nothing twice.
 func (s *Service) recordRouted(ctx context.Context, t Trigger, deliveryID string, d *RoutingDecision, errs map[string]error) {
 	recorded := s.recordedOutcomes(ctx, t, deliveryID)
-	if d.Outcome == RouteOutcomeNoRun {
+	if startsNone(d.Outcome) {
 		if slices.ContainsFunc(recorded, func(r DeliveryRun) bool { return r.Status == RunStatusUnrouted }) {
 			s.outcomes.derive(ctx, deliveryID)
 			return
@@ -156,13 +156,16 @@ func (s *Service) clearHoldReason(ctx context.Context, t Trigger, deliveryID str
 	}
 }
 
-// recordUnrouted records a delivery that started nothing under the no-run
-// fallback. Only a failed decision counts toward auto-pause, because with no
+// recordUnrouted records a delivery that started nothing: under the no-run
+// fallback, or because it asks for no work. Only a failed decision counts toward auto-pause, because with no
 // fallback agent nothing else handles the deliveries it drops, and only when
 // the failure is a configuration error (ADR Decision 11).
 func (s *Service) recordUnrouted(ctx context.Context, t Trigger, deliveryID string, d *RoutingDecision) {
 	reason := s.brand.ProductName() + " was not sure which agent fits, and the trigger has no fallback agent"
-	if d.Error != nil {
+	switch {
+	case d.Outcome == RouteOutcomeNoWork:
+		reason = "the message asks for no work, so no run started"
+	case d.Error != nil:
 		reason = "the routing decision failed, and the trigger has no fallback agent"
 	}
 	s.outcomes.insert(ctx, &DeliveryRun{
@@ -277,7 +280,7 @@ func (s *Service) choose(ctx context.Context, t Trigger, tok, prompt string, p P
 		d.Error, d.decideErr = new(decisionErrorText(decideErr)), decideErr
 	}
 	applyChoice(d, t.Routing, choice)
-	if choice.outcome != RouteOutcomeNoRun {
+	if !startsNone(choice.outcome) {
 		// The router may have taken a good part of the first token's life.
 		if fresh, err := s.triggerToken(ctx, t); err == nil {
 			tok = fresh
@@ -311,7 +314,7 @@ func (s *Service) choose(ctx context.Context, t Trigger, tok, prompt string, p P
 // which a dispatcher left behind across an upgrade. That dispatcher wrote it
 // after it acted, so a run on it was started or joined already.
 func adoptOldDecision(d *RoutingDecision) {
-	if len(d.Candidates) > 0 || d.Outcome == RouteOutcomeNoRun || d.AgentTypeID == nil {
+	if len(d.Candidates) > 0 || startsNone(d.Outcome) || d.AgentTypeID == nil {
 		return
 	}
 	pick := RoutePick{AgentTypeID: *d.AgentTypeID, Chosen: true}

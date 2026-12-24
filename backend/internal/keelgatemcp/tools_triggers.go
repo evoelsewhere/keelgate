@@ -552,7 +552,7 @@ type routingConfig struct {
 	Router              string   `json:"router,omitempty" jsonschema:"decision or chat; optional, derived from the model and only checked"`
 	Multiple            bool     `json:"multiple,omitempty" jsonschema:"let the router start up to 3 agents for one event; off by default, joins no run and needs max_parallel of 3 or more"`
 	Confidence          string   `json:"confidence,omitempty" jsonschema:"strict, balanced (default) or loose: how sure the router model must be before routing acts on its answer"`
-	FallbackAgentTypeID *string  `json:"fallback_agent_type_id,omitempty" jsonschema:"the candidate that takes an event routing is unsure about; omitted, such an event starts no run"`
+	FallbackAgentTypeID *string  `json:"fallback_agent_type_id,omitempty" jsonschema:"the candidate that takes an event routing is unsure about; omitted, such an event starts no run. An event that surely asks for no work, such as a thank you, starts no run either way"`
 	JoinRuns            *bool    `json:"join_runs,omitempty" jsonschema:"let an event join an open trigger-started run of a candidate; on by default"`
 	JoinKey             string   `json:"join_key,omitempty" jsonschema:"template naming the subject, e.g. {{ repository.full_name }}#{{ issue.number }}; an event whose key matches an earlier event of this trigger joins that event's run"`
 }

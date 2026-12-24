@@ -126,7 +126,7 @@ func withPicks(choice routeChoice, candidates []string) []RoutePick {
 			}
 		}
 		if !multiple {
-			p.Chosen = id == choice.agentTypeID && choice.outcome != RouteOutcomeNoRun
+			p.Chosen = id == choice.agentTypeID && !startsNone(choice.outcome)
 		}
 		out = append(out, p)
 	}
@@ -155,7 +155,7 @@ type chatQuestion struct {
 	Options      map[string]string `json:"options"`
 }
 
-// buildChatRequest puts the questions of routing-v2 to a language model. The
+// buildChatRequest puts the questions of routingQuestionsVersion to a language model. The
 // prompt stays in the state, apart from the instructions.
 func buildChatRequest(r *RoutingConfig, q routingQuestions, prompt string) (inferenceclient.ChatRequest, error) {
 	questions := map[string]chatQuestion{}
@@ -209,7 +209,7 @@ func routeSchema(r *RoutingConfig, q routingQuestions) map[string]any {
 		return object([]string{"agents"}, map[string]any{"agents": map[string]any{"type": "array", "items": answer(agentIDs)}})
 	}
 	required := []string{"agent"}
-	properties := map[string]any{"agent": answer(agentIDs)}
+	properties := map[string]any{"agent": answer(append(agentIDs, agentOptionNone))}
 	if len(q.runs) > 0 {
 		runIDs := []string{runOptionNew}
 		for id := range q.runs {
@@ -273,10 +273,13 @@ func (q routingQuestions) listsAgents(reply chatReply) bool {
 	return true
 }
 
-// namesOneAgent reports whether a reply names one candidate and, when runs were
-// offered, one of the run options.
+// namesOneAgent reports whether a reply names one candidate, or none for no work,
+// and, when runs were offered, one of the run options.
 func (q routingQuestions) namesOneAgent(reply chatReply) bool {
-	if reply.Agent == nil || reply.Agents != nil || !q.namesAgent(*reply.Agent) {
+	if reply.Agent == nil || reply.Agents != nil {
+		return false
+	}
+	if !q.namesAgent(*reply.Agent) && (reply.Agent.Choice != agentOptionNone || !isLevel(reply.Agent.Confidence)) {
 		return false
 	}
 	if len(q.runs) == 0 || reply.Run == nil {
@@ -325,13 +328,17 @@ func decideChat(q routingQuestions, reply chatReply, r *RoutingConfig) routeChoi
 		}
 		return chosenChoice(r, picks, RoutingScores{})
 	}
+	noWork := reply.Agent.Choice == agentOptionNone
+	if noWork && reply.Agent.Confidence == LevelHigh {
+		return routeChoice{outcome: RouteOutcomeNoWork}
+	}
 	agent := pick(*reply.Agent)
-	agentSure := r.accepts(agent.Level)
+	agentSure := !noWork && r.accepts(agent.Level)
 	if reply.Run != nil {
 		if run, ok := q.runs[reply.Run.Choice]; ok && r.accepts(reply.Run.Confidence) && (!agentSure || run.AgentTypeID == agent.AgentTypeID) {
 			joined := RoutePick{AgentTypeID: run.AgentTypeID, Level: reply.Run.Confidence, Reason: cleanReason(reply.Run.Reason)}
 			picks := []RoutePick{joined}
-			if agent.AgentTypeID != run.AgentTypeID {
+			if !noWork && agent.AgentTypeID != run.AgentTypeID {
 				picks = append(picks, agent)
 			}
 			return routeChoice{outcome: RouteOutcomeJoinedRun, agentTypeID: run.AgentTypeID, run: run, picks: picks}
@@ -340,7 +347,9 @@ func decideChat(q routingQuestions, reply chatReply, r *RoutingConfig) routeChoi
 	choice := routeChoice{outcome: RouteOutcomeNewRun, agentTypeID: agent.AgentTypeID, picks: []RoutePick{agent}}
 	if !agentSure {
 		fb := fallbackChoice(r.FallbackAgentTypeID, FallbackBelowThreshold)
-		fb.picks = choice.picks
+		if !noWork {
+			fb.picks = choice.picks
+		}
 		return fb
 	}
 	return choice

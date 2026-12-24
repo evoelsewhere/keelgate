@@ -134,6 +134,26 @@ describe('DeliveryRouting', () => {
     expect(screen.getByText('Not set. Best score 0.48 is below Balanced (0.70).')).toBeTruthy();
   });
 
+  it('shows a message that asks for no work as its own outcome', () => {
+    render(
+      <DeliveryRouting
+        routing={decision({
+          outcome: 'no_work',
+          agent_type_id: null,
+          probability: 0.95,
+          fallback_reason: null,
+        })}
+        runId={null}
+        agents={AGENTS}
+      />,
+    );
+    expect(screen.getByText('No work to do')).toBeTruthy();
+    expect(screen.getByText('the message asks for no work, so no agent starts')).toBeTruthy();
+    expect(screen.getByText('0.95')).toBeTruthy();
+    expect(screen.getByText('Not used. The message asks for no work.')).toBeTruthy();
+    expect(screen.queryByText(/not sure enough/)).toBeNull();
+  });
+
   it('falls back to the id for an agent it cannot name', () => {
     render(<DeliveryRouting routing={decision()} runId="r" agents={[]} />);
     expect(screen.getAllByText('at_rev').length).toBeGreaterThan(0);

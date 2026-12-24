@@ -1774,8 +1774,11 @@ export interface TriggerRoutingCandidate {
   reason?: string;
 }
 
-/** Outcomes of a routing decision. Mirrors Go: triggers.RouteOutcome*. */
-export type TriggerRouteOutcome = 'new_run' | 'joined_run' | 'fallback_run' | 'no_run';
+/**
+ * Outcomes of a routing decision. Mirrors Go: triggers.RouteOutcome*. `no_run` is a router that
+ * was unsure without a fallback, `no_work` one that is sure the message asks for no work.
+ */
+export type TriggerRouteOutcome = 'new_run' | 'joined_run' | 'fallback_run' | 'no_run' | 'no_work';
 
 /**
  * What a routed trigger decided for one delivery, on its delivery run row.
@@ -2008,7 +2011,8 @@ export interface TriggerDeliveryRun {
    * dispatched | joined | unrouted | failed | filtered | denied | superseded |
    * dropped | paused | cancelled. `cancelled` means the trigger was deleted while
    * the fire waited; it counts as skipped, not failed. `joined` sent the delivery to a run already working;
-   * `unrouted` started nothing under a routed trigger's no-run fallback.
+   * `unrouted` started nothing under a routed trigger's no-run fallback, or
+   * because the message asks for no work.
    *
    * This is the level admission control, auto-pause and the console's
    * per-trigger badges act on.
