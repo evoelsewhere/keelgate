@@ -114,7 +114,8 @@ type SenderRole struct {
 }
 
 // Sender is who caused an event, as the provider reports it. ID and Roles
-// serve the sender restriction. ExternalID is the provider's stable user id,
+// serve the sender restriction. Roles is empty when the event says none, which is
+// not the same as a role that is not allowed. ExternalID is the provider's stable user id,
 // the value an account link is keyed on, and Name is what the console shows.
 type Sender struct {
 	ID         string

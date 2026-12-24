@@ -591,7 +591,7 @@ type schedulePreviewArgs struct {
 
 type senderRestriction struct {
 	IDs   []string `json:"ids,omitempty" jsonschema:"the provider's ids for the senders allowed to fire the trigger (a GitHub login, a Slack user id)"`
-	Roles []string `json:"roles,omitempty" jsonschema:"sender roles allowed to fire the trigger, the values in senders.roles from triggers.providers.event_types"`
+	Roles []string `json:"roles,omitempty" jsonschema:"sender roles allowed to fire the trigger, the values in senders.roles from triggers.providers.event_types. An event says a role only for the author of its issue, pull request or comment, so also list in ids anyone who acts on another person's item"`
 }
 
 type providerArgs struct {

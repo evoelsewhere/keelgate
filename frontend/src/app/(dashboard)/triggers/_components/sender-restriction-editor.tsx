@@ -227,7 +227,9 @@ function SenderChoice({
                     Roles
                   </Text>
                   <Text size="caption" color="subtle">
-                    Anyone with a ticked role can start a run.
+                    Anyone with a ticked role can start a run. An event says a role only for the
+                    author of its issue, pull request or comment. List anyone who acts on another
+                    person&apos;s item below, such as an owner who labels their issue.
                   </Text>
                 </Stack>
                 <Stack disabled={disabled}>

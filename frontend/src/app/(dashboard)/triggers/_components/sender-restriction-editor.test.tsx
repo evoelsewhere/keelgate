@@ -36,6 +36,13 @@ describe('SenderRestrictionEditor', () => {
     expect(screen.getByRole('checkbox', { name: 'Collaborator' })).not.toBeChecked();
   });
 
+  it('says that a role is known only for the author of an item', () => {
+    renderEditor();
+    expect(
+      screen.getByText(/says a role only for the author of its issue, pull request or comment/),
+    ).toBeInTheDocument();
+  });
+
   it('shows whatever text a provider declares for its roles', () => {
     render(
       <SenderRestrictionEditor

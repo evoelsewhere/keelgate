@@ -98,6 +98,29 @@ func TestFanOut_SenderRestriction(t *testing.T) {
 	}
 }
 
+// A sender whose role the event does not say is told apart from one whose role is not allowed.
+func TestFanOut_SenderRoleNotSaid(t *testing.T) {
+	roles := &SenderRestriction{Roles: []string{"OWNER"}}
+	for name, tc := range map[string]struct {
+		restriction *SenderRestriction
+		body        []byte
+		notSaid     bool
+	}{
+		"someone else's item":    {roles, commentBody("alice", "bob", "OWNER"), true},
+		"a role not allowed":     {roles, commentBody("bob", "bob", "MEMBER"), false},
+		"a restriction by login": {&SenderRestriction{IDs: []string{"carol"}}, commentBody("alice", "bob", "OWNER"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPayloadFixture(t)
+			f.trigger(t, CreateTriggerRequest{PromptTemplate: "p", SenderRestriction: tc.restriction})
+			runs := f.dispatch(t, "issue_comment", tc.body)
+			if len(runs) != 1 || runs[0].Status != RunStatusFiltered || strings.Contains(deref(runs[0].Error), "does not say the role") != tc.notSaid {
+				t.Errorf("outcomes = %+v (%q), want one filtered row, role not said: %v", runs, deref(runs[0].Error), tc.notSaid)
+			}
+		})
+	}
+}
+
 // The queued row carries the meta fields and only the paths the trigger references.
 func TestFanOut_StoresPerTriggerFields(t *testing.T) {
 	f := newPayloadFixture(t)
