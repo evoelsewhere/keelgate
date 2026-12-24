@@ -353,9 +353,9 @@ target "software-images" {
   tags = ["${REGISTRY}/${IMAGE_NAMESPACE}/keelgate-software-${item.name}-${item.version}:${IMAGE_TAG}"]
 }
 
-// Default group — what the self-hosted server builds on each deploy (.github/workflows/hosting.yml): the stack and the
-// tools its environments use. It looks for a tool image under the tag of the running release, so a tool left out here
-// is missing after the next deploy and no sandbox that names it starts. PostgreSQL and Redis bring their clients, and
+// Default group — what the self-hosted server pulls on each deploy (.github/workflows/hosting.yml): the stack and the
+// tools its environments use. The engine pulls any other tool of the catalogue when a sandbox first names it, without
+// a login, so with private packages a tool left out here is missing. PostgreSQL and Redis bring their clients, and
 // a browser brings playwright.
 group "default" {
   targets = [

@@ -1,37 +1,91 @@
 name: Hosting
 
-# Deploys main to the self-hosted server at https://keelgate.fhmq9.cloud on every push that changes more than
-# documentation.
+# Deploys main to the self-hosted server at https://keelgate.fhmq9.cloud when CI passed on a push and published the
+# images of its commit. The server pulls those images and builds nothing.
 #
 # The server refuses jobs from any other branch, workflow file or person, so
 # changing this file does not give anyone else access to it.
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-    # No image and no file of the Compose bundle is made from these.
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
 
 permissions:
   contents: read
 
-concurrency:
-  group: hosting
-  cancel-in-progress: false
-
 jobs:
+  images:
+    name: Find the images
+    # The branch filter above also lets a fork's pull request from its own main through.
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      packages: read
+    outputs:
+      deploy: ${{ steps.find.outputs.deploy }}
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/keelgate-agents
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+        run: |
+          set -euo pipefail
+          published() {
+            local out
+            if out=$(docker buildx imagetools inspect "${IMAGE}:$1" 2>&1); then return 0; fi
+            if grep -q 'not found' <<< "${out}"; then return 1; fi
+            echo "::error::Could not look up ${IMAGE}:$1: ${out}"
+            exit 1
+          }
+          skip() { echo "::notice::$1"; echo "deploy=false" >> "${GITHUB_OUTPUT}"; exit 0; }
+
+          published "${SHA}" || skip "${SHA} changed no image, so there is nothing to deploy."
+
+          # CI runs of two pushes can finish in the other order. The newer one deploys itself.
+          newer=$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=30" \
+            --jq ".workflow_runs[] | select(.run_number > ${RUN_NUMBER}) | .head_sha")
+          for sha in ${newer}; do
+            if published "${sha}"; then skip "${sha} is newer and has its images, so ${SHA} is not deployed."; fi
+          done
+          echo "deploy=true" >> "${GITHUB_OUTPUT}"
+
   deploy:
     name: Deploy
+    needs: images
+    if: needs.images.outputs.deploy == 'true'
     runs-on: [self-hosted, keelgate-hosting]
-    timeout-minutes: 120
+    timeout-minutes: 60
+    # On the job, so that a run with nothing to deploy never replaces one that waits.
+    concurrency:
+      group: hosting
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
     environment:
       name: hosting
       url: https://keelgate.fhmq9.cloud
     steps:
+      # The commit CI ran on. The default is the newest commit of main, which may have no images yet.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - name: Build, start and check
-        run: sudo /usr/local/sbin/keelgate-deploy
+      # The images have the commit as their tag. The token on stdin reads them from GHCR and ends with this job.
+      - name: Pull, start and check
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "${GHCR_TOKEN}" | sudo /usr/local/sbin/keelgate-deploy "${SHA}"

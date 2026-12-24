@@ -26,8 +26,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       docs: ${{ steps.filter.outputs.docs }}
-      images: ${{ steps.filter.outputs.imageworkflow == 'true' || steps.imagecode.outputs.code == 'true' }}
-      software: ${{ steps.filter.outputs.software }}
+      images: ${{ steps.filter.outputs.images }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -78,30 +77,17 @@ jobs:
               - 'Makefile'
               - '.github/workflows/ci.yml'
               - '.github/workflows/docs-ci.yml'
-            software:
+            # What the images are built from, and the Compose bundle: the hosted server runs both at one commit.
+            images:
+              - 'backend/**/!(*.md|*_test.go)'
+              - 'frontend/**/!(*.md)'
               - 'software/**'
-              - 'backend/Dockerfile.software'
-              - 'docker-bake.hcl'
-              - '.github/workflows/images.yml'
-            imageworkflow:
+              - 'deploy/**/!(*.md)'
               - 'docker-bake.hcl'
               - 'versions.hcl'
-              - '.github/actions/**'
+              - '.github/actions/derive-version/**'
+              - '.github/scripts/software-images.sh'
               - '.github/workflows/images.yml'
-
-      # The every quantifier makes each negation exclude; the patterns mirror
-      # .dockerignore.
-      - id: imagecode
-        if: steps.tested.outputs.tested != 'true'
-        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        with:
-          predicate-quantifier: every
-          filters: |
-            code:
-              - '**'
-              - '!**/*.md'
-              - '!docs/**'
-              - '!.github/**'
 
   backend:
     name: Backend CI
@@ -137,12 +123,8 @@ jobs:
       packages: write
     uses: ./.github/workflows/images.yml
     with:
-      # Publish sha-tagged images on a merge to main so the dev environment can
-      # track it; PRs build only.
+      # A push to main publishes the images under its commit, and hosting.yml deploys them. A pull request only builds.
       push: ${{ github.event_name == 'push' }}
-      software: ${{ needs.changes.outputs.software == 'true' }}
-      # Only the tools whose folder changed: since the last push, or against the base of a pull request or queue.
-      software_base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
     secrets: inherit
 
   # A reusable workflow call reports per inner job only, never the calling job.

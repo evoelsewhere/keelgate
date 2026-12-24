@@ -111,7 +111,6 @@ jobs:
       image_tag: ${{ github.ref_name }}
       platforms: linux/amd64,linux/arm64
       push: true
-      software: true
     secrets: inherit
 
   publish:
@@ -172,7 +171,7 @@ jobs:
       # The action logs to Rekor v1 and cannot use another log. A failed
       # attestation does not stop the release: "Sign the release assets"
       # still signs every asset to Rekor v2, and the release ships without the
-      # provenance file and with a warning (ADR 2026-09-04, Amendment 2).
+      # provenance file and with a warning.
       - name: Attest the release assets' provenance
         id: provenance
         continue-on-error: true
