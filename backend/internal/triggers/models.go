@@ -333,7 +333,8 @@ type ScheduleConfig struct {
 	// CatchUp controls what happens to a fire that was due while the platform
 	// was down. Off by default: an agent doing real work twice is worse than not
 	// doing it, and a long outage on a frequent schedule would otherwise dump a
-	// burst of runs at once. Missed fires are still recorded (PD1).
+	// burst of runs at once. Missed fires are still recorded (PD1). On, it runs
+	// the newest maxCatchUp of them, or the last one only with OverflowReplace.
 	CatchUp bool `json:"catch_up"`
 }
 

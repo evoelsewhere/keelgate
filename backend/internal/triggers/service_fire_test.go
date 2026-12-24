@@ -20,7 +20,7 @@ func TestRecordMissedTick_RecordsWithoutRunning(t *testing.T) {
 	trig := Trigger{ID: "trig-sched", TenantID: testTenant, Kind: KindScheduled}
 	due := time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Minute)
 
-	svc.RecordMissedTick(context.Background(), trig, due)
+	svc.RecordMissedTick(context.Background(), trig, due, missedNoCatchUp)
 
 	all := deps.repo.allDeliveries()
 	if len(all) != 1 {
@@ -52,7 +52,7 @@ func TestRecordMissedTick_DoesNotOverwriteARealFire(t *testing.T) {
 		Kind: KindScheduled, Status: StatusDispatched, ScheduledAt: &minute,
 	})
 
-	svc.RecordMissedTick(context.Background(), trig, minute)
+	svc.RecordMissedTick(context.Background(), trig, minute, missedNoCatchUp)
 
 	all := deps.repo.allDeliveries()
 	if len(all) != 1 {
@@ -543,7 +543,7 @@ func TestRecordMissedTick_CapturesTriggerName(t *testing.T) {
 	svc, deps := newTestService(t)
 	trig := Trigger{ID: "trig-sched", TenantID: testTenant, Kind: KindScheduled, Name: "Nightly report"}
 
-	svc.RecordMissedTick(context.Background(), trig, time.Now().UTC().Add(-30*time.Minute))
+	svc.RecordMissedTick(context.Background(), trig, time.Now().UTC().Add(-30*time.Minute), missedNoCatchUp)
 
 	d := deps.repo.lastDelivery()
 	if d == nil || d.TriggerName != "Nightly report" {

@@ -1582,6 +1582,17 @@ func (r *postgresRepository) CountRedeliveries(ctx context.Context, originalID s
 	return n, nil
 }
 
+// LastScheduledMinute reads idx_trigger_deliveries_scheduled_dedup from its end.
+func (r *postgresRepository) LastScheduledMinute(ctx context.Context, triggerID string) (time.Time, error) {
+	var last *time.Time
+	if err := r.pool.QueryRow(ctx, `
+		SELECT max(scheduled_at) FROM trigger_deliveries WHERE trigger_id = $1 AND scheduled_at IS NOT NULL
+	`, triggerID).Scan(&last); err != nil {
+		return time.Time{}, fmt.Errorf("read last scheduled minute: %w", err)
+	}
+	return deref(last), nil
+}
+
 // DueScheduledMinutesWithoutDelivery lists the minutes in [since, now) that have
 // no delivery for this trigger.
 //

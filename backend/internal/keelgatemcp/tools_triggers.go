@@ -555,7 +555,7 @@ type routingConfig struct {
 type scheduleConfig struct {
 	CronExpression string `json:"cron_expression" jsonschema:"standard 5-field cron expression (e.g. 0 9 * * 1-5)"`
 	Timezone       string `json:"timezone" jsonschema:"IANA timezone name (e.g. Australia/Sydney)"`
-	CatchUp        bool   `json:"catch_up,omitempty" jsonschema:"run a fire that was due while the platform was down; off by default"`
+	CatchUp        bool   `json:"catch_up,omitempty" jsonschema:"run the fires missed while the platform was down, the 10 newest and up to 7 days back, or only the last one when overflow is replace; off by default"`
 }
 
 type manualConfig struct {

@@ -772,13 +772,12 @@ func (s *Service) recordSourceRejection(ctx context.Context, sourceID, reason st
 //
 // The record is the point: previously a missed fire left nothing at all, so
 // "did my nightly job run?" was unanswerable after an outage.
-func (s *Service) RecordMissedTick(ctx context.Context, t Trigger, scheduledAt time.Time) {
+func (s *Service) RecordMissedTick(ctx context.Context, t Trigger, scheduledAt time.Time, reason string) {
 	if s.inactive(t.TenantID) {
 		s.skipSuspendedTick(ctx, t, scheduledAt)
 		return
 	}
-	s.recordUnfiredTick(ctx, t, scheduledAt, StatusMissed,
-		"platform was not running when this fire was due; catch-up is off for this trigger")
+	s.recordUnfiredTick(ctx, t, scheduledAt, StatusMissed, reason)
 }
 
 // skipSuspendedTick records a minute that was due while the organization was suspended. The record keeps the minute

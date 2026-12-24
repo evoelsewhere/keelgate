@@ -3124,6 +3124,13 @@ func TestPostgres_TickWithAFailedAdmissionIsFoundMissed(t *testing.T) {
 	if status != StatusMissed {
 		t.Errorf("status = %q, want %q", status, StatusMissed)
 	}
+	// The look back starts at the newest minute on record, zero for none.
+	if last, err := r.LastScheduledMinute(ctx, trig.ID); err != nil || last.Before(minute) {
+		t.Errorf("last scheduled minute = %s (%v), want %s or later", last, err, minute)
+	}
+	if last, err := r.LastScheduledMinute(ctx, "none"); err != nil || !last.IsZero() {
+		t.Errorf("last scheduled minute of no trigger = %s (%v), want zero", last, err)
+	}
 }
 
 // The write is of the whole row, so one made from an earlier read is refused.

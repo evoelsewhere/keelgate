@@ -1525,6 +1525,19 @@ func (m *mockEvaluator) scopeAsked() string {
 	return scopeOf(m.lastArgs)
 }
 
+// LastScheduledMinute mirrors the SQL.
+func (m *mockRepository) LastScheduledMinute(_ context.Context, triggerID string) (time.Time, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var last time.Time
+	for _, d := range m.deliveries {
+		if d.TriggerID != nil && *d.TriggerID == triggerID && d.ScheduledAt != nil && d.ScheduledAt.After(last) {
+			last = *d.ScheduledAt
+		}
+	}
+	return last, nil
+}
+
 // DueScheduledMinutesWithoutDelivery mirrors the SQL: every minute in the window
 // that has no delivery for this trigger.
 func (m *mockRepository) DueScheduledMinutesWithoutDelivery(_ context.Context, triggerID string, since time.Time) ([]time.Time, error) {

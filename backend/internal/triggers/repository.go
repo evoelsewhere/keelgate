@@ -205,6 +205,10 @@ type DeliveryStore interface {
 	// once per minute no matter how many replicas are running.
 	InsertScheduledDelivery(ctx context.Context, d *Delivery) (inserted bool, err error)
 
+	// LastScheduledMinute returns the newest minute with a delivery row for this
+	// trigger, zero when it has none.
+	LastScheduledMinute(ctx context.Context, triggerID string) (time.Time, error)
+
 	// DueScheduledMinutesWithoutDelivery returns the minutes since `since` for
 	// which this trigger has no delivery row — the candidates for a fire that
 	// was missed while the platform was down. The caller filters them against
