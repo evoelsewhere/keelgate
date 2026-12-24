@@ -95,6 +95,8 @@ const (
 	// finalReportWait is how long CloseAll waits for the reports of the runs' ends. The engine kills the container
 	// after its stop timeout.
 	finalReportWait = 10 * time.Second
+	// endReportWait is the pause between two reports of a run's end after keelgate-agents took none for reportOutageLimit.
+	endReportWait = 5 * time.Second
 )
 
 // resumeWaitTimeout bounds how long a call waits for a session to start, or to
@@ -214,10 +216,14 @@ type Registry struct {
 	// startLimit bounds a session start. closeReportWait is how long a close waits for the report of the run's end,
 	// and finalReportWait how long CloseAll waits for the reports before the instance stops. Tests shorten them.
 	startLimit, closeReportWait, finalReportWait time.Duration
+	// endReportWait is the pause before the report of a run's end is made again. Tests shorten it.
+	endReportWait time.Duration
 	// draining is set on SIGTERM. The instance then takes no new sessions and reports itself unhealthy.
 	draining atomic.Bool
 	mu       sync.RWMutex
 	sessions map[string]*session
+	// unreported holds each session from its start until the end of its run is reported, so past its time in sessions.
+	unreported map[string]*session
 	// reports counts the drains and the reports of runs' ends still on their way. A drain counts from before its
 	// session can leave the registry, so that CloseAll also waits for one that is closing.
 	reports sync.WaitGroup
@@ -242,9 +248,11 @@ func NewRegistry(logger logging.Logger, workspacesBase string, notifier Notifier
 		workHeartbeat: workHeartbeatEvery,
 		startLimit:    sessionStartLimit,
 		sessions:      make(map[string]*session),
+		unreported:    make(map[string]*session),
 
 		closeReportWait: closeReportWait,
 		finalReportWait: finalReportWait,
+		endReportWait:   endReportWait,
 	}
 }
 
@@ -283,6 +291,7 @@ func (reg *Registry) Create(ctx context.Context, cfg SessionConfig) error {
 	started := *s.starting.Load()
 	if err == nil && kept {
 		s.starting.Store(nil)
+		reg.unreported[cfg.RunID] = s
 		reg.reports.Go(func() { reg.drain(s.runCtx, s, cfg, false) })
 		reg.mu.Unlock()
 		close(started)
@@ -1397,7 +1406,7 @@ func (reg *Registry) completeDrain(s *session, cfg SessionConfig) {
 				if reg.sessions[s.runID] == s {
 					// Under the lock CloseAll flags either s, copied here, or newS.
 					newS.cutByShutdown.Store(s.cutByShutdown.Load())
-					reg.sessions[s.runID] = newS
+					reg.sessions[s.runID], reg.unreported[s.runID] = newS, newS
 					reg.reports.Go(func() { reg.drain(newCtx, newS, cfg, true) })
 					reg.mu.Unlock()
 					resumed = true
@@ -1479,15 +1488,16 @@ func (reg *Registry) reportEnd(s *session, runID, fromState string) {
 	)
 	reg.reports.Go(func() {
 		defer close(s.reported)
+		defer reg.endReported(s)
 		if failed && !budgetExhausted {
 			reg.reportFailure(ctx, s)
 		}
-		var err error
-		if budgetExhausted {
-			err = reg.notifier.ExhaustRun(ctx, runID, fromState)
-		} else {
-			err = reg.notifier.CompleteRun(ctx, runID, fromState, failed)
-		}
+		err := reg.untilTaken(func() error {
+			if budgetExhausted {
+				return reg.notifier.ExhaustRun(ctx, runID, fromState)
+			}
+			return reg.notifier.CompleteRun(ctx, runID, fromState, failed)
+		})
 		if err != nil {
 			reg.logger.Warn(ctx, "Failed to notify run completion",
 				logging.Field{Key: "run_id", Value: runID},
@@ -1496,6 +1506,41 @@ func (reg *Registry) reportEnd(s *session, runID, fromState string) {
 			)
 		}
 	})
+}
+
+// untilTaken makes a report about a run's end until keelgate-agents takes or refuses it, however long it is away: nothing
+// else in this process knows how the run ended.
+func (reg *Registry) untilTaken(report func() error) error {
+	for {
+		err := report()
+		if !errors.Is(err, errReportNotTaken) {
+			return err
+		}
+		time.Sleep(reg.endReportWait)
+	}
+}
+
+// endReported forgets a session whose run's end was reported, or refused.
+func (reg *Registry) endReported(s *session) {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if reg.unreported[s.runID] == s {
+		delete(reg.unreported, s.runID)
+	}
+}
+
+// RunIDs returns the runs this instance still answers for: those with a session, and those whose end is not reported yet.
+func (reg *Registry) RunIDs() []string {
+	reg.mu.RLock()
+	defer reg.mu.RUnlock()
+	// Never nil: the caller must tell an empty list from none.
+	ids := slices.AppendSeq([]string{}, maps.Keys(reg.sessions))
+	for id := range reg.unreported {
+		if _, ok := reg.sessions[id]; !ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // beginResume reports whether an interrupted session resumes, and sets the handoff

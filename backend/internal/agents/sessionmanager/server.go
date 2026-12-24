@@ -190,6 +190,7 @@ func isLoopbackRequest(r *http.Request) bool {
 func (c *Controller) Boot(mux *api.Mux) {
 	mux.Handle("GET /health", c.handleHealth)
 	mux.Handle("GET /memory", c.handleMemory)
+	mux.Handle("GET /sessions", c.handleListSessions)
 	mux.Handle("GET /health/bound", c.handleBound)
 	mux.Handle("POST /session", c.handleCreateSession)
 	mux.Handle("POST /session/{runID}/messages", c.handleSendMessage)
@@ -238,6 +239,12 @@ func (c *Controller) handleMemory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	api.JSON(ctx, w, c.logger, http.StatusOK, report)
+}
+
+// handleListSessions serves GET /sessions, the runs this instance still answers for. keelgate-agents ends an idle run of
+// this instance that is not among them.
+func (c *Controller) handleListSessions(w http.ResponseWriter, r *http.Request) {
+	api.JSON(r.Context(), w, c.logger, http.StatusOK, smclient.SessionList{RunIDs: c.registry.RunIDs()})
 }
 
 // handleBound serves GET /health/bound, which keelgate-agents calls on an instance it has just bound to an agent. The

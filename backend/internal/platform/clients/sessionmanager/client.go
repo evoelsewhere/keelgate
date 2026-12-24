@@ -437,6 +437,39 @@ func (c *Client) Memory(ctx context.Context, target Target) (Memory, error) {
 	return m, nil
 }
 
+// SessionList is the answer of GET /sessions.
+type SessionList struct {
+	RunIDs []string `json:"run_ids"`
+}
+
+// Sessions returns the runs the target instance still answers for: those with a session, and those whose end it has not
+// reported yet. An answer without a list is an error, never an empty list.
+func (c *Client) Sessions(ctx context.Context, target Target) ([]string, error) {
+	header, err := c.authorize(ctx, http.Header{})
+	if err != nil {
+		return nil, err
+	}
+
+	_, span, resp, err := c.Do(ctx, httpclient.Request{Method: http.MethodGet, BaseURL: target.URL, Path: "/sessions", Header: header})
+	defer span.End()
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
+	}
+	var list SessionList
+	if err := c.DecodeJSON(span, resp, &list); err != nil {
+		return nil, err
+	}
+	if list.RunIDs == nil {
+		return nil, c.RecordError(span, fmt.Errorf("%w: no list of runs", ErrUnexpectedStatus))
+	}
+	return list.RunIDs, nil
+}
+
 // Bound reports whether the target instance serves its agent: GET /health/bound
 // returns 200 once the instance serves its agent, and 503
 // before.

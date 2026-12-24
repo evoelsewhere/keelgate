@@ -392,6 +392,33 @@ func TestPostgres_FinishedTriggerRuns(t *testing.T) {
 	}
 }
 
+// The runs whose instance is asked for their session: idle for a while, and on an instance.
+func TestPostgres_IdleRunsSince(t *testing.T) {
+	r, tenant := testRunRepo(t)
+	at := seedRunAgentType(t, r, tenant, IdentityModeAutonomous)
+	ctx := context.Background()
+	mk := func(state RunState, inst string, age time.Duration) string {
+		id := queueRun(t, r, tenant, at.ID, time.Now(), nil)
+		setRunState(t, r, id, state, inst)
+		ageRun(t, r, id, state, age)
+		return id
+	}
+	want := mk(RunStateIdle, "inst-a", time.Hour)
+	mk(RunStateIdle, "inst-a", time.Second)
+	mk(RunStateIdle, "", time.Hour)
+	mk(RunStateActive, "inst-a", time.Hour)
+	mk(RunStateCompleted, "inst-a", time.Hour)
+
+	runs, err := r.IdleRunsSince(ctx, time.Now().Add(-lostSessionAfter))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs = slices.DeleteFunc(runs, func(run Run) bool { return run.TenantID != tenant })
+	if got := runIDs(runs); !slices.Equal(got, []string{want}) || runs[0].InstanceID != "inst-a" {
+		t.Errorf("idle runs = %v, want %s on inst-a", got, want)
+	}
+}
+
 // The session owns an idle run's timeout. The reaper ends one only past the longest timeout an agent can set.
 func TestPostgres_ReapLeavesIdleRunsToTheirSession(t *testing.T) {
 	r, tenant := testRunRepo(t)

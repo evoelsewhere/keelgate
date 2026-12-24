@@ -41,6 +41,8 @@ type smClient interface {
 	InterruptSession(ctx context.Context, target sessionmanager.Target, runID string) error
 	CloseSession(ctx context.Context, target sessionmanager.Target, runID string) error
 	Memory(ctx context.Context, target sessionmanager.Target) (sessionmanager.Memory, error)
+	// Sessions returns the runs the target still answers for.
+	Sessions(ctx context.Context, target sessionmanager.Target) ([]string, error)
 	// Bound reports whether the target serves the agent's sessions.
 	Bound(ctx context.Context, target sessionmanager.Target) (bool, error)
 }

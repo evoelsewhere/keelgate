@@ -28,6 +28,9 @@ var errNotifierUnexpectedStatus = errors.New("keelgate-agents returned unexpecte
 // chose. Its message tells the agent why. Retrying does not help.
 var ErrEnvironmentRejected = errors.New("environment refused")
 
+// errReportNotTaken marks a report given up on because keelgate-agents was away too long. It is safe to make again.
+var errReportNotTaken = errors.New("keelgate-agents did not take the report")
+
 // ErrSandboxUnschedulable means the host had no room for the sandbox container. Its message carries the runtime's reason.
 var ErrSandboxUnschedulable = errors.New("the host has no room for the sandbox")
 
@@ -141,7 +144,7 @@ type HTTPNotifier struct {
 
 // A report that keelgate-agents could not take is repeated after reportFirstWait, then twice as long each time up to
 // reportMaxWait, until the outage is reportOutageLimit old, or the report itself is: one that keelgate-agents always
-// refuses must end while others get through.
+// refuses must end while others get through. The report of a run's end is then made again, see untilTaken.
 const (
 	reportFirstWait   = 250 * time.Millisecond
 	reportMaxWait     = 5 * time.Second
@@ -168,8 +171,7 @@ func (n *HTTPNotifier) report(ctx context.Context, kind reportKind, attempt func
 	for {
 		tried := time.Now()
 		status, err := attempt()
-		away := status == 0 && err != nil || status == http.StatusInternalServerError || status == http.StatusBadGateway ||
-			status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
+		away := status == 0 && err != nil || status == http.StatusInternalServerError || gatewayStatus(status)
 		if !away {
 			n.answered()
 			return err
@@ -178,8 +180,11 @@ func (n *HTTPNotifier) report(ctx context.Context, kind reportKind, attempt func
 		if ctx.Err() != nil {
 			return err
 		}
-		if !repeatable(kind, status, err) || !n.stillWaiting(tried) || time.Since(first) >= n.outageLimit {
+		if !repeatable(kind, status, err) {
 			return err
+		}
+		if !n.stillWaiting(tried) || time.Since(first) >= n.outageLimit {
+			return fmt.Errorf("%w: %w", errReportNotTaken, err)
 		}
 		select {
 		case <-ctx.Done():
@@ -195,7 +200,7 @@ func repeatable(kind reportKind, status int, err error) bool {
 	switch {
 	case kind == reportOnce:
 		return false
-	case status == http.StatusBadGateway, status == http.StatusServiceUnavailable, status == http.StatusGatewayTimeout:
+	case gatewayStatus(status):
 		return true
 	case status == 0 && neverSent(err):
 		return true
@@ -203,6 +208,11 @@ func repeatable(kind reportKind, status int, err error) bool {
 		// A 500, or a connection lost after the request was sent: keelgate-agents may have handled it.
 		return kind == reportState
 	}
+}
+
+// gatewayStatus reports a status that a proxy gives for a service it cannot reach.
+func gatewayStatus(status int) bool {
+	return status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
 }
 
 // neverSent reports a request that did not leave: the connection was refused or the host not found.
