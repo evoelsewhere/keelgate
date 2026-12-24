@@ -3,7 +3,7 @@
  * reached by Next.js server fetches that page.route cannot see.
  */
 import { createServer } from 'node:http';
-import { BROKEN, MARKETPLACES, SKILLS, UNAVAILABLE_MESSAGE } from './skills-fixtures.ts';
+import { BROKEN, MARKETPLACES, SKILLS, SOURCES, UNAVAILABLE_MESSAGE } from './skills-fixtures.ts';
 
 const port = Number(process.env.PLAYWRIGHT_SKILLS_PORT ?? '3101');
 const unavailable = { code: 'marketplace_unavailable', message: UNAVAILABLE_MESSAGE };
@@ -33,6 +33,14 @@ createServer((req, res) => {
   }
   if (!url.pathname.startsWith('/v1/')) return json(404, { code: 'not_found' });
   if (url.pathname === '/v1/marketplaces') return json(200, { marketplaces: MARKETPLACES });
+  if (url.pathname === '/v1/plugins') return json(200, { plugins: [] });
+  if (url.pathname === '/v1/skill-sources') return json(200, { sources: SOURCES });
+  if (url.pathname.startsWith('/v1/skill-sources/')) {
+    const source = SOURCES.find((s) => s.slug === url.pathname.slice('/v1/skill-sources/'.length));
+    return source
+      ? json(200, source)
+      : json(404, { code: 'not_found', message: 'Source not found.' });
+  }
   // Keep writes isolated between parallel browser tests and across RSC reloads.
   if (url.pathname === '/v1/bundles' || url.pathname.startsWith('/v1/bundles/')) {
     const session = req.headers.authorization;

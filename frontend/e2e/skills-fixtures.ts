@@ -2,7 +2,7 @@
  * skills-service sample data for skills-upstream.mjs, which stands in for the live Go
  * service behind both the Server Components and the /api/skills BFF routes.
  */
-import type { Marketplace, Skill, SkillSummary } from '@keelgate/shared/api';
+import type { Marketplace, Skill, SkillSourceDetail, SkillSummary } from '@keelgate/shared/api';
 
 const COMMIT = '3f2a9c1e0b7d4f5a6c8e9d0f1a2b3c4d5e6f7a8b';
 
@@ -31,6 +31,24 @@ export const BROKEN = marketplace('broken-skills', 'example-org/broken-skills', 
 export const UNAVAILABLE_MESSAGE = 'This Marketplace could not be loaded. Try again later.';
 
 export const MARKETPLACES: Marketplace[] = [TEAM, PARTNER, BROKEN];
+
+/** Every Marketplace is declared in files, so its skills link to GitHub. */
+export const SOURCES: SkillSourceDetail[] = MARKETPLACES.map((m) => ({
+  slug: m.slug,
+  name: m.name,
+  kind: 'repository',
+  origin: m.origin,
+  declared: true,
+  githubWebUrl: 'https://github.com',
+  repository: m.repository,
+  ref: m.ref,
+  updateAvailable: false,
+  follow: false,
+  skillCount: null,
+  plugins: [],
+  skills: [],
+  bundles: [],
+}));
 
 /** A skill with its detail and its supporting file bodies, which the stand-in serves one at a time. */
 export interface FixtureSkill {

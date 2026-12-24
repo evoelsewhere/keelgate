@@ -56,9 +56,7 @@ test.describe('/chat: Chat', () => {
   test('selects the agent in the address', async ({ page }) => {
     await page.goto('/chat?agent=reviewer');
 
-    await expect(page.getByRole('textbox', { name: 'Describe the work' })).toHaveAttribute(
-      'placeholder',
-      'What should Reviewer work on?',
-    );
+    await expect(page.getByRole('button', { name: 'Agent: Reviewer' })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Describe the task' })).toBeEnabled();
   });
 });
