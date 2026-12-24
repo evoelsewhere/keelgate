@@ -264,16 +264,19 @@ func TestDispatchPending_UnreadableTrigger_RecordsNoName(t *testing.T) {
 	}
 }
 
-// A read that fails says nothing about the trigger, so the fire keeps its claim
-// and the stale-claim sweep hands it out again.
+// A read that fails says nothing about the trigger, so the fire goes back to the
+// queue at once, also when the queue cannot be written either for a moment.
 func TestWorker_KeepsAFireWhoseTriggerCannotBeRead(t *testing.T) {
 	svc, deps := newTestService(t)
 	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
 	ctx := context.Background()
 	ids := enqueue(t, svc, deps, trig, 1)
 
+	worker := NewWorker(svc, deps.repo, silentLogger())
 	deps.repo.getTriggerErr = errors.New("connection refused")
-	drainOnce(NewWorker(svc, deps.repo, silentLogger()), ctx)
+	deps.repo.returnErr = errors.New("connection refused")
+	drainOnce(worker, ctx)
+	drainOnce(worker, ctx)
 	pending := deps.repo.pendingFor(trig.ID)
 	if len(pending) != 1 {
 		t.Fatalf("pending rows = %d, want the fire kept", len(pending))
@@ -282,9 +285,13 @@ func TestWorker_KeepsAFireWhoseTriggerCannotBeRead(t *testing.T) {
 		t.Fatalf("outcomes = %+v, want none yet", runs)
 	}
 
-	deps.repo.getTriggerErr = nil
-	deps.repo.backdateClaim(pending[0].ID, StaleClaimWindow+time.Minute)
-	drainOnce(NewWorker(svc, deps.repo, silentLogger()), ctx)
+	deps.repo.getTriggerErr, deps.repo.returnErr = nil, nil
+	drainOnce(worker, ctx)
+	if n := deps.repo.claimedCount(); n != 0 {
+		t.Fatalf("claimed rows = %d, want the fire back in the queue", n)
+	}
+	deps.repo.expireWindows(trig.ID)
+	drainOnce(worker, ctx)
 	if runs := deps.repo.deliveryRunsFor(ids[0]); len(runs) != 1 || runs[0].Status != RunStatusDispatched {
 		t.Errorf("outcomes after the retry = %+v, want dispatched", runs)
 	}
@@ -472,6 +479,37 @@ func TestWorker_ShutdownDoesNotStartNewDispatches(t *testing.T) {
 
 	if n := deps.agents.callCount(); n != 0 {
 		t.Errorf("a shutting-down worker started %d runs, want 0: it must not take new work", n)
+	}
+	worker.finish(ctx)
+	if n := deps.repo.claimedCount(); n != 0 {
+		t.Errorf("claimed rows after shutdown = %d, want every fire back in the queue", n)
+	}
+}
+
+// What waits behind a dispatch in flight goes back at once: the dispatch may
+// outlast the time the process has to stop.
+func TestWorker_ShutdownReturnsWhatWaitsBehindADispatch(t *testing.T) {
+	svc, deps, model, src := routedHarness(t)
+	model.resp = decisionAnswers(0.9, "", 0)
+	model.block, model.asked = make(chan struct{}), make(chan struct{}, 8)
+	ids := enqueue(t, svc, deps, *mustRouted(t, deps, src.ID, nil), 3)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	worker := NewWorker(svc, deps.repo, silentLogger())
+	worker.interval = time.Millisecond
+	worker.Start(ctx)
+	<-model.asked
+	waitFor(t, func() bool { return deps.repo.claimedCount() == 3 })
+	cancel()
+	waitFor(t, func() bool { return deps.repo.claimedCount() == 1 })
+
+	close(model.block)
+	worker.Wait(context.Background())
+	if runs := deps.repo.deliveryRunsFor(ids[0]); len(runs) != 1 || runs[0].Status != RunStatusDispatched {
+		t.Errorf("outcomes = %+v, want the dispatch in flight finished", runs)
+	}
+	if n := deps.agents.callCount(); n != 1 {
+		t.Errorf("run starts = %d, want 1", n)
 	}
 }
 

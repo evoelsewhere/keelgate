@@ -291,6 +291,9 @@ type PendingQueue interface {
 	// transaction under a lock on the trigger, so concurrent fires with one key
 	// leave one row.
 	EnqueueCoalescing(ctx context.Context, p *PendingDelivery, window time.Duration) (replacedDeliveryID string, err error)
+	// ReturnPending puts claimed fires that were not started back in the queue,
+	// claimable again after delay. A row that is not claimed is left alone.
+	ReturnPending(ctx context.Context, ids []string, delay time.Duration) error
 	// HoldPending returns a claimed fire to the queue, claimable again after
 	// delay, counts the hold and records reason on the delivery.
 	HoldPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error

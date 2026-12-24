@@ -91,6 +91,8 @@ type mockRepository struct {
 	// holds records HoldPending calls; holdErr fails them.
 	holds   []holdCall
 	holdErr error
+	// returnErr fails ReturnPending.
+	returnErr error
 	// beforeGrantUpdate and beforeUpdate run at the start of UpdateTriggerGrant
 	// and UpdateTrigger, so a test can land a concurrent update in between.
 	beforeGrantUpdate func()
@@ -1789,6 +1791,19 @@ func (m *mockRepository) backdateClaim(pendingID string, by time.Duration) {
 	}
 }
 
+// claimedCount is how many rows a worker holds.
+func (m *mockRepository) claimedCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, p := range m.pending {
+		if p.claimed {
+			n++
+		}
+	}
+	return n
+}
+
 func (m *mockRepository) pendingFor(triggerID string) []PendingDelivery {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1947,6 +1962,24 @@ func drainPending(t *testing.T, svc *Service, repo *mockRepository) {
 			t.Fatalf("release pending: %v", err)
 		}
 	}
+}
+
+// ReturnPending mirrors the SQL: claimed rows wait again, after delay when there is one.
+func (m *mockRepository) ReturnPending(_ context.Context, ids []string, delay time.Duration) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.returnErr != nil {
+		return m.returnErr
+	}
+	for _, p := range m.pending {
+		if p.claimed && slices.Contains(ids, p.ID) {
+			p.claimed, p.claimedAt = false, time.Time{}
+			if delay > 0 {
+				p.dispatchAfter = time.Now().Add(delay)
+			}
+		}
+	}
+	return nil
 }
 
 type holdCall struct {

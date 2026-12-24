@@ -2513,6 +2513,20 @@ func (r *postgresRepository) StartFieldsByDelivery(ctx context.Context, tenantID
 	return out, nil
 }
 
+// ReturnPending puts claimed fires back in the queue. Without a delay it leaves
+// dispatch_after as it was.
+func (r *postgresRepository) ReturnPending(ctx context.Context, ids []string, delay time.Duration) error {
+	if _, err := r.pool.Exec(ctx, `
+		UPDATE trigger_pending_deliveries
+		SET    claimed_at = NULL,
+		       dispatch_after = CASE WHEN $2 > 0 THEN now() + make_interval(secs => $2) ELSE dispatch_after END
+		WHERE  id = ANY($1) AND claimed_at IS NOT NULL
+	`, ids, delay.Seconds()); err != nil {
+		return fmt.Errorf("return pending deliveries: %w", err)
+	}
+	return nil
+}
+
 // HoldPending returns a claimed fire to the queue until delay has passed and
 // counts the hold, and records reason on the delivery, in one transaction.
 func (r *postgresRepository) HoldPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error {

@@ -308,6 +308,32 @@ func TestPostgres_UpdateTriggerKeepsAConcurrentRoute(t *testing.T) {
 	}
 }
 
+// A claimed fire that was not started is claimable again, at once or after a delay.
+func TestPostgres_ReturnPending(t *testing.T) {
+	r, tenant := testRepo(t)
+	ctx := context.Background()
+	src := seedSource(t, r, tenant)
+	tr := seedPendingTrigger(t, r, tenant, src.ID, "returned", 4)
+	p := newPending(tenant, tr.ID)
+	if err := r.EnqueuePending(ctx, p); err != nil {
+		t.Fatalf("EnqueuePending: %v", err)
+	}
+	for _, delay := range []time.Duration{0, time.Minute} {
+		claimOwn(t, r, p.ID)
+		if err := r.ReturnPending(ctx, []string{p.ID}, delay); err != nil {
+			t.Fatalf("ReturnPending: %v", err)
+		}
+		var claimed, waits bool
+		if err := r.pool.QueryRow(ctx, `SELECT claimed_at IS NOT NULL, COALESCE(dispatch_after > now(), false)
+			FROM trigger_pending_deliveries WHERE id = $1`, p.ID).Scan(&claimed, &waits); err != nil {
+			t.Fatalf("read returned row: %v", err)
+		}
+		if claimed || waits != (delay > 0) {
+			t.Errorf("after a return with delay %s: claimed %v, waits %v", delay, claimed, waits)
+		}
+	}
+}
+
 // A held fire is back in the queue, not claimable until its delay passes, counts
 // the hold, and its delivery says why it waits.
 func TestPostgres_HoldPending(t *testing.T) {

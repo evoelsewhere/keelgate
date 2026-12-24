@@ -1010,9 +1010,13 @@ func TestDispatchRouted_HoldsForStartingRun(t *testing.T) {
 		t.Helper()
 		tid := tr.ID
 		_, _ = deps.repo.InsertDelivery(context.Background(), &Delivery{ID: id, TenantID: testTenant, TriggerID: &tid, Kind: KindWebhook, Status: StatusVerified})
-		return svc.DispatchPending(context.Background(), PendingDelivery{
+		held, err := svc.DispatchPending(context.Background(), PendingDelivery{
 			ID: "p-" + id, TenantID: testTenant, TriggerID: tr.ID, DeliveryID: id, Fields: routedFields, HoldCount: holds,
 		})
+		if err != nil {
+			t.Fatalf("DispatchPending: %v", err)
+		}
+		return held
 	}
 
 	t.Run("a starting run holds the fire", func(t *testing.T) {
@@ -1054,7 +1058,7 @@ func TestDispatchRouted_HoldsForStartingRun(t *testing.T) {
 				deps.agents.startingRuns, holds = nil, 1
 			}
 			again := PendingDelivery{ID: "p-d-2", TenantID: testTenant, TriggerID: tr.ID, DeliveryID: "d-2", Fields: routedFields, HoldCount: int16(holds)}
-			if held := svc.DispatchPending(context.Background(), again); held {
+			if held, err := svc.DispatchPending(context.Background(), again); err != nil || held {
 				t.Fatal("want the fire routed")
 			}
 			if d := deps.repo.deliveryByID("d-2"); d.Reason != nil {

@@ -26,7 +26,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -91,7 +90,7 @@ func realMain() error {
 	defer db.Close()
 	defer redis.Close()
 
-	controllers, scopeClient, err := initController(ctx, logger, db, redis, metricsBootstrap.Meter())
+	controllers, scopeClient, background, err := initController(ctx, logger, db, redis, metricsBootstrap.Meter())
 	if err != nil {
 		return fmt.Errorf("init controller: %w", err)
 	}
@@ -106,9 +105,12 @@ func realMain() error {
 
 	server := initServer(ctx, logger, controllers, metricsBootstrap)
 
-	run(ctx, logger, server, metricsBootstrap)
+	run(ctx, logger, server, background, metricsBootstrap)
 	return nil
 }
+
+// waiter blocks until the background loops have ended or the context ends.
+type waiter func(ctx context.Context)
 
 // initController wires the Triggers feature: the Postgres repository, the
 // service and its dependencies, the cron scheduler, and the HTTP controllers.
@@ -118,19 +120,19 @@ func initController(
 	db *storage.DB,
 	redis *storage.RedisClient,
 	meter metric.Meter,
-) ([]platformapi.Controller, *routescopes.Client, error) {
+) ([]platformapi.Controller, *routescopes.Client, waiter, error) {
 	cipherKey, err := triggers.LoadCipherKey()
 	if err != nil {
-		return nil, nil, fmt.Errorf("load triggers encryption key: %w", err)
+		return nil, nil, nil, fmt.Errorf("load triggers encryption key: %w", err)
 	}
 	cipher, err := triggers.NewSecretCipherFromKey(cipherKey)
 	if err != nil {
-		return nil, nil, fmt.Errorf("init triggers cipher: %w", err)
+		return nil, nil, nil, fmt.Errorf("init triggers cipher: %w", err)
 	}
 	// The product name goes into the reasons recorded on routed deliveries.
 	b, err := brand.Load(logger)
 	if err != nil {
-		return nil, nil, fmt.Errorf("load brand: %w", err)
+		return nil, nil, nil, fmt.Errorf("load brand: %w", err)
 	}
 
 	// identity is the sole token authority. This binary holds no signing key:
@@ -170,7 +172,7 @@ func initController(
 
 	registry, err := triggers.NewRegistry()
 	if err != nil {
-		return nil, nil, fmt.Errorf("init trigger providers: %w", err)
+		return nil, nil, nil, fmt.Errorf("init trigger providers: %w", err)
 	}
 
 	// One admission controller, shared: it holds no per-caller state, and two
@@ -262,17 +264,14 @@ func initController(
 	// See ADR Decision 2.
 	scheduler := triggers.NewScheduler(svc, repo, logger, metrics)
 	if err := scheduler.Start(ctx); err != nil {
-		return nil, nil, fmt.Errorf("start trigger scheduler: %w", err)
+		return nil, nil, nil, fmt.Errorf("start trigger scheduler: %w", err)
 	}
-	go func(parentCtx context.Context) {
-		<-parentCtx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(parentCtx), 10*time.Second)
-		defer cancel()
+	background := func(shutdownCtx context.Context) {
 		scheduler.Stop(shutdownCtx)
 		// Let an in-flight dispatch and event fan-out finish rather than cutting them in half.
 		worker.Wait(shutdownCtx)
 		consumer.Wait(shutdownCtx)
-	}(ctx)
+	}
 
 	verifier := platformtoken.NewVerifierFromConfig(ctx, platformtoken.LoadConfig())
 	auth := authMiddleware(verifier, storage.NewJTIBlocklist(redis), logger)
@@ -285,7 +284,7 @@ func initController(
 	return []platformapi.Controller{
 		triggers.NewController(svc, sources, lifecycle, auth, policyEval, routeScopes(), tc.Current.Server.BasePath, logger),
 		declared,
-	}, scopeClient, nil
+	}, scopeClient, background, nil
 }
 
 // routeScopes binds each management route to the scope it requires.
@@ -414,7 +413,7 @@ func initServer(ctx context.Context, logger logging.Logger, controllers []platfo
 	)
 }
 
-func run(ctx context.Context, logger logging.Logger, server *http.Server, metrics *platformmetrics.Bootstrap) {
+func run(ctx context.Context, logger logging.Logger, server *http.Server, background waiter, metrics *platformmetrics.Bootstrap) {
 	go func() {
 		logger.Info(ctx, "Starting HTTP server", logging.Field{Key: "addr", Value: server.Addr})
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -429,9 +428,14 @@ func run(ctx context.Context, logger logging.Logger, server *http.Server, metric
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), tc.Current.ShutdownTimeout())
 	defer cancel()
 
+	// The process and its database pool stay until a dispatch in flight has ended
+	// and what was claimed and not started is back in the queue.
+	ended := make(chan struct{})
+	go func() { background(shutdownCtx); close(ended) }()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logger.Error(ctx, "Server forced to shutdown", logging.Field{Key: "error", Value: err.Error()})
 	}
+	<-ended
 	metrics.StopServer(shutdownCtx, logger)
 
 	logger.Info(ctx, "Triggers service shutdown complete")
