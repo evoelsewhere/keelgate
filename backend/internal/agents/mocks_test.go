@@ -998,9 +998,7 @@ func (m *mockRepository) SetRunSummary(_ context.Context, runID, summary string)
 // ── mockRuntime ───────────────────────────────────────────────────────────────────
 
 type mockRuntime struct {
-	// agentBudget is the budget the agent's grant carries.
-	agentBudget *AgentBudget
-	mu          sync.Mutex
+	mu sync.Mutex
 	// addrErr makes InstanceAddr fail.
 	addrErr                 error
 	provisionedAgentTypes   []string
@@ -1060,6 +1058,8 @@ type mockRuntime struct {
 	deleteSandboxErr    error
 	// sandboxes are the runs whose sandbox container exists.
 	sandboxes map[string]bool
+	// agentBudget is the budget the agent's grant carries.
+	agentBudget *AgentBudget
 }
 
 func (m *mockRuntime) ProvisionAgentType(_ context.Context, at AgentType) error {
