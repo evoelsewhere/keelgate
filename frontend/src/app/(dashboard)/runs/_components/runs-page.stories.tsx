@@ -6,6 +6,7 @@ import { AGENT_TYPES } from '../../agents/_components/agents-mock-data';
 import { RUN_CREATED } from '../_lib/runs-feed';
 import { RunsPage } from './runs-page';
 import {
+  buildHandedOnRuns,
   buildRuns,
   buildRunsWithSenders,
   failingReloadRoutes,
@@ -44,6 +45,13 @@ export const Default: Story = {
 export const Senders: Story = {
   decorators: [dashboardPage(runsRoutes(buildRunsWithSenders())), quiet],
 };
+
+/** Agents went on with the work of some runs: each card and row names them in order. */
+export const HandedOn: Story = {
+  decorators: [dashboardPage(runsRoutes(buildHandedOnRuns())), quiet],
+};
+
+export const HandedOnPhone: Story = { ...HandedOn, parameters: PHONE };
 
 const at = (query: Record<string, string>) => ({
   nextjs: { appDirectory: true, navigation: { pathname: '/runs', query } },

@@ -2,6 +2,7 @@
 // because the feed is paged by time and one page need not hold them all.
 
 import type { RunState, RunWithAttribution } from '@keelgate/shared/api';
+import { keepHandoffs } from './handoffs';
 
 export const OPEN_STATES: readonly RunState[] = [
   'idle',
@@ -26,7 +27,8 @@ export function openRuns(
   const byId = new Map(read.map((run) => [run.id, run]));
   for (const run of feed) {
     const known = byId.get(run.id);
-    if (!known || updated(run) >= updated(known)) byId.set(run.id, run);
+    if (!known) byId.set(run.id, run);
+    else if (updated(run) >= updated(known)) byId.set(run.id, keepHandoffs(run, known));
   }
   return [...byId.values()]
     .filter(isOpen)

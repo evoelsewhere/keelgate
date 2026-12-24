@@ -619,6 +619,9 @@ func (s *RunService) listRuns(ctx context.Context, tenantID string, agentTypeIDs
 	for i := range page.Runs {
 		page.Runs[i].Usage = usage[page.Runs[i].ID]
 	}
+	if err := s.addHandoffs(ctx, tenantID, scope, page.Runs); err != nil {
+		return RunPage{}, fmt.Errorf("list run handoffs: %w", err)
+	}
 	if len(runs) > p.Limit {
 		last := page.Runs[len(page.Runs)-1]
 		page.NextCursor = runCursor{CreatedAt: last.CreatedAt, ID: last.ID}.encode()

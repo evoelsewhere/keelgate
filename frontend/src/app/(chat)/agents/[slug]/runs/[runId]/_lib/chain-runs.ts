@@ -16,6 +16,12 @@ export interface ChainRun {
   current: boolean;
 }
 
+/** The runs of the chain that went on with the open run's work, oldest first. */
+export function handedOnTo(runs: RunWithAttribution[], currentId: string): ChainRun[] {
+  const ids = new Set(runs.find((r) => r.id === currentId)?.handed_to?.map((h) => h.run_id) ?? []);
+  return chainRunsOf(runs, currentId).filter((r) => ids.has(r.id));
+}
+
 /** The chain's runs in the order the API returns them, oldest first, the open run marked current. */
 export function chainRunsOf(runs: RunWithAttribution[], currentId: string): ChainRun[] {
   return runs.map((r) => ({

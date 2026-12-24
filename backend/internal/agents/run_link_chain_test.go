@@ -35,6 +35,20 @@ func (f *fakeLinkChainReader) linkChainRuns(_ context.Context, tenantID, chainID
 	return out, f.label, nil
 }
 
+func (f *fakeLinkChainReader) linkChainsRuns(_ context.Context, tenantID string, chainIDs []string, scope RunScope, since time.Time, limit int) ([]Run, error) {
+	f.read, f.scope = true, scope
+	if f.err != nil {
+		return nil, f.err
+	}
+	var out []Run
+	for _, r := range f.runs {
+		if slices.Contains(chainIDs, r.LinkChainID) && !r.CreatedAt.Before(since) && readsRun(tenantID, scope, &r) && len(out) < limit {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
 // The chain read lists only the runs the caller may read under the run list's scope, and a
 // caller who cannot read the open run gets not found without a chain read.
 func TestLinkChain_Visibility(t *testing.T) {

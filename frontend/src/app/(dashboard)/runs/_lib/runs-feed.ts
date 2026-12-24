@@ -2,6 +2,7 @@
 // into them. Kept pure to test the merge rules without a stream.
 
 import type { RunStreamMessage, RunWithAttribution } from '@keelgate/shared/api';
+import { keepHandoffs } from './handoffs';
 
 /** The one stream message that may add a row. */
 export const RUN_CREATED = 'agents.run.created.v1';
@@ -82,7 +83,7 @@ function replaceRow(pages: FeedPage[], run: RunWithAttribution): FeedPage[] | nu
     if (i === -1) continue;
     if (!isNewer(run, page.runs[i]!)) return pages;
     const runs = page.runs.slice();
-    runs[i] = run;
+    runs[i] = keepHandoffs(run, page.runs[i]!);
     const next = pages.slice();
     next[p] = { ...page, runs };
     return next;

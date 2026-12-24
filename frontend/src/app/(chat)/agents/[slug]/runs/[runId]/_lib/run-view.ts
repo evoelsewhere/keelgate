@@ -225,6 +225,8 @@ export interface RunView {
   /** ISO time the run started, and when an ended run ended. */
   startedAt: string;
   endedAt?: string;
+  /** The agent that went on with the run's work last; the page sets it from the run's chain. */
+  handedTo?: string;
   /** Elapsed time; the page sets it from the clock for a live run. */
   durationMs: number;
   sources: RunSource[];

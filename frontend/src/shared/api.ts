@@ -854,6 +854,10 @@ export interface Run {
   sources?: RunSource[];
   /** The link chain the run belongs to; absent when it shares no object with another run. */
   link_chain_id?: string;
+  /** An agent's work started the run through a trigger, and no person did. */
+  handed_over?: boolean;
+  /** The runs that went on with this run's work, oldest first. On run list rows and a chain's open run. */
+  handed_to?: RunHandoff[];
   /** The agent's identity model, slug and name, also set for a run whose agent was deleted. */
   identity_mode?: AgentIdentityMode;
   agent_slug?: string;
@@ -1044,6 +1048,15 @@ export interface RunGrade {
   cost_usd: number | null;
   graded_at: string;
   answers: GradeAnswer[];
+}
+
+/** A run that went on with the work of an earlier run in its link chain. Mirrors Go: agents.RunHandoff. */
+export interface RunHandoff {
+  run_id: string;
+  agent_slug: string;
+  agent_name: string;
+  state: RunState;
+  created_at: string;
 }
 
 /** GET /api/agents/runs/{runId}/chain: the run's link chain. Mirrors Go: agents.LinkChain. */

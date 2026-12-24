@@ -8,6 +8,7 @@ import type { MockRequest, MockRoutes } from '@keelgate/storybook/mock-api';
 import type { MockStreamEvent } from '@keelgate/storybook/mock-event-source';
 import type {
   AgentRunStats,
+  RunHandoff,
   RunSender,
   RunSource,
   RunState,
@@ -233,6 +234,30 @@ export function buildRunsWithSenders(): RunWithAttribution[] {
     const sender = SENDERS[i];
     return sender && r.started_by ? { ...r, started_by: { ...r.started_by, sender } } : r;
   });
+}
+
+/** Runs that agents handed on: a waiting one, one with a long trail, and the runs that went on. */
+export function buildHandedOnRuns(): RunWithAttribution[] {
+  const went = (run: RunWithAttribution): RunHandoff => ({
+    run_id: run.id,
+    agent_slug: run.agent_slug ?? '',
+    agent_name: run.agent_name ?? '',
+    state: run.state,
+    created_at: run.created_at,
+  });
+  const runs = buildRuns();
+  const pick = (...at: number[]) => at.map((i) => went(runs[i]!));
+  return runs.map((r, i) =>
+    i === 0
+      ? { ...r, handed_to: pick(3) }
+      : i === 1
+        ? { ...r, handed_to: pick(9, 7, 4) }
+        : i === 9
+          ? { ...r, handed_to: pick(10, 11, 12, 9, 7) }
+          : i === 12
+            ? { ...r, handed_to: pick(11) }
+            : r,
+  );
 }
 
 /** Whether a run passes the list's filters, as keelgate-agents decides. */

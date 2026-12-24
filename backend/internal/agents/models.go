@@ -686,6 +686,11 @@ type Run struct {
 	// LinkChainID is the link chain the run belongs to, empty when it shares no
 	// object with another run.
 	LinkChainID string `json:"link_chain_id,omitempty"`
+	// HandedOver is true when an agent's work started the run through a trigger, and no person did.
+	HandedOver bool `json:"handed_over,omitempty"`
+	// HandedTo are the runs that went on with this run's work, oldest first. Set on run list rows and on the open
+	// run of a link chain.
+	HandedTo []RunHandoff `json:"handed_to,omitempty"`
 	// EnvironmentID is the environment of the run's current sandbox. It is nil
 	// for the built-in default and before the first sandbox.
 	EnvironmentID *string `json:"environment_id,omitempty"`

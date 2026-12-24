@@ -47,7 +47,7 @@ var ErrTriggerIdleTimeoutInvalid = errors.New("invalid trigger_idle_timeout_secs
 
 // triggerKinds are the trigger kinds a run may record. They are the triggers
 // feature's kind values, repeated here because features do not import each other.
-var triggerKinds = []string{"webhook", "scheduled", "manual", "event"}
+var triggerKinds = []string{"webhook", "scheduled", "manual", triggerKindEvent}
 
 // Principal-id prefixes the triggers feature mints its SERVICE principals under
 // (internal/triggers/service.go). They are the wire contract this package checks

@@ -57,6 +57,12 @@ describe('Composer states', () => {
     expect(field).toHaveFocus();
   });
 
+  it('does not ask for a reply once another agent went on', () => {
+    render(<Composer run={{ ...run, state: 'idle', handedTo: 'Scoper' }} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Handed on to Scoper.');
+    expect(screen.getByRole('status')).not.toHaveTextContent('waiting');
+  });
+
   it('says what a message does while the agent works', () => {
     render(<Composer run={{ ...run, state: 'active' }} />);
     expect(screen.getByRole('textbox')).toHaveAttribute(

@@ -105,6 +105,29 @@ beforeEach(() => {
 });
 
 describe('RunsPage', () => {
+  it('names the agents that went on with a waiting run, which then waits for nobody', async () => {
+    const next = { agent_slug: 'scoper', agent_name: 'Scoper', created_at: run.updated_at };
+    openPage.runs = [
+      {
+        ...run,
+        id: 'run-w',
+        state: 'idle',
+        completed_at: null,
+        handed_to: [{ ...next, run_id: 'run-2', state: 'active' as const }],
+      },
+    ];
+    withFeed({ runs: [run] });
+    renderWithProviders(<RunsPage />);
+    const card = within(await screen.findByRole('region', { name: 'In progress' }));
+    expect(card.getByText('Coder')).toBeInTheDocument();
+    expect(card.getByRole('link', { name: 'Scoper' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/agents/scoper/runs/run-2'),
+    );
+    expect(card.getByText('Handed on')).toBeInTheDocument();
+    expect(card.queryByText('Waiting for a reply')).not.toBeInTheDocument();
+  });
+
   it('offers Clear filters when the filters match nothing, and clearing resets them', () => {
     nav.search = 'trigger_kind=webhook';
     renderWithProviders(<RunsPage />);

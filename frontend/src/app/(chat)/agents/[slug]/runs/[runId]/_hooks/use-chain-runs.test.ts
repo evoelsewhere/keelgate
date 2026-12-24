@@ -1,6 +1,6 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@keelgate/test-utils/msw/server';
 import { useChainRuns } from './use-chain-runs';
 
@@ -11,6 +11,8 @@ const RUNS = [
 ];
 
 describe('useChainRuns', () => {
+  afterEach(() => void vi.useRealTimers());
+
   it('reads nothing for a run in no chain', async () => {
     let reads = 0;
     server.use(
@@ -21,7 +23,7 @@ describe('useChainRuns', () => {
     );
     const { result } = renderHook(() => useChainRuns('run-1', undefined));
     await new Promise((r) => setTimeout(r, 20));
-    expect(result.current).toEqual({ runs: [], linkedBy: null, error: null });
+    expect(result.current).toEqual({ runs: [], handedTo: [], linkedBy: null, error: null });
     expect(reads).toBe(0);
   });
 
@@ -39,6 +41,27 @@ describe('useChainRuns', () => {
     ]);
     expect(result.current.linkedBy).toBe('CON-355');
     expect(result.current.error).toBeNull();
+  });
+
+  it('shows the next agent once it started, for a run that was in no chain', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setInterval', 'clearInterval'] });
+    const desk = { id: 'run-0', created_at: RUNS[0]!.created_at, state: 'idle' };
+    const handed_to = [{ run_id: 'run-1' }];
+    let started = false;
+    server.use(
+      http.get('/api/agents/runs/run-0/chain', () =>
+        HttpResponse.json({
+          runs: started ? [{ ...desk, handed_to }, RUNS[1]] : [desk],
+          linked_by: null,
+        }),
+      ),
+    );
+    const { result } = renderHook(() => useChainRuns('run-0', undefined, true));
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+    expect(result.current.handedTo).toEqual([]);
+    started = true;
+    act(() => void vi.advanceTimersByTime(15_000));
+    await waitFor(() => expect(result.current.handedTo.map((r) => r.label)).toEqual(['Reviewer']));
   });
 
   it('reports a failed read', async () => {

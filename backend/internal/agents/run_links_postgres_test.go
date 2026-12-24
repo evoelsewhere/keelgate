@@ -492,6 +492,26 @@ func TestPostgres_LinkChainRuns(t *testing.T) {
 		})
 	}
 
+	// The read of a page's chains has the same scope and starts at the page's oldest run.
+	all := RunScope{AgentTypeIDs: []string{at.ID, del.ID}, Vis: RunVisibility{SeeAll: true}}
+	since := reread(t, r, b.ID).CreatedAt
+	for name, tc := range map[string]struct {
+		tenant string
+		scope  RunScope
+		limit  int
+		want   []string
+	}{
+		"from the page's oldest run":  {tenant, all, 100, []string{b.ID, c.ID}},
+		"a run the caller cannot see": {tenant, RunScope{AgentTypeIDs: all.AgentTypeIDs, Vis: RunVisibility{Subject: "bob"}}, 100, []string{b.ID}},
+		"capped":                      {tenant, all, 1, []string{b.ID}},
+		"another tenant":              {other, RunScope{AgentTypeIDs: []string{otherAt.ID}, Vis: RunVisibility{SeeAll: true}}, 100, nil},
+	} {
+		runs, err := r.linkChainsRuns(ctx, tc.tenant, []string{chain, uuid.NewString()}, tc.scope, since, tc.limit)
+		if err != nil || !slices.Equal(runIDs(runs), tc.want) {
+			t.Errorf("%s: runs = %v, %v; want %v", name, runIDs(runs), err, tc.want)
+		}
+	}
+
 	// A deleted earliest run no longer labels the chain.
 	if _, err := r.pool.Exec(ctx, `UPDATE runs SET deleted_at = now() WHERE id = $1`, a.ID); err != nil {
 		t.Fatal(err)
