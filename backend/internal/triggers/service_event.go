@@ -275,7 +275,7 @@ func (s *Service) fireOnEvent(ctx context.Context, t Trigger, deliveryID string,
 }
 
 // redeliverEvent replays an event against the tenant's event triggers as they are now.
-func (s *Service) redeliverEvent(ctx context.Context, tenantID string, original *Delivery, rootID, callerPrincipalID string) (*RedeliverResponse, error) {
+func (s *Service) redeliverEvent(ctx context.Context, tenantID string, original *Delivery, req RedeliverRequest, rootID, callerPrincipalID string) (*RedeliverResponse, error) {
 	var head eventHead
 	if original.PayloadPurged || original.PayloadBytes > maxPayloadBytes || json.Unmarshal(original.Payload, &head) != nil {
 		return nil, fmt.Errorf("%w: this delivery's event is no longer stored, so there is nothing to replay", ErrNotRedeliverable)
@@ -283,6 +283,9 @@ func (s *Service) redeliverEvent(ctx context.Context, tenantID string, original 
 	triggers, err := s.repo.ListMatchableEventTriggers(ctx, tenantID, original.EventType)
 	if err != nil {
 		return nil, fmt.Errorf("list event triggers: %w", err)
+	}
+	if triggers, err = req.takes(triggers, original.EventType); err != nil {
+		return nil, err
 	}
 	for _, t := range triggers {
 		if err := requireRunAccessForTrigger(ctx, s.agents, t); err != nil {

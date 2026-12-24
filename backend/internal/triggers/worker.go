@@ -60,9 +60,28 @@ type Worker struct {
 	held    int
 	maxHeld int
 	running sync.WaitGroup
+	// returns are claimed fires that were not started and go back to the queue.
+	returns []pendingReturn
 
 	stopped chan struct{}
 }
+
+// pendingReturn is a claimed fire to put back, claimable again after delay.
+type pendingReturn struct {
+	id    string
+	delay time.Duration
+	since time.Time
+}
+
+const (
+	// unreadableTriggerDelay is how long a fire whose trigger could not be read waits.
+	unreadableTriggerDelay = 10 * time.Second
+	// returnWindow bounds the retries of putting a fire back. It ends well before
+	// the stale-claim sweep may hand the fire to another worker.
+	returnWindow = 2 * time.Minute
+	// claimTimeout bounds a claim, which shutdown does not cut.
+	claimTimeout = 30 * time.Second
+)
 
 // NewWorker constructs the pending-delivery worker.
 func NewWorker(svc *Service, repo PendingQueue, logger logging.Logger) *Worker {
@@ -83,7 +102,7 @@ func NewWorker(svc *Service, repo PendingQueue, logger logging.Logger) *Worker {
 func (w *Worker) Start(ctx context.Context) {
 	go func() {
 		defer close(w.stopped)
-		defer w.running.Wait()
+		defer w.finish(ctx)
 		ticker := time.NewTicker(w.interval)
 		defer ticker.Stop()
 
@@ -102,13 +121,73 @@ func (w *Worker) Start(ctx context.Context) {
 
 // Wait blocks until the poll loop and every lane have ended or the grace context
 // expires. A dispatch already in flight when shutdown was signaled runs to
-// completion on its own detached context (see runLane), so nothing cuts it;
-// rows not yet started keep their claim for the next tick.
+// completion on its own detached context (see runLane), so nothing cuts it.
+// Claimed fires that were not started are back in the queue.
 func (w *Worker) Wait(ctx context.Context) {
 	select {
 	case <-w.stopped:
 	case <-ctx.Done():
 	}
+}
+
+// finish puts back what waits behind the dispatches in flight, then waits for
+// those. The first part comes at once, as a dispatch may outlast the shutdown.
+func (w *Worker) finish(ctx context.Context) {
+	w.mu.Lock()
+	for triggerID, fires := range w.lanes {
+		if len(fires) > 1 {
+			w.lanes[triggerID] = fires[:1]
+			w.held -= len(fires) - 1
+			w.returnLocked(fires[1:], 0)
+		}
+	}
+	w.mu.Unlock()
+	w.giveBack(ctx)
+	w.running.Wait()
+	w.giveBack(ctx)
+}
+
+// returnLocked notes claimed fires that were not started. The caller holds mu.
+func (w *Worker) returnLocked(fires []PendingDelivery, delay time.Duration) {
+	now := time.Now()
+	for _, p := range fires {
+		w.returns = append(w.returns, pendingReturn{id: p.ID, delay: delay, since: now})
+	}
+}
+
+// giveBack puts the noted fires back in the queue, so that they wait for the
+// next poll and not for the stale-claim sweep. A failed write is tried again on
+// the next poll for returnWindow. It reports whether none is left.
+func (w *Worker) giveBack(ctx context.Context) bool {
+	w.mu.Lock()
+	returns := w.returns
+	w.returns = nil
+	w.mu.Unlock()
+
+	ctx = context.WithoutCancel(ctx)
+	byDelay := map[time.Duration][]string{}
+	for _, r := range returns {
+		byDelay[r.delay] = append(byDelay[r.delay], r.id)
+	}
+	var failed []pendingReturn
+	for delay, ids := range byDelay {
+		err := w.repo.ReturnPending(ctx, ids, delay)
+		if err == nil {
+			continue
+		}
+		w.logger.Error(ctx, "failed to put claimed fires back in the queue",
+			logging.Field{Key: "count", Value: len(ids)},
+			logging.Field{Key: "error", Value: err.Error()})
+		for _, r := range returns {
+			if r.delay == delay && time.Since(r.since) < returnWindow {
+				failed = append(failed, r)
+			}
+		}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.returns = append(w.returns, failed...)
+	return len(failed) == 0
 }
 
 // sweep is the queue's housekeeping: take back fires stranded by a dead worker,
@@ -177,13 +256,21 @@ func (w *Worker) poll(ctx context.Context) {
 		w.sweep(ctx)
 	}
 
+	// Before the claim, so that a fire is never put back after it was claimed again.
+	if !w.giveBack(ctx) {
+		return
+	}
+
 	w.mu.Lock()
 	limit := min(w.batch, w.maxHeld-w.held)
 	w.mu.Unlock()
 	if limit <= 0 {
 		return
 	}
-	claimed, err := w.repo.ClaimPending(ctx, limit)
+	// A claim that shutdown cuts may have landed, with nobody to put its rows back.
+	claimCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), claimTimeout)
+	defer cancel()
+	claimed, err := w.repo.ClaimPending(claimCtx, limit)
 	if err != nil {
 		w.logger.Error(ctx, "failed to claim pending deliveries",
 			logging.Field{Key: "error", Value: err.Error()})
@@ -207,15 +294,15 @@ func (w *Worker) poll(ctx context.Context) {
 
 // runLane dispatches the claimed fires of one trigger until none is left.
 //
-// Once shutdown is signaled it takes no new one. The untouched ones keep their
-// claim, and the stale-claim sweep hands them out again, here or on another
-// replica.
+// Once shutdown is signaled it takes no new one, and the untouched ones go back
+// to the queue.
 func (w *Worker) runLane(ctx context.Context, triggerID string) {
 	for {
 		w.mu.Lock()
 		fires := w.lanes[triggerID]
 		if len(fires) == 0 || ctx.Err() != nil {
 			w.held -= len(fires)
+			w.returnLocked(fires, 0)
 			delete(w.lanes, triggerID)
 			w.mu.Unlock()
 			return
@@ -266,8 +353,15 @@ func (w *Worker) dispatch(ctx context.Context, p PendingDelivery, remaining []st
 			logging.Field{Key: "pending_id", Value: p.ID},
 			logging.Field{Key: "error", Value: err.Error()})
 	}
-	if held := w.svc.DispatchPending(ctx, p); held {
-		// Still waiting, for a starting run or for its trigger to be readable.
+	held, err := w.svc.DispatchPending(ctx, p)
+	if err != nil {
+		w.mu.Lock()
+		w.returnLocked([]PendingDelivery{p}, unreadableTriggerDelay)
+		w.mu.Unlock()
+		return
+	}
+	if held {
+		// Back in the queue already, waiting for a starting run.
 		return
 	}
 	if err := w.repo.ReleasePending(ctx, p.ID); err != nil {

@@ -361,7 +361,7 @@ export function DeliverySection({
         <DeliveryField
           id={timeoutId}
           label="Time to start"
-          hint="How long an admitted event has to start its run before it's abandoned."
+          hint="How long one attempt to start the run may take. While the platform cannot answer, a waiting event is tried again for up to a day."
           error={errors.timeout}
         >
           <Stack maxWidth="form-field">

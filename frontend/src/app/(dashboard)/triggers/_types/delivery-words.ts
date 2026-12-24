@@ -25,6 +25,7 @@ function statusReason(d: DeliveryRow): string {
     case 'skipped': {
       const outcomes = d.runs.map((r) => r.status);
       if (outcomes.includes('paused')) return 'The trigger was paused';
+      if (d.runs.some((r) => r.routing?.outcome === 'no_work')) return 'No work asked for';
       if (outcomes.includes('unrouted')) return 'No agent was chosen';
       if (outcomes.includes('filtered')) return 'Filtered out';
       return 'No trigger was listening';

@@ -82,6 +82,9 @@ const (
 	RouteOutcomeJoinedRun   = "joined_run"
 	RouteOutcomeFallbackRun = "fallback_run"
 	RouteOutcomeNoRun       = "no_run"
+	// RouteOutcomeNoWork records a router that is sure the message asks for no
+	// work, such as a thank you. No run starts, and the fallback does not apply.
+	RouteOutcomeNoWork = "no_work"
 )
 
 // Why a decision did not take the model's answer as given.
@@ -147,6 +150,11 @@ func (r *RoutingConfig) threshold() float64 {
 		return t
 	}
 	return confidenceThresholds[ConfidenceBalanced]
+}
+
+// startsNone reports whether an outcome leaves the delivery without a run.
+func startsNone(outcome string) bool {
+	return outcome == RouteOutcomeNoRun || outcome == RouteOutcomeNoWork
 }
 
 // joinKeyTemplate is the key template for referencedKeys, or "" when there is none.

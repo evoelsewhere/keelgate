@@ -59,6 +59,9 @@ var (
 	// ErrRunStarting is returned when the run has not started yet and will take
 	// messages once it is active.
 	ErrRunStarting = errors.New("run is starting")
+	// ErrRunLoop is returned when keelgate-agents refuses a start because agents
+	// have kept starting each other. The error carries its own words for it.
+	ErrRunLoop = errors.New("the run was not started")
 )
 
 // Client calls the keelgate-agents control-plane API.
@@ -424,6 +427,13 @@ func (c *Client) StartRun(ctx context.Context, bearer string, req StartRunReques
 		return StartRunResponse{}, c.HandleErrorResponse(span, resp, ErrForbidden)
 	case http.StatusNotFound:
 		return StartRunResponse{}, c.HandleErrorResponse(span, resp, ErrAgentTypeNotFound)
+	case http.StatusConflict:
+		if conflict := readConflict(resp); conflict.Details.Reason == "run_loop" {
+			err := fmt.Errorf("%w: %s", ErrRunLoop, conflict.Message)
+			observability.RecordFailure(span, err, ErrRunLoop)
+			return StartRunResponse{}, err
+		}
+		return StartRunResponse{}, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 	default:
 		if resp.StatusCode >= http.StatusInternalServerError {
 			return StartRunResponse{}, c.HandleErrorResponse(span, resp, ErrUpstreamUnavailable)
@@ -659,17 +669,29 @@ func (c *Client) RecordRunObjects(ctx context.Context, bearer, runID string, req
 // conflictReason reads the reason detail of a 409 from POST
 // /api/v1/runs/{id}/messages, leaving the body for the error that wraps it.
 func conflictReason(resp *http.Response) error {
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	resp.Body = io.NopCloser(bytes.NewReader(body))
-	var detail struct {
-		Details struct {
-			Reason string `json:"reason"`
-		} `json:"details"`
-	}
-	if json.Unmarshal(body, &detail) == nil && detail.Details.Reason == "run_starting" {
+	if readConflict(resp).Details.Reason == "run_starting" {
 		return ErrRunStarting
 	}
 	return ErrRunNotAcceptingMessages
+}
+
+// conflictBody is the part of a 409 that says why.
+type conflictBody struct {
+	Message string `json:"message"`
+	Details struct {
+		Reason string `json:"reason"`
+	} `json:"details"`
+}
+
+// readConflict reads a 409 and leaves its body to be read again.
+func readConflict(resp *http.Response) conflictBody {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	var out conflictBody
+	if json.Unmarshal(body, &out) != nil {
+		return conflictBody{}
+	}
+	return out
 }
 
 // ListRunsQuery filters ListRuns. Empty fields do not filter, and a zero Limit

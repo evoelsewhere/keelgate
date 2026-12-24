@@ -127,9 +127,74 @@ func TestScheduler_NoMissedMinutesFromBeforeTheLastChange(t *testing.T) {
 	}
 }
 
+// An outage may last longer than an hour. The look back goes to the last tick on
+// record, at most a week, and a trigger that catches up runs the newest ones.
+func TestScheduler_LooksBackToTheLastRecordedTick(t *testing.T) {
+	now := time.Date(2026, 12, 23, 3, 10, 0, 0, time.UTC)
+	ago := func(d time.Duration) *time.Time { return new(now.Add(-d)) }
+	for _, tc := range []struct {
+		name, cron, overflow string
+		catchUp              bool
+		last                 *time.Time
+		missed, queued       int
+		first                time.Time // the oldest one queued
+	}{
+		{name: "a nightly run missed for more than an hour", cron: "0 2 * * *", overflow: OverflowWait, catchUp: true,
+			last: ago(25*time.Hour + 10*time.Minute), queued: 1, first: now.Add(-70 * time.Minute)},
+		{name: "without catch-up it is recorded", cron: "0 2 * * *", overflow: OverflowWait,
+			last: ago(25*time.Hour + 10*time.Minute), missed: 1},
+		{name: "two days of an hourly schedule", cron: "0 * * * *", overflow: OverflowWait, catchUp: true,
+			last: ago(48*time.Hour + 10*time.Minute), missed: 38, queued: 10, first: now.Add(-9*time.Hour - 10*time.Minute)},
+		{name: "replace keeps the newest", cron: "0 * * * *", overflow: OverflowReplace, catchUp: true,
+			last: ago(5*time.Hour + 10*time.Minute), missed: 4, queued: 1, first: now.Add(-10 * time.Minute)},
+		{name: "replace leaves it to the minute that is due", cron: "*/10 * * * *", overflow: OverflowReplace, catchUp: true,
+			last: ago(time.Hour), missed: 5},
+		{name: "no further than a week", cron: "0 2 * * *", overflow: OverflowWait, catchUp: true,
+			last: ago(20 * 24 * time.Hour), queued: 7, first: now.Add(-6*24*time.Hour - 70*time.Minute)},
+		{name: "a bounded number of records", cron: "* * * * *", overflow: OverflowWait, catchUp: true,
+			last: ago(24 * time.Hour), missed: 50, queued: 10, first: now.Add(-10 * time.Minute)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, deps := newTestService(t)
+			trig := scheduledTrigger(t, deps, tc.cron, tc.catchUp, now.Add(-30*24*time.Hour))
+			trig.Overflow = tc.overflow
+			sched, loc, err := ParseSchedule(trig.ScheduleConfig)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := deps.repo.InsertScheduledDelivery(context.Background(), &Delivery{ID: "last", TenantID: testTenant,
+				TriggerID: &trig.ID, Kind: KindScheduled, Status: StatusDispatched, ScheduledAt: tc.last}); err != nil {
+				t.Fatal(err)
+			}
+			s := NewScheduler(svc, deps.repo, silentLogger(), nil)
+
+			// A second pass finds nothing the first one left out.
+			for range 2 {
+				s.reconcileMissed(context.Background(), trig, sched, loc, now)
+			}
+
+			var missed, queued int
+			var first time.Time
+			for _, d := range deps.repo.allDeliveries() {
+				switch d.Status {
+				case StatusMissed:
+					missed++
+				case StatusVerified:
+					if queued++; first.IsZero() {
+						first = *d.ScheduledAt
+					}
+				}
+			}
+			if missed != tc.missed || queued != tc.queued || !first.Equal(tc.first) {
+				t.Errorf("missed %d, queued %d from %s; want %d, %d from %s", missed, queued, first, tc.missed, tc.queued, tc.first)
+			}
+		})
+	}
+}
+
 // A schedule that is due every minute is never "not due", and still has missed
-// minutes after downtime. A trigger that catches up fires them oldest first, so
-// that with "replace" the current minute is the one left waiting.
+// minutes after downtime. A trigger that catches up fires the newest ones, oldest
+// first and before the current minute.
 func TestScheduler_EveryMinuteScheduleReconcilesBeforeItFires(t *testing.T) {
 	for _, catchUp := range []bool{false, true} {
 		t.Run(fmt.Sprintf("catch_up %v", catchUp), func(t *testing.T) {
@@ -150,11 +215,11 @@ func TestScheduler_EveryMinuteScheduleReconcilesBeforeItFires(t *testing.T) {
 			if last.ScheduledAt.Before(before.Truncate(time.Minute)) || last.Status != StatusVerified {
 				t.Errorf("last delivery = %s %q, want the current minute fired", last.ScheduledAt, last.Status)
 			}
-			wantStatus := StatusMissed
-			if catchUp {
-				wantStatus = StatusVerified
-			}
 			for i, d := range deliveries[:len(deliveries)-1] {
+				wantStatus := StatusMissed
+				if catchUp && i >= len(deliveries)-1-maxCatchUp {
+					wantStatus = StatusVerified
+				}
 				if !d.ScheduledAt.Before(*deliveries[i+1].ScheduledAt) {
 					t.Fatalf("delivery %d is for %s, not before the next one", i, d.ScheduledAt)
 				}
@@ -165,7 +230,7 @@ func TestScheduler_EveryMinuteScheduleReconcilesBeforeItFires(t *testing.T) {
 			pending := deps.repo.pendingFor(trig.ID)
 			want := 1
 			if catchUp {
-				want = len(deliveries)
+				want = maxCatchUp + 1
 			}
 			if len(pending) != want {
 				t.Fatalf("fires queued = %d, want %d", len(pending), want)

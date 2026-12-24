@@ -188,6 +188,19 @@ func TestStartRun_StatusMapping(t *testing.T) {
 	}
 }
 
+// A refused loop says why in the server's words, so that a delivery can show them.
+func TestStartRun_Conflict(t *testing.T) {
+	c, _ := newTestClient(t, http.StatusConflict, `{"code":"conflict","message":"agents kept starting each other","details":{"reason":"run_loop"}}`)
+	if _, err := c.StartRun(context.Background(), "tok", StartRunRequest{AgentTypeID: "a"}); !errors.Is(err, ErrRunLoop) ||
+		err.Error() != "the run was not started: agents kept starting each other" {
+		t.Errorf("err = %v, want ErrRunLoop with the server's reason", err)
+	}
+	c, _ = newTestClient(t, http.StatusConflict, `{"code":"conflict","message":"x"}`)
+	if _, err := c.StartRun(context.Background(), "tok", StartRunRequest{AgentTypeID: "a"}); !errors.Is(err, ErrUnexpectedStatus) {
+		t.Errorf("err = %v, want ErrUnexpectedStatus for another conflict", err)
+	}
+}
+
 func TestCanReadRun(t *testing.T) {
 	cases := []struct {
 		status int

@@ -340,7 +340,7 @@ type Schedule struct {
 	CronExpression string `json:"cronExpression"`
 	// Timezone is an IANA timezone name.
 	Timezone string `json:"timezone,omitempty"`
-	// CatchUp fires once for schedules missed while the platform was down.
+	// CatchUp runs the ticks missed while the platform was down: the 10 newest, up to 7 days back.
 	CatchUp bool `json:"catchUp,omitempty"`
 }
 

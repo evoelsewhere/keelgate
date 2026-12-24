@@ -562,7 +562,7 @@ export function ScheduleBuilder({
         <SectionLabel>Missed runs</SectionLabel>
         <PlainToggleRow
           label="Catch up on missed runs"
-          description="Replay ticks skipped while the platform was unavailable. Off by default: running the work twice is usually worse than skipping it."
+          description="Run ticks missed while the platform was down: the 10 newest, up to 7 days back. If a busy trigger replaces waiting events, only the last tick runs. Off by default: running the work twice is usually worse than skipping it."
           checked={state.catchUp}
           onChange={(next) => patch({ catchUp: next })}
         />

@@ -3,7 +3,9 @@ package triggers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"time"
 
 	"go.opentelemetry.io/otel/trace"
 
@@ -78,10 +80,10 @@ func admissionReason(r AdmissionResult) string {
 // stale configuration is exactly what an admin turning something off is trying
 // to prevent.
 //
-// held reports a fire the worker must not release: one put back in the queue to
-// wait for a starting run, or one whose trigger could not be read, which keeps
-// its claim until the stale-claim sweep returns it to the queue.
-func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held bool) {
+// held reports a fire that is back in the queue, to wait for a starting run or for
+// a platform fault to pass, which the worker must not release. An error means the
+// database could not be reached: the worker puts the fire back.
+func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held bool, err error) {
 	t, err := s.repo.GetTrigger(ctx, p.TenantID, p.TriggerID)
 	if err != nil {
 		s.logger.Error(ctx, "pending dispatch: trigger could not be read",
@@ -91,7 +93,7 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 		// A failed read says nothing about the trigger. Only one that does not
 		// exist costs the fire.
 		if !errors.Is(err, ErrTriggerNotFound) {
-			return true
+			return false, fmt.Errorf("read trigger: %w", err)
 		}
 		// No name to record: the trigger is gone, which is the one case where
 		// the id is genuinely all there is.
@@ -99,10 +101,14 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 			TenantID: p.TenantID, DeliveryID: p.DeliveryID, TriggerID: p.TriggerID,
 			Status: RunStatusDropped, Error: new("trigger no longer available"),
 		})
-		return false
+		return false, nil
 	}
 	// The worker's dispatch span only knows the id; the name comes with the read.
 	trace.SpanFromContext(ctx).SetAttributes(observability.TriggerNameKey.String(t.Name))
+	if time.Since(p.EnqueuedAt) >= minRetryDelay {
+		// It may have waited for a fault to pass, and says so.
+		s.clearHoldReason(ctx, *t, p.DeliveryID)
+	}
 	// A fire that was queued before the tenant was suspended starts no run.
 	if s.inactive(p.TenantID) {
 		s.outcomes.record(ctx, &DeliveryRun{
@@ -111,7 +117,7 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 			Status: RunStatusDropped,
 			Error:  new("the organization was suspended while this fire was waiting"),
 		})
-		return false
+		return false, nil
 	}
 	if !t.Enabled {
 		s.outcomes.record(ctx, &DeliveryRun{
@@ -120,7 +126,7 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 			Status: RunStatusDropped,
 			Error:  new("trigger was disabled while this fire was waiting"),
 		})
-		return false
+		return false, nil
 	}
 	if t.SourceMissing {
 		s.outcomes.record(ctx, &DeliveryRun{
@@ -129,7 +135,7 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 			Status: RunStatusDropped,
 			Error:  new("the trigger's source was deleted while this fire was waiting"),
 		})
-		return false
+		return false, nil
 	}
 
 	if t.TargetKind == TargetKindRouted {
@@ -143,11 +149,15 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 
 	runID, err := s.startRunForTriggerWithFields(dispatchCtx, *t, p.DeliveryID, p.Fields)
 	if err != nil {
+		// Safe to ask again: a delivery starts one run of an agent.
+		if mayWait(*t, p, err) {
+			return true, s.waitToStart(ctx, *t, p, err)
+		}
 		s.recordDispatchFailure(ctx, *t, p.DeliveryID, err)
-		return false
+		return false, nil
 	}
 	s.recordStarted(ctx, *t, p.DeliveryID, RunStatusDispatched, runID)
-	return false
+	return false, nil
 }
 
 // recordDispatchFailure records a start or join that failed, and counts it

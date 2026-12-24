@@ -307,12 +307,12 @@ func registerTriggerDeliveryTools(srv *sdk.Server, base string, jc *keelgatejson
 		})
 
 	forward(srv, "triggers.deliveries.redeliver",
-		"Send a stored delivery through its triggers again. It starts real runs, and needs the run scope of each agent.",
-		func(ctx context.Context, a triggerIDArgs) (json.RawMessage, error) {
+		"Send a stored delivery through its triggers again, or through one of them with trigger_id. It starts real runs, and needs the run scope of each agent.",
+		func(ctx context.Context, a redeliverArgs) (json.RawMessage, error) {
 			if err := given("id", a.ID); err != nil {
 				return nil, err
 			}
-			return jc.Post(ctx, caller(ctx), base, "/trigger-deliveries/{id}/redeliver", nil, a.ID)
+			return jc.Post(ctx, caller(ctx), base, "/trigger-deliveries/{id}/redeliver", map[string]string{"trigger_id": a.TriggerID}, a.ID)
 		})
 
 	forward(srv, "triggers.retention.get",
@@ -442,6 +442,11 @@ type triggerIDArgs struct {
 	ID string `json:"id" jsonschema:"the id"`
 }
 
+type redeliverArgs struct {
+	ID        string `json:"id" jsonschema:"the delivery id"`
+	TriggerID string `json:"trigger_id,omitempty" jsonschema:"replay for this trigger alone, so the others do not run again; empty for every trigger that takes the delivery now"`
+}
+
 type createSourceArgs struct {
 	Name     string         `json:"name" jsonschema:"the source name"`
 	Provider string         `json:"provider" jsonschema:"the webhook provider / payload format: alertmanager or generic"`
@@ -547,7 +552,7 @@ type routingConfig struct {
 	Router              string   `json:"router,omitempty" jsonschema:"decision or chat; optional, derived from the model and only checked"`
 	Multiple            bool     `json:"multiple,omitempty" jsonschema:"let the router start up to 3 agents for one event; off by default, joins no run and needs max_parallel of 3 or more"`
 	Confidence          string   `json:"confidence,omitempty" jsonschema:"strict, balanced (default) or loose: how sure the router model must be before routing acts on its answer"`
-	FallbackAgentTypeID *string  `json:"fallback_agent_type_id,omitempty" jsonschema:"the candidate that takes an event routing is unsure about; omitted, such an event starts no run"`
+	FallbackAgentTypeID *string  `json:"fallback_agent_type_id,omitempty" jsonschema:"the candidate that takes an event routing is unsure about; omitted, such an event starts no run. An event that surely asks for no work, such as a thank you, starts no run either way"`
 	JoinRuns            *bool    `json:"join_runs,omitempty" jsonschema:"let an event join an open trigger-started run of a candidate; on by default"`
 	JoinKey             string   `json:"join_key,omitempty" jsonschema:"template naming the subject, e.g. {{ repository.full_name }}#{{ issue.number }}; an event whose key matches an earlier event of this trigger joins that event's run"`
 }
@@ -555,7 +560,7 @@ type routingConfig struct {
 type scheduleConfig struct {
 	CronExpression string `json:"cron_expression" jsonschema:"standard 5-field cron expression (e.g. 0 9 * * 1-5)"`
 	Timezone       string `json:"timezone" jsonschema:"IANA timezone name (e.g. Australia/Sydney)"`
-	CatchUp        bool   `json:"catch_up,omitempty" jsonschema:"run a fire that was due while the platform was down; off by default"`
+	CatchUp        bool   `json:"catch_up,omitempty" jsonschema:"run the fires missed while the platform was down, the 10 newest and up to 7 days back, or only the last one when overflow is replace; off by default"`
 }
 
 type manualConfig struct {
@@ -586,7 +591,7 @@ type schedulePreviewArgs struct {
 
 type senderRestriction struct {
 	IDs   []string `json:"ids,omitempty" jsonschema:"the provider's ids for the senders allowed to fire the trigger (a GitHub login, a Slack user id)"`
-	Roles []string `json:"roles,omitempty" jsonschema:"sender roles allowed to fire the trigger, the values in senders.roles from triggers.providers.event_types"`
+	Roles []string `json:"roles,omitempty" jsonschema:"sender roles allowed to fire the trigger, the values in senders.roles from triggers.providers.event_types. An event says a role only for the author of its issue, pull request or comment, so also list in ids anyone who acts on another person's item"`
 }
 
 type providerArgs struct {

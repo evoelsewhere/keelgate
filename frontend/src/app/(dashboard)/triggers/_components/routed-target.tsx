@@ -113,6 +113,8 @@ export function RoutedTarget({
         {routing.fallbackAgentTypeId === null
           ? `When ${productName} is unsure, no run starts.`
           : `When ${productName} is unsure, ${fallbackName(routing.fallbackAgentTypeId)} takes the delivery.`}
+        {!routing.multiple &&
+          ' A message that surely asks for no work, such as a thank you, starts no run.'}
       </Text>
       {routing.joinRuns && routing.joinKey !== '' && (
         <Stack direction="horizontal" align="center" gap="snug" minWidth="none">

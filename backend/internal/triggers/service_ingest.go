@@ -369,7 +369,7 @@ func (s *Service) prepareFanOut(
 				TenantID: src.TenantID, DeliveryID: deliveryID,
 				TriggerID: t.ID, TriggerName: t.Name,
 				Status: RunStatusFiltered,
-				Error:  new("event excluded by the trigger's sender restriction"),
+				Error:  new(senderExclusion(t.SenderRestriction, sender, hasSender)),
 			})
 			continue
 		}
@@ -549,6 +549,17 @@ func senderAllowed(r *SenderRestriction, s Sender, ok bool) bool {
 	return slices.Contains(r.IDs, s.ID) || slices.ContainsFunc(s.Roles, func(role string) bool {
 		return role != "" && slices.Contains(r.Roles, role)
 	})
+}
+
+// senderExclusion says why senderAllowed refused. A provider names a role only on
+// some events (GitHub for the author of the item), so an owner who labels another
+// person's issue has none here. That is no refusal of the owner's role.
+func senderExclusion(r *SenderRestriction, s Sender, ok bool) string {
+	const reason = "event excluded by the trigger's sender restriction"
+	if !ok || r.empty() || len(r.Roles) == 0 || len(s.Roles) > 0 {
+		return reason
+	}
+	return reason + ": the event does not say the role of its sender, only of the author of an item. List the sender to allow it"
 }
 
 // runStatusForDispatchError maps a dispatch failure to the per-trigger outcome

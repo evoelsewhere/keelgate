@@ -41,6 +41,7 @@ export function thresholdLabel(threshold: number): string {
 
 /** What the fallback row says: whether the fallback took the delivery, and why. */
 export function fallbackText(d: DeliveryRoutingRow): string {
+  if (d.outcome === 'no_work') return 'Not used. The message asks for no work.';
   if (d.fallbackReason === 'run_closed')
     return 'Not used. The chosen run closed first, so a new run of its agent started.';
   if (d.error !== null) {
@@ -95,17 +96,20 @@ export function DeliveryRouting({
     const a = agents.find((x) => x.id === id);
     return { name: a?.name?.trim() || a?.slug || id, slug: a?.slug ?? id, known: a !== undefined };
   };
-  const agent = d.outcome === 'no_run' || d.agentTypeId === null ? null : named(d.agentTypeId);
+  const noWork = d.outcome === 'no_work';
+  const agent =
+    noWork || d.outcome === 'no_run' || d.agentTypeId === null ? null : named(d.agentTypeId);
   const fallback = d.outcome === 'fallback_run';
   const unrouted = d.outcome === 'no_run';
   const picks = d.candidates ?? [];
   const chosen = picks.filter((p) => p.chosen);
   const several = chosen.length > 1;
   const confidence =
-    !several && !fallback && agent !== null && !d.keyMatched && d.model !== null
+    !several && !fallback && (agent !== null || noWork) && !d.keyMatched && d.model !== null
       ? d.probability
       : null;
   const headline = () => {
+    if (noWork) return 'No work to do';
     if (agent === null) return preview ? 'No run would start' : 'No run started';
     if (several) return `${chosen.length} agents ${preview ? 'would start' : 'chosen'}`;
     return agent.name;
@@ -119,7 +123,11 @@ export function DeliveryRouting({
             {/* An agent missing from the list shows as its id, which is not the slug its avatar comes from. */}
             {several || !agent?.known ? (
               <IconTile tone="muted">
-                <Icon name={agent === null ? 'x-circle' : 'route'} size="xs" label="" />
+                <Icon
+                  name={noWork ? 'check-circle' : agent === null ? 'x-circle' : 'route'}
+                  size="xs"
+                  label=""
+                />
               </IconTile>
             ) : (
               <AgentAvatar slug={agent.slug} size={32} />
@@ -141,9 +149,11 @@ export function DeliveryRouting({
                   ? several
                     ? chosen.map((p) => named(p.agentTypeId).name).join(', ')
                     : agent.slug
-                  : d.error !== null
-                    ? 'the decision failed and no fallback is set'
-                    : `${productName} was not sure enough to route`}
+                  : noWork
+                    ? 'the message asks for no work, so no agent starts'
+                    : d.error !== null
+                      ? 'the decision failed and no fallback is set'
+                      : `${productName} was not sure enough to route`}
               </Text>
             </Stack>
             {confidence !== null && (

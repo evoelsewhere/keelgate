@@ -422,7 +422,7 @@ func TestDispatch_ConditionMismatch_Skipped(t *testing.T) {
 
 func TestDispatch_StartRunError_Failed(t *testing.T) {
 	svc, deps, src, delID := dispatchSetup(t, map[string][]string{"action": {"opened"}}, "p")
-	deps.agents.status = http.StatusInternalServerError
+	deps.agents.status = http.StatusBadRequest
 	adapter, _ := mustRegistry().Get(ProviderGitHub)
 
 	svc.dispatch(context.Background(), src, adapter, arrival{deliveryID: delID, eventType: "pull_request", body: prBody("opened", "main")})

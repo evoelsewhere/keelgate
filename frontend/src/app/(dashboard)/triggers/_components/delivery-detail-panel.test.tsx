@@ -149,7 +149,8 @@ describe('DeliveryDetailPanel outcome and redeliver', () => {
     const onRedeliver = vi.fn().mockResolvedValue({ deliveryId: 'd-new', error: null });
     renderPanel({ onRedeliver });
     fireEvent.click(screen.getByRole('button', { name: 'Redeliver' }));
-    expect(onRedeliver).toHaveBeenCalledWith(failed);
+    // The whole delivery: the panel stands on no single trigger.
+    expect(onRedeliver).toHaveBeenCalledWith(failed, undefined);
     expect(await screen.findByText('Replayed as a new delivery.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Replayed' })).toBeDisabled());
   });

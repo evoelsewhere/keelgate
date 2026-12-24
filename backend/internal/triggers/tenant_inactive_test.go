@@ -44,11 +44,11 @@ func TestFires_InactiveTenantStartsNothing(t *testing.T) {
 	if !errors.Is(err, ErrTenantInactive) {
 		t.Errorf("fire = %v, want ErrTenantInactive", err)
 	}
-	if _, err := svc.Redeliver(ctx, testTenant, "any", "user:1", true); !errors.Is(err, ErrTenantInactive) {
+	if _, err := svc.Redeliver(ctx, testTenant, "any", RedeliverRequest{}, "user:1", true); !errors.Is(err, ErrTenantInactive) {
 		t.Errorf("redeliver = %v, want ErrTenantInactive", err)
 	}
 	svc.TickScheduled(ctx, ScheduledTick{Trigger: scheduled, ScheduledAt: now})
-	svc.RecordMissedTick(ctx, scheduled, now.Add(-time.Minute))
+	svc.RecordMissedTick(ctx, scheduled, now.Add(-time.Minute), missedNoCatchUp)
 	env := envelope(t, testTenant, "agents.run.failed.v1", 1, nil, map[string]any{"state": "failed"})
 	if !json.Valid(env) {
 		t.Fatal("the event is not JSON")
@@ -80,7 +80,7 @@ func TestSchedules_InactiveTenantIsSkippedForGood(t *testing.T) {
 	trig := Trigger{ID: "sched", TenantID: testTenant, Kind: KindScheduled, Overflow: OverflowReplace, MaxParallel: 1}
 
 	svc.TickScheduled(ctx, ScheduledTick{Trigger: trig, ScheduledAt: now})
-	svc.RecordMissedTick(ctx, trig, now.Add(-time.Minute))
+	svc.RecordMissedTick(ctx, trig, now.Add(-time.Minute), missedNoCatchUp)
 
 	all := deps.repo.allDeliveries()
 	if len(all) != 2 {

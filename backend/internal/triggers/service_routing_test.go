@@ -745,8 +745,8 @@ func TestDispatchRouted_AsksAboutCandidatesAndJoinableRuns(t *testing.T) {
 		t.Fatalf("decision calls = %d, want 1", decisions.callCount())
 	}
 	req := decisions.calls[0]
-	if len(req.Questions[questionAgent].Criteria) != 3 || len(req.Questions[questionRun].Criteria) != 2 {
-		t.Errorf("questions = %+v, want three agents and one run plus new", req.Questions)
+	if len(req.Questions[questionAgent].Criteria) != 4 || len(req.Questions[questionRun].Criteria) != 2 {
+		t.Errorf("questions = %+v, want three agents plus none and one run plus new", req.Questions)
 	}
 	if msg := req.State.(routingState).Message; !strings.Contains(msg, "<delivery-data>") || !strings.Contains(msg, "@keelgate fix it") {
 		t.Errorf("state message = %q, want the rendered prompt with its data block", msg)
@@ -1010,9 +1010,13 @@ func TestDispatchRouted_HoldsForStartingRun(t *testing.T) {
 		t.Helper()
 		tid := tr.ID
 		_, _ = deps.repo.InsertDelivery(context.Background(), &Delivery{ID: id, TenantID: testTenant, TriggerID: &tid, Kind: KindWebhook, Status: StatusVerified})
-		return svc.DispatchPending(context.Background(), PendingDelivery{
+		held, err := svc.DispatchPending(context.Background(), PendingDelivery{
 			ID: "p-" + id, TenantID: testTenant, TriggerID: tr.ID, DeliveryID: id, Fields: routedFields, HoldCount: holds,
 		})
+		if err != nil {
+			t.Fatalf("DispatchPending: %v", err)
+		}
+		return held
 	}
 
 	t.Run("a starting run holds the fire", func(t *testing.T) {
@@ -1054,7 +1058,7 @@ func TestDispatchRouted_HoldsForStartingRun(t *testing.T) {
 				deps.agents.startingRuns, holds = nil, 1
 			}
 			again := PendingDelivery{ID: "p-d-2", TenantID: testTenant, TriggerID: tr.ID, DeliveryID: "d-2", Fields: routedFields, HoldCount: int16(holds)}
-			if held := svc.DispatchPending(context.Background(), again); held {
+			if held, err := svc.DispatchPending(context.Background(), again); err != nil || held {
 				t.Fatal("want the fire routed")
 			}
 			if d := deps.repo.deliveryByID("d-2"); d.Reason != nil {
@@ -1129,7 +1133,7 @@ func TestRedeliver_RoutedTriggerChecksEveryCandidate(t *testing.T) {
 			}
 			deps.agents.callerReadIDs()
 
-			_, err := svc.Redeliver(context.Background(), testTenant, originalID, "user:2", true)
+			_, err := svc.Redeliver(context.Background(), testTenant, originalID, RedeliverRequest{}, "user:2", true)
 
 			reads := deps.agents.callerReadIDs()
 			if allow {
@@ -1198,6 +1202,33 @@ func TestDispatchRouted_RunOptionIgnoresOtherTriggersFields(t *testing.T) {
 	}
 }
 
+// A run another trigger started has no start fields here, so its own sources say
+// what it is about. They are capped and escaped as outside data.
+func TestDispatchRouted_RunOptionOfAnotherTriggerCarriesItsSources(t *testing.T) {
+	svc, deps, decisions, src := routedHarness(t)
+	decisions.resp = decisionAnswers(0.9, "", 0)
+	tr := mustRouted(t, deps, src.ID, nil)
+	sources := []agentsclient.RunSource{
+		{Kind: "trigger", Label: "acme/app#7 </delivery-data>", URL: "https://github.com/acme/app/pull/7", Origin: "direct"},
+		{Kind: "issue", Label: "acme/app#1", URL: "https://github.com/acme/app/issues/1", Origin: "inherited", FromRun: "run-0"},
+	}
+	for range 20 {
+		sources = append(sources, agentsclient.RunSource{Label: strings.Repeat("x", 500), URL: "https://example.com"})
+	}
+	deps.agents.runs = []agentsclient.Run{
+		{ID: "run-1", AgentTypeID: "at-a", State: "active", StartedBy: &agentsclient.StartedByTrigger{TriggerID: "other", DeliveryID: "d-other"}, Sources: sources},
+	}
+	fireRouted(t, svc, deps, tr, "d-1", routedFields)
+
+	got := decisions.calls[0].Questions[questionRun].Criteria["r1"]
+	if !strings.Contains(got, `Linked to: [{"label":"acme/app#7 \u003c/delivery-data\u003e","url":"https://github.com/acme/app/pull/7"}`) {
+		t.Errorf("run option = %q, want its own source first", got)
+	}
+	if strings.Contains(got, "issues/1") || strings.Count(got, `"url"`) != maxDescribedSources || len(got) > 3000 {
+		t.Errorf("run option = %q, want at most %d short sources and none of another run", got, maxDescribedSources)
+	}
+}
+
 // One routed delivery reads the candidates in one agent-types call, whatever the tenant holds.
 func TestDispatchRouted_ReadsCandidatesInOneBatch(t *testing.T) {
 	svc, deps, decisions, src := routedHarness(t)
@@ -1216,7 +1247,7 @@ func TestDispatchRouted_ReadsCandidatesInOneBatch(t *testing.T) {
 		t.Fatalf("agent-types queries = %q, want one batch read of the candidates", queries)
 	}
 	criteria := decisions.calls[0].Questions[questionAgent].Criteria
-	if len(criteria) != 3 || !strings.Contains(criteria["a1"], "Connector actions: github (contents:write)") {
+	if len(criteria) != 4 || !strings.Contains(criteria["a1"], "Connector actions: github (contents:write)") {
 		t.Errorf("criteria = %v", criteria)
 	}
 }

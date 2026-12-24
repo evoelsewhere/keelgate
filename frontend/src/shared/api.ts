@@ -1640,7 +1640,7 @@ export interface Trigger {
   overflow?: TriggerOverflow;
   max_queue_depth?: number;
 
-  /** Delivery safety. Bounds the start request, which returns once the run is queued. Dispatch is abandoned after this window. */
+  /** Delivery safety. Bounds the start request, which returns once the run is queued. A start that gets no answer is tried again, for up to a day after the arrival. */
   timeout_seconds?: number;
   dedupe_enabled?: boolean;
   autopause_enabled?: boolean;
@@ -1774,8 +1774,11 @@ export interface TriggerRoutingCandidate {
   reason?: string;
 }
 
-/** Outcomes of a routing decision. Mirrors Go: triggers.RouteOutcome*. */
-export type TriggerRouteOutcome = 'new_run' | 'joined_run' | 'fallback_run' | 'no_run';
+/**
+ * Outcomes of a routing decision. Mirrors Go: triggers.RouteOutcome*. `no_run` is a router that
+ * was unsure without a fallback, `no_work` one that is sure the message asks for no work.
+ */
+export type TriggerRouteOutcome = 'new_run' | 'joined_run' | 'fallback_run' | 'no_run' | 'no_work';
 
 /**
  * What a routed trigger decided for one delivery, on its delivery run row.
@@ -1845,7 +1848,7 @@ export interface TriggerCreateRequest {
   overflow?: 'wait' | 'replace' | 'refuse';
   /** Queue bound when overflow is 'wait', 1..500. */
   max_queue_depth?: number;
-  /** How long a queued delivery may wait before it is dropped, 5..600 seconds. */
+  /** How long one start request may take, 5..600 seconds. It does not limit how long a delivery waits. */
   timeout_seconds?: number;
   dedupe_enabled?: boolean;
   autopause_enabled?: boolean;
@@ -2008,7 +2011,8 @@ export interface TriggerDeliveryRun {
    * dispatched | joined | unrouted | failed | filtered | denied | superseded |
    * dropped | paused | cancelled. `cancelled` means the trigger was deleted while
    * the fire waited; it counts as skipped, not failed. `joined` sent the delivery to a run already working;
-   * `unrouted` started nothing under a routed trigger's no-run fallback.
+   * `unrouted` started nothing under a routed trigger's no-run fallback, or
+   * because the message asks for no work.
    *
    * This is the level admission control, auto-pause and the console's
    * per-trigger badges act on.

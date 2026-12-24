@@ -205,6 +205,10 @@ type DeliveryStore interface {
 	// once per minute no matter how many replicas are running.
 	InsertScheduledDelivery(ctx context.Context, d *Delivery) (inserted bool, err error)
 
+	// LastScheduledMinute returns the newest minute with a delivery row for this
+	// trigger, zero when it has none.
+	LastScheduledMinute(ctx context.Context, triggerID string) (time.Time, error)
+
 	// DueScheduledMinutesWithoutDelivery returns the minutes since `since` for
 	// which this trigger has no delivery row — the candidates for a fire that
 	// was missed while the platform was down. The caller filters them against
@@ -275,9 +279,9 @@ type PendingQueue interface {
 	// work that is still running.
 	ReclaimStalePending(ctx context.Context, olderThan time.Duration) ([]string, error)
 	// SupersedeAndEnqueue atomically replaces a trigger's waiting backlog with
-	// one new fire: it displaces every unclaimed row (returning them so the
-	// caller records each as superseded) and enqueues the replacement in one
-	// transaction, under a lock on the trigger.
+	// one new fire: it displaces the unclaimed rows no free slot takes (returning
+	// them so the caller records each as superseded) and enqueues the replacement
+	// in one transaction, under a lock on the trigger.
 	SupersedeAndEnqueue(ctx context.Context, p *PendingDelivery) ([]PendingDelivery, error)
 	// EnqueueCoalescing enqueues a fire under its coalescing key. The fire waits
 	// window before it can be claimed.
@@ -291,12 +295,19 @@ type PendingQueue interface {
 	// transaction under a lock on the trigger, so concurrent fires with one key
 	// leave one row.
 	EnqueueCoalescing(ctx context.Context, p *PendingDelivery, window time.Duration) (replacedDeliveryID string, err error)
+	// ReturnPending puts claimed fires that were not started back in the queue,
+	// claimable again after delay. A row that is not claimed is left alone.
+	ReturnPending(ctx context.Context, ids []string, delay time.Duration) error
 	// HoldPending returns a claimed fire to the queue, claimable again after
 	// delay, counts the hold and records reason on the delivery.
 	HoldPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error
-	// ClearDeliveryReason removes the reason a hold recorded on a delivery.
+	// RetryPending is HoldPending without the count, which only holds for a
+	// starting run use up.
+	RetryPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error
+	// ClearDeliveryReason removes the reason a wait recorded on a delivery.
 	ClearDeliveryReason(ctx context.Context, deliveryID string) error
-	// TrimPending evicts the oldest waiting rows beyond depth, returning them.
+	// TrimPending evicts the oldest waiting rows beyond depth, returning them. It
+	// leaves the ones a free slot takes.
 	TrimPending(ctx context.Context, triggerID string, depth int) ([]PendingDelivery, error)
 	// DrainPending removes everything still WAITING for a trigger, returning it.
 	// Claimed rows are left to the worker already dispatching them.

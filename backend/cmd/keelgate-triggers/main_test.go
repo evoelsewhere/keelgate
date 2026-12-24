@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/routescopes"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
+	platformmetrics "github.com/evoelsewhere/keelgate/backend/internal/platform/metrics"
 	mw "github.com/evoelsewhere/keelgate/backend/internal/platform/middleware"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/token/tokentest"
@@ -68,5 +71,20 @@ func TestAuthMiddleware_Delegation(t *testing.T) {
 				t.Errorf("delegator = %q, want %q", person, tc.wantPerson)
 			}
 		})
+	}
+}
+
+// The process ends only after its background loops have: a worker cut in the
+// middle of a dispatch keeps its claims.
+func TestRun_WaitsForTheBackgroundLoops(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	ended := false
+	run(ctx, logging.NewLogger(), &http.Server{Addr: "127.0.0.1:0", ReadHeaderTimeout: time.Second}, func(context.Context) {
+		time.Sleep(50 * time.Millisecond)
+		ended = true
+	}, &platformmetrics.Bootstrap{})
+	if !ended {
+		t.Error("run returned before the background loops had ended")
 	}
 }

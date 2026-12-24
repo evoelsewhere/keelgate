@@ -69,7 +69,7 @@ const (
 const (
 	RunStatusDispatched = "dispatched" // this trigger started a run
 	RunStatusJoined     = "joined"     // a routed trigger sent the delivery to a run already working
-	RunStatusUnrouted   = "unrouted"   // a routed trigger started nothing under the no-run fallback
+	RunStatusUnrouted   = "unrouted"   // a routed trigger started nothing: under the no-run fallback, or as the message asks for no work
 	RunStatusFailed     = "failed"     // tried and failed, including dispatch timeout
 	RunStatusFiltered   = "filtered"   // listening, but match_condition excluded this event
 	RunStatusDenied     = "denied"     // policy refused this trigger's run
@@ -333,7 +333,8 @@ type ScheduleConfig struct {
 	// CatchUp controls what happens to a fire that was due while the platform
 	// was down. Off by default: an agent doing real work twice is worse than not
 	// doing it, and a long outage on a frequent schedule would otherwise dump a
-	// burst of runs at once. Missed fires are still recorded (PD1).
+	// burst of runs at once. Missed fires are still recorded (PD1). On, it runs
+	// the newest maxCatchUp of them, or the last one only with OverflowReplace.
 	CatchUp bool `json:"catch_up"`
 }
 
@@ -954,6 +955,13 @@ type EventConfig struct {
 type storedSenderRestriction struct {
 	IDs   []string `json:"logins,omitempty"`
 	Roles []string `json:"associations,omitempty"`
+}
+
+// RedeliverRequest is the optional body of POST /api/v1/trigger-deliveries/{id}/redeliver.
+type RedeliverRequest struct {
+	// TriggerID replays the delivery for this trigger alone. Empty replays it for
+	// every trigger that takes it now.
+	TriggerID string `json:"trigger_id,omitempty"`
 }
 
 // RedeliverResponse is returned from POST /api/v1/trigger-deliveries/{id}/redeliver.

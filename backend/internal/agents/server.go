@@ -563,6 +563,8 @@ func startRunRequestError(err error) *api.APIError {
 	case errors.Is(err, ErrTriggerAttributionIncomplete):
 		return api.ValidationError(api.ErrCodeMissingField,
 			"trigger_id is required when attributing a run to a trigger", nil)
+	case errors.Is(err, ErrRunLoop):
+		return api.ConflictError(api.ErrCodeConflict, ErrRunLoop.Error(), map[string]any{"reason": "run_loop"})
 	case errors.Is(err, ErrRunSourcesRefused), errors.Is(err, ErrRunEventRefused):
 		return api.ForbiddenError(api.ErrCodeForbidden, err.Error(), nil)
 	case errors.Is(err, ErrInvalidChain), errors.Is(err, ErrRunSourcesInvalid), errors.Is(err, ErrRunEventInvalid), errors.Is(err, ErrTriggerKindInvalid), errors.Is(err, ErrTriggerIdleTimeoutInvalid),

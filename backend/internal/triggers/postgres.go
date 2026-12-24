@@ -1582,6 +1582,17 @@ func (r *postgresRepository) CountRedeliveries(ctx context.Context, originalID s
 	return n, nil
 }
 
+// LastScheduledMinute reads idx_trigger_deliveries_scheduled_dedup from its end.
+func (r *postgresRepository) LastScheduledMinute(ctx context.Context, triggerID string) (time.Time, error) {
+	var last *time.Time
+	if err := r.pool.QueryRow(ctx, `
+		SELECT max(scheduled_at) FROM trigger_deliveries WHERE trigger_id = $1 AND scheduled_at IS NOT NULL
+	`, triggerID).Scan(&last); err != nil {
+		return time.Time{}, fmt.Errorf("read last scheduled minute: %w", err)
+	}
+	return deref(last), nil
+}
+
 // DueScheduledMinutesWithoutDelivery lists the minutes in [since, now) that have
 // no delivery for this trigger.
 //
@@ -1624,10 +1635,12 @@ func (r *postgresRepository) DueScheduledMinutesWithoutDelivery(ctx context.Cont
 
 // ─── Admission control ───────────────────────────────────────────────────────
 
-// settledRunStatesSQL is the SQL value list of run states that no longer occupy
-// one of a trigger's parallel slots.
+// holdingRunStatesSQL is the SQL value list of run states that occupy one of a
+// trigger's parallel slots, however old the run is: every state but the settled
+// ones and 'idle'. It names what holds and not what does not, so that a query
+// reads idx_runs_active_instance_id, which lists live runs only.
 //
-// 'idle' belongs here even though keelgate-agents does not treat it as terminal. An
+// 'idle' is left out even though keelgate-agents does not treat it as terminal. An
 // idle run has finished its turn and is waiting for a message that will never
 // come: a trigger-started run has no person on the other end. Counting it as
 // in-flight until the 30-minute run reaper collects it throttles a healthy
@@ -1637,7 +1650,12 @@ func (r *postgresRepository) DueScheduledMinutesWithoutDelivery(ctx context.Cont
 // One constant, interpolated into both the claim query and InFlightCount, so the
 // two cannot disagree about what "in flight" means. It is a compile-time literal
 // with no caller input in it.
-const settledRunStatesSQL = `('completed', 'failed', 'budget_exhausted', 'terminated', 'idle')`
+const holdingRunStatesSQL = `('pending', 'starting', 'active', 'completing')`
+
+// goneRunSQL is the outcome dr of a start whose run row is gone. It holds its
+// slot for an hour, and not forever, as nothing can say that the run settled.
+const goneRunSQL = `dr.status = 'dispatched' AND dr.created_at > now() - interval '1 hour'
+	      AND NOT EXISTS (SELECT 1 FROM runs gone WHERE gone.id = dr.run_id)`
 
 // EnqueueWithinCeiling admits a fire only if the trigger is under its ceiling,
 // deciding and inserting under one lock so the two cannot disagree.
@@ -1727,8 +1745,9 @@ func (r *postgresRepository) EnqueuePending(ctx context.Context, p *PendingDeliv
 // one this statement's snapshot saw as unclaimed. Re-checking at the point of
 // write is what makes a double claim impossible rather than merely unlikely.
 func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]PendingDelivery, error) {
-	// in_flight counts dispatched fan-out rows with non-terminal runs plus
-	// already-claimed pendings. The claimed half is bounded by the same window
+	// in_flight counts the started runs that hold a slot plus already-claimed
+	// pendings. This runs every second, so it starts from the live runs and from
+	// the triggers with a waiting fire, and never reads the delivery history. The claimed half is bounded by the same window
 	// the reaper uses: a claim older than that belongs to a worker that died,
 	// and letting it count would keep costing the trigger a slot in the interval
 	// before the reaper takes the row back. ranked gives each waiting row a per-trigger
@@ -1737,14 +1756,24 @@ func (r *postgresRepository) ClaimPending(ctx context.Context, limit int) ([]Pen
 	// under-ceiling trigger satisfies the capacity check at once, and a burst
 	// blows straight through the ceiling.
 	rows, err := r.pool.Query(ctx, `
-		WITH in_flight AS (
+		WITH waiting AS (
+		    SELECT DISTINCT tenant_id, trigger_id FROM trigger_pending_deliveries WHERE claimed_at IS NULL
+		),
+		in_flight AS (
 		    SELECT trigger_id, count(*) AS n FROM (
 		        SELECT dr.trigger_id
-		        FROM   trigger_delivery_runs dr
-		        LEFT   JOIN runs ru ON ru.id = dr.run_id
-		        WHERE  dr.status = 'dispatched'
-		          AND  dr.created_at > now() - interval '1 hour'
-		          AND  (ru.id IS NULL OR ru.state NOT IN `+settledRunStatesSQL+`)
+		        FROM   runs ru
+		        JOIN   trigger_delivery_runs dr ON dr.run_id = ru.id
+		        WHERE  ru.state IN `+holdingRunStatesSQL+`
+		          AND  dr.status = 'dispatched'
+		          AND  EXISTS (SELECT 1 FROM waiting)
+		        UNION ALL
+		        SELECT w.trigger_id
+		        FROM   waiting w
+		        CROSS  JOIN LATERAL (
+		            SELECT 1 FROM trigger_delivery_runs dr
+		            WHERE  dr.tenant_id = w.tenant_id AND dr.trigger_id = w.trigger_id AND `+goneRunSQL+`
+		        ) gone
 		        UNION ALL
 		        SELECT pd.trigger_id
 		        FROM   trigger_pending_deliveries pd
@@ -1831,22 +1860,19 @@ func (r *postgresRepository) ReclaimStalePending(ctx context.Context, olderThan 
 
 // InFlightCount counts runs this trigger started that have not settled.
 //
-// Bounded by an hour so a run whose terminal outcome was never recorded (a lost
-// instance, a dropped callback) cannot hold a slot forever. A stuck slot would
-// silently throttle a healthy trigger to nothing, which is worse than briefly
-// over-admitting.
+// A run that exists holds its slot until it settles: long work is still work, and
+// keelgate-agents ends a run whose instance is lost. Only a start whose run row is
+// gone is bounded, by an hour, as nothing would ever free its slot.
 func (r *postgresRepository) InFlightCount(ctx context.Context, triggerID string) (int, error) {
 	// In flight = dispatched fan-out rows whose run has not settled (see
-	// settledRunStatesSQL, which counts 'idle' as settled because a
+	// holdingRunStatesSQL, which leaves 'idle' out because a
 	// trigger-started run has nobody to send it the next message), plus
 	// pending rows a worker has claimed but not yet dispatched
 	// (invisible to the fan-out until the outcome commits). The runs table is
 	// owned by keelgate-agents; this read-only join is a deliberate deployment
 	// coupling (one Postgres, pooled migrations) so max_parallel can mean
 	// "runs actually running" rather than "started within the horizon". The
-	// hour horizon stays as the backstop for a run whose terminal state was
-	// lost: over-admit beats wedging the trigger forever. The claimed-pending
-	// half is bounded on the same principle: a claim older than the reaper's
+	// claimed-pending half is bounded: a claim older than the reaper's
 	// window belongs to a worker that died, and counting it would let one dead
 	// worker permanently cost the trigger a parallel slot.
 	var n int
@@ -1870,12 +1896,16 @@ const fireWidthSQL = `COALESCE((SELECT ` + widthSQL + ` FROM trigger_routes WHER
 const inFlightSQL = `
 	SELECT
 	    (SELECT count(*)
+	     FROM   runs ru
+	     JOIN   trigger_delivery_runs dr ON dr.run_id = ru.id
+	     WHERE  ru.state IN ` + holdingRunStatesSQL + `
+	       AND  dr.trigger_id = $1
+	       AND  dr.status = 'dispatched')
+	  + (SELECT count(*)
 	     FROM   trigger_delivery_runs dr
-	     LEFT   JOIN runs ru ON ru.id = dr.run_id
-	     WHERE  dr.trigger_id = $1
-	       AND  dr.status = 'dispatched'
-	       AND  dr.created_at > now() - interval '1 hour'
-	       AND  (ru.id IS NULL OR ru.state NOT IN ` + settledRunStatesSQL + `))
+	     WHERE  dr.tenant_id = (SELECT tenant_id FROM triggers WHERE id = $1)
+	       AND  dr.trigger_id = $1
+	       AND  ` + goneRunSQL + `)
 	  + (SELECT count(*) * ` + fireWidthSQL + `
 	     FROM   trigger_pending_deliveries
 	     WHERE  trigger_id = $1
@@ -1895,10 +1925,19 @@ const occupancySQL = inFlightSQL + `
 	    ` + fireWidthSQL + `
 `
 
+// startingNextSQL is the waiting fires of the trigger in $1 that its free slots
+// take: the worker claims them on its next poll, so they are not a backlog and an
+// overflow behavior leaves them alone. Same parameters as inFlightSQL.
+const startingNextSQL = `
+	SELECT id FROM trigger_pending_deliveries
+	WHERE  trigger_id = $1 AND claimed_at IS NULL AND (dispatch_after IS NULL OR dispatch_after <= now())
+	ORDER  BY enqueued_at
+	LIMIT  GREATEST(0, ((SELECT max_parallel FROM triggers WHERE id = $1) - (` + inFlightSQL + `)) / ` + fireWidthSQL + `)`
+
 // SupersedeAndEnqueue replaces a replace-overflow trigger's waiting backlog
-// with one new fire, atomically: it locks the trigger row, deletes every
-// unclaimed row (returning them so the caller records each as superseded), and
-// inserts the replacement, all in one transaction.
+// with one new fire, atomically: it locks the trigger row, deletes the unclaimed
+// rows no free slot takes (returning them so the caller records each as
+// superseded), and inserts the replacement, all in one transaction.
 //
 // The two guarantees are what a plain supersede-then-enqueue could not give.
 // The lock serializes concurrent replace fires on the same trigger, so two
@@ -1923,9 +1962,9 @@ func (r *postgresRepository) SupersedeAndEnqueue(ctx context.Context, p *Pending
 
 		rows, err := tx.Query(ctx, `
 			DELETE FROM trigger_pending_deliveries
-			WHERE  trigger_id = $1 AND claimed_at IS NULL
+			WHERE  trigger_id = $1 AND claimed_at IS NULL AND id NOT IN (`+startingNextSQL+`)
 			RETURNING id, tenant_id, trigger_id, delivery_id, fields, enqueued_at, hold_count, trace_parent
-		`, p.TriggerID)
+		`, p.TriggerID, StaleClaimWindow.Seconds())
 		if err != nil {
 			return fmt.Errorf("supersede pending deliveries: %w", err)
 		}
@@ -2018,7 +2057,8 @@ func (r *postgresRepository) EnqueueCoalescing(ctx context.Context, p *PendingDe
 // one row the caller is about to enqueue.
 //
 // Oldest rather than newest: when a trigger is behind, the freshest events are
-// the ones still worth acting on.
+// the ones still worth acting on. A fire that a free slot takes is no backlog and
+// is never evicted.
 //
 // depth is the ceiling INCLUDING the fire about to be added, so the offset is
 // depth-1. Trimming to depth and then inserting left the backlog one over its
@@ -2044,10 +2084,11 @@ func (r *postgresRepository) TrimPending(ctx context.Context, triggerID string, 
 		    SELECT id FROM trigger_pending_deliveries
 		    WHERE  trigger_id = $1 AND claimed_at IS NULL
 		    ORDER  BY enqueued_at DESC
-		    OFFSET $2
+		    OFFSET $3
 		)
+		  AND  id NOT IN (`+startingNextSQL+`)
 		RETURNING id, tenant_id, trigger_id, delivery_id, fields, enqueued_at, hold_count, trace_parent
-	`, triggerID, offset)
+	`, triggerID, StaleClaimWindow.Seconds(), offset)
 	if err != nil {
 		return nil, fmt.Errorf("trim pending deliveries: %w", err)
 	}
@@ -2513,15 +2554,38 @@ func (r *postgresRepository) StartFieldsByDelivery(ctx context.Context, tenantID
 	return out, nil
 }
 
+// ReturnPending puts claimed fires back in the queue. Without a delay it leaves
+// dispatch_after as it was.
+func (r *postgresRepository) ReturnPending(ctx context.Context, ids []string, delay time.Duration) error {
+	if _, err := r.pool.Exec(ctx, `
+		UPDATE trigger_pending_deliveries
+		SET    claimed_at = NULL,
+		       dispatch_after = CASE WHEN $2 > 0 THEN now() + make_interval(secs => $2) ELSE dispatch_after END
+		WHERE  id = ANY($1) AND claimed_at IS NOT NULL
+	`, ids, delay.Seconds()); err != nil {
+		return fmt.Errorf("return pending deliveries: %w", err)
+	}
+	return nil
+}
+
 // HoldPending returns a claimed fire to the queue until delay has passed and
 // counts the hold, and records reason on the delivery, in one transaction.
 func (r *postgresRepository) HoldPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error {
+	return r.waitPending(ctx, pendingID, deliveryID, delay, reason, 1)
+}
+
+// RetryPending is HoldPending without the count.
+func (r *postgresRepository) RetryPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string) error {
+	return r.waitPending(ctx, pendingID, deliveryID, delay, reason, 0)
+}
+
+func (r *postgresRepository) waitPending(ctx context.Context, pendingID, deliveryID string, delay time.Duration, reason string, holds int16) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			UPDATE trigger_pending_deliveries
-			SET    claimed_at = NULL, dispatch_after = now() + make_interval(secs => $2), hold_count = hold_count + 1
+			SET    claimed_at = NULL, dispatch_after = now() + make_interval(secs => $2), hold_count = hold_count + $3
 			WHERE  id = $1 AND claimed_at IS NOT NULL
-		`, pendingID, delay.Seconds())
+		`, pendingID, delay.Seconds(), holds)
 		if err != nil {
 			return fmt.Errorf("hold pending delivery: %w", err)
 		}
@@ -2535,9 +2599,10 @@ func (r *postgresRepository) HoldPending(ctx context.Context, pendingID, deliver
 	})
 }
 
-// ClearDeliveryReason removes the reason HoldPending recorded on a delivery.
+// ClearDeliveryReason removes the reason HoldPending or RetryPending recorded on
+// a delivery. Any other reason stays.
 func (r *postgresRepository) ClearDeliveryReason(ctx context.Context, deliveryID string) error {
-	if _, err := r.pool.Exec(ctx, `UPDATE trigger_deliveries SET reason = NULL WHERE id = $1`, deliveryID); err != nil {
+	if _, err := r.pool.Exec(ctx, `UPDATE trigger_deliveries SET reason = NULL WHERE id = $1 AND starts_with(reason, $2)`, deliveryID, waitingReasonPrefix); err != nil {
 		return fmt.Errorf("clear delivery reason: %w", err)
 	}
 	return nil

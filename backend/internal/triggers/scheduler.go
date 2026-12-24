@@ -3,6 +3,7 @@ package triggers
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -11,10 +12,11 @@ import (
 )
 
 // scheduleStore is the storage the cron loop touches: the schedules to evaluate,
-// and the delivery rows that say which minutes have already fired. Two methods
+// and the delivery rows that say which minutes have already fired. Three methods
 // off two roles, so it is declared here rather than as a seventh role interface.
 type scheduleStore interface {
 	ListMatchableScheduledTriggers(ctx context.Context) ([]Trigger, error)
+	LastScheduledMinute(ctx context.Context, triggerID string) (time.Time, error)
 	DueScheduledMinutesWithoutDelivery(ctx context.Context, triggerID string, since time.Time) ([]time.Time, error)
 }
 
@@ -29,9 +31,9 @@ type scheduleStore interface {
 // redundant here, because a lease handover window can miss a tick entirely.
 //
 // A tick missed while the platform was down is not lost silently: each pass
-// reconciles the last hour, no further back than the trigger's last change,
-// recording a due minute with no delivery as 'missed', or firing it when the
-// trigger opts into catch_up.
+// reconciles the time since the last recorded tick, no further back than a week
+// or the trigger's last change, recording a due minute with no delivery as
+// 'missed', or firing it when the trigger opts into catch_up.
 type Scheduler struct {
 	svc     *Service
 	repo    scheduleStore
@@ -190,28 +192,38 @@ func (s *Scheduler) tick(ctx context.Context) {
 	}
 }
 
-// backfillWindow bounds how far back a tick looks for fires it missed.
-//
-// One hour is a deliberate ceiling on the write burst after an outage: a
-// minutely schedule that was down for a day would otherwise produce 1440 rows
-// the moment it recovers, which is noise rather than information.
-const backfillWindow = time.Hour
+const (
+	// backfillWindow is how far back a pass always looks: a tick that could not
+	// be stored leaves its minute empty behind a later recorded one.
+	backfillWindow = time.Hour
+	// maxBackfillWindow bounds the look back to the last recorded tick.
+	maxBackfillWindow = 7 * 24 * time.Hour
+	// maxMissedRecords is how many missed ticks one pass stores, the newest ones.
+	// An outage of a day on a minutely schedule would otherwise write 1440 rows,
+	// which is noise rather than information. It covers backfillWindow whole, so
+	// no pass finds a tick that an earlier one left out.
+	maxMissedRecords = 60
+	// maxCatchUp is how many missed ticks a trigger with catch_up runs.
+	maxCatchUp = 10
+)
+
+// Why a missed tick did not run.
+const (
+	missedNoCatchUp = "platform was not running when this fire was due; catch-up is off for this trigger"
+	missedReplaced  = "platform was not running when this fire was due; a newer fire of this schedule replaces it"
+)
+
+var missedTooMany = fmt.Sprintf("platform was not running when this fire was due; only the newest %d missed fires are caught up", maxCatchUp)
 
 // reconcileMissed records fires that were due while the platform was down.
 //
 // Default behavior is to record and skip (PD1): an agent doing real work twice
 // is worse than not doing it at all, and a long outage on a frequent schedule
 // would otherwise dump a burst of runs at once. A trigger whose work genuinely
-// must not be skipped opts in with catch_up, and then the missed minutes fire
-// for real.
+// must not be skipped opts in with catch_up, and then the newest missed minutes
+// fire for real.
 func (s *Scheduler) reconcileMissed(ctx context.Context, t Trigger, sched cron.Schedule, loc *time.Location, now time.Time) {
-	since := now.Add(-backfillWindow)
-	// Nothing was missed before the trigger was created or last changed: a
-	// create, an edit and an enable each move updated_at.
-	if changed := t.UpdatedAt.Truncate(time.Minute).Add(time.Minute); changed.After(since) {
-		since = changed
-	}
-	due, err := s.repo.DueScheduledMinutesWithoutDelivery(ctx, t.ID, since)
+	missed, err := s.missedMinutes(ctx, t, sched, loc, now)
 	if err != nil {
 		s.logger.Error(ctx, "scheduler: failed to look for missed fires",
 			logging.Field{Key: "trigger_id", Value: t.ID},
@@ -219,19 +231,64 @@ func (s *Scheduler) reconcileMissed(ctx context.Context, t Trigger, sched cron.S
 		)
 		return
 	}
-	current := scheduledAtMinute(now)
-	for _, minute := range due {
-		// The store counts minutes on its own clock and this pass may run late.
-		// The tick's own minute is the tick's to fire, not a missed one.
-		if !minute.Before(current) || !firesAt(sched, loc, minute) {
-			continue
-		}
-		if t.ScheduleConfig.CatchUp {
+	missed = missed[max(0, len(missed)-maxMissedRecords):]
+	catchUp, reason := 0, missedNoCatchUp
+	switch {
+	case !t.ScheduleConfig.CatchUp:
+	case t.Overflow != OverflowReplace:
+		catchUp, reason = maxCatchUp, missedTooMany
+	case firesAt(sched, loc, now):
+		// "Replace" acts on the newest fire only, which is this minute's.
+		reason = missedReplaced
+	default:
+		catchUp, reason = 1, missedReplaced
+	}
+	for i, minute := range missed {
+		if i >= len(missed)-catchUp {
 			s.svc.TickScheduled(ctx, ScheduledTick{Trigger: t, ScheduledAt: minute})
 			continue
 		}
-		s.svc.RecordMissedTick(ctx, t, minute)
+		s.svc.RecordMissedTick(ctx, t, minute, reason)
 	}
+}
+
+// missedMinutes lists the minutes before now at which the schedule was due and
+// that have no delivery, oldest first.
+func (s *Scheduler) missedMinutes(ctx context.Context, t Trigger, sched cron.Schedule, loc *time.Location, now time.Time) ([]time.Time, error) {
+	last, err := s.repo.LastScheduledMinute(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	since := now.Add(-backfillWindow)
+	if last.Before(since) {
+		since = last
+	}
+	if oldest := now.Add(-maxBackfillWindow); since.Before(oldest) {
+		since = oldest
+	}
+	// Nothing was missed before the trigger was created or last changed: a
+	// create, an edit and an enable each move updated_at.
+	if changed := t.UpdatedAt.Truncate(time.Minute).Add(time.Minute); changed.After(since) {
+		since = changed
+	}
+	// The tick's own minute is the tick's to fire, not a missed one.
+	current := scheduledAtMinute(now)
+	var due []time.Time
+	for at := sched.Next(since.Add(-time.Second).In(loc)); !at.IsZero() && at.Before(current); at = sched.Next(at) {
+		due = append(due, scheduledAtMinute(at))
+	}
+	if len(due) == 0 {
+		return nil, nil
+	}
+	empty, err := s.repo.DueScheduledMinutesWithoutDelivery(ctx, t.ID, due[0])
+	if err != nil {
+		return nil, err
+	}
+	unfired := make(map[int64]bool, len(empty))
+	for _, minute := range empty {
+		unfired[minute.Unix()] = true
+	}
+	return slices.DeleteFunc(due, func(minute time.Time) bool { return !unfired[minute.Unix()] }), nil
 }
 
 // firesAt reports whether an already-parsed schedule fires at the given time,

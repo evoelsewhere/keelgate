@@ -175,6 +175,7 @@ const DELIVERY_REASONS: Record<string, string> = {
   agent_not_found: 'agent type not found',
   run_not_found: 'run not found',
   run_not_accepting_messages: 'run is not accepting messages',
+  run_loop: 'agents kept starting each other',
   agents_unavailable: 'the agents service is unavailable',
   timeout: 'timed out',
   dispatch_failed: '',
