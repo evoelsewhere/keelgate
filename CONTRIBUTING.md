@@ -20,7 +20,7 @@ The [documentation](https://docs.keelgate.evoelsewhere.asia) is written against 
 
 Get keelgate running with `make setup`, then `make up`. [ARCHITECTURE.md](ARCHITECTURE.md) explains how the services fit together.
 
-Small fixes don't need any discussion first. Reference or open the issue, and include tests. For a new feature or a bigger change, talk it through with us in an issue before you write code. We may ask for a PRD in `docs/prd/` and an ADR in `docs/adr/`.
+Small fixes don't need any discussion first. Reference or open the issue, and include tests. For a new feature or a bigger change, talk it through with us in an issue before you write code. A spec on the issue comes first, as [the factory](factory/README.md) describes.
 
 Issues labelled [good first issue](https://github.com/evoelsewhere/keelgate/issues?q=state%3Aopen%20label%3A%22good%20first%20issue%22) are a good place to start. If one isn't assigned yet, leave a comment and we'll hand it to you.
 
@@ -36,7 +36,7 @@ Issues labelled [good first issue](https://github.com/evoelsewhere/keelgate/issu
 
 - Each pull request branches from `main` and holds one change.
 - Commits follow Conventional Commits with an optional scope, such as `fix(policy): fail closed on unbound and unverified delegation tokens`.
-- The description references the issue, and the ADR if there is one.
+- The description references the issue that holds the spec.
 - Commits are signed. `make hooks` runs as part of `make setup` and configures signing with your SSH key and registers the key with GitHub through the `gh` CLI. Without `gh`, add the key on GitHub under **Settings** → **SSH and GPG keys** as a **Signing key**.
 
 Contributions are accepted under the [Apache License 2.0](LICENSE).

@@ -1,0 +1,39 @@
+# The two sandboxes of the factory. factory-dev builds and tests keelgate, factory-desk reads and writes tickets.
+# The setup script clones the default branch: flow.py, the station rules and the keelstack skills come from there.
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Environment
+metadata:
+  name: factory-dev
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate
+spec:
+  displayName: Factory workshop
+  description: Go, Node, PostgreSQL, Redis and Chromium, for building and testing keelgate.
+  sandboxImage: keelgate-go
+  size: {cpu: "4", memory: 8Gi, disk: 20Gi}
+  software:
+    - {name: node, version: "24"}
+    - {name: postgresql, version: "18"}
+    - {name: redis}
+    - {name: chromium}
+  setupScript: |
+    git clone https://github.com/evoelsewhere/keelgate ~/main
+  egressHosts:
+    - proxy.golang.org
+    - sum.golang.org
+    - storage.googleapis.com
+    - registry.npmjs.org
+---
+apiVersion: keelgate.evoelsewhere.asia/v1alpha1
+kind: Environment
+metadata:
+  name: factory-desk
+  annotations:
+    keelgate.evoelsewhere.asia/repository: github.com/evoelsewhere/keelgate
+spec:
+  displayName: Factory desk
+  description: Git, gh and Python, for agents that only read code and move tickets.
+  sandboxImage: keelgate-base
+  size: {cpu: "1", memory: 2Gi, disk: 5Gi}
+  setupScript: |
+    git clone https://github.com/evoelsewhere/keelgate ~/main

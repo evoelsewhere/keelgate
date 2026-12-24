@@ -18,7 +18,9 @@ The architecture overview is in [ARCHITECTURE.md](ARCHITECTURE.md), and the bina
 
 ## Development Workflow
 
-keelgate follows a **PRD → ADR → implementation** process for new features and significant changes: write a PRD (`docs/prd/`) defining the problem and solution; then, once it's agreed, an ADR (`docs/adr/`, Context → Options → Decision → Consequences) capturing the technical approach and the "why"; then implement against the agreed docs, referencing them in commits and the PR. Bug fixes and minor changes skip the PRD/ADR. **An ADR before significant implementation is a hard rule**: architectural decisions are captured in an ADR the PR references, never inline in a PR.
+Work starts from a GitHub issue and goes through the [factory](factory/README.md): a spec is written on the issue, checked and approved there, then built in one pull request that names the issue, checked, used and reviewed. A label shows the stage, and a person merges. People can take any of these steps themselves. **An approved spec before significant implementation is a hard rule**: the spec holds the problem, the options and the reason for the choice. Small fixes need none.
+
+How to work inside a step is [keelstack](.claude/rules/keelstack.md), the skills in `.claude/skills`.
 
 Setup, conventions, and the quality gate: [CONTRIBUTING.md](CONTRIBUTING.md#2-development-workflow).
 
@@ -95,7 +97,7 @@ make fmt frontend-fmt tidy fix   # rewrite files; the checks only verify formatt
 
 `make check` compares the branch with its merge base on `main`, including uncommitted and untracked files. `scripts/check-scope.sh` maps each path to the checks that read it. A change to the `Makefile`, `versions.hcl`, `.githooks/`, the check scripts, or a path the script does not know runs every group. So does a branch with no changes or no merge base. The Go test cache ignores files outside `backend/`. A change to `deploy/` or another file a backend test reads runs the Go tests uncached. `make check-all` always runs them uncached. The pre-commit hook runs `make check`. The checks run with `GOMAXPROCS` set to `CHECK_CPUS` (default 6). deadcode, docs-check, secrets, frontend-lint and frontend-type-check skip when their inputs match an earlier run on this machine, in any clone, that passed (secrets: that completed). `scripts/check-cache.sh` keeps the markers in `$XDG_CACHE_HOME/keelgate-check`, by default `~/.cache/keelgate-check`. vitest runs only the tests that import a changed module, and every test when a setup file, config, the lockfile or a non-module file changes. `make check-all` uses no markers.
 
-`docs-check` (`scripts/docs/check-docs.sh`) guards the docs against drift: broken links, missing ADR/PRD index entries, dead `make` targets, and hardcoded counts. All PRs must pass CI with zero issues.
+`docs-check` (`scripts/docs/check-docs.sh`) guards the docs against drift: broken links, dead `make` targets, and hardcoded counts. All PRs must pass CI with zero issues.
 
 ## Key Conventions
 
@@ -133,7 +135,7 @@ An agent **must** follow these conventions when modifying this codebase. Run `ma
 ### Code Structure
 
 - **Cross-cutting code lives in `internal/platform/`**: Feature packages must not import each other. The egress gateway owns both `egressgw` and `credentials`, so the former may import the latter directly.
-- **ADR before implementation**: Significant architectural decisions require an ADR in `docs/adr/` before code is written.
+- **Spec before implementation**: Significant architectural decisions are decided in the spec on the issue before code is written.
 
 ## Automated Enforcement
 
@@ -384,7 +386,7 @@ All `src/` filenames must be kebab-case. Files in `src/app/**` that import React
 
 ## Getting Help
 
-- **Architecture questions**: Open a discussion or issue referencing the relevant ADR
+- **Architecture questions**: Open a discussion or issue that names the file or the spec
 - **Security concerns**: See `SECURITY.md` for private reporting
 - **General questions**: Use GitHub Discussions
 

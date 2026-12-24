@@ -121,3 +121,6 @@ dist/
 /backend/migrate
 /backend/policy-service
 /backend/session-manager
+
+# Python
+__pycache__/

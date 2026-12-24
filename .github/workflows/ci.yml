@@ -70,6 +70,7 @@ jobs:
             docs:
               - '**/*.md'
               - 'docs/**'
+              - 'factory/**'
               - 'tools/diagrams/**'
               - 'scripts/docs/**'
               - 'backend/cmd/**'

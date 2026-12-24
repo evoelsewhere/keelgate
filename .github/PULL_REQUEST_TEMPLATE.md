@@ -1,6 +1,6 @@
 ## What and why
 
-<!-- What this change does and the problem it solves. Link the issue, and the ADR if there is one. -->
+<!-- What this change does and the problem it solves. Name the issue with `Closes #`. -->
 
 ## How it was tested
 
