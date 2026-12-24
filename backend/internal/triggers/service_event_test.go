@@ -507,7 +507,7 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 	}
 	var reasons []string
 	for _, err := range []error{agentsclient.ErrForbidden, agentsclient.ErrAgentTypeNotFound, agentsclient.ErrRunNotFound,
-		agentsclient.ErrRunNotAcceptingMessages, agentsclient.ErrUpstreamUnavailable, context.DeadlineExceeded, errors.New("other")} {
+		agentsclient.ErrRunNotAcceptingMessages, agentsclient.ErrRunLoop, agentsclient.ErrUpstreamUnavailable, context.DeadlineExceeded, errors.New("other")} {
 		reasons = append(reasons, dispatchFailureReason(err))
 	}
 	for set, want := range map[string][]string{

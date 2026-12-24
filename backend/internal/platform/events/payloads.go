@@ -51,7 +51,7 @@ var enums = map[string][]string{
 	"overflow":              {"wait", "replace", "refuse"},
 	"resource_source":       {"api", "declared"},
 	"delivery_status":       {"failed", "denied"},
-	"delivery_reason":       {"forbidden", "agent_not_found", "run_not_found", "run_not_accepting_messages", "agents_unavailable", "timeout", "dispatch_failed"},
+	"delivery_reason":       {"forbidden", "agent_not_found", "run_not_found", "run_not_accepting_messages", "run_loop", "agents_unavailable", "timeout", "dispatch_failed"},
 	"feedback_reason":       {"unavailable", "refused", "mint_failed"},
 	"budget_scope":          {"tenant", "principal"},
 	"budget_level":          {"50", "80", "100"},

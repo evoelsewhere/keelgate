@@ -68,6 +68,28 @@ func TestWorker_FireWaitsOutAPlatformFault(t *testing.T) {
 	}
 }
 
+// A start that keelgate-agents refuses as a loop fails at once, says why, and says
+// nothing against the trigger.
+func TestDispatch_RefusedLoop(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
+	id := enqueue(t, svc, deps, trig, 1)[0]
+	deps.agents.status = http.StatusConflict
+	deps.agents.runErrBody = `{"code":"conflict","message":"agents kept starting each other","details":{"reason":"run_loop"}}`
+	drainOnce(NewWorker(svc, deps.repo, silentLogger()), context.Background())
+
+	runs := deps.repo.deliveryRunsFor(id)
+	if len(runs) != 1 || runs[0].Status != RunStatusFailed || deref(runs[0].Error) != "start run: the run was not started: agents kept starting each other" {
+		t.Fatalf("outcomes = %+v (%q), want one failure that says why", runs, deref(runs[0].Error))
+	}
+	if n := deps.repo.triggers[trig.ID].ConsecutiveFailures; n != 0 {
+		t.Errorf("consecutive failures = %d, want 0", n)
+	}
+	if got := dispatchFailureReason(agentsclient.ErrRunLoop); got != "run_loop" {
+		t.Errorf("event reason = %q, want run_loop", got)
+	}
+}
+
 // With no fallback agent nothing else would take a delivery that the router could
 // not be asked about. With one, the fallback takes it at once.
 func TestDispatchRouted_WaitsForTheRouter(t *testing.T) {

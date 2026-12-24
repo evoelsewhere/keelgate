@@ -73,6 +73,8 @@ func dispatchFailureReason(err error) string {
 		return "run_not_found"
 	case errors.Is(err, agentsclient.ErrRunNotAcceptingMessages):
 		return "run_not_accepting_messages"
+	case errors.Is(err, agentsclient.ErrRunLoop):
+		return "run_loop"
 	case errors.Is(err, agentsclient.ErrUpstreamUnavailable):
 		return "agents_unavailable"
 	case errors.Is(err, context.DeadlineExceeded):
