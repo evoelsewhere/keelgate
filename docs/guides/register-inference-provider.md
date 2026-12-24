@@ -4,18 +4,35 @@ Register each model provider with an `InferenceProvider` in the [declared direct
 
 The following guide assumes keelgate is already installed. See [Deploying keelgate](deployment.md) for the install.
 
-A platform admin can also add Anthropic, OpenAI and compatible endpoints [in the console](#add-a-provider-in-the-console), with no file. Each provider has one owner: the console shows a declared one read-only, and `keelgate apply` never changes or removes one made in the console. A name can be used once.
+A platform admin can also add AWS Bedrock, Google Vertex AI, Azure, Anthropic, OpenAI and compatible providers [in the console](#add-a-provider-in-the-console), with no file. Each provider has one owner: the console shows a declared one read-only, and `keelgate apply` never changes or removes one made in the console. A name can be used once.
 
 ## Add a provider in the console
 
-Under **Model Gateway**, **Catalog**, **Providers**, people who hold `platform:catalog:write` can add, test, edit, disable and delete a provider and replace its API key. `catalog.apiAuthoring: false` turns this off.
+Under **Model Gateway**, **Catalog**, **Providers**, people who hold `platform:catalog:write` can add, test, edit, disable and delete a provider and replace its credential. `catalog.apiAuthoring: false` turns this off.
 
-- The API key is encrypted with `KEELGATE_SECRETS_ENCRYPTION_KEY`, can be replaced, and is never shown again.
-- A change of the address needs the key again, and a test with the stored key uses the stored address.
+| Provider | Asks for | Optional |
+| --- | --- | --- |
+| AWS Bedrock | Region, access key id, secret access key | Role to assume, external id |
+| Google Vertex AI | Location, service account key as a file or text | Project, taken from the key; location of Claude models |
+| Azure | Endpoint, API key | API version, `2024-10-21` unless changed; endpoint of Claude models |
+| Anthropic, OpenAI | API key | Extra headers |
+| Compatible | Address, APIs | API key, extra headers, decision models |
+
+- The credential is encrypted with `KEELGATE_SECRETS_ENCRYPTION_KEY`, can be replaced, and is never shown again.
+- A change of the address, or of either Azure endpoint, needs the key again, and a test with the stored key uses the stored address.
+- A cloud provider made here uses only the credential you enter. It never uses the identity of the server, also when the stored credential cannot be read: enter it again.
+- Errors of a cloud provider do not repeat what AWS, Google or Azure wrote where that text could quote the credential.
 - The address must be a public `https` one, without a user, a query or a fragment. A redirect to another host is refused.
 - `KEELGATE_ENDPOINTS_ALLOW_PRIVATE=true` in `.env` also allows `http` and private addresses, for a model server on your network. Loopback, link-local and the addresses of keelgate's own networks stay refused. A server on the host of keelgate itself is often in one of those, so declare it in a file instead.
+- An Azure endpoint must use `https`, also with `KEELGATE_ENDPOINTS_ALLOW_PRIVATE=true`. The gateway calls the addresses you enter directly, not through a proxy of the server. Bedrock and Vertex AI are called at their vendor's hosts, through the proxy when one is set.
 - A provider with virtual models cannot be deleted. Remove their routes first.
-- Anthropic and OpenAI providers take their vendor's list prices. A model without a price does not count against budgets.
+- Anthropic and OpenAI providers take their vendor's list prices, and Bedrock, Vertex AI and Azure the prices of their type. A model without a price does not count against budgets.
+
+**Extra headers** are under **More settings** of the Anthropic, OpenAI and compatible cards, as name and value. The rules are those of [a declared header](#send-extra-request-headers). Everyone who can read the catalog sees the values, so they are not for secrets.
+
+Some settings need a file: the identity of the server itself, temporary AWS credentials with a session token, a session name and a header value from a Secret.
+
+To install an older version of keelgate, delete the Bedrock, Vertex AI and Azure providers made in the console first. The older version does not know them, and its database migration refuses to run down while one exists.
 
 A **Compatible** provider also asks what the endpoint serves: chat, responses, embeddings or decisions. **Test connection** finds what it can without cost: it lists the models, reads `architecture.output_modalities` and posts an empty body to each route. Where the endpoint does not mark its decision models, name them in the form. **TypeSafe** and **OpenRouter** fill in the address. See [Register a decision model](#register-a-decision-model).
 
@@ -117,8 +134,8 @@ spec:
 - `valueFrom`: the name and key of a Secret. Set exactly one of `value` and `valueFrom`.
 - At most 20 headers. Header names are case-insensitive and must be unique. A header can replace an SDK default such as `anthropic-version`.
 - These names are rejected, in any case: `authorization`, `x-api-key`, `proxy-authorization`, `host`, `content-length`, `content-type`, `accept`, `transfer-encoding` and `connection`. Credentials come from `apiKeySecretRef`.
-- Header values never appear in the provider status or events.
-- Only `compatible` providers take `headers`.
+- Header values never appear in events. The values of a declared header appear in no status either.
+- In a file only `compatible` providers take `headers`. In the console the Anthropic and OpenAI providers take them too.
 
 ## Register Ollama
 
@@ -145,6 +162,10 @@ spec:
 
 ## Register AWS Bedrock
 
+In the console, add **AWS Bedrock** and enter the region and an access key. A role to assume and its external id are optional. The console needs the access key: to use the identity of the server, such as an EC2 instance profile, or temporary credentials with a session token, or your own session name, use a file.
+
+The same in a file:
+
 ```yaml
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
 kind: InferenceProvider
@@ -167,6 +188,10 @@ spec:
 - `roleSessionName`: the session name. Optional. The default is `keelgate-inference-gateway`.
 
 ## Register Google Vertex AI
+
+In the console, add **Google Vertex AI**, enter the location and give the JSON key of a service account. The project is the one in the key unless you name another. The key must be of the type `service_account`, with the usual Google token address. Fields that keelgate does not need are not stored. To use the Application Default Credentials of the server, use a file.
+
+The same in a file:
 
 ```yaml
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
@@ -192,6 +217,10 @@ spec:
 - `credentialsSecretRef`: the Secret and key holding a service account key. Omit it to use the Application Default Credentials of the environment the gateway runs in, such as the service account of a Compute Engine machine.
 
 ## Register Azure AI
+
+In the console, add **Azure** and enter the `https` endpoint of the resource and its API key. To call Azure through a proxy of the server, use a file.
+
+The same in a file:
 
 ```yaml
 apiVersion: keelgate.evoelsewhere.asia/v1alpha1
