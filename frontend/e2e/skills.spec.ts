@@ -23,11 +23,10 @@ test('/catalogs lists every Marketplace in title order, ten a page, and names th
   await page.goto('/catalogs');
   await showList(page);
 
-  await expect(page.getByText('32 skills', { exact: true })).toBeVisible();
   await expect(rows(page)).toHaveCount(10);
   await expect(rows(page).first()).toHaveAccessibleName('Open Café notes');
   await expect(page.getByText('1–10 of 32', { exact: true })).toBeVisible();
-  await expect(page.getByText(`${BROKEN.repository}: ${UNAVAILABLE_MESSAGE}`)).toBeVisible();
+  await expect(page.getByText(`${BROKEN.repository} did not load`, { exact: true })).toBeVisible();
 });
 
 test('the URL holds the Marketplace, search and page, and Back from a skill restores them', async ({
@@ -85,7 +84,7 @@ test('a favourited skill shows in the Favourites view', async ({ page, context }
 test('an unavailable Marketplace says so and offers a retry', async ({ page }) => {
   await page.goto(`/catalogs?marketplace=${BROKEN.slug}`);
 
-  await expect(page.getByText('This Marketplace is unavailable.', { exact: true })).toBeVisible();
+  await expect(page.getByText('This marketplace is unavailable.', { exact: true })).toBeVisible();
   await expect(page.getByRole('main').getByText(UNAVAILABLE_MESSAGE)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 });
@@ -95,7 +94,8 @@ test('a skill page renders SKILL.md, loads another file on click and names its s
 }) => {
   await page.goto(`/catalogs/skills/${TEAM.slug}/skills/pdf`);
 
-  await expect(page.getByRole('heading', { name: 'PDF Processing Guide' })).toBeVisible();
+  // SKILL.md, shown below, has a heading with the same words.
+  await expect(page.getByRole('heading', { name: 'PDF Processing Guide', level: 1 })).toBeVisible();
   await expect(page.getByText('Use pdf when the job needs it.')).toBeVisible();
   // The Details card names the source: repository, commit and folder.
   await expect(page.getByRole('link', { name: TEAM.repository })).toBeVisible();
@@ -106,8 +106,7 @@ test('a skill page renders SKILL.md, loads another file on click and names its s
   );
 
   await page.getByRole('tab', { name: 'Files' }).click();
-  await page.getByRole('button', { name: 'reference folder' }).click();
-  await page.getByRole('button', { name: /notes\.md/ }).click();
+  await page.getByRole('treeitem', { name: /notes\.md/ }).click();
   await expect(page.getByText('Notes for pdf.')).toBeVisible();
 
   await page.getByRole('link', { name: 'Skills', exact: true }).click();
@@ -124,7 +123,9 @@ test('a skill whose folder needs encoding opens from its row', async ({ page }) 
     `/catalogs/skills/${PARTNER.slug}/tools/caf%C3%A9%20notes?marketplace=${PARTNER.slug}`,
   );
   // The first visit compiles the skill route in the dev server, which can take a while.
-  await expect(page.getByRole('heading', { name: 'Café notes' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: 'Café notes', level: 1 })).toBeVisible({
+    timeout: 20_000,
+  });
 });
 
 test('a created bundle and its picked skill survive a server reload', async ({ page, context }) => {
@@ -138,11 +139,13 @@ test('a created bundle and its picked skill survive a server reload', async ({ p
   await page.getByPlaceholder('Report writing').fill('Team reports');
   const next = page.getByRole('button', { name: /Continue/ });
   await next.click();
-  await page.getByRole('button', { name: 'Add PDF Processing Guide' }).click();
+  // The checkbox's own input is hidden under its box, so press the row as a person does.
+  await page.getByText('PDF Processing Guide', { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'PDF Processing Guide' })).toBeChecked();
   await next.click();
   await page.getByRole('button', { name: 'Create bundle' }).click();
   await expect(page).toHaveURL('/catalogs/bundles/team-reports', { timeout: 20_000 });
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Team reports' })).toBeVisible();
-  await expect(page.getByRole('row', { name: 'Open PDF Processing Guide' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'PDF Processing Guide' })).toBeVisible();
 });

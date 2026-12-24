@@ -131,6 +131,8 @@ describe('MentionField', () => {
     expect(screen.getByText('This agent has no access')).toBeTruthy();
     expect(screen.getByText('3 results.')).toBeTruthy();
     const chosen = screen.getByRole('option', { name: /code-review/ });
+    // The field names the chosen item from a timer it starts once the list has opened.
+    await settle();
     expect(editor().getAttribute('aria-activedescendant')).toBe(chosen.id);
   });
 
