@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -232,7 +233,7 @@ func (s *session) waitsForSandbox() bool {
 }
 
 // mayIdle reports whether a run whose turn ended goes idle. In a run that a trigger started nobody replies, so the idle
-// timer would end it as completed. While its sandbox is on its way it stays active. A run that a
+// timer would end it as completed. While its sandbox is on its way it stays active, and without one it fails. A run that a
 // person wrote to or stopped goes idle, for the person to answer.
 func (reg *Registry) mayIdle(ctx context.Context, s *session) bool {
 	if !s.triggered.Load() || s.personStopped.Load() {
@@ -242,5 +243,25 @@ func (reg *Registry) mayIdle(ctx context.Context, s *session) bool {
 		reg.logger.Info(ctx, "Turn ended before the sandbox was ready, staying active", logging.Field{Key: "run_id", Value: s.runID})
 		return false
 	}
-	return true
+	if !s.sandboxLost.Load() {
+		return true
+	}
+	// A replacement that failed can leave the sandbox before it in use.
+	if sb, ok := reg.sandboxFromDisk(s.runID); ok && endpointAlive(sb.Endpoint) {
+		return true
+	}
+	reg.failWithoutSandbox(ctx, s)
+	return false
+}
+
+// failWithoutSandbox closes the session so teardown ends the run failed with sandbox_lost.
+func (reg *Registry) failWithoutSandbox(ctx context.Context, s *session) {
+	reg.logger.Error(ctx, "Agent turn ended without a sandbox, failing the run", logging.Field{Key: "run_id", Value: s.runID})
+	message := "The run had no sandbox to work in and could not get one, so its work is not finished."
+	if cause, _ := s.lostReason.Load().(string); cause != "" {
+		message += " " + cause
+	}
+	s.failure.Store(&RunErrorPayload{Code: events.RunErrorSandboxLost, Message: message + " Start a new run to try again.", Ended: true})
+	s.cancel()
+	_ = s.runner.Close()
 }

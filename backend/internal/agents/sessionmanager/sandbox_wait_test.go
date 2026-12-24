@@ -16,6 +16,7 @@ import (
 	"time"
 
 	smclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/sessionmanager"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
@@ -336,6 +337,87 @@ func TestInterrupt_ARunThatWaitsForItsSandbox(t *testing.T) {
 	waitFor(t, "the provision to end", func() bool { s.waitMu.Lock(); defer s.waitMu.Unlock(); return s.provisioning == 0 })
 	if sent := r.sentTexts(); len(sent) != 0 {
 		t.Errorf("sent %q to a stopped agent", sent)
+	}
+}
+
+func TestDrain_ATurnThatEndsDuringAWaitThatFailsFailsTheRun(t *testing.T) {
+	n := newWaitNotifier(math.MaxInt, errNoRoom)
+	reg, r := startWaiting(t, n, true)
+	reg.provisionHold, reg.sandboxWaitLimit = 20*time.Millisecond, 200*time.Millisecond
+	if _, err := reg.awaitSandbox(context.Background(), "run-1", "", false, false); !errors.Is(err, errSandboxPending) {
+		t.Fatalf("err = %v", err)
+	}
+	push(r, textTurn(t))
+
+	if got := n.endWithin(t); got != "active failed" {
+		t.Errorf("run ended %q, want active failed", got)
+	}
+}
+
+// A run that lost its sandbox fails when its turn ends, unless a person is there to answer.
+func TestDrain_ATurnWithoutASandbox(t *testing.T) {
+	const cause = "The host has no room for it: host memory budget exhausted."
+	tests := []struct {
+		name      string
+		triggered bool
+		before    func(t *testing.T, reg *Registry, n *waitNotifier, r *scriptRunner)
+		fails     bool
+	}{
+		{name: "trigger", triggered: true, fails: true},
+		{name: "person", triggered: false},
+		{name: "a person wrote to the trigger's run", triggered: true, before: func(_ *testing.T, reg *Registry, _ *waitNotifier, _ *scriptRunner) {
+			reg.SetTriggered("run-1", false)
+		}},
+		{name: "a person stopped the turn", triggered: true, before: func(t *testing.T, _ *Registry, _ *waitNotifier, r *scriptRunner) {
+			r.events <- ev(t, EventTypeTurnStopped, TurnStoppedPayload{Reason: "user"})
+		}},
+		{name: "replaced later", triggered: true, before: func(t *testing.T, reg *Registry, n *waitNotifier, _ *scriptRunner) {
+			n.serve()
+			if err := reg.Send(context.Background(), "run-1", "", "try again"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "the sandbox before a failed replacement still answers", triggered: true, before: func(t *testing.T, reg *Registry, _ *waitNotifier, _ *scriptRunner) {
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = listener.Close() })
+			writeEndpoint(t, reg.workspaces, "run-1", listener.Addr().String())
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			n := newWaitNotifier(math.MaxInt, errNoRoom)
+			reg, r := startWaiting(t, n, tt.triggered)
+			reg.sandboxWaitLimit = 60 * time.Millisecond
+			if _, err := reg.ProvisionSandbox(context.Background(), "run-1", "", false); !errors.Is(err, ErrSandboxLost) {
+				t.Fatalf("err = %v, want ErrSandboxLost", err)
+			}
+			if tt.before != nil {
+				tt.before(t, reg, n, r)
+			}
+			push(r, textTurn(t))
+
+			if !tt.fails {
+				waitFor(t, "the run to idle", func() bool { return n.idles.Load() == 1 })
+				return
+			}
+			if got := n.endWithin(t); got != "active failed" {
+				t.Errorf("run ended %q, want active failed", got)
+			}
+			errs := n.errorsRecorded()
+			if len(errs) == 0 {
+				t.Fatal("the run failed without a reason")
+			}
+			last := errs[len(errs)-1]
+			if last.Code != events.RunErrorSandboxLost || !last.Ended || !strings.Contains(last.Message, cause) {
+				t.Errorf("reason = %+v, want one that ends the run and names %q", last, cause)
+			}
+		})
 	}
 }
 

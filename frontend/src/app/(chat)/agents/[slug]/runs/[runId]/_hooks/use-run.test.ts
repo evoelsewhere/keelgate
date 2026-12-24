@@ -708,6 +708,16 @@ describe('useRun — activity, delivery and stops', () => {
     });
   });
 
+  it('shows why a lost sandbox ended the run', async () => {
+    const { result, emit } = await start();
+    emit('tool_use', { id: 't1', name: 'Bash', input: { command: 'make' } });
+    emit('run_error', { code: 'sandbox_lost', message: 'The host has no room.', ended: true });
+    expect(result.current.turns.at(-1)).toMatchObject({
+      type: 'error',
+      message: 'The host has no room.',
+    });
+  });
+
   it('keeps the running call on the status line after a mid-turn message', async () => {
     const { result, emit } = await start();
     emit('tool_use', { id: 't1', name: 'Bash', input: { command: 'sleep 8' } });

@@ -103,6 +103,8 @@ interface MessageCompletePayload {
 interface RunErrorPayload {
   code: string;
   message: string;
+  /** Set on the lost sandbox that failed the run. */
+  ended?: boolean;
 }
 interface ApiRetryPayload {
   attempt: number;
@@ -951,10 +953,11 @@ export function useRun(runId: string, slug: string): UseRunReturn {
       const payload = read<RunErrorPayload>(e);
       if (!payload) return;
       setRetry(null);
-      const friendly = runErrorMessage(payload.code, productName);
+      // The message of an error that ended the run is written for a person.
+      const friendly = payload.ended ? undefined : runErrorMessage(payload.code, productName);
       // A lost sandbox does not end the turn: the agent carries on, so the
       // error sits in the turn where it happened.
-      if (TURN_CONTINUES.has(payload.code) && inProgressRef.current) {
+      if (TURN_CONTINUES.has(payload.code) && !payload.ended && inProgressRef.current) {
         appendElement({ kind: 'notice', tone: 'error', message: friendly ?? payload.message });
         return;
       }
