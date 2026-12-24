@@ -10,7 +10,7 @@ import { Children, createContext, isValidElement, useContext } from 'react';
 import type { ElementType, ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { Components } from 'react-markdown';
+import type { Components, Options } from 'react-markdown';
 import {
   Anchor,
   Card,
@@ -167,18 +167,62 @@ const COMPONENTS: Components = {
   hr: Rule,
 };
 
+// ── A mark after the last word ───────────────────────────────────────────────
+
+/** A node of the tree the markdown becomes, as far as the plugin reads it. */
+interface HtmlNode {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HtmlNode[];
+}
+
+const TAIL = 'x-tail';
+/** The blocks that hold words or other blocks. Code and rules hold no mark. */
+const HOLDS_WORDS = new Set(['p', 'ul', 'ol', 'li', 'blockquote', 'h1', 'h2', 'h3', 'h4']);
+
+/** Puts an `x-tail` element after the last word, inside the paragraph or list item it stands in. */
+function markTail() {
+  return (root: HtmlNode) => {
+    let at: HtmlNode | undefined;
+    let next: HtmlNode | undefined = root;
+    while (next) {
+      at = next;
+      const last: HtmlNode | undefined = at.children
+        ?.filter((n) => n.type !== 'text' || n.value?.trim())
+        .at(-1);
+      next = last?.tagName && HOLDS_WORDS.has(last.tagName) ? last : undefined;
+    }
+    if (!at || at === root) return;
+    // The line break after the last word would put the mark after a space.
+    at.children = at.children?.filter((n, i, all) => i < all.length - 1 || n.value?.trim() !== '');
+    at.children?.push({ type: 'element', tagName: TAIL, properties: {}, children: [] });
+  };
+}
+
+const TAIL_PLUGINS: Options['rehypePlugins'] = [markTail];
+
 interface InstructionsMarkdownProps {
   content: string;
+  /** Drawn right after the last word, such as a cursor while the text is being written. */
+  tail?: ReactNode;
   /** Renderers for a place that treats links or images its own way. */
   overrides?: Components;
 }
 
-export function InstructionsMarkdown({ content, overrides }: InstructionsMarkdownProps) {
+export function InstructionsMarkdown({ content, overrides, tail }: InstructionsMarkdownProps) {
+  const components: Components = overrides ? { ...COMPONENTS, ...overrides } : COMPONENTS;
   return (
     <Stack gap="snug" align="stretch">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        components={overrides ? { ...COMPONENTS, ...overrides } : COMPONENTS}
+        {...(tail
+          ? {
+              rehypePlugins: TAIL_PLUGINS,
+              components: { ...components, [TAIL]: () => tail } as Components,
+            }
+          : { components })}
       >
         {content}
       </ReactMarkdown>

@@ -17,6 +17,7 @@ import {
   Icon,
   Progress,
   Stack,
+  StatusDot,
   Text,
   type IconName,
 } from '@keelgate/hades';
@@ -182,13 +183,17 @@ export function RunHeader({
       {phone && avatar(28)}
       {status && (
         <Stack direction="horizontal" align="center" gap="tight" shrink={false}>
-          <Icon
-            name={status.icon}
-            spin={status.icon === 'loader'}
-            size="2xs"
-            color={status.tone === 'muted' ? 'subtle' : status.tone}
-            label=""
-          />
+          {status.icon === 'loader' ? (
+            // The avatar beside it moves already.
+            <StatusDot status="pending" size="sm" />
+          ) : (
+            <Icon
+              name={status.icon}
+              size="2xs"
+              color={status.tone === 'muted' ? 'subtle' : status.tone}
+              label=""
+            />
+          )}
           <Text size="supporting" weight="emphasis" color={status.tone}>
             {status.label}
           </Text>

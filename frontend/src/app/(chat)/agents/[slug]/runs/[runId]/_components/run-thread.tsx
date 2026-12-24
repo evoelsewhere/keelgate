@@ -1,16 +1,20 @@
 'use client';
 
-/** @tier 3 — run-page-scoped. One row of the run's thread: a message, the agent's words, a call. */
+/** @tier 3 — run-page-scoped. The run's thread and its rows: messages, the agent's words, calls. */
 
-import { memo } from 'react';
-import { Avatar, Icon, Stack, StreamingCursor, Text } from '@keelgate/hades';
+import { memo, useMemo } from 'react';
+import { Avatar, Icon, Stack, Text } from '@keelgate/hades';
 import { AgentAvatar, InstructionsMarkdown } from '@keelgate/components';
 import { agentNameFromPrincipalId } from '@keelgate/utils';
 import { ScriptOutput } from '@keelgate/components/script-output';
 import { useRunLayout } from '../_lib/run-layout';
-import type { Entry, Row } from '../_lib/run-view';
+import { useLiveTurns } from '../_context/run-context';
+import { isSameRow, rowsOf, type Entry, type Row } from '../_lib/run-view';
+import { entriesOf } from '../_lib/to-run-view';
 import { CallBlock, QuietLine } from './call-block';
 import { MessageText } from './message-text';
+import { StreamingMarkdown } from './streaming-markdown';
+import { ThinkingRow } from './thinking-row';
 import { SystemMark, TriggerEventView, triggerEventOf } from './trigger-event';
 
 /** An agent that messaged the run: its avatar when its principal id names it, else a plain bot. */
@@ -79,52 +83,74 @@ function Prose({ text, streaming, slug }: { text: string; streaming?: boolean; s
           />
         </Stack>
       )}
-      <InstructionsMarkdown content={text} />
-      {streaming && <StreamingCursor />}
+      {streaming ? <StreamingMarkdown text={text} /> : <InstructionsMarkdown content={text} />}
     </Stack>
   );
 }
 
-/** Memoised: rows are stable between clock ticks, so a tick does not re-render the thread. */
-export const RowView = memo(function RowView({
-  row,
-  agentSlug,
-}: {
-  row: Row;
-  /** The run's agent, whose words the thread shows. */
-  agentSlug: string;
-}) {
-  if (row.type === 'quiet') return <QuietLine steps={row.steps} />;
-  if (row.type === 'step') return <CallBlock step={row.step} nested={row.children} />;
-  const e = row.entry;
-  switch (e.type) {
-    case 'message':
-      return e.author.kind === 'trigger' ? (
-        <TriggerEventView e={triggerEventOf(e)} />
-      ) : (
-        <MessageBlock entry={e} />
-      );
-    case 'text':
-      return <Prose text={e.text} streaming={e.streaming} slug={agentSlug} />;
-    case 'plan':
-      return null; // The plan's progress shows in the header and updates in place.
-    case 'notice':
-      return (
-        <Stack gap="none">
-          <Text size="supporting" color={e.tone === 'error' ? 'status-error' : 'subtle'}>
-            {e.text}
-          </Text>
-          {e.detail && (
-            <Text size="caption" color="subtle" mono>
-              {e.detail}
+/**
+ * Memoised: a new word or a tick of the clock draws the row it belongs to and no other. Rows are made
+ * anew each time, so what they hold is compared.
+ */
+export const RowView = memo(
+  function RowView({
+    row,
+    agentSlug,
+  }: {
+    row: Row;
+    /** The run's agent, whose words the thread shows. */
+    agentSlug: string;
+  }) {
+    if (row.type === 'thinking') return <ThinkingRow step={row.step} />;
+    if (row.type === 'quiet') return <QuietLine steps={row.steps} />;
+    if (row.type === 'step') return <CallBlock step={row.step} nested={row.children} />;
+    const e = row.entry;
+    switch (e.type) {
+      case 'message':
+        return e.author.kind === 'trigger' ? (
+          <TriggerEventView e={triggerEventOf(e)} />
+        ) : (
+          <MessageBlock entry={e} />
+        );
+      case 'text':
+        return <Prose text={e.text} streaming={e.streaming} slug={agentSlug} />;
+      case 'plan':
+        return null; // The plan's progress shows in the header and updates in place.
+      case 'notice':
+        return (
+          <Stack gap="none">
+            <Text size="supporting" color={e.tone === 'error' ? 'status-error' : 'subtle'}>
+              {e.text}
             </Text>
-          )}
-          {e.output && <ScriptOutput text={e.output} />}
-        </Stack>
-      );
-  }
-});
+            {e.detail && (
+              <Text size="caption" color="subtle" mono>
+                {e.detail}
+              </Text>
+            )}
+            {e.output && <ScriptOutput text={e.output} />}
+          </Stack>
+        );
+    }
+  },
+  (a, b) => a.agentSlug === b.agentSlug && isSameRow(a.row, b.row),
+);
 
 /** A row's key: its entry's, step's or fold's id. */
 export const rowKey = (row: Row) =>
-  row.type === 'entry' ? row.entry.id : row.type === 'step' ? row.step.id : row.id;
+  row.type === 'entry' ? row.entry.id : row.type === 'quiet' ? row.id : row.step.id;
+
+/** The rows, with every word as it comes. */
+export function RunThread({ agentSlug }: { agentSlug: string }) {
+  const { turns, run, isStreaming } = useLiveTurns();
+  const rows = useMemo(
+    () => rowsOf(entriesOf(turns, run, isStreaming).entries),
+    [turns, run, isStreaming],
+  );
+  return (
+    <>
+      {rows.map((row) => (
+        <RowView key={rowKey(row)} row={row} agentSlug={agentSlug} />
+      ))}
+    </>
+  );
+}
