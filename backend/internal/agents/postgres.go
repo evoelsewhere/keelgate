@@ -1412,15 +1412,16 @@ func (r *PostgresRepository) EndedRunsWithSandbox(ctx context.Context) ([]Run, e
 }
 
 // FinishedTriggerRuns returns the idle runs that may end before their idle timeout, the longest idle first: runs a
-// trigger started, idle since before idleBefore, that no person wrote to and whose trigger set no idle timeout of its own.
-func (r *PostgresRepository) FinishedTriggerRuns(ctx context.Context, idleBefore time.Time) ([]Run, error) {
+// trigger started and no person wrote to, idle since before idleBefore. A trigger that set an idle timeout of its own wants
+// its runs kept for what may follow, so those come last and only when idle since before ownTimeoutBefore.
+func (r *PostgresRepository) FinishedTriggerRuns(ctx context.Context, idleBefore, ownTimeoutBefore time.Time) ([]Run, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT `+runColumns+`
 		FROM runs r JOIN agent_types at ON at.id = r.agent_type_id
 		WHERE r.state = 'idle' AND r.deleted_at IS NULL AND r.trigger_id IS NOT NULL
-		  AND r.trigger_idle_timeout_secs IS NULL AND r.updated_at < $1
+		  AND r.updated_at < CASE WHEN r.trigger_idle_timeout_secs IS NULL THEN $1::timestamptz ELSE $3 END
 		  AND NOT EXISTS (SELECT 1 FROM run_messages m WHERE m.run_id = r.id AND m.sender_type = $2)
-		ORDER BY r.updated_at, r.id`, idleBefore, events.PrincipalUser)
+		ORDER BY r.trigger_idle_timeout_secs IS NOT NULL, r.updated_at, r.id`, idleBefore, events.PrincipalUser, ownTimeoutBefore)
 	if err != nil {
 		return nil, fmt.Errorf("query finished trigger runs: %w", err)
 	}

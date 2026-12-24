@@ -20,6 +20,9 @@ const earlyColdGrace = time.Minute
 // follow-up event that joins the run usually comes sooner.
 const finishedRunGrace = 15 * time.Second
 
+// ownTimeoutGrace is finishedRunGrace for a run whose trigger set an idle timeout of its own.
+const ownTimeoutGrace = 2 * time.Minute
+
 // idleAgent is an agent that holds instances and no run.
 type idleAgent struct {
 	at    AgentType
@@ -39,17 +42,17 @@ func (a idleAgent) held() int64 { return int64(len(a.instances)) * a.size }
 // keeps instances, with no cold tier or a floor above 1, gets none removed.
 func (s *Scaler) goesColdEarly() bool { return s.cfg.ColdAfter > 0 && s.cfg.MinReplicas <= 1 }
 
-// reclaimMemory frees host memory while waiting runs or sandboxes miss some. Idle agents go cold early: the longest
-// idle first, across tenants, and no more instances than cover what is missing. When they do not hold enough, the
-// trigger runs that finished their work end before their idle timeout, which frees their sandboxes and in time their
-// agents. It frees nothing when all of it would not be enough.
+// reclaimMemory frees host memory while waiting runs or sandboxes miss some, for as many of them in turn as it can. Idle
+// agents go cold early: the longest idle first, across tenants, and no more instances than cover what is missing. When they
+// do not hold enough, the trigger runs that finished their work end before their idle timeout, which frees their sandboxes
+// and in time their agents. It frees nothing when all of it would not be enough for the first one.
 func (s *Scaler) reclaimMemory(ctx context.Context, ats []AgentType) {
-	missing, err := s.runtime.MemoryShortage(ctx)
+	short, err := s.runtime.MemoryShortage(ctx)
 	if err != nil {
 		s.logger.Warn(ctx, "read the host memory shortage failed", logging.Field{Key: "error", Value: err.Error()})
 		return
 	}
-	if missing <= 0 {
+	if len(short) == 0 {
 		return
 	}
 	var idle []idleAgent
@@ -65,11 +68,25 @@ func (s *Scaler) reclaimMemory(ctx context.Context, ats []AgentType) {
 			free += a.held()
 		}
 	}
-	if free < missing {
-		s.endFinishedRuns(ctx, ats, missing-free-soon)
-		return
+	finished := sync.OnceValue(func() finishedRuns { return s.finishedRuns(ctx, ats) })
+	for _, missing := range slices.Backward(short) {
+		if missing <= free {
+			s.coolIdle(ctx, slices.DeleteFunc(idle, idleAgent.inGrace), missing)
+			return
+		}
+		if missing <= free+soon {
+			return
+		}
+		if s.endFinishedRuns(ctx, finished(), missing-free-soon) {
+			return
+		}
 	}
-	idle = slices.DeleteFunc(idle, idleAgent.inGrace)
+	s.logger.Debug(ctx, "idle agents and finished runs do not hold the missing host memory",
+		logging.Field{Key: "missing_bytes", Value: short[0]}, logging.Field{Key: "idle_bytes", Value: free + soon})
+}
+
+// coolIdle removes instances of the idle agents, the longest idle first, until they cover missing.
+func (s *Scaler) coolIdle(ctx context.Context, idle []idleAgent, missing int64) {
 	slices.SortFunc(idle, func(a, b idleAgent) int { return a.since.Compare(b.since) })
 	for _, a := range idle {
 		if missing <= 0 {
@@ -84,40 +101,47 @@ func (s *Scaler) reclaimMemory(ctx context.Context, ats []AgentType) {
 	}
 }
 
-// endFinishedRuns ends idle trigger runs, the longest idle first, until what they hold covers missing. A run holds its
-// sandbox, and the last run of an agent also holds the agent's instances, which go once the agent is past
-// earlyColdGrace. It ends none when all of them would not be enough.
-func (s *Scaler) endFinishedRuns(ctx context.Context, ats []AgentType, missing int64) {
-	if missing <= 0 {
-		return
-	}
-	runs, err := s.store.FinishedTriggerRuns(ctx, time.Now().Add(-finishedRunGrace))
+// finishedRuns are the idle trigger runs that may end early, in the order they end, the memory each frees, and what their
+// sandboxes hold.
+type finishedRuns struct {
+	runs      []Run
+	holds     []int64
+	sandboxes map[string]int64
+}
+
+func (s *Scaler) finishedRuns(ctx context.Context, ats []AgentType) finishedRuns {
+	now := time.Now()
+	runs, err := s.store.FinishedTriggerRuns(ctx, now.Add(-finishedRunGrace), now.Add(-ownTimeoutGrace))
 	if err != nil || len(runs) == 0 {
 		if err != nil {
 			s.logger.Warn(ctx, "list the finished runs to reclaim memory from failed", logging.Field{Key: "error", Value: err.Error()})
 		}
-		return
+		return finishedRuns{}
 	}
 	sandboxes, err := s.runtime.SandboxMemory(ctx)
 	if err != nil {
 		s.logger.Warn(ctx, "read the memory of the sandboxes failed", logging.Field{Key: "error", Value: err.Error()})
-		return
+		return finishedRuns{}
 	}
-	holds := s.heldByRuns(ctx, ats, runs, sandboxes)
+	return finishedRuns{runs: runs, holds: s.heldByRuns(ctx, ats, runs, sandboxes), sandboxes: sandboxes}
+}
+
+// endFinishedRuns ends finished runs in order until what they hold covers missing. A run holds its sandbox, and the last
+// run of an agent also holds the agent's instances, which go once the agent is past earlyColdGrace. It ends none and
+// reports false when all of them would not be enough.
+func (s *Scaler) endFinishedRuns(ctx context.Context, f finishedRuns, missing int64) bool {
 	var free int64
 	last := 0
-	for ; last < len(runs) && free < missing; last++ {
-		free += holds[last]
+	for ; last < len(f.runs) && free < missing; last++ {
+		free += f.holds[last]
 	}
 	if free < missing {
-		s.logger.Debug(ctx, "idle agents and finished runs do not hold the missing host memory",
-			logging.Field{Key: "missing_bytes", Value: missing}, logging.Field{Key: "finished_bytes", Value: free})
-		return
+		return false
 	}
-	for i, run := range runs[:last] {
+	for i, run := range f.runs[:last] {
 		// A run that holds nothing alone ends only with a later run of its agent, whose instances they hold together.
 		sameAgent := func(r Run) bool { return r.AgentTypeID == run.AgentTypeID }
-		if holds[i] == 0 && !slices.ContainsFunc(runs[i+1:last], sameAgent) {
+		if f.holds[i] == 0 && !slices.ContainsFunc(f.runs[i+1:last], sameAgent) {
 			continue
 		}
 		ended, err := s.runs.EndFinishedRun(observability.WithTenant(ctx, run.TenantID), run)
@@ -130,9 +154,10 @@ func (s *Scaler) endFinishedRuns(ctx context.Context, ats []AgentType, missing i
 			s.logger.Info(ctx, "ended a finished trigger run early",
 				logging.Field{Key: "run_id", Value: run.ID}, logging.Field{Key: "agent_type_id", Value: run.AgentTypeID},
 				logging.Field{Key: "reason", Value: "a run or a sandbox waits for host memory"},
-				logging.Field{Key: "sandbox_bytes", Value: sandboxes[run.ID]})
+				logging.Field{Key: "sandbox_bytes", Value: f.sandboxes[run.ID]})
 		}
 	}
+	return true
 }
 
 // heldByRuns is the memory that ending each run frees, in order. An agent's instances count for the last of its runs,

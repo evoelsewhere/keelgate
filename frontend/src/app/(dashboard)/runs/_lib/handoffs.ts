@@ -20,6 +20,10 @@ export const keepHandoffs = (
 ): RunWithAttribution =>
   next.handed_to || !known.handed_to ? next : { ...next, handed_to: known.handed_to };
 
+/** One event can start two agents, which then work side by side. */
+const sameDelivery = (a: RunWithAttribution, b: RunWithAttribution) =>
+  Boolean(a.started_by?.delivery_id) && a.started_by?.delivery_id === b.started_by?.delivery_id;
+
 /**
  * The runs that went on with the work of `run`, oldest first: those the API listed, and those of
  * `known` in the same chain that came after it. A later run that a person started begins new work,
@@ -38,7 +42,9 @@ export function handoffsOf(
       at(r.created_at) >= at(run.created_at),
   );
   const next = Math.min(...later.filter((r) => !r.handed_over).map((r) => at(r.created_at)));
-  for (const r of later) if (r.handed_over && at(r.created_at) < next) byId.set(r.id, toHandoff(r));
+  for (const r of later)
+    if (r.handed_over && !sameDelivery(run, r) && at(r.created_at) < next)
+      byId.set(r.id, toHandoff(r));
   return [...byId.values()].sort((a, b) => at(a.created_at) - at(b.created_at));
 }
 

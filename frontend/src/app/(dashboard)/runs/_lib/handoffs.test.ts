@@ -36,6 +36,16 @@ describe('handoffsOf', () => {
     expect(handoffsOf(desk, known).map((h) => h.run_id)).toEqual(['spec']);
   });
 
+  it('leaves out the run that the same event started', () => {
+    const byEvent = (r: RunWithAttribution) => ({
+      ...r,
+      started_by: { trigger_id: 't', delivery_id: 'd1' },
+    });
+    const verify = byEvent(run('verify', 1));
+    const known = [run('qa', 2), byEvent(run('risk', 1)), verify];
+    expect(handoffsOf(verify, known).map((h) => h.run_id)).toEqual(['qa']);
+  });
+
   it('leaves out other chains and a run in none', () => {
     const desk = run('desk', 0, false);
     expect(handoffsOf(desk, [run('other', 1, true, 'c2')])).toEqual([]);

@@ -1,9 +1,11 @@
 package dockerruntime
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 )
 
@@ -11,13 +13,17 @@ import (
 // second and a waiting sandbox after some seconds, so a request that ended is soon forgotten.
 const shortageTTL = time.Minute
 
-// waiter is a request the host memory budget refused: a sandbox, or the container of a run whose agent has none. A warm
-// spare for a pool is never one.
+// waiter is a request the host memory budget refused: a sandbox, a queued run with the sandbox it will need, or the
+// container of a run whose agent has none. A warm spare for a pool is never one.
 type waiter struct {
 	kind     Kind
 	tenantID string
 	bytes    int64
-	at       time.Time
+	// queued marks a run that did not start, whose bytes cover its sandbox and the container it lacks.
+	queued bool
+	// since is the first refusal, and at the last.
+	since time.Time
+	at    time.Time
 }
 
 func sandboxWaiter(runID string) string     { return "sandbox/" + runID }
@@ -28,6 +34,10 @@ func (d *Driver) noteWaiter(key string, w waiter) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	w.at = d.now()
+	w.since = w.at
+	if known, ok := d.waiting[key]; ok && w.at.Sub(known.at) < shortageTTL {
+		w.since = known.since
+	}
 	d.waiting[key] = w
 }
 
@@ -90,12 +100,14 @@ func (d *Driver) SandboxMemory(ctx context.Context) (map[string]int64, error) {
 	return out, nil
 }
 
-// MemoryShortage is how many bytes of the host memory budget the waiting requests still miss, zero when none waits. It
+// MemoryShortage is how many bytes of the host memory budget must become free for the first waiting request, for the first
+// two, and so on. The sandboxes of runs that work already come first, then what waits longest. A request that fits is left
+// out, so the result is empty when none misses memory. It
 // counts neither the containers already being removed nor the ready pool instances no waiting agent will bind, since a
 // waiting request takes those itself.
-func (d *Driver) MemoryShortage(ctx context.Context) (int64, error) {
+func (d *Driver) MemoryShortage(ctx context.Context) ([]int64, error) {
 	if len(d.waiters()) == 0 || d.budget() <= 0 {
-		return 0, nil
+		return nil, nil
 	}
 	// No container is created while the usage and the requests are read.
 	d.budgetMu.Lock()
@@ -104,7 +116,7 @@ func (d *Driver) MemoryShortage(ctx context.Context) (int64, error) {
 	// The removals are read before the containers, so a removal that ends in between is not counted twice.
 	recs, err := d.reg.ListAll(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("list instances for the memory shortage: %w", err)
+		return nil, fmt.Errorf("list instances for the memory shortage: %w", err)
 	}
 	waiting := d.waiters()
 	d.mu.Lock()
@@ -112,7 +124,7 @@ func (d *Driver) MemoryShortage(ctx context.Context) (int64, error) {
 	d.mu.Unlock()
 	infos, err := d.engine.ListContainers(ctx, map[string]string{LabelManaged: "true"})
 	if err != nil {
-		return 0, fmt.Errorf("list containers for the memory shortage: %w", err)
+		return nil, fmt.Errorf("list containers for the memory shortage: %w", err)
 	}
 	held, total := heldMemory(infos)
 	unbound := waitingAgents(waiting)
@@ -128,17 +140,28 @@ func (d *Driver) MemoryShortage(ctx context.Context) (int64, error) {
 			total -= held[r.ID]
 		}
 	}
-	var need int64
-	for _, w := range waiting {
-		if w.kind == KindSandbox {
-			need += w.bytes
+	var short []int64
+	need := total + d.promised(KindPool, "") - d.budget()
+	for _, w := range inTurn(waiting) {
+		if w.kind == KindAgent {
+			// A pool instance is there for as many waiting agents of the tenant as unbound was lowered by.
+			if unbound[w.tenantID] == 0 {
+				continue
+			}
+			unbound[w.tenantID]--
+		}
+		if need += w.bytes; need > 0 {
+			short = append(short, need)
 		}
 	}
-	for _, n := range unbound {
-		need += int64(n) * d.cfg.SessionManager.Memory
-	}
-	if need == 0 {
-		return 0, nil
-	}
-	return max(0, total+need-d.budget()), nil
+	return short, nil
+}
+
+// inTurn orders the waiting requests as the host serves them: the sandboxes of runs that work already, then the others,
+// the longest waiting first.
+func inTurn(waiting map[string]waiter) []waiter {
+	return slices.SortedFunc(maps.Values(waiting), func(a, b waiter) int {
+		return cmp.Or(cmp.Compare(boolInt(a.kind == KindAgent || a.queued), boolInt(b.kind == KindAgent || b.queued)),
+			a.since.Compare(b.since), cmp.Compare(a.bytes, b.bytes))
+	})
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/quantity"
 )
 
 // ErrEnvironmentNotAttached rejects an environment the run's agent does not have.
@@ -170,6 +171,31 @@ func (s *RunService) sandboxSpec(ctx context.Context, tenantID string, env Envir
 		spec.ServiceAuths = s.cfg.TeamServices.PullAuths(ctx, tenantID, spec.Software)
 	}
 	return spec, nil
+}
+
+// sandboxBytes is the memory of the sandbox the run asks for first, its services included.
+func (s *RunService) sandboxBytes(ctx context.Context, run Run, at AgentType) (int64, error) {
+	envs, err := s.agentEnvironments(ctx, at)
+	if err != nil {
+		return 0, err
+	}
+	env, err := pickEnvironment(envs, "", recordedEnvironment(run))
+	if err != nil {
+		return 0, err
+	}
+	bytes, err := quantity.Parse(env.Size.Memory)
+	if err != nil {
+		return 0, fmt.Errorf("%w: size.memory %q: %w", errSandboxSize, env.Size.Memory, err)
+	}
+	catalog, err := s.cfg.tenantCatalog(ctx, run.TenantID)
+	if err != nil {
+		return 0, err
+	}
+	resolved, err := catalog.Resolve(env.Software)
+	if err != nil {
+		return 0, fmt.Errorf("resolve the software of %q: %w", env.Slug, err)
+	}
+	return bytes + resolved.Memory(), nil
 }
 
 // environmentAccessKey is what an environment adds to what its sandbox may reach.

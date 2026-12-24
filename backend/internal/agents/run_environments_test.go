@@ -344,3 +344,22 @@ func TestHandleProvisionSandbox_NotReadyIs503WithDetail(t *testing.T) {
 		t.Errorf("status %d body %s, want 503 %s with the detail", w.Code, w.Body.String(), sessionmanager.ErrCodeSandboxNotReady)
 	}
 }
+
+// The sandbox a queued run reserves room for includes the services of its environment.
+func TestSandboxBytesOfTheAgentsEnvironment(t *testing.T) {
+	f, repo, rt, _ := schedulerService(t)
+	run, err := f.run.StartRun(startCtx(), StartRunRequest{AgentTypeID: "at-1", InitialMessage: "go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.runs[run.ID].StartedBy = &StartedByTrigger{TriggerID: "tr"}
+	want, err := f.run.sandboxBytes(context.Background(), *run, *repo.agentTypes["at-1"])
+	if err != nil || want <= 0 {
+		t.Fatalf("sandboxBytes = %d, %v", want, err)
+	}
+	claimed, claimedAt := claimRun(repo, run.ID)
+	f.run.startClaimed(context.Background(), claimed, claimedAt)
+	if rt.reserved[run.ID] != want {
+		t.Errorf("reserved %d bytes, want %d", rt.reserved[run.ID], want)
+	}
+}

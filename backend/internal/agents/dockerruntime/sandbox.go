@@ -522,6 +522,8 @@ func (d *Driver) SandboxEnvironment(ctx context.Context, tenantID, runID string)
 // whether there was a sandbox, and fails when one could not be removed.
 func (d *Driver) DeleteSandbox(ctx context.Context, tenantID, runID string) (bool, error) {
 	d.served(sandboxWaiter(runID))
+	d.served(runWaiter(runID))
+	d.ReleaseSandbox(runID)
 	info, found, err := d.sandboxContainer(ctx, tenantID, runID)
 	if err != nil {
 		return false, err

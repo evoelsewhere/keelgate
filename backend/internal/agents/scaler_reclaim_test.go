@@ -20,7 +20,7 @@ type idleState struct {
 type reclaimFake struct {
 	*scalerFake
 	states  map[string]*idleState
-	missing int64
+	missing []int64
 	ended   time.Time
 	// onCounts runs at each run count, so a test can start a run between the choice and the removal.
 	onCounts func(id string)
@@ -30,7 +30,7 @@ type reclaimFake struct {
 	endedRuns []string
 }
 
-func newReclaimFake(t *testing.T, missing int64, states map[string]*idleState) *reclaimFake {
+func newReclaimFake(t *testing.T, missing []int64, states map[string]*idleState) *reclaimFake {
 	f := &reclaimFake{scalerFake: &scalerFake{t: t, memory: emptyInstance}, states: states, missing: missing, ended: time.Now()}
 	for id := range states {
 		f.agents = append(f.agents, AgentType{ID: id, TenantID: "tenant-" + id, Slug: id, MaxConcurrentRuns: 30})
@@ -39,13 +39,13 @@ func newReclaimFake(t *testing.T, missing int64, states map[string]*idleState) *
 	return f
 }
 
-func (f *reclaimFake) MemoryShortage(context.Context) (int64, error) { return f.missing, nil }
+func (f *reclaimFake) MemoryShortage(context.Context) ([]int64, error) { return f.missing, nil }
 
 func (f *reclaimFake) SandboxMemory(context.Context) (map[string]int64, error) {
 	return f.sandboxes, nil
 }
 
-func (f *reclaimFake) FinishedTriggerRuns(_ context.Context, idleBefore time.Time) ([]Run, error) {
+func (f *reclaimFake) FinishedTriggerRuns(_ context.Context, idleBefore, _ time.Time) ([]Run, error) {
 	if age := time.Since(idleBefore); age < finishedRunGrace || age > finishedRunGrace+time.Minute {
 		f.t.Errorf("asked for runs idle for %s, want %s", age, finishedRunGrace)
 	}
@@ -91,6 +91,48 @@ func (f *reclaimFake) scaler() *Scaler {
 	return s
 }
 
+// shortOf is the shortage of one waiting request that misses n bytes, or of none.
+func shortOf(n int64) []int64 {
+	if n == 0 {
+		return nil
+	}
+	return []int64{n}
+}
+
+// With several requests waiting, the memory goes to as many of them in turn as it is enough for.
+func TestScalerFreesMemoryForTheRequestsItCanServe(t *testing.T) {
+	const gib = 1024 * mi
+	run := func(id, agent string) Run { return Run{ID: id, AgentTypeID: agent, TenantID: "tenant-" + agent} }
+	idle := func() map[string]*idleState {
+		return map[string]*idleState{"a": {instances: []string{"a-0"}, idle: time.Hour}}
+	}
+	busy := func() map[string]*idleState {
+		return map[string]*idleState{"b": {instances: []string{"b-0"}, counts: AgentRunCounts{Active: 1}, occupied: map[string]int{"b-0": 1}}}
+	}
+	for name, tc := range map[string]struct {
+		missing   []int64
+		states    map[string]*idleState
+		finished  []Run
+		sandboxes map[string]int64
+		wantEnded []string
+		wantGone  []string
+	}{
+		"the first of two containers":        {missing: []int64{gib, 2 * gib}, states: idle(), wantGone: []string{"a-0"}},
+		"nothing when the first is too much": {missing: []int64{2 * gib, 3 * gib}, states: idle()},
+		"a finished run for the first of two sandboxes": {missing: []int64{4 * gib, 8 * gib}, states: busy(),
+			finished: []Run{run("r1", "b")}, sandboxes: map[string]int64{"r1": 4 * gib}, wantEnded: []string{"r1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newReclaimFake(t, tc.missing, tc.states)
+			f.finished, f.sandboxes = tc.finished, tc.sandboxes
+			f.scaler().reclaimMemory(context.Background(), f.agents)
+			if !slices.Equal(f.endedRuns, tc.wantEnded) || !slices.Equal(f.deleted, tc.wantGone) {
+				t.Errorf("ended %v and removed %v, want %v and %v", f.endedRuns, f.deleted, tc.wantEnded, tc.wantGone)
+			}
+		})
+	}
+}
+
 func TestScalerLetsIdleAgentsGoColdUnderMemoryPressure(t *testing.T) {
 	const gib = 1024 * mi
 	idle := func(d time.Duration, ids ...string) *idleState { return &idleState{instances: ids, idle: d} }
@@ -132,7 +174,7 @@ func TestScalerLetsIdleAgentsGoColdUnderMemoryPressure(t *testing.T) {
 		"floor above 1": {missing: 1, states: three(), cfg: func(c *ScalerConfig) { c.MinReplicas = 2 }},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newReclaimFake(t, tc.missing, tc.states)
+			f := newReclaimFake(t, shortOf(tc.missing), tc.states)
 			s := f.scaler()
 			if tc.cfg != nil {
 				tc.cfg(&s.cfg)
@@ -191,7 +233,7 @@ func TestScalerEndsFinishedTriggerRunsUnderMemoryPressure(t *testing.T) {
 			finished: []Run{run("r1", "a")}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newReclaimFake(t, tc.missing, tc.states)
+			f := newReclaimFake(t, shortOf(tc.missing), tc.states)
 			f.finished, f.sandboxes = tc.finished, tc.sandboxes
 			s := f.scaler()
 			if tc.cfg != nil {
@@ -207,7 +249,7 @@ func TestScalerEndsFinishedTriggerRunsUnderMemoryPressure(t *testing.T) {
 
 // A run that reaches an agent after it was chosen keeps the agent's instance.
 func TestScalerChecksAnIdleAgentAgainBeforeItRemovesIt(t *testing.T) {
-	f := newReclaimFake(t, 1, map[string]*idleState{"a": {instances: []string{"a-0"}, idle: time.Hour}})
+	f := newReclaimFake(t, shortOf(1), map[string]*idleState{"a": {instances: []string{"a-0"}, idle: time.Hour}})
 	reads := 0
 	f.onCounts = func(id string) {
 		if reads++; reads == 2 {
@@ -223,11 +265,11 @@ func TestScalerChecksAnIdleAgentAgainBeforeItRemovesIt(t *testing.T) {
 // An agent that went cold early is not bound again while its idle time stands, and is warm after its next run.
 func TestAnAgentThatWentColdEarlyStaysCold(t *testing.T) {
 	state := &idleState{instances: []string{"a-0"}, idle: 5 * time.Minute}
-	f := newReclaimFake(t, 1, map[string]*idleState{"a": state})
+	f := newReclaimFake(t, shortOf(1), map[string]*idleState{"a": state})
 	s := f.scaler()
 	ctx := context.Background()
 	s.pass(ctx)
-	f.missing = 0
+	f.missing = nil
 	s.pass(ctx)
 	if !slices.Equal(f.deleted, []string{"a-0"}) || len(f.bound) != 0 {
 		t.Fatalf("removed %v and bound %v, want one removal and no bind", f.deleted, f.bound)

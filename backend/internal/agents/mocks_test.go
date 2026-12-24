@@ -985,7 +985,10 @@ func (m *mockRepository) SetRunSummary(_ context.Context, runID, summary string)
 // ── mockRuntime ───────────────────────────────────────────────────────────────────
 
 type mockRuntime struct {
-	mu sync.Mutex
+	// reserveErr makes ReserveSandbox fail. reserved holds the bytes kept per run.
+	reserveErr error
+	reserved   map[string]int64
+	mu         sync.Mutex
 	// addrErr makes InstanceAddr fail.
 	addrErr                 error
 	provisionedAgentTypes   []string
@@ -1157,6 +1160,25 @@ func (m *mockRuntime) BindInstance(_ context.Context, _ AgentType, busy bool) (s
 		m.onBind()
 	}
 	return id, nil
+}
+
+func (m *mockRuntime) ReserveSandbox(_ context.Context, _ AgentType, runID string, bytes int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.reserveErr != nil {
+		return m.reserveErr
+	}
+	if m.reserved == nil {
+		m.reserved = map[string]int64{}
+	}
+	m.reserved[runID] = bytes
+	return nil
+}
+
+func (m *mockRuntime) ReleaseSandbox(runID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.reserved, runID)
 }
 
 func (m *mockRuntime) LiveInstance(_ context.Context, _ AgentType, _ time.Duration) (bool, error) {

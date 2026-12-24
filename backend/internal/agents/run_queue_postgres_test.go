@@ -375,20 +375,21 @@ func TestPostgres_FinishedTriggerRuns(t *testing.T) {
 	mk(trigger(0), RunStateIdle, time.Second)
 	mk(trigger(0), RunStateActive, time.Hour)
 	mk(trigger(0), RunStateCompleted, time.Hour)
-	mk(trigger(900), RunStateIdle, time.Hour)
+	ownTimeout := mk(trigger(900), RunStateIdle, 5*time.Minute)
+	mk(trigger(900), RunStateIdle, time.Minute)
 	mk(nil, RunStateIdle, time.Hour)
 	message(mk(trigger(0), RunStateIdle, time.Hour), &MessageSender{ID: "ada", Type: "USER", Name: "Ada"})
 	byAgent := mk(trigger(0), RunStateIdle, time.Minute)
 	message(byAgent, &MessageSender{ID: "agent:1", Type: "AGENT", Name: "Helper"})
 	ageRun(t, r, byAgent, RunStateIdle, 30*time.Second)
 
-	runs, err := r.FinishedTriggerRuns(ctx, time.Now().Add(-finishedRunGrace))
+	runs, err := r.FinishedTriggerRuns(ctx, time.Now().Add(-finishedRunGrace), time.Now().Add(-ownTimeoutGrace))
 	if err != nil {
 		t.Fatal(err)
 	}
 	runs = slices.DeleteFunc(runs, func(run Run) bool { return run.TenantID != tenant })
-	if got := runIDs(runs); !slices.Equal(got, []string{older, newer, byAgent}) {
-		t.Errorf("finished = %v, want %v", got, []string{older, newer, byAgent})
+	if got := runIDs(runs); !slices.Equal(got, []string{older, newer, byAgent, ownTimeout}) {
+		t.Errorf("finished = %v, want %v", got, []string{older, newer, byAgent, ownTimeout})
 	}
 }
 

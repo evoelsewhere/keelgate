@@ -37,6 +37,11 @@ func (t *StartedByTrigger) handedOver() bool {
 	}
 }
 
+// sameDelivery reports whether one event started both runs, as when two triggers match one label. They work side by side.
+func sameDelivery(a, b *Run) bool {
+	return a.StartedBy != nil && b.StartedBy != nil && a.StartedBy.DeliveryID != "" && a.StartedBy.DeliveryID == b.StartedBy.DeliveryID
+}
+
 // handoffsAfter returns the runs of chain that went on with the work of run, oldest first. The first later run that
 // a person or a schedule started begins new work and ends the list. chain is in start order.
 func handoffsAfter(run *Run, chain []Run) []RunHandoff {
@@ -48,6 +53,9 @@ func handoffsAfter(run *Run, chain []Run) []RunHandoff {
 		}
 		if !next.HandedOver {
 			break
+		}
+		if sameDelivery(run, next) {
+			continue
 		}
 		out = append(out, RunHandoff{RunID: next.ID, AgentSlug: next.AgentSlug, AgentName: next.AgentName, State: next.State, CreatedAt: next.CreatedAt})
 	}
