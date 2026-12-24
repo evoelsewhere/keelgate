@@ -497,7 +497,7 @@ type updateTriggerArgs struct {
 
 // admissionArgs is how many deliveries a trigger takes on at once, and what happens to the rest.
 type admissionArgs struct {
-	Overflow         *string `json:"overflow,omitempty" jsonschema:"what happens to a fire over max_parallel: wait queues it, replace ends the oldest run for it, refuse records it and starts nothing"`
+	Overflow         *string `json:"overflow,omitempty" jsonschema:"what happens to a fire over max_parallel: wait queues it, replace keeps only the newest waiting fire, refuse rejects it at once"`
 	MaxQueueDepth    *int    `json:"max_queue_depth,omitempty" jsonschema:"fires that may wait at once"`
 	TimeoutSeconds   *int    `json:"timeout_seconds,omitempty" jsonschema:"seconds the start of a run may take"`
 	DedupeEnabled    *bool   `json:"dedupe_enabled,omitempty" jsonschema:"whether a delivery that arrives again is left out"`
