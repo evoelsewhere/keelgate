@@ -52,6 +52,22 @@ type ToolSpec struct {
 	Target string
 }
 
+// ToolImageError reports a tool whose image the host does not hold and could not pull.
+type ToolImageError struct {
+	Name    string
+	Version string
+	Err     error
+}
+
+// Detail names the tool. It holds nothing of the engine's answer, because anyone who can read the run reads it.
+func (e *ToolImageError) Detail() string {
+	return fmt.Sprintf("the image of the software %s %s is not on the host and could not be downloaded", e.Name, e.Version)
+}
+
+func (e *ToolImageError) Error() string { return fmt.Sprintf("%s: %v", e.Detail(), e.Err) }
+
+func (e *ToolImageError) Unwrap() error { return e.Err }
+
 // errNoImageID reports an engine that cannot name the image a tool volume is filled from.
 var errNoImageID = errors.New("the engine cannot identify an image")
 
@@ -91,7 +107,7 @@ func (d *Driver) ensureTool(ctx context.Context, t ToolSpec) (string, error) {
 		return "", errNoImageID
 	}
 	if err := d.engine.EnsureImage(ctx, t.Image); err != nil {
-		return "", fmt.Errorf("image %s: %w", t.Image, err)
+		return "", &ToolImageError{Name: t.Name, Version: t.Version, Err: fmt.Errorf("image %s: %w", t.Image, err)}
 	}
 	imageID, err := ids.ImageID(ctx, t.Image)
 	if err != nil {
