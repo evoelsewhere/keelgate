@@ -774,8 +774,8 @@ type AdmissionSettings struct {
 	IdleTimeoutSecs *int `json:"idle_timeout_secs,omitempty"`
 }
 
-// UpdateTriggerRequest is the body for PATCH /api/v1/triggers/{id}. The agent
-// binding and kind are immutable — recreate the trigger to retarget it.
+// UpdateTriggerRequest is the body for PATCH /api/v1/triggers/{id}. The kind is
+// immutable. The target may change: to another agent, or between one agent and routing.
 type UpdateTriggerRequest struct {
 	Name           *string             `json:"name,omitempty"`
 	EventType      *string             `json:"event_type,omitempty"`
@@ -791,8 +791,11 @@ type UpdateTriggerRequest struct {
 	MatchContains map[string][]string `json:"match_contains,omitempty"`
 	// Coalesce replaces the stored setting when present; an empty object removes it.
 	Coalesce *CoalesceConfig `json:"coalesce,omitempty"`
-	// TargetKind is immutable; a request that names a different one is rejected.
+	// TargetKind switches the trigger between one agent and routing. A switch
+	// names the new target in the same request: AgentTypeID or Routing.
 	TargetKind *string `json:"target_kind,omitempty"`
+	// AgentTypeID replaces the agent of a trigger that starts one agent.
+	AgentTypeID *string `json:"agent_type_id,omitempty"`
 	// Routing replaces the stored routing object of a routed trigger.
 	Routing *RoutingConfig `json:"routing,omitempty"`
 	// IgnoreOwnRuns applies to event triggers only.
@@ -801,6 +804,9 @@ type UpdateTriggerRequest struct {
 	// apply to the next delivery, not to work already in flight.
 	AdmissionSettings
 }
+
+// namesTarget reports whether the request sets what the trigger starts.
+func (r UpdateTriggerRequest) namesTarget() bool { return r.AgentTypeID != nil || r.Routing != nil }
 
 // FireTriggerRequest is the body for POST /api/v1/trigger-fires/{id}.
 // Variables are substituted into {{ var.key }} placeholders in the prompt template.

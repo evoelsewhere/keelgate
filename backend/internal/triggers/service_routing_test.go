@@ -229,17 +229,131 @@ func TestCreateRoutedTrigger_Validation(t *testing.T) {
 	}
 }
 
-func TestUpdateRoutedTrigger(t *testing.T) {
+// A trigger's target can change: to another agent, and between one agent and routing.
+func TestRetargetTrigger(t *testing.T) {
 	ctx := context.Background()
+	oneAgent := func(r *CreateTriggerRequest) { r.TargetKind, r.Routing, r.AgentTypeID = "", nil, "at-a" }
+	toRouted := UpdateTriggerRequest{TargetKind: new(TargetKindRouted), Routing: routingReq(nil)}
+	toAgent := UpdateTriggerRequest{TargetKind: new(TargetKindAgent), AgentTypeID: new("at-b")}
 
-	t.Run("target kind is immutable", func(t *testing.T) {
-		_, deps, _, src := routedHarness(t)
-		tr := mustRouted(t, deps, src.ID, nil)
-		_, err := deps.triggers.UpdateTrigger(ctx, testTenant, tr.ID, routingClaims, UpdateTriggerRequest{TargetKind: new(TargetKindAgent)})
-		if !errors.Is(err, ErrValidation) {
-			t.Fatalf("err = %v, want a validation error", err)
+	t.Run("switches the target and its grant", func(t *testing.T) {
+		for name, tt := range map[string]struct {
+			create     func(*CreateTriggerRequest)
+			req        UpdateTriggerRequest
+			wantKind   string
+			wantAgent  string
+			wantScopes []string
+		}{
+			"one agent to routing": {oneAgent, toRouted, TargetKindRouted, "", []string{
+				"agents:runs:coder:read", "agents:runs:coder:write", "agents:types:coder:read",
+				"agents:runs:reviewer:read", "agents:runs:reviewer:write", "agents:types:reviewer:read",
+				"agents:runs:security:read", "agents:runs:security:write", "agents:types:security:read",
+				"inference:invoke", "inference:liquid:d1:use",
+			}},
+			"routing to one agent": {nil, toAgent, TargetKindAgent, "at-b", []string{"agents:runs:reviewer:read", "agents:runs:reviewer:write"}},
+			"another agent": {oneAgent, UpdateTriggerRequest{AgentTypeID: new("at-b")}, TargetKindAgent, "at-b",
+				[]string{"agents:runs:reviewer:read", "agents:runs:reviewer:write"}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				_, deps, _, src := routedHarness(t)
+				tr := mustRouted(t, deps, src.ID, tt.create)
+				oldGrant := *deps.repo.triggers[tr.ID].GrantID
+
+				got, err := deps.triggers.UpdateTrigger(ctx, testTenant, tr.ID, routingClaims, tt.req)
+				if err != nil {
+					t.Fatalf("UpdateTrigger: %v", err)
+				}
+				if got.TargetKind != tt.wantKind || got.AgentTypeID != tt.wantAgent || (got.Routing != nil) != (tt.wantKind == TargetKindRouted) {
+					t.Errorf("trigger = %+v, routing %+v", got, got.Routing)
+				}
+				if (got.AgentSlug != "") != (tt.wantAgent != "") {
+					t.Errorf("agent slug = %q", got.AgentSlug)
+				}
+				if !slices.Equal(deps.policy.lastScopes, tt.wantScopes) {
+					t.Errorf("grant scopes = %v, want %v", deps.policy.lastScopes, tt.wantScopes)
+				}
+				if *got.GrantID == oldGrant || !slices.Contains(deps.policy.deleted, oldGrant) {
+					t.Errorf("grant %s, deleted %v, want %s replaced", *got.GrantID, deps.policy.deleted, oldGrant)
+				}
+			})
 		}
 	})
+
+	t.Run("naming the same agent keeps the grant", func(t *testing.T) {
+		_, deps, _, src := routedHarness(t)
+		tr := mustRouted(t, deps, src.ID, oneAgent)
+		oldGrant := *deps.repo.triggers[tr.ID].GrantID
+		got, err := deps.triggers.UpdateTrigger(ctx, testTenant, tr.ID, routingClaims, UpdateTriggerRequest{AgentTypeID: new("at-a")})
+		if err != nil || *got.GrantID != oldGrant || got.AgentTypeID != "at-a" {
+			t.Fatalf("trigger = %+v, err = %v", got, err)
+		}
+	})
+
+	t.Run("refuses a target that is not whole", func(t *testing.T) {
+		for name, tt := range map[string]struct {
+			create  func(*CreateTriggerRequest)
+			req     UpdateTriggerRequest
+			wantErr string
+		}{
+			"routed without routing":      {oneAgent, UpdateTriggerRequest{TargetKind: new(TargetKindRouted)}, "routing is required"},
+			"agent without an agent":      {nil, UpdateTriggerRequest{TargetKind: new(TargetKindAgent)}, "agent_type_id is required"},
+			"a blank agent":               {oneAgent, UpdateTriggerRequest{AgentTypeID: new(" ")}, "agent_type_id is required"},
+			"routing without the switch":  {oneAgent, UpdateTriggerRequest{Routing: routingReq(nil)}, "routing applies only"},
+			"an agent without the switch": {nil, UpdateTriggerRequest{AgentTypeID: new("at-b")}, "routing.candidates, not agent_type_id"},
+			"an unknown kind":             {nil, UpdateTriggerRequest{TargetKind: new("workflow")}, "target_kind must be"},
+			"several agents without room": {oneAgent, UpdateTriggerRequest{TargetKind: new(TargetKindRouted), Routing: routingReq(func(r *RoutingConfig) { r.Multiple, r.JoinRuns, r.JoinKey = true, nil, "" }), AdmissionSettings: AdmissionSettings{MaxParallel: new(int16(1))}}, "max_parallel must be"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				_, deps, _, src := routedHarness(t)
+				tr := mustRouted(t, deps, src.ID, tt.create)
+				_, err := deps.triggers.UpdateTrigger(ctx, testTenant, tr.ID, routingClaims, tt.req)
+				if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want a validation error containing %q", err, tt.wantErr)
+				}
+				if got := deps.repo.triggers[tr.ID]; got.TargetKind != tr.TargetKind {
+					t.Errorf("target kind = %s after a refused update", got.TargetKind)
+				}
+			})
+		}
+	})
+
+	t.Run("needs run access on the old and the new agents", func(t *testing.T) {
+		for name, tt := range map[string]struct {
+			create func(*CreateTriggerRequest)
+			req    UpdateTriggerRequest
+			denied string
+		}{
+			"the agent it had":        {oneAgent, UpdateTriggerRequest{AgentTypeID: new("at-b")}, "at-a"},
+			"the agent it gets":       {oneAgent, UpdateTriggerRequest{AgentTypeID: new("at-b")}, "at-b"},
+			"a candidate it gets":     {oneAgent, toRouted, "at-c"},
+			"a candidate it gives up": {nil, toAgent, "at-c"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				_, deps, _, src := routedHarness(t)
+				tr := mustRouted(t, deps, src.ID, tt.create)
+				deps.agents.atNoRunIDs = map[string]bool{tt.denied: true}
+				_, err := deps.triggers.UpdateTrigger(ctx, testTenant, tr.ID, routingClaims, tt.req)
+				if !errors.Is(err, ErrBindForbidden) || !strings.Contains(err.Error(), tt.denied) {
+					t.Fatalf("err = %v, want ErrBindForbidden naming %s", err, tt.denied)
+				}
+			})
+		}
+	})
+
+	t.Run("needs the router model's use scope", func(t *testing.T) {
+		_, deps, _, src := routedHarness(t)
+		tr := mustRouted(t, deps, src.ID, oneAgent)
+		deps.eval.deny = map[string]bool{"inference:liquid:d1:use": true}
+		_, err := deps.triggers.UpdateTrigger(ctx, testTenant, tr.ID, routingClaims, toRouted)
+		var missing *MissingScopesError
+		if !errors.As(err, &missing) || !slices.Equal(missing.Scopes, []string{"inference:liquid:d1:use"}) {
+			t.Fatalf("err = %v, want the missing model scope", err)
+		}
+	})
+}
+
+func TestUpdateRoutedTrigger(t *testing.T) {
+	ctx := context.Background()
 
 	t.Run("candidate change replaces the grant", func(t *testing.T) {
 		_, deps, _, src := routedHarness(t)

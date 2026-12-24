@@ -432,8 +432,8 @@ func claimTriggerName(ctx context.Context, tx pgx.Tx, t *Trigger) error {
 	}
 }
 
-// writeRoute replaces a routed trigger's settings and candidates. Other
-// triggers have none to write.
+// writeRoute replaces a routed trigger's settings and candidates. A trigger of
+// one agent has none to write.
 func writeRoute(ctx context.Context, tx pgx.Tx, t *Trigger) error {
 	if t.Routing == nil {
 		return nil
@@ -460,6 +460,16 @@ func writeRoute(ctx context.Context, tx pgx.Tx, t *Trigger) error {
 			INSERT INTO trigger_route_candidates (trigger_id, agent_type_id, agent_slug) VALUES ($1, $2, $3)
 		`, t.ID, id, rt.candidateSlugs[id]); err != nil {
 			return fmt.Errorf("write route candidate: %w", err)
+		}
+	}
+	return nil
+}
+
+// clearRoute removes the routing of a trigger that now starts one agent.
+func clearRoute(ctx context.Context, tx pgx.Tx, triggerID string) error {
+	for _, table := range []string{"trigger_route_candidates", "trigger_routes"} {
+		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE trigger_id = $1`, triggerID); err != nil {
+			return fmt.Errorf("clear %s: %w", table, err)
 		}
 	}
 	return nil
@@ -735,7 +745,7 @@ func (r *postgresRepository) updateTrigger(ctx context.Context, t *Trigger, writ
 			SET    name = $1, event_type = $2, match_condition = $3, prompt_template = $4,
 			       kind_config = $5, dedupe_enabled = $7, autopause_enabled = $8,
 			       max_parallel = $9, overflow = $10, max_queue_depth = $11, timeout_seconds = $12,
-			       idle_timeout_secs = $20,
+			       idle_timeout_secs = $20, target_kind = $21, agent_type_id = $22, agent_slug = $23,
 			       enabled = CASE WHEN $16 THEN $6 ELSE enabled END,
 			       auto_paused_at = CASE WHEN $16 THEN $13 ELSE auto_paused_at END,
 			       grant_id = CASE WHEN $18 THEN $17 ELSE grant_id END,
@@ -745,7 +755,8 @@ func (r *postgresRepository) updateTrigger(ctx context.Context, t *Trigger, writ
 		`, t.Name, t.EventType, condJSON, t.PromptTemplate, kindConfigJSON, t.Enabled,
 			t.DedupeEnabled, t.AutopauseEnabled,
 			t.MaxParallel, t.Overflow, t.MaxQueueDepth,
-			t.TimeoutSeconds, t.AutoPausedAt, t.ID, t.TenantID, writeEnablement, t.GrantID, guardGrant, oldGrantID, t.IdleTimeout)
+			t.TimeoutSeconds, t.AutoPausedAt, t.ID, t.TenantID, writeEnablement, t.GrantID, guardGrant, oldGrantID, t.IdleTimeout,
+			defaultTargetKind(t.TargetKind), storage.NullIfZero(t.AgentTypeID), storage.NullIfZero(t.AgentSlug))
 		if err != nil {
 			return fmt.Errorf("update trigger: %w", err)
 		}
@@ -756,6 +767,11 @@ func (r *postgresRepository) updateTrigger(ctx context.Context, t *Trigger, writ
 			return ErrTriggerNotFound
 		}
 		if writeRouting {
+			if t.Routing == nil {
+				if err := clearRoute(ctx, tx, t.ID); err != nil {
+					return err
+				}
+			}
 			if err := writeRoute(ctx, tx, t); err != nil {
 				return err
 			}

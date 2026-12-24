@@ -84,6 +84,28 @@ func TestPostgres_RoutedTriggerRoundTrip(t *testing.T) {
 		after.Routing.Model != "liquid/d1-ultra" || after.Routing.FallbackAgentTypeID != nil || after.Routing.joins() || after.Routing.JoinKey != "" {
 		t.Errorf("after update = %+v routing %+v", after, after.Routing)
 	}
+
+	// The target switches to one agent and back, and leaves no routing rows behind.
+	routing := after.Routing
+	agentGrant := "grant-" + uuid.NewString()
+	after.GrantID, after.TargetKind, after.AgentTypeID, after.AgentSlug, after.Routing = &agentGrant, TargetKindAgent, "at-b", "reviewer", nil
+	if err := r.UpdateTriggerGrant(ctx, after, false, &newGrant); err != nil {
+		t.Fatalf("switch to one agent: %v", err)
+	}
+	one, _ := r.GetTrigger(ctx, tenant, tr.ID)
+	if one.TargetKind != TargetKindAgent || one.AgentTypeID != "at-b" || one.AgentSlug != "reviewer" || one.Routing != nil {
+		t.Errorf("one agent = %+v routing %+v", one, one.Routing)
+	}
+	if listed, err := r.ListTriggers(ctx, tenant, "at-c"); err != nil || len(listed) != 0 {
+		t.Errorf("a former candidate still lists the trigger: %+v, %v", listed, err)
+	}
+	one.GrantID, one.TargetKind, one.AgentTypeID, one.AgentSlug, one.Routing = &newGrant, TargetKindRouted, "", "", routing
+	if err := r.UpdateTriggerGrant(ctx, one, false, &agentGrant); err != nil {
+		t.Fatalf("switch to routing: %v", err)
+	}
+	if back, _ := r.GetTrigger(ctx, tenant, tr.ID); back.TargetKind != TargetKindRouted || back.AgentTypeID != "" || !slices.Equal(back.Routing.Candidates, []string{"at-a", "at-c"}) {
+		t.Errorf("routed again = %+v routing %+v", back, back.Routing)
+	}
 }
 
 // The key-first lookup returns the newest decision of the same trigger with the

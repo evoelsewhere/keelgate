@@ -90,23 +90,48 @@ func resolveRouting(ctx context.Context, raw *RoutingConfig, bind binder) (*Rout
 	return r, nil
 }
 
-// applyRoutingUpdate applies a routing replacement to a routed trigger and
-// replaces the grant when the scopes it holds differ from routedGrantScopes
+// applyTargetUpdate gives the trigger the target the request names, and the
+// grant that target needs. Its results are those of applyRoutingUpdate.
+func (s *TriggerService) applyTargetUpdate(ctx context.Context, t *Trigger, claims *token.PlatformClaims, req UpdateTriggerRequest, checkCaller bool) (replaced bool, oldGrant *string, err error) {
+	if req.AgentTypeID != nil {
+		return s.applyAgentUpdate(ctx, t, *req.AgentTypeID)
+	}
+	return s.applyRoutingUpdate(ctx, t, claims, req.Routing, checkCaller)
+}
+
+// applyAgentUpdate points the trigger at one agent, which the caller must be
+// able to run, and replaces the grant when it is not already that agent's.
+func (s *TriggerService) applyAgentUpdate(ctx context.Context, t *Trigger, agentTypeID string) (replaced bool, oldGrant *string, err error) {
+	at, err := s.callerBinder(t.TenantID)(ctx, strings.TrimSpace(agentTypeID))
+	if err != nil {
+		return false, nil, err
+	}
+	principal, _, err := s.grantPrincipal(ctx, t)
+	if err != nil {
+		return false, nil, err
+	}
+	t.TargetKind, t.AgentTypeID, t.AgentSlug, t.Routing = TargetKindAgent, at.ID, at.Slug, nil
+	return s.replaceGrant(ctx, t, principal, triggerRunScopes(at.Slug))
+}
+
+// applyRoutingUpdate applies a routing replacement, which turns a trigger of
+// one agent into a routed one, and replaces the grant when the scopes it holds differ from routedGrantScopes
 // (ADR Decision 16). The stored grant is read from policy-service, so a grant
 // written before a scope was added is replaced by any update, not only one that
 // changes the candidates or the model. When the update changes what runs or when (checkCaller), the caller must
 // also hold the decision model's scopes (ADR Decision 17); the candidates'
 // can_run is checked before this, or as a replacement resolves them. replaced
 // reports a new grant on t; oldGrant is the one it replaces, deleted once the
-// row is stored. A trigger that is not routed is left alone.
+// row is stored. A trigger that is not routed and gets no routing is left alone.
 func (s *TriggerService) applyRoutingUpdate(ctx context.Context, t *Trigger, claims *token.PlatformClaims, raw *RoutingConfig, checkCaller bool) (replaced bool, oldGrant *string, err error) {
 	// A sourceless trigger only accepts a disable, which needs no source and no new grant.
-	if t.TargetKind != TargetKindRouted || t.SourceMissing {
+	if (t.TargetKind != TargetKindRouted && raw == nil) || t.SourceMissing {
 		return false, nil, nil
 	}
-	if t.Routing == nil {
+	if t.Routing == nil && raw == nil {
 		return false, nil, errNoRouting
 	}
+	t.TargetKind, t.AgentTypeID, t.AgentSlug = TargetKindRouted, "", ""
 	stored := t.Routing
 	principal, err := s.applyRouting(ctx, t, raw)
 	if err != nil {
@@ -130,6 +155,12 @@ func (s *TriggerService) applyRoutingUpdate(ctx context.Context, t *Trigger, cla
 			return false, nil, err
 		}
 	}
+	return s.replaceGrant(ctx, t, principal, scopes)
+}
+
+// replaceGrant gives the trigger a grant of exactly the given scopes, unless
+// the stored one is that already.
+func (s *TriggerService) replaceGrant(ctx context.Context, t *Trigger, principal string, scopes []string) (replaced bool, oldGrant *string, err error) {
 	current, err := s.grantHolds(ctx, t.GrantID, scopes)
 	if err != nil {
 		return false, nil, err
@@ -145,20 +176,25 @@ func (s *TriggerService) applyRoutingUpdate(ctx context.Context, t *Trigger, cla
 	return true, oldGrant, nil
 }
 
-// applyRouting resolves a routing replacement onto t and returns the principal
-// its grant belongs to: a webhook trigger's source's, or the trigger's own.
-func (s *TriggerService) applyRouting(ctx context.Context, t *Trigger, raw *RoutingConfig) (principal string, err error) {
-	principal = t.PrincipalID
-	provider := ""
-	if t.Kind == KindWebhook {
-		src, srcErr := s.repo.GetSource(ctx, t.TenantID, t.SourceID)
-		if srcErr != nil {
-			return "", srcErr
-		}
-		principal, provider = src.PrincipalID, src.Provider
+// grantPrincipal is the principal the trigger's grant belongs to: a webhook
+// trigger's source's, returned with the source's provider, or the trigger's own.
+func (s *TriggerService) grantPrincipal(ctx context.Context, t *Trigger) (principal, provider string, err error) {
+	if t.Kind != KindWebhook {
+		return t.PrincipalID, "", nil
 	}
-	if raw == nil {
-		return principal, nil
+	src, err := s.repo.GetSource(ctx, t.TenantID, t.SourceID)
+	if err != nil {
+		return "", "", err
+	}
+	return src.PrincipalID, src.Provider, nil
+}
+
+// applyRouting resolves a routing replacement onto t and returns the principal
+// its grant belongs to.
+func (s *TriggerService) applyRouting(ctx context.Context, t *Trigger, raw *RoutingConfig) (principal string, err error) {
+	principal, provider, err := s.grantPrincipal(ctx, t)
+	if err != nil || raw == nil {
+		return principal, err
 	}
 	if t.Routing, err = resolveRouting(ctx, raw, s.callerBinder(t.TenantID)); err != nil {
 		return "", err

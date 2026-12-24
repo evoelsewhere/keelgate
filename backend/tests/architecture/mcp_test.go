@@ -389,7 +389,7 @@ var writeTools = map[string]struct {
 	"catalogs.import.preview":        {file: "skills/sources_views.go", body: "CreateDraftRequest"},
 	"catalogs.import.accept":         {"skills/sources_accept.go", "AcceptRequest", []string{"origin"}},
 	"triggers.create":                {file: "triggers/models.go", body: "CreateTriggerRequest"},
-	"triggers.update":                {"triggers/models.go", "UpdateTriggerRequest", []string{"target_kind"}},
+	"triggers.update":                {file: "triggers/models.go", body: "UpdateTriggerRequest"},
 	"triggers.sources.create":        {"triggers/models.go", "CreateSourceRequest", []string{"signing_secret"}},
 	"triggers.sources.update":        {"triggers/models.go", "UpdateSourceRequest", []string{"signing_secret"}},
 	"triggers.routing.preview":       {file: "triggers/service_preview.go", body: "PreviewRoutingRequest"},

@@ -236,9 +236,10 @@ func registerTriggerBindingTools(srv *sdk.Server, base, triggers, agentTypes str
 	addTool(srv, "triggers.update",
 		"Update a trigger by id. Only the fields you supply are changed. schedule_config replaces a scheduled trigger's "+
 			"schedule and manual_config replaces a manual trigger's inputs; coalesce replaces a webhook trigger's coalescing "+
-			"and an empty object removes it; routing replaces a routed trigger's routing object; the trigger's kind and target_kind "+
-			"cannot be changed. "+
-			"Changing the prompt, manual inputs, schedule, event filters, sender restriction or enabled needs permission to run the trigger's agent.",
+			"and an empty object removes it; agent_type_id gives the trigger another agent; routing replaces a routed trigger's "+
+			"routing object. target_kind switches a trigger between one agent and routing: routed needs routing and agent needs "+
+			"agent_type_id in the same call. Deliveries still waiting go to the new target. The trigger's kind cannot be changed. "+
+			"Changing the target, prompt, manual inputs, schedule, event filters, sender restriction or enabled needs permission to run the trigger's agent.",
 		func(ctx context.Context, a updateTriggerArgs) (*sdk.CallToolResult, error) {
 			if a.ID == "" {
 				return toolError(errors.New("id is required")), nil
@@ -385,9 +386,7 @@ func updateTriggerBody(a updateTriggerArgs) map[string]any {
 	if a.ManualConfig != nil {
 		body["manual_config"] = a.ManualConfig
 	}
-	if a.Routing != nil {
-		body["routing"] = a.Routing
-	}
+	a.addTarget(body)
 	if a.Enabled != nil {
 		body["enabled"] = *a.Enabled
 	}
@@ -486,7 +485,9 @@ type updateTriggerArgs struct {
 	PromptTemplate    *string             `json:"prompt_template,omitempty" jsonschema:"new prompt template"`
 	SenderRestriction *senderRestriction  `json:"sender_restriction,omitempty" jsonschema:"replaces the sender restriction; ids and roles both empty removes it"`
 	Coalesce          *coalesceConfig     `json:"coalesce,omitempty" jsonschema:"replaces the coalescing setting; an empty object removes it"`
-	Routing           *routingConfig      `json:"routing,omitempty" jsonschema:"replaces a routed trigger's routing object"`
+	TargetKind        *string             `json:"target_kind,omitempty" jsonschema:"agent starts agent_type_id; routed chooses among routing.candidates; a switch needs the new target in the same call"`
+	AgentTypeID       *string             `json:"agent_type_id,omitempty" jsonschema:"the agent a trigger of one agent starts"`
+	Routing           *routingConfig      `json:"routing,omitempty" jsonschema:"replaces a routed trigger's routing object, or the target when target_kind is routed"`
 	ScheduleConfig    *scheduleConfig     `json:"schedule_config,omitempty" jsonschema:"replaces a scheduled trigger's schedule (cron_expression, timezone, catch_up)"`
 	ManualConfig      *manualConfig       `json:"manual_config,omitempty" jsonschema:"replaces a manual trigger's inputs"`
 	Enabled           *bool               `json:"enabled,omitempty" jsonschema:"enable or disable the trigger"`
@@ -503,6 +504,19 @@ type admissionArgs struct {
 	DedupeEnabled    *bool   `json:"dedupe_enabled,omitempty" jsonschema:"whether a delivery that arrives again is left out"`
 	AutopauseEnabled *bool   `json:"autopause_enabled,omitempty" jsonschema:"whether the trigger pauses after failing again and again"`
 	IdleTimeoutSecs  *int    `json:"idle_timeout_secs,omitempty" jsonschema:"seconds a run the trigger starts may stay idle; 0 takes the install's"`
+}
+
+// addTarget puts the target the caller supplied into an update's body.
+func (a updateTriggerArgs) addTarget(body map[string]any) {
+	if a.TargetKind != nil {
+		body["target_kind"] = *a.TargetKind
+	}
+	if a.AgentTypeID != nil {
+		body["agent_type_id"] = *a.AgentTypeID
+	}
+	if a.Routing != nil {
+		body["routing"] = a.Routing
+	}
 }
 
 // addTo puts the settings the caller supplied into an update's body.

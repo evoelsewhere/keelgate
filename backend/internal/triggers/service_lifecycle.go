@@ -570,7 +570,7 @@ func (s *TriggerService) UpdateTrigger(ctx context.Context, tenantID, id string,
 }
 
 // updateTrigger is one attempt at an edit. replaced reports that it made a new
-// grant for a routed trigger.
+// grant for the trigger's target.
 func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string, claims *token.PlatformClaims, req UpdateTriggerRequest) (updated *Trigger, replaced bool, err error) {
 	t, err := s.repo.GetTrigger(ctx, tenantID, id)
 	if err != nil {
@@ -580,14 +580,14 @@ func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string,
 	if err = s.refuseEdit(ctx, t, req); err != nil {
 		return nil, false, err
 	}
-	if err = refuseRetarget(t, req); err != nil {
+	if err = checkRetarget(t, req); err != nil {
 		return nil, false, err
 	}
 	if err = s.authorizeEventChoice(ctx, t, claims, req); err != nil {
 		return nil, false, err
 	}
 	changesRun := changesRunBehaviour(t, req)
-	// A routing replacement checks the current candidates here and the new ones as it resolves them.
+	// A new target checks the current agents here and the new ones as it resolves them.
 	if changesRun {
 		if err = requireRunAccessForTrigger(ctx, s.agents, *t); err != nil {
 			return nil, false, err
@@ -609,14 +609,14 @@ func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string,
 	if err = s.applyKindUpdate(ctx, t, req); err != nil {
 		return nil, false, err
 	}
-	replaced, oldGrant, err := s.applyRoutingUpdate(ctx, t, claims, req.Routing, changesRun)
+	replaced, oldGrant, err := s.applyTargetUpdate(ctx, t, claims, req, changesRun)
 	if err != nil {
 		return nil, false, err
 	}
 	if req.Enabled != nil {
 		applyEnabledFields(t, *req.Enabled)
 	}
-	if err = s.storeUpdate(ctx, t, req.Enabled != nil, req.Routing != nil, replaced, oldGrant); err != nil {
+	if err = s.storeUpdate(ctx, t, req.Enabled != nil, req.namesTarget(), replaced, oldGrant); err != nil {
 		return nil, replaced, err
 	}
 	if req.Enabled != nil {
@@ -645,12 +645,12 @@ func (s *TriggerService) authorizeEventChoice(ctx context.Context, t *Trigger, c
 
 // changesRunBehaviour reports whether a PATCH changes what runs, what the agent is told or when it runs.
 // Those edits need run authority on every agent the trigger can start; renames, coalescing and admission tuning do not.
-// A routing replacement changes the candidates, the decision model, the fallback or the join settings.
+// A new target changes the agent, or the candidates, the router model, the fallback or the join settings.
 func changesRunBehaviour(t *Trigger, req UpdateTriggerRequest) bool {
 	return req.PromptTemplate != nil || req.ManualConfig != nil || req.ScheduleConfig != nil ||
 		req.SenderRestriction != nil || req.EventType != nil || req.MatchCondition != nil || req.MatchContains != nil ||
 		req.IgnoreOwnRuns != nil ||
-		req.Routing != nil || (req.Enabled != nil && *req.Enabled != t.Enabled)
+		req.namesTarget() || (req.Enabled != nil && *req.Enabled != t.Enabled)
 }
 
 // runTargets are the agents a trigger can start: its bound agent, or every candidate of a routed trigger.
@@ -688,18 +688,30 @@ func refuseSourceMissing(t *Trigger, req UpdateTriggerRequest) error {
 	return fmt.Errorf("%w: the source of this trigger was deleted; the trigger can only be disabled or deleted", ErrValidation)
 }
 
-// refuseRetarget rejects a change of target kind, and routing on a trigger that is not routed.
-func refuseRetarget(t *Trigger, req UpdateTriggerRequest) error {
-	if req.TargetKind != nil && *req.TargetKind != t.TargetKind {
-		return fmt.Errorf("%w: target_kind cannot be changed after a trigger is created", ErrValidation)
+// checkRetarget checks that a request's target fields fit the target kind the
+// trigger will have, and that a switch of kind names the new target.
+func checkRetarget(t *Trigger, req UpdateTriggerRequest) error {
+	stored := defaultTargetKind(t.TargetKind)
+	kind := stored
+	if req.TargetKind != nil {
+		kind = *req.TargetKind
 	}
-	if req.Routing != nil && t.TargetKind != TargetKindRouted {
-		return fmt.Errorf("%w: routing applies only when target_kind is %q", ErrValidation, TargetKindRouted)
+	if err := validateTargetKind(kind, req.Routing); err != nil {
+		return err
+	}
+	switch {
+	case kind == TargetKindRouted && req.AgentTypeID != nil:
+		return fmt.Errorf("%w: a routed trigger names its agents in routing.candidates, not agent_type_id", ErrValidation)
+	case kind == TargetKindRouted && stored != kind && req.Routing == nil:
+		return fmt.Errorf("%w: routing is required when target_kind is %q", ErrValidation, TargetKindRouted)
+	case kind != TargetKindRouted && stored == TargetKindRouted && req.AgentTypeID == nil,
+		req.AgentTypeID != nil && strings.TrimSpace(*req.AgentTypeID) == "":
+		return fmt.Errorf("%w: agent_type_id is required when target_kind is %q", ErrValidation, TargetKindAgent)
 	}
 	return nil
 }
 
-// storeUpdate writes the edited trigger. When a routed trigger's grant was
+// storeUpdate writes the edited trigger. When the trigger's grant was
 // replaced, the write only lands while the stored grant is still the old one,
 // so of two concurrent replacements one wins and the other undoes its new grant
 // and returns ErrTriggerConflict. The old grant is then revoked, and a
@@ -716,7 +728,7 @@ func (s *TriggerService) storeUpdate(ctx context.Context, t *Trigger, writeEnabl
 		return nil
 	}
 	if err := revokeGrant(ctx, s.policy, *oldGrant); err != nil {
-		s.logger.Error(ctx, "a routed trigger's replaced grant could not be revoked",
+		s.logger.Error(ctx, "a trigger's replaced grant could not be revoked",
 			logging.Field{Key: "trigger_id", Value: t.ID},
 			logging.Field{Key: "grant_id", Value: *oldGrant},
 			logging.Field{Key: "error", Value: err.Error()},
@@ -787,6 +799,10 @@ func applyTriggerEdits(t *Trigger, req UpdateTriggerRequest) {
 	}
 	if req.AutopauseEnabled != nil {
 		t.AutopauseEnabled = *req.AutopauseEnabled
+	}
+	if req.AgentTypeID != nil {
+		// The routing goes, so its join key is not checked against the other edits.
+		t.Routing = nil
 	}
 }
 

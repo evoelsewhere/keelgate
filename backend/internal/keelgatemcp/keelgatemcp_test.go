@@ -525,6 +525,11 @@ func TestTriggerKindsCreateUpdateAndPreview(t *testing.T) {
 		if routing, _ := gotBody["routing"].(map[string]any); gotMethod != http.MethodPatch || len(routing["candidates"].([]any)) != 2 {
 			t.Errorf("update body = %v", gotBody)
 		}
+
+		callTool("triggers.update", map[string]any{"id": "trig-1", "target_kind": "agent", "agent_type_id": "at-1"})
+		if gotBody["target_kind"] != "agent" || gotBody["agent_type_id"] != "at-1" {
+			t.Errorf("switch body = %v", gotBody)
+		}
 	})
 
 	t.Run("update maps schedule and manual config", func(t *testing.T) {
