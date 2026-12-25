@@ -492,8 +492,9 @@ func (s *RunService) runScript(ctx context.Context, run Run, at AgentType, spec 
 func (s *RunService) executeScript(ctx context.Context, run Run, at AgentType, sandbox Sandbox, spec SandboxSpec, result *SetupResult) {
 	p := s.setups
 	s.awaitSetupEgress(ctx, at, sandbox)
-	scriptCtx, cancel := context.WithTimeout(ctx, p.timeout)
+	// Before the deadline is set, so a script that reaches it has lasted at least the timeout.
 	started := p.now()
+	scriptCtx, cancel := context.WithTimeout(ctx, p.timeout)
 	code, output, execErr := p.exec.Run(scriptCtx, sandbox.Endpoint, sandbox.ExecToken, "cd \"$HOME\" || exit 97\n"+spec.SetupScript)
 	timedOut := errors.Is(scriptCtx.Err(), context.DeadlineExceeded)
 	cancel()
