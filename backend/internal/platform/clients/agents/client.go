@@ -62,6 +62,9 @@ var (
 	// ErrRunLoop is returned when keelgate-agents refuses a start because agents
 	// have kept starting each other. The error carries its own words for it.
 	ErrRunLoop = errors.New("the run was not started")
+	// ErrTicketLimit is returned when keelgate-agents refuses a start because the
+	// ticket's runs have reached the tenant's ticket limit. The error carries its own words for it.
+	ErrTicketLimit = errors.New("ticket limit reached")
 	// ErrRerunRefused is returned when keelgate-agents does not run a lost run again. The error carries its own words for it.
 	ErrRerunRefused = errors.New("no second run")
 )
@@ -108,6 +111,8 @@ type AgentType struct {
 	IdentityMode string `json:"identity_mode"`
 	// CanRun reports whether the bearer that read the type may start its runs. Absent reads as false.
 	CanRun bool `json:"can_run"`
+	// CanEdit reports whether that bearer may change the type. Absent reads as false.
+	CanEdit bool `json:"can_edit"`
 	// MCPTools are the agent's governed tool grants, as mcp:<server>:<tool>:use scopes.
 	MCPTools []string `json:"mcp_tools"`
 	// EffectiveConnectors are the agent's own connectors merged with its environments', by connection.
@@ -263,6 +268,15 @@ type StartRunRequest struct {
 	// RerunOf is the lost run of the same trigger, delivery and agent to run again. keelgate-agents then takes the message,
 	// event, sender and chain from that run.
 	RerunOf string `json:"rerun_of,omitempty"`
+	// CheckFirst is a command that runs before the agent, which only starts when it prints something. keelgate-agents
+	// accepts it only from a trigger principal.
+	CheckFirst *RunCheck `json:"check_first,omitempty"`
+}
+
+// RunCheck is a command that runs in a run's sandbox before its agent starts. TimeoutSeconds is 60 when unset.
+type RunCheck struct {
+	Command        string `json:"command"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
 }
 
 // RunSender is who caused a delivery: the account in the outside system, and
@@ -690,7 +704,7 @@ type conflictBody struct {
 }
 
 // startConflicts are the refusals of a start that a 409 names by its reason.
-var startConflicts = map[string]error{"run_loop": ErrRunLoop, "rerun_refused": ErrRerunRefused}
+var startConflicts = map[string]error{"run_loop": ErrRunLoop, "rerun_refused": ErrRerunRefused, "ticket_limit": ErrTicketLimit}
 
 // readConflict reads a 409 and leaves its body to be read again.
 func readConflict(resp *http.Response) conflictBody {

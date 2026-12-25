@@ -175,6 +175,9 @@ func (s *TriggerService) CreateTrigger(ctx context.Context, tenantID string, cla
 	if err != nil {
 		return nil, err
 	}
+	if err = s.authorizeCheck(ctx, claims, nil, t); err != nil {
+		return nil, err
+	}
 	// An event trigger's runs and deliveries carry the events it matches.
 	if t.Kind == KindEvent {
 		if err := s.authorizeCaller(ctx, claims, eventsReadScopes); err != nil {
@@ -377,7 +380,7 @@ func (s *TriggerService) buildTrigger(ctx context.Context, tenantID string, req 
 	}
 	switch req.Kind {
 	case KindScheduled:
-		t.ScheduleConfig = req.ScheduleConfig
+		t.ScheduleConfig = req.ScheduleConfig.withCommandOf(nil)
 	case KindManual:
 		t.ManualConfig = req.ManualConfig
 	case KindEvent:
@@ -679,10 +682,7 @@ func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string,
 	if err = applyAdmissionUpdate(t, req); err != nil {
 		return nil, false, err
 	}
-	if err = applyKindConfigUpdate(t, req); err != nil {
-		return nil, false, err
-	}
-	if err = s.applyKindUpdate(ctx, t, req); err != nil {
+	if err = s.applyKindEdits(ctx, t, claims, req); err != nil {
 		return nil, false, err
 	}
 	replaced, oldGrant, err := s.applyTargetUpdate(ctx, t, claims, req, changesRun)
@@ -704,6 +704,18 @@ func (s *TriggerService) updateTrigger(ctx context.Context, tenantID, id string,
 	// write was built from — same reasoning as after create, and the same
 	// helper, so the update path cannot drift from it.
 	return withSigningKey(s.readBackTrigger(ctx, t), key), replaced, nil
+}
+
+// applyKindEdits applies what belongs to the trigger's kind. The command of a schedule needs a right of its own.
+func (s *TriggerService) applyKindEdits(ctx context.Context, t *Trigger, claims *token.PlatformClaims, req UpdateTriggerRequest) error {
+	before := *t
+	if err := applyKindConfigUpdate(t, req); err != nil {
+		return err
+	}
+	if err := s.applyKindUpdate(ctx, t, req); err != nil {
+		return err
+	}
+	return s.authorizeCheckEdit(ctx, claims, &before, t, req)
 }
 
 // authorizeEventChoice requires events:read for any edit of an event trigger
@@ -905,10 +917,11 @@ func applyKindConfigUpdate(t *Trigger, req UpdateTriggerRequest) error {
 		t.ManualConfig = req.ManualConfig
 	}
 	if req.ScheduleConfig != nil && t.Kind == KindScheduled {
-		if err := validateScheduleConfig(req.ScheduleConfig); err != nil {
+		next := req.ScheduleConfig.withCommandOf(t.ScheduleConfig)
+		if err := validateScheduleConfig(next); err != nil {
 			return err
 		}
-		t.ScheduleConfig = req.ScheduleConfig
+		t.ScheduleConfig = next
 	}
 	return nil
 }

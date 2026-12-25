@@ -631,6 +631,14 @@ export const PURGED_DELIVERY: DeliveryRow = delivery(prReview, 40 * DAY, 'dispat
 export const FAILED_DELIVERY: DeliveryRow =
   DELIVERIES.find((d) => d.status === 'failed') ?? PURGED_DELIVERY;
 
+/** A delivery that the ticket limit held back. */
+export const OVER_LIMIT_DELIVERY: DeliveryRow = (() => {
+  const error =
+    'start run: ticket limit reached: the runs of this ticket have reached its limit of $20.00, those at work included; a person can still start a run, or raise the limit and deliver this again';
+  const held = delivery(prReview, 4 * 60_000, 'over_limit', { error });
+  return { ...held, status: 'skipped' };
+})();
+
 /** The base fleet plus two dozen repository triggers, to check the list at scale. */
 export const MANY_TRIGGERS: TriggerRow[] = [
   ...TRIGGERS,
@@ -1183,6 +1191,23 @@ export function routedDelivery(c: RoutingCase): DeliveryRow {
 const GITHUB_SOURCE = 'src_4d1f9a7c';
 const SLACK_SOURCE = 'src_7c3e51b9';
 
+/** A schedule that looks for work with a command before it starts its agent. */
+const SCHEDULED_COMMAND = trigger({
+  id: 'trg_perm_scheduled_command',
+  name: 'scheduled-command',
+  kind: 'scheduled',
+  agentSlug: 'coder',
+  scheduleConfig: {
+    cronExpression: '0 * * * *',
+    timezone: 'UTC',
+    command: "gh issue list --label ready --json number,title --jq '.[]'",
+    commandTimeoutSecs: 90,
+  },
+  promptTemplate: 'Work on each of these issues, one pull request each.',
+  maxParallel: 1,
+  overflow: 'replace',
+});
+
 /** A webhook trigger with filters, senders and coalescing set, on one agent. */
 const WEBHOOK_AGENT = {
   ...PR_REVIEW_TRIGGER,
@@ -1366,6 +1391,7 @@ export const PERMUTATION_TRIGGERS: TriggerRow[] = [
   CHAT_AGENT,
   CHAT_ROUTED,
   SCHEDULED_AGENT,
+  SCHEDULED_COMMAND,
   SCHEDULED_WEEKLY,
   SCHEDULED_MINUTES,
   SCHEDULED_MONTHLY,
@@ -1405,7 +1431,22 @@ function messageDelivery(ageMs: number, outcome: string, status: string, error: 
   return { ...base, runs: [{ ...base.runs[0]!, runId: null, status: outcome, error }] };
 }
 
+/** What came of a schedule's command: no work, work, or a failure whose run says why. */
+function checkedDelivery(ageMs: number, outcome: string, status: string, error: string | null) {
+  const base = delivery(SCHEDULED_COMMAND, ageMs, 'dispatched', { scheduledAt: ago(ageMs), error });
+  const runId = outcome === 'no_work' ? null : base.runId;
+  return { ...base, status, runId, runs: [{ ...base.runs[0]!, status: outcome, error }] };
+}
+
 export const PERMUTATION_DELIVERIES: DeliveryRow[] = [
+  checkedDelivery(10 * MIN, 'no_work', 'skipped', null),
+  checkedDelivery(70 * MIN, 'dispatched', 'dispatched', null),
+  checkedDelivery(
+    130 * MIN,
+    'failed',
+    'failed',
+    "the schedule's command failed; its run says how it ended",
+  ),
   messageDelivery(8 * MIN, 'sent', 'dispatched', null),
   messageDelivery(
     20 * MIN,

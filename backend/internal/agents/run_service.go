@@ -120,6 +120,8 @@ type RunService struct {
 	// repositories is nil where runs do not use what their repositories bring.
 	repositories *repositoryContent
 	mentions     *MentionService // resolves what a message tags; nil = mentions are refused
+	// checks runs commands before an agent starts; nil refuses them.
+	checks *checks
 	// wakes holds, per run ID, when this replica started the run's cold wake, until the run's first model event.
 	wakes sync.Map
 	// hostFullAt is when the host last had no memory for a queued run, in Unix nanoseconds.
@@ -273,6 +275,9 @@ func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, ask
 		return nil, nil, runChain{}, nil, none, err
 	}
 	*asked = req
+	if err = s.authorizeCheck(ctx, req); err != nil {
+		return nil, nil, runChain{}, nil, none, err
+	}
 	at, err := s.authorizeStart(ctx, span, req, tenantID)
 	if err != nil {
 		return nil, nil, runChain{}, nil, none, err
@@ -415,8 +420,9 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 
 	// Recorded before the run is queued, so it is the run's first event. The
 	// starter's claims are only in this request.
-	if run.InitialMessage != "" {
-		s.emitHumanMessage(ctx, run.ID, humanMessagePayload{Content: run.InitialMessage, Sender: messageSender(ctx), Event: req.Event, Mentions: added.mentions})
+	if err := s.recordFirstMessage(ctx, run.ID, req.CheckFirst,
+		humanMessagePayload{Content: run.InitialMessage, Sender: messageSender(ctx), Event: req.Event, Mentions: added.mentions}); err != nil {
+		return nil, err
 	}
 
 	// Queued last, so the scheduler never claims a run whose delegation is not yet stored.
@@ -1799,6 +1805,7 @@ func (s *RunService) StartReaper(ctx context.Context) {
 			if err := s.endRunsWithoutInstance(ctx); err != nil {
 				s.logger.Error(ctx, "ending the runs of lost instances failed", logging.Field{Key: "error", Value: err.Error()})
 			}
+			s.sweepChecks(ctx)
 		case <-ticker.C:
 			s.sweepSandboxes(ctx)
 			s.sweepSetups(ctx)

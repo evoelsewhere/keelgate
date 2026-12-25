@@ -22,6 +22,7 @@ const (
 	RunErrorOutOfMemory     = "out_of_memory"
 	RunErrorBudgetExhausted = "budget_exhausted"
 	RunErrorStartFailed     = "start_failed"
+	RunErrorCheckFailed     = "check_failed"
 	RunErrorStalled         = "run_stalled"
 	RunErrorAgentDeleted    = "agent_deleted"
 	// RunErrorTasksEnded records that background tasks were ended for going on too long after the agent's turn.
@@ -44,7 +45,7 @@ var enums = map[string][]string{
 	"run_source_kind":   {"trigger", "pull_request", "repository", "branch", "issue", "thread", "link"},
 	"run_source_origin": {"direct", "observed", "inferred", "inherited"},
 	"run_error": {RunErrorAgentError, RunErrorEmptyResponse, RunErrorRunnerError, RunErrorSandboxLost, RunErrorLoopDetected,
-		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorOutOfMemory, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorStalled, RunErrorAgentDeleted,
+		RunErrorEmptyTurn, RunErrorSubprocessExit, RunErrorOutOfMemory, RunErrorBudgetExhausted, RunErrorStartFailed, RunErrorCheckFailed, RunErrorStalled, RunErrorAgentDeleted,
 		RunErrorTasksEnded, RunErrorUnknown},
 	"guardrail_kind":        {GuardrailRepeatedCall, GuardrailWaitRearm, GuardrailUnknown},
 	"sandbox_egress":        {"passed", "skipped"},
@@ -269,6 +270,7 @@ type TriggerSchedule struct {
 	CronExpression string `json:"cron_expression" doc:"The cron expression."`
 	Timezone       string `json:"timezone" doc:"The schedule's time zone."`
 	CatchUp        bool   `json:"catch_up" doc:"Whether a missed fire runs late."`
+	RunsCommand    bool   `json:"runs_command" doc:"Whether a command runs before the agent, which starts only when there is work."`
 }
 
 // SourcePayload is a webhook source after the change, or before it for a delete.
@@ -439,6 +441,12 @@ type TenantBudgetPayload struct {
 	LimitUSD     float64 `json:"limit_usd" doc:"The limit in US dollars."`
 	ResetCadence string  `json:"reset_cadence" doc:"How often the budget resets."`
 	Source       string  `json:"source" doc:"Whether the budget was set through the API or declared." enum:"resource_source"`
+}
+
+// TicketLimitPayload is the ticket limit after the change, or before it for a delete.
+type TicketLimitPayload struct {
+	LimitUSD float64 `json:"limit_usd" doc:"What all runs of one ticket may cost together, in US dollars."`
+	Source   string  `json:"source" doc:"Whether the limit was set through the API or declared." enum:"resource_source"`
 }
 
 // SkillBundlePayload is a skill bundle after the change, or before it for a delete.

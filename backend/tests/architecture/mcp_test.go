@@ -500,6 +500,7 @@ var writeTools = map[string]struct {
 		"username", "password",
 	}},
 	"budgets.tenant.set":           {file: "policyservice/api/models.go", body: "tenantBudgetRequest"},
+	"budgets.ticket.set":           {file: "policyservice/api/handlers_ticket_limit.go", body: "ticketLimitRequest"},
 	"catalogs.plugins.set_options": {file: "skills/plugins.go", body: "OptionsRequest"},
 	"models.pricing.set_override":  {file: "inferencegw/pricing_catalog.go", body: "PricingOverrideChange"},
 	"models.providers.set_enabled": {file: "inferencegw/handlers_catalog.go", body: "setProviderModelEnabledRequest"},
@@ -514,7 +515,7 @@ var writeTools = map[string]struct {
 	"policy.roles.upsert":      {"policyservice/api/models.go", "upsertRoleRequest", []string{"tenant_id"}},
 	"runs.send_message":        {"agents/service.go", "SendMessageRequest", slices.Concat(runMentions, runCause)},
 	"runs.start": {"agents/service.go", "StartRunRequest", slices.Concat(runMentions, runCause, []string{
-		"tenant_id", "trigger_kind", "trigger_idle_timeout_secs", "rerun_of",
+		"tenant_id", "trigger_kind", "trigger_idle_timeout_secs", "rerun_of", "check_first",
 	})},
 	"triggers.deliveries.redeliver": {file: "triggers/models.go", body: "RedeliverRequest"},
 	"triggers.fire":                 {file: "triggers/models.go", body: "FireTriggerRequest"},

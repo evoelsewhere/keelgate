@@ -70,6 +70,7 @@ const OUTCOME_REASONS: Record<string, string> = {
   joined: 'Joined a run',
   sent: 'Message sent',
   repeated: 'Already said within the hour',
+  no_work: 'Checked, no work',
 };
 
 /** This trigger's row in a delivery's fan-out, if it has one. */

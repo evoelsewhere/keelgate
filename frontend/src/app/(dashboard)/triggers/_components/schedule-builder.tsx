@@ -13,6 +13,7 @@ import { useId, useState, type ReactNode } from 'react';
 import {
   Button,
   Card,
+  FormField,
   Grid,
   Icon,
   Input,
@@ -24,6 +25,7 @@ import {
   Separator,
   Stack,
   Text,
+  Textarea,
 } from '@keelgate/hades';
 import {
   FALLBACK_TIME,
@@ -54,6 +56,10 @@ import { useSchedulePreview } from './trigger-wizard/use-schedule-preview';
 export interface ScheduleDraft extends CronSpec {
   timezone: string;
   catchUp: boolean;
+  /** Runs before the agent, which starts only when there is work. Empty for none. */
+  command: string;
+  /** Seconds, raw while typed. */
+  commandTimeout: string;
 }
 
 /** What a stored trigger keeps of a schedule. */
@@ -61,6 +67,31 @@ export interface StoredSchedule {
   cronExpression: string;
   timezone: string;
   catchUp: boolean;
+  command: string;
+  commandTimeout: string;
+}
+
+export const DEFAULT_COMMAND_TIMEOUT = '60';
+
+/** What is wrong with the command that runs first, if anything. The API's own rules. */
+export function commandHint(d: Pick<StoredSchedule, 'command' | 'commandTimeout'>) {
+  if (d.command.trim() === '') return undefined;
+  if (new TextEncoder().encode(d.command).length > 8192) return 'The command is longer than 8 KB.';
+  const seconds = Number(d.commandTimeout);
+  return /^\d+$/.test(d.commandTimeout) && seconds >= 1 && seconds <= 600
+    ? undefined
+    : 'The time limit must be a whole number from 1 to 600 seconds.';
+}
+
+/** Whether two stored schedules are the same setting. */
+export function sameSchedule(a: StoredSchedule, b: StoredSchedule): boolean {
+  return (
+    a.cronExpression === b.cronExpression &&
+    a.timezone === b.timezone &&
+    a.catchUp === b.catchUp &&
+    a.command === b.command &&
+    (a.command.trim() === '' || a.commandTimeout === b.commandTimeout)
+  );
 }
 
 export function storedFromDraft(draft: ScheduleDraft): StoredSchedule {
@@ -68,6 +99,8 @@ export function storedFromDraft(draft: ScheduleDraft): StoredSchedule {
     cronExpression: cronFor(draft),
     timezone: draft.timezone,
     catchUp: draft.catchUp,
+    command: draft.command,
+    commandTimeout: draft.commandTimeout,
   };
 }
 
@@ -88,6 +121,8 @@ export function draftFromStored(stored: StoredSchedule): ScheduleDraft {
     customCron: stored.cronExpression,
     timezone: stored.timezone,
     catchUp: stored.catchUp,
+    command: stored.command,
+    commandTimeout: stored.commandTimeout,
   };
 }
 
@@ -107,10 +142,7 @@ export function useScheduleDraft(
   // would never match its own draft, and re-seeding on every render never settles.
   const own = storedFromDraft(draft);
   const settled = storedFromDraft(draftFromStored(value));
-  const inSync =
-    own.cronExpression === settled.cronExpression &&
-    own.timezone === settled.timezone &&
-    own.catchUp === settled.catchUp;
+  const inSync = sameSchedule(own, settled);
   if (!inSync) {
     const next = draftFromStored(value);
     setDraft(next);
@@ -573,6 +605,40 @@ export function ScheduleBuilder({
           checked={state.catchUp}
           onChange={(next) => patch({ catchUp: next })}
         />
+      </Stack>
+
+      <Stack gap="cozy">
+        <SectionLabel>Check first</SectionLabel>
+        <FormField
+          label="Run this command first"
+          id="schedule-command"
+          hint="Runs in the agent's sandbox, before the agent. If it prints something, the agent starts and gets the output. If it prints nothing, there is no work and no model is called. Any other end is a failure. It needs the right to change the agent."
+        >
+          <Textarea
+            id="schedule-command"
+            mono
+            rows={3}
+            value={state.command}
+            onChange={(e) => patch({ command: e.target.value })}
+            placeholder="gh issue list --label ready --json number,title --jq '.[]'"
+          />
+        </FormField>
+        {state.command.trim() !== '' && (
+          <FormField
+            label="Time limit in seconds"
+            id="schedule-command-timeout"
+            hint="At most 600. Each check starts a sandbox of the agent's size, also when there is no work."
+          >
+            <Input
+              id="schedule-command-timeout"
+              mono
+              inputMode="numeric"
+              value={state.commandTimeout}
+              onChange={(e) => patch({ commandTimeout: e.target.value.replace(/\D/g, '') })}
+              maxLength={3}
+            />
+          </FormField>
+        )}
       </Stack>
     </Stack>
   );

@@ -83,6 +83,7 @@ type pipelineStore interface {
 	// The key-first lookup and the decision record of a routed trigger.
 	RoutingStore
 	lostRunStore
+	checkStore
 	messageStore
 
 	AutoPause(ctx context.Context, triggerID string) error
@@ -689,6 +690,9 @@ func validateScheduledTriggerCreate(req CreateTriggerRequest) error {
 	if req.ScheduleConfig == nil {
 		return fmt.Errorf("%w: schedule_config is required for scheduled triggers", ErrValidation)
 	}
+	if req.TargetKind == TargetKindRouted && req.ScheduleConfig.command() != "" {
+		return errCheckRouted
+	}
 	return validateScheduleConfig(req.ScheduleConfig)
 }
 
@@ -745,7 +749,7 @@ func validateScheduleConfig(sc *ScheduleConfig) error {
 	if _, _, err := ParseSchedule(sc); err != nil {
 		return err
 	}
-	return nil
+	return validateCheck(sc)
 }
 
 // truncate cuts b to at most n bytes of text a Postgres TEXT column accepts.

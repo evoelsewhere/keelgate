@@ -1256,6 +1256,9 @@ func (r *postgresRepository) RecordDispatchFailure(ctx context.Context, dr *Deli
 	if dr.Status == RunStatusDenied {
 		typ = events.DeliveryDenied
 	}
+	if dr.Status == RunStatusOverLimit {
+		typ = events.DeliveryOverLimit
+	}
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		if err := r.InsertDeliveryRun(ctx, dr); err != nil {
 			return err
@@ -1473,7 +1476,8 @@ func (r *postgresRepository) DeriveDeliveryStatus(ctx context.Context, deliveryI
 	// via its own match_condition worked exactly as configured, so a delivery
 	// whose only outcomes are filtered is 'skipped' — nothing was ever going to
 	// run — not 'failed'. 'cancelled' (the trigger was deleted while the fire
-	// waited) is the same: it falls to 'skipped' because it is not listed below.
+	// waited) and 'over_limit' (the ticket reached its limit) are the same: they
+	// fall to 'skipped' because they are not listed below.
 	_, err := r.pool.Exec(ctx, `
 		UPDATE trigger_deliveries d
 		SET status = CASE

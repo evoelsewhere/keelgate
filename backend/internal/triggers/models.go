@@ -76,8 +76,10 @@ const (
 	RunStatusSuperseded = "superseded" // replaced by a newer fire under 'replace' overflow
 	RunStatusDropped    = "dropped"    // refused at the ceiling, or evicted from the backlog
 	RunStatusPaused     = "paused"     // the trigger was auto-paused when this fire arrived
+	RunStatusOverLimit  = "over_limit" // the ticket reached the tenant's ticket limit; the limit working, not the trigger breaking
 	RunStatusCancelled  = "cancelled"  // the trigger was deleted while this fire waited; an admin act, not a failure
 	RunStatusSent       = "sent"       // a message trigger sent its message
+	RunStatusNoWork     = "no_work"    // the command of a schedule found no work; run_id is the run that was checked
 	RunStatusRepeated   = "repeated"   // a message trigger said the same thing less than an hour before
 )
 
@@ -117,7 +119,9 @@ var triggerStatusOf = map[string]string{
 	RunStatusUnrouted:   TriggerStatusSkipped,
 	RunStatusPaused:     TriggerStatusSkipped,
 	RunStatusCancelled:  TriggerStatusSkipped,
+	RunStatusOverLimit:  TriggerStatusSkipped,
 	RunStatusRepeated:   TriggerStatusSkipped,
+	RunStatusNoWork:     TriggerStatusSkipped,
 	RunStatusSuperseded: TriggerStatusSuperseded,
 	StatusMissed:        TriggerStatusMissed,
 	StatusVerified:      TriggerStatusVerified,
@@ -145,7 +149,7 @@ func triggerStatusMembers(status string) (outcomes, recorded []string) {
 var startedOutcomes, _ = triggerStatusMembers(TriggerStatusStarted)
 
 // attemptedStatuses are the outcomes that count towards a trigger's last fire.
-var attemptedStatuses = []string{RunStatusDispatched, RunStatusJoined, RunStatusSent, RunStatusFailed, RunStatusDenied}
+var attemptedStatuses = []string{RunStatusDispatched, RunStatusJoined, RunStatusSent, RunStatusNoWork, RunStatusFailed, RunStatusDenied}
 
 // recordedStatuses are the delivery statuses that stand in for a trigger's
 // outcome on a delivery recorded against it: pending or missed.
@@ -167,8 +171,10 @@ var TerminalRunStatuses = map[string]bool{
 	RunStatusPaused:     true,
 	RunStatusUnrouted:   true,
 	RunStatusCancelled:  true,
+	RunStatusOverLimit:  true,
 	RunStatusSent:       true,
 	RunStatusRepeated:   true,
+	RunStatusNoWork:     true,
 }
 
 // Target kinds: what a trigger starts. Triggers are the platform's front door
@@ -343,6 +349,11 @@ type ScheduleConfig struct {
 	// burst of runs at once. Missed fires are still recorded (PD1). On, it runs
 	// the newest maxCatchUp of them, or the last one only with OverflowReplace.
 	CatchUp bool `json:"catch_up"`
+	// Command runs in the agent's sandbox before the agent starts, which it only does when the command prints
+	// something. CommandTimeoutSeconds is 60 when unset.
+	// An edit that leaves Command out keeps the stored one, and an empty one removes it.
+	Command               *string `json:"command,omitempty"`
+	CommandTimeoutSeconds int     `json:"command_timeout_seconds,omitempty"`
 }
 
 // Input field types a manual trigger may declare. Deliberately a short list:

@@ -15,7 +15,7 @@ import (
 func newTriggerEntity(t *Trigger) events.TriggerPayload {
 	var schedule *events.TriggerSchedule
 	if c := t.ScheduleConfig; c != nil {
-		schedule = &events.TriggerSchedule{CronExpression: c.CronExpression, Timezone: c.Timezone, CatchUp: c.CatchUp}
+		schedule = &events.TriggerSchedule{CronExpression: c.CronExpression, Timezone: c.Timezone, CatchUp: c.CatchUp, RunsCommand: c.command() != ""}
 	}
 	messageTo := ""
 	if m := t.Message; m != nil {
@@ -94,6 +94,8 @@ func dispatchFailureReason(err error) string {
 		return "run_not_accepting_messages"
 	case errors.Is(err, agentsclient.ErrRunLoop):
 		return "run_loop"
+	case errors.Is(err, agentsclient.ErrTicketLimit):
+		return "ticket_limit"
 	case errors.Is(err, agentsclient.ErrUpstreamUnavailable):
 		return "agents_unavailable"
 	case errors.Is(err, context.DeadlineExceeded):

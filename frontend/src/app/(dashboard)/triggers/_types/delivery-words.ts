@@ -8,6 +8,8 @@ const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
 
 /** A delivery's status in words: "Started" for dispatched, as a trigger's own list says it. */
 export function deliveryStatusLabel(status: string): string {
+  if (status === 'over_limit') return 'Over limit';
+  if (status === 'no_work') return 'No work';
   return status === 'dispatched' ? 'Started' : capitalise(status);
 }
 
@@ -46,13 +48,30 @@ function statusReason(d: DeliveryRow): string {
   }
 }
 
+/**
+ * Whether the ticket limit held a delivery back, so that it started nothing. `d` is a delivery, or
+ * one trigger's part of it.
+ */
+export function heldByTicketLimit(d: Pick<DeliveryRow, 'status' | 'runs'>): boolean {
+  return (
+    d.status === 'over_limit' ||
+    (d.status === 'skipped' && d.runs.some((r) => r.status === 'over_limit'))
+  );
+}
+
 /** What came of a delivery. Never the payload: that is read on the delivery itself. */
 export function deliveryResult(d: DeliveryRow): DeliveryResult {
+  // The run that was checked is deleted, so it is not linked.
+  if (d.status === 'no_work' || (d.runs.length > 0 && d.runs.every((r) => r.status === 'no_work')))
+    return { text: 'Checked, no work' };
   if (d.runs.length > 1 && d.runs.every((r) => r.status === 'sent'))
     return { text: `${d.runs.length} messages sent` };
   if (d.runs.length > 1) return { text: `${d.runs.length} runs` };
   if (d.runId !== null) return { text: d.runId.slice(0, 8), runId: d.runId };
   const reason = d.error ?? d.reason;
+  if (heldByTicketLimit(d)) {
+    return { text: 'Ticket limit reached', ...(reason && { title: failureSummary(reason) }) };
+  }
   if (reason !== null && reason !== '') {
     return { text: capitalise(failureSummary(reason)), title: reason };
   }

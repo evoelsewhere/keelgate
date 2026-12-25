@@ -119,6 +119,8 @@ export function baseState(sources: readonly { id: string }[]): WizardState {
     customCron: '0 2 * * *',
     timezone: browserZone && zones.includes(browserZone) ? browserZone : 'UTC',
     catchUp: false,
+    command: '',
+    commandTimeout: '60',
 
     fields: [newField(0)],
 
@@ -384,10 +386,13 @@ export function validateRouting(draft: RoutingDraft, options: RoutingOptions): S
 
 /** The Target step: one agent, or the routing settings when keelgate chooses. */
 export function validateTarget(
-  state: Pick<WizardState, 'agentTypeId' | 'routing' | 'eventFields'>,
+  state: Pick<WizardState, 'agentTypeId' | 'routing' | 'eventFields'> & { command?: string },
   context?: Pick<WizardContext, 'routing'>,
 ): StepValidation {
   if (context?.routing !== undefined && state.routing.mode !== 'one') {
+    // Which agent runs would take a model, and none is called before there is work.
+    if ((state.command ?? '').trim() !== '')
+      return { valid: false, hint: 'A schedule with a command first needs one agent.' };
     const routing = validateRouting(state.routing, context.routing);
     const joins = state.routing.joinOpenRuns && !state.routing.multiple;
     // eventFields is set only for a chat command, whose backend refuses a join key outside its fields.

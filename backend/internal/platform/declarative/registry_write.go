@@ -31,6 +31,7 @@ type RegistryEntry struct {
 	OIDC         RegistryOIDC `json:"oidc"`
 	APIAuthoring string       `json:"apiAuthoring"`
 	Budget       *Budget      `json:"budget,omitempty"`
+	TicketLimit  float64      `json:"ticketLimitUSD,omitempty"`
 	Events       *Events      `json:"events,omitempty"`
 	// ManagesPlatform marks the tenant whose admins change the settings of the install.
 	ManagesPlatform bool `json:"managesPlatform,omitempty"`

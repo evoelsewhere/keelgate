@@ -117,6 +117,10 @@ func TestLostRun_NotStartedSaysWhy(t *testing.T) {
 			d.agents.status = http.StatusConflict
 			d.agents.runErrBody = `{"message":"this run is not started again: it got another message before it was lost","details":{"reason":"rerun_refused"}}`
 		}, "it got another message before it was lost", RunStatusDropped},
+		"the ticket is at its limit": {func(d *testDeps, _ *Trigger) {
+			d.agents.status = http.StatusConflict
+			d.agents.runErrBody = `{"message":"the runs of this ticket have reached its limit of $20.00","details":{"reason":"ticket_limit"}}`
+		}, "its limit of $20.00", RunStatusOverLimit},
 		"no right any more": {func(d *testDeps, _ *Trigger) { d.agents.status = http.StatusForbidden }, "", RunStatusDenied},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -131,6 +135,12 @@ func TestLostRun_NotStartedSaysWhy(t *testing.T) {
 			runs := deps.repo.deliveryRunsFor(id)
 			if len(runs) != 2 || runs[1].Status != tc.status || !strings.Contains(deref(runs[1].Error), tc.want) {
 				t.Errorf("outcomes = %+v, want %s with %q", runs, tc.status, tc.want)
+			}
+			if n := len(deps.repo.pendingFor(trig.ID)); n != 0 {
+				t.Errorf("%d fires wait, want none", n)
+			}
+			if n := deps.repo.triggers[trig.ID].ConsecutiveFailures; (n > 0) != (tc.status == RunStatusDenied) {
+				t.Errorf("consecutive failures = %d after %s", n, tc.status)
 			}
 		})
 	}

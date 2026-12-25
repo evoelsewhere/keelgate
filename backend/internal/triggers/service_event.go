@@ -198,6 +198,9 @@ func (s *Service) HandleEvent(ctx context.Context, envelope []byte) error {
 	if s.inactive(head.Tenant) {
 		return nil
 	}
+	if err := s.settleCheck(ctx, head, envelope); err != nil {
+		return err
+	}
 	if err := s.runAgainAfterLoss(ctx, head, envelope); err != nil {
 		return err
 	}

@@ -32,6 +32,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/roles"
 	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/routes"
 	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/tenantbudget"
+	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/ticketlimit"
 	"github.com/evoelsewhere/keelgate/backend/internal/policyservice/vocabulary"
 )
 
@@ -111,7 +112,7 @@ func realMain() error {
 	verifier := token.NewVerifierFromConfig(ctx, token.LoadConfig())
 	// A bundle reader that presents a platform token is held to it.
 	bundleSrv.SetVerifier(verifier)
-	svc := api.NewService(grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, bundleSrv, routeStore, routeRepo, logger)
+	svc := api.NewService(grantRepo, vocabRepo, roleRepo, tenantBudgetRepo, ticketlimit.NewRepository(pool), bundleSrv, routeStore, routeRepo, logger)
 
 	// Build every bundle before serving so an enforcement point's first poll
 	// finds one. The loop then rebuilds on a timer and on each write's kick.
@@ -169,8 +170,11 @@ func selfRegisteredRoutes() []routes.RouteScope {
 		{PathPrefix: "/api/v1/policy/grants", Method: "PATCH", RequiredScope: "platform:budgets:write"},
 		{PathPrefix: "/api/v1/policy/grants", Method: "DELETE", RequiredScope: "platform:grants:write"},
 		{PathPrefix: "/api/v1/policy/tenant-budget", Method: "GET", RequiredScope: "platform:budgets:read"},
+		{PathPrefix: "/api/v1/policy/ticket-limit", Method: "GET", RequiredScope: "platform:budgets:read"},
 		{PathPrefix: "/api/v1/policy/tenant-budget", Method: "PUT", RequiredScope: "platform:budgets:write"},
+		{PathPrefix: "/api/v1/policy/ticket-limit", Method: "PUT", RequiredScope: "platform:budgets:write"},
 		{PathPrefix: "/api/v1/policy/tenant-budget", Method: "DELETE", RequiredScope: "platform:budgets:write"},
+		{PathPrefix: "/api/v1/policy/ticket-limit", Method: "DELETE", RequiredScope: "platform:budgets:write"},
 		{PathPrefix: "/api/v1/policy/vocabulary", Method: "GET", RequiredScope: "platform:grants:read"},
 		{PathPrefix: "/api/v1/policy/roles", Method: "GET", RequiredScope: "platform:roles:read"},
 		{PathPrefix: "/api/v1/policy/roles", Method: "PUT", RequiredScope: "platform:roles:write"},
@@ -211,8 +215,11 @@ func policyServiceRoutes() []routescopes.RouteScope {
 		{PathPrefix: "/api/v1/policy/grants", Method: "PATCH", RequiredScope: "platform:budgets:write"},
 		{PathPrefix: "/api/v1/policy/grants", Method: "DELETE", RequiredScope: "platform:grants:write"},
 		{PathPrefix: "/api/v1/policy/tenant-budget", Method: "GET", RequiredScope: "platform:budgets:read"},
+		{PathPrefix: "/api/v1/policy/ticket-limit", Method: "GET", RequiredScope: "platform:budgets:read"},
 		{PathPrefix: "/api/v1/policy/tenant-budget", Method: "PUT", RequiredScope: "platform:budgets:write"},
+		{PathPrefix: "/api/v1/policy/ticket-limit", Method: "PUT", RequiredScope: "platform:budgets:write"},
 		{PathPrefix: "/api/v1/policy/tenant-budget", Method: "DELETE", RequiredScope: "platform:budgets:write"},
+		{PathPrefix: "/api/v1/policy/ticket-limit", Method: "DELETE", RequiredScope: "platform:budgets:write"},
 		{PathPrefix: "/api/v1/policy/vocabulary", Method: "GET", RequiredScope: "platform:grants:read"},
 		{PathPrefix: "/api/v1/policy/roles", Method: "GET", RequiredScope: "platform:roles:read"},
 		{PathPrefix: "/api/v1/policy/roles", Method: "PUT", RequiredScope: "platform:roles:write"},

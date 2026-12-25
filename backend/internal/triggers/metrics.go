@@ -277,7 +277,7 @@ const (
 
 // metricOutcomeOf maps a per-trigger outcome status to its metric outcome.
 // skipped is a fire that was correctly not run (filtered, unrouted, paused,
-// superseded, cancelled by a trigger delete); lost is work the platform accepted and then dropped; failed is a
+// superseded, cancelled by a trigger delete, over the ticket limit); lost is work the platform accepted and then dropped; failed is a
 // trigger that tried and failed or was denied.
 var metricOutcomeOf = map[string]string{
 	RunStatusDispatched: metricOutcomeStarted,
@@ -287,7 +287,9 @@ var metricOutcomeOf = map[string]string{
 	RunStatusUnrouted:   metricOutcomeSkipped,
 	RunStatusPaused:     metricOutcomeSkipped,
 	RunStatusCancelled:  metricOutcomeSkipped,
+	RunStatusOverLimit:  metricOutcomeSkipped,
 	RunStatusRepeated:   metricOutcomeSkipped,
+	RunStatusNoWork:     metricOutcomeSkipped,
 	RunStatusSuperseded: metricOutcomeSkipped,
 	RunStatusDropped:    metricOutcomeLost,
 	RunStatusFailed:     metricOutcomeFailed,

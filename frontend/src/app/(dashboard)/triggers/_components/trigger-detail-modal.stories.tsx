@@ -110,6 +110,17 @@ export const EventMessageConfigurationTarget: Story = {
 /** A scheduled trigger has no endpoint and no secret, only the stats. */
 export const ScheduledAgentOverview: Story = { play: openTrigger('scheduled-agent') };
 
+/** A schedule with a command first: a check without work names no run, a failed one leads to its run. */
+export const ScheduledCommandOverview: Story = { play: openTrigger('scheduled-command') };
+
+/** The command that runs before the agent, and its time limit. */
+export const ScheduledCommandConfigurationSchedule: Story = {
+  play: async (context) => {
+    await openTrigger('scheduled-command', 'Configuration', 'Schedule')?.(context);
+    (await body().findByLabelText('Run this command first')).scrollIntoView({ block: 'center' });
+  },
+};
+
 /** A manual trigger shows the form it publishes and the way to run it. */
 export const ManualAgentOverview: Story = { play: openTrigger('manual-agent') };
 

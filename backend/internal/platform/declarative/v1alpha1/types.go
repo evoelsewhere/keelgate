@@ -359,6 +359,11 @@ type Schedule struct {
 	Timezone string `json:"timezone,omitempty"`
 	// CatchUp runs the ticks missed while the platform was down: the 10 newest, up to 7 days back.
 	CatchUp bool `json:"catchUp,omitempty"`
+	// Command runs in the agent's sandbox before the agent, which starts only when the command prints something. An
+	// import from a repository cannot set it.
+	Command string `json:"command,omitempty"`
+	// CommandTimeoutSeconds is 60 when unset, and 600 at most.
+	CommandTimeoutSeconds int `json:"commandTimeoutSeconds,omitempty"`
 }
 
 // Manual is a manual trigger's input form.
