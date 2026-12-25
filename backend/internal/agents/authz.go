@@ -221,7 +221,8 @@ func (a *Authz) checkRun(ctx context.Context, at AgentType, action string) error
 		return err
 	}
 	if at.IsDeleted() {
-		return a.checkDeletedAgentRun(ctx, action)
+		// A per-agent scope names a slug that a newer agent may now hold.
+		return a.checkTenantRuns(ctx, action)
 	}
 	allowed, err := policy.AgentRunAllowed(ctx, a.eval, at.Slug, at.IsDelegated(), action)
 	if err != nil {
@@ -233,9 +234,9 @@ func (a *Authz) checkRun(ctx context.Context, at AgentType, action string) error
 	return nil
 }
 
-// checkDeletedAgentRun allows runs of a deleted agent only under the tenant-wide agents:runs:<action> scope.
-// A per-agent scope names a slug that a newer agent may now hold.
-func (a *Authz) checkDeletedAgentRun(ctx context.Context, action string) error {
+// checkTenantRuns returns nil if the principal holds agents:runs:<action>, which covers the runs of every agent of the
+// tenant, deleted ones included.
+func (a *Authz) checkTenantRuns(ctx context.Context, action string) error {
 	r, err := a.eval.Check(ctx, policy.CheckInput{
 		Claims:       claimsFromContext(ctx),
 		Delegation:   policy.DelegationFromContext(ctx),
@@ -244,7 +245,7 @@ func (a *Authz) checkDeletedAgentRun(ctx context.Context, action string) error {
 		Action:       action,
 	})
 	if err != nil {
-		return fmt.Errorf("authz check deleted agent runs: %w", err)
+		return fmt.Errorf("authz check the runs of the tenant: %w", err)
 	}
 	if !r.Allow {
 		return ErrForbidden

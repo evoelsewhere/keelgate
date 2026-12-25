@@ -15,6 +15,7 @@ const (
 	RunCreated         Type = "agents.run.created.v1"
 	RunPlaced          Type = "agents.run.placed.v1"
 	RunStarted         Type = "agents.run.started.v1"
+	RunMoved           Type = "agents.run.moved.v1"
 	RunResumed         Type = "agents.run.resumed.v1"
 	RunCompleted       Type = "agents.run.completed.v1"
 	RunFailed          Type = "agents.run.failed.v1"
@@ -136,6 +137,7 @@ var catalog = map[Type]entry{
 	RunCreated:         {kind[RunPayload](), "A run was created and queued."},
 	RunPlaced:          {kind[RunPayload](), "A run was placed on an agent instance."},
 	RunStarted:         {kind[RunPayload](), "A run began executing."},
+	RunMoved:           {kind[RunPayload](), "A person moved a queued run to the front of the line."},
 	RunResumed:         {kind[RunPayload](), "An idle run began a new turn."},
 	RunCompleted:       {kind[RunPayload](), "A run finished, including a run that ended after its idle timeout."},
 	RunFailed:          {kind[RunPayload](), "A run failed."},
