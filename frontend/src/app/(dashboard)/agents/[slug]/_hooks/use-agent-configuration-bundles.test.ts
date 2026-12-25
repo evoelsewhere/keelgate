@@ -162,3 +162,17 @@ describe('useAgentConfiguration capacity', () => {
     expect(sentBodies()[0]?.max_concurrent_runs).toBe(80);
   });
 });
+
+describe('useAgentConfiguration repositories', () => {
+  it('counts an empty selection as a change, and does not save it', async () => {
+    detail.updateAgentType.mockReset().mockResolvedValue({ agentType: agent, error: null });
+    detail.previewEffectiveAccess.mockResolvedValue({ access: null, error: null });
+    const { result } = renderHook(() => useAgentConfiguration());
+    act(() => result.current.setConnectors([{ ...result.current.connectors[0]!, resources: [] }]));
+    expect(result.current.isDirty).toBe(true);
+    await act(() => result.current.handleSave());
+    expect(result.current.saveError).toMatch(/^Add a repository under /);
+    expect(result.current.saveErrorSection).toBe('tools');
+    expect(sentBodies()).toHaveLength(0);
+  });
+});

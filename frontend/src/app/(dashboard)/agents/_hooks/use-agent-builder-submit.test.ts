@@ -192,3 +192,19 @@ describe('useAgentBuilder draft that does not load', () => {
     expect(result.current.fields.name).toBe('Docs Writer');
   });
 });
+
+describe('useAgentBuilder repositories', () => {
+  it('creates nothing while Selected has no repository', async () => {
+    const { result } = await builder();
+    const github = { connection: 'github', actions: ['issues:read'] };
+    act(() => result.current.setField('connectors', [{ ...github, resources: [] }]));
+    expect(result.current.createBlockers).toEqual([
+      'Tools & access: add a repository under github, or choose all of them.',
+    ]);
+    await act(() => result.current.submit());
+    expect(api.createAgentType).not.toHaveBeenCalled();
+
+    act(() => result.current.setField('connectors', [{ ...github, resources: ['widgets'] }]));
+    expect(result.current.createBlockers).toEqual([]);
+  });
+});

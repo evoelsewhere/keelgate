@@ -58,6 +58,7 @@ import {
   type AgentBudgetValues,
 } from '../../_lib/budgets';
 import { removesAccess } from '../../_lib/removes-access';
+import { connectorProblem } from '@keelgate/lib/connectors';
 
 // Debounce window for the live effective-access preview as the user edits.
 const PREVIEW_DEBOUNCE_MS = 400;
@@ -69,9 +70,8 @@ function normalizeConnectors(connectors: Connector[]): string {
       .map((c) => ({
         connection: c.connection,
         actions: c.actions.slice().sort(),
-        // Resource qualifiers participate in dirty-checking; absent and empty
-        // both mean "all resources" and normalize identically.
-        resources: (c.resources ?? []).slice().sort(),
+        // Absent is all resources; empty is "Selected" with nothing added yet.
+        resources: c.resources?.slice().sort() ?? null,
       }))
       .sort((a, b) => a.connection.localeCompare(b.connection)),
   );
@@ -288,7 +288,7 @@ export function useAgentConfiguration() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // The section holding the value the save was refused for, when the console knows it.
-  const [saveErrorSection, setSaveErrorSection] = useState<'guardrails' | null>(null);
+  const [saveErrorSection, setSaveErrorSection] = useState<'guardrails' | 'tools' | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const saveSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -296,6 +296,13 @@ export function useAgentConfiguration() {
   const handleSave = useCallback(async (): Promise<boolean> => {
     if (!agent) return false;
     setSaveErrorSection(null);
+    const accessProblem = connectorProblem(connectors);
+    if (accessProblem) {
+      setSaveSuccess(false);
+      setSaveError(accessProblem);
+      setSaveErrorSection('tools');
+      return false;
+    }
     const capacityProblem = capacityError(maxConcurrentRuns);
     if (capacityProblem) {
       setSaveSuccess(false);

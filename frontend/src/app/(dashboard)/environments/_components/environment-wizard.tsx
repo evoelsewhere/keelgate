@@ -33,6 +33,7 @@ import type {
 } from '@keelgate/shared/api';
 import { ConnectionCards, SoftwareChips, softwareName } from '@keelgate/components';
 import { BASE_IMAGE_NAME, imageProblem, slugProblem, sizeLabel } from '@keelgate/lib/environments';
+import { connectorProblem } from '@keelgate/lib/connectors';
 import { deriveSlug, slugInput } from '@keelgate/lib/slug';
 import {
   createEnvironment,
@@ -339,15 +340,16 @@ export function EnvironmentWizard({
   const imageHint = problem ? 'Choose a valid image.' : undefined;
   const softwareHint = badSoftware ? 'Fix the software before you continue.' : undefined;
   const sizeHint = badSize ? 'Fix the size before you continue.' : undefined;
+  const accessHint = connectorProblem(connectors);
   const setupHint = namelessVariable ? 'Give every variable a name.' : undefined;
   const copyHint = copyMissing ? 'Choose an environment to copy.' : undefined;
-  const otherHint = copyHint ?? imageHint ?? softwareHint ?? sizeHint ?? setupHint;
+  const otherHint = copyHint ?? imageHint ?? softwareHint ?? sizeHint ?? accessHint ?? setupHint;
   const hints: (string | undefined)[] = [
     isEdit ? identityHint : copyHint,
     imageHint,
     softwareHint,
     sizeHint,
-    undefined,
+    accessHint,
     setupHint,
     identityHint ?? otherHint,
   ];
