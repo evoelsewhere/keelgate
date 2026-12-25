@@ -18,6 +18,7 @@ tenants:
     budget: {limitUSD: 1000, resetCadence: monthly}
     events: {retentionDays: 90}
     ticketLimitUSD: 25
+    stageLabelPrefix: "stage:"
   - id: beta
     state: active
     apiAuthoring: Enabled
@@ -69,6 +70,9 @@ func TestRegistry(t *testing.T) {
 	}
 	if got := r.EventRetentionDays(); len(got) != 1 || got["acme"] != 90 {
 		t.Errorf("EventRetentionDays() = %v, want only acme at 90", got)
+	}
+	if acme, beta := r.StageLabelPrefix("acme"), r.StageLabelPrefix("beta"); acme != "stage:" || beta != "" {
+		t.Errorf("StageLabelPrefix = %q for acme and %q for beta, want stage: and none", acme, beta)
 	}
 	if err := r.Err(); err != nil {
 		t.Errorf("Err() = %v", err)

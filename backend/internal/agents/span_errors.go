@@ -30,6 +30,7 @@ var (
 	errSpanListAgentGrants                = errors.New("list agent grants")
 	errSpanListAgentTypes                 = errors.New("list agent types")
 	errSpanListRuns                       = errors.New("list runs")
+	errSpanListTickets                    = errors.New("list tickets")
 	errSpanMoveRun                        = errors.New("move run to the front")
 	errSpanLookupSandbox                  = errors.New("lookup sandbox")
 	errSpanQueueRun                       = errors.New("queue run")

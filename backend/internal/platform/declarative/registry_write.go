@@ -33,6 +33,8 @@ type RegistryEntry struct {
 	Budget       *Budget      `json:"budget,omitempty"`
 	TicketLimit  float64      `json:"ticketLimitUSD,omitempty"`
 	Events       *Events      `json:"events,omitempty"`
+	// StageLabelPrefix is spec.stageLabelPrefix of the tenant. keelgate-agents reads it.
+	StageLabelPrefix string `json:"stageLabelPrefix,omitempty"`
 	// ManagesPlatform marks the tenant whose admins change the settings of the install.
 	ManagesPlatform bool `json:"managesPlatform,omitempty"`
 	// Admins is spec.admins of the tenant. Identity reads it.

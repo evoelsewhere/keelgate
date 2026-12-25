@@ -14,5 +14,7 @@ spec:
   budget: {limitUSD: 100}
   ticketLimitUSD: 25
   events: {retentionDays: 30}
+  # The page of tickets shows the label stage:build as the stage build.
+  stageLabelPrefix: "stage:"
   # With several tenants, one sets this so that its admins can change the settings of the install.
   # managesPlatform: true

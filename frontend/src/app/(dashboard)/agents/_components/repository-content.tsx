@@ -99,7 +99,7 @@ function DefaultsDialog({ onClose }: { onClose: () => void }) {
 
   async function submit() {
     setSaving(true);
-    const saved = await save(on);
+    const saved = await save({ repository_content: on });
     setSaving(false);
     if (saved) onClose();
   }

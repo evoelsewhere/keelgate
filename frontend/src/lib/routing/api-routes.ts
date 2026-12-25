@@ -605,6 +605,15 @@ export const ApiRoute = {
       const query = new URLSearchParams(runIds.map((id) => ['run_id', id])).toString();
       return `${API_BASE}/agents/runs/queue${query ? `?${query}` : ''}`;
     },
+    /** A page of tickets. No cursor is the first page. */
+    tickets: (
+      cursor: string | null,
+      limit: number,
+    ): `${typeof API_BASE}/agents/runs/tickets?${string}` => {
+      const query = new URLSearchParams({ limit: String(limit) });
+      if (cursor) query.set('cursor', cursor);
+      return `${API_BASE}/agents/runs/tickets?${query.toString()}`;
+    },
     /** Run stats across every agent the caller may read, for one window. */
     stats: (
       period: AgentInsightsPeriod,

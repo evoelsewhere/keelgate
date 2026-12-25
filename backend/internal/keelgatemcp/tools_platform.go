@@ -71,13 +71,13 @@ func registerPlatformTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client)
 		})
 
 	forward(srv, "agents.defaults.get",
-		"Get the defaults every agent of the tenant starts from.",
+		"Get the defaults every agent of the tenant starts from, and stage_label_prefix, with which the labels start that name the stage of a ticket.",
 		func(ctx context.Context, _ noArgs) (json.RawMessage, error) {
 			return jc.Get(ctx, caller(ctx), defaults, "", nil)
 		})
 
 	forward(srv, "agents.defaults.set",
-		"Set the defaults of the tenant's agents. An agent with its own setting keeps it.",
+		"Set the defaults of the tenant's agents, and which labels name the stage of a ticket. An agent with its own setting keeps it.",
 		func(ctx context.Context, a agentDefaultsArgs) (json.RawMessage, error) {
 			return jc.Put(ctx, caller(ctx), defaults, "", a)
 		})
@@ -99,5 +99,6 @@ type setSettingArgs struct {
 }
 
 type agentDefaultsArgs struct {
-	RepositoryContent bool `json:"repository_content" jsonschema:"whether runs use the skills, commands, agents and rules their repositories hold"`
+	RepositoryContent *bool   `json:"repository_content,omitempty" jsonschema:"whether runs use the skills, commands, agents and rules their repositories hold; left out, it stays as it is"`
+	StageLabelPrefix  *string `json:"stage_label_prefix,omitempty" jsonschema:"what the label of an issue or pull request starts with that names its stage for runs.tickets, such as stage:; empty shows no stage, and left out, it stays as it is"`
 }

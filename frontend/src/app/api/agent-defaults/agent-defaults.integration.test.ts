@@ -30,6 +30,13 @@ describe('/api/agent-defaults', () => {
     });
   });
 
+  it('writes the prefix of stage labels alone', async () => {
+    await PUT(put('{"stage_label_prefix":"stage:"}'));
+    expect(client.put).toHaveBeenCalledWith('/api/v1/agent-defaults', {
+      stage_label_prefix: 'stage:',
+    });
+  });
+
   it.each(['{}', '{"repository_content":"no"}'])('refuses %s', async (body) => {
     expect((await PUT(put(body))).status).toBe(400);
     expect(client.put).not.toHaveBeenCalled();

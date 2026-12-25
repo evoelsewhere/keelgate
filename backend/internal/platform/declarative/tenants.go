@@ -43,6 +43,8 @@ type tenant struct {
 	Budget       *Budget `json:"budget"`
 	TicketLimit  float64 `json:"ticketLimitUSD"`
 	Events       *Events `json:"events"`
+	// StageLabelPrefix is spec.stageLabelPrefix of the tenant.
+	StageLabelPrefix string `json:"stageLabelPrefix"`
 	// ManagesPlatform is spec.managesPlatform of the tenant.
 	ManagesPlatform bool `json:"managesPlatform"`
 }
@@ -138,6 +140,11 @@ func (r *Registry) TenantBudget(tenantID string) (Budget, bool) {
 func (r *Registry) TicketLimit(tenantID string) (limitUSD float64, declared bool) {
 	limitUSD = r.load()[tenantID].TicketLimit
 	return limitUSD, limitUSD != 0
+}
+
+// StageLabelPrefix returns what the tenant's KeelgateTenant declares that stage labels start with, "" when it declares nothing.
+func (r *Registry) StageLabelPrefix(tenantID string) string {
+	return r.load()[tenantID].StageLabelPrefix
 }
 
 // EventRetentionDays returns the retention of every active tenant that sets one.

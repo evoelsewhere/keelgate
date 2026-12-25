@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 )
 
 // Repository is the storage contract for the Triggers feature: the union of the
@@ -185,6 +186,8 @@ type DeliveryStore interface {
 	// InsertEventDelivery persists the delivery of a platform event. It returns
 	// false when an original delivery of the same event exists.
 	InsertEventDelivery(ctx context.Context, d *Delivery) (inserted bool, err error)
+	// RecordTicket stores what a delivery says about the issue or pull request it is about.
+	RecordTicket(ctx context.Context, tenantID, sourceID string, t integrations.Ticket) error
 	// InTransaction runs fn in one transaction that the repository calls in fn join.
 	InTransaction(ctx context.Context, fn func(ctx context.Context) error) error
 	// InSavepoint runs fn in a savepoint of the context transaction. A failed
@@ -354,6 +357,8 @@ type RetentionStore interface {
 	// PurgePayloads nulls payload bodies past each tenant's retention, leaving
 	// every other column intact so history survives the payload.
 	PurgePayloads(ctx context.Context, defaultDays int) (int64, error)
+	// PurgeTickets forgets tickets that no run holds, past the same window.
+	PurgeTickets(ctx context.Context, defaultDays int) (int64, error)
 	// PruneReplayKeys drops fingerprints past the window.
 	PruneReplayKeys(ctx context.Context, window time.Duration) (int64, error)
 	// PruneMessages forgets what message triggers said longer ago than olderThan.

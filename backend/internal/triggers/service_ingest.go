@@ -337,6 +337,8 @@ type fanOutPlan struct {
 	sender *DeliverySender
 	// origin is where the delivery's feedback goes, nil for none.
 	origin *deliveryFeedback
+	// ticket is the issue or pull request the delivery is about, nil for none.
+	ticket *integrations.Ticket
 }
 
 // triggerMatch is a trigger that fires and the fields of its fire.
@@ -368,6 +370,7 @@ func (s *Service) prepareFanOut(
 	meta := map[string]string{metaEventType: eventType, metaDeliveryID: a.providerDeliveryID, metaSource: src.Name}
 	sender, hasSender := identifySender(adapter, eventType, doc)
 	plan.origin = s.feedback.originOf(src, eventType, doc)
+	plan.ticket = ticketOf(adapter, eventType, doc)
 	doc, readable := chatDocument(adapter, eventType, doc)
 	if !readable {
 		// A chat payload keelgate cannot read must never start or join a run.
@@ -434,6 +437,7 @@ func (s *Service) storeDelivery(ctx context.Context, d *Delivery, plan fanOutPla
 		if inserted, insertErr = s.repo.InsertDelivery(ctx, d); insertErr != nil || !inserted {
 			return insertErr
 		}
+		s.recordTicket(ctx, d, plan.ticket)
 		queued = s.storeFanOut(ctx, d.ID, plan)
 		return nil
 	})
