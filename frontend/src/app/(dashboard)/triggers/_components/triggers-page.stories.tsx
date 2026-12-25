@@ -314,6 +314,28 @@ export const WizardOpen: Story = {
   },
 };
 
+/** A platform event that sends a message to Slack, on the step where the target is chosen. */
+export const WizardMessage: Story = {
+  decorators: frame,
+  play: async ({ canvasElement }) => {
+    await openKind(canvasElement, /Platform event/);
+    const body = within(document.body);
+    await userEvent.type(await body.findByLabelText(/Trigger name/), 'tell-when-a-run-fails');
+    await userEvent.click(await body.findByRole('button', { name: 'Event type' }));
+    const options = await body.findAllByText(/agents\.run\.failed/);
+    await userEvent.click(options[options.length - 1]!);
+    await userEvent.click(
+      await body.findByRole('switch', { name: 'Send a message instead of starting a run' }),
+    );
+    await next(body);
+    await userEvent.selectOptions(
+      await body.findByLabelText(/Slack integration/),
+      await body.findByRole('option', { name: /slack/i }),
+    );
+    fireEvent.change(await body.findByLabelText(/Channel id/), { target: { value: 'C0123ABCD' } });
+  },
+};
+
 /** A schedule trigger taken through every step to the review screen. */
 export const WizardReview: Story = {
   decorators: frame,

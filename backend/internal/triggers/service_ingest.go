@@ -600,6 +600,9 @@ func runStatusForDispatchError(err error) string {
 	if errors.Is(err, agentsclient.ErrForbidden) {
 		return RunStatusDenied
 	}
+	if errors.Is(err, agentsclient.ErrTicketLimit) {
+		return RunStatusOverLimit
+	}
 	return RunStatusFailed
 }
 
@@ -611,6 +614,9 @@ func runStatusForDispatchError(err error) string {
 // a genuine authorization denial (a revoked grant, past the grant-propagation
 // retry), or the agent type it binds having been deleted. Retrying either is
 // futile and the failure is the trigger's own, so pausing stops the noise.
+//
+// A ticket at its limit says nothing about the trigger: its next fire can be
+// for another ticket.
 //
 // Everything else is a platform condition that pausing cannot fix, and is
 // matched by exclusion rather than by name: keelgate-agents unreachable (a raw
@@ -624,6 +630,7 @@ func runStatusForDispatchError(err error) string {
 // visible as a failed delivery without moving the trigger toward disabled.
 func countsTowardAutoPause(err error) bool {
 	return errors.Is(err, agentsclient.ErrForbidden) ||
+		errors.Is(err, ErrMessageRefused) ||
 		errors.Is(err, agentsclient.ErrAgentTypeNotFound)
 }
 
@@ -733,6 +740,7 @@ func (s *Service) startRunAs(ctx context.Context, t Trigger, tok, agentTypeID, p
 		References:             links.references,
 		Event:                  event,
 		Sender:                 sender,
+		CheckFirst:             t.checkFirst(),
 	}
 
 	var run agentsclient.StartRunResponse

@@ -223,6 +223,7 @@ function trigger(
     timeoutSeconds: 30,
     dedupeEnabled: true,
     autopauseEnabled: true,
+    runAgainOnLoss: false,
     consecutiveFailures: 0,
     autoPausedAt: null,
     pendingCount: 0,
@@ -629,6 +630,14 @@ export const PURGED_DELIVERY: DeliveryRow = delivery(prReview, 40 * DAY, 'dispat
 /** The delivery the detail story opens: a failed webhook with a payload and a wrapped error chain. */
 export const FAILED_DELIVERY: DeliveryRow =
   DELIVERIES.find((d) => d.status === 'failed') ?? PURGED_DELIVERY;
+
+/** A delivery that the ticket limit held back. */
+export const OVER_LIMIT_DELIVERY: DeliveryRow = (() => {
+  const error =
+    'start run: ticket limit reached: the runs of this ticket have reached its limit of $20.00, those at work included; a person can still start a run, or raise the limit and deliver this again';
+  const held = delivery(prReview, 4 * 60_000, 'over_limit', { error });
+  return { ...held, status: 'skipped' };
+})();
 
 /** The base fleet plus two dozen repository triggers, to check the list at scale. */
 export const MANY_TRIGGERS: TriggerRow[] = [
@@ -1182,6 +1191,23 @@ export function routedDelivery(c: RoutingCase): DeliveryRow {
 const GITHUB_SOURCE = 'src_4d1f9a7c';
 const SLACK_SOURCE = 'src_7c3e51b9';
 
+/** A schedule that looks for work with a command before it starts its agent. */
+const SCHEDULED_COMMAND = trigger({
+  id: 'trg_perm_scheduled_command',
+  name: 'scheduled-command',
+  kind: 'scheduled',
+  agentSlug: 'coder',
+  scheduleConfig: {
+    cronExpression: '0 * * * *',
+    timezone: 'UTC',
+    command: "gh issue list --label ready --json number,title --jq '.[]'",
+    commandTimeoutSecs: 90,
+  },
+  promptTemplate: 'Work on each of these issues, one pull request each.',
+  maxParallel: 1,
+  overflow: 'replace',
+});
+
 /** A webhook trigger with filters, senders and coalescing set, on one agent. */
 const WEBHOOK_AGENT = {
   ...PR_REVIEW_TRIGGER,
@@ -1199,6 +1225,33 @@ const WEBHOOK_AGENT_UNFILTERED = trigger({
   eventType: 'release',
   promptTemplate: 'Announce release {{payload.release.name}} of {{payload.repository.full_name}}.',
 });
+
+/** A trigger that tells a Slack channel about a review that is asked for, and starts no run. */
+const WEBHOOK_MESSAGE: TriggerRow = {
+  ...WEBHOOK_AGENT_UNFILTERED,
+  id: 'trg_perm_webhook_message',
+  name: 'webhook-message',
+  targetKind: 'message',
+  agentTypeId: '',
+  agentSlug: '',
+  eventType: 'pull_request',
+  matchCondition: { action: ['review_requested'] },
+  promptTemplate: '',
+  message: { channel: 'slack', integration: 'team-slack', slackChannel: 'C0123ABCD' },
+};
+
+/** The same for a platform event, to a web address of which only the host is known. */
+const EVENT_MESSAGE: TriggerRow = {
+  ...WEBHOOK_MESSAGE,
+  id: 'trg_perm_event_message',
+  name: 'event-message',
+  kind: 'event',
+  sourceId: '',
+  eventType: 'agents.run.failed.v1',
+  matchCondition: {},
+  promptTemplate: 'Run {{ keelgaterun }} of {{ keelgateagent }} failed.',
+  message: { channel: 'webhook', urlHost: 'hooks.example.com' },
+};
 
 /** A webhook trigger where keelgate chooses the agent per delivery. */
 const WEBHOOK_ROUTED = { ...ROUTED_TRIGGER, id: 'trg_perm_webhook_routed', name: 'webhook-routed' };
@@ -1332,10 +1385,13 @@ const WEBHOOK_GENERIC_DECLARED_SOURCE = trigger({
 export const PERMUTATION_TRIGGERS: TriggerRow[] = [
   WEBHOOK_AGENT,
   WEBHOOK_AGENT_UNFILTERED,
+  WEBHOOK_MESSAGE,
+  EVENT_MESSAGE,
   WEBHOOK_ROUTED,
   CHAT_AGENT,
   CHAT_ROUTED,
   SCHEDULED_AGENT,
+  SCHEDULED_COMMAND,
   SCHEDULED_WEEKLY,
   SCHEDULED_MINUTES,
   SCHEDULED_MONTHLY,
@@ -1353,7 +1409,58 @@ export const PERMUTATION_TRIGGERS: TriggerRow[] = [
  * Deliveries for the permutations that have history. The others have none, so
  * their Deliveries tab shows the empty state.
  */
+/** The platform cut the first run off, and the trigger ran the delivery again. */
+const RUN_AGAIN: DeliveryRow = (() => {
+  const base = delivery(SCHEDULED_AGENT, 2 * HOUR, 'dispatched', { scheduledAt: ago(2 * HOUR) });
+  const second: DeliveryRunRow = {
+    ...base.runs[0]!,
+    runId: 'run_4a1c77e0b2',
+    createdAt: new Date(Date.parse(base.receivedAt) + 14 * MIN).toISOString(),
+  };
+  return { ...base, runId: second.runId, runs: [...base.runs, second] };
+})();
+
+/** What came of a message: the delivery's own status, and the trigger's outcome under it. */
+function messageDelivery(ageMs: number, outcome: string, status: string, error: string | null) {
+  const base = delivery(WEBHOOK_MESSAGE, ageMs, status, {
+    runId: null,
+    error,
+    payloadExcerpt: PR_EXCERPT,
+    payloadBytes: 17_410,
+  });
+  return { ...base, runs: [{ ...base.runs[0]!, runId: null, status: outcome, error }] };
+}
+
+/** What came of a schedule's command: no work, work, or a failure whose run says why. */
+function checkedDelivery(ageMs: number, outcome: string, status: string, error: string | null) {
+  const base = delivery(SCHEDULED_COMMAND, ageMs, 'dispatched', { scheduledAt: ago(ageMs), error });
+  const runId = outcome === 'no_work' ? null : base.runId;
+  return { ...base, status, runId, runs: [{ ...base.runs[0]!, status: outcome, error }] };
+}
+
 export const PERMUTATION_DELIVERIES: DeliveryRow[] = [
+  checkedDelivery(10 * MIN, 'no_work', 'skipped', null),
+  checkedDelivery(70 * MIN, 'dispatched', 'dispatched', null),
+  checkedDelivery(
+    130 * MIN,
+    'failed',
+    'failed',
+    "the schedule's command failed; its run says how it ended",
+  ),
+  messageDelivery(8 * MIN, 'sent', 'dispatched', null),
+  messageDelivery(
+    20 * MIN,
+    'repeated',
+    'skipped',
+    'the same was said within the last hour, so this message was left out',
+  ),
+  messageDelivery(
+    3 * HOUR,
+    'failed',
+    'failed',
+    'the message was not sent: the app is not in the Slack channel. Invite it there',
+  ),
+  RUN_AGAIN,
   delivery(WEBHOOK_AGENT, 12 * MIN, 'dispatched', {
     payloadExcerpt: PR_EXCERPT,
     payloadBytes: 17_410,

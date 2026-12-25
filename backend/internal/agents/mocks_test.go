@@ -81,6 +81,8 @@ type mockRepository struct {
 	waits []*RunWait
 	ahead []runAhead
 	line  line
+	// pauseEnd is when the last pause of new runs ended.
+	pauseEnd time.Time
 	// movedRuns holds the runs moved to the front, and moveErr fails a move.
 	movedRuns []string
 	moveErr   error
@@ -332,11 +334,11 @@ func (m *mockRepository) SoftDeleteAgentType(_ context.Context, id string) error
 	return nil
 }
 
-func (m *mockRepository) GetRunByDelivery(_ context.Context, tenantID, triggerID, deliveryID, agentTypeID string) (*Run, error) {
+func (m *mockRepository) GetRunByDelivery(_ context.Context, tenantID, triggerID, deliveryID, agentTypeID string, attempt int) (*Run, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, r := range m.runs {
-		if r.TenantID == tenantID && r.StartedBy != nil && r.StartedBy.TriggerID == triggerID && r.StartedBy.DeliveryID == deliveryID && r.AgentTypeID == agentTypeID {
+		if r.TenantID == tenantID && r.StartedBy != nil && r.StartedBy.TriggerID == triggerID && r.StartedBy.DeliveryID == deliveryID && r.AgentTypeID == agentTypeID && max(r.attempt, 1) == attempt {
 			cp := *r
 			return &cp, nil
 		}
@@ -376,9 +378,15 @@ func (m *mockRepository) FirstMessage(_ context.Context, runID string) (firstMes
 		if err := json.Unmarshal(evs[0].Payload, &p); err != nil {
 			return firstMessage{}, err
 		}
-		first.Mentions = p.Mentions
+		first.Mentions, first.Event = p.Mentions, p.Event
 	}
 	return first, nil
+}
+
+func (m *mockRepository) HasLaterMessage(_ context.Context, runID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.messages, func(msg RunMessage) bool { return msg.RunID == runID }), nil
 }
 
 func (m *mockRepository) CreateRun(_ context.Context, r Run) (bool, error, error) {
@@ -392,7 +400,7 @@ func (m *mockRepository) CreateRun(_ context.Context, r Run) (bool, error, error
 	}
 	if r.StartedBy != nil && r.StartedBy.TriggerID != "" && r.StartedBy.DeliveryID != "" {
 		for _, e := range m.runs {
-			if e.TenantID == r.TenantID && e.StartedBy != nil && e.StartedBy.TriggerID == r.StartedBy.TriggerID && e.StartedBy.DeliveryID == r.StartedBy.DeliveryID && e.AgentTypeID == r.AgentTypeID {
+			if e.TenantID == r.TenantID && e.StartedBy != nil && e.StartedBy.TriggerID == r.StartedBy.TriggerID && e.StartedBy.DeliveryID == r.StartedBy.DeliveryID && e.AgentTypeID == r.AgentTypeID && max(e.attempt, 1) == max(r.attempt, 1) {
 				return false, nil, nil
 			}
 		}
@@ -592,6 +600,9 @@ func (m *mockRepository) ReleaseRunClaim(_ context.Context, id string, _, _ time
 	return nil
 }
 
+// PauseEnd returns the end the test set.
+func (m *mockRepository) PauseEnd(context.Context) (time.Time, error) { return m.pauseEnd, nil }
+
 // RunsAhead returns the runs the test put before every run.
 func (m *mockRepository) RunsAhead(context.Context, string) ([]runAhead, error) { return m.ahead, nil }
 
@@ -668,7 +679,8 @@ func (m *mockRepository) MarkRunFailed(ctx context.Context, id string) error {
 		if m.failureCodes == nil {
 			m.failureCodes = map[string]string{}
 		}
-		m.failureCodes[id], _ = failureCode(ctx)
+		f, _ := failureOf(ctx)
+		m.failureCodes[id] = f.code
 	}
 	return nil
 }
@@ -946,6 +958,10 @@ func (m *mockRepository) ReapStaleRuns(_ context.Context, staleDuration, activeS
 	return reaped, nil
 }
 
+func (m *mockRepository) EndRunsOfInstance(ctx context.Context, id string) ([]Run, error) {
+	return m.EndRunsWithoutInstance(ctx, id)
+}
+
 func (m *mockRepository) EndRunsWithoutInstance(_ context.Context, gone ...string) (ended []Run, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1123,6 +1139,8 @@ type mockRuntime struct {
 	addrCalls    int
 	// finished are the instances whose container exited.
 	finished []string
+	// outOfMemory are those of finished that ran out of memory.
+	outOfMemory []string
 	// goneInstances are the instances MarkBusy reports gone.
 	goneInstances         []string
 	sandboxEndpoint       string
@@ -1192,7 +1210,7 @@ func (m *mockRuntime) Instances(_ context.Context, _ AgentType) (agentInstances,
 	if m.unready {
 		return agentInstances{Live: []agentInstance{{ID: testInstanceID(0), Config: m.config}}}, nil
 	}
-	insts := agentInstances{Finished: m.finished}
+	insts := agentInstances{Finished: m.finished, OutOfMemory: m.outOfMemory}
 	for i := range max(m.readyInstances, 1) {
 		insts.Live = append(insts.Live, agentInstance{
 			ID: testInstanceID(i), IP: testInstanceAddr(i), Ready: true,

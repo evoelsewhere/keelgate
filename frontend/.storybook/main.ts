@@ -60,7 +60,7 @@ const config: StorybookConfig = {
     // `../../../policy/_actions/roles`), so match on where the request resolves, not on its text:
     // only the policy feature's modules are replaced.
     const policyActionMocks = new Map(
-      ['grants', 'roles', 'tenant-budget'].map((name) => [
+      ['grants', 'roles', 'tenant-budget', 'ticket-limit'].map((name) => [
         resolve(process.cwd(), `src/app/(dashboard)/policy/_actions/${name}`),
         resolve(import.meta.dirname, `mocks/policy-${name}-actions.ts`),
       ]),
@@ -68,7 +68,7 @@ const config: StorybookConfig = {
     webpackConfig.plugins = [
       ...(webpackConfig.plugins ?? []),
       new webpack.NormalModuleReplacementPlugin(
-        /_actions\/(grants|roles|tenant-budget)$/,
+        /_actions\/(grants|roles|tenant-budget|ticket-limit)$/,
         (resource) => {
           const mock = policyActionMocks.get(resolve(resource.context, resource.request));
           if (mock) resource.request = mock;

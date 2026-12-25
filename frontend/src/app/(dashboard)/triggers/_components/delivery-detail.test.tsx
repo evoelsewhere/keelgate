@@ -44,6 +44,60 @@ function failedDelivery(): DeliveryRow {
   });
 }
 
+describe('a delivery the ticket limit held back', () => {
+  const error =
+    'start run: ticket limit reached: the runs of this ticket have reached its limit of $20.00';
+  const held = delivery({
+    status: 'skipped',
+    error,
+    runs: [
+      {
+        triggerId: 't1',
+        triggerName: 'gh-push',
+        runId: null,
+        status: 'over_limit',
+        error,
+        createdAt: null,
+      },
+    ],
+  });
+
+  it('is no failure, says why, and can be delivered again', () => {
+    for (const scope of [undefined, 't1']) {
+      expect(deliveryOutcome(held, scope)).toMatchObject({
+        error: null,
+        note: 'The runs of this ticket have reached its limit of $20.00',
+        redeliverable: true,
+      });
+    }
+  });
+
+  it('says that a lost run was not started again', () => {
+    const lost = {
+      ...held,
+      status: 'dispatched',
+      runs: [{ ...held.runs[0]!, runId: 'r', status: 'dispatched', error: null }, held.runs[0]!],
+    };
+    expect(deliveryOutcome(lost, 't1')).toMatchObject({
+      runId: 'r',
+      error: null,
+      note: 'The lost run was not started again: the runs of this ticket have reached its limit of $20.00',
+      redeliverable: false,
+    });
+  });
+
+  it('offers no replay for a trigger that started its run', () => {
+    const both = {
+      ...held,
+      status: 'dispatched',
+      runs: [...held.runs, { ...held.runs[0]!, triggerId: 't2', runId: 'r', status: 'dispatched' }],
+    };
+    expect(deliveryOutcome(both).redeliverable).toBe(false);
+    expect(deliveryOutcome(both, 't2').redeliverable).toBe(false);
+    expect(deliveryOutcome(both, 't1').redeliverable).toBe(true);
+  });
+});
+
 describe('scoping', () => {
   it('reads the outcome of the named trigger out of the fan-out', () => {
     render(
@@ -79,6 +133,38 @@ describe('scoping', () => {
     render(<DeliveryDetail delivery={delivery({ runId: 'run-top', error: 'top level' })} />);
     expect(screen.getByText('run-top')).toBeTruthy();
     expect(screen.getByText('top level')).toBeTruthy();
+  });
+});
+
+describe('a run the platform cut off', () => {
+  const first = {
+    triggerId: 't1',
+    triggerName: 'gh-push',
+    runId: 'run-9',
+    status: 'dispatched' as const,
+    error: null,
+    createdAt: '2026-07-28T09:00:01Z',
+  };
+
+  it('links the first run and the one that ran it again', () => {
+    const runs = [first, { ...first, runId: 'run-10' }];
+    render(
+      <DeliveryDetail
+        delivery={delivery({ runs })}
+        triggerId="t1"
+        runHref={(id) => `/runs/${id}`}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'run-9' })).toHaveAttribute('href', '/runs/run-9');
+    expect(screen.getByRole('link', { name: 'run-10' })).toHaveAttribute('href', '/runs/run-10');
+  });
+
+  it('says why no second run started', () => {
+    const why = 'the run was lost and not started again: a newer fire of the trigger waits';
+    const runs = [first, { ...first, runId: null, status: 'superseded' as const, error: why }];
+    render(<DeliveryDetail delivery={delivery({ runs })} triggerId="t1" />);
+    expect(screen.getByText('run-9')).toBeInTheDocument();
+    expect(screen.getByText(why)).toBeInTheDocument();
   });
 });
 

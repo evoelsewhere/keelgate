@@ -47,6 +47,8 @@ func testRepo(t *testing.T) (*postgresRepository, string) {
 	tenant := "test-" + uuid.NewString()
 	t.Cleanup(func() {
 		// Triggers outlive their source; deliveries have no FK.
+		// A claimed fire left behind reads as stranded to the tests of the stale claims, a quarter of an hour later.
+		_, _ = pool.Exec(ctx, `DELETE FROM trigger_pending_deliveries WHERE tenant_id=$1`, tenant)
 		_, _ = pool.Exec(ctx, `DELETE FROM triggers WHERE tenant_id=$1`, tenant)
 		_, _ = pool.Exec(ctx, `DELETE FROM webhook_sources WHERE tenant_id=$1`, tenant)
 		_, _ = pool.Exec(ctx, `DELETE FROM trigger_deliveries WHERE tenant_id=$1`, tenant)

@@ -27,6 +27,15 @@ export interface TenantBudget {
   source?: ResourceSource;
 }
 
+/** What all runs of one issue or pull request may cost together before triggers start no more. */
+export interface TicketLimit {
+  tenant_id: string;
+  limit_usd: number;
+  updated_at?: string;
+  /** "declared" when the limit is declared on the tenant's resource. */
+  source?: ResourceSource;
+}
+
 // ── Grants ───────────────────────────────────────────────────────────────────
 
 export type PrincipalType = 'AGENT' | 'HUMAN' | 'PAT' | 'SERVICE';

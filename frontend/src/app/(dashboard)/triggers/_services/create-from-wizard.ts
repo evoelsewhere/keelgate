@@ -57,7 +57,9 @@ export async function createFromWizardDraft(
     name: draft.name,
     ...(draft.targetKind === 'routed' && draft.routing !== undefined
       ? { target_kind: 'routed' as const, routing: toRoutingRequest(draft.routing) }
-      : { agent_type_id: draft.agentTypeId }),
+      : draft.message !== undefined
+        ? { target_kind: 'message' as const, message: draft.message }
+        : { agent_type_id: draft.agentTypeId }),
     prompt_template: draft.promptTemplate,
     ...(sourceId !== undefined && { source_id: sourceId }),
     ...((draft.kind === 'webhook' || draft.kind === 'event') && {
@@ -91,6 +93,7 @@ export async function createFromWizardDraft(
     timeout_seconds: draft.timeoutSeconds,
     dedupe_enabled: draft.dedupeEnabled,
     autopause_enabled: draft.autopauseEnabled,
+    run_again_on_loss: draft.runAgainOnLoss,
     ...(draft.idleTimeoutSecs !== undefined && { idle_timeout_secs: draft.idleTimeoutSecs }),
   });
   if (made.error !== null || made.trigger === null) {
@@ -106,6 +109,9 @@ export async function createFromWizardDraft(
   return {
     ok: true,
     triggerId: made.trigger.id,
+    ...(made.trigger.message?.signing_key !== undefined && {
+      signingKey: made.trigger.message.signing_key,
+    }),
     ...(sourceId !== undefined && {
       endpoint: endpointFor(ingestHost, sourceId),
     }),

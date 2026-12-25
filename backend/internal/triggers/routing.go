@@ -51,6 +51,8 @@ const (
 	PickStarted = "started"
 	PickJoined  = "joined"
 	PickFailed  = "failed"
+	// PickOverLimit is a candidate whose run the ticket limit held back.
+	PickOverLimit = "over_limit"
 )
 
 // RoutePick is the router's answer for one candidate and what came of it.

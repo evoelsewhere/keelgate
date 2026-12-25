@@ -31,6 +31,8 @@ const (
 	WaitAgentSetup WaitReason = "agent_setup"
 	// WaitRetry is the pause after a start that failed.
 	WaitRetry WaitReason = "retry"
+	// WaitPaused is a pause of new runs on the whole install. It is never stored.
+	WaitPaused WaitReason = "paused"
 	// WaitTurn is a run that nothing but the runs before it holds up. It is never stored.
 	WaitTurn WaitReason = "turn"
 )
@@ -130,6 +132,9 @@ type QueuedRun struct {
 	// Running and Limit are the agent's runs at work and how many it may have, for WaitAgentLimit.
 	Running int `json:"running,omitempty"`
 	Limit   int `json:"limit,omitempty"`
+	// PauseReason says why new runs are paused and PauseEndsAt until when, for WaitPaused.
+	PauseReason string     `json:"pause_reason,omitempty"`
+	PauseEndsAt *time.Time `json:"pause_ends_at,omitempty"`
 	// Place is the run's place among the tenant's runs that wait for the same, from 1, and zero where there is no line.
 	// OthersAhead says that other work on the host waits before it.
 	Place       int  `json:"place,omitempty"`
@@ -147,6 +152,8 @@ type lineRun struct {
 	NotBefore    time.Time
 	Wait         *RunWait
 	WaitingSince *time.Time
+	// Claimed is a run that a worker starts right now.
+	Claimed bool
 	// AtWork is the agent's live runs and MaxRuns how many it may have.
 	AtWork, MaxRuns int
 }
@@ -163,9 +170,17 @@ func (r lineRun) reason(now time.Time) WaitReason {
 	return r.Wait.Reason
 }
 
+// linePause is a pause of new runs.
+type linePause struct {
+	Reason string
+	EndsAt time.Time
+}
+
 // line is a tenant's queued runs in line, and what holds the host's memory.
 type line struct {
 	runs []lineRun
+	// pause is the pause that is on, nil for none.
+	pause *linePause
 	// holders are the tenant's agents that hold host memory, and othersHold says that other tenants' do too.
 	holders    []RunAgentRef
 	othersHold bool
@@ -173,22 +188,35 @@ type line struct {
 	othersWaitFrom time.Time
 }
 
-// seenBy is what each run in the line waits for, for a caller of tenant with scope. Runs the caller may not read are left
-// out and still count for the places.
-func (l line) seenBy(tenant string, scope RunScope, now time.Time) []QueuedRun {
-	var held []RunAgentRef
-	heldByOthers := l.othersHold
+// reason is what the run r waits for at now. A pause holds every run that no worker starts already.
+func (l line) reason(r lineRun, now time.Time) WaitReason {
+	if l.pause != nil && !r.Claimed {
+		return WaitPaused
+	}
+	return r.reason(now)
+}
+
+// holdersSeenBy is the agents that hold host memory and whose runs scope reads, and whether other work holds some too.
+func (l line) holdersSeenBy(scope RunScope) (held []RunAgentRef, others bool) {
+	others = l.othersHold
 	for _, h := range l.holders {
 		if slices.Contains(scope.AgentTypeIDs, h.ID) {
 			held = append(held, h)
 		} else {
-			heldByOthers = true
+			others = true
 		}
 	}
+	return held, others
+}
+
+// seenBy is what each run in the line waits for, for a caller of tenant with scope. Runs the caller may not read are left
+// out and still count for the places.
+func (l line) seenBy(tenant string, scope RunScope, now time.Time) []QueuedRun {
+	held, heldByOthers := l.holdersSeenBy(scope)
 	out := []QueuedRun{}
 	waiting, ofAgent := map[WaitReason]int{}, map[string]int{}
 	for _, r := range l.runs {
-		reason := r.reason(now)
+		reason := l.reason(r, now)
 		waiting[reason]++
 		if reason != WaitRetry {
 			ofAgent[r.AgentTypeID]++
@@ -208,6 +236,8 @@ func (l line) seenBy(tenant string, scope RunScope, now time.Time) []QueuedRun {
 			q.Running, q.Limit, q.Place = r.AtWork, r.MaxRuns, ofAgent[r.AgentTypeID]
 		case WaitRetry:
 			q.Failures, q.RetryAt = r.StartFailures, &r.NotBefore
+		case WaitPaused:
+			q.PauseReason, q.PauseEndsAt, q.Place = l.pause.Reason, &l.pause.EndsAt, waiting[reason]
 		case WaitTurn:
 			q.Place = waiting[reason]
 		}

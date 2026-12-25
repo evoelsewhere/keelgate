@@ -28,6 +28,7 @@ interface Created {
   triggerId: string;
   endpoint?: string;
   secret?: string;
+  signingKey?: string;
 }
 
 /** What the person entered: the fields an event has are read from the server, not typed. */
@@ -152,6 +153,7 @@ export function TriggerWizard({
       triggerId: result.triggerId,
       endpoint: result.endpoint,
       secret: result.secret ?? createdSource?.secret,
+      signingKey: result.signingKey,
     });
   }, [definition, state, validation.valid, pending, isLast, step, onCreate, createdSource]);
 
@@ -209,6 +211,7 @@ export function TriggerWizard({
             triggerId={created.triggerId}
             endpoint={created.endpoint}
             secret={created.secret}
+            signingKey={created.signingKey}
             onClose={onClose}
             onCreateAnother={backToPicker}
           />

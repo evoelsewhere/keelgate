@@ -119,6 +119,7 @@ var accessNouns = map[string]string{
 	"connections.":             "connections",
 	"mcp_servers.":             "MCP servers",
 	"oauth_clients.":           "OAuth clients",
+	"platform.run_pause.":      "the pause of new runs",
 	"platform.settings.":       "the platform settings",
 	"agents.mcp_tools":         "the MCP tool catalog",
 	"catalogs.":                "skills and plugins",

@@ -2,6 +2,7 @@ package sessionmanager
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/api"
+
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/events"
 )
 
 // A drain cut short by its deadline refuses new sessions and keeps the ones it has.
@@ -67,11 +70,22 @@ func TestRegistryDrain_NoSessions(t *testing.T) {
 	}
 }
 
-// failRecorder records the failed flag CompleteRun reports for each run.
+// failRecorder records the failed flag CompleteRun reports for each run, and each run's run_error.
 type failRecorder struct {
 	NoopNotifier
 	mu     sync.Mutex
 	failed map[string]bool
+	errors map[string]RunErrorPayload
+}
+
+func (n *failRecorder) Notify(_ context.Context, runID string, ev Event) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var p RunErrorPayload
+	if ev.Type == EventTypeRunError && n.errors != nil && json.Unmarshal(ev.Payload, &p) == nil {
+		n.errors[runID] = p
+	}
+	return nil
 }
 
 func (n *failRecorder) CompleteRun(_ context.Context, runID, _ string, failed bool) error {
@@ -100,6 +114,29 @@ func TestRegistryCloseAll_FailsRuns(t *testing.T) {
 	defer n.mu.Unlock()
 	if reg.ActiveCount() != 0 || !n.failed["run-1"] || !n.failed["run-2"] || n.failed["run-3"] {
 		t.Errorf("active = %d, failed = %v, want 0 and runs 1 and 2 failed", reg.ActiveCount(), n.failed)
+	}
+}
+
+// A run that a drain cut off in the middle of a turn says so. One that had finished its turn lost no work, so nothing
+// may start it again.
+func TestRegistryCloseAll_SaysWhichRunsWereCutOff(t *testing.T) {
+	n := &failRecorder{failed: map[string]bool{}, errors: map[string]RunErrorPayload{}}
+	reg, _ := newTestRegistry(t, n)
+	for _, id := range []string{"working", "waiting"} {
+		if err := reg.Create(context.Background(), SessionConfig{RunID: id, Runner: newStubRunner(nil)}); err != nil {
+			t.Fatalf("Create %s: %v", id, err)
+		}
+	}
+	reg.sessions["waiting"].isIdle.Store(true)
+
+	reg.CloseAll(context.Background())
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for id, want := range map[string]bool{"working": true, "waiting": false} {
+		if got := n.errors[id]; got.CutOff != want || got.Code != events.RunErrorSubprocessExit || got.Message != containerStoppedMessage {
+			t.Errorf("%s: run_error = %+v, want cut off %t", id, got, want)
+		}
 	}
 }
 

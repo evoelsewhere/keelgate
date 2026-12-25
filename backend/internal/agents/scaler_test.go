@@ -213,10 +213,12 @@ type scalerFake struct {
 	// bound and deleted record the instances the scaler bound and deleted, and marked and cleared the instances it put the
 	// busy label on and took it off. bindErr fails every bind, and clearErr every clear.
 	bound, deleted, marked, cleared []string
-	clearErr                        error
-	countsErr                       error
-	bindErr                         error
-	readLocked                      []bool
+	// outOfMemory are the instances whose runs the scaler ended for running out of memory, each before its removal.
+	outOfMemory []string
+	clearErr    error
+	countsErr   error
+	bindErr     error
+	readLocked  []bool
 	// lastCompleted is what LastRunCompletedAt reports. shrunk and grown record the resized instances.
 	lastCompleted time.Time
 	shrunk, grown []string
@@ -645,13 +647,16 @@ func TestScaleAgentLogsOnlyARealBindFailure(t *testing.T) {
 // An instance that exited without a delete, such as one that crashed, is removed and replaced.
 func TestScalerDeletesFinishedInstances(t *testing.T) {
 	insts := scaleTestInstances(readyInstances(1))
-	insts.Finished = []string{"crashed"}
+	insts.Finished, insts.OutOfMemory = []string{"crashed", "full"}, []string{"full"}
 	f := &scalerFake{t: t, insts: insts, memory: fullInstance}
 	if err := newTestScaler(f).scale(context.Background(), scaleTestAgent); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.deleted, []string{"crashed"}) || len(f.bound) != 1 {
-		t.Errorf("deleted %v, bound %v, want the exited instance deleted and one bind to the floor", f.deleted, f.bound)
+	if !slices.Equal(f.deleted, []string{"crashed", "full"}) || len(f.bound) != 1 {
+		t.Errorf("deleted %v, bound %v, want the exited instances deleted and one bind to the floor", f.deleted, f.bound)
+	}
+	if !slices.Equal(f.outOfMemory, []string{"full"}) {
+		t.Errorf("ended for memory: %v, want the runs of the full instance alone", f.outOfMemory)
 	}
 }
 
@@ -928,3 +933,11 @@ func (f *scalerFake) FinishedTriggerRuns(context.Context, time.Time, time.Time) 
 }
 
 func (f *scalerFake) EndFinishedRun(context.Context, Run) (bool, error) { return true, nil }
+
+func (f *scalerFake) EndRunsOutOfMemory(_ context.Context, id string) error {
+	if slices.Contains(f.deleted, id) {
+		f.t.Errorf("the runs of %s ended after its container was removed", id)
+	}
+	f.outOfMemory = append(f.outOfMemory, id)
+	return nil
+}

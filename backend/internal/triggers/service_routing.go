@@ -123,12 +123,16 @@ func (s *Service) recordRouted(ctx context.Context, t Trigger, deliveryID string
 func (s *Service) recordFailedPicks(ctx context.Context, t Trigger, deliveryID string, d *RoutingDecision, errs map[string]error, recorded []DeliveryRun) {
 	var counted error
 	for _, pick := range d.Candidates {
-		if pick.Status != PickFailed {
+		if pick.Status != PickFailed && pick.Status != PickOverLimit {
 			continue
 		}
 		err := errs[pick.AgentTypeID]
 		if err == nil {
+			// A dispatcher that died left the pick behind, with its reason as text.
 			err = errors.New(deref(pick.Error))
+			if pick.Status == PickOverLimit {
+				err = &heldPick{deref(pick.Error)}
+			}
 		}
 		if slices.ContainsFunc(recorded, func(r DeliveryRun) bool { return r.RunID == nil && deref(r.Error) == deref(pick.Error) }) {
 			continue
@@ -138,11 +142,17 @@ func (s *Service) recordFailedPicks(ctx context.Context, t Trigger, deliveryID s
 			counted = err
 		}
 	}
-	started := slices.ContainsFunc(d.Candidates, func(p RoutePick) bool { return p.RunID != nil && p.Status != PickFailed })
+	started := slices.ContainsFunc(d.Candidates, func(p RoutePick) bool { return p.RunID != nil && p.Status != PickFailed && p.Status != PickOverLimit })
 	if !started && counted != nil {
 		s.noteFailure(ctx, t, counted)
 	}
 }
+
+// heldPick is the ticket limit that held a recorded pick back, in the words that were stored.
+type heldPick struct{ reason string }
+
+func (e *heldPick) Error() string { return e.reason }
+func (e *heldPick) Unwrap() error { return agentsclient.ErrTicketLimit }
 
 // clearHoldReason removes the hold reason from a delivery that has left the
 // hold, so it no longer reads as waiting once it routes.
@@ -415,6 +425,9 @@ func decisionErrorText(err error) string {
 
 func failPick(pick *RoutePick, errs map[string]error, err error) {
 	pick.Status, pick.Error = PickFailed, new(decisionErrorText(err))
+	if errors.Is(err, agentsclient.ErrTicketLimit) {
+		pick.Status = PickOverLimit
+	}
 	errs[pick.AgentTypeID] = err
 }
 

@@ -46,7 +46,11 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
     label: 'Triggers',
     categories: ['triggers.trigger', 'triggers.source', 'triggers.delivery', 'triggers.feedback'],
   },
-  { value: 'budgets', label: 'Budgets', categories: ['inference.budget', 'policy.tenant_budget'] },
+  {
+    value: 'budgets',
+    label: 'Budgets',
+    categories: ['inference.budget', 'policy.tenant_budget', 'policy.ticket_limit'],
+  },
   {
     value: 'identity',
     label: 'Identity',
@@ -58,6 +62,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
       'identity.integration_link',
       'platform.setting',
       'platform.theme_asset',
+      'platform.runs',
     ],
   },
   { value: 'policy', label: 'Policy', categories: ['policy.grant', 'policy.role'] },
@@ -147,6 +152,7 @@ const ENTITY_NOUN: Record<string, string> = {
   'policy.grant': 'Grant',
   'policy.role': 'Role',
   'policy.tenant_budget': 'Tenant budget',
+  'policy.ticket_limit': 'Ticket limit',
   'agents.agent': 'Agent',
   'agents.environment': 'Environment',
   'agents.grader': 'Grader',
@@ -158,6 +164,7 @@ const ENTITY_NOUN: Record<string, string> = {
   'platform.sandbox_image': 'Sandbox image',
   'platform.sandbox_service': 'Sandbox service',
   'platform.theme_asset': 'Theme file',
+  'platform.runs': 'Pause of new runs',
   'skills.bundle': 'Bundle',
   'skills.plugin': 'Plugin',
   'skills.source': 'Catalog source',
@@ -242,6 +249,8 @@ export function eventSummary(e: KeelgateEvent): string {
       return 'Run began a new turn';
     case 'agents.run.completed':
       return 'Run completed';
+    case 'agents.run.no_work':
+      return 'Schedule checked, no work';
     case 'agents.run.failed':
       return error ? `Run failed: ${error}` : 'Run failed';
     case 'agents.run.budget_exhausted':
@@ -286,6 +295,8 @@ export function eventSummary(e: KeelgateEvent): string {
       return 'Run state was not written back';
     case 'triggers.delivery.denied':
       return 'Delivery refused for lack of permission';
+    case 'triggers.delivery.over_limit':
+      return 'Delivery started no run: its ticket has reached the ticket limit';
     case 'triggers.trigger.autopaused':
       return `${name ?? 'Trigger'} paused itself after repeated failures`;
     case 'inference.budget.threshold_crossed':
@@ -311,6 +322,10 @@ export function eventSummary(e: KeelgateEvent): string {
       return `Platform setting changed${settingName(e)}`;
     case 'platform.setting.reset':
       return `Platform setting restored to default${settingName(e)}`;
+    case 'platform.runs.paused':
+      return `New runs paused${str(entity.reason) ? `: ${str(entity.reason)}` : ''}`;
+    case 'platform.runs.resumed':
+      return 'Pause of new runs ended';
     case 'platform.theme_asset.uploaded':
       return entity.content_type === 'font/woff2'
         ? 'Font uploaded for the theme'
@@ -341,6 +356,7 @@ const RESOURCE_KIND: Record<string, string> = {
   grants: 'Grant',
   roles: 'Role',
   tenant_budgets: 'Tenant budget',
+  ticket_limits: 'Ticket limit',
   agents: 'Agent',
   environments: 'Environment',
   'sandbox-images': 'Sandbox image',
@@ -348,6 +364,7 @@ const RESOURCE_KIND: Record<string, string> = {
   declared: 'Declared resource',
   'platform-settings': 'Platform setting',
   'theme-assets': 'Theme file',
+  'run-pause': 'Pause of new runs',
   'skill-plugins': 'Plugin',
   'agent-defaults': 'Agent defaults',
 };

@@ -9,6 +9,7 @@ import type {
   Grant,
   BudgetAssignment,
   TenantBudget,
+  TicketLimit,
   CreateGrantRequest,
   RolesListResponse,
   RoleEntry,
@@ -219,6 +220,25 @@ export async function deleteTenantBudget(
       method: 'DELETE',
     },
   );
+}
+
+/** 404 when the tenant has no ticket limit. */
+export async function fetchTicketLimit(accessToken: string): Promise<Result<TicketLimit>> {
+  return policyServiceFetch('/ticket-limit', accessToken);
+}
+
+export async function putTicketLimit(
+  accessToken: string,
+  limitUsd: number,
+): Promise<Result<TicketLimit>> {
+  return policyServiceFetch('/ticket-limit', accessToken, {
+    method: 'PUT',
+    body: JSON.stringify({ limit_usd: limitUsd }),
+  });
+}
+
+export async function deleteTicketLimit(accessToken: string): Promise<Result<void>> {
+  return policyServiceFetch('/ticket-limit', accessToken, { method: 'DELETE' });
 }
 
 export async function fetchRoles(

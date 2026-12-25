@@ -266,7 +266,7 @@ func TestRunEnd_NarrowsTheGrant(t *testing.T) {
 			repo.runs[run.ID].State = RunStateFailed
 			ended := *repo.runs[run.ID]
 			repo.mu.Unlock()
-			f.run.settleReaped(context.Background(), "reaped", []Run{ended}, "code", "message")
+			f.run.settleReaped(context.Background(), "reaped", []Run{ended}, runFailure{code: "code"}, "message")
 		},
 	}
 	for name, end := range ends {

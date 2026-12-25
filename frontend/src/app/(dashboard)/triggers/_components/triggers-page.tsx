@@ -293,6 +293,7 @@ export function TriggersPage({
     saveAttribution,
     toggleTrigger,
     saveTriggerEdit,
+    saveMessage,
     redeliver,
     deleteCandidate,
     setDeleteCandidate,
@@ -598,6 +599,7 @@ export function TriggersPage({
           setDeleteCandidate(t);
         }}
         onEdit={saveTriggerEdit}
+        onSaveMessage={saveMessage}
         onRedeliver={redeliver}
         onRotateSecret={rotateSecret}
         onSaveAttribution={saveAttribution}

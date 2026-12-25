@@ -44,12 +44,15 @@ type RunRepository interface {
 	// and reports inserted=false. The same goes for a run with RerunOf while another run with the same one is open.
 	// A run with sources is linked, and a failed link is returned as linkErr with the run still created.
 	CreateRun(ctx context.Context, r Run) (inserted bool, linkErr error, err error)
-	// GetRunByDelivery returns the run of the agent type started for a trigger delivery, or ErrNotFound.
-	GetRunByDelivery(ctx context.Context, tenantID, triggerID, deliveryID, agentTypeID string) (*Run, error)
+	// GetRunByDelivery returns the run of the agent type started for a trigger delivery, or ErrNotFound. attempt is 1
+	// for the first run, and 2 for the one that runs it again.
+	GetRunByDelivery(ctx context.Context, tenantID, triggerID, deliveryID, agentTypeID string, attempt int) (*Run, error)
 	// OpenRerun returns the open run that runs the run again, or ErrNotFound.
 	OpenRerun(ctx context.Context, tenantID, runID string) (*Run, error)
 	// FirstMessage returns what the run was started with.
 	FirstMessage(ctx context.Context, runID string) (firstMessage, error)
+	// HasLaterMessage reports whether the run was sent a message after its first.
+	HasLaterMessage(ctx context.Context, runID string) (bool, error)
 	GetRun(ctx context.Context, id string) (*Run, error)
 	// ListRuns returns up to q.Limit runs in q.Scope, newest first, after q.After.
 	ListRuns(ctx context.Context, tenantID string, q RunListQuery) ([]Run, error)
@@ -124,6 +127,8 @@ type RunRepository interface {
 	// EndRunsWithoutInstance ends the active, idle and completing runs whose instance is in gone, has no
 	// registry row or is lost: active → failed, idle and completing → completed. It returns them in their new state.
 	EndRunsWithoutInstance(ctx context.Context, gone ...string) ([]Run, error)
+	// EndRunsOfInstance ends the runs of one instance whose container has stopped, and no others.
+	EndRunsOfInstance(ctx context.Context, instanceID string) ([]Run, error)
 
 	// ── Events ────────────────────────────────────────────────────────────────
 

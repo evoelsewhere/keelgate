@@ -18,6 +18,7 @@ const (
 	RunMoved           Type = "agents.run.moved.v1"
 	RunResumed         Type = "agents.run.resumed.v1"
 	RunCompleted       Type = "agents.run.completed.v1"
+	RunNoWork          Type = "agents.run.no_work.v1"
 	RunFailed          Type = "agents.run.failed.v1"
 	RunBudgetExhausted Type = "agents.run.budget_exhausted.v1"
 	RunTerminated      Type = "agents.run.terminated.v1"
@@ -52,6 +53,7 @@ const (
 
 	DeliveryFailed    Type = "triggers.delivery.failed.v1"
 	DeliveryDenied    Type = "triggers.delivery.denied.v1"
+	DeliveryOverLimit Type = "triggers.delivery.over_limit.v1"
 	TriggerAutopaused Type = "triggers.trigger.autopaused.v1"
 	TriggerCreated    Type = "triggers.trigger.created.v1"
 	TriggerUpdated    Type = "triggers.trigger.updated.v1"
@@ -83,6 +85,9 @@ const (
 	TenantBudgetCreated Type = "policy.tenant_budget.created.v1"
 	TenantBudgetUpdated Type = "policy.tenant_budget.updated.v1"
 	TenantBudgetDeleted Type = "policy.tenant_budget.deleted.v1"
+	TicketLimitCreated  Type = "policy.ticket_limit.created.v1"
+	TicketLimitUpdated  Type = "policy.ticket_limit.updated.v1"
+	TicketLimitDeleted  Type = "policy.ticket_limit.deleted.v1"
 
 	SkillBundleCreated Type = "skills.bundle.created.v1"
 	SkillBundleUpdated Type = "skills.bundle.updated.v1"
@@ -121,6 +126,8 @@ const (
 	PlatformSettingUpdated Type = "platform.setting.updated.v1"
 	PlatformSettingReset   Type = "platform.setting.reset.v1"
 	ThemeAssetUploaded     Type = "platform.theme_asset.uploaded.v1"
+	RunsPaused             Type = "platform.runs.paused.v1"
+	RunsResumed            Type = "platform.runs.resumed.v1"
 
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
@@ -140,6 +147,7 @@ var catalog = map[Type]entry{
 	RunMoved:           {kind[RunPayload](), "A person moved a queued run to the front of the line."},
 	RunResumed:         {kind[RunPayload](), "An idle run began a new turn."},
 	RunCompleted:       {kind[RunPayload](), "A run finished, including a run that ended after its idle timeout."},
+	RunNoWork:          {kind[RunPayload](), "The command that a schedule runs first found no work, so the agent did not start."},
 	RunFailed:          {kind[RunPayload](), "A run failed."},
 	RunBudgetExhausted: {kind[RunPayload](), "A budget ran out and stopped a run."},
 	RunTerminated:      {kind[RunPayload](), "A person or the platform terminated a run."},
@@ -173,6 +181,7 @@ var catalog = map[Type]entry{
 
 	DeliveryFailed:    {kind[DeliveryPayload](), "A fire could not start its run."},
 	DeliveryDenied:    {kind[DeliveryPayload](), "A fire was refused for lack of permission."},
+	DeliveryOverLimit: {kind[DeliveryPayload](), "A fire started no run, as its ticket has reached the ticket limit."},
 	TriggerAutopaused: {kind[TriggerPayload](), "A trigger paused itself after repeated failures."},
 	TriggerCreated:    {kind[TriggerPayload](), "A trigger was created."},
 	TriggerUpdated:    {kind[TriggerPayload](), "A trigger was changed."},
@@ -204,6 +213,9 @@ var catalog = map[Type]entry{
 	TenantBudgetCreated: {kind[TenantBudgetPayload](), "The tenant budget was set."},
 	TenantBudgetUpdated: {kind[TenantBudgetPayload](), "The tenant budget was changed."},
 	TenantBudgetDeleted: {kind[TenantBudgetPayload](), "The tenant budget was removed."},
+	TicketLimitCreated:  {kind[TicketLimitPayload](), "The ticket limit was set."},
+	TicketLimitUpdated:  {kind[TicketLimitPayload](), "The ticket limit was changed."},
+	TicketLimitDeleted:  {kind[TicketLimitPayload](), "The ticket limit was removed."},
 
 	SkillBundleCreated: {kind[SkillBundlePayload](), "A bundle of skills and plugins was created."},
 	SkillBundleUpdated: {kind[SkillBundlePayload](), "A bundle of skills and plugins was changed."},
@@ -242,6 +254,8 @@ var catalog = map[Type]entry{
 	PlatformSettingUpdated: {kind[PlatformSettingPayload](), "A setting of the install was changed in the console."},
 	PlatformSettingReset:   {kind[PlatformSettingPayload](), "A setting of the install went back to its default."},
 	ThemeAssetUploaded:     {kind[ThemeAssetPayload](), "A logo, favicon or font was uploaded for the theme in the console."},
+	RunsPaused:             {kind[RunPausePayload](), "A person paused new runs of the whole install, or changed the pause."},
+	RunsResumed:            {kind[RunPausePayload](), "A person ended the pause of new runs."},
 
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }
@@ -253,7 +267,7 @@ var hiddenChanges = map[reflect.Type][]string{
 	kind[AgentPayload](): {"description", "system_prompt", "framework", "grant_scopes", "connectivity", "connectors",
 		"mcp_tools", "guardrails", "max_concurrent_runs", "repository", "idle_timeout_secs", "reasoning_effort", "run_model_choice", "repository_content"},
 	kind[EnvironmentPayload](): {"description", "egress_hosts", "connectors", "repository", "variables", "setup_script"},
-	kind[TriggerPayload](): {"match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
+	kind[TriggerPayload](): {"message_address", "match_condition", "match_contains", "prompt_template", "manual_config", "sender_restriction",
 		"coalesce", "routing"},
 	kind[SourcePayload]():         {"config"},
 	kind[IntegrationPayload]():    {"account_linking", "credential_updated_at", "feedback", "tools"},

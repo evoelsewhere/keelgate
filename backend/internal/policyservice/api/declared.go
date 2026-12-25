@@ -155,10 +155,11 @@ const budgetSyncInterval = 30 * time.Second
 type budgetRegistry interface {
 	TenantIDs() []string
 	TenantBudget(tenantID string) (declarative.Budget, bool)
+	TicketLimit(tenantID string) (limitUSD float64, declared bool)
 	Err() error
 }
 
-// RunTenantBudgets keeps the declared tenant budgets in line with the registry until
+// RunTenantBudgets keeps the declared tenant budgets and ticket limits in line with the registry until
 // ctx ends. Each sync is idempotent, so every replica may run it.
 func (s *Service) RunTenantBudgets(ctx context.Context, registry budgetRegistry) {
 	ticker := time.NewTicker(budgetSyncInterval)
@@ -166,6 +167,9 @@ func (s *Service) RunTenantBudgets(ctx context.Context, registry budgetRegistry)
 	for {
 		if err := s.syncTenantBudgets(ctx, registry); err != nil {
 			s.logger.Error(ctx, "declared tenant budget sync failed", logging.Field{Key: "error", Value: err.Error()})
+		}
+		if err := s.syncTicketLimits(ctx, registry); err != nil {
+			s.logger.Error(ctx, "declared ticket limit sync failed", logging.Field{Key: "error", Value: err.Error()})
 		}
 		select {
 		case <-ctx.Done():

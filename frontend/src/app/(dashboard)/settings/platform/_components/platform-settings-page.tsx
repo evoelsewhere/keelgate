@@ -12,6 +12,7 @@ import { fetchPlatformSettings, type Failure } from '../_services/settings-api';
 import { LastBackup } from './last-backup';
 import { ProductNameCard } from './product-name-setting';
 import { RetentionCard } from './retention-setting';
+import { RunPauseCard } from './run-pause-setting';
 import { SettingRegion } from './setting-card';
 import { SizesCard } from './sizes-setting';
 import { SoftwareCard } from './software-setting';
@@ -115,6 +116,7 @@ export function PlatformSettingsPage({
             <LastBackup backup={view.last_backup} />
           </Stack>
         )}
+        <RunPauseCard editable={mayWrite} />
         {name && (
           <ProductNameCard
             setting={name}

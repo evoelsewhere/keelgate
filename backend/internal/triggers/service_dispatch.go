@@ -9,6 +9,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
+	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 )
@@ -138,6 +139,12 @@ func (s *Service) DispatchPending(ctx context.Context, p PendingDelivery) (held 
 		return false, nil
 	}
 
+	if t.TargetKind == TargetKindMessage {
+		return s.dispatchMessage(ctx, *t, p)
+	}
+	if p.Fields[lostRunField] != "" {
+		return s.dispatchLostRun(ctx, *t, p)
+	}
 	if t.TargetKind == TargetKindRouted {
 		return s.dispatchRouted(ctx, *t, p)
 	}
@@ -169,13 +176,15 @@ func (s *Service) recordDispatchFailure(ctx context.Context, t Trigger, delivery
 
 // recordFailedDispatch is recordDispatchFailure without the count.
 func (s *Service) recordFailedDispatch(ctx context.Context, t Trigger, deliveryID string, err error) {
-	span := trace.SpanFromContext(ctx)
-	observability.RecordFailure(span, err, errDispatchFailed)
-	s.logger.Error(ctx, "pending dispatch failed",
-		logging.Field{Key: "trigger_id", Value: t.ID},
-		logging.Field{Key: "delivery_id", Value: deliveryID},
-		logging.Field{Key: "error", Value: err.Error()},
-	)
+	fields := []logging.Field{
+		{Key: "trigger_id", Value: t.ID}, {Key: "delivery_id", Value: deliveryID}, {Key: "error", Value: err.Error()},
+	}
+	if errors.Is(err, agentsclient.ErrTicketLimit) {
+		s.logger.Info(ctx, "a ticket limit held a delivery back", fields...)
+	} else {
+		observability.RecordFailure(trace.SpanFromContext(ctx), err, errDispatchFailed)
+		s.logger.Error(ctx, "pending dispatch failed", fields...)
+	}
 	// The outcome, the delivery's one-line reason and its derived status commit
 	// with the failure event. The auto-pause count is its own write.
 	if recErr := s.repo.RecordDispatchFailure(ctx, &DeliveryRun{
@@ -219,7 +228,13 @@ func (s *Service) recordedOutcomes(ctx context.Context, t Trigger, deliveryID st
 // it may be missing, and writing that twice changes nothing.
 func (s *Service) recordStarted(ctx context.Context, t Trigger, deliveryID, status, runID string) {
 	ctx = observability.WithRun(ctx, runID)
-	if !slices.ContainsFunc(s.recordedOutcomes(ctx, t, deliveryID), func(r DeliveryRun) bool { return deref(r.RunID) == runID }) {
+	recorded := s.recordedOutcomes(ctx, t, deliveryID)
+	if i := slices.IndexFunc(recorded, func(r DeliveryRun) bool { return deref(r.RunID) == runID }); i >= 0 {
+		if recorded[i].Status == RunStatusNoWork || recorded[i].Status == RunStatusFailed {
+			// The command of the schedule came to its end before a dead dispatcher's fire was taken again.
+			return
+		}
+	} else {
 		s.outcomes.insert(ctx, &DeliveryRun{
 			TenantID: t.TenantID, DeliveryID: deliveryID,
 			TriggerID: t.ID, TriggerName: t.Name,
@@ -227,7 +242,10 @@ func (s *Service) recordStarted(ctx context.Context, t Trigger, deliveryID, stat
 		})
 	}
 	_ = s.repo.UpdateDeliveryOutcome(ctx, deliveryID, StatusDispatched, &t.ID, &runID, nil)
-	s.noteSuccess(ctx, t)
+	// With a command first, what it finds decides.
+	if !t.checksFirst() {
+		s.noteSuccess(ctx, t)
+	}
 	s.outcomes.derive(ctx, deliveryID)
 	s.feedback.started(ctx, t.TenantID, deliveryID, runID, t.AgentSlug, status == RunStatusDispatched)
 

@@ -18,12 +18,13 @@ import type { Metric } from '@keelgate/hades';
 import { PageHeader, PermissionHint, useIsDesktop } from '@keelgate/components';
 import { fmtUsd } from '@keelgate/utils';
 import { useHasScope } from '../../../_components/permissions-provider';
-import type { Grant, RoleEntry } from '../../../policy/_types/api';
+import type { Grant, RoleEntry, TicketLimit } from '../../../policy/_types/api';
 import type { BudgetPrincipalsView, PrincipalIdentity } from '../../_types';
 import { BudgetPrincipalsTab, type StateFilter } from './budget-principals-tab';
 import { BudgetRolesTab } from './budget-roles-tab';
 import { BudgetGrantsTab } from './budget-grants-tab';
 import { TenantCapCard, TenantCapModal } from './tenant-cap-card';
+import { TicketLimitCard } from './ticket-limit-card';
 import { budgetState } from './budget-principal-format';
 
 /** Checked against the backend: per window the highest of the roles' and grants' limits applies. */
@@ -45,6 +46,10 @@ interface BudgetsShellProps {
   grantsError?: string | null;
   /** The tenant budget is declared on the tenant's resource. */
   capDeclared?: boolean;
+  /** What all runs of one ticket may cost together, null when nothing limits it. */
+  ticketLimit?: TicketLimit | null;
+  /** The ticket limit could not be read. */
+  ticketLimitUnread?: boolean;
 }
 
 export function BudgetsShell({
@@ -56,6 +61,8 @@ export function BudgetsShell({
   rolesError = null,
   grantsError = null,
   capDeclared = false,
+  ticketLimit = null,
+  ticketLimitUnread = false,
 }: BudgetsShellProps) {
   const router = useRouter();
   const isDesktop = useIsDesktop();
@@ -153,6 +160,12 @@ export function BudgetsShell({
             declared={capDeclared}
             canWrite={canWrite}
             onEdit={() => setEditingCap(true)}
+          />
+          <TicketLimitCard
+            limit={ticketLimit}
+            unread={ticketLimitUnread}
+            canWrite={canWrite}
+            onSaved={() => router.refresh()}
           />
           <MetricStrip aria-label="Budget figures" metrics={metrics} />
         </Stack>

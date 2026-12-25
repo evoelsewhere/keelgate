@@ -70,7 +70,7 @@ func newScopeRace(t *testing.T) *scopeRace {
 		owner:  "owner-" + id,
 		scope:  "inference:test:" + id + ":use",
 	}
-	r.svc = NewService(r.grants, r.vocab, r.roles, nil, new(bundle.Server), nil, nil, logging.NewLoggerWithOutput(io.Discard))
+	r.svc = NewService(r.grants, r.vocab, r.roles, nil, nil, new(bundle.Server), nil, nil, logging.NewLoggerWithOutput(io.Discard))
 	t.Cleanup(func() {
 		_, _ = pool.Exec(ctx, `DELETE FROM policy_grants WHERE tenant_id = $1`, r.tenant)
 		_, _ = pool.Exec(ctx, `DELETE FROM policy_role_scopes WHERE tenant_id = $1`, r.tenant)

@@ -29,7 +29,12 @@ var (
 	ErrRunAgainAgentGone = errors.New("the agent of this run no longer exists")
 	// ErrRunAgainOpen is returned when somebody else runs the run again right now and the caller may not read theirs.
 	ErrRunAgainOpen = errors.New("somebody is running this run again right now")
+	// ErrRerunRefused is returned to a trigger whose lost run is not one to run again.
+	ErrRerunRefused = errors.New("this run is not started again")
 )
+
+// secondAttempt is the number of the run that runs a delivery's lost run again. There is no third.
+const secondAttempt = 2
 
 // startCutShortAfter is how old a run that was never queued must be before its start counts as cut short. A start that
 // is on its way takes seconds.
@@ -40,6 +45,7 @@ type firstMessage struct {
 	Content  string
 	Mentions []Mention
 	Tagged   bool
+	Event    *RunEventSummary
 }
 
 // RunAgain starts a new run of a failed run's agent with the same first message. It belongs to the caller: nothing of
@@ -96,6 +102,52 @@ func (s *RunService) rerunRequest(ctx context.Context, run Run) (StartRunRequest
 		req.ModelID = run.ModelID
 	}
 	return req, nil
+}
+
+// triggerRerun fills a trigger's start of its lost run's second attempt from the first run. A request that names no run
+// comes back as it is. A run that got another message since is not run again: its first message alone would repeat
+// work that is done.
+func (s *RunService) triggerRerun(ctx context.Context, req StartRunRequest) (StartRunRequest, error) {
+	if req.RerunOf == "" {
+		return req, nil
+	}
+	if claims := claimsFromContext(ctx); claims == nil || !isTriggerPrincipal(claims) {
+		return req, ErrRunAgainRefused
+	}
+	first, err := s.repo.GetRun(ctx, req.RerunOf)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return req, err
+	}
+	if err != nil || !first.startedFor(req) {
+		return req, fmt.Errorf("%w: it does not exist", ErrRerunRefused)
+	}
+	if first.State != RunStateFailed || first.RerunOf != "" {
+		return req, fmt.Errorf("%w: only the first run of a delivery is, once it failed", ErrRerunRefused)
+	}
+	later, err := s.repo.HasLaterMessage(ctx, first.ID)
+	if err != nil {
+		return req, err
+	}
+	if later {
+		return req, fmt.Errorf("%w: it got another message before it was lost", ErrRerunRefused)
+	}
+	message, check, err := s.firstStart(ctx, first.ID)
+	if err != nil {
+		return req, err
+	}
+	return StartRunRequest{
+		CheckFirst: check, TenantID: req.TenantID, AgentTypeID: req.AgentTypeID, InitialMessage: message.Content, Event: message.Event,
+		TriggerID: req.TriggerID, TriggerName: req.TriggerName, TriggerKind: req.TriggerKind, DeliveryID: req.DeliveryID,
+		TriggerIdleTimeoutSecs: req.TriggerIdleTimeoutSecs, Sender: first.StartedBy.Sender,
+		CausedBy: first.CausedBy, ChainDepth: first.ChainDepth, rerunOf: first.ID, attempt: secondAttempt,
+	}, nil
+}
+
+// startedFor reports whether the run was started for the trigger, delivery and agent that req names.
+func (r *Run) startedFor(req StartRunRequest) bool {
+	by := r.StartedBy
+	return r.TenantID == req.TenantID && r.AgentTypeID == req.AgentTypeID && by != nil &&
+		by.TriggerID == req.TriggerID && by.DeliveryID != "" && by.DeliveryID == req.DeliveryID
 }
 
 // openRerun is the open run that runs run's first run again. gone reports that it is open no more, so the caller may
@@ -156,26 +208,37 @@ func (r *PostgresRepository) OpenRerun(ctx context.Context, tenantID, runID stri
 		AND r.state NOT IN ('completed', 'failed', 'budget_exhausted', 'terminated')`, tenantID, runID))
 }
 
-// FirstMessage returns what the run was started with. The mentions are those the run's page shows.
+// FirstMessage returns what the run was started with. The mentions and the event are those the run's page shows.
 func (r *PostgresRepository) FirstMessage(ctx context.Context, runID string) (firstMessage, error) {
 	var m firstMessage
-	var mentions []byte
+	var recorded []byte
 	err := r.pool.QueryRow(ctx, `
 		SELECT r.initial_message, r.initial_tagged <> '', (
-		    SELECT e.payload->'mentions' FROM run_events e
+		    SELECT e.payload FROM run_events e
 		    WHERE e.run_id = r.id AND e.event_type = $2 AND e.payload->>'content' = r.initial_message
 		    ORDER BY e.sequence_no LIMIT 1)
-		FROM runs r WHERE r.id = $1`, runID, eventHumanMessage).Scan(&m.Content, &m.Tagged, &mentions)
+		FROM runs r WHERE r.id = $1`, runID, eventHumanMessage).Scan(&m.Content, &m.Tagged, &recorded)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNotFound
 	}
 	if err != nil {
 		return m, fmt.Errorf("read the run's first message: %w", err)
 	}
-	if len(mentions) > 0 {
-		if err := json.Unmarshal(mentions, &m.Mentions); err != nil {
-			return m, fmt.Errorf("decode the mentions of the run's first message: %w", err)
+	if len(recorded) > 0 {
+		var p humanMessagePayload
+		if err := json.Unmarshal(recorded, &p); err != nil {
+			return m, fmt.Errorf("decode the run's first message: %w", err)
 		}
+		m.Mentions, m.Event = p.Mentions, p.Event
 	}
 	return m, nil
+}
+
+// HasLaterMessage reports whether the run was sent a message after its first.
+func (r *PostgresRepository) HasLaterMessage(ctx context.Context, runID string) (bool, error) {
+	var later bool
+	if err := r.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM run_messages WHERE run_id = $1)`, runID).Scan(&later); err != nil {
+		return false, fmt.Errorf("look for later messages of the run: %w", err)
+	}
+	return later, nil
 }

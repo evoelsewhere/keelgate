@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -54,7 +55,7 @@ func (r *PostgresRepository) RunsAhead(ctx context.Context, runID string) ([]run
 func (r *PostgresRepository) RunLine(ctx context.Context, tenantID string) (line, error) {
 	var l line
 	rows, err := r.pool.Query(ctx, `
-		SELECT `+runColumns+`, `+lineAtSQL("r")+`, r.not_before, r.wait_for, r.waiting_since, r.start_failures, at.max_concurrent_runs, COALESCE(w.n, 0)
+		SELECT `+runColumns+`, `+lineAtSQL("r")+`, r.not_before, r.wait_for, r.waiting_since, r.start_failures, r.claimed_at IS NOT NULL, at.max_concurrent_runs, COALESCE(w.n, 0)
 		FROM   runs r JOIN agent_types at ON at.id = r.agent_type_id
 		LEFT   JOIN (SELECT agent_type_id, COUNT(*) AS n FROM runs WHERE tenant_id = $1 AND state IN (`+liveRunSQLList()+`)
 		             GROUP BY agent_type_id) w ON w.agent_type_id = r.agent_type_id
@@ -67,7 +68,7 @@ func (r *PostgresRepository) RunLine(ctx context.Context, tenantID string) (line
 	for rows.Next() {
 		var q lineRun
 		var failures int
-		run, scanErr := scanRun(rows, &q.LineAt, &q.NotBefore, &q.Wait, &q.WaitingSince, &failures, &q.MaxRuns, &q.AtWork)
+		run, scanErr := scanRun(rows, &q.LineAt, &q.NotBefore, &q.Wait, &q.WaitingSince, &failures, &q.Claimed, &q.MaxRuns, &q.AtWork)
 		if scanErr != nil {
 			return line{}, scanErr
 		}
@@ -80,8 +81,34 @@ func (r *PostgresRepository) RunLine(ctx context.Context, tenantID string) (line
 	if len(l.runs) == 0 {
 		return l, nil
 	}
+	if l.pause, err = r.runPause(ctx); err != nil {
+		return line{}, err
+	}
 	err = r.memoryHolders(ctx, tenantID, &l)
 	return l, err
+}
+
+// runPause returns the pause of new runs that is on, or nil. The table belongs to identity.
+func (r *PostgresRepository) runPause(ctx context.Context) (*linePause, error) {
+	var p linePause
+	err := r.pool.QueryRow(ctx, `SELECT reason, ends_at FROM run_pause WHERE ends_at > now()`).Scan(&p.Reason, &p.EndsAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the pause of new runs: %w", err)
+	}
+	return &p, nil
+}
+
+// PauseEnd is when the last pause of new runs ended or will end, zero without one.
+func (r *PostgresRepository) PauseEnd(ctx context.Context) (time.Time, error) {
+	var end time.Time
+	err := r.pool.QueryRow(ctx, `SELECT ends_at FROM run_pause`).Scan(&end)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, fmt.Errorf("read the end of the pause of new runs: %w", err)
+	}
+	return end, nil
 }
 
 // memoryHolders reads which agents hold host memory with a container, a sandbox or a service, those with the most first,

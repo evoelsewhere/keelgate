@@ -53,6 +53,7 @@ type Controller struct {
 type tenantRegistry interface {
 	APIAuthoringEnabled(tenantID string) bool
 	TenantBudget(tenantID string) (declarative.Budget, bool)
+	TicketLimit(tenantID string) (limitUSD float64, declared bool)
 }
 
 // NewController creates a ready-to-boot policy Controller.
@@ -113,6 +114,9 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 //	PUT    /policy/tenant-budget                              Set the tenant's rollup spending cap
 //	GET    /policy/tenant-budget?tenant_id=                   Get the tenant's cap
 //	DELETE /policy/tenant-budget?tenant_id=                   Remove the tenant's cap
+//	PUT    /policy/ticket-limit                               Set what the runs of one ticket may cost together
+//	GET    /policy/ticket-limit                               Get that limit
+//	DELETE /policy/ticket-limit                               Remove it
 //	GET    /policy/grants?tenant_id=&principal_id=            List grants for a principal or tenant
 //	GET    /policy/vocabulary                                 List scope vocabulary
 //	GET    /policy/vocabulary/{scope}                         Get a single scope entry
@@ -137,6 +141,9 @@ func (c *Controller) Boot(mux *platformapi.Mux) {
 	mux.Handle("PUT /tenant-budget", c.handleUpsertTenantBudget)
 	mux.Handle("GET /tenant-budget", c.handleGetTenantBudget)
 	mux.Handle("DELETE /tenant-budget", c.handleDeleteTenantBudget)
+	mux.Handle("PUT /ticket-limit", c.handlePutTicketLimit)
+	mux.Handle("GET /ticket-limit", c.handleGetTicketLimit)
+	mux.Handle("DELETE /ticket-limit", c.handleDeleteTicketLimit)
 	mux.Handle("GET /vocabulary", c.handleListVocabulary)
 	mux.Handle("GET /vocabulary/{scope}", c.handleGetScope)
 	mux.Handle("PUT /roles", c.handleUpsertRole)

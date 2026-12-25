@@ -162,6 +162,8 @@ type RunErrorPayload struct {
 	Message string `json:"message"`
 	// Ended marks a sandbox_lost that failed the run. Without it the agent goes on without its sandbox.
 	Ended bool `json:"ended,omitempty"`
+	// CutOff marks a run that the platform cut off in the middle of a turn: its container stopped, or it had no sandbox.
+	CutOff bool `json:"cut_off,omitempty"`
 }
 
 // GuardrailWarningPayload records a loop guard warning: which loop, how many

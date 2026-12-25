@@ -15,15 +15,24 @@ import (
 func newTriggerEntity(t *Trigger) events.TriggerPayload {
 	var schedule *events.TriggerSchedule
 	if c := t.ScheduleConfig; c != nil {
-		schedule = &events.TriggerSchedule{CronExpression: c.CronExpression, Timezone: c.Timezone, CatchUp: c.CatchUp}
+		schedule = &events.TriggerSchedule{CronExpression: c.CronExpression, Timezone: c.Timezone, CatchUp: c.CatchUp, RunsCommand: c.command() != ""}
+	}
+	messageTo := ""
+	if m := t.Message; m != nil {
+		messageTo = m.URLHost
+		if m.Channel == MessageSlack {
+			messageTo = m.Integration + "/" + m.SlackChannel
+		}
 	}
 	return events.TriggerPayload{
-		ID: t.ID, Name: t.Name, Kind: t.Kind, TargetKind: t.TargetKind, SourceID: t.SourceID,
+		MessageTo: messageTo,
+		ID:        t.ID, Name: t.Name, Kind: t.Kind, TargetKind: t.TargetKind, SourceID: t.SourceID,
 		AgentTypeID: t.AgentTypeID, AgentSlug: t.AgentSlug, EventType: t.EventType, IgnoreOwnRuns: t.IgnoreOwnRuns,
 		Schedule: schedule, GrantID: t.GrantID, Enabled: t.Enabled, AutoPausedAt: t.AutoPausedAt,
 		MaxParallel: t.MaxParallel, Overflow: t.Overflow, MaxQueueDepth: t.MaxQueueDepth,
 		TimeoutSeconds: t.TimeoutSeconds, IdleTimeoutSecs: t.IdleTimeout, DedupeEnabled: t.DedupeEnabled, AutopauseEnabled: t.AutopauseEnabled,
-		Source: t.Source, Repository: t.Repository,
+		RunAgainOnLoss: t.RunAgainOnLoss,
+		Source:         t.Source, Repository: t.Repository,
 	}
 }
 
@@ -38,10 +47,17 @@ type triggerChanges struct {
 	SenderRestriction *SenderRestriction  `json:"sender_restriction,omitempty"`
 	Coalesce          *CoalesceConfig     `json:"coalesce,omitempty"`
 	Routing           *RoutingConfig      `json:"routing,omitempty"`
+	// Address is the sealed address of a message. An event names it as changed and never holds it.
+	Address string `json:"message_address,omitempty"`
 }
 
 func newTriggerChanges(t *Trigger) triggerChanges {
+	address := ""
+	if t.Message != nil {
+		address = t.Message.sealed
+	}
 	return triggerChanges{
+		Address:        address,
 		TriggerPayload: newTriggerEntity(t), MatchCondition: t.MatchCondition, MatchContains: t.MatchContains,
 		PromptTemplate: t.PromptTemplate, ManualConfig: t.ManualConfig, SenderRestriction: t.SenderRestriction,
 		Coalesce: t.Coalesce, Routing: t.Routing,
@@ -64,6 +80,9 @@ func newSourceEntity(s *WebhookSource) events.SourcePayload {
 
 // dispatchFailureReason maps a dispatch error to the code a failure event carries.
 func dispatchFailureReason(err error) string {
+	if _, ok := errors.AsType[*messageError](err); ok {
+		return "message_not_sent"
+	}
 	switch {
 	case errors.Is(err, agentsclient.ErrForbidden):
 		return "forbidden"
@@ -75,6 +94,8 @@ func dispatchFailureReason(err error) string {
 		return "run_not_accepting_messages"
 	case errors.Is(err, agentsclient.ErrRunLoop):
 		return "run_loop"
+	case errors.Is(err, agentsclient.ErrTicketLimit):
+		return "ticket_limit"
 	case errors.Is(err, agentsclient.ErrUpstreamUnavailable):
 		return "agents_unavailable"
 	case errors.Is(err, context.DeadlineExceeded):

@@ -194,6 +194,7 @@ type Service struct {
 	vocabRepo        vocabulary.Repository
 	roleRepo         roles.Repository
 	tenantBudgetRepo tenantbudget.Repository
+	ticketLimits     ticketLimitStore
 	bundleSrv        *bundle.Server
 	rebuild          rebuildKicker
 	routeStore       *routes.Store
@@ -207,6 +208,7 @@ func NewService(
 	vocabRepo vocabulary.Repository,
 	roleRepo roles.Repository,
 	tenantBudgetRepo tenantbudget.Repository,
+	ticketLimits ticketLimitStore,
 	bundleSrv *bundle.Server,
 	routeStore *routes.Store,
 	routeRepo routeRegistrar,
@@ -217,6 +219,7 @@ func NewService(
 		vocabRepo:        vocabRepo,
 		roleRepo:         roleRepo,
 		tenantBudgetRepo: tenantBudgetRepo,
+		ticketLimits:     ticketLimits,
 		bundleSrv:        bundleSrv,
 		rebuild:          bundleSrv,
 		routeStore:       routeStore,

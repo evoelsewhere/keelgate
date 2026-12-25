@@ -431,6 +431,9 @@ func (d *Driver) Instances(ctx context.Context, tenantID, agentTypeID string) ([
 	return out, nil
 }
 
+// exitKilled is the exit code of a container whose main process got SIGKILL, as the kernel sends it.
+const exitKilled = 137
+
 // view turns a record and the container's state into an Instance.
 func (d *Driver) view(ctx context.Context, r Record, info ContainerInfo, found bool) Instance {
 	w := d.cfg.SessionManager
@@ -442,7 +445,8 @@ func (d *Driver) view(ctx context.Context, r Record, info ContainerInfo, found b
 	case !found:
 		inst.Finished = true
 	case stopped(info):
-		inst.Finished = true
+		// The engine also flags a container that lost one process to the limit and went on. Then something else stopped it.
+		inst.Finished, inst.OutOfMemory = true, info.OOMKilled && info.ExitCode == exitKilled
 	default:
 		inst.Ready = info.Running && d.serving(ctx, r, w.Port)
 		inst.Warm = info.MemoryReservation > 0 && info.MemoryReservation < w.Reservation

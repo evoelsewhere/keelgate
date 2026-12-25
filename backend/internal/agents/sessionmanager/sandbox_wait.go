@@ -261,7 +261,7 @@ func (reg *Registry) failWithoutSandbox(ctx context.Context, s *session) {
 	if cause, _ := s.lostReason.Load().(string); cause != "" {
 		message += " " + cause
 	}
-	s.failure.Store(&RunErrorPayload{Code: events.RunErrorSandboxLost, Message: message + " Start a new run to try again.", Ended: true})
+	s.failure.Store(&RunErrorPayload{Code: events.RunErrorSandboxLost, Message: message + " Start a new run to try again.", Ended: true, CutOff: true})
 	s.cancel()
 	_ = s.runner.Close()
 }
