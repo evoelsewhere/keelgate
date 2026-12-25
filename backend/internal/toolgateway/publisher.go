@@ -8,10 +8,10 @@
 //
 // Prune-guard: the policy service's DeleteOrphans is destructive — it strips
 // pruned scopes out of every grant and role. So the publisher requests the
-// destructive prune ONLY once the registry file was read AND every listed server
-// has been seen-or-retained this lifetime; until then it publishes Upsert-only
-// (prune=false), so a cold/partial keep-list can add scopes but never revoke
-// live ones.
+// destructive prune ONLY while the registry file holds the servers of both the
+// files and the console AND every listed server has been seen-or-retained this
+// lifetime; until then it publishes Upsert-only (prune=false), so a cold/partial
+// keep-list can add scopes but never revoke live ones.
 package toolgateway
 
 import (
@@ -57,14 +57,14 @@ func (p *Publisher) Renew(ctx context.Context) error {
 }
 
 // Publish builds the scope vocabulary from the current snapshots and registers
-// it. The destructive prune runs only when the keep-list is complete (registry
-// read + every server seen-or-retained); otherwise the publish is Upsert-only.
+// it. The destructive prune runs only when the keep-list is complete (every server
+// listed and seen-or-retained); otherwise the publish is Upsert-only.
 //
 // Keep the new declarations even when registration fails so the next
 // renewal can retry them without waiting for another discovery cycle.
 func (p *Publisher) Publish(ctx context.Context) error {
-	// One read of each source: see Registry.ServersAndLoaded.
-	servers, loaded := p.registry.ServersAndLoaded()
+	// One read of each source: see Registry.ServersAndComplete.
+	servers, complete := p.registry.ServersAndComplete()
 	snapshots := p.introspector.Snapshot()
 
 	decls, collisions := BuildScopes(snapshots)
@@ -79,7 +79,7 @@ func (p *Publisher) Publish(ctx context.Context) error {
 			fmt.Sprintf("tool %q scope shadows sibling %q", c.Tool, c.ShadowedBy))
 	}
 
-	prune := loaded && AllSeenOrRetained(servers, snapshots)
+	prune := complete && AllSeenOrRetained(servers, snapshots)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.scopes = decls
