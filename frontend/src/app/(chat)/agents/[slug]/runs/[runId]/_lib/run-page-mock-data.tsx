@@ -6,6 +6,7 @@
 import type { Decorator } from '@storybook/react';
 import type {
   AgentType,
+  QueuedRun,
   RunEventSummary,
   RunGrade,
   RunLinkChainResponse,
@@ -35,6 +36,8 @@ export interface MockRun {
   grades?: RunGrade[];
   /** The body of GET /api/agents/runs/{id}/chain, or the status it fails with. */
   chain?: RunLinkChainResponse | { status: number };
+  /** What the run waits for while it is queued. */
+  wait?: QueuedRun;
 }
 
 /** Wraps a payload in the stream's envelope, `seconds` after `start`. */
@@ -208,6 +211,32 @@ export const runningRun = (): MockRun => ({
   },
   usage: { spend_usd: 0.041 },
   events: [...OPENING, JOIN],
+});
+
+/** Queued: the host's memory is held by other work. */
+export const queuedRun = (over: Partial<QueuedRun> = {}): MockRun => ({
+  ...runningRun(),
+  body: {
+    ...runningRun().body,
+    data: {
+      ...reviewerRun({ state: 'pending', started_at: null }),
+      usage: { cost_usd: 0, input_tokens: 0, output_tokens: 0, request_count: 0 },
+    },
+    trace_url: null,
+  },
+  usage: { spend_usd: 0 },
+  events: [t(0, 'human_message', { content: PROMPT, event: FIRED })],
+  wait: {
+    run_id: '3f2c9a10-5b7e-4d21-9c8a-6e1f0b7d2a44',
+    agent: { id: 'at-code-reviewer', slug: 'code-reviewer', name: 'Code Reviewer' },
+    reason: 'memory',
+    since: START,
+    needed_bytes: 5.6 * 2 ** 30,
+    free_bytes: 1.6 * 2 ** 30,
+    held_by: [{ id: 'at-builder', slug: 'builder', name: 'Builder' }],
+    place: 2,
+    ...over,
+  },
 });
 
 /** The agent asked a question and waits: `canSteer` false is a person who may only read. */
@@ -628,6 +657,7 @@ export function runStory(runs: MockRun[], earlier: RunWithAttribution[] = EARLIE
       </StaticPermissionsProvider>
     ),
     mockApi({
+      'GET /api/agents/runs/queue': { data: runs.flatMap((r) => r.wait ?? []) },
       'GET /api/agents/runs/:id': ({ url }: MockRequest) => byId(url.pathname)?.body,
       'GET /api/agents/runs/:id/usage': ({ url }: MockRequest) => byId(url.pathname)?.usage,
       'GET /api/agents/runs/:id/grades': ({ url }: MockRequest) => ({

@@ -207,7 +207,8 @@ export interface StartedByUsageResponse {
 
 // ── Budget ─────────────────────────────────────────────────────────────────────
 //
-// Mirrors BudgetStatus in backend/internal/inferencegw/models.go.
+// Mirrors BudgetStatus in backend/internal/inferencegw/models.go. The gateway answers 503 when it
+// cannot read the limits, so has_limit: false means that none applies.
 
 export interface BudgetCeilingStatus {
   scope: 'principal' | 'role_pool' | 'tenant' | 'run';

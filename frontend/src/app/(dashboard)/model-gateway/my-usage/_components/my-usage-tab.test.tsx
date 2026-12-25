@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@keelgate/test-utils';
 import { PreferencesProvider } from '../../../_preferences/preferences-context';
 import { PREFERENCE_DEFAULTS } from '../../../_preferences/preferences.schema';
@@ -7,6 +8,7 @@ import { AnalyticsMeProvider } from '../../_context/analytics-context';
 import { stubViewport } from '../../_components/set-viewport';
 import {
   BUDGET_STATUS,
+  BUDGET_STATUS_NONE,
   BUDGET_STATUS_REACHED,
   analyticsResponse,
 } from '../../_components/gateway-mock-data';
@@ -14,6 +16,12 @@ import type { BudgetStatus } from '../../_types';
 import { MyUsageTab } from './my-usage-tab';
 
 vi.setConfig({ testTimeout: 30_000 });
+
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/navigation')>()),
+  useRouter: () => ({ refresh }),
+}));
 
 class ResizeObserverStub {
   observe() {}
@@ -63,14 +71,23 @@ describe('MyUsageTab budget', () => {
   });
 
   it('shows no budget section when no limit applies', () => {
-    renderTab(null);
+    renderTab(BUDGET_STATUS_NONE);
     expect(screen.queryByText('Budget')).not.toBeInTheDocument();
+    expect(screen.queryByText(/spending limits/)).not.toBeInTheDocument();
+  });
+
+  it('says that the limits did not load, and reads them again', async () => {
+    renderTab(null);
+    const notice = screen.getByText(/^Your spending limits did not load\./).closest('[role]');
+    expect(notice).toHaveAttribute('role', 'note');
+    await userEvent.click(within(notice as HTMLElement).getByRole('button', { name: 'Try again' }));
+    expect(refresh).toHaveBeenCalledOnce();
   });
 });
 
 describe('MyUsageTab figures', () => {
   it('counts the runs the person started, with a way to them, in place of latency', async () => {
-    renderTab(null);
+    renderTab(BUDGET_STATUS_NONE);
     expect(await within(strip()).findByText('3')).toBeInTheDocument();
     expect(within(strip()).getByText('Runs you started')).toBeInTheDocument();
     expect(within(strip()).getByRole('link', { name: 'Open runs' })).toHaveAttribute(

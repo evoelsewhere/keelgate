@@ -34,7 +34,8 @@ type Evaluator interface {
 	// type, JWT roles, run identity) and the spends the gateway read from the
 	// canonical counters; OPA resolves the applicable ceilings from bundle
 	// data and denies if any is met.
-	// Fails open (allow=true, err=nil) when the bundle is unavailable.
+	// When the budget cannot be read it returns allow=true with an error: a call
+	// may pass, and nobody is told that no limit applies.
 	CheckBudget(ctx context.Context, tenantID string, req BudgetCheckRequest) (BudgetResult, error)
 
 	// GetBudgetCategories returns the applicable budget categories for the

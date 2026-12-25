@@ -788,9 +788,12 @@ describe('run state', () => {
     expect(stateLabel(view)).toBeNull();
   });
 
-  it.each(['pending', 'starting'] as const)('reads "Starting" for a %s run', (state) => {
+  it.each([
+    ['pending', 'Queued'],
+    ['starting', 'Starting'],
+  ] as const)('reads a %s run as "%s"', (state, label) => {
     const view = toRunView(hookState({ runState: state, run: null }));
-    expect(stateLabel(view)?.label).toBe('Starting');
+    expect(stateLabel(view)?.label).toBe(label);
   });
 
   it('takes the fetched run state when the stream has none', () => {

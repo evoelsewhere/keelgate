@@ -7,6 +7,7 @@ import { RUN_CREATED } from '../_lib/runs-feed';
 import { RunsPage } from './runs-page';
 import {
   buildHandedOnRuns,
+  buildQueuedRuns,
   buildRuns,
   buildRunsWithSenders,
   failingReloadRoutes,
@@ -49,6 +50,11 @@ export const Senders: Story = {
 /** Agents went on with the work of some runs: each card and row names them in order. */
 export const HandedOn: Story = {
   decorators: [dashboardPage(runsRoutes(buildHandedOnRuns())), quiet],
+};
+
+/** Queued runs say what they wait for: memory, a place at their agent, and the next try. */
+export const Queued: Story = {
+  decorators: [dashboardPage(runsRoutes(buildQueuedRuns())), quiet],
 };
 
 export const HandedOnPhone: Story = { ...HandedOn, parameters: PHONE };
