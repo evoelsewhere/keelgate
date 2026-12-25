@@ -697,6 +697,7 @@ func TestHandleRevokeDelegation_Authorization(t *testing.T) {
 		{"same user other tenant refused", humanClaims("t2", "user-1"), http.StatusForbidden},
 		{"agent refused", agentClaims("t1", testAgentPrincipalID), http.StatusForbidden},
 		{"service allowed", serviceClaims("t1", "keelgate-agents"), http.StatusNoContent},
+		{"service of another tenant refused", serviceClaims("t2", "keelgate-agents"), http.StatusForbidden},
 		{"system allowed", systemClaims("keelgate-identity-service"), http.StatusNoContent},
 	}
 	for _, tc := range tests {
