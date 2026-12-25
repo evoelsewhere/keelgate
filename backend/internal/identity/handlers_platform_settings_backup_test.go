@@ -16,7 +16,7 @@ import (
 func TestListSettingsLastBackup(t *testing.T) {
 	c, _, _, _, _, _ := newTestController(t)
 	settings, _ := testPlatformSettings(fakePlatformTenants{ids: []string{"t1", "t2"}, managing: "t1"}, platformsettings.Values{})
-	controller := NewPlatformSettingsController(c, settings)
+	controller := NewPlatformSettingsController(c, settings, nil)
 	if controller.lastBackupPath != platformsettings.LastBackupPath {
 		t.Errorf("path = %q", controller.lastBackupPath)
 	}

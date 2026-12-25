@@ -827,6 +827,13 @@ export const ApiRoute = {
     testMcpServer: (): `${typeof API_BASE}/mcp-server-test` => `${API_BASE}/mcp-server-test`,
   },
 
+  /** The pause of new runs: PUT turns it on and DELETE ends it. */
+  runPause: {
+    /** `atWork` asks for the runs at work too, for who may read the platform settings. */
+    status: (atWork = false): `${typeof API_BASE}/run-pause${string}` =>
+      `${API_BASE}/run-pause${atWork ? '?at_work=1' : ''}`,
+  },
+
   platformSettings: {
     list: (): `${typeof API_BASE}/platform-settings` => `${API_BASE}/platform-settings`,
     /** PUT saves one setting and DELETE goes back to its default. */

@@ -121,6 +121,8 @@ const (
 	PlatformSettingUpdated Type = "platform.setting.updated.v1"
 	PlatformSettingReset   Type = "platform.setting.reset.v1"
 	ThemeAssetUploaded     Type = "platform.theme_asset.uploaded.v1"
+	RunsPaused             Type = "platform.runs.paused.v1"
+	RunsResumed            Type = "platform.runs.resumed.v1"
 
 	DeclaredResourceFailed Type = "declarative.resource.failed.v1"
 )
@@ -242,6 +244,8 @@ var catalog = map[Type]entry{
 	PlatformSettingUpdated: {kind[PlatformSettingPayload](), "A setting of the install was changed in the console."},
 	PlatformSettingReset:   {kind[PlatformSettingPayload](), "A setting of the install went back to its default."},
 	ThemeAssetUploaded:     {kind[ThemeAssetPayload](), "A logo, favicon or font was uploaded for the theme in the console."},
+	RunsPaused:             {kind[RunPausePayload](), "A person paused new runs of the whole install, or changed the pause."},
+	RunsResumed:            {kind[RunPausePayload](), "A person ended the pause of new runs."},
 
 	DeclaredResourceFailed: {kind[DeclaredResourcePayload](), "A declared resource could not be applied."},
 }

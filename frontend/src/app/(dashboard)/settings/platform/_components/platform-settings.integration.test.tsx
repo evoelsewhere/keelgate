@@ -8,6 +8,7 @@ import type { PlatformSettingsView } from '../_types';
 import {
   CHANGED_SETTINGS,
   DEFAULT_SETTINGS,
+  NO_PAUSE,
   PALE_THEME,
   THEME_DOCUMENT,
   fromFile,
@@ -31,6 +32,7 @@ let writes: { method: string; key: string; body: unknown }[];
 function serve(data: PlatformSettingsView = view(CHANGED_SETTINGS)) {
   server.use(
     http.get('/api/platform-settings', () => HttpResponse.json({ data })),
+    http.get('/api/run-pause', () => HttpResponse.json({ data: NO_PAUSE })),
     http.get('/api/environment-sizes', () => HttpResponse.json({ data: MOCK_SIZE_REPORT })),
     http.get('/api/environment-software', () => HttpResponse.json({ data: MOCK_SOFTWARE })),
     http.put('/api/platform-settings/:key', async ({ request, params }) => {

@@ -253,7 +253,7 @@ function NewRunComposer({
 /** `agentSlug` selects an agent from the page's address. */
 export function ChatPage({
   agentSlug,
-  height = '100dvh',
+  height = 'var(--page-height, 100dvh)',
 }: {
   agentSlug?: string;
   height?: string;

@@ -876,6 +876,7 @@ func (r *PostgresRepository) AssignInstance(ctx context.Context, runID string, c
 // The runs are picked in a CTE, which runs once: a subquery may run again for each row, and then locks runs past limit.
 // A released run has a later not_before, so runs that cannot start do not hold the others back.
 // An agent's due runs are claimed in line, and no more of them than its total of live runs has places left.
+// It claims none while new runs are paused.
 // The claim time now is the token that AssignInstance and ReleaseRunClaim check.
 func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, now time.Time) ([]Run, error) {
 	rows, err := r.pool.Query(ctx, `
@@ -886,6 +887,7 @@ func (r *PostgresRepository) ClaimPendingRuns(ctx context.Context, limit int, no
 		            FROM   runs d
 		            WHERE  d.state = 'pending' AND d.claimed_at IS NULL AND d.not_before <= $2 AND d.deleted_at IS NULL) l ON l.id = q.id
 		    WHERE  q.state = 'pending' AND q.claimed_at IS NULL AND q.not_before <= $2 AND q.deleted_at IS NULL
+		    AND    NOT EXISTS (SELECT 1 FROM run_pause WHERE ends_at > now())
 		    AND    l.place <= qa.max_concurrent_runs - (SELECT COUNT(*) FROM runs o WHERE o.agent_type_id = q.agent_type_id AND o.state IN (`+liveRunSQLList()+`))
 		    ORDER  BY q.not_before, q.created_at
 		    LIMIT  $1

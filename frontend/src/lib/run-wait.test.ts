@@ -59,6 +59,10 @@ describe('waitWords', () => {
       { reason: 'retry', failures: 3, retry_at: 'x' },
       'The start failed 3 times. The next try is at 14:32.',
     ],
+    [
+      { reason: 'paused', pause_reason: 'deployment of 1.4.', place: 2 },
+      'Waiting for the pause to end: deployment of 1.4. Second in line.',
+    ],
     [{ reason: 'turn', place: 1 }, 'Waiting for its turn. First in line.'],
     [{ reason: 'something_new' }, 'Waiting in the queue.'],
   ] as [Partial<QueuedRun>, string][])('%o', (over, text) => {

@@ -47,6 +47,36 @@ docker compose up -d --wait
 
 `make bundle` validates `compose.yaml` without starting anything. It needs no `.env`: the keys that `.env.example` leaves empty get stand-ins. CI runs it for a change in `deploy/compose`.
 
+## Pause new runs before a deployment
+
+A run whose container is replaced has an hour to finish. To deploy in a quiet moment, pause new runs first, on the page
+Platform settings or with these calls. Runs at work go on, and new ones wait in the queue. The token is a personal access
+token with `platform:settings:write`, of a person in the organization that manages the platform.
+
+```bash
+PAUSE="https://$KEELGATE_API_HOST/api/v1/identity/platform-settings/run-pause"
+AUTH="Authorization: Bearer $KEELGATE_TOKEN"
+
+# Everybody can read the reason. minutes is 120 when left out, and 1440 at most.
+curl -fsS -X PUT "$PAUSE" -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"reason":"Deployment of version 1.4","minutes":60}'
+
+# Wait up to 30 minutes for the runs at work. The first look comes after 10 seconds, when a run that was
+# starting as the pause began is counted too.
+for _ in $(seq 180); do
+  sleep 10
+  [ "$(curl -fsS "$PAUSE" -H "$AUTH" | jq .runs_at_work)" = 0 ] && break
+done
+
+docker compose up -d --wait
+
+curl -fsS -X DELETE "$PAUSE" -H "$AUTH"
+```
+
+The pause is a row in Postgres, so it holds while the services restart, and it ends at its time when the last call does not
+come. `runs_at_work` counts the runs of every organization that are starting, work a turn or finish one. A run that waits for
+a reply does not count. A pause cannot be declared in a file, which would pause again each time it is applied.
+
 ## Back up and restore
 
 ```bash
