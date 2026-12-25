@@ -205,14 +205,14 @@ func (d *Driver) launch(ctx context.Context, p launchPlan) (Record, error) {
 		observability.RecordFailure(span, err, errSpanLaunch)
 		return Record{}, err
 	}
-	lock := d.tenantLock(p.tenantID)
-	lock.Lock()
-	defer lock.Unlock()
-
 	if err = d.engine.EnsureImage(ctx, p.spec.Image); err != nil {
 		observability.RecordFailure(span, err, errSpanLaunch)
 		return Record{}, fmt.Errorf("image %s: %w", p.spec.Image, err)
 	}
+	lock := d.tenantLock(p.tenantID)
+	lock.Lock()
+	defer lock.Unlock()
+
 	// Until the container exists nothing mounts the volumes: no sweep runs meanwhile.
 	d.volumeUse.RLock()
 	defer d.volumeUse.RUnlock()
