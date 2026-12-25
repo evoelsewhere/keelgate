@@ -2,12 +2,13 @@ name: Evidence
 
 # Fails a pull request whose description does not show that the change works.
 #
-# pull_request_target runs this file and the script from main, so a pull request
-# cannot change its own check, and one from a fork gets its answer without a
-# maintainer starting it. The job must never check out or run the pull
-# request's code: it reads the description and the file names from the API.
+# The script comes from main and reads the description and the file names from
+# the API, so no code of the pull request runs here. GitHub does not start
+# pull_request_target in a public repository unless a policy allows it, so this
+# is pull_request: a pull request that edits this file changes its own check,
+# which a reviewer sees in its files.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]
   merge_group:
 
@@ -29,13 +30,13 @@ jobs:
     steps:
       - if: github.event_name == 'merge_group'
         run: echo "The pull request passed this check before it was queued."
-      - if: github.event_name == 'pull_request_target'
+      - if: github.event_name == 'pull_request'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: .github/scripts
           persist-credentials: false
-      - if: github.event_name == 'pull_request_target'
+      - if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
