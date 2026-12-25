@@ -44,6 +44,60 @@ function failedDelivery(): DeliveryRow {
   });
 }
 
+describe('a delivery the ticket limit held back', () => {
+  const error =
+    'start run: ticket limit reached: the runs of this ticket have reached its limit of $20.00';
+  const held = delivery({
+    status: 'skipped',
+    error,
+    runs: [
+      {
+        triggerId: 't1',
+        triggerName: 'gh-push',
+        runId: null,
+        status: 'over_limit',
+        error,
+        createdAt: null,
+      },
+    ],
+  });
+
+  it('is no failure, says why, and can be delivered again', () => {
+    for (const scope of [undefined, 't1']) {
+      expect(deliveryOutcome(held, scope)).toMatchObject({
+        error: null,
+        note: 'The runs of this ticket have reached its limit of $20.00',
+        redeliverable: true,
+      });
+    }
+  });
+
+  it('says that a lost run was not started again', () => {
+    const lost = {
+      ...held,
+      status: 'dispatched',
+      runs: [{ ...held.runs[0]!, runId: 'r', status: 'dispatched', error: null }, held.runs[0]!],
+    };
+    expect(deliveryOutcome(lost, 't1')).toMatchObject({
+      runId: 'r',
+      error: null,
+      note: 'The lost run was not started again: the runs of this ticket have reached its limit of $20.00',
+      redeliverable: false,
+    });
+  });
+
+  it('offers no replay for a trigger that started its run', () => {
+    const both = {
+      ...held,
+      status: 'dispatched',
+      runs: [...held.runs, { ...held.runs[0]!, triggerId: 't2', runId: 'r', status: 'dispatched' }],
+    };
+    expect(deliveryOutcome(both).redeliverable).toBe(false);
+    expect(deliveryOutcome(both, 't2').redeliverable).toBe(false);
+    expect(deliveryOutcome(both, 't1').redeliverable).toBe(true);
+  });
+});
+
 describe('scoping', () => {
   it('reads the outcome of the named trigger out of the fan-out', () => {
     render(

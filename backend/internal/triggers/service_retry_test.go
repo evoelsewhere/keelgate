@@ -90,6 +90,70 @@ func TestDispatch_RefusedLoop(t *testing.T) {
 	}
 }
 
+// A start that the ticket limit holds back has an outcome of its own. It is no failure of the trigger, however often it
+// happens, and it is not tried again by itself.
+func TestDispatch_TicketLimit(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
+	ids := enqueue(t, svc, deps, trig, autoPauseThreshold+2)
+	deps.agents.status = http.StatusConflict
+	deps.agents.runErrBody = `{"code":"conflict","message":"the runs of this ticket have reached its limit of $20.00","details":{"reason":"ticket_limit"}}`
+	for range ids {
+		drainOnce(NewWorker(svc, deps.repo, silentLogger()), context.Background())
+	}
+
+	for _, id := range ids {
+		runs := deps.repo.deliveryRunsFor(id)
+		if len(runs) != 1 || runs[0].Status != RunStatusOverLimit ||
+			deref(runs[0].Error) != "start run: ticket limit reached: the runs of this ticket have reached its limit of $20.00" {
+			t.Fatalf("outcomes = %+v, want one over the limit that says why", runs)
+		}
+	}
+	if n := deps.agents.callCount(); n != len(ids) {
+		t.Errorf("%d starts were asked for %d deliveries", n, len(ids))
+	}
+	if stored := deps.repo.triggers[trig.ID]; stored.ConsecutiveFailures != 0 || stored.AutoPausedAt != nil || !stored.Enabled {
+		t.Errorf("the trigger counts %d failures, paused %v", stored.ConsecutiveFailures, stored.AutoPausedAt)
+	}
+	if got := dispatchFailureReason(agentsclient.ErrTicketLimit); got != "ticket_limit" {
+		t.Errorf("event reason = %q, want ticket_limit", got)
+	}
+}
+
+// Each agent that the limit held back has its outcome, also when the dispatcher died before it wrote them.
+func TestDispatchRouted_TicketLimit(t *testing.T) {
+	svc, deps, model, src := routedHarness(t)
+	model.resp = noulAnswers(0.9, 0.1, 0.8)
+	tr := mustRouted(t, deps, src.ID, severalAgents)
+	deps.agents.runErrBody = `{"code":"conflict","message":"at its limit of $20.00","details":{"reason":"ticket_limit"}}`
+	deps.agents.statusFor = map[string]int{"at-a": http.StatusConflict, "at-b": http.StatusConflict, "at-c": http.StatusConflict}
+	fireRouted(t, svc, deps, tr, "d1", nil)
+	check := func(when string) {
+		t.Helper()
+		runs := deps.repo.deliveryRunsFor("d1")
+		if len(runs) != 2 {
+			t.Fatalf("%s: outcomes = %+v, want one for each chosen agent", when, runs)
+		}
+		for _, run := range runs {
+			if run.Status != RunStatusOverLimit || !strings.Contains(deref(run.Error), "$20.00") {
+				t.Errorf("%s: outcome = %s %q", when, run.Status, deref(run.Error))
+			}
+		}
+		if n := deps.repo.triggers[tr.ID].ConsecutiveFailures; n != 0 {
+			t.Errorf("%s: consecutive failures = %d, want 0", when, n)
+		}
+	}
+	check("at once")
+
+	deps.repo.mu.Lock()
+	deps.repo.deliveryRuns = nil
+	deps.repo.mu.Unlock()
+	if _, err := svc.DispatchPending(context.Background(), PendingDelivery{TenantID: testTenant, TriggerID: tr.ID, DeliveryID: "d1"}); err != nil {
+		t.Fatal(err)
+	}
+	check("resumed")
+}
+
 // With no fallback agent nothing else would take a delivery that the router could
 // not be asked about. With one, the fallback takes it at once.
 func TestDispatchRouted_WaitsForTheRouter(t *testing.T) {

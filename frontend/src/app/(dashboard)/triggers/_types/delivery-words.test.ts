@@ -17,12 +17,22 @@ describe('deliveryStatusLabel', () => {
     expect(deliveryStatusLabel('dispatched')).toBe('Started');
     expect(deliveryStatusLabel('failed')).toBe('Failed');
     expect(deliveryStatusLabel('duplicate')).toBe('Duplicate');
+    expect(deliveryStatusLabel('over_limit')).toBe('Over limit');
   });
 });
 
 describe('deliveryResult', () => {
   const result = (overrides: Parameters<typeof makeDelivery>[0]) =>
     deliveryResult(makeDelivery(overrides));
+
+  it('says that the ticket limit held it back, with what a person can do for the tooltip', () => {
+    const error = 'start run: ticket limit reached: its limit of $20.00';
+    const held = { text: 'Ticket limit reached', title: 'its limit of $20.00' };
+    expect(result({ status: 'skipped', error, runs: [run('over_limit')] })).toEqual(held);
+    expect(result({ status: 'over_limit', error, runs: [] })).toEqual(held);
+    // Another agent of the trigger was started.
+    expect(result({ runId: 'run_1', runs: [run('over_limit')] }).runId).toBe('run_1');
+  });
 
   it('names the run, or counts several', () => {
     expect(result({ runId: 'run_3f61' })).toEqual({ text: 'run_3f61', runId: 'run_3f61' });

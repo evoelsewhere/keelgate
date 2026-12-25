@@ -69,11 +69,11 @@ func (b *ticketBoard) lines(p TicketPage) []string {
 	return out
 }
 
-func issueSource(n int) RunSource {
+func issueNo(n int) RunSource {
 	return linkSource(RunSourceIssue, fmt.Sprintf("github:github.com/acme/api#%d", n), true)
 }
 
-func pullSource(n int) RunSource {
+func pullNo(n int) RunSource {
 	return linkSource(RunSourcePullRequest, fmt.Sprintf("github:github.com/acme/api#%d", n), true)
 }
 
@@ -83,29 +83,29 @@ func TestPostgres_TicketsOrder(t *testing.T) {
 	at := seedRunAgentType(t, b.r, b.tenant, IdentityModeAutonomous)
 	_, other := testRunRepo(t)
 	otherAt := seedRunAgentType(t, b.r, other, IdentityModeAutonomous)
-	startLinked(t, b.r, other, otherAt.ID, issueSource(1))
+	startLinked(t, b.r, other, otherAt.ID, issueNo(1))
 
-	b.run("done", at.ID, RunStateCompleted, 100, "d1", issueSource(1))
-	b.run("failed", at.ID, RunStateFailed, 110, "d2", issueSource(2))
-	b.run("asks", at.ID, RunStateIdle, 10, "d3", issueSource(3))
-	b.run("asks later", at.ID, RunStateIdle, 20, "d4", issueSource(4))
-	b.run("works", at.ID, RunStateActive, 30, "d5", issueSource(5))
-	b.run("queued", at.ID, RunStatePending, 40, "d6", issueSource(6))
+	b.run("done", at.ID, RunStateCompleted, 100, "d1", issueNo(1))
+	b.run("failed", at.ID, RunStateFailed, 110, "d2", issueNo(2))
+	b.run("asks", at.ID, RunStateIdle, 10, "d3", issueNo(3))
+	b.run("asks later", at.ID, RunStateIdle, 20, "d4", issueNo(4))
+	b.run("works", at.ID, RunStateActive, 30, "d5", issueNo(5))
+	b.run("queued", at.ID, RunStatePending, 40, "d6", issueNo(6))
 	// A later event started another run, so nobody waits for an answer to the first.
-	b.run("answered elsewhere", at.ID, RunStateIdle, 5, "d7", issueSource(7))
-	b.run("went on", at.ID, RunStateActive, 50, "d8", issueSource(7))
+	b.run("answered elsewhere", at.ID, RunStateIdle, 5, "d7", issueNo(7))
+	b.run("went on", at.ID, RunStateActive, 50, "d8", issueNo(7))
 	// Two agents of one event work side by side: one asks while the other works.
-	b.run("asks beside", at.ID, RunStateIdle, 60, "d9", issueSource(8))
-	b.run("works beside", at.ID, RunStateActive, 61, "d9", issueSource(8))
+	b.run("asks beside", at.ID, RunStateIdle, 60, "d9", issueNo(8))
+	b.run("works beside", at.ID, RunStateActive, 61, "d9", issueNo(8))
 	// A run still at work counts although a later one ended.
-	b.run("long", at.ID, RunStateActive, 1, "d10", issueSource(9))
-	b.run("short", at.ID, RunStateCompleted, 25, "d11", issueSource(9))
+	b.run("long", at.ID, RunStateActive, 1, "d10", issueNo(9))
+	b.run("short", at.ID, RunStateCompleted, 25, "d11", issueNo(9))
 	// Two runs that no trigger started have no event in common.
-	b.run("by hand", at.ID, RunStateIdle, 2, "", issueSource(10))
-	b.run("by hand again", at.ID, RunStateCompleted, 3, "", issueSource(10))
+	b.run("by hand", at.ID, RunStateIdle, 2, "", issueNo(10))
+	b.run("by hand again", at.ID, RunStateCompleted, 3, "", issueNo(10))
 	b.run("chat", at.ID, RunStateIdle, 70, "", linkSource(RunSourceThread, "slack:T/C/1", true))
 	b.run("no object", at.ID, RunStateIdle, 71, "")
-	gone := b.run("terminated", at.ID, RunStateTerminated, 72, "", issueSource(11))
+	gone := b.run("terminated", at.ID, RunStateTerminated, 72, "", issueNo(11))
 	if _, err := b.r.pool.Exec(context.Background(), `UPDATE runs SET deleted_at = now() WHERE id = $1`, gone); err != nil {
 		t.Fatal(err)
 	}
@@ -150,10 +150,10 @@ func TestPostgres_TicketsHiddenRuns(t *testing.T) {
 	b := newTicketBoard(t)
 	at := seedRunAgentType(t, b.r, b.tenant, IdentityModeAutonomous)
 	secret := seedRunAgentType(t, b.r, b.tenant, IdentityModeAutonomous)
-	mine := b.run("mine", at.ID, RunStateCompleted, 1, "d1", issueSource(1))
-	hidden := b.run("hidden", secret.ID, RunStateIdle, 2, "d2", issueSource(1))
-	b.run("only hidden", secret.ID, RunStateIdle, 3, "d3", issueSource(2))
-	open := b.run("open", at.ID, RunStateCompleted, 0, "d4", issueSource(3), pullSource(30))
+	mine := b.run("mine", at.ID, RunStateCompleted, 1, "d1", issueNo(1))
+	hidden := b.run("hidden", secret.ID, RunStateIdle, 2, "d2", issueNo(1))
+	b.run("only hidden", secret.ID, RunStateIdle, 3, "d3", issueNo(2))
+	open := b.run("open", at.ID, RunStateCompleted, 0, "d4", issueNo(3), pullNo(30))
 	spendOf(t, b.r, b.tenant, mine, "success", 1.5)
 	spendOf(t, b.r, b.tenant, hidden, "success", 40)
 	spendOf(t, b.r, b.tenant, open, "success", 2)
@@ -177,9 +177,9 @@ func TestPostgres_TicketsStage(t *testing.T) {
 	b := newTicketBoard(t)
 	ctx := context.Background()
 	at := seedRunAgentType(t, b.r, b.tenant, IdentityModeAutonomous)
-	b.run("known", at.ID, RunStateCompleted, 3, "d1", issueSource(1), pullSource(10))
-	b.run("forgotten", at.ID, RunStateCompleted, 2, "d2", issueSource(2))
-	b.run("never heard of", at.ID, RunStateCompleted, 1, "d3", issueSource(3))
+	b.run("known", at.ID, RunStateCompleted, 3, "d1", issueNo(1), pullNo(10))
+	b.run("forgotten", at.ID, RunStateCompleted, 2, "d2", issueNo(2))
+	b.run("never heard of", at.ID, RunStateCompleted, 1, "d3", issueNo(3))
 	for _, row := range []struct {
 		tenant, key, title string
 		labels             any

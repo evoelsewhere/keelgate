@@ -2162,9 +2162,10 @@ export interface TriggerDeliveryRun {
   /**
    * What happened for this trigger:
    * dispatched | joined | unrouted | failed | filtered | denied | superseded |
-   * dropped | paused | cancelled | sent | repeated | no_work. `no_work` is a schedule whose command found no work: `run_id` is then
-   * the run that was checked, which is deleted. `sent` is a message that went out and `repeated` one left out,
-   * since the same was said within the hour. `cancelled` means the trigger was deleted while
+   * dropped | paused | cancelled | over_limit | sent | repeated | no_work. `over_limit` started nothing, as the
+   * ticket's runs reached the tenant's ticket limit; it counts as skipped. `no_work` is a schedule whose command
+   * found no work: `run_id` is then the run that was checked, which is deleted. `sent` is a message that went out and
+   * `repeated` one left out, since the same was said within the hour. `cancelled` means the trigger was deleted while
    * the fire waited; it counts as skipped, not failed. `joined` sent the delivery to a run already working;
    * `unrouted` started nothing under a routed trigger's no-run fallback, or
    * because the message asks for no work.

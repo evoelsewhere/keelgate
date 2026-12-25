@@ -31,6 +31,7 @@ type RegistryEntry struct {
 	OIDC         RegistryOIDC `json:"oidc"`
 	APIAuthoring string       `json:"apiAuthoring"`
 	Budget       *Budget      `json:"budget,omitempty"`
+	TicketLimit  float64      `json:"ticketLimitUSD,omitempty"`
 	Events       *Events      `json:"events,omitempty"`
 	// StageLabelPrefix is spec.stageLabelPrefix of the tenant. keelgate-agents reads it.
 	StageLabelPrefix string `json:"stageLabelPrefix,omitempty"`

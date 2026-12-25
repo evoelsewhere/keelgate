@@ -445,6 +445,7 @@ func (r *KeelgateTenant) Validate() error {
 	if s.APIAuthoring != "" {
 		c.oneOf(s.APIAuthoring, "spec.apiAuthoring", "Enabled", "Disabled")
 	}
+	c.ok(s.TicketLimitUSD >= 0 && s.TicketLimitUSD <= 1_000_000, "spec.ticketLimitUSD", "must be above 0 and at most 1000000")
 	c.ok(ValidStageLabelPrefix(s.StageLabelPrefix), "spec.stageLabelPrefix", StageLabelPrefixRule)
 	if b := s.Budget; b != nil {
 		c.ok(b.LimitUSD > 0, "spec.budget.limitUSD", "must be above 0")

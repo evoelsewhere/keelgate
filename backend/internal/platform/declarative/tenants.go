@@ -41,6 +41,7 @@ type tenant struct {
 	State        string  `json:"state"`
 	APIAuthoring string  `json:"apiAuthoring"`
 	Budget       *Budget `json:"budget"`
+	TicketLimit  float64 `json:"ticketLimitUSD"`
 	Events       *Events `json:"events"`
 	// StageLabelPrefix is spec.stageLabelPrefix of the tenant.
 	StageLabelPrefix string `json:"stageLabelPrefix"`
@@ -133,6 +134,12 @@ func (r *Registry) TenantBudget(tenantID string) (Budget, bool) {
 		return Budget{}, false
 	}
 	return *b, true
+}
+
+// TicketLimit returns what the runs of one ticket may cost together, as the tenant's KeelgateTenant declares it.
+func (r *Registry) TicketLimit(tenantID string) (limitUSD float64, declared bool) {
+	limitUSD = r.load()[tenantID].TicketLimit
+	return limitUSD, limitUSD != 0
 }
 
 // StageLabelPrefix returns what the tenant's KeelgateTenant declares that stage labels start with, "" when it declares nothing.

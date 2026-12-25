@@ -23,6 +23,12 @@ import (
 type fakeRegistry struct {
 	locked  map[string]bool
 	budgets map[string]declarative.Budget
+	tickets map[string]float64
+}
+
+func (f fakeRegistry) TicketLimit(tenantID string) (float64, bool) {
+	l, ok := f.tickets[tenantID]
+	return l, ok
 }
 
 func (f fakeRegistry) APIAuthoringEnabled(tenantID string) bool { return !f.locked[tenantID] }
@@ -338,6 +344,7 @@ func TestTenantBudgetWrites_Declared(t *testing.T) {
 type budgetRegistryFake struct {
 	ids     []string
 	budgets map[string]declarative.Budget
+	tickets map[string]float64
 	err     error
 }
 
@@ -345,6 +352,10 @@ func (f budgetRegistryFake) TenantIDs() []string { return f.ids }
 func (f budgetRegistryFake) TenantBudget(tenantID string) (declarative.Budget, bool) {
 	b, ok := f.budgets[tenantID]
 	return b, ok
+}
+func (f budgetRegistryFake) TicketLimit(tenantID string) (float64, bool) {
+	l, ok := f.tickets[tenantID]
+	return l, ok
 }
 func (f budgetRegistryFake) Err() error { return f.err }
 
@@ -379,6 +390,7 @@ func newBudgetTestService(t *testing.T, repo tenantbudget.Repository) *Service {
 	t.Helper()
 	svc := newDeclaredTestService(t, &declaredRoles{})
 	svc.tenantBudgetRepo = repo
+	svc.ticketLimits = memoryTicketLimits{}
 	return svc
 }
 

@@ -62,6 +62,9 @@ var (
 	// ErrRunLoop is returned when keelgate-agents refuses a start because agents
 	// have kept starting each other. The error carries its own words for it.
 	ErrRunLoop = errors.New("the run was not started")
+	// ErrTicketLimit is returned when keelgate-agents refuses a start because the
+	// ticket's runs have reached the tenant's ticket limit. The error carries its own words for it.
+	ErrTicketLimit = errors.New("ticket limit reached")
 	// ErrRerunRefused is returned when keelgate-agents does not run a lost run again. The error carries its own words for it.
 	ErrRerunRefused = errors.New("no second run")
 )
@@ -701,7 +704,7 @@ type conflictBody struct {
 }
 
 // startConflicts are the refusals of a start that a 409 names by its reason.
-var startConflicts = map[string]error{"run_loop": ErrRunLoop, "rerun_refused": ErrRerunRefused}
+var startConflicts = map[string]error{"run_loop": ErrRunLoop, "rerun_refused": ErrRerunRefused, "ticket_limit": ErrTicketLimit}
 
 // readConflict reads a 409 and leaves its body to be read again.
 func readConflict(resp *http.Response) conflictBody {

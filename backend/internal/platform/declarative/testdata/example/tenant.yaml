@@ -12,6 +12,7 @@ spec:
   # These people get the platform-admin role when they sign in.
   admins: {groups: [platform-leads], emails: [ana@example.test], subjects: [00u1abcd]}
   budget: {limitUSD: 100}
+  ticketLimitUSD: 25
   events: {retentionDays: 30}
   # The page of tickets shows the label stage:build as the stage build.
   stageLabelPrefix: "stage:"

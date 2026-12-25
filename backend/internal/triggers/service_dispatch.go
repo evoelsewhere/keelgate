@@ -9,6 +9,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
+	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/observability"
 )
@@ -175,13 +176,15 @@ func (s *Service) recordDispatchFailure(ctx context.Context, t Trigger, delivery
 
 // recordFailedDispatch is recordDispatchFailure without the count.
 func (s *Service) recordFailedDispatch(ctx context.Context, t Trigger, deliveryID string, err error) {
-	span := trace.SpanFromContext(ctx)
-	observability.RecordFailure(span, err, errDispatchFailed)
-	s.logger.Error(ctx, "pending dispatch failed",
-		logging.Field{Key: "trigger_id", Value: t.ID},
-		logging.Field{Key: "delivery_id", Value: deliveryID},
-		logging.Field{Key: "error", Value: err.Error()},
-	)
+	fields := []logging.Field{
+		{Key: "trigger_id", Value: t.ID}, {Key: "delivery_id", Value: deliveryID}, {Key: "error", Value: err.Error()},
+	}
+	if errors.Is(err, agentsclient.ErrTicketLimit) {
+		s.logger.Info(ctx, "a ticket limit held a delivery back", fields...)
+	} else {
+		observability.RecordFailure(trace.SpanFromContext(ctx), err, errDispatchFailed)
+		s.logger.Error(ctx, "pending dispatch failed", fields...)
+	}
 	// The outcome, the delivery's one-line reason and its derived status commit
 	// with the failure event. The auto-pause count is its own write.
 	if recErr := s.repo.RecordDispatchFailure(ctx, &DeliveryRun{

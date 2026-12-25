@@ -420,7 +420,8 @@ func (r *PostgresRepository) SoftDeleteAgentType(ctx context.Context, id string)
 // then reads the first run with GetRunByDelivery. Other runs take a plain insert.
 // A run with sources is linked in a savepoint.
 // A failed link is returned as linkErr, and the run is still created.
-// A run that would go on with a loop of agents is not created, and txErr is then ErrRunLoop.
+// A run that would go on with a loop of agents is not created, and txErr is then ErrRunLoop. Nor is one that a trigger
+// starts for a ticket at its limit, and txErr is then a *TicketLimitError.
 func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted bool, linkErr, txErr error) {
 	if run.ID == "" {
 		run.ID = uuid.NewString()
@@ -477,7 +478,10 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted b
 		if linkErr, err = r.linkAndPublish(ctx, run.TenantID, run.ID, in, lockErr, createdEvent); err != nil {
 			return err
 		}
-		return r.refuseLoop(ctx, run)
+		if err := r.refuseLoop(ctx, run); err != nil {
+			return err
+		}
+		return r.refuseOverTicketLimit(ctx, run, linkErr)
 	})
 	if txErr != nil {
 		return false, nil, txErr

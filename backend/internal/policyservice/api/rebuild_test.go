@@ -183,7 +183,7 @@ func newReplicaFrom(t *testing.T, r replica) *Service {
 	compiler := bundle.NewCompiler(bundle.Config{JWKSURL: "http://127.0.0.1:1/jwks", Issuer: "keelgate", Audience: "keelgate-platform"}, store)
 	srv := bundle.NewServer(compiler, r.grants, vocab, storedRoles{}, noTenantBudget{}, r.principalRoles, r.routes, declarative.NewRegistry(registry), timing, logger)
 	srv.SetVerifier(systemVerifier{})
-	return NewService(r.grants, vocab, storedRoles{}, noTenantBudget{}, srv, store, r.routes, logger)
+	return NewService(r.grants, vocab, storedRoles{}, noTenantBudget{}, nil, srv, store, r.routes, logger)
 }
 
 func rebuild(t *testing.T, s *Service) {

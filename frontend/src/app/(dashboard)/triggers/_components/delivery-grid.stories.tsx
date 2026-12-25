@@ -3,7 +3,7 @@ import { PHONE, TABLET } from '@keelgate/components/story-viewports';
 import { dashboardPage } from '@keelgate/storybook/dashboard-frame';
 import { DeliveryGrid } from './delivery-grid';
 import { DeliveryDetailPanel } from './delivery-detail-panel';
-import { DELIVERIES, FAILED_DELIVERY, SOURCES } from './triggers-mock-data';
+import { DELIVERIES, FAILED_DELIVERY, OVER_LIMIT_DELIVERY, SOURCES } from './triggers-mock-data';
 import type { DeliveryRow } from '../_types';
 
 const sourceName = (id: string) => SOURCES.find((s) => s.id === id)?.name ?? id;
@@ -75,6 +75,9 @@ const dialog = (delivery: DeliveryRow): Story => ({
 });
 
 export const FailedDialog: Story = dialog(FAILED_DELIVERY);
+
+/** The ticket limit held it back: no failure, with what a person can do. */
+export const OverTicketLimitDialog: Story = dialog(OVER_LIMIT_DELIVERY);
 
 export const StartedDialog: Story = dialog(
   DELIVERIES.find((d) => d.status === 'dispatched') ?? FAILED_DELIVERY,

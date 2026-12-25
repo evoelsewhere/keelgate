@@ -17,6 +17,7 @@ tenants:
     apiAuthoring: Disabled
     budget: {limitUSD: 1000, resetCadence: monthly}
     events: {retentionDays: 90}
+    ticketLimitUSD: 25
     stageLabelPrefix: "stage:"
   - id: beta
     state: active
@@ -60,6 +61,12 @@ func TestRegistry(t *testing.T) {
 	}
 	if _, ok := r.TenantBudget("beta"); ok {
 		t.Error("beta declares no budget")
+	}
+	if l, ok := r.TicketLimit("acme"); !ok || l != 25 {
+		t.Errorf("TicketLimit(acme) = %v, %v", l, ok)
+	}
+	if _, ok := r.TicketLimit("beta"); ok {
+		t.Error("beta declares no ticket limit")
 	}
 	if got := r.EventRetentionDays(); len(got) != 1 || got["acme"] != 90 {
 		t.Errorf("EventRetentionDays() = %v, want only acme at 90", got)

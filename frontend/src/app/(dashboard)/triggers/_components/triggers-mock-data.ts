@@ -631,6 +631,14 @@ export const PURGED_DELIVERY: DeliveryRow = delivery(prReview, 40 * DAY, 'dispat
 export const FAILED_DELIVERY: DeliveryRow =
   DELIVERIES.find((d) => d.status === 'failed') ?? PURGED_DELIVERY;
 
+/** A delivery that the ticket limit held back. */
+export const OVER_LIMIT_DELIVERY: DeliveryRow = (() => {
+  const error =
+    'start run: ticket limit reached: the runs of this ticket have reached its limit of $20.00, those at work included; a person can still start a run, or raise the limit and deliver this again';
+  const held = delivery(prReview, 4 * 60_000, 'over_limit', { error });
+  return { ...held, status: 'skipped' };
+})();
+
 /** The base fleet plus two dozen repository triggers, to check the list at scale. */
 export const MANY_TRIGGERS: TriggerRow[] = [
   ...TRIGGERS,

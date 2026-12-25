@@ -500,6 +500,7 @@ var writeTools = map[string]struct {
 		"username", "password",
 	}},
 	"budgets.tenant.set":           {file: "policyservice/api/models.go", body: "tenantBudgetRequest"},
+	"budgets.ticket.set":           {file: "policyservice/api/handlers_ticket_limit.go", body: "ticketLimitRequest"},
 	"catalogs.plugins.set_options": {file: "skills/plugins.go", body: "OptionsRequest"},
 	"models.pricing.set_override":  {file: "inferencegw/pricing_catalog.go", body: "PricingOverrideChange"},
 	"models.providers.set_enabled": {file: "inferencegw/handlers_catalog.go", body: "setProviderModelEnabledRequest"},
