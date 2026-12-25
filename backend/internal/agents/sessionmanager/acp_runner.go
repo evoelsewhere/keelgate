@@ -2,7 +2,6 @@ package sessionmanager
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -575,45 +574,18 @@ func (r *acpRunner) onPermission(ctx context.Context, params json.RawMessage) (a
 	return cancelled, nil
 }
 
-// onElicitation waits for SendToolResult on the tool call that asked. A plain
-// answer goes under the schema's first property; a JSON object is the whole form.
-func (r *acpRunner) onElicitation(ctx context.Context, params json.RawMessage) (any, *acp.RequestError) {
+// onElicitation declines every form question at once. No person can answer one
+// yet, so waiting would only hold the run until the silence limit ends it. The
+// agent goes on without the answer.
+func (r *acpRunner) onElicitation(_ context.Context, params json.RawMessage) (any, *acp.RequestError) {
 	var req struct {
-		Mode            string `json:"mode"`
-		ToolCallID      string `json:"toolCallId"`
-		RequestedSchema struct {
-			Properties json.RawMessage `json:"properties"`
-		} `json:"requestedSchema"`
+		Mode string `json:"mode"`
 	}
 	if err := json.Unmarshal(params, &req); err != nil {
 		return nil, acp.NewInvalidParams(err.Error())
 	}
-	key := firstJSONKey(req.RequestedSchema.Properties)
-	if req.Mode != "form" || req.ToolCallID == "" || key == "" {
-		r.log.Warn(r.ctx, "ACP elicitation declined", r.fields(logging.Field{Key: "mode", Value: req.Mode})...)
-		return map[string]string{"action": "decline"}, nil
-	}
-	return r.awaitAnswer(ctx, req.ToolCallID, &acpPending{
-		cancelled: map[string]string{"action": "cancel"},
-		answer: func(content string) (any, error) {
-			var obj map[string]any
-			if json.Unmarshal([]byte(content), &obj) != nil || obj == nil {
-				obj = map[string]any{key: content}
-			}
-			return map[string]any{"action": "accept", "content": obj}, nil
-		},
-	})
-}
-
-// firstJSONKey is the first key of a JSON object in document order.
-func firstJSONKey(raw json.RawMessage) string {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return ""
-	}
-	tok, _ := dec.Token()
-	key, _ := tok.(string)
-	return key
+	r.log.Warn(r.ctx, "ACP elicitation declined", r.fields(logging.Field{Key: "mode", Value: req.Mode})...)
+	return map[string]string{"action": "decline"}, nil
 }
 
 func (r *acpRunner) awaitAnswer(ctx context.Context, toolUseID string, p *acpPending) (any, *acp.RequestError) {

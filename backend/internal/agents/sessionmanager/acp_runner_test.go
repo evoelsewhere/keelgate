@@ -385,43 +385,32 @@ func TestACPRunner_SendToolResultResolvesPermissionQuestion(t *testing.T) {
 	}
 }
 
-// elicitation/create in the recorded form shape. A plain answer goes under the
-// first schema property in document order; a JSON object is the whole form.
-func TestACPRunner_SendToolResultResolvesElicitation(t *testing.T) {
+// A form question is declined at once and never held open: no person can answer
+// it yet, so the call must not wait for an answer that cannot come. The
+// capability stays announced in initialize.
+func TestACPRunner_ElicitationDeclinedWithoutWaiting(t *testing.T) {
 	a := newFakeACPAgent(t)
 	r := startACP(t, a, &fakeACPProfile{}, nil)
-	elicit := func(toolCallID string, props string) <-chan fakeMsg {
-		return a.request("elicitation/create", map[string]any{
-			"mode": "form", "sessionId": "sess-1", "toolCallId": toolCallID, "message": "Which colour do you prefer?",
-			"requestedSchema": map[string]any{"type": "object", "properties": json.RawMessage(props)},
-		})
+	ask := a.request("elicitation/create", map[string]any{
+		"mode": "form", "sessionId": "sess-1", "toolCallId": "toolu_1", "message": "Which colour do you prefer?",
+		"requestedSchema": map[string]any{"type": "object", "properties": json.RawMessage(`{"colour":{"type":"string"}}`)},
+	})
+	select {
+	case resp := <-ask:
+		if !strings.Contains(string(resp.Result), `"action":"decline"`) {
+			t.Errorf("elicitation = %s, want decline", resp.Result)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("elicitation was not answered")
 	}
-
-	one := elicit("toolu_1", `{"question_0":{"type":"string","oneOf":[{"const":"Red"},{"const":"Blue"}]},"question_0_custom":{"type":"string"}}`)
-	waitPending(t, r, "toolu_1")
-	if err := r.SendToolResult(t.Context(), "toolu_1", "Blue"); err != nil {
-		t.Fatal(err)
+	r.mu.Lock()
+	_, held := r.pending["toolu_1"]
+	r.mu.Unlock()
+	if held {
+		t.Error("elicitation left pending, want nothing to wait on")
 	}
-	if got := string((<-one).Result); got != `{"action":"accept","content":{"question_0":"Blue"}}` {
-		t.Errorf("plain answer = %s", got)
-	}
-
-	two := elicit("toolu_2", `{"zeta":{"type":"string"},"alpha":{"type":"string"}}`)
-	waitPending(t, r, "toolu_2")
-	if err := r.SendToolResult(t.Context(), "toolu_2", "z"); err != nil {
-		t.Fatal(err)
-	}
-	if got := string((<-two).Result); !strings.Contains(got, `"zeta":"z"`) {
-		t.Errorf("answer keyed by %s, want the first property in document order", got)
-	}
-
-	three := elicit("toolu_3", `{"a":{},"b":{}}`)
-	waitPending(t, r, "toolu_3")
-	if err := r.SendToolResult(t.Context(), "toolu_3", `{"a":"1","b":"2"}`); err != nil {
-		t.Fatal(err)
-	}
-	if got := string((<-three).Result); !strings.Contains(got, `"a":"1"`) || !strings.Contains(got, `"b":"2"`) {
-		t.Errorf("object answer = %s", got)
+	if err := r.SendToolResult(t.Context(), "toolu_1", "Blue"); !errors.Is(err, ErrNoPendingRequest) {
+		t.Errorf("SendToolResult after decline = %v, want ErrNoPendingRequest", err)
 	}
 }
 
