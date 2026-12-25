@@ -329,6 +329,11 @@ func (r *PostgresRepository) ListProvisioningAgentTypes(ctx context.Context) ([]
 	return r.listAgentTypesInState(ctx, AgentTypeStateProvisioning)
 }
 
+// ListDeletingAgentTypes returns the agent types of every tenant whose deletion has not finished.
+func (r *PostgresRepository) ListDeletingAgentTypes(ctx context.Context) ([]AgentType, error) {
+	return r.listAgentTypesInState(ctx, AgentTypeStateDeleting)
+}
+
 func (r *PostgresRepository) listAgentTypesInState(ctx context.Context, state AgentTypeState) ([]AgentType, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT `+agentTypeColumns+`

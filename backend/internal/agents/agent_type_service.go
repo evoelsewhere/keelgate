@@ -1128,10 +1128,41 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 		}
 	}
 
+	return s.finishDeletion(ctx, span, *at)
+}
+
+// finishInterruptedDeletion finishes the deletion of an agent that a restart left in deleting. The sync pass calls it.
+// The steps of finishDeletion repeat safely, so this runs them again from the start.
+func (s *AgentTypeService) finishInterruptedDeletion(ctx context.Context, agentID string) error {
+	ctx, span := agentsTracer.Start(ctx, "agents.finishInterruptedDeletion",
+		trace.WithAttributes(observability.AgentIDKey.String(agentID)),
+	)
+	defer span.End()
+
+	at, err := s.repo.GetAgentType(ctx, agentID)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		observability.RecordFailure(span, err, errSpanGetAgentType)
+		return fmt.Errorf("get agent type: %w", err)
+	}
+	if at.State != AgentTypeStateDeleting {
+		return nil
+	}
+	span.SetAttributes(observability.AgentSlugKey.String(at.Slug))
+	return s.finishDeletion(observability.WithTenant(ctx, at.TenantID), span, *at)
+}
+
+// finishDeletion runs the steps that follow an agent's move to deleting: its grant and runtime, its open runs, its
+// row and its setups. Each step repeats safely, so a retry or the sync pass can run them again from the start.
+func (s *AgentTypeService) finishDeletion(ctx context.Context, span trace.Span, at AgentType) error {
+	id := at.ID
+
 	// The grant lock keeps every grant write away while the grant is removed. One that comes later reads deleting.
-	err = s.repo.WithAgentLock(ctx, id, func(ctx context.Context) error {
+	err := s.repo.WithAgentLock(ctx, id, func(ctx context.Context) error {
 		return s.repo.WithGrantLock(ctx, id, func(ctx context.Context) error {
-			return s.runtime.DeprovisionAgentType(ctx, *at)
+			return s.runtime.DeprovisionAgentType(ctx, at)
 		})
 	})
 	if err != nil {
@@ -1153,7 +1184,7 @@ func (s *AgentTypeService) DeleteAgentType(ctx context.Context, id string) error
 		observability.RecordFailure(span, err, errSpanSoftDeleteAgentType)
 		return fmt.Errorf("soft delete agent type: %w", err)
 	}
-	s.dropSetups(ctx, *at)
+	s.dropSetups(ctx, at)
 	if s.hook != nil {
 		s.hook()
 	}

@@ -31,6 +31,53 @@ func (m *mockRepository) ListProvisioningAgentTypes(context.Context) ([]AgentTyp
 	return out, nil
 }
 
+func (m *mockRepository) ListDeletingAgentTypes(context.Context) ([]AgentType, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []AgentType
+	for _, at := range m.agentTypes {
+		if at.State == AgentTypeStateDeleting {
+			out = append(out, *at)
+		}
+	}
+	return out, nil
+}
+
+// A deletion a restart left in deleting is finished by the sync pass. One that moved to deleting after this process
+// started is left to its request.
+func TestSyncGrants_FinishesAnInterruptedDeletion(t *testing.T) {
+	tests := []struct {
+		name         string
+		updatedAt    time.Duration // relative to when the service started
+		wantFinished bool
+	}{
+		{"interrupted by a restart", -time.Hour, true},
+		{"a deletion whose request runs now", time.Second, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newMockRepository()
+			ctx := seedGrantAgent(repo)
+			row := repo.agentTypes["at-1"]
+			row.State = AgentTypeStateDeleting
+			rt := &mockRuntime{}
+			svc := newGrantService(repo, rt)
+			row.UpdatedAt = svc.started.Add(tt.updatedAt)
+
+			svc.syncGrants(context.Background(), repo)
+
+			_, err := repo.GetAgentType(ctx, "at-1")
+			finished := errors.Is(err, ErrNotFound)
+			if finished != tt.wantFinished {
+				t.Errorf("finished %v, want %v", finished, tt.wantFinished)
+			}
+			if deprovisioned := len(rt.deprovisionedAgentTypes) == 1; deprovisioned != tt.wantFinished {
+				t.Errorf("runtime deprovisioned %v, want %v", rt.deprovisionedAgentTypes, tt.wantFinished)
+			}
+		})
+	}
+}
+
 func TestSyncGrants_WritesAGrantWhoseWriteFailed(t *testing.T) {
 	repo := newMockRepository()
 	ctx := seedGrantAgent(repo)
