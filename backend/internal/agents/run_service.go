@@ -378,14 +378,9 @@ func (s *RunService) StartRun(ctx context.Context, req StartRunRequest) (started
 		}
 	}
 
-	inserted, linkErr, err := s.repo.CreateRun(ctx, run)
-	if err != nil {
-		observability.RecordFailure(span, err, errSpanCreateRun)
-		return nil, fmt.Errorf("create run: %w", err)
-	}
-	s.recordLinkFailure(ctx, span, run.ID, linkErr)
-	if !inserted {
-		return s.existingRunForDelivery(ctx, span, startedBy, at.ID)
+	existing, err := s.createRun(ctx, span, run)
+	if existing != nil || err != nil {
+		return existing, err
 	}
 	createdRunID, createdRun = run.ID, &run
 
@@ -457,6 +452,36 @@ func (s *RunService) authorizeRunAdditions(ctx context.Context, span trace.Span,
 		return runAdditions{}, err
 	}
 	return runAdditions{linkRunID: linkRunID, tagged: tagged, mentions: mentions}, nil
+}
+
+// createRun stores the run. It returns the run an earlier call created for the same trigger delivery instead, unless that
+// one was never queued: a start that a crash or an outage of the database cut short leaves such a run, and nothing would
+// ever start it.
+func (s *RunService) createRun(ctx context.Context, span trace.Span, run Run) (existing *Run, err error) {
+	for discarded := false; ; discarded = true {
+		inserted, linkErr, err := s.repo.CreateRun(ctx, run)
+		if err != nil {
+			observability.RecordFailure(span, err, errSpanCreateRun)
+			return nil, fmt.Errorf("create run: %w", err)
+		}
+		s.recordLinkFailure(ctx, span, run.ID, linkErr)
+		if inserted {
+			return nil, nil
+		}
+		if existing, err = s.existingRunForDelivery(ctx, span, run.StartedBy, run.AgentTypeID); err != nil || discarded {
+			return existing, err
+		}
+		gone, err := s.repo.DiscardUnqueuedRun(withFailureCode(ctx, events.RunErrorStartFailed), existing.ID)
+		if err != nil {
+			observability.RecordFailure(span, err, errSpanCreateRun)
+			return nil, fmt.Errorf("discard the run of a start that was cut short: %w", err)
+		}
+		if !gone {
+			return existing, nil
+		}
+		s.logger.Warn(ctx, "The start of an earlier run of this delivery was cut short; starting another one",
+			logging.Field{Key: "run_id", Value: existing.ID}, logging.Field{Key: "delivery_id", Value: run.StartedBy.DeliveryID})
+	}
 }
 
 // errNoRowWithoutDelivery reports that CreateRun inserted no row for a run that has no trigger delivery.

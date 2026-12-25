@@ -75,6 +75,9 @@ type RunRepository interface {
 	// ReleaseRunDelivery clears the delivery id of a run whose start failed, so a retry
 	// of the same delivery can start a new run instead of resolving to the failed one.
 	ReleaseRunDelivery(ctx context.Context, id string) error
+	// DiscardUnqueuedRun fails a run that was never queued and clears its delivery id, and reports whether it did. A
+	// call that is about to queue the run then finds it ended.
+	DiscardUnqueuedRun(ctx context.Context, id string) (bool, error)
 	// SetRunDelegationJTI stamps the delegation issuance minted for a delegated
 	// run at start,
 	// so terminal-state transitions can revoke it.
