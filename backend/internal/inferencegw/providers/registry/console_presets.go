@@ -67,21 +67,26 @@ func knownPreset(preset string) error {
 	return invalid("preset must be anthropic, openai, compatible, bedrock, vertexai or azure")
 }
 
-// credentialField is the request field that holds the credential of preset.
-func credentialField(preset string) string {
+// credentialFields are the request fields of which one holds the credential of preset.
+func credentialFields(preset string) []string {
 	switch preset {
 	case inferencegw.PresetBedrock:
-		return "aws_key"
+		return []string{"aws_key", "api_key"}
 	case inferencegw.PresetVertexAI:
-		return "service_account_key"
+		return []string{"service_account_key"}
 	}
-	return "api_key"
+	return []string{"api_key"}
 }
 
-// awsSecret is the sealed text of a Bedrock provider.
+// credentialField names them for a person.
+func credentialField(preset string) string { return strings.Join(credentialFields(preset), " or ") }
+
+// awsSecret is the sealed text of a Bedrock provider: a pair of keys of AWS, or
+// an API key of Bedrock.
 type awsSecret struct {
-	AccessKeyID     string `json:"access_key_id"`
-	SecretAccessKey string `json:"secret_access_key"`
+	AccessKeyID     string `json:"access_key_id,omitempty"`
+	SecretAccessKey string `json:"secret_access_key,omitempty"`
+	APIKey          string `json:"api_key,omitempty"`
 }
 
 // credentialText is the text to seal for a request's credential, "" when the
@@ -95,17 +100,27 @@ func credentialText(preset string, cred inferencegw.ProviderCredential) (string,
 		}
 	}
 	serviceAccountKey := strings.TrimSpace(cred.ServiceAccountKey.Reveal())
-	field := credentialField(preset)
+	apiKey := strings.TrimSpace(cred.APIKey.Reveal())
 	for name, set := range map[string]bool{
-		"api_key": strings.TrimSpace(cred.APIKey.Reveal()) != "", "aws_key": aws != awsSecret{},
-		"service_account_key": serviceAccountKey != "",
+		"api_key": apiKey != "", "aws_key": aws != awsSecret{}, "service_account_key": serviceAccountKey != "",
 	} {
-		if set && name != field {
-			return "", invalid("the credential of this preset is " + field)
+		if set && !slices.Contains(credentialFields(preset), name) {
+			return "", invalid("the credential of this preset is " + credentialField(preset))
 		}
+	}
+	if aws != (awsSecret{}) && apiKey != "" {
+		return "", invalid("give aws_key or api_key, not both")
 	}
 	switch preset {
 	case inferencegw.PresetBedrock:
+		if apiKey != "" {
+			key, err := cleanKey(cred.APIKey)
+			if err != nil {
+				return "", err
+			}
+			raw, err := json.Marshal(awsSecret{APIKey: key})
+			return string(raw), err
+		}
 		if aws == (awsSecret{}) {
 			return "", nil
 		}
@@ -127,8 +142,13 @@ func credentialText(preset string, cred inferencegw.ProviderCredential) (string,
 // parseAWSSecret reads the sealed text of a Bedrock provider.
 func parseAWSSecret(text string) (awsSecret, bool) {
 	var s awsSecret
-	err := json.Unmarshal([]byte(text), &s)
-	return s, err == nil && awsKeyIDRE.MatchString(s.AccessKeyID) && awsSecretRE.MatchString(s.SecretAccessKey)
+	if json.Unmarshal([]byte(text), &s) != nil {
+		return s, false
+	}
+	if s.APIKey != "" {
+		return s, s.AccessKeyID == "" && s.SecretAccessKey == ""
+	}
+	return s, awsKeyIDRE.MatchString(s.AccessKeyID) && awsSecretRE.MatchString(s.SecretAccessKey)
 }
 
 // serviceAccount holds the fields of a service account key the gateway needs.

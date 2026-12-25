@@ -63,8 +63,8 @@ type AWSKey struct {
 }
 
 // ProviderCredential is the credential of a request. A preset takes one of its
-// fields: aws_key for bedrock, service_account_key for vertexai and api_key for
-// the others.
+// fields: aws_key or api_key for bedrock, service_account_key for vertexai and
+// api_key for the others.
 type ProviderCredential struct {
 	APIKey            secretbox.Secret
 	AWSKey            *AWSKey

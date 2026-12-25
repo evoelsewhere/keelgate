@@ -26,6 +26,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bridge"
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/convert"
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/gemini"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	ip "github.com/evoelsewhere/keelgate/backend/internal/platform/inferenceproviders/v1alpha1"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
@@ -112,6 +113,11 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 	wire := newScrubber(inner, cfg.APIKey)
 	wire.hideReads = cfg.HideErrorBodies
 	transport := httpclient.NewTracingTransport(tracerName, "", wire)
+	apis := cfg.APIs
+	if slices.Contains(apis, ip.APIGenerateContent) {
+		// The rest of the connector talks Chat Completions to it.
+		transport, apis = gemini.Transport(transport, cfg.APIKey), []ip.API{ip.APIChatCompletions}
+	}
 	sdkClient := func() *http.Client {
 		client := httpclient.NewStreamingHTTPClient(transport)
 		client.CheckRedirect = cfg.CheckRedirect
@@ -121,7 +127,7 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 		return httpclient.NewWithTransport(tracerName, logger, timeout, wire, cfg.CheckRedirect)
 	}
 	c := &Connector{name: name, serves: map[ip.API]bool{}, logger: logger, headers: maps.Clone(cfg.Headers), wantsReasoning: wantsReasoning(cfg.BaseURL)}
-	for _, api := range cfg.APIs {
+	for _, api := range apis {
 		c.serves[api] = true
 	}
 	if c.serves[ip.APISystemOne] || c.serves[ip.APIEmbeddings] {

@@ -6,7 +6,9 @@ export interface ListedProvider {
   id: string;
   name: string;
   group: ListedGroup;
-  /** Empty for an endpoint of the person's own. */
+  /** What a provider asks for that needs more than a key and is no endpoint of one address. */
+  form?: 'bedrock' | 'foundry';
+  /** Empty for a provider with a form and for an endpoint of the person's own. */
   address: string;
   apis: string[];
   /** Where a person gets a key. */
@@ -52,8 +54,26 @@ export async function loadListedProviders(): Promise<ListedProvider[]> {
 }
 
 /** The host of a listed address, which tells apart the providers with much the same name. */
-export function listedHost({ address }: ListedProvider): string {
+export function listedHost({ address, form }: ListedProvider): string {
+  if (form === 'bedrock') return 'The AWS region you choose';
+  if (form === 'foundry') return 'Your Azure resource';
   return address ? new URL(address).host : 'An address you enter';
+}
+
+/**
+ * The origin of a Foundry resource, given as people copy it: its name, its host, or any address of
+ * it. Undefined for what is none of these.
+ */
+export function foundryOrigin(resource: string): string | undefined {
+  const text = resource.trim();
+  if (/^[a-z0-9][a-z0-9-]{0,62}$/i.test(text)) return `https://${text}.services.ai.azure.com`;
+  try {
+    const url = new URL(text.includes('://') ? text : `https://${text}`);
+    const plain = url.protocol === 'https:' && !url.username && !url.password;
+    return plain && url.hostname.includes('.') ? url.origin : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Up to two letters for a provider without a mark. */

@@ -13,6 +13,7 @@ import (
 
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/compatible"
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/gemini"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/declarative"
 	ip "github.com/evoelsewhere/keelgate/backend/internal/platform/inferenceproviders/v1alpha1"
@@ -253,6 +254,9 @@ func (c *Console) probe(ctx context.Context, baseURL string, apis []ip.API, key 
 	if c.checkScheme(baseURL) != nil {
 		return inferencegw.ProbeResult{Result: inferencegw.TestAddressRefused}
 	}
+	if u, err := url.Parse(baseURL); err == nil && slices.Contains(apis, ip.APIGenerateContent) && !gemini.ListsModels(u.Hostname()) {
+		return inferencegw.ProbeResult{Result: inferencegw.TestNoModelList}
+	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	// The transport lives for this test only.
@@ -274,6 +278,11 @@ func (c *Console) probe(ctx context.Context, baseURL string, apis []ip.API, key 
 			header.Set("X-Api-Key", key)
 		}
 		query.Set("limit", "1000")
+	case slices.Contains(apis, ip.APIGenerateContent):
+		if key != "" {
+			header.Set("X-Goog-Api-Key", key)
+		}
+		query.Set("pageSize", "1000")
 	case key != "":
 		header.Set("Authorization", "Bearer "+key)
 	}

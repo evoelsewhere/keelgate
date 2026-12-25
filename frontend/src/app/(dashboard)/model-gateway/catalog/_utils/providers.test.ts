@@ -39,7 +39,7 @@ describe('a provider in words', () => {
     const words = (credential_mode: string, type = 'compatible') =>
       credentialWords({ ...base, credential_mode, type });
     expect(words('secret')).toBe('API key');
-    expect(words('secret', 'bedrock')).toBe('AWS access key');
+    expect(words('secret', 'bedrock')).toBe('AWS credential');
     expect(words('secret', 'vertexai')).toBe('Service account key');
     expect(words('workload identity', 'bedrock')).toBe('Workload identity');
     expect(words('none')).toBe('None');

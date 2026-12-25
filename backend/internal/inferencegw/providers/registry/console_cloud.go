@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
@@ -70,19 +71,25 @@ func newCloudConnector(preset string, spec ip.Spec, name inferencegw.ProviderNam
 	return newAzure(spec.Azure, name, credential, net, logger)
 }
 
+const roleNeedsAccessKey = "a Bedrock API key cannot assume a role; use an access key"
+
 func newBedrock(b *ip.Bedrock, name inferencegw.ProviderName, credential string, net cloudNet, logger logging.Logger) (cloudConnector, error) {
 	var none cloudConnector
 	key, ok := parseAWSSecret(credential)
 	if !ok {
 		return none, errCredentialMissing
 	}
-	transport, err := net.transport(inferencegw.PresetBedrock, key.AccessKeyID, key.SecretAccessKey)
+	if key.APIKey != "" && b.AssumeRoleARN != "" {
+		return none, invalid(roleNeedsAccessKey)
+	}
+	transport, err := net.transport(inferencegw.PresetBedrock, slices.DeleteFunc(
+		[]string{key.AccessKeyID, key.SecretAccessKey, key.APIKey}, func(s string) bool { return s == "" })...)
 	if err != nil {
 		return none, err
 	}
 	conn, err := bedrock.New(&bedrock.Config{
 		Region: b.Region, AssumeRoleARN: b.AssumeRoleARN, ExternalID: b.ExternalID,
-		AccessKeyID: key.AccessKeyID, SecretAccessKey: key.SecretAccessKey,
+		AccessKeyID: key.AccessKeyID, SecretAccessKey: key.SecretAccessKey, APIKey: key.APIKey,
 		Transport: transport, CheckRedirect: net.checkRedirect,
 	}, name, logger)
 	if err != nil {
@@ -135,7 +142,7 @@ func newAzure(a *ip.Azure, name inferencegw.ProviderName, credential string, net
 	if err != nil {
 		return none, err
 	}
-	return cloudConnector{ProviderConnector: conn}, nil
+	return cloudConnector{ProviderConnector: conn, deployments: a.APIVersion == azure.VersionV1}, nil
 }
 
 // outcome is what the transport saw of the requests of one model list.
@@ -201,6 +208,14 @@ type cloudConnector struct {
 	inferencegw.ProviderConnector
 	// check asks for the access token, nil when there is none to ask for.
 	check func() error
+	// deployments is set when the provider lists what could be deployed and not
+	// what is: only the models named for it can be called.
+	deployments bool
+}
+
+// Describe is the entry of a model by its id alone.
+func (c cloudConnector) Describe(id string) inferencegw.ProviderModel {
+	return describe(c.ProviderConnector, id)
 }
 
 // list asks for the models and says what a test would answer.

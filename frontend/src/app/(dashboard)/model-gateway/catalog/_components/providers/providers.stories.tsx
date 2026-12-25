@@ -238,6 +238,19 @@ export const EvoProvider: Story = {
   play: (context) => choose(context, /^DeepSeek/),
 };
 
+export const EvoBedrock: Story = {
+  decorators: page(),
+  play: (context) => choose(context, /^Amazon Bedrock/),
+};
+
+export const EvoFoundryWithProblems: Story = {
+  decorators: page(),
+  play: async (context) => {
+    await choose(context, /^Microsoft Foundry/);
+    await click(context.canvasElement, 'Save provider');
+  },
+};
+
 export const EvoNameTaken: Story = {
   decorators: page({
     'POST /api/catalog/providers': () =>

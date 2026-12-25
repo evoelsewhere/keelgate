@@ -20,6 +20,7 @@ import (
 	bedrockSDKtypes "github.com/aws/aws-sdk-go-v2/service/bedrock/types"
 	bedrockruntimeSDK "github.com/aws/aws-sdk-go-v2/service/bedrockruntime"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go/auth/bearer"
 	openai "github.com/openai/openai-go/v3"
 	openaiopt "github.com/openai/openai-go/v3/option"
 
@@ -37,6 +38,9 @@ type Config struct {
 	AccessKeyID     string // optional — falls back to default AWS credential chain
 	SecretAccessKey string // optional — falls back to default AWS credential chain
 	SessionToken    string // optional — for temporary credentials
+	// APIKey is a Bedrock API key, sent as a bearer token in place of a
+	// signature. It needs a Transport and takes no access key and no role.
+	APIKey string
 	// AssumeRoleARN is a role assumed on top of the base credentials. One
 	// gateway identity reaches another account through it.
 	AssumeRoleARN string
@@ -70,6 +74,18 @@ func (f fixedRoleError) Retrieve(ctx context.Context) (aws.Credentials, error) {
 		err = ErrRoleRefused
 	}
 	return creds, err
+}
+
+// bearerTransport sends every request with an API key.
+type bearerTransport struct {
+	inner http.RoundTripper
+	key   string
+}
+
+func (t bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	out := req.Clone(req.Context())
+	out.Header.Set("Authorization", "Bearer "+t.key)
+	return t.inner.RoundTrip(out)
 }
 
 // signedOnly signs again a request that carries a bearer token. The Anthropic
@@ -131,6 +147,17 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 
 	isolated := cfg.Transport != nil
 	switch {
+	case isolated && cfg.APIKey != "":
+		if cfg.AssumeRoleARN != "" {
+			return nil, ErrKeysRequired
+		}
+		client := httpclient.NewStreamingHTTPClient(cfg.Transport)
+		client.CheckRedirect = cfg.CheckRedirect
+		awsCfg = aws.Config{
+			Region: cfg.Region, HTTPClient: client,
+			BearerAuthTokenProvider: bearer.StaticTokenProvider{Token: bearer.Token{Value: cfg.APIKey}},
+			AuthSchemePreference:    []string{"httpBearerAuth"},
+		}
 	case isolated:
 		if cfg.AccessKeyID == "" || cfg.SecretAccessKey == "" {
 			return nil, ErrKeysRequired
@@ -167,9 +194,13 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 		}
 	}
 
+	authorized := newSigV4Transport(awsCfg)
+	if cfg.APIKey != "" && isolated {
+		authorized = bearerTransport{inner: cfg.Transport, key: cfg.APIKey}
+	}
 	signedClient := func() *http.Client {
 		client := httpclient.NewStreamingHTTPClient(
-			httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bedrock", "", newSigV4Transport(awsCfg)),
+			httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bedrock", "", authorized),
 		)
 		client.CheckRedirect = cfg.CheckRedirect
 		return client
@@ -214,7 +245,7 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 	// interfering with the SDK's auth middleware chain.
 	var messagesTransport http.RoundTripper
 	if isolated {
-		messagesTransport = signedOnly{signed: newSigV4Transport(awsCfg), plain: cfg.Transport}
+		messagesTransport = signedOnly{signed: authorized, plain: cfg.Transport}
 	}
 	messagesClient := httpclient.NewStreamingHTTPClient(
 		httpclient.NewTracingTransport("github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/bedrock", "", messagesTransport),
@@ -229,12 +260,12 @@ func New(cfg *Config, providerName inferencegw.ProviderName, logger logging.Logg
 	// keys unless it is taken out again.
 	bedrockClient := bedrockSDK.NewFromConfig(awsCfg, func(o *bedrockSDK.Options) {
 		if isolated {
-			o.BearerAuthTokenProvider, o.AuthSchemePreference = nil, nil
+			o.BearerAuthTokenProvider, o.AuthSchemePreference = awsCfg.BearerAuthTokenProvider, awsCfg.AuthSchemePreference
 		}
 	})
 	runtimeClient := bedrockruntimeSDK.NewFromConfig(awsCfg, func(o *bedrockruntimeSDK.Options) {
 		if isolated {
-			o.BearerAuthTokenProvider, o.AuthSchemePreference = nil, nil
+			o.BearerAuthTokenProvider, o.AuthSchemePreference = awsCfg.BearerAuthTokenProvider, awsCfg.AuthSchemePreference
 		}
 	})
 

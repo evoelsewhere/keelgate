@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import file from './evo-providers.json';
 import {
+  foundryOrigin,
   listedHost,
   loadListedProviders,
   OWN_ENDPOINT,
@@ -22,6 +23,10 @@ describe('the generated list', () => {
   it.each(listed.map((p) => [p.id, p] as const))('can connect %s as it is', (_, p) => {
     expect(providerNameProblem(p.id)).toBeNull();
     expect(p.name).not.toBe('');
+    if (p.form) {
+      expect([p.address, p.apis]).toEqual(['', []]);
+      return;
+    }
     expect(p.address).toMatch(/^https:\/\/[^/]+\.[a-z]+(\/|$)/);
     expect(p.address).not.toMatch(/\/$/);
     expect(addressProblem(p.address)).toBeNull();
@@ -35,16 +40,27 @@ describe('the generated list', () => {
   it('leaves out what a key cannot connect, and Claude, which has its own card', () => {
     const ids = listed.map((p) => p.id);
     expect(new Set(ids).size).toBe(ids.length);
-    for (const id of [
-      'anthropic',
-      'codex',
-      'copilot',
-      'bedrock',
-      'vertexai',
-      'foundry',
-      'ollama',
+    for (const id of ['anthropic', 'codex', 'copilot', 'ollama']) expect(ids).not.toContain(id);
+    expect(listed.filter((p) => p.form).map((p) => p.id)).toEqual(['bedrock', 'foundry']);
+  });
+});
+
+describe('a Foundry resource', () => {
+  it('is found from its name, its host and any address of it', () => {
+    const origin = 'https://made-up.services.ai.azure.com';
+    for (const text of [' made-up ', 'made-up.services.ai.azure.com', `${origin}/openai/v1/`]) {
+      expect(foundryOrigin(text)).toBe(origin);
+    }
+    expect(foundryOrigin('https://made-up.openai.azure.com')).toBe(
+      'https://made-up.openai.azure.com',
+    );
+    for (const text of [
+      '',
+      'two words',
+      'http://made-up.services.ai.azure.com',
+      'https://u:p@a.example',
     ]) {
-      expect(ids).not.toContain(id);
+      expect(foundryOrigin(text)).toBeUndefined();
     }
   });
 });

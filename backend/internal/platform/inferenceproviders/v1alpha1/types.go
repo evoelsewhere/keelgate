@@ -35,6 +35,9 @@ const (
 	// APISystemOne is TypeSafe's System One decision API, served at
 	// <baseURL>/systemone.
 	APISystemOne API = "systemone"
+	// APIGenerateContent is Google's API of the Gemini models, served at
+	// <baseURL>/models/<model>:generateContent.
+	APIGenerateContent API = "generateContent"
 )
 
 // Phases on InferenceProvider status.
@@ -282,7 +285,7 @@ func validateCompatible(c *Compatible, add problemFunc, ref func(string, *Secret
 	}
 	seen := map[API]bool{}
 	for _, a := range c.APIs {
-		if !slices.Contains([]API{APIChatCompletions, APIEmbeddings, APIResponses, APIMessages, APISystemOne}, a) {
+		if !slices.Contains([]API{APIChatCompletions, APIEmbeddings, APIResponses, APIMessages, APISystemOne, APIGenerateContent}, a) {
 			add("spec.compatible.apis", "%q is not an API", a)
 		}
 		if seen[a] {
@@ -292,6 +295,9 @@ func validateCompatible(c *Compatible, add problemFunc, ref func(string, *Secret
 	}
 	if seen[APIMessages] && !strings.HasSuffix(c.BaseURL, "/v1") && !strings.HasSuffix(c.BaseURL, "/v1/") {
 		add("spec.compatible", "an endpoint serving messages needs a baseURL ending in /v1")
+	}
+	if seen[APIGenerateContent] && len(seen) > 1 {
+		add("spec.compatible.apis", "generateContent cannot be served beside another API")
 	}
 	if len(c.DecisionModels) > 0 && !seen[APISystemOne] {
 		add("spec.compatible.decisionModels", "needs systemone in apis")

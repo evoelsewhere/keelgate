@@ -26,6 +26,8 @@ const MARKS: Record<string, IconName> = {
   ollama: 'ollama',
   mistral: 'mistral',
   deepseek: 'deepseek',
+  googlegenai: 'gemini',
+  foundry: 'azure',
   qwencloud: 'qwen',
   xiaomi: 'xiaomi-mimo',
   zai: 'zai',

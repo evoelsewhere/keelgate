@@ -3,7 +3,7 @@ import type { StatusDotProps } from '@keelgate/hades';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
 import { providerLabel, providerTitle, providerTypeTitle } from './catalog-constants';
 
-/** The presets the gateway knows. The console adds providers of the first and the last one. */
+/** The presets the gateway knows. */
 export type ProviderPreset =
   'anthropic' | 'openai' | 'bedrock' | 'vertexai' | 'azure' | 'compatible';
 
@@ -22,6 +22,7 @@ export const PROVIDER_APIS = [
   { value: 'messages', label: 'Messages' },
   { value: 'embeddings', label: 'Embeddings' },
   { value: 'systemone', label: 'Decisions' },
+  { value: 'generateContent', label: 'Gemini' },
 ] as const;
 
 export const apiLabel = (api: string): string =>
@@ -67,7 +68,7 @@ export function providerNames(p: ProviderStatusWire): { name: string; detail?: s
 
 /** A stored credential, by provider type; every other type stores an API key. */
 const STORED: Record<string, string> = {
-  bedrock: 'AWS access key',
+  bedrock: 'AWS credential',
   vertexai: 'Service account key',
 };
 

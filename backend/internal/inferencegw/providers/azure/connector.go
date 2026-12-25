@@ -14,14 +14,16 @@ import (
 	openaiopt "github.com/openai/openai-go/v3/option"
 
 	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw"
+	"github.com/evoelsewhere/keelgate/backend/internal/inferencegw/providers/convert"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/clients/httpclient"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 )
 
 // Config holds one Azure AI resource.
 type Config struct {
-	Endpoint          string
-	APIKey            string
+	Endpoint string
+	APIKey   string
+	// APIVersion is a dated version of the API, or VersionV1.
 	APIVersion        string
 	AnthropicEndpoint string // optional — defaults to Endpoint if unset
 
@@ -32,6 +34,10 @@ type Config struct {
 	// default of net/http.
 	CheckRedirect func(*http.Request, []*http.Request) error
 }
+
+// VersionV1 is the API that has no dated versions. It serves the models of every
+// vendor in a Foundry resource, where a dated version serves those of OpenAI.
+const VersionV1 = "v1"
 
 // Connector implements inferencegw.ProviderConnector for Azure AI Inference.
 // It wraps the Azure OpenAI endpoint (via openai-go/azure) for the OpenAI
@@ -64,6 +70,13 @@ func New(cfg *Config, name inferencegw.ProviderName, logger logging.Logger) (*Co
 		azureopenai.WithAPIKey(cfg.APIKey),
 		openaiopt.WithHTTPClient(sdkClient()),
 	)
+	if cfg.APIVersion == VersionV1 {
+		openaiClient = convert.OpenAIClient(true,
+			openaiopt.WithBaseURL(strings.TrimSuffix(cfg.Endpoint, "/")+"/openai/v1/"),
+			openaiopt.WithHeader("api-key", cfg.APIKey),
+			openaiopt.WithHTTPClient(sdkClient()),
+		)
+	}
 
 	anthropicClient := anthropic.NewClient(
 		// The key of this provider and nothing else: without the first option the
@@ -98,23 +111,27 @@ func (c *Connector) ListModels(ctx context.Context) ([]inferencegw.ProviderModel
 	iter := c.openaiClient.Models.ListAutoPaging(ctx)
 	var models []inferencegw.ProviderModel
 	for iter.Next() {
-		id := iter.Current().ID
-		inputMods, outputMods := inferAzureModalities(id)
-		models = append(models, inferencegw.ProviderModel{
-			Provider:         c.name,
-			ModelID:          id,
-			Family:           inferencegw.InferFamily(id),
-			DisplayName:      displayNameFromID(id),
-			InputModalities:  inputMods,
-			OutputModalities: outputMods,
-			Dialects:         inferAzureDialects(id, outputMods),
-			Capabilities:     inferAzureCapabilities(id, outputMods),
-		})
+		models = append(models, c.Describe(iter.Current().ID))
 	}
 	if err := iter.Err(); err != nil {
 		return nil, fmt.Errorf("azure: list models: %w", err)
 	}
 	return models, nil
+}
+
+// Describe builds the catalog entry of a model or a deployment from its id.
+func (c *Connector) Describe(id string) inferencegw.ProviderModel {
+	inputMods, outputMods := inferAzureModalities(id)
+	return inferencegw.ProviderModel{
+		Provider:         c.name,
+		ModelID:          id,
+		Family:           inferencegw.InferFamily(id),
+		DisplayName:      displayNameFromID(id),
+		InputModalities:  inputMods,
+		OutputModalities: outputMods,
+		Dialects:         inferAzureDialects(id, outputMods),
+		Capabilities:     inferAzureCapabilities(id, outputMods),
+	}
 }
 
 // inferAzureModalities derives input/output modalities from an Azure model ID.

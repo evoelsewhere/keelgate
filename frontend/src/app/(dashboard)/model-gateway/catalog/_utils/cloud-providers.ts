@@ -60,7 +60,7 @@ export const takesHeaders = (preset: ProviderPreset): boolean =>
 
 /** What the person calls the credential of a preset. */
 export function credentialNoun(preset: string | undefined): string {
-  if (preset === 'bedrock') return 'access key';
+  if (preset === 'bedrock') return 'credential';
   if (preset === 'vertexai') return 'service account key';
   return 'API key';
 }

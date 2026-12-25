@@ -18,6 +18,7 @@ import {
   RadioGroup,
   Stack,
   Text,
+  Textarea,
 } from '@keelgate/hades';
 import { useIsDesktop, brandIcon } from '@keelgate/components';
 import type { ProviderHeader, ProviderStatusWire } from '../../../_services/catalog-server';
@@ -26,20 +27,30 @@ import {
   canMarkDecisionModels,
   parseModelIds,
   providerNameProblem,
+  type ProviderPreset,
 } from '../../_utils/providers';
-import { listedHost, OWN_ENDPOINT, type ListedProvider } from '../../_utils/evo-providers';
+import {
+  foundryOrigin,
+  listedHost,
+  OWN_ENDPOINT,
+  type ListedProvider,
+} from '../../_utils/evo-providers';
 import { createProvider, testNewProvider } from '../../_utils/providers-api';
 import {
   credentialProblems,
   EMPTY_CREDENTIAL,
   filledHeaders,
   headersValid,
+  settingsProblems,
+  settingsOf,
+  takesHeaders,
 } from '../../_utils/cloud-providers';
 import { TestResultLine, useConnectionTest } from './connection-test';
 import { OfferModelsStep, type OfferModelsActions } from './offer-models-step';
 import { ProviderApisField } from './provider-apis-field';
 import { DecisionModelsField } from './decision-models-field';
 import { CredentialFields } from './credential-fields';
+import { CloudSettingsFields } from './cloud-settings-fields';
 import { MoreSettings } from './more-settings';
 import { HeaderRowsField } from './header-rows-field';
 import { EvoProviderList, ListedProviderMark } from './evo-provider-list';
@@ -193,6 +204,22 @@ interface ConnectionFormProps {
   onSaved: (provider: ProviderStatusWire) => void;
 }
 
+/** A provider with no setting of its own, for the empty value of each. */
+const NOTHING_SET: ProviderStatusWire = {
+  name: '',
+  resource: '',
+  type: 'compatible',
+  credential_mode: 'none',
+  status: 'pending',
+  model_count: 0,
+};
+
+function presetOf(listed: ListedProvider | null): ProviderPreset {
+  if (!listed) return 'anthropic';
+  if (listed.form === 'bedrock') return 'bedrock';
+  return listed.form === 'foundry' ? 'azure' : 'compatible';
+}
+
 /** What one provider needs. Mount it anew for another one: a credential belongs to one vendor. */
 function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: ConnectionFormProps) {
   const isDesktop = useIsDesktop();
@@ -201,6 +228,10 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
   const [credential, setCredential] = useState(EMPTY_CREDENTIAL);
   const [headers, setHeaders] = useState<ProviderHeader[]>([]);
   const [address, setAddress] = useState(listed?.address ?? '');
+  const [region, setRegion] = useState('');
+  /** A Foundry resource, as the person gave it, and what is deployed in it. */
+  const [resource, setResource] = useState('');
+  const [deployments, setDeployments] = useState('');
   const [apis, setApis] = useState<string[]>(listed?.apis ?? []);
   /** Set once the person ticks an API, so that a test no longer ticks them. */
   const [apisTouched, setApisTouched] = useState(false);
@@ -213,20 +244,38 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
   const [error, setError] = useState<string | null>(null);
   const test = useConnectionTest();
 
-  const preset = listed ? 'compatible' : 'anthropic';
+  const preset = presetOf(listed);
+  const endpoint = preset === 'compatible';
+  const origin = foundryOrigin(resource);
   // A model server of your own may take no key.
-  const credentialIssues = own ? {} : credentialProblems(preset, credential);
+  const credentialIssues = own ? {} : credentialProblems('compatible', credential);
+  const regionIssues =
+    preset === 'bedrock' ? settingsProblems(preset, { ...settingsOf(NOTHING_SET), region }) : {};
   const problems = {
     name:
       name === taken
         ? `A provider named ${name} already exists. Choose another name.`
         : providerNameProblem(name),
-    address: listed ? addressProblem(address.trim()) : null,
+    address: endpoint ? addressProblem(address.trim()) : null,
+    resource:
+      preset !== 'azure' || origin
+        ? null
+        : resource.trim()
+          ? 'Enter the name of the resource, such as my-resource, or its https address.'
+          : 'Enter the resource.',
+    deployments:
+      preset === 'azure' && parseModelIds(deployments).length === 0
+        ? 'Enter at least one deployment.'
+        : null,
     apis: own && apis.length === 0 ? 'Choose at least one API.' : null,
   };
   /** What a test needs: everything that is sent to the provider. */
   const connectable =
-    !problems.address && Object.keys(credentialIssues).length === 0 && headersValid(headers);
+    !problems.address &&
+    !problems.resource &&
+    Object.keys(regionIssues).length === 0 &&
+    Object.keys(credentialIssues).length === 0 &&
+    headersValid(headers);
 
   /** A change of what is sent makes an earlier test answer about something else. */
   function edited<T>(set: (value: T) => void) {
@@ -239,9 +288,15 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
   }
 
   const connection = () => ({
-    preset: preset as 'compatible' | 'anthropic',
+    preset,
     ...(credential.apiKey.trim() && { api_key: credential.apiKey.trim() }),
-    ...(listed && { base_url: address.trim() }),
+    ...(endpoint && { base_url: address.trim() }),
+    ...(preset === 'bedrock' && { bedrock: { region: region.trim() } }),
+    ...(preset === 'azure' &&
+      origin && {
+        // The version v1 serves the models of every vendor, and Claude has an address of its own.
+        azure: { endpoint: origin, api_version: 'v1', anthropic_endpoint: `${origin}/anthropic` },
+      }),
     ...(filledHeaders(headers).length && { headers: filledHeaders(headers) }),
   });
 
@@ -250,7 +305,7 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
     if (!connectable) return;
     void test.run(async () => {
       // A test that names no API also asks which the endpoint serves.
-      const res = await testNewProvider({ ...connection(), ...(listed && !own && { apis }) });
+      const res = await testNewProvider({ ...connection(), ...(endpoint && !own && { apis }) });
       if (res.ok) {
         const found = res.data.data;
         setMarked(found.decision_models ?? []);
@@ -270,7 +325,8 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
       name,
       ...(!own && { display_name: listed?.name ?? 'Anthropic' }),
       ...connection(),
-      ...(listed && { apis }),
+      ...(endpoint && { apis }),
+      ...(preset === 'azure' && { models: parseModelIds(deployments) }),
       ...(own && canMarkDecisionModels(apis) && named.length && { decision_models: named }),
     });
     onSaving(false);
@@ -341,9 +397,46 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
         </>
       )}
 
+      <CloudSettingsFields
+        preset={preset === 'bedrock' ? preset : 'compatible'}
+        value={{ ...settingsOf(NOTHING_SET), region }}
+        onChange={(next) => edited(setRegion)(next.region ?? '')}
+        problems={submitted ? regionIssues : {}}
+      />
+      {preset === 'azure' && (
+        <>
+          <FormField
+            label="Resource"
+            hint="The name of your Foundry resource, or its address."
+            {...shown(problems.resource)}
+          >
+            <Input
+              mono
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="my-resource"
+              value={resource}
+              onChange={(e) => edited(setResource)(e.target.value)}
+            />
+          </FormField>
+          <FormField
+            label="Deployments, one per line"
+            hint="The names your models are deployed under, such as gpt-5.1."
+            {...shown(problems.deployments)}
+          >
+            <Textarea
+              mono
+              rows={2}
+              value={deployments}
+              onChange={(e) => edited(setDeployments)(e.target.value)}
+            />
+          </FormField>
+        </>
+      )}
+
       <Stack gap="snug">
         <CredentialFields
-          preset={preset}
+          preset="compatible"
           value={credential}
           onChange={edited((next) => setCredential((c) => ({ ...c, ...next })))}
           problems={submitted ? credentialIssues : {}}
@@ -359,8 +452,10 @@ function ConnectionForm({ listed, formId, saving, onSaving, onSaved }: Connectio
         }
       >
         {filledIn && nameField}
-        {filledIn && addressField}
-        <HeaderRowsField value={headers} onChange={edited(setHeaders)} submitted={submitted} />
+        {filledIn && endpoint && addressField}
+        {takesHeaders(preset) && (
+          <HeaderRowsField value={headers} onChange={edited(setHeaders)} submitted={submitted} />
+        )}
       </MoreSettings>
 
       <Stack gap="snug" align="start">

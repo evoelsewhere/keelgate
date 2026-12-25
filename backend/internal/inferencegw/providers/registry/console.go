@@ -37,7 +37,7 @@ const (
 const consoleUIDPrefix = "console:"
 
 // consoleAPIs are the APIs a console provider can declare.
-var consoleAPIs = []ip.API{ip.APIChatCompletions, ip.APIResponses, ip.APIEmbeddings, ip.APIMessages, ip.APISystemOne}
+var consoleAPIs = []ip.API{ip.APIChatCompletions, ip.APIResponses, ip.APIEmbeddings, ip.APIMessages, ip.APISystemOne, ip.APIGenerateContent}
 
 // consoleStore is what Console needs of the provider rows.
 type consoleStore interface {
@@ -134,6 +134,9 @@ func (c *Console) newSpec(req inferencegw.ProviderCreate, credential string) (ip
 		}
 		if err := checkCloudSpec(req.Preset, spec); err != nil {
 			return none, err
+		}
+		if key, _ := parseAWSSecret(credential); req.Preset == inferencegw.PresetBedrock && key.APIKey != "" && spec.Bedrock.AssumeRoleARN != "" {
+			return none, invalid(roleNeedsAccessKey)
 		}
 		return spec, validate(req.Name, spec)
 	}

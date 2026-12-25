@@ -95,8 +95,10 @@ export interface SettingsBody {
 
 /** What the console connects a new provider with. */
 export interface ConnectionBody {
-  preset: Extract<ProviderPreset, 'anthropic' | 'compatible'>;
+  preset: ProviderPreset;
   api_key?: string;
+  bedrock?: BedrockSettings;
+  azure?: AzureSettings;
   base_url?: string;
   apis?: string[];
   headers?: ProviderHeader[];
@@ -105,6 +107,7 @@ export interface ConnectionBody {
 export interface CreateProviderBody extends Record<string, unknown>, ConnectionBody {
   name: string;
   display_name?: string;
+  models?: string[];
   decision_models?: string[];
 }
 

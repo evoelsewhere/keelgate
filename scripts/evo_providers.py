@@ -29,7 +29,10 @@ APIS = {
     "openai-completions": ["chatCompletions"],
     "openai-responses": ["responses"],
     "anthropic-messages": ["messages"],
+    "google-generative-ai": ["generateContent"],
 }
+# The providers that need more than a key: the dialog has fields for them, and the gateway a connector of their own.
+FORMS = {"bedrock": "bedrock", "foundry": "foundry"}
 # The catalog names one API per provider. The gateway is known to use more of these two.
 MORE_APIS = {
     "openai": ["chatCompletions", "responses", "embeddings"],
@@ -53,8 +56,8 @@ def left_out(p):
         return "the Claude card"
     if p["auth"] == "oauth":
         return "needs a sign-in with a personal subscription"
-    if p["auth"] == "cloud":
-        return "needs a cloud account or an address of your own"
+    if p["id"] in FORMS or p["id"] == "vertexai":
+        return None
     if p["auth"] == "local" or local(urllib.parse.urlsplit(p["baseUrl"]).hostname or ""):
         return "runs on the person's own computer"
     if p["api"] not in APIS:
@@ -76,13 +79,16 @@ def address(p):
 
 
 def entry(p, group):
+    form = FORMS.get(p["id"])
     out = {
         "id": re.sub(r"[^a-z0-9-]", "-", p["id"]),
         "name": p["label"],
         "group": group,
-        "address": address(p),
-        "apis": MORE_APIS.get(p["id"], APIS[p["api"]]),
+        "address": "" if form else address(p),
+        "apis": [] if form else MORE_APIS.get(p["id"], APIS[p["api"]]),
     }
+    if form:
+        out["form"] = form
     if p["docsUrl"].startswith("https://"):
         # A person wrote the links of the curated rows, which lead to the keys. The others lead to documentation.
         out["keysUrl" if p["source"] == "curated" else "docsUrl"] = p["docsUrl"]

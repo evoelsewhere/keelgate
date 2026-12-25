@@ -30,6 +30,8 @@ class ResizeObserverStub {
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+  // jsdom has no layout, so the list cannot scroll to the option in view.
+  Element.prototype.scrollIntoView = vi.fn();
   stubViewport(true);
 });
 afterEach(() => {
@@ -143,6 +145,80 @@ async function testAndSave(user: User, routes: ReturnType<typeof saveRoutes>) {
   return { tested: routes.tests[0], created: routes.created[0] };
 }
 
+describe('adding a cloud provider by its API key', () => {
+  async function choose(user: User, search: string) {
+    await openAdd(user);
+    await user.click(screen.getByRole('radio', { name: 'Evo Harness' }));
+    await user.click(await screen.findByRole('combobox', { name: 'Search providers' }));
+    await user.keyboard(`${search}{Enter}`);
+  }
+
+  it('asks Bedrock for a region and an API key', async () => {
+    const user = userEvent.setup();
+    const routes = saveRoutes(BEDROCK);
+    await choose(user, 'Amazon Bedrock');
+    await press(user, 'Save provider');
+    expect(screen.getByText('Enter the region.')).toBeInTheDocument();
+    expect(screen.getByText('Enter the API key.')).toBeInTheDocument();
+    await press(user, 'us-west-2');
+    await user.type(field('API key'), SECRET);
+    const sent = await testAndSave(user, routes);
+    const connection = { preset: 'bedrock', api_key: SECRET, bedrock: { region: 'us-west-2' } };
+    expect(sent.tested).toEqual(connection);
+    expect(sent.created).toEqual({
+      name: 'bedrock',
+      display_name: 'Amazon Bedrock',
+      ...connection,
+    });
+    expect(document.body.innerHTML).not.toContain(SECRET);
+  }, 15_000);
+
+  it('asks Foundry for a resource, its deployments and a key', async () => {
+    const user = userEvent.setup();
+    const routes = saveRoutes(AZURE);
+    await choose(user, 'Microsoft Foundry');
+    await press(user, 'Save provider');
+    expect(screen.getByText('Enter the resource.')).toBeInTheDocument();
+    expect(screen.getByText('Enter at least one deployment.')).toBeInTheDocument();
+    await user.type(field('Resource'), 'made-up');
+    await user.type(field('Deployments, one per line'), 'gpt-5.1{Enter}claude-of-mine');
+    await user.type(field('API key'), SECRET);
+    const sent = await testAndSave(user, routes);
+    const connection = {
+      preset: 'azure',
+      api_key: SECRET,
+      azure: {
+        endpoint: 'https://made-up.services.ai.azure.com',
+        api_version: 'v1',
+        anthropic_endpoint: 'https://made-up.services.ai.azure.com/anthropic',
+      },
+    };
+    expect(sent.tested).toEqual(connection);
+    expect(sent.created).toEqual({
+      name: 'foundry',
+      display_name: 'Microsoft Foundry',
+      models: ['gpt-5.1', 'claude-of-mine'],
+      ...connection,
+    });
+  }, 15_000);
+
+  it('asks Vertex AI for a key only', async () => {
+    const user = userEvent.setup();
+    const routes = saveRoutes(VERTEX);
+    await choose(user, 'Google Vertex AI');
+    await user.type(field('API key'), SECRET);
+    const sent = await testAndSave(user, routes);
+    expect(sent.created).toEqual({
+      name: 'vertexai',
+      display_name: 'Google Vertex AI',
+      preset: 'compatible',
+      api_key: SECRET,
+      base_url: 'https://aiplatform.googleapis.com/v1/publishers/google',
+      apis: ['generateContent'],
+    });
+  }, 15_000);
+});
+
 describe('a saved cloud provider', () => {
   const routes = (p: ProviderStatusWire) => ({
     updates: answer('put', `/api/catalog/providers/${p.resource}`, () =>
@@ -187,7 +263,7 @@ describe('a saved cloud provider', () => {
       'us-east-1',
       'arn:aws:iam::123456789012:role/gateway',
       'made-up-external',
-      'Access key',
+      'Credential',
     ]) {
       expect(within(dialog).getByText(value)).toBeInTheDocument();
     }
@@ -206,18 +282,30 @@ describe('a saved cloud provider', () => {
     });
     expect(sent.updates[2]).not.toHaveProperty('aws_key');
 
-    await press(user, 'Replace access key');
+    await press(user, 'Replace credential');
+    await press(user, 'Access key');
     await user.type(field('New access key id'), KEY_ID);
     await user.type(field('New secret access key'), SECRET);
     await press(user, 'Test new key');
     expect(await screen.findByText('It works. Found 4 models.')).toBeInTheDocument();
     await press(user, 'Save key');
-    await screen.findByRole('button', { name: 'Replace access key' });
+    await screen.findByRole('button', { name: 'Replace credential' });
     const credential = { aws_key: { access_key_id: KEY_ID, secret_access_key: SECRET } };
     expect(sent.tests).toEqual([credential]);
     expect(sent.saves).toEqual([credential]);
     expect(document.body.innerHTML).not.toContain(SECRET);
   }, 20_000);
+
+  it('gives Bedrock an API key in place of its access key', async () => {
+    const user = userEvent.setup();
+    const sent = routes(BEDROCK);
+    await openSaved(user, BEDROCK);
+    await press(user, 'Replace credential');
+    await user.type(field('New API key'), SECRET);
+    await press(user, 'Save key');
+    await screen.findByRole('button', { name: 'Replace credential' });
+    expect(sent.saves).toEqual([{ api_key: SECRET }]);
+  });
 
   it('shows, disables and replaces the service account key of Vertex AI', async () => {
     const user = userEvent.setup();

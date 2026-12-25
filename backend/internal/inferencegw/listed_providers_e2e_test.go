@@ -71,6 +71,8 @@ func callListed(t *testing.T, address string, served ip.API, path, body string) 
 			_, _ = io.WriteString(w, stubResponses)
 		case strings.HasSuffix(r.URL.Path, "/messages"):
 			_, _ = io.WriteString(w, stubMessages)
+		case strings.HasSuffix(r.URL.Path, ":streamGenerateContent"):
+			_, _ = io.WriteString(w, `data: {"candidates":[{"content":{"parts":[{"text":"pong"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":3,"candidatesTokenCount":1}}`+"\n\n")
 		}
 	}))
 	t.Cleanup(stub.Close)
@@ -123,6 +125,8 @@ func TestListedProvidersAnswer(t *testing.T) {
 		"deepseek":    {"https://api.deepseek.com", "/v1/chat/completions", chat, "https://api.deepseek.com/chat/completions", ip.APIChatCompletions},
 		"concentrate": {"https://api.concentrate.ai/v1", "/v1/responses", `{"model":"listed/m","stream":true,"input":"ping"}`, "https://api.concentrate.ai/v1/responses", ip.APIResponses},
 		"minimax":     {"https://api.minimax.io/anthropic/v1", "/v1/messages", `{"model":"listed/m","stream":true,"max_tokens":9,"messages":[{"role":"user","content":"ping"}]}`, "https://api.minimax.io/anthropic/v1/messages", ip.APIMessages},
+		"vertexai":    {"https://aiplatform.googleapis.com/v1/publishers/google", "/v1/chat/completions", chat, "https://aiplatform.googleapis.com/v1/publishers/google/models/m-1:streamGenerateContent?alt=sse", ip.APIGenerateContent},
+		"googlegenai": {"https://generativelanguage.googleapis.com/v1beta", "/v1/responses", `{"model":"listed/m","stream":true,"input":"ping"}`, "https://generativelanguage.googleapis.com/v1beta/models/m-1:streamGenerateContent?alt=sse", ip.APIGenerateContent},
 	} {
 		t.Run(name, func(t *testing.T) {
 			answer, got := callListed(t, tc.address, tc.served, tc.path, tc.body)
@@ -133,13 +137,16 @@ func TestListedProvidersAnswer(t *testing.T) {
 				t.Errorf("called %s, want %s", got.url, tc.want)
 			}
 			key, bearer := got.header.Get("X-Api-Key"), got.header.Get("Authorization")
-			if tc.served == ip.APIMessages {
+			switch tc.served {
+			case ip.APIMessages:
 				key, bearer = bearer, "Bearer "+key
+			case ip.APIGenerateContent:
+				key, bearer = bearer, "Bearer "+got.header.Get("X-Goog-Api-Key")
 			}
 			if bearer != "Bearer k-made-up" || key != "" {
 				t.Errorf("credentials = %v", got.header)
 			}
-			if !strings.Contains(got.body, `"model":"m-1"`) {
+			if !strings.Contains(got.body, `"model":"m-1"`) && tc.served != ip.APIGenerateContent {
 				t.Errorf("body = %s", got.body)
 			}
 		})
