@@ -242,7 +242,7 @@ func (c *connector) ClassifyResolved(req *http.Request, repos map[string]string)
 	case resultsReceiverHost:
 		return classifyResultsReceiver(req.Method, path)
 	case uploadsHost:
-		return classifyReleaseUpload(req.Method, escaped, owner)
+		return c.classifyUpload(req, owner, repos)
 	case releaseAssetsHost:
 		return classifyReleaseAsset(req.Method, path, owner, repos)
 	}
@@ -307,6 +307,11 @@ func apiOwners(req *http.Request, segs []string) credentials.RequestOwners {
 		return credentials.RequestOwners{Owners: searchOwners(req.URL.Query().Get("q")), Subject: subjectSearch}
 	case isRepositoryIDPath(segs):
 		return credentials.RequestOwners{RepoIDs: []string{segs[1]}, Subject: subjectPath}
+	case requestHost(req) == uploadsHost && req.URL.EscapedPath() == attachmentPath:
+		if id := attachmentRepoID(req); id != "" {
+			return credentials.RequestOwners{RepoIDs: []string{id}, Subject: subjectPath}
+		}
+		return credentials.RequestOwners{Subject: subjectPath}
 	case len(segs) >= 2 && (segs[0] == "repos" || segs[0] == "orgs" || segs[0] == "users"):
 		return pathOwner(segs[1])
 	default:
@@ -748,7 +753,7 @@ func lfsBatchOperation(req *http.Request) (string, error) {
 	return op, nil
 }
 
-// uploadsHost serves release asset uploads.
+// uploadsHost takes the uploads of release assets and attachments.
 const uploadsHost = "uploads.github.com"
 
 // classifyReleaseUpload maps POST /repos/{owner}/{repo}/releases/{id}/assets on
@@ -766,6 +771,43 @@ func classifyReleaseUpload(method, path, owner string) (credentials.Classificati
 		cls.Qualifier = pathName(segs[2])
 	}
 	return cls, nil
+}
+
+// attachmentPath takes the upload of a picture or a video for a comment, on the
+// uploads host. `gh issue comment --attach` calls it. GitHub documents no route
+// for it, so it is not in the route table.
+const attachmentPath = "/user-attachments/assets"
+
+// attachmentRepoID returns the repository id an upload names, or "" unless it
+// names exactly one.
+func attachmentRepoID(req *http.Request) string {
+	query, err := url.ParseQuery(req.URL.RawQuery)
+	if err != nil || len(query["repository_id"]) != 1 || !isDigits(query["repository_id"][0]) {
+		return ""
+	}
+	return query["repository_id"][0]
+}
+
+func (c *connector) classifyUpload(req *http.Request, owner string, repos map[string]string) (credentials.Classification, error) {
+	path := req.URL.EscapedPath()
+	if path == attachmentPath {
+		return c.classifyAttachment(req, owner, repos)
+	}
+	return classifyReleaseUpload(req.Method, path, owner)
+}
+
+// classifyAttachment classifies an upload as the comment it is for. GitHub
+// refuses the App's token here, so only the account of the comment token can
+// upload.
+func (c *connector) classifyAttachment(req *http.Request, owner string, repos map[string]string) (credentials.Classification, error) {
+	repoOwner, name, ok := strings.Cut(repos[attachmentRepoID(req)], "/")
+	if req.Method != http.MethodPost || !ok {
+		return credentials.Classification{}, credentials.ErrUnsupportedAction
+	}
+	if c.conn.CommentTokenRef == "" {
+		return credentials.Classification{}, &credentials.UnclassifiedError{Detail: "an attachment upload, which needs a comment token on the connection"}
+	}
+	return classifyREST(http.MethodPost, []string{"repos", repoOwner, name, "issues", "1", "comments"}, owner)
 }
 
 // verbClass maps an HTTP method to the read/write verb class.
@@ -1172,7 +1214,8 @@ func (c *connector) commentCredential(ctx context.Context, id credentials.Caller
 	if token == "" {
 		return credentials.Credential{}, errEmptyCommentToken
 	}
-	return credentials.Credential{Token: token, Header: "Authorization", Value: "Bearer " + token, CommentToken: true}, nil
+	// The upload of an attachment answers 404 to the Bearer scheme. The REST API takes both.
+	return credentials.Credential{Token: token, Header: "Authorization", Value: "token " + token, CommentToken: true}, nil
 }
 
 // ListQualifierValues enumerates the installation's repository names for the
