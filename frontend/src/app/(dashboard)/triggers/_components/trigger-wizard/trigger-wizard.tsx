@@ -30,6 +30,10 @@ interface Created {
   secret?: string;
 }
 
+/** What the person entered: the fields an event has are read from the server, not typed. */
+const entered = (state: WizardState) =>
+  JSON.stringify({ ...state, eventFields: null, eventFieldsFailed: false });
+
 export function TriggerWizard({
   initialKind,
   agents,
@@ -46,6 +50,8 @@ export function TriggerWizard({
   const [state, setState] = useState<WizardState | null>(() =>
     initialKind ? initialState(TRIGGER_KINDS[initialKind], sources) : null,
   );
+  // The state the chosen kind started from. Its blank field has a random id, so it is kept, not remade.
+  const [started, setStarted] = useState(state);
   const [step, setStep] = useState(0);
   const [maxVisited, setMaxVisited] = useState(0);
   const [pending, setPending] = useState(false);
@@ -92,7 +98,9 @@ export function TriggerWizard({
   const chooseKind = useCallback(
     (next: ConsoleKind) => {
       setKind(next);
-      setState(initialState(TRIGGER_KINDS[next], sources));
+      const start = initialState(TRIGGER_KINDS[next], sources);
+      setState(start);
+      setStarted(start);
       setStep(0);
       setMaxVisited(0);
       setError(null);
@@ -149,10 +157,7 @@ export function TriggerWizard({
 
   // Closing throws away what differs from how the chosen kind starts.
   const dirty =
-    !created &&
-    definition !== null &&
-    state !== null &&
-    JSON.stringify(state) !== JSON.stringify(initialState(definition, sources));
+    !created && state !== null && started !== null && entered(state) !== entered(started);
 
   const StepBody = currentStep?.Component;
   const hasKind = definition !== null && state !== null;
