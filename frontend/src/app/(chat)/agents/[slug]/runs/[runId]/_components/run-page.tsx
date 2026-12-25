@@ -50,7 +50,7 @@ export interface RunPageEnter {
 
 /** The run page, fed by the run context. `height` is the page's; a framed preview passes its device's. */
 export function RunPage({
-  height = '100dvh',
+  height = 'var(--page-height, 100dvh)',
   pane,
   enter,
 }: {

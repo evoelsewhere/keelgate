@@ -131,6 +131,7 @@ needed, and none within 1 minute of their last run. While a request waits, the p
 | `container` | a container for its agent to start |
 | `agent_setup` | its agent, which is still being set up |
 | `retry` | the next try at `retry_at`, after `failures` failed ones |
+| `paused` | the end of a pause of new runs at `pause_ends_at`, for `pause_reason` |
 | `turn` | nothing but the runs before it |
 
 An attempt that gives a run back to the queue stores what it found in `runs.wait_for`, in the same update. The limit of an
@@ -145,6 +146,13 @@ larger one for 5 minutes. An agent's free places go to its first runs in line.
 that stops every run of the tenant, and only a person may do it. The tenant's runs exchange their places and take no new
 ones, so a run of another tenant keeps as many runs before it as it had. A run that three moved runs have passed
 (`times_passed`) is not passed again: the next one goes behind it. Each move is recorded as `agents.run.moved`.
+
+### A pause of new runs
+
+While the row in `run_pause` (written by identity) has its end ahead, no queued run is claimed. The query reads it with the
+clock of the database, so a pause holds over a restart, counts for every process and ends by itself. A run that was claimed
+before goes on, and so does everything of a run at work, a new container for it included. The start and provisioning budgets
+of a run count from the end of the last pause.
 
 ## The instance registry
 

@@ -11,6 +11,7 @@ import type { PlatformSetting, PlatformSettingsView, SettingKey, ThemeValues } f
 import { fetchPlatformSettings, type Failure } from '../_services/settings-api';
 import { ProductNameCard } from './product-name-setting';
 import { RetentionCard } from './retention-setting';
+import { RunPauseCard } from './run-pause-setting';
 import { SettingRegion } from './setting-card';
 import { SizesCard } from './sizes-setting';
 import { SoftwareCard } from './software-setting';
@@ -109,6 +110,7 @@ export function PlatformSettingsPage({
         {mayWrite && locked && (
           <Alert variant="info">This organization takes its changes from files.</Alert>
         )}
+        <RunPauseCard editable={mayWrite} />
         {name && (
           <ProductNameCard
             setting={name}

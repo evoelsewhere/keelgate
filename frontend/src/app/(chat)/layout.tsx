@@ -1,5 +1,7 @@
 import { Stack } from '@keelgate/hades';
+import type { CSSProperties } from 'react';
 import { PermissionsProvider } from '@keelgate/app/(dashboard)/_components/permissions-provider';
+import { RunPauseLine } from '@keelgate/app/(dashboard)/_components/run-pause-line';
 
 /**
  * The chat page and the run page fill the viewport. The session supplies the viewer's name and
@@ -10,11 +12,21 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   return (
     <PermissionsProvider>
       <Stack
+        gap="none"
         overflow="hidden"
         minWidth="none"
         style={{ height: '100dvh', background: 'var(--color-background)' }}
       >
-        {children}
+        <RunPauseLine />
+        {/* The pages take the height that a line above them leaves. */}
+        <Stack
+          gap="none"
+          grow
+          minWidth="none"
+          style={{ minHeight: 0, '--page-height': '100%' } as CSSProperties}
+        >
+          {children}
+        </Stack>
       </Stack>
     </PermissionsProvider>
   );

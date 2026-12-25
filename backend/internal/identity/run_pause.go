@@ -124,7 +124,11 @@ func (r *PostgresRunPauseRepository) Pause(ctx context.Context, reason string, m
 // End ends the pause that is on. The row stays: keelgate-agents counts how long a run may look for a container from its end.
 func (r *PostgresRunPauseRepository) End(ctx context.Context, record func(ctx context.Context, p RunPause) error) error {
 	return storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
-		p, err := scanPause(r.pool.QueryRow(ctx, `UPDATE run_pause SET ends_at = now() WHERE ends_at > now() RETURNING reason, started_at, ends_at`))
+		// The clock of this moment and not now(), the start of the transaction: of two ends at once, the second one waits for
+		// the first and must see that the pause is over.
+		p, err := scanPause(r.pool.QueryRow(ctx, `
+			UPDATE run_pause SET ends_at = clock_timestamp() WHERE ends_at > clock_timestamp()
+			RETURNING reason, started_at, ends_at`))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

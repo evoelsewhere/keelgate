@@ -188,25 +188,35 @@ type line struct {
 	othersWaitFrom time.Time
 }
 
-// seenBy is what each run in the line waits for, for a caller of tenant with scope. Runs the caller may not read are left
-// out and still count for the places.
-func (l line) seenBy(tenant string, scope RunScope, now time.Time) []QueuedRun {
-	var held []RunAgentRef
-	heldByOthers := l.othersHold
+// reason is what the run r waits for at now. A pause holds every run that no worker starts already.
+func (l line) reason(r lineRun, now time.Time) WaitReason {
+	if l.pause != nil && !r.Claimed {
+		return WaitPaused
+	}
+	return r.reason(now)
+}
+
+// holdersSeenBy is the agents that hold host memory and whose runs scope reads, and whether other work holds some too.
+func (l line) holdersSeenBy(scope RunScope) (held []RunAgentRef, others bool) {
+	others = l.othersHold
 	for _, h := range l.holders {
 		if slices.Contains(scope.AgentTypeIDs, h.ID) {
 			held = append(held, h)
 		} else {
-			heldByOthers = true
+			others = true
 		}
 	}
+	return held, others
+}
+
+// seenBy is what each run in the line waits for, for a caller of tenant with scope. Runs the caller may not read are left
+// out and still count for the places.
+func (l line) seenBy(tenant string, scope RunScope, now time.Time) []QueuedRun {
+	held, heldByOthers := l.holdersSeenBy(scope)
 	out := []QueuedRun{}
 	waiting, ofAgent := map[WaitReason]int{}, map[string]int{}
 	for _, r := range l.runs {
-		reason := r.reason(now)
-		if l.pause != nil && !r.Claimed {
-			reason = WaitPaused
-		}
+		reason := l.reason(r, now)
 		waiting[reason]++
 		if reason != WaitRetry {
 			ofAgent[r.AgentTypeID]++

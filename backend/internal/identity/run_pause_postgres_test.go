@@ -94,9 +94,15 @@ func TestPostgres_RunsAtWork(t *testing.T) {
 	repo := NewPostgresRunPauseRepository(storage.NewPool(raw))
 	ctx := context.Background()
 	const agent = "run-pause-test"
-	clear := func() { _, _ = raw.Exec(context.Background(), `DELETE FROM runs WHERE agent_type_id = $1`, agent) }
+	clear := func() {
+		_, _ = raw.Exec(context.Background(), `DELETE FROM runs WHERE agent_type_id = $1`, agent)
+		_, _ = raw.Exec(context.Background(), `DELETE FROM agent_types WHERE id = $1`, agent)
+	}
 	clear()
 	t.Cleanup(clear)
+	if _, err := raw.Exec(ctx, `INSERT INTO agent_types (id, tenant_id, name, slug, state) VALUES ($1, $1, $1, $1, 'active')`, agent); err != nil {
+		t.Fatal(err)
+	}
 	count := func() int {
 		t.Helper()
 		n, err := repo.RunsAtWork(ctx)

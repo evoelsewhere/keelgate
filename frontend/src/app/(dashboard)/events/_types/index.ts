@@ -58,6 +58,7 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
       'identity.integration_link',
       'platform.setting',
       'platform.theme_asset',
+      'platform.runs',
     ],
   },
   { value: 'policy', label: 'Policy', categories: ['policy.grant', 'policy.role'] },
@@ -311,6 +312,10 @@ export function eventSummary(e: KeelgateEvent): string {
       return `Platform setting changed${settingName(e)}`;
     case 'platform.setting.reset':
       return `Platform setting restored to default${settingName(e)}`;
+    case 'platform.runs.paused':
+      return `New runs paused${str(entity.reason) ? `: ${str(entity.reason)}` : ''}`;
+    case 'platform.runs.resumed':
+      return 'Pause of new runs ended';
     case 'platform.theme_asset.uploaded':
       return entity.content_type === 'font/woff2'
         ? 'Font uploaded for the theme'
@@ -348,6 +353,7 @@ const RESOURCE_KIND: Record<string, string> = {
   declared: 'Declared resource',
   'platform-settings': 'Platform setting',
   'theme-assets': 'Theme file',
+  'run-pause': 'Pause of new runs',
   'skill-plugins': 'Plugin',
   'agent-defaults': 'Agent defaults',
 };
