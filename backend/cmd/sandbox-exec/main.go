@@ -162,6 +162,9 @@ func (s *execServer) Execute(req *execpb.ExecuteRequest, stream grpc.ServerStrea
 		closeAll(stdout, stderr)
 		return fmt.Errorf("start: %w", err)
 	}
+	// An empty answer tells the caller that the command runs, also one that prints nothing for long. From here it must
+	// not be run a second time. A failed send shows at the next one.
+	_ = out.Send(&execpb.ExecuteResponse{})
 
 	done := make(chan error, 2)
 	forward := func(r *os.File, wrap func([]byte) *execpb.ExecuteResponse) {

@@ -331,3 +331,65 @@ func TestRepairGoesOnWithoutAMissingControlContainer(t *testing.T) {
 		}
 	}
 }
+
+var errRegistryDown = errors.New("dial tcp postgres:5432: connection refused")
+
+// failingRegistry is a fake registry whose writes and listings fail while it is down.
+type failingRegistry struct {
+	*fakeRegistry
+	down atomic.Bool
+}
+
+func (r *failingRegistry) Drain(ctx context.Context, id string, until time.Time) error {
+	if r.down.Load() {
+		return errRegistryDown
+	}
+	return r.fakeRegistry.Drain(ctx, id, until)
+}
+
+func (r *failingRegistry) Delete(ctx context.Context, id string) error {
+	if r.down.Load() {
+		return errRegistryDown
+	}
+	return r.fakeRegistry.Delete(ctx, id)
+}
+
+func (r *failingRegistry) List(ctx context.Context, tenantID string) ([]Record, error) {
+	if r.down.Load() {
+		return nil, errRegistryDown
+	}
+	return r.fakeRegistry.List(ctx, tenantID)
+}
+
+// A pool instance that fails while the database is away keeps a row that says it is still coming up. The row counts
+// toward the pool, so the pool would stay short of one until a restart.
+func TestRepairRemovesACreationThatFailedWhileTheDatabaseWasAway(t *testing.T) {
+	d, eng, fake := newTestDriver(t, func(c *Config) { c.PoolSize = 1; c.PoolReadyWait = 50 * time.Millisecond })
+	reg := &failingRegistry{fakeRegistry: fake}
+	d.reg = reg
+	d.probe = func(context.Context, netip.Addr, int) bool {
+		reg.down.Store(true) // the database goes away while the instance starts
+		return false
+	}
+	ctx := t.Context()
+	if err := d.EnsureTenant(ctx, "acme"); err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+	if n := len(eng.containers); n != 0 {
+		t.Fatalf("containers = %d, want the failed one removed", n)
+	}
+	reg.down.Store(false)
+	d.probe = func(context.Context, netip.Addr, int) bool { return true }
+
+	repair(t, d)
+	d.Wait()
+	if err := d.SizePool(ctx, "acme", 0); err != nil {
+		t.Fatal(err)
+	}
+	d.Wait()
+
+	if rows := fake.list("acme"); len(rows) != 1 || rows[0].State != StateReady {
+		t.Errorf("rows = %+v, want one ready pool instance", rows)
+	}
+}
