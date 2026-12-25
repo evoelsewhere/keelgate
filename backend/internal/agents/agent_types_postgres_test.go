@@ -74,10 +74,10 @@ func TestPostgres_AgentTypeRoundTrip(t *testing.T) {
 		}
 	}
 	effective(true)
-	if err := r.PutAgentDefaults(ctx, tenant, AgentDefaults{RepositoryContent: false, UpdatedBy: "alice", UpdatedAt: &updated.UpdatedAt}); err != nil {
+	if _, err := r.PutAgentDefaults(ctx, tenant, AgentDefaultsChange{RepositoryContent: new(false), UpdatedBy: "alice", UpdatedAt: updated.UpdatedAt}); err != nil {
 		t.Fatalf("PutAgentDefaults: %v", err)
 	}
-	if d, err := r.GetAgentDefaults(ctx, tenant); err != nil || d.RepositoryContent || d.UpdatedBy != "alice" {
+	if d, err := r.GetAgentDefaults(ctx, tenant); err != nil || d.RepositoryContent || d.StageLabelPrefix != "" || d.UpdatedBy != "alice" {
 		t.Errorf("defaults = %+v, %v", d, err)
 	}
 	effective(false)

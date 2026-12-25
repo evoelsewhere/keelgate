@@ -197,6 +197,7 @@ type EnvironmentSize struct {
 // AgentDefaultsPayload is a tenant's agent defaults as saved.
 type AgentDefaultsPayload struct {
 	RepositoryContent bool   `json:"repository_content" doc:"Whether runs use what their repositories bring, for agents that set nothing."`
+	StageLabelPrefix  string `json:"stage_label_prefix,omitempty" doc:"What the label starts with that names a ticket's stage. Left out when no stage is shown."`
 	UpdatedBy         string `json:"updated_by" doc:"The principal that saved the settings."`
 	UpdatedByName     string `json:"updated_by_name,omitempty" doc:"Its name."`
 }

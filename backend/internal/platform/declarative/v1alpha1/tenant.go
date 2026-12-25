@@ -1,5 +1,11 @@
 package v1alpha1
 
+import (
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
 // KeelgateTenant declares a tenant: its identity provider, whether it is
 // active, whether the API may write its declarable items, its budget and its
 // event retention. metadata.name is the tenant id. It has no namespace of its
@@ -31,6 +37,9 @@ type KeelgateTenantSpec struct {
 	Budget *TenantBudget `json:"budget,omitempty"`
 	// Events configures the tenant's events.
 	Events *TenantEvents `json:"events,omitempty"`
+	// StageLabelPrefix is what the label of an issue or a pull request starts with that names its stage on the page of
+	// tickets, such as stage:. It replaces one set in the console. Unset shows no stage unless the console sets one.
+	StageLabelPrefix string `json:"stageLabelPrefix,omitempty"`
 	// ManagesPlatform lets this tenant's admins change the settings that hold for every tenant, such as the product
 	// name and the theme. At most one tenant sets it. An install with one tenant needs none.
 	ManagesPlatform bool `json:"managesPlatform,omitempty"`
@@ -100,4 +109,16 @@ type TenantSecretRef struct {
 type ClaimBinding struct {
 	Claim  string   `json:"claim"`
 	Values []string `json:"values"`
+}
+
+// maxStageLabelPrefix is the longest name GitHub gives a label.
+const maxStageLabelPrefix = 50
+
+// StageLabelPrefixRule is what a stage label prefix must be, as the end of a sentence.
+const StageLabelPrefixRule = "must be one line of at most 50 characters with no space at its start"
+
+// ValidStageLabelPrefix reports whether prefix may start the labels that name a ticket's stage. Empty shows no stage.
+func ValidStageLabelPrefix(prefix string) bool {
+	return utf8.ValidString(prefix) && utf8.RuneCountInString(prefix) <= maxStageLabelPrefix &&
+		!strings.ContainsFunc(prefix, unicode.IsControl) && strings.TrimLeftFunc(prefix, unicode.IsSpace) == prefix
 }

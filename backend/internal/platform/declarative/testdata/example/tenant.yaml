@@ -13,5 +13,7 @@ spec:
   admins: {groups: [platform-leads], emails: [ana@example.test], subjects: [00u1abcd]}
   budget: {limitUSD: 100}
   events: {retentionDays: 30}
+  # The page of tickets shows the label stage:build as the stage build.
+  stageLabelPrefix: "stage:"
   # With several tenants, one sets this so that its admins can change the settings of the install.
   # managesPlatform: true
