@@ -63,10 +63,11 @@ func registerAnalyticsTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 		})
 
 	forward(srv, "analytics.requests",
-		"List the caller's model requests one by one, newest first, with model, tokens, cost, status and latency. Page with "+
-			"limit and cursor.",
+		"List model requests one by one, newest first, with agent, model, tokens, cost, status and latency: the caller's own, "+
+			"or with scope tenant everyone's, for a caller who may read the tenant's analytics. The answer's scope says which "+
+			"it holds. Page with limit and cursor.",
 		func(ctx context.Context, a usageListArgs) (json.RawMessage, error) {
-			q := newQuery().str("model_id", a.ModelID).str("model_family", a.ModelFamily).str("provider", a.Provider).
+			q := newQuery().str("scope", a.Scope).str("agent_slug", a.AgentSlug).str("model_id", a.ModelID).str("model_family", a.ModelFamily).str("provider", a.Provider).
 				str("status", a.Status).str("token_id", a.TokenID).str("from", a.From).str("to", a.To).
 				num("limit", a.Limit).str("cursor", a.Cursor)
 			return jc.Get(ctx, caller(ctx), base, "/usage", q.values())
@@ -132,6 +133,8 @@ type agentPeriodArgs struct {
 }
 
 type usageListArgs struct {
+	Scope       string `json:"scope,omitempty" jsonschema:"personal (default) or tenant"`
+	AgentSlug   string `json:"agent_slug,omitempty" jsonschema:"only requests of this agent"`
 	ModelID     string `json:"model_id,omitempty" jsonschema:"only this model"`
 	ModelFamily string `json:"model_family,omitempty" jsonschema:"only this model family"`
 	Provider    string `json:"provider,omitempty" jsonschema:"only this provider"`

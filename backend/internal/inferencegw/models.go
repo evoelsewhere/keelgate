@@ -200,6 +200,24 @@ type FailureDetails struct {
 	ProviderErrorMessage *string `json:"provider_error_message,omitempty"`
 }
 
+// UsageScope says whose requests a usage list holds.
+type UsageScope string
+
+const (
+	// UsageScopePersonal is the caller's own requests and those of agents that
+	// acted for them.
+	UsageScopePersonal UsageScope = "personal"
+	// UsageScopeTenant is every request of the tenant.
+	UsageScopeTenant UsageScope = "tenant"
+)
+
+// UsagePage is one page of the usage list with the scope the caller got.
+type UsagePage struct {
+	Records     []InferenceUsageRecord
+	HasNextPage bool
+	Scope       UsageScope
+}
+
 // InferenceUsageFilter is used to query usage records.
 // TenantID is required — List and Get both reject an empty value to guarantee
 // tenant isolation. Callers must populate it from the verified principal, never
@@ -211,6 +229,11 @@ type FailureDetails struct {
 type InferenceUsageFilter struct {
 	TenantID    string
 	PrincipalID *string
+	// Scope is the scope the caller asked for, nil for their own requests. The
+	// service decides what they get.
+	Scope *UsageScope
+	// AgentSlug, when set, keeps the requests of agents with this slug.
+	AgentSlug *string
 	// IncludeDelegated widens the PrincipalID predicate to also match rows
 	// where delegator_id = PrincipalID, so the personal usage view includes
 	// the caller's delegated agent runs (rows remain distinguishable: a

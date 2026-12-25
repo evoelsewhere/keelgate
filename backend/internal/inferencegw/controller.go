@@ -95,7 +95,7 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 //	GET    /usage/run/{runID}      Per-run spend + token total (run chat usage meter)
 //	GET    /usage/agent-type/{slug}  One agent's insights, the agent-insights shape for one slug (?period=24h|7d|30d|90d, default 7d)
 //	GET    /usage/agent-insights  Agent usage, model split, trend, previous total and budgets (?period=24h|7d|30d|90d)
-//	GET    /usage                 Inference usage log (authenticated principal, paginated)
+//	GET    /usage                 Inference usage log (the caller's own, or ?scope=tenant with platform:analytics:read; paginated)
 //	GET    /analytics/me          Personal aggregated analytics (any authenticated caller)
 //	GET    /analytics             Tenant-wide aggregated analytics (requires platform:analytics:read)
 //	GET    /analytics/principals  Per-principal usage summary (requires platform:analytics:read)

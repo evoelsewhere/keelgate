@@ -132,6 +132,20 @@ describe('OverviewTab figures', () => {
   });
 });
 
+describe('OverviewTab recent requests', () => {
+  it('dates a request that is not from today', () => {
+    const at = new Date(Date.now() - 2 * DAY_MS);
+    const old = { ...RECENT_USAGE[0]!, created_at: at.toISOString() };
+    render(
+      <OverviewTab models={[]} data={data({ requests: 150, failed: 3 })} recentRecords={[old]} />,
+    );
+    const day = at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    expect(
+      screen.getByText(new RegExp(`^${day}.*, \\d\\d:\\d\\d:\\d\\d [AP]M$`)),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('OverviewTab models', () => {
   it('counts the available models and names the unavailable ones', () => {
     const models = [1, 2, 3, 4, 5].map((i) => ({

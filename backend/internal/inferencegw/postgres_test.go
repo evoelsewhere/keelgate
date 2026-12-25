@@ -242,3 +242,31 @@ func TestPostgres_TenantSpendCountsADelegatedRequestOnce(t *testing.T) {
 		t.Errorf("tenant spend = %v, %v; want 3", total, err)
 	}
 }
+
+func TestPostgres_ListNamesAndFiltersByAgent(t *testing.T) {
+	repo, pool, tenant := testUsageRepo(t)
+	ctx, now := context.Background(), time.Now()
+	insertAgentRows(t, pool, tenant, agentRow{slug: "coder", cost: 1, at: now}, agentRow{slug: "notes", cost: 1, at: now.Add(-time.Minute)})
+	insertUsage(t, pool, usageRow{tenant, "alice", "HUMAN", 1, 0, 1, 1, time.Hour})
+
+	slugs := func(f InferenceUsageFilter) []string {
+		t.Helper()
+		f.TenantID = tenant
+		records, _, err := repo.List(ctx, f)
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		out := make([]string, len(records))
+		for i, r := range records {
+			out[i] = r.AgentSlug
+		}
+		return out
+	}
+	if got := slugs(InferenceUsageFilter{}); !slices.Equal(got, []string{"coder", "notes", ""}) {
+		t.Errorf("agents = %q, want coder, notes and none for alice", got)
+	}
+	notes := "notes"
+	if got := slugs(InferenceUsageFilter{AgentSlug: &notes}); !slices.Equal(got, []string{"notes"}) {
+		t.Errorf("filtered = %q, want notes", got)
+	}
+}

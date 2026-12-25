@@ -22,7 +22,7 @@ export default async function OverviewPage() {
     fetchAnalyticsFromGateway(session.accessToken, { days: 30, granularity: 'daily' }),
     fetchAnalyticsFromGateway(session.accessToken, { days: 7, granularity: 'daily' }),
     fetchModelsFromGateway(session.accessToken),
-    fetchUsageFromGateway(session.accessToken, { limit: 8 }),
+    fetchUsageFromGateway(session.accessToken, { scope: 'tenant', limit: 8 }),
   ]);
 
   return (

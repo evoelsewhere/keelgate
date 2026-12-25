@@ -2708,31 +2708,58 @@ func (s *Service) AnthropicMessagesStream(
 
 // ─── ListUsage ───────────────────────────────────────────────────────────────
 
-// ListUsage returns a page of inference usage records for the authenticated
-// principal. TenantID and PrincipalID are always sourced from the verified JWT
-// claims — callers cannot supply their own values. TokenID, when provided,
-// must already belong to the authenticated principal; the compound
-// (tenant_id, principal_id, token_id) predicate prevents cross-user reads
-// without any additional pre-validation.
-func (s *Service) ListUsage(ctx context.Context, filter InferenceUsageFilter) ([]InferenceUsageRecord, bool, error) {
+// ListUsage returns a page of inference usage records: the caller's own, or the
+// whole tenant's when they ask for it and may read the tenant's analytics. A
+// caller who may not gets their own, and the page says which it holds. TenantID
+// and PrincipalID are always sourced from the verified JWT claims, so TokenID
+// and AgentSlug only narrow what the caller may read.
+func (s *Service) ListUsage(ctx context.Context, filter InferenceUsageFilter) (UsagePage, error) {
 	p, err := principalFromClaims(ctx)
 	if err != nil {
-		return nil, false, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
+		return UsagePage{}, fmt.Errorf("%w: %w", ErrTokenParseFailed, err)
 	}
 
-	// Always enforce tenant and principal scoping from verified claims.
+	page := UsagePage{Scope: UsageScopePersonal}
+	if filter.Scope != nil && *filter.Scope == UsageScopeTenant {
+		allowed, checkErr := s.mayReadTenantUsage(ctx)
+		if checkErr != nil {
+			return UsagePage{}, checkErr
+		}
+		if allowed {
+			page.Scope = UsageScopeTenant
+		}
+	}
+
 	filter.TenantID = p.TenantID
-	filter.PrincipalID = &p.PrincipalID
-	// The personal view includes rows a delegated agent run attributed to the
-	// caller as delegator; each such row stays distinguishable (delegator_id
-	// set, principal_id = the agent). Delegated-agent-identity ADR, Decision 5.
-	filter.IncludeDelegated = true
-
-	records, hasNextPage, err := s.usage.List(ctx, filter)
-	if err != nil {
-		return nil, false, fmt.Errorf("list usage: %w", err)
+	if page.Scope == UsageScopeTenant {
+		filter.PrincipalID, filter.IncludeDelegated = nil, false
+	} else {
+		filter.PrincipalID = &p.PrincipalID
+		// The personal view includes rows a delegated agent run attributed to the
+		// caller as delegator; each such row stays distinguishable (delegator_id
+		// set, principal_id = the agent). Delegated-agent-identity ADR, Decision 5.
+		filter.IncludeDelegated = true
 	}
-	return records, hasNextPage, nil
+
+	page.Records, page.HasNextPage, err = s.usage.List(ctx, filter)
+	if err != nil {
+		return UsagePage{}, fmt.Errorf("list usage: %w", err)
+	}
+	return page, nil
+}
+
+// mayReadTenantUsage reports whether the caller holds platform:analytics:read,
+// the scope of the tenant-wide analytics routes.
+func (s *Service) mayReadTenantUsage(ctx context.Context) (bool, error) {
+	claims, _ := token.ClaimsFromContext(ctx)
+	r, err := s.policy.Check(ctx, policy.CheckInput{
+		Claims: claims, Delegation: policy.DelegationFromContext(ctx),
+		ResourceType: "platform", PathSegments: []string{"analytics"}, Action: "read",
+	})
+	if err != nil {
+		return false, fmt.Errorf("authz check tenant usage: %w", err)
+	}
+	return r.Allow, nil
 }
 
 // UsageStats returns per-PAT aggregates (request count, last used) for the

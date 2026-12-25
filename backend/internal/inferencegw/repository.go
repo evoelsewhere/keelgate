@@ -220,7 +220,7 @@ func (r *PostgresInferenceUsageRepository) Get(ctx context.Context, tenantID, id
 		       effective_input_cost_per_1m, effective_output_cost_per_1m,
 		       effective_cache_read_cost_per_1m, effective_cache_write_cost_per_1m,
 		       status, retry_count, error_code, failure_details, latency_ms, created_at,
-		       delegator_id, delegator_principal_type
+		       delegator_id, delegator_principal_type, COALESCE(agent_slug, '')
 		FROM inference_usage
 		WHERE id = $1 AND tenant_id = $2`
 
@@ -270,7 +270,7 @@ func (r *PostgresInferenceUsageRepository) List(ctx context.Context, filter Infe
 		       effective_input_cost_per_1m, effective_output_cost_per_1m,
 		       effective_cache_read_cost_per_1m, effective_cache_write_cost_per_1m,
 		       status, retry_count, error_code, failure_details, latency_ms, created_at,
-		       delegator_id, delegator_principal_type
+		       delegator_id, delegator_principal_type, COALESCE(agent_slug, '')
 		FROM inference_usage
 		%s
 		ORDER BY created_at DESC, id DESC
@@ -1112,7 +1112,7 @@ func scanUsageRecord(row scannable) (InferenceUsageRecord, error) {
 		&rec.EffectiveInputCostPer1M, &rec.EffectiveOutputCostPer1M,
 		&rec.EffectiveCacheReadCostPer1M, &rec.EffectiveCacheWriteCostPer1M,
 		&status, &rec.RetryCount, &rec.ErrorCode, &failureDetailsRaw, &rec.LatencyMS, &rec.CreatedAt,
-		&rec.DelegatorID, &rec.DelegatorPrincipalType,
+		&rec.DelegatorID, &rec.DelegatorPrincipalType, &rec.AgentSlug,
 	)
 	if err != nil {
 		return InferenceUsageRecord{}, err
@@ -1166,20 +1166,22 @@ func buildFilter(f InferenceUsageFilter) (string, []any) {
 	if f.PrincipalID != nil {
 		add(principalIDClause(f.IncludeDelegated), *f.PrincipalID)
 	}
-	if f.TokenID != nil {
-		add("token_id = $%d", *f.TokenID)
-	}
-	if f.PrincipalType != nil {
-		add("principal_type = $%d", *f.PrincipalType)
+	for _, eq := range []struct {
+		column string
+		value  *string
+	}{
+		{"token_id", f.TokenID},
+		{"agent_slug", f.AgentSlug},
+		{"principal_type", f.PrincipalType},
+		{"model_id", f.ModelID},
+		{"model_family", f.ModelFamily},
+	} {
+		if eq.value != nil {
+			add(eq.column+" = $%d", *eq.value)
+		}
 	}
 	if f.Provider != nil {
 		add("provider = $%d", string(*f.Provider))
-	}
-	if f.ModelID != nil {
-		add("model_id = $%d", *f.ModelID)
-	}
-	if f.ModelFamily != nil {
-		add("model_family = $%d", *f.ModelFamily)
 	}
 	if f.APIDialect != nil {
 		add("api_dialect = $%d", string(*f.APIDialect))

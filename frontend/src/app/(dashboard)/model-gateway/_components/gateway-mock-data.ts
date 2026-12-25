@@ -246,6 +246,7 @@ function record(n: number, seed: LogSeed): InferenceUsageRecord {
     failure_details: failureFor(status),
     latency_ms: seed.latency,
     created_at: ago(seed.minutesAgo * MINUTE),
+    ...(seed.principal.type === 'agent' && { agent_slug: seed.principal.id.split('/')[1] }),
   };
 }
 
@@ -440,6 +441,13 @@ export const MANY_LOG_RECORDS: InferenceUsageRecord[] = Array.from({ length: 50 
     minutesAgo: 3 + i * 17,
   });
 });
+
+/** The agents that made the records. */
+export const LOG_AGENTS = [
+  { slug: 'code-reviewer', name: 'Code Reviewer' },
+  { slug: 'coder', name: 'Coder' },
+  { slug: 'security-reviewer', name: 'Security Reviewer' },
+];
 
 /** One record per status, for the detail-modal and filtered stories. */
 export const FAILED_LOG_RECORD: InferenceUsageRecord = LOG_RECORDS[2] as InferenceUsageRecord;

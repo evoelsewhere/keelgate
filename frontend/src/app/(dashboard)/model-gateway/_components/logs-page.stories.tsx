@@ -7,17 +7,21 @@ import { LogsTabShell } from './logs-tab-shell';
 import {
   FAILED_LOG_RECORD,
   KEY_IDS,
+  LOG_AGENTS,
   LOG_RECORDS,
   MANY_LOG_RECORDS,
   PATS,
 } from './gateway-mock-data';
 
-/** Answers the client-side refetch the logs tab makes when the key filter or Refresh changes. */
+/** Answers the client-side refetch the logs tab makes when a filter or Refresh changes. */
 const usageRoutes: MockRoutes = {
   'GET /api/usage': ({ url }: { url: URL }) => {
     const key = url.searchParams.get('key');
-    const records = key ? LOG_RECORDS.filter((r) => r.token_id === key) : LOG_RECORDS;
-    return { records, hasNextPage: false, nextCursor: null, pats: PATS };
+    const agent = url.searchParams.get('agent');
+    const records = LOG_RECORDS.filter(
+      (r) => (!key || r.token_id === key) && (!agent || r.agent_slug === agent),
+    );
+    return { records, hasNextPage: false, nextCursor: null, scope: 'tenant', pats: PATS };
   },
 };
 
@@ -41,9 +45,30 @@ const populated = {
   initialNextCursor: null,
   initialPats: PATS,
   initialError: null,
+  initialScope: 'tenant' as const,
+  agents: LOG_AGENTS,
 };
 
+/** A person who may read the tenant's usage: every request, by agent. */
 export const Default: Story = { args: populated };
+
+/** Anyone else: their own requests, and the page says so. */
+export const OwnRequests: Story = {
+  args: {
+    ...populated,
+    initialScope: 'personal',
+    initialRecords: LOG_RECORDS.filter((r) => !r.agent_slug),
+  },
+};
+
+/** The requests of one agent. */
+export const FilteredToAgent: Story = {
+  args: {
+    ...populated,
+    selectedAgent: 'coder',
+    initialRecords: LOG_RECORDS.filter((r) => r.agent_slug === 'coder'),
+  },
+};
 
 export const Empty: Story = {
   args: { ...populated, initialRecords: [] },

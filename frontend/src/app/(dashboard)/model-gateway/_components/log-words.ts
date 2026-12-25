@@ -1,5 +1,5 @@
 /** @tier 3 — logs-scoped. What the request log says about a request. */
-import { fmtNum } from '@keelgate/utils';
+import { fmtDate, fmtNum } from '@keelgate/utils';
 import type { InferenceUsageRecord, InferenceUsageStatus } from '../_types';
 
 const RESULTS: Record<InferenceUsageStatus, string> = {
@@ -24,6 +24,14 @@ export const clockTime = (at: string, timeZone: string): string =>
 
 export const shortDay = (at: string, timeZone: string): string =>
   new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone });
+
+/** The day of a request, or null when that is today. It names the year when that is another one. */
+export function dayUnlessToday(at: string, now: number, timeZone: string): string | null {
+  const day = fmtDate(at, timeZone);
+  const today = fmtDate(new Date(now).toISOString(), timeZone);
+  if (day === today) return null;
+  return day.slice(-4) === today.slice(-4) ? shortDay(at, timeZone) : day;
+}
 
 type Tokens = Pick<
   InferenceUsageRecord,
