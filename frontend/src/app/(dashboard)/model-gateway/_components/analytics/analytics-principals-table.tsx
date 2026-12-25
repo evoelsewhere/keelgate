@@ -135,6 +135,11 @@ function shareOf(row: PrincipalUsageRow, totalSpend: number | null): string | nu
   return share > 0 && share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`;
 }
 
+/** When a caller made their last request. A person without one in the period has an empty time. */
+function LastActive({ row }: { row: PrincipalUsageRow }) {
+  return row.last_active_at === '' ? 'Not in this period' : <LocalTime at={row.last_active_at} />;
+}
+
 // The sorts a narrow screen offers in place of clickable column headers.
 const SORT_OPTIONS: { column: string; label: string }[] = [
   { column: 'cost', label: 'Spend' },
@@ -325,8 +330,8 @@ function makeColumns(totalSpend: number | null): DataTableColumn<PrincipalUsageR
       sortable: true,
       sortAccessor: (row) => new Date(row.last_active_at).getTime(),
       cell: (row) => (
-        <Text size="supporting" color="muted" mono>
-          <LocalTime at={row.last_active_at} />
+        <Text size="supporting" color="muted" mono={row.last_active_at !== ''}>
+          <LastActive row={row} />
         </Text>
       ),
     },
@@ -374,7 +379,7 @@ function PrincipalCard({
           label: 'Last active',
           value: (
             <Text as="span" size="caption" truncate>
-              <LocalTime at={row.last_active_at} />
+              <LastActive row={row} />
             </Text>
           ),
         },

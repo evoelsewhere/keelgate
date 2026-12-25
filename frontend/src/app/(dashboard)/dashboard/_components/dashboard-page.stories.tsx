@@ -57,6 +57,46 @@ export const EveryWidget: Story = {
   ],
 };
 
+/** No monthly limit of their own, but the weekly pool of their team is used up. */
+export const LimitOfTheTeam: Story = {
+  decorators: [
+    dashboardPage(
+      {
+        ...dashboardRoutes(),
+        'GET /api/usage/budget': {
+          monthly_budget_usd: 0,
+          current_spend_usd: 0,
+          spend_limit_reached: true,
+          has_limit: true,
+          ceilings: [
+            {
+              scope: 'role_pool',
+              id: 'engineering',
+              window: 'weekly',
+              limit_usd: 200,
+              spend_usd: 200.4,
+              reached: true,
+            },
+            {
+              scope: 'tenant',
+              id: 'acme',
+              window: 'monthly',
+              limit_usd: 5_000,
+              spend_usd: 1_912.5,
+              reached: false,
+            },
+          ],
+        },
+      },
+      undefined,
+      withWidgets([
+        { id: 'my-usage', size: 'half' },
+        { id: 'spend', size: 'half' },
+      ]),
+    ),
+  ],
+};
+
 /** A person who removed everything. */
 export const Empty: Story = {
   decorators: [dashboardPage(dashboardRoutes(), undefined, withWidgets([]))],

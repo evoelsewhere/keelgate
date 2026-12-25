@@ -169,7 +169,7 @@ export interface PrincipalUsageSummary {
   estimated_cost_usd: number;
   error_rate: number;
   avg_latency_ms: number;
-  last_active_at: string; // RFC3339
+  last_active_at: string; // RFC3339; empty for a person added without a request in the period
 }
 
 // Enriched by the BFF with identity service data.
