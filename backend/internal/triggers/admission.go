@@ -156,6 +156,7 @@ type Admission struct {
 type admissionStore interface {
 	PendingQueue
 	outcomeStore
+	txRunner
 	InsertDeliveryKey(ctx context.Context, k *DeliveryKey) error
 }
 
@@ -341,13 +342,28 @@ func (a *Admission) Cancel(ctx context.Context, t Trigger, reason string) (int, 
 	return a.drain(ctx, t, RunStatusCancelled, reason)
 }
 
+// drain removes the waiting fires and records them in one transaction. When it
+// fails they stay, and the worker's sweep collects them.
 func (a *Admission) drain(ctx context.Context, t Trigger, status, reason string) (int, error) {
-	pending, err := a.repo.DrainPending(ctx, t.ID)
+	var pending []PendingDelivery
+	var landed []*DeliveryRun
+	err := a.repo.InTransaction(ctx, func(ctx context.Context) error {
+		var err error
+		if pending, err = a.repo.DrainPending(ctx, t.ID); err != nil {
+			return err
+		}
+		runs := make([]*DeliveryRun, len(pending))
+		for i, p := range pending {
+			runs[i] = refusedOutcome(t, p.DeliveryID, status, reason)
+		}
+		landed = a.outcomes.recordAll(ctx, a.repo, runs)
+		return nil
+	})
 	if err != nil {
 		return 0, fmt.Errorf("drain pending: %w", err)
 	}
-	for _, p := range pending {
-		a.recordOutcome(ctx, t, p.DeliveryID, status, reason)
+	for _, dr := range landed {
+		a.outcomes.count(ctx, dr)
 	}
 	if len(pending) > 0 {
 		a.logger.Info(ctx, "drained waiting fires",
@@ -367,7 +383,12 @@ func (a *Admission) drain(ctx context.Context, t Trigger, status, reason string)
 // invariant back in the caller's hands, which is exactly the split this
 // consolidated.
 func (a *Admission) recordOutcome(ctx context.Context, t Trigger, deliveryID, status, detail string) {
-	a.outcomes.record(ctx, &DeliveryRun{
+	a.outcomes.record(ctx, refusedOutcome(t, deliveryID, status, detail))
+}
+
+// refusedOutcome is the audit row for a fire of t that starts no run.
+func refusedOutcome(t Trigger, deliveryID, status, detail string) *DeliveryRun {
+	return &DeliveryRun{
 		TenantID:   t.TenantID,
 		DeliveryID: deliveryID,
 		TriggerID:  t.ID,
@@ -376,7 +397,7 @@ func (a *Admission) recordOutcome(ctx context.Context, t Trigger, deliveryID, st
 		TriggerName: t.Name,
 		Status:      status,
 		Error:       &detail,
-	})
+	}
 }
 
 // recordSuperseded writes the audit row for a fire a newer one replaced, naming

@@ -36,12 +36,12 @@ func TestParse(t *testing.T) {
 		{"validate cannot watch", []string{"validate", "--watch", "x"}, nil, nil, "does not watch"},
 		{"token and file", []string{"apply", "--token", "a", "--token-file", "b", "x"}, nil, nil, "not both"},
 		{"defaults", []string{"apply", "dir"}, nil, func(t *testing.T, o *options) {
-			if !o.prune || o.watch || o.dir != "dir" || o.agentsURL != defaultAgentsURL || o.out != defaultOut {
+			if !o.prune || o.watch || o.allowEmpty || o.dir != "dir" || o.agentsURL != defaultAgentsURL || o.out != defaultOut {
 				t.Errorf("options = %+v", o)
 			}
 		}, ""},
-		{"environment", []string{"apply", "dir"}, map[string]string{"KEELGATE_AGENTS_URL": "http://a", "KEELGATE_CONFIG_PRUNE": "false", "KEELGATE_CONFIG_WATCH": "true"}, func(t *testing.T, o *options) {
-			if o.agentsURL != "http://a" || o.prune || !o.watch {
+		{"environment", []string{"apply", "dir"}, map[string]string{"KEELGATE_AGENTS_URL": "http://a", "KEELGATE_CONFIG_PRUNE": "false", "KEELGATE_CONFIG_WATCH": "true", "KEELGATE_CONFIG_ALLOW_EMPTY": "true"}, func(t *testing.T, o *options) {
+			if o.agentsURL != "http://a" || o.prune || !o.watch || !o.allowEmpty {
 				t.Errorf("options = %+v", o)
 			}
 		}, ""},

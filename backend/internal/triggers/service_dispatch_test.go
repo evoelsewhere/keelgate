@@ -144,6 +144,35 @@ func TestAdmission_Drain_RecordsDroppedOnDisable(t *testing.T) {
 	}
 }
 
+// Removing the waiting fires and recording them is one step: a write that fails
+// leaves the fires for the worker's sweep instead of losing them.
+func TestAdmission_Drain_KeepsTheFiresItCannotRecord(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
+	enqueue(t, svc, deps, trig, 2)
+	deps.repo.txErr = errors.New("connection lost")
+
+	if _, err := svc.admission.Drain(context.Background(), trig, "the trigger was disabled"); err == nil {
+		t.Error("a drain that recorded nothing reported success")
+	}
+	if got := len(deps.repo.pendingFor(trig.ID)); got != 2 {
+		t.Errorf("waiting fires = %d, want both kept", got)
+	}
+}
+
+func TestWorker_KeepsTheOrphansItCannotRecord(t *testing.T) {
+	svc, deps := newTestService(t)
+	trig := newAdmissionTrigger(t, deps, OverflowWait, 4, 32)
+	deps.repo.orphaned = []OrphanedPending{{PendingDelivery: PendingDelivery{ID: "p-1", TenantID: testTenant, TriggerID: trig.ID, DeliveryID: "d-1"}}}
+	deps.repo.txErr = errors.New("connection lost")
+
+	NewWorker(svc, deps.repo, silentLogger()).collectOrphaned(context.Background())
+
+	if len(deps.repo.orphaned) != 1 {
+		t.Error("the orphaned fire was removed with no outcome")
+	}
+}
+
 // ─── Phase 3: auto-pause ─────────────────────────────────────────────────────
 
 // A trigger failing repeatedly disables itself. A policy denial counts: a
@@ -653,7 +682,7 @@ func TestDispatchPending_FailedStartMarksTheSpan(t *testing.T) {
 	}
 }
 
-func TestRecordOrphanedPending_StatusByCause(t *testing.T) {
+func TestWorker_RecordsAnOrphanByItsCause(t *testing.T) {
 	svc, deps := newTestService(t)
 	for _, tc := range []struct {
 		name   string
@@ -665,9 +694,10 @@ func TestRecordOrphanedPending_StatusByCause(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			id := "orphan-" + tc.want
-			svc.RecordOrphanedPending(context.Background(), OrphanedPending{
+			deps.repo.orphaned = []OrphanedPending{{
 				PendingDelivery: PendingDelivery{TenantID: testTenant, DeliveryID: id, TriggerID: "t1"}, TriggerExists: tc.exists,
-			})
+			}}
+			NewWorker(svc, deps.repo, silentLogger()).collectOrphaned(context.Background())
 			runs := deps.repo.deliveryRunsFor(id)
 			if len(runs) != 1 || runs[0].Status != tc.want {
 				t.Fatalf("outcomes = %+v, want one %s", runs, tc.want)

@@ -239,25 +239,25 @@ func (s *Service) recordStarted(ctx context.Context, t Trigger, deliveryID, stat
 	)
 }
 
-// RecordOrphanedPending records a waiting fire the worker collected because its
-// trigger can no longer run it.
+// orphanOutcome is the audit row for a waiting fire the worker collected because
+// its trigger can no longer run it.
 //
 // The row is written for the same reason every other refusal is: work the
 // platform accepted and then did not do has to be visible in the delivery
-// history. Silently deleting the queue row would leave a delivery marked
-// 'verified' forever, which reads as still-in-progress.
-func (s *Service) RecordOrphanedPending(ctx context.Context, o OrphanedPending) {
+// history. Deleting the queue row alone would leave a delivery marked
+// 'verified' forever, which reads as still in progress.
+func orphanOutcome(o OrphanedPending) *DeliveryRun {
 	reason := "the trigger was deleted while this fire was waiting"
 	status := RunStatusCancelled
 	if o.TriggerExists {
 		reason = "the trigger was disabled while this fire was waiting"
 		status = RunStatusDropped
 	}
-	s.outcomes.record(ctx, &DeliveryRun{
+	return &DeliveryRun{
 		TenantID: o.TenantID, DeliveryID: o.DeliveryID,
 		TriggerID: o.TriggerID, TriggerName: o.TriggerName,
 		Status: status, Error: &reason,
-	})
+	}
 }
 
 // noteFailure counts a failure toward auto-pause and disables the trigger once

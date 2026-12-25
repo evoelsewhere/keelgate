@@ -422,6 +422,10 @@ func (s *Service) ChatCompletionStream(
 
 		latencyMS := int(time.Since(start).Milliseconds())
 
+		if !tally.usageSeen {
+			c := tally.settle(params, tokenCounts{})
+			promptTokens, completionTokens, totalTokens = c.prompt, c.completion, 0
+		}
 		if totalTokens == 0 {
 			totalTokens = promptTokens + completionTokens
 		}
@@ -2286,6 +2290,10 @@ func (s *Service) ResponsesStream(
 
 		span.SetStatus(codes.Ok, "")
 
+		if !tally.usageSeen {
+			c := tally.settle(params, tokenCounts{})
+			inputTokens, outputTokens = c.prompt, c.completion
+		}
 		totalTokens := inputTokens + outputTokens
 		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
 		uncachedInputTokens := disjointPromptTokens(inputTokens, cacheReadTokens, cacheCreationTokens)
@@ -2660,6 +2668,11 @@ func (s *Service) AnthropicMessagesStream(
 		completionTokens := int(accumulated.Usage.OutputTokens)
 		cacheReadTokens := int(accumulated.Usage.CacheReadInputTokens)
 		cacheCreationTokens := int(accumulated.Usage.CacheCreationInputTokens)
+		if !tally.usageSeen {
+			// message_start holds a placeholder output count.
+			c := tally.settle(params, tokenCounts{prompt: promptTokens, cacheRead: cacheReadTokens, cacheWrite: cacheCreationTokens})
+			promptTokens, completionTokens = c.prompt, c.completion
+		}
 		pricing := s.resolvePricing(capturedTarget.Provider, capturedTarget.ModelID)
 		estimatedCost := pricing.estimatedCostUSD(promptTokens, completionTokens, cacheReadTokens, cacheCreationTokens)
 

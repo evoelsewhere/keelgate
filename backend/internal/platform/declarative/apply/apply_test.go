@@ -103,7 +103,7 @@ func newEnv(t *testing.T) *env {
 func (e *env) reconciler(prune bool) *apply.Reconciler {
 	return apply.New(apply.Options{
 		Clients: apply.Clients{Agents: e.agents, Triggers: e.triggers, Policy: e.policy, Inference: e.inference, Skills: e.skills},
-		OutDir:  e.out, Prune: prune,
+		OutDir:  e.out, Prune: prune, AllowEmpty: true,
 	})
 }
 
@@ -460,6 +460,38 @@ func TestPruneOrderAndDeferredDelete(t *testing.T) {
 	rep, _ = e.reconciler(true).Run(t.Context(), load(t, dir))
 	if rep.PruneDeferred != 1 || rep.OK() {
 		t.Errorf("deferred = %d, ok = %v, want 1 and false", rep.PruneDeferred, rep.OK())
+	}
+}
+
+// An empty directory is what a volume that was not mounted looks like.
+func TestAnEmptyDirectoryDeletesNothingUnlessAllowed(t *testing.T) {
+	e := newEnv(t)
+	opts := apply.Options{
+		Clients: apply.Clients{Agents: e.agents, Triggers: e.triggers, Policy: e.policy, Inference: e.inference, Skills: e.skills},
+		OutDir:  e.out, Prune: true,
+	}
+	empty := t.TempDir()
+	if _, err := apply.New(opts).Run(t.Context(), load(t, empty)); err != nil {
+		t.Fatalf("an empty directory before the first apply: %v", err)
+	}
+	if _, err := apply.New(opts).Run(t.Context(), load(t, exampleDir)); err != nil {
+		t.Fatal(err)
+	}
+	registry := readFile(t, filepath.Join(e.out, apply.RegistryFile))
+
+	if _, err := apply.New(opts).Run(t.Context(), load(t, empty)); !errors.Is(err, apply.ErrEmpty) {
+		t.Errorf("err = %v, want ErrEmpty", err)
+	}
+	if len(e.agents.deleted) != 0 || readFile(t, filepath.Join(e.out, apply.RegistryFile)) != registry {
+		t.Errorf("deleted %v, or the registry changed", e.agents.deleted)
+	}
+
+	opts.AllowEmpty = true
+	if _, err := apply.New(opts).Run(t.Context(), load(t, empty)); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.agents.deleted) == 0 {
+		t.Error("nothing was deleted with AllowEmpty")
 	}
 }
 

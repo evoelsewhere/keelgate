@@ -159,8 +159,8 @@ func (s *Service) MintDelegation(ctx context.Context, claims *PlatformClaims, re
 // already-released tokens are rejected at enforcement before they expire.
 //
 // Allowed callers: the delegator themselves (sub match within the same tenant)
-// or a SERVICE / SYSTEM principal — keelgate-agents revokes on terminal run state
-// (transport phase). Everyone else gets ErrDelegationRevokeForbidden.
+// a SERVICE principal of that tenant, or a SYSTEM principal: keelgate-agents
+// revokes on terminal run state (transport phase). Everyone else gets ErrDelegationRevokeForbidden.
 // Revocation is idempotent: revoking an already-tombstoned issuance re-asserts
 // the JTI blocklist entry and succeeds.
 func (s *Service) RevokeDelegation(ctx context.Context, claims *PlatformClaims, jti string) error {
@@ -183,8 +183,14 @@ func (s *Service) RevokeDelegation(ctx context.Context, claims *PlatformClaims, 
 	}
 
 	switch claims.Keelgate.PrincipalType {
-	case token.PrincipalTypeService, token.PrincipalTypeSystem:
+	case token.PrincipalTypeSystem:
 		// Platform components (keelgate-agents on terminal run state).
+	case token.PrincipalTypeService:
+		// A service principal belongs to one tenant.
+		if claims.Keelgate.TenantID != issuance.TenantID {
+			observability.RecordFailure(span, ErrDelegationRevokeForbidden, ErrDelegationRevokeForbidden)
+			return ErrDelegationRevokeForbidden
+		}
 	case token.PrincipalTypeHuman, token.PrincipalTypePAT:
 		if claims.Subject != issuance.DelegatorPrincipalID || claims.Keelgate.TenantID != issuance.TenantID {
 			observability.RecordFailure(span, ErrDelegationRevokeForbidden, ErrDelegationRevokeForbidden)
