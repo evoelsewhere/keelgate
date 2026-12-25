@@ -111,6 +111,8 @@ func waitForMemory(t *testing.T, r *PostgresRepository, id string, needed int64,
 		id, RunWait{Reason: WaitMemory, Needed: needed, Free: 1}, at); err != nil {
 		t.Fatal(err)
 	}
+	// The line of other tenants counts it, and the tests share the database.
+	t.Cleanup(func() { _, _ = r.pool.Exec(context.Background(), `UPDATE runs SET wait_for=NULL WHERE id=$1`, id) })
 }
 
 // Only runs that stand before the run, wait for memory and could take it now are ahead of it.
