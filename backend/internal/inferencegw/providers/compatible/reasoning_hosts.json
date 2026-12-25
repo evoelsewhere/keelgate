@@ -1,0 +1,22 @@
+{
+  "source": "https://github.com/evoelsewhere/evo-harness/blob/039917c03e05d1d2120a917077ba9b30060ce43a/crates/evo-runtime/data/provider_catalog.json",
+  "license": "Copyright 2025-2026 evo contributors, Apache-2.0. Changed: reduced to what keelgate needs. The providers of the group catalog come from models.dev, Copyright (c) 2025 models.dev, MIT.",
+  "hosts": [
+    "api.deepseek.com",
+    "api.kimi.com",
+    "api.moonshot.ai",
+    "api.moonshot.cn",
+    "api.xiaomimimo.com",
+    "api.z.ai",
+    "coding-intl.dashscope.aliyuncs.com",
+    "coding.dashscope.aliyuncs.com",
+    "dashscope-intl.aliyuncs.com",
+    "dashscope.aliyuncs.com",
+    "open.bigmodel.cn",
+    "token-plan-ams.xiaomimimo.com",
+    "token-plan-cn.xiaomimimo.com",
+    "token-plan-sgp.xiaomimimo.com",
+    "token-plan.maas.qianwenaiapi.com",
+    "token-plan.maas.qwencloudapi.com"
+  ]
+}

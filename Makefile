@@ -432,6 +432,10 @@ software-test: ## Try the built tool images as a sandbox runs them (TOOLS='node 
 software-update: ## Refresh the lock files of the tools and the digests of the service images (TOOLS='node' refreshes one)
 	@bash scripts/software-update.sh $(TOOLS)
 
+.PHONY: evo-providers
+evo-providers: ## Refresh the providers that Add provider lists under Evo Harness (EVO_COMMIT=<sha of evo-harness> moves the pin)
+	@python3 -I scripts/evo_providers.py $(EVO_COMMIT)
+
 .PHONY: up
 up: env ## Bring up the stack on this machine: build missing images, start Compose, apply deploy/local. Idempotent.
 	@if [ ! -f secrets/signing.key ]; then $(MAKE) --no-print-directory gen-signing-key; fi

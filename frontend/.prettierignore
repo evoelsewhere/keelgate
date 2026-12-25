@@ -4,5 +4,7 @@ node_modules/
 src/packages/hades/manifest.json
 src/packages/hades/defaults.json
 src/packages/hades/theme.schema.json
+# Written by scripts/evo_providers.py.
+src/app/(dashboard)/model-gateway/catalog/_utils/evo-providers.json
 # Theme fixtures keep the chart's odd formatting on purpose.
 src/server/theme/__fixtures__/

@@ -76,6 +76,8 @@ type Connector struct {
 	openai    *openai.Client
 	anthropic *anthropic.Client
 	logger    logging.Logger
+	// wantsReasoning is set for an endpoint that takes reasoning_content back.
+	wantsReasoning bool
 
 	// decisionOnly is set when the endpoint declares exactly systemone. It
 	// has no OpenAI or Anthropic model list, so discovery reads /models itself.
@@ -118,7 +120,7 @@ func New(cfg Config, name inferencegw.ProviderName, logger logging.Logger) (*Con
 	ownClient := func(timeout time.Duration) *httpclient.Base {
 		return httpclient.NewWithTransport(tracerName, logger, timeout, wire, cfg.CheckRedirect)
 	}
-	c := &Connector{name: name, serves: map[ip.API]bool{}, logger: logger, headers: maps.Clone(cfg.Headers)}
+	c := &Connector{name: name, serves: map[ip.API]bool{}, logger: logger, headers: maps.Clone(cfg.Headers), wantsReasoning: wantsReasoning(cfg.BaseURL)}
 	for _, api := range cfg.APIs {
 		c.serves[api] = true
 	}
@@ -299,7 +301,7 @@ func (c *Connector) describeDecision(id string) inferencegw.ProviderModel {
 func (c *Connector) ChatCompletion(ctx context.Context, params openai.ChatCompletionNewParams) (*inferencegw.OpenAIResult, error) {
 	switch {
 	case c.serves[ip.APIChatCompletions]:
-		resp, err := c.openai.Chat.Completions.New(ctx, params)
+		resp, err := c.openai.Chat.Completions.New(ctx, c.withReasoning(ctx, params))
 		if err != nil {
 			return nil, convert.MapOpenAIError(c.name, err)
 		}
@@ -322,7 +324,7 @@ func (c *Connector) ChatCompletion(ctx context.Context, params openai.ChatComple
 func (c *Connector) ChatCompletionStream(ctx context.Context, params openai.ChatCompletionNewParams) (<-chan inferencegw.OpenAIStreamResult, error) {
 	switch {
 	case c.serves[ip.APIChatCompletions]:
-		return forward(notEmpty(c.openai.Chat.Completions.NewStreaming(ctx, params), c.name),
+		return forward(notEmpty(c.openai.Chat.Completions.NewStreaming(ctx, c.withReasoning(ctx, params)), c.name),
 			func(chunk openai.ChatCompletionChunk) inferencegw.OpenAIStreamResult {
 				return inferencegw.OpenAIStreamResult{Chunk: &chunk}
 			},
