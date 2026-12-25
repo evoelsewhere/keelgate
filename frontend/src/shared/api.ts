@@ -1707,6 +1707,8 @@ export interface Trigger {
   timeout_seconds?: number;
   dedupe_enabled?: boolean;
   autopause_enabled?: boolean;
+  /** Start a delivery's run once more when the platform cut the first one off. Absent is off. */
+  run_again_on_loss?: boolean;
   /** How long an idle run this trigger starts stays open. Absent takes the install default. */
   idle_timeout_secs?: number;
   consecutive_failures?: number;
@@ -1915,6 +1917,8 @@ export interface TriggerCreateRequest {
   timeout_seconds?: number;
   dedupe_enabled?: boolean;
   autopause_enabled?: boolean;
+  /** Start a delivery's run once more when the platform cut the first one off. Absent is off. */
+  run_again_on_loss?: boolean;
   /** 1 to 86400. Absent takes the install default. */
   idle_timeout_secs?: number;
 }
@@ -1949,6 +1953,8 @@ export interface TriggerUpdateRequest {
   dedupe_enabled?: boolean;
   /** Disable the trigger automatically after repeated consecutive failures. */
   autopause_enabled?: boolean;
+  /** Start a delivery's run once more when the platform cut the first one off. Absent is off. */
+  run_again_on_loss?: boolean;
   // ── Admission tuning (same bounds as create; applies to the next delivery) ──
   max_parallel?: number;
   overflow?: 'wait' | 'replace' | 'refuse';

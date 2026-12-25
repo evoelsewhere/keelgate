@@ -287,7 +287,7 @@ func TestSpinePayloads_MatchSchema(t *testing.T) {
 		Environments: []AgentEnvironment{{EnvironmentID: "env-1"}}, Connectors: []Connector{{Connection: "github"}}}
 	env := Environment{ID: "env-1", Slug: "go", Name: "Go", SandboxImage: "img", Size: EnvironmentSize{CPU: "1", Memory: "1Gi", Disk: "5Gi"}}
 	grader := Grader{ID: "g1", TenantID: "t1", Name: "reviews", AgentTypeID: "a1", AgentSlug: "reviewer", Description: "d", MinPassRate: new(90), CurrentVersion: "v1"}
-	failed, _ := stateEvent(RunStateActive, run, events.RunErrorSandboxLost)
+	failed, _ := stateEvent(RunStateActive, run, runFailure{code: events.RunErrorSandboxLost})
 	linked := run
 	linked.LinkChainID = uuid.NewString()
 	inherited := withObject(srcRepo, "github:github.com/o/r", false)
@@ -354,7 +354,7 @@ func TestStateEvent_FailedRunError(t *testing.T) {
 		"made_up":                     events.RunErrorUnknown,
 		"":                            events.RunErrorUnknown,
 	} {
-		ev, ok := stateEvent(RunStateActive, run, last)
+		ev, ok := stateEvent(RunStateActive, run, runFailure{code: last})
 		if !ok || ev.Type != events.RunFailed {
 			t.Fatalf("last %q: event %s %v, want a failed run event", last, ev.Type, ok)
 		}
@@ -362,8 +362,11 @@ func TestStateEvent_FailedRunError(t *testing.T) {
 			t.Errorf("last %q: error %q, want %q", last, got, want)
 		}
 	}
+	if ev, _ := stateEvent(RunStateActive, run, runFailure{code: events.RunErrorSandboxLost, cutOff: true}); !ev.Entity.(events.RunPayload).CutOff {
+		t.Error("the event of a run that the platform cut off does not say so")
+	}
 	run.State = RunStateCompleted
-	if ev, _ := stateEvent(RunStateActive, run, events.RunErrorAgentError); ev.Entity.(events.RunPayload).Error != "" {
+	if ev, _ := stateEvent(RunStateActive, run, runFailure{code: events.RunErrorAgentError, cutOff: true}); ev.Entity.(events.RunPayload).Error != "" {
 		t.Errorf("completed run error = %q, want none", ev.Entity.(events.RunPayload).Error)
 	}
 }

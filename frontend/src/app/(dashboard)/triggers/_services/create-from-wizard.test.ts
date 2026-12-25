@@ -30,6 +30,7 @@ function draft(overrides: Partial<TriggerDraft> = {}): TriggerDraft {
     timeoutSeconds: 30,
     dedupeEnabled: true,
     autopauseEnabled: true,
+    runAgainOnLoss: false,
     ...overrides,
   };
 }

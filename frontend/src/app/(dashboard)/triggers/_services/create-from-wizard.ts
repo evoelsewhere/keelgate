@@ -91,6 +91,7 @@ export async function createFromWizardDraft(
     timeout_seconds: draft.timeoutSeconds,
     dedupe_enabled: draft.dedupeEnabled,
     autopause_enabled: draft.autopauseEnabled,
+    run_again_on_loss: draft.runAgainOnLoss,
     ...(draft.idleTimeoutSecs !== undefined && { idle_timeout_secs: draft.idleTimeoutSecs }),
   });
   if (made.error !== null || made.trigger === null) {

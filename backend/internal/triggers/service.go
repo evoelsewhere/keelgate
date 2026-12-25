@@ -82,6 +82,7 @@ type pipelineStore interface {
 	outcomeStore
 	// The key-first lookup and the decision record of a routed trigger.
 	RoutingStore
+	lostRunStore
 
 	AutoPause(ctx context.Context, triggerID string) error
 	RecordDispatchFailure(ctx context.Context, dr *DeliveryRun, reason string) error
@@ -395,6 +396,9 @@ func (a AdmissionSettings) applyTo(t *Trigger) {
 	}
 	if a.AutopauseEnabled != nil {
 		t.AutopauseEnabled = *a.AutopauseEnabled
+	}
+	if a.RunAgainOnLoss != nil {
+		t.RunAgainOnLoss = *a.RunAgainOnLoss
 	}
 }
 

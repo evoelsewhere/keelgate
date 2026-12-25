@@ -508,6 +508,7 @@ type admissionArgs struct {
 	TimeoutSeconds   *int    `json:"timeout_seconds,omitempty" jsonschema:"seconds the start of a run may take"`
 	DedupeEnabled    *bool   `json:"dedupe_enabled,omitempty" jsonschema:"whether a delivery that arrives again is left out"`
 	AutopauseEnabled *bool   `json:"autopause_enabled,omitempty" jsonschema:"whether the trigger pauses after failing again and again"`
+	RunAgainOnLoss   *bool   `json:"run_again_on_loss,omitempty" jsonschema:"whether a delivery's run starts once more when the platform cut the first one off (its container or sandbox was lost); off by default, since the agent may have pushed or commented before"`
 	IdleTimeoutSecs  *int    `json:"idle_timeout_secs,omitempty" jsonschema:"seconds a run the trigger starts may stay idle; 0 takes the install's"`
 }
 
@@ -534,7 +535,7 @@ func (a admissionArgs) addTo(body map[string]any) {
 			body[key] = *value
 		}
 	}
-	for key, value := range map[string]*bool{"dedupe_enabled": a.DedupeEnabled, "autopause_enabled": a.AutopauseEnabled} {
+	for key, value := range map[string]*bool{"dedupe_enabled": a.DedupeEnabled, "autopause_enabled": a.AutopauseEnabled, "run_again_on_loss": a.RunAgainOnLoss} {
 		if value != nil {
 			body[key] = *value
 		}

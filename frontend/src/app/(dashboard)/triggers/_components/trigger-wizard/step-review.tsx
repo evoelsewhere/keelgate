@@ -117,6 +117,7 @@ export function StepReview({ state, context, definition, error, onGoTo }: StepCo
             ...coalesceRows,
             { label: 'Suppress duplicates', value: state.dedupeEnabled ? 'On' : 'Off' },
             { label: 'Auto-pause on failure', value: state.autopauseEnabled ? 'On' : 'Off' },
+            { label: 'Run again when cut off', value: state.runAgainOnLoss ? 'Once' : 'Off' },
           ]}
         />
       </Wizard.ReviewStep>

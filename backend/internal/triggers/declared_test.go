@@ -495,3 +495,14 @@ func TestImportedTriggerDoesNotReplaceAnotherKind(t *testing.T) {
 		t.Error("an unchanged trigger was written again")
 	}
 }
+
+func TestTriggerRequest_RunAgainOnLoss(t *testing.T) {
+	spec := webhookSpec("reviewer")
+	if got := triggerRequest("t", spec).RunAgainOnLoss; got != nil {
+		t.Errorf("unset = %v, want it left to the default", *got)
+	}
+	spec.RunAgainOnLoss = new(true)
+	if got := triggerRequest("t", spec).RunAgainOnLoss; got == nil || !*got {
+		t.Error("a declared trigger's runAgainOnLoss is lost")
+	}
+}

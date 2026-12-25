@@ -55,6 +55,8 @@ export interface DeliveryValue {
   timeoutSeconds: number;
   dedupeEnabled: boolean;
   autopauseEnabled: boolean;
+  /** Starts a delivery's run once more when the platform cut the first one off. */
+  runAgainOnLoss: boolean;
   /** Null takes the install default. So does `NaN`: the switch is on and the field is empty. */
   idleTimeoutSecs: number | null;
   coalesce: CoalesceDraft;
@@ -107,6 +109,7 @@ export function sameDelivery(a: DeliveryValue, b: DeliveryValue): boolean {
     Object.is(a.timeoutSeconds, b.timeoutSeconds) &&
     a.dedupeEnabled === b.dedupeEnabled &&
     a.autopauseEnabled === b.autopauseEnabled &&
+    a.runAgainOnLoss === b.runAgainOnLoss &&
     idleTimeoutOf(a.idleTimeoutSecs) === idleTimeoutOf(b.idleTimeoutSecs) &&
     a.coalesce.enabled === b.coalesce.enabled &&
     (!a.coalesce.enabled ||
@@ -468,6 +471,13 @@ export function DeliverySection({
             checked={value.autopauseEnabled}
             disabled={disabled}
             onChange={(next) => onChange({ autopauseEnabled: next })}
+          />
+          <PlainToggleRow
+            label="Run again once if the platform cuts a run off"
+            description="Start a second run when the first lost its container or sandbox. It begins from the start, so work already pushed or commented can be done twice."
+            checked={value.runAgainOnLoss}
+            disabled={disabled}
+            onChange={(next) => onChange({ runAgainOnLoss: next })}
           />
         </Stack>
       </Stack>

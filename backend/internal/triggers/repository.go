@@ -26,6 +26,7 @@ type Repository interface {
 	SafetyStore
 	RetentionStore
 	RoutingStore
+	lostRunStore
 	EventCursorStore
 	feedbackStore
 }

@@ -44,10 +44,13 @@ type scalerStore interface {
 	FinishedTriggerRuns(ctx context.Context, idleBefore, ownTimeoutBefore time.Time) ([]Run, error)
 }
 
-// finishedRunEnder ends a run that finished its work before its idle timeout. It reports false for a run that is no
-// longer idle.
-type finishedRunEnder interface {
+// runEnder ends runs for the scaler.
+type runEnder interface {
+	// EndFinishedRun ends a run that finished its work before its idle timeout. It reports false for a run that is no
+	// longer idle.
 	EndFinishedRun(ctx context.Context, run Run) (bool, error)
+	// EndRunsOutOfMemory ends the runs of an instance whose container ran out of memory.
+	EndRunsOutOfMemory(ctx context.Context, instanceID string) error
 }
 
 // scalerRuntime is the instance access the scaler needs.
@@ -101,7 +104,7 @@ type Scaler struct {
 	store   scalerStore
 	runtime scalerRuntime
 	sm      scalerSessionManager
-	runs    finishedRunEnder
+	runs    runEnder
 	cfg     ScalerConfig
 	logger  logging.Logger
 	// refused holds the instances whose shrink the engine refused for good.
@@ -128,7 +131,7 @@ type scalerSessionManager interface {
 }
 
 // NewScaler builds a scaler. Start runs it.
-func NewScaler(store scalerStore, runtime scalerRuntime, sm scalerSessionManager, runs finishedRunEnder, cfg ScalerConfig, logger logging.Logger) *Scaler {
+func NewScaler(store scalerStore, runtime scalerRuntime, sm scalerSessionManager, runs runEnder, cfg ScalerConfig, logger logging.Logger) *Scaler {
 	return &Scaler{store: store, runtime: runtime, sm: sm, runs: runs, cfg: cfg, logger: logger}
 }
 
@@ -259,6 +262,12 @@ func (s *Scaler) scale(ctx context.Context, at AgentType) error {
 	}
 	// An instance whose container exited or is gone holds its registry row and its volume until it is removed.
 	for _, id := range insts.Finished {
+		// The runs end while the container can still say why it stopped.
+		if slices.Contains(insts.OutOfMemory, id) {
+			if endErr := s.runs.EndRunsOutOfMemory(ctx, id); endErr != nil {
+				return endErr
+			}
+		}
 		if removeErr := s.removeInstance(ctx, id); removeErr != nil {
 			return removeErr
 		}

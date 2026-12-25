@@ -99,6 +99,35 @@ type mockRepository struct {
 	beforeUpdate      func()
 	// eventCursor is the event consumer's cursor.
 	eventCursor int64
+	// lostRuns are the runs QueueLostRun marked, and movedRuns what MoveRoutedRun put in their place.
+	lostRuns, movedRuns map[string]string
+}
+
+func (m *mockRepository) QueueLostRun(ctx context.Context, lost lostRun, p *PendingDelivery, yield bool) (bool, string, error) {
+	if m.deliveryByID(lost.DeliveryID) == nil {
+		return false, "", nil
+	}
+	m.mu.Lock()
+	if _, done := m.lostRuns[lost.RunID]; done {
+		m.mu.Unlock()
+		return false, "", nil
+	}
+	if m.lostRuns == nil {
+		m.lostRuns, m.movedRuns = map[string]string{}, map[string]string{}
+	}
+	m.lostRuns[lost.RunID] = lost.DeliveryID
+	m.mu.Unlock()
+	if waiting := m.pendingFor(lost.TriggerID); yield && len(waiting) > 0 {
+		return true, waiting[len(waiting)-1].DeliveryID, nil
+	}
+	return true, "", m.EnqueuePending(ctx, p)
+}
+
+func (m *mockRepository) MoveRoutedRun(_ context.Context, lost lostRun, runID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.movedRuns[lost.RunID] = runID
+	return nil
 }
 
 // LatestJoinKeyRun mirrors the SQL: the newest decision of the trigger with the
@@ -1013,6 +1042,7 @@ type startCall struct {
 	chainDepth int
 	linkRunID  string
 	linkAgent  string
+	rerunOf    string
 	sources    []agentsclient.RunSource
 	event      *agentsclient.RunEventSummary
 	sender     *agentsclient.RunSender
@@ -1235,12 +1265,14 @@ func newAgentsStub() *agentsStub {
 			References     []agentsclient.RunReference   `json:"references"`
 			Event          *agentsclient.RunEventSummary `json:"event"`
 			Sender         *agentsclient.RunSender       `json:"sender"`
+			RerunOf        string                        `json:"rerun_of"`
 		}
 		_ = json.Unmarshal(body, &req)
 		as.mu.Lock()
 		as.calls = append(as.calls, startCall{
 			linkRunID:      req.LinkRunID,
 			linkAgent:      req.LinkAgent,
+			rerunOf:        req.RerunOf,
 			sender:         req.Sender,
 			bearer:         r.Header.Get("Authorization"),
 			agentTypeID:    req.AgentTypeID,

@@ -183,6 +183,9 @@ func (s *Service) HandleEvent(ctx context.Context, envelope []byte) error {
 	if s.inactive(head.Tenant) {
 		return nil
 	}
+	if err := s.runAgainAfterLoss(ctx, head, envelope); err != nil {
+		return err
+	}
 	triggers, err := s.repo.ListMatchableEventTriggers(ctx, head.Tenant, head.Type)
 	if err != nil {
 		return fmt.Errorf("list event triggers: %w", err)

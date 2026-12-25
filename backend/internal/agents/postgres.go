@@ -447,26 +447,21 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted b
 			triggerIDs = append(triggerIDs, id)
 		}
 	}
-	conflict := ""
-	if triggerID != nil && deliveryID != nil {
-		conflict = ` ON CONFLICT ON CONSTRAINT runs_trigger_delivery_key DO NOTHING`
-	} else if run.RerunOf != "" {
-		conflict = ` ON CONFLICT (rerun_of) WHERE ` + openRunPredicate + ` DO NOTHING`
-	}
+	conflict := conflictOf(run)
 	txErr = storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		tag, err := r.pool.Exec(ctx, `
 			INSERT INTO runs
 				(id, tenant_id, agent_type_id, state, created_by, created_at, updated_at,
 				 trigger_id, trigger_name, trigger_kind, delivery_id, initial_message, trace_parent, caused_by, chain_depth, trigger_ids, sources,
 				 started_by_user_id, sender_external_id, sender_name, sender_match, sender_provider, trigger_idle_timeout_secs,
-				 model_id, reasoning_effort, model_choice, initial_tagged, rerun_of)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`+conflict,
+				 model_id, reasoning_effort, model_choice, initial_tagged, rerun_of, attempt)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)`+conflict,
 			run.ID, run.TenantID, run.AgentTypeID, string(RunStatePending), run.CreatedBy, now, now,
 			triggerID, triggerName, triggerKind, deliveryID, run.InitialMessage, storage.NullIfZero(run.TraceParent),
 			storage.NullIfZero(run.CausedBy), run.ChainDepth, triggerIDs, sourcesJSON,
 			storage.NullIfZero(sender.UserID), storage.NullIfZero(sender.ExternalID), storage.NullIfZero(sender.Name), storage.NullIfZero(sender.Match),
 			storage.NullIfZero(sender.Provider), triggerIdleTimeout,
-			storage.NullIfZero(run.ModelID), string(run.ReasoningEffort), storage.NullIfZero(string(run.modelChoice)), run.InitialTagged, storage.NullIfZero(run.RerunOf))
+			storage.NullIfZero(run.ModelID), string(run.ReasoningEffort), storage.NullIfZero(string(run.modelChoice)), run.InitialTagged, storage.NullIfZero(run.RerunOf), max(run.attempt, 1))
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}
@@ -488,6 +483,21 @@ func (r *PostgresRepository) CreateRun(ctx context.Context, run Run) (inserted b
 		return false, nil, txErr
 	}
 	return inserted, linkErr, nil
+}
+
+// conflictOf is the ON CONFLICT clause of the insert of run, empty for a run that no other one can stand for.
+func conflictOf(run Run) string {
+	byDelivery := run.StartedBy != nil && run.StartedBy.TriggerID != "" && run.StartedBy.DeliveryID != ""
+	switch {
+	case byDelivery && run.RerunOf != "":
+		// The delivery has a second run already, or a person runs the first one again.
+		return ` ON CONFLICT DO NOTHING`
+	case byDelivery:
+		return ` ON CONFLICT ON CONSTRAINT runs_trigger_delivery_key DO NOTHING`
+	case run.RerunOf != "":
+		return ` ON CONFLICT (rerun_of) WHERE ` + openRunPredicate + ` DO NOTHING`
+	}
+	return ""
 }
 
 // linkInput is what a start or join links: the run's own sources, the run
@@ -577,9 +587,9 @@ func (r *PostgresRepository) publishLinked(ctx context.Context, run Run, link ru
 }
 
 // GetRunByDelivery returns the run of the agent type a trigger delivery started, or ErrNotFound.
-func (r *PostgresRepository) GetRunByDelivery(ctx context.Context, tenantID, triggerID, deliveryID, agentTypeID string) (*Run, error) {
-	row := r.pool.QueryRow(ctx, selectRun+` WHERE r.tenant_id=$1 AND r.trigger_id=$2 AND r.delivery_id=$3 AND r.agent_type_id=$4`,
-		tenantID, triggerID, deliveryID, agentTypeID)
+func (r *PostgresRepository) GetRunByDelivery(ctx context.Context, tenantID, triggerID, deliveryID, agentTypeID string, attempt int) (*Run, error) {
+	row := r.pool.QueryRow(ctx, selectRun+` WHERE r.tenant_id=$1 AND r.trigger_id=$2 AND r.delivery_id=$3 AND r.agent_type_id=$4 AND r.attempt=$5`,
+		tenantID, triggerID, deliveryID, agentTypeID, attempt)
 	return scanRun(row)
 }
 
@@ -814,38 +824,50 @@ func (r *PostgresRepository) publishState(ctx context.Context, id string, from, 
 	return events.Publish(ctx, r.pool, ev)
 }
 
-// failureCodeKey carries the run_error code of a failure recorded after its transition.
-type failureCodeKey struct{}
+// runFailure is what a run_error says of the end of a run. cutOff is set when the platform cut the run off in the
+// middle of a turn: its container or its sandbox was lost.
+type runFailure struct {
+	code   string
+	cutOff bool
+}
+
+// failureKey carries the runFailure of a failure recorded after its transition.
+type failureKey struct{}
 
 // withFailureCode makes a failed transition in ctx carry code.
 func withFailureCode(ctx context.Context, code string) context.Context {
-	return context.WithValue(ctx, failureCodeKey{}, code)
+	return withFailure(ctx, runFailure{code: code})
 }
 
-// failureCode is the run_error code withFailureCode put in ctx.
-func failureCode(ctx context.Context) (string, bool) {
-	code, ok := ctx.Value(failureCodeKey{}).(string)
-	return code, ok
+// withFailure makes a failed transition in ctx carry f.
+func withFailure(ctx context.Context, f runFailure) context.Context {
+	return context.WithValue(ctx, failureKey{}, f)
 }
 
-// lastRunError is the code of a failed run's latest run_error, or "" for any
-// other run. A code in ctx stands for a run_error not yet written.
-func (r *PostgresRepository) lastRunError(ctx context.Context, run Run) (string, error) {
+// failureOf is the failure withFailure put in ctx.
+func failureOf(ctx context.Context) (runFailure, bool) {
+	f, ok := ctx.Value(failureKey{}).(runFailure)
+	return f, ok
+}
+
+// lastRunError is a failed run's latest run_error, or the zero value for any
+// other run. A failure in ctx stands for a run_error not yet written.
+func (r *PostgresRepository) lastRunError(ctx context.Context, run Run) (runFailure, error) {
 	if run.State != RunStateFailed {
-		return "", nil
+		return runFailure{}, nil
 	}
-	if code, ok := failureCode(ctx); ok {
-		return code, nil
+	if f, ok := failureOf(ctx); ok {
+		return f, nil
 	}
-	var code string
+	var f runFailure
 	err := r.pool.QueryRow(ctx, `
-		SELECT coalesce(payload->>'code', '') FROM run_events
+		SELECT coalesce(payload->>'code', ''), payload->'cut_off' IS NOT DISTINCT FROM 'true'::jsonb FROM run_events
 		WHERE  run_id = $1 AND event_type = 'run_error'
-		ORDER  BY sequence_no DESC LIMIT 1`, run.ID).Scan(&code)
+		ORDER  BY sequence_no DESC LIMIT 1`, run.ID).Scan(&f.code, &f.cutOff)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return "", fmt.Errorf("read last run error: %w", err)
+		return runFailure{}, fmt.Errorf("read last run error: %w", err)
 	}
-	return code, nil
+	return f, nil
 }
 
 // AssignInstance moves a claimed run to starting on the instance instanceID. The claim token stops a
@@ -1476,6 +1498,17 @@ func (r *PostgresRepository) EndRunsWithoutInstance(ctx context.Context, gone ..
 	if gone == nil {
 		gone = []string{}
 	}
+	return r.endInstanceRuns(ctx, `(instance_id = ANY($2) OR NOT EXISTS (
+	    SELECT 1 FROM runtime_instances i WHERE i.id = runs.instance_id AND i.state <> 'lost'))`, gone)
+}
+
+// EndRunsOfInstance ends the runs of one instance whose container has stopped, and no others.
+func (r *PostgresRepository) EndRunsOfInstance(ctx context.Context, instanceID string) ([]Run, error) {
+	return r.endInstanceRuns(ctx, `instance_id = $2`, instanceID)
+}
+
+// endInstanceRuns ends the runs on the instances that the condition names by $2: failed in the middle of a turn, else completed.
+func (r *PostgresRepository) endInstanceRuns(ctx context.Context, condition string, instances any) ([]Run, error) {
 	var ended []Run
 	err := storage.WithTransaction(ctx, r.pool, func(ctx context.Context, _ pgx.Tx) error {
 		var err error
@@ -1485,9 +1518,8 @@ func (r *PostgresRepository) EndRunsWithoutInstance(ctx context.Context, gone ..
 			    completed_at = $1, updated_at = $1
 			WHERE state IN ('active','idle','completing')
 			  AND instance_id <> ''
-			  AND (instance_id = ANY($2) OR NOT EXISTS (
-			      SELECT 1 FROM runtime_instances i WHERE i.id = runs.instance_id AND i.state <> 'lost'))`,
-			time.Now().UTC(), gone)
+			  AND `+condition,
+			time.Now().UTC(), instances)
 		return err
 	})
 	if err != nil {

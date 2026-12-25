@@ -161,6 +161,7 @@ export interface TriggerEditPatch {
   timeoutSeconds?: number;
   dedupeEnabled?: boolean;
   autopauseEnabled?: boolean;
+  runAgainOnLoss?: boolean;
   /** 0 clears it, back to the install default. */
   idleTimeoutSecs?: number;
 }
@@ -574,6 +575,7 @@ function TriggerDetailModalBody({
       timeoutSeconds: trigger?.timeoutSeconds ?? 30,
       dedupeEnabled: trigger?.dedupeEnabled ?? false,
       autopauseEnabled: trigger?.autopauseEnabled ?? false,
+      runAgainOnLoss: trigger?.runAgainOnLoss ?? false,
       idleTimeoutSecs: trigger?.idleTimeoutSecs ?? null,
       coalesce: storedCoalesce,
     }),
@@ -593,6 +595,7 @@ function TriggerDetailModalBody({
         timeoutSeconds: value.timeoutSeconds,
         dedupeEnabled: value.dedupeEnabled,
         autopauseEnabled: value.autopauseEnabled,
+        runAgainOnLoss: value.runAgainOnLoss,
         // Sent only when changed: 0 goes back to the install default.
         ...((idleTimeoutOf(value.idleTimeoutSecs) ?? 0) !== (trigger?.idleTimeoutSecs ?? 0) && {
           idleTimeoutSecs: idleTimeoutOf(value.idleTimeoutSecs) ?? 0,

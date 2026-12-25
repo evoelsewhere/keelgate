@@ -88,6 +88,7 @@ export const POST = withAuth(async (req: NextRequest, session) => {
     timeout_seconds: body.timeout_seconds,
     dedupe_enabled: body.dedupe_enabled,
     autopause_enabled: body.autopause_enabled,
+    run_again_on_loss: body.run_again_on_loss,
     idle_timeout_secs: body.idle_timeout_secs,
   });
   return NextResponse.json({ data: created }, { status: 201 });

@@ -211,3 +211,88 @@ func TestHandleRunAgain_Statuses(t *testing.T) {
 		}
 	}
 }
+
+func triggerCtx() context.Context {
+	return withPrincipalCtx(context.Background(), "t1", token.PrincipalTypeService, "trigger:trig-1")
+}
+
+func rerunReq(first string) StartRunRequest {
+	return StartRunRequest{AgentTypeID: mentionAgentID, TriggerID: "trig-1", TriggerName: "Review", TriggerKind: "webhook",
+		DeliveryID: "deliv-1", RerunOf: first, InitialMessage: "a text of the request"}
+}
+
+func TestStartRun_RerunOfALostRun(t *testing.T) {
+	m := newMentionFixture(t, mentionScopes...)
+	first := m.failedByTrigger(t, "Review the change")
+
+	run, err := m.f.run.StartRun(triggerCtx(), rerunReq(first))
+	if err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	got, was := m.repo.runs[run.ID], m.repo.runs[first]
+	if got.InitialMessage != "Review the change" || got.RerunOf != first || got.LinkRunID != first || got.CreatedBy != "trigger:trig-1" {
+		t.Errorf("run = %+v", got)
+	}
+	if by := got.StartedBy; by == nil || by.DeliveryID != "deliv-1" || by.Sender == nil || by.Sender.ExternalID != "42" {
+		t.Errorf("started_by = %+v, want the first run's delivery and sender", by)
+	}
+	if got.CausedBy != was.CausedBy || got.ChainDepth != was.ChainDepth {
+		t.Errorf("chain = %q %d, want the first run's, so the loop guards still count", got.CausedBy, got.ChainDepth)
+	}
+
+	// The same start once more, as after a restart of the trigger service, finds the run.
+	again, err := m.f.run.StartRun(triggerCtx(), rerunReq(first))
+	if err != nil || again.ID != run.ID || !again.AlreadyStarted {
+		t.Errorf("repeated start = %+v, %v; want run %s", again, err, run.ID)
+	}
+
+	// The second run is lost too. Nothing starts a third.
+	m.repo.runs[run.ID].State = RunStateFailed
+	if _, err := m.f.run.StartRun(triggerCtx(), rerunReq(run.ID)); !errors.Is(err, ErrRerunRefused) {
+		t.Errorf("rerun of the second run: %v, want ErrRerunRefused", err)
+	}
+	if again, err = m.f.run.StartRun(triggerCtx(), rerunReq(first)); err != nil || again.ID != run.ID {
+		t.Errorf("rerun of the first run after the second = %+v, %v; want run %s", again, err, run.ID)
+	}
+}
+
+func TestStartRun_RerunRefused(t *testing.T) {
+	other := withPrincipalCtx(context.Background(), "t1", token.PrincipalTypeService, "trigger:trig-2")
+	for name, tc := range map[string]struct {
+		ctx    context.Context
+		change func(*mentionFixture, *Run, *StartRunRequest)
+		want   error
+	}{
+		"a person":                            {startCtx(), nil, ErrRunAgainRefused},
+		"another trigger":                     {other, func(_ *mentionFixture, _ *Run, r *StartRunRequest) { r.TriggerID = "trig-2" }, ErrRerunRefused},
+		"another trigger that names this one": {other, nil, ErrTriggerAttributionRefused},
+		"another delivery":                    {triggerCtx(), func(_ *mentionFixture, _ *Run, r *StartRunRequest) { r.DeliveryID = "deliv-2" }, ErrRerunRefused},
+		"another agent":                       {triggerCtx(), func(_ *mentionFixture, _ *Run, r *StartRunRequest) { r.AgentTypeID = otherAgentID }, ErrRerunRefused},
+		"another tenant's run":                {triggerCtx(), func(_ *mentionFixture, first *Run, _ *StartRunRequest) { first.TenantID = "t2" }, ErrRerunRefused},
+		"stopped by a person":                 {triggerCtx(), func(_ *mentionFixture, first *Run, _ *StartRunRequest) { first.State = RunStateTerminated }, ErrRerunRefused},
+		"a later message": {triggerCtx(), func(m *mentionFixture, first *Run, _ *StartRunRequest) {
+			m.repo.messages = append(m.repo.messages, RunMessage{RunID: first.ID, Content: "and now this"})
+		}, ErrRerunRefused},
+		"a person runs it again": {triggerCtx(), func(m *mentionFixture, first *Run, _ *StartRunRequest) {
+			if _, err := m.f.run.RunAgain(startCtx(), first.ID); err != nil {
+				t.Fatal(err)
+			}
+		}, ErrRunAgainOpen},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMentionFixture(t, mentionScopes...)
+			first := m.failedByTrigger(t, "Review the change")
+			req := rerunReq(first)
+			if tc.change != nil {
+				tc.change(m, m.repo.runs[first], &req)
+			}
+			before := len(m.repo.runs)
+			if _, err := m.f.run.StartRun(tc.ctx, req); !errors.Is(err, tc.want) {
+				t.Errorf("err = %v, want %v", err, tc.want)
+			}
+			if len(m.repo.runs) != before {
+				t.Error("a run was created")
+			}
+		})
+	}
+}

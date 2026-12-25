@@ -223,6 +223,7 @@ function trigger(
     timeoutSeconds: 30,
     dedupeEnabled: true,
     autopauseEnabled: true,
+    runAgainOnLoss: false,
     consecutiveFailures: 0,
     autoPausedAt: null,
     pendingCount: 0,
@@ -1353,7 +1354,19 @@ export const PERMUTATION_TRIGGERS: TriggerRow[] = [
  * Deliveries for the permutations that have history. The others have none, so
  * their Deliveries tab shows the empty state.
  */
+/** The platform cut the first run off, and the trigger ran the delivery again. */
+const RUN_AGAIN: DeliveryRow = (() => {
+  const base = delivery(SCHEDULED_AGENT, 2 * HOUR, 'dispatched', { scheduledAt: ago(2 * HOUR) });
+  const second: DeliveryRunRow = {
+    ...base.runs[0]!,
+    runId: 'run_4a1c77e0b2',
+    createdAt: new Date(Date.parse(base.receivedAt) + 14 * MIN).toISOString(),
+  };
+  return { ...base, runId: second.runId, runs: [...base.runs, second] };
+})();
+
 export const PERMUTATION_DELIVERIES: DeliveryRow[] = [
+  RUN_AGAIN,
   delivery(WEBHOOK_AGENT, 12 * MIN, 'dispatched', {
     payloadExcerpt: PR_EXCERPT,
     payloadBytes: 17_410,
