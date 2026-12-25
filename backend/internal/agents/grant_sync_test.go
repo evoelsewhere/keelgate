@@ -31,6 +31,18 @@ func (m *mockRepository) ListProvisioningAgentTypes(context.Context) ([]AgentTyp
 	return out, nil
 }
 
+func (m *mockRepository) ListDeletingAgentTypes(context.Context) ([]AgentType, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []AgentType
+	for _, at := range m.agentTypes {
+		if at.State == AgentTypeStateDeleting {
+			out = append(out, *at)
+		}
+	}
+	return out, nil
+}
+
 func TestSyncGrants_WritesAGrantWhoseWriteFailed(t *testing.T) {
 	repo := newMockRepository()
 	ctx := seedGrantAgent(repo)

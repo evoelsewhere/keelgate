@@ -310,6 +310,7 @@ func initServer(ctx context.Context, logger logging.Logger, db *storage.DB, bloc
 	envSvc.SetUsageReader(repo)
 	envSvc.SetSetups(repo, rt, runSvc)
 	atSvc.SetSetupRemover(runSvc.RemoveAgentSetups)
+	atSvc.SetDeletionLocker(storage.NewSessionLocker(db.Pool()))
 	envSvc.SetImageHost(rt)
 	envSvc.SetSoftwareHost(rt)
 	// The registry of a console image is an address an admin entered, so it is read through the guard, as is the token
