@@ -895,6 +895,7 @@ export const BUDGET_PRINCIPAL_ROWS: BudgetPrincipalRow[] = [
 
 export const BUDGET_PRINCIPALS: BudgetPrincipalsView = {
   period: new Date().toISOString().slice(0, 7),
+  tenant_spend_usd: 3_287.9,
   tenant_cap: { limit_usd: 6_000, reset_cadence: 'monthly', spend_usd: 3_287.9, reached: false },
   data: BUDGET_PRINCIPAL_ROWS,
 };

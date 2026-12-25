@@ -32,6 +32,7 @@ type mockInferenceUsageRepository struct {
 	principalsResp    AnalyticsPrincipalsResponse
 	principalsErr     error
 	periodSpends      []PrincipalPeriodSpend
+	tenantSpend       float64
 	windowSpends      map[string]float64
 	activeRoleHolders map[string][]string
 	principalRoles    map[string][]string // key: tenantID+"\x00"+principalID
@@ -150,7 +151,7 @@ func (m *mockInferenceUsageRepository) GetSpendSince(_ context.Context, _, _ str
 }
 
 func (m *mockInferenceUsageRepository) GetTenantSpendSince(_ context.Context, _ string, _ time.Time) (float64, error) {
-	return 0, nil
+	return m.tenantSpend, nil
 }
 
 func (m *mockInferenceUsageRepository) GetPoolSpendSince(_ context.Context, _, _ string, _ time.Time) (float64, error) {

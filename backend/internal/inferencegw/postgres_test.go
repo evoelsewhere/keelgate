@@ -227,3 +227,18 @@ func TestPostgres_ListStartedByUsage(t *testing.T) {
 		t.Errorf("started-by usage = %+v, want %+v", got, want)
 	}
 }
+
+// A request an agent makes for a person is in the spend of both, and in the tenant's once.
+func TestPostgres_TenantSpendCountsADelegatedRequestOnce(t *testing.T) {
+	repo, pool, tenant := testUsageRepo(t)
+	ctx, now := context.Background(), time.Now().UTC()
+	insertAgentRows(t, pool, tenant, agentRow{slug: "coder", delegator: "alice", cost: 3, at: now})
+
+	spenders, err := repo.GetMonthlySpendByPrincipal(ctx, tenant, now)
+	if err != nil || len(spenders) != 2 || spenders[0].SpendUSD != 3 || spenders[1].SpendUSD != 3 {
+		t.Errorf("spenders = %+v, %v; want the agent and alice at 3 each", spenders, err)
+	}
+	if total, err := repo.GetTenantSpendSince(ctx, tenant, periodStart(cadenceMonthly, now)); err != nil || total != 3 {
+		t.Errorf("tenant spend = %v, %v; want 3", total, err)
+	}
+}

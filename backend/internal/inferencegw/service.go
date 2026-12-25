@@ -1146,6 +1146,11 @@ func (s *Service) ListBudgetPrincipals(ctx context.Context, tenantID string) (Bu
 		}
 	}
 
+	resp.TenantSpendUSD, err = s.usage.GetTenantSpendSince(ctx, tenantID, periodStart(cadenceMonthly, now))
+	if err != nil {
+		return resp, fmt.Errorf("list budget principals: %w", err)
+	}
+
 	// Per-principal period spend — the DB is authoritative.
 	spenders, err := s.usage.GetMonthlySpendByPrincipal(ctx, tenantID, now)
 	if err != nil {

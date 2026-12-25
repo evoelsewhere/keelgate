@@ -524,9 +524,13 @@ type BudgetPrincipalStatus struct {
 
 // BudgetPrincipalsResponse is the payload returned by GET /v1/budgets/principals.
 type BudgetPrincipalsResponse struct {
-	Period    string                  `json:"period"` // e.g. "2026-06"
-	TenantCap *TenantCapStatus        `json:"tenant_cap,omitempty"`
-	Data      []BudgetPrincipalStatus `json:"data"`
+	Period string `json:"period"` // e.g. "2026-06"
+	// TenantSpendUSD is the tenant's spend in Period, each request counted once.
+	// The rows of Data add up to more: a delegated request is in the agent's row
+	// and in the person's.
+	TenantSpendUSD float64                 `json:"tenant_spend_usd"`
+	TenantCap      *TenantCapStatus        `json:"tenant_cap,omitempty"`
+	Data           []BudgetPrincipalStatus `json:"data"`
 }
 
 // PrincipalPeriodSpend is a per-principal calendar-month spend aggregate.

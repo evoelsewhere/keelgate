@@ -256,6 +256,8 @@ export interface TenantCapStatus {
 
 export interface BudgetPrincipalsResponse {
   period: string;
+  /** The tenant's spend in the period, each request counted once. The rows add up to more. */
+  tenant_spend_usd: number;
   tenant_cap?: TenantCapStatus;
   data: BudgetPrincipalStatus[];
 }
@@ -272,6 +274,8 @@ export interface BudgetPrincipalRow extends BudgetPrincipalStatus, PrincipalIden
 /** Budgets listing payload with identity-enriched rows. */
 export interface BudgetPrincipalsView {
   period: string;
+  /** The tenant's spend in the period, each request counted once. The rows add up to more. */
+  tenant_spend_usd: number;
   tenant_cap?: TenantCapStatus;
   data: BudgetPrincipalRow[];
 }
