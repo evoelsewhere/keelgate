@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 describe('GET /api/usage', () => {
-  it('asks for the tenant’s requests of one agent and passes on whose it got', async () => {
+  it('asks for the tenant’s failed requests of one agent and passes on whose it got', async () => {
     let asked = '';
     server.use(
       http.get('http://test-gateway/usage', ({ request }) => {
@@ -42,8 +42,8 @@ describe('GET /api/usage', () => {
         });
       }),
     );
-    const res = await GET(new NextRequest('http://localhost/api/usage?agent=coder'));
-    expect(asked).toBe('?scope=tenant&agent_slug=coder');
+    const res = await GET(new NextRequest('http://localhost/api/usage?agent=coder&status=failed'));
+    expect(asked).toBe('?scope=tenant&agent_slug=coder&status=failed');
     expect(await res.json()).toMatchObject({ records: [], scope: 'personal' });
   });
 });

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  RESULT_OPTIONS,
+  chosenResults,
   clockTime,
   dayUnlessToday,
   durationWords,
+  resultFilter,
   resultWords,
   shortDay,
   tokenSplit,
@@ -13,12 +16,31 @@ describe('resultWords', () => {
     ['success', 'Succeeded'],
     ['provider_error', 'Provider error'],
     ['policy_denied', 'Denied by policy'],
+    ['model_not_found', 'Model not found'],
+    ['budget_exceeded', 'Limit reached'],
     ['auth_error', 'Not signed in'],
     ['timeout', 'Timed out'],
     ['routing_failed', 'No route'],
     ['canceled', 'Canceled'],
   ] as const)('reads %s as %s', (status, words) => {
     expect(resultWords(status)).toBe(words);
+  });
+});
+
+describe('the status filter', () => {
+  const failures = RESULT_OPTIONS.map((o) => o.value).filter((v) => v !== 'success');
+
+  it('writes every failure as failed, and none and all as no filter', () => {
+    expect(resultFilter(new Set(failures))).toBe('failed');
+    expect(resultFilter(new Set())).toBe('');
+    expect(resultFilter(new Set([...failures, 'success']))).toBe('');
+    expect(resultFilter(new Set(['timeout', 'success']))).toBe('success,timeout');
+  });
+
+  it('reads what it writes and leaves out what it does not know', () => {
+    expect([...chosenResults('failed')]).toEqual(failures);
+    expect([...chosenResults('timeout,nonsense,constructor')]).toEqual(['timeout']);
+    expect(chosenResults('').size).toBe(0);
   });
 });
 

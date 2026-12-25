@@ -37,16 +37,17 @@ import type { InferenceUsageRecord } from '../_types';
 import { getInferenceStatusVariant } from '../_utils';
 import { InferenceLogDetailModal } from './inference-log-detail-modal';
 import {
+  chosenResults,
   clockTime,
   dayUnlessToday,
   durationWords,
+  FAILED,
   RESULT_OPTIONS,
+  resultFilter,
   resultWords,
   tokenSplit,
 } from './log-words';
 import { StatusLabel } from './status-label';
-
-type Outcome = 'all' | 'success' | 'error';
 
 const modelOf = (r: InferenceUsageRecord) => r.virtual_model_id ?? r.model_id;
 
@@ -114,6 +115,8 @@ export interface LogsTabProps {
   selectedKeyId?: string;
   /** Pre-selected agent slug from the URL `?agent=` param. */
   selectedAgent?: string;
+  /** Pre-selected results from the URL `?status=` param, as `resultFilter` writes them. */
+  selectedStatus?: string;
   /** The tenant's agents. Empty when the person may not read them; the slugs stand in. */
   agents?: NamedAgent[];
 }
@@ -123,6 +126,7 @@ const NO_AGENTS: NamedAgent[] = [];
 export function LogsTab({
   selectedKeyId = '',
   selectedAgent = '',
+  selectedStatus = '',
   agents = NO_AGENTS,
 }: LogsTabProps) {
   const { records, hasNextPage, hasPrevPage, scope, pats, error, status, refresh, goNext, goPrev } =
@@ -138,20 +142,25 @@ export function LogsTab({
   // router, so it cannot be read back from `searchParams`.
   const [activeKeyId, setActiveKeyId] = useState(selectedKeyId);
   const [activeAgent, setActiveAgent] = useState(selectedAgent);
+  const [activeStatus, setActiveStatus] = useState(selectedStatus);
   const [selected, setSelected] = useState<InferenceUsageRecord | null>(null);
-  const [outcome, setOutcome] = useState<Outcome>('all');
 
   const reload = () =>
-    void refresh({ key: activeKeyId || undefined, agent: activeAgent || undefined });
+    void refresh({
+      key: activeKeyId || undefined,
+      agent: activeAgent || undefined,
+      status: activeStatus || undefined,
+    });
 
   // The address is updated for sharing, and the records are fetched from the client, so choosing a
   // filter does not flash the loading screen.
   const choose = useCallback(
-    (key: string, agent: string) => {
+    (key: string, agent: string, status: string) => {
       const params = new URLSearchParams(searchParams.toString());
       for (const [name, value] of [
         ['key', key],
         ['agent', agent],
+        ['status', status],
       ] as const) {
         if (value) params.set(name, value);
         else params.delete(name);
@@ -159,7 +168,12 @@ export function LogsTab({
       window.history.replaceState(null, '', `?${params.toString()}`);
       setActiveKeyId(key);
       setActiveAgent(agent);
-      void refresh({ key: key || undefined, agent: agent || undefined });
+      setActiveStatus(status);
+      void refresh({
+        key: key || undefined,
+        agent: agent || undefined,
+        status: status || undefined,
+      });
     },
     [searchParams, refresh],
   );
@@ -185,17 +199,17 @@ export function LogsTab({
     return keyStatus(pat, now).label;
   };
 
-  const counts = useMemo(() => {
-    const success = records.filter((r) => r.status === 'success').length;
-    return { all: records.length, success, error: records.length - success };
-  }, [records]);
-  const shown = useMemo(
-    () =>
-      outcome === 'all'
-        ? records
-        : records.filter((r) => (r.status === 'success') === (outcome === 'success')),
-    [records, outcome],
-  );
+  const chooseStatus = (status: string) => choose(activeKeyId, activeAgent, status);
+  const results = chosenResults(activeStatus);
+  // One failure chosen in the header is a part of "Failed"; success with a failure is no segment.
+  const segment =
+    results.size === 0
+      ? ''
+      : activeStatus === 'success'
+        ? 'success'
+        : results.has('success')
+          ? 'mixed'
+          : FAILED;
 
   const day = (r: InferenceUsageRecord) => dayUnlessToday(r.created_at, now, timeZone);
 
@@ -227,9 +241,15 @@ export function LogsTab({
       gridWidth: '8rem',
       minWidth: '8rem',
       filter: {
-        mode: 'client',
+        mode: 'server',
         options: RESULT_OPTIONS,
-        filterFn: (r, chosen) => chosen.has(r.status),
+        selected: results,
+        onToggle: (status) => {
+          const next = new Set(results);
+          if (!next.delete(status)) next.add(status);
+          chooseStatus(resultFilter(next));
+        },
+        onClear: () => chooseStatus(''),
       },
       cell: (r) => <Result record={r} />,
     },
@@ -308,6 +328,8 @@ export function LogsTab({
       minWidth: '12.25rem',
       sortable: true,
       sortAccessor: keyName,
+      // Beside the agent it takes the room of the latency and the cost at 1280 pixels.
+      defaultVisible: !ofTenant,
       cell: (r) => (
         <Text
           size="supporting"
@@ -390,10 +412,9 @@ export function LogsTab({
   const loading = status === 'loading';
   const keyGone = !!activeKeyId && !loading && !patById.has(activeKeyId);
   const narrowed = activeKeyId !== '' || activeAgent !== '';
-  const filtered = outcome !== 'all' || narrowed;
+  const filtered = narrowed || activeStatus !== '';
   const clearFilters = () => {
-    setOutcome('all');
-    if (narrowed) choose('', '');
+    if (filtered) choose('', '', '');
   };
 
   const filters = (
@@ -401,12 +422,12 @@ export function LogsTab({
       <ScrollRow>
         <SegmentedControl
           aria-label="Filter logs by result"
-          value={outcome}
-          onChange={(v) => setOutcome(v as Outcome)}
+          value={segment}
+          onChange={chooseStatus}
           options={[
-            { value: 'all', label: 'All', count: counts.all },
-            { value: 'success', label: 'Succeeded', count: counts.success },
-            { value: 'error', label: 'Failed', count: counts.error },
+            { value: '', label: 'All' },
+            { value: 'success', label: 'Succeeded' },
+            { value: FAILED, label: 'Failed' },
           ]}
         />
       </ScrollRow>
@@ -415,7 +436,7 @@ export function LogsTab({
           <NativeSelect
             aria-label="Filter logs by agent"
             value={activeAgent}
-            onChange={(e) => choose(activeKeyId, e.target.value)}
+            onChange={(e) => choose(activeKeyId, e.target.value, activeStatus)}
           >
             <option value="">All agents and people</option>
             {agentSlugs.map((slug) => (
@@ -430,7 +451,7 @@ export function LogsTab({
         <NativeSelect
           aria-label="Filter logs by API key"
           value={activeKeyId}
-          onChange={(e) => choose(e.target.value, activeAgent)}
+          onChange={(e) => choose(e.target.value, activeAgent, activeStatus)}
         >
           <option value="">All keys</option>
           {pats.map((p) => (
@@ -465,7 +486,7 @@ export function LogsTab({
           }
         />
       </Stack>
-    ) : !narrowed ? (
+    ) : !filtered ? (
       <Stack gap="snug" align="center">
         <EmptyState
           bare
@@ -481,12 +502,14 @@ export function LogsTab({
 
   const shared = {
     noun: 'requests',
-    searchPlaceholder: 'Search request id or model…',
+    // The gateway has no text search: this one reads the loaded page.
+    searchPlaceholder: 'Search this page…',
     searchFn: matchesSearch,
     filtered,
     onClearFilters: clearFilters,
     emptyMessage: 'No requests yet',
-    filteredEmptyMessage: 'No requests match',
+    filteredEmptyMessage:
+      records.length > 0 ? 'No request on this page matches' : 'No requests match',
     bodyState: nothing,
   };
 
@@ -530,7 +553,7 @@ export function LogsTab({
         <SmartTable
           {...shared}
           tableId="inferenceLogs"
-          data={shown}
+          data={records}
           columns={columns}
           getRowKey={(r) => r.id}
           defaultSortId="time"
@@ -542,9 +565,10 @@ export function LogsTab({
       ) : (
         <RecordList
           {...shared}
-          data={shown}
+          data={records}
           getRowKey={(r) => r.id}
           toolbar={filters}
+          showCount={!hasPrevPage && !hasNextPage}
           renderItem={(r) => (
             <RecordCard
               title={modelOf(r)}

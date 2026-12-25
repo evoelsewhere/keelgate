@@ -29,6 +29,8 @@ export type InferenceUsageStatus =
   | 'success'
   | 'provider_error'
   | 'policy_denied'
+  | 'model_not_found'
+  | 'budget_exceeded'
   | 'auth_error'
   | 'timeout'
   | 'routing_failed'

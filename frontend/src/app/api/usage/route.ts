@@ -7,6 +7,7 @@ import { listPATsFromIdentity } from '../../(dashboard)/model-gateway/_services/
 export const GET = withAuth(async (req: NextRequest, session) => {
   const key = req.nextUrl.searchParams.get('key') ?? undefined;
   const agentSlug = req.nextUrl.searchParams.get('agent') ?? undefined;
+  const status = req.nextUrl.searchParams.get('status') ?? undefined;
   const cursor = req.nextUrl.searchParams.get('cursor') ?? undefined;
 
   const [usageResult, patsResult] = await Promise.all([
@@ -14,6 +15,7 @@ export const GET = withAuth(async (req: NextRequest, session) => {
       scope: 'tenant',
       tokenId: key,
       agentSlug,
+      status,
       cursor,
     }),
     listPATsFromIdentity(session.accessToken),
