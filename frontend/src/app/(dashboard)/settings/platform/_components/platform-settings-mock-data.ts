@@ -115,6 +115,7 @@ export const view = (
   theme_file: false,
   theme_errors: [],
   release: '1.0.0',
+  last_backup: null,
   ...more,
 });
 
