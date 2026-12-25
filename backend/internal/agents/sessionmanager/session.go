@@ -210,8 +210,10 @@ type session struct {
 	// guardStopped is set while a loop-guard pause is in flight, so the runner's
 	// turn_stopped is recorded as the guardrail's stop, not the user's.
 	guardStopped atomic.Bool
-	guard        loopGuard
-	emptyTurns   emptyTurnGuard
+	// guardGoesOn is set with guardStopped when the next turn starts with messages that waited. Only the drain uses it.
+	guardGoesOn bool
+	guard       loopGuard
+	emptyTurns  emptyTurnGuard
 	// failure is the run_error teardown records when the session closed to fail
 	// the run. Unset means the process exited on its own.
 	failure atomic.Pointer[RunErrorPayload]
@@ -625,12 +627,17 @@ func (reg *Registry) Interrupt(ctx context.Context, runID string) error {
 
 // interrupt is Interrupt, and reports whether a turn was in flight to stop.
 func (reg *Registry) interrupt(ctx context.Context, runID string) (bool, error) {
+	return reg.stopTurn(ctx, runID, Runner.Interrupt)
+}
+
+// stopTurn stops the turn in flight with stop, and reports whether there was one.
+func (reg *Registry) stopTurn(ctx context.Context, runID string, stop func(Runner) error) (bool, error) {
 	s, err := reg.lookupReady(ctx, runID)
 	if err != nil {
 		return false, err
 	}
 	s.interruptClose.Store(true)
-	if err := s.runner.Interrupt(); err != nil {
+	if err := stop(s.runner); err != nil {
 		s.interruptClose.Store(false)
 		if errors.Is(err, ErrNoPromptInFlight) {
 			return false, nil
@@ -1664,16 +1671,20 @@ func isDurableEvent(t EventType) bool {
 }
 
 // noteStop records a user stop. The next message tells the model the user
-// stopped it. A runtime that survives a stop (Codex turn/interrupt, ACP
+// stopped it, unless the message is already on its way with the guard's note. A runtime that survives a stop (Codex turn/interrupt, ACP
 // session/cancel) ends the stopped turn with message_stop, so the session goes
 // on without the restart an exited process needs.
 func (s *session) noteStop(t EventType) {
 	switch t {
 	case EventTypeTurnStopped:
-		s.stoppedByUser.Store(true)
+		s.stoppedByUser.Store(!s.guardGoesOn)
+		s.guardGoesOn = false
 		s.personStopped.Store(!s.guardStopped.Load())
 	case EventTypeMessageStop:
 		s.interruptClose.Store(false)
+		// The turn can have ended by itself just before the guard's stop reached it. A later stop is not the guard's.
+		s.guardStopped.Store(false)
+		s.guardGoesOn = false
 	}
 }
 
