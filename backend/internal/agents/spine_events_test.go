@@ -51,6 +51,7 @@ func TestActivityEvent(t *testing.T) {
 		{"error after the run ended", "run_error", `{"code":"start_failed"}`, RunStateFailed, ""},
 		{"budget error has its own state event", "run_error", `{"code":"budget_exhausted"}`, "", ""},
 		{"loop error has its own pause event", "run_error", `{"code":"loop_detected"}`, "", ""},
+		{"ended background tasks fail no run", "run_error", `{"code":"background_tasks_ended"}`, "", ""},
 		{"a crash fails the run", "run_error", `{"code":"subprocess_exit"}`, "", ""},
 		{"person stop", "turn_stopped", `{"reason":"user"}`, "", events.RunInterrupted},
 		{"guardrail stop", "turn_stopped", `{"reason":"guardrail"}`, "", events.RunGuardrailPaused},
