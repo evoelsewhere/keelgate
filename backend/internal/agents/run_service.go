@@ -263,13 +263,16 @@ func (s *RunService) authorizeStart(ctx context.Context, span trace.Span, req St
 }
 
 // authorizeStartRun runs StartRun's authorization steps in order: may this
-// caller start this agent, may it also say a trigger is why, is the causal chain
+// caller start this agent, does its framework run here, may it also say a trigger is why, is the causal chain
 // valid, may it record the sources and event, and may it choose a model.
 func (s *RunService) authorizeStartRun(ctx context.Context, span trace.Span, req StartRunRequest, tenantID string) (*AgentType, *StartedByTrigger, runChain, []RunSource, runModelRequest, error) {
 	var none runModelRequest
 	at, err := s.authorizeStart(ctx, span, req, tenantID)
 	if err != nil {
 		return nil, nil, runChain{}, nil, none, err
+	}
+	if err = checkStoredFramework(*at); err != nil {
+		return nil, nil, runChain{}, nil, none, fmt.Errorf("the agent cannot run: %w", err)
 	}
 	startedBy, err := s.authorizeAttribution(ctx, span, req)
 	if err != nil {

@@ -349,6 +349,16 @@ func validateFramework(f AgentFramework) error {
 	return fmt.Errorf("%w %q: supported values are %s", ErrInvalidFramework, string(f), strings.Join(harnesses.IDs(), ", "))
 }
 
+// checkStoredFramework is validateFramework for an agent as it is stored. A row
+// can hold a framework that this version no longer runs, and an empty one, which
+// is claude-code.
+func checkStoredFramework(at AgentType) error {
+	if at.Framework == "" {
+		return nil
+	}
+	return validateFramework(at.Framework)
+}
+
 // validateEnvironments checks each environment exists in the tenant and that
 // exactly one is the default. A lone environment is the default.
 func (s *AgentTypeService) validateEnvironments(ctx context.Context, tenantID string, envs []AgentEnvironment) ([]AgentEnvironment, error) {

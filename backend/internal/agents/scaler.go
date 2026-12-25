@@ -263,8 +263,9 @@ func (s *Scaler) scale(ctx context.Context, at AgentType) error {
 			return removeErr
 		}
 	}
+	// An agent whose framework is not supported starts no run, so nothing is kept for one. Its instances still go down.
 	allowance, err := s.cfg.StartingRunAllowances.For(at.Framework)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrNoStartingRunAllowance) {
 		return err
 	}
 	config := agentConfigHash(at)
