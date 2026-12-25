@@ -37,6 +37,8 @@ type mockInferenceUsageRepository struct {
 	activeRoleHolders map[string][]string
 	principalRoles    map[string][]string // key: tenantID+"\x00"+principalID
 	principalRolesErr error
+	tenantSpendErr    error
+	roleHoldersErr    error
 	runSpend          float64
 	runTokens         int64
 	runUsageErr       error
@@ -59,6 +61,7 @@ type mockInferenceUsageRepository struct {
 	agentRuns     map[string]string    // open runs AgentHasRun knows: run ID to slug
 	agentRunsErr  error
 	agentSpendFor []string // slugs of the last budget spend read
+	agentSpendErr error
 }
 
 func (m *mockInferenceUsageRepository) AgentUsage(_ context.Context, tenantID string, _ usagewindow.Window, _ AgentFilter) ([]AgentModelUsage, error) {
@@ -72,7 +75,7 @@ func (m *mockInferenceUsageRepository) AgentSpendBuckets(context.Context, string
 
 func (m *mockInferenceUsageRepository) AgentBudgetSpend(_ context.Context, _ string, slugs []string, _, _ time.Time) ([]AgentBudgetSpend, error) {
 	m.agentSpendFor = slugs
-	return m.agentSpend, nil
+	return m.agentSpend, m.agentSpendErr
 }
 
 func newMockUsageRepo() *mockInferenceUsageRepository {
@@ -163,7 +166,7 @@ func (m *mockInferenceUsageRepository) AgentHasRun(_ context.Context, _, slug, r
 }
 
 func (m *mockInferenceUsageRepository) GetTenantSpendSince(_ context.Context, _ string, _ time.Time) (float64, error) {
-	return m.tenantSpend, nil
+	return m.tenantSpend, m.tenantSpendErr
 }
 
 func (m *mockInferenceUsageRepository) GetPoolSpendSince(_ context.Context, _, _ string, _ time.Time) (float64, error) {
@@ -203,7 +206,7 @@ func (m *mockInferenceUsageRepository) GetSpendByPrincipalSince(_ context.Contex
 }
 
 func (m *mockInferenceUsageRepository) GetActiveRoleHolders(_ context.Context, _ string, _ time.Time) (map[string][]string, error) {
-	return m.activeRoleHolders, nil
+	return m.activeRoleHolders, m.roleHoldersErr
 }
 
 // GetPrincipalRoles keys on the composite (tenantID, principalID) — matching the

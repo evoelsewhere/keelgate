@@ -27,8 +27,8 @@ export interface AgentOverview {
     /** Completed share of the finished runs, as a percentage; null with none. */
     successRate: number | null;
   };
-  /** The agent's own budget; null when it has none. */
-  budget: BudgetRow | null;
+  /** The agent's own budget; null when it has none, undefined when it could not be read. */
+  budget: BudgetRow | null | undefined;
   /** Parts that errored, as opposed to refused. */
   failed: { usage: boolean; runs: boolean };
 }
@@ -73,7 +73,10 @@ export function toAgentOverview(resp: AgentOverviewResponse): AgentOverview {
           },
         }
       : {}),
-    budget: toBudgetRows(insights?.budgets ?? [], [])[0] ?? null,
+    budget:
+      insights && !insights.budgets
+        ? undefined
+        : (toBudgetRows(insights?.budgets ?? [], [])[0] ?? null),
     failed: {
       usage: resp.failed?.includes('insights') ?? false,
       runs: resp.failed?.includes('runStats') ?? false,

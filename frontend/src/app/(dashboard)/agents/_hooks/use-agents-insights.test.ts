@@ -3,6 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { AgentInsightsPeriod, AgentInsightsResponse } from '@keelgate/shared/api';
 import { http, HttpResponse } from 'msw';
 import { server } from '@keelgate/test-utils';
+import { withoutBudgets } from '../_components/agents-insights-mock-data';
 import { useAgentsInsights } from './use-agents-insights';
 
 const AGENTS = [
@@ -65,6 +66,14 @@ describe('useAgentsInsights', () => {
     rerender({ period: '24h' });
     expect(requests).toEqual(['24h']);
     expect(Object.keys(result.current.insights?.byPeriod ?? {}).sort()).toEqual(['24h', '7d']);
+  });
+
+  it('tells no budgets from budgets that could not be read', () => {
+    const unread = withoutBudgets(insights('7d', 7));
+    const budgetsOf = (initial: AgentInsightsResponse) =>
+      renderHook(() => useAgentsInsights('7d', AGENTS, initial)).result.current.insights?.budgets;
+    expect(budgetsOf({ ...unread, budgets: [] })).toEqual([]);
+    expect(budgetsOf(unread)).toBeUndefined();
   });
 
   it('leaves a failed period out and asks again when it is selected again', async () => {

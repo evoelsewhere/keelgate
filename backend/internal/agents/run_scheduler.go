@@ -415,7 +415,12 @@ func (s *RunService) placeRun(ctx context.Context, span trace.Span, run Run, cla
 		s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, "The agent is being deleted.")
 		return placement{}, false
 	case AgentTypeStateProvisioning:
-		if time.Since(run.CreatedAt) > s.provisionBudget() {
+		over, budgetErr := s.pastBudget(ctx, run.CreatedAt, s.provisionBudget())
+		if budgetErr != nil {
+			s.chargeStart(ctx, span, run, claimedAt, RunStatePending, budgetErr, unplacedReason)
+			return placement{}, false
+		}
+		if over {
 			s.failStart(ctx, span, errStartFailed, run.ID, RunStatePending, fmt.Sprintf("The agent did not finish provisioning within %s.", s.provisionBudget()))
 			return placement{}, false
 		}
@@ -467,7 +472,12 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 	// Only a run with no Ready instance is charged the start budget. Neither provisioning time nor time on a full host is
 	// part of it: the runs that waited for the host get their instances one after the other once it has room.
 	budgetStart := slices.MaxFunc([]time.Time{run.CreatedAt, at.ActivatedAt, time.Unix(0, s.hostFullAt.Load())}, time.Time.Compare)
-	if time.Since(budgetStart) > s.startBudgetOf(run) {
+	over, budgetErr := s.pastBudget(ctx, budgetStart, s.startBudgetOf(run))
+	if budgetErr != nil {
+		s.chargeStart(ctx, span, run, claimedAt, RunStatePending, budgetErr, unplacedReason)
+		return
+	}
+	if over {
 		waits, waitErr := s.waitsPastBudget(ctx, at)
 		if waitErr != nil {
 			s.chargeStart(ctx, span, run, claimedAt, RunStatePending, waitErr, unplacedReason)
@@ -487,6 +497,19 @@ func (s *RunService) unplaced(ctx context.Context, span trace.Span, run Run, cla
 		}
 	}
 	s.releaseStart(ctx, span, run.ID, claimedAt, err)
+}
+
+// pastBudget reports whether more than budget passed since start. A pause of new runs is not charged: the time counts from
+// its end.
+func (s *RunService) pastBudget(ctx context.Context, start time.Time, budget time.Duration) (bool, error) {
+	if time.Since(start) <= budget {
+		return false, nil
+	}
+	end, err := s.placement.PauseEnd(ctx)
+	if err != nil {
+		return false, err
+	}
+	return time.Since(end) > budget, nil
 }
 
 // assignOrWake assigns the run to an instance of its agent, or binds a pool instance when the agent has none. A wake that
@@ -667,6 +690,8 @@ var errAgentProvisioning = errors.New("agent is still provisioning")
 // placementStore is the run counts, agent lock and instance assignment that placing a run takes.
 type placementStore interface {
 	AgentRunCounts(ctx context.Context, agentTypeID string) (AgentRunCounts, error)
+	// PauseEnd is when the last pause of new runs ended or will end, zero without one.
+	PauseEnd(ctx context.Context) (time.Time, error)
 	// RunsAhead lists the runs before runID in line that wait for host memory.
 	RunsAhead(ctx context.Context, runID string) ([]runAhead, error)
 	StartingRunsPerInstance(ctx context.Context, agentTypeID string, assignedSince time.Time) (map[string]int, error)

@@ -132,7 +132,8 @@ backup() {
 
   # What a backup that was killed left behind. A backup at work is younger.
   find "${dir:?}" -maxdepth 1 -type f -name 'keelgate-[0-9]*Z.tar.age.partial' -mtime +0 -delete
-  name=keelgate-$(date -u +%Y%m%dT%H%M%SZ).tar.age
+  at=$(date -u +%Y%m%dT%H%M%SZ)
+  name=keelgate-$at.tar.age
   (set -C && : >"$dir/$name.partial") 2>/dev/null || fail "another backup is being written to $dir"
   partial=$dir/$name.partial
 
@@ -155,6 +156,8 @@ backup() {
   printf '%s\n' "$name" >>"$dir/.keelgate-backups"
   mv -- "$partial" "$dir/$name"
   partial=''
+  # The settings of the console show it. The backup is whole without this.
+  tool record "$at" </dev/null || note 'cannot note the backup for the settings of the console'
   rotate
   say "Backup: $dir/$name ($(wc -c <"$dir/$name" | tr -d ' ') bytes, read back whole)"
   keep_elsewhere

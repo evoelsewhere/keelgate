@@ -26,7 +26,7 @@ import {
   mockRunArgs,
   mockRunStats,
 } from './agents-mock-data';
-import { SCALE_BUDGETS, mockInsightsResponse } from './agents-insights-mock-data';
+import { SCALE_BUDGETS, mockInsightsResponse, withoutBudgets } from './agents-insights-mock-data';
 import type { Period } from '../_lib/spend';
 import { BUNDLE_FIXTURES } from '../../catalogs/_components/bundle-story-fixtures';
 import { PHONE, TABLET } from '@keelgate/components/story-viewports';
@@ -114,6 +114,17 @@ export const SpendBudgets: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Budgets' }));
   },
+};
+
+/** The gateway could not read the budgets: the spend stands, and the card says what is missing. */
+export const BudgetsNotLoaded: Story = {
+  decorators: withRoutes(
+    listRoutes({
+      'GET /api/agents/insights': ({ url }: MockRequest) =>
+        withoutBudgets(mockInsightsResponse(url.searchParams.get('period') as Period)),
+    }),
+  ),
+  args: { ...Default.args, initialInsights: withoutBudgets(mockInsightsResponse('7d')) },
 };
 
 /** No runs in flight: the figure says so and offers no link. */

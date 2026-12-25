@@ -932,7 +932,7 @@ export interface AgentInsightsResponse {
   models: { model_id: string; estimated_cost_usd: number }[];
   /** Spend per bucket, oldest first, each from `start` until just before `end`. The last holds today. */
   trend: { start: string; end: string; cost_usd: number }[];
-  /** Absent when the policy bundle could not be read. */
+  /** Empty when no agent has one; absent when the gateway could not read them. */
   budgets?: AgentBudgetStatus[];
   /** Absent when keelgate-agents could not count runs. */
   outcomes?: { completed: number; failed: number };
@@ -1014,7 +1014,15 @@ export interface QueuedRun {
   run_id: string;
   agent: RunAgentRef;
   /** A newer service may name one the console does not know. */
-  reason: 'memory' | 'agent_limit' | 'agent_full' | 'container' | 'agent_setup' | 'retry' | 'turn';
+  reason:
+    | 'memory'
+    | 'agent_limit'
+    | 'agent_full'
+    | 'container'
+    | 'agent_setup'
+    | 'retry'
+    | 'paused'
+    | 'turn';
   /** Since when it waits for this. */
   since: string;
   needed_bytes?: number;
@@ -1030,6 +1038,18 @@ export interface QueuedRun {
   others_ahead?: boolean;
   failures?: number;
   retry_at?: string;
+  pause_reason?: string;
+  pause_ends_at?: string;
+}
+
+/** Mirrors Go: identity.RunPauseView, the pause of new runs of the whole install. */
+export interface RunPause {
+  paused: boolean;
+  reason?: string;
+  started_at?: string;
+  ends_at?: string;
+  /** Runs of the whole install that a deployment would cut off; only for who may read the platform settings. */
+  runs_at_work?: number;
 }
 
 export interface RunAgentRef {
@@ -2767,7 +2787,8 @@ export type IntegrationProvider = 'github' | 'slack' | 'plane' | 'gitlab' | 'atl
 
 /** Something an admin must act on. An integration that works has none. */
 export interface IntegrationFault {
-  kind: 'needs_setup' | 'invalid_manifest' | 'out_of_sync' | 'failing';
+  /** `expiring` works still. */
+  kind: 'needs_setup' | 'invalid_manifest' | 'out_of_sync' | 'failing' | 'expiring';
   /** A few words for a table cell. */
   reason: string;
   /** One sentence that states the resource and the cause. */
@@ -2790,12 +2811,21 @@ export interface Integration {
   triggers: number;
   agents: number;
   fault?: IntegrationFault;
+  /** The last check of a GitHub integration by using it. Absent before the first one and for others. */
+  check?: IntegrationCheck;
   /** `declared`: written in a file. `console`: created in the console, where it can be changed. */
   source: 'declared' | 'console';
   /** `connecting`: saved, and not yet part of the running configuration. */
   state: 'connecting' | 'connected';
   /** Present only when `source` is `console`. */
   console?: IntegrationConsole;
+}
+/** When an integration was checked by using it. */
+export interface IntegrationCheck {
+  /** The last check that got an answer. Absent when none did. */
+  checked_at?: string;
+  /** False when the last check got no answer, so that `checked_at` is from an earlier one. */
+  answered: boolean;
 }
 /** What the console knows about an integration that was created in it. */
 export interface IntegrationConsole {

@@ -262,6 +262,11 @@ func parsePosIntParam(raw, paramLabel string, defaultVal int) (int, *api.APIErro
 	return v, nil, nil
 }
 
+// budgetUnknownResponse is the answer for ErrBudgetUnknown.
+func budgetUnknownResponse() *api.APIError {
+	return api.ServiceUnavailableError("budget_unknown", "the spending limits cannot be read now; a limit may apply", nil)
+}
+
 // handleGetPersonalBudget handles GET /v1/usage/budget.
 // Returns the caller's current budget status: spend limit, current spend, and whether the limit is reached.
 // Answers 503 budget_unknown when the budget cannot be read, so that nobody takes it for "no limit".
@@ -276,7 +281,7 @@ func (c *Controller) handleGetPersonalBudget(w http.ResponseWriter, r *http.Requ
 
 	status, err := c.svc.GetPersonalBudget(ctx, claims.Keelgate.TenantID, claims.Subject)
 	if errors.Is(err, ErrBudgetUnknown) {
-		api.ErrorResponse(ctx, w, c.logger, api.ServiceUnavailableError("budget_unknown", "the spending limits cannot be read now; a limit may apply", nil), err)
+		api.ErrorResponse(ctx, w, c.logger, budgetUnknownResponse(), err)
 		return
 	}
 	if err != nil {
