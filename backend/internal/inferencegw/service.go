@@ -806,6 +806,7 @@ func (s *Service) budgetScopesFor(ctx context.Context, p principal, delegatorID 
 	scopes := SpendScopes{
 		TenantID:         p.TenantID,
 		PrincipalID:      p.PrincipalID,
+		AgentCreatedAt:   s.agentCreatedAt(ctx, p.TenantID, p.PrincipalID),
 		PrincipalWindows: windows,
 		PoolWindows:      pools,
 	}
@@ -825,6 +826,25 @@ func (s *Service) budgetScopesFor(ctx context.Context, p principal, delegatorID 
 	scopes.RunID = runCounterID(ctx, perRunLimit, delegatorPerRunLimit)
 
 	return scopes, append(grantCats, roleCats...), roles
+}
+
+// agentCreatedAt is when the present agent of an agent principal was created, and
+// zero for any other principal. It is not cached: a stale answer would hold a new
+// agent to the spend of the one before it. On a failed lookup it is zero too, and
+// the counter without a creation time is filled from the usage log, which knows it.
+func (s *Service) agentCreatedAt(ctx context.Context, tenantID, principalID string) time.Time {
+	_, slug, ok := token.ParseAgentPrincipalID(principalID)
+	if !ok || s.usage == nil {
+		return time.Time{}
+	}
+	at, err := s.usage.GetAgentCreatedAt(ctx, tenantID, slug)
+	if err != nil {
+		s.logger.Warn(ctx, "budget.agent_lookup_failed",
+			logging.Field{Key: "error", Value: err.Error()},
+			logging.Field{Key: "principal_id", Value: principalID},
+		)
+	}
+	return at
 }
 
 // verifiedDelegator is the delegator of the verified delegation the request

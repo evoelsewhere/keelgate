@@ -52,7 +52,8 @@ func registerAnalyticsTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client
 		})
 
 	forward(srv, "analytics.agents",
-		"Read the model usage and cost of the agents the caller may read, or of one agent with agent_slug.",
+		"Read the model usage and cost of the agents the caller may read, or of one agent with agent_slug. An agent's figures "+
+			"start at its creation: those of a deleted agent with the same slug are only in the totals.",
 		func(ctx context.Context, a agentPeriodArgs) (json.RawMessage, error) {
 			q := newQuery().str("period", a.Period).values()
 			if a.AgentSlug != "" {

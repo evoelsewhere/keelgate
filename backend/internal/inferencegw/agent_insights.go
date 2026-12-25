@@ -56,6 +56,9 @@ type AgentInsights struct {
 type AgentModelUsage struct {
 	AgentTypeUsage
 	ModelID string
+	// Former is true for the usage of a deleted agent whose slug the present
+	// agent took over: the tenant's spend, but not the present agent's.
+	Former bool
 }
 
 // AgentBudgetSpend is an agent's spend since the start of the current week and month.
@@ -159,8 +162,9 @@ func (s *Service) Insights(ctx context.Context, tenantID string, period usagewin
 		Trend:            make([]TrendPoint, len(buckets)),
 		Budgets:          budgets,
 	}
-	for _, u := range usage {
-		out.TotalCostUSD += u.EstimatedCostUSD
+	// From the rows, not the usage: the spend of former agents is in the total.
+	for _, r := range rows {
+		out.TotalCostUSD += r.EstimatedCostUSD
 	}
 	for i, cost := range buckets {
 		out.Trend[i] = TrendPoint{Start: w.Start.Add(time.Duration(i) * w.Bucket), CostUSD: cost}
@@ -169,11 +173,16 @@ func (s *Service) Insights(ctx context.Context, tenantID string, period usagewin
 }
 
 // foldUsage sums the per agent and model rows into usage per agent and spend per
-// model, largest first. A model with no spend is left out.
+// model, largest first. A model with no spend is left out. Former agents count
+// for the models only.
 func foldUsage(rows []AgentModelUsage) ([]AgentTypeUsage, []AnalyticsCostByModel) {
 	usage := []AgentTypeUsage{}
 	byModel := map[string]float64{}
 	for _, r := range rows {
+		byModel[r.ModelID] += r.EstimatedCostUSD
+		if r.Former {
+			continue
+		}
 		if n := len(usage); n > 0 && usage[n-1].AgentSlug == r.AgentSlug {
 			u := &usage[n-1]
 			u.PromptTokens += r.PromptTokens
@@ -185,7 +194,6 @@ func foldUsage(rows []AgentModelUsage) ([]AgentTypeUsage, []AnalyticsCostByModel
 		} else {
 			usage = append(usage, r.AgentTypeUsage)
 		}
-		byModel[r.ModelID] += r.EstimatedCostUSD
 	}
 	models := []AnalyticsCostByModel{}
 	for id, cost := range byModel {

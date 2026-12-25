@@ -49,8 +49,13 @@ type InferenceUsageRepository interface {
 
 	// GetSpendSince returns the principal's total estimated_cost_usd from the
 	// given instant onward. Used for canonical counter rehydration; pass the
-	// window's period start. Returns 0.0 with no error for empty periods.
+	// window's period start. Returns 0.0 with no error for empty periods. An
+	// agent's spend starts at the creation of the present agent with its slug.
 	GetSpendSince(ctx context.Context, tenantID, principalID string, since time.Time) (float64, error)
+
+	// GetAgentCreatedAt returns when the present agent with this slug was
+	// created, and the zero time when there is none.
+	GetAgentCreatedAt(ctx context.Context, tenantID, slug string) (time.Time, error)
 
 	// GetTenantSpendSince returns the tenant's total spend (all principals)
 	// from the given instant onward. Rehydrates the tenant cap counter.
@@ -383,9 +388,9 @@ func (r *PostgresInferenceUsageRepository) GetAnalytics(ctx context.Context, fil
 // before any optional filter.
 func principalPredicate(filter AnalyticsFilter) string {
 	if filter.IncludeDelegated {
-		return " AND (principal_id = $3 OR delegator_id = $3)"
+		return " AND ((principal_id = $3 AND NOT " + formerAgentRow + ") OR delegator_id = $3)"
 	}
-	return " AND principal_id = $3"
+	return " AND principal_id = $3 AND NOT " + formerAgentRow
 }
 
 func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Context, filter AnalyticsFilter, cutoff time.Time, truncUnit string) ([]AnalyticsBucket, error) {
@@ -424,7 +429,7 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsBuckets(ctx context.Conte
 		    COALESCE(percentile_cont(0.50) WITHIN GROUP (ORDER BY latency_ms), 0)  AS p50_latency_ms,
 		    COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms), 0)  AS p95_latency_ms,
 		    COALESCE(percentile_cont(0.99) WITHIN GROUP (ORDER BY latency_ms), 0)  AS p99_latency_ms
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
 		  AND created_at >= $2%s
 		GROUP BY 1
@@ -500,7 +505,7 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsKPIs(ctx context.Context,
 		         THEN SUM(cache_read_input_tokens)::float / SUM(prompt_tokens + cache_read_input_tokens + cache_creation_input_tokens)
 		         ELSE 0 END                                                         AS cache_hit_rate,
 		    COALESCE(SUM(estimated_cost_usd) FILTER (WHERE delegator_id IS NOT NULL), 0) AS delegated_cost_usd
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
 		  AND created_at >= $2%s`, extraWhere)
 
@@ -543,7 +548,7 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsCostByModel(ctx context.C
 	q := fmt.Sprintf(`
 		SELECT COALESCE(virtual_model_id, model_id) AS model_id,
 		       COALESCE(SUM(estimated_cost_usd), 0) AS estimated_cost_usd
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
 		  AND created_at >= $2%s
 		GROUP BY COALESCE(virtual_model_id, model_id)
@@ -599,7 +604,7 @@ func (r *PostgresInferenceUsageRepository) getAnalyticsTokensByModel(ctx context
 		    TO_CHAR(date_trunc('%s', created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
 		    COALESCE(virtual_model_id, model_id)                                   AS model_id,
 		    COALESCE(SUM(total_tokens), 0)                                         AS total_tokens
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
 		  AND created_at >= $2%s
 		GROUP BY 1, 2
@@ -681,8 +686,8 @@ func (r *PostgresInferenceUsageRepository) ListPrincipalUsage(ctx context.Contex
 
 	const countQ = `
 		SELECT COUNT(DISTINCT principal_id)
-		FROM inference_usage
-		WHERE tenant_id = $1 AND created_at >= $2`
+		FROM inference_usage u
+		WHERE tenant_id = $1 AND created_at >= $2 AND NOT ` + formerAgentRow
 
 	var total int64
 	if err := r.pool.QueryRow(ctx, countQ, filter.TenantID, cutoff).Scan(&total); err != nil {
@@ -708,12 +713,13 @@ func (r *PostgresInferenceUsageRepository) ListPrincipalUsage(ctx context.Contex
 		         ELSE 0 END                                                         AS error_rate,
 		    COALESCE(AVG(latency_ms), 0)                                           AS avg_latency_ms,
 		    MAX(created_at)                                                         AS last_active_at
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
 		  AND created_at >= $2
+		  AND NOT %s
 		GROUP BY principal_id
 		ORDER BY %s %s, principal_id ASC
-		LIMIT $3 OFFSET $4`, sortCol, sortDir)
+		LIMIT $3 OFFSET $4`, formerAgentRow, sortCol, sortDir)
 
 	rows, err := r.pool.Query(ctx, dataQ, filter.TenantID, cutoff, limit, offset)
 	if err != nil {
@@ -755,14 +761,14 @@ func (r *PostgresInferenceUsageRepository) ListPrincipalUsage(ctx context.Contex
 // given instant onward. Rows a delegated agent run attributed to the principal
 // as DELEGATOR count too: a person's window spend is their own usage plus
 // their delegated runs, so the delegator ceilings enforce from
-// the same records that report them. Agent principals are unaffected —
-// delegator_id never carries an agent.
+// the same records that report them. An agent's own rows count from the creation
+// of the present agent; a person's delegated rows count whatever became of the agent.
 func (r *PostgresInferenceUsageRepository) GetSpendSince(ctx context.Context, tenantID, principalID string, since time.Time) (float64, error) {
 	const q = `
 		SELECT COALESCE(SUM(estimated_cost_usd), 0)
-		FROM inference_usage
+		FROM inference_usage u
 		WHERE tenant_id = $1
-		  AND (principal_id = $2 OR delegator_id = $2)
+		  AND ((principal_id = $2 AND NOT ` + formerAgentRow + `) OR delegator_id = $2)
 		  AND created_at >= $3`
 
 	var total float64
@@ -928,9 +934,10 @@ func (r *PostgresInferenceUsageRepository) GetSpendByPrincipalSince(ctx context.
 			SELECT principal_id AS pid,
 			       CASE WHEN principal_type = 'PAT' THEN 'HUMAN' ELSE principal_type END AS ptype,
 			       estimated_cost_usd AS cost
-			FROM inference_usage
+			FROM inference_usage u
 			WHERE tenant_id = $1
 			  AND created_at >= $2
+			  AND NOT ` + formerAgentRow + `
 			UNION ALL
 			SELECT delegator_id AS pid,
 			       COALESCE(delegator_principal_type, 'HUMAN') AS ptype,
@@ -1032,9 +1039,10 @@ func (r *PostgresInferenceUsageRepository) GetMonthlySpendByPrincipal(ctx contex
 			       CASE WHEN principal_type = 'PAT' THEN 'HUMAN' ELSE principal_type END AS ptype,
 			       estimated_cost_usd,
 			       created_at
-			FROM inference_usage
+			FROM inference_usage u
 			WHERE tenant_id = $1
 			  AND date_trunc('month', created_at) = date_trunc('month', $2::timestamptz)
+			  AND NOT ` + formerAgentRow + `
 			UNION ALL
 			SELECT delegator_id AS pid,
 			       COALESCE(delegator_principal_type, 'HUMAN') AS ptype,

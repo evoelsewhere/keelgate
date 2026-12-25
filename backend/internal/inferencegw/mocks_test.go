@@ -53,8 +53,9 @@ type mockInferenceUsageRepository struct {
 	agentPrevious float64
 	agentBuckets  []float64
 	agentSpend    []AgentBudgetSpend
-	agentTenant   string   // tenant of the last rollup read
-	agentSpendFor []string // slugs of the last budget spend read
+	agentCreated  map[string]time.Time // GetAgentCreatedAt answers, by slug
+	agentTenant   string               // tenant of the last rollup read
+	agentSpendFor []string             // slugs of the last budget spend read
 }
 
 func (m *mockInferenceUsageRepository) AgentUsage(_ context.Context, tenantID string, _ usagewindow.Window, _ AgentFilter) ([]AgentModelUsage, error) {
@@ -148,6 +149,10 @@ func (m *mockInferenceUsageRepository) ListPrincipalUsage(_ context.Context, _ A
 
 func (m *mockInferenceUsageRepository) GetSpendSince(_ context.Context, _, _ string, _ time.Time) (float64, error) {
 	return 0, nil
+}
+
+func (m *mockInferenceUsageRepository) GetAgentCreatedAt(_ context.Context, _, slug string) (time.Time, error) {
+	return m.agentCreated[slug], nil
 }
 
 func (m *mockInferenceUsageRepository) GetTenantSpendSince(_ context.Context, _ string, _ time.Time) (float64, error) {

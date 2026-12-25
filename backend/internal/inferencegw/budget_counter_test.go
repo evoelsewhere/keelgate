@@ -126,6 +126,10 @@ func (s *stubUsageRepo) GetSpendSince(_ context.Context, _, _ string, _ time.Tim
 	return s.principalSpend, s.err
 }
 
+func (s *stubUsageRepo) GetAgentCreatedAt(_ context.Context, _, _ string) (time.Time, error) {
+	return time.Time{}, nil
+}
+
 func (s *stubUsageRepo) GetTenantSpendSince(_ context.Context, _ string, _ time.Time) (float64, error) {
 	return s.tenantSpend, s.err
 }
