@@ -459,6 +459,11 @@ func (j *RetentionJob) purge(ctx context.Context) {
 			logging.Field{Key: "error", Value: err.Error()})
 	}
 
+	if _, err := j.repo.PurgeTickets(ctx, j.defaultDays); err != nil {
+		j.logger.Error(ctx, "forgetting tickets past retention failed",
+			logging.Field{Key: "error", Value: err.Error()})
+	}
+
 	n, err := j.repo.PurgePayloads(ctx, j.defaultDays)
 	if err != nil {
 		// Loud: a retention promise that has silently stopped running is worse

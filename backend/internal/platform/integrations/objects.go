@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // ObjectKind is the kind of an outside object. Each value is also a run source kind.
@@ -97,4 +98,25 @@ func MatchReferences(pattern *regexp.Regexp, text string) []string {
 // ObjectHost lowercases a host and drops a trailing dot and a default https port.
 func ObjectHost(host string) string {
 	return strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(host), ":443"), ".")
+}
+
+// Ticket is an issue or a pull request as one delivery describes it.
+type Ticket struct {
+	Object Object
+	Title  string
+	URL    string
+	// Labels are all labels the ticket had when the event happened.
+	Labels []string
+	// Added and Removed name the label that the event itself set or took away, "" for an event about something else.
+	Added, Removed string
+	// UpdatedAt is the provider's time of the ticket's last change. A delivery with an older one came late.
+	UpdatedAt time.Time
+	// HearsLabels says that the sender of this kind of event also sends each later change of the ticket's labels.
+	HearsLabels bool
+}
+
+// TicketReader is implemented by event adapters whose deliveries carry the state of an issue or a pull request.
+type TicketReader interface {
+	// Ticket reads it. ok is false for a delivery about no ticket, or one that does not say all of the ticket's labels.
+	Ticket(eventType string, doc any) (t Ticket, ok bool)
 }

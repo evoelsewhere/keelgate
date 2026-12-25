@@ -20,6 +20,7 @@ import (
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/brand"
 	agentsclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/agents"
 	policyclient "github.com/evoelsewhere/keelgate/backend/internal/platform/clients/policy"
+	"github.com/evoelsewhere/keelgate/backend/internal/platform/integrations"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/logging"
 	"github.com/evoelsewhere/keelgate/backend/internal/platform/policy"
 )
@@ -76,6 +77,9 @@ type mockRepository struct {
 	createTriggerErr  error
 	insertDeliveryErr error
 	listTriggersErr   error
+	// tickets are the tickets recorded, and ticketErr is what recording one answers.
+	tickets   []integrations.Ticket
+	ticketErr error
 	// txErr makes InTransaction fail before it runs anything, as a database that
 	// cannot open a transaction does. getTriggerErr makes GetTrigger fail.
 	txErr         error
@@ -2029,6 +2033,15 @@ func (m *mockRepository) PendingStats(_ context.Context) (PendingStats, error) {
 		stats.OldestUnclaimedAge = time.Since(oldest)
 	}
 	return stats, nil
+}
+
+func (m *mockRepository) PurgeTickets(context.Context, int) (int64, error) { return 0, nil }
+
+func (m *mockRepository) RecordTicket(_ context.Context, _, _ string, t integrations.Ticket) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tickets = append(m.tickets, t)
+	return m.ticketErr
 }
 
 func (m *mockRepository) PurgePayloads(_ context.Context, defaultDays int) (int64, error) {
