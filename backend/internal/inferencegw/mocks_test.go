@@ -36,6 +36,7 @@ type mockInferenceUsageRepository struct {
 	windowSpends      map[string]float64
 	activeRoleHolders map[string][]string
 	principalRoles    map[string][]string // key: tenantID+"\x00"+principalID
+	principalRolesErr error
 	runSpend          float64
 	runTokens         int64
 	runUsageErr       error
@@ -208,6 +209,9 @@ func (m *mockInferenceUsageRepository) GetActiveRoleHolders(_ context.Context, _
 // GetPrincipalRoles keys on the composite (tenantID, principalID) — matching the
 // real implementation's scoping — so cross-tenant isolation tests can't false-pass.
 func (m *mockInferenceUsageRepository) GetPrincipalRoles(_ context.Context, tenantID, principalID string) ([]string, error) {
+	if m.principalRolesErr != nil {
+		return nil, m.principalRolesErr
+	}
 	if m.principalRoles == nil {
 		return []string{}, nil
 	}

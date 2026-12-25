@@ -91,7 +91,7 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 //	POST   /systemone             System One decision API (typed questions, probabilities)
 //	GET    /models                List the models the caller can use
 //	GET    /usage/stats           Per-PAT usage aggregates (request count, last used)
-//	GET    /usage/budget          Caller's current budget status (spend, limit, has_limit)
+//	GET    /usage/budget          Caller's current budget status (spend, limit, has_limit); 503 when it cannot be read
 //	GET    /usage/run/{runID}      Per-run spend + token total (run chat usage meter)
 //	GET    /usage/agent-type/{slug}  One agent's insights, the agent-insights shape for one slug (?period=24h|7d|30d|90d, default 7d)
 //	GET    /usage/agent-insights  Agent usage, model split, trend, previous total and budgets (?period=24h|7d|30d|90d)
