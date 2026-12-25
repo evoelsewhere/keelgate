@@ -118,8 +118,8 @@ func (g *emptyTurnGuard) observe(ev Event) emptyTurnVerdict {
 // input is empty until its result says whether the input was lost.
 func (g *emptyTurnGuard) observeToolUse(ev Event) {
 	var p ToolUsePayload
-	// A subagent's calls are not the main model's response.
-	if json.Unmarshal(ev.Payload, &p) != nil || p.ParentToolUseID != "" {
+	// A subagent's calls and an MCP server's questions are not the main model's response.
+	if json.Unmarshal(ev.Payload, &p) != nil || p.ParentToolUseID != "" || isMCPQuestion(p.ID) {
 		return
 	}
 	g.output = true
@@ -157,7 +157,7 @@ func (g *emptyTurnGuard) observeMessageComplete(ev Event) {
 // next response.
 func (g *emptyTurnGuard) observeToolResult(ev Event) {
 	var p ToolResultPayload
-	if json.Unmarshal(ev.Payload, &p) != nil || p.ParentToolUseID != "" {
+	if json.Unmarshal(ev.Payload, &p) != nil || p.ParentToolUseID != "" || isMCPQuestion(p.ToolUseID) {
 		return
 	}
 	g.output = false

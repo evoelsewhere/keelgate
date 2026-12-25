@@ -342,6 +342,29 @@ func TestEmptyTurnGuard_Verdicts(t *testing.T) {
 	}
 }
 
+// A server's question neither fills an empty turn nor takes away the answer that a turn already gave.
+func TestEmptyTurnGuard_QuestionOfAServerIsNoOutput(t *testing.T) {
+	question := []Event{toolUse(t, mcpQuestionID+"1", mcpQuestionTool, map[string]string{"question": "Which colour?"}), toolResult(t, mcpQuestionID+"1", true)}
+	answer := ev(t, EventTypeTextBlock, TextBlockPayload{Content: "done"})
+	stop := Event{Type: EventTypeMessageStop}
+	for name, tc := range map[string]struct {
+		events []Event
+		want   emptyTurnVerdict
+	}{
+		"question alone":        {append(slices.Clone(question), stop), emptyTurnReprompt},
+		"answer, then question": {append(append([]Event{answer}, question...), stop), emptyTurnOK},
+	} {
+		g := &emptyTurnGuard{}
+		var got emptyTurnVerdict
+		for _, e := range tc.events {
+			got = g.observe(e)
+		}
+		if got != tc.want {
+			t.Errorf("%s: verdict = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 // A turn with output between two empty turns resets the re-prompt.
 func TestEmptyTurnGuard_OutputResetsReprompt(t *testing.T) {
 	var g emptyTurnGuard

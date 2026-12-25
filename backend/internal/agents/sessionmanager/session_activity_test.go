@@ -56,8 +56,7 @@ func (r *scriptRunner) Start(ctx context.Context, _ string) error {
 	}
 	return r.startErr
 }
-func (r *scriptRunner) SendToolResult(context.Context, string, string) error { return nil }
-func (r *scriptRunner) Events() <-chan Event                                 { return r.events }
+func (r *scriptRunner) Events() <-chan Event { return r.events }
 func (r *scriptRunner) RecordText() <-chan struct{} {
 	r.mu.Lock()
 	defer r.mu.Unlock()

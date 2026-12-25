@@ -605,20 +605,6 @@ func (reg *Registry) summarizeRun(ctx context.Context, runID, inferenceURL, mode
 	}
 }
 
-// SendToolResult injects a tool result for a pending AskFollowupQuestion in an
-// existing session. toolUseID must match the id from the tool_use event.
-func (reg *Registry) SendToolResult(ctx context.Context, runID, toolUseID, content string) error {
-	s, err := reg.lookupReady(ctx, runID)
-	if err != nil {
-		return err
-	}
-	if err := s.runner.SendToolResult(ctx, toolUseID, content); err != nil {
-		return err
-	}
-	reg.userReplied(s)
-	return nil
-}
-
 // Interrupt signals the CLI subprocess to stop its current in-progress turn
 // without killing the session. The subprocess is expected to remain alive and
 // return to its input loop, at which point the drain loop arms the idle timer.

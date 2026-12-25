@@ -9,6 +9,7 @@ import (
 	"time"
 
 	acp "github.com/coder/acp-go-sdk"
+	"github.com/google/uuid"
 )
 
 // acpProgressEvery spaces tool_progress events; adapters send an update for
@@ -18,6 +19,25 @@ const acpProgressEvery = 5 * time.Second
 // acpMaxTurnMessages bounds the adapter messages kept for ClassifyError; the
 // terminal error is among the latest.
 const acpMaxTurnMessages = 64
+
+// maxTurnQuestions and maxQuestionBytes bound what a run records of the
+// questions of MCP servers: a server can ask again and again when it is declined.
+const (
+	maxTurnQuestions = 20
+	maxQuestionBytes = 4 << 10
+)
+
+// A question of an MCP server is recorded as a call of mcpQuestionTool, with an
+// id that starts with mcpQuestionID and questionDeclinedText as its result.
+const (
+	mcpQuestionTool      = "MCP question"
+	mcpQuestionID        = "question-"
+	questionDeclinedText = "The question was declined: nobody can answer it in a run. The agent goes on without an answer."
+)
+
+// isMCPQuestion reports the call id of a recorded question. An MCP server asked
+// it, so it says nothing about what the agent does.
+func isMCPQuestion(callID string) bool { return strings.HasPrefix(callID, mcpQuestionID) }
 
 type acpCallKey struct {
 	parent, id string
@@ -53,6 +73,7 @@ type acpTranslator struct {
 	root      string          // the run's session; empty until it is open
 	retries   int             // api_retry events this turn
 	messages  []acpAdapterMessage
+	questions map[string]bool // questions recorded this turn, by tool call and text
 	replaying bool
 	emitFn    func(EventType, any)
 	classify  func(acpTurnEnd) acpTurnVerdict
@@ -83,6 +104,7 @@ func (t *acpTranslator) setReplaying(on bool) {
 		t.thinking.Reset()
 		t.tools = make(map[acpCallKey]*acpToolCall)
 		t.messages = nil
+		t.questions = nil
 		t.hadText = false
 		t.lastChunk = ""
 	}
@@ -180,6 +202,31 @@ func (t *acpTranslator) skillRead(read skillRead) {
 	result := newToolResult(read.id, read.resource, false, "")
 	result.SkillLoad = &read.load
 	t.emit(EventTypeToolResult, result)
+}
+
+// questionDeclined records a question of an MCP server as a finished call that
+// failed, beside the tool call that asked. The same question of a call is
+// recorded once a turn. It reports whether it recorded this one.
+func (t *acpTranslator) questionDeclined(callID, question string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	question = bounded(question, maxQuestionBytes)
+	asked := callID + "\x00" + question
+	if t.questions[asked] || len(t.questions) >= maxTurnQuestions {
+		return false
+	}
+	if t.questions == nil {
+		t.questions = make(map[string]bool)
+	}
+	t.questions[asked] = true
+	parent := ""
+	if c := t.tools[t.callKey("", callID, false, nil)]; c != nil {
+		parent = c.parent
+	}
+	id := mcpQuestionID + uuid.NewString()
+	t.recordToolUse(id, &acpToolCall{parent: parent}, acpToolView{Name: mcpQuestionTool, Input: map[string]string{"question": question}})
+	t.emit(EventTypeToolResult, newToolResult(id, questionDeclinedText, true, parent))
+	return true
 }
 
 // subagent records a child session as a finished call keyed by its session id,
@@ -399,6 +446,7 @@ func (t *acpTranslator) endTurn(stop acp.StopReason, rpcErr *acp.RequestError) {
 	defer t.mu.Unlock()
 	turn := acpTurnEnd{StopReason: stop, RPCErr: rpcErr, Messages: t.messages, Text: t.text.String(), LastChunk: t.lastChunk, HadText: t.hadText || t.text.wasTaken()}
 	t.messages = nil
+	t.questions = nil
 	t.retries = 0
 	t.hadText = false
 	t.lastChunk = ""
