@@ -43,7 +43,7 @@ func TestSupport(t *testing.T) {
 			skillsclient.Component{Kind: skillsclient.KindAgent, Agent: &skillsclient.AgentPart{Tools: []string{"Read"}}},
 			[3]string{useYes, useYes, useYes}, "Tool limits do not apply in Codex.",
 		},
-		"hook":             {hook(func(*skillsclient.HookPart) {}), [3]string{useAccept, useNo, useNo}, "Codex does not run hooks from plugins here."},
+		"hook":             {hook(func(*skillsclient.HookPart) {}), [3]string{useAccept, useNo, useAccept}, "Codex does not run hooks from plugins here."},
 		"http hook":        {hook(func(h *skillsclient.HookPart) { h.Type = "http" }), [3]string{useNo, useNo, useNo}, "This one calls a web address."},
 		"hook with if":     {hook(func(h *skillsclient.HookPart) { h.If = "Bash(rm *)" }), [3]string{useNo, useNo, useNo}, `"if"`},
 		"cursor hook":      {hook(func(h *skillsclient.HookPart) { h.Format = "cursor" }), [3]string{useNo, useNo, useNo}, "Cursor format"},
@@ -223,14 +223,14 @@ func TestPlugins_BundleServersAndToAccept(t *testing.T) {
 	if !slices.Equal(got.Servers, want) {
 		t.Errorf("servers = %+v", got.Servers)
 	}
-	// A hook waits only where it runs, a local server in every harness.
-	toAccept := map[string]int{harnesses.ClaudeCode: 2, harnesses.Codex: 1, harnesses.Evo: 1}
+	// A hook waits where it runs, a local server in every harness.
+	toAccept := map[string]int{harnesses.ClaudeCode: 2, harnesses.Codex: 1, harnesses.Evo: 2}
 	if !maps.Equal(got.ToAccept, toAccept) {
 		t.Errorf("toAccept = %v", got.ToAccept)
 	}
 
 	acceptPrograms(t, f, "mcp_server:local")
-	toAccept = map[string]int{harnesses.ClaudeCode: 1, harnesses.Codex: 0, harnesses.Evo: 0}
+	toAccept = map[string]int{harnesses.ClaudeCode: 1, harnesses.Codex: 0, harnesses.Evo: 1}
 	if got := view(); !maps.Equal(got.ToAccept, toAccept) || got.Programs != (ProgramCounts{Total: 2, Accepted: 1}) {
 		t.Errorf("after accepting = %v %+v", got.ToAccept, got.Programs)
 	}

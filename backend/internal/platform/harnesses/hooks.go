@@ -10,6 +10,9 @@ var ClaudeHookEvents = []string{
 	"Stop", "SubagentStart", "SubagentStop", "PreCompact", "SessionEnd",
 }
 
+// RunsHooks reports whether the harness runs a plugin's accepted hooks. Codex has no such hooks.
+func RunsHooks(id string) bool { return id == ClaudeCode || id == Evo }
+
 // exactMatcher is a hook matcher that names tools and is no pattern.
 var exactMatcher = regexp.MustCompile(`^[A-Za-z0-9_\-, |]+$`)
 
