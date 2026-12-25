@@ -188,7 +188,11 @@ export function AttentionWidget({ period }: { period: DashboardPeriod }) {
     { name: 'integrations', read: mayIntegrations, ...integrations },
     { name: 'budgets', read: maySpend, ...spend },
   ].filter((s) => s.read);
-  const broken = sources.filter((s) => s.resource.status === 'failed');
+  // The figures arrive without budgets when the gateway could not read them.
+  const noBudgets = spend.resource.status === 'ready' && !spend.resource.data.budgets;
+  const broken = sources.filter(
+    (s) => s.resource.status === 'failed' || (s.name === 'budgets' && noBudgets),
+  );
   const items = attentionItems(
     {
       waiting: dataOf(waiting.resource)?.data,

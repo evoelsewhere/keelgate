@@ -176,7 +176,11 @@ export function BudgetsShell({
         </TabsContent>
 
         <TabsContent value="roles">
-          {rolesError ? unavailable(rolesError) : <BudgetRolesTab roles={roles} callers={rows} />}
+          {rolesError ? (
+            unavailable(rolesError)
+          ) : (
+            <BudgetRolesTab roles={roles} callers={principals?.data ?? null} />
+          )}
         </TabsContent>
 
         <TabsContent value="grants">

@@ -52,7 +52,8 @@ type AgentInsights struct {
 	PreviousTotalUSD float64                `json:"previous_total_usd"`
 	Models           []AnalyticsCostByModel `json:"models"`
 	Trend            []TrendPoint           `json:"trend"`
-	Budgets          []AgentBudgetRow       `json:"budgets,omitempty"`
+	// Budgets is left out when the budgets cannot be read, and empty when no agent has one.
+	Budgets []AgentBudgetRow `json:"budgets,omitzero"`
 }
 
 // AgentModelUsage is one agent's usage on one model.
@@ -213,7 +214,8 @@ func foldUsage(rows []AgentModelUsage) ([]AgentTypeUsage, []AnalyticsCostByModel
 }
 
 // agentBudgets builds a row per agent with a window limit from the policy bundle,
-// delegated agents included, for the agents f selects.
+// delegated agents included, for the agents f selects. It is nil when the budgets
+// or their spend cannot be read, and empty when there is none.
 func (s *Service) agentBudgets(ctx context.Context, tenantID string, f AgentFilter, now time.Time) []AgentBudgetRow {
 	principals, _, err := s.policy.ListBudgets(ctx, tenantID)
 	if err != nil {
@@ -222,7 +224,7 @@ func (s *Service) agentBudgets(ctx context.Context, tenantID string, f AgentFilt
 	}
 	rows := slices.DeleteFunc(budgetRowsFromBundle(principals, now), func(r AgentBudgetRow) bool { return !f.includes(r.AgentSlug) })
 	if len(rows) == 0 {
-		return nil
+		return []AgentBudgetRow{}
 	}
 
 	slugs := make([]string, len(rows))

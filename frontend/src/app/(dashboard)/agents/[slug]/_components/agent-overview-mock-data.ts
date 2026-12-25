@@ -145,7 +145,7 @@ export function mockOverview(
       ...spans[i]!,
       cost_usd: (w / waveSum) * total,
     })),
-    ...(slug === BUDGET.agent_slug && !noBudget ? { budgets: [BUDGET] } : {}),
+    budgets: slug === BUDGET.agent_slug && !noBudget ? [BUDGET] : [],
   };
   return {
     period,
