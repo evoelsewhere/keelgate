@@ -21,7 +21,7 @@ import (
 type RuntimeSignal func(ctx context.Context, channel string, payload []byte) error
 
 // runtimeInstanceColumns is the column list every query of the registry reads, in the order scanRuntimeInstance scans.
-const runtimeInstanceColumns = `id, tenant_id, kind, COALESCE(agent_type_id, ''), COALESCE(run_id, ''), addr, state, generation, config_hash, created_at, updated_at`
+const runtimeInstanceColumns = `id, tenant_id, kind, COALESCE(agent_type_id, ''), COALESCE(run_id, ''), addr, state, generation, config_hash, drain_until, created_at, updated_at`
 
 // RuntimeRegistry is the instance registry in Postgres. It implements dockerruntime.Registry.
 type RuntimeRegistry struct {
@@ -67,13 +67,17 @@ func scanRuntimeInstance(row pgx.Row) (dockerruntime.Record, error) {
 		rec         dockerruntime.Record
 		kind, state string
 		addr        netip.Addr
+		drainUntil  *time.Time
 		created     time.Time
 		updated     time.Time
 	)
-	if err := row.Scan(&rec.ID, &rec.TenantID, &kind, &rec.AgentTypeID, &rec.RunID, &addr, &state, &rec.Generation, &rec.ConfigHash, &created, &updated); err != nil {
+	if err := row.Scan(&rec.ID, &rec.TenantID, &kind, &rec.AgentTypeID, &rec.RunID, &addr, &state, &rec.Generation, &rec.ConfigHash, &drainUntil, &created, &updated); err != nil {
 		return dockerruntime.Record{}, err
 	}
 	rec.Kind, rec.State, rec.Addr, rec.CreatedAt, rec.UpdatedAt = dockerruntime.Kind(kind), dockerruntime.State(state), addr, created, updated
+	if drainUntil != nil {
+		rec.DrainUntil = *drainUntil
+	}
 	return rec, nil
 }
 
@@ -112,6 +116,19 @@ func (r *RuntimeRegistry) SetState(ctx context.Context, id string, state dockerr
 	}
 	if state == dockerruntime.StateLost {
 		r.publish(ctx, "lost", id, tenantID, addr, generation)
+	}
+	return nil
+}
+
+// Drain makes an instance draining, with the time its grace ends.
+func (r *RuntimeRegistry) Drain(ctx context.Context, id string, until time.Time) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE runtime_instances SET state = 'draining', drain_until = $2, updated_at = now() WHERE id = $1`, id, until)
+	if err != nil {
+		return fmt.Errorf("drain runtime instance: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return dockerruntime.ErrNoRecord
 	}
 	return nil
 }

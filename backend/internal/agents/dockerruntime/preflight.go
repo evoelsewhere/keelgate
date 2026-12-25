@@ -273,8 +273,12 @@ func (d *Driver) reconcileRecord(ctx context.Context, r Record, info ContainerIn
 		}
 		return nil
 	}
+	if r.State == StateDraining {
+		d.removeAsync(ctx, r, d.graceLeft(r))
+		return nil
+	}
 	// A creation a crash cut short has no owner left to finish it.
-	if r.State == StateDraining || r.State == StateCreating || r.Kind == KindPool && !d.usable(info) {
+	if r.State == StateCreating || r.Kind == KindPool && !d.usable(info) {
 		d.removeAsync(ctx, r, d.cfg.DeleteGrace)
 	}
 	return nil
