@@ -93,12 +93,18 @@ export interface SettingsBody {
   headers?: ProviderHeader[];
 }
 
-export interface CreateProviderBody extends Record<string, unknown>, CredentialBody, SettingsBody {
-  name: string;
-  preset: ProviderPreset;
-  display_name?: string;
+/** What the console connects a new provider with. */
+export interface ConnectionBody {
+  preset: Extract<ProviderPreset, 'anthropic' | 'compatible'>;
+  api_key?: string;
   base_url?: string;
   apis?: string[];
+  headers?: ProviderHeader[];
+}
+
+export interface CreateProviderBody extends Record<string, unknown>, ConnectionBody {
+  name: string;
+  display_name?: string;
   decision_models?: string[];
 }
 
@@ -129,10 +135,8 @@ export const replaceProviderCredential = (resource: string, credential: Credenti
 
 export const deleteProvider = (resource: string) => send<undefined>('DELETE', named(resource));
 
-export const testNewProvider = (
-  body: CredentialBody &
-    SettingsBody & { preset: ProviderPreset; base_url?: string; apis?: string[] },
-) => send<{ data: TestResult }>('POST', '/api/catalog/provider-test', { ...body });
+export const testNewProvider = (body: ConnectionBody) =>
+  send<{ data: TestResult }>('POST', '/api/catalog/provider-test', { ...body });
 
 /** Tests a saved provider, with its stored credential unless a new one is given. */
 export const testSavedProvider = (resource: string, credential: CredentialBody = {}) =>

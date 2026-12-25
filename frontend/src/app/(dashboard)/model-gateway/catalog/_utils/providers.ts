@@ -3,50 +3,18 @@ import type { StatusDotProps } from '@keelgate/hades';
 import type { ProviderStatusWire } from '../../_services/catalog-server';
 import { providerLabel, providerTitle, providerTypeTitle } from './catalog-constants';
 
-/** The presets the gateway knows. */
+/** The presets the gateway knows. The console adds providers of the first and the last one. */
 export type ProviderPreset =
-  'anthropic' | 'openai' | 'compatible' | 'bedrock' | 'vertexai' | 'azure';
+  'anthropic' | 'openai' | 'bedrock' | 'vertexai' | 'azure' | 'compatible';
 
-/** What the add dialog offers. TypeSafe and OpenRouter are filled-in compatible endpoints. */
-export type ProviderChoice = ProviderPreset | 'openrouter' | 'typesafe';
-
-export const PRESET_CHOICES: { value: ProviderChoice; title: string; description: string }[] = [
-  { value: 'anthropic', title: 'Anthropic', description: 'Claude models, with your API key.' },
-  { value: 'openai', title: 'OpenAI', description: 'OpenAI models, with your API key.' },
-  { value: 'bedrock', title: 'AWS Bedrock', description: 'Models in your AWS account.' },
-  {
-    value: 'vertexai',
-    title: 'Google Vertex AI',
-    description: 'Models in your Google Cloud project.',
-  },
-  { value: 'azure', title: 'Azure', description: 'Models deployed in your Azure resource.' },
-  {
-    value: 'openrouter',
-    title: 'OpenRouter',
-    description: 'Chat, embedding and decision models of many vendors.',
-  },
-  { value: 'typesafe', title: 'TypeSafe', description: 'Decision models only.' },
-  {
-    value: 'compatible',
-    title: 'OpenAI-compatible',
-    description: 'Another endpoint, such as a model server of your own.',
-  },
-];
-
-/** The address and APIs a filled-in choice starts with. */
-export const ENDPOINT_ENTRIES: Partial<
-  Record<ProviderChoice, { address: string; apis: string[] }>
-> = {
-  openrouter: {
-    address: 'https://openrouter.ai/api/v1',
-    apis: ['chatCompletions', 'responses', 'embeddings', 'systemone'],
-  },
-  typesafe: { address: 'https://api.typesafe.ai/v1', apis: ['systemone'] },
+const PRESET_TITLES: Record<string, string> = {
+  anthropic: 'Anthropic',
+  openai: 'OpenAI',
+  bedrock: 'AWS Bedrock',
+  vertexai: 'Google Vertex AI',
+  azure: 'Azure',
+  compatible: 'OpenAI-compatible',
 };
-
-export function choicePreset(choice: ProviderChoice): ProviderPreset {
-  return choice === 'openrouter' || choice === 'typesafe' ? 'compatible' : choice;
-}
 
 export const PROVIDER_APIS = [
   { value: 'chatCompletions', label: 'Chat Completions' },
@@ -67,7 +35,7 @@ export const DECISION_MODEL_SENTENCE =
   'A decision model answers set questions with a probability, for trigger routing and graders. It cannot chat.';
 
 export function presetTitle(preset: string | undefined): string {
-  return PRESET_CHOICES.find((c) => c.value === preset)?.title ?? 'Compatible endpoint';
+  return PRESET_TITLES[preset ?? ''] ?? 'Compatible endpoint';
 }
 
 /** A provider added in the console. Anything else comes from files and is read-only here. */
@@ -136,7 +104,7 @@ export function addressProblem(address: string): string | null {
   try {
     url = new URL(address);
   } catch {
-    return 'Enter a full address, such as https://openrouter.ai/api/v1.';
+    return 'Enter a full address, such as https://models.example.com/v1.';
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'Use an https address.';
   if (url.username || url.password || url.search || url.hash) {

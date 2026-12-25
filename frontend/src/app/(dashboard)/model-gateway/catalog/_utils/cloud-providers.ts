@@ -5,7 +5,7 @@
 import type { ProviderHeader, ProviderStatusWire } from '../../_services/catalog-server';
 import type { ProviderPreset } from './providers';
 
-export const DEFAULT_AZURE_API_VERSION = '2024-10-21';
+const DEFAULT_AZURE_API_VERSION = '2024-10-21';
 
 export const MAX_HEADERS = 20;
 const MAX_HEADER_NAME = 256;
@@ -39,18 +39,6 @@ export const EMPTY_CREDENTIAL: Credential = {
   secretAccessKey: '',
   serviceAccountKey: '',
 };
-
-export const emptySettings = (): CloudSettings => ({
-  region: '',
-  roleArn: '',
-  externalId: '',
-  projectId: '',
-  location: '',
-  anthropicLocation: '',
-  endpoint: '',
-  apiVersion: DEFAULT_AZURE_API_VERSION,
-  anthropicEndpoint: '',
-});
 
 export function settingsOf(p: ProviderStatusWire): CloudSettings {
   return {

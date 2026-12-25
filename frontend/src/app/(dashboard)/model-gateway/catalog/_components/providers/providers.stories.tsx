@@ -195,14 +195,58 @@ export const ManagedInFilesOnly: Story = {
 
 export const AddConnection: Story = { decorators: page(), play: openAdd };
 
-/** OpenRouter fills in the address and what it serves, decisions included. */
-export const AddOpenRouter: Story = {
+async function openList(context: Parameters<Play>[0]) {
+  await openAdd(context);
+  const body = screenOf(context.canvasElement);
+  await userEvent.click(await body.findByRole('radio', { name: 'Evo Harness' }));
+  return body.findByRole('combobox', { name: 'Search providers' });
+}
+
+async function choose(context: Parameters<Play>[0], name: RegExp) {
+  await openList(context);
+  await userEvent.click(
+    await screenOf(context.canvasElement).findByRole('option', { name }, { timeout: 5000 }),
+  );
+}
+
+/** Evo Harness opens the list, the recommended providers first. */
+export const EvoList: Story = {
   decorators: page(),
   play: async (context) => {
-    await openAdd(context);
-    await userEvent.click(
-      await screenOf(context.canvasElement).findByRole('radio', { name: /OpenRouter/ }),
-    );
+    await openList(context);
+  },
+};
+
+export const EvoSearch: Story = {
+  decorators: page(),
+  play: async (context) => {
+    fireEvent.change(await openList(context), { target: { value: 'mini' } });
+  },
+};
+
+/** An endpoint of your own stays when nothing matches. */
+export const EvoSearchFindsNone: Story = {
+  decorators: page(),
+  play: async (context) => {
+    fireEvent.change(await openList(context), { target: { value: 'no such provider' } });
+  },
+};
+
+/** A listed provider asks for its key only. */
+export const EvoProvider: Story = {
+  decorators: page(),
+  play: (context) => choose(context, /^DeepSeek/),
+};
+
+export const EvoNameTaken: Story = {
+  decorators: page({
+    'POST /api/catalog/providers': () =>
+      new Response(JSON.stringify({ code: 'resource_exists' }), { status: 409 }),
+  }),
+  play: async (context) => {
+    await choose(context, /^DeepSeek/);
+    await fillKey(context.canvasElement);
+    await click(context.canvasElement, 'Save provider');
   },
 };
 
@@ -219,9 +263,8 @@ export const AddCompatibleDetected: Story = {
     },
   }),
   play: async (context) => {
-    await openAdd(context);
+    await choose(context, /^OpenAI-compatible/);
     const body = screenOf(context.canvasElement);
-    await userEvent.click(await body.findByRole('radio', { name: /OpenAI-compatible/ }));
     fireEvent.change(await body.findByLabelText('Address'), {
       target: { value: 'https://models.example.com/v1' },
     });
@@ -233,10 +276,7 @@ export const AddCompatibleDetected: Story = {
 export const AddCompatibleWithProblems: Story = {
   decorators: page(),
   play: async (context) => {
-    await openAdd(context);
-    await userEvent.click(
-      await screenOf(context.canvasElement).findByRole('radio', { name: 'OpenAI-compatible' }),
-    );
+    await choose(context, /^OpenAI-compatible/);
     await click(context.canvasElement, 'Save provider');
   },
 };
@@ -368,14 +408,6 @@ export const DeleteRefused: Story = {
   },
 };
 
-// Made up, and plainly so: the page shows the two names and never the rest.
-const STORY_ACCOUNT = JSON.stringify({
-  type: 'service_account',
-  project_id: 'made-up-project',
-  client_email: 'gateway@made-up-project.example',
-  private_key: 'not a key',
-});
-
 const CLOUD: ProviderStatusWire = {
   ...ANTHROPIC,
   name: 'vertexai:vertexai',
@@ -394,44 +426,6 @@ const CLOUD: ProviderStatusWire = {
 const WITH_HEADERS: ProviderStatusWire = {
   ...ANTHROPIC,
   headers: [{ name: 'anthropic-beta', value: 'context-1m-2025-08-07' }],
-};
-
-async function choose(context: Parameters<Play>[0], card: string) {
-  await openAdd(context);
-  await userEvent.click(await screenOf(context.canvasElement).findByRole('radio', { name: card }));
-}
-
-export const AddBedrock: Story = {
-  decorators: page(),
-  play: async (context) => {
-    await choose(context, 'AWS Bedrock');
-    await click(context.canvasElement, 'More settings');
-  },
-};
-
-export const AddBedrockWithProblems: Story = {
-  decorators: page(),
-  play: async (context) => {
-    await choose(context, 'AWS Bedrock');
-    await click(context.canvasElement, 'Save provider');
-  },
-};
-
-export const AddVertexWithKey: Story = {
-  decorators: page(),
-  play: async (context) => {
-    await choose(context, 'Google Vertex AI');
-    const body = screenOf(context.canvasElement);
-    fireEvent.change(await body.findByLabelText('Service account key'), {
-      target: { value: STORY_ACCOUNT },
-    });
-    (await body.findByText('Project of the key')).scrollIntoView({ block: 'center' });
-  },
-};
-
-export const AddAzure: Story = {
-  decorators: page(),
-  play: (context) => choose(context, 'Azure'),
 };
 
 export const AddHeadersWithProblems: Story = {

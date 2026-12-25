@@ -19,10 +19,11 @@ interface MoreSettingsProps {
 
 /** The settings few people change, closed until asked for. */
 export function MoreSettings({ forceOpen = false, children }: MoreSettingsProps) {
-  const [chosen, setChosen] = useState(false);
-  const open = chosen || forceOpen;
+  const [open, setOpen] = useState(false);
+  // It stays open once the problem is gone: the person may still be typing in the field that had it.
+  if (forceOpen && !open) setOpen(true);
   return (
-    <Collapsible open={open} onOpenChange={setChosen}>
+    <Collapsible open={open} onOpenChange={setOpen}>
       <Stack direction="horizontal">
         <CollapsibleTrigger asChild>
           <Button type="button" variant="ghost" size="sm">

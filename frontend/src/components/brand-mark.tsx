@@ -26,6 +26,14 @@ const MARKS: Record<string, IconName> = {
   ollama: 'ollama',
   mistral: 'mistral',
   deepseek: 'deepseek',
+  qwencloud: 'qwen',
+  xiaomi: 'xiaomi-mimo',
+  zai: 'zai',
+  zhipuai: 'zai',
+  kimi: 'kimi',
+  moonshot: 'kimi',
+  xai: 'grok',
+  nvidia: 'nvidia',
 };
 
 /**
