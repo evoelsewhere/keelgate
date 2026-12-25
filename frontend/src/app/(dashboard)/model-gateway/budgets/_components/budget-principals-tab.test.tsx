@@ -11,6 +11,10 @@ vi.mock('../../../policy/_actions/tenant-budget', () => ({
   upsertTenantBudgetAction: vi.fn(),
   deleteTenantBudgetAction: vi.fn(),
 }));
+vi.mock('../../../policy/_actions/ticket-limit', () => ({
+  putTicketLimitAction: vi.fn(),
+  deleteTicketLimitAction: vi.fn(),
+}));
 vi.mock('../../../policy/_actions/grants', () => ({ updateGrantBudgetAction: vi.fn() }));
 vi.mock('../../../policy/_actions/roles', () => ({ updateRoleBudgetAction: vi.fn() }));
 

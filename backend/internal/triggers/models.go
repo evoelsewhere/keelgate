@@ -76,6 +76,7 @@ const (
 	RunStatusSuperseded = "superseded" // replaced by a newer fire under 'replace' overflow
 	RunStatusDropped    = "dropped"    // refused at the ceiling, or evicted from the backlog
 	RunStatusPaused     = "paused"     // the trigger was auto-paused when this fire arrived
+	RunStatusOverLimit  = "over_limit" // the ticket reached the tenant's ticket limit; the limit working, not the trigger breaking
 	RunStatusCancelled  = "cancelled"  // the trigger was deleted while this fire waited; an admin act, not a failure
 )
 
@@ -114,6 +115,7 @@ var triggerStatusOf = map[string]string{
 	RunStatusUnrouted:   TriggerStatusSkipped,
 	RunStatusPaused:     TriggerStatusSkipped,
 	RunStatusCancelled:  TriggerStatusSkipped,
+	RunStatusOverLimit:  TriggerStatusSkipped,
 	RunStatusSuperseded: TriggerStatusSuperseded,
 	StatusMissed:        TriggerStatusMissed,
 	StatusVerified:      TriggerStatusVerified,
@@ -163,6 +165,7 @@ var TerminalRunStatuses = map[string]bool{
 	RunStatusPaused:     true,
 	RunStatusUnrouted:   true,
 	RunStatusCancelled:  true,
+	RunStatusOverLimit:  true,
 }
 
 // Target kinds: what a trigger starts. Triggers are the platform's front door

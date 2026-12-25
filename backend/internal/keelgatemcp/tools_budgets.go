@@ -42,6 +42,26 @@ func registerBudgetTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 			return jsonResult(jc.Delete(ctx, caller(ctx), policy, "/tenant-budget", tenantQuery(a.TenantID)))
 		})
 
+	addTool(srv, "budgets.ticket.get",
+		"Get the ticket limit of the caller's tenant: what all runs of one issue, pull request or thread may cost together "+
+			"before triggers start no more of them. Not found means that there is none.",
+		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
+			return jsonResult(jc.Get(ctx, caller(ctx), policy, "/ticket-limit", nil))
+		})
+
+	addTool(srv, "budgets.ticket.set",
+		"Set the ticket limit of the caller's tenant. At the limit triggers start no new run for the ticket. A run at work "+
+			"finishes, and a person may still start one. Raising it starts nothing by itself.",
+		func(ctx context.Context, a setTicketLimitArgs) (*sdk.CallToolResult, error) {
+			return jsonResult(jc.Put(ctx, caller(ctx), policy, "/ticket-limit", map[string]any{"limit_usd": a.LimitUSD}))
+		})
+
+	addTool(srv, "budgets.ticket.delete",
+		"Remove the ticket limit of the caller's tenant.",
+		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
+			return jsonResult(jc.Delete(ctx, caller(ctx), policy, "/ticket-limit", nil))
+		})
+
 	addTool(srv, "budgets.principals.status",
 		"Read per-principal budget status across the tenant: each principal's spend against its budget. "+
 			"Use this to find who is near or over budget. tenant_spend_usd is what the tenant spent this month. Do not add up "+
@@ -63,6 +83,10 @@ func tenantQuery(tenantID string) url.Values {
 
 type tenantBudgetIDArgs struct {
 	TenantID string `json:"tenant_id,omitempty" jsonschema:"the tenant id (default: the caller's own tenant)"`
+}
+
+type setTicketLimitArgs struct {
+	LimitUSD float64 `json:"limit_usd" jsonschema:"what all runs of one ticket may cost together, in USD"`
 }
 
 type setTenantBudgetArgs struct {

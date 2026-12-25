@@ -716,6 +716,8 @@ export function deliveryStatusTone(status: string): 'healthy' | 'degraded' | 'er
     case 'missed':
     // A fire discarded because its trigger was deleted: an admin act, not a fault.
     case 'cancelled':
+    // The ticket reached its limit, which is the limit working.
+    case 'over_limit':
       return 'degraded';
     case 'failed':
     case 'denied':
@@ -803,9 +805,10 @@ export function deliveryDuration(d: DeliveryRow, triggerId?: string): string {
  *
  * `superseded` belongs here for the same reason as `dropped`: a delivery the
  * queue discarded in favour of a newer one never ran, so replaying it is the
- * only way to recover the work it was carrying.
+ * only way to recover the work it was carrying. `over_limit` too: a raised limit
+ * starts nothing by itself.
  */
-const REDELIVERABLE_STATUSES = new Set(['failed', 'denied', 'dropped', 'superseded']);
+const REDELIVERABLE_STATUSES = new Set(['failed', 'denied', 'dropped', 'superseded', 'over_limit']);
 
 export function isRedeliverable(status: string): boolean {
   return REDELIVERABLE_STATUSES.has(status);

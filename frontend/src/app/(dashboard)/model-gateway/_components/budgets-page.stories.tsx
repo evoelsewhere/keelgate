@@ -52,6 +52,11 @@ export const TenantCapReached: Story = {
   },
 };
 
+/** Triggers start no new run for a ticket whose runs cost this much together. */
+export const WithTicketLimit: Story = {
+  args: { ...populated, ticketLimit: { tenant_id: 'acme', limit_usd: 20, source: 'api' } },
+};
+
 export const NoTenantCap: Story = {
   args: { ...populated, principals: { ...BUDGET_PRINCIPALS, tenant_cap: undefined } },
 };
@@ -130,6 +135,11 @@ export const CallerDialog: Story = {
 export const TenantCapDialog: Story = {
   args: populated,
   play: openDialog((canvas) => canvas.findByRole('button', { name: 'Edit tenant cap' })),
+};
+
+export const TicketLimitDialog: Story = {
+  ...WithTicketLimit,
+  play: openDialog((canvas) => canvas.findByRole('button', { name: 'Edit ticket limit' })),
 };
 
 const onTab =

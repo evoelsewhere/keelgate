@@ -62,6 +62,9 @@ var (
 	// ErrRunLoop is returned when keelgate-agents refuses a start because agents
 	// have kept starting each other. The error carries its own words for it.
 	ErrRunLoop = errors.New("the run was not started")
+	// ErrTicketLimit is returned when keelgate-agents refuses a start because the
+	// ticket's runs have reached the tenant's ticket limit. The error carries its own words for it.
+	ErrTicketLimit = errors.New("ticket limit reached")
 )
 
 // Client calls the keelgate-agents control-plane API.
@@ -428,10 +431,13 @@ func (c *Client) StartRun(ctx context.Context, bearer string, req StartRunReques
 	case http.StatusNotFound:
 		return StartRunResponse{}, c.HandleErrorResponse(span, resp, ErrAgentTypeNotFound)
 	case http.StatusConflict:
-		if conflict := readConflict(resp); conflict.Details.Reason == "run_loop" {
-			err := fmt.Errorf("%w: %s", ErrRunLoop, conflict.Message)
-			observability.RecordFailure(span, err, ErrRunLoop)
-			return StartRunResponse{}, err
+		conflict := readConflict(resp)
+		for reason, sentinel := range map[string]error{"run_loop": ErrRunLoop, "ticket_limit": ErrTicketLimit} {
+			if conflict.Details.Reason == reason {
+				err := fmt.Errorf("%w: %s", sentinel, conflict.Message)
+				observability.RecordFailure(span, err, sentinel)
+				return StartRunResponse{}, err
+			}
 		}
 		return StartRunResponse{}, c.HandleErrorResponse(span, resp, ErrUnexpectedStatus)
 	default:

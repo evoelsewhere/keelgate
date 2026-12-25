@@ -9,7 +9,12 @@ import { isDeclared } from '@keelgate/lib/declarative';
 import { loadErrorMessage } from '@keelgate/lib/load-error';
 import { fetchBudgetPrincipalsFromGateway } from '../_services/budgets-server';
 import { fetchAllTenantUsers } from '../_services/tokens-server';
-import { fetchRoles, fetchGrants, fetchTenantBudget } from '../../policy/_services/policy-server';
+import {
+  fetchRoles,
+  fetchGrants,
+  fetchTenantBudget,
+  fetchTicketLimit,
+} from '../../policy/_services/policy-server';
 import type { BudgetPrincipalsView, PrincipalIdentity } from '../_types';
 import { BudgetsShell } from './_components/budgets-shell';
 
@@ -28,14 +33,21 @@ export default async function BudgetsPage() {
     );
   }
 
-  const [principalsResult, rolesResult, grantsResult, usersResult, tenantBudgetResult] =
-    await Promise.all([
-      fetchBudgetPrincipalsFromGateway(session.accessToken),
-      fetchRoles(session.accessToken, session.tenantId),
-      fetchGrants(session.accessToken, session.tenantId, 1, 500),
-      fetchAllTenantUsers(session.accessToken),
-      fetchTenantBudget(session.accessToken, session.tenantId),
-    ]);
+  const [
+    principalsResult,
+    rolesResult,
+    grantsResult,
+    usersResult,
+    tenantBudgetResult,
+    ticketLimitResult,
+  ] = await Promise.all([
+    fetchBudgetPrincipalsFromGateway(session.accessToken),
+    fetchRoles(session.accessToken, session.tenantId),
+    fetchGrants(session.accessToken, session.tenantId, 1, 500),
+    fetchAllTenantUsers(session.accessToken),
+    fetchTenantBudget(session.accessToken, session.tenantId),
+    fetchTicketLimit(session.accessToken),
+  ]);
 
   // Identity attribution: principal_id → {email, display_name}, same pattern
   // as the analytics principals BFF route. Best-effort — name resolution
@@ -69,6 +81,8 @@ export default async function BudgetsPage() {
       initialError={principalsResult.ok ? null : principalsResult.message}
       rolesError={rolesResult.ok ? null : loadErrorMessage(rolesResult.status, 'roles')}
       grantsError={grantsResult.ok ? null : loadErrorMessage(grantsResult.status, 'grants')}
+      ticketLimit={ticketLimitResult.ok ? ticketLimitResult.data : null}
+      ticketLimitUnread={!ticketLimitResult.ok && ticketLimitResult.status !== 404}
       capDeclared={tenantBudgetResult.ok && isDeclared(tenantBudgetResult.data)}
     />
   );

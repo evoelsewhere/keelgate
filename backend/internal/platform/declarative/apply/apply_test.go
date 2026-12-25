@@ -567,6 +567,9 @@ func TestProjections(t *testing.T) {
 	if b, ok := reg.TenantBudget("example"); !ok || b.LimitUSD != 100 {
 		t.Errorf("budget = %+v, %v", b, ok)
 	}
+	if l, ok := reg.TicketLimit("example"); !ok || l != 25 {
+		t.Errorf("ticket limit = %v, %v", l, ok)
+	}
 	if got := reg.EventRetentionDays()["example"]; got != 30 {
 		t.Errorf("retention = %d", got)
 	}

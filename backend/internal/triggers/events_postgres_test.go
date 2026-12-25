@@ -192,6 +192,39 @@ func TestPostgres_DispatchFailureEvent(t *testing.T) {
 	})
 }
 
+// A delivery that the ticket limit held back is skipped, not failed, and its event says so.
+func TestPostgres_DeliveryOverTheTicketLimit(t *testing.T) {
+	r, tenant := testRepo(t)
+	s := seedSource(t, r, tenant)
+	tr := seedPendingTrigger(t, r, tenant, s.ID, "limited", 4)
+	d := &Delivery{ID: uuid.NewString(), TenantID: tenant, SourceID: s.ID, Kind: KindWebhook, Status: StatusVerified, ProviderDeliveryID: uuid.NewString()}
+	if _, err := r.InsertDelivery(context.Background(), d); err != nil {
+		t.Fatalf("InsertDelivery: %v", err)
+	}
+	if _, err := r.pool.Exec(context.Background(), `DELETE FROM event_outbox WHERE tenant_id = $1`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	inDiscardedTx(t, r, func(ctx context.Context) {
+		if err := r.RecordDispatchFailure(ctx, &DeliveryRun{
+			ID: uuid.NewString(), TenantID: tenant, DeliveryID: d.ID, TriggerID: tr.ID, TriggerName: tr.Name,
+			Status: RunStatusOverLimit, Error: new("ticket limit reached: its limit of $20.00"),
+		}, "ticket_limit"); err != nil {
+			t.Fatalf("RecordDispatchFailure: %v", err)
+		}
+		got := outbox(t, ctx, r, tenant)
+		if want := []events.Type{events.DeliveryOverLimit}; !slices.Equal(types(got), want) || got[0].Entity["reason"] != "ticket_limit" {
+			t.Fatalf("events = %v, want %v with its reason", types(got), want)
+		}
+		stored, err := r.GetDelivery(ctx, tenant, d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stored.Status != StatusSkipped || stored.Error == nil {
+			t.Errorf("delivery = %s %v, want skipped with its reason", stored.Status, stored.Error)
+		}
+	})
+}
+
 func TestPostgres_RolledBackWriteRecordsNoEvent(t *testing.T) {
 	r, tenant := testRepo(t)
 	first := seedSource(t, r, tenant)

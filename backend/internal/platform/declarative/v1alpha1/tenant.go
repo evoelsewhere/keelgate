@@ -29,6 +29,9 @@ type KeelgateTenantSpec struct {
 	APIAuthoring string `json:"apiAuthoring,omitempty"`
 	// Budget is the tenant's spending limit. It replaces one set through the API.
 	Budget *TenantBudget `json:"budget,omitempty"`
+	// TicketLimitUSD is what all runs of one ticket may cost together before triggers start no more of them. It
+	// replaces one set through the API. Unset means no limit.
+	TicketLimitUSD float64 `json:"ticketLimitUSD,omitempty"`
 	// Events configures the tenant's events.
 	Events *TenantEvents `json:"events,omitempty"`
 	// ManagesPlatform lets this tenant's admins change the settings that hold for every tenant, such as the product

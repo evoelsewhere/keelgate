@@ -431,6 +431,12 @@ type TenantBudgetPayload struct {
 	Source       string  `json:"source" doc:"Whether the budget was set through the API or declared." enum:"resource_source"`
 }
 
+// TicketLimitPayload is the ticket limit after the change, or before it for a delete.
+type TicketLimitPayload struct {
+	LimitUSD float64 `json:"limit_usd" doc:"What all runs of one ticket may cost together, in US dollars."`
+	Source   string  `json:"source" doc:"Whether the limit was set through the API or declared." enum:"resource_source"`
+}
+
 // SkillBundlePayload is a skill bundle after the change, or before it for a delete.
 type SkillBundlePayload struct {
 	ID          string              `json:"id" doc:"The bundle id."`

@@ -51,6 +51,7 @@ const (
 
 	DeliveryFailed    Type = "triggers.delivery.failed.v1"
 	DeliveryDenied    Type = "triggers.delivery.denied.v1"
+	DeliveryOverLimit Type = "triggers.delivery.over_limit.v1"
 	TriggerAutopaused Type = "triggers.trigger.autopaused.v1"
 	TriggerCreated    Type = "triggers.trigger.created.v1"
 	TriggerUpdated    Type = "triggers.trigger.updated.v1"
@@ -82,6 +83,9 @@ const (
 	TenantBudgetCreated Type = "policy.tenant_budget.created.v1"
 	TenantBudgetUpdated Type = "policy.tenant_budget.updated.v1"
 	TenantBudgetDeleted Type = "policy.tenant_budget.deleted.v1"
+	TicketLimitCreated  Type = "policy.ticket_limit.created.v1"
+	TicketLimitUpdated  Type = "policy.ticket_limit.updated.v1"
+	TicketLimitDeleted  Type = "policy.ticket_limit.deleted.v1"
 
 	SkillBundleCreated Type = "skills.bundle.created.v1"
 	SkillBundleUpdated Type = "skills.bundle.updated.v1"
@@ -171,6 +175,7 @@ var catalog = map[Type]entry{
 
 	DeliveryFailed:    {kind[DeliveryPayload](), "A fire could not start its run."},
 	DeliveryDenied:    {kind[DeliveryPayload](), "A fire was refused for lack of permission."},
+	DeliveryOverLimit: {kind[DeliveryPayload](), "A fire started no run, as its ticket has reached the ticket limit."},
 	TriggerAutopaused: {kind[TriggerPayload](), "A trigger paused itself after repeated failures."},
 	TriggerCreated:    {kind[TriggerPayload](), "A trigger was created."},
 	TriggerUpdated:    {kind[TriggerPayload](), "A trigger was changed."},
@@ -202,6 +207,9 @@ var catalog = map[Type]entry{
 	TenantBudgetCreated: {kind[TenantBudgetPayload](), "The tenant budget was set."},
 	TenantBudgetUpdated: {kind[TenantBudgetPayload](), "The tenant budget was changed."},
 	TenantBudgetDeleted: {kind[TenantBudgetPayload](), "The tenant budget was removed."},
+	TicketLimitCreated:  {kind[TicketLimitPayload](), "The ticket limit was set."},
+	TicketLimitUpdated:  {kind[TicketLimitPayload](), "The ticket limit was changed."},
+	TicketLimitDeleted:  {kind[TicketLimitPayload](), "The ticket limit was removed."},
 
 	SkillBundleCreated: {kind[SkillBundlePayload](), "A bundle of skills and plugins was created."},
 	SkillBundleUpdated: {kind[SkillBundlePayload](), "A bundle of skills and plugins was changed."},

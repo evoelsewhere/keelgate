@@ -46,7 +46,11 @@ export const TABS: { value: EventTab; label: string; categories: string[] }[] = 
     label: 'Triggers',
     categories: ['triggers.trigger', 'triggers.source', 'triggers.delivery', 'triggers.feedback'],
   },
-  { value: 'budgets', label: 'Budgets', categories: ['inference.budget', 'policy.tenant_budget'] },
+  {
+    value: 'budgets',
+    label: 'Budgets',
+    categories: ['inference.budget', 'policy.tenant_budget', 'policy.ticket_limit'],
+  },
   {
     value: 'identity',
     label: 'Identity',
@@ -147,6 +151,7 @@ const ENTITY_NOUN: Record<string, string> = {
   'policy.grant': 'Grant',
   'policy.role': 'Role',
   'policy.tenant_budget': 'Tenant budget',
+  'policy.ticket_limit': 'Ticket limit',
   'agents.agent': 'Agent',
   'agents.environment': 'Environment',
   'agents.grader': 'Grader',
@@ -284,6 +289,8 @@ export function eventSummary(e: KeelgateEvent): string {
       return 'Run state was not written back';
     case 'triggers.delivery.denied':
       return 'Delivery refused for lack of permission';
+    case 'triggers.delivery.over_limit':
+      return 'Delivery started no run: its ticket has reached the ticket limit';
     case 'triggers.trigger.autopaused':
       return `${name ?? 'Trigger'} paused itself after repeated failures`;
     case 'inference.budget.threshold_crossed':
@@ -339,6 +346,7 @@ const RESOURCE_KIND: Record<string, string> = {
   grants: 'Grant',
   roles: 'Role',
   tenant_budgets: 'Tenant budget',
+  ticket_limits: 'Ticket limit',
   agents: 'Agent',
   environments: 'Environment',
   'sandbox-images': 'Sandbox image',
