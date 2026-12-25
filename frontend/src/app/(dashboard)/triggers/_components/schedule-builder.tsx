@@ -280,7 +280,7 @@ export function ScheduleBuilder({
       cron={derivedCron}
       note={
         breakdown.problem !== undefined
-          ? 'Fix the expression above to see when this runs.'
+          ? 'Fix the schedule above to see when this runs.'
           : undefined
       }
     />
@@ -316,6 +316,14 @@ export function ScheduleBuilder({
   };
 
   const interval = parseInt(state.interval, 10);
+  const problem = breakdown.problem !== undefined && (
+    <Stack direction="horizontal" gap="snug" align="center">
+      <Icon name="circle-alert" size="xs" color="status-error" label="" shrink />
+      <Text size="caption" color="status-error">
+        {breakdown.problem}
+      </Text>
+    </Stack>
+  );
 
   return (
     <Stack gap="relaxed">
@@ -367,14 +375,7 @@ export function ScheduleBuilder({
                   placeholder="0 2 * * *"
                   filled={breakdown.problem === undefined ? undefined : 'danger'}
                 />
-                {breakdown.problem !== undefined && (
-                  <Stack direction="horizontal" gap="snug" align="center">
-                    <Icon name="circle-alert" size="xs" color="status-error" label="" shrink />
-                    <Text size="caption" color="status-error">
-                      {breakdown.problem}
-                    </Text>
-                  </Stack>
-                )}
+                {problem}
                 <Grid cols={{ base: 3, sm: 5 }} gap="snug">
                   {breakdown.fields.map((field) => (
                     <Card key={field.label} subtle border="none">
@@ -428,9 +429,13 @@ export function ScheduleBuilder({
               {state.freq === 'minutes' && (
                 <Labelled
                   title="Every"
-                  hint={`Counted from the top of each hour: runs at ${minuteMarks(
-                    interval > 0 ? interval : 15,
-                  )}.`}
+                  hint={
+                    breakdown.problem === undefined
+                      ? `Counted from the top of each hour: runs at ${minuteMarks(
+                          interval > 0 ? interval : 15,
+                        )}.`
+                      : 'Counted from the top of each hour.'
+                  }
                 >
                   <Stack maxWidth="form-field">
                     <Input
@@ -524,6 +529,8 @@ export function ScheduleBuilder({
                   />
                 </Labelled>
               )}
+
+              {problem}
             </>
           )}
         </Stack>

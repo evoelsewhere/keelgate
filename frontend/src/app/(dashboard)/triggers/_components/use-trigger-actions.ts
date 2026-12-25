@@ -76,6 +76,7 @@ export function useTriggerActions({ refresh, notify }: TriggerActionsOptions) {
    */
   const rotateSecret = useCallback(
     async (row: TriggerRow, signingSecret?: string): Promise<string | null> => {
+      notify(null);
       const result = await updateSource(row.sourceId, {
         rotate_secret: true,
         ...(signingSecret !== undefined && { signing_secret: signingSecret }),

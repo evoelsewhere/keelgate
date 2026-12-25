@@ -236,6 +236,16 @@ export const ScheduledMinutesConfigurationSchedule: Story = {
   play: openTrigger('scheduled-minutes', 'Configuration', 'Schedule'),
 };
 
+/** More minutes than an hour has: the field says why, and it cannot be saved. */
+export const ScheduledMinutesOverAnHourConfigurationSchedule: Story = {
+  play: async (ctx) => {
+    await openTrigger('scheduled-minutes', 'Configuration', 'Schedule')?.(ctx);
+    const every = await body().findByRole('textbox', { name: 'Run every' });
+    await userEvent.clear(every);
+    await userEvent.type(every, '90');
+  },
+};
+
 /** Monthly: a day of the month and a time. */
 export const ScheduledMonthlyConfigurationSchedule: Story = {
   play: openTrigger('scheduled-monthly', 'Configuration', 'Schedule'),

@@ -47,6 +47,21 @@ describe('TRIGGER_KINDS', () => {
     });
   });
 
+  it('holds back a schedule the scheduler would not keep', () => {
+    const [step] = TRIGGER_KINDS.scheduled.steps;
+    const state = {
+      ...initialState(TRIGGER_KINDS.scheduled, CONTEXT.sources),
+      name: 'Nightly',
+      promptTemplate: 'Go.',
+      freq: 'minutes' as const,
+    };
+    expect(step?.validate({ ...state, interval: '45' }, CONTEXT).valid).toBe(true);
+    expect(step?.validate({ ...state, interval: '90' }, CONTEXT)).toMatchObject({
+      valid: false,
+      hint: expect.stringContaining('at most 59'),
+    });
+  });
+
   it('starts each source kind on the first source of its own category', () => {
     expect(initialState(TRIGGER_KINDS.webhook, CONTEXT.sources).sourceChoice).toBe('src-1');
     expect(initialState(TRIGGER_KINDS.chat, CONTEXT.sources).sourceChoice).toBe('src-2');

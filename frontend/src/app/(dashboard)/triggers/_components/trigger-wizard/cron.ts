@@ -171,6 +171,9 @@ export function isValidCron(expr: string): boolean {
 
 const NUMERIC = /^\d+$/;
 
+/** The longest step the minute field keeps: the count starts again at each hour. */
+const MAX_MINUTE_STEP = 59;
+
 /**
  * The days a day-of-week field names, as sorted numbers 0 to 6. Accepts single days and
  * ascending ranges (`1-5`, `0,3-4`), the ones the builder can show as ticked weekdays.
@@ -215,6 +218,8 @@ export function specFromCron(expr: string): CronSpec | null {
   if (
     min.startsWith('*/') &&
     NUMERIC.test(min.slice(2)) &&
+    // A longer step fires at minute 0 alone, which is every hour.
+    Number(min.slice(2)) <= MAX_MINUTE_STEP &&
     hour === '*' &&
     dom === '*' &&
     dow === '*'
@@ -284,14 +289,22 @@ export interface CronBreakdown {
 /**
  * Splits an expression into its five labelled fields for display, and names
  * what is wrong with it. The range check only judges plain numbers (`25`,
- * `1-40`); names, `?` and step sizes are left to the scheduler, which stays the
- * authority on what is accepted. This is guidance for the screen, not a gate.
+ * `1-40`) and a minute step of an hour or more, which the scheduler takes but
+ * fires every hour; names, `?` and the other steps are left to the scheduler,
+ * which stays the authority on what is accepted.
  */
 export function cronBreakdown(expr: string): CronBreakdown {
   const parts = expr.trim().split(/\s+/).filter(Boolean);
   const fields = CRON_FIELD_SPECS.map((spec, i): CronFieldView => {
     const value = parts[i] ?? '';
-    const [list = ''] = value.split('/');
+    const [list = '', stepSize = ''] = value.split('/');
+    if (spec.label === 'minute' && NUMERIC.test(stepSize) && Number(stepSize) > MAX_MINUTE_STEP) {
+      return {
+        label: spec.label,
+        value,
+        problem: `Minutes apart can be at most ${MAX_MINUTE_STEP}. For longer, repeat hourly or daily.`,
+      };
+    }
     const bad = list
       .split(/[,-]/)
       .some(

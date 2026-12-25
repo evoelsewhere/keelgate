@@ -1029,3 +1029,28 @@ describe('let keelgate choose', () => {
     expect(screen.getByText('Send to Coder')).toBeTruthy();
   });
 });
+
+describe('closing the wizard', () => {
+  it.each(Object.keys(TRIGGER_KINDS) as ConsoleKind[])(
+    'asks about nothing on a %s trigger nobody typed in',
+    async (kind) => {
+      renderWizard(kind, [...CONTEXT.sources, SLACK]);
+      await screen.findAllByRole('textbox');
+      await waitFor(() =>
+        expect(
+          api.fetchProviderFields.mock.settledResults.every((r) => r.type !== 'incomplete'),
+        ).toBe(true),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Close New trigger' }));
+      expect(screen.queryByText('Discard your changes?')).toBeNull();
+    },
+  );
+
+  it('asks before it drops a name', async () => {
+    renderWizard('manual');
+    const [name] = await screen.findAllByRole('textbox');
+    fireEvent.change(name!, { target: { value: 'Deploy' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close New trigger' }));
+    expect(await screen.findByText('Discard your changes?')).toBeTruthy();
+  });
+});
