@@ -101,7 +101,7 @@ func (c *Controller) Middleware() mw.MiddlewareHandler {
 //	GET    /analytics/principals  Per-principal usage summary (requires platform:analytics:read)
 //	GET    /analytics/principals/{id}  Full usage breakdown for one principal, admin drill-down (requires platform:analytics:read)
 //	GET    /analytics/started-by  Usage of trigger-started runs per person whose event started them (requires platform:analytics:read)
-//	GET    /budgets/principals    Per-principal budget status (requires platform:budgets:read)
+//	GET    /budgets/principals    Per-principal budget status (requires platform:budgets:read); 503 when it cannot be read
 //	GET    /budgets/runs/{runID}  The ceiling that stopped a run (keelgate-agents only)
 //
 // The agent usage and analytics reads take ?time_zone=, the IANA zone whose

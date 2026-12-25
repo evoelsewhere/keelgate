@@ -45,7 +45,8 @@ func registerBudgetTools(srv *sdk.Server, b Backends, jc *keelgatejson.Client) {
 	addTool(srv, "budgets.principals.status",
 		"Read per-principal budget status across the tenant: each principal's spend against its budget. "+
 			"Use this to find who is near or over budget. tenant_spend_usd is what the tenant spent this month. Do not add up "+
-			"the principals: what an agent spends for a person is in the row of both.",
+			"the principals: what an agent spends for a person is in the row of both. "+
+			"An error means that the budgets cannot be read now, not that none is set.",
 		func(ctx context.Context, _ noArgs) (*sdk.CallToolResult, error) {
 			return jsonResult(jc.Get(ctx, caller(ctx), b.Inference, "/v1/budgets/principals", nil))
 		})

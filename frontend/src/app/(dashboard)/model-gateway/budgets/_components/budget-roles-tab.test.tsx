@@ -41,6 +41,16 @@ describe('BudgetRolesTab managed in git', () => {
 
   const WRITER = ['platform:budgets:read', 'platform:budgets:write'];
 
+  it('does not say that nobody was seen when the callers did not load', () => {
+    const { rerender } = render(<BudgetRolesTab roles={[ROLES[0]!]} callers={[]} />, {
+      scopes: [],
+    });
+    expect(screen.getByText('None seen')).toBeTruthy();
+    rerender(<BudgetRolesTab roles={[ROLES[0]!]} callers={null} />);
+    expect(screen.queryByText('None seen')).toBeNull();
+    expect(screen.getByText('Did not load')).toBeTruthy();
+  });
+
   it('turns the budget edit off on a declared role', () => {
     render(<BudgetRolesTab roles={[{ ...ROLES[0]!, source: 'declared' as const }]} />, {
       scopes: WRITER,

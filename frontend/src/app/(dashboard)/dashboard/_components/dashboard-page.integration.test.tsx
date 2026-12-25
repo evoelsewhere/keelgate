@@ -5,6 +5,10 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import type { MockRequest } from '@keelgate/storybook/mock-api';
 import { renderWithProviders, server } from '@keelgate/test-utils';
+import {
+  mockInsightsResponse,
+  withoutBudgets,
+} from '../../agents/_components/agents-insights-mock-data';
 import { dashboardRoutes } from './dashboard-mock-data';
 import { DashboardPage } from './dashboard-page';
 
@@ -136,6 +140,17 @@ describe('DashboardPage', () => {
     fail = false;
     await userEvent.click(within(spend).getByRole('button', { name: 'Try again' }));
     expect(await within(spend).findByText(/previous 7 days/)).toBeInTheDocument();
+  });
+
+  it('says that the budgets did not load when the figures arrive without them', async () => {
+    server.use(
+      http.get('/api/agents/insights', () =>
+        HttpResponse.json(withoutBudgets(mockInsightsResponse('7d'))),
+      ),
+    );
+    renderWithProviders(<DashboardPage />, { scopes: SCOPES });
+    const attention = screen.getByRole('region', { name: 'Needs attention' });
+    expect(await within(attention).findByText('Did not load: budgets.')).toBeInTheDocument();
   });
 
   it('remembers the period, and names the one a widget covers instead', async () => {
