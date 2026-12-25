@@ -59,11 +59,11 @@ func TestHandleSetPricingOverride_AllFields(t *testing.T) {
 	mock := &mockPricingCatalogRepository{}
 	c := newPricingOverrideController(t, mock)
 
-	body := setPricingOverrideRequest{
-		InputCostPer1M:      new(3.0),
-		OutputCostPer1M:     new(15.0),
-		CacheReadCostPer1M:  new(0.3),
-		CacheWriteCostPer1M: new(3.75),
+	body := map[string]float64{
+		"input_cost_per_1m":       3.0,
+		"output_cost_per_1m":      15.0,
+		"cache_read_cost_per_1m":  0.3,
+		"cache_write_cost_per_1m": 3.75,
 	}
 	w := doPricingRequest(t, http.MethodPut, c.handleSetPricingOverride, "bedrock:test", "us.anthropic.claude-sonnet-4-6-v1:0", body)
 
@@ -79,11 +79,11 @@ func TestHandleSetPricingOverride_AllFields(t *testing.T) {
 	if mock.lastSetModelID != "us.anthropic.claude-sonnet-4-6" {
 		t.Errorf("modelID = %q, want %q", mock.lastSetModelID, "us.anthropic.claude-sonnet-4-6")
 	}
-	if mock.lastSetInput == nil || *mock.lastSetInput != 3.0 {
-		t.Errorf("input = %v, want 3.0", mock.lastSetInput)
+	if mock.lastSet.Input.Value == nil || *mock.lastSet.Input.Value != 3.0 {
+		t.Errorf("input = %v, want 3.0", mock.lastSet.Input.Value)
 	}
-	if mock.lastSetOutput == nil || *mock.lastSetOutput != 15.0 {
-		t.Errorf("output = %v, want 15.0", mock.lastSetOutput)
+	if mock.lastSet.Output.Value == nil || *mock.lastSet.Output.Value != 15.0 {
+		t.Errorf("output = %v, want 15.0", mock.lastSet.Output.Value)
 	}
 }
 
@@ -95,7 +95,7 @@ func TestHandleSetPricingOverride_IncompleteRegionalRowIs400(t *testing.T) {
 	c := newPricingOverrideController(t, mock)
 
 	w := doPricingRequest(t, http.MethodPut, c.handleSetPricingOverride, "bedrock:us", "us.anthropic.claude-haiku-4-5",
-		setPricingOverrideRequest{InputCostPer1M: new(9.0)})
+		map[string]float64{"input_cost_per_1m": 9.0})
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d; body: %s", w.Code, http.StatusBadRequest, w.Body.String())
@@ -110,24 +110,24 @@ func TestHandleSetPricingOverride_PartialFields(t *testing.T) {
 	mock := &mockPricingCatalogRepository{}
 	c := newPricingOverrideController(t, mock)
 
-	// Only input cost provided — output/cache fields should be nil.
-	body := setPricingOverrideRequest{InputCostPer1M: new(5.0)}
+	// Only the input price is given, so the others must stay as they are.
+	body := map[string]float64{"input_cost_per_1m": 5.0}
 	w := doPricingRequest(t, http.MethodPut, c.handleSetPricingOverride, "azure:test", "gpt-4o", body)
 
 	if w.Code != http.StatusNoContent {
 		t.Errorf("status = %d, want %d", w.Code, http.StatusNoContent)
 	}
-	if mock.lastSetInput == nil || *mock.lastSetInput != 5.0 {
-		t.Errorf("input = %v, want 5.0", mock.lastSetInput)
+	if mock.lastSet.Input.Value == nil || *mock.lastSet.Input.Value != 5.0 {
+		t.Errorf("input = %v, want 5.0", mock.lastSet.Input.Value)
 	}
-	if mock.lastSetOutput != nil {
-		t.Errorf("output = %v, want nil", mock.lastSetOutput)
+	if mock.lastSet.Output.Set {
+		t.Errorf("output = %v, want it kept", mock.lastSet.Output)
 	}
-	if mock.lastSetCacheRead != nil {
-		t.Errorf("cacheRead = %v, want nil", mock.lastSetCacheRead)
+	if mock.lastSet.CacheRead.Set {
+		t.Errorf("cacheRead = %v, want it kept", mock.lastSet.CacheRead)
 	}
-	if mock.lastSetCacheWrite != nil {
-		t.Errorf("cacheWrite = %v, want nil", mock.lastSetCacheWrite)
+	if mock.lastSet.CacheWrite.Set {
+		t.Errorf("cacheWrite = %v, want it kept", mock.lastSet.CacheWrite)
 	}
 }
 
@@ -136,7 +136,7 @@ func TestHandleSetPricingOverride_InvalidProvider(t *testing.T) {
 	mock := &mockPricingCatalogRepository{}
 	c := newPricingOverrideController(t, mock)
 
-	body := setPricingOverrideRequest{InputCostPer1M: new(1.0)}
+	body := map[string]float64{"input_cost_per_1m": 1.0}
 	w := doPricingRequest(t, http.MethodPut, c.handleSetPricingOverride, "mistral", "gpt-4o", body)
 
 	if w.Code != http.StatusBadRequest {
@@ -157,7 +157,7 @@ func TestHandleSetPricingOverride_AllNilFields(t *testing.T) {
 	c := newPricingOverrideController(t, mock)
 
 	// Empty body — no override fields set.
-	w := doPricingRequest(t, http.MethodPut, c.handleSetPricingOverride, "bedrock:test", "some-model", setPricingOverrideRequest{})
+	w := doPricingRequest(t, http.MethodPut, c.handleSetPricingOverride, "bedrock:test", "some-model", map[string]float64{})
 
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want %d", w.Code, http.StatusBadRequest)
@@ -173,7 +173,7 @@ func TestHandleSetPricingOverride_RepoError(t *testing.T) {
 	mock := &mockPricingCatalogRepository{setOverrideErr: errTestInternal}
 	c := newPricingOverrideController(t, mock)
 
-	body := setPricingOverrideRequest{InputCostPer1M: new(1.0)}
+	body := map[string]float64{"input_cost_per_1m": 1.0}
 	w := doPricingRequest(t, http.MethodPut, c.handleSetPricingOverride, "bedrock:test", "some-model", body)
 
 	if w.Code != http.StatusInternalServerError {
@@ -263,14 +263,14 @@ func TestHandleSetPricingOverride_ZeroValueField(t *testing.T) {
 
 	// 0.0 is a valid override (e.g. a free model). The all-nil guard must not
 	// reject a pointer to zero.
-	body := setPricingOverrideRequest{InputCostPer1M: new(0.0)}
+	body := map[string]float64{"input_cost_per_1m": 0.0}
 	w := doPricingRequest(t, http.MethodPut, c.handleSetPricingOverride, "bedrock:test", "some-free-model", body)
 
 	if w.Code != http.StatusNoContent {
 		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusNoContent, w.Body.String())
 	}
-	if mock.lastSetInput == nil || *mock.lastSetInput != 0.0 {
-		t.Errorf("input = %v, want 0.0", mock.lastSetInput)
+	if mock.lastSet.Input.Value == nil || *mock.lastSet.Input.Value != 0.0 {
+		t.Errorf("input = %v, want 0.0", mock.lastSet.Input.Value)
 	}
 }
 
@@ -285,7 +285,7 @@ func TestHandleSetPricingOverride_AliasNormalisedToCanonical(t *testing.T) {
 	mock := &mockPricingCatalogRepository{}
 	c := newPricingOverrideController(t, mock)
 
-	body := setPricingOverrideRequest{InputCostPer1M: new(3.0)}
+	body := map[string]float64{"input_cost_per_1m": 3.0}
 	w := doPricingRequest(t, http.MethodPut, c.handleSetPricingOverride, "bedrock:us", "us.anthropic.claude-sonnet-4-6-v1:0", body)
 
 	if w.Code != http.StatusNoContent {

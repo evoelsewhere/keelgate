@@ -38,6 +38,8 @@ const (
 type Event struct {
 	Type    EventType       `json:"type"`
 	Payload json.RawMessage `json:"payload,omitempty"`
+	// turn is the runner's turn that the event was emitted in.
+	turn int64
 	// pushed, when set, is closed once the event has been pushed to keelgate-agents.
 	pushed chan struct{}
 }

@@ -180,6 +180,9 @@ type StartRunRequest struct {
 	// Sender is who caused the delivery that starts the run. Only a trigger
 	// principal may set it, with the trigger it names.
 	Sender *RunSender `json:"sender,omitempty"`
+
+	// rerunOf is the failed run this one runs again. RunAgain sets it, never a request.
+	rerunOf string
 }
 
 // SendMessageRequest is the body of POST /api/v1/runs/{id}/messages.

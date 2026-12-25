@@ -17,7 +17,7 @@ import (
 // turnOverRunner has no turn in flight when it is interrupted: the turn ended just before.
 type turnOverRunner struct{ *guardRunner }
 
-func (turnOverRunner) Interrupt() error { return ErrNoPromptInFlight }
+func (turnOverRunner) Pause(Event, string) (bool, error) { return false, ErrNoPromptInFlight }
 
 func TestLoopGuard_APauseThatStopsNothingRecordsNoLoopAndMarksNoStop(t *testing.T) {
 	n := &failingNotifier{}
