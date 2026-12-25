@@ -117,7 +117,7 @@ export function AgentBuilderModal({ onClose }: { onClose: () => void }) {
       ) : builder.draftError !== null ? (
         // The blank form would pass for the draft, and typing in it would start another one.
         <Wizard.Step fullPage>
-          <Stack grow justify="center" role="alert">
+          <Stack grow justify="center" padding="loose" role="alert">
             <EmptyState
               icon="triangle-alert"
               title="This draft did not load"
